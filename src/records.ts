@@ -6,6 +6,7 @@ export const RECORD_TYPES = [
   "term",
   "goal",
   "diagram",
+  "chart",
   "summary",
   "answer",
 ] as const;
@@ -34,6 +35,19 @@ export interface Ref {
   href: string;
 }
 
+export const CHART_KINDS = ["bar", "line", "dot"] as const;
+export type ChartKind = (typeof CHART_KINDS)[number];
+
+export interface ChartData {
+  kind: ChartKind;
+  x: string;
+  y: string;
+  unit: string;
+  /** Record id the numbers come from. */
+  source?: string;
+  rows: { label: string; value: number }[];
+}
+
 export interface DocRecord {
   id: string;
   type: RecordType;
@@ -52,7 +66,9 @@ export interface DocRecord {
   lens?: Audience;
   /** Diagram only: Mermaid source from the fenced block. */
   mermaid?: string;
-  /** Diagram only: caption, used as alt text. */
+  /** Chart only: validated data from the fenced csv block. */
+  chart?: ChartData;
+  /** Diagram and chart: caption, used as alt text. */
   caption?: string;
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];

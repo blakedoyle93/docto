@@ -45,6 +45,9 @@ Parse errors still fail (exit 1). Advisory warnings print and exit 0, `--strict`
 ### Per-section detail switch **[shipped 2026-12-06]**
 Each section whose records span more than one `depth` gets a Summary / Detail / All switch (default All, so nothing is hidden until the reader chooses). Summary shows `depth=summary` only, Detail adds `detail`, All adds `appendix`. Hidden records get `hidden` (still in the DOM, so Ask anchors survive) with an "N hidden" note. Choice is per section, kept in `localStorage` per doc title, survives lens switches and reloads. Client-only, no model call.
 
+### `chart` record **[shipped 2026-12-06, diagram engine slice 1]**
+Per research 08 section 7. `:::chart{id section kind=bar|line|dot x=<col> y=<col> unit=<text> caption="..." source=<record id>}` with a fenced `csv` body (double-quote cells that hold commas, max 50 rows). Parse errors: missing csv, caption, x, y or unit, bad kind, missing column, non-numeric y, unknown `source`. Bar and dot render as aligned HTML rows (linear scale from min(0, data) to max, value labels, `role="img"` with every value in the label), line as inline SVG plus a value list. No dependency, no model call. Not built yet from research 08: `flow`, `sequence`, `timeline` fences and the dagre engine (needs `@dagrejs/dagre`, install needs Blake's OK).
+
 ## What people can ask: one request shape, one response shape
 Every ask is `Request{kind, anchor(recordId + quote), text, lens, reader}`.
 Every reply is **proposed records** (`answer`, `diagram`, `evidence`, `summary`, `patch`) with `status: pending` until Blake approves. Replies cite record ids. No citation means flagged.

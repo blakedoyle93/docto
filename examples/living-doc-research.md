@@ -173,6 +173,17 @@ Inferred from verified prices, with assumed cache hit rates. Haiku 5.5 as defaul
 At 200 readers asking 5 questions a week, model cost is about $58 a month on Sonnet 5.5 with caching, $202 without, and about $3 on Haiku 5.5. Hosting adds $0 to $45 a month.
 :::
 
+:::chart{id=ch-cost section=costs audience=po,eng,vis depth=detail kind=bar x=scenario y=usd_per_month unit=USD source=c-cost-company caption="Monthly model cost by scenario, USD"}
+```csv
+scenario,usd_per_month
+Personal (Haiku),0.11
+Personal (Sonnet),2
+Company (Haiku),3
+"Company (Sonnet, cached)",58
+"Company (Sonnet, no cache)",202
+```
+:::
+
 :::risk{id=r-cache section=costs audience=eng depth=detail}
 A 5-minute cache miss costs 1.25 times input, so a cold cache is worse than no cache. Log cache_read_input_tokens from the first call.
 :::

@@ -4,6 +4,7 @@ import remarkDirective from "remark-directive";
 import { parse as parseYaml } from "yaml";
 import {
   AUDIENCES,
+  CHART_KINDS,
   DEPTHS,
   RECORD_TYPES,
   REF_KINDS,
@@ -55,6 +56,48 @@ function oneOf<T extends string>(
   value: string | undefined,
 ): value is T {
   return value !== undefined && (list as readonly string[]).includes(value);
+}
+
+const MAX_CHART_ROWS = 50;
+
+/** Split one csv line; cells may be "double quoted" to hold commas. */
+function splitCsv(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (q) {
+      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+      else if (ch === '"') q = false;
+      else cur += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ",") { out.push(cur.trim()); cur = ""; }
+    else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+/** Parse a simple csv: header row plus rows, x column as label, y column as number. */
+export function parseChart(csv: string, x: string, y: string): { label: string; value: number }[] | string {
+  const lines = csv.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const head = splitCsv(lines[0] ?? "");
+  const xi = head.indexOf(x);
+  const yi = head.indexOf(y);
+  if (xi < 0 || yi < 0) return `csv header must contain columns "${x}" and "${y}" (found ${head.join(", ") || "nothing"})`;
+  const rows = lines.slice(1);
+  if (rows.length === 0) return "csv has no data rows";
+  if (rows.length > MAX_CHART_ROWS) return `csv has ${rows.length} rows, the limit is ${MAX_CHART_ROWS}`;
+  const out: { label: string; value: number }[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const cells = splitCsv(rows[i]!);
+    const raw = cells[yi] ?? "";
+    const value = Number(raw);
+    if (raw === "" || !Number.isFinite(value)) return `csv row ${i + 1}: "${raw}" in column "${y}" is not a number`;
+    out.push({ label: cells[xi] ?? "", value });
+  }
+  return out;
 }
 
 const GH_SLUG = /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:#(\d+)|@([0-9a-f]{7,40}))$/;
@@ -242,12 +285,31 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       else record.caption = attrs.caption;
     }
 
+    if (type === "chart") {
+      const code = bodyKids.find((c) => c.type === "code" && c.lang === "csv");
+      if (!code || !code.value) err(line, `${id}: chart needs a fenced \`\`\`csv block`);
+      if (!attrs.caption) err(line, `${id}: chart needs a "caption" (used as alt text)`);
+      else record.caption = attrs.caption;
+      const kind = attrs.kind ?? "bar";
+      if (!oneOf(CHART_KINDS, kind)) err(line, `${id}: invalid chart kind "${kind}" (use ${CHART_KINDS.join(", ")})`);
+      for (const a of ["x", "y", "unit"] as const) if (!attrs[a]) err(line, `${id}: chart needs attribute "${a}"`);
+      if (code?.value && oneOf(CHART_KINDS, kind) && attrs.x && attrs.y && attrs.unit) {
+        const res = parseChart(code.value, attrs.x, attrs.y);
+        if (typeof res === "string") err(line, `${id}: ${res}`);
+        else record.chart = { kind, x: attrs.x, y: attrs.y, unit: attrs.unit, rows: res, ...(attrs.source ? { source: attrs.source } : {}) };
+      }
+      for (const k of ["kind", "x", "y", "unit", "source"]) delete record.extra[k];
+    }
+
     records.push(record);
   }
 
   // Cross-record checks, reported at the record's line.
   const ids = new Set(records.map((r) => r.id));
   for (const r of records) {
+    if (r.chart?.source !== undefined && !ids.has(r.chart.source)) {
+      err(r.line, `${r.id}: chart "source" points at unknown id "${r.chart.source}"`);
+    }
     if (r.for !== undefined && !ids.has(r.for)) {
       err(r.line, `${r.id}: "for" points at unknown id "${r.for}"`);
     }

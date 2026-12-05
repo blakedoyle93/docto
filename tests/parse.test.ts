@@ -150,4 +150,29 @@ p95 was 180 ms.
       expect(one(refs).errors.map((e) => e.message).join()).toContain(msg);
     });
   });
+
+  describe("chart", () => {
+    const chart = (attrs: string, csv: string) =>
+      parseDoc(`:::claim{id=c1 section=s}\nx\n:::\n\n:::chart{id=ch section=s ${attrs}}\n\`\`\`csv\n${csv}\n\`\`\`\n:::\n`, "a.md");
+    const ok = `kind=bar x=a y=b unit=USD source=c1 caption="Cap"`;
+    it("parses rows, including quoted cells with commas", () => {
+      const { doc, errors } = chart(ok, 'a,b\n"X, y",1.5\nZ,2');
+      expect(errors).toEqual([]);
+      const c = doc.records[1]!.chart!;
+      expect(c.rows).toEqual([{ label: "X, y", value: 1.5 }, { label: "Z", value: 2 }]);
+      expect(c.source).toBe("c1");
+      expect(doc.records[1]!.extra).toEqual({});
+    });
+    it.each([
+      [ok, "a,b\nX,abc", "is not a number"],
+      [ok, "a,c\nX,1", 'must contain columns "a" and "b"'],
+      [ok, "a,b", "no data rows"],
+      [`kind=pie x=a y=b unit=USD caption="C"`, "a,b\nX,1", "invalid chart kind"],
+      [`x=a y=b caption="C"`, "a,b\nX,1", 'needs attribute "unit"'],
+      [`x=a y=b unit=U`, "a,b\nX,1", 'needs a "caption"'],
+      [`x=a y=b unit=U caption=C source=nope`, "a,b\nX,1", "unknown id"],
+    ])("rejects %#", (attrs, csv, msg) => {
+      expect(chart(attrs, csv).errors.map((e) => e.message).join()).toContain(msg);
+    });
+  });
 });

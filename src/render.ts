@@ -20,6 +20,7 @@ const TYPE_LABELS: Record<RecordType, string> = {
   term: "Term",
   goal: "Goal",
   diagram: "Diagram",
+  chart: "Chart",
   summary: "Summary",
   answer: "Answer",
 };
@@ -71,7 +72,7 @@ function firstLine(md: string): string {
 
 function title(r: DocRecord): string {
   if (r.label) return r.label;
-  if (r.type === "diagram" && r.caption) return r.caption;
+  if ((r.type === "diagram" || r.type === "chart") && r.caption) return r.caption;
   return firstLine(r.body) || r.id;
 }
 
@@ -106,6 +107,46 @@ function refsHtml(r: DocRecord): string {
   );
 }
 
+function fmtNum(n: number): string {
+  return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+function chartHtml(r: DocRecord): string {
+  const c = r.chart!;
+  const fmt = (v: number) => `${fmtNum(v)} ${c.unit}`;
+  const max = Math.max(...c.rows.map((x) => x.value), 0) || 1;
+  const min = Math.min(...c.rows.map((x) => x.value), 0);
+  const span = max - min || 1;
+  const pct = (v: number) => (((v - min) / span) * 100).toFixed(2);
+  const alt = `${r.caption ?? ""}. ${c.rows.map((x) => `${x.label}: ${fmt(x.value)}`).join("; ")}`;
+  let plot: string;
+  if (c.kind === "line") {
+    const W = 600, H = 220, P = 28;
+    const n = c.rows.length;
+    const px = (i: number) => (n === 1 ? W / 2 : P + (i * (W - 2 * P)) / (n - 1));
+    const py = (v: number) => H - P - ((v - min) / span) * (H - 2 * P);
+    const pts = c.rows.map((x, i) => `${px(i).toFixed(1)},${py(x.value).toFixed(1)}`).join(" ");
+    plot =
+      `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line class="ch-axis" x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}"/>` +
+      `<polyline class="ch-line" points="${pts}"/>` +
+      c.rows.map((x, i) => `<circle class="ch-pt" cx="${px(i).toFixed(1)}" cy="${py(x.value).toFixed(1)}" r="4"><title>${escapeHtml(`${x.label}: ${fmt(x.value)}`)}</title></circle>`).join("") +
+      `</svg><ol class="ch-legend">${c.rows.map((x) => `<li><span>${escapeHtml(x.label)}</span> <b>${escapeHtml(fmt(x.value))}</b></li>`).join("")}</ol>`;
+  } else {
+    plot =
+      `<div class="ch-rows" aria-hidden="true">` +
+      c.rows
+        .map(
+          (x) =>
+            `<div class="ch-row"><span class="ch-label">${escapeHtml(x.label)}</span>` +
+            `<span class="ch-track"><span class="${c.kind === "bar" ? "ch-bar" : "ch-dot"}" style="${c.kind === "bar" ? "width" : "left"}:${pct(x.value)}%"></span></span>` +
+            `<span class="ch-val">${escapeHtml(fmt(x.value))}</span></div>`,
+        )
+        .join("") +
+      `</div>`;
+  }
+  return `<figure class="chart" role="img" aria-label="${escapeHtml(alt)}">${plot}<figcaption>${escapeHtml(r.caption ?? "")}${c.source ? ` <span class="ch-src">Source: ${escapeHtml(c.source)}</span>` : ""}</figcaption></figure>`;
+}
+
 function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string, DocRecord[]>): string {
   let body = "";
   if (r.type === "diagram") {
@@ -114,6 +155,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
       `<div class="diagram-out"></div>` +
       `<pre class="diagram-src" data-mermaid>${escapeHtml(r.mermaid ?? "")}</pre>` +
       `<figcaption>${escapeHtml(r.caption ?? "")}</figcaption></figure>`;
+  } else if (r.type === "chart" && r.chart) {
+    body = chartHtml(r);
   } else {
     body = `<div class="body">${markdownToHtml(r.body)}</div>`;
   }
@@ -121,12 +164,12 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
     ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], byParent)).join("")}</div>`
     : "";
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
-  const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").digest("hex").slice(0, 8);
+  const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).digest("hex").slice(0, 8);
   return (
     `<details class="rec record type-${r.type}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-hash="${hash}"${isOpen(r) ? " open" : ""}>` +
     `<summary><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}</span>` +
-    `<span class="rtitle${r.label || r.type === "diagram" ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
+    `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
     `<div class="rbody">${body}${refsHtml(r)}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
   );
 }
@@ -270,7 +313,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .chip{display:inline-block;min-width:84px;padding:5px 8px 4px;border-radius:var(--r);background:var(--k);color:var(--paper);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;text-align:left;white-space:nowrap}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
-[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}
+[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}
 .rid{overflow-wrap:anywhere}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 .status{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
@@ -308,6 +351,19 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
 @keyframes rule{to{background-position:-24px 0}}
 
 /* Diagrams */
+.chart{margin:0}
+.ch-rows{display:grid;gap:10px}
+.ch-row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 7.5em;align-items:center;gap:4px 12px;font:500 var(--t2)/1.3 var(--sans)}
+.ch-track{position:relative;height:14px;background:var(--hair);display:block}
+.ch-bar{position:absolute;left:0;top:0;bottom:0;background:var(--k-diagram);min-width:2px}
+.ch-dot{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--k-diagram)}
+.ch-val{font-weight:700;white-space:nowrap;text-align:right}
+.chart-svg{width:100%;max-width:640px;height:auto;display:block}
+.ch-axis{stroke:var(--hair);stroke-width:1}
+.ch-line{fill:none;stroke:var(--k-diagram);stroke-width:2}
+.ch-pt{fill:var(--paper);stroke:var(--k-diagram);stroke-width:2}
+.ch-legend{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px;font:500 var(--t2)/1.4 var(--sans)}
+@media (max-width:699px){.ch-row{grid-template-columns:minmax(0,1fr) 7.5em}.ch-label{grid-column:1/-1}.ch-track{grid-column:1}}
 .diagram{margin:0;overflow-x:auto}
 .diagram-out svg{max-width:none!important;min-width:min(100%,720px);width:720px;height:auto}
 .diagram-src{display:none;white-space:pre-wrap;background:transparent;border:1px solid var(--hair);padding:.6rem;border-radius:var(--r);font:500 var(--t2)/1.4 var(--sans)}
