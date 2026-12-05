@@ -450,7 +450,7 @@ jumpList.addEventListener("click",(e)=>{
   jump.open=false;
 });
 const RANK={summary:0,detail:1,appendix:2},MAXR={summary:0,detail:1,all:2};
-const DKEY="ldoc-depth:"+document.title;
+const DKEY="supdoc-depth:"+document.title;
 let levels={};
 try{levels=JSON.parse(localStorage.getItem(DKEY)||"{}")||{};}catch(e){levels={};}
 function applyDepth(sec){

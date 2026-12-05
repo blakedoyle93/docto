@@ -72,14 +72,14 @@ export function createAnthropicAnswerer(apiKey: string, fetchImpl: typeof fetch 
 
 /**
  * Answerer from the environment, or null when nothing is configured.
- * LDOC_PROVIDER=claude-cli spawns the signed-in claude binary (subscription, no key). Else ANTHROPIC_API_KEY wins. Otherwise LDOC_OPENAI_BASE_URL plus LDOC_MODEL selects an OpenAI-compatible endpoint
- * (key optional, LDOC_OPENAI_API_KEY), e.g. http://127.0.0.1:11434/v1 for Ollama.
+ * SUPDOC_PROVIDER=claude-cli spawns the signed-in claude binary (subscription, no key). Else ANTHROPIC_API_KEY wins. Otherwise SUPDOC_OPENAI_BASE_URL plus SUPDOC_MODEL selects an OpenAI-compatible endpoint
+ * (key optional, SUPDOC_OPENAI_API_KEY), e.g. http://127.0.0.1:11434/v1 for Ollama.
  */
 export function answererFromEnv(env: NodeJS.ProcessEnv = process.env): Answerer | null {
-  if (env.LDOC_PROVIDER?.trim() === "claude-cli") return createClaudeCliAnswerer();
+  if (env.SUPDOC_PROVIDER?.trim() === "claude-cli") return createClaudeCliAnswerer();
   const key = env.ANTHROPIC_API_KEY?.trim();
   if (key) return createAnthropicAnswerer(key);
-  const base = env.LDOC_OPENAI_BASE_URL?.trim();
-  if (base && env.LDOC_MODEL?.trim()) return createOpenAiCompatAnswerer(base, env.LDOC_OPENAI_API_KEY?.trim() || undefined);
+  const base = env.SUPDOC_OPENAI_BASE_URL?.trim();
+  if (base && env.SUPDOC_MODEL?.trim()) return createOpenAiCompatAnswerer(base, env.SUPDOC_OPENAI_API_KEY?.trim() || undefined);
   return null;
 }

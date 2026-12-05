@@ -1,4 +1,4 @@
-# Living Doc: MVP plan (personal use)
+# SupDoc: MVP plan (personal use)
 
 Status: draft for approval. Date: 2026-12-05. Research: `../../docs/research/2026-12-05-doc-tool/` (01 to 04; 05 costs pending).
 Tags: **[confirmed]** Blake said it or research verified it. **[inferred]** evidence-backed. **[decision]** needs Blake.
@@ -39,7 +39,7 @@ Optional attribute on any record: `refs="github:acme/app#12 github:acme/app@3f9c
 - Anything else is a parse error (unknown kind, bad shape, non-https, wrong host). No network calls, ever: refs are links, not synced content.
 - Rendered as click-through chips in the record footer (`target=_blank rel="noopener noreferrer"`). Parsed form: `refs: {kind, target, href}[]`.
 
-### `ldoc check` author lint **[shipped 2026-12-06]**
+### `supdoc check` author lint **[shipped 2026-12-06]**
 Parse errors still fail (exit 1). Advisory warnings print and exit 0, `--strict` makes them fail: `claim-no-evidence` (no evidence record, no refs), `ref-not-link` (bare `owner/repo#N`, `owner/repo@sha`, or github/notion/slack URL in a body, outside code and links). Then an **Inbox** from `reviews/`: queued `not_covered` research jobs and open comments with no reply. Read-only, no network, no model call.
 
 ### Per-section detail switch **[shipped 2026-12-06]**
@@ -72,11 +72,11 @@ Parallel: none. Serial: 0, 1, 2 (gate), then 3 and 4.
 
 | # | Package | Acceptance test |
 |---|---|---|
-| 0 | **Project scaffold.** TypeScript, Node CLI `ldoc`, vitest, `CLAUDE.md`, `STATUS.md`. | `npm test` runs, `ldoc --help` works |
-| 1 | **Records format + parser.** Parse directive blocks, validate required fields and ids, error with file and line. Convert the living-doc research (`summary.html` content) into a test doc `examples/living-doc-research.md` by hand. | Tests: valid doc parses, duplicate id and missing field fail with line numbers. Example doc has 30+ records across 3 lenses |
-| 2 | **Static viewer.** `ldoc build examples/living-doc-research.md` writes one HTML file. Lens switch (PO, Engineer, Visual), per-record show/collapse, Mermaid rendered client-side, light and dark. **Gate: Blake reads it in each lens and says whether it helps.** | Render-check screenshots at 390 and 1440 for each lens. Hidden records absent from the DOM in a lens that excludes them |
-| 3 | **Highlight popup + request capture.** Selection to record id plus quote, preset buttons per kind, saved to `reviews/*.json` through a minimal `ldoc serve` (127.0.0.1 only, `/reviews` endpoints only, no `/ask`; decided 2026-12-05). | Highlight any text, pick a kind, JSON has anchor, kind, lens. Server binds 127.0.0.1 only and rejects non-local Host headers |
-| 4 | **Answer service (localhost).** `POST /ask` added to the package 3 `ldoc serve`, Anthropic API key from env, prompt caching of the doc context, streaming, Mermaid `mermaid.parse` then one retry, citations check. | Five fixtures, one per instant kind, return cited answers. Invalid Mermaid retried once then shown as an error. Cost per call logged Not-covered path: if the records do not cover a question the service answers `not_covered` (no guess) and queues a `research` job stub, later handled async and landing as pending records. Fixtures include 2 questions the example doc does not cover. |
+| 0 | **Project scaffold.** TypeScript, Node CLI `supdoc`, vitest, `CLAUDE.md`, `STATUS.md`. | `npm test` runs, `supdoc --help` works |
+| 1 | **Records format + parser.** Parse directive blocks, validate required fields and ids, error with file and line. Convert the supdoc research (`summary.html` content) into a test doc `examples/supdoc-research.md` by hand. | Tests: valid doc parses, duplicate id and missing field fail with line numbers. Example doc has 30+ records across 3 lenses |
+| 2 | **Static viewer.** `supdoc build examples/supdoc-research.md` writes one HTML file. Lens switch (PO, Engineer, Visual), per-record show/collapse, Mermaid rendered client-side, light and dark. **Gate: Blake reads it in each lens and says whether it helps.** | Render-check screenshots at 390 and 1440 for each lens. Hidden records absent from the DOM in a lens that excludes them |
+| 3 | **Highlight popup + request capture.** Selection to record id plus quote, preset buttons per kind, saved to `reviews/*.json` through a minimal `supdoc serve` (127.0.0.1 only, `/reviews` endpoints only, no `/ask`; decided 2026-12-05). | Highlight any text, pick a kind, JSON has anchor, kind, lens. Server binds 127.0.0.1 only and rejects non-local Host headers |
+| 4 | **Answer service (localhost).** `POST /ask` added to the package 3 `supdoc serve`, Anthropic API key from env, prompt caching of the doc context, streaming, Mermaid `mermaid.parse` then one retry, citations check. | Five fixtures, one per instant kind, return cited answers. Invalid Mermaid retried once then shown as an error. Cost per call logged Not-covered path: if the records do not cover a question the service answers `not_covered` (no guess) and queues a `research` job stub, later handled async and landing as pending records. Fixtures include 2 questions the example doc does not cover. |
 
 Not in this plan: `/doc review` skill, approval UI per hunk, async job kinds, Notion export, hosting, auth, multi-user, rich editor, Yjs. Next after package 4.
 
@@ -84,7 +84,7 @@ Not in this plan: `/doc review` skill, approval UI per hunk, async job kinds, No
 - **2026-12-06, lens gate passed (Blake):** lenses are **presets, not walls**. Keep PO, Engineer and Visual as three starting views, but an `audience` tag only sets the default view. Readers reshape the doc through asks (simplify, show a diagram, show evidence) and it should just work for them. Nothing is hard-hidden for the personal MVP. **[confirmed]**
 - **Extensibility rule:** record types, ask kinds, lens presets and diagram kinds are registries (add one entry, no schema change). Unknown kinds render generically and are saved, never rejected. Package 3 and 4 follow this. **[inferred, reversible]**
 - Ask kinds to ship first are the common set from the plan: clarify, simplify, visualise, evidence, plus free text. Challenge and edit come later.
-- **2026-12-06, priority reset (Blake):** the product is **nicer interactive docs than Notion, where readers pick their level of detail**. AI answering is optional and secondary. Readers leave **comments**; the **author** replies and does any research, using their own Claude (`claude -p`, opt-in) or none. Nothing the reader does should cost tokens by default. Background records (hidden, not rendered) stay as the author's knowledge base. Comments shipped on feat/pkg5-providers: kind `comment` saved via /reviews, `replies[]` and status `resolved` via PATCH, no model call, no auth (local, anyone with the viewer can reply; author-only replies need auth, deferred). Typed `refs` (GitHub, Notion, Slack) and an author-side `ldoc check` come before more AI. **[confirmed]**
+- **2026-12-06, priority reset (Blake):** the product is **nicer interactive docs than Notion, where readers pick their level of detail**. AI answering is optional and secondary. Readers leave **comments**; the **author** replies and does any research, using their own Claude (`claude -p`, opt-in) or none. Nothing the reader does should cost tokens by default. Background records (hidden, not rendered) stay as the author's knowledge base. Comments shipped on feat/pkg5-providers: kind `comment` saved via /reviews, `replies[]` and status `resolved` via PATCH, no model call, no auth (local, anyone with the viewer can reply; author-only replies need auth, deferred). Typed `refs` (GitHub, Notion, Slack) and an author-side `supdoc check` come before more AI. **[confirmed]**
 
 ## Constraints
 - Personal use. We never read or handle subscription credentials. Providers: own API key, OpenAI-compatible endpoint (Ollama etc.), or spawning the signed-in `claude -p` (opt-in, research 09, terms reading is inferred) **[confirmed, research 03/04/09]**.

@@ -234,7 +234,7 @@ export interface ServeOptions {
   file: string;
   /** Model access. Omit to read ANTHROPIC_API_KEY; null means no key, so /ask answers 503. */
   answerer?: Answerer | null;
-  /** Defaults to LDOC_MODEL, then Sonnet. */
+  /** Defaults to SUPDOC_MODEL, then Sonnet. */
   model?: string;
 }
 
@@ -243,7 +243,7 @@ export function createLdocServer(opts: ServeOptions): Server {
   const reviewsDir = join(dirname(opts.file), "reviews");
   const docName = basename(opts.file);
   const answerer = opts.answerer === undefined ? answererFromEnv() : opts.answerer;
-  const model = opts.model ?? (process.env.LDOC_MODEL?.trim() || DEFAULT_MODEL);
+  const model = opts.model ?? (process.env.SUPDOC_MODEL?.trim() || DEFAULT_MODEL);
 
   /** One JSON line per model call. A logging failure must not lose an answer already paid for. */
   async function logCost(reviewId: string, usage: Usage, attempt: number, used: string): Promise<void> {
@@ -350,7 +350,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!checked.ok) throw new HttpError(400, checked.error);
       const instant = (INSTANT_KINDS as readonly string[]).includes(checked.value.kind);
       if (instant && !answerer) {
-        throw new HttpError(503, "No API key. Set ANTHROPIC_API_KEY and restart ldoc serve to get answers.");
+        throw new HttpError(503, "No API key. Set ANTHROPIC_API_KEY and restart supdoc serve to get answers.");
       }
       const id = newReviewId();
       const review: Review = { id, doc: docName, created: new Date().toISOString(), ...checked.value, status: "pending" };

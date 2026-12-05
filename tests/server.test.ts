@@ -56,7 +56,7 @@ const good = {
 };
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), "ldoc-serve-"));
+  dir = mkdtempSync(join(tmpdir(), "supdoc-serve-"));
   const file = join(dir, "doc.md");
   writeFileSync(file, DOC);
   server = await startServer({ file, port: 0, answerer: null });
@@ -66,7 +66,7 @@ beforeAll(async () => {
 
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
-describe("ldoc serve: binding and Host", () => {
+describe("supdoc serve: binding and Host", () => {
   it("binds 127.0.0.1 only", () => {
     const addr = server.address();
     expect(typeof addr === "object" && addr?.address).toBe("127.0.0.1");
@@ -108,7 +108,7 @@ describe("ldoc serve: binding and Host", () => {
   });
 });
 
-describe("ldoc serve: /reviews", () => {
+describe("supdoc serve: /reviews", () => {
   it("saves one atomic JSON file per ask and lists it", async () => {
     const r = await call("POST", "/reviews", { body: JSON.stringify(good) });
     expect(r.status).toBe(201);

@@ -180,7 +180,7 @@ function showPop(){
   moreForm.hidden=true;
   if(serverUp===false){
     slotsEl.hidden=true;
-    showMsg("The ldoc server is not running, so asks cannot be saved. Start it with: ldoc serve <file.md>",true);
+    showMsg("The supdoc server is not running, so asks cannot be saved. Start it with: supdoc serve <file.md>",true);
   }else{slotsEl.hidden=false;showMsg("");}
   pop.hidden=false;
   position();
@@ -255,7 +255,7 @@ async function save(slot,text){
   }catch(err){
     popState=before==="more"?"more":"idle";
     renderSlots();
-    if(!err.server){serverUp=false;showMsg("Not saved. The ldoc server is not running. Start it with: ldoc serve <file.md>",true);}
+    if(!err.server){serverUp=false;showMsg("Not saved. The supdoc server is not running. Start it with: supdoc serve <file.md>",true);}
     else showMsg((instant?"No answer: ":"Not saved: ")+err.message,false);
   }finally{busy=false;}
 }

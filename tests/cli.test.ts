@@ -6,10 +6,10 @@ import { dirname, join } from "node:path";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
 
-describe("ldoc cli", () => {
+describe("supdoc cli", () => {
   it("prints help", () => {
     const out = execFileSync("node", [cli, "--help"]).toString();
-    expect(out).toContain("ldoc: living doc tool");
+    expect(out).toContain("supdoc: SupDoc tool");
   });
 
   it("prints version", () => {

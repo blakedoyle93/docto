@@ -25,7 +25,7 @@ export function createOpenAiCompatAnswerer(baseUrl: string, apiKey: string | und
         throw new AnswerServiceError("Could not reach the model endpoint. Is it running?");
       }
       if (!res.ok) {
-        const hint = res.status === 401 ? " Check LDOC_OPENAI_API_KEY." : res.status === 429 ? " Rate limited, try again shortly." : "";
+        const hint = res.status === 401 ? " Check SUPDOC_OPENAI_API_KEY." : res.status === 429 ? " Rate limited, try again shortly." : "";
         throw new AnswerServiceError(`The model endpoint returned ${res.status}.${hint}`);
       }
       const data = (await res.json().catch(() => null)) as {

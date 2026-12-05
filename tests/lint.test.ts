@@ -25,9 +25,9 @@ describe("lintDoc", () => {
   });
 });
 
-describe("readInbox and ldoc check", () => {
+describe("readInbox and supdoc check", () => {
   const setup = () => {
-    const dir = mkdtempSync(join(tmpdir(), "ldoc-lint-"));
+    const dir = mkdtempSync(join(tmpdir(), "supdoc-lint-"));
     writeFileSync(join(dir, "doc.md"), `:::claim{id=c1 section=s refs="github:a/b#1"}\nx\n:::\n`);
     mkdirSync(join(dir, "reviews", "jobs"), { recursive: true });
     writeFileSync(join(dir, "reviews", "jobs", "job-1.json"), JSON.stringify({ id: "job-1", status: "queued", question: { text: "why?", recordId: "c1" } }));

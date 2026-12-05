@@ -7,9 +7,9 @@ import { parseDoc } from "../src/parse.js";
 import { formatError } from "../src/records.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const example = join(root, "examples", "living-doc-research.md");
+const example = join(root, "examples", "supdoc-research.md");
 
-describe("examples/living-doc-research.md", () => {
+describe("examples/supdoc-research.md", () => {
   const { doc, errors } = parseDoc(readFileSync(example, "utf8"), example);
 
   it("parses with no errors", () => {
@@ -39,7 +39,7 @@ describe("examples/living-doc-research.md", () => {
     expect(doc.records.find((r) => r.id === "dec-viewer")?.label).toBe("Viewer stack");
   });
 
-  it("ldoc check passes on the example and fails on a broken file", () => {
+  it("supdoc check passes on the example and fails on a broken file", () => {
     const ok = spawnSync("node", [join(root, "dist", "cli.js"), "check", example]);
     expect(ok.status).toBe(0);
     expect(ok.stdout.toString()).toMatch(/^OK: \d+ records/);

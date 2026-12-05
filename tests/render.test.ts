@@ -137,9 +137,9 @@ describe("markdown and page", () => {
     }
   });
 
-  it("ldoc build writes the file", () => {
-    const out = join(mkdtempSync(join(tmpdir(), "ldoc-")), "x", "o.html");
-    execFileSync("node", [join(root, "dist", "cli.js"), "build", join(root, "examples", "living-doc-research.md"), "-o", out]);
+  it("supdoc build writes the file", () => {
+    const out = join(mkdtempSync(join(tmpdir(), "supdoc-")), "x", "o.html");
+    execFileSync("node", [join(root, "dist", "cli.js"), "build", join(root, "examples", "supdoc-research.md"), "-o", out]);
     expect(existsSync(out)).toBe(true);
     expect(readFileSync(out, "utf8")).toContain("<!doctype html>");
   });

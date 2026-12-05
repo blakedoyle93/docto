@@ -1,11 +1,11 @@
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
-const path = "/Users/blakedoyle/repos/living-doc";
+const path = "/Users/blakedoyle/repos/supdoc";
 (async () => {
   const { startServer } = await import(path + "/dist/server.js");
   const { copyFileSync, mkdirSync, rmSync } = require("fs");
   const dir = "/private/tmp/claude-501/s/791626511850/scratchpad/doc4";
   rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
-  copyFileSync(path + "/examples/living-doc-research.md", dir + "/doc.md");
+  copyFileSync(path + "/examples/supdoc-research.md", dir + "/doc.md");
   const usage = { input: 100, cacheRead: 0, cacheWrite: 0, output: 50 };
   const answerer = { async answer() { return { model: "stub", usage, text: JSON.stringify({ outcome: "answered", records: [
     { type: "claim", body: "A lens is a preset filter over records, so a reader can switch without losing anything.", cites: ["t-lens", "c-problem", "bogus-id"] },

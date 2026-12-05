@@ -1,5 +1,5 @@
 ---
-title: Living doc tool
+title: SupDoc tool
 sections:
   - id: context
     title: Context

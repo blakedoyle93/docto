@@ -7,21 +7,21 @@ import { formatError } from "./records.js";
 import { renderDoc } from "./render.js";
 import { BIND_HOST, startServer } from "./server.js";
 
-const HELP = `ldoc: living doc tool
+const HELP = `supdoc: SupDoc tool
 
 Usage:
-  ldoc check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs), list open comments and research jobs. --strict fails on warnings
-  ldoc build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
-  ldoc serve <file.md> [--port N]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/
-  ldoc --help            Show this help
-  ldoc --version         Show version
+  supdoc check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs), list open comments and research jobs. --strict fails on warnings
+  supdoc build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
+  supdoc serve <file.md> [--port N]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/
+  supdoc --help            Show this help
+  supdoc --version         Show version
 `;
 
 function check(args: string[]): number {
   const strict = args.includes("--strict");
   const file = args.find((a) => !a.startsWith("--"));
   if (!file) {
-    process.stderr.write("ldoc check needs a file\n");
+    process.stderr.write("supdoc check needs a file\n");
     return 1;
   }
   let source: string;
@@ -60,7 +60,7 @@ function build(args: string[]): number {
     else if (file === undefined) file = a;
   }
   if (!file) {
-    process.stderr.write("ldoc build needs a file\n");
+    process.stderr.write("supdoc build needs a file\n");
     return 1;
   }
   if (args.includes("-o") && !out) {
@@ -104,7 +104,7 @@ async function serve(args: string[]): Promise<number> {
     } else if (file === undefined) file = a;
   }
   if (!file) {
-    process.stderr.write("ldoc serve needs a file\n");
+    process.stderr.write("supdoc serve needs a file\n");
     return 1;
   }
   let source: string;
