@@ -13,7 +13,8 @@ Typed-record docs (claim, evidence, decision, risk, term, diagram...), audience 
 
 ## In flight (background agents of the previous session; results may be lost if the pane was closed)
 - Impeccable critique A (opus) and B (sonnet, detector plus measurements) on `docs/design/mocks/index.html`. Blake says the mocks look like AI slop. Then synthesise one critique and redesign via impeccable new-work (distinct visual world). `PRODUCT.md` does not exist; offer `init`.
-- Diagram research writing `docs/research/08-diagram-options.md`: Blake leans away from Mermaid, wants interactivity, separate tools per kind and build-our-own are fine, wants charts covered (maybe a `chart` record type). If the file is missing, re-run it.
+- UPDATE: `docs/research/08-diagram-options.md` LANDED after rollover, do not re-run. Pick: in-house SVG engine with dagre layout only (about 16 KB gzip) for flow, architecture, record graph, sequence, timeline and chart; lazy Mermaid wrap for class/ER/state; model emits a Mermaid-subset text; new `chart` record type with csv body; effort 11 to 15 days (estimate, unbuilt). PoC, LLM emission test, touch not run. Critique A status unknown, re-run if no report.
+- (old note) Diagram research writing `docs/research/08-diagram-options.md`: Blake leans away from Mermaid, wants interactivity, separate tools per kind and build-our-own are fine, wants charts covered (maybe a `chart` record type). If the file is missing, re-run it.
 - Mock diagram panels still show Mermaid look; redo after 08.
 
 ## Design round brief (Blake, latest, supersedes earlier mock approach)
