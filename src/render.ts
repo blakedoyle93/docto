@@ -4,6 +4,8 @@ import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
 import { AUDIENCES, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { fontCss } from "./fonts.js";
+import { createHash } from "node:crypto";
+import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -102,12 +104,13 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
     ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], byParent)).join("")}</div>`
     : "";
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
+  const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").digest("hex").slice(0, 8);
   return (
-    `<details class="rec record type-${r.type}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}"${isOpen(r) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-hash="${hash}"${isOpen(r) ? " open" : ""}>` +
     `<summary><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}</span>` +
     `<span class="rtitle${r.label || r.type === "diagram" ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
-    `<div class="rbody">${body}${nested}</div></details>`
+    `<div class="rbody">${body}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
   );
 }
 
@@ -361,6 +364,8 @@ function applyLens(){
   document.getElementById("slugline").textContent=LABELS[lens]+" pull \\u00b7 "+main.querySelectorAll(".rec").length+" records";
   buildJump();
   renderDiagrams();
+  hide();
+  applyAsks();
 }
 document.querySelectorAll(".lens input").forEach(i=>i.addEventListener("change",()=>{if(i.checked)location.hash="lens="+i.value;}));
 const themeBtn=document.getElementById("theme");
@@ -368,8 +373,10 @@ function syncTheme(){themeBtn.textContent=isDark()?"Day proof":"Night proof";}
 themeBtn.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();renderDiagrams();});
 addEventListener("hashchange",applyLens);
 dark.addEventListener("change",()=>{syncTheme();renderDiagrams();});
+/*ASK*/
 syncTheme();
 applyLens();
+probe();
 `;
 
 export function renderDoc(doc: Doc): string {
@@ -387,7 +394,7 @@ export function renderDoc(doc: Doc): string {
 <title>${escapeHtml(doc.title)}</title>
 <style>
 ${fontCss()}
-${CSS}</style>
+${CSS}${ASK_CSS}</style>
 </head>
 <body>
 <header class="bar"><div class="bar-in"><h1>${escapeHtml(doc.title)}</h1>` +
@@ -399,7 +406,8 @@ ${CSS}</style>
 ${renderLens(doc, first)}
 </main>
 ${templates}
-<script type="module">${SCRIPT}</script>
+${askHtml()}
+<script type="module">${SCRIPT.replace("/*ASK*/", () => askScript())}</script>
 </body>
 </html>
 `;

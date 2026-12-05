@@ -1,0 +1,334 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { basename, dirname, join } from "node:path";
+import { parseDoc } from "./parse.js";
+import { renderDoc } from "./render.js";
+
+export const BIND_HOST = "127.0.0.1";
+export const MAX_BODY_BYTES = 16 * 1024;
+const ID_SHAPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+export const SCOPES = ["term", "passage", "record"] as const;
+export const REVIEW_STATUSES = ["pending", "discarded"] as const;
+const ID_RE = /^ask-\d{8}T\d{6}-[a-z0-9]{4,12}$/;
+const RECORD_ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
+
+export interface Review {
+  id: string;
+  doc: string;
+  created: string;
+  reader: string;
+  lens: string;
+  kind: string;
+  text: string;
+  status: string;
+  outdated?: boolean;
+  anchor: {
+    recordId: string;
+    quote: string;
+    prefix: string;
+    suffix: string;
+    scope: string;
+    recordHash: string;
+  };
+}
+
+/** Only the loopback names on the port we bound are accepted. Defeats DNS rebinding. */
+export function isLocalHost(host: string | undefined, port: number): boolean {
+  if (!host) return false;
+  return host.toLowerCase() === `127.0.0.1:${port}` || host.toLowerCase() === `localhost:${port}`;
+}
+
+export function isValidReviewId(id: string): boolean {
+  return ID_RE.test(id);
+}
+
+export function newReviewId(now = new Date()): string {
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "");
+  return `ask-${stamp}-${randomBytes(3).toString("hex")}`;
+}
+
+type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
+
+function str(o: Record<string, unknown>, key: string, max: number, required: boolean): Checked<string> {
+  const v = o[key];
+  if (v === undefined && !required) return { ok: true, value: "" };
+  if (typeof v !== "string") return { ok: false, error: `${key} must be a string` };
+  if (v.length > max) return { ok: false, error: `${key} is longer than ${max} characters` };
+  if (required && v.trim() === "") return { ok: false, error: `${key} is required` };
+  return { ok: true, value: v };
+}
+
+/** Validates a request body and returns only the known fields. */
+export function validateRequest(
+  body: unknown,
+  knownRecordIds?: ReadonlySet<string>,
+): Checked<Pick<Review, "kind" | "anchor" | "text" | "lens" | "reader">> {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return { ok: false, error: "body must be a JSON object" };
+  }
+  const o = body as Record<string, unknown>;
+  // Kinds and lenses are registries: unknown ids are saved, not rejected. Only the shape is checked.
+  if (typeof o.kind !== "string" || !ID_SHAPE.test(o.kind)) {
+    return { ok: false, error: "kind must be a short id (a-z, 0-9, dash)" };
+  }
+  if (typeof o.lens !== "string" || !ID_SHAPE.test(o.lens)) {
+    return { ok: false, error: "lens must be a short id (a-z, 0-9, dash)" };
+  }
+  const reader = str(o, "reader", 64, true);
+  if (!reader.ok) return reader;
+  const text = str(o, "text", 2000, false);
+  if (!text.ok) return text;
+  const a = o.anchor;
+  if (typeof a !== "object" || a === null || Array.isArray(a)) return { ok: false, error: "anchor must be an object" };
+  const ao = a as Record<string, unknown>;
+  if (typeof ao.recordId !== "string" || !RECORD_ID_RE.test(ao.recordId)) {
+    return { ok: false, error: "anchor.recordId is not a valid record id" };
+  }
+  if (knownRecordIds && !knownRecordIds.has(ao.recordId)) {
+    return { ok: false, error: "anchor.recordId is not in this doc" };
+  }
+  const quote = str(ao, "quote", 280, false);
+  if (!quote.ok) return { ok: false, error: `anchor.${quote.error}` };
+  const prefix = str(ao, "prefix", 64, false);
+  if (!prefix.ok) return { ok: false, error: `anchor.${prefix.error}` };
+  const suffix = str(ao, "suffix", 64, false);
+  if (!suffix.ok) return { ok: false, error: `anchor.${suffix.error}` };
+  const recordHash = str(ao, "recordHash", 64, false);
+  if (!recordHash.ok) return { ok: false, error: `anchor.${recordHash.error}` };
+  const scope = ao.scope === undefined ? (quote.value ? "passage" : "record") : ao.scope;
+  if (typeof scope !== "string" || !(SCOPES as readonly string[]).includes(scope)) {
+    return { ok: false, error: `anchor.scope must be one of ${SCOPES.join(", ")}` };
+  }
+  return {
+    ok: true,
+    value: {
+      kind: o.kind,
+      lens: o.lens,
+      reader: reader.value.trim(),
+      text: text.value,
+      anchor: {
+        recordId: ao.recordId,
+        quote: quote.value,
+        prefix: prefix.value,
+        suffix: suffix.value,
+        scope,
+        recordHash: recordHash.value,
+      },
+    },
+  };
+}
+
+export function validatePatch(body: unknown): Checked<{ status?: string; outdated?: boolean }> {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return { ok: false, error: "body must be a JSON object" };
+  }
+  const o = body as Record<string, unknown>;
+  const out: { status?: string; outdated?: boolean } = {};
+  if (o.status !== undefined) {
+    if (typeof o.status !== "string" || !(REVIEW_STATUSES as readonly string[]).includes(o.status)) {
+      return { ok: false, error: `status must be one of ${REVIEW_STATUSES.join(", ")}` };
+    }
+    out.status = o.status;
+  }
+  if (o.outdated !== undefined) {
+    if (typeof o.outdated !== "boolean") return { ok: false, error: "outdated must be a boolean" };
+    out.outdated = o.outdated;
+  }
+  if (out.status === undefined && out.outdated === undefined) return { ok: false, error: "nothing to update" };
+  return { ok: true, value: out };
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function send(res: ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8"): void {
+  const payload = typeof body === "string" ? body : JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": type,
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+  });
+  res.end(payload);
+}
+
+function readBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const type = (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase();
+    if (type !== "application/json") {
+      reject(new HttpError(415, "content-type must be application/json"));
+      return;
+    }
+    const declared = Number(req.headers["content-length"] ?? 0);
+    if (declared > MAX_BODY_BYTES) {
+      reject(new HttpError(413, "body too large"));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let done = false;
+    req.on("data", (c: Buffer) => {
+      if (done) return;
+      size += c.length;
+      if (size > MAX_BODY_BYTES) {
+        done = true;
+        reject(new HttpError(413, "body too large"));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      if (done) return;
+      done = true;
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        reject(new HttpError(400, "body is not valid JSON"));
+      }
+    });
+    req.on("error", (e) => {
+      if (!done) {
+        done = true;
+        reject(e);
+      }
+    });
+  });
+}
+
+async function atomicWriteJson(path: string, value: unknown): Promise<void> {
+  const tmp = `${path}.${randomBytes(4).toString("hex")}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, { flag: "wx" });
+  await rename(tmp, path);
+}
+
+export interface ServeOptions {
+  file: string;
+}
+
+/** Builds the server without listening. Tests listen on port 0. */
+export function createLdocServer(opts: ServeOptions): Server {
+  const reviewsDir = join(dirname(opts.file), "reviews");
+  const docName = basename(opts.file);
+
+  async function loadDoc() {
+    const source = await readFile(opts.file, "utf8");
+    const { doc, errors } = parseDoc(source, opts.file);
+    if (errors.length) throw new HttpError(500, errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("\n"));
+    return doc;
+  }
+
+  async function listReviews(): Promise<Review[]> {
+    let names: string[];
+    try {
+      names = await readdir(reviewsDir);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw e;
+    }
+    const out: Review[] = [];
+    for (const n of names) {
+      if (!n.endsWith(".json") || !ID_RE.test(n.slice(0, -5))) continue;
+      try {
+        const r = JSON.parse(await readFile(join(reviewsDir, n), "utf8")) as Review;
+        if (r && typeof r.id === "string" && r.id === n.slice(0, -5)) out.push(r);
+      } catch {
+        // A damaged file is skipped, not fatal.
+      }
+    }
+    return out.sort((a, b) => (a.created === b.created ? a.id.localeCompare(b.id) : a.created.localeCompare(b.created)));
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse, port: number): Promise<void> {
+    if (!isLocalHost(req.headers.host, port)) throw new HttpError(403, "forbidden host");
+    const origin = req.headers.origin;
+    if (origin !== undefined && origin !== `http://${req.headers.host}`) throw new HttpError(403, "forbidden origin");
+
+    const path = new URL(req.url ?? "/", "http://local").pathname;
+    const method = req.method ?? "GET";
+
+    if (path === "/" || path === "/index.html") {
+      if (method !== "GET") throw new HttpError(405, "method not allowed");
+      send(res, 200, renderDoc(await loadDoc()), "text/html; charset=utf-8");
+      return;
+    }
+
+    if (path === "/reviews") {
+      if (method === "GET") {
+        send(res, 200, { reviews: await listReviews() });
+        return;
+      }
+      if (method === "POST") {
+        const doc = await loadDoc();
+        const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)));
+        if (!checked.ok) throw new HttpError(400, checked.error);
+        const id = newReviewId();
+        const review: Review = {
+          id,
+          doc: docName,
+          created: new Date().toISOString(),
+          ...checked.value,
+          status: "pending",
+        };
+        await mkdir(reviewsDir, { recursive: true });
+        const target = join(reviewsDir, `${id}.json`);
+        if (existsSync(target)) throw new HttpError(409, "id collision, try again");
+        await atomicWriteJson(target, review);
+        send(res, 201, review);
+        return;
+      }
+      throw new HttpError(405, "method not allowed");
+    }
+
+    const m = /^\/reviews\/([^/]+)$/.exec(path);
+    if (m) {
+      const id = m[1] as string;
+      if (method !== "PATCH") throw new HttpError(405, "method not allowed");
+      if (!isValidReviewId(id)) throw new HttpError(400, "invalid review id");
+      const patch = validatePatch(await readBody(req));
+      if (!patch.ok) throw new HttpError(400, patch.error);
+      const target = join(reviewsDir, `${id}.json`);
+      let current: Review;
+      try {
+        current = JSON.parse(await readFile(target, "utf8")) as Review;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new HttpError(404, "no such review");
+        throw e;
+      }
+      const updated: Review = { ...current, ...patch.value };
+      await atomicWriteJson(target, updated);
+      send(res, 200, updated);
+      return;
+    }
+
+    throw new HttpError(404, "not found");
+  }
+
+  const server = createServer((req, res) => {
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    handle(req, res, port).catch((e: unknown) => {
+      if (e instanceof HttpError) {
+        send(res, e.status, { error: e.message });
+      } else {
+        send(res, 500, { error: "internal error" });
+      }
+    });
+  });
+  return server;
+}
+
+export function startServer(opts: ServeOptions & { port: number }): Promise<Server> {
+  const server = createLdocServer(opts);
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(opts.port, BIND_HOST, () => resolve(server));
+  });
+}

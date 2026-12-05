@@ -63,6 +63,11 @@ Parallel: none. Serial: 0, 1, 2 (gate), then 3 and 4.
 
 Not in this plan: `/doc review` skill, approval UI per hunk, async job kinds, Notion export, hosting, auth, multi-user, rich editor, Yjs. Next after package 4.
 
+## Decision log
+- **2026-12-06, lens gate passed (Blake):** lenses are **presets, not walls**. Keep PO, Engineer and Visual as three starting views, but an `audience` tag only sets the default view. Readers reshape the doc through asks (simplify, show a diagram, show evidence) and it should just work for them. Nothing is hard-hidden for the personal MVP. **[confirmed]**
+- **Extensibility rule:** record types, ask kinds, lens presets and diagram kinds are registries (add one entry, no schema change). Unknown kinds render generically and are saved, never rejected. Package 3 and 4 follow this. **[inferred, reversible]**
+- Ask kinds to ship first are the common set from the plan: clarify, simplify, visualise, evidence, plus free text. Challenge and edit come later.
+
 ## Constraints
 - Personal use, own API key only. No subscription credentials, no collecting tokens **[confirmed, research 03/04]**.
 - One writer per package. Parallel agents only read. One browser at a time. Briefs under 2,000 characters, one per package **[confirmed, workflow rules]**.
