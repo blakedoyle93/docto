@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import type { DocRecord } from "./records.js";
 import type { MockData, MockTrace } from "./mock.js";
+import { FLOW_CSS, FLOW_SCRIPT, flowSvg } from "./flow-view.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -66,7 +67,7 @@ function traceHtml(r: DocRecord, t: MockTrace): string {
   const hops = f.edges
     .map((e) => `<li>${label(e.from)} <span class="hop-arrow" aria-hidden="true">${e.style === "dotted" ? "⇢" : "→"}</span> ${label(e.to)}${e.label ? ` <span class="hop-label">${esc(e.label)}</span>` : ""}</li>`)
     .join("");
-  return `<template data-trace="${esc(t.id)}"><ol class="hops">${hops}</ol></template>`;
+  return `<template data-trace="${esc(t.id)}">${flowSvg(f, "What happens: " + t.id)}<details class="hops-alt"><summary>List view</summary><ol class="hops">${hops}</ol></details></template>`;
 }
 
 export function mockHtml(r: DocRecord): string {
@@ -85,7 +86,8 @@ export function mockHtml(r: DocRecord): string {
   );
 }
 
-export const MOCK_CSS = `
+export const MOCK_CSS = FLOW_CSS + `
+.hops-alt{margin:10px 0 0}.hops-alt summary{cursor:pointer;color:var(--graphite);font:600 var(--t1)/1.6 var(--sans)}.hops-alt .hops{margin-top:8px}
 .mock{margin:0}
 .mock-bar{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;font:600 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase}
 .mock-badge{padding:3px 6px;border:1px solid var(--hair);color:var(--graphite)}
@@ -103,7 +105,7 @@ export const MOCK_CSS = `
 .mock figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}`;
 
 /** Parent-side wiring, spliced into the viewer script after the ask script (uses its flashRecord). */
-export const MOCK_SCRIPT = `
+export const MOCK_SCRIPT = FLOW_SCRIPT + `
 const mockFrames=new Map();
 function mockTheme(){mockFrames.forEach((f,w)=>{try{w.postMessage({k:"theme",dark:isDark()},"*");}catch(e){}});}
 function wireMocks(){
@@ -127,7 +129,7 @@ function wireMocks(){
         const t=fig.querySelector('template[data-trace="'+CSS.escape(d.id)+'"]');
         body.replaceChildren(t.content.cloneNode(true));
         panel.querySelector(".mock-trace-title").textContent="What happens: "+d.id;
-        panel.hidden=false;panel.focus({preventScroll:true});
+        panel.hidden=false;wireFlows(body);panel.focus({preventScroll:true});
       }
     }};
   });
