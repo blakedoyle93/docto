@@ -1,0 +1,26 @@
+{
+  "name": "living-doc",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Store a feature's research as typed records, render it through audience lenses.",
+  "bin": {
+    "ldoc": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && vitest run",
+    "ldoc": "npm run build --silent && node dist/cli.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "remark-directive": "^4.0.0",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5",
+    "yaml": "^2.9.1"
+  }
+}

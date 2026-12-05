@@ -1,0 +1,85 @@
+# Living Doc: MVP plan (personal use)
+
+Status: draft for approval. Date: 2026-12-05. Research: `../../docs/research/2026-12-05-doc-tool/` (01 to 04; 05 costs pending).
+Tags: **[confirmed]** Blake said it or research verified it. **[inferred]** evidence-backed. **[decision]** needs Blake.
+
+## Problem and outcome
+Blake gets lost in walls of text and jargon, learns best from visuals, and writes docs that must serve a product owner, a reviewing engineer and a skimmer. **[confirmed]**
+Outcome: one feature's full research lives in a store. A rendered view shows only what a chosen lens needs. A reader highlights text and asks for what they need (simpler, a diagram, evidence, more research) and gets an answer anchored to that spot. **[confirmed]**
+Scope now: Blake only, local, own API key later. No hosting, auth or sharing. **[confirmed]**
+
+## Eventual target (not this build) **[confirmed, Blake 2026-12-05]**
+A company-wide tool: anyone creates their own docs, invites others to comment and ask questions, and gets near-instant AI replies. Possible surfaces later: hosted viewer, MCP server, Claude Code skill or plugin, Notion.
+What that means for the MVP design (cheap now, costly to retrofit):
+- Record ids and the format must not assume one author or one doc. Add `author` and `created` fields to records before sharing, with a doc-level `owner` and `access` (owner, commenters, viewers) in frontmatter.
+- Comments and answers are records with an `author`, so shared threads and per-reader privacy are a status change, not a new model.
+- The `/ask` interface takes a `reader` identity from day one, even if it is always Blake.
+- Multi-user work (auth, invites, tenancy, row-level security) is out of scope until the personal gate passes.
+
+## Core model
+Store everything as typed records in markdown. Render a projection. Ask reads the store.
+
+Record types **[inferred, from critic 04 section 4]**: `claim`, `evidence`, `decision`, `risk`, `term`, `goal`, `diagram`, `summary`, `answer`.
+Every record: `id`, `section`, `audience[]` (po, eng, vis), `depth` (summary, detail, appendix), `visibility` (shown, collapsed, hidden), `status` (draft, approved, pending), `source_hash`.
+Lens = filter plus order over records. **Lens is emphasis, not permission** (separate `visibility`/future `access` field).
+
+Format (diffable, git-friendly):
+```
+:::claim{id=c12 section=design audience=eng,po depth=summary visibility=shown}
+Reads hit the cache first, so p95 stays under 200 ms.
+:::evidence{for=c12 kind=benchmark src="docs/bench.md#L40"}
+```
+
+## What people can ask: one request shape, one response shape
+Every ask is `Request{kind, anchor(recordId + quote), text, lens, reader}`.
+Every reply is **proposed records** (`answer`, `diagram`, `evidence`, `summary`, `patch`) with `status: pending` until Blake approves. Replies cite record ids. No citation means flagged.
+
+| Kind | Example | Context it gets | Output record | Speed | MVP |
+|---|---|---|---|---|---|
+| Clarify | "what does idempotent mean here" | anchor record, neighbours, `term` records | `answer` (+ new `term`) | instant | yes |
+| Simplify / re-lens | "explain for a PO" | anchor or section, target lens | `summary` per lens | instant | yes |
+| Visualise | "show how data flows here" | section records, diagram type map | `diagram` (Mermaid, validated) | instant | yes |
+| Evidence | "why do we believe this" | claim, its `evidence` records | `answer` with citations | instant | yes |
+| Challenge | "what is missing or risky here" | section, `risk`, `decision` | proposed `risk` or open question | instant | later |
+| Audit internal | "check this against the code" | repo access, tools | `evidence` (pending) | async job | stub |
+| External research | "how do others do this" | web tools | `evidence` (pending) | async job | stub |
+| Design | "sketch the review screen" | section, brand notes | HTML or Mermaid wireframe attachment | async | stub |
+| Edit | "reword this for clarity" | record | `patch`, approve per hunk | instant | later |
+
+Stub means the popup offers it and it saves a queued review item. A handler comes later, no schema change.
+Routing: instant kinds are one model call. Async kinds are jobs (tools, longer). Both write the same record types, so the doc stays cohesive. **[inferred]**
+
+## Packages
+Parallel: none. Serial: 0, 1, 2 (gate), then 3 and 4.
+
+| # | Package | Acceptance test |
+|---|---|---|
+| 0 | **Project scaffold.** TypeScript, Node CLI `ldoc`, vitest, `CLAUDE.md`, `STATUS.md`. | `npm test` runs, `ldoc --help` works |
+| 1 | **Records format + parser.** Parse directive blocks, validate required fields and ids, error with file and line. Convert the living-doc research (`summary.html` content) into a test doc `examples/living-doc-research.md` by hand. | Tests: valid doc parses, duplicate id and missing field fail with line numbers. Example doc has 30+ records across 3 lenses |
+| 2 | **Static viewer.** `ldoc build examples/living-doc-research.md` writes one HTML file. Lens switch (PO, Engineer, Visual), per-record show/collapse, Mermaid rendered client-side, light and dark. **Gate: Blake reads it in each lens and says whether it helps.** | Render-check screenshots at 390 and 1440 for each lens. Hidden records absent from the DOM in a lens that excludes them |
+| 3 | **Highlight popup + request capture.** Selection to record id plus quote, preset buttons per kind, saved to `reviews/*.json`. | Highlight any text, pick a kind, JSON has anchor, kind, lens |
+| 4 | **Answer service (localhost).** `ldoc serve`, `POST /ask`, Anthropic API key from env, prompt caching of the doc context, streaming, Mermaid `mermaid.parse` then one retry, citations check. | Five fixtures, one per instant kind, return cited answers. Invalid Mermaid retried once then shown as an error. Cost per call logged |
+
+Not in this plan: `/doc review` skill, approval UI per hunk, async job kinds, Notion export, hosting, auth, multi-user, rich editor, Yjs. Next after package 4.
+
+## Constraints
+- Personal use, own API key only. No subscription credentials, no collecting tokens **[confirmed, research 03/04]**.
+- One writer per package. Parallel agents only read. One browser at a time. Briefs under 2,000 characters, one per package **[confirmed, workflow rules]**.
+- Slice 2 is not done until render-check screenshots exist **[confirmed]**.
+- Library choices (remark, remark-directive, Mermaid, Anthropic SDK) confirmed with ctx7 at build time, not from memory.
+
+## Decisions needed
+1. **[decision]** Package 2 stack: plain TypeScript templating to one HTML file (recommended, no framework, easy to ship as a single file) or Next.js. Reversible.
+2. **[decision]** Hidden content: treat as de-emphasised for the personal MVP (recommended), add an `access` field before anyone else uses it.
+
+## Verification
+Automated: parser unit tests, build snapshot test per lens, hidden-record DOM test, `/ask` fixtures with a stubbed model. Manual: Blake reads the example doc in each lens (gate after package 2), then runs three real questions through package 4.
+
+## Risks
+- Lenses may not help real reading. Gate after package 2 tests this before any AI work.
+- Hand-written records are tedious. Mitigation: package 1 also tests a `/doc` skill prompt that drafts records from a research file (later).
+- Generated diagrams can claim things the doc does not say. Mitigation: answers stay `pending`, citations required.
+- Anchors drift when text changes. Mitigation: anchor on record id first, quote as fallback, flag outdated.
+
+## Not inspected
+Costs (research 05 pending), Notion options, local model quality, MCP-based reader surface.
