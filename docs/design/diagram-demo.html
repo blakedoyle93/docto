@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Living Doc: diagram and chart playground</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root,[data-theme="light"]{
+  color-scheme:light;
+  --paper:oklch(0.948 0.014 158);--ink:oklch(0.23 0.035 262);--graphite:oklch(0.44 0.015 262);
+  --blue:oklch(0.46 0.17 262);--blue-tint:oklch(0.46 0.17 262 / .16);--red:oklch(0.49 0.19 24);
+  --hair:oklch(0.23 0.035 262 / .28);--shadow:0 10px 28px -8px oklch(0.23 0.035 262 / .38);
+  --k-claim:oklch(0.45 0.085 205);--k-evidence:oklch(0.45 0.1 150);--k-goal:oklch(0.45 0.09 112);
+  --k-decision:oklch(0.45 0.09 66);--k-risk:var(--red);--k-term:oklch(0.45 0.13 305);
+  --k-diagram:oklch(0.45 0.06 236);--k-summary:var(--ink);--k-answer:oklch(0.45 0.12 345);
+  --s1:oklch(0.46 0.17 262);--s2:oklch(0.55 0.1 150);--s3:oklch(0.62 0.12 66);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;
+  --paper:oklch(0.205 0.018 170);--ink:oklch(0.9 0.02 150);--graphite:oklch(0.72 0.015 170);
+  --blue:oklch(0.78 0.11 250);--blue-tint:oklch(0.78 0.11 250 / .2);--red:oklch(0.74 0.15 28);
+  --hair:oklch(0.9 0.02 150 / .3);--shadow:0 10px 28px -8px oklch(0 0 0 / .7);
+  --k-claim:oklch(0.66 0.037 205);--k-evidence:oklch(0.66 0.05 150);--k-goal:oklch(0.66 0.045 112);
+  --k-decision:oklch(0.66 0.04 66);--k-risk:var(--red);--k-term:oklch(0.66 0.045 305);
+  --k-diagram:oklch(0.66 0.025 236);--k-summary:var(--ink);--k-answer:oklch(0.66 0.05 345);
+  --s1:oklch(0.78 0.11 250);--s2:oklch(0.7 0.08 150);--s3:oklch(0.78 0.09 70);
+}}
+[data-theme="dark"]{
+  color-scheme:dark;
+  --paper:oklch(0.205 0.018 170);--ink:oklch(0.9 0.02 150);--graphite:oklch(0.72 0.015 170);
+  --blue:oklch(0.78 0.11 250);--blue-tint:oklch(0.78 0.11 250 / .2);--red:oklch(0.74 0.15 28);
+  --hair:oklch(0.9 0.02 150 / .3);--shadow:0 10px 28px -8px oklch(0 0 0 / .7);
+  --k-claim:oklch(0.66 0.037 205);--k-evidence:oklch(0.66 0.05 150);--k-goal:oklch(0.66 0.045 112);
+  --k-decision:oklch(0.66 0.04 66);--k-risk:var(--red);--k-term:oklch(0.66 0.045 305);
+  --k-diagram:oklch(0.66 0.025 236);--k-summary:var(--ink);--k-answer:oklch(0.66 0.05 345);
+  --s1:oklch(0.78 0.11 250);--s2:oklch(0.7 0.08 150);--s3:oklch(0.78 0.09 70);
+}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 17px/1.5 "STIX Two Text","Times New Roman",serif}
+h1,h2,h3,p,ul,figure{margin:0;padding:0}ul{list-style:none}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+[hidden]{display:none!important}
+.wrap{max-width:1100px;margin:0 auto;padding:0 20px 96px}
+.sans{font-family:"Archivo Narrow","Arial Narrow",sans-serif}
+header.top{padding:36px 0 20px;display:grid;gap:12px}
+header.top h1{font-size:38px;line-height:1.1;font-weight:600;letter-spacing:-.01em}
+.note{font:500 14px/1.45 "Archivo Narrow","Arial Narrow",sans-serif;color:var(--graphite);max-width:72ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border-top:4px double var(--ink);border-bottom:1px solid var(--ink);padding:10px 0}
+.tabs{display:flex;flex-wrap:wrap;border:1px solid var(--ink);border-radius:2px}
+.tabs button{min-height:44px;padding:0 14px;border:0;border-left:1px solid var(--ink);background:none;font:700 14px/1 "Archivo Narrow",sans-serif;letter-spacing:.03em;cursor:pointer}
+.tabs button:first-child{border-left:0}
+.tabs button[aria-selected="true"]{background:var(--ink);color:var(--paper)}
+.btn{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);border-radius:2px;background:none;font:700 14px/1 "Archivo Narrow",sans-serif;letter-spacing:.03em;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;color:var(--ink)}
+.btn:hover{background:var(--ink);color:var(--paper)}
+.btn[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:var(--paper)}
+.spacer{margin-left:auto}
+section.panel{padding:28px 0 0}
+section.panel>h2{font-size:30px;font-weight:400;line-height:1.15;margin-bottom:6px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;margin-top:18px}
+@media (min-width:900px){aside.side{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:32px}aside.side h3{grid-column:1/-1}}
+.stage{position:relative;overflow-x:auto;border:1px solid var(--hair);border-radius:2px;padding:10px}
+.stage svg{display:block;min-width:640px;width:100%;height:auto;overflow:visible;user-select:none;-webkit-user-select:none}
+svg text{font:500 15px "Archivo Narrow","Arial Narrow",sans-serif;fill:var(--ink)}
+svg .dim{fill:var(--graphite)}
+.tip{position:fixed;z-index:20;pointer-events:none;background:var(--ink);color:var(--paper);font:500 13px/1.35 "Archivo Narrow",sans-serif;padding:6px 9px;border-radius:2px;max-width:240px;opacity:0;transition:opacity .12s}
+.tip.on{opacity:1}
+/* flow */
+.n{cursor:pointer;outline:none}
+.n rect{fill:var(--paper);stroke:var(--ink);stroke-width:1.25;transition:stroke .15s}
+.n.pencil rect{stroke-dasharray:5 4;stroke:var(--graphite)}
+.n:hover rect{stroke:var(--blue);stroke-width:2}
+.n.sel rect{stroke:var(--blue);stroke-width:2.5;fill:var(--blue-tint)}
+.n:focus-visible rect{stroke:var(--blue);stroke-width:2.5}
+.n .tag{fill:var(--k);stroke:none}
+.n .tagt{fill:var(--paper);font-weight:700;font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.e path{fill:none;stroke:var(--ink);stroke-width:1.25}.e polygon{fill:var(--ink)}
+.e.dash path{stroke-dasharray:5 4}
+.e text{fill:var(--graphite);font-size:12px}
+.fade .n:not(.on),.fade .e:not(.on){opacity:.25}
+.fade .e.on path{stroke:var(--blue);stroke-width:2}.fade .e.on polygon{fill:var(--blue)}
+.n,.e{transition:opacity .2s}
+/* charts */
+.axis line{stroke:var(--hair)}.axis text{fill:var(--graphite);font-size:12px}
+.seg{cursor:pointer;transition:opacity .15s}
+.seg:hover{opacity:.8}
+.seg.sel{stroke:var(--ink);stroke-width:2}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 10px}
+.legend button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 10px;border:0;background:none;font:700 14px "Archivo Narrow",sans-serif;cursor:pointer}
+.legend i{width:14px;height:14px;display:inline-block;border-radius:2px}
+.legend button[aria-pressed="false"]{opacity:.4;text-decoration:line-through}
+.pt{cursor:pointer}
+/* sequence */
+.life{stroke:var(--graphite);stroke-dasharray:3 4}
+.msg{cursor:pointer;opacity:0;transition:opacity .25s}
+.msg.shown{opacity:1}
+.msg line{stroke:var(--ink);stroke-width:1.4}.msg polygon{fill:var(--ink)}
+.msg:hover line,.msg.sel line{stroke:var(--blue);stroke-width:2.4}.msg.sel polygon,.msg:hover polygon{fill:var(--blue)}
+.msg .hit{stroke:transparent;stroke-width:22}
+/* side panel */
+aside.side{border-top:1px solid var(--ink);padding-top:12px;align-self:start;display:grid;gap:12px}
+aside.side h3{font:700 14px/1 "Archivo Narrow",sans-serif;text-transform:uppercase;letter-spacing:.08em;color:var(--graphite)}
+.chip{display:inline-block;min-width:84px;padding:5px 8px 4px;border-radius:2px;background:var(--k);color:var(--paper);font:700 12px/1.2 "Archivo Narrow",sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.d-title{font-size:22px;line-height:1.25;font-weight:600}
+.d-body{font-size:16px;line-height:1.45}
+.row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.lnk{font:700 14px/1 "Archivo Narrow",sans-serif;color:var(--blue);text-underline-offset:.25em;min-height:44px;display:inline-flex;align-items:center;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
+.lnk:hover{color:var(--ink)}
+.empty{color:var(--graphite);font:500 14px/1.45 "Archivo Narrow",sans-serif}
+pre.src{margin:12px 0 0;padding:12px;border:1px dashed var(--graphite);font:500 13px/1.5 ui-monospace,Menlo,monospace;overflow-x:auto;white-space:pre}
+/* margin query */
+.query{border-top:1px dashed var(--graphite);padding-top:10px;font-size:15px;line-height:1.45}
+.query header{display:flex;align-items:center;gap:8px;font:700 14px/1 "Archivo Narrow",sans-serif;margin-bottom:8px}
+.query .st{margin-left:auto;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
+.query .quote{font-style:italic;color:var(--graphite);margin-bottom:6px}
+.query[data-state="approved"]{border-top:1px solid var(--ink)}
+.query[data-state="reading"]{animation:pulse 1.1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+.key{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:20px;padding:0 6px;border:1.5px solid var(--blue);border-radius:999px;color:var(--blue);font:700 12px/1 "Archivo Narrow",sans-serif}
+.cap{margin-top:56px;border-top:4px double var(--ink);padding-top:14px}
+.cap h2{font:700 22px/1.2 "Archivo Narrow",sans-serif;text-transform:uppercase;letter-spacing:.04em;margin-bottom:12px}
+table{border-collapse:collapse;width:100%;font:500 14px/1.4 "Archivo Narrow",sans-serif}
+th,td{text-align:left;vertical-align:top;padding:8px 10px 8px 0;border-top:1px solid var(--hair)}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--graphite);border-top:0}
+td.s{font-weight:700;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <h1>Diagram and chart playground</h1>
+  <p class="note">Everything here is drawn by one small in-page SVG engine, no Mermaid. It shows what the Living Doc diagram engine (research 08) could do once built. Click, hover, drag and step through each tab. Numbers are illustrative, not measured.</p>
+</header>
+
+<div class="bar" role="toolbar">
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <span class="spacer"></span>
+  <button class="btn" id="askToggle" aria-pressed="false" title="When on, clicking any diagram part drafts a margin query">Ask mode</button>
+  <button class="btn" id="srcToggle" aria-pressed="false">Show source</button>
+  <button class="btn" id="themeToggle">Theme</button>
+</div>
+
+<div id="panels"></div>
+
+<section class="cap">
+  <h2>What this proves, and what it would cost</h2>
+  <table>
+    <tr><th>Capability</th><th>Shown here</th><th>Needs</th></tr>
+    <tr><td>Click a node or bar, open a record panel</td><td class="s">Yes</td><td>Record ids on every mark</td></tr>
+    <tr><td>Click-through to an external URL</td><td class="s">Yes</td><td>A <code>link</code> attribute in the source text</td></tr>
+    <tr><td>Hover tooltips, legend toggles, crosshair</td><td class="s">Yes</td><td>Part of the chart engine</td></tr>
+    <tr><td>Highlight neighbours, dim the rest</td><td class="s">Yes</td><td>Edge list per diagram</td></tr>
+    <tr><td>Drag nodes to rearrange</td><td class="s">Yes (graph tab)</td><td>Persist positions only if wanted</td></tr>
+    <tr><td>Step through a sequence</td><td class="s">Yes</td><td>Sequence layout is simple, no dagre</td></tr>
+    <tr><td>Ask about a diagram part</td><td class="s">Mocked</td><td>Package 3 popup plus package 4 <code>/ask</code></td></tr>
+    <tr><td>Pencil (proposed) vs ink (approved) marks</td><td class="s">Yes</td><td>Record status already exists</td></tr>
+    <tr><td>Automatic layout from text</td><td class="s">No (hand-placed here)</td><td>dagre, about 16 KB gzip</td></tr>
+    <tr><td>Live data charts, filters, drill-down</td><td class="s">Partly</td><td>csv body per <code>chart</code> record; no live queries in the MVP</td></tr>
+    <tr><td>Class, ER, state diagrams</td><td class="s">No</td><td>Lazy-loaded Mermaid wrap</td></tr>
+  </table>
+</section>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script>
+(function(){
+var NS="http://www.w3.org/2000/svg";
+function el(tag,attrs,kids){var e=document.createElementNS(NS,tag);for(var k in attrs||{})e.setAttribute(k,attrs[k]);(kids||[]).forEach(function(c){e.appendChild(typeof c==="string"?document.createTextNode(c):c)});return e}
+function h(tag,attrs,kids){var e=document.createElement(tag);for(var k in attrs||{}){if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k])}(kids||[]).forEach(function(c){e.appendChild(c)});return e}
+var $=function(s,r){return (r||document).querySelector(s)};
+var tip=$("#tip");
+function showTip(ev,txt){tip.textContent=txt;tip.classList.add("on");var x=ev.clientX+14,y=ev.clientY+14;if(x>innerWidth-250)x=ev.clientX-250;tip.style.left=x+"px";tip.style.top=y+"px"}
+function hideTip(){tip.classList.remove("on")}
+function typeVar(t){return "var(--k-"+t+")"}
+
+var askMode=false,showSrc=false,panels={};
+
+/* ---------- shared detail panel ---------- */
+function makeSide(){
+  var side=h("aside",{"class":"side"});
+  var body=h("div",{"class":"detail"});
+  var qs=h("div",{"class":"queries"});
+  side.appendChild(h("h3",{text:"Detail"}));side.appendChild(body);side.appendChild(qs);
+  var qn=0;
+  function empty(msg){body.innerHTML="";body.appendChild(h("p",{"class":"empty",text:msg}))}
+  function show(d){
+    body.innerHTML="";
+    var chip=h("span",{"class":"chip",style:"--k:"+typeVar(d.type||"claim"),text:d.type||"claim"});
+    body.appendChild(h("div",{"class":"row"},[chip,h("span",{"class":"note",text:d.id||""})]));
+    body.appendChild(h("div",{"class":"d-title",text:d.title}));
+    body.appendChild(h("p",{"class":"d-body",text:d.text}));
+    var row=h("div",{"class":"row"});
+    if(d.link)row.appendChild(h("a",{"class":"lnk",href:d.link,target:"_blank",rel:"noopener",text:(d.linkLabel||"Open source")+" ↗"}));
+    var ask=h("button",{"class":"lnk",text:"Ask about this"});
+    ask.onclick=function(){query(d)};
+    row.appendChild(ask);body.appendChild(row);
+  }
+  function query(d){
+    qn++;var n=qn;
+    var q=h("div",{"class":"query","data-state":"reading"});
+    q.appendChild(h("header",{},[h("span",{"class":"key",text:"Q"+n}),h("span",{text:"You asked"}),h("span",{"class":"st",text:"reading"})]));
+    q.appendChild(h("p",{"class":"quote",text:"“"+d.title+"”, simpler please"}));
+    var ans=h("p",{text:""});q.appendChild(ans);
+    var acts=h("div",{"class":"row"});q.appendChild(acts);
+    qs.insertBefore(q,qs.firstChild);
+    setTimeout(function(){
+      q.dataset.state="pending";$(".st",q).textContent="pencil";
+      ans.textContent=d.simple||("In short: "+d.text);
+      var ok=h("button",{"class":"lnk",text:"Approve"});
+      ok.onclick=function(){q.dataset.state="approved";$(".st",q).textContent="ink";acts.remove()};
+      var no=h("button",{"class":"lnk",text:"Discard"});no.onclick=function(){q.remove()};
+      acts.appendChild(ok);acts.appendChild(no);
+    },900);
+  }
+  empty("Click a part of the diagram.");
+  return {side:side,show:show,empty:empty,query:query};
+}
+function pick(side,d){side.show(d);if(askMode)side.query(d)}
+
+/* ---------- 1. FLOW ---------- */
+var FLOW={
+ nodes:[
+  {id:"reader",x:20,y:40,t:"Reader",s:"highlights text",type:"goal",rec:"g-reader",title:"Reader highlights text",text:"A reader selects a passage in any lens. The popup offers: simpler, show a diagram, show the evidence, or free text.",simple:"You select text, then pick what you need.",link:"https://developer.mozilla.org/en-US/docs/Web/API/Selection",linkLabel:"Selection API"},
+  {id:"serve",x:250,y:40,t:"ldoc serve",s:"127.0.0.1 only",type:"decision",rec:"d-serve",title:"Local server, one writer",text:"A minimal local server captures asks to reviews/*.json. It rejects non-local Host headers. Package 4 adds POST /ask.",simple:"A tiny server on your laptop that saves what you asked.",link:"https://nodejs.org/api/http.html",linkLabel:"Node http"},
+  {id:"ctx",x:480,y:40,t:"Context builder",s:"permitted records only",type:"claim",rec:"c-ctx",title:"Only permitted records go to the model",text:"The builder includes the records the reader's lens may see, then the selected quote. Hidden records never leave the file.",simple:"The model only sees what that reader is allowed to see."},
+  {id:"api",x:710,y:40,t:"Claude API",s:"prompt cache on",type:"evidence",rec:"e-cache",title:"Prompt caching keeps asks cheap",text:"The doc is the cached prefix. Each ask only pays for the new quote and the answer.",simple:"The doc is stored once, so repeat questions cost cents.",link:"https://platform.claude.com/docs/en/build-with-claude/prompt-caching",linkLabel:"Caching docs"},
+  {id:"val",x:710,y:210,t:"Validator",s:"records + syntax",type:"risk",rec:"r-bad",title:"Bad output must never reach the doc",text:"Answers are parsed as records. Diagram text is validated before render. Failures are shown as an error, not hidden.",simple:"Checks the answer is well formed before showing it."},
+  {id:"pend",x:480,y:210,t:"Pending record",s:"pencil, not yet ink",type:"answer",rec:"a-pend",title:"Answers start as pencil",text:"Every answer is a record with status pending. It renders as a margin query in pencil until approved.",simple:"Answers are drafts until you approve them."},
+  {id:"appr",x:250,y:210,t:"Approve",s:"reader or owner",type:"decision",rec:"d-appr",title:"One click makes it ink",text:"Approval flips status to approved. The record keeps its citations to the records it came from.",simple:"You click approve and it becomes part of the doc."},
+  {id:"doc",x:20,y:210,t:"Living doc",s:"records file",type:"summary",rec:"s-doc",title:"The doc grows from questions",text:"Approved answers join the doc and show in the lenses they apply to. Not-covered asks become queued research jobs.",simple:"The doc gets better every time someone asks."}
+ ],
+ edges:[["reader","serve","ask"],["serve","ctx","build"],["ctx","api","send"],["api","val","reply"],["val","pend","ok"],["pend","appr","review"],["appr","doc","merge"]]
+};
+function buildFlow(){
+  var W=900,Hh=300,nw=170,nh=70;
+  var svg=el("svg",{viewBox:"0 0 "+W+" "+Hh,role:"img","aria-label":"Ask path from a highlight to an approved record"});
+  svg.appendChild(el("defs",{},[el("marker",{id:"ar",viewBox:"0 0 10 10",refX:"9",refY:"5",markerWidth:"7",markerHeight:"7",orient:"auto-start-reverse"},[el("path",{d:"M0 0L10 5L0 10z",fill:"currentColor"})])]));
+  var byId={};FLOW.nodes.forEach(function(n){byId[n.id]=n});
+  var eg=el("g",{}),ng=el("g",{});svg.appendChild(eg);svg.appendChild(ng);
+  var edgeEls=[];
+  FLOW.edges.forEach(function(e){
+    var a=byId[e[0]],b=byId[e[1]],g=el("g",{"class":"e"+(e[3]?" dash":"")}),pts,lx,ly;
+    if(a.y===b.y){var dir=b.x>a.x?1:-1;var x1=dir>0?a.x+nw:a.x,x2=dir>0?b.x:b.x+nw;pts=[[x1,a.y+nh/2],[x2,a.y+nh/2]];lx=(x1+x2)/2;ly=a.y+nh/2-8}
+    else{pts=[[a.x+nw/2,a.y+nh],[b.x+nw/2,b.y]];lx=a.x+nw/2+10;ly=(a.y+nh+b.y)/2+4}
+    var d="M"+pts.map(function(p){return p.join(" ")}).join(" L");
+    var path=el("path",{d:d,"marker-end":"url(#ar)",style:"color:var(--ink)"});
+    g.appendChild(path);
+    g.appendChild(el("text",{x:lx,y:ly,"text-anchor":a.y===b.y?"middle":"start"},[e[2]]));
+    eg.appendChild(g);edgeEls.push({g:g,a:e[0],b:e[1]});
+  });
+  var nodeEls={};
+  FLOW.nodes.forEach(function(n){
+    var g=el("g",{"class":"n",tabindex:"0",role:"button","aria-label":n.t+": "+n.title,transform:"translate("+n.x+" "+n.y+")",style:"--k:"+typeVar(n.type)});
+    g.appendChild(el("rect",{width:nw,height:nh,rx:2}));
+    g.appendChild(el("rect",{"class":"tag",x:0,y:0,width:6,height:nh}));
+    g.appendChild(el("text",{x:18,y:30,style:"font-weight:700;font-size:16px"},[n.t]));
+    g.appendChild(el("text",{x:18,y:52,"class":"dim"},[n.s]));
+    ng.appendChild(g);nodeEls[n.id]=g;
+    g.addEventListener("mousemove",function(ev){showTip(ev,n.rec+" · click for the record")});
+    g.addEventListener("mouseleave",hideTip);
+    var act=function(){select(n.id)};
+    g.addEventListener("click",act);
+    g.addEventListener("keydown",function(ev){if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();act()}});
+  });
+  var S;
+  function select(id){
+    var on={};on[id]=1;
+    edgeEls.forEach(function(e){var hit=e.a===id||e.b===id;e.g.classList.toggle("on",hit);if(hit){on[e.a]=1;on[e.b]=1}});
+    for(var k in nodeEls){nodeEls[k].classList.toggle("on",!!on[k]);nodeEls[k].classList.toggle("sel",k===id)}
+    svg.classList.add("fade");
+    pick(S,{id:byId[id].rec,type:byId[id].type,title:byId[id].title,text:byId[id].text,simple:byId[id].simple,link:byId[id].link,linkLabel:byId[id].linkLabel});
+  }
+  svg.addEventListener("click",function(ev){if(ev.target===svg){svg.classList.remove("fade");for(var k in nodeEls)nodeEls[k].classList.remove("sel");S.empty("Click a part of the diagram.")}});
+  S=makeSide();
+  var src="flow LR\n  reader[Reader highlights] -->|ask| serve[ldoc serve]\n  serve -->|build| ctx[Context builder]\n  ctx -->|send| api[Claude API]\n  api -->|reply| val[Validator]\n  val -->|ok| pend[Pending record]\n  pend -->|review| appr[Approve] -->|merge| doc[(Living doc)]\n  click api \"https://platform.claude.com/docs/en/build-with-claude/prompt-caching\"\n  class pend pencil";
+  return mkPanel("Flow diagram","Click a node: its record opens below, neighbours stay lit, the rest dim. Nodes can carry an external link. Dashed borders mean proposed, not yet approved.",svg,S,src,"Eight nodes, hand-placed here; the real engine would lay them out with dagre.");
+}
+
+/* ---------- 2. BAR CHART ---------- */
+function buildBars(){
+  var series=[{k:"cached",l:"Cached input",c:"var(--s1)"},{k:"fresh",l:"Fresh input",c:"var(--s2)"},{k:"out",l:"Output",c:"var(--s3)"}];
+  var data=[{n:"Light",sub:"20 asks a day",cached:.18,fresh:.12,out:.35},{n:"Normal",sub:"100 asks a day",cached:.9,fresh:.6,out:1.8},{n:"Heavy",sub:"400 asks a day",cached:3.6,fresh:2.4,out:7.2}];
+  var on={cached:1,fresh:1,out:1},selKey=null;
+  var W=900,H=360,L=60,B=290,T=20,bw=120,max=14;
+  var svg=el("svg",{viewBox:"0 0 "+W+" "+H,role:"img","aria-label":"Illustrative monthly cost per usage level, stacked by cost type"});
+  var S=makeSide();
+  var legend=h("div",{"class":"legend"});
+  var wrap=h("div");
+  series.forEach(function(s){var b=h("button",{"aria-pressed":"true"},[h("i",{style:"background:"+s.c}),document.createTextNode(s.l)]);b.onclick=function(){on[s.k]=!on[s.k];b.setAttribute("aria-pressed",on[s.k]?"true":"false");draw()};legend.appendChild(b)});
+  function y(v){return B-(v/max)*(B-T)}
+  function draw(){
+    svg.innerHTML="";
+    var ax=el("g",{"class":"axis"});
+    [0,5,10].forEach(function(v){ax.appendChild(el("line",{x1:L,x2:W-20,y1:y(v),y2:y(v)}));ax.appendChild(el("text",{x:L-8,y:y(v)+4,"text-anchor":"end"},["$"+v]))});
+    svg.appendChild(ax);
+    data.forEach(function(d,i){
+      var cx=L+90+i*270,x=cx-bw/2,acc=0,total=0;
+      series.forEach(function(s){
+        if(!on[s.k])return;var v=d[s.k];var y0=y(acc+v),y1=y(acc);acc+=v;total+=v;
+        var r=el("rect",{"class":"seg"+(selKey===d.n+s.k?" sel":""),x:x,y:y0,width:bw,height:Math.max(1,y1-y0),fill:s.c,tabindex:"0",role:"button","aria-label":d.n+" "+s.l+" $"+v.toFixed(2)});
+        r.addEventListener("mousemove",function(ev){showTip(ev,s.l+": $"+v.toFixed(2)+" a month")});
+        r.addEventListener("mouseleave",hideTip);
+        var act=function(){selKey=d.n+s.k;draw();
+          pick(S,{id:"ev-cost-"+d.n.toLowerCase()+"-"+s.k,type:"evidence",title:d.n+" · "+s.l+" $"+v.toFixed(2),text:"At "+d.sub+", "+s.l.toLowerCase()+" costs about $"+v.toFixed(2)+" a month (illustrative). Total for the stack shown: $"+total.toFixed(2)+" so far.",simple:"Roughly "+Math.round(v/ (d.cached+d.fresh+d.out)*100)+"% of this level's cost is "+s.l.toLowerCase()+".",link:"https://www.anthropic.com/pricing",linkLabel:"Pricing page"})};
+        r.addEventListener("click",act);r.addEventListener("keydown",function(ev){if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();act()}});
+        svg.appendChild(r);
+      });
+      svg.appendChild(el("text",{x:cx,y:B+22,"text-anchor":"middle",style:"font-weight:700;font-size:15px"},[d.n]));
+      svg.appendChild(el("text",{x:cx,y:B+40,"text-anchor":"middle","class":"dim"},[d.sub]));
+      svg.appendChild(el("text",{x:cx,y:y(acc)-8,"text-anchor":"middle",style:"font-weight:700"},["$"+acc.toFixed(2)]));
+    });
+  }
+  draw();
+  wrap.appendChild(legend);wrap.appendChild(svg);
+  var src="chart bar stacked\n  title Monthly cost by usage (illustrative)\n  x: Light, Normal, Heavy\n  series cached: 0.18, 0.90, 3.60\n  series fresh:  0.12, 0.60, 2.40\n  series out:    0.35, 1.80, 7.20\n  link * https://www.anthropic.com/pricing";
+  return mkPanel("Bar chart","Click any segment for its record and a link to the source. Legend buttons hide a series. Bars would come from a csv body in a chart record.",wrap,S,src,"Stacked bars, legend filtering, click-through to an external page.",true);
+}
+
+/* ---------- 3. LINE CHART ---------- */
+function buildLine(){
+  var wk=["W1","W2","W3","W4","W5","W6","W7","W8"],asks=[12,18,15,27,34,31,46,52],appr=[9,13,12,20,27,26,38,44];
+  var W=900,H=340,L=56,R=30,T=20,B=280,max=60,pins={};
+  var svg=el("svg",{viewBox:"0 0 "+W+" "+H,role:"img","aria-label":"Illustrative weekly asks and approvals"});
+  var S=makeSide();
+  function x(i){return L+i*((W-L-R)/7)}function y(v){return B-(v/max)*(B-T)}
+  var ax=el("g",{"class":"axis"});[0,20,40,60].forEach(function(v){ax.appendChild(el("line",{x1:L,x2:W-R,y1:y(v),y2:y(v)}));ax.appendChild(el("text",{x:L-8,y:y(v)+4,"text-anchor":"end"},[String(v)]))});
+  wk.forEach(function(w,i){ax.appendChild(el("text",{x:x(i),y:B+22,"text-anchor":"middle"},[w]))});
+  svg.appendChild(ax);
+  function path(a){return "M"+a.map(function(v,i){return x(i)+" "+y(v)}).join(" L")}
+  svg.appendChild(el("path",{d:path(asks),fill:"none",stroke:"var(--s1)","stroke-width":2.5}));
+  svg.appendChild(el("path",{d:path(appr),fill:"none",stroke:"var(--s2)","stroke-width":2.5,"stroke-dasharray":"6 4"}));
+  var cross=el("line",{y1:T,y2:B,stroke:"var(--graphite)","stroke-dasharray":"3 4",opacity:0});svg.appendChild(cross);
+  var dots=el("g");svg.appendChild(dots);
+  wk.forEach(function(w,i){
+    [["asks",asks,"var(--s1)"],["approved",appr,"var(--s2)"]].forEach(function(s){
+      var c=el("circle",{cx:x(i),cy:y(s[1][i]),r:5,fill:"var(--paper)",stroke:s[2],"stroke-width":2});dots.appendChild(c);
+    });
+  });
+  var hit=el("rect",{x:L,y:T,width:W-L-R,height:B-T,fill:"transparent",style:"cursor:pointer"});svg.appendChild(hit);
+  function idx(ev){var r=svg.getBoundingClientRect(),px=(ev.clientX-r.left)/r.width*W;return Math.max(0,Math.min(7,Math.round((px-L)/((W-L-R)/7))))}
+  hit.addEventListener("mousemove",function(ev){var i=idx(ev);cross.setAttribute("x1",x(i));cross.setAttribute("x2",x(i));cross.setAttribute("opacity",1);showTip(ev,wk[i]+": "+asks[i]+" asks, "+appr[i]+" approved")});
+  hit.addEventListener("mouseleave",function(){cross.setAttribute("opacity",0);hideTip()});
+  var pinG=el("g");svg.appendChild(pinG);
+  hit.addEventListener("click",function(ev){
+    var i=idx(ev);pins[i]=!pins[i];pinG.innerHTML="";
+    Object.keys(pins).forEach(function(k){if(!pins[k])return;k=+k;pinG.appendChild(el("line",{x1:x(k),x2:x(k),y1:T,y2:B,stroke:"var(--blue)","stroke-width":1.5}));pinG.appendChild(el("text",{x:x(k)+6,y:T+12,fill:"var(--blue)",style:"fill:var(--blue);font-weight:700"},["⚑ "+wk[k]]))});
+    pick(S,{id:"ev-asks-"+wk[i].toLowerCase(),type:"evidence",title:wk[i]+": "+asks[i]+" asks, "+appr[i]+" approved",text:"Approval rate "+Math.round(appr[i]/asks[i]*100)+"%. Click the same week again to unpin it. Pinned weeks could be cited from a claim record.",simple:"Most questions that week ended up as approved additions.",link:"https://developer.mozilla.org/en-US/docs/Web/SVG",linkLabel:"About SVG"});
+  });
+  var leg=h("div",{"class":"legend"},[h("span",{"class":"note",text:"Solid: asks. Dashed: approved. Hover for values, click to pin a week."})]);
+  var wrap=h("div");wrap.appendChild(leg);wrap.appendChild(svg);
+  var src="chart line\n  title Asks and approvals per week (illustrative)\n  x: W1..W8\n  series asks:     12, 18, 15, 27, 34, 31, 46, 52\n  series approved:  9, 13, 12, 20, 27, 26, 38, 44";
+  return mkPanel("Line chart with crosshair","Hover to read values at any week; click to pin a week as an annotation and open it as evidence.",wrap,S,src,"Crosshair, tooltips, pinned annotations.",true);
+}
+
+/* ---------- 4. SEQUENCE ---------- */
+function buildSeq(){
+  var actors=[{n:"Reader",x:110},{n:"Viewer",x:330},{n:"ldoc serve",x:560},{n:"Claude API",x:790}];
+  var msgs=[
+   {f:0,t:1,l:"select text",d:"The Selection API reports the range. The viewer anchors it to a record id and character offsets.",ty:"goal"},
+   {f:1,t:1,l:"show popup",d:"A popup appears next to the selection with four presets and a free text box.",ty:"claim"},
+   {f:1,t:2,l:"POST /ask",d:"Body: quote, record id, lens, preset. The server checks the Host header is local.",ty:"decision"},
+   {f:2,t:3,l:"messages.create",d:"System prefix is the permitted doc (cached). User turn is the quote and preset.",ty:"evidence",link:"https://platform.claude.com/docs/en/api/messages",ll:"Messages API"},
+   {f:3,t:2,l:"records + citations",d:"The model replies with candidate records, each citing record ids it used.",ty:"answer"},
+   {f:2,t:1,l:"pending record",d:"The server validates and returns the record as status pending.",ty:"risk"},
+   {f:1,t:0,l:"margin query (pencil)",d:"The answer renders in the margin, keyed to the highlighted text, until approved.",ty:"summary"}
+  ];
+  var W=900,top=90,gap=62,H=top+msgs.length*gap+30,shown=0,selI=-1;
+  var svg=el("svg",{viewBox:"0 0 "+W+" "+H,role:"img","aria-label":"Sequence of an ask from highlight to margin query"});
+  svg.appendChild(el("defs",{},[el("marker",{id:"ar2",viewBox:"0 0 10 10",refX:"9",refY:"5",markerWidth:"7",markerHeight:"7",orient:"auto"},[el("path",{d:"M0 0L10 5L0 10z",fill:"currentColor"})])]));
+  actors.forEach(function(a){
+    svg.appendChild(el("line",{"class":"life",x1:a.x,x2:a.x,y1:50,y2:H-10}));
+    svg.appendChild(el("rect",{x:a.x-70,y:12,width:140,height:38,fill:"var(--ink)",rx:2}));
+    svg.appendChild(el("text",{x:a.x,y:36,"text-anchor":"middle",style:"fill:var(--paper);font-weight:700"},[a.n]));
+  });
+  var S=makeSide(),els=[];
+  msgs.forEach(function(m,i){
+    var y=top+i*gap,x1=actors[m.f].x,x2=actors[m.t].x,self=m.f===m.t;
+    var g=el("g",{"class":"msg",tabindex:"0",role:"button","aria-label":"Step "+(i+1)+": "+m.l});
+    if(self){
+      g.appendChild(el("path",{d:"M"+x1+" "+y+" h46 v22 h-46",fill:"none",stroke:"currentColor","stroke-width":1.4,"marker-end":"url(#ar2)",style:"color:var(--ink)"}));
+      g.appendChild(el("path",{d:"M"+x1+" "+y+" h46 v22 h-46",fill:"none",stroke:"transparent","stroke-width":22}));
+      g.appendChild(el("text",{x:x1+56,y:y+16},[(i+1)+". "+m.l]));
+    }else{
+      g.appendChild(el("line",{x1:x1,x2:x2,y1:y,y2:y,"marker-end":"url(#ar2)",style:"color:var(--ink)"}));
+      g.appendChild(el("line",{"class":"hit",x1:x1,x2:x2,y1:y,y2:y}));
+      g.appendChild(el("text",{x:(x1+x2)/2,y:y-8,"text-anchor":"middle"},[(i+1)+". "+m.l]));
+    }
+    var act=function(){if(i>=shown)return;selI=i;els.forEach(function(e,j){e.classList.toggle("sel",j===i)});
+      pick(S,{id:"step-"+(i+1),type:m.ty,title:m.l,text:m.d,simple:m.d,link:m.link,linkLabel:m.ll})};
+    g.addEventListener("click",act);g.addEventListener("keydown",function(ev){if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();act()}});
+    svg.appendChild(g);els.push(g);
+  });
+  function render(){els.forEach(function(e,i){e.classList.toggle("shown",i<shown)})}
+  var ctl=h("div",{"class":"row",style:"margin-bottom:10px"});
+  var prev=h("button",{"class":"btn",text:"◀ Back"}),next=h("button",{"class":"btn",text:"Next ▶"}),all=h("button",{"class":"btn",text:"Show all"}),rs=h("button",{"class":"btn",text:"Reset"});
+  prev.onclick=function(){shown=Math.max(0,shown-1);render()};
+  next.onclick=function(){shown=Math.min(msgs.length,shown+1);render();if(shown)els[shown-1].dispatchEvent(new Event("click"))};
+  all.onclick=function(){shown=msgs.length;render()};
+  rs.onclick=function(){shown=0;selI=-1;render();S.empty("Step through, then click a message.")};
+  [prev,next,all,rs].forEach(function(b){ctl.appendChild(b)});
+  shown=0;render();
+  var wrap=h("div");wrap.appendChild(ctl);wrap.appendChild(svg);
+  S.empty("Press Next to step through.");
+  var src="sequence\n  Reader->>Viewer: select text\n  Viewer->>Viewer: show popup\n  Viewer->>Server: POST /ask\n  Server->>Claude: messages.create\n  Claude-->>Server: records + citations\n  Server-->>Viewer: pending record\n  Viewer-->>Reader: margin query (pencil)";
+  return mkPanel("Sequence diagram, stepped","Walk the ask one message at a time, then click any revealed message for what it carries. Useful for engineer lens reviews and onboarding.",wrap,S,src,"Step controls, per-message detail.");
+}
+
+/* ---------- 5. RECORD GRAPH (draggable) ---------- */
+function buildGraph(){
+  var N=[
+   {id:"s-doc",ty:"summary",t:"Doc summary",x:450,y:60,text:"The one paragraph a PO reads first."},
+   {id:"g-lens",ty:"goal",t:"Three lenses",x:180,y:150,text:"PO, Engineer and Visual views of one record set."},
+   {id:"c-store",ty:"claim",t:"Store once",x:450,y:170,text:"A feature's research lives in one typed markdown file."},
+   {id:"g-ask",ty:"goal",t:"Ask from text",x:730,y:150,text:"Readers highlight text and request what they need."},
+   {id:"e-cost",ty:"evidence",t:"Cents a month",x:730,y:290,text:"Prompt caching keeps personal use cheap.",link:"https://platform.claude.com/docs/en/build-with-claude/prompt-caching",ll:"Caching docs"},
+   {id:"d-viewer",ty:"decision",t:"Own viewer",x:180,y:290,text:"Keep our viewer, publish to Notion, bridge comments back.",link:"https://developers.notion.com/",ll:"Notion API"},
+   {id:"r-slop",ty:"risk",t:"AI slop look",x:450,y:310,text:"Generic styling makes the tool forgettable. A2 is the answer."},
+   {id:"t-record",ty:"term",t:"record",x:330,y:230,text:"A typed unit: claim, evidence, decision, risk, term, goal, diagram, summary or answer."}
+  ];
+  var E=[["s-doc","c-store","summarises"],["g-lens","c-store","reads"],["g-ask","c-store","extends"],["e-cost","g-ask","supports"],["d-viewer","g-lens","delivers"],["r-slop","d-viewer","threatens"],["t-record","c-store","defines"]];
+  var W=900,H=380,byId={};N.forEach(function(n){byId[n.id]=n});
+  var svg=el("svg",{viewBox:"0 0 "+W+" "+H,role:"img","aria-label":"Graph of records and how they relate; nodes can be dragged"});
+  var S=makeSide(),eg=el("g"),ng=el("g");svg.appendChild(eg);svg.appendChild(ng);
+  var lines=[];
+  E.forEach(function(e){var g=el("g",{"class":"e"});var ln=el("line",{x1:0,y1:0,x2:0,y2:0,stroke:"var(--ink)","stroke-width":1.25});var lb=el("text",{"text-anchor":"middle"},[e[2]]);g.appendChild(ln);g.appendChild(lb);eg.appendChild(g);lines.push({g:g,ln:ln,lb:lb,a:e[0],b:e[1]})});
+  var els={};
+  N.forEach(function(n){
+    var g=el("g",{"class":"n",tabindex:"0",role:"button","aria-label":n.t,style:"--k:"+typeVar(n.ty)+";cursor:grab"});
+    g.appendChild(el("rect",{x:-62,y:-20,width:124,height:40,rx:2}));g.appendChild(el("rect",{"class":"tag",x:-62,y:-20,width:5,height:40}));
+    g.appendChild(el("text",{x:4,y:5,"text-anchor":"middle",style:"font-weight:700"},[n.t]));
+    ng.appendChild(g);els[n.id]=g;
+    var drag=null,moved=false;
+    g.addEventListener("pointerdown",function(ev){drag={ox:ev.clientX,oy:ev.clientY,nx:n.x,ny:n.y};moved=false;g.setPointerCapture(ev.pointerId);g.style.cursor="grabbing"});
+    g.addEventListener("pointermove",function(ev){if(!drag)return;var r=svg.getBoundingClientRect(),k=W/r.width;var dx=(ev.clientX-drag.ox)*k,dy=(ev.clientY-drag.oy)*k;if(Math.abs(dx)+Math.abs(dy)>3)moved=true;n.x=Math.max(70,Math.min(W-70,drag.nx+dx));n.y=Math.max(28,Math.min(H-28,drag.ny+dy));layout()});
+    g.addEventListener("pointerup",function(){drag=null;g.style.cursor="grab";if(!moved)select(n.id)});
+    g.addEventListener("mousemove",function(ev){showTip(ev,n.id+" · drag me or click")});g.addEventListener("mouseleave",hideTip);
+    g.addEventListener("keydown",function(ev){if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();select(n.id)}});
+  });
+  function layout(){
+    N.forEach(function(n){els[n.id].setAttribute("transform","translate("+n.x+" "+n.y+")")});
+    lines.forEach(function(l){var a=byId[l.a],b=byId[l.b];l.ln.setAttribute("x1",a.x);l.ln.setAttribute("y1",a.y);l.ln.setAttribute("x2",b.x);l.ln.setAttribute("y2",b.y);l.lb.setAttribute("x",(a.x+b.x)/2);l.lb.setAttribute("y",(a.y+b.y)/2-6)});
+  }
+  function select(id){
+    var on={};on[id]=1;
+    lines.forEach(function(l){var hit=l.a===id||l.b===id;l.g.classList.toggle("on",hit);if(hit){on[l.a]=1;on[l.b]=1}});
+    for(var k in els){els[k].classList.toggle("on",!!on[k]);els[k].classList.toggle("sel",k===id)}
+    svg.classList.add("fade");var n=byId[id];
+    pick(S,{id:n.id,type:n.ty,title:n.t,text:n.text,simple:n.text,link:n.link,linkLabel:n.ll});
+  }
+  svg.addEventListener("click",function(ev){if(ev.target===svg){svg.classList.remove("fade");for(var k in els)els[k].classList.remove("sel");S.empty("Click or drag a record.")}});
+  layout();S.empty("Click or drag a record.");
+  var src="graph\n  s-doc -> c-store : summarises\n  g-lens -> c-store : reads\n  g-ask -> c-store : extends\n  e-cost -> g-ask : supports\n  d-viewer -> g-lens : delivers\n  r-slop -> d-viewer : threatens\n  t-record -> c-store : defines\n  (built from record ids and for/cites fields, no hand-written layout)";
+  return mkPanel("Record graph, draggable","The doc as a graph of its own records, coloured by type tab. Drag to rearrange, click to light up neighbours. This view needs no extra authoring: edges come from the records' for and cites fields.",svg,S,src,"Drag, neighbour highlight, type colours.");
+}
+
+/* ---------- panel scaffolding ---------- */
+function mkPanel(title,note,stage,S,src,caption,noStageWrap){
+  var sec=h("section",{"class":"panel"});
+  sec.appendChild(h("h2",{text:title}));
+  sec.appendChild(h("p",{"class":"note",text:note}));
+  var grid=h("div",{"class":"grid"});
+  var st=h("div",{"class":"stage"});st.appendChild(stage);
+  var left=h("div");left.appendChild(st);
+  left.appendChild(h("p",{"class":"note",style:"margin-top:10px",text:caption}));
+  var pre=h("pre",{"class":"src",text:src});pre.hidden=!showSrc;pre.setAttribute("data-src","1");
+  left.appendChild(pre);
+  grid.appendChild(left);grid.appendChild(S.side);sec.appendChild(grid);
+  return sec;
+}
+
+/* ---------- boot ---------- */
+var defs=[["flow","Flow",buildFlow],["bars","Bar chart",buildBars],["line","Line chart",buildLine],["seq","Sequence",buildSeq],["graph","Record graph",buildGraph]];
+var tabs=$("#tabs"),host=$("#panels");
+defs.forEach(function(d,i){
+  var b=h("button",{role:"tab","aria-selected":"false",text:d[1]});b.onclick=function(){go(d[0])};tabs.appendChild(b);d.push(b);
+});
+function go(id){
+  var f=null;defs.forEach(function(d){if(d[0]===id)f=d});if(!f){f=defs[0];id=f[0]}
+  defs.forEach(function(d){d[3].setAttribute("aria-selected",d[0]===id?"true":"false")});
+  host.innerHTML="";hideTip();
+  host.appendChild(f[2]());
+  if(location.hash!=="#"+id)history.replaceState(null,"","#"+id);
+}
+window.addEventListener("hashchange",function(){go(location.hash.slice(1))});
+$("#askToggle").onclick=function(){askMode=!askMode;this.setAttribute("aria-pressed",askMode)};
+$("#srcToggle").onclick=function(){showSrc=!showSrc;this.setAttribute("aria-pressed",showSrc);document.querySelectorAll("pre[data-src]").forEach(function(p){p.hidden=!showSrc})};
+$("#themeToggle").onclick=function(){var r=document.documentElement;var cur=r.getAttribute("data-theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");r.setAttribute("data-theme",cur==="dark"?"light":"dark")};
+go(location.hash.slice(1));
+})();
+</script>
+</body>
+</html>
