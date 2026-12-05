@@ -1,6 +1,7 @@
 // Answerer backed by the Anthropic Messages API. The key comes from ANTHROPIC_API_KEY only.
 // Plain fetch against POST /v1/messages (same wire shape as the SDK's messages.create), so no dependency is added here.
 import type { AnswerInput, AnswerOutput, Answerer } from "./answer.js";
+import { createOpenAiCompatAnswerer } from "./openai-compat.js";
 
 const API_URL = "https://api.anthropic.com/v1/messages";
 const API_VERSION = "2023-06-01";
@@ -68,8 +69,15 @@ export function createAnthropicAnswerer(apiKey: string, fetchImpl: typeof fetch 
   };
 }
 
-/** Answerer from the environment, or null when there is no key. */
+/**
+ * Answerer from the environment, or null when nothing is configured.
+ * ANTHROPIC_API_KEY wins. Otherwise LDOC_OPENAI_BASE_URL plus LDOC_MODEL selects an OpenAI-compatible endpoint
+ * (key optional, LDOC_OPENAI_API_KEY), e.g. http://127.0.0.1:11434/v1 for Ollama.
+ */
 export function answererFromEnv(env: NodeJS.ProcessEnv = process.env): Answerer | null {
   const key = env.ANTHROPIC_API_KEY?.trim();
-  return key ? createAnthropicAnswerer(key) : null;
+  if (key) return createAnthropicAnswerer(key);
+  const base = env.LDOC_OPENAI_BASE_URL?.trim();
+  if (base && env.LDOC_MODEL?.trim()) return createOpenAiCompatAnswerer(base, env.LDOC_OPENAI_API_KEY?.trim() || undefined);
+  return null;
 }
