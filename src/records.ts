@@ -23,6 +23,17 @@ export type Visibility = (typeof VISIBILITIES)[number];
 export const STATUSES = ["draft", "approved", "pending"] as const;
 export type Status = (typeof STATUSES)[number];
 
+export const REF_KINDS = ["github", "notion", "slack"] as const;
+export type RefKind = (typeof REF_KINDS)[number];
+
+export interface Ref {
+  kind: RefKind;
+  /** The token as written after "kind:". */
+  target: string;
+  /** Resolved https link. */
+  href: string;
+}
+
 export interface DocRecord {
   id: string;
   type: RecordType;
@@ -43,6 +54,8 @@ export interface DocRecord {
   mermaid?: string;
   /** Diagram only: caption, used as alt text. */
   caption?: string;
+  /** Typed links out to GitHub, Notion or Slack. */
+  refs?: Ref[];
   /** Any other attributes, kept as written. */
   extra: Record<string, string>;
   /** 1-based line of the opening fence in the source file. */

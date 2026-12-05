@@ -89,6 +89,23 @@ function pulls(r: DocRecord): string {
   return `<span class="pulls" role="img" aria-label="${escapeHtml(label)}">${marks}</span>`;
 }
 
+const REF_LABELS: Record<string, string> = { github: "GitHub", notion: "Notion", slack: "Slack" };
+
+function refsHtml(r: DocRecord): string {
+  if (!r.refs?.length) return "";
+  return (
+    `<span class="refs">` +
+    r.refs
+      .map(
+        (f) =>
+          `<a class="ref ref-${f.kind}" href="${escapeHtml(f.href)}" target="_blank" rel="noopener noreferrer">` +
+          `<span class="ref-k">${REF_LABELS[f.kind]}</span> ${escapeHtml(f.target.replace(/^https:\/\/(www\.)?/, "").slice(0, 48))}</a>`,
+      )
+      .join("") +
+    `</span>`
+  );
+}
+
 function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string, DocRecord[]>): string {
   let body = "";
   if (r.type === "diagram") {
@@ -110,7 +127,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
     `<summary><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}</span>` +
     `<span class="rtitle${r.label || r.type === "diagram" ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
-    `<div class="rbody">${body}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
+    `<div class="rbody">${body}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button>${refsHtml(r)}</div>${nested}</div></details>`
   );
 }
 
@@ -254,6 +271,9 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .rbody>.body>p:first-child{margin-top:0}
 .rec[data-type="summary"] .rbody>.body{font-size:var(--t4);line-height:1.38}
 .rec[open]>summary .rtitle.auto{display:none}
+.refs{display:inline-flex;flex-wrap:wrap;gap:6px 10px;margin-left:12px}
+.ref{font:500 var(--t2)/1.4 var(--sans);color:var(--blue);text-decoration:underline;text-underline-offset:.2em}
+.ref-k{color:var(--graphite);text-transform:uppercase;letter-spacing:.06em;font-size:.85em}
 .evidence{margin-top:12px;padding-left:14px;border-left:1px solid var(--ink)}
 .evidence .rec{padding:0}
 

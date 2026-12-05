@@ -6,6 +6,7 @@ import {
   AUDIENCES,
   DEPTHS,
   RECORD_TYPES,
+  REF_KINDS,
   STATUSES,
   VISIBILITIES,
   type Audience,
@@ -15,6 +16,7 @@ import {
   type ParseError,
   type ParseResult,
   type RecordType,
+  type Ref,
 } from "./records.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
@@ -53,6 +55,44 @@ function oneOf<T extends string>(
   value: string | undefined,
 ): value is T {
   return value !== undefined && (list as readonly string[]).includes(value);
+}
+
+const GH_SLUG = /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:#(\d+)|@([0-9a-f]{7,40}))$/;
+
+/** Parse one `kind:target` ref token. Returns an error message string on failure. */
+export function parseRef(tok: string): Ref | string {
+  const i = tok.indexOf(":");
+  const kind = i > 0 ? tok.slice(0, i) : "";
+  const target = i > 0 ? tok.slice(i + 1) : "";
+  if (!oneOf(REF_KINDS, kind)) return `ref "${tok}": unknown kind (use ${REF_KINDS.join(", ")} as kind:target)`;
+  const host = (u: URL) => u.hostname.toLowerCase();
+  const asUrl = (t: string): URL | undefined => {
+    try {
+      const u = new URL(t);
+      return u.protocol === "https:" ? u : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  if (kind === "github") {
+    const m = GH_SLUG.exec(target);
+    if (m) {
+      const href = m[2] ? `https://github.com/${m[1]}/issues/${m[2]}` : `https://github.com/${m[1]}/commit/${m[3]}`;
+      return { kind, target, href };
+    }
+    const u = asUrl(target);
+    if (u && host(u) === "github.com") return { kind, target, href: u.href };
+    return `ref "${tok}": github needs owner/repo#N, owner/repo@sha, or a https://github.com URL`;
+  }
+  const u = asUrl(target);
+  if (!u) return `ref "${tok}": ${kind} needs an https URL`;
+  const h = host(u);
+  const ok =
+    kind === "notion"
+      ? h === "notion.so" || h.endsWith(".notion.so") || h === "notion.site" || h.endsWith(".notion.site")
+      : h === "slack.com" || h.endsWith(".slack.com");
+  if (!ok) return `ref "${tok}": host "${h}" is not a ${kind} host`;
+  return { kind, target, href: u.href };
 }
 
 export function parseDoc(source: string, file = "doc.md"): ParseResult {
@@ -173,8 +213,18 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
     };
     if (label) record.label = label;
 
-    const known = new Set(["id", "section", "audience", "depth", "visibility", "status", "for", "lens", "caption"]);
+    const known = new Set(["id", "section", "audience", "depth", "visibility", "status", "for", "lens", "caption", "refs"]);
     for (const [k, v] of Object.entries(attrs)) if (!known.has(k)) record.extra[k] = v;
+
+    if (attrs.refs !== undefined) {
+      const refs: Ref[] = [];
+      for (const tok of attrs.refs.split(/[\s]+/).filter(Boolean)) {
+        const res = parseRef(tok);
+        if (typeof res === "string") err(line, `${id}: ${res}`);
+        else refs.push(res);
+      }
+      if (refs.length > 0) record.refs = refs;
+    }
 
     if (type === "evidence") {
       if (!attrs.for) err(line, `${id}: evidence needs a "for" attribute naming the record it supports`);

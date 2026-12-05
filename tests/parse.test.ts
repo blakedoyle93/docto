@@ -125,4 +125,29 @@ p95 was 180 ms.
     const { errors } = parseDoc(`---\ntitle: [unclosed\n---\n`);
     expect(errors[0]!.message).toContain("invalid frontmatter YAML");
   });
+
+  describe("refs", () => {
+    const one = (refs: string) => parseDoc(`:::claim{id=c1 section=s refs="${refs}"}\nx\n:::\n`, "a.md");
+    it("resolves github, notion and slack refs to https links", () => {
+      const { doc, errors } = one("github:acme/app#12 github:acme/app@3f9c2ab notion:https://www.notion.so/Spec-1 slack:https://x.slack.com/archives/C1/p2");
+      expect(errors).toEqual([]);
+      expect(doc.records[0]!.refs!.map((r) => r.href)).toEqual([
+        "https://github.com/acme/app/issues/12",
+        "https://github.com/acme/app/commit/3f9c2ab",
+        "https://www.notion.so/Spec-1",
+        "https://x.slack.com/archives/C1/p2",
+      ]);
+      expect(doc.records[0]!.extra.refs).toBeUndefined();
+    });
+    it.each([
+      ["jira:ABC-1", "unknown kind"],
+      ["github:acme", "github needs"],
+      ["notion:http://notion.so/a", "https URL"],
+      ["notion:https://evil.com/a", "not a notion host"],
+      ["slack:https://slack.com.evil.com/a", "not a slack host"],
+      ["github:https://evilgithub.com/a", "github needs"],
+    ])("rejects %s", (refs, msg) => {
+      expect(one(refs).errors.map((e) => e.message).join()).toContain(msg);
+    });
+  });
 });

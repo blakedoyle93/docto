@@ -144,3 +144,11 @@ describe("markdown and page", () => {
     expect(readFileSync(out, "utf8")).toContain("<!doctype html>");
   });
 });
+
+describe("refs render", () => {
+  it("renders refs as safe click-through links", () => {
+    const { doc } = parseDoc(`:::claim{id=c1 section=s refs="github:acme/app#12"}\nx\n:::\n`, "a.md");
+    const html = renderDoc(doc);
+    expect(html).toContain('href="https://github.com/acme/app/issues/12" target="_blank" rel="noopener noreferrer"');
+  });
+});

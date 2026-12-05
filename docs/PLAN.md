@@ -31,6 +31,14 @@ Reads hit the cache first, so p95 stays under 200 ms.
 :::evidence{for=c12 kind=benchmark src="docs/bench.md#L40"}
 ```
 
+### Typed `refs` **[decided, Blake default 2026-12-06: GitHub and Notion first, Slack as links]**
+Optional attribute on any record: `refs="github:acme/app#12 github:acme/app@3f9c2ab notion:https://www.notion.so/Spec-abc123"`. Whitespace-separated `kind:target` tokens.
+- `github`: `owner/repo#N` (issue or PR), `owner/repo@sha` (commit), or a `https://github.com/...` URL.
+- `notion`: `https://` URL on notion.so or notion.site.
+- `slack`: `https://` URL on `*.slack.com`. Link only, no fetching.
+- Anything else is a parse error (unknown kind, bad shape, non-https, wrong host). No network calls, ever: refs are links, not synced content.
+- Rendered as click-through chips in the record footer (`target=_blank rel="noopener noreferrer"`). Parsed form: `refs: {kind, target, href}[]`.
+
 ## What people can ask: one request shape, one response shape
 Every ask is `Request{kind, anchor(recordId + quote), text, lens, reader}`.
 Every reply is **proposed records** (`answer`, `diagram`, `evidence`, `summary`, `patch`) with `status: pending` until Blake approves. Replies cite record ids. No citation means flagged.
