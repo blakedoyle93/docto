@@ -1,0 +1,90 @@
+import { describe, it, expect } from "vitest";
+import { parseDoc } from "../src/parse.js";
+import { checkScreenHtml, parseMock } from "../src/mock.js";
+
+const login = "<h1>Sign in</h1>\n<button data-go=\"home\" data-sends=\"t-login\">Sign in</button>";
+const home = "<h1>Home</h1><button data-go=\"login\">Out</button>";
+const flow = "flowchart LR\nUI[\"POST /login\"] --> AU[Auth]\nAU --> DB([users])";
+const fences = (over: Partial<Record<string, string>> = {}) => [
+  { lang: "screen", meta: "login", value: over.login ?? login },
+  { lang: "screen", meta: "home", value: over.home ?? home },
+  { lang: "flow", meta: "t-login", value: over.flow ?? flow },
+];
+const errs = (f = fences(), ...rest: [string | undefined?]) => {
+  const r = parseMock(f, rest.length ? rest[0] : "login");
+  return r.ok ? [] : r.errors;
+};
+
+describe("parseMock", () => {
+  it("parses screens and traces", () => {
+    const r = parseMock(fences(), "login");
+    expect(r.ok && r.mock.screens.map((s) => s.id)).toEqual(["login", "home"]);
+    expect(r.ok && r.mock.traces[0]?.flow.nodes.length).toBe(3);
+  });
+  it("checks start, data-go and data-sends targets", () => {
+    expect(errs(fences(), "nope")).toEqual(['start "nope" is not a screen']);
+    expect(errs(fences(), undefined)).toEqual([`needs a "start" attribute naming the first screen`]);
+    expect(errs(fences({ home: "<h1>x</h1>" }).filter((f) => f.meta !== "home"))).toContain('screen login: data-go "home" is not a screen');
+    expect(errs(fences().filter((f) => f.lang !== "flow"))).toContain('screen login: data-sends "t-login" is not a flow in this mock');
+  });
+  it("reports flow errors with the flow id and line", () => {
+    expect(errs(fences({ flow: "flowchart LR\nA --x B" }))[0]).toMatch(/^flow t-login, line 2: unsupported edge/);
+  });
+  it("rejects bad fences, duplicates, too many screens", () => {
+    expect(errs([...fences(), { lang: "js", meta: "", value: "x" }])).toEqual(['unknown fence "js", use ```screen ID or ```flow ID']);
+    expect(errs([...fences(), { lang: "screen", meta: "login", value: login }])).toEqual(['duplicate id "login"']);
+    expect(errs([{ lang: "screen", meta: "", value: login }])[0]).toMatch(/needs an id/);
+    const many = Array.from({ length: 7 }, (_, i) => ({ lang: "screen", meta: `s${i}`, value: "<h1>x</h1>" }));
+    expect(errs(many, "s0")).toEqual(["7 screens, the limit is 6"]);
+  });
+});
+
+describe("checkScreenHtml", () => {
+  const bad: [string, string, RegExp][] = [
+    ["script", "<h1>a</h1><script>alert(1)</script>", /<script> is not allowed/],
+    ["onclick", '<h1>a</h1><button onclick="x()">b</button>', /attribute "onclick" is not allowed/],
+    ["javascript url", '<h1>a</h1><a href="javascript:x()">b</a>', /href must be "#"/],
+    ["base", '<h1>a</h1><base href="https://evil">', /<base> is not allowed/],
+    ["meta refresh", '<h1>a</h1><meta http-equiv="refresh" content="0;url=x">', /<meta> is not allowed/],
+    ["remote img", '<h1>a</h1><img src="https://x/y.png" alt="a">', /src must be a data:image/],
+    ["iframe", "<h1>a</h1><iframe src=x></iframe>", /<iframe> is not allowed/],
+    ["svg use", "<h1>a</h1><svg><use href=x /></svg>", /<svg> is not allowed/],
+    ["form action", '<h1>a</h1><form action="x"></form>', /<form> is not allowed/],
+    ["formaction", '<h1>a</h1><button formaction="x">b</button>', /"formaction" is not allowed/],
+    ["style attr", '<h1>a</h1><p style="background:url(x)">b</p>', /"style" is not allowed/],
+    ["css import", "<h1>a</h1><style>@import 'x';</style>", /css: @import/],
+    ["css url", "<h1>a</h1><style>p{background:url(https://x/y)}</style>", /css: url\(\)/],
+    ["css escape", "<h1>a</h1><style>p{background:\\75rl(x)}</style>", /css: @import/],
+    ["comment", "<h1>a</h1><!-- x -->", /comments/],
+    ["no alt", '<h1>a</h1><img src="data:image/png;base64,AAAA">', /needs alt/],
+    ["no h1", "<p>a</p>", /needs an <h1>/],
+    ["go on div", '<h1>a</h1><div data-go="x">b</div>', /only allowed on <button>/],
+    ["too big", "<h1>a</h1>" + "x".repeat(4100), /longer than 4096/],
+  ];
+  for (const [name, html, re] of bad) {
+    it(`rejects ${name}`, () => {
+      expect(checkScreenHtml(html).join("|")).toMatch(re);
+    });
+  }
+  it("accepts plain markup, aria, a href=#, data: image, safe css", () => {
+    const html = '<h1>Hi</h1><style>.a{color:red;background:url(data:image/png;base64,AAAA)}</style><a href="#" data-go="x" aria-label="y">z</a><img alt="i" src="data:image/png;base64,AAAA"><input type="email" name="e" placeholder="p">';
+    expect(checkScreenHtml(html)).toEqual([]);
+  });
+});
+
+describe("mock record in a doc", () => {
+  const doc = (extra = "") => `---\ntitle: T\nsections: [{id: s, title: S}]\n---\n:::mock{id=m1 section=s caption="Sign in flow" start=login${extra}}\n\`\`\`screen login\n${login}\n\`\`\`\n\`\`\`screen home\n${home}\n\`\`\`\n\`\`\`flow t-login\n${flow}\n\`\`\`\n:::\n`;
+  it("parses into record.mock", () => {
+    const r = parseDoc(doc(), "a.md");
+    expect(r.errors).toEqual([]);
+    expect(r.doc.records[0]?.mock?.screens.length).toBe(2);
+    expect(r.doc.records[0]?.extra).toEqual({});
+  });
+  it("needs a caption and surfaces mock errors at the record line", () => {
+    const r = parseDoc(doc().replace(' caption="Sign in flow"', "").replace("start=login", "start=zzz"), "a.md");
+    expect(r.errors.map((e) => e.message)).toEqual([
+      'm1: mock needs a "caption" (used as the frame title)',
+      'm1: start "zzz" is not a screen',
+    ]);
+  });
+});

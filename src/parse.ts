@@ -19,6 +19,7 @@ import {
   type RecordType,
   type Ref,
 } from "./records.js";
+import { parseMock } from "./mock.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
 // type packages that are not installed directly.
@@ -34,6 +35,7 @@ interface MdNode {
   data?: { directiveLabel?: boolean };
   value?: string;
   lang?: string | null;
+  meta?: string | null;
   position?: Pos;
 }
 
@@ -299,6 +301,16 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
         else record.chart = { kind, x: attrs.x, y: attrs.y, unit: attrs.unit, rows: res, ...(attrs.source ? { source: attrs.source } : {}) };
       }
       for (const k of ["kind", "x", "y", "unit", "source"]) delete record.extra[k];
+    }
+
+    if (type === "mock") {
+      if (!attrs.caption) err(line, `${id}: mock needs a "caption" (used as the frame title)`);
+      else record.caption = attrs.caption;
+      const fences = bodyKids.filter((c) => c.type === "code").map((c) => ({ lang: c.lang ?? "", meta: c.meta ?? "", value: c.value ?? "" }));
+      const res = parseMock(fences, attrs.start);
+      if (res.ok) record.mock = res.mock;
+      else for (const m of res.errors) err(line, `${id}: ${m}`);
+      delete record.extra.start;
     }
 
     records.push(record);

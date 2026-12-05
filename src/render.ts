@@ -21,6 +21,7 @@ const TYPE_LABELS: Record<RecordType, string> = {
   goal: "Goal",
   diagram: "Diagram",
   chart: "Chart",
+  mock: "Mock",
   summary: "Summary",
   answer: "Answer",
 };

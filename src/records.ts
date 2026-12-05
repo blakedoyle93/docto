@@ -1,3 +1,5 @@
+import type { MockData } from "./mock.js";
+
 export const RECORD_TYPES = [
   "claim",
   "evidence",
@@ -7,6 +9,7 @@ export const RECORD_TYPES = [
   "goal",
   "diagram",
   "chart",
+  "mock",
   "summary",
   "answer",
 ] as const;
@@ -68,7 +71,9 @@ export interface DocRecord {
   mermaid?: string;
   /** Chart only: validated data from the fenced csv block. */
   chart?: ChartData;
-  /** Diagram and chart: caption, used as alt text. */
+  /** Mock only: screens and press-traces. */
+  mock?: MockData;
+  /** Diagram, chart and mock: caption, used as alt text. */
   caption?: string;
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];
