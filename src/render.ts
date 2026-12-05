@@ -165,8 +165,17 @@ export function renderLens(doc: Doc, lens: Audience): string {
     if (!inSec.length) continue;
     // Records written for this lens first (primary audience), then shared ones; stable otherwise.
     const ordered = [...inSec.filter((r) => r.audience[0] === lens), ...inSec.filter((r) => r.audience[0] !== lens)];
+    const depths = new Set(doc.records.filter((r) => r.section === s.id && recordsForLens(doc, lens).includes(r)).map((r) => r.depth));
+    const sw =
+      depths.size > 1
+        ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">` +
+          (["summary", "detail", "all"] as const)
+            .map((l) => `<button type="button" data-level="${l}" aria-pressed="${l === "all"}">${l === "all" ? "All" : l[0]!.toUpperCase() + l.slice(1)}</button>`)
+            .join("") +
+          `<span class="depth-note" aria-live="polite"></span></div>`
+        : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><h2>${escapeHtml(s.title)}</h2>${ordered.map(render).join("")}</section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${sw}</div>${ordered.map(render).join("")}</section>`,
     );
   }
   if (!parts.length) parts.push(`<p class="empty">Nothing in this lens.</p>`);
@@ -240,6 +249,14 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 
 /* Sections: hairline, large regular heading */
 .doc-section{border-top:1px solid var(--hair);padding:20px 0 28px;scroll-margin-top:120px}
+.sec-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:10px}
+.sec-head>h2{margin-bottom:0}
+.depth{display:inline-flex;align-items:center;gap:0}
+.depth button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.depth button:first-of-type{margin-left:0}
+.depth button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.depth-note{margin-left:12px;color:var(--graphite);font:500 var(--t2)/1 var(--sans)}
+.rec[hidden]{display:none}
 .doc-section>h2{font-size:var(--t5);font-weight:400;line-height:1.15;letter-spacing:-.01em;margin-bottom:10px;text-wrap:balance}
 .lens-summary{padding-bottom:12px}
 
@@ -375,6 +392,24 @@ jumpList.addEventListener("click",(e)=>{
   document.getElementById(a.getAttribute("href").slice(1))?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
   jump.open=false;
 });
+const RANK={summary:0,detail:1,appendix:2},MAXR={summary:0,detail:1,all:2};
+const DKEY="ldoc-depth:"+document.title;
+let levels={};
+try{levels=JSON.parse(localStorage.getItem(DKEY)||"{}")||{};}catch(e){levels={};}
+function applyDepth(sec){
+  const lv=MAXR[levels[sec.dataset.section]]===undefined?"all":levels[sec.dataset.section];
+  let hid=0;
+  sec.querySelectorAll(".rec").forEach(r=>{const h=RANK[r.dataset.depth]>MAXR[lv];r.hidden=h;if(h)hid++;});
+  sec.querySelectorAll(".depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===lv));});
+  const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
+}
+main.addEventListener("click",(e)=>{
+  const b=e.target.closest(".depth button");if(!b)return;
+  const sec=b.closest(".doc-section");
+  levels[sec.dataset.section]=b.dataset.level;
+  try{localStorage.setItem(DKEY,JSON.stringify(levels));}catch(e){}
+  applyDepth(sec);
+});
 function applyLens(){
   const lens=lensFromHash();
   const t=document.getElementById("lens-"+lens);
@@ -382,6 +417,7 @@ function applyLens(){
   document.querySelectorAll(".lens input").forEach(i=>{i.checked=i.value===lens;});
   main.dataset.lens=lens;
   document.getElementById("slugline").textContent=LABELS[lens]+" pull \\u00b7 "+main.querySelectorAll(".rec").length+" records";
+  main.querySelectorAll(".doc-section").forEach(applyDepth);
   buildJump();
   renderDiagrams();
   hide();

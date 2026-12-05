@@ -152,3 +152,13 @@ describe("refs render", () => {
     expect(html).toContain('href="https://github.com/acme/app/issues/12" target="_blank" rel="noopener noreferrer"');
   });
 });
+
+describe("depth switch", () => {
+  const src = `:::claim{id=a section=s depth=summary}\nA\n:::\n\n:::claim{id=b section=s depth=appendix}\nB\n:::\n\n:::claim{id=c section=t depth=detail}\nC\n:::\n`;
+  it("renders a switch only for sections with more than one depth", () => {
+    const html = renderLens(parseDoc(src, "a.md").doc, "po");
+    expect(html.match(/class="depth"/g)).toHaveLength(1);
+    expect(html).toContain('data-level="summary"');
+    expect(html).toContain('data-level="all" aria-pressed="true"');
+  });
+});
