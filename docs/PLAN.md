@@ -10,6 +10,7 @@ Scope now: Blake only, local, own API key later. No hosting, auth or sharing. **
 
 ## Eventual target (not this build) **[confirmed, Blake 2026-12-05]**
 A company-wide tool: anyone creates their own docs, invites others to comment and ask questions, and gets near-instant AI replies. Possible surfaces later: hosted viewer, MCP server, Claude Code skill or plugin, Notion.
+**Integrations to look at later (Blake, not this build):** Slack, Figma, Notion, GitHub. Revisit after the personal gate; 06-ai-integration-options.md may cover some.
 What that means for the MVP design (cheap now, costly to retrofit):
 - Record ids and the format must not assume one author or one doc. Add `author` and `created` fields to records before sharing, with a doc-level `owner` and `access` (owner, commenters, viewers) in frontmatter.
 - Comments and answers are records with an `author`, so shared threads and per-reader privacy are a status change, not a new model.
