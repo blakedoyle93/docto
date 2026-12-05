@@ -3,7 +3,7 @@ import { escapeHtml } from "./render.js";
 
 /** Markup for the popup and live region, built from the ask kind registry. The "n asks" list is added in the bar. */
 export function askHtml(): string {
-  const pill = ASK_KINDS.filter((k) => k.pill && !k.stub)
+  const pill = ASK_KINDS.filter((k) => k.pill && (!k.stub || k.text))
     .map(
       (k) =>
         `<button type="button" data-slot="${escapeHtml(k.id)}"${k.key ? ` aria-keyshortcuts="${escapeHtml(k.key)}"` : ""}>${escapeHtml(k.label)}</button>`,
@@ -21,7 +21,7 @@ ${pill}
 <button type="button" data-slot="more" aria-keyshortcuts="m">More</button>
 </div>
 <form class="more" id="ask-more" hidden>
-<label for="ask-text">Ask something else</label>
+<label for="ask-text" id="ask-label">Ask something else</label>
 <textarea id="ask-text" rows="3" maxlength="2000"></textarea>
 <button class="go" type="submit" disabled>Ask</button>
 ${live.length ? `<div class="stubs">\n${more(live)}\n</div>` : ""}
@@ -85,6 +85,13 @@ mark[data-ask]{cursor:pointer}
 .query[data-state="approved"] .cite{color:var(--ink)}
 .query .cite:disabled{color:var(--graphite);cursor:default}
 .query .q-approve{color:var(--blue)}
+.query .thread{margin:8px 0 0;border-left:2px solid var(--ink);padding-left:8px}
+.query .qreply{margin:0 0 6px;white-space:pre-wrap}
+.query .reply-form{margin:8px 0 0;display:grid;gap:6px;font:500 var(--t2)/1.4 var(--sans)}
+.query .reply-form textarea{width:100%;box-sizing:border-box;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);padding:8px}
+.query .reply-form .go{justify-self:start;min-height:44px;padding:0 14px;font:700 var(--t2)/1 var(--sans);background:var(--ink);color:var(--paper);border:0;border-radius:var(--r);cursor:pointer}
+.query .reply-form .go:disabled{opacity:.55;cursor:default}
+.query[data-state="resolved"] .qquote,.query[data-state="resolved"] .qtext{color:var(--graphite)}
 .rec.flash{background:var(--blue-tint);transition:background-color .6s}
 .query .q-act{margin-top:2px}
 .q-act button,.query-note button,.query .cite{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
@@ -153,7 +160,7 @@ function hide(){
   clearTimeout(selTimer);
   pop.hidden=true;popState="hidden";cur=null;
   moreForm.hidden=true;slotsEl.hidden=false;showMsg("");
-  moreText.value="";
+  moreText.value="";moreMode="ask";
 }
 function position(){
   if(pop.hidden||!cur)return;
@@ -178,7 +185,11 @@ function showPop(){
   pop.hidden=false;
   position();
 }
-function showMore(){
+let moreMode="ask";
+function showMore(mode){
+  moreMode=mode==="comment"?"comment":"ask";
+  document.getElementById("ask-label").textContent=moreMode==="comment"?"Your comment":"Ask something else";
+  moreForm.querySelector(".go").textContent=moreMode==="comment"?"Comment":"Ask";
   popState="more";
   slotsEl.hidden=true;showMsg("");
   moreForm.hidden=false;renderSlots();
@@ -286,7 +297,7 @@ function replyState(a){
   if(r.records.some(x=>x.status==="flagged"||x.status==="error"))return "flagged";
   return "pending";
 }
-const STATE_LABEL={pending:"Pending",approved:"Approved",flagged:"Flagged",error:"Error",outdated:"Outdated"};
+const STATE_LABEL={open:"Open",resolved:"Resolved",pending:"Pending",approved:"Approved",flagged:"Flagged",error:"Error",outdated:"Outdated"};
 function replyBlock(a){
   const r=a.reply,box=el("div","reply");
   if(r.outcome==="not_covered"){
@@ -319,6 +330,38 @@ function flashRecord(id,btn){
   rec.classList.remove("flash");void rec.offsetWidth;rec.classList.add("flash");
   setTimeout(()=>rec.classList.remove("flash"),1800);
 }
+async function setStatus(id,status,btn){
+  btn.disabled=true;
+  try{
+    const data=await patch(id,{status:status});
+    const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
+    applyAsks();say(status==="resolved"?"Resolved":"Reopened");
+  }catch(err){btn.disabled=false;btn.after(" Not saved: "+err.message);}
+}
+function openReply(id,btn){
+  const q=btn.closest(".query");
+  if(q.querySelector(".reply-form")){q.querySelector(".reply-form textarea").focus();return;}
+  const f=el("form","reply-form");
+  const lab=el("label","","Reply");const ta=el("textarea");ta.rows=3;ta.maxLength=2000;ta.id="rt-"+id;lab.htmlFor=ta.id;
+  const go=el("button","go","Send");go.type="submit";go.disabled=true;
+  ta.addEventListener("input",()=>{go.disabled=!ta.value.trim();});
+  f.addEventListener("submit",async(e)=>{
+    e.preventDefault();const t=ta.value.trim();if(!t)return;
+    go.disabled=true;ta.disabled=true;
+    try{
+      const data=await patch(id,{reply:t,by:READER});
+      const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
+      applyAsks();say("Reply saved");
+      const c=document.getElementById("q-"+id);if(c)c.focus();
+    }catch(err){
+      ta.disabled=false;go.disabled=false;
+      f.querySelector(".qerr")?.remove();f.append(el("p","qerr","Not sent: "+err.message));
+    }
+  });
+  f.append(lab,ta,go);
+  q.insertBefore(f,q.querySelector(".q-act"));
+  ta.focus();
+}
 async function approve(id,btn){
   btn.disabled=true;
   try{
@@ -335,7 +378,8 @@ async function approve(id,btn){
 }
 function buildCard(a,n,outdated){
   const label=KIND_LABEL[a.kind]||a.kind;
-  const state=outdated?"outdated":replyState(a);
+  const isComment=a.kind==="comment";
+  const state=outdated?"outdated":isComment?(a.status==="resolved"?"resolved":"open"):replyState(a);
   const q=el("aside","query");
   q.id="q-"+a.id;q.tabIndex=-1;q.dataset.state=state;
   q.setAttribute("aria-label","Query "+n+", "+label+", "+STATE_LABEL[state].toLowerCase());
@@ -348,8 +392,17 @@ function buildCard(a,n,outdated){
   q.append(quote);
   if(a.text)q.append(el("p","qtext",a.text));
   if(a.reply)q.append(replyBlock(a));
-  q.append(el("p","qnote",outdated?"Text changed since this ask.":a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):"Saved. Queued, no answer yet."));
+  if(a.replies&&a.replies.length){
+    const th=el("div","thread");
+    a.replies.forEach(r=>{const p=el("p","qreply");p.append(el("strong","",r.by+": "),r.text);th.append(p);});
+    q.append(th);
+  }
+  if(!isComment||outdated)q.append(el("p","qnote",outdated?"Text changed since this ask.":a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):"Saved. Queued, no answer yet."));
   const act=el("div","q-act");
+  if(isComment){
+    const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
+    const rs=el("button","q-resolve",a.status==="resolved"?"Reopen":"Resolve");rs.type="button";rs.dataset.askId=a.id;act.append(rs);
+  }
   if(a.reply&&a.status==="pending"&&a.reply.records.some(x=>x.status!=="error")){
     const ok=el("button","q-approve","Approve");ok.type="button";ok.dataset.askId=a.id;act.append(ok);
   }
@@ -459,9 +512,10 @@ pop.addEventListener("click",(e)=>{
   if(!b||b.disabled)return;
   const slot=b.dataset.slot;
   if(slot==="more")showMore();
+  else if(slot==="comment")showMore("comment");
   else save(slot,b.closest(".stubs")?moreText.value.trim():"");
 });
-moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.value.trim();if(t)save("ask",t);});
+moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.value.trim();if(t)save(moreMode==="comment"?"comment":"ask",t);});
 moreText.addEventListener("input",()=>{moreForm.querySelector(".go").disabled=!moreText.value.trim();});
 document.getElementById("ask-retry").addEventListener("click",async()=>{await probe();if(serverUp!==false&&cur){showPop();}});
 document.addEventListener("pointerdown",(e)=>{
@@ -477,7 +531,7 @@ document.addEventListener("keydown",(e)=>{
   if(!pop.hidden&&popState==="idle"&&serverUp!==false){
     const hit=ASK_KINDS.find(k=>k.pill&&k.key===e.key);
     const slot=hit?hit.id:e.key==="m"?"more":"";
-    if(slot){e.preventDefault();if(slot==="more")showMore();else save(slot,"");return;}
+    if(slot){e.preventDefault();if(slot==="more")showMore();else if(slot==="comment")showMore("comment");else save(slot,"");return;}
   }
   if(e.key==="a"&&t.matches&&t.matches(".rec > summary")){e.preventDefault();openRecordAsk(t.parentElement,t);}
 });
@@ -489,6 +543,10 @@ main.addEventListener("click",(e)=>{
   if(ck){e.preventDefault();focusMark(ck.dataset.cardKey);return;}
   const ct=t.closest("button[data-cite]");
   if(ct){flashRecord(ct.dataset.cite,ct);return;}
+  const rp=t.closest(".q-reply");
+  if(rp){openReply(rp.dataset.askId,rp);return;}
+  const rs=t.closest(".q-resolve");
+  if(rs){setStatus(rs.dataset.askId,rs.textContent==="Reopen"?"pending":"resolved",rs);return;}
   const ap=t.closest(".q-approve");
   if(ap){approve(ap.dataset.askId,ap);return;}
   const dis=t.closest(".q-discard");

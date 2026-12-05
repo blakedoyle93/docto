@@ -49,6 +49,8 @@ export interface AskKind {
   pill?: boolean;
   /** Shortcut key while the pill is showing. */
   key?: string;
+  /** Needs the reader's own words before saving (opens the text box). */
+  text?: boolean;
   /** Pill label at term scope (1 to 3 words). */
   termLabel?: string;
   /** Kind to send instead when the selection is longer than a term. */
@@ -64,6 +66,7 @@ export const ASK_KINDS: AskKind[] = [
   { id: "simplify", label: "Simplify", stub: false },
   { id: "visualise", label: "Diagram", stub: false, pill: true, key: "d" },
   { id: "evidence", label: "Evidence", stub: false, pill: true, key: "v" },
+  { id: "comment", label: "Comment", stub: true, pill: true, key: "c", text: true },
   { id: "research", label: "Research further", stub: true },
   { id: "audit", label: "Check against the code", stub: true },
   { id: "design", label: "Sketch it", stub: true },

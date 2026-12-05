@@ -12,7 +12,7 @@ export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
 const ID_SHAPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const SCOPES = ["term", "passage", "record"] as const;
-export const REVIEW_STATUSES = ["pending", "discarded", "approved"] as const;
+export const REVIEW_STATUSES = ["pending", "discarded", "approved", "resolved"] as const;
 /** Kinds that get one model call. Any other kind sent to /ask is saved like /reviews, no call. */
 export const INSTANT_KINDS = ["clarify", "simplify", "visualise", "evidence"] as const;
 const ID_RE = /^ask-\d{8}T\d{6}-[a-z0-9]{4,12}$/;
@@ -28,6 +28,8 @@ export interface Review {
   text: string;
   status: string;
   outdated?: boolean;
+  /** Thread replies from the doc author (or anyone), oldest first. */
+  replies?: { ts: string; by: string; text: string }[];
   /** Proposed records from /ask. Absent on a plain saved ask. */
   reply?: Reply;
   anchor: {
@@ -126,12 +128,16 @@ export function validateRequest(
   };
 }
 
-export function validatePatch(body: unknown): Checked<{ status?: string; outdated?: boolean }> {
+export const MAX_REPLIES = 200;
+
+export function validatePatch(
+  body: unknown,
+): Checked<{ status?: string; outdated?: boolean; reply?: { by: string; text: string } }> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, error: "body must be a JSON object" };
   }
   const o = body as Record<string, unknown>;
-  const out: { status?: string; outdated?: boolean } = {};
+  const out: { status?: string; outdated?: boolean; reply?: { by: string; text: string } } = {};
   if (o.status !== undefined) {
     if (typeof o.status !== "string" || !(REVIEW_STATUSES as readonly string[]).includes(o.status)) {
       return { ok: false, error: `status must be one of ${REVIEW_STATUSES.join(", ")}` };
@@ -142,7 +148,16 @@ export function validatePatch(body: unknown): Checked<{ status?: string; outdate
     if (typeof o.outdated !== "boolean") return { ok: false, error: "outdated must be a boolean" };
     out.outdated = o.outdated;
   }
-  if (out.status === undefined && out.outdated === undefined) return { ok: false, error: "nothing to update" };
+  if (o.reply !== undefined) {
+    const text = str(o, "reply", 2000, true);
+    if (!text.ok) return text;
+    const by = str(o, "by", 64, false);
+    if (!by.ok) return by;
+    out.reply = { by: by.value.trim() || "author", text: text.value.trim() };
+  }
+  if (out.status === undefined && out.outdated === undefined && out.reply === undefined) {
+    return { ok: false, error: "nothing to update" };
+  }
   return { ok: true, value: out };
 }
 
@@ -377,8 +392,11 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (patch.value.status === "approved" && !current.reply?.records.some((r) => r.status !== "error")) {
         throw new HttpError(409, "nothing to approve");
       }
-      const updated: Review = { ...current, ...patch.value };
-      if (updated.reply && patch.value.status && patch.value.status !== "discarded") {
+      const { reply: newReply, ...fields } = patch.value;
+      if (newReply && (current.replies?.length ?? 0) >= MAX_REPLIES) throw new HttpError(409, "too many replies");
+      const updated: Review = { ...current, ...fields };
+      if (newReply) updated.replies = [...(current.replies ?? []), { ts: new Date().toISOString(), ...newReply }];
+      if (updated.reply && (patch.value.status === "approved" || patch.value.status === "pending")) {
         const to = patch.value.status === "approved" ? "approved" : "pending";
         updated.reply = { ...updated.reply, records: restatus(updated.reply.records, to) };
       }

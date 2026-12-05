@@ -141,6 +141,22 @@ describe("ldoc serve: /reviews", () => {
     expect(u.json()).toMatchObject({ status: "pending", outdated: true });
   });
 
+  it("comments thread: reply appends, resolve and reopen keep the thread, bad replies are 400", async () => {
+    const saved = (await call("POST", "/reviews", { body: JSON.stringify({ ...good, kind: "comment", text: "Why not option B?" }) })).json();
+    const r1 = await call("PATCH", `/reviews/${saved.id}`, { body: JSON.stringify({ reply: "  B costs more.  ", by: "blake" }) });
+    expect(r1.status).toBe(200);
+    expect(r1.json().replies).toMatchObject([{ by: "blake", text: "B costs more." }]);
+    const r2 = await call("PATCH", `/reviews/${saved.id}`, { body: JSON.stringify({ reply: "See e-b.", status: "resolved" }) });
+    expect(r2.json()).toMatchObject({ status: "resolved" });
+    expect(r2.json().replies.map((x: { by: string }) => x.by)).toEqual(["blake", "author"]);
+    const r3 = await call("PATCH", `/reviews/${saved.id}`, { body: JSON.stringify({ status: "pending" }) });
+    expect(r3.json().replies).toHaveLength(2);
+    expect(JSON.parse(readFileSync(join(dir, "reviews", `${saved.id}.json`), "utf8")).replies).toHaveLength(2);
+    for (const body of [{ reply: "" }, { reply: "   " }, { reply: 5 }, { reply: "x".repeat(2001) }, { reply: "x", by: "y".repeat(65) }]) {
+      expect((await call("PATCH", `/reviews/${saved.id}`, { body: JSON.stringify(body) })).status).toBe(400);
+    }
+  });
+
   it("rejects bad ids and path traversal", async () => {
     for (const id of ["..", "..%2F..%2Fetc%2Fpasswd", "ask-1", "x.json", "%2e%2e", "ask-20260101T000000-ab"]) {
       const r = await call("PATCH", `/reviews/${id}`, { body: JSON.stringify({ status: "discarded" }) });
