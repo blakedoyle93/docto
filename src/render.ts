@@ -6,6 +6,7 @@ import { AUDIENCES, type Audience, type Doc, type DocRecord, type RecordType } f
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
+import { faviconLink, logoSvg } from "./logo.js";
 import { MOCK_CSS, MOCK_SCRIPT, mockHtml } from "./mock-view.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
@@ -271,6 +272,7 @@ button,input{font:inherit;color:inherit}
 /* Viewer bar */
 .bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--ink)}
 .bar-in{max-width:1180px;margin:0 auto;padding:10px var(--pad);display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
+.mark{display:block;width:32px;height:32px;flex:none;margin-right:-12px}.mark svg{display:block;width:100%;height:100%}
 .bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;flex:1 1 12rem}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
 .btn:hover{background:var(--ink);color:var(--paper)}
@@ -509,12 +511,13 @@ export function renderDoc(doc: Doc): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(doc.title)}</title>
+${faviconLink()}
 <style>
 ${fontCss()}
 ${CSS}${ASK_CSS}${MOCK_CSS}</style>
 </head>
 <body>
-<header class="bar"><div class="bar-in"><h1>${escapeHtml(doc.title)}</h1>` +
+<header class="bar"><div class="bar-in"><span class="mark" role="img" aria-label="SupDoc">${logoSvg()}</span><h1>${escapeHtml(doc.title)}</h1>` +
     `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset>` +
     `<div class="tools"><details class="jump" id="jump"><summary class="btn">Jump to</summary><ol id="jump-list"></ol></details>` +
     `<button class="btn" id="theme" type="button">Night proof</button></div></div></header>
