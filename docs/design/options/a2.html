@@ -50,13 +50,13 @@
     --hair:oklch(0.9 0.02 150 / .3);
     --shadow:0 10px 28px -8px oklch(0 0 0 / .7);
     --k-summary:var(--ink);
-    --k-claim:oklch(0.78 0.075 205);
-    --k-evidence:oklch(0.78 0.1 150);
-    --k-goal:oklch(0.78 0.09 112);
-    --k-decision:oklch(0.78 0.08 66);
+    --k-claim:oklch(0.66 0.037 205);
+    --k-evidence:oklch(0.66 0.05 150);
+    --k-goal:oklch(0.66 0.045 112);
+    --k-decision:oklch(0.66 0.04 66);
     --k-risk:var(--red);
-    --k-term:oklch(0.78 0.09 305);
-    --k-diagram:oklch(0.78 0.05 236);
+    --k-term:oklch(0.66 0.045 305);
+    --k-diagram:oklch(0.66 0.025 236);
     --k-chart:var(--graphite);
   }
 }
@@ -71,13 +71,13 @@
   --hair:oklch(0.9 0.02 150 / .3);
   --shadow:0 10px 28px -8px oklch(0 0 0 / .7);
   --k-summary:var(--ink);
-  --k-claim:oklch(0.78 0.075 205);
-  --k-evidence:oklch(0.78 0.1 150);
-  --k-goal:oklch(0.78 0.09 112);
-  --k-decision:oklch(0.78 0.08 66);
+  --k-claim:oklch(0.66 0.037 205);
+  --k-evidence:oklch(0.66 0.05 150);
+  --k-goal:oklch(0.66 0.045 112);
+  --k-decision:oklch(0.66 0.04 66);
   --k-risk:var(--red);
-  --k-term:oklch(0.78 0.09 305);
-  --k-diagram:oklch(0.78 0.05 236);
+  --k-term:oklch(0.66 0.045 305);
+  --k-diagram:oklch(0.66 0.025 236);
   --k-chart:var(--graphite);
 }
 
@@ -111,13 +111,15 @@ button,input{font:inherit;color:inherit}
 .btn:hover{background:var(--blue);border-color:var(--blue)}
 .btn.line{background:transparent;color:var(--ink)}
 .btn.line:hover{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-.btn.text{background:transparent;color:var(--ink);border-color:transparent;padding:0;text-decoration:underline;text-underline-offset:.25em}
+.btn.text{min-width:44px;background:transparent;color:var(--ink);border-color:transparent;padding:0;text-decoration:underline;text-underline-offset:.25em}
 .btn.text:hover{color:var(--blue);background:transparent;border-color:transparent}
 .btn[disabled]{opacity:.45;cursor:default;pointer-events:none}
 
 /* The viewer bar */
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding-bottom:14px;border-bottom:1px solid var(--ink)}
 .bar .doc{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto}
+.slugline .path{}
+@media (max-width:699px){.slugline .path{display:none}}
 .slugline{font:500 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--graphite);padding:8px 0 28px}
 .lens{display:flex;align-items:center;gap:10px}
 .lens legend{float:left;font:500 var(--t2)/44px var(--sans);color:var(--graphite);margin-right:10px}
@@ -147,10 +149,13 @@ button,input{font:inherit;color:inherit}
 [data-type="goal"]{--k:var(--k-goal)} [data-type="decision"]{--k:var(--k-decision)} [data-type="risk"]{--k:var(--k-risk)}
 [data-type="term"]{--k:var(--k-term)} [data-type="diagram"]{--k:var(--k-diagram)} [data-type="chart"]{--k:var(--k-chart)}
 .rid{overflow-wrap:anywhere}
+@media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 /* Pull register: which lenses carry this record. Filled box is in, open box is out. */
 .pulls{display:flex;gap:10px;align-self:start;padding-top:5px;font:500 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
 .pulls span{display:inline-flex;align-items:center;gap:4px}
 .pulls span::before{content:"";width:7px;height:7px;border:1px solid var(--graphite)}
+.pulls{display:none}
+.rec:hover>.pulls,.rec:focus-within>.pulls{display:flex}
 .pulls .in{color:var(--ink)}
 .pulls .in::before{background:var(--ink);border-color:var(--ink)}
 /* Backing line: what supports this record, set where a printer keys the source */
@@ -189,7 +194,7 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
 .query .line{font:500 var(--t2)/1.45 var(--sans)}
 .query .acts{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:10px}
 .cites{display:flex;flex-wrap:wrap;gap:0 14px;margin-top:4px;font:500 var(--t2)/1 var(--sans);align-items:center}
-.cite{min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.25em;cursor:pointer}
+.cite{min-height:44px;min-width:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.25em;cursor:pointer}
 .cite:hover{color:var(--ink)}
 .query[data-state="approved"]{border-top:1px solid var(--ink)}
 .query[data-state="approved"] .ans{color:var(--ink)}
@@ -298,7 +303,8 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
   .rec>.slug{grid-column:1;grid-row:1}
   .rec>.body{grid-column:2;grid-row:1}
   .rec>.pulls{grid-column:3;grid-row:1;padding-top:6px}
-  .rec>.notes{grid-column:3;grid-row:1;padding:24px 0 0;gap:6px}
+  .rec{grid-template-rows:auto 1fr}
+  .rec>.notes{grid-column:3;grid-row:1/span 9;align-self:start;padding:24px 0 0;gap:6px}
   .rec[data-type="evidence"] .notes{padding-left:0}
   .notes .query{margin:4px 0 0}
   .tab{width:104px}
@@ -364,7 +370,7 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
       </ol>
     </details>
   </div>
-  <p class="slugline"><span id="pullname">PO pull</span> · Galley 1 · 5 Dec 2026 · examples/living-doc-research.md</p>
+  <p class="slugline"><span id="pullname">PO pull</span> · Galley 1 · 5 Dec 2026<span class="path"> · examples/living-doc-research.md</span></p>
 
   <div class="galley" id="galley">
 
@@ -420,7 +426,7 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
         <div class="notes">
           <p class="back">Opened from <button class="cite" type="button" data-goto="d-context">Fig. 1</button></p>
           <aside class="query" data-state="notcovered" id="q3" aria-label="Query 2, not covered, queued for research">
-            <header><a class="key" href="#m3">Q2</a> Asked <span class="status">TK</span></header>
+            <header><a class="key" href="#m3">Q2</a> Asked <span class="status">Not covered</span></header>
             <p class="quote">Why nine types and not fewer?</p>
             <p class="line">Not covered by this doc. Queued for research. Keep reading, the result lands here.</p>
             <div class="acts"><button class="btn text" type="button">Cancel research</button></div>
@@ -640,7 +646,7 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
       <div class="acts"><button class="btn line" type="button">Approve anyway</button><button class="btn text" type="button">Discard</button></div>
     </aside>
     <aside class="query" data-state="notcovered">
-      <header><span class="key">Q2</span> Asked <span class="status">TK</span></header>
+      <header><span class="key">Q2</span> Asked <span class="status">Not covered</span></header>
       <p class="quote">Why nine types and not fewer?</p>
       <p class="line">Not covered by this doc. Queued for research. Keep reading, the result lands here.</p>
       <div class="acts"><button class="btn text" type="button">Cancel research</button></div>
@@ -704,7 +710,7 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
       <li><span class="sw"><mark>marked</mark><span class="key">Q1</span></span><span>Blue pencil. A reader's query, keyed to the margin.</span></li>
       <li><span class="rule"></span><span>Pencil rule. Queued or unapproved.</span></li>
       <li><span class="rule ink"></span><span>Ink rule. Approved, part of the doc.</span></li>
-      <li><span class="tk">TK</span><span>To come. Not covered, sent for research.</span></li>
+      <li><span class="tk">Not covered</span><span>To come. Not covered, sent for research.</span></li>
       <li><span class="rule red"></span><span>Red. Risk, missing citation, failure. Nothing else.</span></li>
       <li><span class="pulls" aria-hidden="true"><span class="in">PO</span><span class="in">Eng</span><span>Vis</span></span><span>Pull register. Filled is in that pull, open is held back.</span></li>
     </ul>
