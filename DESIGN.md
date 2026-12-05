@@ -1,0 +1,56 @@
+# Design: Living Doc viewer
+
+Source of truth: `docs/design/options/a2.html` (marked-up proof plus colour-coded type tabs). Product intent: `PRODUCT.md`. Where this file and a2.html disagree, a2.html wins.
+
+## Concept
+A printer's proof. Paper, ink, a blue pencil. Records are set text. Reader questions are margin queries in pencil until approved, then ink. No cards, no shadows on content, no rounded UI.
+
+## Tokens
+- **Type scale (6 sizes):** 12, 14, 17, 22, 32, 40 px (`--t1`..`--t6`).
+- **Families (2):** serif `STIX Two Text` for text, sans `Archivo Narrow` for slugs, controls, notes. Embedded as woff2. Oldstyle numerals in body, tabular in bars.
+- **Radii (2):** `--r` 2px, `--round` 999px (query keys only).
+- **Layout:** `.board` max 1180px, `--pad` 20px, text measure 62ch, margin queries 46ch.
+- **Motion:** `--ease` cubic-bezier(.16,1,.3,1). Citation sweep 1.5s, reading rule 1.2s. Honour `prefers-reduced-motion`.
+
+## Colour (OKLCH, light and dark, `data-theme` overrides system)
+| Role | Light | Dark |
+|---|---|---|
+| paper | .948 .014 158 | .205 .018 170 |
+| ink | .23 .035 262 | .90 .02 150 |
+| graphite | .44 .015 262 | .72 .015 170 |
+| blue (pencil, focus, links) | .46 .17 262 | .78 .11 250 |
+| red (risk, flagged, error) | .49 .19 24 | .74 .15 28 |
+| hair | ink at .28 | ink at .30 |
+
+## Type tabs (one colour per record type)
+Solid block, 84px min, 12px bold uppercase sans, paper-coloured text. Never interactive. Dark theme tabs are desaturated (chroma .04 to .05, L .66).
+- summary: ink
+- claim: hue 205
+- evidence: hue 150
+- goal: hue 112
+- decision: hue 66
+- risk: red
+- term: hue 305
+- diagram: hue 236
+- chart: graphite
+
+Light values are L .45, chroma .06 to .13.
+
+## Components
+- **Viewer bar:** doc title, lens switch (segmented radio, 44px targets, 76px min width), jump menu (`details`).
+- **Section:** `border-top` hairline, h3 at 32px regular, balanced.
+- **Record (`.rec`):** slug row (tab, id, path), body, notes. Record id and pull register show only on hover or focus-within (`hover:hover` devices).
+- **Pull register:** which lenses carry the record. Filled box is in, open box is out.
+- **Backing line:** sources and citations, graphite, 46ch max.
+- **Marks:** `mark` is a 2px blue underline (pencil). `mark.inked` is a 1px ink underline. Key chip (pill, blue border) ties a mark to its margin query.
+- **Margin query:** dashed graphite top rule in pencil state. States: reading (animated dashed rule), approved (solid ink rule, ink key), flagged and error (red rule and status).
+- **Figures:** SVG flow, ink strokes 1.25px, `pencil` class = dashed. Hover or focus dims non-adjacent nodes. Narrow variant under 700px.
+- **Bars (chart):** hairline axis, ink fill, tabular numbers.
+- **Buttons:** solid ink, hover blue; `line` and `text` variants. Min height 44px.
+
+## Rules
+- Touch targets 44px minimum, including invisible hit areas (`.key::after`).
+- Focus: 2px blue outline, 2px offset, everywhere.
+- Never colour alone: every tab carries its label, every state its status text.
+- Not covered asks render as a record, not a toast.
+- Render-check at 390 and 1440, light and dark, before any viewer change is done.
