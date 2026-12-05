@@ -291,6 +291,9 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 .pulls{grid-column:3;grid-row:1;margin-left:0;padding-top:6px}
 .rbody{padding-left:150px}
 .evidence{margin-left:0}
+.evidence .rec>summary{grid-template-columns:104px minmax(0,1fr);column-gap:24px}
+.evidence .pulls{grid-column:2;grid-row:2;padding-top:2px}
+.evidence .rbody{padding-left:128px}
 }
 @media (prefers-reduced-motion:reduce){
 *,*::before,*::after{animation:none!important;transition:none!important}
