@@ -1,0 +1,202 @@
+---
+title: Living doc tool
+sections:
+  - id: context
+    title: Context
+  - id: goals
+    title: Goals and non-goals
+  - id: design
+    title: Design overview
+  - id: asking
+    title: Asking and AI replies
+  - id: auth
+    title: Auth and who pays
+  - id: costs
+    title: Costs
+  - id: decisions
+    title: Decisions and alternatives
+  - id: risks
+    title: Risks and open questions
+---
+
+<!-- Hand-converted from docs/research/2026-12-05-doc-tool (reports 01 to 05). Test fixture for the parser and viewer. -->
+
+:::summary{id=sum-po section=context lens=po audience=po depth=summary}
+One feature's full research is stored once. Each reader sees a view made for them, and can highlight any text to ask for a simpler explanation, a diagram or the evidence. Personal use costs cents a month. Company use needs a company-paid model account.
+:::
+
+:::summary{id=sum-eng section=context lens=eng audience=eng depth=summary}
+Typed markdown records with audience, depth and visibility tags. A static HTML viewer filters records per lens. A localhost `/ask` service builds context from permitted records, calls the model with prompt caching, validates Mermaid and returns cited, pending records.
+:::
+
+:::summary{id=sum-vis section=context lens=vis audience=vis depth=summary}
+Store everything, show what each reader needs, answer questions in place with text or diagrams.
+:::
+
+:::claim{id=c-problem section=context audience=po,eng,vis depth=summary}
+Long technical docs lose readers who need visuals or a simpler view, and the evidence behind a doc is rarely visible to the people questioning it.
+:::
+
+:::claim{id=c-audiences section=context audience=po,eng depth=detail}
+One doc serves three audiences: a product owner (why, scope, risks), a reviewing engineer (low-level design) and a skimmer who wants diagrams.
+:::
+
+:::evidence{id=e-spine section=context for=c-audiences kind=research src="01-doc-content-and-audiences.md"}
+Google design docs, Rust RFCs, MADR and arc42 share one spine: context, goals and non-goals, design, alternatives, risks. Google's template has no TL;DR.
+:::
+
+:::term[record]{id=t-record section=context audience=po,eng,vis depth=summary}
+A typed unit of the doc: claim, evidence, decision, risk, term, goal, diagram, summary or answer. Every record carries audience, depth and visibility.
+:::
+
+:::term[lens]{id=t-lens section=context audience=po,eng,vis depth=summary}
+A filter and ordering over records for one audience. A lens decides emphasis, not permission.
+:::
+
+:::goal{id=g-store section=goals audience=po,eng depth=summary}
+Store as much information about a feature as possible, and render only what a chosen lens needs.
+:::
+
+:::goal{id=g-ask section=goals audience=po,eng,vis depth=summary}
+Let a reader highlight text and get an instant, cited answer, a simpler explanation or a diagram anchored to that spot.
+:::
+
+:::goal{id=g-personal section=goals audience=po,eng depth=detail}
+Ship a personal-use version first: one user, local, own API key.
+:::
+
+:::goal{id=g-company section=goals audience=po,eng depth=detail}
+Later, let anyone in a company create docs, invite others to comment and ask questions, and get near-instant replies.
+:::
+
+:::risk{id=r-nongoal section=goals audience=po,eng depth=detail}
+Non-goals for the MVP: hosting, authentication, sharing, a rich editor, real-time collaboration. Scope creep here would delay the test of whether lenses help.
+:::
+
+:::claim{id=c-store section=design audience=eng depth=summary}
+Records live in markdown as directive blocks, so the store is diffable in git and needs no database for the MVP.
+:::
+
+:::diagram{id=d-context section=design audience=po,eng,vis depth=summary caption="Records feed lenses, and reader questions read only permitted records"}
+```mermaid
+flowchart LR
+  R[Research inputs] --> S[Record store]
+  S --> L[Lens filter]
+  L --> V[Rendered doc]
+  V --> Q[Reader question]
+  Q --> A[Answer service]
+  S --> A
+  A --> P[Pending records]
+  P -->|author approves| S
+```
+:::
+
+:::claim{id=c-lens section=design audience=eng depth=detail}
+A lens is a filter plus an ordering over records. PO shows why, scope and risks. Engineer adds detail and appendix. Visual reduces each section to a diagram and a one-line takeaway.
+:::
+
+:::claim{id=c-visibility section=design audience=eng depth=detail}
+Visibility (shown, collapsed, hidden) is separate from audience. A static HTML export that embeds every lens leaks hidden records through view-source, so confidential content needs a separate access field.
+:::
+
+:::evidence{id=e-visibility section=design for=c-visibility kind=review src="04-critic.md"}
+Critic: "A lens is not a permission. If Q&A gets the whole doc as context, a PO's question can surface hidden cost or security notes."
+:::
+
+:::diagram{id=d-sequence section=design audience=eng,vis depth=detail caption="One highlight question from popup to approved record"}
+```mermaid
+sequenceDiagram
+  participant R as Reader
+  participant V as Viewer
+  participant S as Ask service
+  participant M as Model
+  R->>V: highlight text, pick Explain simply
+  V->>S: POST /ask (recordId, kind, lens)
+  S->>S: load permitted records
+  S->>M: cached doc context + question
+  M-->>S: answer with citations
+  S->>S: validate Mermaid, check citations
+  S-->>V: pending answer record
+  R->>V: author approves
+```
+:::
+
+:::claim{id=c-anchor section=design audience=eng depth=detail}
+Comments anchor to a record id first, with the quoted text as a fallback, and are flagged outdated when neither can be re-found. A reader may highlight generated text that is not in the source.
+:::
+
+:::decision[Viewer stack]{id=dec-viewer section=decisions audience=eng depth=detail}
+Plain TypeScript producing one HTML file, not Next.js. Reversible, and keeps the first build small.
+:::
+
+:::claim{id=c-kinds section=asking audience=po,eng depth=summary}
+Every ask has one shape: kind, anchor, text, lens, reader. Every reply is a set of pending records.
+:::
+
+:::claim{id=c-instant section=asking audience=eng depth=detail}
+Clarify, simplify, visualise and evidence requests are instant, single model calls. Internal audit, external research and design sketches are async jobs, stubbed in the MVP.
+:::
+
+:::claim{id=c-cite section=asking audience=eng,po depth=detail}
+Answers cite record ids. An answer without a citation is flagged, and stays pending until the author approves it.
+:::
+
+:::risk{id=r-diagram section=asking audience=eng depth=detail}
+LLM-generated Mermaid can be invalid or claim things the doc never says. Mitigation: validate with the Mermaid parser, retry once, and keep results pending.
+:::
+
+:::claim{id=c-auth section=auth audience=po,eng depth=summary}
+The builder's Claude subscription cannot serve other people. Anthropic bans routing users through Pro or Max credentials and offering "Sign in with Claude".
+:::
+
+:::evidence{id=e-auth section=auth for=c-auth kind=official-doc src="04-critic.md section 2"}
+Anthropic legal and compliance page, fetched 2026-12-05: developers may not "route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users".
+:::
+
+:::claim{id=c-own-claude section=auth audience=eng depth=detail}
+A user running their own unmodified Claude Code is allowed. A plugin or skill they run inside their own session is the cleanest route. An in-product button that drives `claude -p` is a grey zone.
+:::
+
+:::decision[Auth strategy]{id=dec-auth section=decisions audience=po,eng depth=summary}
+In order: no-LLM copy-prompt, the user's own Claude Code session, server-side API key through a provider-agnostic SDK, hosted at the builder's cost only as a capped trial. Personal MVP uses the owner's own API key on localhost.
+:::
+
+:::claim{id=c-cost-personal section=costs audience=po,eng,vis depth=summary}
+Personal use costs about $0.11 to $2 a month at 20 questions a week, with $0 hosting and a $5 minimum API credit.
+:::
+
+:::evidence{id=e-cost section=costs for=c-cost-personal kind=estimate src="05-costs-and-options.md"}
+Inferred from verified prices, with assumed cache hit rates. Haiku 5.5 as default, Sonnet 5.5 for diagrams.
+:::
+
+:::claim{id=c-cost-company section=costs audience=po,eng depth=detail}
+At 200 readers asking 5 questions a week, model cost is about $58 a month on Sonnet 5.5 with caching, $202 without, and about $3 on Haiku 5.5. Hosting adds $0 to $45 a month.
+:::
+
+:::risk{id=r-cache section=costs audience=eng depth=detail}
+A 5-minute cache miss costs 1.25 times input, so a cold cache is worse than no cache. Log cache_read_input_tokens from the first call.
+:::
+
+:::claim{id=c-wrapped section=costs audience=po depth=detail}
+Wrapped docs assistants are the expensive path. Mintlify is about $0.25 per answer, roughly $1,430 a month at 200 readers.
+:::
+
+:::decision[Company paths]{id=dec-company section=decisions audience=po,eng depth=summary}
+Path A: hosted viewer plus answer service on a company-owned API account, the only path with highlight-to-ask. Path B: records exposed as an MCP server into company-paid Claude, ChatGPT or Cursor seats, near-zero ops but no highlight UI. Both need internal approval.
+:::
+
+:::risk{id=r-lenses section=risks audience=po,eng,vis depth=summary}
+Lenses may not help real reading. A gate after the static viewer tests this before any AI work is built.
+:::
+
+:::risk{id=r-conf section=risks audience=po,eng depth=summary}
+Company docs are confidential. Sending them to a model provider needs a security review and an approved model route.
+:::
+
+:::risk{id=r-gap section=risks audience=po depth=detail}
+No product was found that combines reader lenses, a highlight question returning an anchored diagram and an agent-resolved review. This is absence of evidence, so trial Notion, GitBook agents and Gemini comments before relying on it.
+:::
+
+:::claim{id=c-open section=risks audience=po,eng depth=detail}
+Open questions: who are the first five readers, is hidden content confidential or only de-emphasised, and do reader answers become part of the doc or stay private.
+:::

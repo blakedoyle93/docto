@@ -1,0 +1,76 @@
+export const RECORD_TYPES = [
+  "claim",
+  "evidence",
+  "decision",
+  "risk",
+  "term",
+  "goal",
+  "diagram",
+  "summary",
+  "answer",
+] as const;
+export type RecordType = (typeof RECORD_TYPES)[number];
+
+export const AUDIENCES = ["po", "eng", "vis"] as const;
+export type Audience = (typeof AUDIENCES)[number];
+
+export const DEPTHS = ["summary", "detail", "appendix"] as const;
+export type Depth = (typeof DEPTHS)[number];
+
+export const VISIBILITIES = ["shown", "collapsed", "hidden"] as const;
+export type Visibility = (typeof VISIBILITIES)[number];
+
+export const STATUSES = ["draft", "approved", "pending"] as const;
+export type Status = (typeof STATUSES)[number];
+
+export interface DocRecord {
+  id: string;
+  type: RecordType;
+  section: string;
+  audience: Audience[];
+  depth: Depth;
+  visibility: Visibility;
+  status: Status;
+  /** Optional label written as :::claim[label]{...}. */
+  label?: string;
+  /** Markdown body of the record, without the label. */
+  body: string;
+  /** Evidence only: id of the record this supports. */
+  for?: string;
+  /** Summary only: lens this summary is written for. */
+  lens?: Audience;
+  /** Diagram only: Mermaid source from the fenced block. */
+  mermaid?: string;
+  /** Diagram only: caption, used as alt text. */
+  caption?: string;
+  /** Any other attributes, kept as written. */
+  extra: Record<string, string>;
+  /** 1-based line of the opening fence in the source file. */
+  line: number;
+}
+
+export interface DocSection {
+  id: string;
+  title: string;
+}
+
+export interface Doc {
+  title: string;
+  sections: DocSection[];
+  records: DocRecord[];
+}
+
+export interface ParseError {
+  file: string;
+  line: number;
+  message: string;
+}
+
+export interface ParseResult {
+  doc: Doc;
+  errors: ParseError[];
+}
+
+export function formatError(e: ParseError): string {
+  return `${e.file}:${e.line}: ${e.message}`;
+}
