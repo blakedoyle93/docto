@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
+import { lintDoc, readInbox } from "./lint.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
 import { renderDoc } from "./render.js";
@@ -9,14 +10,16 @@ import { BIND_HOST, startServer } from "./server.js";
 const HELP = `ldoc: living doc tool
 
 Usage:
-  ldoc check <file.md>   Validate a records file
+  ldoc check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs), list open comments and research jobs. --strict fails on warnings
   ldoc build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
   ldoc serve <file.md> [--port N]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/
   ldoc --help            Show this help
   ldoc --version         Show version
 `;
 
-function check(file: string | undefined): number {
+function check(args: string[]): number {
+  const strict = args.includes("--strict");
+  const file = args.find((a) => !a.startsWith("--"));
   if (!file) {
     process.stderr.write("ldoc check needs a file\n");
     return 1;
@@ -35,7 +38,17 @@ function check(file: string | undefined): number {
     return 1;
   }
   process.stdout.write(`OK: ${doc.records.length} records in ${doc.sections.length} sections\n`);
-  return 0;
+  const warnings = lintDoc(doc);
+  for (const w of warnings) process.stdout.write(`${file}:${w.line}: warning: ${w.message}\n`);
+  const inbox = readInbox(file);
+  if (inbox.length > 0) {
+    process.stdout.write(`Inbox: ${inbox.length} open\n`);
+    for (const i of inbox) {
+      process.stdout.write(`  ${i.kind} ${i.id} on ${i.recordId || "(no record)"}: ${i.text.replace(/\s+/g, " ").slice(0, 80)}\n`);
+    }
+  }
+  if (warnings.length > 0) process.stdout.write(`${warnings.length} warning${warnings.length === 1 ? "" : "s"}\n`);
+  return strict && warnings.length > 0 ? 1 : 0;
 }
 
 function build(args: string[]): number {
@@ -124,7 +137,7 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
 } else if (arg === "--version" || arg === "-v") {
   process.stdout.write("0.0.1\n");
 } else if (arg === "check") {
-  process.exitCode = check(process.argv[3]);
+  process.exitCode = check(process.argv.slice(3));
 } else if (arg === "build") {
   process.exitCode = build(process.argv.slice(3));
 } else if (arg === "serve") {

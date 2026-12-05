@@ -1,0 +1,55 @@
+import { describe, it, expect } from "vitest";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { parseDoc } from "../src/parse.js";
+import { lintDoc, readInbox } from "../src/lint.js";
+
+const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
+
+const lint = (src: string) => lintDoc(parseDoc(src, "a.md").doc).map((w) => `${w.rule}`);
+
+describe("lintDoc", () => {
+  it("flags a claim with no evidence and no refs", () => {
+    expect(lint(`:::claim{id=c1 section=s}\nx\n:::\n`)).toEqual(["claim-no-evidence"]);
+  });
+  it("accepts a claim backed by evidence or by refs", () => {
+    expect(lint(`:::claim{id=c1 section=s}\nx\n:::\n\n:::evidence{id=e1 section=s for=c1}\ny\n:::\n`)).toEqual([]);
+    expect(lint(`:::claim{id=c1 section=s refs="github:a/b#1"}\nx\n:::\n`)).toEqual([]);
+  });
+  it("flags bare refs and urls but not links or code", () => {
+    expect(lint(`:::decision{id=d1 section=s}\nSee acme/app#12 and https://www.notion.so/x\n:::\n`)).toEqual(["ref-not-link", ]);
+    expect(lint(`:::decision{id=d1 section=s}\nSee [PR](https://github.com/a/b/pull/1), \`a/b#2\`, <https://slack.com/x>\n:::\n`)).toEqual([]);
+  });
+});
+
+describe("readInbox and ldoc check", () => {
+  const setup = () => {
+    const dir = mkdtempSync(join(tmpdir(), "ldoc-lint-"));
+    writeFileSync(join(dir, "doc.md"), `:::claim{id=c1 section=s refs="github:a/b#1"}\nx\n:::\n`);
+    mkdirSync(join(dir, "reviews", "jobs"), { recursive: true });
+    writeFileSync(join(dir, "reviews", "jobs", "job-1.json"), JSON.stringify({ id: "job-1", status: "queued", question: { text: "why?", recordId: "c1" } }));
+    writeFileSync(join(dir, "reviews", "job-2.json"), JSON.stringify({ id: "job-2", status: "queued" }));
+    writeFileSync(join(dir, "reviews", "rev-a.json"), JSON.stringify({ id: "rev-a", kind: "comment", status: "open", text: "hmm", anchor: { recordId: "c1" } }));
+    writeFileSync(join(dir, "reviews", "rev-b.json"), JSON.stringify({ id: "rev-b", kind: "comment", status: "resolved", text: "done", anchor: { recordId: "c1" } }));
+    writeFileSync(join(dir, "reviews", "rev-c.json"), JSON.stringify({ id: "rev-c", kind: "comment", status: "open", text: "answered", replies: [{ text: "r" }], anchor: { recordId: "c1" } }));
+    return dir;
+  };
+  it("lists queued jobs and unanswered open comments only", () => {
+    const dir = setup();
+    expect(readInbox(join(dir, "doc.md")).map((i) => i.id)).toEqual(["job-1", "rev-a"]);
+  });
+  it("check prints the inbox and exits 0; --strict fails only on warnings", () => {
+    const dir = setup();
+    const ok = spawnSync("node", [cli, "check", join(dir, "doc.md"), "--strict"]);
+    expect(ok.status).toBe(0);
+    expect(ok.stdout.toString()).toContain("Inbox: 2 open");
+    writeFileSync(join(dir, "w.md"), `:::claim{id=c1 section=s}\nx\n:::\n`);
+    const lax = spawnSync("node", [cli, "check", join(dir, "w.md")]);
+    expect(lax.status).toBe(0);
+    expect(lax.stdout.toString()).toContain("warning: c1");
+    expect(spawnSync("node", [cli, "check", join(dir, "w.md"), "--strict"]).status).toBe(1);
+  });
+});
