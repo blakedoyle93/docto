@@ -1,29 +1,29 @@
-# Handoff: living doc tool (2026-12-06, rollover 3 note)
+# Handoff: living doc tool (2026-12-06, rollover 3 note, after pkg 3)
 
 ## Goal
-Typed-record docs (claim, evidence, decision, risk, term, diagram, chart...), audience lenses (PO, Engineer, Visual), readers highlight text and ask AI; "not covered" asks become queued research jobs. Personal MVP first, company-wide later (Notion shop). Plan: `docs/PLAN.md`. Product: `PRODUCT.md`.
+Typed-record docs (claim, evidence, decision, risk, term, diagram, chart...), lenses as presets, readers highlight text and ask AI; "not covered" asks become queued research jobs. Personal MVP first, company-wide later. Plan: `docs/PLAN.md` (has a Decision log). Product: `PRODUCT.md`. Visual spec: `DESIGN.md`.
 
-## Done (repo /Users/blakedoyle/repos/living-doc, branch main, NOT pushed, no remote)
-- Pkgs 0, 1, 2 done (33 vitest tests). Research 07 (Notion path: hybrid, keep our viewer, Notion publish plus comment bridge) and 08 (diagrams) committed.
-- 08 pick: in-house SVG engine with dagre layout only (about 16 KB gzip) for flow, architecture, record graph, sequence, timeline, chart; lazy Mermaid wrap for class/ER/state; model emits Mermaid-subset text; new `chart` record type with csv body; effort 11 to 15 days (estimate, unbuilt).
-- `PRODUCT.md` written (impeccable init, confirmed by Blake).
-- Design: Blake picked **A (marked-up proof) plus C's colour-coded type tabs**. Board `docs/design/options/a2.html` plus 4 PNGs. Opus critic ran, all 7 fixes applied (`5eedd1b`). Boards A, B, C also in `docs/design/options/`. Old `docs/design/mocks/` is the rejected "AI slop" look.
-- Plan: minimal `ldoc serve` (127.0.0.1, `/reviews` only, no `/ask`) pulled into pkg 3 (`ffe3f42`). Pkg 4 adds `POST /ask` to it.
-- Tooling: npm `playwright@1.65.2` global; Playwright MCP added at user scope (loads after restart). Impeccable skill global via `claude-core` commit `8e1f4bc` on branch `chore/agent-turn-caps` (not pushed).
-- Artifacts (private): design doc https://claude.ai/artifact/AwTjBssPU7Bjidr3nT9Zqx, mocks https://claude.ai/artifact/PTwu2za7o3BAp8U1PLUHXf (both predate A2).
+## Done (repo /Users/blakedoyle/repos/living-doc, NOT pushed, no remote)
+- `main` at `e56c254`: pkgs 0 to 3 merged, 70 vitest tests. A2 viewer (`0ccfe30`, nested-evidence fix `c2559ae`), `DESIGN.md`, diagram playground (`docs/design/diagram-demo.html`, artifact https://claude.ai/artifact/W3G1dMt5aKvfpu2ZhPNEYD), pkg 3 highlight popup plus `ldoc serve` (127.0.0.1, `/reviews` only), browser-verified at 390 and 1440 (`docs/render-check/ask-*.png`).
+- Lens gate PASSED by Blake: lenses are presets, not walls. Extensibility rule: ask kinds, record types, lens presets are registries; server saves unknown kinds and lenses.
+- Diagram research 08 pick: in-house SVG engine with dagre, lazy Mermaid for class/ER/state, new `chart` record type with csv body. Unbuilt (est. 11 to 15 days).
+
+## IN FLIGHT (first thing to check)
+- Package 4 (`POST /ask`) is being built by backend-engineer agent `ac884bdbf4076b8bf` on branch `feat/pkg4-ask` (off `e56c254`, uncommitted, not merged). The rollover was NOT run because closing the pane would kill this agent. When it reports: run `npm test`, read the diff, browser-check the pencil card and Approve flow (serve over localhost, Playwright with Chrome `executablePath`), then commit and ff-merge to main.
+- Spec: PLAN row 4. Stubbed-model fixtures only; no live call has happened. Key from `ANTHROPIC_API_KEY`, default model `claude-sonnet-5-5`, cost log `reviews/cost.jsonl`.
 
 ## Next
-1. Documenter writes `DESIGN.md` from a2 (impeccable `document`, `impeccable-documenter`). Detector `detect.mjs` is degraded (missing htmlparser2, css-select, css-tree, domutils; ask before npm install in `~/.claude/skills/impeccable/scripts`).
-2. Apply A2 to the viewer in `src/render.ts` (type tabs, margin queries, pencil/ink marks, pull register on hover), tests green, render-check shots at 390 and 1440.
-3. Pkg 3: highlight popup plus capture to `reviews/*.json` via minimal `ldoc serve`; spec `docs/design/02-design-direction.md`. Server rejects non-local Host headers.
-4. Diagram engine per 08 as package 4 nears.
-
-## Owed from Blake
-- **Lens gate:** read `out/living-doc-research.html` in each lens, say if lenses help. Gate before any AI work.
+1. Finish pkg 4 as above.
+2. Blake runs three real questions live (needs own API key from the Anthropic Console, spend cap set; API is pay-as-you-go, separate from Claude plan).
+3. Diagram engine per 08 and the playground (clickable charts, links out, record graph).
+4. Optional: `detect.mjs` for impeccable is degraded (missing deps; ask before npm install in `~/.claude/skills/impeccable/scripts`). Re-anchor for outdated asks not built.
 
 ## Gotchas
-- Directive syntax `:::term[label]{attrs}`. Do not `npm install` carelessly (broke vitest once; fix `rm -rf node_modules package-lock.json && npm install`).
-- Confirm library APIs with ctx7 CLI (`npx ctx7@latest ...`); the Context7 MCP fails on API key.
-- Role agents cannot write outside cwd. Briefs under 2,000 characters. One writer per package.
-- Fable and Opus only for design and final critique. Viewer work needs render-check shots at 390 and 1440.
-- Blake style: first sentence is the answer, no em dashes, bulk in docs, end work blocks with a state report.
+- Role agents are blocked on `main`, on `node`, on `file://` browsing and on shell redirects. Create a feature branch first; do serving, shots and font or data generation yourself. Playwright: global install, browsers mismatched, use `executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'` (script examples in the session scratchpad, recreate as needed).
+- Do not `npm install` carelessly (fix: `rm -rf node_modules package-lock.json && npm install`). pkg 4 is approved to add `@anthropic-ai/sdk` only.
+- Directive syntax `:::term[label]{attrs}`. Confirm library APIs with `npx ctx7@latest` (Context7 MCP fails on API key).
+- Briefs under 2,000 characters, one writer per package. Fable and Opus only for design and final critique. Viewer work needs render-check shots at 390 and 1440.
+- Blake style: first sentence is the answer, no em dashes, bulk in docs, end work blocks with a state report. Merge to main is fine locally; do not push.
+
+## Owed from Blake
+- Anthropic Console API key with a spend cap, exported as `ANTHROPIC_API_KEY`, before the live test of pkg 4.
