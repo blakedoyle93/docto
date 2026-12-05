@@ -129,6 +129,14 @@ describe("markdown and page", () => {
     expect(page).not.toMatch(/<link[^>]+stylesheet/);
   });
 
+  it("embeds the fonts and a tab colour for every record type", () => {
+    const page = renderDoc(doc);
+    expect(page).toContain("data:font/woff2;base64,");
+    for (const t of ["summary", "claim", "evidence", "goal", "decision", "risk", "term", "diagram", "answer"]) {
+      expect(page).toContain(`[data-type="${t}"]{--k:`);
+    }
+  });
+
   it("ldoc build writes the file", () => {
     const out = join(mkdtempSync(join(tmpdir(), "ldoc-")), "x", "o.html");
     execFileSync("node", [join(root, "dist", "cli.js"), "build", join(root, "examples", "living-doc-research.md"), "-o", out]);
