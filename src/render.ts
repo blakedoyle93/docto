@@ -6,6 +6,7 @@ import { AUDIENCES, type Audience, type Doc, type DocRecord, type RecordType } f
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
+import { MOCK_CSS, MOCK_SCRIPT, mockHtml } from "./mock-view.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -73,7 +74,7 @@ function firstLine(md: string): string {
 
 function title(r: DocRecord): string {
   if (r.label) return r.label;
-  if ((r.type === "diagram" || r.type === "chart") && r.caption) return r.caption;
+  if ((r.type === "diagram" || r.type === "chart" || r.type === "mock") && r.caption) return r.caption;
   return firstLine(r.body) || r.id;
 }
 
@@ -158,6 +159,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
       `<figcaption>${escapeHtml(r.caption ?? "")}</figcaption></figure>`;
   } else if (r.type === "chart" && r.chart) {
     body = chartHtml(r);
+  } else if (r.type === "mock" && r.mock) {
+    body = mockHtml(r);
   } else {
     body = `<div class="body">${markdownToHtml(r.body)}</div>`;
   }
@@ -165,12 +168,12 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
     ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], byParent)).join("")}</div>`
     : "";
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
-  const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).digest("hex").slice(0, 8);
+  const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).digest("hex").slice(0, 8);
   return (
     `<details class="rec record type-${r.type}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-hash="${hash}"${isOpen(r) ? " open" : ""}>` +
     `<summary><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}</span>` +
-    `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
+    `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
     `<div class="rbody">${body}${refsHtml(r)}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
   );
 }
@@ -314,7 +317,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .chip{display:inline-block;min-width:84px;padding:5px 8px 4px;border-radius:var(--r);background:var(--k);color:var(--paper);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;text-align:left;white-space:nowrap}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
-[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}
+[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}
 .rid{overflow-wrap:anywhere}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 .status{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
@@ -477,15 +480,16 @@ function applyLens(){
   main.querySelectorAll(".doc-section").forEach(applyDepth);
   buildJump();
   renderDiagrams();
+  wireMocks();
   hide();
   applyAsks();
 }
 document.querySelectorAll(".lens input").forEach(i=>i.addEventListener("change",()=>{if(i.checked)location.hash="lens="+i.value;}));
 const themeBtn=document.getElementById("theme");
 function syncTheme(){themeBtn.textContent=isDark()?"Day proof":"Night proof";}
-themeBtn.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();renderDiagrams();});
+themeBtn.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();renderDiagrams();mockTheme();});
 addEventListener("hashchange",applyLens);
-dark.addEventListener("change",()=>{syncTheme();renderDiagrams();});
+dark.addEventListener("change",()=>{syncTheme();renderDiagrams();mockTheme();});
 /*ASK*/
 syncTheme();
 applyLens();
@@ -507,7 +511,7 @@ export function renderDoc(doc: Doc): string {
 <title>${escapeHtml(doc.title)}</title>
 <style>
 ${fontCss()}
-${CSS}${ASK_CSS}</style>
+${CSS}${ASK_CSS}${MOCK_CSS}</style>
 </head>
 <body>
 <header class="bar"><div class="bar-in"><h1>${escapeHtml(doc.title)}</h1>` +
@@ -520,7 +524,7 @@ ${renderLens(doc, first)}
 </main>
 ${templates}
 ${askHtml()}
-<script type="module">${SCRIPT.replace("/*ASK*/", () => askScript())}</script>
+<script type="module">${SCRIPT.replace("/*ASK*/", () => askScript() + MOCK_SCRIPT)}</script>
 </body>
 </html>
 `;

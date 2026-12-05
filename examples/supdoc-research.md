@@ -121,6 +121,33 @@ sequenceDiagram
 ```
 :::
 
+:::mock{id=m-ask section=design audience=po,eng,vis depth=detail start=reading caption="Reader highlights text, asks, and sees the question saved"}
+```screen reading
+<h1>Design overview</h1>
+<p>Records feed the lenses, and a reader can <strong>highlight any sentence</strong> to ask about it.</p>
+<button data-go="ask">Ask about selection</button>
+```
+```screen ask
+<h1>Ask</h1>
+<label>Your question <textarea name="q" rows="3" placeholder="Why a flat file?"></textarea></label>
+<button data-go="sent" data-sends="t-ask">Send</button>
+<button data-go="reading">Cancel</button>
+```
+```screen sent
+<h1>Saved</h1>
+<p>The author will reply here. No model call was made.</p>
+<button data-go="reading">Back to reading</button>
+```
+```flow t-ask
+flowchart LR
+  UI["POST /reviews {kind: comment, text, record}"] --> SV[Local server]
+  SV -->|no token spent| FS([reviews/ folder])
+  SV --> AU[No auth, local only]
+  link FS c-store
+  link AU dec-auth
+```
+:::
+
 :::claim{id=c-anchor section=design audience=eng depth=detail}
 Comments anchor to a record id first, with the quoted text as a fallback, and are flagged outdated when neither can be re-found. A reader may highlight generated text that is not in the source.
 :::
