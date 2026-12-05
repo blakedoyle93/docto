@@ -1,0 +1,138 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync, mkdtempSync, existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { parseDoc } from "../src/parse.js";
+import { renderDoc, renderLens, markdownToHtml, MERMAID_URL } from "../src/render.js";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const SRC = `---
+title: T
+sections:
+  - {id: a, title: Alpha}
+  - {id: b, title: Beta}
+---
+
+:::summary{id=s-po section=a lens=po audience=po depth=summary}
+PO summary here.
+:::
+
+:::summary{id=s-eng section=a lens=eng audience=eng depth=summary}
+Eng summary here.
+:::
+
+:::claim[Shared claim]{id=c1 section=a audience=po,eng depth=detail}
+Body with <script>alert(1)</script> and [x](javascript:alert(1)).
+:::
+
+:::evidence{id=e1 section=a for=c1 audience=po,eng}
+Evidence text.
+:::
+
+:::claim[Eng only]{id=c-eng section=b audience=eng}
+Engineer detail.
+:::
+
+:::claim[Secret]{id=c-hidden section=b visibility=hidden}
+Never shown.
+:::
+
+:::risk[Closed]{id=r1 section=b audience=po depth=summary visibility=collapsed}
+Collapsed risk.
+:::
+
+:::diagram{id=d1 section=b audience=eng caption="A flow"}
+\`\`\`mermaid
+graph TD
+A-->B
+\`\`\`
+:::
+`;
+const { doc, errors } = parseDoc(SRC, "t.md");
+
+describe("renderLens", () => {
+  it("parses the fixture", () => expect(errors).toEqual([]));
+
+  it("excludes records whose audience omits the lens", () => {
+    const po = renderLens(doc, "po");
+    expect(po).toContain('data-record-id="c1"');
+    expect(po).not.toContain('data-record-id="c-eng"');
+    expect(po).not.toContain('data-record-id="d1"');
+    const eng = renderLens(doc, "eng");
+    expect(eng).toContain('data-record-id="c-eng"');
+    expect(eng).not.toContain('data-record-id="r1"');
+  });
+
+  it("never emits hidden records, in any lens or the full page", () => {
+    for (const l of ["po", "eng", "vis"] as const) {
+      const h = renderLens(doc, l);
+      expect(h).not.toContain("c-hidden");
+      expect(h).not.toContain("Never shown");
+    }
+    const page = renderDoc(doc);
+    expect(page).not.toContain("c-hidden");
+    expect(page).not.toContain("Never shown");
+  });
+
+  it("shows the lens's own summary first and drops other lenses' summaries", () => {
+    const eng = renderLens(doc, "eng");
+    expect(eng.indexOf("Eng summary")).toBeGreaterThan(-1);
+    expect(eng.indexOf("Eng summary")).toBeLessThan(eng.indexOf("Shared claim"));
+    expect(eng).not.toContain("PO summary");
+  });
+
+  it("nests evidence under the record it supports", () => {
+    const po = renderLens(doc, "po");
+    const c1 = po.indexOf('data-record-id="c1"');
+    const e1 = po.indexOf('data-record-id="e1"');
+    const evidenceBlock = po.indexOf('class="evidence"');
+    expect(c1).toBeLessThan(evidenceBlock);
+    expect(evidenceBlock).toBeLessThan(e1);
+    expect(po.match(/data-record-id="e1"/g)).toHaveLength(1);
+  });
+
+  it("opens summary depth, closes detail and collapsed records", () => {
+    const po = renderLens(doc, "po");
+    expect(po).toMatch(/data-record-id="s-po"[^>]* open>/);
+    expect(po).not.toMatch(/data-record-id="c1"[^>]* open>/);
+    expect(po).not.toMatch(/data-record-id="r1"[^>]* open>/);
+  });
+
+  it("renders sections as headings in frontmatter order", () => {
+    const eng = renderLens(doc, "eng");
+    expect(eng.indexOf("<h2>Alpha</h2>")).toBeLessThan(eng.indexOf("<h2>Beta</h2>"));
+  });
+
+  it("gives every record element a type chip", () => {
+    expect(renderLens(doc, "eng")).toContain('class="chip chip-diagram"');
+  });
+});
+
+describe("markdown and page", () => {
+  it("escapes raw HTML and neutralises javascript links", () => {
+    const h = renderLens(doc, "po");
+    expect(h).not.toContain("<script>alert");
+    expect(h).toContain("&#x3C;script>");
+    expect(h).not.toContain("javascript:");
+    expect(markdownToHtml("**b**")).toBe("<p><strong>b</strong></p>");
+  });
+
+  it("is one self-contained file with pinned Mermaid and hash lens", () => {
+    const page = renderDoc(doc);
+    expect(page).toContain(MERMAID_URL);
+    expect(MERMAID_URL).toMatch(/^https:\/\/cdn\.jsdelivr\.net\/npm\/mermaid@\d+\.\d+\.\d+\//);
+    expect(page).toContain("lens=");
+    expect(page).toContain("prefers-color-scheme");
+    expect(page).not.toMatch(/<link[^>]+stylesheet/);
+  });
+
+  it("ldoc build writes the file", () => {
+    const out = join(mkdtempSync(join(tmpdir(), "ldoc-")), "x", "o.html");
+    execFileSync("node", [join(root, "dist", "cli.js"), "build", join(root, "examples", "living-doc-research.md"), "-o", out]);
+    expect(existsSync(out)).toBe(true);
+    expect(readFileSync(out, "utf8")).toContain("<!doctype html>");
+  });
+});
