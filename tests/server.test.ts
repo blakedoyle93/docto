@@ -59,7 +59,7 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "ldoc-serve-"));
   const file = join(dir, "doc.md");
   writeFileSync(file, DOC);
-  server = await startServer({ file, port: 0 });
+  server = await startServer({ file, port: 0, answerer: null });
   const addr = server.address();
   port = typeof addr === "object" && addr ? addr.port : 0;
 });
@@ -87,7 +87,7 @@ describe("ldoc serve: binding and Host", () => {
   it.each(["evil.example", `evil.example:${port}`, "127.0.0.1:1", "localhost", "[::1]:80", "0.0.0.0:" + 80])(
     "rejects Host %s with 403",
     async (host) => {
-      for (const [m, p] of [["GET", "/"], ["GET", "/reviews"], ["POST", "/reviews"]] as const) {
+      for (const [m, p] of [["GET", "/"], ["GET", "/reviews"], ["POST", "/reviews"], ["POST", "/ask"]] as const) {
         const r = await call(m, p, { headers: { host }, body: m === "POST" ? JSON.stringify(good) : undefined });
         expect(r.status).toBe(403);
       }
@@ -100,8 +100,9 @@ describe("ldoc serve: binding and Host", () => {
     expect(existsSync(join(dir, "reviews"))).toBe(false);
   });
 
-  it("exposes nothing but / and /reviews (no /ask, no files)", async () => {
-    expect((await call("POST", "/ask", { body: "{}" })).status).toBe(404);
+  it("exposes nothing but /, /reviews and /ask (no files)", async () => {
+    expect((await call("GET", "/ask")).status).toBe(405);
+    expect((await call("GET", "/jobs")).status).toBe(404);
     expect((await call("GET", "/doc.md")).status).toBe(404);
     expect((await call("GET", "/reviews/../doc.md")).status).toBe(404);
   });
@@ -154,7 +155,7 @@ describe("ldoc serve: /reviews", () => {
 
   it("rejects a bad PATCH body", async () => {
     const saved = (await call("POST", "/reviews", { body: JSON.stringify(good) })).json();
-    for (const body of [{ status: "approved" }, {}, { outdated: "yes" }, []]) {
+    for (const body of [{ status: "rejected" }, {},{ outdated: "yes" }, []]) {
       expect((await call("PATCH", `/reviews/${saved.id}`, { body: JSON.stringify(body) })).status).toBe(400);
     }
   });

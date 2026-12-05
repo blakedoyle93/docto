@@ -8,12 +8,13 @@ Typed-record docs (claim, evidence, decision, risk, term, diagram, chart...), le
 - Lens gate PASSED by Blake: lenses are presets, not walls. Extensibility rule: ask kinds, record types, lens presets are registries; server saves unknown kinds and lenses.
 - Diagram research 08 pick: in-house SVG engine with dagre, lazy Mermaid for class/ER/state, new `chart` record type with csv body. Unbuilt (est. 11 to 15 days).
 
-## IN FLIGHT (first thing to check)
-- Package 4 (`POST /ask`) is being built by backend-engineer agent `ac884bdbf4076b8bf` on branch `feat/pkg4-ask` (off `e56c254`, uncommitted, not merged). The rollover was NOT run because closing the pane would kill this agent. When it reports: run `npm test`, read the diff, browser-check the pencil card and Approve flow (serve over localhost, Playwright with Chrome `executablePath`), then commit and ff-merge to main.
-- Spec: PLAN row 4. Stubbed-model fixtures only; no live call has happened. Key from `ANTHROPIC_API_KEY`, default model `claude-sonnet-5-5`, cost log `reviews/cost.jsonl`.
+## Package 4 built, NOT merged (branch feat/pkg4-ask)
+- Code committed on `feat/pkg4-ask`, 104 tests green with a stubbed model. No live API call yet. `src/answer.ts` (Answerer, context, parse, diagram check, retry, cost), `src/anthropic.ts` (plain fetch to /v1/messages with cache_control, no SDK because installs were blocked for the agent; swap in `@anthropic-ai/sdk` later by replacing `createAnthropicAnswerer`), no streaming, light Mermaid check (flowchart and sequence only). USD rates in the cost log are an unchecked estimate.
+- STILL OWED before merging to main: browser check of the pencil reply card, cite flash and Approve flow plus render-check shots at 390 and 1440. `ldoc serve` has no stub hook; write a tiny script that starts `dist/server.js` with a stub `Answerer`, serve on localhost, drive with Playwright (Chrome executablePath). Then ff-merge.
+- Then Blake runs a live ask with his own key.
 
 ## Next
-1. Finish pkg 4 as above.
+1. Finish the pkg 4 browser check and merge.
 2. Blake runs three real questions live (needs own API key from the Anthropic Console, spend cap set; API is pay-as-you-go, separate from Claude plan).
 3. Diagram engine per 08 and the playground (clickable charts, links out, record graph).
 4. Optional: `detect.mjs` for impeccable is degraded (missing deps; ask before npm install in `~/.claude/skills/impeccable/scripts`). Re-anchor for outdated asks not built.

@@ -74,8 +74,20 @@ mark[data-ask]{cursor:pointer}
 .query p{margin:4px 0 0}
 .query .qnote{color:var(--graphite)}
 .query .qerr{color:var(--red)}
+.query .prec{margin:8px 0 0}
+.query .prec[data-status="flagged"]{border-left:2px solid var(--red);padding-left:8px}
+.query .ptype{margin:0;font:700 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--graphite)}
+.query .pbody{margin:2px 0 0}
+.query .psrc{margin:6px 0 0;padding:6px 8px;border:1px dashed var(--graphite);font:500 var(--t2)/1.4 var(--sans);white-space:pre-wrap}
+.query[data-state="approved"] .psrc{border-style:solid;border-color:var(--ink)}
+.query .cites{margin:4px 0 0;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
+.query .cite{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--blue);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+.query[data-state="approved"] .cite{color:var(--ink)}
+.query .cite:disabled{color:var(--graphite);cursor:default}
+.query .q-approve{color:var(--blue)}
+.rec.flash{background:var(--blue-tint);transition:background-color .6s}
 .query .q-act{margin-top:2px}
-.q-act button,.query-note button{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+.q-act button,.query-note button,.query .cite{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .q-act button:disabled{opacity:.55;cursor:default}
 .query-note{margin:6px 0 0 24px;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
 .jump li{display:block}
@@ -214,10 +226,11 @@ async function save(slot,text){
   popState="saving";
   pop.querySelectorAll("button,textarea").forEach(b=>{b.disabled=true;});
   const picked=slotsEl.querySelector('[data-slot="'+slot+'"]');
-  if(picked)picked.textContent="Saving";
   const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:READER});
+  const instant=ASK_KINDS.some(k=>k.id===req.kind&&!k.stub);
+  if(picked)picked.textContent=instant?"Asking":"Saving";
   try{
-    const r=await fetch("/reviews",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(req)});
+    const r=await fetch(instant?"/ask":"/reviews",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(req)});
     const data=await r.json().catch(()=>({}));
     if(!r.ok){const er=new Error(data.error||("Server said "+r.status));er.server=true;throw er;}
     serverUp=true;
@@ -227,12 +240,12 @@ async function save(slot,text){
     applyAsks();
     const card=document.getElementById("q-"+data.id);
     if(card)card.focus();
-    say("Saved: "+(KIND_LABEL[data.kind]||data.kind));
+    say((data.reply?"Answered: ":"Saved: ")+(KIND_LABEL[data.kind]||data.kind));
   }catch(err){
     popState=before==="more"?"more":"idle";
     renderSlots();
     if(!err.server){serverUp=false;showMsg("Not saved. The ldoc server is not running. Start it with: ldoc serve <file.md>",true);}
-    else showMsg("Not saved: "+err.message,false);
+    else showMsg((instant?"No answer: ":"Not saved: ")+err.message,false);
   }finally{busy=false;}
 }
 async function patch(id,body){
@@ -265,21 +278,81 @@ function wrapRange(d,start,end,id){
   });
   return marks;
 }
+function replyState(a){
+  const r=a.reply;
+  if(a.status==="approved")return "approved";
+  if(!r)return "pending";
+  if(r.outcome==="error"||(r.records.length&&r.records.every(x=>x.status==="error")))return "error";
+  if(r.records.some(x=>x.status==="flagged"||x.status==="error"))return "flagged";
+  return "pending";
+}
+const STATE_LABEL={pending:"Pending",approved:"Approved",flagged:"Flagged",error:"Error",outdated:"Outdated"};
+function replyBlock(a){
+  const r=a.reply,box=el("div","reply");
+  if(r.outcome==="not_covered"){
+    box.append(el("p","qnote","The doc does not cover this, so nothing was guessed."+(r.note?" Missing: "+r.note:"")+" Queued for research."));
+    return box;
+  }
+  if(r.outcome==="error"){box.append(el("p","qerr",r.note||"No answer."));return box;}
+  r.records.forEach(rec=>{
+    const item=el("div","prec");item.dataset.status=rec.status;
+    item.append(el("p","ptype",rec.type+(rec.status==="flagged"?" · no citation":"")));
+    item.append(el("p","pbody",rec.body));
+    if(rec.type==="diagram"&&rec.source){const pre=el("pre","psrc",rec.source);item.append(pre);}
+    if(rec.error)item.append(el("p","qerr",rec.error));
+    if(rec.cites.length){
+      const c=el("p","cites","Cites ");
+      rec.cites.forEach(id=>{const b=el("button","cite",id);b.type="button";b.dataset.cite=id;c.append(b," ");});
+      item.append(c);
+    }
+    box.append(item);
+  });
+  return box;
+}
+function flashRecord(id,btn){
+  const rec=findRec(id);
+  if(!rec){if(btn){btn.disabled=true;btn.title="Not in this lens";}say("Not in this lens");return;}
+  let p=rec.parentElement?rec.parentElement.closest("details"):null;
+  while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
+  rec.open=true;
+  rec.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
+  rec.classList.remove("flash");void rec.offsetWidth;rec.classList.add("flash");
+  setTimeout(()=>rec.classList.remove("flash"),1800);
+}
+async function approve(id,btn){
+  btn.disabled=true;
+  try{
+    const data=await patch(id,{status:"approved"});
+    const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
+    applyAsks();say("Approved");
+  }catch(err){
+    btn.disabled=false;
+    const q=btn.closest(".query");
+    q.querySelector(".qerr.act")?.remove();
+    const p=el("p","qerr act","Not approved: "+err.message);
+    q.insertBefore(p,q.querySelector(".q-act"));
+  }
+}
 function buildCard(a,n,outdated){
   const label=KIND_LABEL[a.kind]||a.kind;
+  const state=outdated?"outdated":replyState(a);
   const q=el("aside","query");
-  q.id="q-"+a.id;q.tabIndex=-1;q.dataset.state=outdated?"outdated":"pending";
-  q.setAttribute("aria-label","Query "+n+", "+label+", "+(outdated?"outdated":"pending"));
+  q.id="q-"+a.id;q.tabIndex=-1;q.dataset.state=state;
+  q.setAttribute("aria-label","Query "+n+", "+label+", "+STATE_LABEL[state].toLowerCase());
   const head=el("header");
   const key=el("a","key","Q"+n);key.href="#m-"+a.id;key.dataset.cardKey=a.id;
-  head.append(key,el("span","",label),el("span","status",outdated?"Outdated":"Pending"));
+  head.append(key,el("span","",label),el("span","status status-"+state,STATE_LABEL[state]));
   q.append(head);
   const quote=el("button","qquote",a.anchor.quote||"Whole record");
   quote.type="button";quote.dataset.cardKey=a.id;
   q.append(quote);
   if(a.text)q.append(el("p","qtext",a.text));
-  q.append(el("p","qnote",outdated?"Text changed since this ask.":"Saved. Waiting for the answer service."));
+  if(a.reply)q.append(replyBlock(a));
+  q.append(el("p","qnote",outdated?"Text changed since this ask.":a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):"Saved. Queued, no answer yet."));
   const act=el("div","q-act");
+  if(a.reply&&a.status==="pending"&&a.reply.records.some(x=>x.status!=="error")){
+    const ok=el("button","q-approve","Approve");ok.type="button";ok.dataset.askId=a.id;act.append(ok);
+  }
   const dis=el("button","q-discard","Discard");dis.type="button";dis.dataset.askId=a.id;
   act.append(dis);q.append(act);
   return q;
@@ -414,6 +487,10 @@ main.addEventListener("click",(e)=>{
   if(ak){e.preventDefault();focusAsk(ak.dataset.askKey);return;}
   const ck=t.closest("[data-card-key]");
   if(ck){e.preventDefault();focusMark(ck.dataset.cardKey);return;}
+  const ct=t.closest("button[data-cite]");
+  if(ct){flashRecord(ct.dataset.cite,ct);return;}
+  const ap=t.closest(".q-approve");
+  if(ap){approve(ap.dataset.askId,ap);return;}
   const dis=t.closest(".q-discard");
   if(dis){discard(dis.dataset.askId,dis);return;}
   const un=t.closest(".q-undo");

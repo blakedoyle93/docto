@@ -1,16 +1,20 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
 import { renderDoc } from "./render.js";
+import { DEFAULT_MODEL, estimateUsd, restatus, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
+import { AnswerServiceError, answererFromEnv } from "./anthropic.js";
 
 export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
 const ID_SHAPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const SCOPES = ["term", "passage", "record"] as const;
-export const REVIEW_STATUSES = ["pending", "discarded"] as const;
+export const REVIEW_STATUSES = ["pending", "discarded", "approved"] as const;
+/** Kinds that get one model call. Any other kind sent to /ask is saved like /reviews, no call. */
+export const INSTANT_KINDS = ["clarify", "simplify", "visualise", "evidence"] as const;
 const ID_RE = /^ask-\d{8}T\d{6}-[a-z0-9]{4,12}$/;
 const RECORD_ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
 
@@ -24,6 +28,8 @@ export interface Review {
   text: string;
   status: string;
   outdated?: boolean;
+  /** Proposed records from /ask. Absent on a plain saved ask. */
+  reply?: Reply;
   anchor: {
     recordId: string;
     quote: string;
@@ -211,12 +217,47 @@ async function atomicWriteJson(path: string, value: unknown): Promise<void> {
 
 export interface ServeOptions {
   file: string;
+  /** Model access. Omit to read ANTHROPIC_API_KEY; null means no key, so /ask answers 503. */
+  answerer?: Answerer | null;
+  /** Defaults to LDOC_MODEL, then Sonnet. */
+  model?: string;
 }
 
 /** Builds the server without listening. Tests listen on port 0. */
 export function createLdocServer(opts: ServeOptions): Server {
   const reviewsDir = join(dirname(opts.file), "reviews");
   const docName = basename(opts.file);
+  const answerer = opts.answerer === undefined ? answererFromEnv() : opts.answerer;
+  const model = opts.model ?? (process.env.LDOC_MODEL?.trim() || DEFAULT_MODEL);
+
+  /** One JSON line per model call. A logging failure must not lose an answer already paid for. */
+  async function logCost(reviewId: string, usage: Usage, attempt: number, used: string): Promise<void> {
+    try {
+      await mkdir(reviewsDir, { recursive: true });
+      const line = { ts: new Date().toISOString(), review: reviewId, attempt, model: used, ...usage, usd: estimateUsd(usage, used) };
+      await appendFile(join(reviewsDir, "cost.jsonl"), `${JSON.stringify(line)}\n`);
+    } catch {
+      // Dropped on purpose.
+    }
+  }
+
+  /** A not-covered ask becomes a queued research job stub, handled later and async. */
+  async function queueJob(review: Review): Promise<string> {
+    const jobsDir = join(reviewsDir, "jobs");
+    await mkdir(jobsDir, { recursive: true });
+    const id = `job-${review.id.slice(4)}`;
+    const job = {
+      id,
+      kind: "research",
+      status: "queued",
+      review: review.id,
+      created: review.created,
+      question: { text: review.text, quote: review.anchor.quote, recordId: review.anchor.recordId, asked: review.kind },
+      missing: review.reply?.note ?? "",
+    };
+    await atomicWriteJson(join(jobsDir, `${id}.json`), job);
+    return id;
+  }
 
   async function loadDoc() {
     const source = await readFile(opts.file, "utf8");
@@ -287,6 +328,37 @@ export function createLdocServer(opts: ServeOptions): Server {
       throw new HttpError(405, "method not allowed");
     }
 
+    if (path === "/ask") {
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      const doc = await loadDoc();
+      const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)));
+      if (!checked.ok) throw new HttpError(400, checked.error);
+      const instant = (INSTANT_KINDS as readonly string[]).includes(checked.value.kind);
+      if (instant && !answerer) {
+        throw new HttpError(503, "No API key. Set ANTHROPIC_API_KEY and restart ldoc serve to get answers.");
+      }
+      const id = newReviewId();
+      const review: Review = { id, doc: docName, created: new Date().toISOString(), ...checked.value, status: "pending" };
+      if (instant && answerer) {
+        try {
+          review.reply = await runAsk(
+            { answerer, doc, model, onUsage: (usage, attempt, used) => logCost(id, usage, attempt, used) },
+            { kind: review.kind, lens: review.lens, text: review.text, anchor: review.anchor },
+          );
+        } catch (e) {
+          // Only our own short messages go out. Provider detail and stack traces do not.
+          throw new HttpError(502, e instanceof AnswerServiceError ? e.message : "The answer service failed.");
+        }
+        if (review.reply.outcome === "not_covered") review.reply.job = await queueJob(review);
+      }
+      await mkdir(reviewsDir, { recursive: true });
+      const target = join(reviewsDir, `${id}.json`);
+      if (existsSync(target)) throw new HttpError(409, "id collision, try again");
+      await atomicWriteJson(target, review);
+      send(res, 201, review);
+      return;
+    }
+
     const m = /^\/reviews\/([^/]+)$/.exec(path);
     if (m) {
       const id = m[1] as string;
@@ -302,7 +374,14 @@ export function createLdocServer(opts: ServeOptions): Server {
         if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new HttpError(404, "no such review");
         throw e;
       }
+      if (patch.value.status === "approved" && !current.reply?.records.some((r) => r.status !== "error")) {
+        throw new HttpError(409, "nothing to approve");
+      }
       const updated: Review = { ...current, ...patch.value };
+      if (updated.reply && patch.value.status && patch.value.status !== "discarded") {
+        const to = patch.value.status === "approved" ? "approved" : "pending";
+        updated.reply = { ...updated.reply, records: restatus(updated.reply.records, to) };
+      }
       await atomicWriteJson(target, updated);
       send(res, 200, updated);
       return;
