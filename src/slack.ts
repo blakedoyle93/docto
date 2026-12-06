@@ -4,7 +4,7 @@
 import { safeUrl } from "./url-policy.js";
 
 /** One Slack angle token. Groups: 1 link address, 2 link label, 3 user id, 4 user name, 5 channel id, 6 channel name, 7 broadcast. */
-const TOKEN = /<((?:https?:\/\/|mailto:)[^|<>\s"'`]{1,2048})(?:\|([^<>\n]{0,500}))?>|<@([A-Z0-9]{2,20})(?:\|([^<>\n]{1,80}))?>|<#([A-Z0-9]{2,20})(?:\|([^<>\n]{1,80}))?>|<!(here|channel|everyone)>/g;
+const TOKEN = /<((?:[Hh][Tt][Tt][Pp][Ss]?:\/\/|[Mm][Aa][Ii][Ll][Tt][Oo]:)[^|<>\s"'`]{1,2048})(?:\|([^<>\n]{0,500}))?>|<@([A-Z0-9]{2,20})(?:\|([^<>\n]{1,80}))?>|<#([A-Z0-9]{2,20})(?:\|([^<>\n]{1,80}))?>|<!(here|channel|everyone)>/g;
 
 export type SlackPart = { kind: "text"; text: string } | { kind: "link"; url: string; label: string };
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor } from "./lint.js";
 import { buildGraph } from "./graph.js";
-import { CMD } from "./brand.js";
+import { CMD, TITLE_SUFFIX } from "./brand.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
 import { docPass } from "./pass.js";
@@ -139,7 +139,37 @@ function outputProblem(file: string, target: string): string | null {
   if (to.startsWith(from + sep)) return `Not building: ${file} is a file, not a folder, so -o ${target} cannot be inside it`;
   if (b?.isDirectory()) return `Not building: -o ${target} is a folder, give a file path (for example ${join(target, `${basename(file, extname(file))}.html`)})`;
   if (MARKDOWN_EXT.test(target) || MARKDOWN_EXT.test(to)) return `Not building: -o ${target} is a markdown file. build writes HTML and never writes over a doc: give -o an .html path`;
+  // A link is followed to where the write would land, even when nothing is there yet.
+  let end = resolve(target);
+  for (let hops = 0; hops < 40; hops++) {
+    let link: string;
+    try {
+      if (!lstatSync(end).isSymbolicLink()) break;
+      link = readlinkSync(end);
+    } catch { break; }
+    end = resolve(dirname(end), link);
+  }
+  if (end !== resolve(target)) {
+    if (MARKDOWN_EXT.test(end)) return `Not building: -o ${target} is a link to ${end}, which is a markdown file. build writes HTML and never writes over a doc`;
+    if (!existsSync(end)) return `Not building: -o ${target} is a link to a file that does not exist (${end}). Give -o the path of the page itself`;
+  }
+  // build creates a file, or replaces a page it wrote before. Anything else that is already there is someone's work.
+  if (b?.isFile() && b.size > 0 && !isBuiltPage(target)) return `Not building: -o ${target} already exists and is not a page this command wrote. build only replaces its own pages: delete the file first, or give another path`;
+  if (b && !b.isFile() && !b.isDirectory()) return `Not building: -o ${target} is not a regular file`;
   return null;
+}
+
+/** Does the file start like a page build wrote: the doctype, then a title ending in the product's suffix? Reads the first 16 KB. */
+function isBuiltPage(path: string): boolean {
+  let head = "";
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const buf = Buffer.alloc(16384);
+      head = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString("utf8");
+    } finally { closeSync(fd); }
+  } catch { return false; }
+  return head.startsWith("<!doctype html>\n<html lang=\"en\">") && head.includes(`${TITLE_SUFFIX}</title>`);
 }
 
 function build(args: string[]): number {
@@ -797,6 +827,14 @@ async function serve(args: string[]): Promise<number> {
     return 1;
   }
   return 0;
+}
+
+// The reader of our output went away (check | head -1): that is not an error. Stop quietly.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", (e: NodeJS.ErrnoException) => {
+    if (e.code === "EPIPE") process.exit(0);
+    throw e;
+  });
 }
 
 // A file system error nothing above caught (a read-only doc, a full disk) is one line, not a stack trace.

@@ -1,6 +1,7 @@
 // One pass over a doc: parse, check, draw. `check` and `build` both run exactly this, under one deadline, so they
 // cannot disagree about a file: what one refuses the other refuses, with the same line. `check` prints the warnings
 // and drops the page; `build` writes the page.
+import { ENV_PREFIX } from "./brand.js";
 import { BudgetError, commandBudget, withBudget } from "./limits.js";
 import { lintDoc, type LintWarning } from "./lint.js";
 import { parseDoc } from "./parse.js";
@@ -33,7 +34,7 @@ export function docPass(source: string, file: string, opts: { budgetMs?: number;
       return { doc, errors, warnings, html };
     }, ms);
   } catch (e) {
-    if (e instanceof BudgetError) return stopped(`reading, checking and drawing this doc took longer than ${ms.toLocaleString("en-US")} ms and was stopped (time budget). A doc this size normally takes well under a second: look for one very large record, list or paragraph`);
+    if (e instanceof BudgetError) return stopped(`reading, checking and drawing this doc took longer than ${ms.toLocaleString("en-US")} ms and was stopped (time budget). A doc this size normally takes well under a second: look for one very large record, list or paragraph. A very large doc on a busy machine can need longer: ${ENV_PREFIX}_BUDGET_MS=<milliseconds> allows it`);
     if (e instanceof RangeError) return stopped("markup in this doc is nested too deeply to check and draw (ran out of stack)");
     throw e;
   }

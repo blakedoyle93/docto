@@ -21,6 +21,14 @@ describe("slackHtml: the customer's words, as pasted from Slack", () => {
     expect(html).not.toMatch(/&lt;https|\|the thread/);
   });
 
+  it("the scheme is read in any case, as the URL policy reads it (review nit)", () => {
+    expect(slackHtml("<HTTPS://example.com/A|Docs> <Https://example.com/b> <MAILTO:a@b.co|mail>")).toBe(
+      '<a href="HTTPS://example.com/A" target="_blank" rel="noopener noreferrer">Docs</a> <a href="Https://example.com/b" target="_blank" rel="noopener noreferrer">Https://example.com/b</a> <a href="MAILTO:a@b.co" target="_blank" rel="noopener noreferrer">mail</a>');
+    expect(markdownToHtml("See <HTTPS://example.com/a|the docs>.")).toBe('<p>See <a href="HTTPS://example.com/a" rel="noopener noreferrer">the docs</a>.</p>');
+    // Ids and broadcasts stay as Slack writes them: upper-case ids, lower-case words.
+    expect(slackHtml("<@u123abc> <!HERE>")).toBe("&lt;@u123abc&gt; &lt;!HERE&gt;");
+  });
+
   it("*bold*, _italic_ and ~strike~ are styled; mentions and channels lose their brackets; emoji codes stay text", () => {
     expect(html).toContain("<strong>Dana</strong> 10:42");
     expect(html).toContain("<em>four</em> seats");

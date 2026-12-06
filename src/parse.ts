@@ -270,7 +270,17 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
   const err = (line: number, message: string) => errors.push({ file, line, message });
   let figureCount = 0;
   // A byte-order mark (Notepad, some exports) is not content. Edits leave it where it is.
-  if (source.charCodeAt(0) === 0xfeff) source = source.slice(1);
+  const hadBom = source.charCodeAt(0) === 0xfeff;
+  if (hadBom) source = source.slice(1);
+  if (source.charCodeAt(0) === 0xfeff) return NOTHING(file, 1, "the file starts with more than one byte order mark (BOM): save it as plain UTF-8, so that the frontmatter's --- is the very first thing in the file");
+  // Frontmatter that does not start on line 1 is not frontmatter, and the errors that follow say nothing useful.
+  const lead = /^(?:[ \t]*\r?\n)+(?=---[ \t]*\r?\n)/.exec(source);
+  if (lead) {
+    const blanks = lead[0].split("\n").length - 1;
+    return NOTHING(file, 1, hadBom
+      ? "the file starts with a byte order mark and then a blank line: the frontmatter's --- must be the first line. Remove the blank line (and save as plain UTF-8)"
+      : `the frontmatter's --- must be the first line of the file: remove the ${blanks === 1 ? "blank line" : `${blanks} blank lines`} above it`);
+  }
   const notText = source.includes("\u0000")
     ? "this file is not UTF-8 text (it holds NUL bytes, as a UTF-16 export does): save it as UTF-8"
     : source.includes("\r") && !source.includes("\n")

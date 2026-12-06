@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ENV_PREFIX } from "../src/brand.js";
 
 const cli = join(__dirname, "..", "dist", "cli.js");
 const DOC = `---\ntitle: Keep me\nsections:\n  - id: a\n    title: A\n---\n\n:::claim{id=c1 section=a}\nThe source must survive.\n:::\n`;
@@ -130,10 +131,13 @@ describe("build says in one line why it cannot write", () => {
   it("a path under a file, and a read-only file", () => {
     writeFileSync(join(dir, "plain.txt"), "x");
     oneLine(run(["build", "d.md", "-o", "plain.txt/o.html"]), /^Cannot write plain\.txt\/o\.html: plain\.txt is a file, not a folder/);
-    writeFileSync(join(dir, "locked.html"), "old");
+    // A page build wrote earlier, now read-only.
+    expect(run(["build", "d.md", "-o", "locked.html"]).status).toBe(0);
+    const old = readFileSync(join(dir, "locked.html"), "utf8");
     chmodSync(join(dir, "locked.html"), 0o444);
+    writeFileSync(join(dir, "d.md"), DOC.replace("Keep me", "Changed"));
     oneLine(run(["build", "d.md", "-o", "locked.html"]), /^Cannot write locked\.html: the file is read-only \(permission denied\)/);
-    expect(readFileSync(join(dir, "locked.html"), "utf8")).toBe("old");
+    expect(readFileSync(join(dir, "locked.html"), "utf8")).toBe(old);
   });
 
   it("a folder that does not exist yet is made, as before", () => {
@@ -154,4 +158,77 @@ describe("build says in one line why it cannot write", () => {
   it("the source is untouched by every refusal", () => {
     expect(src()).toBe(DOC);
   });
+});
+
+// Review nits: build wrote through a dangling link to a .md path, and over any existing file that was not markdown.
+describe("build only creates a file or replaces a page it wrote", () => {
+  it("a link whose target does not exist is refused, whatever the target is called", () => {
+    symlinkSync(join(dir, "missing.md"), join(dir, "out.html"));
+    symlinkSync(join(dir, "nowhere", "x.html"), join(dir, "out2.html"));
+    expectRefused(run(["build", "d.md", "-o", "out.html"]), "dangling link to .md", /Not building: -o out\.html is a link to .*missing\.md, which is a markdown file/);
+    expect(existsSync(join(dir, "missing.md"))).toBe(false);
+    expectRefused(run(["build", "d.md", "-o", "out2.html"]), "dangling link", /Not building: -o out2\.html is a link to a file that does not exist/);
+    // A chain of links ending at a doc.
+    symlinkSync(join(dir, "d.md"), join(dir, "hop1"));
+    symlinkSync(join(dir, "hop1"), join(dir, "hop2.html"));
+    expectRefused(run(["build", "d.md", "-o", "hop2.html"]), "chain", /would overwrite the source doc/);
+  });
+
+  it("an existing file that is not a built page is never overwritten", () => {
+    mkdirSync(join(dir, "assets"));
+    mkdirSync(join(dir, "reviews"));
+    const others: [string, string | Buffer][] = [
+      ["assets/pic.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])], ["reviews/ask-1.json", '{"id":"ask-1"}'], ["notes.txt", "notes"], ["index.html", "<!doctype html><title>My site</title>"],
+      ["page.html", "<!DOCTYPE html>\n<html><head><title>T · Something else</title></head></html>"], ["data.csv", "a,b\n1,2\n"], ["noext", "x"], ["script.js", "alert(1)"],
+    ];
+    for (const [name, content] of others) {
+      writeFileSync(join(dir, name), content);
+      const r = run(["build", "d.md", "-o", name]);
+      expectRefused(r, name, /Not building: -o \S+ already exists and is not a page this command wrote/);
+      expect(readFileSync(join(dir, name)).equals(Buffer.from(content)), name).toBe(true);
+    }
+  });
+
+  it("a new path, an empty file and a page built before are all written", () => {
+    expect(run(["build", "d.md", "-o", "new.html"]).status).toBe(0);
+    writeFileSync(join(dir, "empty.html"), "");
+    expect(run(["build", "d.md", "-o", "empty.html"]).status).toBe(0);
+    expect(readFileSync(join(dir, "empty.html"), "utf8")).toContain("Keep me");
+    writeFileSync(join(dir, "d.md"), DOC.replace("Keep me", "Second build"));
+    for (const name of ["new.html", "empty.html"]) {
+      expect(run(["build", "d.md", "-o", name]).status, name).toBe(0);
+      expect(readFileSync(join(dir, name), "utf8"), name).toContain("Second build");
+    }
+    // The default out/<name>.html too, twice.
+    expect(run(["build", "d.md"]).status).toBe(0);
+    expect(run(["build", "d.md"]).status).toBe(0);
+    // A link to a page built before is followed.
+    symlinkSync(join(dir, "new.html"), join(dir, "latest.html"));
+    expect(run(["build", "d.md", "-o", "latest.html"]).status).toBe(0);
+  });
+});
+
+describe("a closed pipe is not an error", () => {
+  it("check | head -1: no EPIPE, exit 0", async () => {
+    const { spawn } = await import("node:child_process");
+    const many = `---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n\n${Array.from({ length: 2500 }, (_, i) => `:::claim{id=c${i} section=a}\nA claim with no evidence, number ${i}.\n:::\n`).join("\n")}`;
+    writeFileSync(join(dir, "many.md"), many);
+    // Other test files run beside this one: the command's own 10 s deadline is not what is being tested here.
+    const env = { ...process.env, [`${ENV_PREFIX}_BUDGET_MS`]: "120000" };
+    const res = await new Promise<{ code: number | null; err: string; got: number }>((done) => {
+      const child = spawn("node", [cli, "check", "many.md"], { cwd: dir, env });
+      let err = "";
+      let got = 0;
+      child.stderr.on("data", (d: Buffer) => { err += d.toString(); });
+      // Read the first chunk, then close our end, as head does.
+      child.stdout.once("data", (d: Buffer) => { got = d.length; child.stdout.destroy(); });
+      child.on("exit", (code) => done({ code, err, got }));
+    });
+    expect(res.got).toBeGreaterThan(0);
+    expect(res.err).toBe("");
+    expect(res.code).toBe(0);
+    const piped = spawnSync("sh", ["-c", `node "${cli}" check many.md | head -1`], { cwd: dir, encoding: "utf8", timeout: 100000, env });
+    expect(piped.stdout).toBe("OK: 2500 records in 1 sections\n");
+    expect(piped.stderr).toBe("");
+  }, 240000);
 });

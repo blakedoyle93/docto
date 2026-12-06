@@ -22,6 +22,30 @@ const run = (...args: string[]) => spawnSync("node", [cli, ...args], { encoding:
 const read = () => readFileSync(join(dir, "d.md"), "utf8");
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "docto-text-")); });
 
+// Review nits: two byte order marks, or one and then a blank line, gave "content outside a record block (found thematicBreak)".
+describe("a byte-order mark that is not alone at the very start", () => {
+  it("two marks, and a mark then a blank line, each give one clear error on line 1", () => {
+    for (const [src, message] of [
+      [BOM + BOM + DOC, /^the file starts with more than one byte order mark/],
+      [BOM + BOM + BOM + DOC, /^the file starts with more than one byte order mark/],
+      [`${BOM}\n${DOC}`, /^the file starts with a byte order mark and then a blank line: the frontmatter's --- must be the first line/],
+      [`${BOM}\r\n \r\n${DOC}`, /^the file starts with a byte order mark and then a blank line/],
+      [`\n\n${DOC}`, /^the frontmatter's --- must be the first line of the file: remove the 2 blank lines above it/],
+      [` \n${DOC}`, /^the frontmatter's --- must be the first line of the file: remove the blank line above it/],
+    ] as const) {
+      const { doc, errors } = parseDoc(src, "d.md");
+      expect(errors.map((e) => e.message), JSON.stringify(src.slice(0, 8))).toEqual([expect.stringMatching(message)]);
+      expect(errors[0]!.line).toBe(1);
+      expect(doc.records).toEqual([]);
+    }
+  });
+
+  it("a mark later in the file is content, and a doc with no frontmatter may start with blank lines", () => {
+    expect(parseDoc(DOC.replace("\n:::", `\n${BOM}text\n:::`), "d.md").errors.map((e) => e.message).join(" ")).not.toMatch(/byte order mark/);
+    expect(parseDoc("\n\n:::claim{id=c1 section=a}\nx\n:::\n", "d.md").errors.map((e) => e.message).join(" ")).not.toMatch(/frontmatter's ---/);
+  });
+});
+
 describe("a leading byte-order mark", () => {
   it("parses to the same doc as the file without it, with the same line numbers", () => {
     const plain = parseDoc(DOC, "d.md");
