@@ -20,16 +20,46 @@ export interface RecordGraph { nodes: GraphNode[]; edges: GraphEdge[] }
 
 const BODY_LINK = /\]\(#([^)\s]+)\)/g;
 
+/** Body text with code removed: ``` and ~~~ fences, indented code blocks, inline code and images. */
+export function proseOf(body: string): string {
+  const out: string[] = [];
+  let fence: { ch: string; len: number } | null = null;
+  let prevBlank = true, prevCode = false, inList = false;
+  for (const line of body.split("\n")) {
+    if (fence) {
+      const close = new RegExp(`^ {0,3}\\${fence.ch}{${fence.len},}\\s*$`).exec(line);
+      if (close) fence = null;
+      continue;
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (open) {
+      fence = { ch: (open[1] as string)[0] as string, len: (open[1] as string).length };
+      prevBlank = false; prevCode = false;
+      continue;
+    }
+    const blank = line.trim() === "";
+    const indented = /^( {4,}|\t)/.test(line);
+    if (!blank && !indented) {
+      if (/^\s*([-*+]|\d+[.)])\s/.test(line)) inList = true;
+      else if (prevBlank) inList = false;
+    }
+    const code: boolean = !blank && indented && !inList && (prevBlank || prevCode);
+    if (!code) out.push(line);
+    prevCode = code || (blank && prevCode);
+    prevBlank = blank;
+  }
+  return out.join("\n").replace(/`[^`]*`/g, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+}
+
 /** Ids a record points at, by kind. Unknown ids are dropped by the caller. */
 function targets(r: DocRecord): [EdgeKind, string][] {
   const out: [EdgeKind, string][] = [];
   // ref: a markdown link to another record, [text](#record-id), outside code.
-  const prose = r.body.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ");
-  for (const m of prose.matchAll(BODY_LINK)) out.push(["ref", m[1] as string]);
+  for (const m of proseOf(r.body).matchAll(BODY_LINK)) out.push(["ref", m[1] as string]);
   if (r.type === "evidence" && r.for) out.push(["evidence", r.for]);
   if (r.flow) for (const t of Object.values(r.flow.links)) out.push(["link", t]);
   if (r.chart?.source) out.push(["source", r.chart.source]);
-  if (r.type === "answer" && r.extra.cites) for (const t of r.extra.cites.split(/[\s,]+/).filter(Boolean)) out.push(["cite", t]);
+  if (r.type === "answer") for (const t of r.cites ?? []) out.push(["cite", t]);
   return out;
 }
 

@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
-import { buildGraph, filterGraph } from "../src/graph.js";
+import { buildGraph, filterGraph, proseOf } from "../src/graph.js";
+import { GRAPH_SCRIPT } from "../src/graph-view.js";
 
 const g = (src: string) => {
   const r = parseDoc(src, "a.md");
@@ -36,14 +37,15 @@ describe("buildGraph", () => {
   });
 
   it("ignores dangling targets, self edges and duplicates", () => {
-    const graph = g(rec("claim", "c1", "", "[x](#nope) [me](#c1) [r](#r1) [r again](#r1)") + rec("risk", "r1") + rec("answer", "a1", "cites=ghost,c1"));
+    const graph = buildGraph(parseDoc(rec("claim", "c1", "", "[x](#nope) [me](#c1) [r](#r1) [r again](#r1)") + rec("risk", "r1") + rec("answer", "a1", "cites=ghost,c1"), "a.md").doc);
     expect(graph.edges.map((e) => `${e.from}>${e.to}:${e.kind}`)).toEqual(["c1>r1:ref", "a1>c1:cite"]);
   });
 
   it("is deterministic and independent of attribute order", () => {
     const a = g(rec("claim", "c1") + rec("evidence", "e2", "for=c1") + rec("evidence", "e1", "for=c1"));
-    const b = g(rec("claim", "c1") + rec("evidence", "e2", "for=c1") + rec("evidence", "e1", "for=c1"));
-    expect(a).toEqual(b);
+    const b = g(rec("claim", "c1") + rec("evidence", "e2", "for=c1 depth=detail audience=eng,po") + rec("evidence", "e1", "audience=eng,po depth=detail for=c1"));
+    expect(b.edges).toEqual(a.edges);
+    expect(b.nodes.map((n) => n.id)).toEqual(a.nodes.map((n) => n.id));
     expect(a.edges.map((e) => e.from)).toEqual(["e2", "e1"]);
   });
 
@@ -101,5 +103,107 @@ describe("supdoc graph", () => {
     expect(run("nope.md").status).toBe(1);
     expect(run().status).toBe(1);
     expect(run("package.json").status).toBe(1);
+  });
+});
+
+describe("cites attribute", () => {
+  it("is set on answer records only, deduped", () => {
+    const r = parseDoc(rec("claim", "c1") + rec("answer", "a1", 'cites="c1, c1 c2"') + rec("claim", "c2", "cites=c1"), "a.md");
+    expect(r.errors).toEqual([]);
+    expect(r.doc.records.find((x) => x.id === "a1")?.cites).toEqual(["c1", "c2"]);
+    expect(r.doc.records.find((x) => x.id === "c2")?.cites).toBeUndefined();
+    expect(r.doc.records.find((x) => x.id === "c2")?.extra.cites).toBeUndefined();
+  });
+  it("errors on a dangling id, not on other types", () => {
+    const bad = parseDoc(rec("claim", "c1") + rec("answer", "a1", "cites=c1,ghost"), "a.md");
+    expect(bad.errors.map((e) => e.message)).toEqual([expect.stringContaining('"cites" points at unknown id "ghost"')]);
+    expect(parseDoc(rec("claim", "c1", "cites=ghost"), "a.md").errors).toEqual([]);
+  });
+  it("makes no cite edge from a non-answer record", () => {
+    expect(g(rec("claim", "c1") + rec("risk", "r1", "cites=c1")).edges).toEqual([]);
+  });
+});
+
+describe("body refs skip code and images", () => {
+  const refs = (body: string) => g(rec("claim", "c1", "", body) + rec("risk", "r1")).edges.length;
+  it("finds a plain link", () => expect(refs("[x](#r1)")).toBe(1));
+  it("skips backtick and tilde fences, even with a longer closer", () => {
+    expect(refs("```\n[x](#r1)\n```")).toBe(0);
+    expect(refs("~~~\n[x](#r1)\n~~~")).toBe(0);
+    expect(refs("````md\n```\n[x](#r1)\n```\n````")).toBe(0);
+    expect(refs("~~~\n[x](#r1)\n~~~\n\nafter [y](#r1)")).toBe(1);
+  });
+  it("skips indented code blocks but not list continuations", () => {
+    expect(refs("Intro\n\n    [x](#r1)")).toBe(0);
+    expect(refs("Intro\n\n\t[x](#r1)")).toBe(0);
+    expect(refs("- item\n\n    [x](#r1)")).toBe(1);
+  });
+  it("skips image syntax but not a link around an image", () => {
+    expect(refs("![x](#r1)")).toBe(0);
+    expect(refs("[![x](a.png)](#r1)")).toBe(1);
+  });
+  it("proseOf drops inline code", () => expect(proseOf("a `[x](#r1)` b")).not.toContain("#r1"));
+});
+
+describe("graph click handler and depth filter", () => {
+  type Fn = (...a: unknown[]) => unknown;
+  const load = (findRec: Fn, flashRecord: Fn, say: Fn = () => {}, main: unknown = { addEventListener() {} }) =>
+    new Function("main", "findRec", "flashRecord", "say", "addEventListener", GRAPH_SCRIPT + "\nreturn {graphClick, graphDepth};")(main, findRec, flashRecord, say, () => {}) as {
+      graphClick: (e: unknown) => void;
+      graphDepth: () => void;
+    };
+  const click = (href: string, extra: Record<string, unknown> = {}) => {
+    const a = { dataset: {} as Record<string, string>, getAttribute: () => href };
+    const e = { target: { closest: () => a }, button: 0, prevented: false, preventDefault() { this.prevented = true; }, ...extra };
+    return { a, e };
+  };
+
+  it("jumps to a record in the lens and keeps the hash", () => {
+    const flashed: unknown[][] = [];
+    const h = load((id) => ({ id }), (...x) => flashed.push(x));
+    const { a, e } = click("#c1");
+    h.graphClick(e);
+    expect(e.prevented).toBe(true);
+    expect(flashed).toEqual([["c1", a]]);
+  });
+  it("takes the Not in this lens path for a record outside it, still without a hash change", () => {
+    const flashed: unknown[][] = [];
+    const h = load(() => null, (...x) => flashed.push(x));
+    const { e } = click("#other");
+    h.graphClick(e);
+    expect(e.prevented).toBe(true);
+    expect(flashed[0]?.[0]).toBe("other");
+  });
+  it("does not throw on a bad escape", () => {
+    const said: unknown[] = [], flashed: unknown[] = [];
+    const h = load(() => null, (...x) => flashed.push(x), (t) => said.push(t));
+    const { e } = click("#%zz");
+    expect(() => h.graphClick(e)).not.toThrow();
+    expect(e.prevented).toBe(true);
+    expect(said).toEqual(["Not in this lens"]);
+    expect(flashed).toEqual([]);
+  });
+  it("leaves modified and non-primary clicks to the browser", () => {
+    const h = load(() => ({}), () => { throw new Error("flashed"); });
+    for (const extra of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { button: 1 }]) {
+      const { e } = click("#c1", extra);
+      h.graphClick(e);
+      expect(e.prevented).toBe(false);
+    }
+  });
+  it("graphDepth greys out nodes and edges of records the depth switch hid", () => {
+    const toggles: Record<string, boolean> = {};
+    const node = (id: string) => ({ dataset: { id }, classList: { toggle: (_c: string, on: boolean) => (toggles["n" + id] = on) } });
+    const edge = (from: string, to: string) => ({ dataset: { from, to }, classList: { toggle: (_c: string, on: boolean) => (toggles[`e${from}${to}`] = on) } });
+    const note = { textContent: "" };
+    const panel = {
+      querySelectorAll: (sel: string) => (sel === ".fl-node" ? [node("a"), node("b"), node("c")] : [edge("a", "b"), edge("a", "c")]),
+      querySelector: () => note,
+    };
+    const recs: Record<string, unknown> = { a: { closest: () => null }, b: { closest: () => ({}) } };
+    const h = load((id) => recs[id as string] ?? null, () => {}, () => {}, { addEventListener() {}, querySelectorAll: () => [panel] });
+    h.graphDepth();
+    expect(toggles).toEqual({ na: false, nb: true, nc: true, eab: true, eac: true });
+    expect(note.textContent).toBe("2 hidden by the detail level");
   });
 });

@@ -122,13 +122,20 @@ function graphDepth(){
     const note=p.querySelector(".gp-hidden");if(note)note.textContent=gone.size?gone.size+" hidden by the detail level":"";
   });
 }
-main.addEventListener("click",(e)=>{
+function graphLinkId(a){
+  if(a.dataset.jump)return a.dataset.jump;
+  try{return decodeURIComponent(a.getAttribute("href").slice(1));}catch(_){return null;}
+}
+function graphClick(e){
   // A link to a record, in the Connections list or written in a record body, flashes it instead of changing the hash (the hash picks the lens).
+  if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
   const a=e.target.closest(".conns a[data-jump],.body a[href^='#']");if(!a)return;
-  const id=a.dataset.jump||decodeURIComponent(a.getAttribute("href").slice(1));
-  if(!findRec(id))return;
-  e.preventDefault();flashRecord(id,a);
-});
+  e.preventDefault();
+  const id=graphLinkId(a);
+  if(id===null){say("Not in this lens");return;}
+  flashRecord(id,a);
+}
+main.addEventListener("click",graphClick);
 // A closed panel does not print, so open it for the print pass and put it back after.
 let gpOpened=[];
 addEventListener("beforeprint",()=>{gpOpened=[...document.querySelectorAll(".graph-panel:not([open])")];gpOpened.forEach(p=>{p.open=true;});});

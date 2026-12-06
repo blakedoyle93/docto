@@ -260,8 +260,13 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
     };
     if (label) record.label = label;
 
-    const known = new Set(["id", "section", "audience", "depth", "visibility", "status", "for", "lens", "caption", "refs"]);
+    const known = new Set(["id", "section", "audience", "depth", "visibility", "status", "for", "lens", "caption", "refs", "cites"]);
     for (const [k, v] of Object.entries(attrs)) if (!known.has(k)) record.extra[k] = v;
+
+    if (type === "answer" && attrs.cites) {
+      const cites = [...new Set(attrs.cites.split(/[\s,]+/).filter(Boolean))];
+      if (cites.length) record.cites = cites;
+    }
 
     if (attrs.refs !== undefined) {
       const refs: Ref[] = [];
@@ -350,6 +355,9 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
     }
     if (r.chart?.source !== undefined && !ids.has(r.chart.source)) {
       err(r.line, `${r.id}: chart "source" points at unknown id "${r.chart.source}"`);
+    }
+    for (const c of r.cites ?? []) {
+      if (!ids.has(c)) err(r.line, `${r.id}: "cites" points at unknown id "${c}"`);
     }
     if (r.for !== undefined && !ids.has(r.for)) {
       err(r.line, `${r.id}: "for" points at unknown id "${r.for}"`);

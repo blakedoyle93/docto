@@ -80,6 +80,8 @@ export interface DocRecord {
   mock?: MockData;
   /** Diagram, flow, chart and mock: caption, used as alt text. */
   caption?: string;
+  /** Answer only: ids of the records the answer relies on (`cites=`). Ignored on other types. */
+  cites?: string[];
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];
   /** Any other attributes, kept as written. */
