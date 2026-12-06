@@ -96,7 +96,7 @@ function check(args: string[]): number {
   }
   process.stdout.write(`OK: ${doc.records.length} records in ${doc.sections.length} sections\n`);
   const rv = reviewTally(doc);
-  if (rv.total) process.stdout.write(`Review: ${rv.pending} pending${rv.draft ? ` (${rv.draft} of them draft)` : ""}, ${rv.approved} approved${rv.pending ? ` (a pending record is shown to readers as "Pending review" and counts for nothing in a confidence ring)` : ""}\n`);
+  if (rv.total) process.stdout.write(`Review: ${rv.pending} pending${rv.draft || rv.hidden ? ` (${[...(rv.draft ? [`${rv.draft} draft`] : []), ...(rv.hidden ? [`${rv.hidden} hidden, so the viewer's header counts ${rv.pending - rv.hidden}`] : [])].join(", ")})` : ""}, ${rv.approved} approved${rv.pending ? ` (a pending record is shown to readers as "Pending review" and counts for nothing in a confidence ring)` : ""}\n`);
   const stale = staleSuperseded(decisionModel(doc));
   if (stale.length) process.stdout.write(`Note: ${stale.map((r) => r.id).join(", ")} ${stale.length === 1 ? "is" : "are"} written state=superseded but nothing approved supersedes ${stale.length === 1 ? "it" : "them"}, so ${stale.length === 1 ? "it is" : "they are"} shown as made. To make the file agree: ${CMD} set ${file} ${stale.map((r) => r.id).join(",")} state=made --keep-status\n`);
   const reviews = loadReviews(file);

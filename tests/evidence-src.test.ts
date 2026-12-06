@@ -6,6 +6,7 @@ import { parseDoc } from "../src/parse.js";
 import { renderDoc, renderLens } from "../src/render.js";
 import { claimConfidence, confidenceLabel, evidenceSourceHtml } from "../src/reader.js";
 import { parseHtml, type El } from "./fake-dom.js";
+import { lintDoc } from "../src/lint.js";
 
 function doc(body: string) {
   const res = parseDoc(`---\ntitle: T\nsections:\n  - id: s\n    title: Section\n---\n\n${body}\n`, "t.md");
@@ -29,7 +30,9 @@ describe("the source line on evidence", () => {
     expect(a.getAttribute("href")).toBe("https://example.com/guide?a=1&b=2");
     expect(a.getAttribute("target")).toBe("_blank");
     expect(a.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(a.textContent).toBe("example.com/guide");
+    // The query is left out of the text, and the ellipsis says so; a link with nothing left out has none.
+    expect(a.textContent).toBe("example.com/guide\u2026");
+    expect(parseHtml(evidenceSourceHtml("https://www.example.com/guide")).querySelector("a")!.textContent).toBe("example.com/guide");
   });
   it("a repo path with lines is code text, free text is plain text, neither is a link", () => {
     const root = parseHtml(renderLens(doc(DOC), "po"));
@@ -62,6 +65,28 @@ describe("the source line on evidence", () => {
       expect(root.all().flatMap((e) => Object.keys(e.attrs)).filter((k) => /^on|^src$|^href$/i.test(k)), bad).toEqual([]);
       expect(root.querySelector(".ev-src")!.textContent, bad).toBe(`Source${bad}`);
     }
+  });
+  it("a long https link is still a link: the text is cut with an ellipsis, the href is whole", () => {
+    const long = `https://grafana.example.com/d/checkout/holds?${"var-region=eu-west-1&".repeat(30)}from=now-7d`;
+    expect(long.length).toBeGreaterThan(500);
+    const a = parseHtml(evidenceSourceHtml(long)).querySelector("a")!;
+    expect(a.getAttribute("href")).toBe(long);
+    expect([...a.textContent].length).toBeLessThanOrEqual(60);
+    expect(a.textContent.endsWith("\u2026")).toBe(true);
+    expect(a.textContent.startsWith("grafana.example.com/d/checkout/holds")).toBe(true);
+    // Past any sane length it is shown as written, not linked.
+    expect(parseHtml(evidenceSourceHtml(`https://example.com/${"a".repeat(4100)}`)).querySelector("a")).toBeNull();
+  });
+  it("a path on the author's machine is shown as written, flagged, never linked, and check warns", () => {
+    for (const src of ["/Users/mara/Desktop/export.csv", "~/notes/call.md", "C:\\Users\\mara\\export.csv", "file:///Users/mara/export.csv"]) {
+      const p = parseHtml(evidenceSourceHtml(src)).querySelector(".ev-src")!;
+      expect(p.querySelector("a"), src).toBeNull();
+      expect(p.querySelector(".ev-src-t")!.textContent, src).toBe(src);
+      expect(p.querySelector(".ev-src-flag")!.textContent, src).toBe("Local path, not openable");
+    }
+    for (const src of ["src/inventory/lock.ts:88", "docs/PLAN.md", "//example.com/x", "Support call, 2 Dec", "https://example.com/a"]) expect(parseHtml(evidenceSourceHtml(src)).querySelector(".ev-src-flag"), src).toBeNull();
+    const d = parseDoc(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim{id=c1 section=s}\nA.\n:::\n\n:::evidence{id=e1 section=s for=c1 src=~/notes/call.md}\nFact.\n:::\n\n:::evidence{id=e2 section=s for=c1 src=src/a.ts:1}\nFact.\n:::\n`, "t.md").doc;
+    expect(lintDoc(d).filter((w) => w.rule === "local-path-in-src").map((w) => w.message)).toEqual(["e1: src is a path on one machine (~/notes/call.md); readers see it flagged and cannot open it. Use a path inside the repo (src/file.ts:12), an https link, or say what it is in words"]);
   });
   it("the Why view shows a decision's evidence with the same source line", () => {
     const d = doc(`:::decision{id=d1 section=s date=2026-12-01 source=verbal}\nDo it.\n:::\n\n:::evidence{id=e1 section=s for=d1 src="https://example.com/a"}\nBecause.\n:::`);

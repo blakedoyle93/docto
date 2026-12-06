@@ -100,14 +100,23 @@ const REPO_PATH = /^(?:[\w.@~+-]+\/)+[\w.@~+-]+(?::\d+(?:-\d+)?)?$|^[\w.@~+-]+\.
  * link that opens in a new tab; a repo path is code text; anything else is the author's words as plain text.
  * Nothing else is ever linked: another scheme, a link with a password in it or markup is shown as written.
  */
+/** An evidence src= may be a long link (a search, a signed dashboard URL). Past this it is shown as text, not linked. */
+export const EVIDENCE_URL_MAX = 4000;
+/** A source that is a file on the author's own machine: an absolute path, ~/, a Windows drive or a file: link. Nobody else can open it. */
+export const localPathSrc = (src: string): boolean => /^(\/(?!\/)|~[\/\\]|[A-Za-z]:[\/\\]|\\\\|file:)/i.test(src.trim());
+
 export function evidenceSourceHtml(src: string): string {
   const key = `<span class="ev-src-k">Source</span>`;
-  const url = /^https:\/\//i.test(src) ? sourceUrl(src) : null;
+  // The same rule as a decision's url=, with room for a long link: the text is cut, the link is whole.
+  const url = /^https:\/\//i.test(src) ? sourceUrl(src, EVIDENCE_URL_MAX) : null;
   if (url && "href" in url) {
     const u = new URL(url.href);
+    // Host and path; a query or fragment is left out of the text and the ellipsis says something was.
     const text = `${u.hostname.replace(/^www\./, "")}${u.pathname === "/" ? "" : u.pathname}`;
-    return `<p class="ev-src">${key}<a class="ev-src-l" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(text.length > 60 ? `${text.slice(0, 59)}\u2026` : text)}</a></p>`;
+    return `<p class="ev-src">${key}<a class="ev-src-l" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(text.length > 60 ? `${text.slice(0, 59)}\u2026` : u.search || u.hash ? `${text}\u2026` : text)}</a></p>`;
   }
+  // A path on the author's machine is shown, as written, and flagged: the reader cannot open it.
+  if (localPathSrc(src)) return `<p class="ev-src ev-src-local">${key}<span class="ev-src-t">${esc(src)}</span><span class="ev-src-flag">Local path, not openable</span></p>`;
   if (REPO_PATH.test(src)) return `<p class="ev-src">${key}<code class="ev-src-p">${esc(src)}</code></p>`;
   return `<p class="ev-src">${key}<span class="ev-src-t">${esc(src)}</span></p>`;
 }
@@ -380,7 +389,8 @@ export const READER_CSS = `
 .ev-src-k{flex:none;color:var(--graphite);font:700 var(--t1)/1.45 var(--sans);letter-spacing:.08em;text-transform:uppercase}
 .ev-src-l{color:var(--blue);min-width:0}
 .ev-src-p{min-width:0;font:500 13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-style:normal}
-.ev-src-t{min-width:0}
+.ev-src-t{min-width:0;overflow-wrap:anywhere}
+.ev-src-flag{padding:1px 6px;border:1px dashed var(--amber);border-radius:3px;color:var(--ink);font:700 var(--t1)/1.5 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
 .ev-src-none{color:var(--graphite);font-style:italic}
 .tz{display:none}
 .rec[data-tzc]>.rbody>.tz{display:block;margin:0}

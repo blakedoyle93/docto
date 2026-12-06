@@ -32,8 +32,8 @@ export function badName(s: string): string | null {
 }
 
 /** Source link: https only, no credentials, bounded. Returns the normalised href or an error. */
-export function sourceUrl(s: string): { href: string } | { error: string } {
-  if (s.length > URL_MAX) return { error: `is over ${URL_MAX} characters` };
+export function sourceUrl(s: string, max = URL_MAX): { href: string } | { error: string } {
+  if (s.length > max) return { error: `is over ${max} characters` };
   if (new RegExp("[\\s<>\"'`\\\\\\u0000-\\u001f\\u007f]").test(s)) return { error: "must not hold spaces, quotes, angle brackets or control characters" };
   let u: URL;
   try {

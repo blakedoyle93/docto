@@ -2,13 +2,13 @@ import type { Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
 import { CMD } from "./brand.js";
-import { claimConfidenceByLens, type Confidence } from "./reader.js";
+import { claimConfidenceByLens, evidenceSource, localPathSrc, type Confidence } from "./reader.js";
 import { ASK_KINDS } from "./ask-core.js";
 import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src";
   message: string;
 }
 
@@ -34,9 +34,9 @@ function bareText(body: string): string {
 }
 
 /** Review state of every record in the file, hidden ones included: this is the author's count. */
-export function reviewTally(doc: Doc): { total: number; approved: number; /** Not approved: pending or draft. */ pending: number; draft: number } {
+export function reviewTally(doc: Doc): { total: number; approved: number; /** Not approved: pending or draft. */ pending: number; draft: number; /** Of the pending, those with visibility=hidden: the viewer's header does not count them. */ hidden: number } {
   const approved = doc.records.filter((r) => r.status === "approved").length;
-  return { total: doc.records.length, approved, pending: doc.records.length - approved, draft: doc.records.filter((r) => r.status === "draft").length };
+  return { total: doc.records.length, approved, pending: doc.records.length - approved, draft: doc.records.filter((r) => r.status === "draft").length, hidden: doc.records.filter((r) => r.status !== "approved" && r.visibility === "hidden").length };
 }
 
 /** Author lint: advisory warnings, never parse errors. */
@@ -52,6 +52,10 @@ export function lintDoc(doc: Doc): LintWarning[] {
     if (r.type === "decision" && r.decision?.state !== "proposed") {
       if (!r.decision?.date) out.push({ line: r.line, rule: "decision-no-date", message: `${r.id}: decision has no date, add date=YYYY-MM-DD so it lands on the trail` });
       if (!r.decision?.source) out.push({ line: r.line, rule: "decision-no-source", message: `${r.id}: decision has no source, add source=slack|ticket|notion|verbal|meeting|email (and url= when there is a link)` });
+    }
+    if (r.type === "evidence") {
+      const src = evidenceSource(r);
+      if (src && localPathSrc(src)) out.push({ line: r.line, rule: "local-path-in-src", message: `${r.id}: src is a path on one machine (${src.length > 60 ? `${src.slice(0, 59)}\u2026` : src}); readers see it flagged and cannot open it. Use a path inside the repo (src/file.ts:12), an https link, or say what it is in words` });
     }
     if (r.type === "claim" && r.confidence !== undefined) {
       // Asked of each lens that shows the claim, as the viewer does: an override backed only by evidence another lens holds is unsupported where it is read.

@@ -344,7 +344,7 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
     const nConf = inSec.filter((r) => r.type === "conflict").length;
     const conf = nConf ? `<span class="sec-conf" title="Records in this section that disagree">${nConf} conflict${nConf === 1 ? "" : "s"}</span>` : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div><p class="sec-empty" hidden></p>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
     );
   }
   if (anySwitch) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
@@ -449,6 +449,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .doc-depth button{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .doc-depth .dd-l+button{margin-left:0}
 .doc-depth button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.sec-empty{margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .depth-note{margin-left:12px;color:var(--graphite);font:500 var(--t2)/1 var(--sans)}
 .rec[hidden]{display:none}
 .doc-section>h2{font-size:var(--t5);font-weight:400;line-height:1.15;letter-spacing:-.01em;margin-bottom:10px;text-wrap:balance}
@@ -651,13 +652,21 @@ function applyDepth(sec){
   sec.querySelectorAll(".rec").forEach(r=>{r.hidden=recHidden(sw,r.dataset.depth,lv);});
   readerDepth(sec,lv,sw);
   // Evidence folded behind its "N evidence" chip is one click away, so it is not counted as hidden.
-  const hid=[...sec.querySelectorAll(".rec")].filter(r=>r.hidden&&!r.hasAttribute("data-evh")).length;
+  // Nor is a record the reader's own "Show only approved" took out: the note is about the detail level.
+  const only=main.getAttribute("data-approved-only")==="1";
+  const hid=[...sec.querySelectorAll(".rec")].filter(r=>r.hidden&&!r.hasAttribute("data-evh")&&!(only&&r.dataset.status!=="approved")).length;
   sec.querySelectorAll(".depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===lv));});
   const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
   sec.querySelectorAll(".tiles").forEach(t=>{t.hidden=[...t.children].every(r=>r.hidden);});
   // A section whose decisions are all folded behind the "N decisions" line still shows that line: decisions never vanish with the depth.
   const stub=[...sec.children].find(c=>c.classList.contains("dec-stub"));
-  sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")].every(r=>r.hidden)&&!(stub&&!stub.hidden);
+  // With the filter on, a section that holds nothing approved says so instead of going blank or missing.
+  const tops=[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")];
+  const pend=tops.filter(r=>r.dataset.status!=="approved").length;
+  const none=only&&tops.length>0&&pend===tops.length;
+  const empty=[...sec.children].find(c=>c.classList.contains("sec-empty"));
+  if(empty){empty.hidden=!none;empty.textContent=none?"Nothing approved in this section yet ("+pend+" pending review).":"";}
+  sec.hidden=!none&&sw&&tops.every(r=>r.hidden)&&!(stub&&!stub.hidden);
 }
 `;
 

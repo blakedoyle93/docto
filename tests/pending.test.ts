@@ -94,15 +94,61 @@ describe("the header count and the approved-only filter", () => {
   });
 });
 
+describe("'Show only approved' where nothing is approved", () => {
+  const ALL = [`:::claim{id=a1 section=s depth=summary status=pending}\nOne.\n:::`, `:::claim{id=a2 section=s depth=detail status=pending}\nTwo.\n:::`, `:::risk{id=a3 section=s depth=appendix status=draft}\nThree.\n:::`,
+    `:::claim{id=b1 section=t status=pending}\nOnly one depth here, so no switch.\n:::`].join("\n\n");
+  const sec = (p: ReturnType<typeof honestPage>, id: string) => p.main.querySelectorAll(".doc-section").find((s) => s.getAttribute("data-section") === id)!;
+  const empty = (p: ReturnType<typeof honestPage>, id: string) => sec(p, id).children.find((c) => c.classList.contains("sec-empty"))!;
+  it("each section stays, with a line saying nothing in it is approved yet, and goes back on the second click", async () => {
+    const p = honestPage(parse(ALL));
+    expect([empty(p, "s").hidden, empty(p, "t").hidden]).toEqual([true, true]);
+    await p.click(p.document.getElementById("pend-btn"));
+    expect(p.shown()).toEqual([]);
+    for (const [id, n] of [["s", 3], ["t", 1]] as const) {
+      expect(sec(p, id).hidden, id).toBe(false);
+      expect(empty(p, id).hidden, id).toBe(false);
+      expect(empty(p, id).textContent, id).toBe(`Nothing approved in this section yet (${n} pending review).`);
+    }
+    await p.click(p.document.getElementById("pend-btn"));
+    expect([empty(p, "s").hidden, empty(p, "t").hidden, empty(p, "s").textContent]).toEqual([true, true, ""]);
+    expect(p.shown()).toEqual(["a1", "a2", "a3", "b1"]);
+  });
+  it("the line holds at every level, and a section with one approved record has no such line", async () => {
+    const p = honestPage(parse(ALL + `\n\n:::claim{id=b2 section=t status=approved}\nApproved.\n:::`));
+    await p.click(p.document.getElementById("pend-btn"));
+    for (const lv of ["summary", "detail", "all"] as const) {
+      await p.level(lv);
+      expect([sec(p, "s").hidden, empty(p, "s").hidden], lv).toEqual([false, false]);
+      expect(empty(p, "t").hidden, lv).toBe(true);
+      expect(p.shown(), lv).toEqual(["b2"]);
+    }
+  });
+  it("the 'N hidden' note counts what the detail level hides, never what the filter took out", async () => {
+    const p = honestPage(parse(ALL + `\n\n:::claim{id=a4 section=s depth=detail status=approved}\nApproved detail.\n:::\n\n:::claim{id=a5 section=s depth=summary status=approved}\nApproved lead.\n:::`));
+    const note = () => sec(p, "s").querySelector(".depth-note")!.textContent;
+    expect(note()).toBe("");
+    await p.click(p.document.getElementById("pend-btn"));
+    expect(note()).toBe("");
+    await p.level("summary");
+    // Hidden by the level: a4 only. a2 and a3 are out because of the filter, and are not counted.
+    expect(p.shown()).toEqual(["a5"]);
+    expect(note()).toBe("1 hidden");
+    await p.click(p.document.getElementById("pend-btn"));
+    expect(note()).toBe("3 hidden");
+  });
+});
+
 describe("check counts pending and approved", () => {
   const dir = mkdtempSync(join(tmpdir(), "docto-pending-"));
   const file = (name: string, front: string) => { const f = join(dir, name); writeFileSync(f, `---\ntitle: T\n${front}sections:\n  - id: s\n    title: S\n  - id: t\n    title: T\n---\n\n${BODY}\n`); return f; };
   it("tallies every record in the file", () => {
-    expect(reviewTally(parse(BODY))).toEqual({ total: 7, approved: 2, pending: 5, draft: 1 });
+    expect(reviewTally(parse(BODY))).toEqual({ total: 7, approved: 2, pending: 5, draft: 1, hidden: 1 });
   });
   it("prints the tally, and stays quiet about it while the doc is still being researched", () => {
     const r = run("check", file("a.md", "status: researching\n"), "--strict");
-    expect(r.stdout).toContain("Review: 5 pending (1 of them draft), 2 approved");
+    // The header of the same doc says "4 of 6 pending review": the hidden record is the difference, and check names it.
+    expect(r.stdout).toContain("Review: 5 pending (1 draft, 1 hidden, so the viewer's header counts 4), 2 approved");
+    expect(honestPage(parse(BODY)).document.getElementById("pend")!.querySelector(".pend-n")!.textContent).toBe("4 of 6 pending review");
     expect(r.stdout).not.toContain("still pending review");
   });
   it("warns, and does not error, when a doc marked decided, built or shipped still has pending records", () => {
@@ -122,7 +168,7 @@ describe("check counts pending and approved", () => {
     expect(s.status).toBe(0);
     const r = run("check", f);
     // A draft is not pending: --all-pending leaves it, and check still counts it as unapproved.
-    expect(r.stdout).toContain("Review: 1 pending (1 of them draft), 6 approved");
+    expect(r.stdout).toContain("Review: 1 pending (1 draft), 6 approved");
     expect(run("set", f, "r-draft", "status=approved").status).toBe(0);
     const r2 = run("check", f);
     expect(r2.stdout).toContain("Review: 0 pending, 7 approved");

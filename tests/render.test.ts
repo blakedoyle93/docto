@@ -329,8 +329,15 @@ describe("visual lens", () => {
     expect(html).toMatch(/data-record-id="ch"[^>]*data-depth="detail"[^>]*data-hash="[0-9a-f]+" open>/);
     expect(renderLens(vd, "po")).not.toMatch(/data-record-id="ch"[^>]*open>/);
   });
-  it("hides a section when every record in it is hidden by the depth level", () => {
-    expect(renderDoc(vd)).toContain("sec.hidden=sw&&");
+  it("hides a section when every record in it is hidden by the depth level", async () => {
+    const { honestPage, parse } = await import("./honest-page.js");
+    const p = honestPage(parse(`:::claim{id=a section=s depth=summary}\nA\n:::\n\n:::claim{id=b section=t depth=detail}\nB\n:::\n\n:::claim{id=c section=t depth=appendix}\nC\n:::`));
+    const t = () => p.main.querySelectorAll(".doc-section").find((s) => s.getAttribute("data-section") === "t")!.hidden;
+    expect(t()).toBe(false);
+    await p.level("summary");
+    expect(t()).toBe(true);
+    await p.level("detail");
+    expect(t()).toBe(false);
   });
 });
 
