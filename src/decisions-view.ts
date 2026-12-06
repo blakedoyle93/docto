@@ -1,0 +1,315 @@
+// Decision trail in the viewer: the "since this doc" strip, the dated trail, the "Why we chose this" view,
+// and the chips a decision puts on itself and on the records it changes. Build-time HTML, all text escaped.
+import { recordTitle, type DecisionState, type Doc, type DocRecord, type DocStatus, type SourceKind } from "./records.js";
+import { decisionTitle, shortDate, type DecisionModel, type TrailItem } from "./decisions.js";
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+const ICON_PATHS: Record<SourceKind | "flag", string> = {
+  slack: "M6 2v12M10 2v12M2 6h12M2 10h12",
+  ticket: "M2.5 5.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1.2a1.4 1.4 0 0 0 0 2.6v1.2a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V9.3a1.4 1.4 0 0 0 0-2.6zM9.5 5v6",
+  notion: "M4 2.5h5.5L12 5v8.5H4zM6 7.5h4M6 10h4",
+  verbal: "M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z",
+  meeting: "M5.5 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM1.5 13c0-2.2 1.8-3.5 4-3.5s4 1.3 4 3.5M11 7.2a1.8 1.8 0 1 0 0-3.6M11.5 9.6c1.8.2 3 1.4 3 3.4",
+  email: "M2 3.5h12v9H2zM2.3 4l5.7 4.8L13.7 4",
+  flag: "M3.5 14V2.5M3.5 3h8L9.9 5.6l1.6 2.6h-8",
+};
+const icon = (k: SourceKind | "flag") =>
+  `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON_PATHS[k]}"/></svg>`;
+
+const SOURCE_LABELS: Record<SourceKind, string> = { slack: "Slack", ticket: "Ticket", notion: "Notion", verbal: "Verbal", meeting: "Meeting", email: "Email" };
+const STATE_LABELS: Record<DecisionState, string> = { proposed: "Proposed", made: "Made", superseded: "Superseded", rejected: "Rejected" };
+const STATE_VERB: Record<DecisionState, string> = { proposed: "proposed", made: "decided", superseded: "decided", rejected: "rejected" };
+export const DOC_STATUS_LABELS: Record<DocStatus, string> = { researching: "Researching", decided: "Decided", built: "Built", shipped: "Shipped", archived: "Archived" };
+
+/** Host and the start of the path: enough to recognise a link without printing all of it. */
+function linkLabel(url: string): string {
+  try {
+    const u = new URL(url);
+    const text = `${u.hostname.replace(/^www\./, "")}${u.pathname === "/" ? "" : u.pathname}`;
+    return text.length > 44 ? `${text.slice(0, 43)}…` : text;
+  } catch {
+    return "";
+  }
+}
+
+/** Source chip: icon plus kind, a link when the decision has a url. */
+export function sourceChip(r: DocRecord): string {
+  const d = r.decision;
+  if (!d?.source) return "";
+  const inner = `${icon(d.source)}<span class="src-k">${SOURCE_LABELS[d.source]}</span>`;
+  if (!d.url) return `<span class="src-chip src-${d.source}">${inner}</span>`;
+  return `<a class="src-chip src-${d.source}" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${inner}<span class="src-l">${esc(linkLabel(d.url))}</span></a>`;
+}
+
+const stateChip = (s: DecisionState) => `<span class="dstate dstate-${s}">${STATE_LABELS[s]}</span>`;
+
+function initials(name: string): string {
+  const words = name.split(/[\s,.-]+/).filter((w) => /^\p{L}/u.test(w));
+  return (words.length > 1 ? `${[...(words[0] as string)][0]}${[...(words[words.length - 1] as string)][0]}` : [...(words[0] ?? "?")].slice(0, 2).join("")).toUpperCase();
+}
+
+function who(t: TrailItem): string {
+  const by = t.r.decision?.by;
+  if (!by) return "";
+  return `<span class="tr-who"><span class="av" aria-hidden="true">${esc(initials(by))}</span>${esc(by)} ${STATE_VERB[t.state]}</span>`;
+}
+
+/** Link to a decision: its trail row when it is dated, else the record. */
+function decLink(target: DocRecord, text: string, prefix: "trail" | "why"): string {
+  if (prefix === "why") return `<a href="#why-${esc(target.id)}" data-goto="why-${esc(target.id)}">${text}</a>`;
+  if (target.decision?.date) return `<a href="#trail-${esc(target.id)}" data-goto="trail-${esc(target.id)}">${text}</a>`;
+  return `<a href="#rec-${esc(target.id)}" data-jump="${esc(target.id)}">${text}</a>`;
+}
+
+/** Title line: a superseded decision is struck through with an arrow to its replacement. */
+function titleLine(t: TrailItem, prefix: "trail" | "why", tag = "p"): string {
+  const title = esc(decisionTitle(t.r));
+  if (t.state !== "superseded") return `<${tag} class="tr-t">${title}</${tag}>`;
+  const to = t.replacedBy
+    ? `<span class="tr-to"><span class="tr-arr" aria-hidden="true">→</span><span class="vh">replaced by</span>${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), prefix)}</span>`
+    : "";
+  return `<${tag} class="tr-t"><s>${title}</s>${to}</${tag}>`;
+}
+
+const replacesLine = (t: TrailItem, prefix: "trail" | "why") =>
+  t.replaces ? `<p class="tr-was">Replaces ${decLink(t.replaces, esc(decisionTitle(t.replaces)), prefix)}</p>` : "";
+
+const dateCell = (iso: string) => `<time datetime="${esc(iso)}"><span class="tr-d">${shortDate(iso)}</span><span class="tr-y">${iso.slice(0, 4)}</span></time>`;
+
+function evidenceOf(doc: Doc, id: string): DocRecord[] {
+  return doc.records.filter((r) => r.type === "evidence" && r.for === id && r.visibility !== "hidden");
+}
+
+/** The dated trail, oldest first. Lives outside the lens templates: it is the same in every lens. */
+export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
+  if (!m.items.length && !author) return "";
+  const n = m.since.length;
+  const base = m.baseline && m.baselineKind !== "first" ? `${m.baselineKind === "shared" ? "Doc shared" : "Doc created"}` : "";
+  const rows: string[] = [];
+  let baseDone = !base;
+  const baseRow = () => `<li class="tr tr-base">${dateCell(m.baseline as string)}<div class="tr-b"><p class="tr-t">${base}</p><p class="tr-meta">Everything below was decided after this.</p></div></li>`;
+  for (const t of m.dated) {
+    const date = t.r.decision?.date as string;
+    if (!baseDone && date > (m.baseline as string)) { rows.push(baseRow()); baseDone = true; }
+    const ev = evidenceOf(doc, t.r.id).length;
+    rows.push(
+      `<li class="tr${m.baseline && date <= m.baseline ? " tr-before" : " tr-since"}" id="trail-${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}>` +
+        `${dateCell(date)}<div class="tr-b">${replacesLine(t, "trail")}${titleLine(t, "trail")}` +
+        `<p class="tr-meta">${who(t)}${sourceChip(t.r)}${stateChip(t.state)}${ev ? `<span class="tr-ev">${ev} evidence</span>` : ""}` +
+        `<a class="tr-open" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">Open record</a></p></div></li>`,
+    );
+  }
+  if (!baseDone) rows.push(baseRow());
+  const count = m.dated.length
+    ? `<span class="trail-n">${n ? `${n} since ${m.baselineKind === "first" ? "the first decision" : shortDate(m.baseline as string, true)}, ` : ""}${m.dated.length} dated in all</span>`
+    : "";
+  const undated = m.undated.length
+    ? `<p class="trail-undated">${m.undated.length} ${m.undated.length === 1 ? "decision has" : "decisions have"} no date and ${m.undated.length === 1 ? "is" : "are"} not on the trail: ` +
+      m.undated.map((t) => `<a href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${esc(decisionTitle(t.r))}</a>`).join("; ") + `</p>`
+    : "";
+  const list = m.dated.length ? `<ol class="trail">${rows.join("")}</ol>` : `<p class="empty">No dated decisions yet.</p>`;
+  const opts = JSON.stringify(m.items.map((t) => ({ id: t.r.id, title: decisionTitle(t.r).slice(0, 70), date: t.r.decision?.date ?? "" })));
+  return (
+    `<section class="trail-sec" id="trail" aria-labelledby="trail-h"${author ? ` data-decisions="${esc(opts)}"` : ""}>` +
+    `<div class="sec-head"><h2 id="trail-h">${n ? "Decisions since this doc" : "Decision trail"}</h2>${count}</div>` +
+    `<p class="trail-lede">A doc is one stop on the way. Slack threads, tickets, Notion pages and hallway calls keep deciding things after it. This is the dated record, oldest first.</p>` +
+    `${list}${undated}</section>`
+  );
+}
+
+/** Every decision with its reasoning, newest first. Not tied to a lens. `md` renders a record body. */
+export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string): string {
+  if (!m.items.length) return "";
+  const secTitle = new Map(doc.sections.map((s) => [s.id, s.title]));
+  const items = m.newest.map((t) => {
+    const d = t.r.decision;
+    const ev = evidenceOf(doc, t.r.id);
+    const evList = ev.length
+      ? `<ul class="why-ev">${ev.map((e) => `<li><span class="why-ev-k">Evidence</span>${e.extra.src ? `<span class="why-ev-s">${esc(e.extra.src)}</span>` : ""}${esc(recordTitle(e))}</li>`).join("")}</ul>`
+      : "";
+    return (
+      `<li class="why-i" id="why-${esc(t.r.id)}" data-state="${t.state}">` +
+      `<p class="why-top">${d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : `<span>No date</span>`}${stateChip(t.state)}` +
+      `<span class="why-in">${esc(secTitle.get(t.r.section) ?? t.r.section)}</span></p>` +
+      `${replacesLine(t, "why")}${t.replacedBy ? `<p class="tr-was">Replaced by ${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "why")}</p>` : ""}` +
+      `${t.r.label ? `<h3 class="tr-t">${esc(t.r.label)}</h3>` : ""}` +
+      `<div class="body">${md(t.r.body)}</div>` +
+      `<p class="tr-meta">${who(t)}${sourceChip(t.r)}<a class="tr-open" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">Open record</a></p>${evList}</li>`
+    );
+  });
+  return (
+    `<section class="why-sec" id="why" aria-labelledby="why-h" hidden>` +
+    `<div class="sec-head"><h2 id="why-h">Why we chose this</h2><span class="trail-n">${m.items.length} decision${m.items.length === 1 ? "" : "s"}, newest first</span></div>` +
+    `<p class="trail-lede">Only the decisions, with their reasoning, whichever lens they were written for. Struck-through ones were later replaced.</p>` +
+    `<ol class="why">${items.join("")}</ol></section>`
+  );
+}
+
+/** Under the title: lifecycle chip, the Why view switch, and the amber "N decisions since this doc" strip. */
+export function docMetaHtml(doc: Doc, m: DecisionModel): string {
+  const row: string[] = [];
+  if (doc.status) row.push(`<span class="doc-status ds-${doc.status}" title="Where this doc is in its life"><i aria-hidden="true"></i>${DOC_STATUS_LABELS[doc.status]}</span>`);
+  if (doc.shared) row.push(`<span class="doc-date">Shared ${shortDate(doc.shared, true)}</span>`);
+  else if (doc.created) row.push(`<span class="doc-date">Created ${shortDate(doc.created, true)}</span>`);
+  if (m.items.length) row.push(`<button class="why-btn" id="why-btn" type="button" aria-pressed="false">Why we chose this<span class="why-c">${m.items.length}</span></button>`);
+  const n = m.since.length;
+  let strip = "";
+  if (n) {
+    const latest = m.since[n - 1]?.r.decision?.date as string;
+    const ch = m.changing ? ` ${m.changing} of them ${m.changing === 1 ? "changes" : "change"} what the doc says.` : "";
+    strip =
+      `<a class="dstrip" id="dstrip" href="#trail" data-goto="trail">${icon("flag")}<span class="ds-t"><b>${n} decision${n === 1 ? "" : "s"} since this doc.</b> Latest ${shortDate(latest)}.${ch}</span>` +
+      `<span class="go">See the trail ↓</span></a>`;
+  }
+  if (!row.length && !strip) return "";
+  return `<div class="doc-meta">${row.length ? `<div class="dm-row">${row.join("")}</div>` : ""}${strip}</div>\n`;
+}
+
+/** Chip for a record that a later decision superseded or pointed at. */
+export function changedChip(m: DecisionModel, id: string): string {
+  const c = m.changed.get(id);
+  if (!c) return "";
+  return `<a class="chg" href="#trail-${esc(c.by)}" data-goto="trail-${esc(c.by)}" title="A later decision changed this. Open it on the trail.">Changed ${shortDate(c.date)}</a>`;
+}
+
+/** Meta row at the top of a decision record: date, who, source, state, and what replaced it. */
+export function decisionMetaHtml(m: DecisionModel, r: DocRecord): string {
+  const t = m.items.find((x) => x.r === r);
+  if (!t) return "";
+  const d = r.decision;
+  const date = d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : "";
+  const moved = t.replacedBy ? `<p class="tr-was">Replaced by ${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "trail")}</p>` : "";
+  if (!date && !d?.by && !d?.source && t.state === "made" && !t.replaces) return "";
+  return `<div class="dec-meta">${moved}${replacesLine(t, "trail")}<p class="tr-meta">${date}${who(t)}${sourceChip(r)}${stateChip(t.state)}</p></div>`;
+}
+
+export const TRAIL_CSS = `
+.doc-meta{max-width:1180px;margin:0 auto;padding:12px var(--pad) 0}
+.dm-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.doc-status{--c:var(--graphite);display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:3px 12px 3px 10px;border:1px solid var(--c);border-radius:var(--round);color:var(--ink);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.doc-status i{width:8px;height:8px;border-radius:50%;background:var(--c)}
+.ds-researching{--c:var(--blue)}.ds-decided{--c:var(--amber)}.ds-built{--c:var(--k-claim)}.ds-shipped{--c:var(--k-evidence)}
+.ds-archived{--c:var(--graphite);color:var(--graphite)}.ds-archived i{background:transparent;border:1.5px solid var(--c)}
+.doc-date{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
+.why-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.why-btn:hover,.why-btn[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.why-c{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:var(--round);background:var(--k-decision);color:var(--paper);font:700 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums}
+.dstrip{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-height:44px;margin-top:10px;padding:10px 14px;border:1px solid color-mix(in oklch,var(--amber) 50%,transparent);border-left:3px solid var(--amber);border-radius:var(--r);background:var(--amber-soft);color:var(--ink);font:500 var(--t2)/1.45 var(--sans);text-decoration:none}
+.dstrip:hover{border-color:var(--amber)}
+.dstrip svg{width:16px;height:16px;flex:none;color:var(--amber)}
+.dstrip .ds-t{flex:1 1 16rem;min-width:0}
+.dstrip b{font-weight:700}
+.dstrip .go{color:var(--amber);font-weight:700;white-space:nowrap}
+main{padding-bottom:40px}
+.trail-sec,.why-sec{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px;scroll-margin-top:110px}
+.trail-sec>.sec-head,.why-sec>.sec-head{border-top:1px solid var(--hair);padding-top:16px;justify-content:flex-start;align-items:baseline}
+.trail-sec h2,.why-sec h2{font-size:var(--t5);font-weight:400;line-height:1.15;letter-spacing:-.01em;text-wrap:balance}
+.trail-n{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
+.trail-lede{max-width:84ch;margin-top:6px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
+.trail{margin:22px 0 0;max-width:860px}
+.tr{display:grid;grid-template-columns:56px minmax(0,1fr);gap:14px;padding-bottom:24px;scroll-margin-top:140px}
+.tr>time{font:700 var(--t2)/1.3 var(--sans);font-variant-numeric:tabular-nums lining-nums;color:var(--graphite);text-align:right;padding-top:2px;white-space:nowrap}
+.tr-y{display:block;font-weight:500;font-size:var(--t1)}
+.tr-b{position:relative;padding-left:28px;min-width:0}
+.tr-b::before{content:"";position:absolute;left:0;top:5px;width:13px;height:13px;border-radius:50%;background:var(--paper);border:2px solid var(--ink);z-index:1}
+.tr-b::after{content:"";position:absolute;left:5.5px;top:20px;bottom:-30px;border-left:2px solid var(--hair)}
+.tr:last-child .tr-b::after{display:none}
+.tr-before .tr-b::before{background:var(--ink)}
+.tr[data-replaces] .tr-b::before{border-color:var(--amber);background:var(--amber)}
+.tr[data-state="superseded"] .tr-b::before{border-color:var(--graphite);background:var(--paper)}
+.tr[data-state="rejected"] .tr-b::before{border-color:var(--red)}
+.tr[data-state="proposed"] .tr-b::before{border-color:var(--graphite);border-width:1.5px}
+.tr-base .tr-b::before{border-radius:var(--r);border-color:var(--graphite);background:var(--graphite)}
+.tr-base .tr-t{font:700 var(--t1)/1.6 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
+.tr-base .tr-meta{margin-top:0}
+.tr-t{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;margin:0;font:600 var(--t3)/1.4 var(--serif)}
+.tr-t s{color:var(--graphite);font-weight:400;text-decoration-color:var(--red);text-decoration-thickness:1.5px}
+.tr-t a{color:var(--ink)}
+.tr-to{display:inline-flex;align-items:baseline;gap:8px;min-width:0;font:500 var(--t2)/1.4 var(--sans)}
+.tr-arr{flex:none;color:var(--amber);font:700 var(--t3)/1 var(--sans)}
+.tr-was{margin:0 0 2px;color:var(--amber);font:700 var(--t1)/1.4 var(--sans);letter-spacing:.04em}
+.tr-was a{color:inherit;font-weight:500}
+.tr-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.3 var(--sans)}
+.tr-meta>time{font-weight:700;font-variant-numeric:lining-nums}
+.tr-who{display:inline-flex;align-items:center;gap:7px}
+.av{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;flex:none;border-radius:50%;background:var(--ink);color:var(--paper);font:700 10px/1 var(--sans);letter-spacing:.02em}
+.src-chip{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:26px;max-width:100%;padding:2px 10px;border:1px solid var(--hair);border-radius:var(--round);color:var(--ink);font:500 var(--t2)/1.2 var(--sans);text-decoration:none}
+a.src-chip:hover{border-color:var(--ink)}
+a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset:-9px 0}
+.src-chip svg{width:14px;height:14px;flex:none;color:var(--graphite)}
+.src-k{flex:none;color:var(--graphite);font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;overflow-wrap:normal}
+.src-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dstate{white-space:nowrap;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.dstate-made{border-color:var(--k-evidence);color:var(--k-evidence)}
+.dstate-superseded{border-color:var(--amber);color:var(--amber)}
+.dstate-rejected{border-color:var(--red);color:var(--red)}
+.dstate-proposed{border-style:dashed}
+.tr-ev{white-space:nowrap}
+.tr-open{position:relative;color:var(--blue);font-weight:700;white-space:nowrap}
+.trail-undated{max-width:65ch;margin:4px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
+.tr.flash .tr-b,.why-i.flash{background:var(--blue-tint);transition:background-color .6s}
+.chg{position:relative;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--amber);border-radius:var(--round);color:var(--amber);font:700 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
+.chg:hover{background:var(--amber-soft)}
+.dec-meta{margin:0 0 8px}
+.dec-meta .tr-meta{margin-top:0}
+.rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--red);text-decoration-thickness:1px;color:var(--graphite)}
+.rec[data-dstate="rejected"]>summary .rtitle{color:var(--graphite)}
+.why{margin:22px 0 0;max-width:860px;display:grid;gap:0}
+.why-i{padding:16px 0 18px;border-top:1px solid var(--hair);scroll-margin-top:140px}
+.why-i:first-child{border-top:0;padding-top:0}
+.why-top{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:0 0 6px;color:var(--graphite);font:700 var(--t2)/1.3 var(--sans);font-variant-numeric:lining-nums}
+.why-in{font-weight:500}
+.why-in::before{content:"in ";}
+.why-i h3.tr-t{font-size:var(--t4);line-height:1.25;margin:0 0 4px}
+.why-i .body{max-width:65ch}
+.why-i .body>:first-child{margin-top:0}
+.why-i .body p{margin:.6em 0 0}
+.why-i[data-state="superseded"] .body,.why-i[data-state="rejected"] .body{color:var(--graphite)}
+.why-i[data-state="superseded"] .body,.why-i[data-state="superseded"] h3{text-decoration:line-through;text-decoration-color:var(--red);text-decoration-thickness:1px}
+.why-ev{display:grid;gap:4px;margin:10px 0 0;padding-left:12px;border-left:1px solid var(--ink);max-width:65ch;font:500 var(--t2)/1.45 var(--sans)}
+.why-ev-k,.why-ev-s{margin-right:8px;color:var(--graphite);font-size:var(--t1);letter-spacing:.06em;text-transform:uppercase}
+.why-ev-k{font-weight:700}
+body.view-why #doc,body.view-why #slugline,body.view-why #trail,body.view-why #dstrip{display:none}
+@media (max-width:699px){
+.why-btn{margin-left:0}
+.tr{grid-template-columns:44px minmax(0,1fr);gap:10px}
+.tr-b{padding-left:24px}
+.trail-sec>.sec-head,.why-sec>.sec-head{flex-direction:column;align-items:flex-start;gap:4px}
+}
+@media print{.why-btn,.dstrip .go,.tr-open{display:none}.why-sec[hidden]{display:none!important}}
+`;
+
+/** Page script. Uses main, findRec, flashRecord, say and reducedMotion from the scripts before it. */
+export const TRAIL_SCRIPT = `
+const whySec=document.getElementById("why"),whyBtn=document.getElementById("why-btn");
+function whyOn(){return document.body.classList.contains("view-why");}
+function setWhy(on,keepHash){
+  if(!whySec)return;
+  document.body.classList.toggle("view-why",on);
+  whySec.hidden=!on;
+  if(whyBtn){whyBtn.setAttribute("aria-pressed",String(on));whyBtn.firstChild.textContent=on?"Back to the doc":"Why we chose this";}
+  // replaceState does not fire hashchange, so the lens is not rebuilt under the reader.
+  if(!keepHash)history.replaceState(null,"","#lens="+(main.dataset.lens||"po")+(on?"&view=why":""));
+}
+function trailSync(){setWhy(/(^|[#&])view=why(&|$)/.test(location.hash),true);}
+function trailGo(id){
+  const el=document.getElementById(id);if(!el)return;
+  if(whyOn()&&!el.closest("#why"))setWhy(false);
+  el.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:id==="trail"?"start":"center"});
+  if(id==="trail")return;
+  el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");
+  setTimeout(()=>el.classList.remove("flash"),1800);
+}
+if(whyBtn)whyBtn.addEventListener("click",()=>{setWhy(!whyOn());scrollTo({top:0});});
+document.addEventListener("click",(e)=>{
+  if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
+  const g=e.target.closest("a[data-goto]");
+  if(g){e.preventDefault();trailGo(g.dataset.goto);return;}
+  const j=e.target.closest("#trail a[data-jump],#why a[data-jump],.dec-meta a[data-jump]");
+  if(j){e.preventDefault();if(whyOn())setWhy(false);flashRecord(j.dataset.jump,j);return;}
+  const b=e.target.closest("#why .body a[href^='#']");
+  if(b){e.preventDefault();let id=null;try{id=decodeURIComponent(b.getAttribute("href").slice(1));}catch(_){}
+    if(id===null)return;setWhy(false);flashRecord(id,b);}
+});
+`;

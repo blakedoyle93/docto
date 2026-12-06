@@ -72,6 +72,26 @@ export function shortDate(iso: string, year = false): string {
   return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}${year ? ` ${m[1]}` : ""}`;
 }
 
+const TITLE_MAX = 140;
+
+/** One-line title of a decision for the trail: the label, else the first line as plain words (links become their text). */
+export function decisionTitle(r: DocRecord): string {
+  if (r.label) return r.label;
+  const line = r.body.split("\n").find((l) => l.trim() !== "") ?? "";
+  const plain = line
+    .replace(/^[#>\-*\s]+/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*`]/g, "")
+    .replace(/(^|\s)_+(?=\S)/g, "$1")
+    .replace(/(\S)_+(?=$|[\s.,;:!?)])/g, "$1")
+    .trim();
+  if (!plain) return r.id;
+  if (plain.length <= TITLE_MAX) return plain;
+  const head = plain.slice(0, TITLE_MAX + 1);
+  const sp = head.lastIndexOf(" ");
+  return `${(sp > TITLE_MAX / 2 ? head.slice(0, sp) : head.slice(0, TITLE_MAX)).replace(/[\s,;:(-]+$/, "")}\u2026`;
+}
+
 export interface TrailItem {
   r: DocRecord;
   /** State for the view: superseded when another decision names this one. */

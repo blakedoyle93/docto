@@ -2,8 +2,9 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
-import { AUDIENCES, recordTitle as title, type Audience, type Doc, type DocRecord, type DocStatus, type RecordType } from "./records.js";
-import { shortDate } from "./decisions.js";
+import { AUDIENCES, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { decisionModel, type DecisionModel } from "./decisions.js";
+import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
@@ -156,7 +157,7 @@ function chartHtml(r: DocRecord): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string> }
+interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel }
 
 /** Two-sided card: the records a conflict sets against each other. A side outside this lens is named, not linked. */
 function conflictHtml(r: DocRecord, ctx: LensCtx): string {
@@ -192,18 +193,21 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx): string
     body = mockHtml(r, lens);
   } else if (r.type === "conflict" && r.between) {
     body = `${conflictHtml(r, ctx)}<div class="body">${markdownToHtml(r.body)}</div>`;
+  } else if (r.type === "decision") {
+    body = `${decisionMetaHtml(ctx.decisions, r)}<div class="body">${markdownToHtml(r.body)}</div>`;
   } else {
     body = `<div class="body">${markdownToHtml(r.body)}</div>`;
   }
+  const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
   const nested = children.length
     ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx)).join("")}</div>`
     : "";
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
   const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").update(r.sequenceSource ?? "").update(r.timelineSource ?? "").digest("hex").slice(0, 8);
   return (
-    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}" data-hash="${hash}"${isOpen(r, lens) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
     `<summary><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
-    `<span class="rid">${escapeHtml(r.id)}</span>${status}</span>` +
+    `<span class="rid">${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
     `<div class="rbody">${body}${refsHtml(r)}${connectionsHtml(graph, r.id)}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
   );
@@ -234,7 +238,7 @@ export function renderLens(doc: Doc, lens: Audience): string {
     } else top.push(r);
   }
   const graph = filterGraph(buildGraph(doc), { lens });
-  const ctx: LensCtx = { doc, lens, graph, byParent, ids };
+  const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc) };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => r.type === "summary");
@@ -352,13 +356,6 @@ button,input{font:inherit;color:inherit}
 }
 
 main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
-.doc-meta{max-width:1180px;margin:0 auto;padding:12px var(--pad) 0}
-.dm-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
-.doc-status{--c:var(--graphite);display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:3px 12px 3px 10px;border:1px solid var(--c);border-radius:var(--round);color:var(--ink);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
-.doc-status i{width:8px;height:8px;border-radius:50%;background:var(--c)}
-.ds-researching{--c:var(--blue)}.ds-decided{--c:var(--amber)}.ds-built{--c:var(--k-claim)}.ds-shipped{--c:var(--k-evidence)}
-.ds-archived{--c:var(--graphite);color:var(--graphite)}.ds-archived i{background:transparent;border:1.5px solid var(--c)}
-.doc-date{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .slugline{max-width:1180px;margin:0 auto;font:500 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--graphite);padding:14px var(--pad) 12px}
 
 /* Sections: hairline, large regular heading */
@@ -566,12 +563,15 @@ function buildJump(){
     a.href="#sec-"+i;a.textContent=s.querySelector("h2").textContent;
     li.appendChild(a);jumpList.appendChild(li);
   });
+  const tr=document.getElementById("trail");
+  if(tr){const li=document.createElement("li"),a=document.createElement("a");a.href="#trail";a.textContent=tr.querySelector("h2").textContent;li.appendChild(a);jumpList.appendChild(li);}
   // With no sections the list is empty, but the menu still holds the theme button at 390, so only the list goes.
   jumpState(jump,jumpList.children.length);
 }
 jumpList.addEventListener("click",(e)=>{
   const a=e.target.closest("a");if(!a)return;
   e.preventDefault();
+  if(typeof setWhy==="function"&&whyOn())setWhy(false);
   document.getElementById(a.getAttribute("href").slice(1))?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
   jump.open=false;
 });
@@ -627,6 +627,7 @@ function applyLens(){
   wireSequences(main);
   graphDepth();
   if(typeof authorWire==="function")authorWire();
+  trailSync();
   hide();
   applyAsks();
 }
@@ -643,18 +644,6 @@ applyLens();
 probe();
 `;
 
-const DOC_STATUS_LABELS: Record<DocStatus, string> = { researching: "Researching", decided: "Decided", built: "Built", shipped: "Shipped", archived: "Archived" };
-
-/** Under the title: where the doc is in its life. */
-function docMetaHtml(doc: Doc): string {
-  const parts: string[] = [];
-  if (doc.status) parts.push(`<span class="doc-status ds-${doc.status}" title="Where this doc is in its life"><i aria-hidden="true"></i>${DOC_STATUS_LABELS[doc.status]}</span>`);
-  if (doc.shared) parts.push(`<span class="doc-date">Shared ${shortDate(doc.shared, true)}</span>`);
-  else if (doc.created) parts.push(`<span class="doc-date">Created ${shortDate(doc.created, true)}</span>`);
-  if (!parts.length) return "";
-  return `<div class="doc-meta"><div class="dm-row">${parts.join("")}</div></div>\n`;
-}
-
 export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean }): string {
   const first = AUDIENCES[0]!;
   const radios = AUDIENCES.map(
@@ -662,6 +651,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
       `<input type="radio" name="lens" id="lens-in-${l}" value="${l}"${l === first ? " checked" : ""}><label for="lens-in-${l}">${LENS_LABELS[l]}</label>`,
   ).join("");
   const options = AUDIENCES.map((l) => `<option value="${l}"${l === first ? " selected" : ""}>${LENS_LABELS[l]}</option>`).join("");
+  const model = decisionModel(doc);
   const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l)}</template>`).join("\n");
   return `<!doctype html>
 <html lang="en"${author ? " data-author" : ""}>
@@ -672,7 +662,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="supdoc-author" content="${author.token}"><meta name="supdoc-base" content="${author.base}">` : ""}
+${CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="supdoc-author" content="${author.token}"><meta name="supdoc-base" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="mark" role="img" aria-label="SupDoc">${logoSvg()}</span><h1>${escapeHtml(doc.title)}</h1>` +
@@ -680,13 +670,14 @@ ${CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE
     `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>
 <p class="title-m">${escapeHtml(doc.title)}</p>
-${docMetaHtml(doc)}<p class="slugline" id="slugline"></p>
+${docMetaHtml(doc, model)}<p class="slugline" id="slugline"></p>
 <main id="doc" data-lens="${first}">
 ${renderLens(doc, first)}
 </main>
+${trailHtml(doc, model, !!author)}${whyHtml(doc, model, markdownToHtml)}
 ${templates}
 ${askHtml()}
-<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + TIMELINE_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
+<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
 </body>
 </html>
 `;

@@ -2,6 +2,7 @@
 // normal build or serve has no toolbar code, markup or meta. Every change is a dry run first, then Apply.
 import { AUDIENCES, DECISION_STATES, DEPTHS, SOURCE_KINDS, STATUSES } from "./records.js";
 import { MOCK_TEMPLATES } from "./edit.js";
+import { DETECT_JS } from "./decisions.js";
 
 export const AUTHOR_CSS = `
 .au-btn{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
@@ -29,6 +30,20 @@ export const AUTHOR_CSS = `
 .au-ins{margin:0 0 16px}
 .au-ins h2{margin:0;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
 .au-ins textarea{font-family:var(--sans);font-size:var(--t2)}
+.qlog{max-width:860px;margin:18px 0 0;padding:16px;border:1px dashed var(--graphite);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;font:400 var(--t2)/1.4 var(--sans)}
+.qlog h3{margin:0;font:700 var(--t3)/1.2 var(--sans)}
+.qgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.qgrid .full{grid-column:1/-1}
+.qgrid>div{display:grid;gap:4px;min-width:0}
+.qlog label{display:flex;justify-content:space-between;gap:8px;font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
+.qlog label em{font-style:normal;font-weight:700;color:var(--amber);text-transform:none;letter-spacing:0}
+.qlog input,.qlog select{width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans)}
+.qfoot{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;color:var(--graphite)}
+.qlog .au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.qlog .au-do:hover:not(:disabled){background:var(--ink);color:var(--paper)}
+.qlog .au-go,.qlog button[type=submit]{background:var(--ink);color:var(--paper)}
+.qlog .au-do:disabled{opacity:.4;cursor:default}
+@media (max-width:699px){.qgrid{grid-template-columns:minmax(0,1fr)}}
 `;
 
 export function authorScript(instruct = false): string {
@@ -246,8 +261,76 @@ function auInstructBox(){
   box.append(field,auEl("div",{class:"au-row"},go),note,result,actions);
   return box;
 }
+${DETECT_JS}
+const AU_SRC_LABEL={slack:"Slack link",ticket:"Ticket link",notion:"Notion link",verbal:"Verbal note",meeting:"Meeting",email:"Email"};
+function auToday(){const d=new Date(),p=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());}
+// Quick-log: a decision taken after the doc, in one short form. Dry run first, then Apply. No model call.
+function auQuickLog(trail){
+  let decs=[];try{decs=JSON.parse(trail.dataset.decisions||"[]");}catch(e){}
+  const form=auEl("form",{class:"qlog","aria-label":"Quick-log a decision",novalidate:""});
+  const uid="ql"+Math.random().toString(36).slice(2,7);
+  const cell=(label,input,cls,hint)=>{input.id=uid+"-"+label.replace(/[^A-Za-z0-9]+/g,"").toLowerCase();const l=auEl("label",{for:input.id},label);if(hint)l.append(hint);return auEl("div",{class:cls||""},l,input);};
+  const what=auEl("input",{type:"text",maxlength:"400",placeholder:"e.g. Pilot starts with five organisers"});
+  const det=auEl("em",{text:"Verbal note"});
+  const link=auEl("input",{type:"text",maxlength:"500",inputmode:"url",placeholder:"Paste a Slack, ticket or Notion link. Leave empty if it was said out loud."});
+  const kind=auEl("select");for(const k of AU_SOURCE){const o=auEl("option",{value:k,text:k});if(k==="verbal")o.selected=true;kind.append(o);}
+  const whoIn=auEl("input",{type:"text",maxlength:"80",placeholder:"Name"});
+  try{whoIn.value=localStorage.getItem("supdoc-who")||"";}catch(e){}
+  const when=auEl("input",{type:"date"});when.value=auToday();
+  const sup=auEl("select");sup.append(auEl("option",{value:"",text:"No, it is new"}));
+  for(const d of decs)sup.append(auEl("option",{value:d.id,text:(d.date?d.date+": ":"")+d.title}));
+  let picked=false;
+  kind.addEventListener("change",()=>{picked=true;det.textContent=AU_SRC_LABEL[kind.value]||kind.value;});
+  link.addEventListener("input",()=>{
+    const v=link.value.trim(),k=v?detectSource(v):null;
+    if(k){kind.value=k;picked=false;}else if(!v&&!picked)kind.value="verbal";
+    det.textContent=v&&!k?(picked?AU_SRC_LABEL[kind.value]:"Link, pick the kind"):AU_SRC_LABEL[kind.value];
+  });
+  const grid=auEl("div",{class:"qgrid"},
+    cell("What was decided",what,"full"),
+    cell("Where it happened",link,"full",det),
+    cell("Who decided",whoIn),cell("When",when),cell("Source",kind),
+    cell("Changes an earlier one?",sup,"full"));
+  const go=auEl("button",{type:"submit",class:"au-do",text:"Preview log"});
+  const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
+  const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
+  const actions=auEl("div",{class:"au-row"},apply,cancel);actions.hidden=true;
+  const result=auEl("div",{"aria-live":"polite"});
+  let pending=null,busy=false;
+  const fail=(j)=>{
+    pending=null;actions.hidden=true;
+    const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
+    const box=auEl("div",{class:"au-err",role:"alert"},ul);
+    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",()=>location.reload());box.append(b);}
+    result.replaceChildren(box);
+  };
+  form.addEventListener("submit",async(e)=>{
+    e.preventDefault();if(busy)return;
+    const args={text:what.value.trim(),by:whoIn.value.trim(),date:when.value||auToday(),source:kind.value};
+    if(link.value.trim())args.url=link.value.trim();
+    if(sup.value)args.supersedes=sup.value;
+    if(!args.text||!args.by){fail({errors:["Say what was decided and who decided it."]});return;}
+    busy=true;result.replaceChildren(auEl("p",{class:"au-note",text:"Checking..."}));
+    const j=await auPost("log-decision",args,true);busy=false;
+    if(!j.ok){fail(j);return;}
+    pending=args;actions.hidden=false;apply.disabled=false;
+    result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(j.diff));
+  });
+  apply.addEventListener("click",async()=>{
+    if(!pending||busy)return;busy=true;apply.disabled=true;
+    try{localStorage.setItem("supdoc-who",pending.by);}catch(e){}
+    const j=await auPost("log-decision",pending,false);busy=false;
+    if(j.ok){location.reload();return;}
+    fail(j);
+  });
+  cancel.addEventListener("click",()=>{pending=null;actions.hidden=true;result.replaceChildren();});
+  form.append(auEl("h3",{text:"Quick-log a decision"}),grid,auEl("div",{class:"qfoot"},auEl("span",{text:"No AI involved. A sentence, a source, a name and a date."}),go),result,actions);
+  return form;
+}
 function authorWire(){
   if(!AU_TOKEN)return;
+  const trail=document.getElementById("trail");
+  if(trail&&!trail.querySelector(".qlog"))trail.append(auQuickLog(trail));
   if(AU_INSTRUCT)main.prepend(auInstructBox());
   main.querySelectorAll(".rec").forEach(rec=>{
     const foot=rec.querySelector(":scope > .rbody > .rec-foot");if(!foot)return;
