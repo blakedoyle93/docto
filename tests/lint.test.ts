@@ -26,6 +26,20 @@ describe("lintDoc", () => {
     expect(lint(chart(" status=pending source=c1"))).toEqual([]);
     expect(lint(chart(" status=approved"))).toEqual([]);
   });
+  it("flags a flow over 12 nodes shown at summary depth, and a link into another section", () => {
+    const chain = (n: number) => "flowchart LR\n" + Array.from({ length: n - 1 }, (_, i) => `N${i} --> N${i + 1}`).join("\n");
+    const flow = (id: string, section: string, depth: string, body: string) => `:::flow{id=${id} section=${section} depth=${depth} caption=c status=approved}\n\`\`\`flow\n${body}\n\`\`\`\n:::\n\n`;
+    const claim = (id: string, section: string) => `:::claim{id=${id} section=${section} refs="github:a/b#1"}\nx\n:::\n\n`;
+    expect(lint(flow("f1", "s", "summary", chain(13)))).toEqual(["flow-too-big"]);
+    expect(lint(flow("f1", "s", "summary", chain(12)))).toEqual([]);
+    expect(lint(flow("f1", "s", "detail", chain(13)))).toEqual([]);
+    expect(lint(flow("f1", "s", "summary", chain(13)) + flow("f2", "s", "summary", chain(4)))).toEqual(["flow-too-big"]);
+    const w = lintDoc(parseDoc(flow("f1", "s", "summary", chain(13)), "a.md").doc)[0]!;
+    expect(w.message).toMatch(/13 nodes.*depth=detail/);
+    const link = (target: string) => flow("f1", "s", "detail", "flowchart LR\nA --> B\nlink B " + target) + claim("c1", "s") + claim("c2", "t");
+    expect(lint(link("c1"))).toEqual([]);
+    expect(lint(link("c2"))).toEqual(["flow-link-other-section"]);
+  });
   it("flags bare refs and urls but not links or code", () => {
     expect(lint(`:::decision{id=d1 section=s}\nSee acme/app#12 and https://www.notion.so/x\n:::\n`)).toEqual(["ref-not-link", ]);
     expect(lint(`:::decision{id=d1 section=s}\nSee [PR](https://github.com/a/b/pull/1), \`a/b#2\`, <https://slack.com/x>\n:::\n`)).toEqual([]);

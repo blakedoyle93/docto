@@ -4,7 +4,7 @@ import type { Doc } from "./records.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section";
   message: string;
 }
 
@@ -28,8 +28,11 @@ function bareText(body: string): string {
 }
 
 /** Author lint: advisory warnings, never parse errors. */
+export const FLOW_SOFT_NODES = 12;
+
 export function lintDoc(doc: Doc): LintWarning[] {
   const out: LintWarning[] = [];
+  const sectionOf = new Map(doc.records.map((r) => [r.id, r.section]));
   const supported = new Set(doc.records.filter((r) => r.type === "evidence" && r.for).map((r) => r.for));
   for (const r of doc.records) {
     if (r.type === "claim" && !supported.has(r.id) && !r.refs?.length) {
@@ -37,6 +40,17 @@ export function lintDoc(doc: Doc): LintWarning[] {
     }
     if (r.type === "chart" && !r.chart?.source && r.status !== "approved") {
       out.push({ line: r.line, rule: "chart-no-source", message: `${r.id}: chart has no source= and is not approved, cite where the numbers come from` });
+    }
+    if (r.flow) {
+      if (r.flow.nodes.length > FLOW_SOFT_NODES && r.depth === "summary") {
+        out.push({ line: r.line, rule: "flow-too-big", message: `${r.id}: flow has ${r.flow.nodes.length} nodes at depth=summary, draw a short overview for the summary and move this one to depth=detail` });
+      }
+      for (const [node, target] of Object.entries(r.flow.links)) {
+        const there = sectionOf.get(target);
+        if (there !== undefined && there !== r.section) {
+          out.push({ line: r.line, rule: "flow-link-other-section", message: `${r.id}: link ${node} -> ${target} is in section "${there}", not "${r.section}", the jump may land outside the reader's current section` });
+        }
+      }
     }
     const text = bareText(r.body);
     const m = BARE_GH.exec(text) ?? BARE_URL.exec(text);
