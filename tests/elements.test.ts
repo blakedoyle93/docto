@@ -696,12 +696,11 @@ describe("100 element comments on a 500-record doc", () => {
     const real = { rects: proto.getClientRects!, insert: proto.insertBefore!, qsa: proto.querySelectorAll! };
     proto.getClientRects = function (this: El, ...a: unknown[]) { log.push("read"); return real.rects.apply(this, a); };
     proto.insertBefore = function (this: El, ...a: unknown[]) { if ((a[0] as El).classList?.contains("query")) log.push("write"); return real.insert.apply(this, a); };
-    proto.querySelectorAll = function (this: El, ...a: unknown[]) { if (a[0] === "[data-el]" && this !== p.main) scans++; return real.qsa.apply(this, a); };
-    let ms = 0;
+    // Every tree search the pass makes, of any kind: the work that grows with the page.
+    let searches = 0;
+    proto.querySelectorAll = function (this: El, ...a: unknown[]) { searches++; if (a[0] === "[data-el]" && this !== p.main) scans++; return real.qsa.apply(this, a); };
     try {
-      const t0 = performance.now();
       p.applyAsks();
-      ms = performance.now() - t0;
     } finally { Object.assign(proto, { getClientRects: real.rects, insertBefore: real.insert, querySelectorAll: real.qsa }); }
     expect(p.main.querySelectorAll(".query")).toHaveLength(100);
     expect(p.main.querySelectorAll(".el-n")).toHaveLength(100);
@@ -712,8 +711,10 @@ describe("100 element comments on a 500-record doc", () => {
     // The parts of a record are listed once for all its comments (34 records), plus once a drawing for its tab stop:
     // not once a comment for the card, again for the list and again for the badge.
     expect(scans).toBeLessThanOrEqual(34 + 100);
-    // Generous: the fake DOM is far slower than a browser. A pass that is quadratic in comments blows through this.
-    expect(ms).toBeLessThan(4000);
+    // Counted, not timed (a clock fails under load): the pass makes a fixed number of tree searches per comment.
+    // One that is quadratic in comments (each of the 100 looking at the other 100) makes 10,000 or more.
+    // Today it is about 6 a comment (638 in all); the budget is 15.
+    expect(searches).toBeLessThan(1500);
   });
 });
 
