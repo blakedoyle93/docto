@@ -772,6 +772,6 @@ function authorWire(){
   main.prepend(auBar());
   guideWire();
 }
-${guideScript()}
+${guideScript(instruct)}
 `;
 }

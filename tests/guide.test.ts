@@ -261,6 +261,13 @@ describe("POST /author/draft (opt-in AI)", () => {
     expect((await call(plain.p, "POST", "/author/draft", { step: "impact", notes: "x", base: "x" })).status).toBe(404);
     expect(a.calls).toEqual([]);
   });
+  it("its button, its cost sentence and its route are nowhere in the page source without --instruct", async () => {
+    const words = ["Draft with my AI", "signed-in claude CLI", "/author/draft", "Drafting with your claude CLI", "Drafted by your AI", "first draft from your own AI"];
+    const off = await served();
+    for (const w of words) expect([w, off.html.includes(w)]).toEqual([w, false]);
+    const on = await served({ instruct: true });
+    for (const w of words) expect([w, on.html.includes(w)]).toEqual([w, true]);
+  });
   it("turns the author's notes into ops under the step's ids, as a diff, and writes nothing", async () => {
     const s = await served({ instruct: true, reply: () => JSON.stringify([{ op: "add-claim", args: { section: "impact", id: "g-impact-who", text: "Mostly EU teams of 8 to 30." } }]) });
     const before = s.read();
