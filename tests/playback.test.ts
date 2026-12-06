@@ -1,0 +1,293 @@
+// Flow and sequence playback, and the path trace on a flow box.
+// The page scripts run against the renderer's own HTML, parsed into the fake DOM. Nothing is grepped.
+import { describe, it, expect } from "vitest";
+import { parseFlow, type Flow } from "../src/flow.js";
+import { parseSequence, type Sequence } from "../src/sequence.js";
+import { FLOW_SCRIPT, flowRecordHtml } from "../src/flow-view.js";
+import { SEQ_SCRIPT, sequenceRecordHtml } from "../src/sequence-view.js";
+import { MAX_DOTS, PLAYBACK_SCRIPT, flowPath, flowSteps, playbackHtml, sequenceSteps } from "../src/playback.js";
+import { parseDoc } from "../src/parse.js";
+import { renderDoc } from "../src/render.js";
+import { El, parseHtml } from "./fake-dom.js";
+
+const flow = (src: string): Flow => { const r = parseFlow(src); if (!r.ok) throw new Error(JSON.stringify(r.errors)); return r.flow; };
+const seq = (src: string): Sequence => { const r = parseSequence(src); if (!r.ok) throw new Error(JSON.stringify(r.errors)); return r.seq; };
+
+const CHECKOUT = "flowchart LR\nB[Buyer] -->|picks seats| C[Checkout]\nC -->|holds seats| I[Inventory]\nC --> P[Paywell]\nP -->|asks the bank| K[Bank]\nK -->|approves late| P\nP --> O[Orders]";
+const CALLS = "participants Buyer, Checkout, Bank\nBuyer->>Checkout: Pay\nNote over Checkout,Bank: up to 15 minutes\nCheckout->>Bank: Approve?\nBank-->>Checkout: Approved";
+
+interface Page { root: El; fl: El; pb: El; timers: (() => void)[]; cleared: number; reveals: El[]; wire: () => void }
+
+/** A flow or sequence record in a fake page with the real wiring. `still`: the reader asked for no motion. */
+function page(html: string, still = false): Page {
+  const root = parseHtml(html);
+  const timers: (() => void)[] = [];
+  const p = { root, timers, cleared: 0, reveals: [] as El[] } as Page;
+  const env: Record<string, unknown> = {
+    flashRecord: () => {}, reducedMotion: () => still, matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener: () => {},
+    ResizeObserver: class { observe() {} disconnect() {} },
+    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout: () => { p.cleared++; timers.length = 0; },
+  };
+  const names = Object.keys(env);
+  const api = new Function(...names, `${FLOW_SCRIPT}${SEQ_SCRIPT}${PLAYBACK_SCRIPT}\nreturn {wireFlows,wireSequences,wirePlayback};`)(...names.map((k) => env[k])) as Record<string, (r: El) => void>;
+  p.wire = () => { api.wireFlows!(root); api.wireSequences!(root); api.wirePlayback!(root); };
+  p.wire();
+  p.fl = root.querySelector(".fl") as El;
+  p.pb = root.querySelector(".pb") as El;
+  // The pan and zoom frame is not measured in the fake page; stand in for its hook and record what playback asks it to show.
+  (p.fl as unknown as { __reveal: (e: El) => void }).__reveal = (e) => { p.reveals.push(e); };
+  return p;
+}
+const ids = (els: El[]) => els.map((e) => e.getAttribute("data-id") ?? `${e.getAttribute("data-from")}>${e.getAttribute("data-to")}`);
+const now = (p: Page) => ids(p.fl.querySelectorAll(".pb-now"));
+const seen = (p: Page) => ids(p.fl.querySelectorAll(".pb-seen"));
+const cap = (p: Page) => `${p.pb.querySelector(".pb-k")!.textContent} | ${p.pb.querySelector(".pb-t")!.textContent}`;
+const key = (p: Page, k: string, target: El = p.pb) => target.fire("keydown", { key: k } as never);
+
+describe("flowSteps", () => {
+  it("starts at the first node and walks every edge breadth first, each once", () => {
+    const steps = flowSteps(flow(CHECKOUT));
+    expect(steps.map((s) => s.n)).toEqual(["B", "C", "I", "P", "K", "O", "P"]);
+    expect(steps.map((s) => s.e)).toEqual([undefined, 0, 1, 2, 3, 5, 4]);
+    expect(steps[0]!.c).toBe("Start at Buyer");
+    expect(steps[1]!.c).toBe("Buyer → Checkout: picks seats");
+    expect(steps[3]!.c).toBe("Checkout → Paywell");
+  });
+  it("a loop ends, and a part the first node never reaches gets its own start", () => {
+    const steps = flowSteps(flow("flowchart TD\nA --> B\nB --> A\nX[Cron] --> B"));
+    expect(steps.map((s) => s.c)).toEqual(["Start at A", "A → B", "B → A", "Also starts at Cron", "Cron → B"]);
+    expect(new Set(steps.map((s) => s.e).filter((e) => e !== undefined)).size).toBe(3);
+  });
+  it("the largest flow the parser allows still yields one step an edge plus the starts", () => {
+    const src = "flowchart LR\n" + Array.from({ length: 59 }, (_x, i) => `n${i} --> n${i + 1}`).join("\n");
+    expect(flowSteps(flow(src))).toHaveLength(60);
+  });
+});
+
+describe("sequenceSteps", () => {
+  it("is one step a message, with the note before it read out", () => {
+    const steps = sequenceSteps(seq(CALLS));
+    expect(steps.map((s) => s.m)).toEqual([0, 1, 2]);
+    expect(steps[1]!.c).toBe("Checkout → Bank: Approve? (up to 15 minutes)");
+    expect(steps[2]!.c).toBe("Bank → Checkout: Approved");
+  });
+});
+
+describe("flowPath", () => {
+  const pairs: [string, string][] = [["B", "C"], ["C", "I"], ["C", "P"], ["P", "K"], ["K", "P"], ["P", "O"]];
+  it("gives everything upstream and downstream of a box", () => {
+    expect(flowPath(pairs, "I")).toEqual({ up: ["I", "C", "B"], down: ["I"] });
+    const p = flowPath(pairs, "P");
+    expect(p.up.sort()).toEqual(["B", "C", "K", "P"]);
+    expect(p.down.sort()).toEqual(["K", "O", "P"]);
+  });
+  it("a node id that is a property name is only a node id", () => {
+    expect(flowPath([["constructor", "__proto__"], ["__proto__", "toString"]], "__proto__")).toEqual({ up: ["__proto__", "constructor"], down: ["__proto__", "toString"] });
+  });
+});
+
+describe("playback markup", () => {
+  it("sits under the drawing, names itself and carries the steps as data", () => {
+    const root = parseHtml(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"));
+    const fig = root.querySelector(".flowrec") as El;
+    expect(fig.children.map((c) => c.className.split(" ")[0])).toEqual(["fl", "pb", "hops-alt", ""]);
+    const pb = fig.querySelector(".pb") as El;
+    expect(pb.getAttribute("role")).toBe("group");
+    expect(pb.getAttribute("tabindex")).toBe("0");
+    expect(pb.getAttribute("aria-label")).toBe("Step through: One checkout");
+    expect(JSON.parse(pb.getAttribute("data-steps")!)).toHaveLength(7);
+    expect(pb.querySelectorAll(".pb-dot")).toHaveLength(7);
+    expect(pb.querySelector(".pb-k")!.textContent).toBe("7 steps");
+  });
+  it("a single step is not worth a control, and a long walk drops the dots", () => {
+    expect(playbackHtml([{ n: "a", c: "x" }], "flow", "t")).toBe("");
+    const long = Array.from({ length: MAX_DOTS + 1 }, (_x, i) => ({ m: i, c: "m" }));
+    expect(parseHtml(playbackHtml(long, "sequence", "t")).querySelectorAll(".pb-dot")).toHaveLength(0);
+  });
+  it("hostile labels reach the page as text in the caption, never as markup", async () => {
+    // The flow parser refuses angle brackets; quotes, ampersands and entity look-alikes are legal label text.
+    const evil = `flowchart LR\nA["x'     expect(html).not.toMatch(/<img|<script/);
+    expect(parseHtml(html).all().flatMap((e) => Object.keys(e.attrs)).filter((k) => /^on/i.test(k))).toEqual([]);alert(1)"] -->|&lt;img src=x onerror=alert(2)&gt; " &amp;| B["</p&gt; \\"><script"]`;
+    const r = parseFlow(evil);
+    expect(r.ok).toBe(false);
+    const ok = flow(`flowchart LR\nA["x' onmouseover='alert(1)"] -->|&lt;img src=x onerror=alert(2)&gt; &amp;| B[it's "quoted"]`);
+    const html = flowRecordHtml(ok, `cap" onfocus="alert(3)`, "f1");
+    expect(html).not.toMatch(/<img|<script/);
+    // Parsed as a browser would: no label or caption became an attribute of its own.
+    expect(parseHtml(html).all().flatMap((e) => Object.keys(e.attrs)).filter((k) => /^on/i.test(k))).toEqual([]);
+    const p = page(html);
+    await key(p, "ArrowRight"); await key(p, "ArrowRight");
+    expect(p.pb.querySelector(".pb-t")!.textContent).toBe(`x' onmouseover='alert(1) → it's "quoted": &lt;img src=x onerror=alert(2)&gt; &amp;`);
+    // The caption is set as text: no element was created from it.
+    expect(p.pb.querySelector(".pb-t")!.children).toHaveLength(0);
+    expect(p.pb.getAttribute("aria-label")).toBe(`Step through: cap" onfocus="alert(3)`);
+  });
+  it("is in the built page with its script, and the CSP is unchanged", () => {
+    const { doc, errors } = parseDoc(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::flow{id=f1 section=s caption="One checkout"}\n\`\`\`flow\n${CHECKOUT}\n\`\`\`\n:::\n\n:::sequence{id=q1 section=s caption="Calls"}\n\`\`\`sequence\n${CALLS}\n\`\`\`\n:::\n`, "t.md");
+    expect(errors).toEqual([]);
+    const html = renderDoc(doc);
+    expect(html).toContain('content="img-src data:"');
+    const main = parseHtml(/<main[^>]*>([\s\S]*?)<\/main>/.exec(html)![1]!);
+    expect(main.querySelectorAll(".flowrec > .pb")).toHaveLength(1);
+    expect(main.querySelectorAll(".seqrec > .pb")).toHaveLength(1);
+    const js = /<script type="module">([\s\S]*)<\/script>/.exec(html)![1]!;
+    expect(() => new Function(js.replace(/\bawait import\(/g, "await imp("))).not.toThrow();
+    expect(js).toContain("wirePlayback(main)");
+  });
+});
+
+describe("flow playback in the page", () => {
+  const start = (still = false) => page(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"), still);
+
+  it("is idle until asked: nothing dimmed, Back disabled", () => {
+    const p = start();
+    expect(p.fl.classList.contains("play")).toBe(false);
+    expect(now(p)).toEqual([]);
+    expect(p.pb.querySelector(".pb-prev")!.disabled).toBe(true);
+    expect(cap(p)).toContain("7 steps | Play it");
+  });
+  it("Next walks node by node: the active box and edge are marked, what came before stays lit, the rest dims", async () => {
+    const p = start();
+    const next = p.pb.querySelector(".pb-next") as El;
+    await next.fire("click");
+    expect(p.fl.classList.contains("play")).toBe(true);
+    expect(now(p)).toEqual(["B"]);
+    expect(cap(p)).toBe("Step 1 of 7 | Start at Buyer");
+    await next.fire("click");
+    expect(now(p).sort()).toEqual(["B>C", "C"]);
+    expect(seen(p)).toEqual(["B"]);
+    expect(cap(p)).toBe("Step 2 of 7 | Buyer → Checkout: picks seats");
+    await next.fire("click"); await next.fire("click");
+    expect(now(p).sort()).toEqual(["C>P", "P"]);
+    expect(seen(p).sort()).toEqual(["B", "B>C", "C", "C>I", "I"]);
+    // The list view follows: the row for the edge being walked.
+    const rows = p.root.querySelectorAll(".hops li");
+    expect(rows.map((r) => r.classList.contains("pb-now"))).toEqual([false, false, true, false, false, false]);
+    // The dots: three behind, one current.
+    const dots = p.pb.querySelectorAll(".pb-dot");
+    expect(dots.map((d) => (d.classList.contains("now") ? "N" : d.classList.contains("seen") ? "s" : ".")).join("")).toBe("sssN...");
+    // Each step asks the frame to bring its box into view.
+    expect(p.reveals.map((e) => e.getAttribute("data-id"))).toEqual(["B", "C", "I", "P"]);
+  });
+  it("stops at the last step and Back returns to idle", async () => {
+    const p = start();
+    await key(p, "End");
+    expect(cap(p)).toBe("Step 7 of 7 | Bank → Paywell: approves late");
+    expect(p.pb.querySelector(".pb-next")!.disabled).toBe(true);
+    await key(p, "ArrowRight");
+    expect(cap(p)).toContain("Step 7 of 7");
+    await key(p, "Home");
+    expect(cap(p)).toContain("Step 1 of 7");
+    await key(p, "ArrowLeft");
+    expect(p.fl.classList.contains("play")).toBe(false);
+    expect(now(p).concat(seen(p))).toEqual([]);
+    expect(cap(p)).toContain("7 steps | Play it");
+    await key(p, "ArrowLeft");
+    expect(cap(p)).toContain("7 steps");
+  });
+  it("Play advances on a timer, Pause holds, and the end stops the timer", async () => {
+    const p = start();
+    const play = p.pb.querySelector(".pb-play") as El;
+    await play.fire("click");
+    expect(play.getAttribute("aria-pressed")).toBe("true");
+    expect(play.textContent).toBe("Pause");
+    expect(cap(p)).toContain("Step 1 of 7");
+    expect(p.timers).toHaveLength(1);
+    p.timers.shift()!();
+    expect(cap(p)).toContain("Step 2 of 7");
+    await play.fire("click");
+    expect(play.getAttribute("aria-pressed")).toBe("false");
+    expect(p.timers).toHaveLength(0);
+    expect(cap(p)).toContain("Step 2 of 7");
+    await play.fire("click");
+    expect(cap(p)).toContain("Step 3 of 7");
+    for (let k = 0; k < 10 && p.timers.length; k++) p.timers.shift()!();
+    expect(cap(p)).toContain("Step 7 of 7");
+    expect(play.getAttribute("aria-pressed")).toBe("false");
+    expect(p.timers).toHaveLength(0);
+    // Play at the end starts over.
+    await play.fire("click");
+    expect(cap(p)).toContain("Step 1 of 7");
+  });
+  it("space toggles Play on the control, arrows step, and stepping by hand pauses", async () => {
+    const p = start();
+    const e = await key(p, " ");
+    expect(e.defaultPrevented).toBe(true);
+    expect(p.pb.querySelector(".pb-play")!.getAttribute("aria-pressed")).toBe("true");
+    await key(p, "ArrowRight");
+    expect(p.pb.querySelector(".pb-play")!.getAttribute("aria-pressed")).toBe("false");
+    expect(cap(p)).toContain("Step 2 of 7");
+    // Space on a button is left to the button: the key handler must not fire Play as well.
+    const onBtn = await key(p, " ", p.pb.querySelector(".pb-next") as El);
+    expect(onBtn.defaultPrevented).toBe(false);
+    expect(p.pb.querySelector(".pb-play")!.getAttribute("aria-pressed")).toBe("false");
+    // A shortcut with a modifier belongs to the browser.
+    await p.pb.fire("keydown", { key: "ArrowRight", metaKey: true } as never);
+    expect(cap(p)).toContain("Step 2 of 7");
+  });
+  it("a dot jumps to its step", async () => {
+    const p = start();
+    await (p.pb.querySelectorAll(".pb-dot")[4] as El).fire("click");
+    expect(cap(p)).toBe("Step 5 of 7 | Paywell → Bank: asks the bank");
+  });
+  it("with reduced motion nothing plays by itself, and stepping still works", async () => {
+    const p = start(true);
+    const play = p.pb.querySelector(".pb-play") as El;
+    expect(play.hidden).toBe(true);
+    await key(p, " ");
+    expect(p.timers).toHaveLength(0);
+    expect(cap(p)).toContain("Step 1 of 7");
+    await key(p, "ArrowRight");
+    expect(cap(p)).toContain("Step 2 of 7");
+    expect(now(p).sort()).toEqual(["B>C", "C"]);
+  });
+  it("wiring twice (a lens switch re-runs it) does not double the handlers", async () => {
+    const p = start();
+    p.wire();
+    await key(p, "ArrowRight");
+    expect(cap(p)).toContain("Step 1 of 7");
+  });
+  it("damaged step data leaves the drawing alone", () => {
+    const html = flowRecordHtml(flow(CHECKOUT), "c", "f1").replace(/data-steps="[^"]*"/, 'data-steps="{not json"');
+    expect(() => page(html)).not.toThrow();
+  });
+});
+
+describe("point at a box to trace", () => {
+  it("hover lights the whole path through the box and leaving clears it", async () => {
+    const p = page(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"));
+    const node = (id: string) => p.fl.querySelectorAll(".fl-node").find((n) => n.getAttribute("data-id") === id) as El;
+    await node("I").fire("pointerenter");
+    expect(p.fl.classList.contains("hl")).toBe(true);
+    expect(ids(p.fl.querySelectorAll(".on")).sort()).toEqual(["B", "B>C", "C", "C>I", "I"]);
+    await node("I").fire("pointerleave");
+    expect(p.fl.classList.contains("hl")).toBe(false);
+    expect(p.fl.querySelectorAll(".on")).toHaveLength(0);
+  });
+  it("keyboard focus traces too", async () => {
+    const p = page(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"));
+    const o = p.fl.querySelectorAll(".fl-node").find((n) => n.getAttribute("data-id") === "O") as El;
+    await o.fire("focus");
+    expect(ids(p.fl.querySelectorAll(".on")).sort()).toEqual(["B", "B>C", "C", "C>P", "K", "K>P", "O", "P", "P>K", "P>O"]);
+    await o.fire("blur");
+    expect(p.fl.querySelectorAll(".on")).toHaveLength(0);
+  });
+});
+
+describe("sequence playback in the page", () => {
+  it("walks message by message, lighting the two participants and the list row", async () => {
+    const p = page(sequenceRecordHtml(seq(CALLS), "Calls", "q1"));
+    const msgs = p.fl.querySelectorAll(".sq-msg");
+    await key(p, "ArrowRight");
+    expect(cap(p)).toBe("Step 1 of 3 | Buyer → Checkout: Pay");
+    expect(msgs.map((m) => m.classList.contains("pb-now"))).toEqual([true, false, false]);
+    expect(now(p).filter((x) => !x.includes(">")).sort()).toEqual(["Buyer", "Checkout"]);
+    await key(p, "ArrowRight");
+    expect(msgs.map((m) => (m.classList.contains("pb-now") ? "N" : m.classList.contains("pb-seen") ? "s" : ".")).join("")).toBe("sN.");
+    expect(now(p).filter((x) => !x.includes(">")).sort()).toEqual(["Bank", "Checkout"]);
+    // Under 480px the list is the view: the row for the message is marked, the note row is skipped.
+    const rows = p.root.querySelectorAll(".hops li");
+    expect(rows.map((r) => r.classList.contains("pb-now"))).toEqual([false, false, true, false]);
+    expect(p.fl.classList.contains("play")).toBe(true);
+  });
+});

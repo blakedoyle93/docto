@@ -18,11 +18,11 @@ export class Txt {
   constructor(public textContent: string) {}
 }
 
-interface Compound { tag?: string; id?: string; classes: string[]; attrs: { name: string; op?: string; value?: string }[] }
+interface Compound { tag?: string; id?: string; classes: string[]; attrs: { name: string; op?: string; value?: string }[]; nots: Compound[]; /** Reached from the compound before it with ">". */ child?: boolean }
 
 function parseCompound(s: string): Compound {
-  const c: Compound = { classes: [], attrs: [] };
-  const re = /^([a-zA-Z][\w-]*)|#([\w:-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)["']?([^"'\]]*)["']?)?\]/;
+  const c: Compound = { classes: [], attrs: [], nots: [] };
+  const re = /^([a-zA-Z][\w-]*)|#([\w:-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)["']?([^"'\]]*)["']?)?\]|:not\(([^()]+)\)/;
   let rest = s;
   while (rest) {
     const m = re.exec(rest);
@@ -31,6 +31,7 @@ function parseCompound(s: string): Compound {
     else if (m[2]) c.id = m[2];
     else if (m[3]) c.classes.push(m[3]);
     else if (m[4]) c.attrs.push({ name: m[4], ...(m[5] ? { op: m[5], value: m[6] ?? "" } : {}) });
+    else if (m[7]) c.nots.push(parseCompound(m[7]));
     rest = rest.slice(m[0].length);
   }
   return c;
@@ -40,6 +41,7 @@ function matchCompound(el: El, c: Compound): boolean {
   if (c.tag && el.tag !== c.tag) return false;
   if (c.id && el.id !== c.id) return false;
   if (!c.classes.every((k) => el.classList.contains(k))) return false;
+  if (c.nots.some((n) => matchCompound(el, n))) return false;
   return c.attrs.every((a) => {
     const v = el.getAttribute(a.name);
     if (v === null) return false;
@@ -50,11 +52,19 @@ function matchCompound(el: El, c: Compound): boolean {
 
 function matches(el: El, selector: string): boolean {
   return selector.split(",").some((one) => {
-    const parts = one.trim().split(/\s+/).map(parseCompound);
+    const parts: Compound[] = [];
+    let child = false;
+    for (const tok of one.trim().split(/\s+/)) {
+      if (tok === ">") { child = true; continue; }
+      parts.push({ ...parseCompound(tok), child });
+      child = false;
+    }
     if (!matchCompound(el, parts[parts.length - 1] as Compound)) return false;
     let up = el.parent;
     for (let i = parts.length - 2; i >= 0; i--) {
-      while (up && !matchCompound(up, parts[i] as Compound)) up = up.parent;
+      // parts[i + 1].child: this compound must be the direct parent of the one just matched.
+      if ((parts[i + 1] as Compound).child) { if (!up || !matchCompound(up, parts[i] as Compound)) return false; }
+      else while (up && !matchCompound(up, parts[i] as Compound)) up = up.parent;
       if (!up) return false;
       up = up.parent;
     }
@@ -151,6 +161,28 @@ export class El {
     }
   }
   prepend(x: El): void { x.parent = this; this.kids.unshift(x); }
+  appendChild<T extends El | Txt>(x: T): T { this.append(x); return x; }
+  insertBefore(x: El | Txt, ref: El | Txt | null): void {
+    if (x.parent) x.parent.kids = x.parent.kids.filter((k) => k !== x);
+    x.parent = this;
+    const at = ref ? this.kids.indexOf(ref) : -1;
+    if (at < 0) this.kids.push(x); else this.kids.splice(at, 0, x);
+  }
+  after(...xs: (El | Txt | string)[]): void {
+    const p = this.parent; if (!p) return;
+    let at = p.kids.indexOf(this) + 1;
+    for (const x of xs) { const n = typeof x === "string" ? new Txt(x) : x; if (n.parent) n.parent.kids = n.parent.kids.filter((k) => k !== n); n.parent = p; p.kids.splice(at++, 0, n); }
+  }
+  replaceWith(...xs: (El | Txt | string)[]): void { this.after(...xs); this.remove(); }
+  contains(x: unknown): boolean { for (let e = x as El | Txt | null; e; e = e.parent) if (e === this) return true; return false; }
+  normalize(): void {}
+  blur(): void {}
+  get nodeType(): number { return 1; }
+  get childNodes(): (El | Txt)[] { return this.kids; }
+  /** Set by a test that needs a box: getBoundingClientRect returns it. */
+  box = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  getBoundingClientRect() { return this.box; }
+  style: Record<string, unknown> = { setProperty(k: string, v: string) { (this as Record<string, unknown>)[k] = v; } };
   replaceChildren(...xs: (El | Txt | string)[]): void { this.kids = []; this.append(...xs); }
   remove(): void { if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; }
   all(): El[] { return this.children.flatMap((c) => [c, ...c.all()]); }
@@ -188,10 +220,36 @@ export class Doc {
   body = new El("body");
   constructor() { this.root.append(this.head, this.body); }
   createElement(tag: string): El { return new El(tag); }
+  createElementNS(_ns: string, tag: string): El { return new El(tag); }
   getElementById(id: string): El | null { return this.root.all().find((e) => e.id === id) ?? null; }
   querySelector(sel: string): El | null { return this.root.querySelector(sel); }
   querySelectorAll(sel: string): El[] { return this.root.querySelectorAll(sel); }
   addEventListener(type: string, fn: Handler): void { this.root.addEventListener(type, fn); }
+}
+
+const VOID = new Set(["br", "hr", "img", "input", "meta", "link"]);
+const decode = (s: string) => s.replace(/&(amp|lt|gt|quot|#39);/g, (_m, k: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" })[k] as string);
+
+/**
+ * The renderer's own HTML as a fake tree, so a test runs the page script against the real markup, not a hand-built copy.
+ * Covers what the renderer writes: double-quoted or bare attributes, self-closing and void tags, the five entities.
+ */
+export function parseHtml(html: string): El {
+  const root = new El("div");
+  const stack: El[] = [root];
+  const re = /<!--[\s\S]*?-->|<\/([\w-]+)\s*>|<([\w-]+)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html))) {
+    const top = stack[stack.length - 1] as El;
+    if (m[1]) { const at = stack.map((e) => e.tag).lastIndexOf(m[1].toLowerCase()); if (at > 0) stack.length = at; }
+    else if (m[2]) {
+      const e = new El(m[2]);
+      for (const a of (m[3] ?? "").matchAll(/([\w:-]+)(?:="([^"]*)")?/g)) e.setAttribute(a[1] as string, decode(a[2] ?? ""));
+      top.append(e);
+      if (!m[4] && !VOID.has(e.tag)) stack.push(e);
+    } else if (m[5] !== undefined) top.append(decode(m[5]));
+  }
+  return root;
 }
 
 /** localStorage stand-in. `reads` and `writes` record every key touched, so a test can show a key was read once. */

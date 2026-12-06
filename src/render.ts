@@ -16,6 +16,7 @@ import { MOCK_CSS, MOCK_SCRIPT, mockHtml } from "./mock-view.js";
 import { flowRecordHtml } from "./flow-view.js";
 import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-view.js";
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
+import { PLAYBACK_CSS, PLAYBACK_SCRIPT } from "./playback.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
@@ -736,6 +737,7 @@ ${FIGURE_JS}function applyLens(){
   wireMocks();
   wireFlows(main);
   wireSequences(main);
+  wirePlayback(main);
   graphDepth();
   if(typeof authorWire==="function")authorWire();
   trailSync();
@@ -793,7 +795,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${READER_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${READER_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">loupe</span></span><h1>${escapeHtml(doc.title)}</h1>` +
@@ -808,7 +810,7 @@ ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 ${trail}${whyHtml(doc, model, markdownToHtml)}${contraPanelHtml(doc)}
 ${templates}
 ${askHtml()}
-${author ? bodiesJson(doc) : ""}<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
+${author ? bodiesJson(doc) : ""}<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
 </body>
 </html>
 `;

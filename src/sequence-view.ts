@@ -2,6 +2,7 @@
 // Pan, zoom, fit and print reuse the flow wiring (the container carries the same `.fl` hooks); this file adds
 // message highlight and the participant jump link.
 import type { Sequence, SeqStep } from "./sequence.js";
+import { playbackHtml, sequenceSteps } from "./playback.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
@@ -142,7 +143,7 @@ export function sequenceListHtml(seq: Sequence): string {
 }
 
 export function sequenceRecordHtml(seq: Sequence, caption: string, id = ""): string {
-  return `<figure class="seqrec" data-narrow-list>${sequenceSvg(seq, caption, id)}${sequenceListHtml(seq)}<figcaption>${esc(caption)}</figcaption></figure>`;
+  return `<figure class="seqrec" data-narrow-list>${sequenceSvg(seq, caption, id)}${playbackHtml(sequenceSteps(seq), "sequence", caption)}${sequenceListHtml(seq)}<figcaption>${esc(caption)}</figcaption></figure>`;
 }
 
 /** Call wireSequences(root) after content is placed. Pan, zoom and print come from wireFlows. Uses flashRecord. */

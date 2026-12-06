@@ -1,0 +1,203 @@
+// Step-through playback for flow and sequence drawings. The steps and their captions are worked out at build time
+// from the labels the author already wrote (no extra text, no model); the page script only walks them.
+import type { Flow } from "./flow.js";
+import type { Sequence } from "./sequence.js";
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+/** One step. Flow: `n` the node reached, `e` the edge walked (index into flow.edges, absent on a start). Sequence: `m` the message index. `c` the caption. */
+export interface PlayStep { n?: string; e?: number; m?: number; c: string }
+
+/** Dots are drawn up to this many steps; a longer walk shows the "Step 5 of 40" count only. */
+export const MAX_DOTS = 24;
+
+const one = (label: string) => label.replace(/\s*\n\s*/g, " ").trim();
+
+/**
+ * The walk through a flow: start at the first node, then every edge in breadth-first order (a node's outgoing edges in
+ * the order they were written). Nodes the first one never reaches start a new walk in source order, so every node and
+ * every edge is a step exactly once.
+ */
+export function flowSteps(flow: Flow): PlayStep[] {
+  const label = new Map(flow.nodes.map((n) => [n.id, one(n.label)]));
+  const out = new Map<string, number[]>();
+  flow.edges.forEach((e, i) => out.set(e.from, [...(out.get(e.from) ?? []), i]));
+  const steps: PlayStep[] = [];
+  const seen = new Set<string>();
+  const walked = new Set<number>();
+  for (const start of flow.nodes) {
+    if (seen.has(start.id)) continue;
+    seen.add(start.id);
+    steps.push({ n: start.id, c: `${steps.length ? "Also starts at" : "Start at"} ${label.get(start.id)}` });
+    const queue = [start.id];
+    while (queue.length) {
+      const at = queue.shift() as string;
+      for (const i of out.get(at) ?? []) {
+        if (walked.has(i)) continue;
+        walked.add(i);
+        const e = flow.edges[i]!;
+        steps.push({ n: e.to, e: i, c: `${label.get(e.from)} → ${label.get(e.to)}${e.label ? `: ${one(e.label)}` : ""}` });
+        if (!seen.has(e.to)) { seen.add(e.to); queue.push(e.to); }
+      }
+    }
+  }
+  return steps;
+}
+
+/** The walk through a sequence: one step a message, in order. A note written just before a message is read out with it. */
+export function sequenceSteps(seq: Sequence): PlayStep[] {
+  const steps: PlayStep[] = [];
+  let note = "";
+  let m = 0;
+  for (const s of seq.steps) {
+    if (s.kind === "note") { note = note ? `${note} ${s.text}` : s.text; continue; }
+    steps.push({ m: m++, c: `${s.from} → ${s.to}: ${s.label}${note ? ` (${note})` : ""}` });
+    note = "";
+  }
+  return steps;
+}
+
+/** The control under a drawing: caption line, Play, back, forward, a dot a step. Reads without script as "9 steps". */
+export function playbackHtml(steps: PlayStep[], kind: "flow" | "sequence", title: string): string {
+  if (steps.length < 2) return "";
+  const dots = steps.length <= MAX_DOTS ? `<span class="pb-dots">${steps.map((_s, i) => `<button type="button" class="pb-dot" data-i="${i}" tabindex="-1" aria-label="Step ${i + 1}"></button>`).join("")}</span>` : "";
+  return (
+    `<div class="pb" data-pb="${kind}" role="group" tabindex="0" aria-label="Step through: ${esc(title)}" aria-keyshortcuts="Space ArrowLeft ArrowRight" data-steps="${esc(JSON.stringify(steps))}">` +
+    `<p class="pb-cap" aria-live="polite"><span class="pb-k">${steps.length} steps</span><span class="pb-t">Play it, or step through with the arrows.${kind === "flow" ? " Point at a box to trace its path." : ""}</span></p>` +
+    `<div class="pb-bar"><button type="button" class="pb-play" aria-pressed="false">Play</button>` +
+    `<button type="button" class="pb-prev" aria-label="Previous step" disabled>‹</button>` +
+    `<button type="button" class="pb-next" aria-label="Next step">›</button>${dots}</div></div>`
+  );
+}
+
+/**
+ * Everything upstream and downstream of one node: `pairs` are the edges as [from, to].
+ * Written without closures so it can be inlined into the page script.
+ */
+export function flowPath(pairs: [string, string][], id: string): { up: string[]; down: string[] } {
+  const up: Record<string, boolean> = {}, down: Record<string, boolean> = {};
+  up["$" + id] = true; down["$" + id] = true;
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (let i = 0; i < pairs.length; i++) {
+      const a = "$" + (pairs[i] as [string, string])[0], b = "$" + (pairs[i] as [string, string])[1];
+      if (down[a] && !down[b]) { down[b] = true; grew = true; }
+      if (up[b] && !up[a]) { up[a] = true; grew = true; }
+    }
+  }
+  return { up: Object.keys(up).map((k) => k.slice(1)), down: Object.keys(down).map((k) => k.slice(1)) };
+}
+
+export const PLAYBACK_CSS = `
+.pb{margin-top:10px;display:grid;gap:10px}
+.pb:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+.rbody .pb-cap,.pb-cap{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:0;padding:10px 14px;min-height:44px;border-radius:8px;background:var(--blue-tint);color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
+.pb-k{flex:none;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);letter-spacing:.06em;text-transform:uppercase;font-variant-numeric:lining-nums tabular-nums}
+.pb-t{flex:1 1 12em;min-width:0}
+.pb-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pb-bar>button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--hair);border-radius:8px;background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.pb-bar>button:hover:not(:disabled){border-color:var(--ink)}
+.pb-bar>button:disabled{opacity:.4;cursor:default}
+.pb-bar>.pb-play{min-width:84px;padding:0 16px;border-color:var(--ink);background:var(--ink);color:var(--paper)}
+.pb-play::before{content:"";width:0;height:0;margin-right:8px;border:6px solid transparent;border-left:9px solid currentColor;border-right:0}
+.pb-play[aria-pressed="true"]::before{width:3px;height:12px;border:0;border-left:3px solid currentColor;border-right:3px solid currentColor;box-sizing:content-box}
+.pb-prev,.pb-next{font-size:var(--t4)!important;line-height:1}
+.pb-dots{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px;margin-left:4px}
+.pb-dot{position:relative;width:14px;height:24px;padding:0;border:0;background:none;cursor:pointer}
+.pb-dot::before{content:"";position:absolute;left:3px;top:8px;width:8px;height:8px;border-radius:50%;background:var(--hair)}
+.pb-dot.seen::before{background:var(--k-evidence)}
+.pb-dot.now::before{left:1px;top:6px;width:12px;height:12px;background:var(--blue)}
+.fl.play .fl-node:not(.pb-seen):not(.pb-now),.fl.play .fl-edge:not(.pb-seen):not(.pb-now){opacity:.25}
+.fl.play .fl-edge.pb-seen,.fl.play .fl-edge.pb-now{color:var(--k-evidence)}
+.fl.play .fl-edge.pb-now path{stroke-width:2.5}
+.fl.play .fl-node.pb-now>rect,.fl.play .fl-node.pb-now>polygon{stroke:var(--blue);stroke-width:2.5;fill:var(--blue-tint)}
+.sq.play .sq-msg:not(.pb-seen):not(.pb-now),.sq.play .sq-note{opacity:.25}
+.sq.play .sq-part:not(.pb-now){opacity:.5}
+.sq.play .sq-msg.pb-now{color:var(--blue)}.sq.play .sq-msg.pb-now line{stroke-width:2.5}
+.sq.play .sq-part.pb-now rect{stroke:var(--blue);stroke-width:2.5;fill:var(--blue-tint)}
+.hops li.pb-now{background:var(--blue-tint);box-shadow:-6px 0 0 var(--blue-tint),6px 0 0 var(--blue-tint)}
+.fl-node,.fl-edge,.sq-msg,.sq-part{transition:opacity .25s var(--ease)}
+@media print{.pb{display:none}.fl.play .fl-node,.fl.play .fl-edge,.sq.play .sq-msg,.sq.play .sq-note,.sq.play .sq-part{opacity:1!important}}
+`;
+
+/** Call wirePlayback(root) after wireFlows and wireSequences. Uses reducedMotion from the ask script. */
+export const PLAYBACK_SCRIPT = `
+const PB_MS=1700;
+function wirePlayback(root){
+  root.querySelectorAll(".pb").forEach(pb=>{
+    if(pb.getAttribute("data-wired"))return;
+    pb.setAttribute("data-wired","1");
+    let steps;try{steps=JSON.parse(pb.getAttribute("data-steps")||"[]");}catch(e){steps=[];}
+    const fig=pb.parentElement,fl=fig?fig.querySelector(".fl"):null;
+    if(!fl||!Array.isArray(steps)||!steps.length)return;
+    const isSeq=pb.getAttribute("data-pb")==="sequence";
+    const nodes=[...fl.querySelectorAll(isSeq?".sq-part":".fl-node")],edges=[...fl.querySelectorAll(isSeq?".sq-msg":".fl-edge")];
+    const rows=[...fig.querySelectorAll(".hops li")].filter(li=>!li.classList.contains("hop-note"));
+    const cap=pb.querySelector(".pb-t"),count=pb.querySelector(".pb-k"),play=pb.querySelector(".pb-play"),prev=pb.querySelector(".pb-prev"),next=pb.querySelector(".pb-next");
+    const dots=[...pb.querySelectorAll(".pb-dot")],idle=cap.textContent,idleCount=count.textContent;
+    // No motion asked for: nothing moves on its own, the reader steps.
+    if(reducedMotion())play.hidden=true;
+    let i=-1,timer=0;
+    const mark=(el,now,seen)=>{if(!el)return;el.classList.toggle("pb-now",now);el.classList.toggle("pb-seen",seen);};
+    const draw=()=>{
+      const on=i>=0;
+      fl.classList.toggle("play",on);
+      const seenN={},seenE={};
+      for(let k=0;k<i;k++){const s=steps[k];if(isSeq)seenE[s.m]=1;else{seenN[s.n]=1;if(s.e!==undefined)seenE[s.e]=1;}}
+      const s=on?steps[i]:null;
+      if(isSeq){
+        const m=s?edges[s.m]:null;
+        edges.forEach((e,k)=>mark(e,e===m,!!seenE[k]));
+        nodes.forEach(p=>mark(p,!!m&&(p.getAttribute("data-id")===m.getAttribute("data-from")||p.getAttribute("data-id")===m.getAttribute("data-to")),false));
+        rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.m));
+      }else{
+        // The box the step left from stays lit with the ones before it.
+        if(s&&s.e!==undefined&&edges[s.e])seenN[edges[s.e].getAttribute("data-from")]=1;
+        nodes.forEach(n=>{const id=n.getAttribute("data-id");mark(n,!!s&&id===s.n,!!seenN[id]);});
+        edges.forEach((e,k)=>mark(e,!!s&&k===s.e,!!seenE[k]));
+        rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.e));
+      }
+      count.textContent=on?"Step "+(i+1)+" of "+steps.length:idleCount;
+      cap.textContent=on?String(s.c):idle;
+      dots.forEach((d,k)=>{d.classList.toggle("now",k===i);d.classList.toggle("seen",k<i);});
+      prev.disabled=!on;next.disabled=i>=steps.length-1;
+      // Inside the pan and zoom frame the step may be off to one side: bring it in.
+      const at=on?(isSeq?edges[s.m]:nodes.find(n=>n.getAttribute("data-id")===s.n)):null;
+      if(at&&typeof fl.__reveal==="function")fl.__reveal(at);
+    };
+    const stop=()=>{clearTimeout(timer);timer=0;play.setAttribute("aria-pressed","false");play.textContent="Play";};
+    const go=(k)=>{i=Math.max(-1,Math.min(steps.length-1,k));draw();};
+    const tick=()=>{
+      if(i>=steps.length-1){stop();return;}
+      go(i+1);
+      if(i>=steps.length-1){stop();return;}
+      timer=setTimeout(tick,PB_MS);
+    };
+    const toggle=()=>{
+      if(timer){stop();return;}
+      if(reducedMotion()){go(i>=steps.length-1?0:i+1);return;}
+      if(i>=steps.length-1)i=-1;
+      play.setAttribute("aria-pressed","true");play.textContent="Pause";
+      go(i+1);
+      timer=setTimeout(tick,PB_MS);
+    };
+    draw();
+    pb.addEventListener("click",e=>{
+      const t=e.target.closest("button");if(!t)return;
+      if(t===play){toggle();return;}
+      stop();
+      if(t===prev)go(i-1);else if(t===next)go(i+1);else if(t.classList.contains("pb-dot"))go(Number(t.getAttribute("data-i")));
+    });
+    pb.addEventListener("keydown",e=>{
+      if(e.ctrlKey||e.metaKey||e.altKey)return;
+      const k=e.key;
+      // Space on one of the buttons is that button's own click.
+      if(k===" "||k==="Spacebar"){if(e.target.closest("button"))return;e.preventDefault();toggle();return;}
+      if(k!=="ArrowRight"&&k!=="ArrowLeft"&&k!=="Home"&&k!=="End"&&k!=="Escape")return;
+      e.preventDefault();stop();
+      go(k==="ArrowRight"?i+1:k==="ArrowLeft"?i-1:k==="End"?steps.length-1:k==="Home"?0:-1);
+    });
+  });
+}
+`;

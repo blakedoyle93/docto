@@ -2,6 +2,7 @@
 // neighbour highlight, click-through (data-jump), and pan/zoom. No dagre in the browser.
 import type { Flow } from "./flow.js";
 import { layoutFlow, type PlacedNode } from "./flow-layout.js";
+import { flowPath, flowSteps, playbackHtml } from "./playback.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -130,12 +131,13 @@ export function flowListHtml(f: Flow): string {
 
 /** A standalone flow record body: drawing, list view, caption. */
 export function flowRecordHtml(flow: Flow, caption: string, id = ""): string {
-  return `<figure class="flowrec">${flowSvg(flow, caption, id)}${flowListHtml(flow)}<figcaption>${esc(caption)}</figcaption></figure>`;
+  return `<figure class="flowrec">${flowSvg(flow, caption, id)}${playbackHtml(flowSteps(flow), "flow", caption)}${flowListHtml(flow)}<figcaption>${esc(caption)}</figcaption></figure>`;
 }
 
 /** Parent-side wiring; call wireFlows(root) after content is placed. Uses flashRecord from the ask script. */
 export const FLOW_SCRIPT = `
 ${fitBox.toString()}
+${flowPath.toString()}
 function wireFlows(root){
   root.querySelectorAll(".fl:not([data-wired])").forEach(fl=>{
     fl.dataset.wired="1";
@@ -145,11 +147,18 @@ function wireFlows(root){
     // In a flow record the list view sits beside the drawing; a mock trace panel delegates its own clicks.
     const fig=fl.parentElement;
     if(fig&&fig.classList.contains("flowrec"))fig.querySelectorAll(".hop-link[data-jump]").forEach(b=>b.addEventListener("click",()=>flashRecord(b.dataset.jump,b)));
+    // A flow record traces the whole path through a box: everything that leads to it and everything it leads to.
+    // The record graph and a mock trace keep the one-hop neighbour highlight.
+    const trace=!!fig&&fig.classList.contains("flowrec");
     const hl=(id)=>{
       nodes.forEach(n=>n.classList.remove("on"));edges.forEach(x=>x.classList.remove("on"));
       if(!id){fl.classList.remove("hl");return;}
       fl.classList.add("hl");const near=new Set([id]);
-      edges.forEach(x=>{if(x.dataset.from===id||x.dataset.to===id){x.classList.add("on");near.add(x.dataset.from);near.add(x.dataset.to);}});
+      if(trace){
+        const p=flowPath(edges.map(x=>[x.dataset.from,x.dataset.to]),id),up=new Set(p.up),down=new Set(p.down);
+        edges.forEach(x=>{if((up.has(x.dataset.from)&&up.has(x.dataset.to))||(down.has(x.dataset.from)&&down.has(x.dataset.to)))x.classList.add("on");});
+        p.up.concat(p.down).forEach(n=>near.add(n));
+      }else edges.forEach(x=>{if(x.dataset.from===id||x.dataset.to===id){x.classList.add("on");near.add(x.dataset.from);near.add(x.dataset.to);}});
       nodes.forEach(n=>{if(near.has(n.dataset.id))n.classList.add("on");});
     };
     nodes.forEach(n=>{
@@ -201,6 +210,17 @@ function wireFlows(root){
       const apply=()=>svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);
       const zoom=(k)=>{const cx=vb.x+vb.w/2,cy=vb.y+vb.h/2;vb.w=Math.min(W*4,Math.max(W/6,vb.w*k));vb.h=vb.w*ar;vb.x=cx-vb.w/2;vb.y=cy-vb.h/2;apply();};
       apply();
+      // Playback asks for the step it is on: if it is outside the view (a wide flow at 390 starts panned), centre it.
+      fl.__reveal=(el)=>{
+        if(typeof el.getBBox!=="function")return;
+        const b=el.getBBox(),m=12;
+        if(b.x>=vb.x+m&&b.y>=vb.y+m&&b.x+b.width<=vb.x+vb.w-m&&b.y+b.height<=vb.y+vb.h-m)return;
+        // Never past the drawing's own edges when it is larger than the view on that axis.
+        const cx=b.x+b.width/2-vb.w/2,cy=b.y+b.height/2-vb.h/2;
+        if(vb.w<W)vb.x=Math.max(0,Math.min(W-vb.w,cx));
+        if(vb.h<H)vb.y=Math.max(0,Math.min(H-vb.h,cy));
+        apply();
+      };
       fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
         if(z.dataset.z==="fit"){vb=fit();apply();}else zoom(z.dataset.z==="in"?0.8:1.25);});
       let drag=null;
