@@ -98,7 +98,7 @@ describe("add-conflict", () => {
   it("writes a pending conflict in the first record's section", () => {
     const r = addConflict(DOC, "a.md", { between: "c-a,c-b", text: "Fee model: fixed vs tiers." });
     if (!r.ok) throw new Error(r.errors.join());
-    expect(r.source).toContain(`:::conflict{id=conflict-s-1 section=s audience=po,eng,vis depth=detail between=c-a,c-b status=pending}\nFee model: fixed vs tiers.\n:::`);
+    expect(r.source).toContain(`:::conflict{id=conflict-s-1 section=s audience=po,eng,vis depth=summary between=c-a,c-b status=pending}\nFee model: fixed vs tiers.\n:::`);
     expect(parseDoc(r.source, "a.md").errors).toEqual([]);
   });
   it("takes spaces around the comma, and runs as an op", () => {

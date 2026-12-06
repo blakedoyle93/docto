@@ -304,7 +304,7 @@ describe("add-decision with trail fields", () => {
   it("writes date, decided_by, state, source, url and supersedes, and they read back", () => {
     const r = add({ date: "2026-12-05", by: "Priya Rao", state: "made", source: "ticket", url: "https://acme.atlassian.net/browse/CHK-431", supersedes: "d0" });
     if (!r.ok) throw new Error(r.errors.join());
-    expect(r.source).toContain(`:::decision{id=decision-s-1 section=s audience=po,eng,vis depth=detail date=2026-12-05 decided_by="Priya Rao" state=made source=ticket url=https://acme.atlassian.net/browse/CHK-431 supersedes=d0 status=pending}`);
+    expect(r.source).toContain(`:::decision{id=decision-s-1 section=s audience=po,eng,vis depth=summary date=2026-12-05 decided_by="Priya Rao" state=made source=ticket url=https://acme.atlassian.net/browse/CHK-431 supersedes=d0 status=pending}`);
     const rec = parseDoc(r.source, "a.md").doc.records.find((x) => x.id === r.id);
     expect(rec?.decision).toEqual({ date: "2026-12-05", by: "Priya Rao", state: "made", source: "ticket", url: "https://acme.atlassian.net/browse/CHK-431", supersedes: "d0" });
   });

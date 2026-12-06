@@ -431,7 +431,7 @@ describe("cli add sequence and timeline", () => {
 describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", () => {
   const TYPES = ["claim", "decision", "risk", "term", "goal"] as const;
   const count = () => parseDoc(example, "d.md").doc.records.length;
-  it("each type adds one pending detail record that parses clean, with a generated id", () => {
+  it("each type adds one pending record that parses clean, with a generated id", () => {
     for (const t of TYPES) {
       const res = runOp(example, "d.md", `add-${t}`, { section: "costs", text: `A ${t} body.` });
       expect(res.ok, t).toBe(true);
@@ -442,7 +442,8 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
       const r = doc.records.find((x) => x.id === res.id)!;
       expect(r.type).toBe(t);
       expect(r.status).toBe("pending");
-      expect(r.depth).toBe("detail");
+      // Open by default: the first of its kind in the section is depth=summary.
+      expect(r.depth).toBe("summary");
       expect(r.body).toBe(`A ${t} body.`);
     }
   });
@@ -633,22 +634,33 @@ describe("newDoc and docto new", () => {
 });
 
 describe("depth defaults and batch set", () => {
-  it("chart, diagram, flow, sequence, timeline, mock and the text types all default to depth=detail; summary stays summary", () => {
+  it("new records default to depth=summary so a fresh doc opens open; evidence, a later long text and a big flow go to detail", () => {
     const depthOf = (op: string, args: Record<string, string>) => {
       const r = runOp(example, "d.md", op, { section: "costs", ...args });
       if (!r.ok) throw new Error(`${op}: ${r.errors.join("|")}`);
       return parseDoc(r.source, "d.md").doc.records.find((x) => x.id === r.id)?.depth;
     };
-    expect(depthOf("add-chart", { x: "item", y: "usd", unit: "USD", caption: "c", csv: "item,usd\\nA,1" })).toBe("detail");
-    expect(depthOf("add-diagram", { caption: "c", source: "flowchart LR\\nA-->B" })).toBe("detail");
-    expect(depthOf("add-flow", { caption: "c", source: "flowchart LR\\nA-->B" })).toBe("detail");
-    expect(depthOf("add-claim", { text: "t" })).toBe("detail");
+    expect(depthOf("add-chart", { x: "item", y: "usd", unit: "USD", caption: "c", csv: "item,usd\\nA,1" })).toBe("summary");
+    expect(depthOf("add-diagram", { caption: "c", source: "flowchart LR\\nA-->B" })).toBe("summary");
+    expect(depthOf("add-flow", { caption: "c", source: "flowchart LR\\nA-->B" })).toBe("summary");
+    expect(depthOf("add-claim", { text: "t" })).toBe("summary");
+    const big = "flowchart LR\\n" + Array.from({ length: 13 }, (_, i) => `N${i} --> N${i + 1}`).join("\\n");
+    expect(depthOf("add-flow", { caption: "c", source: big })).toBe("detail");
+    // The first risk in a section is open however long; a second long one is detail, a second short one is open.
+    const long = "word ".repeat(60).trim();
+    let src = "---\ntitle: T\nsections:\n  - id: costs\n    title: Costs\n---\n";
+    const add = (text: string) => { const r = runOp(src, "d.md", "add-risk", { section: "costs", text }); if (!r.ok) throw new Error(r.errors.join("|")); src = r.source; return parseDoc(src, "d.md").doc.records.find((x) => x.id === r.id)!.depth; };
+    expect([add(long), add(long), add("Short.")]).toEqual(["summary", "detail", "summary"]);
+    const ev = runOp(src, "d.md", "add-claim", { section: "costs", text: "t", evidence: "src|fact" });
+    if (!ev.ok) throw new Error(ev.errors.join("|"));
+    expect(parseDoc(ev.source, "d.md").doc.records.filter((x) => x.for === ev.id).map((x) => x.depth)).toEqual(["detail"]);
     expect(depthOf("add-summary", { lens: "po", text: "t" })).toBe("summary");
     expect(depthOf("add-chart", { x: "item", y: "usd", unit: "USD", caption: "c", csv: "item,usd\\nA,1", depth: "summary" })).toBe("summary");
   });
   it("--help says what the default depth is", () => {
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
-    expect(help).toMatch(/depth=detail/);
+    expect(help).toMatch(/Without --depth an add command writes depth=summary/);
+    expect(help).toMatch(/evidence, and a text record that is long[^\n]*get depth=detail/);
   });
   const setup = () => {
     const f = join(mkdtempSync(join(tmpdir(), "docto-set-")), "d.md");

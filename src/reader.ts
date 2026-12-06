@@ -43,6 +43,9 @@ export function wordCount(md: string): number {
 export const DRAWN_TYPES: readonly RecordType[] = ["figure", "chart", "diagram", "flow", "sequence", "timeline", "mock"];
 export const LOOK_SECONDS = 15;
 export const WORDS_PER_MINUTE = 200;
+/** At Summary a section's lead is cut to this many lines (with "Show all"), and the read line counts it as at most LEAD_WORDS words. */
+export const LEAD_LINES = 5;
+export const LEAD_WORDS = 55;
 
 const words = (s: string | undefined) => (s ? s.split(/\s+/).filter(Boolean).length : 0);
 
@@ -388,6 +391,8 @@ export const READER_CSS = `
 .evidence[data-chip="1"]{display:none}
 .evidence[data-chip="0"]{margin-top:8px}
 .doc-section[data-level="summary"] .evidence>.rec[open]:not([data-uncap])>.rbody>.body,.doc-section[data-level="detail"] .evidence>.rec[open]:not([data-uncap])>.rbody>.body{max-height:7.5em;overflow:hidden}
+.doc-section[data-level="summary"]>.rec[data-lead="1"]:not([data-uncap])>.rbody>.body{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${LEAD_LINES};overflow:hidden}
+@media print{.doc-section>.rec[data-lead]>.rbody>.body{display:block!important;-webkit-line-clamp:none!important;overflow:visible!important}}
 .ev-more{min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 .slugline{display:flex;gap:0 .55em;white-space:nowrap;overflow:hidden}
 .rl:not(:empty)::before{content:"\\00b7";margin-right:.55em}
@@ -402,6 +407,7 @@ export const READER_CSS = `
  * evOpen: the reader opened this record's evidence count). moreOpen: the reader opened the section's "N more" count.
  * decOpen: the reader opened the section's "N decisions" line (stub on a result: the decision waits behind that line).
  * only: the "Show only approved" filter is on (pend on a rec: it is not approved).
+ * lead on a result: the section's lead at Summary, shown once and cut to a few lines.
  * Each result: hidden, teased, more (waits behind the section count), chip (shows an evidence count), behind (evidence behind that count).
  */
 export const READ_JS = `
@@ -417,7 +423,7 @@ function secPlan(recs,sw,level,moreOpen,only,decOpen){
     let lead=false;
     recs.forEach((r,i)=>{
       if(par(i)>=0||out[i].hidden||!own(PARA_T,r.type))return;
-      if(!lead){lead=true;return;}
+      if(!lead){lead=true;out[i].lead=true;return;}
       out[i].more=true;out[i].hidden=!moreOpen;
     });
   }
@@ -439,7 +445,7 @@ function secPlan(recs,sw,level,moreOpen,only,decOpen){
   if(level!=="all"&&vis)recs.forEach((r,i)=>{out[i].teased=!!r.tz;});
   return out;
 }
-// The read line. items: {shown, open, teased, type, w, tw, zw}. A block is a record on screen, open or as its title row.
+// The read line. items: {shown, open, teased, lead, type, w, tw, zw}. A block is a record on screen, open or as its title row.
 // Minutes: words at ${WORDS_PER_MINUTE} a minute plus ${LOOK_SECONDS} seconds for each open drawing, rounded up.
 const DRAWN_T=${JSON.stringify(Object.fromEntries(DRAWN_TYPES.map((t) => [t, 1])))};
 function readCount(items){
@@ -449,7 +455,8 @@ function readCount(items){
     shown++;
     if(!r.open){words+=r.tw||0;continue;}
     if(own(DRAWN_T,r.type))visuals++;
-    words+=r.teased?(r.zw||0):(r.w||0);
+    // A section lead cut to a few lines at Summary is read as far as the cut.
+    words+=r.teased?(r.zw||0):r.lead?Math.min(r.w||0,${LEAD_WORDS}):(r.w||0);
   }
   const secs=words/${WORDS_PER_MINUTE}*60+visuals*${LOOK_SECONDS};
   return {shown:shown,total:items.length,words:words,visuals:visuals,minutes:shown?Math.max(1,Math.ceil(secs/60)):0};
@@ -495,6 +502,11 @@ function readerDepth(sec,lv,sw){
   const els=[...sec.querySelectorAll(".rec")];
   const moreOpen=sec.getAttribute("data-more")==="1";
   const only=approvedOnly();
+  // "All" means all: on the way into All every record opens, title-row ones too; on the way out those close again.
+  // Done only when the level changes, so a record the reader closes by hand at All stays closed.
+  const was=sec.getAttribute("data-level");
+  if(lv==="all"&&was!=="all")els.forEach(el=>{if(!el.open){el.open=true;el.setAttribute("data-allo","1");}});
+  if(lv!=="all"&&was==="all")els.forEach(el=>{if(el.getAttribute("data-allo")==="1"){el.open=false;el.removeAttribute("data-allo");}});
   const decOpen=sec.getAttribute("data-deco")==="1";
   const plan=secPlan(els.map(recInfo),sw,lv,moreOpen,only,decOpen);
   const stub=kid(sec,"dec-stub");
@@ -522,6 +534,7 @@ function readerDepth(sec,lv,sw){
       if(box){if(p.chip)box.setAttribute("data-chip",open?"0":"1");else box.removeAttribute("data-chip");}
     }
     teaserSet(el,p.teased);
+    if(p.lead&&!p.hidden)el.setAttribute("data-lead","1");else el.removeAttribute("data-lead");
   });
   capLater();
 }
@@ -549,7 +562,7 @@ if(typeof addEventListener==="function")addEventListener("resize",capLater);
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(capLater);
 main.addEventListener("click",(e)=>{
   const m=e.target.closest(".ev-more");
-  if(m){const el=m.closest(".rec");if(el.getAttribute("data-uncap")==="1")el.removeAttribute("data-uncap");else el.setAttribute("data-uncap","1");capSync(el);return;}
+  if(m){const el=m.closest(".rec");if(el.getAttribute("data-uncap")==="1")el.removeAttribute("data-uncap");else el.setAttribute("data-uncap","1");capSync(el);readSync();return;}
   const ds=e.target.closest(".dec-stub");
   if(ds){const sec=ds.closest(".doc-section");if(sec.getAttribute("data-deco")==="1")sec.removeAttribute("data-deco");else sec.setAttribute("data-deco","1");applyDepth(sec);syncDoc();buildJump();graphDepth();readSync();return;}
   const sm=e.target.closest(".sec-more");
@@ -651,7 +664,7 @@ function onScreen(el,seen){
 }
 function readItems(){
   const seen=new Map();
-  return [...main.querySelectorAll(".rec")].map(el=>({shown:onScreen(el,seen),open:!!el.open,teased:el.getAttribute("data-tzc")==="1",type:el.getAttribute("data-type"),
+  return [...main.querySelectorAll(".rec")].map(el=>({shown:onScreen(el,seen),open:!!el.open,teased:el.getAttribute("data-tzc")==="1",lead:el.getAttribute("data-lead")==="1"&&el.getAttribute("data-uncap")!=="1",type:el.getAttribute("data-type"),
     w:Number(el.getAttribute("data-w"))||0,tw:Number(el.getAttribute("data-tw"))||0,zw:Number(el.getAttribute("data-zw"))||0}));
 }
 const readEl=document.getElementById("readline");
@@ -674,8 +687,9 @@ function readNow(){
 main.addEventListener("click",(e)=>{
   const b=e.target.closest(".tz-btn");if(!b)return;
   const el=b.closest(".rec");
-  if(el.getAttribute("data-tzo")==="1")el.removeAttribute("data-tzo");else el.setAttribute("data-tzo","1");
-  teaserSet(el,true);readSync();
+  // Asking for the folded text is asking for all of it: a section lead is not cut to five lines once its teaser is open.
+  if(el.getAttribute("data-tzo")==="1"){el.removeAttribute("data-tzo");el.removeAttribute("data-uncap");}else{el.setAttribute("data-tzo","1");el.setAttribute("data-uncap","1");}
+  teaserSet(el,true);capLater();readSync();
 });
 // A reader who opens a closed record by its title row asked for the text: no teaser inside it, one click is enough.
 main.addEventListener("click",(e)=>{

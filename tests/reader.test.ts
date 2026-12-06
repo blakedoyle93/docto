@@ -292,9 +292,10 @@ describe("read line in the page", () => {
     const p = readerPage([sec]);
     const [c1, , c2] = sec.querySelectorAll(".rec") as [El, El, El];
     p.readerDepth(sec, "all", true); p.readSync();
-    // 390 + 4 + 10 title words = 404 words, one drawing: 121 s + 15 s, so 3 min.
-    expect(p.line.querySelector(".rl-long")!.textContent).toBe("Showing 3 of 3 blocks, about 3 min");
-    expect(p.line.querySelector(".rl-short")!.textContent).toBe("3 of 3 blocks, ~3 min");
+    // All opens every record: 390 + 4 + 600 = 994 words, one drawing: 298 s + 15 s, so 6 min.
+    expect(c2.open).toBe(true);
+    expect(p.line.querySelector(".rl-long")!.textContent).toBe("Showing 3 of 3 blocks, about 6 min");
+    expect(p.line.querySelector(".rl-short")!.textContent).toBe("3 of 3 blocks, ~6 min");
     c2.hidden = true;
     p.readerDepth(sec, "summary", true); p.readSync();
     expect(p.line.querySelector(".rl-long")!.textContent).toBe("Showing 2 of 3 blocks, about 1 min");
@@ -644,10 +645,10 @@ describe("Summary: one lead per section", () => {
     expect(rec(one, "s1")).not.toContain("data-tz");
     expect(one).not.toContain("tz-btn");
   });
-  it("evidence carries a count chip, and nested evidence a Show all button", () => {
+  it("evidence carries a count chip, and nested evidence and the claim (a possible section lead) a Show all button", () => {
     const html = renderLens(doc(":::claim{id=c1 section=s}\nA.\n:::\n\n:::evidence{id=e1 section=s for=c1 src=x}\nOne.\n:::\n\n:::evidence{id=e2 section=s for=c1 src=y}\nTwo.\n:::"), "po");
     expect(html).toContain('<button type="button" class="ev-chip" aria-expanded="false" hidden>2 evidence</button><div class="evidence"><details class="rec record type-evidence"');
-    expect(html.match(/class="ev-more"/g)).toHaveLength(2);
+    expect(html.match(/class="ev-more"/g)).toHaveLength(3);
     expect(rec(html, "e1")).toContain('data-par="c1"');
   });
 });
@@ -947,7 +948,7 @@ describe("the read line counts what can be read", () => {
     const e1 = recEl("e1", { "data-type": "evidence", "data-par": "c1", "data-w": "400", "data-tw": "3", open: "" });
     const c1 = recEl("c1", { "data-w": "10", "data-tw": "2" }, h("div", { class: "evidence" }, e1));
     const sec = h("section", { class: "doc-section", "data-section": "s" }, c1);
-    const p = readerPage([sec]);
+    const p = readerPage([sec], { level: "detail" });
     p.applyDepth(sec);
     // c1 is a closed title row: 2 words. The evidence inside it is not on screen.
     expect(p.line.textContent).toContain("Showing 1 of 2 blocks, about 1 min");

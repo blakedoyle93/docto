@@ -77,7 +77,7 @@ describe("impact: add", () => {
     const r = add({ of: "9000", source: "Q-12 export", confidence: "3", text: "Eight weeks to 23 Nov." });
     if (!r.ok) throw new Error(r.errors.join("|"));
     const rec = parseDoc(r.source, "d.md").doc.records[1]!;
-    expect([rec.id, rec.type, rec.status, rec.depth, rec.body]).toEqual(["impact-impact-1", "impact", "pending", "detail", "Eight weeks to 23 Nov."]);
+    expect([rec.id, rec.type, rec.status, rec.depth, rec.body]).toEqual(["impact-impact-1", "impact", "pending", "summary", "Eight weeks to 23 Nov."]);
     expect(rec.impact).toEqual({ who: "Buyers", count: 214, of: 9000, unit: "orders", source: "Q-12 export", confidence: 3 });
   });
 

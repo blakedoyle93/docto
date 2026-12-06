@@ -193,6 +193,8 @@ function conflictHtml(r: DocRecord, ctx: LensCtx): string {
 }
 
 // Review state is shown to every reader: a record that is not approved carries a dashed badge and a hollow, dashed type tab (see .status in CSS).
+/** Text records that can be a section's lead at Summary (PARA_T in the page script), nested evidence aside. */
+const LEAD_TYPES: readonly RecordType[] = ["claim", "goal", "term", "answer", "summary"];
 const STATUS_LABELS = { pending: "Pending review", draft: "Draft", approved: "" } as const;
 
 /** `par` is the record this one is nested under (evidence under what it supports); `sec` the section it is drawn in. */
@@ -240,7 +242,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   } else {
     body = teased ? `${teaserHtml(r)}<div class="body" id="${escapeHtml(teaserBodyId(r.id))}">${markdownToHtml(r.body)}</div>` : `<div class="body">${markdownToHtml(r.body)}</div>`;
     // Nested evidence: a tall card is capped at Summary and Detail, and this opens it.
-    if (par) body += `<button type="button" class="ev-more" aria-expanded="false" hidden>Show all</button>`;
+    // The same button for a section's lead, which Summary cuts to a few lines. It shows only where text is cut.
+    if (par || LEAD_TYPES.includes(r.type)) body += `<button type="button" class="ev-more" aria-expanded="false" hidden>Show all</button>`;
     // Where the evidence comes from: outside the capped text, so it is never cut off or folded away.
     if (r.type === "evidence") body += evidenceSourceLine(r);
   }

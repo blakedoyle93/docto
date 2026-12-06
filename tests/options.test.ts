@@ -95,7 +95,7 @@ describe("options: add", () => {
     const r = add({ chosen: "B", caption: "Two ways" });
     if (!r.ok) throw new Error(r.errors.join("|"));
     const rec = parseDoc(r.source, "d.md").doc.records[2]!;
-    expect([rec.id, rec.type, rec.status, rec.depth, rec.caption]).toEqual(["options-options-1", "options", "pending", "detail", "Two ways"]);
+    expect([rec.id, rec.type, rec.status, rec.depth, rec.caption]).toEqual(["options-options-1", "options", "pending", "summary", "Two ways"]);
     expect(rec.options!.chosen).toBe("B");
     expect(rec.options!.rows.map((x) => [x.key, x.title, x.values.join(","), x.decision ?? ""])).toEqual([["A", "One", "1 day,Low", ""], ["B", "Two", "4 days,Medium", "dec-b"]]);
     expect(r.source).toContain("criteria: effort | risk\nA | One | 1 day | Low\nB | Two | 4 days | Medium | decision=dec-b\n:::");
