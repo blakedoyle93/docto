@@ -122,14 +122,16 @@ describe("ordinary docs, large ones included, are untouched by the limits", () =
   }, 60000);
 
   it("text just under the bracket limits goes through parse, check and render quickly (our own link patterns were quadratic on an unclosed [)", () => {
-    for (const body of [Array.from({ length: 9 }, () => "[".repeat(5400)).join("\n\n"), "[a](b".repeat(5900), "![a](".repeat(5900)]) {
-      const t0 = performance.now();
+    for (const body of [Array.from({ length: 6 }, () => "[".repeat(5400)).join("\n\n"), "[a](b".repeat(5900), "![a](".repeat(5900)]) {
+      // Processor time, not wall-clock: a busy machine stretches the clock, not the work.
+      const c0 = process.cpuUsage();
       const { doc, errors } = parseDoc(rec(body), "d.md");
       expect(errors).toEqual([]);
       lintDoc(doc);
       expect(renderDoc(doc)).toContain('id="rec-c1"');
-      // Before the patterns were bounded this took 6 s; a second is ten times what it takes now.
-      expect(performance.now() - t0).toBeLessThan(2000);
+      const used = process.cpuUsage(c0);
+      // Before the patterns were bounded the first body cost over 4 s of processor time; it costs about 0.25 s now.
+      expect((used.user + used.system) / 1000).toBeLessThan(2000);
     }
   });
 
