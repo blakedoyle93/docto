@@ -81,6 +81,8 @@ export interface DocRecord {
   extra: Record<string, string>;
   /** 1-based line of the opening fence in the source file. */
   line: number;
+  /** 1-based line of the closing fence. */
+  endLine: number;
 }
 
 export interface DocSection {

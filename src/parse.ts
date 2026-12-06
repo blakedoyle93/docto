@@ -255,6 +255,7 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       body: text,
       extra: {},
       line,
+      endLine: node.position?.end.line ?? line,
     };
     if (label) record.label = label;
 
