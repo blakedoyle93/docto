@@ -40,3 +40,17 @@ Order is by what a first real doc needs: 1, 3, 2, 4, then 5 to 7. The booking-re
 - Slack and conversation links: store a URL only, or also a saved excerpt so the doc still reads when the link dies? Excerpts may hold private text and then need the same privacy rules as the doc.
 - Images: copy files next to the doc (simple, diffable) or embed as base64 in the HTML (single file, heavy)? Recommendation: copy next to the doc and embed at build.
 - Who counts as a reader for comment threads once the doc is shared beyond one machine (needs the hosted viewer and auth from the PLAN)?
+
+## Blake's answers (2026-12-06)
+- **Readers:** internal only, anyone in the company: developers and managers who comment, agree or disagree on the technical plan, product managers, marketing. Never a customer. So every doc needs a technical view and a plain view of the same facts (the PO and Engineer lenses, kept as first-class).
+- **Lifespan:** a doc lives forever. Today it sits in Notion, gets comments during research, then is read back later to learn why a decision was made. So the decision trail is the long-term value: dated decisions, who decided, what was rejected, what superseded what, and a visible status once the feature ships.
+- **Start:** a customer problem arrives as a Slack thread, an email, or meeting notes, often a few key points. The author asks follow-up questions and the feature takes shape from there. Docs used to start blank, and now the problem intake is the beginning.
+
+### What this changes in the plan
+1. **Decision log is a headline feature.** Decisions get `date`, `decided_by`, `status` (proposed, made, superseded, rejected), `supersedes`, evidence, and a "Why we chose this" view across the whole doc. Friction items 4 and 5 from the booking dogfood (decisions cannot carry evidence or a date, no conflict record) move to the front.
+2. **Doc lifecycle.** A doc status (researching, decided, built, shipped, archived) shown at the top, and a "Revisit" view for someone reading back months later: what was decided, what was later changed, what was never built.
+3. **Intake as the first step.** A `problem` record that holds the pasted Slack thread, email or meeting notes as a saved excerpt plus link, and a short list of follow-up questions the author must answer (who, how many, what happens today, what would good look like). Excerpts stay inside the internal doc.
+4. **A library, not just one doc.** Search across all docs, filter by status, feature and decision, so people find the old reasoning. This pulls the hosted internal viewer and sign-in forward from "later".
+5. **Two reading levels per fact.** Keep lens and depth, and fix the Summary view so a PM can finish a doc in about five minutes (lead per section, evidence as a count).
+
+Open questions that remain: where the shared viewer lives (company server, or a static site per doc), how people sign in, and whether comments should sync back to Slack or Notion.
