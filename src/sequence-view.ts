@@ -147,12 +147,13 @@ export function sequenceRecordHtml(seq: Sequence, caption: string, id = ""): str
 
 /** Call wireSequences(root) after content is placed. Pan, zoom and print come from wireFlows. Uses flashRecord. */
 export const SEQ_SCRIPT = `
+function seqNarrowSync(alt,narrow){if(alt&&narrow.matches)alt.open=true;}
 function wireSequences(root){
   root.querySelectorAll(".seqrec:not([data-wired])").forEach(fig=>{
     fig.dataset.wired="1";
     // Under 480px the drawing needs a pan to read every lane, so the list is the view: open it and hide the drawing (CSS).
     const narrow=matchMedia("(max-width:479px)"),alt=fig.querySelector(".hops-alt");
-    const sync=()=>{if(alt&&narrow.matches)alt.open=true;};sync();narrow.addEventListener("change",sync);
+    const sync=()=>seqNarrowSync(alt,narrow);sync();narrow.addEventListener("change",sync);
     const sq=fig.querySelector(".sq"),msgs=[...sq.querySelectorAll(".sq-msg")],parts=[...sq.querySelectorAll(".sq-part")];
     fig.querySelectorAll(".hop-link[data-jump]").forEach(b=>b.addEventListener("click",()=>flashRecord(b.dataset.jump,b)));
     let pinned=null;

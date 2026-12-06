@@ -194,7 +194,8 @@ function wireFlows(root){
       const cw=svg.getBoundingClientRect().width,MIN=+fl.dataset.min||0.6,g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
       svg.style.height=boxH+"px";
       // Whole graph in the box (Fit); the start view is the fitted scale, or the legible floor with the reader panning.
-      const fit=()=>{const k=Math.max(W/cw,H/boxH);const w=cw*k;return {x:(W-w)/2,y:0,w:w,h:boxH*k};};
+      // Fit shows the whole drawing in the box, capped at the same 1.2x as the start view so a small drawing is not blown up.
+      const fit=()=>{const k=Math.max(W/cw,H/boxH,1/1.2);const w=cw*k;return {x:(W-w)/2,y:0,w:w,h:boxH*k};};
       const start=()=>({x:g.x,y:0,w:g.vw,h:g.vh});
       let vb=start();
       const apply=()=>svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);

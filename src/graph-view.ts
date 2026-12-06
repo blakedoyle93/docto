@@ -4,7 +4,7 @@ import { flowSvg } from "./flow-view.js";
 import { EDGE_KINDS, type EdgeKind, type RecordGraph } from "./graph.js";
 import { RECORD_TYPES, type RecordType } from "./records.js";
 
-/** Fewer links than this and the graph says nothing the records do not, so the panel stays out of the page. */
+/** Fewer drawn links than this and the graph says nothing the records do not, so the panel stays out of the page. */
 export const MIN_GRAPH_EDGES = 4;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -28,7 +28,7 @@ const shapeOf = (t: RecordType): FlowShape => SHAPE[t] ?? "box";
 /** A short node title: markdown marks dropped, whole words, at most two lines of LINE chars (the last cut with an ellipsis). */
 const LINE = 24;
 export function shortTitle(raw: string): string {
-  const words = raw.replace(/[`*_#>\[\]]|\(#[^)]*\)/g, "").split(/\s+/).filter(Boolean);
+  const words = raw.replace(/[`*#>\[\]]|\(#[^)]*\)/g, "").replace(/(^|\s)_+|_+(?=\s|$)/g, "$1").split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let cur = "";
   let i = 0;
@@ -60,11 +60,10 @@ export function collapseEvidence(g: RecordGraph): { edges: RecordGraph["edges"];
   return { edges, counts };
 }
 
-/** The graph as a Flow, so layout and drawing are the flow code. Isolated records and plain evidence are left out; evidence shows as a count under its claim. */
-function toFlow(g: RecordGraph): Flow {
-  const { edges, counts } = collapseEvidence(g);
+/** The graph as a Flow, so layout and drawing are the flow code. Plain evidence is not drawn; its claim carries a count under the title. Records with no drawn link and no evidence are left out. */
+function toFlow(g: RecordGraph, edges: RecordGraph["edges"], counts: Map<string, number>): Flow {
   const used = new Set(edges.flatMap((e) => [e.from, e.to]));
-  const nodes = g.nodes.filter((n) => used.has(n.id));
+  const nodes = g.nodes.filter((n) => used.has(n.id) || counts.has(n.id));
   return {
     dir: "LR",
     nodes: nodes.map((n, i) => {
@@ -78,27 +77,27 @@ function toFlow(g: RecordGraph): Flow {
   };
 }
 
-/** The collapsible panel for one lens. Empty when the graph has fewer than MIN_GRAPH_EDGES links. */
+/** The collapsible panel for one lens. Empty when fewer than MIN_GRAPH_EDGES links would be drawn (evidence links are counted on claims, not drawn). */
 export function graphPanelHtml(g: RecordGraph, lens: string): string {
-  if (g.edges.length < MIN_GRAPH_EDGES) return "";
-  const flow = toFlow(g);
-  if (!flow.edges.length) return "";
-  const nRecords = new Set(g.edges.flatMap((e) => [e.from, e.to])).size;
+  const { edges, counts } = collapseEvidence(g);
+  if (edges.length < MIN_GRAPH_EDGES) return "";
+  const flow = toFlow(g, edges, counts);
+  const nRecords = flow.nodes.length;
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
   const nodeClass = Object.fromEntries(flow.nodes.map((n) => [n.id, `gk-${byId.get(n.id)!.type}`]));
   const nodeTitle = Object.fromEntries(flow.nodes.map((n) => [n.id, `${TYPE_LABEL(byId.get(n.id)!.type)}: ${byId.get(n.id)!.title}`]));
-  const edgeClass = g.edges.map((e) => `ge-${e.kind}`);
-  const svg = flowSvg(flow, `Record graph: ${nRecords} records, ${g.edges.length} links`, `graph-${lens}`, { nodeClass, nodeTitle, edgeClass, fill: true });
+  const edgeClass = edges.map((e) => `ge-${e.kind}`);
+  const svg = flowSvg(flow, `Record graph: ${nRecords} records, ${edges.length} links`, `graph-${lens}`, { nodeClass, nodeTitle, edgeClass, fill: true });
   const types = RECORD_TYPES.filter((t) => flow.nodes.some((n) => byId.get(n.id)!.type === t));
-  const kinds = EDGE_KINDS.filter((k) => g.edges.some((e) => e.kind === k));
+  const kinds = EDGE_KINDS.filter((k) => edges.some((e) => e.kind === k));
   const legend =
     `<ul class="gp-legend" aria-label="Legend">` +
     types.map((t) => `<li class="gk-${t} gs-${shapeOf(t)}"><span class="gp-sw" aria-hidden="true"></span>${TYPE_LABEL(t)}</li>`).join("") +
     `</ul>` +
-    `<p class="gp-note">Arrows run from the record that carries the link to the record it points at: ${kinds.map((k) => PHRASE[k].out.toLowerCase()).join(", ")}. Dotted arrows are looser (cites, mentions). Select a record to jump to it.</p>`;
+    `<p class="gp-note">Arrows run from the record that carries the link to the record it points at: ${kinds.map((k) => PHRASE[k].out.toLowerCase()).join(", ")}. Dotted arrows are looser (cites, mentions). Select a record to jump to it. The drawing leaves out evidence links (shown as counts); the Connections lists and the supdoc graph command show every link.</p>`;
   return (
     `<details class="graph-panel" data-graph="${esc(lens)}"><summary><span class="gp-t">Record graph</span>` +
-    `<span class="gp-n">${nRecords} records, ${g.edges.length} links</span></summary>` +
+    `<span class="gp-n">${nRecords} records, ${edges.length} links</span></summary>` +
     `<div class="gp-body">${svg}${legend}<p class="gp-hidden" aria-live="polite"></p></div></details>`
   );
 }

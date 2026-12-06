@@ -479,6 +479,7 @@ function depthLevel(levels,dflt,id){
 function recHidden(hasSwitch,depth,level){return hasSwitch&&own(RANK,depth)&&RANK[depth]>MAXR[level];}
 `;
 
+export const JUMP_JS = `function jumpState(jump,count){jump.classList.toggle("nosec",!count);jump.open=false;}`;
 const SCRIPT = `
 const LENSES=${JSON.stringify(AUDIENCES)};
 const LABELS=${JSON.stringify(LENS_LABELS)};
@@ -515,6 +516,7 @@ async function renderDiagrams(){
 }
 const jump=document.getElementById("jump");
 const jumpList=document.getElementById("jump-list");
+${JUMP_JS}
 function buildJump(){
   jumpList.replaceChildren();
   main.querySelectorAll(".doc-section").forEach((s,i)=>{
@@ -524,8 +526,7 @@ function buildJump(){
     li.appendChild(a);jumpList.appendChild(li);
   });
   // With no sections the list is empty, but the menu still holds the theme button at 390, so only the list goes.
-  jump.classList.toggle("nosec",!jumpList.children.length);
-  jump.open=false;
+  jumpState(jump,jumpList.children.length);
 }
 jumpList.addEventListener("click",(e)=>{
   const a=e.target.closest("a");if(!a)return;

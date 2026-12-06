@@ -151,14 +151,17 @@ export const MOCK_CSS = FLOW_CSS + `
 export const MOCK_SCRIPT = FLOW_SCRIPT + `
 const mockFrames=new Map();
 function mockTheme(){mockFrames.forEach((f,w)=>{try{w.postMessage({k:"theme",dark:isDark()},"*");}catch(e){}});}
+function mockOpenClick(a,e){
+  if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
+  e.preventDefault();
+  const id=a.dataset.openMock,h="lens="+a.dataset.openLens;
+  if(location.hash.slice(1)===h){flashRecord(id,null);return;}
+  addEventListener("hashchange",()=>setTimeout(()=>flashRecord(id,null),60),{once:true});
+  location.hash=h;
+}
 function wireMocks(){
   mockFrames.clear();
-  main.querySelectorAll("a.mock-open").forEach(a=>a.addEventListener("click",e=>{
-    e.preventDefault();
-    const id=a.dataset.openMock;
-    addEventListener("hashchange",()=>setTimeout(()=>flashRecord(id,null),60),{once:true});
-    location.hash="lens="+a.dataset.openLens;
-  }));
+  main.querySelectorAll("a.mock-open").forEach(a=>a.addEventListener("click",e=>mockOpenClick(a,e)));
   main.querySelectorAll(".mock-flat-shadow").forEach(h=>{const t=h.querySelector("template[data-flat]");if(t&&!h.shadowRoot){h.attachShadow({mode:"open"}).appendChild(t.content.cloneNode(true));t.remove();}});
   main.querySelectorAll("figure.mock").forEach(fig=>{
     const frame=fig.querySelector("iframe.mock-frame");

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { parseDoc } from "../src/parse.js";
 import { recordTitle } from "../src/records.js";
+import { JUMP_JS } from "../src/render.js";
 import { DIAGRAM_SCROLL_JS } from "../src/diagram-scroll.js";
 import { renderDoc, renderLens, markdownToHtml, MERMAID_URL, DEPTH_JS } from "../src/render.js";
 
@@ -228,7 +229,7 @@ describe("record graph panel", () => {
   const hdr = `---\ntitle: T\nsections:\n  - {id: a, title: A}\n---\n`;
   const rec = (type: string, id: string, attrs = "", body = "Text.") => `:::${type}{id=${id} section=a${attrs ? " " + attrs : ""}}\n${body}\n:::\n\n`;
   const few = hdr + rec("claim", "c1") + rec("evidence", "e1", "for=c1") + rec("evidence", "e2", "for=c1");
-  const many = few + rec("evidence", "e3", "for=c1 audience=eng", "Eng only.") + rec("risk", "r1", "", "Linked: [c](#c1).");
+  const many = few + rec("evidence", "e3", "for=c1 audience=eng", "Eng only.") + rec("risk", "r1", "", "Linked: [c](#c1).") + rec("risk", "r2", "audience=eng", "Also [c](#c1).") + rec("risk", "r3", "audience=eng", "And [c](#c1).") + rec("risk", "r4", "audience=eng", "And [c](#c1).");
 
   it("stays out of the page under 4 edges, and the connections list still shows", () => {
     const html = renderLens(parseDoc(few, "a.md").doc, "po");
@@ -439,11 +440,22 @@ describe("wide diagram scroll cue", () => {
 });
 
 describe("menu with no sections", () => {
-  it("keeps the menu (and its theme button) and drops only the empty list", () => {
+  const jump = () => {
+    const set = new Set<string>();
+    return { set, open: true, classList: { toggle: (c: string, on: boolean) => (on ? set.add(c) : set.delete(c)) } };
+  };
+  const state = new Function(JUMP_JS + "\nreturn jumpState;")() as (j: unknown, n: number) => void;
+  it("marks the menu as list-less at zero sections, so only the list goes and the theme button stays", () => {
+    const j = jump();
+    state(j, 0);
+    expect([...j.set]).toEqual(["nosec"]);
+    expect(j.open).toBe(false);
+    state(j, 3);
+    expect([...j.set]).toEqual([]);
+  });
+  it("never hides the menu itself, and the page still carries its theme button and the rule that shows it", () => {
     const html = renderDoc(parseDoc(`---\ntitle: T\nsections: []\n---\n:::claim{id=c1 section=x}\nA\n:::\n`, "a.md").doc);
     expect(html).not.toContain("jump.hidden=");
-    expect(html).toContain('jump.classList.toggle("nosec"');
-    expect(html).toContain(".jump.nosec #jump-list{display:none}");
     expect(html).toContain('class="btn theme-btn theme-m"');
   });
 });

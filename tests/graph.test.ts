@@ -242,15 +242,27 @@ describe("record graph drawing", () => {
     expect(edges.map((e) => `${e.from}>${e.to}`).sort()).toEqual(["c2>r1", "e3>c1", "e3>r1"]);
   });
 
-  it("draws titles and an evidence badge, and hides the panel when only evidence links remain", () => {
+  it("draws titles and an evidence badge, counts what is drawn, and classes edges by their drawn kind", () => {
     const only = build(rec("claim", "c1") + ["e1", "e2", "e3", "e4"].map((e) => rec("evidence", e, "for=c1")).join(""));
     expect(only.edges.length).toBe(4);
     expect(graphPanelHtml(only, "eng")).toBe("");
-    const g = build(rec("claim", "c1", "", "Cheap to run [r](#r1).") + ["e1", "e2", "e3"].map((e) => rec("evidence", e, "for=c1")).join("") + rec("risk", "r1", "", "Risky bit"));
+    const g = build(
+      rec("claim", "c1", "", "Cheap to run [r](#r1) [q](#r2) [t](#r3) [u](#r4).") + ["e1", "e2", "e3"].map((e) => rec("evidence", e, "for=c1")).join("") +
+        rec("claim", "c9", "", "Lonely claim") + rec("evidence", "e9", "for=c9") +
+        ["r1", "r2", "r3", "r4"].map((r) => rec("risk", r, "", "Risky " + r)).join(""),
+    );
     const html = graphPanelHtml(g, "eng");
     expect(html).toContain("Cheap to run");
     expect(html).toContain("3 evidence");
-    expect(html).toContain("5 records, 4 links");
+    expect(html).toContain("1 evidence");
+    expect(html).toContain("6 records, 4 links");
     expect(html).not.toContain(">e1<");
+    expect(html.match(/class="fl-edge fl-dotted ge-ref"/g)?.length).toBe(4);
+    expect(html).not.toContain("ge-evidence");
+    expect(html).not.toContain("supports");
+  });
+  it("snake_case words keep their underscores in a title", () => {
+    expect(shortTitle("the my_record_id field")).toBe("the my_record_id field");
+    expect(shortTitle("_emph_ word")).toBe("emph word");
   });
 });

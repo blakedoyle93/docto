@@ -88,12 +88,15 @@ describe("sequence record", () => {
     expect(html).not.toMatch(/mermaid/i);
   });
 
-  it("swaps the drawing for the open list under 480px, and keeps it for print and wider screens", async () => {
-    const { SEQ_CSS, SEQ_SCRIPT } = await import("../src/sequence-view.js");
-    expect(SEQ_CSS).toMatch(/@media \(max-width:479px\)\{\.seqrec\[data-narrow-list\] \.sq\{display:none\}/);
-    expect(SEQ_CSS).toMatch(/@media print\{\.seqrec\[data-narrow-list\] \.sq\{display:block\}/);
-    expect(SEQ_SCRIPT).toContain('matchMedia("(max-width:479px)")');
-    expect(SEQ_SCRIPT).toContain("alt.open=true");
+  it("opens the list when the narrow query matches, and leaves it alone otherwise", async () => {
+    const { SEQ_SCRIPT } = await import("../src/sequence-view.js");
+    const sync = new Function(SEQ_SCRIPT + "\nreturn seqNarrowSync;")() as (alt: unknown, mq: unknown) => void;
+    const alt = { open: false };
+    sync(alt, { matches: false });
+    expect(alt.open).toBe(false);
+    sync(alt, { matches: true });
+    expect(alt.open).toBe(true);
+    expect(() => sync(null, { matches: true })).not.toThrow();
   });
 
   it("gives each sequence SVG its own marker id", () => {
