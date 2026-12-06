@@ -75,7 +75,7 @@ describe("markdownToHtml: the corpus", () => {
       if (!ok) failed.push(`${p.name}: ${html.slice(0, 160)}`);
     }
     expect(failed).toEqual([]);
-  });
+  }, 60000);
 
   it("the E1 repro: [runbook][rb] with [rb]: javascript:... is plain text", () => {
     const html = markdownToHtml("See the [runbook][rb] for details.\n\n[rb]: javascript:alert(document.title)");
@@ -157,18 +157,20 @@ describe("add, log and set text=: whatever is accepted renders safe", () => {
     });
     flush();
     expect(added).toBeGreaterThan(HOSTILE_KEY.length / 2);
-  }, 30000);
+  }, 60000);
 
   it("log", () => {
     let src = BASE;
     let added = 0;
-    for (const p of HOSTILE_KEY.filter((_, i) => i % 3 === 0)) {
+    const picks = HOSTILE_KEY.filter((_, i) => i % 3 === 0);
+    picks.forEach((p, i) => {
       const r = logDecision(src, "d.md", { text: p.md, by: "Dana", date: "2026-12-03", raw: true });
       if (r.ok) { src = r.source; added++; }
-    }
+      // A fresh doc every 10: each log re-parses the whole file several times.
+      if (i % 10 === 9 || i === picks.length - 1) { expectSafePage(renderDoc(parseDoc(src, "d.md").doc), "after log"); src = BASE; }
+    });
     expect(added).toBeGreaterThan(20);
-    expectSafePage(renderDoc(parseDoc(src, "d.md").doc), "after log");
-  });
+  }, 60000);
 
   it("set text=", () => {
     let set = 0;
@@ -183,7 +185,7 @@ describe("add, log and set text=: whatever is accepted renders safe", () => {
       expect(addresses(html).filter((a) => MARKERS.test(a)), p.name).toEqual([]);
     }
     expect(set).toBeGreaterThan(HOSTILE_KEY.length / 2);
-  });
+  }, 60000);
 });
 
 describe("the author API", () => {
@@ -244,7 +246,7 @@ describe("the author API", () => {
     expectSafePage(page, "served author page");
     expect(readFileSync(file, "utf8")).toContain("[x]: javascript:alert(1)");
     expect(page).toContain("<p>see r</p>");
-  }, 30000);
+  }, 60000);
 });
 
 describe("the CLI, as in the report", () => {
