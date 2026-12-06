@@ -60,6 +60,10 @@ You never edit the markdown by hand. Every change goes through `npm run docto --
 - `reviews reply <file> <review-id> --text T [--by NAME]`: answer a reader's comment or question in its thread. Only write what Blake said, or what the doc and its sources say; sign it with his name via `--by`.
 - `reviews resolve <file> <review-id> [--note T] [--by NAME]`: close a comment or ask once it is dealt with. `--note` adds a closing reply first. Dry-run it and show Blake before resolving anything he did not ask to close. The id may be shortened to its ending.
 - `set <file> --all-pending status=approved`: approves every pending record. Only run it after Blake says so.
+- Approving writes who and when on the record: `approved_by` (`--by NAME`, else git's `user.name`, else `$USER`) and `approved_on` (today). Pass `--by` with the name of the person who approved, not your own. The viewer shows "Approved by NAME on DAY" under the record. Neither attribute is set by hand. An edit that puts the record back to pending takes both off and says so.
+- `build` prints "Everything here is pending review. Approve with ..." while no record is approved; the author page shows the same hint. Relay it, do not act on it.
+- An evidence source over 200 characters that is not a link gets a note on `add` and a `src-too-long` warning from `check`: keep the source to a link, a path or a few words and put the rest in the text.
+- Viewer, wave F: a flow too wide for a phone at a readable size scrolls sideways inside its frame (nothing is cut at 320); a long title is cut to two lines in the sticky header and shown whole under it.
 
 ## Rules
 - New records land as `status=pending`. Say so, and that Blake approves with `set <id> status=approved` or `set <file> --all-pending status=approved`.

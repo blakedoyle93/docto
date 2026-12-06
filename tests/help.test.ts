@@ -102,7 +102,8 @@ describe("per-command help", () => {
 });
 
 /** The full reference, as --help prints it after the overview. */
+let reference: string | undefined;
 function readHelp(): string {
-  const out = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
-  return out.slice(overview().length);
+  reference ??= spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout.slice(overview().length);
+  return reference;
 }

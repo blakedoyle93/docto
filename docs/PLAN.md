@@ -236,5 +236,22 @@ Automated: parser unit tests, build snapshot test per lens, hidden-record DOM te
 - Generated diagrams can claim things the doc does not say. Mitigation: answers stay `pending`, citations required.
 - Anchors drift when text changes. Mitigation: anchor on record id first, quote as fallback, flag outdated.
 
+## Wave F (retest fixes)
+
+From the retest in user-testing/RETEST.md. Each item has a regression test that was seen failing first; `scripts/render-check-wavef.cjs` covers the viewer parts in Chrome.
+
+- Quickstart: the README takes a new author from install to an approved, built doc. Its `sh` blocks marked `# test` are run by `tests/readme-quickstart.test.ts` against the built CLI.
+- Approval: `set status=approved` writes `approved_by` and `approved_on`; the viewer shows them; a content edit that returns the record to pending removes them. `build` and the author page say how to approve while everything is pending.
+- Help: every command answers `--help` and `help <command>`; `--help` opens with the commands in groups.
+- Sections: `rename-section` and `delete-section` (with `--move-to`), in the CLI and the author page, with base and undo.
+- Ids: a generated claim or evidence id is taken from its text, so two branches never collide; the same text twice is refused.
+- Flow on a phone: a flow that cannot fit at 11px labels scrolls sideways in its frame and opens on its first box. Nothing is cut at 320 or 390.
+- Slack markup in problem quotes: code spans and quote lines are drawn.
+- Long titles: two lines at most in the sticky header, the whole title under it and in the tooltip.
+- Instruct strings and code are in the author page only with `--instruct`.
+- Author panel: one label per field, plain-language errors before anything is sent, and Reload on a 409 keeps what was typed.
+- Evidence source over 200 characters (not a link): a note on add, a `src-too-long` warning in check.
+- Not done: larger comment chips (N11), the Ask popover covering the next record (N13), the empty card of a saved Explain or Simplify ask (N10), the edge label that overlaps the diamond at 390.
+
 ## Not inspected
 Costs (research 05 pending), Notion options, local model quality, MCP-based reader surface.
