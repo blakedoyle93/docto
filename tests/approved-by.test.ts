@@ -103,6 +103,14 @@ describe("approving writes who and when", () => {
     expect(forged.ok && rec(forged.source, "c1").extra.approved_by).toBe("Dana Lee");
   });
 
+  it("review 4: a name's direction marks and zero-width characters are taken out, from --by, git or $USER alike", () => {
+    const rlo = String.fromCharCode(0x202e), zw = String.fromCharCode(0x200b), lri = String.fromCharCode(0x2066), bom = String.fromCharCode(0xfeff);
+    expect(approver(`${rlo}Eve`, {}, () => "")).toBe("Eve");
+    expect(approver(undefined, {}, () => `Da${zw}na ${lri}Lee${bom}`)).toBe("Dana Lee");
+    expect(approver(undefined, { USER: `${rlo}${zw}` }, () => "")).toBe("");
+    expect(approver("Eve <b>*x*</b> [y] `z`", {}, () => "")).toBe("Eve b x /b y z");
+  });
+
   it("approver: --by, else git's user.name, else $USER, else nobody; trimmed and kept to one line", () => {
     expect(approver("  Dana  ", { USER: "u" }, () => "Git Name")).toBe("Dana");
     expect(approver(undefined, { USER: "u" }, () => "Git Name\n")).toBe("Git Name");
@@ -181,6 +189,15 @@ describe("a doc where everything is pending tells its author how to approve", ()
     writeFileSync(join(dir, "no-gitconfig"), "[user]\n\tname = Git Person\n");
     expect(run(dir, ["set", "d.md", "r1", "status=approved"]).status).toBe(0);
     expect(rec(readFileSync(join(dir, "d.md"), "utf8"), "r1").extra).toEqual({ approved_by: "Git Person", approved_on: "2026-12-07" });
+    // Review 4 and nits: a --by with a direction mark, or with nothing in it, is refused before anything is written.
+    const before = readFileSync(join(dir, "d.md"), "utf8");
+    const rlo = run(dir, ["set", "d.md", "c1", "status=approved", "--by", `${String.fromCharCode(0x202e)}Eve`]);
+    expect([rlo.status, rlo.stderr]).toEqual([1, "--by must be plain text (no markup, quotes, brackets or control characters)\n"]);
+    for (const empty of ["", "   "]) {
+      const e = run(dir, ["set", "d.md", "c1", "status=approved", "--by", empty]);
+      expect([e.status, e.stderr]).toEqual([1, "--by needs a name (leave --by out to use git's user.name or $USER)\n"]);
+    }
+    expect(readFileSync(join(dir, "d.md"), "utf8")).toBe(before);
     // --by with a key that is not status=approved is refused: it would be dropped without a word.
     const bad = run(dir, ["set", "d.md", "c1", "depth=detail", "--by", "Dana"]);
     expect(bad.status).toBe(1);

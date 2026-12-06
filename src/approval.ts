@@ -2,7 +2,7 @@
 // record goes back to pending. Docs without the two attributes read exactly as before.
 import { spawnSync } from "node:child_process";
 import { CMD } from "./brand.js";
-import { isDate } from "./decisions.js";
+import { NAME_BAD, isDate } from "./decisions.js";
 import type { Doc, DocRecord } from "./records.js";
 
 export const APPROVED_BY = "approved_by";
@@ -21,7 +21,10 @@ export function gitUserName(cwd: string = process.cwd()): string {
  * characters with nothing that could end an attribute or open a record.
  */
 export function approver(by: string | undefined, env: Record<string, string | undefined> = process.env, git: () => string = gitUserName): string {
-  const clean = (s: string | undefined) => (s ?? "").replace(/"/g, "").replace(/[{}\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80).trim();
+  // Marks that change how a name reads without being seen (direction overrides, zero-width) go; what could be markup or end an attribute becomes a space.
+  const unseen = new RegExp("[\"\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]", "g");
+  const bad = new RegExp(NAME_BAD.source, "g");
+  const clean = (s: string | undefined) => (s ?? "").replace(unseen, "").replace(bad, " ").replace(/\s+/g, " ").trim().slice(0, 80).trim();
   if (clean(by)) return clean(by);
   let name = "";
   try { name = clean(git()); } catch { name = ""; }

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
-import { decisionModel, staleSuperseded, today } from "./decisions.js";
+import { badName, decisionModel, staleSuperseded, today } from "./decisions.js";
 import { approver, pendingHint } from "./approval.js";
 import { claimConfidenceByLens } from "./reader.js";
 import { CMD } from "./brand.js";
@@ -816,6 +816,13 @@ function set(args: string[]): number {
   if (p.f.by !== undefined && !approves) {
     process.stderr.write("--by names who approves: use it with status=approved\n");
     return 1;
+  }
+  if (p.f.by !== undefined) {
+    const why = p.f.by.trim() === "" ? "needs a name (leave --by out to use git's user.name or $USER)" : badName(p.f.by);
+    if (why) {
+      process.stderr.write(`--by ${why}\n`);
+      return 1;
+    }
   }
   const approval = approves ? { by: approver(p.f.by), on: today(envVar("NOW") ? new Date(envVar("NOW") as string) : new Date()) } : undefined;
   let source = readSource(file);

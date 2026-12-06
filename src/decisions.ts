@@ -21,7 +21,7 @@ export function today(now = new Date()): string {
 }
 
 // Markup, quoting and invisible direction or control characters have no place in a name.
-const NAME_BAD = new RegExp("[<>\"`\\[\\]{}*\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]");
+export const NAME_BAD = new RegExp("[<>\"`\\[\\]{}*\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]");
 
 /** Who decided: plain text. Returns an error message, or null when fine. */
 export function badName(s: string): string | null {
