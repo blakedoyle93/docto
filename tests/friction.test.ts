@@ -143,3 +143,148 @@ describe("a flow may link its nodes to records in any section", () => {
     expect(readFileSync(f, "utf8")).toBe(before);
   });
 });
+
+describe("set text= replaces a record's body", () => {
+  it("rewrites the body only, shows it in a dry run, and reads back exactly", async () => {
+    const { setAttr, runOp, OPS } = await import("../src/edit.js");
+    const r = setAttr(BASE, "d.md", { id: "c2", key: "text", value: "Two, rewritten.\\n\\nSecond paragraph." });
+    if (!r.ok) throw new Error(r.errors.join("|"));
+    expect(r.source).toBe(BASE.replace("Two.", "Two, rewritten.\n\nSecond paragraph."));
+    expect(parseDoc(r.source, "d.md").doc.records.map((x) => x.body)).toEqual(["One.", "Two, rewritten.\n\nSecond paragraph.", "Three."]);
+    expect(OPS).toContain("set");
+    const op = runOp(BASE, "d.md", "set", { id: "c1", key: "text", value: "a \\n literal", raw: "1" });
+    expect(op.ok && parseDoc(op.source, "d.md").doc.records[0]!.body).toBe("a \\n literal");
+    const f = tmp();
+    const dry = run(["set", f, "c1", "text=One, but better.", "--dry-run"]);
+    expect(dry.status, dry.stderr).toBe(0);
+    expect(dry.stdout).toContain("-One.");
+    expect(dry.stdout).toContain("+One, but better.");
+    expect(readFileSync(f, "utf8")).toBe(BASE);
+    const tf = join(dirname(f), "body.txt");
+    writeFileSync(tf, "From a file, with a \\n kept as typed.\n");
+    expect(run(["set", f, "c1", "--text-file", tf]).status).toBe(0);
+    expect(recs(f)[0]!.body).toBe("From a file, with a \\n kept as typed.");
+    expect(run(["set", f, "c1,c2", "text=Both"]).status).toBe(1);
+    expect(help()).toMatch(/text=[^\n]*replaces the body/);
+  });
+
+  it("structured records are re-parsed: a good body is taken, a bad one writes nothing", async () => {
+    const { setAttr } = await import("../src/edit.js");
+    const src = HEAD + ":::options{id=o1 section=a}\ncriteria: effort\nA | One | 1 day\nB | Two | 2 days\n:::\n\n:::impact{id=i1 section=a who=Buyers count=3 unit=orders source=export}\nA note.\n:::\n";
+    const ok = setAttr(src, "d.md", { id: "o1", key: "text", value: "criteria: effort | risk\\nA | One | 1 day | Low\\nB | Two | 2 days | High" });
+    if (!ok.ok) throw new Error(ok.errors.join("|"));
+    expect(parseDoc(ok.source, "d.md").doc.records[0]!.options!.criteria).toEqual(["effort", "risk"]);
+    const bad = setAttr(src, "d.md", { id: "o1", key: "text", value: "criteria: effort\\nA | Only one | 1 day" });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.errors.join(" ")).toMatch(/2 to 4 rows/);
+    expect(setAttr(src, "d.md", { id: "i1", key: "text", value: "" }).ok).toBe(true);
+  });
+
+  it("refuses hostile text, an empty body, a fenced record and an unknown id", async () => {
+    const { setAttr } = await import("../src/edit.js");
+    const flow = BASE + "\n:::flow{id=f1 section=a caption=c}\n```flow\nflowchart LR\nA --> B\n```\n:::\n";
+    const cases: [string, string, string, RegExp][] = [
+      [BASE, "c1", "x\n:::\n:::claim{id=evil section=a}\nInjected\n:::", /line starting with ::/],
+      [BASE, "c1", ":::", /line starting with ::/],
+      [BASE, "c1", "```\ncode", /fence|```/],
+      [BASE, "c1", "", /empty/],
+      [BASE, "c1", "   ", /empty/],
+      [BASE, "nope", "x", /no record "nope"/],
+      [flow, "f1", "flowchart LR\nA --> C", /fenced source/],
+    ];
+    for (const [src, id, value, re] of cases) {
+      const r = setAttr(src, "d.md", { id, key: "text", value, raw: true });
+      expect(r.ok, value).toBe(false);
+      if (!r.ok) expect(r.errors.join(" "), value).toMatch(re);
+    }
+  });
+});
+
+describe("loupe delete", () => {
+  const LINKED = BASE + "\n:::evidence{id=e1 section=a for=c1}\nProof, see [the other](#c3).\n:::\n\n:::conflict{id=x1 section=a between=c1,c2}\nThey disagree.\n:::\n";
+
+  it("removes a record nothing links to, with a dry run first, and leaves the rest byte for byte", async () => {
+    const { deleteRecord, runOp, OPS } = await import("../src/edit.js");
+    const r = deleteRecord(BASE, "d.md", { id: "c2" });
+    if (!r.ok) throw new Error(r.errors.join("|"));
+    expect(r.source).toBe(BASE.replace(':::claim{id=c2 section=a refs="github:a/b#2"}\nTwo.\n:::\n\n', ""));
+    const last = deleteRecord(BASE, "d.md", { id: "c3" });
+    expect(last.ok && last.source).toBe(BASE.replace('\n:::claim{id=c3 section=b refs="github:a/b#3"}\nThree.\n:::\n', ""));
+    expect(OPS).toContain("delete");
+    expect(runOp(BASE, "d.md", "delete", { id: "c2" })).toEqual(r);
+    expect(runOp(BASE, "d.md", "delete", {})).toEqual({ ok: false, errors: ["delete needs id"] });
+    const f = tmp();
+    const dry = run(["delete", f, "c2", "--dry-run"]);
+    expect(dry.status, dry.stderr).toBe(0);
+    expect(dry.stdout).toContain("-:::claim{id=c2 ");
+    expect(readFileSync(f, "utf8")).toBe(BASE);
+    expect(run(["delete", f, "c2"]).status).toBe(0);
+    expect(recs(f).map((x) => x.id)).toEqual(["c1", "c3"]);
+    expect(run(["delete", f, "c2"]).status).toBe(1);
+    expect(help()).toContain("loupe delete <file.md> <record-id> [--dry-run]");
+  });
+
+  it("refuses while other records link to it, names every one, and has no force flag", async () => {
+    const { deleteRecord } = await import("../src/edit.js");
+    const r = deleteRecord(LINKED, "d.md", { id: "c1" });
+    expect(r).toEqual({ ok: false, errors: ["cannot delete c1: 2 records link to it. Delete or repoint them first:", "  e1 (evidence for it)", "  x1 (conflict naming it)"] });
+    const body = deleteRecord(LINKED, "d.md", { id: "c3" });
+    expect(body.ok).toBe(false);
+    if (!body.ok) expect(body.errors).toEqual(["cannot delete c3: 1 record links to it. Delete or repoint it first:", "  e1 (links to it in its text)"]);
+    const f = tmp(LINKED);
+    const no = run(["delete", f, "c1"]);
+    expect(no.status).toBe(1);
+    expect(no.stderr).toContain("e1 (evidence for it)");
+    for (const flag of ["--force", "-f", "--yes"]) expect(run(["delete", f, "c1", flag]).status, flag).toBe(1);
+    expect(readFileSync(f, "utf8")).toBe(LINKED);
+    // Dependents first, then the record.
+    for (const id of ["x1", "e1", "c1"]) expect(run(["delete", f, id]).status, id).toBe(0);
+    expect(recs(f).map((x) => x.id)).toEqual(["c2", "c3"]);
+  });
+
+  it("counts links from hidden records, decisions, options, flows and charts", async () => {
+    const { deleteRecord } = await import("../src/edit.js");
+    const src = HEAD +
+      ":::decision{id=d1 section=a state=proposed}\nOld.\n:::\n\n" +
+      ":::decision{id=d2 section=a state=proposed supersedes=d1}\nNew.\n:::\n\n" +
+      ":::options{id=o1 section=a}\ncriteria: effort\nA | One | 1 | decision=d1\nB | Two | 2\n:::\n\n" +
+      ":::flow{id=f1 section=b caption=c}\n```flow\nflowchart LR\nA --> B\nlink A d1\n```\n:::\n\n" +
+      ":::evidence{id=e1 section=b for=d1 visibility=hidden}\nHidden proof.\n:::\n";
+    expect(parseDoc(src, "d.md").errors).toEqual([]);
+    const r = deleteRecord(src, "d.md", { id: "d1" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.slice(1)).toEqual(["  d2 (supersedes it)", "  o1 (an option row opens it)", "  f1 (a node links to it)", "  e1 (evidence for it)"]);
+  });
+});
+
+describe("author toolbar: edit text and delete", () => {
+  it("the page carries record bodies only in author mode, never a hidden one, and the script offers both edits as dry runs", async () => {
+    const { renderDoc } = await import("../src/render.js");
+    const { authorScript } = await import("../src/author-client.js");
+    const src = BASE + "\n:::claim{id=secret section=b visibility=hidden}\nNot for readers </script><script>alert(1)</script>.\n:::\n\n:::claim{id=c4 section=b refs=\"github:a/b#4\"}\nHas </script> in it.\n:::\n";
+    const d = parseDoc(src, "d.md").doc;
+    expect(renderDoc(d)).not.toContain("loupe-bodies");
+    const html = renderDoc(d, { token: "t", base: "b" });
+    const m = /<script type="application\/json" id="loupe-bodies">([^]*?)<\/script>/.exec(html);
+    expect(m).not.toBeNull();
+    const bodies = JSON.parse(m![1] as string) as Record<string, string>;
+    expect(bodies).toEqual({ c1: "One.", c2: "Two.", c3: "Three.", c4: "Has </script> in it." });
+    expect(m![1]).not.toContain("</script");
+    expect(html).not.toContain("Not for readers");
+    const js = authorScript();
+    expect(js).toContain('propose("set",{id,key:"text",value:');
+    expect(js).toContain('propose("delete",{id})');
+    expect(js).toContain("Preview delete");
+  });
+});
+
+describe("delete and set text in the instruct prompt and the skill", () => {
+  it("are described", async () => {
+    const { SYSTEM } = await import("../src/instruct.js");
+    expect(SYSTEM).toContain("- delete: id");
+    expect(SYSTEM).toMatch(/- set: [^\n]*\btext\b/);
+    const skill = readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8");
+    expect(skill).toContain("`delete <file> <id>`");
+    expect(skill).toContain("text=");
+  });
+});

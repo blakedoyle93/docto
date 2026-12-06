@@ -2,6 +2,7 @@
 // re-parsed before it is returned, so a result that would fail `loupe check` is never produced.
 import { validateDiagram } from "./answer.js";
 import { parseDoc } from "./parse.js";
+import { targets } from "./graph.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
@@ -831,8 +832,9 @@ const SETTABLE = ["audience", "depth", "visibility", "status", "section", "capti
 const TYPE_KEYS: Record<string, "decision" | "conflict"> = { date: "decision", decided_by: "decision", state: "decision", source: "decision", url: "decision", supersedes: "decision", between: "conflict" };
 
 /** Set one attribute on a record's opening line. The parser validates the value. */
-export function setAttr(src: string, file: string, o: { id: string; key: string; value: string }): EditResult {
-  if (!SETTABLE.includes(o.key)) return fail(`cannot set "${o.key}" (use ${SETTABLE.join(", ")})`);
+export function setAttr(src: string, file: string, o: { id: string; key: string; value: string; /** text only: take the value as typed, \\n stays two characters. */ raw?: boolean }): EditResult {
+  if (o.key === "text") return setText(src, file, { id: o.id, text: o.value, ...(o.raw ? { raw: true } : {}) });
+  if (!SETTABLE.includes(o.key)) return fail(`cannot set "${o.key}" (use ${SETTABLE.join(", ")}, text)`);
   const a = attr(o.key, o.value);
   if (a === null) return fail("quotes and newlines are not allowed in a value");
   const loaded = load(src, file);
@@ -856,6 +858,76 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
   const done: EditResult = { ok: true, source: next, id: o.id, at: rec.line };
   return rec.type === "decision" && (o.key === "supersedes" || o.key === "state") ? alsoSupersede(done, file, o.id) : done;
+}
+
+/** Records whose body is one fenced source. Their text is not prose, so set text= leaves them alone. */
+const FENCED_TYPES = ["chart", "diagram", "flow", "sequence", "timeline", "mock"];
+/** Records whose body may be empty. */
+const BODY_OPTIONAL = ["impact", "figure"];
+
+/** Replace a record's body. The opening line and every other record stay as they are; the parser has the last word. */
+export function setText(src: string, file: string, o: { id: string; text: string; raw?: boolean }): EditResult {
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const rec = loaded.doc.records.find((r) => r.id === o.id);
+  if (!rec) return fail(`no record "${o.id}"`);
+  if (FENCED_TYPES.includes(rec.type)) return fail(`cannot set text on ${o.id}: a ${rec.type} holds a fenced source, not text (delete it and add it again to change it)`);
+  const text = typed(o.text, o.raw);
+  if (!text && !BODY_OPTIONAL.includes(rec.type)) return fail("text is empty");
+  const bad = unsafeText(text);
+  if (bad) return fail(bad);
+  const nl = eol(src);
+  const lines = src.split(/\r?\n/);
+  if (!/^:::\s*$/.test(lines[rec.endLine - 1] ?? "")) return fail(`cannot find the closing ::: of ${o.id}`);
+  const next = [...lines.slice(0, rec.line), ...(text ? text.split("\n") : []), ...lines.slice(rec.endLine - 1)].join(nl);
+  const check = load(next, file);
+  if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+  const back = check.doc.records.find((r) => r.id === o.id);
+  const sameOthers = check.doc.records.map((r) => r.id).join("\n") === loaded.doc.records.map((r) => r.id).join("\n");
+  const structured = !!back && (back.problem || back.impact || back.options || back.figure);
+  if (!back || back.type !== rec.type || !sameOthers || (!structured && back.body.replace(/\r\n/g, "\n") !== text)) {
+    return fail("the text would not stay inside its record (check for stray ::: or code fences), nothing written");
+  }
+  return { ok: true, source: next, id: o.id, at: rec.line };
+}
+
+const LINK_WORDS: Record<string, string> = {
+  ref: "links to it in its text", evidence: "evidence for it", link: "a node links to it", source: "a chart drawn from it",
+  cite: "cites it", conflict: "conflict naming it", supersedes: "supersedes it",
+};
+
+/**
+ * Delete one record. Refused while any other record points at it (evidence, a conflict side, a superseding decision,
+ * an option row, a flow or sequence node, a chart source, a citation, a link in text): the caller is told which.
+ * There is no force: delete or repoint the dependents first.
+ */
+export function deleteRecord(src: string, file: string, o: { id: string }): EditResult {
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const { doc } = loaded;
+  const rec = doc.records.find((r) => r.id === o.id);
+  if (!rec) return fail(`no record "${o.id}"`);
+  const deps: string[] = [];
+  for (const r of doc.records) {
+    if (r.id === o.id) continue;
+    const kinds = [...new Set(targets(r).filter(([, to]) => to === o.id).map(([k]) => k))];
+    if (!kinds.length) continue;
+    const words = kinds.map((k) => (k === "link" && r.type === "options" ? "an option row opens it" : LINK_WORDS[k] ?? k));
+    deps.push(`  ${r.id} (${words.join(", ")})`);
+  }
+  if (deps.length) return fail(`cannot delete ${o.id}: ${deps.length} record${deps.length === 1 ? " links" : "s link"} to it. Delete or repoint ${deps.length === 1 ? "it" : "them"} first:`, ...deps);
+  const nl = eol(src);
+  const lines = src.split(/\r?\n/);
+  let from = rec.line - 1;
+  let to = rec.endLine; // exclusive
+  // Take one blank line with it, so the file keeps one blank line between records.
+  if ((lines[to] ?? "") === "" && to < lines.length - 1) to++;
+  else if (from > 0 && lines[from - 1] === "") from--;
+  const next = [...lines.slice(0, from), ...lines.slice(to)].join(nl);
+  const check = load(next, file);
+  if (check.errors.length) return fail("the delete would break the doc, nothing written:", ...check.errors);
+  if (check.doc.records.length !== doc.records.length - 1 || check.doc.records.some((r) => r.id === o.id)) return fail("the delete would remove more than one record, nothing written");
+  return { ok: true, source: next, id: o.id, at: rec.line };
 }
 
 export const DOC_KEYS = ["status", "created", "shared"] as const;
@@ -913,7 +985,7 @@ export function previewChange(before: string, after: string): string {
 }
 
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-options", "add-figure", "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-options", "add-figure", "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc", "delete"] as const;
 export type Op = (typeof OPS)[number];
 const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
@@ -958,6 +1030,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     "move-record": ["id"],
     "move-section": ["id"],
     set: ["id", "key", "value"],
+    delete: ["id"],
     "set-doc": ["key"],
   };
   const missing = need(...required[op as Op]);
@@ -1003,6 +1076,8 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     case "set-doc":
       return setDoc(src, file, { key: a.key as string, value: a.value ?? "" });
     case "set":
-      return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string });
+      return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string, ...(flag(a.raw) ? { raw: true } : {}) });
+    case "delete":
+      return deleteRecord(src, file, { id: a.id as string });
   }
 }

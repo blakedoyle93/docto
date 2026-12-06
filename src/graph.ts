@@ -57,7 +57,7 @@ export function bodyRefs(body: string): string[] {
 }
 
 /** Ids a record points at, by kind. Unknown ids are dropped by the caller. */
-function targets(r: DocRecord): [EdgeKind, string][] {
+export function targets(r: DocRecord): [EdgeKind, string][] {
   const out: [EdgeKind, string][] = [];
   // ref: a markdown link to another record, [text](#record-id), outside code.
   for (const m of proseOf(r.body).matchAll(BODY_LINK)) out.push(["ref", m[1] as string]);

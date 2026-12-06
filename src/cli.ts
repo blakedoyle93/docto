@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { envVar } from "./env.js";
@@ -50,6 +50,8 @@ Usage:
   loupe move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
   loupe set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
   loupe set <file.md> --id a,b,c key=value ...   Same, ids by flag
+  loupe set <file.md> <id> text="New body" | --text-file F [--dry-run]   text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). Not for chart, diagram, flow, sequence, timeline or mock
+  loupe delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
   loupe set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
   loupe set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
@@ -462,8 +464,24 @@ function move(args: string[]): number {
   return finishEdit(file, source, res, p.dry);
 }
 
+function del(args: string[]): number {
+  const p = flags(args, []);
+  if (typeof p === "string") {
+    process.stderr.write(`${p}\n`);
+    return 1;
+  }
+  const [file, id] = p.pos;
+  if (!file || !id || p.pos.length !== 2) {
+    process.stderr.write("usage: loupe delete <file.md> <record-id> [--dry-run]\n");
+    return 1;
+  }
+  const source = readSource(file);
+  if (source === null) return 1;
+  return finishEdit(file, source, deleteRecord(source, file, { id }), p.dry);
+}
+
 function set(args: string[]): number {
-  const p = flags(args, ["id"], ["all-pending"]);
+  const p = flags(args, ["id", "text-file"], ["all-pending"]);
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
     return 1;
@@ -473,7 +491,7 @@ function set(args: string[]): number {
   const usage = "usage: loupe set <file.md> <id[,id...]> key=value [key=value ...]   |   set <file.md> --id a,b,c key=value ...   |   set <file.md> --all-pending key=value ...";
   // ids come from --id, else the first positional after the file (unless --all-pending, which takes none).
   const idArg = p.f.id ?? (allPending ? undefined : rest.shift());
-  if (!file || rest.length === 0 || (!allPending && idArg === undefined) || (allPending && idArg !== undefined)) {
+  if (!file || (rest.length === 0 && !p.f["text-file"]) || (!allPending && idArg === undefined) || (allPending && idArg !== undefined)) {
     process.stderr.write(`${usage}\n`);
     return 1;
   }
@@ -485,6 +503,18 @@ function set(args: string[]): number {
       return 1;
     }
     pairs.push([pair.slice(0, eq), pair.slice(eq + 1)]);
+  }
+  // --text-file: the new body, taken as written. text=... on the command line reads \n as a newline.
+  let rawText = false;
+  if (p.f["text-file"]) {
+    if (pairs.some(([k]) => k === "text")) {
+      process.stderr.write("give text=... or --text-file, not both\n");
+      return 1;
+    }
+    const t = readSource(p.f["text-file"]);
+    if (t === null) return 1;
+    pairs.push(["text", t.replace(/\r?\n$/, "")]);
+    rawText = true;
   }
   let source = readSource(file);
   if (source === null) return 1;
@@ -509,10 +539,14 @@ function set(args: string[]): number {
     }
     ids = [...new Set(ids)];
   }
+  if (ids.length > 1 && pairs.some(([k]) => k === "text")) {
+    process.stderr.write("text= sets one record's body: name one id\n");
+    return 1;
+  }
   let res: EditResult = { ok: true, source, id: ids[0] as string, at: 0 };
   for (const id of ids) {
     for (const [key, value] of pairs) {
-      res = setAttr(source, file, { id, key, value });
+      res = setAttr(source, file, { id, key, value, ...(key === "text" && rawText ? { raw: true } : {}) });
       if (!res.ok) {
         process.stderr.write(`${id}: `);
         break;
@@ -705,6 +739,8 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = setDocCmd(process.argv.slice(3));
 } else if (arg === "set") {
   process.exitCode = set(process.argv.slice(3));
+} else if (arg === "delete") {
+  process.exitCode = del(process.argv.slice(3));
 } else if (arg === "build") {
   process.exitCode = build(process.argv.slice(3));
 } else if (arg === "serve") {

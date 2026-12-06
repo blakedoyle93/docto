@@ -707,6 +707,15 @@ applyLens();
 probe();
 `;
 
+const TEXT_FREE: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "mock"];
+
+/** Author mode only: each editable record's body as written, for the toolbar's text editor. Hidden records stay out of the page. */
+function bodiesJson(doc: Doc): string {
+  const out: Record<string, string> = {};
+  for (const r of doc.records) if (r.visibility !== "hidden" && !TEXT_FREE.includes(r.type)) out[r.id] = r.body;
+  return `<script type="application/json" id="loupe-bodies">${JSON.stringify(out).replace(/</g, "\\u003c")}</script>\n`;
+}
+
 export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean }, assets?: RenderAssets): string {
   const first = AUDIENCES[0]!;
   const radios = AUDIENCES.map(
@@ -742,7 +751,7 @@ ${renderLens(doc, first, assets)}
 ${trail}${whyHtml(doc, model, markdownToHtml)}
 ${templates}
 ${askHtml()}
-<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
+${author ? bodiesJson(doc) : ""}<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
 </body>
 </html>
 `;

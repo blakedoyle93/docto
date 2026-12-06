@@ -52,6 +52,7 @@ const AU_INSTRUCT=${instruct ? "true" : "false"};
 const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_STATUS=${JSON.stringify(STATUSES)},AU_TPL=${JSON.stringify(MOCK_TEMPLATES)},AU_SOURCE=${JSON.stringify(SOURCE_KINDS)},AU_DSTATE=${JSON.stringify(DECISION_STATES)},AU_PSOURCE=${JSON.stringify(PROBLEM_SOURCES)};
 const AU_TOKEN=document.querySelector('meta[name="loupe-author"]')?.content;
 let AU_BASE=document.querySelector('meta[name="loupe-base"]')?.content;
+let AU_BODIES={};try{AU_BODIES=JSON.parse(document.getElementById("loupe-bodies")?.textContent||"{}");}catch(e){}
 function auEl(tag,attrs,...kids){
   const e=document.createElement(tag);
   for(const k in attrs||{}){if(k==="class")e.className=attrs[k];else if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}
@@ -86,8 +87,10 @@ function auDiffNode(d){
 }
 function auBuild(rec){
   const id=rec.dataset.recordId;
-  const top=rec.parentElement&&rec.parentElement.classList.contains("doc-section");
-  const section=top?rec.parentElement.dataset.section:null;
+  // A stat tile sits in a row of tiles inside its section.
+  const host=rec.parentElement&&rec.parentElement.classList.contains("tiles")?rec.parentElement.parentElement:rec.parentElement;
+  const top=!!host&&host.classList.contains("doc-section");
+  const section=top?host.dataset.section:null;
   const panel=auEl("div",{class:"au-panel",role:"group","aria-label":"Edit "+id});
   const controls=auEl("div",{class:"au-row"});
   const result=auEl("div",{"aria-live":"polite"});
@@ -228,6 +231,18 @@ function auBuild(rec){
     panel.append(auEl("div",{class:"au-row"},auEl("label",{},"Add after this record",kindSel)),form);
     form.append(fields,auEl("div",{class:"au-row"},preview));
   }
+  // edit the text, or delete the record: both are dry runs first
+  const ed=auEl("div",{class:"au-row"});
+  if(Object.prototype.hasOwnProperty.call(AU_BODIES,id)){
+    const tx=auField("Text","textarea");tx.i.value=AU_BODIES[id];tx.i.rows=Math.min(12,Math.max(3,AU_BODIES[id].split("\\n").length+1));
+    const tb=auEl("button",{type:"button",class:"au-do",text:"Preview text change"});
+    tb.addEventListener("click",()=>{if(tx.i.value===AU_BODIES[id]){result.replaceChildren(auEl("p",{class:"au-note",text:"The text is unchanged."}));return;}propose("set",{id,key:"text",value:tx.i.value||" ",raw:"1"});});
+    ed.append(tx.wrap,tb);
+  }
+  const rm=auEl("button",{type:"button",class:"au-do au-del",text:"Preview delete"});
+  rm.addEventListener("click",()=>propose("delete",{id}));
+  ed.append(rm);
+  panel.append(ed);
   panel.append(result,actions);
   return panel;
 }

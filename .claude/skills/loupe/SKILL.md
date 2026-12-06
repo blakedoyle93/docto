@@ -40,6 +40,8 @@ You never edit the markdown by hand. Every change goes through `npm run loupe --
 - Audience default: every record shows in all lenses, except evidence, which defaults to `po,eng` (not `vis`). Say `audience=vis` on evidence that belongs in the Visual lens.
 - `set <file> <id>[,<id>...] key=value [key=value ...]` (or `--id a,b,c`): keys `audience depth visibility status section caption lens refs ticket-status`, plus `date decided_by state source url supersedes` on a decision. One call can change many records and many keys.
 - Tickets: put one in `refs` as `ticket:linear:ENG-412@https://linear.app/...` (providers `linear`, `jira`, `github-issue`; https only), then `set <file> <id> ticket-status="In progress"`. The status is what Blake tells you; loupe never fetches it. It shows as a chip under the record.
+- `set <file> <id> text="New body"` (or `--text-file F`): replaces one record's body and nothing else. Use it to fix wording instead of adding a second record. Not for chart, diagram, flow, sequence, timeline or mock.
+- `delete <file> <id>`: removes one record. It refuses while other records link to it and lists them; delete or repoint those first. There is no force flag. Dry-run it and show Blake before deleting anything he did not ask to remove.
 - `set <file> --all-pending status=approved`: approves every pending record. Only run it after Blake says so.
 
 ## Rules
