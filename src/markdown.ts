@@ -7,6 +7,7 @@ import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
 import { isExternal, safeUrl } from "./url-policy.js";
 import { LIMITS, markdownProblem, withBudget } from "./limits.js";
+import { hasSlackToken, slackParts } from "./slack.js";
 
 // Loose node shapes so we need no mdast or hast type packages.
 interface MdNode { type: string; value?: string; url?: string; alt?: string | null; identifier?: string; label?: string; referenceType?: string; children?: MdNode[] }
@@ -31,9 +32,23 @@ function literalHtmlAndImages() {
         delete n.alt;
       }
       n.children?.forEach(walk);
+      if (n.children && n.type !== "link" && n.type !== "linkReference") n.children = n.children.flatMap(slack);
     };
     walk(tree);
   };
+}
+
+/**
+ * Text pasted from Slack (slack.ts): <https://x|label> becomes a link, <@U1> and <#C1|name> lose their brackets.
+ * The parser reads <https://x|label> as an autolink to "https://x|label" when the label has no space, and as text
+ * when it has one; both are handled. The link made here meets the URL policy like any other.
+ */
+function slack(n: MdNode): MdNode[] {
+  let text: string | undefined;
+  if (n.type === "text") text = n.value;
+  else if (n.type === "link" && n.url?.includes("|") && n.children?.length === 1 && n.children[0]?.type === "text" && n.children[0].value === n.url) text = `<${n.url}>`;
+  if (text === undefined || !hasSlackToken(text)) return [n];
+  return slackParts(text).map((p) => (p.kind === "text" ? { type: "text", value: p.text } : { type: "link", url: p.url, children: [{ type: "text", value: p.label }] }));
 }
 
 /** The tags markdown makes. Anything else is unwrapped to its text. */

@@ -6,6 +6,7 @@
 //     opened: no address outside the URL policy anywhere in the DOM (templates and frames included), every link
 //     text clicked, no dialog, no script run.
 //  3. Any folder given on the command line: each .md in it is built and scanned the same way.
+//  4. A problem record with text pasted from Slack: links, bold and italic shown as such at 1440 and 390.
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
 const { execFileSync } = require("child_process");
 const { mkdtempSync, mkdirSync, writeFileSync, readdirSync, copyFileSync, existsSync, cpSync } = require("fs");
@@ -143,6 +144,20 @@ const cli = join(root, "dist", "cli.js");
     }
     const seen = await done();
     check(`${name}: zero dialogs, zero requests, zero violations (${seen.dialogs.length}/${seen.requests.length}/${seen.violations.length})`, seen.dialogs.length === 0 && seen.requests.length === 0 && seen.violations.length === 0, [...seen.dialogs, ...seen.requests, ...seen.violations].slice(0, 4).join(" | "));
+  }
+  // ---- 4. Pasted Slack text in a problem record ----
+  console.log("slack paste");
+  const slackMd = join(dir, "slack.md");
+  writeFileSync(slackMd, `---\ntitle: Slack paste\nsections:\n  - id: a\n    title: Problem\n---\n\n:::problem{id=p1 section=a audience=po,eng,vis depth=summary source=slack from="Dana" date=2026-12-02 status=approved}\n*Dana* 10:42\nThird time this month :rotating_light: a buyer paid for _four_ seats, see <https://chat.example.com/archives/C04/p1764|the thread> and <javascript:window.__pwned=true|this one>.\n\n<@U123ABC> <!here> can someone in <#C04SUPPORT|support> look? ~not yet~ HOLD_TTL_SECONDS=600\n:::\n\n:::claim{id=c1 section=a audience=po,eng,vis depth=summary}\nSee <https://example.com/a|the runbook> and cc <@U123ABC>.\n:::\n`);
+  check("slack doc builds", build(slackMd, join(dir, "slack.html")) === true);
+  for (const w of [1440, 390]) {
+    const { page, done } = await open(join(dir, "slack.html"), w, 844);
+    const q = await page.evaluate(() => { const b = document.querySelector("#doc .pq blockquote"); const c = document.querySelector('#doc [data-record-id="c1"] .body'); return b && c ? { text: b.textContent, links: [...b.querySelectorAll("a")].map((a) => a.getAttribute("href")), strong: b.querySelectorAll("strong").length, em: b.querySelectorAll("em").length, del: b.querySelectorAll("del").length, wide: document.documentElement.scrollWidth > innerWidth, claim: c.textContent.trim(), claimLinks: c.querySelectorAll("a").length } : null; });
+    check(`quote at ${w}: one link (the allowed one), bold, italic, strike, no angle markup, no sideways scroll`, !!q && q.links.length === 1 && q.links[0] === "https://chat.example.com/archives/C04/p1764" && q.strong === 1 && q.em === 1 && q.del === 1 && !/<https|<@|<!here|\|the thread/.test(q.text) && /HOLD_TTL_SECONDS=600/.test(q.text) && /:rotating_light:/.test(q.text) && !q.wide, JSON.stringify(q));
+    check(`claim at ${w}: Slack link is a link, mention is text`, !!q && q.claimLinks === 1 && q.claim === "See the runbook and cc @U123ABC.", JSON.stringify(q && q.claim));
+    await page.locator("#doc .pq").first().screenshot({ path: join(out, `slack-quote-${w}.png`) });
+    const seen = await done();
+    check(`slack ${w}: zero dialogs, requests, violations`, seen.dialogs.length + seen.requests.length + seen.violations.length === 0);
   }
   await browser.close();
   console.log(bad ? `${bad} FAILED` : "all ok");

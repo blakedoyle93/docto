@@ -2,7 +2,7 @@
 // build must never write onto a source doc, however the output path is spelled.
 import { describe, it, expect, beforeEach } from "vitest";
 import { spawnSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -100,6 +100,58 @@ describe("build -o never overwrites a source doc", () => {
     expect(b.status).toBe(0);
     expect(b.stdout).toMatch(/Wrote site\/deep\/page\.html/);
     expect(run(["build", "d.md", "-o", "site/deep/page.html"]).status).toBe(0);
+    expect(src()).toBe(DOC);
+  });
+});
+
+// E1 m4: build into a folder it cannot write, or under a path that cannot be made, printed a Node stack trace.
+describe("build says in one line why it cannot write", () => {
+  const oneLine = (r: ReturnType<typeof run>, message: RegExp) => {
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(message);
+    expect(r.stderr.trim().split("\n")).toHaveLength(1);
+    expect(r.stderr).not.toMatch(/\n\s+at |node:fs|Error:/);
+    expect(r.stdout).not.toMatch(/Wrote/);
+  };
+
+  it("a read-only folder", () => {
+    mkdirSync(join(dir, "ro"));
+    chmodSync(join(dir, "ro"), 0o555);
+    try {
+      oneLine(run(["build", "d.md", "-o", "ro/o.html"]), /^Cannot write ro\/o\.html: the folder ro is read-only \(permission denied\)/);
+      expect(existsSync(join(dir, "ro", "o.html"))).toBe(false);
+      // A folder that would have to be made inside it.
+      oneLine(run(["build", "d.md", "-o", "ro/sub/o.html"]), /^Cannot write ro\/sub\/o\.html: the folder ro\/sub cannot be created \(permission denied\)/);
+    } finally {
+      chmodSync(join(dir, "ro"), 0o755);
+    }
+  });
+
+  it("a path under a file, and a read-only file", () => {
+    writeFileSync(join(dir, "plain.txt"), "x");
+    oneLine(run(["build", "d.md", "-o", "plain.txt/o.html"]), /^Cannot write plain\.txt\/o\.html: plain\.txt is a file, not a folder/);
+    writeFileSync(join(dir, "locked.html"), "old");
+    chmodSync(join(dir, "locked.html"), 0o444);
+    oneLine(run(["build", "d.md", "-o", "locked.html"]), /^Cannot write locked\.html: the file is read-only \(permission denied\)/);
+    expect(readFileSync(join(dir, "locked.html"), "utf8")).toBe("old");
+  });
+
+  it("a folder that does not exist yet is made, as before", () => {
+    const r = run(["build", "d.md", "-o", "new/deep/o.html"]);
+    expect(r.status).toBe(0);
+    expect(existsSync(join(dir, "new", "deep", "o.html"))).toBe(true);
+  });
+
+  it("an edit to a read-only doc is one line too", () => {
+    chmodSync(join(dir, "d.md"), 0o444);
+    try {
+      oneLine(run(["set", "d.md", "c1", "depth=detail"]), /^Cannot write d\.md: EACCES: permission denied/);
+    } finally {
+      chmodSync(join(dir, "d.md"), 0o644);
+    }
+  });
+
+  it("the source is untouched by every refusal", () => {
     expect(src()).toBe(DOC);
   });
 });

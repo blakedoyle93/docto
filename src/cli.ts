@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor } from "./lint.js";
@@ -182,10 +182,34 @@ function build(args: string[]): number {
     process.stderr.write(`${refused}\n`);
     return 1;
   }
-  mkdirSync(dirname(target), { recursive: true });
+  const folder = dirname(target);
+  const cannot = (why: string): number => {
+    process.stderr.write(`Cannot write ${target}: ${why}\n`);
+    return 1;
+  };
+  const reason = (e: unknown, denied: string): string => {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "EACCES" || code === "EPERM" || code === "EROFS") return `${denied} (${code === "EROFS" ? "read-only file system" : "permission denied"})`;
+    if (code === "ENOSPC") return "the disk is full";
+    return (e as Error).message;
+  };
+  // The first part of the folder path that is a file, if any: nothing can be made under it.
+  let up = folder;
+  while (up && up !== dirname(up) && !existsSync(up)) up = dirname(up);
+  if (existsSync(up) && !statSync(up).isDirectory()) return cannot(`${up} is a file, not a folder`);
+  try {
+    mkdirSync(folder, { recursive: true });
+  } catch (e) {
+    return cannot(reason(e, `the folder ${folder} cannot be created`));
+  }
   const figures = loadFigures(doc, file);
   for (const [id, l] of figures) if (!l.ok) process.stderr.write(`warning: ${id}: ${l.error} (the image is left out)\n`);
-  writeFileSync(target, renderDoc(doc, undefined, { figures, standalone: true }));
+  const html = renderDoc(doc, undefined, { figures, standalone: true });
+  try {
+    writeFileSync(target, html);
+  } catch (e) {
+    return cannot(reason(e, existsSync(target) ? "the file is read-only" : `the folder ${folder} is read-only`));
+  }
   process.stdout.write(`Wrote ${target}\n`);
   return 0;
 }
@@ -769,6 +793,13 @@ async function serve(args: string[]): Promise<number> {
   }
   return 0;
 }
+
+// A file system error nothing above caught (a read-only doc, a full disk) is one line, not a stack trace.
+process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
+  if (e && typeof e.code === "string" && typeof e.syscall === "string") process.stderr.write(`Cannot ${e.syscall === "open" || e.syscall === "write" || e.syscall === "mkdir" ? "write" : e.syscall} ${e.path ?? "the file"}: ${e.message}\n`);
+  else process.stderr.write(`${e?.stack ?? String(e)}\n`);
+  process.exit(1);
+});
 
 if (arg === undefined || arg === "--help" || arg === "-h") {
   process.stdout.write(HELP);
