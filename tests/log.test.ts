@@ -116,7 +116,7 @@ describe("cli only: a doc with a superseded decision and a conflict", () => {
     const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8" });
     const sd = (...a: string[]) => {
       const r = run(...a);
-      if (r.status !== 0) throw new Error(`supdoc ${a.join(" ")}: ${r.stderr}`);
+      if (r.status !== 0) throw new Error(`loupe ${a.join(" ")}: ${r.stderr}`);
       return r.stdout;
     };
     sd("new", f, "--title", "Seat holds", "--section", "problem:The problem", "--section", "decisions:Decisions");
@@ -153,6 +153,6 @@ describe("cli only: a doc with a superseded decision and a conflict", () => {
     expect(html).toContain("Seat holds");
     expect(html).toMatch(/class="conflict"/);
     const help = sd("--help");
-    for (const c of ["supdoc log", "supdoc add conflict", "supdoc set-doc", "supdoc add decision"]) expect(help).toContain(c);
+    for (const c of ["loupe log", "loupe add conflict", "loupe set-doc", "loupe add decision"]) expect(help).toContain(c);
   });
 });

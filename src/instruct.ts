@@ -65,7 +65,7 @@ export async function planInstruct(instruction: string, source: string, file: st
   if (!text) return { ok: false, status: 400, errors: ["type an instruction first"] };
   if (text.length > MAX_INSTRUCTION_CHARS) return { ok: false, status: 400, errors: [`instruction is over ${MAX_INSTRUCTION_CHARS} characters`] };
   const ol = outline(source, file);
-  if (ol === null) return { ok: false, status: 422, errors: ["the doc has parse errors, fix them first (supdoc check)"] };
+  if (ol === null) return { ok: false, status: 422, errors: ["the doc has parse errors, fix them first (loupe check)"] };
   const prompt = `${ol}\n\nInstruction:\n${text}`;
   if (prompt.length > MAX_PROMPT_CHARS) return { ok: false, status: 413, errors: ["the doc outline is too large to send, shorten the instruction or the doc"] };
 

@@ -2,6 +2,7 @@
 
 Status: draft for approval. Date: 2026-12-05. Research: `../../docs/research/2026-12-05-doc-tool/` (01 to 04; 05 costs pending).
 Tags: **[confirmed]** Blake said it or research verified it. **[inferred]** evidence-backed. **[decision]** needs Blake.
+Name: **loupe**, renamed from SupDoc on 2026-12-06. CLI `loupe` (`supdoc` stays as a deprecated alias that prints one notice). npm package name `@loupe-docs/loupe` is **provisional**: bare `loupe` is taken on npm, and the scope, domains and trademarks were not checked. The package stays `private`, not published. **[decision]**
 
 ## Problem and outcome
 Blake gets lost in walls of text and jargon, learns best from visuals, and writes docs that must serve a product owner, a reviewing engineer and a skimmer. **[confirmed]**

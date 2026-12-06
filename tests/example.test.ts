@@ -44,7 +44,7 @@ describe("examples/supdoc-research.md", () => {
     expect(doc.records.find((r) => r.id === "dec-viewer")?.label).toBe("Viewer stack");
   });
 
-  it("supdoc check passes on the example and fails on a broken file", () => {
+  it("loupe check passes on the example and fails on a broken file", () => {
     const ok = spawnSync("node", [join(root, "dist", "cli.js"), "check", example]);
     expect(ok.status).toBe(0);
     expect(ok.stdout.toString()).toMatch(/^OK: \d+ records/);

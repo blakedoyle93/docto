@@ -96,7 +96,7 @@ export function graphPanelHtml(g: RecordGraph, lens: string): string {
     `<ul class="gp-legend" aria-label="Legend">` +
     types.map((t) => `<li class="gk-${t} gs-${shapeOf(t)}"><span class="gp-sw" aria-hidden="true"></span>${TYPE_LABEL(t)}</li>`).join("") +
     `</ul>` +
-    `<p class="gp-note">Arrows run from the record that carries the link to the record it points at: ${kinds.map((k) => PHRASE[k].out.toLowerCase()).join(", ")}. Dotted arrows are looser (cites, mentions). Select a record to jump to it. The drawing leaves out evidence links (shown as counts); the Connections lists and the supdoc graph command show every link.</p>`;
+    `<p class="gp-note">Arrows run from the record that carries the link to the record it points at: ${kinds.map((k) => PHRASE[k].out.toLowerCase()).join(", ")}. Dotted arrows are looser (cites, mentions). Select a record to jump to it. The drawing leaves out evidence links (shown as counts); the Connections lists and the loupe graph command show every link.</p>`;
   return (
     `<details class="graph-panel" data-graph="${esc(lens)}"><summary><span class="gp-t">Record graph</span>` +
     `<span class="gp-n">${nRecords} records, ${edges.length} links</span></summary>` +

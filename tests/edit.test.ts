@@ -91,7 +91,7 @@ describe("addSection", () => {
   });
 });
 
-describe("supdoc add (cli)", () => {
+describe("loupe add (cli)", () => {
   const setup = () => {
     const dir = mkdtempSync(join(tmpdir(), "supdoc-add-"));
     copyFileSync(join(root, "examples", "supdoc-research.md"), join(dir, "d.md"));
@@ -314,7 +314,7 @@ describe("skill matches the cli", () => {
     const named = [...skill.matchAll(/`((?:add|move|set-doc|set|graph|new|log)(?: (?:chart|diagram|flow|sequence|timeline|mock|summary|section|claim|evidence|decision|conflict|risk|term|goal))?)[ `:]/g)].map((m) => m[1] as string);
     expect(named.length).toBeGreaterThan(5);
     for (const n of ["log", "set-doc", "add conflict"]) expect(named, n).toContain(n);
-    for (const n of new Set(named)) expect(help, n).toContain(`supdoc ${n}`);
+    for (const n of new Set(named)) expect(help, n).toContain(`loupe ${n}`);
   });
 });
 
@@ -582,7 +582,7 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
   });
 });
 
-describe("newDoc and supdoc new", () => {
+describe("newDoc and loupe new", () => {
   it("builds a valid doc with ordered sections, quoting hostile titles", () => {
     const r = newDoc({ title: "Plan: Q1 #1 \"big\"", sections: ["intro:Introduction", "why:Why: the reason", "n:yes", "y:2026"] });
     expect(r.ok).toBe(true);
@@ -709,7 +709,7 @@ describe("authoring end to end with only CLI commands", () => {
     const f = join(dir, "doc.md");
     const sd = (...a: string[]) => {
       const r = spawnSync("node", [cli, ...a], { encoding: "utf8" });
-      if (r.status !== 0) throw new Error(`supdoc ${a.join(" ")}: ${r.stderr}`);
+      if (r.status !== 0) throw new Error(`loupe ${a.join(" ")}: ${r.stderr}`);
       return r.stdout;
     };
     writeFileSync(join(dir, "body.txt"), "Reads are cached for 60 s.\n\n- hit: return\n- miss: load\n");

@@ -164,6 +164,6 @@ describe("cli: add conflict and check", () => {
     const check = run("check", f, "--strict");
     expect(check.status).toBe(0);
     expect(check.stdout).toMatch(/Conflicts: 1 open\n {2}conflict-s-1: c-a vs c-b: Fixed fee vs tiers\./);
-    expect(run("--help").stdout).toContain("supdoc add conflict");
+    expect(run("--help").stdout).toContain("loupe add conflict");
   });
 });

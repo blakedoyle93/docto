@@ -1,5 +1,5 @@
 // Deterministic doc edits: insert records, add sections. Pure text in, text out; every edit is
-// re-parsed before it is returned, so a result that would fail `supdoc check` is never produced.
+// re-parsed before it is returned, so a result that would fail `loupe check` is never produced.
 import { validateDiagram } from "./answer.js";
 import { parseDoc } from "./parse.js";
 import { parseFlow } from "./flow.js";
@@ -279,7 +279,7 @@ export function logDecision(src: string, file: string, o: LogDecision): EditResu
     doc.sections.find((s) => s.id === "decisions")?.id ??
     decisions[decisions.length - 1]?.section ??
     doc.sections[doc.sections.length - 1]?.id;
-  if (!section) return fail("the doc has no sections, add one first (supdoc add section)");
+  if (!section) return fail("the doc has no sections, add one first (loupe add section)");
   const opt = <T extends object>(x: T) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as T;
   return addText("decision", src, file, opt({
     section, text: o.text, id: o.id, by: o.by, date: o.date ?? today(o.now instanceof Date ? o.now : undefined), state: o.state ?? "made",

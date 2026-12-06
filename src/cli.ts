@@ -9,51 +9,51 @@ import { formatError } from "./records.js";
 import { renderDoc } from "./render.js";
 import { BIND_HOST, startServer } from "./server.js";
 
-const HELP = `supdoc: SupDoc tool
+const HELP = `loupe: store research as typed records, read it through audience lenses
 
 Usage:
-  supdoc check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs), list open comments and research jobs. --strict fails on warnings
-  supdoc graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges}. Kinds: ref (body link to #id), evidence, link (flow node), source (chart), cite (answer cites=). Read-only
-  supdoc new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc. Refuses to overwrite an existing file. Fill it with add section and add claim ...
-  supdoc build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
-  supdoc serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
+  loupe check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs), list open comments and research jobs. --strict fails on warnings
+  loupe graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges}. Kinds: ref (body link to #id), evidence, link (flow node), source (chart), cite (answer cites=). Read-only
+  loupe new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc. Refuses to overwrite an existing file. Fill it with add section and add claim ...
+  loupe build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
+  loupe serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
   Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). Every new record is status=pending.
-  supdoc add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
-  supdoc add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
-  supdoc add claim|decision|risk|term|goal <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
+  loupe add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
+  loupe add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
+  loupe add claim|decision|risk|term|goal <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
                            Ids are generated (claim-S-1). status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
-  supdoc add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
-  supdoc add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
+  loupe add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
+  loupe add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
                            A dated, sourced decision for the trail. state defaults to made. --supersedes strikes the older decision through in the viewer. check warns on a decision with no date or no source
-  supdoc log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
+  loupe log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
                            Quick-log a decision taken after the doc was written (a Slack thread, a ticket, a Notion page, said out loud). Date defaults to today, source to the link's kind or verbal, section to the superseded decision's or "decisions"
-  supdoc add evidence <file.md> --for CLAIM-OR-DECISION (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
-  supdoc add conflict <file.md> --between ID-A,ID-B (--text T | --text-file F) [--section S] [--after ID | --first] [--id ID] [--dry-run]
+  loupe add evidence <file.md> --for CLAIM-OR-DECISION (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
+  loupe add conflict <file.md> --between ID-A,ID-B (--text T | --text-file F) [--section S] [--after ID | --first] [--id ID] [--dry-run]
                            Two records that disagree, shown as a two-sided card and counted in the section header. Section defaults to ID-A's. check lists open conflicts
-  supdoc add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
-  supdoc add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
-  supdoc add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
-  supdoc add timeline <file.md> --section S --caption C (--source "2026-01-15 | label | text\\n2026-03 | label" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
-  supdoc add mock <file.md> --section S --caption C (--template login | --body-file F --start SCREEN) [--after ID] [--id ID] [--dry-run]
-  supdoc add section <file.md> --id ID --title T [--after SECTION] [--dry-run]
-  supdoc move <file.md> <record-id> (--after ID | --before ID | --section S) [--dry-run]
-  supdoc move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
-  supdoc set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
-  supdoc set <file.md> --id a,b,c key=value ...   Same, ids by flag
-  supdoc set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
+  loupe add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
+  loupe add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
+  loupe add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
+  loupe add timeline <file.md> --section S --caption C (--source "2026-01-15 | label | text\\n2026-03 | label" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
+  loupe add mock <file.md> --section S --caption C (--template login | --body-file F --start SCREEN) [--after ID] [--id ID] [--dry-run]
+  loupe add section <file.md> --id ID --title T [--after SECTION] [--dry-run]
+  loupe move <file.md> <record-id> (--after ID | --before ID | --section S) [--dry-run]
+  loupe move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
+  loupe set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
+  loupe set <file.md> --id a,b,c key=value ...   Same, ids by flag
+  loupe set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
-  supdoc set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
+  loupe set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
                            Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between. Same safety as add
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
-  supdoc --help            Show this help
-  supdoc --version         Show version
+  loupe --help            Show this help
+  loupe --version         Show version
 `;
 
 function check(args: string[]): number {
   const strict = args.includes("--strict");
   const file = args.find((a) => !a.startsWith("--"));
   if (!file) {
-    process.stderr.write("supdoc check needs a file\n");
+    process.stderr.write("loupe check needs a file\n");
     return 1;
   }
   let source: string;
@@ -97,7 +97,7 @@ function build(args: string[]): number {
     else if (file === undefined) file = a;
   }
   if (!file) {
-    process.stderr.write("supdoc build needs a file\n");
+    process.stderr.write("loupe build needs a file\n");
     return 1;
   }
   if (args.includes("-o") && !out) {
@@ -159,7 +159,7 @@ function add(args: string[]): number {
     section: ["id", "title", "after"],
   };
   if (!kind || !allowed[kind]) {
-    process.stderr.write(`supdoc add needs one of: ${Object.keys(allowed).join(", ")}\n`);
+    process.stderr.write(`loupe add needs one of: ${Object.keys(allowed).join(", ")}\n`);
     return 1;
   }
   const p = flags(args.slice(1), allowed[kind] as string[], ["first"]);
@@ -169,7 +169,7 @@ function add(args: string[]): number {
   }
   const file = p.pos[0];
   if (!file || p.pos.length > 1) {
-    process.stderr.write(`supdoc add ${kind} needs exactly one file\n`);
+    process.stderr.write(`loupe add ${kind} needs exactly one file\n`);
     return 1;
   }
   const need = (...ks: string[]) => ks.filter((k) => !p.f[k]);
@@ -190,7 +190,7 @@ function add(args: string[]): number {
   if (p.f.first) p.f.after = FIRST;
   const missing = need(...required);
   if (missing.length) {
-    process.stderr.write(`supdoc add ${kind} needs ${missing.map((m) => `--${m}`).join(", ")}\n`);
+    process.stderr.write(`loupe add ${kind} needs ${missing.map((m) => `--${m}`).join(", ")}\n`);
     return 1;
   }
   let text = p.f.text;
@@ -202,7 +202,7 @@ function add(args: string[]): number {
     rawText = true;
   }
   if ((isText || kind === "summary" || kind === "conflict") && !text) {
-    process.stderr.write(`supdoc add ${kind} needs --text or --text-file\n`);
+    process.stderr.write(`loupe add ${kind} needs --text or --text-file\n`);
     return 1;
   }
   let source: string;
@@ -226,7 +226,7 @@ function add(args: string[]): number {
       }
     }
     if (!csv) {
-      process.stderr.write("supdoc add chart needs --csv or --csv-file\n");
+      process.stderr.write("loupe add chart needs --csv or --csv-file\n");
       return 1;
     }
     res = addChart(source, file, opt({ section: f.section as string, after: f.after, id: f.id, kind: f.kind, x: f.x as string, y: f.y as string, unit: f.unit as string, caption: f.caption as string, csv, source: f.source, depth: f.depth, audience: f.audience }));
@@ -238,7 +238,7 @@ function add(args: string[]): number {
       mermaid = t;
     }
     if (!mermaid) {
-      process.stderr.write("supdoc add diagram needs --source or --source-file\n");
+      process.stderr.write("loupe add diagram needs --source or --source-file\n");
       return 1;
     }
     res = addDiagram(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, source: mermaid, depth: f.depth }));
@@ -250,7 +250,7 @@ function add(args: string[]): number {
       text = t;
     }
     if (!text) {
-      process.stderr.write("supdoc add flow needs --source or --source-file\n");
+      process.stderr.write("loupe add flow needs --source or --source-file\n");
       return 1;
     }
     res = addFlow(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, source: text, depth: f.depth }));
@@ -262,7 +262,7 @@ function add(args: string[]): number {
       text = t;
     }
     if (!text) {
-      process.stderr.write(`supdoc add ${kind} needs --source or --source-file\n`);
+      process.stderr.write(`loupe add ${kind} needs --source or --source-file\n`);
       return 1;
     }
     const make = kind === "sequence" ? addSequence : addTimeline;
@@ -284,7 +284,7 @@ function add(args: string[]): number {
       body = t;
     }
     if (!body || !start) {
-      process.stderr.write("supdoc add mock needs --template, or --body-file with --start\n");
+      process.stderr.write("loupe add mock needs --template, or --body-file with --start\n");
       return 1;
     }
     res = addMock(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, start, body, depth: f.depth }));
@@ -332,12 +332,12 @@ function create(args: string[]): number {
       return 1;
     } else if (file === undefined) file = a;
     else {
-      process.stderr.write("supdoc new needs exactly one file\n");
+      process.stderr.write("loupe new needs exactly one file\n");
       return 1;
     }
   }
   if (!file || !title) {
-    process.stderr.write("usage: supdoc new <file.md> --title T [--section id:Title ...] [--dry-run]\n");
+    process.stderr.write("usage: loupe new <file.md> --title T [--section id:Title ...] [--dry-run]\n");
     return 1;
   }
   const res = newDoc({ title, sections });
@@ -393,7 +393,7 @@ function move(args: string[]): number {
   }
   const [file, id] = p.pos;
   if (!file || !id || p.pos.length > 2) {
-    process.stderr.write(`usage: supdoc move ${isSection ? "section " : ""}<file.md> <${isSection ? "section" : "record"}-id> ...\n`);
+    process.stderr.write(`usage: loupe move ${isSection ? "section " : ""}<file.md> <${isSection ? "section" : "record"}-id> ...\n`);
     return 1;
   }
   const source = readSource(file);
@@ -413,7 +413,7 @@ function set(args: string[]): number {
   }
   const allPending = p.f["all-pending"] === "1";
   const [file, ...rest] = p.pos;
-  const usage = "usage: supdoc set <file.md> <id[,id...]> key=value [key=value ...]   |   set <file.md> --id a,b,c key=value ...   |   set <file.md> --all-pending key=value ...";
+  const usage = "usage: loupe set <file.md> <id[,id...]> key=value [key=value ...]   |   set <file.md> --id a,b,c key=value ...   |   set <file.md> --all-pending key=value ...";
   // ids come from --id, else the first positional after the file (unless --all-pending, which takes none).
   const idArg = p.f.id ?? (allPending ? undefined : rest.shift());
   if (!file || rest.length === 0 || (!allPending && idArg === undefined) || (allPending && idArg !== undefined)) {
@@ -476,7 +476,7 @@ function log(args: string[]): number {
   }
   const file = p.pos[0];
   if (!file || p.pos.length > 1) {
-    process.stderr.write("usage: supdoc log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--source KIND] [--url URL] [--supersedes ID] [--section S] [--dry-run]\n");
+    process.stderr.write("usage: loupe log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--source KIND] [--url URL] [--supersedes ID] [--section S] [--dry-run]\n");
     return 1;
   }
   const f = p.f as Record<string, string | undefined>;
@@ -493,11 +493,11 @@ function log(args: string[]): number {
     raw = true;
   }
   if (!text) {
-    process.stderr.write("supdoc log needs --text or --text-file\n");
+    process.stderr.write("loupe log needs --text or --text-file\n");
     return 1;
   }
   if (!f.by) {
-    process.stderr.write("supdoc log needs --by (who decided)\n");
+    process.stderr.write("loupe log needs --by (who decided)\n");
     return 1;
   }
   const source = readSource(file);
@@ -529,7 +529,7 @@ function setDocCmd(args: string[]): number {
   }
   const [file, ...rest] = p.pos;
   if (!file || rest.length === 0) {
-    process.stderr.write("usage: supdoc set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]\n");
+    process.stderr.write("usage: loupe set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]\n");
     return 1;
   }
   let source = readSource(file);
@@ -553,7 +553,7 @@ function graph(args: string[]): number {
   const json = args.includes("--json");
   const file = args.find((a) => !a.startsWith("--"));
   if (!file) {
-    process.stderr.write("supdoc graph needs a file\n");
+    process.stderr.write("loupe graph needs a file\n");
     return 1;
   }
   let source: string;
@@ -600,7 +600,7 @@ async function serve(args: string[]): Promise<number> {
     return 1;
   }
   if (!file) {
-    process.stderr.write("supdoc serve needs a file\n");
+    process.stderr.write("loupe serve needs a file\n");
     return 1;
   }
   let source: string;

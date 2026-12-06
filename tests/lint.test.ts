@@ -60,7 +60,7 @@ describe("lintDoc", () => {
   });
 });
 
-describe("readInbox and supdoc check", () => {
+describe("readInbox and loupe check", () => {
   const setup = () => {
     const dir = mkdtempSync(join(tmpdir(), "supdoc-lint-"));
     writeFileSync(join(dir, "doc.md"), `:::claim{id=c1 section=s refs="github:a/b#1"}\nx\n:::\n`);

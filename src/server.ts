@@ -434,7 +434,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!checked.ok) throw new HttpError(400, checked.error);
       const instant = (INSTANT_KINDS as readonly string[]).includes(checked.value.kind);
       if (instant && !answerer) {
-        throw new HttpError(503, "No API key. Set ANTHROPIC_API_KEY and restart supdoc serve to get answers.");
+        throw new HttpError(503, "No API key. Set ANTHROPIC_API_KEY and restart loupe serve to get answers.");
       }
       const id = newReviewId();
       const review: Review = { id, doc: docName, created: new Date().toISOString(), ...checked.value, status: "pending" };

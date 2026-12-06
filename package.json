@@ -1,16 +1,17 @@
 {
-  "name": "supdoc",
+  "name": "@loupe-docs/loupe",
   "version": "0.0.1",
   "private": true,
   "type": "module",
   "description": "Store a feature's research as typed records, render it through audience lenses.",
   "bin": {
-    "supdoc": "dist/cli.js"
+    "loupe": "dist/cli.js",
+    "supdoc": "dist/supdoc.js"
   },
   "scripts": {
     "build": "tsc",
     "test": "tsc && vitest run",
-    "supdoc": "npm run build --silent && node dist/cli.js"
+    "loupe": "npm run build --silent && node dist/cli.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

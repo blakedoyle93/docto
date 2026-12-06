@@ -97,7 +97,7 @@ describe("filterGraph", () => {
   });
 });
 
-describe("supdoc graph", () => {
+describe("loupe graph", () => {
   const cli = join(process.cwd(), "dist", "cli.js");
   const run = (...a: string[]) => spawnSync("node", [cli, "graph", ...a], { encoding: "utf8" });
   const file = "examples/supdoc-research.md";

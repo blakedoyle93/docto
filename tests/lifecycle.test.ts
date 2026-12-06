@@ -161,6 +161,6 @@ describe("cli: set-doc", () => {
     expect(bad.stderr).toMatch(/status must be one of/);
     expect(run("set-doc", f).status).toBe(1);
     expect(run("check", f, "--strict").status).toBe(0);
-    expect(run("--help").stdout).toContain("supdoc set-doc");
+    expect(run("--help").stdout).toContain("loupe set-doc");
   });
 });

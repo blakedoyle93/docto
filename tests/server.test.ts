@@ -66,7 +66,7 @@ beforeAll(async () => {
 
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
-describe("supdoc serve: binding and Host", () => {
+describe("loupe serve: binding and Host", () => {
   it("binds 127.0.0.1 only", () => {
     const addr = server.address();
     expect(typeof addr === "object" && addr?.address).toBe("127.0.0.1");
@@ -108,7 +108,7 @@ describe("supdoc serve: binding and Host", () => {
   });
 });
 
-describe("supdoc serve: /reviews", () => {
+describe("loupe serve: /reviews", () => {
   it("saves one atomic JSON file per ask and lists it", async () => {
     const r = await call("POST", "/reviews", { body: JSON.stringify(good) });
     expect(r.status).toBe(201);
