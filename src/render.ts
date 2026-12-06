@@ -20,7 +20,7 @@ import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, TEASER_VISUALS, isTeased, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, TEASER_VISUALS, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -256,7 +256,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
   const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").update(r.sequenceSource ?? "").update(r.timelineSource ?? "").digest("hex").slice(0, 8);
   return (
-    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${TEASER_VISUALS.includes(r.type) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""} data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${TEASER_VISUALS.includes(r.type) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)} data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
@@ -680,12 +680,12 @@ main.addEventListener("click",(e)=>{
   const d=e.target.closest(".doc-depth button");
   if(d){
     levels={};docLevel=d.dataset.level;saveLevels();
-    main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();return;
+    main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();readSync();return;
   }
   const b=e.target.closest(".depth button");if(!b)return;
   const sec=b.closest(".doc-section");
   levels[sec.dataset.section]=b.dataset.level;saveLevels();
-  applyDepth(sec);syncDoc();buildJump();graphDepth();
+  applyDepth(sec);syncDoc();buildJump();graphDepth();readSync();
 });
 ${FIGURE_JS}function applyLens(){
   const lens=lensFromHash();
@@ -694,8 +694,9 @@ ${FIGURE_JS}function applyLens(){
   document.querySelectorAll(".lens input").forEach(i=>{i.checked=i.value===lens;});
   document.getElementById("lens-sel").value=lens;
   main.dataset.lens=lens;
-  document.getElementById("slugline").textContent=LABELS[lens]+" pull \\u00b7 "+main.querySelectorAll(".rec").length+" records";
+  document.getElementById("slug-lens").textContent=LABELS[lens]+" pull";
   main.querySelectorAll(".doc-section").forEach(applyDepth);
+  readSync();
   syncDoc();
   buildJump();
   if(matchMedia("(min-width:1280px)").matches)main.querySelectorAll(".conns").forEach(d=>{d.open=true;});
@@ -768,7 +769,7 @@ ${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIA
     `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>
 <p class="title-m">${escapeHtml(doc.title)}</p>
-${docMetaHtml(doc, model)}<p class="slugline" id="slugline"></p>
+${docMetaHtml(doc, model)}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="polite"></span></p>
 <main id="doc" data-lens="${first}"${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>

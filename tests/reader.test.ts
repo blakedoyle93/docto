@@ -146,10 +146,10 @@ export function readerPage(sections: El[], opts: { width?: number; lens?: string
   const storage = new FakeStorage();
   const said: string[] = [];
   const api = new Function("document", "main", "localStorage", "say", "matchMedia", "reducedMotion", "setTimeout", "levelOf",
-    `${DEPTH_JS}${READ_JS}${READER_SCRIPT}\nreturn {readerDepth};`)(
+    `${DEPTH_JS}${READ_JS}${READER_SCRIPT}\nreturn {readerDepth,readSync};`)(
     document, main, storage, (t: string) => { said.push(t); }, () => ({ matches: false }), () => true, (fn: () => void) => { fn(); },
     (sec: El) => sec.getAttribute("data-level") ?? "all",
-  ) as { readerDepth: (sec: El, level: string, sw: boolean) => void };
+  ) as { readerDepth: (sec: El, level: string, sw: boolean) => void; readSync: () => void };
   return { document, main, line, storage, said, ...api };
 }
 
@@ -190,5 +190,81 @@ describe("teaser in the page", () => {
     expect(btn.querySelector(".tz-n")!.textContent).toBe("Show 49 words");
     expect(p.storage.writes).toEqual([]);
     expect(p.storage.keys()).toEqual([]);
+  });
+});
+
+const read = new Function(`${DEPTH_JS}${READ_JS}; return {readCount, readLine};`)() as {
+  readCount: (items: Record<string, unknown>[]) => { shown: number; total: number; words: number; visuals: number; minutes: number };
+  readLine: (c: unknown, short: boolean) => string;
+};
+
+describe("readCount", () => {
+  const text = (w: number, more: Record<string, unknown> = {}) => ({ shown: true, open: true, type: "claim", w, tw: 5, ...more });
+  it("counts blocks on screen and rounds the minutes up", () => {
+    const c = read.readCount([text(200), text(1), text(500, { shown: false })]);
+    expect(c).toEqual({ shown: 2, total: 3, words: 201, visuals: 0, minutes: 2 });
+  });
+  it("a closed record counts its title row, a teased one its teaser line", () => {
+    expect(read.readCount([text(400, { open: false })]).words).toBe(5);
+    expect(read.readCount([text(400, { teased: true, zw: 12 })]).words).toBe(12);
+  });
+  it("an open drawing is 15 seconds, a closed one is not", () => {
+    const fig = { shown: true, open: true, type: "chart", w: 0, tw: 3 };
+    expect(read.readCount([fig, fig, fig, fig]).minutes).toBe(1);
+    expect(read.readCount([fig, fig, fig, fig, { ...fig, type: "figure" }]).minutes).toBe(2);
+    expect(read.readCount([{ ...fig, open: false }])).toMatchObject({ visuals: 0, words: 3 });
+    // An impact tile and an options table are read as words, not looked at for 15 seconds.
+    expect(read.readCount([{ ...fig, type: "impact", w: 9 }])).toMatchObject({ visuals: 0, words: 9 });
+  });
+  it("nothing on screen is 0 min, anything is at least 1", () => {
+    expect(read.readCount([]).minutes).toBe(0);
+    expect(read.readCount([text(1)]).minutes).toBe(1);
+    expect(read.readCount([{ shown: true, open: true, type: "claim" }])).toMatchObject({ words: 0, minutes: 1 });
+  });
+  it("writes the long and the short line", () => {
+    const c = { shown: 19, total: 29, minutes: 4 };
+    expect(read.readLine(c, false)).toBe("Showing 19 of 29 blocks, about 4 min");
+    expect(read.readLine(c, true)).toBe("19 of 29 blocks, ~4 min");
+  });
+});
+
+describe("read line in the page", () => {
+  it("the renderer writes the counts on every record and one line under the header", () => {
+    const d = doc(`:::claim[Lead]{id=c1 section=s depth=summary}\n${LONG}\n:::\n\n${chart()}\n\n:::impact{id=i1 section=s who="Buyers hit" count=4 unit=orders}\n:::`);
+    const html = renderLens(d, "po");
+    expect(rec(html, "c1")).toContain(`data-w="${wordCount(LONG) + 1}" data-tw="1" data-zw="`);
+    expect(rec(html, "ch")).toContain('data-w="3" data-tw="3"');
+    expect(rec(html, "i1")).toContain('data-w="5"');
+    const page = renderDoc(d);
+    expect(page.match(/id="readline"/g)).toHaveLength(1);
+    expect(page).toContain('<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="polite"></span></p>');
+  });
+  it("updates when the depth changes and when a teaser opens", async () => {
+    const sec = h("section", { class: "doc-section", "data-section": "s" },
+      recEl("c1", { "data-tz": "1", "data-depth": "summary", "data-w": "390", "data-tw": "20", "data-zw": "30", open: "" }, tz(390), h("div", { class: "body" }, "long")),
+      recEl("ch", { "data-vis": "1", "data-type": "chart", "data-depth": "summary", "data-w": "4", "data-tw": "4", open: "" }),
+      recEl("c2", { "data-depth": "detail", "data-w": "600", "data-tw": "10" }));
+    const p = readerPage([sec]);
+    const [c1, , c2] = sec.querySelectorAll(".rec") as [El, El, El];
+    p.readerDepth(sec, "all", true); p.readSync();
+    // 390 + 4 + 10 title words = 404 words, one drawing: 121 s + 15 s, so 3 min.
+    expect(p.line.querySelector(".rl-long")!.textContent).toBe("Showing 3 of 3 blocks, about 3 min");
+    expect(p.line.querySelector(".rl-short")!.textContent).toBe("3 of 3 blocks, ~3 min");
+    c2.hidden = true;
+    p.readerDepth(sec, "summary", true); p.readSync();
+    expect(p.line.querySelector(".rl-long")!.textContent).toBe("Showing 2 of 3 blocks, about 1 min");
+    await (c1.querySelector(".tz-btn") as El).fire("click");
+    expect(p.line.querySelector(".rl-long")!.textContent).toBe("Showing 2 of 3 blocks, about 3 min");
+    expect(p.line.children).toHaveLength(2);
+  });
+  it("a record inside a hidden section or a hidden parent is not on screen", () => {
+    const sec = h("section", { class: "doc-section", "data-section": "s" },
+      recEl("c1", { "data-w": "10", open: "" }, h("div", { class: "evidence" }, recEl("e1", { "data-par": "c1", "data-w": "10", open: "" }))));
+    const p = readerPage([sec]);
+    p.readSync();
+    expect(p.line.textContent).toContain("Showing 2 of 2 blocks");
+    (sec.querySelector(".rec") as El).hidden = true;
+    p.readSync();
+    expect(p.line.textContent).toContain("Showing 0 of 2 blocks, about 0 min");
   });
 });

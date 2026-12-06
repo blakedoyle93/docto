@@ -28,6 +28,28 @@ export function wordCount(md: string): number {
   return t ? t.split(" ").length : 0;
 }
 
+/** Drawn records: a reader looks at one for about 15 seconds, whatever its caption says. */
+export const DRAWN_TYPES: readonly RecordType[] = ["figure", "chart", "diagram", "flow", "sequence", "timeline", "mock"];
+export const LOOK_SECONDS = 15;
+export const WORDS_PER_MINUTE = 200;
+
+const words = (s: string | undefined) => (s ? s.split(/\s+/).filter(Boolean).length : 0);
+
+/** Words a reader meets when the record is open. Cards count the text on the card; drawn records count their caption. */
+export function recordWords(r: DocRecord): number {
+  if (r.problem) return words(r.problem.quote) + r.problem.questions.reduce((n, q) => n + words(q.text), 0);
+  if (r.impact) return 2 + words(r.impact.who) + words(r.impact.unit) + words(r.impact.source) + words(r.body);
+  if (r.options) return words(r.caption) + words(r.options.criteria.join(" ")) + r.options.rows.reduce((n, row) => n + words(row.title) + words(row.values.join(" ")), 0);
+  if (r.figure) return words(r.caption) + r.figure.hotspots.reduce((n, x) => n + words(x.label), 0);
+  if (DRAWN_TYPES.includes(r.type)) return words(r.caption);
+  return words(r.label) + wordCount(r.body);
+}
+
+/** Attributes the read line counts from: words when open, words of the title row when closed, words of the teaser line. */
+export function readAttrs(r: DocRecord, title: string, teased: boolean): string {
+  return ` data-w="${recordWords(r)}" data-tw="${words(title)}"${teased ? ` data-zw="${words(plainText(r.body).slice(0, 200))}"` : ""}`;
+}
+
 /** True when the record's text folds behind a visual. `visualInSection`: the section it is drawn in has a visual in this lens. */
 export function isTeased(r: DocRecord, visualInSection: boolean): boolean {
   return visualInSection && TEASER_TYPES.includes(r.type) && r.body.length > TEASER_MIN;
@@ -57,6 +79,10 @@ export const READER_CSS = `
 .tz-btn[aria-expanded="true"]{min-height:32px;padding:2px 0;border-bottom:0;justify-content:flex-end}
 .tz-btn[aria-expanded="true"] .tz-t{display:none}
 .rec[data-tzc="0"]>.rbody>.body{margin-top:0}
+.slugline{display:flex;gap:0 .55em;white-space:nowrap;overflow:hidden}
+.rl:not(:empty)::before{content:"\\00b7";margin-right:.55em}
+.rl-short{display:none}
+@media (max-width:699px){.rl-long{display:none}.rl-short{display:inline}}
 @media print{.tz{display:none!important}.rec[data-tzc="1"]>.rbody>.body{display:block}}
 `;
 
@@ -73,6 +99,24 @@ function secPlan(recs,sw,level){
   const vis=recs.some((r,i)=>r.vis&&!gone(i));
   if(level!=="all"&&vis)recs.forEach((r,i)=>{out[i].teased=!!r.tz;});
   return out;
+}
+// The read line. items: {shown, open, teased, type, w, tw, zw}. A block is a record on screen, open or as its title row.
+// Minutes: words at ${WORDS_PER_MINUTE} a minute plus ${LOOK_SECONDS} seconds for each open drawing, rounded up.
+const DRAWN_T=${JSON.stringify(Object.fromEntries(DRAWN_TYPES.map((t) => [t, 1])))};
+function readCount(items){
+  let shown=0,words=0,visuals=0;
+  for(const r of items){
+    if(!r.shown)continue;
+    shown++;
+    if(!r.open){words+=r.tw||0;continue;}
+    if(own(DRAWN_T,r.type))visuals++;
+    words+=r.teased?(r.zw||0):(r.w||0);
+  }
+  const secs=words/${WORDS_PER_MINUTE}*60+visuals*${LOOK_SECONDS};
+  return {shown:shown,total:items.length,words:words,visuals:visuals,minutes:shown?Math.max(1,Math.ceil(secs/60)):0};
+}
+function readLine(c,short){
+  return short?c.shown+" of "+c.total+" blocks, ~"+c.minutes+" min":"Showing "+c.shown+" of "+c.total+" blocks, about "+c.minutes+" min";
 }
 `;
 
@@ -97,10 +141,24 @@ function readerDepth(sec,lv,sw){
   const plan=secPlan(els.map(recInfo),sw,lv);
   els.forEach((el,i)=>{teaserSet(el,plan[i].teased);});
 }
+function readItems(){
+  return [...main.querySelectorAll(".rec")].map(el=>({shown:!el.closest("[hidden]"),open:!!el.open,teased:el.getAttribute("data-tzc")==="1",type:el.getAttribute("data-type"),
+    w:Number(el.getAttribute("data-w"))||0,tw:Number(el.getAttribute("data-tw"))||0,zw:Number(el.getAttribute("data-zw"))||0}));
+}
+const readEl=document.getElementById("readline");
+function readSync(){
+  if(!readEl)return;
+  const c=readCount(readItems());
+  const span=(cls,short)=>{const s=document.createElement("span");s.className=cls;s.textContent=readLine(c,short);return s;};
+  // Both lengths are in the page and the stylesheet picks one, so the line never wraps at 390.
+  readEl.replaceChildren(span("rl-long",false),span("rl-short",true));
+}
 main.addEventListener("click",(e)=>{
   const b=e.target.closest(".tz-btn");if(!b)return;
   const el=b.closest(".rec");
   if(el.getAttribute("data-tzo")==="1")el.removeAttribute("data-tzo");else el.setAttribute("data-tzo","1");
-  teaserSet(el,true);
+  teaserSet(el,true);readSync();
 });
+// Opening or closing a record changes what is on screen. toggle does not bubble, so it is caught on the way down.
+main.addEventListener("toggle",readSync,true);
 `;
