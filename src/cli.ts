@@ -21,6 +21,9 @@ Usage:
   loupe serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
   Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). Every new record is status=pending.
   loupe add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
+      [--compare COL --compare-label L]   A second series from the same csv, in the same unit, drawn as dashed outlines behind the first.
+      [--overlay COL --overlay-label L --overlay-unit U]   A second y series on its own scale, drawn as a thin line with its own axis note.
+      [--annotations "x-label | text\\nx-label | text"]   Up to 6 numbered notes, each on one row of the chart (the x label must match a row; text up to 120 characters).
   loupe add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
   loupe add claim|decision|risk|term|goal <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
                            Ids are generated (claim-S-1). status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
@@ -167,7 +170,7 @@ function add(args: string[]): number {
   const kind = args[0];
   const common = ["section", "after", "id"];
   const allowed: Record<string, string[]> = {
-    chart: [...common, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience"],
+    chart: [...common, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "annotations"],
     summary: [...common, "lens", "text", "text-file", "depth"],
     ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...common, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
     conflict: [...common, "between", "text", "text-file", "depth", "audience"],
@@ -255,7 +258,7 @@ function add(args: string[]): number {
       process.stderr.write("loupe add chart needs --csv or --csv-file\n");
       return 1;
     }
-    res = addChart(source, file, opt({ section: f.section as string, after: f.after, id: f.id, kind: f.kind, x: f.x as string, y: f.y as string, unit: f.unit as string, caption: f.caption as string, csv, source: f.source, depth: f.depth, audience: f.audience }));
+    res = addChart(source, file, opt({ section: f.section as string, after: f.after, id: f.id, kind: f.kind, x: f.x as string, y: f.y as string, unit: f.unit as string, caption: f.caption as string, csv, source: f.source, depth: f.depth, audience: f.audience, compare: f.compare, compareLabel: f["compare-label"], overlay: f.overlay, overlayLabel: f["overlay-label"], overlayUnit: f["overlay-unit"], annotations: f.annotations }));
   } else if (kind === "diagram") {
     let mermaid = f.source;
     if (f["source-file"]) {

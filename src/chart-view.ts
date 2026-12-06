@@ -1,0 +1,206 @@
+// The chart drawing. Up to PLOT_MAX_COLUMNS bars or dots, and a line of any length, are drawn as a column plot;
+// longer bar and dot charts stay as rows, which read better on a phone. Either way a chart can carry a comparison
+// series (dashed, behind), an overlay series on its own scale (thin line) and numbered notes on rows.
+// Everything is HTML and CSS plus one small inline SVG for the lines: no script, no library.
+import type { DocRecord } from "./records.js";
+
+export { MAX_ANNOTATIONS } from "./parse.js";
+
+/** More bars or dots than this are drawn as rows. */
+export const PLOT_MAX_COLUMNS = 12;
+/** Up to this many columns show their value above the bar and every x label. */
+const PLOT_VALUES_MAX = 8;
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const num = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => ""): string {
+  const c = r.chart!;
+  const n = c.rows.length;
+  const fmt = (v: number) => `${num(v)} ${c.unit}`;
+  const ofmt = (v: number) => `${num(v)} ${c.overlay?.unit ?? ""}`.trim();
+  // One scale for the series and its comparison: they are the same unit. The overlay has its own.
+  const all = c.rows.flatMap((x) => (x.compare === undefined ? [x.value] : [x.value, x.compare]));
+  const max = Math.max(...all, 0) || 1;
+  const min = Math.min(...all, 0);
+  const pct = (v: number) => (((v - min) / (max - min || 1)) * 100).toFixed(2);
+  const ov = c.rows.flatMap((x) => (x.overlay === undefined ? [] : [x.overlay]));
+  const omax = Math.max(...ov, 0) || 1;
+  const omin = Math.min(...ov, 0);
+  const opct = (v: number) => ((v - omin) / (omax - omin || 1)) * 100;
+
+  // Notes are numbered in the order of the chart's rows, so the numbers read left to right (or top to bottom).
+  const noteOf = new Map<string, { n: number; text: string }>();
+  for (const x of c.rows) {
+    const a = c.annotations?.find((y) => y.label === x.label);
+    if (a && !noteOf.has(x.label)) noteOf.set(x.label, { n: noteOf.size + 1, text: a.text });
+  }
+  // A label drawn twice has its note on the first row only, as it has its comment key.
+  const noted = new Set<string>();
+  const note = (label: string) => { if (noted.has(label)) return undefined; const a = noteOf.get(label); if (a) noted.add(label); return a; };
+  const rows = c.rows.map((x) => ({ ...x, note: note(x.label) }));
+  type Row = (typeof rows)[number];
+
+  /** Every fact about one row, most important first. */
+  const facts = (x: Row): string[] => [
+    fmt(x.value),
+    ...(c.compare && x.compare !== undefined ? [`${c.compare.label}: ${fmt(x.compare)}`] : []),
+    ...(c.overlay && x.overlay !== undefined ? [`${c.overlay.label}: ${ofmt(x.overlay)}`] : []),
+  ];
+  const said = (x: Row, sep: string) => [`${x.label}: ${facts(x)[0]}`, ...facts(x).slice(1), ...(x.note ? [x.note.text] : [])].join(sep);
+  const alt = `${r.caption ?? ""}. ${rows.map((x) => [`${x.label}: ${facts(x)[0]}`, ...facts(x).slice(1), ...(x.note ? [`note: ${x.note.text}`] : [])].join(", ")).join("; ")}`;
+
+  const key = c.compare || c.overlay
+    ? `<ul class="ch-key"><li><i class="ch-k ch-k-main ch-k-${c.kind}"></i>${esc(c.unit)}</li>` +
+      (c.compare ? `<li><i class="ch-k ch-k-cmp"></i>${esc(c.compare.label)}</li>` : "") +
+      (c.overlay ? `<li><i class="ch-k ch-k-ov"></i>${esc(c.overlay.label)}${c.overlay.unit ? ` (${esc(c.overlay.unit)})` : ""}</li>` : "") +
+      `</ul>`
+    : "";
+  const ovNote = c.overlay && ov.length ? `<p class="chp-ovnote">Line: ${esc(c.overlay.label)}, on its own scale (${esc(num(omin))} to ${esc(ofmt(omax))})</p>` : "";
+
+  let plot: string;
+  if (c.kind === "line" || n <= PLOT_MAX_COLUMNS) {
+    const pts = (pick: (x: Row) => number | undefined, at: (v: number) => number) =>
+      rows.flatMap((x, i) => { const v = pick(x); return v === undefined ? [] : [`${i + 0.5},${(100 - at(v)).toFixed(2)}`]; }).join(" ");
+    const lines =
+      (c.kind === "line" && c.compare ? `<polyline class="chp-l-cmp" points="${pts((x) => x.compare, (v) => Number(pct(v)))}"/>` : "") +
+      (c.kind === "line" ? `<polyline class="chp-l-main" points="${pts((x) => x.value, (v) => Number(pct(v)))}"/>` : "") +
+      (c.overlay && ov.length ? `<polyline class="chp-l-ov" points="${pts((x) => x.overlay, opct)}"/>` : "");
+    const svg = lines ? `<svg class="chp-lines" viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>` : "";
+    const showValues = n <= PLOT_VALUES_MAX;
+    // With many columns only some x labels are written: each then has the room of `every` columns.
+    const every = n <= PLOT_VALUES_MAX ? 1 : Math.ceil(n / 6);
+    const cols = rows
+      .map((x, i) => {
+        const p = pct(x.value);
+        const top = x.compare === undefined ? p : pct(Math.max(x.value, x.compare));
+        const side = i < n / 3 ? " chp-lt" : i >= (2 * n) / 3 ? " chp-rt" : "";
+        const tip = `<span class="chp-tip" aria-hidden="true"><b>${esc(x.label)}</b>${facts(x).map((f) => `<span>${esc(f)}</span>`).join("")}${x.note ? `<span class="chp-tip-note">${esc(x.note.text)}</span>` : ""}</span>`;
+        return (
+          `<div class="chp-col${side}" role="group" aria-label="${esc(said(x, " · "))}"${elAttr(x.label)}>` +
+          (x.compare === undefined ? "" : c.kind === "bar" ? `<span class="chp-cmp" style="height:${pct(x.compare)}%"></span>` : `<span class="chp-cpt" style="bottom:${pct(x.compare)}%"></span>`) +
+          (c.kind === "bar" ? `<span class="chp-bar" style="height:${p}%"></span>` : `${c.kind === "dot" ? `<span class="chp-stem" style="height:${p}%"></span>` : ""}<span class="chp-pt" style="bottom:${p}%"></span>`) +
+          (x.overlay === undefined ? "" : `<span class="chp-ov" style="bottom:${opct(x.overlay).toFixed(2)}%"></span>`) +
+          (showValues ? `<span class="chp-v" style="bottom:${top}%" aria-hidden="true">${esc(num(x.value))}</span>` : "") +
+          (x.note ? `<span class="chp-flag" style="--at:${top}%">${x.note.n}</span>` : "") +
+          tip +
+          `</div>`
+        );
+      })
+      .join("");
+    const xs = rows.map((x, i) => (i % every === 0 ? `<span style="grid-column:${i + 1}/span ${Math.min(every, n - i)}">${esc(x.label)}</span>` : "")).join("");
+    plot =
+      `<div class="chp chp-k-${c.kind}${showValues ? " chp-vals" : ""}${n > 24 ? " chp-dense" : ""}" style="--n:${n}">` +
+      `<div class="chp-ax" aria-hidden="true"><span>${esc(num(max))}</span><span>${esc(num(min))}</span></div>` +
+      `<div class="chp-plot">${svg}${cols}</div>` +
+      (c.overlay && ov.length ? `<div class="chp-ax chp-ax2" aria-hidden="true"><span>${esc(ofmt(omax))}</span><span>${esc(ofmt(omin))}</span></div>` : "") +
+      `<div class="chp-x${every > 1 ? " chp-x-some" : ""}" aria-hidden="true">${xs}</div>` +
+      `</div>${ovNote}`;
+  } else {
+    plot =
+      `<div class="ch-rows">` +
+      rows
+        .map(
+          (x) =>
+            `<div class="ch-row" title="${esc(said(x, " · "))}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}</span>` +
+            `<span class="ch-track">` +
+            (x.compare === undefined ? "" : `<span class="ch-cmp" style="width:${pct(x.compare)}%"></span>`) +
+            `<span class="${c.kind === "bar" ? "ch-bar" : "ch-dot"}" style="${c.kind === "bar" ? "width" : "left"}:${pct(x.value)}%"></span>` +
+            (x.overlay === undefined ? "" : `<span class="ch-ov" style="left:${opct(x.overlay).toFixed(2)}%"></span>`) +
+            `</span><span class="ch-val">${esc(fmt(x.value))}</span></div>`,
+        )
+        .join("") +
+      `</div>${c.overlay && ov.length ? `<p class="chp-ovnote">Mark: ${esc(c.overlay.label)}, on its own scale (${esc(num(omin))} to ${esc(ofmt(omax))})</p>` : ""}`;
+  }
+
+  const notes = noteOf.size
+    ? `<ol class="ch-notes">${[...noteOf].map(([label, a]) => `<li><b>${a.n}</b><span class="ch-note-x">${esc(label)}</span> ${esc(a.text)}</li>`).join("")}</ol>`
+    : "";
+  const unit = (u: string) => (u ? ` (${esc(u)})` : "");
+  const table =
+    `<details class="ch-data"><summary>Data table</summary><div class="ch-data-wrap"><table><thead><tr><th scope="col">${esc(c.x)}</th><th scope="col">${esc(c.y)}${unit(c.unit)}</th>` +
+    (c.compare ? `<th scope="col">${esc(c.compare.label)}${unit(c.unit)}</th>` : "") +
+    (c.overlay ? `<th scope="col">${esc(c.overlay.label)}${unit(c.overlay.unit)}</th>` : "") +
+    (noteOf.size ? `<th scope="col">Note</th>` : "") +
+    `</tr></thead><tbody>` +
+    rows
+      .map(
+        (x) =>
+          `<tr><th scope="row">${esc(x.label)}</th><td>${esc(num(x.value))}</td>` +
+          (c.compare ? `<td>${x.compare === undefined ? "" : esc(num(x.compare))}</td>` : "") +
+          (c.overlay ? `<td>${x.overlay === undefined ? "" : esc(num(x.overlay))}</td>` : "") +
+          (noteOf.size ? `<td class="ch-data-note">${x.note ? esc(x.note.text) : ""}</td>` : "") +
+          `</tr>`,
+      )
+      .join("") +
+    `</tbody></table></div></details>`;
+  return `<figure class="chart" role="group" aria-label="${esc(alt)}">${key}${plot}${notes}${table}<figcaption>${esc(r.caption ?? "")}${c.source ? ` <span class="ch-src">Source: ${esc(c.source)}</span>` : ""}</figcaption></figure>`;
+}
+
+export const CHART_CSS = `
+.chart{--ch-main:var(--k-diagram);--ch-cmp:var(--graphite);--ch-ov:var(--k-answer);--ch-note:var(--amber)}
+.ch-key{list-style:none;display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 12px;padding:0;font:600 var(--t1)/1.4 var(--sans);color:var(--graphite)}
+.ch-key li{display:inline-flex;align-items:center;gap:7px}
+.ch-k{display:inline-block;width:14px;height:12px;box-sizing:border-box;border-radius:3px 3px 0 0}
+.ch-k-main{background:var(--ch-main)}
+.ch-k-line{height:0;width:18px;background:none;border-top:2.5px solid var(--ch-main);border-radius:0}
+.ch-k-dot{width:11px;height:11px;border-radius:50%}
+.ch-k-cmp{border:1.5px dashed var(--ch-cmp)}
+.ch-k-ov{height:0;width:18px;border-top:2px solid var(--ch-ov);border-radius:0}
+.chp{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:8px;max-width:720px}
+.chp-ax{display:flex;flex-direction:column;justify-content:space-between;padding-top:46px;font:500 11px/1 var(--sans);color:var(--graphite);text-align:right;font-variant-numeric:tabular-nums}
+.chp-ax span:last-child{transform:translateY(50%)}
+.chp-ax span:first-child{transform:translateY(-50%)}
+.chp-ax2{grid-column:3;text-align:left;color:var(--ch-ov)}
+.chp-plot{grid-column:2;grid-row:1;position:relative;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));height:240px;box-sizing:border-box;padding-top:46px;border-bottom:1.5px solid var(--ink);background:linear-gradient(var(--hair),var(--hair)) 0 46px/100% 1px no-repeat}
+.chp-lines{position:absolute;left:0;right:0;top:46px;bottom:0;width:100%;height:calc(100% - 46px);overflow:visible;pointer-events:none;z-index:1}
+.chp-lines polyline{fill:none;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+.chp-l-main{stroke:var(--ch-main);stroke-width:2.5}
+.chp-l-cmp{stroke:var(--ch-cmp);stroke-width:1.5;stroke-dasharray:5 4}
+.chp-l-ov{stroke:var(--ch-ov);stroke-width:1.5}
+.chp-col{position:relative;min-width:0;outline-offset:2px}
+.chp-col[data-el]{cursor:default}
+.chp-col:hover,.chp-col:focus-visible{background:color-mix(in oklch,var(--ch-note) 9%,transparent)}
+.chp-bar,.chp-cmp{position:absolute;bottom:0;left:50%;transform:translateX(-50%);box-sizing:border-box;border-radius:5px 5px 0 0;min-height:2px}
+.chp-bar{width:min(58%,44px);background:var(--ch-main)}
+.chp-stem{position:absolute;bottom:0;left:50%;width:2px;margin-left:-1px;background:var(--hair)}
+.chp-cmp{width:min(86%,62px);border:1.5px dashed var(--ch-cmp);border-bottom:0}
+.chp-pt,.chp-cpt,.chp-ov{position:absolute;left:50%;box-sizing:border-box;border-radius:50%;transform:translate(-50%,50%);z-index:2}
+.chp-pt{width:11px;height:11px;background:var(--paper);border:2.5px solid var(--ch-main)}
+.chp-k-dot .chp-pt{width:13px;height:13px;background:var(--ch-main)}
+.chp-cpt{width:9px;height:9px;background:var(--paper);border:1.5px dashed var(--ch-cmp)}
+.chp-ov{width:7px;height:7px;background:var(--ch-ov);border:1.5px solid var(--paper)}
+.chp-dense .chp-pt{width:7px;height:7px;border-width:2px}.chp-dense .chp-ov,.chp-dense .chp-cpt{display:none}
+.chp-v{position:absolute;left:0;right:0;margin-bottom:5px;text-align:center;font:700 12px/1 var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap;z-index:2}
+.chp-k-line .chp-v,.chp-k-dot .chp-v{margin-bottom:11px}
+.chp-flag{position:absolute;left:50%;bottom:calc(var(--at) + 14px);transform:translateX(-50%);display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--ch-note);color:var(--paper);font:700 11px/1 var(--sans);z-index:3}
+.chp-flag::after{content:"";position:absolute;left:50%;top:100%;width:1.5px;height:10px;margin-left:-.75px;background:var(--ch-note)}
+.chp-vals .chp-flag{bottom:calc(var(--at) + 30px)}
+.chp-vals .chp-flag::after{height:8px}
+.chp-tip{display:none;position:absolute;left:50%;bottom:calc(100% - 40px);transform:translateX(-50%);z-index:6;width:max-content;max-width:min(230px,70vw);padding:8px 10px;border-radius:8px;background:var(--ink);color:var(--paper);font:500 12px/1.45 var(--sans);text-align:left;pointer-events:none;box-shadow:0 6px 18px rgb(0 0 0 / .18)}
+.chp-tip>*{display:block}.chp-tip b{font-weight:700}
+.chp-tip-note{margin-top:4px;padding-top:4px;border-top:1px solid color-mix(in oklch,var(--paper) 30%,transparent)}
+.chp-lt>.chp-tip{left:0;transform:none}.chp-rt>.chp-tip{left:auto;right:0;transform:none}
+.chp-col:hover>.chp-tip,.chp-col:focus-visible>.chp-tip{display:block}
+.chp-x{grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));padding-top:7px;font:500 11px/1.25 var(--sans);color:var(--graphite)}
+.chp-x span{min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 1px}
+.chp-x-some span{text-align:left;border-left:1px solid var(--hair);padding-left:4px}
+.chp-ovnote{margin:8px 0 0;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
+.ch-cmp{position:absolute;left:0;top:-3px;bottom:-3px;box-sizing:border-box;border:1.5px dashed var(--ch-cmp);border-left:0}
+.ch-ov{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1.5px;background:var(--ch-ov);border-radius:2px}
+.ch-flag{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:8px;border-radius:50%;background:var(--ch-note);color:var(--paper);font:700 11px/1 var(--sans);vertical-align:middle}
+.ch-notes{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:6px;font:500 var(--t2)/1.45 var(--sans);max-width:720px}
+.ch-notes li{display:block;padding-left:28px;position:relative}
+.ch-notes b{position:absolute;left:0;top:1px;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--ch-note);color:var(--paper);font:700 11px/1 var(--sans)}
+.ch-note-x{font-weight:700;margin-right:6px}
+.ch-data{margin:12px 0 0;font:500 var(--t2)/1.4 var(--sans)}
+.ch-data summary{cursor:pointer;width:max-content;color:var(--graphite);font:600 var(--t1)/1.4 var(--sans);padding:6px 0}
+.ch-data-wrap{overflow-x:auto;margin-top:6px}
+.ch-data table{border-collapse:collapse;font-variant-numeric:tabular-nums}
+.ch-data th,.ch-data td{padding:5px 14px 5px 0;border-bottom:1px solid var(--hair);text-align:right;vertical-align:top}
+.ch-data th:first-child,.ch-data .ch-data-note{text-align:left}
+.ch-data thead th{font:700 var(--t1)/1.3 var(--sans);color:var(--graphite)}
+.ch-data tbody th{font-weight:600}
+@media (max-width:699px){.chp-plot{height:200px}.chp{column-gap:6px}}
+@media print{.chp-tip{display:none!important}.ch-data[open] summary{display:none}}
+`;

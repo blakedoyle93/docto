@@ -172,11 +172,12 @@ describe("chart render", () => {
     renderDoc(parseDoc(`:::chart{id=ch section=s kind=${kind} x=n y=v unit=USD caption="Cap"}\n${csv}\n:::\n`, "a.md").doc);
   it("renders bar widths relative to the max with a text alternative", () => {
     const html = mk("bar");
-    expect(html).toContain('style="width:100.00%"');
+    expect(html).toContain('<span class="chp-bar" style="height:100.00%">');
+    expect(html).toContain('<span class="chp-bar" style="height:25.00%">');
     expect(html).toContain('aria-label="Cap. A: 1 USD; B: 4 USD"');
   });
   it("renders dot and line variants", () => {
-    expect(mk("dot")).toContain("ch-dot");
+    expect(mk("dot")).toContain('<span class="chp-pt" style="bottom:100.00%">');
     expect(mk("line")).toContain("<polyline");
   });
 

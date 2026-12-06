@@ -18,6 +18,7 @@ import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-vi
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
 import { PLAYBACK_CSS, PLAYBACK_SCRIPT } from "./playback.js";
 import { ELEMENTS_CSS, elAttrs, elementMap } from "./elements.js";
+import { CHART_CSS, chartHtml } from "./chart-view.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
@@ -154,42 +155,6 @@ function refsHtml(r: DocRecord): string {
 
 function fmtNum(n: number): string {
   return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
-}
-
-function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => ""): string {
-  const c = r.chart!;
-  const fmt = (v: number) => `${fmtNum(v)} ${c.unit}`;
-  const max = Math.max(...c.rows.map((x) => x.value), 0) || 1;
-  const min = Math.min(...c.rows.map((x) => x.value), 0);
-  const span = max - min || 1;
-  const pct = (v: number) => (((v - min) / span) * 100).toFixed(2);
-  const alt = `${r.caption ?? ""}. ${c.rows.map((x) => `${x.label}: ${fmt(x.value)}`).join("; ")}`;
-  let plot: string;
-  if (c.kind === "line") {
-    const W = 600, H = 220, P = 28;
-    const n = c.rows.length;
-    const px = (i: number) => (n === 1 ? W / 2 : P + (i * (W - 2 * P)) / (n - 1));
-    const py = (v: number) => H - P - ((v - min) / span) * (H - 2 * P);
-    const pts = c.rows.map((x, i) => `${px(i).toFixed(1)},${py(x.value).toFixed(1)}`).join(" ");
-    plot =
-      `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line class="ch-axis" x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}"/>` +
-      `<polyline class="ch-line" points="${pts}"/>` +
-      c.rows.map((x, i) => `<circle class="ch-pt" cx="${px(i).toFixed(1)}" cy="${py(x.value).toFixed(1)}" r="4"${elAttr(x.label)}><title>${escapeHtml(`${x.label}: ${fmt(x.value)}`)}</title></circle>`).join("") +
-      `</svg><ol class="ch-legend">${c.rows.map((x) => `<li><span>${escapeHtml(x.label)}</span> <b>${escapeHtml(fmt(x.value))}</b></li>`).join("")}</ol>`;
-  } else {
-    plot =
-      `<div class="ch-rows">` +
-      c.rows
-        .map(
-          (x) =>
-            `<div class="ch-row"${elAttr(x.label)}><span class="ch-label">${escapeHtml(x.label)}</span>` +
-            `<span class="ch-track"><span class="${c.kind === "bar" ? "ch-bar" : "ch-dot"}" style="${c.kind === "bar" ? "width" : "left"}:${pct(x.value)}%"></span></span>` +
-            `<span class="ch-val">${escapeHtml(fmt(x.value))}</span></div>`,
-        )
-        .join("") +
-      `</div>`;
-  }
-  return `<figure class="chart" role="group" aria-label="${escapeHtml(alt)}">${plot}<figcaption>${escapeHtml(r.caption ?? "")}${c.source ? ` <span class="ch-src">Source: ${escapeHtml(c.source)}</span>` : ""}</figcaption></figure>`;
 }
 
 /** What a record needs to know about the rest of the lens. */
@@ -801,7 +766,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${READER_CSS}${ASK_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">loupe</span></span><h1>${escapeHtml(doc.title)}</h1>` +

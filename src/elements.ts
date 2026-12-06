@@ -88,6 +88,8 @@ export const ELEMENTS_CSS = `
 .el-dot svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 .el-dot:hover,.el-dot:focus-visible{background:var(--ink)}
 [data-el]{scroll-margin:120px}
+.ch-row[data-el]>button.el-n{right:auto;left:calc(100% + 2px);top:50%;margin-top:-11px}
+@media (max-width:699px){.ch-row[data-el]>button.el-n{left:auto;right:0;top:-4px;margin-top:0}}
 .ch-row[data-el],.chp-col[data-el],.tl-row[data-el],.tile[data-el],.hops li[data-el]{position:relative}
 .hops li[data-el]>button.el-n{position:static;margin-left:8px;vertical-align:middle}
 .ch-row[data-el]:hover,.ch-row[data-el]:focus-visible,.tl-row[data-el]:hover,.opts tr[data-el]:hover>*{background-color:color-mix(in oklch,var(--amber) 10%,transparent)}
@@ -148,9 +150,13 @@ function elLabel(t){return t.getAttribute("data-el-label")||t.getAttribute("data
 function elPlace(){
   if(!elAt||elDot.hidden)return;
   const r=elAt.getBoundingClientRect(),w=typeof innerWidth==="number"?innerWidth:1e4,h=typeof innerHeight==="number"?innerHeight:1e4;
-  // Top right corner of the element, kept on the page.
-  elDot.style.setProperty("--ex",Math.max(4,Math.min(w-32,r.right-14))+"px");
-  elDot.style.setProperty("--ey",Math.max(4,Math.min(h-32,r.top-14))+"px");
+  // Top right corner of the element, kept on the page. A chart column has its value, note flag and tooltip
+  // up there, so its dot sits at the foot; a chart row has its value at the right end, so the dot sits past it.
+  // Scrolled out of view: the dot would only hang at the edge of the page.
+  if(r.bottom<0||r.top>h){elHide();return;}
+  const col=elAt.classList.contains("chp-col"),row=elAt.classList.contains("ch-row");
+  elDot.style.setProperty("--ex",Math.max(4,Math.min(w-32,row?r.right+4:r.right-14))+"px");
+  elDot.style.setProperty("--ey",Math.max(4,Math.min(h-32,col?r.bottom-10:row?r.top+r.height/2-14:r.top-14))+"px");
 }
 function elShow(t){
   clearTimeout(elTimer);

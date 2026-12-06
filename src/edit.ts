@@ -88,6 +88,10 @@ function insertBlock(src: string, file: string, section: string, after: string |
 export interface AddChart {
   section: string; after?: string; id?: string; kind?: string; x: string; y: string; unit: string;
   caption: string; csv: string; source?: string; depth?: string; audience?: string;
+  /** A second series in the same csv, drawn behind the first; and a second y series on its own scale. */
+  compare?: string; compareLabel?: string; overlay?: string; overlayLabel?: string; overlayUnit?: string;
+  /** Notes on rows, `x-label | text`, rows separated by \n. */
+  annotations?: string;
 }
 
 export function addChart(src: string, file: string, o: AddChart): EditResult {
@@ -96,12 +100,16 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   const a = attrs([
     ["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
-    ["kind", o.kind ?? "bar"], ["x", o.x], ["y", o.y], ["unit", o.unit], ["source", o.source], ["caption", o.caption], ["status", "pending"],
+    ["kind", o.kind ?? "bar"], ["x", o.x], ["y", o.y], ["unit", o.unit],
+    ["compare", o.compare], ["compare-label", o.compareLabel], ["overlay", o.overlay], ["overlay-label", o.overlayLabel], ["overlay-unit", o.overlayUnit],
+    ["source", o.source], ["caption", o.caption], ["status", "pending"],
   ]);
   if ("error" in a) return fail(a.error);
   const csv = o.csv.replace(/\\n/g, "\n").trim();
   if (csv.includes("```")) return fail("csv must not contain code fences");
-  return insertBlock(src, file, o.section, o.after, [`:::chart{${a.text}}`, "```csv", ...csv.split("\n"), "```", ":::"], id);
+  const notes = (o.annotations ?? "").replace(/\\n/g, "\n").trim();
+  if (notes.includes("```") || /^:::/m.test(notes)) return fail("annotations must not contain code fences or :::");
+  return insertBlock(src, file, o.section, o.after, [`:::chart{${a.text}}`, "```csv", ...csv.split("\n"), "```", ...(notes ? ["```annotations", ...notes.split("\n"), "```"] : []), ":::"], id);
 }
 
 export interface AddSummary { section: string; after?: string; id?: string; lens: string; text: string; depth?: string; raw?: boolean }
@@ -1061,7 +1069,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
   }
   switch (op as Op) {
     case "add-chart":
-      return addChart(src, file, opt({ section: a.section as string, after: a.after, id: a.id, kind: a.kind, x: a.x as string, y: a.y as string, unit: a.unit as string, caption: a.caption as string, csv: a.csv as string, source: a.source, depth: a.depth, audience: a.audience }));
+      return addChart(src, file, opt({ section: a.section as string, after: a.after, id: a.id, kind: a.kind, x: a.x as string, y: a.y as string, unit: a.unit as string, caption: a.caption as string, csv: a.csv as string, source: a.source, depth: a.depth, audience: a.audience, compare: a.compare, compareLabel: a["compare-label"], overlay: a.overlay, overlayLabel: a["overlay-label"], overlayUnit: a["overlay-unit"], annotations: a.annotations }));
     case "add-diagram":
       return addDiagram(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, source: a.source as string, depth: a.depth }));
     case "add-flow":

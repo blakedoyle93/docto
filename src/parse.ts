@@ -93,25 +93,74 @@ function splitCsv(line: string): string[] {
   return out;
 }
 
-/** Parse a simple csv: header row plus rows, x column as label, y column as number. */
-export function parseChart(csv: string, x: string, y: string): { label: string; value: number }[] | string {
+/**
+ * Parse a simple csv: header row plus rows, x column as label, y column as number.
+ * `more` names two optional extra number columns; an empty cell there is a gap, anything else must be a number.
+ */
+export function parseChart(csv: string, x: string, y: string, more: { compare?: string; overlay?: string } = {}): { label: string; value: number; compare?: number; overlay?: number }[] | string {
   const lines = csv.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const head = splitCsv(lines[0] ?? "");
   const xi = head.indexOf(x);
   const yi = head.indexOf(y);
   if (xi < 0 || yi < 0) return `csv header must contain columns "${x}" and "${y}" (found ${head.join(", ") || "nothing"})`;
+  const extra: ["compare" | "overlay", number, string][] = [];
+  for (const k of ["compare", "overlay"] as const) {
+    const col = more[k];
+    if (col === undefined) continue;
+    if (col === x || col === y) return `${k} must name a column other than x and y`;
+    const at = head.indexOf(col);
+    if (at < 0) return `${k}: the csv header has no column "${col.slice(0, 40)}"`;
+    extra.push([k, at, col]);
+  }
+  if (more.compare !== undefined && more.compare === more.overlay) return "overlay and compare must name different columns";
   const rows = lines.slice(1);
   if (rows.length === 0) return "csv has no data rows";
   if (rows.length > MAX_CHART_ROWS) return `csv has ${rows.length} rows, the limit is ${MAX_CHART_ROWS}`;
-  const out: { label: string; value: number }[] = [];
+  const out: { label: string; value: number; compare?: number; overlay?: number }[] = [];
   for (let i = 0; i < rows.length; i++) {
     const cells = splitCsv(rows[i]!);
     const raw = cells[yi] ?? "";
     const value = Number(raw);
-    if (raw === "" || !Number.isFinite(value)) return `csv row ${i + 1}: "${raw}" in column "${y}" is not a number`;
-    out.push({ label: cells[xi] ?? "", value });
+    if (raw === "" || !Number.isFinite(value)) return `csv row ${i + 1}: "${raw.slice(0, 40)}" in column "${y}" is not a number`;
+    const row: { label: string; value: number; compare?: number; overlay?: number } = { label: cells[xi] ?? "", value };
+    for (const [k, at, col] of extra) {
+      const cell = cells[at] ?? "";
+      if (cell === "") continue;
+      const n = Number(cell);
+      if (!Number.isFinite(n)) return `csv row ${i + 1}: "${cell.slice(0, 40)}" in column "${col.slice(0, 40)}" is not a number`;
+      row[k] = n;
+    }
+    out.push(row);
   }
   return out;
+}
+
+export const MAX_ANNOTATIONS = 6;
+export const MAX_ANNOTATION_TEXT = 120;
+const CHART_LABEL_MAX = 60;
+const CHART_UNIT_MAX = 20;
+/** Text that is drawn as a label: no tag can open or close in it, and nothing invisible. */
+const plainLabel = (s: string) => !/[<>]/.test(s) && !HIDDEN.test(s);
+
+/** Notes on chart rows, one per line: `x-label | text`. The label must be a row of the chart. */
+export function parseAnnotations(src: string, labels: readonly string[]): { label: string; text: string }[] | string[] {
+  const lines = src.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length > MAX_ANNOTATIONS) return [`${lines.length} annotations, the limit is ${MAX_ANNOTATIONS}`];
+  const errors: string[] = [];
+  const out: { label: string; text: string }[] = [];
+  lines.forEach((l, i) => {
+    const bad = (m: string) => errors.push(`annotation ${i + 1}: ${m}`);
+    const bar = l.indexOf("|");
+    const label = bar < 0 ? "" : l.slice(0, bar).trim();
+    const text = bar < 0 ? "" : l.slice(bar + 1).trim();
+    if (!label || !text) return bad("write it as x-label | text");
+    if (!labels.includes(label)) return bad(`"${label.slice(0, 40)}" is not an x label of this chart`);
+    if (out.some((a) => a.label === label)) return bad(`"${label.slice(0, 40)}" already has a note`);
+    if (text.length > MAX_ANNOTATION_TEXT) return bad(`text is ${text.length} characters, the limit is ${MAX_ANNOTATION_TEXT}`);
+    if (!plainLabel(text)) return bad("text must be plain text, with no < or > and no control characters");
+    out.push({ label, text });
+  });
+  return errors.length ? errors : out;
 }
 
 const GH_SLUG = /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:#(\d+)|@([0-9a-f]{7,40}))$/;
@@ -524,12 +573,36 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       const kind = attrs.kind ?? "bar";
       if (!oneOf(CHART_KINDS, kind)) err(line, `${id}: invalid chart kind "${kind}" (use ${CHART_KINDS.join(", ")})`);
       for (const a of ["x", "y", "unit"] as const) if (!attrs[a]) err(line, `${id}: chart needs attribute "${a}"`);
-      if (code?.value && oneOf(CHART_KINDS, kind) && attrs.x && attrs.y && attrs.unit) {
-        const res = parseChart(code.value, attrs.x, attrs.y);
+      // The optional extras. Any one of them wrong is an error: a chart is never drawn with half of what was asked for.
+      let extrasOk = true;
+      const bad = (m: string) => { extrasOk = false; err(line, `${id}: ${m}`); };
+      const label = (key: string, needs: "compare" | "overlay", max: number): string | undefined => {
+        const v = attrs[key];
+        if (v === undefined) return undefined;
+        if (attrs[needs] === undefined) { bad(`${key} needs ${needs}=<column>`); return undefined; }
+        if (v.length > max) { bad(`${key} is ${v.length} characters, the limit is ${max}`); return undefined; }
+        if (!plainLabel(v)) { bad(`${key} must be plain text, with no < or > and no control characters`); return undefined; }
+        return v.trim();
+      };
+      const compareLabel = label("compare-label", "compare", CHART_LABEL_MAX);
+      const overlayLabel = label("overlay-label", "overlay", CHART_LABEL_MAX);
+      const overlayUnit = label("overlay-unit", "overlay", CHART_UNIT_MAX);
+      for (const k of ["compare", "overlay"] as const) if (attrs[k] !== undefined && !plainLabel(attrs[k]!)) bad(`${k} must be plain text, with no < or > and no control characters`);
+      const notes = bodyKids.find((c) => c.type === "code" && c.lang === "annotations");
+      if (code?.value && oneOf(CHART_KINDS, kind) && attrs.x && attrs.y && attrs.unit && extrasOk) {
+        const res = parseChart(code.value, attrs.x, attrs.y, { ...(attrs.compare !== undefined ? { compare: attrs.compare } : {}), ...(attrs.overlay !== undefined ? { overlay: attrs.overlay } : {}) });
+        const ann = typeof res === "string" || !notes ? [] : parseAnnotations(notes.value ?? "", res.map((x) => x.label));
+        const annErrors = ann.filter((a): a is string => typeof a === "string");
         if (typeof res === "string") err(line, `${id}: ${res}`);
-        else record.chart = { kind, x: attrs.x, y: attrs.y, unit: attrs.unit, rows: res, ...(attrs.source ? { source: attrs.source } : {}) };
+        else if (annErrors.length) for (const m of annErrors) err(notes?.position?.start.line ?? line, `${id}: ${m}`);
+        else {
+          record.chart = { kind, x: attrs.x, y: attrs.y, unit: attrs.unit, rows: res, ...(attrs.source ? { source: attrs.source } : {}) };
+          if (attrs.compare !== undefined) record.chart.compare = { column: attrs.compare, label: compareLabel || attrs.compare };
+          if (attrs.overlay !== undefined) record.chart.overlay = { column: attrs.overlay, label: overlayLabel || attrs.overlay, unit: overlayUnit ?? "" };
+          if (ann.length) record.chart.annotations = ann as { label: string; text: string }[];
+        }
       }
-      for (const k of ["kind", "x", "y", "unit", "source"]) delete record.extra[k];
+      for (const k of ["kind", "x", "y", "unit", "source", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit"]) delete record.extra[k];
     }
 
     if (type === "mock") {
