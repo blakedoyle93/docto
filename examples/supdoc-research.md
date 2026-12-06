@@ -91,6 +91,25 @@ flowchart LR
 ```
 :::
 
+:::flow{id=f-ask section=design audience=eng,vis depth=detail caption="Ask path on the server: permitted records in, pending records out"}
+```flow
+flowchart LR
+  Q[POST /ask] --> P{Records permitted?}
+  P -->|no| X[Refuse]
+  subgraph svc [Ask service]
+    C[Build context] --> M[Model call]
+    M --> V{Valid reply?}
+    V -->|no, once| M
+    V -->|yes| R[Pending records]
+  end
+  P -->|yes| C
+  R --> S[Record store]
+  link C c-visibility
+  link S c-store
+  link Q c-anchor
+```
+:::
+
 :::claim{id=c-lens section=design audience=eng depth=detail}
 A lens is a filter plus an ordering over records. PO shows why, scope and risks. Engineer adds detail and appendix. Visual reduces each section to a diagram and a one-line takeaway.
 :::

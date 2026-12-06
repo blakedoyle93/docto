@@ -14,9 +14,21 @@ function shapeEl(n: PlacedNode): string {
 
 export function flowSvg(flow: Flow, title: string): string {
   const L = layoutFlow(flow);
+  const parentOf = new Map(flow.groups.map((g) => [g.id, g.parent]));
+  /** Group ids from the innermost outward, space separated. */
+  const chain = (start: string | undefined) => {
+    const out: string[] = [];
+    for (let g = start; g; g = parentOf.get(g)) out.push(g);
+    return out.join(" ");
+  };
   const groups = L.groups
-    .map((g) => `<g class="fl-group"><rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="4"/><text x="${g.x + 8}" y="${g.y + 15}">${esc(g.title)}</text></g>`)
+    .map((g) => {
+      const above = chain(parentOf.get(g.id));
+      return `<g class="fl-group" data-gid="${esc(g.id)}" data-above="${esc(above)}" data-h="${g.h}"><rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="4"/>` +
+        `<g class="fl-gtoggle" role="button" tabindex="0" aria-expanded="true" aria-label="Group ${esc(g.title)}, collapse"><rect class="fl-ghit" x="${g.x}" y="${g.y}" width="${g.w}" height="22"/><text x="${g.x + 8}" y="${g.y + 15}"><tspan class="fl-caret">▾</tspan> ${esc(g.title)}</text></g></g>`;
+    })
     .join("");
+  const groupOf = new Map(flow.nodes.map((n) => [n.id, n.group]));
   const edges = L.edges
     .map((e) => {
       const lab = e.label ? `<text class="fl-elabel" x="${e.lx}" y="${e.ly - 5}" text-anchor="middle">${esc(e.label)}</text>` : "";
@@ -29,7 +41,7 @@ export function flowSvg(flow: Flow, title: string): string {
       const cy = n.y + n.h / 2 - ((lines.length - 1) * 9);
       const text = lines.map((l, i) => `<tspan x="${n.x + n.w / 2}" y="${cy + i * 18 + 5}">${esc(l.length > 28 ? l.slice(0, 27) + "…" : l)}</tspan>`).join("");
       const jump = n.link ? ` role="button" tabindex="0" data-jump="${esc(n.link)}" aria-label="${esc(n.label)}, open record ${esc(n.link)}"` : "";
-      return `<g class="fl-node${n.link ? " fl-link" : ""}" data-id="${esc(n.id)}"${jump}>${shapeEl(n)}<text text-anchor="middle">${text}</text></g>`;
+      return `<g class="fl-node${n.link ? " fl-link" : ""}" data-id="${esc(n.id)}" data-above="${esc(chain(groupOf.get(n.id)))}"${jump}>${shapeEl(n)}<text text-anchor="middle">${text}</text></g>`;
     })
     .join("");
   return (
@@ -54,11 +66,43 @@ export const FLOW_CSS = `
 .fl-edge path{fill:none;stroke:currentColor;stroke-width:1.5}
 .fl-dotted path{stroke-dasharray:5 4}.fl-thick path{stroke-width:3}.fl-open path{marker-end:none}
 .fl-elabel{fill:var(--graphite);font:italic 500 12px var(--sans)}
-.fl-group rect{fill:none;stroke:var(--hair);stroke-dasharray:4 3}
+.fl-group>rect{fill:none;stroke:var(--hair);stroke-dasharray:4 3}
+.fl-gtoggle{cursor:pointer}.fl-ghit{fill:transparent;stroke:none}
+.fl-gtoggle:focus-visible .fl-ghit{stroke:var(--blue);stroke-width:2;outline:none}
+.fl-gtoggle text{pointer-events:none}
+.fl .gone{display:none}
+.flowrec{margin:0;max-width:880px}
+.rec[data-type="flow"]>.rbody{max-width:none}
+.flowrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
+@media print{
+.fl-tools{display:none}
+.fl{overflow:visible;break-inside:avoid}
+.fl-svg{height:auto!important;cursor:default}
+.fl.hl .fl-node:not(.on),.fl.hl .fl-edge:not(.on){opacity:1}
+}
 .fl-group text{fill:var(--graphite);font:600 11px var(--sans);letter-spacing:.04em;text-transform:uppercase}
 .fl.hl .fl-node:not(.on),.fl.hl .fl-edge:not(.on){opacity:.22}
 .fl.hl .fl-node.on rect,.fl.hl .fl-node.on polygon{stroke-width:2.5}
 .fl.hl .fl-edge.on{color:var(--ink)}`;
+
+/** The accessible alternative: every edge as a sentence-like row, link nodes as buttons. */
+export function flowListHtml(f: Flow): string {
+  const label = (id: string) => {
+    const n = f.nodes.find((x) => x.id === id);
+    const rec = f.links[id];
+    const text = esc(n?.label ?? id);
+    return rec ? `<button type="button" class="hop-link" data-jump="${esc(rec)}">${text}</button>` : `<b>${text}</b>`;
+  };
+  const hops = f.edges
+    .map((e) => `<li>${label(e.from)} <span class="hop-arrow" aria-hidden="true">${e.style === "dotted" ? "⇢" : "→"}</span> ${label(e.to)}${e.label ? ` <span class="hop-label">${esc(e.label)}</span>` : ""}</li>`)
+    .join("");
+  return `<details class="hops-alt"><summary>List view</summary><ol class="hops">${hops}</ol></details>`;
+}
+
+/** A standalone flow record body: drawing, list view, caption. */
+export function flowRecordHtml(flow: Flow, caption: string): string {
+  return `<figure class="flowrec">${flowSvg(flow, caption)}${flowListHtml(flow)}<figcaption>${esc(caption)}</figcaption></figure>`;
+}
 
 /** Parent-side wiring; call wireFlows(root) after content is placed. Uses flashRecord from the ask script. */
 export const FLOW_SCRIPT = `
@@ -66,21 +110,11 @@ function wireFlows(root){
   root.querySelectorAll(".fl:not([data-wired])").forEach(fl=>{
     fl.dataset.wired="1";
     const svg=fl.querySelector("svg"),W=+fl.dataset.w,H=+fl.dataset.h;
-    const cw=svg.getBoundingClientRect().width||W,boxH=Math.min(H,380),ar=boxH/cw;
-    svg.style.height=boxH+"px";
-    const start=()=>{const w=Math.min(W,cw/0.75);return {x:0,y:0,w:w,h:w*ar};};
-    let vb=start();
-    const apply=()=>svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);
-    const zoom=(k)=>{const cx=vb.x+vb.w/2,cy=vb.y+vb.h/2;vb.w=Math.min(W*4,Math.max(W/6,vb.w*k));vb.h=vb.w*ar;vb.x=cx-vb.w/2;vb.y=cy-vb.h/2;apply();};
-    apply();
-    fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
-      if(z.dataset.z==="fit"){const k=Math.max(W/cw,H/boxH);vb={x:0,y:0,w:cw*k,h:boxH*k};apply();}else zoom(z.dataset.z==="in"?0.8:1.25);});
-    let drag=null;
-    svg.addEventListener("pointerdown",e=>{if(e.target.closest(".fl-link"))return;drag={x:e.clientX,y:e.clientY};svg.classList.add("drag");svg.setPointerCapture(e.pointerId);});
-    svg.addEventListener("pointermove",e=>{if(!drag)return;const k=vb.w/svg.getBoundingClientRect().width;vb.x-=(e.clientX-drag.x)*k;vb.y-=(e.clientY-drag.y)*k;drag={x:e.clientX,y:e.clientY};apply();});
-    const end=()=>{drag=null;svg.classList.remove("drag");};
-    svg.addEventListener("pointerup",end);svg.addEventListener("pointercancel",end);
-    const nodes=[...fl.querySelectorAll(".fl-node")],edges=[...fl.querySelectorAll(".fl-edge")];
+    const nodes=[...fl.querySelectorAll(".fl-node")],edges=[...fl.querySelectorAll(".fl-edge")],groups=[...fl.querySelectorAll(".fl-group")];
+    let pinned=null;
+    // In a flow record the list view sits beside the drawing; a mock trace panel delegates its own clicks.
+    const fig=fl.parentElement;
+    if(fig&&fig.classList.contains("flowrec"))fig.querySelectorAll(".hop-link[data-jump]").forEach(b=>b.addEventListener("click",()=>flashRecord(b.dataset.jump,b)));
     const hl=(id)=>{
       nodes.forEach(n=>n.classList.remove("on"));edges.forEach(x=>x.classList.remove("on"));
       if(!id){fl.classList.remove("hl");return;}
@@ -89,13 +123,66 @@ function wireFlows(root){
       nodes.forEach(n=>{if(near.has(n.dataset.id))n.classList.add("on");});
     };
     nodes.forEach(n=>{
-      n.addEventListener("pointerenter",()=>hl(n.dataset.id));n.addEventListener("pointerleave",()=>hl(null));
-      n.addEventListener("focus",()=>hl(n.dataset.id));n.addEventListener("blur",()=>hl(null));
+      n.addEventListener("pointerenter",()=>{if(!pinned)hl(n.dataset.id);});
+      n.addEventListener("pointerleave",()=>{if(!pinned)hl(null);});
+      n.addEventListener("focus",()=>{if(!pinned)hl(n.dataset.id);});
+      n.addEventListener("blur",()=>{if(!pinned)hl(null);});
       if(n.dataset.jump){
         n.addEventListener("click",()=>flashRecord(n.dataset.jump,n));
         n.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flashRecord(n.dataset.jump,n);}});
+      }else{
+        // Click pins the neighbour highlight (touch has no hover); click again or on the background clears it.
+        n.addEventListener("click",()=>{pinned=pinned===n.dataset.id?null:n.dataset.id;hl(pinned);});
       }
     });
+    // Collapse subgroups: hide their nodes and every edge touching them, shrink the frame to its header.
+    const collapsed=new Set();
+    const hiddenNode=new Set();
+    const relayout=()=>{
+      nodes.forEach(n=>{const h=(n.dataset.above||"").split(" ").some(g=>g&&collapsed.has(g));n.classList.toggle("gone",h);if(h)hiddenNode.add(n.dataset.id);else hiddenNode.delete(n.dataset.id);});
+      edges.forEach(x=>x.classList.toggle("gone",hiddenNode.has(x.dataset.from)||hiddenNode.has(x.dataset.to)));
+      groups.forEach(g=>{
+        const gone=(g.dataset.above||"").split(" ").some(a=>a&&collapsed.has(a));
+        g.classList.toggle("gone",gone);
+        const col=collapsed.has(g.dataset.gid),r=g.querySelector(":scope > rect"),t=g.querySelector(".fl-gtoggle");
+        r.setAttribute("height",col?22:g.dataset.h);
+        t.setAttribute("aria-expanded",col?"false":"true");
+        t.setAttribute("aria-label",t.getAttribute("aria-label").replace(col?"collapse":"expand",col?"expand":"collapse"));
+        t.querySelector(".fl-caret").textContent=col?"▸":"▾";
+      });
+      if(pinned&&hiddenNode.has(pinned)){pinned=null;hl(null);}
+    };
+    groups.forEach(g=>{
+      const t=g.querySelector(".fl-gtoggle"),id=g.dataset.gid;
+      const flip=()=>{if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);relayout();};
+      t.addEventListener("click",flip);
+      t.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flip();}});
+    });
+    svg.addEventListener("click",e=>{if(pinned&&!e.target.closest(".fl-node")){pinned=null;hl(null);}});
+    // Pan and zoom need a measured width; a flow inside a closed record has none yet, so wait until it is shown.
+    const init=()=>{
+      const cw=svg.getBoundingClientRect().width,boxH=Math.min(380,Math.max(180,Math.ceil(H*0.8)+8)),ar=boxH/cw;
+      svg.style.height=boxH+"px";
+      const start=()=>{const w=Math.min(W,cw/0.75);return {x:0,y:0,w:w,h:w*ar};};
+      let vb=start();
+      const apply=()=>svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);
+      const zoom=(k)=>{const cx=vb.x+vb.w/2,cy=vb.y+vb.h/2;vb.w=Math.min(W*4,Math.max(W/6,vb.w*k));vb.h=vb.w*ar;vb.x=cx-vb.w/2;vb.y=cy-vb.h/2;apply();};
+      apply();
+      fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
+        if(z.dataset.z==="fit"){const k=Math.max(W/cw,H/boxH);vb={x:0,y:0,w:cw*k,h:boxH*k};apply();}else zoom(z.dataset.z==="in"?0.8:1.25);});
+      let drag=null;
+      svg.addEventListener("pointerdown",e=>{if(e.target.closest(".fl-node,.fl-gtoggle"))return;drag={x:e.clientX,y:e.clientY};svg.classList.add("drag");svg.setPointerCapture(e.pointerId);});
+      svg.addEventListener("pointermove",e=>{if(!drag)return;const k=vb.w/svg.getBoundingClientRect().width;vb.x-=(e.clientX-drag.x)*k;vb.y-=(e.clientY-drag.y)*k;drag={x:e.clientX,y:e.clientY};apply();});
+      const end=()=>{drag=null;svg.classList.remove("drag");};
+      svg.addEventListener("pointerup",end);svg.addEventListener("pointercancel",end);
+      // Print gets the whole drawing as a static SVG, whatever the pan and zoom state is.
+      const toPrint=(on)=>{if(on){svg.setAttribute("viewBox","0 0 "+W+" "+H);svg.style.height="auto";}else{svg.style.height=boxH+"px";apply();}};
+      const pm=matchMedia("print");
+      pm.addEventListener("change",e=>toPrint(e.matches));
+      addEventListener("beforeprint",()=>toPrint(true));addEventListener("afterprint",()=>toPrint(false));
+    };
+    if(svg.getBoundingClientRect().width)init();
+    else{const ro=new ResizeObserver(()=>{if(svg.getBoundingClientRect().width){ro.disconnect();init();}});ro.observe(svg);}
   });
 }
 `;

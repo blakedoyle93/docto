@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import type { DocRecord } from "./records.js";
 import { externalSends, type MockData, type MockTrace } from "./mock.js";
-import { FLOW_CSS, FLOW_SCRIPT, flowSvg } from "./flow-view.js";
+import { FLOW_CSS, FLOW_SCRIPT, flowListHtml, flowSvg } from "./flow-view.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -72,16 +72,7 @@ function flatHtml(m: MockData): string {
 
 function traceHtml(r: DocRecord, t: MockTrace): string {
   const f = t.flow;
-  const label = (id: string) => {
-    const n = f.nodes.find((x) => x.id === id);
-    const rec = f.links[id];
-    const text = esc(n?.label ?? id);
-    return rec ? `<button type="button" class="hop-link" data-jump="${esc(rec)}">${text}</button>` : `<b>${text}</b>`;
-  };
-  const hops = f.edges
-    .map((e) => `<li>${label(e.from)} <span class="hop-arrow" aria-hidden="true">${e.style === "dotted" ? "⇢" : "→"}</span> ${label(e.to)}${e.label ? ` <span class="hop-label">${esc(e.label)}</span>` : ""}</li>`)
-    .join("");
-  return `<template data-trace="${esc(t.id)}">${flowSvg(f, "What happens: " + t.id)}<details class="hops-alt"><summary>List view</summary><ol class="hops">${hops}</ol></details></template>`;
+  return `<template data-trace="${esc(t.id)}">${flowSvg(f, "What happens: " + t.id)}${flowListHtml(f)}</template>`;
 }
 
 export function mockHtml(r: DocRecord): string {

@@ -176,4 +176,18 @@ describe("chart render", () => {
     expect(mk("dot")).toContain("ch-dot");
     expect(mk("line")).toContain("<polyline");
   });
+
+  it("renders a flow record as static SVG with a list view and link buttons, no CDN", () => {
+    const src = `---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n:::claim{id=c1 section=a}\nHi.\n:::\n\n:::flow{id=f1 section=a caption="Read path"}\n\`\`\`flow\nflowchart LR\n  subgraph g [Svc]\n    A[Client] -->|GET| B[Cache]\n  end\n  B --> C[Store]\n  link C c1\n\`\`\`\n:::\n`;
+    const { doc, errors } = parseDoc(src, "f.md");
+    expect(errors).toEqual([]);
+    const html = renderLens(doc, "eng");
+    expect(html).toContain('class="flowrec"');
+    expect(html).toContain('<svg class="fl-svg"');
+    expect((html.match(/class="fl-node/g) ?? []).length).toBe(3);
+    expect(html).toContain('data-jump="c1"');
+    expect(html).toContain('class="fl-gtoggle"');
+    expect(html).toContain("List view");
+    expect(html).not.toMatch(/mermaid/i);
+  });
 });

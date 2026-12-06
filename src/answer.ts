@@ -78,6 +78,7 @@ export function buildDocContext(doc: Doc): string {
     out.push(`\n[[${r.id}]] ${attrs.join(" ")}${r.label ? ` label="${r.label}"` : ""}`);
     out.push(r.body.trim());
     if (r.mermaid) out.push(`diagram source:\n${r.mermaid.trim()}`);
+    if (r.flowSource) out.push(`flow source:\n${r.flowSource.trim()}`);
   }
   return out.join("\n");
 }

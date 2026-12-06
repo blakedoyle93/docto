@@ -9,6 +9,7 @@ import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
 import { AUTHOR_CSS, authorScript } from "./author-client.js";
 import { faviconLink, logoSvg } from "./logo.js";
 import { MOCK_CSS, MOCK_SCRIPT, mockHtml } from "./mock-view.js";
+import { flowRecordHtml } from "./flow-view.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -160,6 +161,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
       `<div class="diagram-out"></div>` +
       `<pre class="diagram-src" data-mermaid>${escapeHtml(r.mermaid ?? "")}</pre>` +
       `<figcaption>${escapeHtml(r.caption ?? "")}</figcaption></figure>`;
+  } else if (r.type === "flow" && r.flow) {
+    body = flowRecordHtml(r.flow, r.caption ?? "");
   } else if (r.type === "chart" && r.chart) {
     body = chartHtml(r);
   } else if (r.type === "mock" && r.mock) {
@@ -171,7 +174,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
     ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], byParent)).join("")}</div>`
     : "";
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
-  const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).digest("hex").slice(0, 8);
+  const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").digest("hex").slice(0, 8);
   return (
     `<details class="rec record type-${r.type}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}" data-hash="${hash}"${isOpen(r) ? " open" : ""}>` +
     `<summary><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
@@ -485,6 +488,7 @@ function applyLens(){
   buildJump();
   renderDiagrams();
   wireMocks();
+  wireFlows(main);
   if(typeof authorWire==="function")authorWire();
   hide();
   applyAsks();
