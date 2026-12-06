@@ -52,3 +52,27 @@ describe("examples/loupe-research.md", () => {
     expect(bad.status).toBe(1);
   });
 });
+
+describe("examples/problem-doc.md", () => {
+  const file = join(root, "examples", "problem-doc.md");
+  const { doc, errors } = parseDoc(readFileSync(file, "utf8"), file);
+
+  it("parses clean and passes check --strict, image included", () => {
+    expect(errors.map(formatError)).toEqual([]);
+    const r = spawnSync("node", [join(root, "dist", "cli.js"), "check", file, "--strict"], { encoding: "utf8" });
+    expect(r.status, r.stdout).toBe(0);
+    expect(r.stdout).not.toContain("warning");
+  });
+
+  it("starts from one problem and uses impact, options, a figure and a ticket ref", () => {
+    const types = doc.records.map((r) => r.type);
+    expect(types[0]).toBe("problem");
+    expect(types.filter((t) => t === "impact")).toHaveLength(3);
+    expect(types).toContain("options");
+    const fig = doc.records.find((r) => r.type === "figure")!;
+    expect(fig.figure!.src).toMatch(/^assets\/[0-9a-f]{16}\.png$/);
+    expect(readFileSync(join(root, "examples", fig.figure!.src)).subarray(1, 4).toString("latin1")).toBe("PNG");
+    expect(doc.records.flatMap((r) => r.refs ?? []).find((f) => f.kind === "ticket")).toMatchObject({ provider: "linear", id: "ENG-412", status: "In progress" });
+    expect(doc.created).toBe("2026-12-04");
+  });
+});

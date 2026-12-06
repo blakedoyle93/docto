@@ -150,7 +150,8 @@ export const INTAKE_CSS = `
 `;
 
 export const IMPACT_CSS = `
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,232px),1fr));gap:12px;margin:8px 0 12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,232px),1fr));gap:12px;margin:8px 0 12px}
+.tiles>.rec{max-width:460px}
 .tiles>.rec{position:relative;display:flex;flex-direction:column;min-width:0;padding:14px 16px 4px;border:1px solid var(--hair);border-top:3px solid var(--k);border-radius:var(--r)}
 .tiles>.rec>summary{position:absolute;top:4px;right:8px;display:flex;min-height:0;padding:0;pointer-events:none;grid-template-columns:none}
 .tiles>.rec>summary::after{display:none}
@@ -177,7 +178,7 @@ export const IMPACT_CSS = `
 .ring svg{width:22px;height:22px;flex:none}
 .ring-t{fill:none;stroke:var(--hair);stroke-width:3}
 .ring-v{fill:none;stroke:var(--k,var(--ink));stroke-width:3;stroke-linecap:butt}
-@media (max-width:699px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tiles>.rec{padding:12px 12px 2px}.tiles>.rec:first-child:nth-last-child(odd){grid-column:1/-1}.tile-n{font-size:var(--t5)}}
+@media (max-width:699px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tiles>.rec{padding:12px 12px 2px}.tiles>.rec{max-width:none}.tiles>.rec:first-child:nth-last-child(odd){grid-column:1/-1}.tile-n{font-size:var(--t5)}}
 `;
 
 export const OPTIONS_CSS = `
@@ -214,9 +215,10 @@ a.opt-t:hover{text-decoration-color:var(--ink)}
 `;
 
 export const FIGURE_CSS = `
+.rec[data-type="figure"][open]>summary .rtitle{display:none}
 .rbody .fig{margin:0;display:flex;flex-direction:column;gap:10px;min-width:0}
 .fig-img{position:relative;align-self:flex-start;max-width:100%;border:1px solid var(--hair);border-radius:var(--r);line-height:0;background:color-mix(in oklch,var(--ink) 4%,var(--paper))}
-.fig-img img{display:block;max-width:100%;height:auto;min-width:min(100%,160px);border-radius:inherit;image-rendering:auto}
+.fig-img img{display:block;max-width:100%;height:auto;min-width:160px;border-radius:inherit}
 .hs{position:absolute;transform:translate(-50%,-50%);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--ink);color:var(--paper);font:700 13px/1 var(--sans);font-variant-numeric:lining-nums;cursor:pointer;box-shadow:0 1px 4px rgb(0 0 0/.35)}
 .hs::before{content:"";position:absolute;inset:-10px}
 .hs:hover,.hs[aria-expanded="true"]{background:var(--amber);color:var(--ink-fixed,#16130f)}

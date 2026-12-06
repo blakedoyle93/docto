@@ -66,6 +66,18 @@ A doc lives on as the record of why. Decisions keep happening after it (Slack, t
 - **Examples and check:** `examples/decision-trail.md` (made-up fixture, authored with the CLI), `examples/loupe-research.md` (dated decisions, one superseded, `check --strict` clean). `node scripts/render-check-trail.cjs`; screens in `docs/render-check/trail-*.png`.
 - **Not built yet:** a `resolved_by` on conflicts, a drift nudge when a new decision contradicts a claim it does not link, `supersedes` on a claim (use a body link for now), ticket refs with status, the Revisit view.
 
+### Problem-first records **[built on feat/records-2, not merged; research 12 slice 2]**
+A doc now starts from a customer problem. Five additions, all typed blocks with line-numbered parse errors, lint, `loupe add`, a `runOp` op, the instruct prompt, the skill and the author menu. Example: `examples/problem-doc.md`, written with the CLI only. Render check: `scripts/render-check-records.cjs`.
+- `problem{source url from date}`: the customer's words (up to 1200 characters, shown as text) as a quote card with a source chip, plus open follow-up questions (`- [ ] ...`). One per doc (lint), first in its section.
+- `impact{who count of unit source confidence}`: a stat tile (number, "of N", unit, share bar, source, confidence ring 1 to 5). Consecutive impacts share a row. count above of is a parse error; no source is a lint warning.
+- `options{chosen caption}`: `criteria: a | b | c` then 2 to 4 rows `KEY | Title | value...`, optional last cell `decision=<id>`. The chosen row reads Proposed until its decision is made, then Chosen. No date or source needed, and `check` no longer asks a `state=proposed` decision for either.
+- `figure{src alt caption}` with `x,y,label` hotspot rows (percent, at most 12). Raster only (png, jpg, webp, gif), at most 2 MB, never svg. `src/figure.ts` is the only file access: the path must resolve inside the doc's directory (no `..`, no absolute path, no symlink out) and the first bytes must match the type. Embedded as a data URI at build and serve; the page carries `img-src data:`. `add figure --file` copies to `assets/<content hash>.<ext>`.
+- Ticket refs: `ticket:<linear|jira|github-issue>:<ID>@<https url>` in `refs`, shown as a chip with the status from `ticket-status` (author-set, never fetched).
+
+Friction fixes from writing a real doc: `--supersedes` also writes `state=superseded` on the older decision; `loupe new` stamps `created:`; a flow may link into any section; `set <id> text=` replaces a body; `loupe delete <id>` refuses while other records link to the record and lists them (no force). Text edit and delete are in the author toolbar as dry runs.
+
+Not built: hotspot labels open in the list under the image, not as a popover on the dot. Ticket status is one attribute, not per-ticket history. The author menu adds a figure by path only (no upload from the browser).
+
 ### `chart` record **[shipped 2026-12-06, diagram engine slice 1]**
 Per research 08 section 7. `:::chart{id section kind=bar|line|dot x=<col> y=<col> unit=<text> caption="..." source=<record id>}` with a fenced `csv` body (double-quote cells that hold commas, max 50 rows). Parse errors: missing csv, caption, x, y or unit, bad kind, missing column, non-numeric y, unknown `source`. Bar and dot render as aligned HTML rows (linear scale from min(0, data) to max, value labels, `role="img"` with every value in the label), line as inline SVG plus a value list. No dependency, no model call. Not built yet from research 08: `flow`, `sequence`, `timeline` fences and the dagre engine (needs `@dagrejs/dagre`, install needs Blake's OK).
 
