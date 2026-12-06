@@ -76,15 +76,20 @@ const writeMeta = (p: Place, versions: UndoVersion[]) => atomic(p.meta, `${JSON.
  * Write a doc that exists. A doc reached through a link stays a link (the file it points at is written), the file
  * keeps its permissions, and a file that may not be written is not replaced.
  */
-export function writeDocFile(file: string, text: string): void {
+export function writeDocFile(file: string, text: string, expect?: { dev: number; ino: number }): void {
   const real = realpathSync(file);
+  // `expect`: the file the caller read. If something else has taken its place (a link, a swapped file) nothing is written.
+  if (expect) {
+    const st = statSync(real);
+    if (real !== file || st.ino !== expect.ino || st.dev !== expect.dev) throw new Error(`${file} changed while it was being edited: not written`);
+  }
   accessSync(real, constants.W_OK);
   atomic(real, text, statSync(real).mode & 0o7777);
 }
 const docMode = (file: string): number | undefined => { try { return statSync(file).mode & 0o7777; } catch { return undefined; } };
 
 export interface Kept { ok: boolean; /** Said once, when the folder is first made. */ hint?: string; /** Why no copy was kept. */ warning?: string }
-export interface KeepOpts { now?: Date; /** Review files the same edit rewrote, by absolute path. */ extra?: { path: string; before: string; after: string }[] }
+export interface KeepOpts { /** The file the caller read (device and inode): the write is refused if the path now leads elsewhere. */ expect?: { dev: number; ino: number }; now?: Date; /** Review files the same edit rewrote, by absolute path. */ extra?: { path: string; before: string; after: string }[] }
 
 /**
  * Keep `before` (what the doc was) as the newest undo copy. Call it after the doc was written as `after`: an edit
@@ -103,7 +108,8 @@ export function keepUndo(file: string, before: string, after: string, what: stri
     const fresh = !existsSync(p.home);
     mkdirSync(p.dir, { recursive: true });
     const ignore = join(p.home, ".gitignore");
-    if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
+    // wx: never through a link (a dangling one would create its target), and an existing file is left as it is.
+    try { writeFileSync(ignore, "*\n", { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
     const versions = readMeta(p);
     const mode = docMode(file);
     const side: SideFile[] = (o.extra ?? []).map((x) => ({ path: relative(dirname(file), x.path).split(sep).join("/"), before: x.before, after: sha(x.after) }));
@@ -134,7 +140,7 @@ export function keepUndo(file: string, before: string, after: string, what: stri
 
 /** Write the doc, then keep what it was. If the write fails it throws and no copy is kept. */
 export function writeWithUndo(file: string, before: string, after: string, what: string, o: KeepOpts = {}): Kept {
-  writeDocFile(file, after);
+  writeDocFile(file, after, o.expect);
   return keepUndo(file, before, after, what, o);
 }
 

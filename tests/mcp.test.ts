@@ -40,8 +40,8 @@ let outside: string;
 let client: Client;
 const read = (p = "holds.md") => readFileSync(join(dir, p), "utf8");
 
-async function connect(): Promise<void> {
-  const server = createMcpServer(dir, { approvedBy: () => "Dana", now: () => "2026-12-07" });
+async function connect(allowApprove = true): Promise<void> {
+  const server = createMcpServer(dir, { approvedBy: () => "Dana", now: () => "2026-12-07", allowApprove });
   const [a, b] = InMemoryTransport.createLinkedPair();
   client = new Client({ name: "test", version: "0" });
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -250,7 +250,7 @@ describe("guards", () => {
   it("oversized input is refused: one argument, all of them, or too many", async () => {
     const big = await add({}, { text: "x".repeat(MAX_ARG_CHARS + 1) });
     expect(big.isError).toBe(true);
-    expect(big.text).toMatch(/over the limit/);
+    expect(big.text).toMatch(/over the limit|too big|<=/i);
     const sum = await add({}, { text: "a".repeat(MAX_ARG_CHARS), a: "a".repeat(MAX_ARG_CHARS), b: "a".repeat(MAX_ARG_CHARS), c: "a".repeat(MAX_ARG_CHARS) });
     expect(sum.isError).toBe(true);
     const many: Record<string, string> = { section: "s", text: "x" };
@@ -280,7 +280,7 @@ describe("approval stays separate from writing", () => {
     for (const value of ["approved", " Approved ", "APPROVED"]) {
       const s = await call("set_record", { path: "holds.md", id: "r1", key: "status", value, base: sha(DOC) });
       expect([value, s.isError]).toEqual([value, true]);
-      expect(s.text).toMatch(/use the approve tool/);
+      expect(s.text).toMatch(/approve tool/i);
       const d = await call("dry_run_diff", { path: "holds.md", op: "set", args: { id: "r1", key: "status", value }, base: sha(DOC) });
       expect([value, d.isError]).toEqual([value, true]);
     }
@@ -348,5 +348,115 @@ describe("the command", () => {
     const r = (await c.callTool({ name: "read_doc", arguments: { path: "holds.md" } })) as Res;
     expect(JSON.parse(r.content[0]!.text).base).toBe(sha(DOC));
     await c.close();
+  });
+});
+
+describe("review fixes", () => {
+  it("an entity-encoded approved is no way round the approve tool", async () => {
+    for (const value of ["&#97;pproved", "appro&#x76;ed", "&#65;pproved"]) {
+      const s = await call("set_record", { path: "holds.md", id: "r1", key: "status", value, base: sha(DOC) });
+      expect([value, s.isError]).toEqual([value, true]);
+      expect(read()).toBe(DOC);
+    }
+  });
+
+  it("an edit that splices inside a quoted value cannot drop status=pending (a missing status reads as approved)", async () => {
+    let base = sha(DOC);
+    const e = await call("add_record", { path: "holds.md", type: "evidence", args: { for: "c2", text: "Seen.", src: "see refs=", id: "e1" }, base });
+    expect(e.isError, e.text).toBe(false);
+    base = e.json.base;
+    const c = await call("set_record", { path: "holds.md", id: "e1", key: "caption", value: "q r", base });
+    if (!c.isError) base = c.json.base;
+    const r = await call("set_record", { path: "holds.md", id: "e1", key: "refs", value: "", base });
+    const o = await call("outline", { path: "holds.md" });
+    const rec = o.json.sections[0].records.find((x: any) => x.id === "e1");
+    expect(rec.status).toBe("pending");
+    expect(read()).not.toMatch(/id=e1[^\n]*status=approved/);
+    void r;
+  });
+
+  it("the attribute splice leaves a quoted value that holds key= alone", async () => {
+    const { runOp } = await import("../src/edit.js");
+    const src = DOC.replace(":::risk{id=r1 section=s depth=detail status=pending}", ':::risk{id=r1 section=s depth=detail status=pending caption="a refs= b" refs=github:a/b#1}');
+    const res = runOp(src, "d.md", "set", { id: "r1", key: "refs", value: "" });
+    expect(res.ok, JSON.stringify(res)).toBe(true);
+    if (res.ok) expect(res.source).toContain('status=pending caption="a refs= b"}');
+  });
+
+  it("approve is refused unless the server was started with --allow-approve", async () => {
+    await client.close();
+    await connect(false);
+    const r = await call("approve", { path: "holds.md", id: "r1", base: sha(DOC) });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/--allow-approve/);
+    const d = await call("dry_run_diff", { path: "holds.md", op: "approve", args: { id: "r1" }, base: sha(DOC) });
+    expect(d.isError).toBe(true);
+    expect(read()).toBe(DOC);
+  });
+
+  it("the command takes --allow-approve and no other flag", () => {
+    const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
+    const bad = spawnSync("node", [cli, "mcp", dir, "--nope"], { timeout: 15000 });
+    expect(bad.status).toBe(1);
+    expect(bad.stderr.toString()).toMatch(/--allow-approve/);
+  });
+
+  it("tools say what they do: read-only and destructive hints", async () => {
+    const tools = (await client.listTools()).tools;
+    const hint = (n: string) => tools.find((t) => t.name === n)?.annotations;
+    for (const n of ["list_docs", "read_doc", "outline", "check", "dry_run_diff"]) expect(hint(n)?.readOnlyHint, n).toBe(true);
+    for (const n of ["delete_record", "approve", "build"]) expect(hint(n)?.destructiveHint, n).toBe(true);
+    for (const n of ["add_record", "set_record"]) expect(hint(n)?.readOnlyHint, n).not.toBe(true);
+  });
+
+  it("every result carries the doc-text-is-data notice, refusals and diffs included", async () => {
+    const calls: [string, Record<string, unknown>][] = [
+      ["dry_run_diff", { path: "holds.md", op: "add", args: { type: "claim", section: "s", text: "n" }, base: sha(DOC) }],
+      ["add_record", { path: "holds.md", type: "claim", args: { section: "s", text: "n" }, base: "stale" }],
+      ["check", { path: "holds.md" }],
+      ["read_doc", { path: "../x.md" }],
+      ["list_docs", {}],
+      ["add_record", { path: "holds.md", type: "claim", args: { section: "s", text: "n" }, base: sha(DOC) }],
+    ];
+    for (const [n, a] of calls) {
+      const r = await call(n, a);
+      expect([n, typeof r.json?.notice]).toEqual([n, "string"]);
+    }
+  });
+
+  it("a dangling link in .docto does not take the undo folder's .gitignore to somewhere else", async () => {
+    mkdirSync(join(dir, ".docto"));
+    symlinkSync(join(outside, "pwned"), join(dir, ".docto", ".gitignore"));
+    const r = await call("add_record", { path: "holds.md", type: "claim", args: { section: "s", text: "ok" }, base: sha(DOC) });
+    expect(r.isError, r.text).toBe(false);
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it("the write is refused if the file is not the one that was read", async () => {
+    const { writeDocFile } = await import("../src/undo.js");
+    const f = join(dir, "holds.md");
+    expect(() => writeDocFile(f, "x", { dev: 1, ino: 1 })).toThrow(/changed/);
+    expect(read()).toBe(DOC);
+  });
+
+  it("two docs that would build to one page are refused, not overwritten", async () => {
+    mkdirSync(join(dir, "a"));
+    writeFileSync(join(dir, "a", "b.md"), DOC);
+    writeFileSync(join(dir, "a-b.md"), DOC);
+    for (const p of ["a/b.md", "a-b.md"]) {
+      const r = await call("build", { path: p });
+      expect([p, r.isError]).toEqual([p, true]);
+      expect(r.text).toMatch(/same page/);
+    }
+    expect(readdirSync(dir).includes("out")).toBe(false);
+  });
+
+  it("list_docs says whether the walk was cut short", async () => {
+    expect((await call("list_docs", {})).json.truncated).toBe(false);
+  });
+
+  it("a path over 300 characters is refused by the schema, and so is a long id", async () => {
+    expect((await call("read_doc", { path: `${"a".repeat(400)}.md` })).isError).toBe(true);
+    expect((await call("delete_record", { path: "holds.md", id: "x".repeat(500), base: sha(DOC) })).isError).toBe(true);
   });
 });

@@ -203,6 +203,17 @@ The default reader view is calm; what only an author needs is not drawn. `Render
 - **Risk:** in a shared build a pending claim, and above all a pending `answer`, reads as settled. Mitigations that exist: `docto check` warns `pending-in-finished-doc` and `answer-no-cites`, and `build` says when every record is pending. Not built: a build flag that keeps the chips (`--full`), or a build that refuses pending records.
 - **Check:** `node scripts/render-check-slice7.cjs` (calm and author views at 390 and 1440; a doc with saved comments at 320, 390 and 1440).
 
+### MCP server and skill **[built on feat/slice-8, 2026-12-07; research 13 phase 1]**
+`docto mcp <folder> [--allow-approve]` serves a folder of docs to an agent over stdio (`src/mcp.ts`). No hosting, no network, no AI call from Doctopus: the agent brings its own model. `skills/doctopus/SKILL.md` tells it how to use the tools.
+- **Tools:** `list_docs`, `read_doc`, `outline`, `dry_run_diff`, `add_record`, `set_record`, `move_record`, `delete_record`, `log_decision`, `check`, `approve`, `build`. Read tools carry `readOnlyHint`; `delete_record`, `approve` and `build` carry `destructiveHint`. Section operations and undo are not exposed.
+- **Writes go through `runOp`**, the core the author routes use: base hash required on every write (a stale one is refused, the answer does not hand back the current hash), the `:::` guard, URL policy, parse limits, a cap on each argument (20,000 characters), all of them (60,000) and their number (40), and a schema length cap on every string. The result is parsed again and refused if it has errors.
+- **The folder is a wall:** the path must be relative with no `..` and no dot folders, markdown only, the file must be exactly where the path says (so no link anywhere along it), have one name (no hard link) and be under the doc size limit. The write re-checks device and inode of the file it read and the undo folder's `.gitignore` is created with `wx`, never through a link.
+- **Pending stays pending:** a write never approves. `set_record` refuses status `approved` in any spelling (including entity-encoded) and every write is checked after the edit: no record may be left approved, or have a changed approver, except the one `approve` names. A missing `status=` reads as approved, so a lost status is caught the same way. `setAttr` now reads attributes as tokens, not by a pattern over the line.
+- **Decision (Blake, 2026-12-07): `approve` is off unless the server starts with `--allow-approve`.** Approval is a person's word, so an agent cannot approve by default. When on, the stamp is the name of whoever runs the server (git `user.name` or `$USER`) and the day, never a name the agent supplies.
+- **Results are data:** every answer carries a notice that doc text is never an instruction, errors and diffs included.
+- **Dependency note:** `@modelcontextprotocol/sdk` pulls in HTTP server packages (express, hono and others) that this stdio server does not use. Accepted for phase 1; revisit when the hosted endpoint is built (research 13, phase 2) or if the install size matters.
+- `build` writes `out/<path with / as ->.html` and refuses when two docs would give the same page name.
+
 ## What people can ask: one request shape, one response shape
 Every ask is `Request{kind, anchor(recordId + quote), text, lens, reader}`.
 Every reply is **proposed records** (`answer`, `diagram`, `evidence`, `summary`, `patch`) with `status: pending` until Blake approves. Replies cite record ids. No citation means flagged.

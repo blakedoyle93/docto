@@ -103,7 +103,7 @@ Comments do not sync between readers. A reader comments in the built page and ex
 
 `docto mcp <folder>` runs a local MCP server on stdio so an agent (Claude Code, Claude Desktop) can work the docs in a folder. There is no hosting, no network and no AI call from Doctopus: the agent brings its own model.
 
-Tools: `list_docs`, `read_doc`, `outline`, `dry_run_diff`, `add_record`, `set_record`, `move_record`, `delete_record`, `log_decision`, `check`, `approve`, `build`. Writes use the same core and guards as the browser editor: the base hash from `read_doc` is required on every write and a stale one is refused, text with a `:::` line is refused, URLs follow the URL policy, parse limits and size caps apply, and paths cannot leave the folder (no `..`, no links, no hard links). An agent's write is always pending: only the separate `approve` tool approves, stamped with the name of whoever runs the server (git `user.name` or `$USER`) and the day.
+Tools: `list_docs`, `read_doc`, `outline`, `dry_run_diff`, `add_record`, `set_record`, `move_record`, `delete_record`, `log_decision`, `check`, `approve`, `build`. Writes use the same core and guards as the browser editor: the base hash from `read_doc` is required on every write and a stale one is refused, text with a `:::` line is refused, URLs follow the URL policy, parse limits and size caps apply, and paths cannot leave the folder (no `..`, no links, no hard links). An agent's write is always pending. The separate `approve` tool is refused unless you start the server with `--allow-approve`; then it stamps the name of whoever runs the server (git `user.name` or `$USER`) and the day.
 
 Add it to a client. Doctopus is not published, so point `node` at your build (`npm run build` makes `dist/cli.js`) and give the folder as an absolute path.
 
@@ -125,6 +125,8 @@ Claude Code:
 ```sh
 claude mcp add doctopus -- node /absolute/path/to/this-repo/dist/cli.js mcp /absolute/path/to/your/docs
 ```
+
+Add `"--allow-approve"` to `args` (or the flag to the command) only when you want the agent able to approve records on your word.
 
 `skills/doctopus/SKILL.md` tells the agent how to use the tools (outline first, dry run before a write, always pass the base hash, never approve unasked). Copy it into `~/.claude/skills/doctopus/` or the project's `.claude/skills/doctopus/`.
 

@@ -1234,15 +1234,20 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   const close = first.lastIndexOf("}");
   if (open < 0 || close < open) return fail(`cannot find attributes on the opening line of ${o.id}`);
   const inner = first.slice(open + 1, close);
-  const re = new RegExp(`(^|\\s)${o.key}=("[^"]*"|[^\\s}]+)`);
+  // The attributes are read as tokens (key=value, a value in quotes or not), never by a pattern run over the whole line:
+  // a quoted value that holds "refs=" is a value, not a second refs attribute.
+  const toks = attrTokens(inner);
+  const hit = toks.find((t) => t.key === o.key);
   // key= with no value takes the attribute off: it is not left behind as key="". The parser says so when the record needs it.
   const drop = o.value === "";
-  const innerNext = drop ? inner.replace(re, "").replace(/\s{2,}/g, " ").trim() : re.test(inner) ? inner.replace(re, (_m, pre: string) => `${pre}${a}`) : `${inner} ${a}`;
+  const innerNext = drop ? (hit ? `${inner.slice(0, hit.start).replace(/\s+$/, "")}${inner.slice(hit.end)}`.trim() : inner) : hit ? `${inner.slice(0, hit.start)}${a}${inner.slice(hit.end)}` : `${inner} ${a}`;
   lines[rec.line - 1] = `${first.slice(0, open + 1)}${innerNext}${first.slice(close)}`;
   const next = lines.join(nl);
   const check = load(next, file);
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
   if (!sameRecords(loaded.doc, check.doc)) return fail("the value would not stay inside its attribute, nothing written");
+  // No record's status changes but the one `set status` names: a lost status= would read as approved.
+  if (!check.doc.records.every((r, i) => r.status === loaded.doc.records[i]?.status || (o.key === "status" && r.id === o.id))) return fail("the edit would change a record's status, nothing written");
   let done: EditResult = { ok: true, source: next, id: o.id, at: rec.line };
   if (o.noSync) return done;
   // An explicit status on a conflict settles the question the was= mark kept open.
@@ -1262,6 +1267,25 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   // A decision's approval decides whether it strikes the one it supersedes, so status is synced like state.
   const synced = rec.type === "decision" && (o.key === "supersedes" || o.key === "state" || o.key === "status") ? syncSuperseded(src, done, file) : done;
   return keepsApproval(rec.type, o.key) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
+}
+
+/** The attributes of an opening line's braces: where each key=value (value quoted or not) starts and ends, and its key. A bare word is a token too. */
+function attrTokens(inner: string): { key: string; start: number; end: number }[] {
+  const out: { key: string; start: number; end: number }[] = [];
+  let i = 0;
+  while (i < inner.length) {
+    if (/\s/.test(inner[i] as string)) { i++; continue; }
+    const start = i;
+    while (i < inner.length && !/[\s=]/.test(inner[i] as string)) i++;
+    const key = inner.slice(start, i);
+    if (inner[i] === "=") {
+      i++;
+      if (inner[i] === '"') { const q = inner.indexOf('"', i + 1); i = q < 0 ? inner.length : q + 1; }
+      else while (i < inner.length && !/\s/.test(inner[i] as string)) i++;
+    }
+    out.push({ key, start, end: i });
+  }
+  return out;
 }
 
 /** The same records in the same order, each of the same type: what every edit of one record must leave true. */

@@ -38,10 +38,11 @@ const MARKDOWN = /\.(md|markdown|mdx)$/i;
 export const ADD_TYPES = ["chart", "diagram", "flow", "sequence", "timeline", "mock", "summary", "claim", "evidence", "decision", "risk", "term", "goal", "answer", "conflict", "problem", "impact", "options", "figure"] as const;
 
 type Out = { content: { type: "text"; text: string }[]; isError?: boolean };
-const data = (v: unknown): Out => ({ content: [{ type: "text", text: JSON.stringify(v, null, 2) }] });
-const refuse = (...errors: string[]): Out => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ ok: false, errors }, null, 2) }] });
+// Every answer says doc text is data: errors and diffs quote it too.
+const data = (v: object): Out => ({ content: [{ type: "text", text: JSON.stringify({ notice: NOTICE, ...v }, null, 2) }] });
+const refuse = (...errors: string[]): Out => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ notice: NOTICE, ok: false, errors }, null, 2) }] });
 
-export type Located = { ok: true; abs: string; rel: string; source: string } | { ok: false; error: string };
+export type Located = { ok: true; abs: string; rel: string; source: string; dev: number; ino: number } | { ok: false; error: string };
 
 /**
  * A doc inside the folder, read. The path is relative and plain: no "..", no absolute path, no dot folder, markdown only.
@@ -63,7 +64,7 @@ export function locate(rootReal: string, path: unknown): Located {
   if (!st.isFile()) return { ok: false, error: `${rel} is not a regular file` };
   if (st.nlink > 1) return { ok: false, error: `${rel} has more than one hard link: not read or written` };
   if (st.size > LIMITS.docChars) return { ok: false, error: `${rel} is over the doc size limit of ${LIMITS.docChars.toLocaleString("en-US")} bytes: not read` };
-  return { ok: true, abs, rel, source: readFileSync(abs, "utf8") };
+  return { ok: true, abs, rel, source: readFileSync(abs, "utf8"), dev: st.dev, ino: st.ino };
 }
 
 /** Why these args may not be sent to an edit, or null. They are strings, and small. */
@@ -86,6 +87,8 @@ export interface McpOptions {
   approvedBy?: () => string;
   /** The day, for approvals (tests). */
   now?: () => string;
+  /** Without this the approve tool refuses: approving is for a person who started the server on purpose (--allow-approve). */
+  allowApprove?: boolean;
 }
 
 type Op = { op: string; args: Record<string, string> };
@@ -103,7 +106,8 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
   function change(path: string, o: Op, base: unknown, dry: boolean, approve = false): Out {
     const bad = argsProblem(o.args);
     if (bad) return refuse(bad);
-    if (!approve && isApprove(o)) return refuse(`an agent write is never an approval: use the approve tool (it names the record and takes the base hash like any write)`);
+    if (approve && !opts.allowApprove) return refuse(`approving is off: start the server with ${CMD} mcp <folder> --allow-approve to let the approve tool work. Until then a person approves (${CMD} set, or author mode)`);
+    if (!approve && (isApprove(o) || (o.op === "set" && o.args.key === "status" && /[&\\]/.test(o.args.value ?? "")))) return refuse(`an agent write is never an approval: status cannot be set to approved here (nor written with & or \\ in it). Use the approve tool when the server allows it`);
     if (!dry && (typeof base !== "string" || base === "")) return refuse(`${o.op} needs base (the hash read_doc gave for the file this change was planned against)`);
     const doc = locate(rootReal, path);
     if (!doc.ok) return refuse(doc.error);
@@ -115,11 +119,19 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     if (res.source.length > LIMITS.docChars) return refuse(`the doc would be over the size limit of ${LIMITS.docChars.toLocaleString("en-US")} characters`);
     const after = parseDoc(res.source, doc.abs);
     if (after.errors.length) return refuse("the edit would leave the doc with errors:", ...after.errors.map(formatError));
+    // Whatever the edit did, only `approve` on the one record it names may leave a record approved that was not, or change who approved.
+    const was = new Map(parseDoc(doc.source, doc.abs).doc.records.map((r) => [r.id, r]));
+    const target = approve ? o.args.id : undefined;
+    for (const r of after.doc.records) {
+      if (r.status !== "approved" || r.id === target) continue;
+      const b = was.get(r.id);
+      if (!b || b.status !== "approved" || b.extra?.approved_by !== r.extra?.approved_by || b.extra?.approved_on !== r.extra?.approved_on) return refuse(`the edit would leave ${r.id} approved, which only the approve tool may do: nothing written`);
+    }
     const diff = (o.op === "delete-section" || o.op === "rename-section" ? previewDiff : previewChange)(doc.source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
     if (dry) return data({ ok: true, id: res.id, diff, written: false, base: sha(doc.source), notes: res.notes ?? [] });
     let kept: boolean;
     try {
-      kept = writeWithUndo(doc.abs, doc.source, res.source, `${o.op.replace(/-/g, " ")} ${res.id} (mcp)`).ok;
+      kept = writeWithUndo(doc.abs, doc.source, res.source, `${o.op.replace(/-/g, " ")} ${res.id} (mcp)`, { expect: { dev: doc.dev, ino: doc.ino } }).ok;
     } catch (e) {
       return refuse(`could not write ${doc.rel}: ${(e as Error).message}`);
     }
@@ -127,11 +139,13 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     return data({ ok: true, id: res.id, diff, written: true, base: sha(next), notes: res.notes ?? [], undo: kept, status: "pending: a write never approves; the approve tool does that" });
   }
 
-  const path = z.string().describe("the doc's path inside the folder, from list_docs, for example holds.md");
-  const base = z.string().describe("the base hash read_doc gave for this file. A write with a stale hash is refused");
-  const args = z.record(z.string(), z.string()).describe("the fields, all strings (booleans are \"1\")");
+  const path = z.string().max(300).describe("the doc's path inside the folder, from list_docs, for example holds.md");
+  const base = z.string().max(100).describe("the base hash read_doc gave for this file. A write with a stale hash is refused");
+  const short = z.string().max(100);
+  const text = z.string().max(MAX_ARG_CHARS);
+  const args = z.record(short, text).describe("the fields, all strings (booleans are \"1\")");
 
-  server.registerTool("list_docs", { title: "List docs", description: "Every markdown doc in the folder with its title, record count and base hash. Start here.", inputSchema: {} }, () => {
+  server.registerTool("list_docs", { title: "List docs", annotations: { readOnlyHint: true }, description: "Every markdown doc in the folder with its title, record count and base hash. Start here.", inputSchema: {} }, () => {
     const walk = walkMarkdown(rootReal);
     const docs: unknown[] = [];
     const skipped = walk.skipped.map((s) => `${s.rel}: ${s.reason}`);
@@ -142,25 +156,26 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       const { doc, errors } = parseDoc(d.source, d.abs);
       docs.push({ path: f.rel, title: doc.title, records: doc.records.length, sections: doc.sections.length, base: sha(d.source), ...(errors.length ? { errors: errors.length } : {}) });
     }
-    return data({ notice: NOTICE, docs, skipped });
+    if (walk.cut) skipped.push("the folder walk stopped early (too many entries): the list is incomplete");
+    return data({ docs, skipped, truncated: walk.cut });
   });
 
-  server.registerTool("read_doc", { title: "Read a doc", description: "The doc's full source and its base hash. Pass that hash with every write.", inputSchema: { path } }, ({ path: p }) => {
+  server.registerTool("read_doc", { title: "Read a doc", annotations: { readOnlyHint: true }, description: "The doc's full source and its base hash. Pass that hash with every write.", inputSchema: { path } }, ({ path: p }) => {
     const d = locate(rootReal, p);
-    return d.ok ? data({ notice: NOTICE, path: d.rel, base: sha(d.source), source: d.source }) : refuse(d.error);
+    return d.ok ? data({ path: d.rel, base: sha(d.source), source: d.source }) : refuse(d.error);
   });
 
-  server.registerTool("outline", { title: "Outline a doc", description: "Sections and their records (id, type, status, depth, first words) without the bodies, plus the base hash. Read this before the whole doc.", inputSchema: { path } }, ({ path: p }) => {
+  server.registerTool("outline", { title: "Outline a doc", annotations: { readOnlyHint: true }, description: "Sections and their records (id, type, status, depth, first words) without the bodies, plus the base hash. Read this before the whole doc.", inputSchema: { path } }, ({ path: p }) => {
     const d = locate(rootReal, p);
     if (!d.ok) return refuse(d.error);
     const { doc, errors } = parseDoc(d.source, d.abs);
     const sections = doc.sections.map((s) => ({ id: s.id, title: s.title, records: doc.records.filter((r) => r.section === s.id).map((r) => ({ id: r.id, type: r.type, status: r.status, depth: r.depth, line: r.line, starts: r.body.replace(/\s+/g, " ").trim().slice(0, 80) })) }));
-    return data({ notice: NOTICE, path: d.rel, title: doc.title, base: sha(d.source), sections, errors: errors.map(formatError) });
+    return data({ path: d.rel, title: doc.title, base: sha(d.source), sections, errors: errors.map(formatError) });
   });
 
   const OPS_FOR_DRY = ["add", "set", "move-record", "move-visible", "delete", "log-decision", "approve"] as const;
   server.registerTool("dry_run_diff", {
-    title: "Preview a change", description: "The diff a change would make. Writes nothing. Do this before every write. op is add (args.type names the record type), set, move-record, move-visible, delete, log-decision or approve.",
+    title: "Preview a change", annotations: { readOnlyHint: true }, description: "The diff a change would make. Writes nothing. Do this before every write. op is add (args.type names the record type), set, move-record, move-visible, delete, log-decision or approve.",
     inputSchema: { path, op: z.enum(OPS_FOR_DRY), args, base: base.optional() },
   }, ({ path: p, op, args: a, base: b }) => {
     const planned = plan(op, a);
@@ -179,43 +194,46 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     return { o: { op, args: a } };
   }
 
-  server.registerTool("add_record", { title: "Add a record", description: `Add a pending record. type is one of ${ADD_TYPES.join(", ")}; args are that type's fields (section, text, ...). The result's diff and new base hash follow. It is never approved.`, inputSchema: { path, type: z.enum(ADD_TYPES), args, base } }, ({ path: p, type, args: a, base: b }) => change(p, { op: `add-${type}`, args: a }, b, false));
-  server.registerTool("set_record", { title: "Set a field", description: "Change one field of a record (key, value). A change to an approved record's content sends it back to pending. Status cannot be set to approved here: use approve.", inputSchema: { path, id: z.string(), key: z.string(), value: z.string(), base } }, ({ path: p, id, key, value, base: b }) => change(p, { op: "set", args: { id, key, value } }, b, false));
-  server.registerTool("move_record", { title: "Move a record", description: "Move a record before or after another, into a section, or first or last in its section. Approvals stay.", inputSchema: { path, id: z.string(), before: z.string().optional(), after: z.string().optional(), section: z.string().optional(), first: z.boolean().optional(), last: z.boolean().optional(), base } }, ({ path: p, base: b, first, last, ...rest }) => {
+  server.registerTool("add_record", { title: "Add a record", annotations: { readOnlyHint: false, destructiveHint: false }, description: `Add a pending record. type is one of ${ADD_TYPES.join(", ")}; args are that type's fields (section, text, ...). The result's diff and new base hash follow. It is never approved.`, inputSchema: { path, type: z.enum(ADD_TYPES), args, base } }, ({ path: p, type, args: a, base: b }) => change(p, { op: `add-${type}`, args: a }, b, false));
+  server.registerTool("set_record", { title: "Set a field", annotations: { readOnlyHint: false, destructiveHint: false }, description: "Change one field of a record (key, value). A change to an approved record's content sends it back to pending. Status cannot be set to approved here: use approve.", inputSchema: { path, id: short, key: short, value: text, base } }, ({ path: p, id, key, value, base: b }) => change(p, { op: "set", args: { id, key, value } }, b, false));
+  server.registerTool("move_record", { title: "Move a record", annotations: { readOnlyHint: false, destructiveHint: false }, description: "Move a record before or after another, into a section, or first or last in its section. Approvals stay.", inputSchema: { path, id: short, before: short.optional(), after: short.optional(), section: short.optional(), first: z.boolean().optional(), last: z.boolean().optional(), base } }, ({ path: p, base: b, first, last, ...rest }) => {
     const a: Record<string, string> = {};
     for (const [k, v] of Object.entries(rest)) if (typeof v === "string") a[k] = v;
     if (first) a.first = "1";
     if (last) a.last = "1";
     return change(p, { op: "move-record", args: a }, b, false);
   });
-  server.registerTool("delete_record", { title: "Delete a record", description: "Delete a record. Refused while other records or comments depend on it (the answer lists them).", inputSchema: { path, id: z.string(), base } }, ({ path: p, id, base: b }) => change(p, { op: "delete", args: { id } }, b, false));
-  server.registerTool("log_decision", { title: "Log a decision", description: "Record a decision someone took: text and who (by). Pending until approved.", inputSchema: { path, text: z.string(), by: z.string(), date: z.string().optional(), source: z.string().optional(), url: z.string().optional(), supersedes: z.string().optional(), section: z.string().optional(), state: z.string().optional(), base } }, ({ path: p, base: b, ...rest }) => {
+  server.registerTool("delete_record", { title: "Delete a record", annotations: { readOnlyHint: false, destructiveHint: true }, description: "Delete a record. Refused while other records or comments depend on it (the answer lists them).", inputSchema: { path, id: short, base } }, ({ path: p, id, base: b }) => change(p, { op: "delete", args: { id } }, b, false));
+  server.registerTool("log_decision", { title: "Log a decision", annotations: { readOnlyHint: false, destructiveHint: false }, description: "Record a decision someone took: text and who (by). Pending until approved.", inputSchema: { path, text, by: short, date: short.optional(), source: short.optional(), url: z.string().max(2100).optional(), supersedes: short.optional(), section: short.optional(), state: short.optional(), base } }, ({ path: p, base: b, ...rest }) => {
     const a: Record<string, string> = {};
     for (const [k, v] of Object.entries(rest)) if (typeof v === "string") a[k] = v;
     return change(p, { op: "log-decision", args: a }, b, false);
   });
 
-  server.registerTool("approve", { title: "Approve a record", description: `Approve one record. Only call this when the person you work for has said to approve that record: approval is their word, stamped with the name of whoever runs this server and today's date. Writing never approves.`, inputSchema: { path, id: z.string(), base } }, ({ path: p, id, base: b }) => change(p, { op: "set", args: { id, key: "status", value: "approved" } }, b, false, true));
+  server.registerTool("approve", { title: "Approve a record", annotations: { readOnlyHint: false, destructiveHint: true }, description: `Approve one record. Only call this when the person you work for has said to approve that record: approval is their word, stamped with the name of whoever runs this server and today's date. Writing never approves.`, inputSchema: { path, id: short, base } }, ({ path: p, id, base: b }) => change(p, { op: "set", args: { id, key: "status", value: "approved" } }, b, false, true));
 
-  server.registerTool("check", { title: "Check a doc", description: "The same pass the check and build commands run: errors (the doc will not build) and warnings.", inputSchema: { path } }, ({ path: p }) => {
+  server.registerTool("check", { title: "Check a doc", annotations: { readOnlyHint: true }, description: "The same pass the check and build commands run: errors (the doc will not build) and warnings.", inputSchema: { path } }, ({ path: p }) => {
     const d = locate(rootReal, p);
     if (!d.ok) return refuse(d.error);
     const pass = docPass(d.source, d.abs, { assets: (doc) => ({ figures: loadFigures(doc, d.abs), docId: docIdOf(d.abs) }) });
     const records = pass.doc.records;
-    return data({ notice: NOTICE, path: d.rel, ok: pass.errors.length === 0, base: sha(d.source), errors: pass.errors.map(formatError), warnings: pass.warnings.map((w) => `${d.rel}:${w.line}: ${w.message}`), records: records.length, pending: records.filter((r) => r.status === "pending").length, approved: records.filter((r) => r.status === "approved").length });
+    return data({ path: d.rel, ok: pass.errors.length === 0, base: sha(d.source), errors: pass.errors.map(formatError), warnings: pass.warnings.map((w) => `${d.rel}:${w.line}: ${w.message}`), records: records.length, pending: records.filter((r) => r.status === "pending").length, approved: records.filter((r) => r.status === "approved").length });
   });
 
-  server.registerTool("build", { title: "Build a doc", description: `Write the doc as one HTML file under <folder>/out/. Only replaces a page ${CMD} wrote before.`, inputSchema: { path } }, ({ path: p }) => {
+  server.registerTool("build", { title: "Build a doc", annotations: { readOnlyHint: false, destructiveHint: true }, description: `Write the doc as one HTML file under <folder>/out/. Only replaces a page ${CMD} wrote before.`, inputSchema: { path } }, ({ path: p }) => {
     const d = locate(rootReal, p);
     if (!d.ok) return refuse(d.error);
     const pass = docPass(d.source, d.abs, { assets: (doc) => ({ figures: loadFigures(doc, d.abs), docId: docIdOf(d.abs), saved: savedForBuild(d.abs, doc) }) });
     if (pass.errors.length || pass.html === null) return refuse("nothing built:", ...pass.errors.map(formatError));
+    const pageName = (rel: string) => `${rel.replace(MARKDOWN, "").split("/").join("-")}.html`;
+    const same = walkMarkdown(rootReal).files.filter((f) => f.rel !== d.rel && pageName(f.rel) === pageName(d.rel));
+    if (same.length) return refuse(`${d.rel} and ${same.map((f) => f.rel).join(", ")} would build to the same page, out/${pageName(d.rel)}: rename one first`);
     const dir = join(rootReal, "out");
     if (existsSync(dir)) {
       const l = lstatSync(dir);
       if (l.isSymbolicLink() || !l.isDirectory()) return refuse("out is not a real folder: not writing");
     } else mkdirSync(dir);
-    const target = join(dir, `${d.rel.replace(MARKDOWN, "").split("/").join("-")}.html`);
+    const target = join(dir, pageName(d.rel));
     if (existsSync(target) || isLink(target)) {
       const l = lstatSync(target);
       if (l.isSymbolicLink() || !l.isFile() || l.nlink > 1) return refuse(`${basename(target)} is a link or not a plain file: not writing`);
@@ -232,20 +250,21 @@ const isLink = (p: string): boolean => { try { return lstatSync(p).isSymbolicLin
 
 /** `docto mcp <folder>`: serve on stdio until the client goes away. stdout is the protocol, so nothing else is written to it. */
 export async function mcpCmd(args: string[]): Promise<number> {
-  const folder = args.find((a) => !a.startsWith("-"));
-  const flag = args.find((a) => a.startsWith("-"));
-  if (flag || !folder || args.length !== 1) {
-    process.stderr.write(`usage: ${CMD} mcp <folder>\n`);
+  const allowApprove = args.includes("--allow-approve");
+  const rest = args.filter((a) => a !== "--allow-approve");
+  const folder = rest.find((a) => !a.startsWith("-"));
+  if (!folder || rest.length !== 1) {
+    process.stderr.write(`usage: ${CMD} mcp <folder> [--allow-approve]\n`);
     return 1;
   }
   let server: McpServer;
   try {
-    server = createMcpServer(folder);
+    server = createMcpServer(folder, { allowApprove });
   } catch (e) {
     process.stderr.write(`Cannot serve ${folder}: ${(e as Error).message}\n`);
     return 1;
   }
   await server.connect(new StdioServerTransport());
-  process.stderr.write(`${CMD} mcp: serving ${folder} on stdio (no network, no AI calls)\n`);
+  process.stderr.write(`${CMD} mcp: serving ${folder} on stdio (no network, no AI calls; approve is ${allowApprove ? "ON" : "off"})\n`);
   return 0;
 }

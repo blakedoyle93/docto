@@ -287,8 +287,9 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "mcp", group: "Share", summary: "let an agent work a folder of docs through MCP tools (local, stdio, no AI calls)",
-    usage: ["mcp <folder>"],
-    examples: ["mcp docs/"],
+    usage: ["mcp <folder> [--allow-approve]"],
+    flags: [["--allow-approve", "Let the agent call the approve tool. Without it approve is refused and an agent can only write pending records. Turn it on only when you are the one directing the agent"]],
+    examples: ["mcp docs/", "mcp docs/ --allow-approve"],
     exit: ["0  serving on stdio until the client disconnects", "1  the folder cannot be read or the arguments are wrong"],
   },
   {
