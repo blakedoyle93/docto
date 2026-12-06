@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { MOCK_TEMPLATES, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
+import { buildGraph } from "./graph.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
 import { renderDoc } from "./render.js";
@@ -12,6 +13,7 @@ const HELP = `supdoc: SupDoc tool
 
 Usage:
   supdoc check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs), list open comments and research jobs. --strict fails on warnings
+  supdoc graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges}. Kinds: ref (body link to #id), evidence, link (flow node), source (chart), cite (answer cites=). Read-only
   supdoc build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
   supdoc serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
   supdoc add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
@@ -330,6 +332,32 @@ function set(args: string[]): number {
   return finishEdit(file, original, res, p.dry);
 }
 
+function graph(args: string[]): number {
+  const json = args.includes("--json");
+  const file = args.find((a) => !a.startsWith("--"));
+  if (!file) {
+    process.stderr.write("supdoc graph needs a file\n");
+    return 1;
+  }
+  let source: string;
+  try {
+    source = readFileSync(file, "utf8");
+  } catch (e) {
+    process.stderr.write(`Cannot read ${file}: ${(e as Error).message}\n`);
+    return 1;
+  }
+  const { doc, errors } = parseDoc(source, file);
+  if (errors.length > 0) {
+    for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
+    process.stderr.write(`${errors.length} error${errors.length === 1 ? "" : "s"}\n`);
+    return 1;
+  }
+  const g = buildGraph(doc);
+  if (json) process.stdout.write(`${JSON.stringify(g, null, 2)}\n`);
+  else for (const e of g.edges) process.stdout.write(`${e.from} --${e.kind}--> ${e.to}\n`);
+  return 0;
+}
+
 const arg = process.argv[2];
 
 async function serve(args: string[]): Promise<number> {
@@ -389,6 +417,8 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.stdout.write("0.0.1\n");
 } else if (arg === "check") {
   process.exitCode = check(process.argv.slice(3));
+} else if (arg === "graph") {
+  process.exitCode = graph(process.argv.slice(3));
 } else if (arg === "add") {
   process.exitCode = add(process.argv.slice(3));
 } else if (arg === "move") {

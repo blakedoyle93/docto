@@ -25,6 +25,7 @@ You never edit the markdown by hand. Every change goes through `npm run supdoc -
 - `add summary`: one per section and lens, `--lens po|eng|vis --text`.
 - `add section`: `--id --title [--after]`.
 - `move <file> <record-id> (--after|--before|--section)` and `move section <file> <id> (--first|--last|--before|--after)`.
+- `graph <file> [--json]`: read-only. Prints how records relate, one `from --kind--> to` line per edge (kinds `ref evidence link source cite`). Use it to see why a claim stands or what a change touches before you `set` or `move`. Needs no dry-run.
 - `set <file> <record-id> key=value`: keys `audience depth visibility status section caption lens refs`.
 
 ## Rules

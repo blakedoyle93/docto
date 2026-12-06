@@ -90,6 +90,8 @@ export interface DocRecord {
   mock?: MockData;
   /** Diagram, flow, sequence, timeline, chart and mock: caption, used as alt text. */
   caption?: string;
+  /** Answer only: ids of the records the answer relies on (`cites=`). Ignored on other types. */
+  cites?: string[];
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];
   /** Any other attributes, kept as written. */
@@ -124,4 +126,17 @@ export interface ParseResult {
 
 export function formatError(e: ParseError): string {
   return `${e.file}:${e.line}: ${e.message}`;
+}
+
+function firstLine(md: string): string {
+  const line = md.split("\n").find((l) => l.trim() !== "") ?? "";
+  const plain = line.replace(/^[#>\-*\s]+/, "").replace(/[*_`]/g, "").trim();
+  return plain.length > 110 ? `${plain.slice(0, 107)}...` : plain;
+}
+
+/** Human title of a record: label, caption for drawn records, else the first line of the body. */
+export function recordTitle(r: DocRecord): string {
+  if (r.label) return r.label;
+  if ((r.type === "diagram" || r.type === "flow" || r.type === "sequence" || r.type === "timeline" || r.type === "chart" || r.type === "mock") && r.caption) return r.caption;
+  return firstLine(r.body) || r.id;
 }

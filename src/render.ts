@@ -2,7 +2,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
-import { AUDIENCES, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { AUDIENCES, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
@@ -12,6 +12,8 @@ import { MOCK_CSS, MOCK_SCRIPT, mockHtml } from "./mock-view.js";
 import { flowRecordHtml } from "./flow-view.js";
 import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-view.js";
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
+import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
+import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -72,18 +74,6 @@ const processor = unified().use(remarkParse).use(safeMarkdown).use(remarkRehype)
 
 export function markdownToHtml(md: string): string {
   return String(processor.processSync(md));
-}
-
-function firstLine(md: string): string {
-  const line = md.split("\n").find((l) => l.trim() !== "") ?? "";
-  const plain = line.replace(/^[#>\-*\s]+/, "").replace(/[*_`]/g, "").trim();
-  return plain.length > 110 ? `${plain.slice(0, 107)}...` : plain;
-}
-
-function title(r: DocRecord): string {
-  if (r.label) return r.label;
-  if ((r.type === "diagram" || r.type === "flow" || r.type === "sequence" || r.type === "timeline" || r.type === "chart" || r.type === "mock") && r.caption) return r.caption;
-  return firstLine(r.body) || r.id;
 }
 
 function isOpen(r: DocRecord): boolean {
@@ -157,7 +147,7 @@ function chartHtml(r: DocRecord): string {
   return `<figure class="chart" role="img" aria-label="${escapeHtml(alt)}">${plot}<figcaption>${escapeHtml(r.caption ?? "")}${c.source ? ` <span class="ch-src">Source: ${escapeHtml(c.source)}</span>` : ""}</figcaption></figure>`;
 }
 
-function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string, DocRecord[]>): string {
+function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string, DocRecord[]>, graph: RecordGraph): string {
   let body = "";
   if (r.type === "diagram") {
     body =
@@ -179,16 +169,16 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
     body = `<div class="body">${markdownToHtml(r.body)}</div>`;
   }
   const nested = children.length
-    ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], byParent)).join("")}</div>`
+    ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], byParent, graph)).join("")}</div>`
     : "";
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
   const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").update(r.sequenceSource ?? "").update(r.timelineSource ?? "").digest("hex").slice(0, 8);
   return (
-    `<details class="rec record type-${r.type}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}" data-hash="${hash}"${isOpen(r) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}" data-hash="${hash}"${isOpen(r) ? " open" : ""}>` +
     `<summary><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}</span>` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
-    `<div class="rbody">${body}${refsHtml(r)}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
+    `<div class="rbody">${body}${refsHtml(r)}${connectionsHtml(graph, r.id)}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
   );
 }
 
@@ -210,13 +200,17 @@ export function renderLens(doc: Doc, lens: Audience): string {
       byParent.set(r.for, [...(byParent.get(r.for) ?? []), r]);
     } else top.push(r);
   }
-  const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], byParent);
+  const graph = filterGraph(buildGraph(doc), { lens });
+  const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], byParent, graph);
 
   const summaries = top.filter((r) => r.type === "summary");
   const rest = top.filter((r) => r.type !== "summary");
 
   const parts: string[] = [];
   if (summaries.length) parts.push(`<section class="lens-summary" aria-label="Summary">${summaries.map(render).join("")}</section>`);
+
+  const panel = graphPanelHtml(graph, lens);
+  if (panel) parts.push(panel);
 
   const known = new Set(doc.sections.map((s) => s.id));
   const sections = [...doc.sections];
@@ -483,7 +477,7 @@ main.addEventListener("click",(e)=>{
   const sec=b.closest(".doc-section");
   levels[sec.dataset.section]=b.dataset.level;
   try{localStorage.setItem(DKEY,JSON.stringify(levels));}catch(e){}
-  applyDepth(sec);
+  applyDepth(sec);graphDepth();
 });
 function applyLens(){
   const lens=lensFromHash();
@@ -498,6 +492,7 @@ function applyLens(){
   wireMocks();
   wireFlows(main);
   wireSequences(main);
+  graphDepth();
   if(typeof authorWire==="function")authorWire();
   hide();
   applyAsks();
@@ -530,7 +525,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${ASK_CSS}${MOCK_CSS}${SEQ_CSS}${TIMELINE_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="supdoc-author" content="${author.token}"><meta name="supdoc-base" content="${author.base}">` : ""}
+${CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="supdoc-author" content="${author.token}"><meta name="supdoc-base" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="mark" role="img" aria-label="SupDoc">${logoSvg()}</span><h1>${escapeHtml(doc.title)}</h1>` +
@@ -543,7 +538,7 @@ ${renderLens(doc, first)}
 </main>
 ${templates}
 ${askHtml()}
-<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + MOCK_SCRIPT + SEQ_SCRIPT + TIMELINE_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
+<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + TIMELINE_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
 </body>
 </html>
 `;
