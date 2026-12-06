@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { renderLens } from "../src/render.js";
 import { askHtml, askScript } from "../src/ask-client.js";
-import { MAX_ELEMENT_KEY, elementKeys, elementsOf, validElementKey } from "../src/elements.js";
+import { ELEMENTS_CSS, MAX_ELEMENT_KEY, elementKeys, elementsOf, validElementKey } from "../src/elements.js";
 import { startServer, validateRequest, type Review } from "../src/server.js";
 import { orphanedAnchors } from "../src/lint.js";
 import { buildRequest } from "../src/ask-core.js";
@@ -590,6 +590,73 @@ describe("keyboard: one tab stop a drawing, arrows inside it", () => {
     expect(rows).toHaveLength(14);
     expect(rows[3]!.getAttribute("role")).toBe("group");
     expect(rows[3]!.getAttribute("aria-label")).toBe("w3: 4 orders");
+  });
+});
+
+describe("badges, the composer and the pointer", () => {
+  it("a chart label with < or > is a key the server accepts and the page finds", async () => {
+    const d = load(SRC.replace("20 Oct,11", "<5 days,11"));
+    expect(elementKeys(d).get("ch")!.has("<5 days")).toBe(true);
+    const p = await page({ doc: d, reviews: [review("ask-20261206T000000-aaaa", "ch", "<5 days")] });
+    expect(p.part("ch", "<5 days").querySelector(".el-n")!.textContent).toBe("1");
+  });
+  it("a badge for one thread goes straight to its card; for several it opens a list, a row a thread", async () => {
+    const two = [review("ask-20261206T000000-aaaa", "ch", "27 Oct"), review("ask-20261206T000001-aaaa", "ch", "27 Oct"), review("ask-20261206T000002-aaaa", "ch", "20 Oct")];
+    two[1]!.text = "Second   thought\nhere";
+    two[1]!.status = "resolved";
+    const p = await page({ reviews: two });
+    const menu = p.document.body.querySelector(".el-menu")!;
+    const one = p.part("ch", "20 Oct").querySelector(".el-n")!, many = p.part("ch", "27 Oct").querySelector(".el-n")!;
+    expect(one.getAttribute("aria-haspopup")).toBeNull();
+    expect(many.getAttribute("aria-haspopup")).toBe("menu");
+    await one.fire("click");
+    expect(menu.hidden).toBe(true);
+    expect(p.document.getElementById("q-ask-20261206T000002-aaaa")!.focused).toBe(1);
+    await many.fire("click");
+    expect(menu.hidden).toBe(false);
+    const rows = menu.querySelectorAll("button");
+    expect(rows.map((b) => b.textContent)).toEqual(["1. Why?", "2. Second thought here (resolved)"]);
+    expect(rows[0]!.focused).toBe(1);
+    // No card was jumped to yet.
+    expect(p.document.getElementById("q-ask-20261206T000000-aaaa")!.focused).toBe(0);
+    await rows[0]!.fire("keydown", { key: "ArrowDown" } as never);
+    expect(rows[1]!.focused).toBe(1);
+    await rows[1]!.fire("click");
+    expect(menu.hidden).toBe(true);
+    expect(p.document.getElementById("q-ask-20261206T000001-aaaa")!.focused).toBe(1);
+    // Escape closes it and gives focus back to the badge.
+    await many.fire("click");
+    await menu.querySelector("button")!.fire("keydown", { key: "Escape" } as never);
+    expect(menu.hidden).toBe(true);
+    expect(many.focused).toBe(1);
+  });
+  it("hostile comment text in the list is text, cut to a line", async () => {
+    const r = [review("ask-20261206T000000-aaaa", "ch", "27 Oct"), review("ask-20261206T000001-aaaa", "ch", "27 Oct")];
+    r[0]!.text = `<img src=x onerror=alert(1)>${"y".repeat(200)}`;
+    const p = await page({ reviews: r });
+    await p.part("ch", "27 Oct").querySelector(".el-n")!.fire("click");
+    const row = p.document.body.querySelector(".el-menu")!.querySelector("button")!;
+    expect(row.querySelectorAll("img")).toHaveLength(0);
+    expect(row.textContent.startsWith("1. <img src=x")).toBe(true);
+    expect(row.textContent.length).toBeLessThanOrEqual(64);
+  });
+  it("focus goes back to the part once the comment is sent, or the composer is closed with Escape", async () => {
+    const p = await page();
+    const bar = p.part("ch", "27 Oct");
+    await bar.fire("keydown", { key: "c" } as never);
+    expect(p.pop.hidden).toBe(false);
+    const before = bar.focused;
+    await p.document.body.fire("keydown", { key: "Escape" } as never);
+    expect(p.pop.hidden).toBe(true);
+    expect(bar.focused).toBe(before + 1);
+    await p.comment(bar, "Why?");
+    expect(bar.focused).toBeGreaterThan(before + 1);
+    // A composer opened on words, not on a part, has nothing to go back to.
+    expect(p.getCur()).toBeNull();
+  });
+  it("an arrow has no pointer cursor: clicking it does nothing; a box does", () => {
+    expect(ELEMENTS_CSS).toContain(".fl-node[data-el]{cursor:pointer}");
+    expect(ELEMENTS_CSS).not.toMatch(/\.fl-edge\[data-el\][^{]*\{[^}]*cursor:pointer/);
   });
 });
 

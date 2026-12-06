@@ -128,7 +128,12 @@ export const ELEMENTS_CSS = `
 .hops li[data-el]>button.el-n{position:static;margin-left:8px;vertical-align:middle}
 .ch-row[data-el]:hover,.ch-row[data-el]:focus-visible,.tl-row[data-el]:hover,.opts tr[data-el]:hover>*{background-color:color-mix(in oklch,var(--amber) 10%,transparent)}
 .opts tr[data-el]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
-.fl-edge[data-el],.fl-node[data-el]{cursor:pointer}
+.fl-node[data-el]{cursor:pointer}
+.el-menu{position:fixed;z-index:9;left:var(--ex,0);top:var(--ey,0);display:grid;gap:2px;max-width:min(320px,calc(100vw - 16px));margin:0;padding:6px;border:1px solid var(--hair);border-radius:10px;background:var(--paper);box-shadow:0 6px 24px rgba(0,0,0,.16)}
+.el-menu[hidden]{display:none}
+.el-menu button{display:block;width:100%;min-height:44px;padding:8px 10px;border:0;border-radius:6px;background:none;color:var(--ink);font:500 var(--t2)/1.35 var(--sans);text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.el-menu button:hover,.el-menu button:focus-visible{background:var(--blue-tint);outline:none}
+@media print{.el-menu{display:none!important}}
 .fl-ehit{fill:none;stroke:transparent!important;stroke-width:16!important;marker-end:none;pointer-events:stroke}
 .fl-edge[data-el]:focus-visible,.fl-node[data-el]:focus-visible{outline:none}
 .fl-edge[data-el]:focus-visible path:not(.fl-ehit){stroke:var(--blue);stroke-width:3}
@@ -274,10 +279,54 @@ main.addEventListener("focusout",(e)=>{if(elAt&&elOwn(e.target)===elAt)elLeave()
 elDot.addEventListener("pointerenter",()=>clearTimeout(elTimer));
 elDot.addEventListener("pointerleave",elLeave);
 if(typeof addEventListener==="function"){addEventListener("scroll",elPlace,{passive:true});addEventListener("resize",elPlace);}
+// A badge that stands for several threads opens a list of them: one row a thread, each goes to its card.
+const elMenu=el("div","el-menu");elMenu.hidden=true;elMenu.setAttribute("role","menu");elMenu.setAttribute("aria-label","Comments on this part");
+document.body.append(elMenu);
+let elMenuFrom=null;
+function elMenuClose(back){
+  if(elMenu.hidden)return;
+  elMenu.hidden=true;elMenu.replaceChildren();
+  const f=elMenuFrom;elMenuFrom=null;
+  if(back&&f&&typeof f.focus==="function")f.focus();
+}
+function elMenuOpen(badge,ids){
+  elMenu.replaceChildren();
+  ids.forEach((id,i)=>{
+    const a=asks.find(x=>x.id===id);if(!a)return;
+    const said=String(a.text||"").replace(/\\s+/g," ").trim();
+    const b=el("button","",(i+1)+". "+(said.length>60?said.slice(0,59)+"\u2026":said)+(a.status==="resolved"?" (resolved)":""));
+    b.type="button";b.setAttribute("role","menuitem");b.setAttribute("data-el-thread",id);
+    elMenu.append(b);
+  });
+  const r=badge.getBoundingClientRect(),w=typeof innerWidth==="number"?innerWidth:1024;
+  elMenu.style.setProperty("--ex",Math.max(8,Math.min(r.left,w-328))+"px");
+  elMenu.style.setProperty("--ey",(r.bottom+6)+"px");
+  elMenu.hidden=false;elMenuFrom=badge;
+  const first=elMenu.querySelector("button");if(first)first.focus();
+}
+elMenu.addEventListener("click",(e)=>{
+  const b=e.target.closest("button");if(!b)return;
+  const id=b.getAttribute("data-el-thread");
+  elMenuClose(false);focusAsk(id);
+});
+elMenu.addEventListener("keydown",(e)=>{
+  const k=e.key;
+  if(k==="Escape"){e.preventDefault();e.stopPropagation();elMenuClose(true);return;}
+  if(k!=="ArrowDown"&&k!=="ArrowUp")return;
+  const all=[...elMenu.querySelectorAll("button")],at=all.indexOf(e.target);
+  e.preventDefault();
+  const to=all[(at+(k==="ArrowDown"?1:all.length-1))%all.length];if(to)to.focus();
+});
+document.addEventListener("pointerdown",(e)=>{if(!elMenu.hidden&&!elMenu.contains(e.target)&&!(e.target.closest&&e.target.closest(".el-n")))elMenuClose(false);});
+function elBadgeGo(n){
+  const ids=(n.getAttribute("data-el-threads")||"").split(" ").filter(Boolean);
+  if(ids.length>1){if(elMenuFrom===n)elMenuClose(false);else{elMenuClose(false);elMenuOpen(n,ids);}return;}
+  focusAsk(n.getAttribute("data-el-thread"));
+}
 function openElementComment(t){
   const rec=recOf(t);if(!rec)return;
   cur={recordId:rec.getAttribute("data-record-id"),recordHash:rec.getAttribute("data-hash")||"",quote:"",prefix:"",suffix:"",scope:"record",
-    element:t.getAttribute("data-el"),elementLabel:elLabel(t),rect:()=>t.getBoundingClientRect()};
+    element:t.getAttribute("data-el"),elementLabel:elLabel(t),back:t,rect:()=>t.getBoundingClientRect()};
   showPop();
   if(serverUp!==false)showMore("comment");
 }
@@ -287,11 +336,11 @@ main.addEventListener("keydown",(e)=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=e.target;
   if(e.key==="c"&&t&&t.hasAttribute&&t.hasAttribute("data-el")){e.preventDefault();e.stopPropagation();elHide();openElementComment(t);return;}
-  if((e.key==="Enter"||e.key===" ")&&t&&t.classList&&t.classList.contains("el-n")&&t.tagName.toLowerCase()==="g"){e.preventDefault();focusAsk(t.getAttribute("data-el-thread"));}
+  if((e.key==="Enter"||e.key===" ")&&t&&t.classList&&t.classList.contains("el-n")&&t.tagName.toLowerCase()==="g"){e.preventDefault();elBadgeGo(t);}
 });
 main.addEventListener("click",(e)=>{
   const n=e.target.closest&&e.target.closest(".el-n");
-  if(n){e.preventDefault();e.stopPropagation();focusAsk(n.getAttribute("data-el-thread"));return;}
+  if(n){e.preventDefault();e.stopPropagation();elBadgeGo(n);return;}
   const g=e.target.closest&&e.target.closest("button.q-el");
   if(g){e.preventDefault();e.stopPropagation();flashElement(g.getAttribute("data-rec"),g.getAttribute("data-key"),g);}
 },true);
@@ -312,6 +361,7 @@ function flashElement(recId,key,btn){
 }
 // A count badge on every element that has a thread. list: the asks on the page, discarded ones left out.
 function elBadges(list){
+  elMenuClose(false);
   main.querySelectorAll(".el-n").forEach(x=>x.remove());
   const groups=new Map();
   list.forEach(a=>{
@@ -327,14 +377,16 @@ function elBadges(list){
     if(t.hasAttribute("data-bx")){
       const b=document.createElementNS(SVGNS,"g"),c=document.createElementNS(SVGNS,"circle"),x=document.createElementNS(SVGNS,"text");
       b.setAttribute("class","el-n"+(g.open?"":" done"));b.setAttribute("role","button");b.setAttribute("tabindex","0");
-      b.setAttribute("aria-label",name);b.setAttribute("data-el-thread",g.ids[0]);
+      b.setAttribute("aria-label",name);b.setAttribute("data-el-thread",g.ids[0]);b.setAttribute("data-el-threads",g.ids.join(" "));
+      if(n>1)b.setAttribute("aria-haspopup","menu");
       c.setAttribute("cx",t.getAttribute("data-bx"));c.setAttribute("cy",t.getAttribute("data-by"));c.setAttribute("r","10");
       x.setAttribute("x",t.getAttribute("data-bx"));x.setAttribute("y",String(Number(t.getAttribute("data-by"))+4));x.setAttribute("text-anchor","middle");
       x.textContent=String(n);b.append(c,x);t.append(b);
       return;
     }
     const b=el("button","el-n"+(g.open?"":" done"),String(n));b.type="button";
-    b.setAttribute("aria-label",name);b.setAttribute("data-el-thread",g.ids[0]);
+    b.setAttribute("aria-label",name);b.setAttribute("data-el-thread",g.ids[0]);b.setAttribute("data-el-threads",g.ids.join(" "));
+    if(n>1)b.setAttribute("aria-haspopup","menu");
     // A button cannot sit inside a table row or another button: it goes in the row's heading cell, or beside the hotspot.
     if(t.matches("tr")){const th=t.querySelector("th");(th||t).append(b);}
     else if(t.matches("button")){b.style.left=t.style.left;b.style.top=t.style.top;t.after(b);}

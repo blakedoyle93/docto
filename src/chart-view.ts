@@ -24,6 +24,16 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
   const max = Math.max(...all, 0) || 1;
   const min = Math.min(...all, 0);
   const pct = (v: number) => (((v - min) / (max - min || 1)) * 100).toFixed(2);
+  // A bar runs from zero to its value. With no value under zero that is from the floor up, written as before;
+  // with one, zero is a line part way up and a bar under zero hangs down from it.
+  const zero = Number(pct(0));
+  const span = (v: number, size: "height" | "width", from: "bottom" | "left") => {
+    if (min >= 0) return `${size}:${pct(v)}%`;
+    const p = Number(pct(v));
+    return `${from}:${Math.min(p, zero).toFixed(2)}%;${size}:${Math.abs(p - zero).toFixed(2)}%`;
+  };
+  const neg = (v: number) => (v < 0 ? " neg" : "");
+  const zeroLine = (cls: string, from: "bottom" | "left") => (min < 0 ? `<span class="${cls}" style="${from}:${zero.toFixed(2)}%"></span>` : "");
   const ov = c.rows.flatMap((x) => (x.overlay === undefined ? [] : [x.overlay]));
   const omax = Math.max(...ov, 0) || 1;
   const omin = Math.min(...ov, 0);
@@ -60,12 +70,16 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
 
   let plot: string;
   if (c.kind === "line" || n <= PLOT_MAX_COLUMNS) {
-    const pts = (pick: (x: Row) => number | undefined, at: (v: number) => number) =>
-      rows.flatMap((x, i) => { const v = pick(x); return v === undefined ? [] : [`${i + 0.5},${(100 - at(v)).toFixed(2)}`]; }).join(" ");
+    // A line is drawn only between neighbours that both have a value: an empty cell is a gap, not a slope across it.
+    const line = (cls: string, pick: (x: Row) => number | undefined, at: (v: number) => number) => {
+      const runs: string[][] = [[]];
+      rows.forEach((x, i) => { const v = pick(x); if (v === undefined) runs.push([]); else runs[runs.length - 1]!.push(`${i + 0.5},${(100 - at(v)).toFixed(2)}`); });
+      return runs.filter((r) => r.length > 1).map((r) => `<polyline class="${cls}" points="${r.join(" ")}"/>`).join("");
+    };
     const lines =
-      (c.kind === "line" && c.compare ? `<polyline class="chp-l-cmp" points="${pts((x) => x.compare, (v) => Number(pct(v)))}"/>` : "") +
-      (c.kind === "line" ? `<polyline class="chp-l-main" points="${pts((x) => x.value, (v) => Number(pct(v)))}"/>` : "") +
-      (c.overlay && ov.length ? `<polyline class="chp-l-ov" points="${pts((x) => x.overlay, opct)}"/>` : "");
+      (c.kind === "line" && c.compare ? line("chp-l-cmp", (x) => x.compare, (v) => Number(pct(v))) : "") +
+      (c.kind === "line" ? line("chp-l-main", (x) => x.value, (v) => Number(pct(v))) : "") +
+      (c.overlay && ov.length ? line("chp-l-ov", (x) => x.overlay, opct) : "");
     const svg = lines ? `<svg class="chp-lines" viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>` : "";
     const showValues = n <= PLOT_VALUES_MAX;
     // With many columns only some x labels are written: each then has the room of `every` columns.
@@ -73,13 +87,13 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
     const cols = rows
       .map((x, i) => {
         const p = pct(x.value);
-        const top = x.compare === undefined ? p : pct(Math.max(x.value, x.compare));
+        const top = pct(Math.max(x.value, x.compare ?? x.value, c.kind === "bar" || c.kind === "dot" ? Math.min(0, max) : x.value));
         const side = i < n / 3 ? " chp-lt" : i >= (2 * n) / 3 ? " chp-rt" : "";
         const tip = `<span class="chp-tip" aria-hidden="true"><b>${esc(x.label)}</b>${facts(x).map((f) => `<span>${esc(f)}</span>`).join("")}${x.note ? `<span class="chp-tip-note">${esc(x.note.text)}</span>` : ""}</span>`;
         return (
           `<div class="chp-col${side}" role="group" aria-label="${esc(said(x, " · "))}"${elAttr(x.label)}>` +
-          (x.compare === undefined ? "" : c.kind === "bar" ? `<span class="chp-cmp" style="height:${pct(x.compare)}%"></span>` : `<span class="chp-cpt" style="bottom:${pct(x.compare)}%"></span>`) +
-          (c.kind === "bar" ? `<span class="chp-bar" style="height:${p}%"></span>` : `${c.kind === "dot" ? `<span class="chp-stem" style="height:${p}%"></span>` : ""}<span class="chp-pt" style="bottom:${p}%"></span>`) +
+          (x.compare === undefined ? "" : c.kind === "bar" ? `<span class="chp-cmp${neg(x.compare)}" style="${span(x.compare, "height", "bottom")}"></span>` : `<span class="chp-cpt" style="bottom:${pct(x.compare)}%"></span>`) +
+          (c.kind === "bar" ? `<span class="chp-bar${neg(x.value)}" style="${span(x.value, "height", "bottom")}"></span>` : `${c.kind === "dot" ? `<span class="chp-stem" style="${span(x.value, "height", "bottom")}"></span>` : ""}<span class="chp-pt" style="bottom:${p}%"></span>`) +
           (x.overlay === undefined ? "" : `<span class="chp-ov" style="bottom:${opct(x.overlay).toFixed(2)}%"></span>`) +
           (showValues ? `<span class="chp-v" style="bottom:${top}%" aria-hidden="true">${esc(num(x.value))}</span>` : "") +
           (x.note ? `<span class="chp-flag" style="--at:${top}%">${x.note.n}</span>` : "") +
@@ -92,7 +106,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
     plot =
       `<div class="chp chp-k-${c.kind}${showValues ? " chp-vals" : ""}${n > 24 ? " chp-dense" : ""}" style="--n:${n}">` +
       `<div class="chp-ax" aria-hidden="true"><span>${esc(num(max))}</span><span>${esc(num(min))}</span></div>` +
-      `<div class="chp-plot">${svg}${cols}</div>` +
+      `<div class="chp-plot">${c.kind === "line" ? "" : zeroLine("chp-zero", "bottom")}${svg}${cols}</div>` +
       (c.overlay && ov.length ? `<div class="chp-ax chp-ax2" aria-hidden="true"><span>${esc(ofmt(omax))}</span><span>${esc(ofmt(omin))}</span></div>` : "") +
       `<div class="chp-x${every > 1 ? " chp-x-some" : ""}" aria-hidden="true">${xs}</div>` +
       `</div>${ovNote}`;
@@ -103,9 +117,9 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
         .map(
           (x) =>
             `<div class="ch-row" role="group" aria-label="${esc(said(x, " · "))}" title="${esc(said(x, " · "))}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}</span>` +
-            `<span class="ch-track">` +
-            (x.compare === undefined ? "" : `<span class="ch-cmp" style="width:${pct(x.compare)}%"></span>`) +
-            `<span class="${c.kind === "bar" ? "ch-bar" : "ch-dot"}" style="${c.kind === "bar" ? "width" : "left"}:${pct(x.value)}%"></span>` +
+            `<span class="ch-track">${c.kind === "bar" ? zeroLine("ch-zero", "left") : ""}` +
+            (x.compare === undefined ? "" : `<span class="ch-cmp${neg(x.compare)}" style="${span(x.compare, "width", "left")}"></span>`) +
+            `<span class="${c.kind === "bar" ? "ch-bar" : "ch-dot"}" style="${c.kind === "bar" ? span(x.value, "width", "left") : `left:${pct(x.value)}%`}"></span>` +
             (x.overlay === undefined ? "" : `<span class="ch-ov" style="left:${opct(x.overlay).toFixed(2)}%"></span>`) +
             `</span><span class="ch-val">${esc(fmt(x.value))}</span></div>`,
         )
@@ -173,6 +187,10 @@ export const CHART_CSS = `
 .chp-col:hover,.chp-col:focus{background:color-mix(in oklch,var(--ch-note) 9%,transparent)}
 .chp-bar,.chp-cmp{position:absolute;bottom:0;left:50%;transform:translateX(-50%);box-sizing:border-box;border-radius:5px 5px 0 0;min-height:2px}
 .chp-bar{width:min(58%,44px);background:var(--ch-main)}
+.chp-bar.neg,.chp-cmp.neg{border-radius:0 0 5px 5px}.chp-cmp.neg{border-bottom:1.5px dashed var(--ch-cmp);border-top:0}
+.chp-zero{position:absolute;left:0;right:0;height:0;border-top:1px solid var(--graphite);pointer-events:none}
+.ch-zero{position:absolute;top:-3px;bottom:-3px;width:0;border-left:1px solid var(--graphite)}
+.ch-cmp.neg{border-left:1.5px dashed var(--ch-cmp);border-right:0}
 .chp-stem{position:absolute;bottom:0;left:50%;width:2px;margin-left:-1px;background:var(--hair)}
 .chp-cmp{width:min(86%,62px);border:1.5px dashed var(--ch-cmp);border-bottom:0}
 .chp-pt,.chp-cpt,.chp-ov{position:absolute;left:50%;box-sizing:border-box;border-radius:50%;transform:translate(-50%,50%);z-index:2}

@@ -19,6 +19,55 @@ const draw = (attrs: string, csv = CSV, notes?: string): El => {
   return parseHtml(renderLens(p.doc, "po"));
 };
 
+describe("chart: values under zero, gaps, and a | in a label", () => {
+  const style = (e: El) => e.getAttribute("style");
+  it("with no value under zero a bar is written as before: from the floor, no zero line", () => {
+    const p = draw("kind=bar compare=last");
+    expect(p.querySelectorAll(".chp-bar").map(style)).toEqual(["height:25.00%", "height:70.45%", "height:100.00%"]);
+    expect(p.querySelectorAll(".chp-zero, .neg")).toHaveLength(0);
+  });
+  it("with a value under zero, zero is a line and every bar runs from it: up for a gain, down for a loss", () => {
+    const p = draw("kind=bar compare=last", "week,n,last\na,30,-10\nb,-10,20\nc,0,");
+    // The scale is -10 to 30, so zero sits a quarter of the way up.
+    expect(style(p.querySelector(".chp-zero")!)).toBe("bottom:25.00%");
+    expect(p.querySelectorAll(".chp-bar").map(style)).toEqual(["bottom:25.00%;height:75.00%", "bottom:0.00%;height:25.00%", "bottom:25.00%;height:0.00%"]);
+    expect(p.querySelectorAll(".chp-bar").map((b) => b.classList.contains("neg"))).toEqual([false, true, false]);
+    expect(p.querySelectorAll(".chp-cmp").map(style)).toEqual(["bottom:0.00%;height:25.00%", "bottom:25.00%;height:50.00%"]);
+    // The value is written above the bar or above zero, never inside a bar that hangs down.
+    expect(p.querySelectorAll(".chp-v").map(style)).toEqual(["bottom:100.00%", "bottom:75.00%", "bottom:25.00%"]);
+  });
+  it("in the row layout a bar under zero runs left from the zero line", () => {
+    const csv = "week,n\n" + Array.from({ length: PLOT_MAX_COLUMNS + 1 }, (_, i) => `w${i},${i === 0 ? -20 : i === 1 ? 20 : 5}`).join("\n");
+    const p = draw("kind=bar", csv);
+    expect(p.querySelectorAll(".ch-zero").map(style).slice(0, 1)).toEqual(["left:50.00%"]);
+    expect(p.querySelectorAll(".ch-bar").slice(0, 3).map(style)).toEqual(["left:0.00%;width:50.00%", "left:50.00%;width:50.00%", "left:50.00%;width:12.50%"]);
+  });
+  it("the comparison line breaks at an empty cell instead of sloping across it", () => {
+    const p = draw("kind=line compare=last", "week,n,last\na,1,1\nb,2,2\nc,3,\nd,4,4\ne,5,5\nf,6,\ng,7,7");
+    const cmp = p.querySelectorAll(".chp-l-cmp").map((l) => l.getAttribute("points")!.split(" ").map((pt) => pt.split(",")[0]));
+    // a-b and d-e are joined; nothing crosses c or f; g stands alone as its point, with no line to it.
+    expect(cmp).toEqual([["0.5", "1.5"], ["3.5", "4.5"]]);
+    expect(p.querySelectorAll(".chp-cpt")).toHaveLength(5);
+    expect(p.querySelectorAll(".chp-l-main")).toHaveLength(1);
+  });
+  it("a row whose label holds a | is noted by writing it as \\|", () => {
+    const csv = "week,n\nA|B,1\nplain,2";
+    const { doc, errors } = parse("kind=bar", csv, "A\\|B | Both arms | together\nplain | fine");
+    expect(errors).toEqual([]);
+    expect(doc.records[0]!.chart!.annotations).toEqual([{ label: "A|B", text: "Both arms | together" }, { label: "plain", text: "fine" }]);
+    // Unescaped, the label ends at the first bar, as it always did.
+    expect(errs("kind=bar", csv, "A|B | x")).toContain('"A" is not an x label of this chart');
+    expect(errs("kind=bar", csv, "A\\|B")).toContain("write it as x-label | text");
+  });
+  it("a label with < or > is drawn escaped", () => {
+    const { doc, errors } = parse("kind=bar", "week,n\n<5 days,1\n>5 days,2");
+    expect(errors).toEqual([]);
+    const html = renderLens(doc, "po");
+    expect(html).toContain('data-el="&lt;5 days"');
+    expect(html).not.toContain("<5 days");
+  });
+});
+
 describe("chart source: compare, overlay, annotations", () => {
   it("a plain chart is unchanged: no extra fields", () => {
     const { doc, errors } = parse("kind=bar");

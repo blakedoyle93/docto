@@ -166,6 +166,12 @@ function hide(){
   moreText.value="";moreMode="ask";
   askChip.hidden=true;askChip.textContent="";
 }
+// Closed from the keyboard or by sending: focus goes back to the part of the drawing the composer was opened on.
+function hideBack(){
+  const back=cur&&cur.back;
+  hide();
+  if(back&&main.contains(back)&&typeof back.focus==="function")back.focus({preventScroll:true});
+}
 function position(){
   if(pop.hidden||!cur)return;
   const r=cur.rect(),m=8,bar=document.querySelector(".bar").getBoundingClientRect().bottom;
@@ -252,7 +258,7 @@ async function save(slot,text){
     if(!r.ok){const er=new Error(data.error||("Server said "+r.status));er.server=true;throw er;}
     serverUp=true;
     asks.push(data);
-    hide();
+    hideBack();
     const sel=getSelection();if(sel)sel.removeAllRanges();
     applyAsks();
     const card=document.getElementById("q-"+data.id);
@@ -550,7 +556,7 @@ document.addEventListener("pointerdown",(e)=>{
   if(popState==="more"||(cur&&cur.scope==="record"&&!e.target.closest(".ask-rec")))hide();
 });
 document.addEventListener("keydown",(e)=>{
-  if(e.key==="Escape"&&!pop.hidden){hide();return;}
+  if(e.key==="Escape"&&!pop.hidden){hideBack();return;}
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=e.target;
   const inField=t.closest&&t.closest("input,textarea,select,[contenteditable]");

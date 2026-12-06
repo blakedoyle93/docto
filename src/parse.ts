@@ -150,8 +150,10 @@ export function parseAnnotations(src: string, labels: readonly string[]): { labe
   const out: { label: string; text: string }[] = [];
   lines.forEach((l, i) => {
     const bad = (m: string) => errors.push(`annotation ${i + 1}: ${m}`);
-    const bar = l.indexOf("|");
-    const label = bar < 0 ? "" : l.slice(0, bar).trim();
+    // The first | not written as \| ends the label: a row called "A|B" is noted as A\|B | text.
+    const cut = /^((?:\\.|[^|\\])*)\|/.exec(l);
+    const bar = cut ? cut[1]!.length : -1;
+    const label = bar < 0 ? "" : l.slice(0, bar).replace(/\\\|/g, "|").trim();
     const text = bar < 0 ? "" : l.slice(bar + 1).trim();
     if (!label || !text) return bad("write it as x-label | text");
     if (!labels.includes(label)) return bad(`"${label.slice(0, 40)}" is not an x label of this chart`);
