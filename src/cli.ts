@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor } from "./lint.js";
 import { buildGraph } from "./graph.js";
@@ -110,20 +110,57 @@ function check(args: string[]): number {
   return strict && warnings.length > 0 ? 1 : 0;
 }
 
+const MARKDOWN_EXT = /\.(md|markdown|mdx)$/i;
+
+/**
+ * Why build must not write to `target`, or null. build writes HTML: it never writes onto the source doc (by any
+ * spelling, link or hard link), onto any markdown file, into the source as if it were a folder, or onto a folder.
+ */
+function outputProblem(file: string, target: string): string | null {
+  const real = (p: string) => { try { return realpathSync(p); } catch { return null; } };
+  // Links resolved as far as the path exists: a file that is not there yet is still placed in its real folder.
+  const deep = (p: string) => {
+    const abs = resolve(p);
+    const whole = real(abs);
+    if (whole) return whole;
+    const parent = real(dirname(abs));
+    return parent ? join(parent, basename(abs)) : abs;
+  };
+  const stat = (p: string) => { try { return statSync(p); } catch { return null; } };
+  const from = deep(file);
+  const to = deep(target);
+  const a = stat(file);
+  const b = stat(target);
+  const sameFile = from === to || (!!a && !!b && a.ino !== 0 && a.ino === b.ino && a.dev === b.dev);
+  if (sameFile) return `Not building: -o ${target} would overwrite the source doc ${file}. Give -o an .html path`;
+  if (to.startsWith(from + sep)) return `Not building: ${file} is a file, not a folder, so -o ${target} cannot be inside it`;
+  if (b?.isDirectory()) return `Not building: -o ${target} is a folder, give a file path (for example ${join(target, `${basename(file, extname(file))}.html`)})`;
+  if (MARKDOWN_EXT.test(target) || MARKDOWN_EXT.test(to)) return `Not building: -o ${target} is a markdown file. build writes HTML and never writes over a doc: give -o an .html path`;
+  return null;
+}
+
 function build(args: string[]): number {
   let file: string | undefined;
   let out: string | undefined;
   for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === "-o" || a === "--out") out = args[++i];
-    else if (file === undefined) file = a;
+    const a = args[i] as string;
+    if (a === "-o" || a === "--out") {
+      out = args[++i];
+      if (!out) {
+        process.stderr.write("-o needs a path\n");
+        return 1;
+      }
+    } else if (a.startsWith("-") && a.length > 1) {
+      process.stderr.write(`unknown flag ${a}\n`);
+      return 1;
+    } else if (file === undefined) file = a;
+    else {
+      process.stderr.write(`${CMD} build needs exactly one file (got ${file} and ${a})\n`);
+      return 1;
+    }
   }
   if (!file) {
     process.stderr.write(`${CMD} build needs a file\n`);
-    return 1;
-  }
-  if (args.includes("-o") && !out) {
-    process.stderr.write("-o needs a path\n");
     return 1;
   }
   let source: string;
@@ -140,6 +177,11 @@ function build(args: string[]): number {
     return 1;
   }
   const target = out ?? join("out", `${basename(file, extname(file))}.html`);
+  const refused = outputProblem(file, target);
+  if (refused) {
+    process.stderr.write(`${refused}\n`);
+    return 1;
+  }
   mkdirSync(dirname(target), { recursive: true });
   const figures = loadFigures(doc, file);
   for (const [id, l] of figures) if (!l.ok) process.stderr.write(`warning: ${id}: ${l.error} (the image is left out)\n`);
