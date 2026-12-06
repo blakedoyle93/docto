@@ -22,6 +22,9 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display
 .au-inline.au-mono textarea{font:400 var(--t1)/1.5 ui-monospace,Menlo,monospace}
 .au-inline .au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
 .au-inline label.au-keep{display:inline-flex;align-items:center;gap:6px;min-height:44px}
+.au-discard{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--amber);border-radius:var(--r);background:var(--amber-soft)}
+.au-discard p{margin:0;font-weight:700}
+.au-discard[hidden]{display:none}
 .au-inline label.au-keep input{width:20px;height:20px;margin:0}
 .rec.au-editing>.rbody>.body,.rec.au-editing>.rbody>.tz{display:none}
 .au-addrow{margin:12px 0 0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;justify-items:start}

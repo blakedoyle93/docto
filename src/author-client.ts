@@ -628,7 +628,16 @@ function auInline(rec,btn){
   const px=auProposer();
   const approved=rec.dataset.status==="approved",backed=(typeof GD==="object"?GD.recs:[]).some(r=>r.for===id);
   const risky=key!=="text"||approved||backed||["problem","options","figure","impact"].includes(rec.dataset.type);
-  const close=()=>{box.remove();rec.classList.remove("au-editing");btn.setAttribute("aria-expanded","false");btn.focus();};
+  const shut=()=>{box.remove();rec.classList.remove("au-editing");btn.setAttribute("aria-expanded","false");btn.focus();};
+  // Changed text is never dropped on one key: Esc, Cancel and the Edit button ask here first. Esc on the question keeps editing.
+  const keepOn=auEl("button",{type:"button",class:"au-do au-go",text:"Keep editing"}),drop=auEl("button",{type:"button",class:"au-do",text:"Discard"});
+  const ask=auEl("div",{class:"au-discard",role:"alertdialog","aria-label":"Discard what you typed?"},auEl("p",{text:"Discard what you typed? It has not been saved."}),auEl("div",{class:"au-row"},keepOn,drop));
+  ask.hidden=true;
+  const back=()=>{ask.hidden=true;ta.focus();};
+  keepOn.addEventListener("click",back);
+  drop.addEventListener("click",shut);
+  ask.addEventListener("keydown",(e)=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();back();}});
+  const close=()=>{if(ta.value===start){shut();return;}ask.hidden=false;keepOn.focus();};
   const args=()=>{const a={id,key,value:ta.value||" ",raw:"1"};if(keep.checked)a["keep-status"]="1";return a;};
   save.addEventListener("click",()=>{
     if(ta.value===start){px.note("Nothing changed.");return;}
@@ -648,7 +657,7 @@ function auInline(rec,btn){
   if(approved)row.append(auEl("label",{class:"au-keep"},keep,"Keep approved"));
   box.append(ta);
   if(why.length)box.append(auEl("p",{class:"au-why",text:why.join(" ")}));
-  box.append(row,px.result,px.actions);
+  box.append(row,ask,px.result,px.actions);
   box.auClose=close;
   return {box,ta};
 }

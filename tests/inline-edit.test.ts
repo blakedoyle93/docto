@@ -65,20 +65,54 @@ describe("Edit: a record's text, in place", () => {
     expect(box.nextElementSibling!.classList.contains("rec-foot")).toBe(true);
     expect(edits(p)).toEqual([]);
   });
-  it("Escape and Cancel close it and send nothing", async () => {
+  it("Escape and Cancel close an unchanged editor at once and send nothing", async () => {
     const { s, p } = await open();
     const before = s.read();
     const a = await edit(p, "c-plain");
-    await p.type(a.ta, "Changed.");
     const e = await a.ta.fire("keydown", { key: "Escape" });
     expect(e.defaultPrevented).toBe(true);
     expect(editor(p, "c-plain")).toBeNull();
     expect(p.rec("c-plain").classList.contains("au-editing")).toBe(false);
     expect(p.document.activeElement).toBe(foot(p, "c-plain", "au-ed"));
     const b = await edit(p, "c-plain");
-    expect(b.ta.value).toBe("A seat hold lasts ten minutes.");
     await b.cancel.fire("click");
     expect(editor(p, "c-plain")).toBeNull();
+    expect(edits(p)).toEqual([]);
+    expect(s.read()).toBe(before);
+  });
+  it("with changed text, Escape and Cancel ask before discarding, in the editor itself", async () => {
+    const { s, p } = await open();
+    const before = s.read();
+    const a = await edit(p, "c-plain");
+    await p.type(a.ta, "Changed.");
+    await a.ta.fire("keydown", { key: "Escape" });
+    const ask = () => editor(p, "c-plain")!.querySelector(".au-discard") as El;
+    expect(editor(p, "c-plain")).not.toBeNull();
+    expect(ask().hidden).toBe(false);
+    expect(ask().getAttribute("role")).toBe("alertdialog");
+    expect(ask().textContent).toContain("Discard what you typed?");
+    const keep = ask().querySelectorAll("button").find((x) => x.textContent === "Keep editing") as El;
+    const drop = ask().querySelectorAll("button").find((x) => x.textContent === "Discard") as El;
+    expect(p.document.activeElement).toBe(keep);
+    // Keep editing: the text is still there and focus is back in it.
+    await keep.fire("click");
+    expect(ask().hidden).toBe(true);
+    expect(a.ta.value).toBe("Changed.");
+    expect(p.document.activeElement).toBe(a.ta);
+    // Escape on the question is "keep editing" too: two presses never lose text.
+    await a.cancel.fire("click");
+    expect(ask().hidden).toBe(false);
+    await keep.fire("keydown", { key: "Escape" });
+    expect(ask().hidden).toBe(true);
+    expect(editor(p, "c-plain")).not.toBeNull();
+    // The Edit button again asks as well, and Discard closes.
+    await foot(p, "c-plain", "au-ed").fire("click");
+    expect(ask().hidden).toBe(false);
+    await drop.fire("click");
+    expect(editor(p, "c-plain")).toBeNull();
+    expect(p.document.activeElement).toBe(foot(p, "c-plain", "au-ed"));
+    const again = await edit(p, "c-plain");
+    expect(again.ta.value).toBe("A seat hold lasts ten minutes.");
     expect(edits(p)).toEqual([]);
     expect(s.read()).toBe(before);
   });
