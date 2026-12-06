@@ -106,7 +106,7 @@ function check(args: string[]): number {
   if (inbox.length > 0) {
     process.stdout.write(`Inbox: ${inbox.length} open\n`);
     for (const i of inbox) {
-      process.stdout.write(`  ${i.kind} ${i.id} on ${i.recordId || "(no record)"}: ${i.text.replace(/\s+/g, " ").slice(0, 80)}\n`);
+      process.stdout.write(`  ${i.kind} ${i.id} on ${i.recordId || "(no record)"}: ${i.text.replace(/\s+/g, " ").slice(0, 80)}${i.answerError ? ` [the answer did not arrive: ${i.answerError.replace(/[^a-z0-9-]/gi, "").slice(0, 30)}]` : ""}\n`);
     }
   }
   // Reviews are scoped to the doc they were left on (their doc field). What is not this doc's is counted, never listed.

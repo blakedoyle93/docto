@@ -8,7 +8,7 @@ import { CMD } from "./brand.js";
 import { ASK_KINDS } from "./ask-core.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
-import { docIdOf, findReview, isDocId, isReviewFileId, loadReviews, patchReview, readReview, reviewsDirOf, writeReview, type Review } from "./reviews.js";
+import { docIdOf, findReview, isDocId, isReviewFileId, loadReviews, patchReview, readReview, reviewsDirOf, updateReview, writeReview, type Review } from "./reviews.js";
 import { newReviewId, validateRequest } from "./server.js";
 import { elementKeys } from "./elements.js";
 import { recordHash } from "./render.js";
@@ -176,22 +176,36 @@ function change(verb: "resolve" | "reply", args: string[]): number {
   if (!docOk(file)) return 1;
   const found = findReview(file, id);
   if (!found.ok) return err(found.error), 1;
-  let r = found.review;
-  if (verb === "resolve" && r.status === "resolved" && !said) return out(`${r.id} is already resolved, no change`), 0;
-  if (said) {
-    const next = patchReview(r, { reply: { by, text: said } });
-    if (!next.ok) return err(next.error), 1;
-    r = next.review;
-  }
-  if (verb === "resolve") {
-    const next = patchReview(r, { status: "resolved" });
-    if (!next.ok) return err(next.error), 1;
-    r = next.review;
-  }
+  if (verb === "resolve" && found.review.status === "resolved" && !said) return out(`${found.review.id} is already resolved, no change`), 0;
+  // The change, applied to whatever copy of the review it is given: the one just found for a dry run, the one on disk
+  // under the lock for the real thing.
+  const apply = (start: Review): { ok: true; review: Review } | { ok: false; error: string } => {
+    let cur = start;
+    if (said) {
+      const next = patchReview(cur, { reply: { by, text: said } });
+      if (!next.ok) return next;
+      cur = next.review;
+    }
+    if (verb === "resolve") {
+      const next = patchReview(cur, { status: "resolved" });
+      if (!next.ok) return next;
+      cur = next.review;
+    }
+    return { ok: true, review: cur };
+  };
+  const planned = apply(found.review);
+  if (!planned.ok) return err(planned.error), 1;
+  let r = planned.review;
   const what = `${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}: ${clean(r.text || r.anchor.quote || "", 80)}`;
   const did = verb === "resolve" ? `${said ? `reply as ${by}, then ` : ""}resolve` : `reply as ${by}`;
   if (p.f["dry-run"]) return out(`dry run: would ${did} ${r.id} (${what}); nothing written`), 0;
-  writeReview(file, r);
+  try {
+    const done = updateReview(file, found.review.id, apply);
+    if (!done.ok) return err(done.error), 1;
+    r = done.review;
+  } catch (e) {
+    return err((e as Error).message), 1;
+  }
   out(`${verb === "resolve" ? "Resolved" : "Replied to"} ${r.id} (${what})${verb === "resolve" && said ? `, with a note from ${by}` : verb === "reply" ? ` as ${by}` : ""}`);
   return 0;
 }

@@ -623,6 +623,8 @@ function replyState(a){
 // What a saved ask with no answer says. A reader is never told about keys or settings: the author will see the ask.
 function waitNote(a){
   const instant=ASK_KINDS.some(k=>k.id===a.kind&&!k.stub);
+  // The author is told why, by its short code; a reader is not.
+  if(isAuthor()&&typeof a.answerError==="string"&&a.answerError)return "The answer did not arrive ("+a.answerError.replace(/[^a-z0-9-]/gi,"").slice(0,30)+"). The question is saved; the server log has the detail";
   if(a.unanswered==="failed")return "Saved. The answer did not arrive; the author will see it";
   if(instant&&hasAnswerer===false)return "Saved. No answerer is set up; the author will see it";
   return instant?"Saved. No answer yet; the author will see it":"Saved. The author will see it";

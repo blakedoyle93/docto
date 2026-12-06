@@ -16,6 +16,8 @@ export interface InboxItem {
   id: string;
   recordId: string;
   text: string;
+  /** On an ask whose answer was tried and failed: the short code. */
+  answerError?: string;
 }
 
 const BARE_GH = /(?:^|[\s(])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:#\d+|@[0-9a-f]{7,40}))(?![\w/])/;
@@ -111,7 +113,7 @@ export function lintDoc(doc: Doc): LintWarning[] {
 export function reviewItemsFor(file: string, recordId: string): string[] {
   const set = loadReviews(file);
   const out: string[] = [];
-  for (const r of set.mine) if (r.kind === "comment" && r.anchor.recordId === recordId) out.push(`comment ${r.id.slice(0, 60)} (${(r.status || "open").slice(0, 20)})`);
+  for (const r of set.mine) if (r.kind === "comment" && r.anchor.recordId === recordId) out.push(`comment ${r.id.slice(0, 60)} (${r.status === "pending" || !r.status ? "open" : r.status.slice(0, 20)})`);
   for (const j of loadJobs(file, set)) if (j.recordId === recordId) out.push(`research job ${j.id.slice(0, 60)} (${j.status.slice(0, 20)})`);
   return out;
 }
@@ -152,7 +154,7 @@ export function readInbox(file: string, set: ReviewSet = loadReviews(file)): Inb
     if (r.status === "resolved" || r.status === "discarded" || (r.replies && r.replies.length > 0)) continue;
     if (r.kind === "comment") items.push({ kind: "comment", id: r.id, recordId: r.anchor.recordId, text: r.text });
     // A question nobody has answered: no answerer was set up, or it failed, or the kind has none. It waits for the author.
-    else if (r.status === "pending" && !r.reply) items.push({ kind: "ask", id: r.id, recordId: r.anchor.recordId, text: r.text || `${r.kind === "simplify" ? "Explain" : (ASK_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind)}${r.anchor.quote ? `: "${r.anchor.quote}"` : ""}` });
+    else if (r.status === "pending" && !r.reply) items.push({ kind: "ask", id: r.id, recordId: r.anchor.recordId, text: r.text || `${r.kind === "simplify" ? "Explain" : (ASK_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind)}${r.anchor.quote ? `: "${r.anchor.quote}"` : ""}`, ...(r.answerError ? { answerError: r.answerError } : {}) });
   }
   return items;
 }

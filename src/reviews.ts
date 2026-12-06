@@ -1,6 +1,6 @@
 // The reviews/ folder next to a doc: which doc a review belongs to, reading the folder without letting one bad file
 // hide the rest, and the changes the server and the CLI make to a review. Nothing here rewrites a file it only reads.
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { restatus, type Reply } from "./answer.js";
@@ -20,6 +20,8 @@ export interface Review {
   replies?: { ts: string; by: string; text: string }[];
   /** Proposed records from /ask. Absent on a plain saved ask. */
   reply?: Reply;
+  /** Set when an answer was tried and did not arrive: a short code (timeout, provider, job-not-queued, failed). For the author only. */
+  answerError?: string;
   /** Set on a review brought in with `reviews import`: a hash of what was imported, so the same export is not added twice. */
   imported?: string;
   /** Only on the copy the server sends an author: this review has no doc field and the folder holds several docs. */
@@ -113,7 +115,7 @@ export function readReview(raw: unknown, id: string): Review | string {
   if (!isObj(raw.anchor)) return "no anchor";
   if (typeof raw.anchor.recordId !== "string" || !raw.anchor.recordId) return "the anchor names no record";
   const text = (o: Record<string, unknown>, k: string, where = ""): string | null => (o[k] === undefined || typeof o[k] === "string" ? null : `${where}${k} is not text`);
-  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported"]) {
+  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported", "answerError"]) {
     const bad = text(raw, k);
     if (bad) return bad;
   }
@@ -140,7 +142,8 @@ export function readReview(raw: unknown, id: string): Review | string {
     lens: s(raw.lens),
     kind: raw.kind,
     text: s(raw.text),
-    status: s(raw.status, "pending"),
+    // A status this version does not know (an older file's "open", a typo) is an open review, never a new state.
+    status: (REVIEW_STATUSES as readonly string[]).includes(s(raw.status)) ? s(raw.status) : "pending",
     anchor: { ...a, recordId: a.recordId, quote, prefix: s(a.prefix), suffix: s(a.suffix), scope: s(a.scope, quote ? "passage" : "record"), recordHash: s(a.recordHash) },
   } as unknown as Review;
   if (raw.replies) out.replies = (raw.replies as Record<string, unknown>[]).map((r) => ({ ...r, ts: s(r.ts), by: s(r.by, "author"), text: r.text as string }));
@@ -171,6 +174,59 @@ function docsIn(dir: string): string[] {
  * Everything in reviews/ sorted by whose it is. A review with a `doc` field belongs to that doc and no other.
  * One without belongs to this doc when it is the only doc in the folder, else it is unassigned.
  */
+/** How many review files have been read and parsed: lets a test see that an unchanged folder is not read again. */
+export const loadStats = { parsed: 0 };
+
+/** What the folder looked like when it was last read: every review file's name, size and time, and the docs beside it. */
+function signature(file: string): string {
+  const parts: string[] = [];
+  const stat = (p: string) => {
+    try {
+      const s = statSync(p);
+      return `${s.size}.${s.mtimeMs}`;
+    } catch {
+      return "-";
+    }
+  };
+  const dir = reviewsDirOf(file);
+  parts.push(stat(dir), stat(dirname(file)));
+  for (const n of namesIn(dir).sort()) if (n.endsWith(".json")) parts.push(`${n}:${stat(join(dir, n))}`);
+  for (const n of namesIn(dirname(file)).sort()) if (n.endsWith(".md")) parts.push(`${n}:${stat(join(dirname(file), n))}`);
+  return parts.join("|");
+}
+const cache = new Map<string, { sig: string; set: ReviewSet }>();
+/**
+ * loadReviews for a page load: the folder is listed and its files' sizes and times compared, and only when something
+ * changed (a file, the folder, a doc beside it) is anything read again. The result is shared: do not change it.
+ */
+export function loadReviewsCached(file: string): ReviewSet {
+  const sig = signature(file);
+  const hit = cache.get(file);
+  if (hit && hit.sig === sig) return hit.set;
+  const set = loadReviews(file);
+  // Kept only if nothing moved while it was being read.
+  if (signature(file) === sig) cache.set(file, { sig, set });
+  else cache.delete(file);
+  return set;
+}
+
+/** How much the reviews folder holds: files that are reviews, and bytes of everything directly in it. */
+export function reviewsFolderSize(file: string): { files: number; bytes: number } {
+  const dir = reviewsDirOf(file);
+  let files = 0, bytes = 0;
+  for (const n of namesIn(dir)) {
+    try {
+      const s = statSync(join(dir, n));
+      if (!s.isFile()) continue;
+      bytes += s.size;
+      if (n.endsWith(".json")) files++;
+    } catch {
+      // Gone while we looked.
+    }
+  }
+  return { files, bytes };
+}
+
 export function loadReviews(file: string): ReviewSet {
   const dir = reviewsDirOf(file);
   const me = docIdOf(file);
@@ -186,6 +242,7 @@ export function loadReviews(file: string): ReviewSet {
       continue;
     }
     let raw: unknown;
+    loadStats.parsed++;
     try {
       raw = JSON.parse(readFileSync(join(dir, n), "utf8"));
     } catch (e) {
@@ -271,6 +328,68 @@ export function findReview(file: string, id: string): Found {
   if (bad) return { ok: false, error: `${bad.name} could not be read (${bad.reason})` };
   if (existsSync(join(reviewsDirOf(file), `${id}.json`))) return { ok: false, error: `${id} belongs to another doc, not ${docIdOf(file)}` };
   return { ok: false, error: `no review ${id} for ${docIdOf(file)}` };
+}
+
+const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+export const LOCK_WAIT_MS = 4000;
+export const LOCK_STALE_MS = 15000;
+
+/**
+ * Runs fn while holding this review's lock file (reviews/<id>.lock), so the server and a CLI command, or two CLI
+ * commands, cannot both read the review, change it and write it back over each other. A lock left by a process that
+ * died is taken over after LOCK_STALE_MS. Waits up to `wait` ms for a live one, then gives up with an error.
+ */
+export function withReviewLock<T>(file: string, id: string, fn: () => T, wait = LOCK_WAIT_MS): T {
+  const dir = reviewsDirOf(file);
+  mkdirSync(dir, { recursive: true });
+  const lock = join(dir, `${id}.lock`);
+  const until = Date.now() + wait;
+  for (;;) {
+    try {
+      const fd = openSync(lock, "wx");
+      writeSync(fd, String(process.pid));
+      closeSync(fd);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
+          unlinkSync(lock);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() > until) throw new Error(`${id} is being changed by another process, try again`);
+      pause(20);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try {
+      unlinkSync(lock);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+/**
+ * The one way a saved review is changed: under its lock, read it again from disk, apply the change to what is there
+ * now, write it. A change computed from an older copy can therefore never undo one made in between.
+ * `who` says whether an unassigned review may be changed (the author) or only this doc's own.
+ */
+export function updateReview(file: string, id: string, change: (current: Review) => { ok: true; review: Review } | { ok: false; error: string }, who: "author" | "reader" = "author", wait = LOCK_WAIT_MS): { ok: true; review: Review } | { ok: false; error: string; missing?: true } {
+  return withReviewLock(file, id, () => {
+    const set = loadReviews(file);
+    const current = set.mine.find((r) => r.id === id) ?? (who === "author" ? set.unassigned.find((r) => r.id === id) : undefined);
+    if (!current) return { ok: false as const, error: "no such review", missing: true as const };
+    const next = change(current);
+    if (!next.ok) return next;
+    writeReview(file, next.review);
+    return next;
+  }, wait);
 }
 
 export interface ReviewPatch {
