@@ -20,7 +20,7 @@ import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, TEASER_VISUALS, claimConfidence, confidenceHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, TEASER_VISUALS, claimConfidence, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -243,7 +243,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   } else if (r.type === "problem" && r.problem) {
     body = problemHtml(r);
   } else if (r.type === "conflict" && r.between) {
-    body = `${conflictHtml(r, ctx)}<div class="body">${markdownToHtml(r.body)}</div>`;
+    body = `${conflictHtml(r, ctx)}${conflictStateHtml(r)}<div class="body">${markdownToHtml(r.body)}</div>`;
   } else if (r.type === "decision") {
     body = `${decisionMetaHtml(ctx.decisions, r)}<div class="body">${markdownToHtml(r.body)}</div>`;
   } else {
@@ -772,11 +772,11 @@ ${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIA
     `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>
 <p class="title-m">${escapeHtml(doc.title)}</p>
-${docMetaHtml(doc, model)}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="polite"></span></p>
+${docMetaHtml(doc, model, contraButtonHtml(doc))}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="polite"></span></p>
 <main id="doc" data-lens="${first}"${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>
-${trail}${whyHtml(doc, model, markdownToHtml)}
+${trail}${whyHtml(doc, model, markdownToHtml)}${contraPanelHtml(doc)}
 ${templates}
 ${askHtml()}
 ${author ? bodiesJson(doc) : ""}<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>

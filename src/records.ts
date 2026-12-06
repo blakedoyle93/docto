@@ -60,6 +60,11 @@ export interface DecisionMeta {
   supersedes?: string;
 }
 
+/** Conflict only: where the disagreement stands (`resolved=`). Explained: both sides are true and the note says why. */
+export const CONFLICT_STATES = ["open", "explained", "resolved"] as const;
+export type ConflictState = (typeof CONFLICT_STATES)[number];
+export const CONFLICT_NOTE_MAX = 280;
+
 /** Problem only: where the customer's words came from. */
 export const PROBLEM_SOURCES = ["slack", "email", "meeting", "ticket", "call", "other"] as const;
 export type ProblemSource = (typeof PROBLEM_SOURCES)[number];
@@ -200,6 +205,8 @@ export interface DocRecord {
   confidence?: number;
   /** Conflict only: the two records it sets against each other. */
   between?: [string, string];
+  /** Conflict only: open, explained or resolved, and a short note saying how. Open when `resolved=` is not written. */
+  conflict?: { state: ConflictState; note?: string };
   /** Problem only: the quote, its source and the follow-up questions. */
   problem?: ProblemData;
   /** Impact only: the stat tile. */

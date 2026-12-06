@@ -81,6 +81,10 @@ export class El {
   get open(): boolean { return "open" in this.attrs; }
   set open(v: boolean) { if (v) this.attrs.open = ""; else delete this.attrs.open; }
   removeAttribute(k: string): void { delete this.attrs[k]; }
+  hasAttribute(k: string): boolean { return k in this.attrs; }
+  get parentElement(): El | null { return this.parent; }
+  /** A template's content: set by the test, read by scripts as `template.content`. */
+  tplContent?: El;
   focused = 0;
   focus(): void { this.focused++; }
   get id(): string { return this.attrs.id ?? ""; }
@@ -109,7 +113,7 @@ export class El {
     return out;
   }
   get offsetWidth(): number { return 0; }
-  get content(): string | undefined { return this.attrs.content; }
+  get content(): El | string | undefined { return this.tplContent ?? this.attrs.content; }
   get firstChild(): El | Txt | null { return this.kids[0] ?? null; }
   get children(): El[] { return this.kids.filter((k): k is El => k instanceof El); }
   get textContent(): string { return this.kids.map((k) => k.textContent).join(""); }

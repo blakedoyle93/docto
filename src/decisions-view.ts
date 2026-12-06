@@ -148,11 +148,12 @@ export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string
 }
 
 /** Under the title: lifecycle chip, the Why view switch, and the amber "N decisions since this doc" strip. */
-export function docMetaHtml(doc: Doc, m: DecisionModel): string {
+export function docMetaHtml(doc: Doc, m: DecisionModel, /** More header buttons, already HTML. */ extra = ""): string {
   const row: string[] = [];
   if (doc.status) row.push(`<span class="doc-status ds-${doc.status}" title="Where this doc is in its life"><i aria-hidden="true"></i>${DOC_STATUS_LABELS[doc.status]}</span>`);
   if (doc.shared) row.push(`<span class="doc-date">Shared ${shortDate(doc.shared, true)}</span>`);
   else if (doc.created) row.push(`<span class="doc-date">Created ${shortDate(doc.created, true)}</span>`);
+  if (extra) row.push(extra);
   if (m.items.length) row.push(`<button class="why-btn" id="why-btn" type="button" aria-pressed="false">Why we chose this<span class="why-c">${m.items.length}</span></button>`);
   const n = m.since.length;
   let strip = "";

@@ -1,6 +1,6 @@
 // Reader view (slice 3a): what makes a doc a five-minute read. Build-time HTML, a little page script, no model, no network.
 // Visual-first teaser: long text in a section that has a visual folds to one line behind it at Summary and Detail.
-import type { Doc, DocRecord, RecordType } from "./records.js";
+import { recordTitle, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -87,7 +87,8 @@ export interface Confidence {
  * 2. No evidence record for the claim: 0, an empty ring.
  * 3. Evidence counts as sourced when it is approved and says where it comes from (src=, source= or refs=).
  *    No sourced evidence: 1. Otherwise 2 plus the number sourced, at most 5.
- * 4. Each conflict record that names the claim or one of its evidence takes 1 off, never below 1.
+ * 4. Each open conflict record that names the claim or one of its evidence takes 1 off, never below 1.
+ *    A conflict marked explained or resolved no longer counts against the claim.
  * Hidden records are left out throughout: the ring must not leak that they exist.
  */
 export function claimConfidence(doc: Doc, claim: DocRecord): Confidence {
@@ -95,7 +96,7 @@ export function claimConfidence(doc: Doc, claim: DocRecord): Confidence {
   const ev = live.filter((r) => r.type === "evidence" && r.for === claim.id);
   const sourced = ev.filter((r) => r.status === "approved" && (!!r.extra.src || !!r.extra.source || !!r.refs?.length)).length;
   const ids = new Set([claim.id, ...ev.map((r) => r.id)]);
-  const disputed = live.filter((r) => r.type === "conflict" && r.between?.some((id) => ids.has(id))).length;
+  const disputed = live.filter((r) => r.type === "conflict" && (r.conflict?.state ?? "open") === "open" && r.between?.some((id) => ids.has(id))).length;
   const base = { evidence: ev.length, sourced, disputed };
   if (claim.confidence !== undefined) return { level: claim.confidence, ...base, override: true };
   if (!ev.length) return { level: 0, ...base, override: false };
@@ -119,7 +120,88 @@ export function confidenceHtml(c: Confidence): string {
   );
 }
 
+const CONFLICT_LABELS: Record<ConflictState, string> = { open: "Open", explained: "Explained", resolved: "Resolved" };
+const typeLabel = (t: RecordType) => t[0]!.toUpperCase() + t.slice(1);
+
+/** Where a conflict stands, as a chip, with the author's note beside it. */
+export function conflictStateHtml(r: DocRecord): string {
+  const c = r.conflict ?? { state: "open" as const };
+  return `<p class="cx-foot"><span class="cx-chip cx-${c.state}">${CONFLICT_LABELS[c.state]}</span>${c.note ? `<span class="cx-note">${esc(c.note)}</span>` : ""}</p>`;
+}
+
+/**
+ * The records the Contradictions panel lists: every conflict record that is not hidden.
+ * The record graph has no "contradicts" edge between evidence and a claim (see EDGE_KINDS in graph.ts), so a conflict record is the only way to say two records disagree.
+ */
+export function contradictions(doc: Doc): DocRecord[] {
+  return doc.records.filter((r) => r.type === "conflict" && r.visibility !== "hidden" && r.between);
+}
+
+/** Header button. Empty when nothing in the doc disagrees. */
+export function contraButtonHtml(doc: Doc): string {
+  const n = contradictions(doc).length;
+  return n ? `<button class="contra-btn" id="contra-btn" type="button" aria-expanded="false" aria-controls="contra">Contradictions (${n})</button>` : "";
+}
+
+/** The panel: one two-sided row per conflict, the same in every lens. A row shows both records. */
+export function contraPanelHtml(doc: Doc): string {
+  const list = contradictions(doc);
+  if (!list.length) return "";
+  const byId = new Map(doc.records.map((r) => [r.id, r]));
+  const side = (id: string) => {
+    const t = byId.get(id);
+    // The parser refuses a hidden side; this is the second lock.
+    if (!t || t.visibility === "hidden") return `<span class="cx-side"><span class="cx-t">Not shown</span></span>`;
+    return `<span class="cx-side" data-type="${t.type}"><span class="cf-k">${typeLabel(t.type)}</span><span class="cx-t">${esc(recordTitle(t))}</span></span>`;
+  };
+  const rows = list.map((r) => {
+    const [a, b] = (r.between as [string, string]).map((id) => (byId.get(id) && byId.get(id)?.visibility !== "hidden" ? id : "")) as [string, string];
+    return (
+      `<li class="cx" data-state="${r.conflict?.state ?? "open"}">` +
+      `<button type="button" class="cx-go" data-a="${esc(a)}" data-b="${esc(b)}" title="Show both records">${side(a)}<span class="cx-vs" aria-label="versus">vs</span>${side(b)}</button>` +
+      `<p class="cx-text">${esc(recordTitle(r))}</p>${conflictStateHtml(r)}</li>`
+    );
+  });
+  const open = list.filter((r) => (r.conflict?.state ?? "open") === "open").length;
+  return (
+    `<aside class="contra" id="contra" aria-labelledby="contra-h" tabindex="-1" hidden>` +
+    `<div class="cx-head"><h2 id="contra-h">Contradictions</h2><span class="cx-count">${open} open of ${list.length}</span>` +
+    `<button type="button" class="cx-close" id="contra-close" aria-label="Close contradictions">Close</button></div>` +
+    `<p class="cx-lede">Records in this doc that disagree. Select a row to see both sides.</p>` +
+    `<ol class="cx-list">${rows.join("")}</ol></aside>`
+  );
+}
+
 export const READER_CSS = `
+.contra-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--k-conflict);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;white-space:nowrap}
+.contra-btn:hover,.contra-btn[aria-expanded="true"]{background:var(--k-conflict);color:var(--paper)}
+.contra-btn+.why-btn{margin-left:0}
+.contra{position:fixed;z-index:7;top:76px;right:max(var(--pad),calc((100vw - 1180px)/2));width:min(420px,calc(100vw - 2*var(--pad)));max-height:calc(100dvh - 96px);overflow-y:auto;padding:14px 16px 16px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);box-shadow:var(--shadow)}
+.cx-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.cx-head h2{font:600 var(--t4)/1.2 var(--serif)}
+.cx-count{color:var(--graphite);font:500 var(--t2)/1.3 var(--sans);font-variant-numeric:lining-nums}
+.cx-close{min-height:44px;min-width:44px;margin:-8px -8px -8px auto;padding:0 8px;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:underline;text-underline-offset:.2em}
+.cx-lede{margin:4px 0 0;color:var(--graphite);font:500 var(--t2)/1.45 var(--sans)}
+.cx-list{display:grid;gap:14px;margin-top:12px}
+.cx{min-width:0}
+.cx-go{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);width:100%;padding:0;border:1px solid var(--hair);border-radius:var(--r);background:none;color:var(--ink);text-align:left;font:inherit;cursor:pointer}
+.cx-go:hover{border-color:var(--ink)}
+.cx-side{display:flex;flex-direction:column;gap:4px;min-width:0;padding:9px 10px;border-top:3px solid var(--k,var(--graphite))}
+.cx-t{font:600 var(--t2)/1.35 var(--serif);font-size:15px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.cx-vs{display:flex;align-items:center;padding:0 8px;border-left:1px solid var(--hair);border-right:1px solid var(--hair);color:var(--k-conflict);font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.cx-text{margin:8px 0 0;font:500 var(--t2)/1.45 var(--sans)}
+.cx-foot,.rbody .cx-foot{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:6px 0 0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
+.rbody .cx-foot{margin:0 0 10px}
+.cx-chip{display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.cx-open{border-color:var(--k-conflict);color:var(--k-conflict)}
+.cx-explained{border-color:var(--amber);color:var(--amber)}
+.cx-resolved{border-color:var(--k-evidence);color:var(--k-evidence)}
+.cx-note{min-width:0}
+@media (max-width:699px){
+.contra-btn{margin-left:0}
+.contra{top:auto;left:0;right:0;bottom:0;width:auto;max-height:78dvh;border-width:1px 0 0;border-radius:0;padding-bottom:24px}
+}
+@media print{.contra,.contra-btn{display:none!important}}
 .conf{position:relative;display:inline-flex;flex:none;width:28px;height:28px;color:var(--ink);order:1;margin-left:auto}
 .conf svg{width:28px;height:28px}
 .conf .ring-v{stroke:var(--k-claim)}
@@ -199,6 +281,74 @@ function readerDepth(sec,lv,sw){
   const els=[...sec.querySelectorAll(".rec")];
   const plan=secPlan(els.map(recInfo),sw,lv);
   els.forEach((el,i)=>{teaserSet(el,plan[i].teased);});
+}
+// Reveal-on-jump. A link to a record the depth switch hides raises that section's level for this visit (not saved);
+// a record only another lens carries switches the lens. Returns the record, or null when no lens shows it.
+function lensWith(id){
+  const q='[data-record-id="'+id.replace(/["\\\\]/g,"")+'"]';
+  for(const l of LENSES){const t=document.getElementById("lens-"+l);if(t&&t.content&&t.content.querySelector(q))return l;}
+  return null;
+}
+function revealRecord(id,sameLens){
+  let rec=findRec(id);
+  if(!rec){
+    const l=sameLens?null:lensWith(id);
+    if(!l)return null;
+    history.replaceState(null,"","#lens="+l);applyLens();
+    say("Switched to the "+LABELS[l]+" pull to show this record");
+    rec=findRec(id);if(!rec)return null;
+  }
+  const sec=rec.closest(".doc-section");
+  if(sec&&rec.closest("[hidden]")){
+    let need=0;
+    for(let r=rec;r;r=r.parentElement?r.parentElement.closest(".rec"):null){const d=r.getAttribute("data-depth");if(own(RANK,d)&&RANK[d]>need)need=RANK[d];}
+    if(need>MAXR[levelOf(sec)]){
+      levels[sec.getAttribute("data-section")]=["summary","detail","all"][need];
+      applyDepth(sec);syncDoc();buildJump();graphDepth();
+    }
+  }
+  if(rec.hasAttribute("data-tzc")){rec.setAttribute("data-tzo","1");teaserSet(rec,true);}
+  readSync();
+  return rec;
+}
+function flashOnly(rec){
+  rec.classList.remove("flash");void rec.offsetWidth;rec.classList.add("flash");
+  setTimeout(()=>rec.classList.remove("flash"),1800);
+}
+/* Contradictions panel */
+const contra=document.getElementById("contra"),contraBtn=document.getElementById("contra-btn");
+function setContra(on,refocus){
+  if(!contra||!contraBtn)return;
+  contra.hidden=!on;contraBtn.setAttribute("aria-expanded",String(on));
+  if(on)contra.focus({preventScroll:true});else if(refocus)contraBtn.focus();
+}
+// Both sides of a row: the first is scrolled to, both flash. The second stays where it is if only another lens has it.
+function showPair(a,b){
+  let first=a?revealRecord(a):null,second=null;
+  if(first)second=b?revealRecord(b,true):null;else first=b?revealRecord(b):null;
+  if(!first){say("Not in this lens");return;}
+  // Revealing the second may have redrawn the section: the first is looked up again.
+  first=findRec(first.getAttribute("data-record-id"))||first;
+  for(const rec of [first,second]){
+    if(!rec)continue;
+    let p=rec.parentElement?rec.parentElement.closest("details"):null;
+    while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
+    rec.open=true;flashOnly(rec);
+  }
+  first.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
+  const s=first.querySelector("summary");if(s)s.focus({preventScroll:true});
+  if(!second)say("The other side is not in this pull");
+}
+if(contra&&contraBtn){
+  contraBtn.addEventListener("click",()=>setContra(contra.hidden));
+  contra.addEventListener("click",(e)=>{
+    if(e.target.closest(".cx-close")){setContra(false,true);return;}
+    const g=e.target.closest(".cx-go");if(!g)return;
+    setContra(false);
+    if(typeof whyOn==="function"&&whyOn())setWhy(false);
+    showPair(g.getAttribute("data-a"),g.getAttribute("data-b"));
+  });
+  document.addEventListener("keydown",(e)=>{if(e.key==="Escape"&&!contra.hidden)setContra(false,true);});
 }
 function readItems(){
   return [...main.querySelectorAll(".rec")].map(el=>({shown:!el.closest("[hidden]"),open:!!el.open,teased:el.getAttribute("data-tzc")==="1",type:el.getAttribute("data-type"),

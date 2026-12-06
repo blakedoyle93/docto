@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { parseDoc } from "../src/parse.js";
 import { DEPTH_JS, renderDoc, renderLens } from "../src/render.js";
-import { READ_JS, READER_SCRIPT, TEASER_MIN, claimConfidence, confidenceHtml, confidenceLabel, plainText, wordCount } from "../src/reader.js";
+import { READ_JS, READER_SCRIPT, TEASER_MIN, claimConfidence, confidenceHtml, confidenceLabel, contraButtonHtml, contraPanelHtml, contradictions, plainText, wordCount } from "../src/reader.js";
 import { setAttr } from "../src/edit.js";
 import { authorScript } from "../src/author-client.js";
 import { Doc, El, FakeStorage, h } from "./fake-dom.js";
@@ -140,19 +140,54 @@ function recEl(id: string, attrs: Record<string, string>, ...kids: El[]): El {
 }
 const tz = (n: number) => h("p", { class: "tz" }, h("button", { class: "tz-btn", "aria-expanded": "false", "data-n": String(n) }, h("span", { class: "tz-t" }, "First line"), h("span", { class: "tz-n" }, `Show ${n} words`)));
 
-export function readerPage(sections: El[], opts: { width?: number; lens?: string; templates?: Record<string, El[]> } = {}) {
+interface PageOpts { level?: string; extra?: El[]; templates?: Record<string, El[]> }
+
+/** The reader script running against a fake page. The viewer functions it calls are stand-ins that record the call. */
+export function readerPage(sections: El[], opts: PageOpts = {}) {
   const document = new Doc();
-  const main = h("main", { id: "doc", "data-lens": opts.lens ?? "po" }, ...sections);
+  const main = h("main", { id: "doc", "data-lens": "po" }, ...sections);
   const line = h("p", { id: "readline" });
-  document.body.append(line, main);
+  document.body.append(line, ...(opts.extra ?? []), main);
+  for (const [lens, kids] of Object.entries(opts.templates ?? {})) {
+    const t = h("template", { id: `lens-${lens}` });
+    t.tplContent = h("div", {}, ...kids);
+    document.body.append(t);
+  }
   const storage = new FakeStorage();
   const said: string[] = [];
-  const api = new Function("document", "main", "localStorage", "say", "matchMedia", "reducedMotion", "setTimeout", "levelOf",
-    `${DEPTH_JS}${READ_JS}${READER_SCRIPT}\nreturn {readerDepth,readSync};`)(
-    document, main, storage, (t: string) => { said.push(t); }, () => ({ matches: false }), () => true, (fn: () => void) => { fn(); },
-    (sec: El) => sec.getAttribute("data-level") ?? "all",
-  ) as { readerDepth: (sec: El, level: string, sw: boolean) => void; readSync: () => void };
-  return { document, main, line, storage, said, ...api };
+  const calls: string[] = [];
+  const replaced: string[] = [];
+  const timers: (() => void)[] = [];
+  const levels: Record<string, string> = {};
+  const levelOf = (sec: El) => levels[sec.getAttribute("data-section") ?? ""] ?? opts.level ?? "all";
+  const RANK: Record<string, number> = { summary: 0, detail: 1, appendix: 2 }, MAXR: Record<string, number> = { summary: 0, detail: 1, all: 2 };
+  const findRec = (id: string) => main.querySelector(`[data-record-id="${id.replace(/["\\]/g, "")}"]`);
+  const env: Record<string, unknown> = {
+    document, main, localStorage: storage, say: (t: string) => { said.push(t); }, reducedMotion: () => true,
+    setTimeout: (fn: () => void) => { timers.push(fn); }, levelOf, levels, findRec,
+    LENSES: ["po", "eng", "vis"], LABELS: { po: "PO", eng: "Engineer", vis: "Visual" },
+    history: { replaceState: (_s: unknown, _t: string, url: string) => { replaced.push(url); } },
+    syncDoc: () => { calls.push("syncDoc"); }, buildJump: () => { calls.push("buildJump"); }, graphDepth: () => { calls.push("graphDepth"); },
+  };
+  // Like the viewer's applyDepth: hide by depth, then let the reader script fold what is left.
+  const applyDepth = (sec: El) => {
+    const lv = levelOf(sec);
+    for (const r of sec.querySelectorAll(".rec")) r.hidden = (RANK[r.getAttribute("data-depth") ?? ""] ?? 0) > (MAXR[lv] as number);
+    api.readerDepth(sec, lv, true);
+  };
+  env.applyDepth = (sec: El) => { calls.push("applyDepth"); applyDepth(sec); };
+  env.applyLens = () => {
+    const lens = (replaced[replaced.length - 1] ?? "").replace("#lens=", "");
+    const t = document.getElementById(`lens-${lens}`);
+    main.replaceChildren(...(t?.tplContent?.children ?? []));
+    main.setAttribute("data-lens", lens);
+  };
+  const names = Object.keys(env);
+  const api = new Function(...names, `${DEPTH_JS}${READ_JS}${READER_SCRIPT}\nreturn {readerDepth,readSync,revealRecord};`)(...names.map((k) => env[k])) as {
+    readerDepth: (sec: El, level: string, sw: boolean) => void; readSync: () => void; revealRecord: (id: string, sameLens?: boolean) => El | null;
+  };
+  const flashed = () => main.querySelectorAll(".flash").map((e) => e.getAttribute("data-record-id"));
+  return { document, main, line, storage, said, calls, replaced, timers, levels, flashed, applyDepth: (sec: El) => { applyDepth(sec); api.readSync(); }, ...api };
 }
 
 describe("teaser in the page", () => {
@@ -355,5 +390,202 @@ describe("confidence ring", () => {
     const js = authorScript();
     expect(js).toContain('propose("set",{id,key:"confidence",value:cs.value})');
     expect(() => new Function(js)).not.toThrow();
+  });
+});
+
+describe("conflict resolved= and note=", () => {
+  const two = ":::claim{id=c1 section=s}\nHold is ten minutes.\n:::\n\n:::claim{id=c2 section=s}\nApproval takes fifteen.\n:::\n\n";
+  const x = (attrs = "") => `${two}:::conflict{id=x1 section=s between=c1,c2${attrs}}\nThe hold ends first.\n:::`;
+  const parse = (attrs: string) => parseDoc(`---\ntitle: T\n---\n\n${x(attrs)}\n`, "t.md");
+  it("is open unless the author says otherwise", () => {
+    expect(doc(x()).records[2]!.conflict).toEqual({ state: "open" });
+    expect(doc(x(" resolved=explained")).records[2]!.conflict).toEqual({ state: "explained" });
+    expect(doc(x(' resolved=resolved note="Both true: the bank timer starts later."')).records[2]!.conflict).toEqual({ state: "resolved", note: "Both true: the bank timer starts later." });
+    expect(doc(x(' note="  "')).records[2]!.conflict).toEqual({ state: "open" });
+    expect(doc(x(" resolved=open")).records[2]!.extra).toEqual({});
+  });
+  it("a bad resolved or note is a parse error", () => {
+    for (const v of ["yes", "true", "closed", "", "Resolved", "<b>open</b>"]) {
+      expect(parse(` resolved="${v}"`).errors.map((e) => e.message), v).toEqual([`x1: invalid resolved "${v}" (use open, explained, resolved)`]);
+    }
+    expect(parse(` note="${"a".repeat(281)}"`).errors.map((e) => e.message)).toEqual(["x1: note is 281 characters, the limit is 280"]);
+    for (const ch of ["‮", "​", "\u0007", "⁦"]) {
+      expect(parse(` note="fine${ch}text"`).errors.map((e) => e.message), JSON.stringify(ch)).toEqual(["x1: note must not hold control or direction characters"]);
+    }
+  });
+  it("set writes them on a conflict and refuses them elsewhere", () => {
+    const src = `---\ntitle: T\n---\n\n${x()}\n`;
+    const a = setAttr(src, "t.md", { id: "x1", key: "resolved", value: "explained" });
+    const b = a.ok ? setAttr(a.source, "t.md", { id: "x1", key: "note", value: "Two different timers." }) : a;
+    expect(b.ok && parseDoc(b.source, "t.md").doc.records[2]!.conflict).toEqual({ state: "explained", note: "Two different timers." });
+    const bad = setAttr(src, "t.md", { id: "x1", key: "resolved", value: "done" });
+    expect(!bad.ok && bad.errors.join()).toMatch(/invalid resolved "done"/);
+    const no = setAttr(src, "t.md", { id: "c1", key: "resolved", value: "resolved" });
+    expect(!no.ok && no.errors.join()).toBe('cannot set "resolved" on c1: it is a claim, and resolved belongs to a conflict');
+  });
+  it("only an open conflict lowers a claim's confidence", () => {
+    const withEv = (attrs: string) => {
+      const d = doc(`${x(attrs)}\n\n:::evidence{id=e1 section=s for=c1 src=x status=approved}\nFact.\n:::`);
+      return claimConfidence(d, d.records[0]!);
+    };
+    expect(withEv("")).toMatchObject({ level: 2, disputed: 1 });
+    expect(withEv(" resolved=explained")).toMatchObject({ level: 3, disputed: 0 });
+    expect(withEv(" resolved=resolved")).toMatchObject({ level: 3, disputed: 0 });
+  });
+  it("the conflict card shows the state chip and the note, escaped", () => {
+    const html = renderLens(doc(x(' resolved=explained note="<img src=x onerror=alert(1)> & why"')), "po");
+    expect(html).toContain('<p class="cx-foot"><span class="cx-chip cx-explained">Explained</span><span class="cx-note">&lt;img src=x onerror=alert(1)&gt; &amp; why</span></p>');
+    expect(html).not.toMatch(/<img[^>]*onerror/);
+    expect(renderLens(doc(x()), "po")).toContain('<span class="cx-chip cx-open">Open</span></p>');
+  });
+});
+
+describe("contradictions panel markup", () => {
+  const body =
+    ":::claim{id=c1 section=s}\nHold is <b>ten</b> minutes.\n:::\n\n:::claim{id=c2 section=s audience=eng depth=appendix}\nApproval takes fifteen.\n:::\n\n" +
+    ":::evidence{id=e1 section=s for=c1 src=x}\nMeasured ten.\n:::\n\n" +
+    ":::conflict{id=x1 section=s between=c1,c2}\nThe hold ends first.\n:::\n\n" +
+    ':::conflict{id=x2 section=s between=e1,c2 resolved=resolved note="Different timers."}\nNumbers differ.\n:::\n\n' +
+    ":::conflict{id=x3 section=s between=c1,e1 visibility=hidden}\nSecret.\n:::";
+  it("no conflicts, no button and no panel", () => {
+    const page = renderDoc(doc(":::claim{id=c1 section=s}\nA.\n:::"));
+    expect(page).not.toContain('id="contra-btn"');
+    expect(page).not.toContain('id="contra"');
+    expect(contraButtonHtml(doc(":::claim{id=c1 section=s}\nA.\n:::"))).toBe("");
+  });
+  it("counts and lists every conflict that is not hidden, once, outside the lens templates", () => {
+    const d = doc(body);
+    expect(contradictions(d).map((r) => r.id)).toEqual(["x1", "x2"]);
+    const page = renderDoc(d);
+    expect(page).toContain('<button class="contra-btn" id="contra-btn" type="button" aria-expanded="false" aria-controls="contra">Contradictions (2)</button>');
+    expect(page.match(/<aside class="contra"/g)).toHaveLength(1);
+    expect(page.indexOf('<aside class="contra"')).toBeLessThan(page.indexOf('<template id="lens-po">'));
+    expect(page).toContain('<aside class="contra" id="contra" aria-labelledby="contra-h" tabindex="-1" hidden>');
+    expect(page).toContain('<span class="cx-count">1 open of 2</span>');
+    expect(page).not.toContain("Secret.");
+    expect(page).toContain('content="img-src data:"');
+  });
+  it("a row has both sides, the text, and a status chip", () => {
+    const html = contraPanelHtml(doc(body));
+    expect(html).toContain(
+      '<li class="cx" data-state="open"><button type="button" class="cx-go" data-a="c1" data-b="c2" title="Show both records">' +
+      '<span class="cx-side" data-type="claim"><span class="cf-k">Claim</span><span class="cx-t">Hold is &lt;b&gt;ten&lt;/b&gt; minutes.</span></span>' +
+      '<span class="cx-vs" aria-label="versus">vs</span>' +
+      '<span class="cx-side" data-type="claim"><span class="cf-k">Claim</span><span class="cx-t">Approval takes fifteen.</span></span></button>' +
+      '<p class="cx-text">The hold ends first.</p><p class="cx-foot"><span class="cx-chip cx-open">Open</span></p></li>');
+    expect(html).toContain('<li class="cx" data-state="resolved"><button type="button" class="cx-go" data-a="e1" data-b="c2"');
+    expect(html).toContain('<span class="cx-chip cx-resolved">Resolved</span><span class="cx-note">Different timers.</span>');
+    expect(html).not.toContain("<b>ten</b>");
+  });
+  it("flashRecord reveals before it flashes", () => {
+    expect(renderDoc(doc(body))).toContain('const rec=typeof revealRecord==="function"?revealRecord(id):findRec(id);');
+  });
+});
+
+describe("reveal on jump and the panel in the page", () => {
+  function page() {
+    const c1 = recEl("c1", { "data-depth": "summary", open: "" });
+    const e1 = recEl("e1", { "data-depth": "appendix", "data-par": "c2", "data-type": "evidence" });
+    const c2 = recEl("c2", { "data-depth": "detail", "data-tz": "1" }, tz(80), h("div", { class: "body" }, "long"), h("div", { class: "evidence" }, e1));
+    const ch = recEl("ch", { "data-depth": "summary", "data-vis": "1", "data-type": "chart", open: "" });
+    const sec = h("section", { class: "doc-section", "data-section": "s" }, c1, c2, ch);
+    const engOnly = recEl("c9", { "data-depth": "summary" });
+    const panel = h("aside", { id: "contra" },
+      h("button", { class: "cx-close", id: "contra-close" }, "Close"),
+      h("button", { class: "cx-go", "data-a": "c1", "data-b": "c2" }, "row one"),
+      h("button", { class: "cx-go", "data-a": "c9", "data-b": "c1" }, "row two"),
+      h("button", { class: "cx-go", "data-a": "nope", "data-b": "gone" }, "row three"));
+    panel.hidden = true;
+    const btn = h("button", { id: "contra-btn", "aria-expanded": "false" }, "Contradictions (3)");
+    const p = readerPage([sec], { level: "summary", extra: [btn, panel], templates: { eng: [h("section", { class: "doc-section", "data-section": "s" }, engOnly, recEl("c1", { "data-depth": "summary" }))] } });
+    p.applyDepth(sec);
+    return { ...p, sec, c1, c2, e1, engOnly, panel, btn };
+  }
+  it("starts with the detail record hidden", () => {
+    const p = page();
+    expect(p.c2.hidden).toBe(true);
+    expect(p.line.textContent).toContain("Showing 2 of 4 blocks");
+  });
+  it("a jump to a record the depth hides raises that section for this visit and does not save it", () => {
+    const p = page();
+    expect(p.revealRecord("c2")).toBe(p.c2);
+    expect(p.c2.hidden).toBe(false);
+    expect(p.levels).toEqual({ s: "detail" });
+    expect(p.calls).toEqual(["applyDepth", "syncDoc", "buildJump", "graphDepth"]);
+    // The teaser it would sit behind is opened: the reader asked for this record.
+    expect(p.c2.getAttribute("data-tzc")).toBe("0");
+    expect(p.e1.hidden).toBe(true);
+    expect(p.line.textContent).toContain("Showing 3 of 4 blocks");
+    expect(p.storage.writes).toEqual([]);
+  });
+  it("nested evidence deeper than its parent raises the section as far as it needs", () => {
+    const p = page();
+    expect(p.revealRecord("e1")).toBe(p.e1);
+    expect(p.levels).toEqual({ s: "all" });
+    expect(p.e1.hidden).toBe(false);
+    expect(p.c2.hidden).toBe(false);
+  });
+  it("a record already on screen changes nothing", () => {
+    const p = page();
+    expect(p.revealRecord("c1")).toBe(p.c1);
+    expect(p.levels).toEqual({});
+    expect(p.calls).toEqual([]);
+  });
+  it("a record only another lens carries switches the lens and says so; one nowhere is null", () => {
+    const p = page();
+    const got = p.revealRecord("c9");
+    expect(got).toBe(p.engOnly);
+    expect(p.replaced).toEqual(["#lens=eng"]);
+    expect(p.main.getAttribute("data-lens")).toBe("eng");
+    expect(p.said).toEqual(["Switched to the Engineer pull to show this record"]);
+    expect(p.revealRecord("nope")).toBeNull();
+  });
+  it("sameLens never switches", () => {
+    const p = page();
+    expect(p.revealRecord("c9", true)).toBeNull();
+    expect(p.replaced).toEqual([]);
+  });
+  it("the header button opens and closes the panel, Escape closes it and gives focus back", async () => {
+    const p = page();
+    await p.btn.fire("click");
+    expect(p.panel.hidden).toBe(false);
+    expect(p.btn.getAttribute("aria-expanded")).toBe("true");
+    expect(p.panel.focused).toBe(1);
+    await p.document.root.fire("keydown", { key: "Escape" } as never);
+    expect(p.panel.hidden).toBe(true);
+    expect(p.btn.getAttribute("aria-expanded")).toBe("false");
+    expect(p.btn.focused).toBe(1);
+    await p.btn.fire("click");
+    await (p.panel.querySelector(".cx-close") as El).fire("click");
+    expect(p.panel.hidden).toBe(true);
+    expect(p.btn.focused).toBe(2);
+    // Escape with the panel closed does nothing.
+    await p.document.root.fire("keydown", { key: "Escape" } as never);
+    expect(p.btn.focused).toBe(2);
+  });
+  it("a row closes the panel, reveals both records, scrolls to the first and flashes both", async () => {
+    const p = page();
+    await p.btn.fire("click");
+    await (p.panel.querySelectorAll(".cx-go")[0] as El).fire("click");
+    expect(p.panel.hidden).toBe(true);
+    expect(p.c2.hidden).toBe(false);
+    expect(p.c2.open).toBe(true);
+    expect(p.c1.scrolled).toEqual([{ behavior: "auto", block: "center" }]);
+    expect(p.c2.scrolled).toEqual([]);
+    expect(p.flashed()).toEqual(["c1", "c2"]);
+    expect((p.c1.querySelector("summary") as El).focused).toBe(1);
+  });
+  it("a row whose first side lives in another lens goes there; the second side follows if that lens has it", async () => {
+    const p = page();
+    await (p.panel.querySelectorAll(".cx-go")[1] as El).fire("click");
+    expect(p.main.getAttribute("data-lens")).toBe("eng");
+    expect(p.flashed()).toEqual(["c9", "c1"]);
+    expect(p.engOnly.scrolled).toHaveLength(1);
+  });
+  it("a row with neither side on any lens says so and moves nothing", async () => {
+    const p = page();
+    await (p.panel.querySelectorAll(".cx-go")[2] as El).fire("click");
+    expect(p.said).toEqual(["Not in this lens"]);
+    expect(p.flashed()).toEqual([]);
   });
 });

@@ -844,9 +844,9 @@ export function moveRecord(src: string, file: string, o: MoveRecord): EditResult
   return { ok: true, source: next, id: o.id, at: 0 };
 }
 
-const SETTABLE = ["audience", "depth", "visibility", "status", "section", "caption", "lens", "refs", "ticket-status", "date", "decided_by", "state", "source", "url", "supersedes", "between", "confidence"];
+const SETTABLE = ["audience", "depth", "visibility", "status", "section", "caption", "lens", "refs", "ticket-status", "date", "decided_by", "state", "source", "url", "supersedes", "between", "confidence", "resolved", "note"];
 /** Keys that only mean something on one record type. Anywhere else they are refused, not silently stored. */
-const TYPE_KEYS: Record<string, readonly RecordType[]> = { date: ["decision"], decided_by: ["decision"], state: ["decision"], source: ["decision"], url: ["decision"], supersedes: ["decision"], between: ["conflict"], confidence: ["claim", "impact"] };
+const TYPE_KEYS: Record<string, readonly RecordType[]> = { date: ["decision"], decided_by: ["decision"], state: ["decision"], source: ["decision"], url: ["decision"], supersedes: ["decision"], between: ["conflict"], resolved: ["conflict"], note: ["conflict"], confidence: ["claim", "impact"] };
 
 /** Set one attribute on a record's opening line. The parser validates the value. */
 export function setAttr(src: string, file: string, o: { id: string; key: string; value: string; /** text only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states. */ noSync?: boolean }): EditResult {

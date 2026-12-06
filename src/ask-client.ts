@@ -321,7 +321,8 @@ function replyBlock(a){
   return box;
 }
 function flashRecord(id,btn){
-  const rec=findRec(id);
+  // A record the depth or the lens hides is brought on screen first, so a hop link never does nothing.
+  const rec=typeof revealRecord==="function"?revealRecord(id):findRec(id);
   if(!rec){if(btn){btn.disabled=true;btn.title="Not in this lens";}say("Not in this lens");return;}
   let p=rec.parentElement?rec.parentElement.closest("details"):null;
   while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}

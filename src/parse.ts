@@ -20,7 +20,7 @@ import {
   type RecordType,
   type Ref,
 } from "./records.js";
-import { DECISION_STATES, DOC_STATUSES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocWarning } from "./records.js";
+import { CONFLICT_NOTE_MAX, CONFLICT_STATES, DECISION_STATES, DOC_STATUSES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocWarning } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 import { externalSends, parseMock } from "./mock.js";
 import { FIGURES_MAX, parseFigure, parseImpact, parseOptions, parseProblem, type IntakeError } from "./intake.js";
@@ -448,6 +448,19 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       else record.between = [parts[0] as string, parts[1] as string];
       if (!text) err(line, `${id}: conflict needs text saying what disagrees`);
       delete record.extra.between;
+      const meta: NonNullable<DocRecord["conflict"]> = { state: "open" };
+      if (attrs.resolved !== undefined) {
+        if (!oneOf(CONFLICT_STATES, attrs.resolved)) err(line, `${id}: invalid resolved "${attrs.resolved.slice(0, 40)}" (use ${CONFLICT_STATES.join(", ")})`);
+        else meta.state = attrs.resolved;
+      }
+      if (attrs.note !== undefined && attrs.note.trim() !== "") {
+        if (HIDDEN.test(attrs.note)) err(line, `${id}: note must not hold control or direction characters`);
+        else if (attrs.note.length > CONFLICT_NOTE_MAX) err(line, `${id}: note is ${attrs.note.length} characters, the limit is ${CONFLICT_NOTE_MAX}`);
+        else meta.note = attrs.note.trim();
+      }
+      record.conflict = meta;
+      delete record.extra.resolved;
+      delete record.extra.note;
     }
     if (type === "diagram") {
       const code = bodyKids.find((c) => c.type === "code" && c.lang === "mermaid");
