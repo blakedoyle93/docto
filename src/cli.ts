@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { addChart, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
+import { MOCK_TEMPLATES, addChart, addDiagram, addMock, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
@@ -16,6 +16,8 @@ Usage:
   supdoc serve <file.md> [--port N]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/
   supdoc add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
   supdoc add summary <file.md> --section S --lens po|eng|vis --text T [--after ID] [--id ID] [--dry-run]
+  supdoc add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
+  supdoc add mock <file.md> --section S --caption C (--template login | --body-file F --start SCREEN) [--after ID] [--id ID] [--dry-run]
   supdoc add section <file.md> --id ID --title T [--after SECTION] [--dry-run]
   supdoc move <file.md> <record-id> (--after ID | --before ID | --section S) [--dry-run]
   supdoc move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
@@ -121,6 +123,8 @@ function add(args: string[]): number {
   const allowed: Record<string, string[]> = {
     chart: [...common, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience"],
     summary: [...common, "lens", "text", "depth"],
+    diagram: [...common, "caption", "source", "source-file", "depth"],
+    mock: [...common, "caption", "template", "body-file", "start", "depth"],
     section: ["id", "title", "after"],
   };
   if (!kind || !allowed[kind]) {
@@ -138,7 +142,7 @@ function add(args: string[]): number {
     return 1;
   }
   const need = (...ks: string[]) => ks.filter((k) => !p.f[k]);
-  const required = { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens", "text"], section: ["id", "title"] }[kind as "chart" | "summary" | "section"];
+  const required = { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens", "text"], section: ["id", "title"], diagram: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "section" | "diagram" | "mock"];
   const missing = need(...required);
   if (missing.length) {
     process.stderr.write(`supdoc add ${kind} needs ${missing.map((m) => `--${m}`).join(", ")}\n`);
@@ -169,6 +173,39 @@ function add(args: string[]): number {
       return 1;
     }
     res = addChart(source, file, opt({ section: f.section as string, after: f.after, id: f.id, kind: f.kind, x: f.x as string, y: f.y as string, unit: f.unit as string, caption: f.caption as string, csv, source: f.source, depth: f.depth, audience: f.audience }));
+  } else if (kind === "diagram") {
+    let mermaid = f.source;
+    if (f["source-file"]) {
+      const t = readSource(f["source-file"]);
+      if (t === null) return 1;
+      mermaid = t;
+    }
+    if (!mermaid) {
+      process.stderr.write("supdoc add diagram needs --source or --source-file\n");
+      return 1;
+    }
+    res = addDiagram(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, source: mermaid, depth: f.depth }));
+  } else if (kind === "mock") {
+    let body: string | undefined;
+    let start = f.start;
+    if (f.template) {
+      const t = MOCK_TEMPLATES[f.template];
+      if (!t) {
+        process.stderr.write(`unknown template "${f.template}" (use ${Object.keys(MOCK_TEMPLATES).join(", ")})\n`);
+        return 1;
+      }
+      body = t.body;
+      start = start ?? t.start;
+    } else if (f["body-file"]) {
+      const t = readSource(f["body-file"]);
+      if (t === null) return 1;
+      body = t;
+    }
+    if (!body || !start) {
+      process.stderr.write("supdoc add mock needs --template, or --body-file with --start\n");
+      return 1;
+    }
+    res = addMock(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, start, body, depth: f.depth }));
   } else if (kind === "summary") {
     res = addSummary(source, file, opt({ section: f.section as string, after: f.after, id: f.id, lens: f.lens as string, text: f.text as string, depth: f.depth }));
   } else {

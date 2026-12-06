@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseDoc } from "../src/parse.js";
-import { addChart, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
+import { MOCK_TEMPLATES, addChart, addDiagram, addMock, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -221,5 +221,33 @@ describe("setAttr", () => {
     expect(bad.ok === false && bad.errors.join("\n")).toMatch(/invalid depth "bogus" \(use summary, detail, appendix\)/);
     expect(setAttr(example, "d.md", { id: target, key: "id", value: "x" }).ok).toBe(false);
     expect(setAttr(example, "d.md", { id: "zzz", key: "depth", value: "summary" }).ok).toBe(false);
+  });
+});
+
+describe("addDiagram and addMock", () => {
+  it("adds a valid mermaid diagram, pending", () => {
+    const r = okSrc(addDiagram(example, "d.md", { section: "design", caption: "Flow", source: "flowchart LR\\nA[Reader] --> B[Viewer]" }));
+    const d = parseDoc(r.source, "d.md").doc.records.find((x) => x.id === r.id);
+    expect(d?.mermaid).toBe("flowchart LR\nA[Reader] --> B[Viewer]");
+    expect(d?.status).toBe("pending");
+  });
+  it("rejects invalid mermaid with a line number before writing", () => {
+    const r = addDiagram(example, "d.md", { section: "design", caption: "x", source: "graph sideways\\nA-->B" });
+    expect(r.ok === false && r.errors[0]).toMatch(/^diagram: line 1/);
+    expect(addDiagram(example, "d.md", { section: "design", caption: "x", source: "flowchart LR\\nclick A foo" }).ok).toBe(false);
+  });
+  it("adds the login mock template, which parses with 2 screens and 1 trace", () => {
+    const t = MOCK_TEMPLATES.login!;
+    const r = okSrc(addMock(example, "d.md", { section: "design", caption: "Sign in", start: t.start, body: t.body }));
+    const m = parseDoc(r.source, "d.md").doc.records.find((x) => x.id === r.id)?.mock;
+    expect(m?.screens.length).toBe(2);
+    expect(m?.traces.length).toBe(1);
+  });
+  it("rejects a mock with a script or a dangling data-go", () => {
+    const body = "```screen a\n<h1>x</h1><script>1</script>\n```";
+    const r = addMock(example, "d.md", { section: "design", caption: "x", start: "a", body });
+    expect(r.ok === false && r.errors.join("\n")).toMatch(/<script> is not allowed/);
+    const dangling = "```screen a\n<h1>x</h1><button data-go=\"zz\">go</button>\n```";
+    expect(addMock(example, "d.md", { section: "design", caption: "x", start: "a", body: dangling }).ok).toBe(false);
   });
 });

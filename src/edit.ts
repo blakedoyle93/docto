@@ -1,5 +1,6 @@
 // Deterministic doc edits: insert records, add sections. Pure text in, text out; every edit is
 // re-parsed before it is returned, so a result that would fail `supdoc check` is never produced.
+import { validateDiagram } from "./answer.js";
 import { parseDoc } from "./parse.js";
 import { AUDIENCES, DEPTHS, type Audience, type DocRecord } from "./records.js";
 
@@ -94,6 +95,61 @@ export function addSummary(src: string, file: string, o: AddSummary): EditResult
   if ("error" in a) return fail(a.error);
   const text = o.text.replace(/\\n/g, "\n").trim();
   return insertBlock(src, file, o.section, o.after, [`:::summary{${a.text}}`, ...text.split("\n"), ":::"], id);
+}
+
+export interface AddDiagram { section: string; after?: string; id?: string; caption: string; source: string; depth?: string }
+
+export function addDiagram(src: string, file: string, o: AddDiagram): EditResult {
+  const mermaid = o.source.replace(/\\n/g, "\n").trim();
+  const bad = validateDiagram(mermaid);
+  if (bad) return fail(`diagram: ${bad}`);
+  const { doc } = load(src, file);
+  const id = o.id ?? freeId("diagram", o.section, new Set(doc.records.map((r) => r.id)));
+  if (!ID.test(id)) return fail(`bad id "${id}"`);
+  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "summary"], ["caption", o.caption], ["status", "pending"]]);
+  if ("error" in a) return fail(a.error);
+  return insertBlock(src, file, o.section, o.after, [`:::diagram{${a.text}}`, "```mermaid", ...mermaid.split("\n"), "```", ":::"], id);
+}
+
+/** Built-in mock bodies. `login` is the worked example from research 10. */
+export const MOCK_TEMPLATES: Record<string, { start: string; body: string }> = {
+  login: {
+    start: "login",
+    body: [
+      "```screen login",
+      "<h1>Sign in</h1>",
+      '<label>Email <input type="email" name="email"></label>',
+      '<label>Password <input type="password" name="pw"></label>',
+      '<button data-go="home" data-sends="t-login">Sign in</button>',
+      "```",
+      "```screen home",
+      "<h1>Dashboard</h1>",
+      "<p>Welcome back.</p>",
+      '<button data-go="login">Sign out</button>',
+      "```",
+      "```flow t-login",
+      "flowchart LR",
+      '  UI["POST /login {email, pw}"] --> GW[API gateway]',
+      "  GW -->|bearer check| AU[Auth service]",
+      "  AU --> CA{Session cache}",
+      "  CA -->|miss| DB([users table])",
+      "  CA -->|hit| OK[Return 200 + session]",
+      "  DB --> OK",
+      "```",
+    ].join("\n"),
+  },
+};
+
+export interface AddMock { section: string; after?: string; id?: string; caption: string; start: string; body: string; depth?: string }
+
+/** `body` is the raw ```screen / ```flow fences. The parser checks every screen and trace before anything is written. */
+export function addMock(src: string, file: string, o: AddMock): EditResult {
+  const { doc } = load(src, file);
+  const id = o.id ?? freeId("mock", o.section, new Set(doc.records.map((r) => r.id)));
+  if (!ID.test(id)) return fail(`bad id "${id}"`);
+  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["start", o.start], ["caption", o.caption], ["status", "pending"]]);
+  if ("error" in a) return fail(a.error);
+  return insertBlock(src, file, o.section, o.after, [`:::mock{${a.text}}`, ...o.body.trim().split("\n"), ":::"], id);
 }
 
 export interface AddSection { id: string; title: string; after?: string }
