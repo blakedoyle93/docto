@@ -685,7 +685,7 @@ describe("100 element comments on a 500-record doc", () => {
   // 100 comments on 34 charts, three bars each (the last has one).
   const reviews = Array.from({ length: 100 }, (_, i) => review(`ask-20261206T00${String(i).padStart(4, "0")}-aaaa`, `ch${Math.floor(i / 3)}`, ["a", "b", "c"][i % 3]!));
 
-  it("reads the page once per commented record, and finishes reading before it writes the first card", async () => {
+  it("reads the page once per commented record, and finishes reading before it writes the first card", { timeout: 60_000 }, async () => {
     const d = load(BIG);
     expect(d.records).toHaveLength(500);
     const p = await page({ doc: d, reviews: [] });
@@ -696,12 +696,30 @@ describe("100 element comments on a 500-record doc", () => {
     const real = { rects: proto.getClientRects!, insert: proto.insertBefore!, qsa: proto.querySelectorAll! };
     proto.getClientRects = function (this: El, ...a: unknown[]) { log.push("read"); return real.rects.apply(this, a); };
     proto.insertBefore = function (this: El, ...a: unknown[]) { if ((a[0] as El).classList?.contains("query")) log.push("write"); return real.insert.apply(this, a); };
-    // Every tree search the pass makes, of any kind: the work that grows with the page.
-    let searches = 0;
-    proto.querySelectorAll = function (this: El, ...a: unknown[]) { searches++; if (a[0] === "[data-el]" && this !== p.main) scans++; return real.qsa.apply(this, a); };
+    // Every lookup the pass makes, of any kind: tree searches (querySelectorAll, and querySelector through it), id
+    // lookups, walks up the tree, and passes over the list of asks itself. That is the work that grows with the page.
+    const count = { searches: 0, byId: 0, closest: 0, listScans: 0, listVisited: 0 };
+    proto.querySelectorAll = function (this: El, ...a: unknown[]) { count.searches++; if (a[0] === "[data-el]" && this !== p.main) scans++; return real.qsa.apply(this, a); };
+    const realClosest = proto.closest!;
+    proto.closest = function (this: El, ...a: unknown[]) { count.closest++; return realClosest.apply(this, a); };
+    const docProto = Object.getPrototypeOf(p.document) as Record<string, (...a: unknown[]) => unknown>;
+    const realById = docProto.getElementById!;
+    docProto.getElementById = function (this: unknown, ...a: unknown[]) { count.byId++; return realById.apply(this, a); };
+    // The list of asks: every method that walks it is counted with the number of asks it walks.
+    const list = p.getAsks() as unknown as Record<string, unknown> & unknown[];
+    const WALKS = ["find", "findIndex", "filter", "some", "every", "forEach", "map", "indexOf", "includes", "reduce", "slice", "concat", "sort", "flatMap", "findLast", "entries", "values", "keys"] as const;
+    for (const m of WALKS) {
+      const fn = (Array.prototype as unknown as Record<string, (...a: unknown[]) => unknown>)[m]!;
+      Object.defineProperty(list, m, { configurable: true, value(this: unknown[], ...a: unknown[]) { count.listScans++; count.listVisited += this.length; return fn.apply(this, a); } });
+    }
+    Object.defineProperty(list, Symbol.iterator, { configurable: true, value(this: unknown[]) { count.listScans++; count.listVisited += this.length; return Array.prototype[Symbol.iterator].call(this); } });
     try {
       p.applyAsks();
-    } finally { Object.assign(proto, { getClientRects: real.rects, insertBefore: real.insert, querySelectorAll: real.qsa }); }
+    } finally {
+      Object.assign(proto, { getClientRects: real.rects, insertBefore: real.insert, querySelectorAll: real.qsa, closest: realClosest });
+      docProto.getElementById = realById;
+      for (const m of [...WALKS, Symbol.iterator]) delete (list as unknown as Record<string | symbol, unknown>)[m];
+    }
     expect(p.main.querySelectorAll(".query")).toHaveLength(100);
     expect(p.main.querySelectorAll(".el-n")).toHaveLength(100);
     expect(p.rec("ch0").querySelectorAll(".el-n").map((b) => b.textContent)).toEqual(["1", "1", "1"]);
@@ -711,10 +729,15 @@ describe("100 element comments on a 500-record doc", () => {
     // The parts of a record are listed once for all its comments (34 records), plus once a drawing for its tab stop:
     // not once a comment for the card, again for the list and again for the badge.
     expect(scans).toBeLessThanOrEqual(34 + 100);
-    // Counted, not timed (a clock fails under load): the pass makes a fixed number of tree searches per comment.
-    // One that is quadratic in comments (each of the 100 looking at the other 100) makes 10,000 or more.
-    // Today it is about 6 a comment (638 in all); the budget is 15.
-    expect(searches).toBeLessThan(1500);
+    // Counted, not timed (a clock fails under load). Every kind of lookup has its own budget, each a small fixed
+    // number per comment; a pass that is quadratic in comments (each of the 100 looking at the other 100, by a tree
+    // search, an id lookup, a walk up the tree or a pass over the list of asks) makes 10,000 or more of that kind.
+    // Today: 639 tree searches, 1036 walks up, 4 id lookups, and the list of 100 asks is walked twice (200 visits).
+    expect(count.searches).toBeLessThan(1500);
+    expect(count.closest).toBeLessThan(2500);
+    expect(count.byId).toBeLessThan(200);
+    expect(count.listVisited).toBeLessThan(2000);
+    expect(count.listScans).toBeLessThan(20);
   });
 });
 
