@@ -92,6 +92,8 @@ export interface Passage {
   /** Where the passage is in its doc, as the page's address says it: "r=<record id>", "s=<section id>" or "". */
   at: string;
   text: string;
+  /** Set when the record it comes from is not approved. */
+  review?: "pending" | "draft";
 }
 
 export interface SearchIndex {
@@ -100,6 +102,8 @@ export interface SearchIndex {
   pk: number[];
   pa: string[];
   pt: string[];
+  /** Passages from a record that is not approved, by passage number: 1 pending, 2 draft. A snippet says so. */
+  pn: Record<number, 1 | 2>;
   terms: string[];
   posts: number[][];
   /** Docs whose text went over the budget: their later passages are cut and not searched. */
@@ -130,7 +134,7 @@ export const perDocBudget = (docs: number): number => Math.max(INDEX_DOC_FLOOR, 
  */
 export function buildSearchIndex(docs: Passage[][], opts: { perDoc?: number } = {}): SearchIndex {
   const perDoc = opts.perDoc ?? perDocBudget(docs.length);
-  const ix: SearchIndex = { n: docs.length, pd: [], pk: [], pa: [], pt: [], terms: [], posts: [], cut: 0, perDoc };
+  const ix: SearchIndex = { n: docs.length, pd: [], pk: [], pa: [], pt: [], pn: {}, terms: [], posts: [], cut: 0, perDoc };
   const where = new Map<string, number[]>();
   docs.forEach((passages, d) => {
     let left = perDoc;
@@ -151,6 +155,7 @@ export function buildSearchIndex(docs: Passage[][], opts: { perDoc?: number } = 
       left -= text.length;
       const id = ix.pt.length;
       ix.pd.push(d); ix.pk.push(p.kind); ix.pa.push(p.at); ix.pt.push(text);
+      if (p.review) ix.pn[id] = p.review === "draft" ? 2 : 1;
       for (const t of new Set(libTokens(text))) {
         const list = where.get(t);
         if (list) list.push(id); else where.set(t, [id]);

@@ -8,7 +8,7 @@ import { fontCss } from "./fonts.js";
 import type { LibDecision, LibEntry, Library, UpdatedFrom } from "./library.js";
 import { LIB_JS, buildSearchIndex } from "./library-search.js";
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
-import { DECISION_STATES, DOC_STATUSES } from "./records.js";
+import { DECISION_STATES, DOC_STATUSES, REVIEW_LABELS } from "./records.js";
 import { DARK_PALETTE, LIGHT_PALETTE, contentPolicy, escapeHtml, tidyScript } from "./render.js";
 
 /** Element id of the search index block. */
@@ -45,7 +45,7 @@ const UPDATED_FROM_DIRTY = "From the file's modified time (it has a change that 
 export const updatedFromText = (e: { updatedFrom?: UpdatedFrom; dated?: unknown; dirty?: boolean }): string => (e.updatedFrom === "file" && e.dirty ? UPDATED_FROM_DIRTY : e.updatedFrom ? UPDATED_FROM[e.updatedFrom] : "");
 
 function decisionChip(d: LibDecision): string {
-  return `<span class="ds ds-${d.state}">${cap(d.state)}</span>${d.pending ? ` <span class="pend">Pending review</span>` : ""}`;
+  return `<span class="ds ds-${d.state}">${cap(d.state)}</span>${d.pending ? ` <span class="pend">${esc(REVIEW_LABELS[d.draft ? "draft" : "pending"])}</span>` : ""}`;
 }
 
 function cardHtml(e: LibEntry, i: number): string {
@@ -269,7 +269,7 @@ function applyDocs(){
     if(ok&&rank){
       const p=rank.get(i).p,href=heads[j].getAttribute("href");
       sn.replaceChildren();
-      const k=D.createElement("span");k.className="k";k.textContent=KIND[IX.pk[p]]||"Text";
+      const k=D.createElement("span");k.className="k";k.textContent=(KIND[IX.pk[p]]||"Text")+(IX.pn&&IX.pn[p]?" \u00b7 "+(IX.pn[p]===2?"draft":"pending"):"");
       const body=href?D.createElement("a"):D.createElement("span");
       if(href)body.setAttribute("href",IX.pa[p]?href+"#"+IX.pa[p]:href);
       paint(body,libSnippet(IX.pt[p],st.q,180));

@@ -813,3 +813,29 @@ describe("library: a library that is not whole says so", () => {
     expect(renderLibrary(collect(root).lib)).not.toMatch(/lib-partial"/);
   });
 });
+
+describe("library: a card counts what a reader of the doc can see, in the doc's own words", () => {
+  it("a draft decision is marked Draft and a pending one Pending review, as the doc's own trail marks them", () => {
+    const root = tempDir("draft");
+    put(root, "a.md", docSource({ title: "A", body: CLAIM + decision("d1", "A draft call.", "status=draft state=proposed") + decision("d2", "A pending call.", "status=pending state=proposed") }));
+    const { lib, pages } = collect(root);
+    const page = parseHtml(/<body[^>]*>([\s\S]*)<\/body>/.exec(renderLibrary(lib))![1]!.replace(/<script[\s\S]*?<\/script>/g, ""));
+    const marks = Object.fromEntries(page.querySelectorAll("#lib-decs .dec").map((li) => [li.querySelector(".dec-t")!.textContent, li.querySelector(".pend")!.textContent]));
+    expect(marks).toEqual({ "A draft call.": "Draft", "A pending call.": "Pending review" });
+    // The same two words the doc's own page uses for them.
+    const doc = pages.get("a")!;
+    expect(doc).toContain(">Draft<");
+    expect(doc).toContain(">Pending review<");
+  });
+  it("a hidden record is not counted: not as a record, not as pending, not as a conflict, and it raises no flag", () => {
+    const root = tempDir("hidden");
+    const hidden = `:::claim{id=h1 section=s audience=po,eng,vis depth=summary visibility=hidden status=pending}\nNot for readers yet.\n:::\n\n`;
+    put(root, "a.md", docSource({ title: "A", status: "decided", body: claim("c1", "One.") + claim("c2", "Two.") + hidden }));
+    put(root, "b.md", docSource({ title: "B", status: "decided", body: claim("c1", "One.") + claim("c2", "Two.", "status=pending") + hidden }));
+    const { lib } = collect(root);
+    const a = entry(lib, "a.md");
+    expect([a.records, a.pending, a.attention]).toEqual([2, 0, []]);
+    const b = entry(lib, "b.md");
+    expect([b.records, b.pending, b.attention.map((x) => x.text)]).toEqual([2, 1, ["1 pending record in a decided doc"]]);
+  });
+});

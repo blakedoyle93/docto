@@ -1,6 +1,6 @@
 import { markdownToHtml } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
-import { AUDIENCES, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { AUDIENCES, REVIEW_LABELS, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { decisionModel, type DecisionModel } from "./decisions.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
 import { fontCss } from "./fonts.js";
@@ -168,7 +168,7 @@ function conflictHtml(r: DocRecord, ctx: LensCtx): string {
 // Review state is shown to every reader: a record that is not approved carries a dashed badge and a hollow, dashed type tab (see .status in CSS).
 /** Text records that can be a section's lead at Summary (PARA_T in the page script), nested evidence aside. */
 const LEAD_TYPES: readonly RecordType[] = ["claim", "goal", "term", "answer", "summary"];
-const STATUS_LABELS = { pending: "Pending review", draft: "Draft", approved: "" } as const;
+const STATUS_LABELS = REVIEW_LABELS;
 /**
  * A diagram record, drawn at build time (diagram.ts): a flowchart as a flow, a sequenceDiagram as a sequence. The page
  * loads no Mermaid, so a source neither covers is shown as source with a note saying so.

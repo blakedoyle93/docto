@@ -281,3 +281,17 @@ describe("library page: a doc that could not be built", () => {
     expect(p.cards()[0]).toBe(bad);
   });
 });
+
+describe("library page: a snippet says when what it quotes is not approved", () => {
+  it("a match in a pending claim is labelled pending, in a draft one draft, and an approved one carries no mark", async () => {
+    const root = tempDir("pend");
+    put(root, "a.md", docSource({ title: "Alpha", body: claim("c1", "Approved words about walruses.") + claim("c2", "Unreviewed words about zebras.", "status=pending") + claim("c3", "Early words about okapis.", "status=draft")
+      + decision("d1", "Maybe adopt the quagga plan.", "status=pending state=proposed") }));
+    const p = openPage(renderLibrary(collectLibrary(root, { now: NOW })));
+    const label = async (q: string) => { await p.search(q); return p.snippet(p.cards()[0]!).querySelector(".k")!.textContent; };
+    expect(await label("walruses")).toBe("Claim");
+    expect(await label("zebras")).toBe("Claim · pending");
+    expect(await label("okapis")).toBe("Claim · draft");
+    expect(await label("quagga")).toBe("Decision · pending");
+  });
+});

@@ -1,7 +1,7 @@
 // Decision trail in the viewer: the "since this doc" strip, the dated trail, the "Why we chose this" view,
 // and the chips a decision puts on itself and on the records it changes. Build-time HTML, all text escaped.
 import { safeUrl } from "./url-policy.js";
-import { recordTitle, type DecisionState, type Doc, type DocRecord, type DocStatus, type SourceKind } from "./records.js";
+import { REVIEW_LABELS, recordTitle, type DecisionState, type Doc, type DocRecord, type DocStatus, type SourceKind } from "./records.js";
 import { decisionTitle, shortDate, type DecisionModel, type TrailItem } from "./decisions.js";
 import { evidenceSourceLine } from "./reader.js";
 import { CMD } from "./brand.js";
@@ -88,7 +88,7 @@ const replacesLine = (t: TrailItem, prefix: "trail" | "why") =>
   t.replaces ? `<p class="tr-was${t.replacing ? "" : " tr-would"}">${t.replacing ? "Replaces" : t.r.status !== "approved" && t.state !== "proposed" && t.state !== "rejected" ? "Would replace, once approved:" : "Would replace"} ${decLink(t.replaces, esc(decisionTitle(t.replaces)), prefix)}</p>` : "";
 
 /** A decision nobody has approved says so wherever it is listed. */
-const pendingChip = (t: TrailItem) => (t.r.status === "approved" ? "" : `<span class="dstate dstate-pending">${t.r.status === "draft" ? "Draft" : "Pending review"}</span>`);
+const pendingChip = (t: TrailItem) => (t.r.status === "approved" ? "" : `<span class="dstate dstate-pending">${REVIEW_LABELS[t.r.status]}</span>`);
 
 const dateCell = (iso: string) => `<time datetime="${esc(iso)}"><span class="tr-d">${shortDate(iso)}</span><span class="tr-y">${iso.slice(0, 4)}</span></time>`;
 

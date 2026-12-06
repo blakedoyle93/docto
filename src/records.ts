@@ -37,6 +37,8 @@ export type Visibility = (typeof VISIBILITIES)[number];
 
 export const STATUSES = ["draft", "approved", "pending"] as const;
 export type Status = (typeof STATUSES)[number];
+/** What a reader is shown beside a record that is not approved, on every page that shows one. */
+export const REVIEW_LABELS: Record<Status, string> = { pending: "Pending review", draft: "Draft", approved: "" };
 
 /** Decision only: where the decision stands. Separate from the review `status` every record has. */
 export const DECISION_STATES = ["proposed", "made", "superseded", "rejected"] as const;

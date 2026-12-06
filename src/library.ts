@@ -10,7 +10,6 @@ import { CMD, ENV_PREFIX, NAME } from "./brand.js";
 import { decisionModel, decisionTitle, today } from "./decisions.js";
 import { loadFigures } from "./figure.js";
 import { LIMITS, commandBudget } from "./limits.js";
-import { reviewTally } from "./lint.js";
 import type { Passage } from "./library-search.js";
 import { renderLibrary } from "./library-view.js";
 import { isBuiltPage } from "./page-marker.js";
@@ -105,6 +104,8 @@ export interface LibDecision {
   state: DecisionState;
   /** Not approved yet: shown as "Pending review", as it is in the doc. */
   pending: boolean;
+  /** Not approved and still a draft: shown as "Draft". */
+  draft?: boolean;
 }
 
 export type UpdatedFrom = "updated" | "shared" | "created" | "decision" | "git" | "file";
@@ -225,17 +226,18 @@ function recordText(r: DocRecord): string {
 }
 
 const enc = (id: string) => encodeURIComponent(id);
+const unreviewed = (r: DocRecord): { review?: "pending" | "draft" } => (r.status === "approved" ? {} : { review: r.status });
 
 /** What the search reads of a doc, most important first: a doc over its budget loses the end of this list. */
 function passagesOf(doc: Doc, extras: { owner?: string; tags: string[] }): Passage[] {
   const shown = doc.records.filter((r) => r.visibility !== "hidden");
   const out: Passage[] = [{ kind: 0, at: "", text: clip(oneLine(doc.title), 300) }];
-  for (const r of shown) if (r.type === "decision") out.push({ kind: 1, at: `r=${enc(r.id)}`, text: `${recordText(r)}${r.decision?.by ? ` Decided by ${r.decision.by}` : ""}` });
+  for (const r of shown) if (r.type === "decision") out.push({ kind: 1, at: `r=${enc(r.id)}`, text: `${recordText(r)}${r.decision?.by ? ` Decided by ${r.decision.by}` : ""}`, ...unreviewed(r) });
   for (const s of doc.sections) out.push({ kind: 3, at: `s=${enc(s.id)}`, text: clip(oneLine(s.title), 200) });
   if (extras.tags.length) out.push({ kind: 3, at: "", text: `Tags: ${extras.tags.join(", ")}` });
   if (extras.owner) out.push({ kind: 3, at: "", text: `Owner: ${extras.owner}` });
-  for (const r of shown) if (r.type === "claim") out.push({ kind: 2, at: `r=${enc(r.id)}`, text: recordText(r) });
-  for (const r of shown) if (r.type !== "claim" && r.type !== "decision") out.push({ kind: 3, at: `r=${enc(r.id)}`, text: recordText(r) });
+  for (const r of shown) if (r.type === "claim") out.push({ kind: 2, at: `r=${enc(r.id)}`, text: recordText(r), ...unreviewed(r) });
+  for (const r of shown) if (r.type !== "claim" && r.type !== "decision") out.push({ kind: 3, at: `r=${enc(r.id)}`, text: recordText(r), ...unreviewed(r) });
   return out.filter((p) => p.text !== "");
 }
 
@@ -286,12 +288,13 @@ export function factsOf(file: FoundFile, source: string, pass: DocPass): DocFact
   const extras = ok ? frontExtras(source) : { tags: [] };
   const model = decisionModel(doc);
   const decisions: LibDecision[] = model.newest.map((t) => ({
-    id: t.r.id, title: decisionTitle(t.r), state: t.state, pending: t.r.status !== "approved",
+    id: t.r.id, title: decisionTitle(t.r), state: t.state, pending: t.r.status !== "approved", ...(t.r.status === "draft" ? { draft: true } : {}),
     ...(t.r.decision?.date ? { date: t.r.decision.date } : {}), ...(t.r.decision?.by ? { by: t.r.decision.by } : {}),
   }));
   const first = errors[0];
   const where = file.rel;
   const fileDay = today(new Date(file.mtimeMs));
+  const shown = doc.records.filter((r) => r.visibility !== "hidden");
   let dated: { day: string; from: UpdatedFrom } | undefined;
   if (extras.updated) dated = { day: extras.updated, from: "updated" };
   else for (const c of [{ day: doc.shared, from: "shared" }, { day: doc.created, from: "created" }, { day: decisions.map((d) => d.date ?? "").sort().pop(), from: "decision" }] as { day?: string; from: UpdatedFrom }[]) if (c.day && (!dated || c.day > dated.day)) dated = { day: c.day, from: c.from };
@@ -302,9 +305,10 @@ export function factsOf(file: FoundFile, source: string, pass: DocPass): DocFact
     updated: fileDay, updatedFrom: "file", fileDay,
     ...(dated ? { dated } : {}),
     sections: doc.sections.length,
-    records: doc.records.length,
-    pending: reviewTally(doc).pending,
-    conflicts: doc.records.filter((r) => r.type === "conflict" && r.between && (r.conflict?.state ?? "open") === "open").length,
+    // What a reader of the page can see: a hidden record is not in the page, so it is in no count and raises no flag.
+    records: shown.length,
+    pending: shown.filter((r) => r.status !== "approved").length,
+    conflicts: shown.filter((r) => r.type === "conflict" && r.between && (r.conflict?.state ?? "open") === "open").length,
     decisions,
     ...(decisions[0] ? { latest: decisions[0] } : {}),
     ...(extras.owner ? { owner: extras.owner } : {}),
