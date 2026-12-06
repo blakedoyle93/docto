@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseDoc } from "../src/parse.js";
-import { addChart, addSection, addSummary } from "../src/edit.js";
+import { addChart, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -99,7 +99,7 @@ describe("supdoc add (cli)", () => {
     const before = readFileSync(f, "utf8");
     const dry = run(...withFile(f, ["--dry-run"]));
     expect(dry.status).toBe(0);
-    expect(dry.stdout).toMatch(/^@@ line \d+, \+\d+ @@/);
+    expect(dry.stdout).toMatch(/^@@ line \d+, -0 \+\d+ @@/);
     expect(dry.stdout).toMatch(/\+:::chart\{id=chart-costs-1 /);
     expect(readFileSync(f, "utf8")).toBe(before);
     const real = run(...withFile(f));
@@ -115,10 +115,111 @@ describe("supdoc add (cli)", () => {
     expect(r.stderr).toMatch(/would break the doc/);
     expect(readFileSync(f, "utf8")).toBe(before);
   });
+  it("move and set via the cli", () => {
+    const f = setup();
+    const before = readFileSync(f, "utf8");
+    const id = parseDoc(before, f).doc.records.find((r) => r.depth === "detail")!.id;
+    expect(spawnSync("node", [cli, "set", f, id, "depth=bogus"], { encoding: "utf8" }).status).toBe(1);
+    expect(readFileSync(f, "utf8")).toBe(before);
+    const dry = spawnSync("node", [cli, "set", f, id, "depth=summary", "status=draft", "--dry-run"], { encoding: "utf8" });
+    expect(dry.status).toBe(0);
+    expect(dry.stdout).toMatch(/^@@ line \d+, -1 \+1 @@/);
+    expect(readFileSync(f, "utf8")).toBe(before);
+    expect(spawnSync("node", [cli, "set", f, id, "depth=summary", "status=draft"], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "move", "section", f, "risks", "--first"], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+  });
   it("reports missing and unknown flags", () => {
     const f = setup();
     expect(run("chart", f, "--section", "costs").stderr).toMatch(/needs --x, --y, --unit, --caption/);
     expect(run("chart", f, "--bogus", "1").stderr).toMatch(/unknown flag --bogus/);
     expect(run("nope", f).status).toBe(1);
+  });
+});
+
+describe("moveRecord", () => {
+  const recs = parseDoc(example, "d.md").doc.records;
+  const costs = recs.filter((r) => r.section === "costs").map((r) => r.id);
+  const [a, b] = costs as [string, string];
+  const last = recs[recs.length - 1]!.id;
+
+  it("moves a record and moving it back is byte-identical", () => {
+    const orderBefore = recs.map((r) => r.id);
+    const m = okSrc(moveRecord(example, "d.md", { id: a, after: last }));
+    const ids = parseDoc(m.source, "d.md").doc.records.map((r) => r.id);
+    expect(ids[ids.length - 1]).toBe(a);
+    expect(ids.length).toBe(orderBefore.length);
+    const prev = orderBefore[orderBefore.indexOf(a) - 1];
+    const back = okSrc(moveRecord(m.source, "d.md", prev ? { id: a, after: prev } : { id: a, before: orderBefore[1] as string }));
+    expect(back.source).toBe(example);
+  });
+  it("moves before an anchor", () => {
+    const m = okSrc(moveRecord(example, "d.md", { id: b, before: a }));
+    const ids = parseDoc(m.source, "d.md").doc.records.map((r) => r.id);
+    expect(ids.indexOf(b)).toBe(ids.indexOf(a) - 1);
+  });
+  it("re-homes with --section and rewrites section=", () => {
+    const m = okSrc(moveRecord(example, "d.md", { id: a, section: "risks" }));
+    const moved = parseDoc(m.source, "d.md").doc.records.find((r) => r.id === a);
+    expect(moved?.section).toBe("risks");
+  });
+  it("rejects self-anchor, unknown ids, no target", () => {
+    expect(moveRecord(example, "d.md", { id: a, after: a }).ok).toBe(false);
+    expect(moveRecord(example, "d.md", { id: "zzz", after: a }).ok).toBe(false);
+    expect(moveRecord(example, "d.md", { id: a, after: "zzz" }).ok).toBe(false);
+    expect(moveRecord(example, "d.md", { id: a }).ok).toBe(false);
+    expect(moveRecord(example, "d.md", { id: a, section: "nope" }).ok).toBe(false);
+  });
+});
+
+describe("moveSection", () => {
+  const ids = (src: string) => parseDoc(src, "d.md").doc.sections.map((s) => s.id);
+  it("reorders and only the sections lines change", () => {
+    const orig = ids(example);
+    const m = okSrc(moveSection(example, "d.md", { id: "risks", before: "goals" }));
+    expect(ids(m.source)).toEqual(["context", "risks", ...orig.filter((x) => x !== "context" && x !== "risks")]);
+    const oldL = example.split("\n");
+    const newL = m.source.split("\n");
+    expect(newL.length).toBe(oldL.length);
+    const changed = newL.filter((l, i) => l !== oldL[i]).length;
+    expect(changed).toBeLessThanOrEqual(orig.length * 2);
+    expect(newL.slice(newL.indexOf("---", 1))).toEqual(oldL.slice(oldL.indexOf("---", 1)));
+  });
+  it("first, last, after, and round trip", () => {
+    const orig = ids(example);
+    expect(ids(okSrc(moveSection(example, "d.md", { id: "costs", first: true })).source)[0]).toBe("costs");
+    expect(ids(okSrc(moveSection(example, "d.md", { id: "context", last: true })).source).slice(-1)).toEqual(["context"]);
+    const m = okSrc(moveSection(example, "d.md", { id: "context", after: "goals" }));
+    const back = okSrc(moveSection(m.source, "d.md", { id: "context", first: true }));
+    expect(back.source).toBe(example);
+    expect(ids(back.source)).toEqual(orig);
+  });
+  it("rejects bad input", () => {
+    expect(moveSection(example, "d.md", { id: "context" }).ok).toBe(false);
+    expect(moveSection(example, "d.md", { id: "nope", first: true }).ok).toBe(false);
+    expect(moveSection(example, "d.md", { id: "context", before: "context" }).ok).toBe(false);
+    expect(moveSection(example, "d.md", { id: "context", first: true, last: true }).ok).toBe(false);
+  });
+});
+
+describe("setAttr", () => {
+  const target = parseDoc(example, "d.md").doc.records.find((r) => r.depth === "detail")!.id;
+  it("changes an existing attribute and adds a missing one", () => {
+    const a = okSrc(setAttr(example, "d.md", { id: target, key: "depth", value: "summary" }));
+    expect(parseDoc(a.source, "d.md").doc.records.find((r) => r.id === target)?.depth).toBe("summary");
+    const b = okSrc(setAttr(example, "d.md", { id: target, key: "status", value: "draft" }));
+    expect(parseDoc(b.source, "d.md").doc.records.find((r) => r.id === target)?.status).toBe("draft");
+    expect(b.source.split("\n").length).toBe(example.split("\n").length);
+  });
+  it("changes exactly one line", () => {
+    const a = okSrc(setAttr(example, "d.md", { id: target, key: "audience", value: "po" }));
+    const oldL = example.split("\n");
+    expect(a.source.split("\n").filter((l, i) => l !== oldL[i]).length).toBe(1);
+  });
+  it("rejects a bad value with the parser's message, an unknown key, an unknown id", () => {
+    const bad = setAttr(example, "d.md", { id: target, key: "depth", value: "bogus" });
+    expect(bad.ok === false && bad.errors.join("\n")).toMatch(/invalid depth "bogus" \(use summary, detail, appendix\)/);
+    expect(setAttr(example, "d.md", { id: target, key: "id", value: "x" }).ok).toBe(false);
+    expect(setAttr(example, "d.md", { id: "zzz", key: "depth", value: "summary" }).ok).toBe(false);
   });
 });

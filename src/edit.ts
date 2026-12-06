@@ -98,19 +98,16 @@ export function addSummary(src: string, file: string, o: AddSummary): EditResult
 
 export interface AddSection { id: string; title: string; after?: string }
 
-/** Add an entry to the frontmatter `sections` list (block style only). Touches no other line. */
-export function addSection(src: string, file: string, o: AddSection): EditResult {
-  if (!ID.test(o.id)) return fail(`bad section id "${o.id}"`);
-  if (!o.title.trim() || /[\r\n]/.test(o.title)) return fail("--title is empty or has a newline");
-  const before = load(src, file);
-  if (before.errors.length) return fail("fix these first:", ...before.errors);
-  if (before.doc.sections.some((s) => s.id === o.id)) return fail(`section "${o.id}" already exists`);
+interface SecRange { lines: string[]; nl: string; starts: number[]; listEnd: number }
+
+/** Locate the block-style `sections:` list in frontmatter. Returns an error string when unsupported. */
+function sectionRange(src: string): SecRange | string {
   const nl = eol(src);
   const lines = src.split(/\r?\n/);
-  if (lines[0] !== "---") return fail("doc has no frontmatter, so no sections list to add to");
+  if (lines[0] !== "---") return "doc has no frontmatter, so no sections list";
   const end = lines.indexOf("---", 1);
   const head = lines.findIndex((l, i) => i > 0 && i < end && /^sections:\s*$/.test(l));
-  if (head < 0) return fail('frontmatter has no block-style "sections:" list (flow style is not supported)');
+  if (head < 0) return 'frontmatter has no block-style "sections:" list (flow style is not supported)';
   const starts: number[] = [];
   let listEnd = head + 1;
   for (let i = head + 1; i < end; i++) {
@@ -119,13 +116,25 @@ export function addSection(src: string, file: string, o: AddSection): EditResult
     else if (/^\s+\S/.test(l)) listEnd = i + 1;
     else break;
   }
-  if (!starts.length) return fail("sections list is empty or not block style");
+  if (!starts.length) return "sections list is empty or not block style";
+  return { lines, nl, starts, listEnd };
+}
+
+/** Add an entry to the frontmatter `sections` list (block style only). Touches no other line. */
+export function addSection(src: string, file: string, o: AddSection): EditResult {
+  if (!ID.test(o.id)) return fail(`bad section id "${o.id}"`);
+  if (!o.title.trim() || /[\r\n]/.test(o.title)) return fail("--title is empty or has a newline");
+  const before = load(src, file);
+  if (before.errors.length) return fail("fix these first:", ...before.errors);
+  if (before.doc.sections.some((s) => s.id === o.id)) return fail(`section "${o.id}" already exists`);
+  const r = sectionRange(src);
+  if (typeof r === "string") return fail(r);
+  const { lines, nl, starts, listEnd } = r;
   let at = listEnd;
   if (o.after !== undefined) {
     const idx = before.doc.sections.findIndex((s) => s.id === o.after);
     if (idx < 0) return fail(`--after: no section "${o.after}"`);
-    const nextStart = starts[idx + 1];
-    at = nextStart ?? listEnd;
+    at = starts[idx + 1] ?? listEnd;
   }
   const indent = /^(\s*)- /.exec(lines[starts[0] as number] as string)?.[1] ?? "  ";
   const title = /[:#'"{}[\],&*!|>%@`]|^\s|\s$/.test(o.title) ? JSON.stringify(o.title) : o.title;
@@ -136,15 +145,127 @@ export function addSection(src: string, file: string, o: AddSection): EditResult
   return { ok: true, source: next, id: o.id, at: at + 1 };
 }
 
-/** Small insert-only diff for --dry-run: two lines of context, then the added lines. */
-export function previewInsert(before: string, after: string): string {
+export interface MoveSection { id: string; before?: string; after?: string; first?: boolean; last?: boolean }
+
+/** Reorder the frontmatter `sections` list. Moves whole entries, touches no other line. */
+export function moveSection(src: string, file: string, o: MoveSection): EditResult {
+  const modes = [o.before, o.after, o.first, o.last].filter((x) => x !== undefined && x !== false);
+  if (modes.length !== 1) return fail("give exactly one of --before, --after, --first, --last");
+  const before = load(src, file);
+  if (before.errors.length) return fail("fix these first:", ...before.errors);
+  const secs = before.doc.sections.map((s) => s.id);
+  const from = secs.indexOf(o.id);
+  if (from < 0) return fail(`no section "${o.id}"`);
+  const anchorId = o.before ?? o.after;
+  if (anchorId !== undefined && (!secs.includes(anchorId) || anchorId === o.id)) return fail(`bad anchor section "${anchorId}"`);
+  const r = sectionRange(src);
+  if (typeof r === "string") return fail(r);
+  const { lines, nl, starts, listEnd } = r;
+  const range = (i: number): [number, number] => [starts[i] as number, starts[i + 1] ?? listEnd];
+  const chunks = secs.map((_, i) => lines.slice(...range(i)));
+  const [moved] = chunks.splice(from, 1);
+  const rest = secs.filter((id) => id !== o.id);
+  let to: number;
+  if (o.first) to = 0;
+  else if (o.last) to = rest.length;
+  else to = rest.indexOf(anchorId as string) + (o.after !== undefined ? 1 : 0);
+  chunks.splice(to, 0, moved as string[]);
+  const next = [...lines.slice(0, starts[0]), ...chunks.flat(), ...lines.slice(listEnd)].join(nl);
+  const check = load(next, file);
+  if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+  return { ok: true, source: next, id: o.id, at: (starts[0] as number) + 1 };
+}
+
+export interface MoveRecord { id: string; before?: string; after?: string; section?: string }
+
+/** Cut a record block by line..endLine and paste it elsewhere; optionally re-home it with section=. */
+export function moveRecord(src: string, file: string, o: MoveRecord): EditResult {
+  if (o.before !== undefined && o.after !== undefined) return fail("give --before or --after, not both");
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const { doc } = loaded;
+  const rec = doc.records.find((r) => r.id === o.id);
+  if (!rec) return fail(`no record "${o.id}"`);
+  const anchorId = o.before ?? o.after;
+  let anchor: DocRecord | undefined;
+  if (anchorId !== undefined) {
+    if (anchorId === o.id) return fail("cannot move a record relative to itself");
+    anchor = doc.records.find((r) => r.id === anchorId);
+    if (!anchor) return fail(`no record "${anchorId}"`);
+  } else if (o.section !== undefined) {
+    if (!doc.sections.some((s) => s.id === o.section)) return fail(`section "${o.section}" is not declared in frontmatter`);
+    const inSec = doc.records.filter((r) => r.section === o.section && r.id !== o.id);
+    anchor = inSec[inSec.length - 1];
+    if (!anchor) return fail(`section "${o.section}" has no other records to place after, use --after`);
+  } else return fail("give --after, --before or --section");
+  const nl = eol(src);
+  const lines = src.split(/\r?\n/);
+  if (lines[lines.length - 1] === "") lines.pop();
+  const s0 = rec.line - 1;
+  const e0 = rec.endLine - 1;
+  const block = lines.slice(s0, e0 + 1);
+  if (o.section !== undefined) {
+    const first = block[0] as string;
+    const m = /(\bsection=)("[^"]*"|[^\s}]+)/.exec(first);
+    if (!m) return fail(`cannot find section= on the opening line of ${o.id}`);
+    block[0] = first.replace(m[0], `${m[1]}${attr("x", o.section)?.slice(2) ?? ""}`);
+  }
+  // Remove the block plus one neighbouring blank line.
+  let cutStart = s0;
+  let cutEnd = e0;
+  if (lines[e0 + 1] === "") cutEnd = e0 + 1;
+  else if (s0 > 0 && lines[s0 - 1] === "") cutStart = s0 - 1;
+  const removed = cutEnd - cutStart + 1;
+  lines.splice(cutStart, removed);
+  const shift = (n: number) => (n > e0 ? n - removed : n);
+  const a = anchor as DocRecord;
+  if (o.before !== undefined) lines.splice(shift(a.line - 1), 0, ...block, "");
+  else lines.splice(shift(a.endLine - 1) + 1, 0, "", ...block);
+  const next = lines.join(nl) + nl;
+  const check = load(next, file);
+  if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+  return { ok: true, source: next, id: o.id, at: 0 };
+}
+
+const SETTABLE = ["audience", "depth", "visibility", "status", "section", "caption", "lens", "refs"];
+
+/** Set one attribute on a record's opening line. The parser validates the value. */
+export function setAttr(src: string, file: string, o: { id: string; key: string; value: string }): EditResult {
+  if (!SETTABLE.includes(o.key)) return fail(`cannot set "${o.key}" (use ${SETTABLE.join(", ")})`);
+  const a = attr(o.key, o.value);
+  if (a === null) return fail("quotes and newlines are not allowed in a value");
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const rec = loaded.doc.records.find((r) => r.id === o.id);
+  if (!rec) return fail(`no record "${o.id}"`);
+  const nl = eol(src);
+  const lines = src.split(/\r?\n/);
+  const first = lines[rec.line - 1] as string;
+  const open = first.indexOf("{");
+  const close = first.lastIndexOf("}");
+  if (open < 0 || close < open) return fail(`cannot find attributes on the opening line of ${o.id}`);
+  const inner = first.slice(open + 1, close);
+  const re = new RegExp(`(^|\\s)${o.key}=("[^"]*"|[^\\s}]+)`);
+  const innerNext = re.test(inner) ? inner.replace(re, (_m, pre: string) => `${pre}${a}`) : `${inner} ${a}`;
+  lines[rec.line - 1] = `${first.slice(0, open + 1)}${innerNext}${first.slice(close)}`;
+  const next = lines.join(nl);
+  const check = load(next, file);
+  if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+  return { ok: true, source: next, id: o.id, at: rec.line };
+}
+
+/** Small line diff for --dry-run: trims the common head and tail, shows two lines of context. */
+export function previewChange(before: string, after: string): string {
   const a = before.split(/\r?\n/);
   const b = after.split(/\r?\n/);
   let i = 0;
-  while (i < a.length && a[i] === b[i]) i++;
-  const added = b.length - a.length;
-  const out = [`@@ line ${i + 1}, +${added} @@`];
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  let ea = a.length;
+  let eb = b.length;
+  while (ea > i && eb > i && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+  const out = [`@@ line ${i + 1}, -${ea - i} +${eb - i} @@`];
   for (let k = Math.max(0, i - 2); k < i; k++) out.push(` ${b[k]}`);
-  for (let k = i; k < i + added; k++) out.push(`+${b[k]}`);
+  for (let k = i; k < ea; k++) out.push(`-${a[k]}`);
+  for (let k = i; k < eb; k++) out.push(`+${b[k]}`);
   return out.join("\n");
 }

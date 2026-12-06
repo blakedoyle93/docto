@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { addChart, addSection, addSummary, previewInsert, type EditResult } from "./edit.js";
+import { addChart, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
@@ -17,6 +17,10 @@ Usage:
   supdoc add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
   supdoc add summary <file.md> --section S --lens po|eng|vis --text T [--after ID] [--id ID] [--dry-run]
   supdoc add section <file.md> --id ID --title T [--after SECTION] [--dry-run]
+  supdoc move <file.md> <record-id> (--after ID | --before ID | --section S) [--dry-run]
+  supdoc move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
+  supdoc set <file.md> <record-id> key=value [key=value ...] [--dry-run]
+                           Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs. Same safety as add
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
   supdoc --help            Show this help
   supdoc --version         Show version
@@ -92,13 +96,14 @@ function build(args: string[]): number {
   return 0;
 }
 
-function flags(args: string[], allowed: string[]): { pos: string[]; f: Record<string, string>; dry: boolean } | string {
+function flags(args: string[], allowed: string[], bools: string[] = []): { pos: string[]; f: Record<string, string>; dry: boolean } | string {
   const pos: string[] = [];
   const f: Record<string, string> = {};
   let dry = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (a === "--dry-run") dry = true;
+    else if (a.startsWith("--") && bools.includes(a.slice(2))) f[a.slice(2)] = "1";
     else if (a.startsWith("--")) {
       const k = a.slice(2);
       if (!allowed.includes(k)) return `unknown flag ${a}`;
@@ -174,13 +179,87 @@ function add(args: string[]): number {
     return 1;
   }
   if (p.dry) {
-    process.stdout.write(`${previewInsert(source, res.source)}\n`);
+    process.stdout.write(`${previewChange(source, res.source)}\n`);
     process.stdout.write(`dry run: ${file} not written (would add ${res.id})\n`);
     return 0;
   }
   writeFileSync(file, res.source);
   process.stdout.write(`Added ${res.id} to ${file} at line ${res.at}\n`);
   return 0;
+}
+
+function finishEdit(file: string, source: string, res: EditResult, dry: boolean): number {
+  if (!res.ok) {
+    for (const e of res.errors) process.stderr.write(`${e}\n`);
+    return 1;
+  }
+  if (dry) {
+    const diff = previewChange(source, res.source).split("\n");
+    const shown = diff.length > 40 ? [...diff.slice(0, 40), `... ${diff.length - 40} more changed lines (a long move shifts everything between the two places)`] : diff;
+    process.stdout.write(`${shown.join("\n")}\ndry run: ${file} not written\n`);
+    return 0;
+  }
+  writeFileSync(file, res.source);
+  process.stdout.write(`Updated ${file} (${res.id})\n`);
+  return 0;
+}
+
+function readSource(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (e) {
+    process.stderr.write(`Cannot read ${file}: ${(e as Error).message}\n`);
+    return null;
+  }
+}
+
+function move(args: string[]): number {
+  const isSection = args[0] === "section";
+  const p = flags(isSection ? args.slice(1) : args, ["before", "after", "section"], ["first", "last"]);
+  if (typeof p === "string") {
+    process.stderr.write(`${p}\n`);
+    return 1;
+  }
+  const [file, id] = p.pos;
+  if (!file || !id || p.pos.length > 2) {
+    process.stderr.write(`usage: supdoc move ${isSection ? "section " : ""}<file.md> <${isSection ? "section" : "record"}-id> ...\n`);
+    return 1;
+  }
+  const source = readSource(file);
+  if (source === null) return 1;
+  const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+  const res = isSection
+    ? moveSection(source, file, opt({ id, before: p.f.before, after: p.f.after, first: p.f.first ? true : undefined, last: p.f.last ? true : undefined }))
+    : moveRecord(source, file, opt({ id, before: p.f.before, after: p.f.after, section: p.f.section }));
+  return finishEdit(file, source, res, p.dry);
+}
+
+function set(args: string[]): number {
+  const p = flags(args, []);
+  if (typeof p === "string") {
+    process.stderr.write(`${p}\n`);
+    return 1;
+  }
+  const [file, id, ...pairs] = p.pos;
+  if (!file || !id || pairs.length === 0) {
+    process.stderr.write("usage: supdoc set <file.md> <record-id> key=value [key=value ...]\n");
+    return 1;
+  }
+  let source = readSource(file);
+  if (source === null) return 1;
+  const original = source;
+  let res: EditResult = { ok: true, source, id, at: 0 };
+  for (const pair of pairs) {
+    const eq = pair.indexOf("=");
+    if (eq < 1) {
+      process.stderr.write(`"${pair}" is not key=value\n`);
+      return 1;
+    }
+    res = setAttr(source, file, { id, key: pair.slice(0, eq), value: pair.slice(eq + 1) });
+    if (!res.ok) break;
+    source = res.source;
+  }
+  return finishEdit(file, original, res, p.dry);
 }
 
 const arg = process.argv[2];
@@ -236,6 +315,10 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = check(process.argv.slice(3));
 } else if (arg === "add") {
   process.exitCode = add(process.argv.slice(3));
+} else if (arg === "move") {
+  process.exitCode = move(process.argv.slice(3));
+} else if (arg === "set") {
+  process.exitCode = set(process.argv.slice(3));
 } else if (arg === "build") {
   process.exitCode = build(process.argv.slice(3));
 } else if (arg === "serve") {
