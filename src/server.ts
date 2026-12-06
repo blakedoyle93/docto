@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
 import { BODY_KEYS, previewChange, previewDiff, runOp } from "./edit.js";
 import { planInstruct } from "./instruct.js";
-import { MAX_BATCH, MAX_NOTES_CHARS, draftGuard, draftInstruction, draftOutcome, guideStep, guidedDoc, runBatch, type BatchOp } from "./guide.js";
+import { MAX_BATCH, MAX_NOTES_CHARS, draftGuard, draftInstruction, draftOutcome, guideStep, guidedDoc, guidedRenameNote, runBatch, type BatchOp } from "./guide.js";
 import { AUDIENCES, type Audience } from "./records.js";
 import type { Runner } from "./claude-cli.js";
 import { loadFigures } from "./figure.js";
@@ -546,6 +546,10 @@ export function createLdocServer(opts: ServeOptions): Server {
       const approval = body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() } } : {};
       const res = runOp(source, cur.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(cur.file, id), ...approval });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
+      if (body.op === "rename-section" && typeof a.id === "string" && typeof a.to === "string") {
+        const note = guidedRenameNote(parseDoc(source, cur.file).doc, a.id, a.to);
+        if (note) res.notes = [...(res.notes ?? []), note];
+      }
       // What the edit did beyond what was asked (an approval taken back) is said under the diff, before anything is written.
       const diff = (body.op === "rename-section" || body.op === "delete-section" ? previewDiff : previewChange)(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
       if (body.dry === true) return { status: 200, body: { ok: true, id: res.id, diff, written: false, base: sha(source) } };

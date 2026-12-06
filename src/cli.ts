@@ -18,7 +18,7 @@ import { parseDoc } from "./parse.js";
 import { docPass } from "./pass.js";
 import { formatError } from "./records.js";
 import { BIND_HOST, startServer } from "./server.js";
-import { TEMPLATES, guidedDoc, templateDoc } from "./guide.js";
+import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js";
 
 import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js";
 import { isBuiltPage } from "./page-marker.js";
@@ -728,7 +728,10 @@ function sectionCmd(which: "rename-section" | "delete-section", args: string[]):
   const source = readSource(file);
   if (source === null) return 1;
   const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-  const res = rename ? renameSection(source, file, opt({ id, to: to as string, title: p.f.title })) : deleteSection(source, file, opt({ id, moveTo: p.f["move-to"] }));
+  let res = rename ? renameSection(source, file, opt({ id, to: to as string, title: p.f.title })) : deleteSection(source, file, opt({ id, moveTo: p.f["move-to"] }));
+  // A guided doc's steps find their answers by section id: say what the rename does to them.
+  const guided = res.ok && rename ? guidedRenameNote(parseDoc(source, file).doc, id as string, to as string) : "";
+  if (res.ok && guided) res = { ...res, notes: [...(res.notes ?? []), guided] };
   return finishEdit(file, source, res, p.dry, previewDiff, rename ? `Renamed section ${id} to ${to} in ${file}` : `Deleted section ${id} from ${file}`);
 }
 
@@ -1169,11 +1172,16 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
 // <command> --help, <command> -h, help <command>: that command's own page. Nothing is read or written.
 const rest = process.argv.slice(3);
 const known = arg !== undefined && COMMANDS.some((c) => c.name === arg);
-const asksHelp = known && arg !== "help" && (rest.includes("--help") || rest[0] === "-h" || rest[1] === "-h");
+// --help is help where a flag can stand. Straight after a flag that takes a value it is that value (--text "--help").
+const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--instruct", "--author", "--strict", "--json", "--serve", "--check", "--no-approvers", "--all", "--help"];
+const takesValue = (a: string): boolean => /^-/.test(a) && !NO_VALUE.includes(a);
+const helpAt = rest.findIndex((a, i) => a === "--help" && !(i > 0 && takesValue(rest[i - 1] as string) && !(i > 1 && takesValue(rest[i - 2] as string))));
+const asksHelp = known && arg !== "help" && (helpAt >= 0 || rest[0] === "-h" || rest[1] === "-h");
 if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && rest.length === 0)) {
   process.stdout.write(overview() + HELP);
 } else if (asksHelp || arg === "help") {
   const words = rest.filter((a) => a !== "--help" && a !== "-h");
+
   const name = arg === "help" ? (words[0] ?? "help") : arg;
   const more = arg === "help" ? words.slice(1) : words;
   const page = commandHelp(name, more, HELP);

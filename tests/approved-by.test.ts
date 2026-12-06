@@ -209,7 +209,7 @@ describe("a doc where everything is pending tells its author how to approve", ()
     const s = await serveDoc(DOC);
     const p = await openPage(s, { guide: false });
     const hint = p.document.querySelector(".au-hint")!;
-    expect(hint.querySelector("p")!.textContent).toBe(HINT);
+    expect(hint.querySelector("p")!.textContent).toBe(HINT.replace("<file.md>", "d.md"));
     await p.button("Hide", hint).fire("click");
     expect(p.document.querySelector(".au-hint")).toBeNull();
     // Put away is remembered for this doc.

@@ -5,7 +5,7 @@ import { BODY_KEYS, MOCK_TEMPLATES, settableKeys } from "./edit.js";
 import { DETECT_JS } from "./decisions.js";
 import { GUIDE_CSS, guideScript } from "./guide-client.js";
 import { pendingHint } from "./approval.js";
-import { AUTHOR_HEADER, BODIES_ID, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX, VALS_ID } from "./brand.js";
+import { AUTHOR_HEADER, BODIES_ID, META_DOC, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX, VALS_ID } from "./brand.js";
 
 /** Fields the panel already has a control for: the Set menu offers the rest. */
 const OWN_CONTROL = ["depth", "status", "audience", "confidence", "text"];
@@ -801,7 +801,7 @@ function authorWire(){
   let hintOff=false;try{hintOff=sessionStorage.getItem("${STORAGE_PREFIX}-hint-off")==="1";}catch(e){}
   if(all.length&&all.every(r=>r.dataset.status==="pending")&&!hintOff){
     const hide=auEl("button",{type:"button",class:"au-do",text:"Hide"});
-    const box=auEl("div",{class:"au-panel au-hint",role:"note"},auEl("p",{text:${JSON.stringify(pendingHint({ records: [{ status: "pending" }] } as never))}}),hide);
+    const box=auEl("div",{class:"au-panel au-hint",role:"note"},auEl("p",{text:${JSON.stringify(pendingHint({ records: [{ status: "pending" }] } as never))}.replace("<file.md>",document.querySelector('meta[name="${META_DOC}"]')?.content||"<file.md>")}),hide);
     hide.addEventListener("click",()=>{try{sessionStorage.setItem("${STORAGE_PREFIX}-hint-off","1");}catch(e){}box.remove();});
     main.prepend(box);
   }
@@ -847,7 +847,7 @@ function authorWire(){
       if(p){p.remove();p=null;b.setAttribute("aria-expanded","false");return;}
       p=auPicker(sec.dataset.section,title);row.append(p);b.setAttribute("aria-expanded","true");
     });
-    const sb=auEl("button",{type:"button",class:"au-do au-sec","aria-expanded":"false",text:"Rename or delete section"});
+    const sb=auEl("button",{type:"button",class:"au-do au-sec","aria-expanded":"false",text:"Rename or delete section","aria-label":"Rename or delete section "+title});
     let sp=null;
     sb.addEventListener("click",()=>{
       if(sp){sp.remove();sp=null;sb.setAttribute("aria-expanded","false");return;}

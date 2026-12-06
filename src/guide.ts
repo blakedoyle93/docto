@@ -94,6 +94,18 @@ export const GUIDE_STEPS: readonly GuideStep[] = [
   },
 ];
 
+/**
+ * What to say when a guided doc's section gets another id: the guided steps find a step's answers by its section id.
+ * "" when there is nothing to say (the id stays, the section is no step, or the doc is not a guided one).
+ */
+export function guidedRenameNote(doc: Pick<Doc, "sections">, id: string, to: string): string {
+  const step = GUIDE_STEPS.find((s) => s.id === id);
+  if (!step || to === id) return "";
+  const have = new Set(doc.sections.map((s) => s.id));
+  if (!GUIDE_STEPS.every((s) => have.has(s.id))) return "";
+  return `guided step ${step.id} (${step.name}) looks for section ${step.id}: after this rename it will show as unanswered in the guided steps`;
+}
+
 export const guideStep = (id: unknown): GuideStep | undefined => GUIDE_STEPS.find((s) => s.id === id);
 
 /** The skeleton `new --guided` and the browser's New doc write: the eight sections, no records. The interview fills it. */
