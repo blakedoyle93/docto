@@ -202,4 +202,14 @@ describe("examples", () => {
     expect([...m.changed.keys()].sort()).toEqual(["c-bank", "c-pilot", "d-option-b"]);
     expect(new Set(m.items.map((t) => t.r.decision?.source))).toEqual(new Set(["meeting", "ticket", "email", "slack", "verbal", "notion"]));
   });
+  it("examples/supdoc-research.md has dated decisions, one superseded, and passes check --strict", () => {
+    const d = parseDoc(readFileSync(join(root, "examples", "supdoc-research.md"), "utf8"), "x.md").doc;
+    const m = decisionModel(d);
+    expect(d.status).toBe("built");
+    expect(m.undated).toEqual([]);
+    expect(m.since.length).toBeGreaterThanOrEqual(3);
+    expect(m.items.find((t) => t.r.id === "dec-auth")?.state).toBe("superseded");
+    expect(lintDoc(d)).toEqual([]);
+    expect(strict("supdoc-research.md").status).toBe(0);
+  });
 });

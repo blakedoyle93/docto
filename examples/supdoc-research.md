@@ -1,5 +1,7 @@
 ---
 title: SupDoc tool
+status: built
+created: 2026-12-05
 sections:
   - id: context
     title: Context
@@ -35,6 +37,10 @@ Store everything, show what each reader needs, answer questions in place with te
 
 :::claim{id=c-problem section=context audience=po,eng,vis depth=summary}
 Long technical docs lose readers who need visuals or a simpler view, and the evidence behind a doc is rarely visible to the people questioning it.
+:::
+
+:::evidence{id=evidence-context-1 section=context audience=po,eng depth=detail for=c-problem src="docs/PLAN.md, Problem and outcome" status=approved}
+Blake gets lost in walls of text and jargon, learns best from visuals, and writes docs that must serve a product owner, a reviewing engineer and a skimmer.
 :::
 
 :::claim{id=c-audiences section=context audience=po,eng depth=detail}
@@ -75,6 +81,10 @@ Non-goals for the MVP: hosting, authentication, sharing, a rich editor, real-tim
 
 :::claim{id=c-store section=design audience=eng depth=summary}
 Records live in markdown as directive blocks, so the store is diffable in git and needs no database for the MVP.
+:::
+
+:::evidence{id=evidence-design-1 section=design audience=eng depth=detail for=c-store src="docs/PLAN.md, Core model" status=approved}
+Store everything as typed records in markdown. The format is diffable and git-friendly.
 :::
 
 :::diagram{id=d-context section=design audience=po,eng,vis depth=summary caption="Records feed lenses, and reader questions read only permitted records"}
@@ -127,6 +137,10 @@ link Viewer c-anchor
 
 :::claim{id=c-lens section=design audience=eng depth=detail}
 A lens is a filter plus an ordering over records. PO shows why, scope and risks. Engineer adds detail and appendix. Visual reduces each section to a diagram and a one-line takeaway.
+:::
+
+:::evidence{id=evidence-design-2 section=design audience=eng depth=detail for=c-lens src="docs/PLAN.md, Core model" status=approved}
+A lens is a filter plus an order over records. Lens is emphasis, not permission.
 :::
 
 :::claim{id=c-visibility section=design audience=eng depth=detail}
@@ -186,7 +200,11 @@ flowchart LR
 Comments anchor to a record id first, with the quoted text as a fallback, and are flagged outdated when neither can be re-found. A reader may highlight generated text that is not in the source.
 :::
 
-:::decision[Viewer stack]{id=dec-viewer section=decisions audience=eng depth=detail}
+:::evidence{id=evidence-design-3 section=design audience=eng depth=detail for=c-anchor src=04-critic.md status=approved}
+A reader can highlight an LLM summary that is not in the source. Anchor to the record id first and use the quote only as a fallback.
+:::
+
+:::decision[Viewer stack]{id=dec-viewer section=decisions audience=eng depth=detail date=2026-12-05 decided_by=Blake source=verbal}
 Plain TypeScript producing one HTML file, not Next.js. Reversible, and keeps the first build small.
 :::
 
@@ -194,12 +212,24 @@ Plain TypeScript producing one HTML file, not Next.js. Reversible, and keeps the
 Every ask has one shape: kind, anchor, text, lens, reader. Every reply is a set of pending records.
 :::
 
+:::evidence{id=evidence-asking-1 section=asking audience=po,eng depth=detail for=c-kinds src="docs/PLAN.md, What people can ask" status=approved}
+Every ask is one request with kind, anchor (record id plus quote), text, lens and reader. Every reply is proposed records, pending until the author approves.
+:::
+
 :::claim{id=c-instant section=asking audience=eng depth=detail}
 Clarify, simplify, visualise and evidence requests are instant, single model calls. Internal audit, external research and design sketches are async jobs, stubbed in the MVP.
 :::
 
+:::evidence{id=evidence-asking-2 section=asking audience=eng depth=detail for=c-instant src="docs/PLAN.md, What people can ask" status=approved}
+Instant kinds are one model call. Async kinds are jobs with tools. A stub means the popup offers it and saves a queued review item.
+:::
+
 :::claim{id=c-cite section=asking audience=eng,po depth=detail}
 Answers cite record ids. An answer without a citation is flagged, and stays pending until the author approves it.
+:::
+
+:::evidence{id=evidence-asking-3 section=asking audience=po,eng depth=detail for=c-cite src="docs/PLAN.md, What people can ask" status=approved}
+Replies cite record ids. No citation means flagged.
 :::
 
 :::risk{id=r-diagram section=asking audience=eng depth=detail}
@@ -218,7 +248,11 @@ Anthropic legal and compliance page, fetched 2026-12-05: developers may not "rou
 A user running their own unmodified Claude Code is allowed. A plugin or skill they run inside their own session is the cleanest route. An in-product button that drives `claude -p` is a grey zone.
 :::
 
-:::decision[Auth strategy]{id=dec-auth section=decisions audience=po,eng depth=summary}
+:::evidence{id=evidence-auth-1 section=auth audience=eng depth=detail for=c-own-claude src="04-critic.md section 2" status=approved}
+A plugin the user installs and runs in their own Claude Code session is the cleanest route. An in-product claude -p run button on subscriptions sits in the grey zone.
+:::
+
+:::decision[Auth strategy]{id=dec-auth section=decisions audience=po,eng depth=summary date=2026-12-05 decided_by=Blake source=verbal}
 In order: no-LLM copy-prompt, the user's own Claude Code session, server-side API key through a provider-agnostic SDK, hosted at the builder's cost only as a capped trial. Personal MVP uses the owner's own API key on localhost.
 :::
 
@@ -232,6 +266,10 @@ Inferred from verified prices, with assumed cache hit rates. Haiku 5.5 as defaul
 
 :::claim{id=c-cost-company section=costs audience=po,eng depth=detail}
 At 200 readers asking 5 questions a week, model cost is about $58 a month on Sonnet 5.5 with caching, $202 without, and about $3 on Haiku 5.5. Hosting adds $0 to $45 a month.
+:::
+
+:::evidence{id=evidence-costs-1 section=costs audience=po,eng depth=detail for=c-cost-company src=05-costs-and-options.md status=approved}
+At 200 readers and 5 questions a week, Sonnet 5.5 with caching is about $58 a month and Haiku 5.5 about $3 a month. Hosting adds $0 to $45 a month.
 :::
 
 :::chart{id=ch-cost section=costs audience=po,eng,vis depth=detail kind=bar x=scenario y=usd_per_month unit=USD source=c-cost-company caption="Monthly model cost by scenario, USD"}
@@ -253,7 +291,11 @@ A 5-minute cache miss costs 1.25 times input, so a cold cache is worse than no c
 Wrapped docs assistants are the expensive path. Mintlify is about $0.25 per answer, roughly $1,430 a month at 200 readers.
 :::
 
-:::decision[Company paths]{id=dec-company section=decisions audience=po,eng depth=summary}
+:::evidence{id=evidence-costs-2 section=costs audience=po depth=detail for=c-wrapped src=05-costs-and-options.md status=approved}
+Wrapped assistants are the expensive path. Mintlify charges 25 credits per answer at $0.01 per overage credit, about $0.25 per answer.
+:::
+
+:::decision[Company paths]{id=dec-company section=decisions audience=po,eng depth=summary date=2026-12-05 decided_by=Blake source=verbal state=proposed}
 Path A: hosted viewer plus answer service on a company-owned API account, the only path with highlight-to-ask. Path B: records exposed as an MCP server into company-paid Claude, ChatGPT or Cursor seats, near-zero ops but no highlight UI. Both need internal approval.
 :::
 
@@ -273,10 +315,30 @@ No product was found that combines reader lenses, a highlight question returning
 Open questions: who are the first five readers, is hidden content confidential or only de-emphasised, and do reader answers become part of the doc or stay private.
 :::
 
+:::evidence{id=evidence-risks-1 section=risks audience=po,eng depth=detail for=c-open src="04-critic.md, open questions" status=approved}
+Is hidden content just de-emphasised for a lens, or confidential for some readers? Do reader answers become part of the doc or stay private to the reader?
+:::
+
 :::timeline{id=tl-build section=decisions audience=po,eng depth=detail caption="How the scope moved, from research to company use"}
 ```timeline
 2026-12-05 | Research and plan drafted | Four research reports and the MVP plan, personal use only.
 2026-12-06 | Lens gate passed | Lenses became presets, not walls. Priority moved to comments, typed refs and author lint before more AI.
 2027 | Company use | Auth, invites and hosting, only after the personal gate holds.
 ```
+:::
+
+:::decision{id=dec-lens-presets section=decisions audience=po,eng,vis depth=detail date=2026-12-06 decided_by=Blake state=made source=verbal status=approved}
+Lenses are presets, not walls. PO, Engineer and Visual stay as three starting views, but an audience tag only sets the default view, and nothing is hard-hidden in the personal MVP. This settles [the lens risk](#r-lenses): the gate passed.
+:::
+
+:::evidence{id=e-lens-gate section=decisions audience=po,eng,vis depth=detail for=dec-lens-presets src="docs/PLAN.md decision log" status=approved}
+Lens gate passed on 2026-12-06: Blake read the example doc in each lens and kept all three as starting views.
+:::
+
+:::decision{id=dec-comments-first section=decisions audience=po,eng,vis depth=detail date=2026-12-06 decided_by=Blake state=made source=verbal supersedes=dec-auth status=approved}
+Readers leave comments and the author replies. AI answering is optional and secondary: nothing a reader does costs tokens by default, and the author may use their own signed-in Claude or none.
+:::
+
+:::decision{id=dec-refs section=decisions audience=po,eng,vis depth=detail date=2026-12-06 decided_by=Blake state=made source=verbal status=approved}
+Typed refs cover GitHub and Notion first, with Slack as links only. Refs are links, never synced content, so the viewer makes no network calls for them.
 :::
