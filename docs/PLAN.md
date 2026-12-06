@@ -48,6 +48,10 @@ Each section whose records span more than one `depth` gets a Summary / Detail / 
 ### `chart` record **[shipped 2026-12-06, diagram engine slice 1]**
 Per research 08 section 7. `:::chart{id section kind=bar|line|dot x=<col> y=<col> unit=<text> caption="..." source=<record id>}` with a fenced `csv` body (double-quote cells that hold commas, max 50 rows). Parse errors: missing csv, caption, x, y or unit, bad kind, missing column, non-numeric y, unknown `source`. Bar and dot render as aligned HTML rows (linear scale from min(0, data) to max, value labels, `role="img"` with every value in the label), line as inline SVG plus a value list. No dependency, no model call. Not built yet from research 08: `flow`, `sequence`, `timeline` fences and the dagre engine (needs `@dagrejs/dagre`, install needs Blake's OK).
 
+### Authoring: CLI, skill, author mode **[decided Blake 2026-12-06; research 11]**
+- **Shipped on main:** `supdoc add chart|diagram|mock|summary|section`, `move` (record, section), `set`. Every edit re-parses before writing, never writes a broken doc, `--dry-run` shows the diff, new records land `status=pending`. Skill `.claude/skills/supdoc/SKILL.md` (`/supdoc`) only calls the CLI. No tokens by default.
+- **Author mode (slice 5), 5a done:** `supdoc serve --author` enables `POST /author/edit` `{op, args, dry?, base?}` over the same edit functions (`runOp`). Off by default, loopback only, Host and Origin checks, per-run token in a `<meta>` (header `x-supdoc-author`), `base` sha1 gives 409 if the file changed, edits serialised. **5b next:** viewer UI behind the token: per-record toolbar (set depth, audience, status; move up or down; add chart, diagram, mock, summary after), dry-run diff then Apply, reload on success. **5c later:** an instruct box that calls the author's own `claude -p` to fill args, opt-in.
+
 ## What people can ask: one request shape, one response shape
 Every ask is `Request{kind, anchor(recordId + quote), text, lens, reader}`.
 Every reply is **proposed records** (`answer`, `diagram`, `evidence`, `summary`, `patch`) with `status: pending` until Blake approves. Replies cite record ids. No citation means flagged.

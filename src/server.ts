@@ -1,9 +1,10 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { appendFile, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
+import { previewChange, runOp } from "./edit.js";
 import { renderDoc } from "./render.js";
 import { DEFAULT_MODEL, estimateUsd, restatus, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
 import { AnswerServiceError, answererFromEnv } from "./anthropic.js";
@@ -236,6 +237,8 @@ export interface ServeOptions {
   answerer?: Answerer | null;
   /** Defaults to SUPDOC_MODEL, then Sonnet. */
   model?: string;
+  /** Allow the viewer to edit the doc file (POST /author/edit). Off by default. */
+  author?: boolean;
 }
 
 /** Builds the server without listening. Tests listen on port 0. */
@@ -272,6 +275,37 @@ export function createLdocServer(opts: ServeOptions): Server {
     };
     await atomicWriteJson(join(jobsDir, `${id}.json`), job);
     return id;
+  }
+
+  const authorToken = opts.author ? randomBytes(16).toString("hex") : null;
+  let editChain: Promise<unknown> = Promise.resolve();
+  const sha = (t: string) => createHash("sha1").update(t).digest("hex");
+
+  /** One edit at a time, so two clicks cannot interleave a read-modify-write. */
+  async function authorEdit(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
+    const given = String(req.headers["x-supdoc-author"] ?? "");
+    const a = Buffer.from(given);
+    const b = Buffer.from(authorToken as string);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(403, "missing or wrong author token");
+    const body = (await readBody(req)) as { op?: unknown; args?: unknown; dry?: unknown; base?: unknown };
+    if (typeof body !== "object" || body === null || typeof body.op !== "string") throw new HttpError(400, "body needs an op");
+    const run = async () => {
+      const source = await readFile(opts.file, "utf8");
+      if (typeof body.base === "string" && body.base !== sha(source)) {
+        return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
+      }
+      const res = runOp(source, opts.file, body.op as string, body.args);
+      if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
+      const diff = previewChange(source, res.source);
+      if (body.dry === true) return { status: 200, body: { ok: true, id: res.id, diff, written: false, base: sha(source) } };
+      const tmp = `${opts.file}.${randomBytes(4).toString("hex")}.tmp`;
+      await writeFile(tmp, res.source, { flag: "wx" });
+      await rename(tmp, opts.file);
+      return { status: 200, body: { ok: true, id: res.id, diff, written: true, base: sha(res.source) } };
+    };
+    const next = editChain.then(run, run);
+    editChain = next.catch(() => undefined);
+    return next;
   }
 
   async function loadDoc() {
@@ -312,7 +346,20 @@ export function createLdocServer(opts: ServeOptions): Server {
 
     if (path === "/" || path === "/index.html") {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
-      send(res, 200, renderDoc(await loadDoc()), "text/html; charset=utf-8");
+      let html = renderDoc(await loadDoc());
+      if (authorToken) {
+        const base = sha(await readFile(opts.file, "utf8"));
+        html = html.replace("</head>", () => `<meta name="supdoc-author" content="${authorToken}"><meta name="supdoc-base" content="${base}">\n</head>`);
+      }
+      send(res, 200, html, "text/html; charset=utf-8");
+      return;
+    }
+
+    if (path === "/author/edit") {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      const out = await authorEdit(req);
+      send(res, out.status, out.body);
       return;
     }
 

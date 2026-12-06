@@ -1,0 +1,149 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { request, type Server } from "node:http";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startServer } from "../src/server.js";
+import { parseDoc } from "../src/parse.js";
+import { runOp } from "../src/edit.js";
+
+const DOC = `---
+title: Authored
+sections:
+  - id: a
+    title: Alpha
+  - id: b
+    title: Beta
+---
+
+:::claim{id=c1 section=a audience=po,eng depth=summary}
+First claim.
+:::
+
+:::claim{id=c2 section=a audience=po,eng depth=detail}
+Second claim.
+:::
+`;
+
+let dir: string;
+let file: string;
+let on: Server;
+let off: Server;
+let onPort: number;
+let offPort: number;
+
+function call(port: number, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; text: string; json: () => any }> {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const h: Record<string, string> = { host: `127.0.0.1:${port}`, ...headers };
+    if (payload !== undefined) {
+      h["content-type"] = "application/json";
+      h["content-length"] = String(Buffer.byteLength(payload));
+    }
+    const req = request({ host: "127.0.0.1", port, method, path, headers: h }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        resolve({ status: res.statusCode ?? 0, text, json: () => JSON.parse(text) });
+      });
+    });
+    req.on("error", reject);
+    if (payload !== undefined) req.write(payload);
+    req.end();
+  });
+}
+
+const port = (s: Server) => (s.address() as { port: number }).port;
+const meta = (html: string, name: string) => new RegExp(`<meta name="${name}" content="([^"]+)">`).exec(html)?.[1] as string;
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "supdoc-author-"));
+  file = join(dir, "d.md");
+  writeFileSync(file, DOC);
+  on = await startServer({ file, port: 0, answerer: null, author: true });
+  off = await startServer({ file, port: 0, answerer: null });
+  onPort = port(on);
+  offPort = port(off);
+});
+afterAll(() => {
+  on.close();
+  off.close();
+});
+
+describe("POST /author/edit", () => {
+  it("is 404 without --author, and the page carries no token", async () => {
+    const r = await call(offPort, "POST", "/author/edit", { op: "set", args: {} }, { "x-supdoc-author": "x" });
+    expect(r.status).toBe(404);
+    expect((await call(offPort, "GET", "/")).text).not.toMatch(/supdoc-author/);
+  });
+
+  it("rejects a missing or wrong token and does not write", async () => {
+    const body = { op: "set", args: { id: "c1", key: "depth", value: "detail" } };
+    expect((await call(onPort, "POST", "/author/edit", body)).status).toBe(403);
+    expect((await call(onPort, "POST", "/author/edit", body, { "x-supdoc-author": "nope" })).status).toBe(403);
+    expect(readFileSync(file, "utf8")).toBe(DOC);
+  });
+
+  it("rejects a foreign origin even with the token", async () => {
+    const token = meta((await call(onPort, "GET", "/")).text, "supdoc-author");
+    const r = await call(onPort, "POST", "/author/edit", { op: "set", args: {} }, { "x-supdoc-author": token, origin: "http://evil.test" });
+    expect(r.status).toBe(403);
+  });
+
+  it("dry run returns a diff and writes nothing; apply writes and returns a new base", async () => {
+    const html = (await call(onPort, "GET", "/")).text;
+    const token = meta(html, "supdoc-author");
+    const base = meta(html, "supdoc-base");
+    const body = { op: "set", args: { id: "c2", key: "depth", value: "summary" }, base };
+    const dry = await call(onPort, "POST", "/author/edit", { ...body, dry: true }, { "x-supdoc-author": token });
+    expect(dry.status).toBe(200);
+    expect(dry.json()).toMatchObject({ ok: true, written: false });
+    expect(dry.json().diff).toMatch(/^@@ line \d+, -1 \+1 @@/);
+    expect(readFileSync(file, "utf8")).toBe(DOC);
+    const real = await call(onPort, "POST", "/author/edit", body, { "x-supdoc-author": token });
+    expect(real.json()).toMatchObject({ ok: true, written: true });
+    expect(parseDoc(readFileSync(file, "utf8"), file).doc.records.find((r) => r.id === "c2")?.depth).toBe("summary");
+    // the old base is now stale
+    const stale = await call(onPort, "POST", "/author/edit", body, { "x-supdoc-author": token });
+    expect(stale.status).toBe(409);
+    writeFileSync(file, DOC);
+  });
+
+  it("returns 422 with the parser's errors for a bad edit and leaves the file alone", async () => {
+    const token = meta((await call(onPort, "GET", "/")).text, "supdoc-author");
+    const r = await call(onPort, "POST", "/author/edit", { op: "set", args: { id: "c1", key: "depth", value: "bogus" } }, { "x-supdoc-author": token });
+    expect(r.status).toBe(422);
+    expect(r.json().errors.join("\n")).toMatch(/invalid depth "bogus"/);
+    expect(readFileSync(file, "utf8")).toBe(DOC);
+  });
+
+  it("rejects unknown ops and non-string args", async () => {
+    const token = meta((await call(onPort, "GET", "/")).text, "supdoc-author");
+    const h = { "x-supdoc-author": token };
+    expect((await call(onPort, "POST", "/author/edit", { op: "rm-rf", args: {} }, h)).status).toBe(422);
+    expect((await call(onPort, "POST", "/author/edit", { op: "set", args: { id: 1 } }, h)).status).toBe(422);
+    expect((await call(onPort, "POST", "/author/edit", { args: {} }, h)).status).toBe(400);
+  });
+
+  it("serialises concurrent edits: both land", async () => {
+    const token = meta((await call(onPort, "GET", "/")).text, "supdoc-author");
+    const h = { "x-supdoc-author": token };
+    const [a, b] = await Promise.all([
+      call(onPort, "POST", "/author/edit", { op: "add-section", args: { id: "x1", title: "X1" } }, h),
+      call(onPort, "POST", "/author/edit", { op: "add-section", args: { id: "x2", title: "X2" } }, h),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(parseDoc(readFileSync(file, "utf8"), file).doc.sections.map((s) => s.id).sort()).toEqual(["a", "b", "x1", "x2"]);
+    writeFileSync(file, DOC);
+  });
+});
+
+describe("runOp", () => {
+  it("covers every op name", () => {
+    expect(runOp(DOC, "d.md", "move-record", { id: "c2", before: "c1" }).ok).toBe(true);
+    expect(runOp(DOC, "d.md", "move-section", { id: "b", first: "1" }).ok).toBe(true);
+    expect(runOp(DOC, "d.md", "add-summary", { section: "a", lens: "po", text: "hi" }).ok).toBe(true);
+    expect(runOp(DOC, "d.md", "add-chart", { section: "a", x: "k", y: "v", unit: "u", caption: "c", csv: "k,v\\nA,1" }).ok).toBe(true);
+  });
+});

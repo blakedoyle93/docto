@@ -13,7 +13,7 @@ const HELP = `supdoc: SupDoc tool
 Usage:
   supdoc check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs), list open comments and research jobs. --strict fails on warnings
   supdoc build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
-  supdoc serve <file.md> [--port N]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/
+  supdoc serve <file.md> [--port N] [--author]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only)
   supdoc add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
   supdoc add summary <file.md> --section S --lens po|eng|vis --text T [--after ID] [--id ID] [--dry-run]
   supdoc add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
@@ -304,6 +304,7 @@ const arg = process.argv[2];
 async function serve(args: string[]): Promise<number> {
   let file: string | undefined;
   let port = 4747;
+  let author = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--port" || a === "-p") {
@@ -313,7 +314,8 @@ async function serve(args: string[]): Promise<number> {
         return 1;
       }
       port = n;
-    } else if (file === undefined) file = a;
+    } else if (a === "--author") author = true;
+    else if (file === undefined) file = a;
   }
   if (!file) {
     process.stderr.write("supdoc serve needs a file\n");
@@ -333,10 +335,10 @@ async function serve(args: string[]): Promise<number> {
     return 1;
   }
   try {
-    const server = await startServer({ file, port });
+    const server = await startServer({ file, port, author });
     const addr = server.address();
     const bound = typeof addr === "object" && addr ? addr.port : port;
-    process.stdout.write(`Serving ${file} at http://${BIND_HOST}:${bound}/ (reviews in ${join(dirname(file), "reviews")})\n`);
+    process.stdout.write(`Serving ${file} at http://${BIND_HOST}:${bound}/ (reviews in ${join(dirname(file), "reviews")})${author ? " AUTHOR MODE: the viewer can edit this file" : ""}\n`);
   } catch (e) {
     process.stderr.write(`Cannot start server: ${(e as Error).message}\n`);
     return 1;

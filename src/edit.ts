@@ -325,3 +325,49 @@ export function previewChange(before: string, after: string): string {
   for (let k = i; k < eb; k++) out.push(`+${b[k]}`);
   return out.join("\n");
 }
+
+export const OPS = ["add-chart", "add-diagram", "add-mock", "add-summary", "add-section", "move-record", "move-section", "set"] as const;
+export type Op = (typeof OPS)[number];
+
+/** Run one edit by name. Args are plain strings (from JSON), checked here; booleans are "1". */
+export function runOp(src: string, file: string, op: string, args: unknown): EditResult {
+  if (!(OPS as readonly string[]).includes(op)) return fail(`unknown op "${op}" (use ${OPS.join(", ")})`);
+  if (typeof args !== "object" || args === null || Array.isArray(args)) return fail("args must be an object");
+  const a: Record<string, string> = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (typeof v !== "string") return fail(`args.${k} must be a string`);
+    a[k] = v;
+  }
+  const need = (...ks: string[]) => ks.filter((k) => !a[k]);
+  const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+  const required: Record<Op, string[]> = {
+    "add-chart": ["section", "x", "y", "unit", "caption", "csv"],
+    "add-diagram": ["section", "caption", "source"],
+    "add-mock": ["section", "caption", "start", "body"],
+    "add-summary": ["section", "lens", "text"],
+    "add-section": ["id", "title"],
+    "move-record": ["id"],
+    "move-section": ["id"],
+    set: ["id", "key", "value"],
+  };
+  const missing = need(...required[op as Op]);
+  if (missing.length) return fail(`${op} needs ${missing.join(", ")}`);
+  switch (op as Op) {
+    case "add-chart":
+      return addChart(src, file, opt({ section: a.section as string, after: a.after, id: a.id, kind: a.kind, x: a.x as string, y: a.y as string, unit: a.unit as string, caption: a.caption as string, csv: a.csv as string, source: a.source, depth: a.depth, audience: a.audience }));
+    case "add-diagram":
+      return addDiagram(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, source: a.source as string, depth: a.depth }));
+    case "add-mock":
+      return addMock(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, start: a.start as string, body: a.body as string, depth: a.depth }));
+    case "add-summary":
+      return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens as string, text: a.text as string, depth: a.depth }));
+    case "add-section":
+      return addSection(src, file, opt({ id: a.id as string, title: a.title as string, after: a.after }));
+    case "move-record":
+      return moveRecord(src, file, opt({ id: a.id as string, before: a.before, after: a.after, section: a.section }));
+    case "move-section":
+      return moveSection(src, file, opt({ id: a.id as string, before: a.before, after: a.after, first: a.first ? true : undefined, last: a.last ? true : undefined }));
+    case "set":
+      return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string });
+  }
+}
