@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseDoc } from "../src/parse.js";
-import { MOCK_TEMPLATES, runOp, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
+import { MOCK_TEMPLATES, newDoc, runOp, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -311,7 +311,7 @@ describe("skill matches the cli", () => {
   it("every command the skill names is in --help", () => {
     const skill = readFileSync(join(root, ".claude", "skills", "supdoc", "SKILL.md"), "utf8");
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
-    const named = [...skill.matchAll(/`((?:add|move|set|graph)(?: (?:chart|diagram|flow|sequence|timeline|mock|summary|section))?)[ `:]/g)].map((m) => m[1] as string);
+    const named = [...skill.matchAll(/`((?:add|move|set|graph|new)(?: (?:chart|diagram|flow|sequence|timeline|mock|summary|section|claim|evidence|decision|risk|term|goal))?)[ `:]/g)].map((m) => m[1] as string);
     expect(named.length).toBeGreaterThan(5);
     for (const n of new Set(named)) expect(help, n).toContain(`supdoc ${n}`);
   });
@@ -420,5 +420,344 @@ describe("cli add sequence and timeline", () => {
     expect(bad.stderr).toMatch(/sequence: line 2: label: html is not allowed/);
     expect(run("timeline", "--section", "design", "--source", "2026 | A").status).toBe(1);
     expect(readFileSync(f, "utf8")).toBe(after);
+  });
+});
+
+describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", () => {
+  const TYPES = ["claim", "decision", "risk", "term", "goal"] as const;
+  const count = () => parseDoc(example, "d.md").doc.records.length;
+  it("each type adds one pending detail record that parses clean, with a generated id", () => {
+    for (const t of TYPES) {
+      const res = runOp(example, "d.md", `add-${t}`, { section: "costs", text: `A ${t} body.` });
+      expect(res.ok, t).toBe(true);
+      if (!res.ok) continue;
+      expect(res.id).toBe(`${t}-costs-1`);
+      const { doc, errors } = parseDoc(res.source, "d.md");
+      expect(errors).toEqual([]);
+      const r = doc.records.find((x) => x.id === res.id)!;
+      expect(r.type).toBe(t);
+      expect(r.status).toBe("pending");
+      expect(r.depth).toBe("detail");
+      expect(r.body).toBe(`A ${t} body.`);
+    }
+  });
+  it("ids never collide, first places the record, explicit id and depth are honoured", () => {
+    const a = runOp(example, "d.md", "add-claim", { section: "costs", text: "One." });
+    if (!a.ok) throw new Error("x");
+    const b = runOp(a.source, "d.md", "add-claim", { section: "costs", text: "Two.", first: "1", depth: "summary", id: "lead" });
+    if (!b.ok) throw new Error(b.errors.join());
+    const ids = parseDoc(b.source, "d.md").doc.records.filter((r) => r.section === "costs").map((r) => r.id);
+    expect(ids[0]).toBe("lead");
+    const c = runOp(b.source, "d.md", "add-claim", { section: "costs", text: "Three." });
+    expect(c.ok && c.id).toBe("claim-costs-2");
+    expect(parseDoc(b.source, "d.md").doc.records.find((r) => r.id === "lead")?.depth).toBe("summary");
+  });
+  it("add-evidence needs for, defaults section and position from the claim, and takes src", () => {
+    const res = runOp(example, "d.md", "add-evidence", { for: "c-cost-company", text: "Priced at 4 USD.", src: "docs/a.md:12, 'x'" });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const { doc, errors } = parseDoc(res.source, "d.md");
+    expect(errors).toEqual([]);
+    const claim = doc.records.find((r) => r.id === "c-cost-company")!;
+    const ev = doc.records.find((r) => r.id === res.id)!;
+    expect(ev.for).toBe("c-cost-company");
+    expect(ev.section).toBe(claim.section);
+    expect(ev.extra.src).toBe("docs/a.md:12, 'x'");
+    const ids = doc.records.map((r) => r.id);
+    expect(ids.indexOf(res.id)).toBe(ids.indexOf("c-cost-company") + 1);
+    const bad = runOp(example, "d.md", "add-evidence", { text: "x" });
+    expect(bad.ok === false && bad.errors[0]).toMatch(/needs for/);
+    expect(runOp(example, "d.md", "add-evidence", { for: "nope", text: "x" }).ok).toBe(false);
+  });
+  it("add-claim with evidence writes both records in one edit", () => {
+    const res = runOp(example, "d.md", "add-claim", { section: "costs", text: "Hosting is free.", evidence: "pricing page|Free tier, 0 USD." });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const { doc, errors } = parseDoc(res.source, "d.md");
+    expect(errors).toEqual([]);
+    expect(doc.records.length).toBe(count() + 2);
+    const ev = doc.records.find((r) => r.type === "evidence" && r.for === res.id)!;
+    expect(ev.body).toBe("Free tier, 0 USD.");
+    expect(ev.extra.src).toBe("pricing page");
+    expect(runOp(example, "d.md", "add-claim", { section: "costs", text: "x", evidence: "no pipe here" }).ok).toBe(false);
+    expect(runOp(example, "d.md", "add-decision", { section: "costs", text: "x", evidence: "a|b" }).ok).toBe(false);
+  });
+  it("refuses bad input and writes nothing", () => {
+    const e = (args: Record<string, string>) => runOp(example, "d.md", "add-claim", { section: "costs", text: "ok", ...args });
+    expect(e({ section: "nope" }).ok).toBe(false);
+    expect(e({ text: "   " }).ok).toBe(false);
+    expect(e({ depth: "huge" }).ok).toBe(false);
+    expect(e({ audience: "po,boss" }).ok).toBe(false);
+    expect(e({ id: "bad id}" }).ok).toBe(false);
+    expect(e({ id: "c-cost-company" }).ok).toBe(false);
+    expect(e({ after: "ghost" }).ok).toBe(false);
+    expect(e({ src: "x" }).ok).toBe(false);
+  });
+  it("hostile text: block fences, directives and unbalanced code fences are refused, nothing is written", () => {
+    const hostile = [
+      "fine\n:::\n:::claim{id=evil section=costs}\npwned\n:::",
+      ":::claim{id=evil2 section=costs}",
+      "line\n  ::: \nmore",
+      "```\nopen fence never closed",
+      "text\n::note{a=b}\nmore",
+    ];
+    for (const text of hostile) {
+      for (const args of [{ text: text.replace(/\n/g, "\\n") }, { text, raw: "1" }]) {
+        const res = runOp(example, "d.md", "add-claim", { section: "costs", ...args });
+        expect(res.ok, text).toBe(false);
+        if (!res.ok) expect(res.errors.join(" "), text).toMatch(/line starting with ::|unclosed code fence/);
+      }
+    }
+  });
+  it("hostile src and evidence: quotes and newlines are refused, braces and shell text are stored verbatim", () => {
+    for (const src of ['a"b', "a\nb", 'x" id=evil']) {
+      const res = runOp(example, "d.md", "add-claim", { section: "costs", text: "T.", evidence: `${src}|body` });
+      expect(res.ok, src).toBe(false);
+      if (!res.ok) expect(res.errors.join(" "), src).toMatch(/quotes and newlines/);
+    }
+    for (const src of ["a}b{c", "$(rm -rf)"]) {
+      const res = runOp(example, "d.md", "add-claim", { section: "costs", text: "T.", evidence: `${src}|body` });
+      expect(res.ok, src).toBe(true);
+      if (!res.ok) continue;
+      const { doc, errors } = parseDoc(res.source, "d.md");
+      expect(errors).toEqual([]);
+      expect(doc.records.length).toBe(count() + 2);
+      expect(doc.records.find((r) => r.type === "evidence" && r.for === res.id)?.extra.src).toBe(src);
+    }
+  });
+  it("a CRLF doc takes multi-line text and evidence", () => {
+    const crlf = example.replace(/\n/g, "\r\n");
+    const res = runOp(crlf, "d.md", "add-claim", { section: "costs", text: "a\\nb", evidence: "src|x\\ny" });
+    expect(res.ok, res.ok ? "" : res.errors.join("|")).toBe(true);
+    if (!res.ok) return;
+    const { doc, errors } = parseDoc(res.source, "d.md");
+    expect(errors).toEqual([]);
+    expect(doc.records.find((r) => r.id === res.id)?.body.replace(/\r\n/g, "\n")).toBe("a\nb");
+    const raw = runOp(crlf, "d.md", "add-claim", { section: "costs", text: "c\nd", raw: "1" });
+    expect(raw.ok).toBe(true);
+  });
+  it("evidence text unescapes \\n even with raw, and raw/first parse false, 0 and empty as off", () => {
+    const res = runOp(example, "d.md", "add-claim", { section: "costs", text: "lit\\nera", raw: "1", evidence: "s|a\\nb" });
+    if (!res.ok) throw new Error(res.errors.join());
+    const recs = parseDoc(res.source, "d.md").doc.records;
+    expect(recs.find((r) => r.id === res.id)?.body).toBe("lit\\nera");
+    expect(recs.find((r) => r.type === "evidence" && r.for === res.id)?.body).toBe("a\nb");
+    for (const v of ["false", "0", ""]) {
+      const r = runOp(example, "d.md", "add-claim", { section: "costs", text: "x\\ny", raw: v, first: v });
+      if (!r.ok) throw new Error(r.errors.join());
+      const after = parseDoc(r.source, "d.md").doc.records.filter((x) => x.section === "costs");
+      expect(after[0]?.id).not.toBe(r.id);
+      expect(after.find((x) => x.id === r.id)?.body).toBe("x\ny");
+    }
+  });
+  it("add-evidence must support a claim", () => {
+    const dec = runOp(example, "d.md", "add-decision", { section: "costs", text: "D.", id: "dd" });
+    if (!dec.ok) throw new Error("x");
+    const r = runOp(dec.source, "d.md", "add-evidence", { for: "dd", text: "x" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join(" ")).toMatch(/must support a claim/);
+  });
+  it("cli: add claim --dry-run, --text-file keeps a literal backslash-n, --evidence, add summary --text-file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "supdoc-claim-"));
+    const f = join(dir, "d.md");
+    copyFileSync(join(root, "examples", "supdoc-research.md"), f);
+    const before = readFileSync(f, "utf8");
+    const run = (...a: string[]) => spawnSync("node", [cli, "add", ...a], { encoding: "utf8" });
+    const dry = run("claim", f, "--section", "costs", "--text", "Cheap.", "--dry-run");
+    expect(dry.status).toBe(0);
+    expect(dry.stdout).toMatch(/\+:::claim\{id=claim-costs-1 /);
+    expect(readFileSync(f, "utf8")).toBe(before);
+    writeFileSync(join(dir, "t.txt"), "Path is C:\\new\\n and a second line.\n\nPara two.\n");
+    expect(run("claim", f, "--section", "costs", "--text-file", join(dir, "t.txt"), "--id", "from-file").status).toBe(0);
+    const rec = parseDoc(readFileSync(f, "utf8"), f).doc.records.find((r) => r.id === "from-file")!;
+    expect(rec.body).toBe("Path is C:\\new\\n and a second line.\n\nPara two.");
+    expect(run("claim", f, "--section", "costs", "--text", "Lead.", "--first", "--evidence", "src|Because.").status).toBe(0);
+    expect(run("summary", f, "--section", "costs", "--lens", "po", "--text-file", join(dir, "t.txt")).status).toBe(0);
+    expect(run("evidence", f, "--for", "from-file", "--text", "Proof.", "--src", "a.md").status).toBe(0);
+    expect(run("claim", f, "--section", "costs", "--text", "x", "--first", "--after", "from-file").status).toBe(1);
+    expect(run("claim", f, "--section", "costs", "--text", "x", "--text-file", join(dir, "t.txt")).status).toBe(1);
+    expect(run("risk", f, "--section", "costs").status).toBe(1);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+  });
+});
+
+describe("newDoc and supdoc new", () => {
+  it("builds a valid doc with ordered sections, quoting hostile titles", () => {
+    const r = newDoc({ title: "Plan: Q1 #1 \"big\"", sections: ["intro:Introduction", "why:Why: the reason", "n:yes", "y:2026"] });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const { doc, errors } = parseDoc(r.source, "n.md");
+    expect(errors).toEqual([]);
+    expect(doc.title).toBe("Plan: Q1 #1 \"big\"");
+    expect(doc.sections).toEqual([{ id: "intro", title: "Introduction" }, { id: "why", title: "Why: the reason" }, { id: "n", title: "yes" }, { id: "y", title: "2026" }]);
+  });
+  it("refuses empty or hostile input", () => {
+    expect(newDoc({ title: "", sections: [] }).ok).toBe(false);
+    expect(newDoc({ title: "a\nb", sections: [] }).ok).toBe(false);
+    expect(newDoc({ title: "T", sections: ["nocolon"] }).ok).toBe(false);
+    expect(newDoc({ title: "T", sections: ["bad id:X"] }).ok).toBe(false);
+    expect(newDoc({ title: "T", sections: ["a:X", "a:Y"] }).ok).toBe(false);
+    expect(newDoc({ title: "T", sections: ["a:"] }).ok).toBe(false);
+    expect(newDoc({ title: "T", sections: ["a:X\n  - id: evil"] }).ok).toBe(false);
+  });
+  it("a doc with no sections is valid and the first add section works on it", () => {
+    const r = newDoc({ title: "Empty", sections: [] });
+    if (!r.ok) throw new Error("x");
+    expect(parseDoc(r.source, "n.md").errors).toEqual([]);
+    const s = addSection(r.source, "n.md", { id: "one", title: "One" });
+    expect(s.ok).toBe(true);
+    if (s.ok) expect(parseDoc(s.source, "n.md").doc.sections).toEqual([{ id: "one", title: "One" }]);
+  });
+  it("cli: creates the file, check passes, refuses to overwrite, dry-run writes nothing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "supdoc-new-"));
+    const f = join(dir, "n.md");
+    const run = (...a: string[]) => spawnSync("node", [cli, "new", ...a], { encoding: "utf8" });
+    expect(run(f, "--title", "T", "--section", "a:A", "--section", "b:B", "--dry-run").status).toBe(0);
+    expect(existsSync(f)).toBe(false);
+    expect(run(f, "--title", "T", "--section", "a:A", "--section", "b:B").status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+    const before = readFileSync(f, "utf8");
+    const again = run(f, "--title", "Other", "--section", "z:Z");
+    expect(again.status).toBe(1);
+    expect(again.stderr).toMatch(/already exists/);
+    expect(readFileSync(f, "utf8")).toBe(before);
+    expect(run(join(dir, "m.md")).status).toBe(1);
+    expect(run(join(dir, "m.md"), "--title", "T", "--section", "bad").status).toBe(1);
+    expect(existsSync(join(dir, "m.md"))).toBe(false);
+  });
+});
+
+describe("depth defaults and batch set", () => {
+  it("chart, diagram, flow, sequence, timeline, mock and the text types all default to depth=detail; summary stays summary", () => {
+    const depthOf = (op: string, args: Record<string, string>) => {
+      const r = runOp(example, "d.md", op, { section: "costs", ...args });
+      if (!r.ok) throw new Error(`${op}: ${r.errors.join("|")}`);
+      return parseDoc(r.source, "d.md").doc.records.find((x) => x.id === r.id)?.depth;
+    };
+    expect(depthOf("add-chart", { x: "item", y: "usd", unit: "USD", caption: "c", csv: "item,usd\\nA,1" })).toBe("detail");
+    expect(depthOf("add-diagram", { caption: "c", source: "flowchart LR\\nA-->B" })).toBe("detail");
+    expect(depthOf("add-flow", { caption: "c", source: "flowchart LR\\nA-->B" })).toBe("detail");
+    expect(depthOf("add-claim", { text: "t" })).toBe("detail");
+    expect(depthOf("add-summary", { lens: "po", text: "t" })).toBe("summary");
+    expect(depthOf("add-chart", { x: "item", y: "usd", unit: "USD", caption: "c", csv: "item,usd\\nA,1", depth: "summary" })).toBe("summary");
+  });
+  it("--help says what the default depth is", () => {
+    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
+    expect(help).toMatch(/depth=detail/);
+  });
+  const setup = () => {
+    const f = join(mkdtempSync(join(tmpdir(), "supdoc-set-")), "d.md");
+    copyFileSync(join(root, "examples", "supdoc-research.md"), f);
+    return f;
+  };
+  const set = (...a: string[]) => spawnSync("node", [cli, "set", ...a], { encoding: "utf8" });
+  it("set takes several ids (--id a,b,c or a comma list) and several key=value pairs in one call", () => {
+    const f = setup();
+    const recs = parseDoc(readFileSync(f, "utf8"), f).doc.records;
+    const [a, b, c] = recs.slice(0, 3).map((r) => r.id) as [string, string, string];
+    expect(set(f, "--id", `${a},${b},${c}`, "depth=appendix", "audience=po").status).toBe(0);
+    for (const r of parseDoc(readFileSync(f, "utf8"), f).doc.records.filter((r) => [a, b, c].includes(r.id))) {
+      expect(r.depth).toBe("appendix");
+      expect(r.audience).toEqual(["po"]);
+    }
+    expect(set(f, `${a},${b}`, "depth=summary").status).toBe(0);
+    expect(set(f, a, "depth=detail", "status=draft").status).toBe(0);
+    const after = parseDoc(readFileSync(f, "utf8"), f).doc.records;
+    expect(after.find((r) => r.id === a)?.depth).toBe("detail");
+    expect(after.find((r) => r.id === b)?.depth).toBe("summary");
+    expect(after.find((r) => r.id === c)?.depth).toBe("appendix");
+  });
+  it("set with a bad id, bad value or an empty id writes nothing", () => {
+    const f = setup();
+    const before = readFileSync(f, "utf8");
+    const a = parseDoc(before, f).doc.records[0]!.id;
+    expect(set(f, "--id", `${a},ghost`, "depth=summary").status).toBe(1);
+    expect(set(f, "--id", `${a},`, "depth=summary").status).toBe(1);
+    expect(set(f, "--id", a, "depth=bogus").status).toBe(1);
+    expect(set(f, "--id", a, "depth=summary", "--dry-run").status).toBe(0);
+    expect(set(f, "--id", a).status).toBe(1);
+    expect(readFileSync(f, "utf8")).toBe(before);
+  });
+  it("set --all-pending status=approved approves every pending record and only those", () => {
+    const f = setup();
+    for (const t of ["one", "two"]) expect(spawnSync("node", [cli, "add", "claim", f, "--section", "costs", "--text", t], { encoding: "utf8" }).status).toBe(0);
+    const pendingBefore = parseDoc(readFileSync(f, "utf8"), f).doc.records.filter((r) => r.status === "pending").map((r) => r.id);
+    expect(pendingBefore.length).toBeGreaterThanOrEqual(2);
+    const draftId = parseDoc(readFileSync(f, "utf8"), f).doc.records.find((r) => r.status === "approved")!.id;
+    expect(set(f, draftId, "status=draft").status).toBe(0);
+    const dry = set(f, "--all-pending", "status=approved", "--dry-run");
+    expect(dry.status).toBe(0);
+    expect(parseDoc(readFileSync(f, "utf8"), f).doc.records.filter((r) => r.status === "pending").length).toBe(pendingBefore.length);
+    const run = set(f, "--all-pending", "status=approved");
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain(`${pendingBefore.length}`);
+    const after = parseDoc(readFileSync(f, "utf8"), f).doc.records;
+    expect(after.filter((r) => r.status === "pending")).toHaveLength(0);
+    expect(after.find((r) => r.id === draftId)?.status).toBe("draft");
+    const none = set(f, "--all-pending", "status=approved");
+    expect(none.status).toBe(0);
+    expect(none.stdout).toMatch(/nothing pending/);
+    expect(set(f, "--all-pending", "status=approved", "someid").status).toBe(1);
+    expect(set(f, "--all-pending").status).toBe(1);
+  });
+});
+
+describe("authoring end to end with only CLI commands", () => {
+  it("builds a small doc from nothing: new, add section, add claim with evidence, decision, risk, term, goal, summary, batch set, check --strict, build", () => {
+    const dir = mkdtempSync(join(tmpdir(), "supdoc-e2e-"));
+    const f = join(dir, "doc.md");
+    const sd = (...a: string[]) => {
+      const r = spawnSync("node", [cli, ...a], { encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`supdoc ${a.join(" ")}: ${r.stderr}`);
+      return r.stdout;
+    };
+    writeFileSync(join(dir, "body.txt"), "Reads are cached for 60 s.\n\n- hit: return\n- miss: load\n");
+    sd("new", f, "--title", "Cache rollout", "--section", "rec:Recommendation");
+    sd("add", "section", f, "--id", "risks", "--title", "Risks");
+    sd("add", "claim", f, "--section", "rec", "--text", "Ship the cache behind a flag.", "--depth", "summary", "--id", "c-ship", "--evidence", "load test|p95 fell from 300 ms to 90 ms");
+    sd("add", "claim", f, "--section", "rec", "--text-file", join(dir, "body.txt"));
+    sd("add", "evidence", f, "--for", "claim-rec-1", "--text", "Config doc, section 2.", "--src", "docs/cache.md#ttl");
+    sd("add", "decision", f, "--section", "rec", "--text", "Use a 60 s TTL.");
+    sd("add", "term", f, "--section", "rec", "--text", "TTL: how long an entry lives.");
+    sd("add", "goal", f, "--section", "rec", "--text", "Cut p95 below 100 ms.", "--first");
+    sd("add", "risk", f, "--section", "risks", "--text", "Stale reads for up to 60 s.");
+    sd("add", "summary", f, "--section", "rec", "--lens", "po", "--text", "A cache makes reads fast.", "--first");
+    sd("set", f, "--all-pending", "status=approved");
+    const { doc, errors } = parseDoc(readFileSync(f, "utf8"), f);
+    expect(errors).toEqual([]);
+    expect(doc.records.map((r) => r.type).sort()).toEqual(["claim", "claim", "decision", "evidence", "evidence", "goal", "risk", "summary", "term"]);
+    expect(doc.records.every((r) => r.status === "approved")).toBe(true);
+    expect(doc.records.find((r) => r.id === "claim-rec-1")?.body).toContain("- miss: load");
+    expect(sd("check", f, "--strict")).toMatch(/OK: 9 records in 2 sections/);
+    sd("build", f, "-o", join(dir, "out.html"));
+    expect(readFileSync(join(dir, "out.html"), "utf8")).toContain("Cache rollout");
+  });
+});
+
+describe("partial failures leave the file byte-identical", () => {
+  const setup = () => {
+    const f = join(mkdtempSync(join(tmpdir(), "supdoc-pf-")), "d.md");
+    copyFileSync(join(root, "examples", "supdoc-research.md"), f);
+    return f;
+  };
+  const sd = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8" });
+  it("set with a bad id as the last of several ids writes nothing", () => {
+    const f = setup();
+    const before = readFileSync(f, "utf8");
+    const [a, b] = parseDoc(before, f).doc.records.map((r) => r.id) as [string, string];
+    const r = sd("set", f, "--id", `${a},${b},ghost`, "depth=appendix");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/ghost/);
+    expect(readFileSync(f, "utf8")).toBe(before);
+  });
+  it("set --all-pending where the second key is invalid writes nothing", () => {
+    const f = setup();
+    expect(sd("add", "claim", f, "--section", "costs", "--text", "p1").status).toBe(0);
+    expect(sd("add", "claim", f, "--section", "costs", "--text", "p2").status).toBe(0);
+    const before = readFileSync(f, "utf8");
+    const r = sd("set", f, "--all-pending", "status=approved", "depth=bogus");
+    expect(r.status).toBe(1);
+    expect(readFileSync(f, "utf8")).toBe(before);
+    expect(parseDoc(before, f).doc.records.filter((x) => x.status === "pending")).toHaveLength(2);
   });
 });

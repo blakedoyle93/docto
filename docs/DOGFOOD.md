@@ -13,10 +13,10 @@ Screens: `docs/render-check/dogfood-*.png` (`dogfood-<lens>-<summary|detail|all>
 
 ### Blocker class (would stop a real author)
 
-**1. No command for claim, evidence, decision, risk, term, goal; 47 of 53 records hand-typed.** The CLI covers the visual types and summaries only. The skill says "never edit by hand", which is impossible for the main content. Hand typing meant long attribute lines (`id section audience depth` on each) and a `check` round trip to find 11 claims missing evidence.
+**1. [DONE 2026-12-06, feat/author-gaps] No command for claim, evidence, decision, risk, term, goal; 47 of 53 records hand-typed.** The CLI covers the visual types and summaries only. The skill says "never edit by hand", which is impossible for the main content. Hand typing meant long attribute lines (`id section audience depth` on each) and a `check` round trip to find 11 claims missing evidence.
 Fix: `supdoc add claim|evidence|decision|risk|term --section S --text T [--for CLAIM] [--src ...]`, ids auto-generated, `--evidence "src|text"` on `add claim` that writes both blocks. Size: M (one parser-checked op each, reuse `add-*` plumbing).
 
-**2. Cannot create a doc, or its first section.** `check` on a file with only `title:` fails ("no block-style sections list"), and `add section` needs an existing file with one. I hand wrote the frontmatter with one section, then added seven via CLI.
+**2. [DONE 2026-12-06] Cannot create a doc, or its first section.** `check` on a file with only `title:` fails ("no block-style sections list"), and `add section` needs an existing file with one. I hand wrote the frontmatter with one section, then added seven via CLI.
 Fix: `supdoc new <file> --title T --section id:Title` (and allow an empty `sections:`). Size: S.
 
 **3. Visual lens is wrong for a text-heavy doc.** At Summary depth it shows only evidence stubs (hand-written evidence defaults to all audiences, so the Visual lens "pulls" every evidence record), and the sections with nothing visual render as a heading, a depth switch and "3 hidden" with nothing under it. At All depth the flow, sequence, chart and timeline are shown as a collapsed title row behind a "+", so the Visual view contains no visuals until you open each one. See `dogfood-vis-summary-390-dark.png`, `dogfood-vis-all-1440-light.png`.
@@ -42,7 +42,7 @@ Fix: label with a short title, collapse evidence into a count badge on its claim
 **7. Sequence diagram is cropped at 390.** A 4-participant sequence shows 2.5 lanes and needs a pan to read messages (`dogfood-rec-s-instruct-eng-390.png`). The "fit-first, legible scale" rule picks legibility over fit, so a reader sees the middle of a diagram with no hint to pan. The flow at 1440 has the opposite problem: 6 boxes in a 920 px canvas with 7 px text and 150 px of blank below.
 Fix: a fixed min text size with a vertical stack layout under 480 px for sequences (or auto rotate flows to top-down), and shrink canvas height to content. Size: M.
 
-**8. Every CLI-added record lands `pending`, and pending is loud and unattached.** Four visuals plus both summaries show a floating "PENDING" label in the gutter, detached from the record (see the PO summary at the top of `dogfood-po-summary-1440-light.png`). A reader sees a doc that looks unfinished. The doc is not mine to approve, so I left them.
+**8. [BACKEND HALF DONE: `set --all-pending status=approved`; reader half fixed on feat/reader-polish] Every CLI-added record lands `pending`, and pending is loud and unattached.** Four visuals plus both summaries show a floating "PENDING" label in the gutter, detached from the record (see the PO summary at the top of `dogfood-po-summary-1440-light.png`). A reader sees a doc that looks unfinished. The doc is not mine to approve, so I left them.
 
 > Reader half fixed (feat/reader-polish): pending is a small badge on the record, shown only in author mode.
 Fix: hide `pending` from the reader view unless the author mode is on, or show it as a badge on the record. Plus `supdoc set <file> --all-pending status=approved` for the author. Size: S.
@@ -62,6 +62,7 @@ Fix: hide `pending` from the reader view unless the author mode is on, or show i
 > Fixed (feat/reader-polish): doc-level Summary/Detail/All at the top, stored under the supdoc-depth key.
 
 **13. `add chart/flow/sequence/timeline` default depth is inconsistent.** `add chart` defaults `depth=summary`, the others `detail`, so the chart became a second "lead" until I ran `set`. Fix: one default (detail), say so in `--help`. Size: S.
+**13. [DONE: chart and diagram now default to detail, `--help` says so] `add chart/flow/sequence/timeline` default depth is inconsistent.** `add chart` defaults `depth=summary`, the others `detail`, so the chart became a second "lead" until I ran `set`. Fix: one default (detail), say so in `--help`. Size: S.
 
 **14. Sticky header takes about 150 px at 390.** Logo row, lens row and "Jump to / Night proof" row stack to roughly 18% of an 844 px screen, always on. The theme button also reads "Night proof" in light and "Day proof" in dark, which is odd copy. Fix: hide on scroll down, one row of icons. Size: S.
 
@@ -70,8 +71,8 @@ Fix: hide `pending` from the reader view unless the author mode is on, or show i
 **15. Hand edits needed for cross-references.** A `link` in a flow or sequence needs a record to exist first, so I had to write the hand records before the CLI visuals (order of work is forced). The "Connections" list helps but there is no `supdoc add link`/`set refs` equivalent for body links (`[text](#id)`), so no in-body cross-links were written. Size: S to M.
 
 ### Minor
-- `set` with several `key=value` is supported, but each call rewrites and reprints, so a batch of 17 sets is 17 calls and 17 parses. A `--from-file` or a repeated `--id` form would shorten it. S.
-- `add summary` text with commas, quotes and `\n` needs shell escaping; `--text-file` would help like the other add commands. S.
+- [DONE: `set <id,id,...>`, `--id a,b,c`, several key=value] `set` with several `key=value` is supported, but each call rewrites and reprints, so a batch of 17 sets is 17 calls and 17 parses. A `--from-file` or a repeated `--id` form would shorten it. S.
+- [DONE: `--text-file` on every text add] `add summary` text with commas, quotes and `\n` needs shell escaping; `--text-file` would help like the other add commands. S.
 - Evidence `src=` is free text; the doc mixes paths, anchors, URLs and "src/parse.ts:182-187, 215-231, 331". No lint, no click-through. Typed `refs=` is only for github/notion/slack, so Mintlify, Quarto and Observable links had to go in `src`. S to M.
 - The agent worktree sandbox refused heredocs, so a doc written by an agent should expect a file-write tool, not `cat <<EOF`; not a SupDoc problem, noted for the skill.
 

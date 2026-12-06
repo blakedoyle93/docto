@@ -136,7 +136,7 @@ function auBuild(rec){
   panel.append(controls,mv);
   // add after
   if(top){
-    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary"];
+    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal"];
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
     const fields=auEl("div",{class:"au-row"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
@@ -168,6 +168,10 @@ function auBuild(rec){
         const c=auField("Caption","input"),t=auSelect(Object.keys(AU_TPL),Object.keys(AU_TPL)[0],"Template",()=>{});
         fields.append(c.wrap,t);
         build=()=>{const tpl=AU_TPL[t.querySelector("select").value];return {op:"add-mock",args:{section,after:id,caption:c.i.value,start:tpl.start,body:tpl.body}};};
+      }else if(kind==="claim"||kind==="evidence"||kind==="decision"||kind==="risk"||kind==="term"||kind==="goal"){
+        const t=auField("Text","textarea"),sr=kind==="evidence"?auField("Source","input","docs/file.md#heading"):null;
+        fields.append(t.wrap);if(sr)fields.append(sr.wrap);
+        build=()=>{const args={after:id,text:t.i.value};if(kind==="evidence"){args.for=id;if(sr.i.value)args.src=sr.i.value;}else args.section=section;return {op:"add-"+kind,args};};
       }else{
         const l=auSelect(AU_AUD,AU_AUD[0],"Lens",()=>{}),t=auField("Text","textarea");
         fields.append(l,t.wrap);

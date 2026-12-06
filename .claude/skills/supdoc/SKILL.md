@@ -1,6 +1,6 @@
 ---
 name: supdoc
-description: Edit a SupDoc markdown doc from plain instructions (add a chart, diagram, flow, sequence, timeline, mock, summary or section; move or re-tag records). Use only when typed as /supdoc.
+description: Create and edit a SupDoc markdown doc from plain instructions (new doc; add a claim, evidence, decision, risk, term, goal, chart, diagram, flow, sequence, timeline, mock, summary or section; move or re-tag records). Use only when typed as /supdoc.
 disable-model-invocation: true
 ---
 
@@ -22,14 +22,19 @@ You never edit the markdown by hand. Every change goes through `npm run supdoc -
 - `add sequence`: who calls whom over time, drawn by SupDoc itself. `--source` or `--source-file` holds `participants A, B, C` (2 to 8) then lines `A->>B: label`, `B-->>A: reply`, `Note over A,B: text`, optional `link A record-id` (the record must exist). Labels are 80 characters or fewer, no angle brackets, at most 40 messages. `\n` for newlines. Every participant should send or receive something.
 - `add timeline`: dated milestones. `--source` or `--source-file` holds one row per line, `2026-03-14 | label | optional text` (also `2026-03` or `2026`), at most 30 rows, no angle brackets. Rows sort by date. Use only dates the doc or the user states. Use distinct dates.
 - `add mock`: `--template login` for a login example, or `--body-file` with `screen` and `flow` fences plus `--start`. Screens are plain HTML with `<h1>`, buttons use `data-go="screen-id"` and `data-sends="trace-id"`. No scripts, forms, iframes, inline styles or remote URLs.
-- `add summary`: one per section and lens, `--lens po|eng|vis --text`.
+- `new <file> --title T --section id:Title [--section ...]`: create a valid doc. Refuses to overwrite. Then `add section` for more.
+- `add claim|decision|risk|term|goal`: `--section S --text T` (or `--text-file F`, taken as written, use it for anything with several lines). Ids are generated. State only what the doc, the sources or Blake said. Optional `--depth --audience --after ID|--first --id`.
+- `add claim ... --evidence "source|text"`: writes the claim and its evidence record in one edit. `add evidence <file> --for CLAIM --text T [--src SOURCE]` adds more evidence later. Every claim needs evidence (`check` warns).
+- `add summary`: one per section and lens, `--lens po|eng|vis` with `--text` or `--text-file`.
 - `add section`: `--id --title [--after]`.
 - `move <file> <record-id> (--after|--before|--section)` and `move section <file> <id> (--first|--last|--before|--after)`.
 - `graph <file> [--json]`: read-only. Prints how records relate, one `from --kind--> to` line per edge (kinds `ref evidence link source cite`). Use it to see why a claim stands or what a change touches before you `set` or `move`. Needs no dry-run.
-- `set <file> <record-id> key=value`: keys `audience depth visibility status section caption lens refs`.
+- `set <file> <id>[,<id>...] key=value [key=value ...]` (or `--id a,b,c`): keys `audience depth visibility status section caption lens refs`. One call can change many records and many keys.
+- `set <file> --all-pending status=approved`: approves every pending record. Only run it after Blake says so.
 
 ## Rules
-- New records land as `status=pending`. Say so, and that Blake approves by changing it to `approved` with `set <id> status=approved`.
-- "Summary first, detail on demand": the lead record gets `depth=summary`, the rest `depth=detail`.
+- New records land as `status=pending`. Say so, and that Blake approves with `set <id> status=approved` or `set <file> --all-pending status=approved`.
+- Every `add` writes `depth=detail` (summaries write `summary`). "Summary first, detail on demand": give the lead record `--depth summary` when you add it.
+- Write long text to a file with a file-write tool and pass `--text-file`, not a shell heredoc.
 - One change per instruction. If an instruction needs two commands, show both dry-runs.
 - If a command exits non-zero, show its message and stop. Do not work around it by editing the file.

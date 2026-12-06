@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { MOCK_TEMPLATES, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { parseDoc } from "./parse.js";
@@ -14,10 +14,16 @@ const HELP = `supdoc: SupDoc tool
 Usage:
   supdoc check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs), list open comments and research jobs. --strict fails on warnings
   supdoc graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges}. Kinds: ref (body link to #id), evidence, link (flow node), source (chart), cite (answer cites=). Read-only
+  supdoc new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc. Refuses to overwrite an existing file. Fill it with add section and add claim ...
   supdoc build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
   supdoc serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
+  Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). Every new record is status=pending.
   supdoc add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
-  supdoc add summary <file.md> --section S --lens po|eng|vis --text T [--after ID] [--id ID] [--dry-run]
+  supdoc add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
+  supdoc add claim|decision|risk|term|goal <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
+                           Ids are generated (claim-S-1). status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
+  supdoc add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
+  supdoc add evidence <file.md> --for CLAIM (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
   supdoc add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
   supdoc add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
   supdoc add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
@@ -26,7 +32,9 @@ Usage:
   supdoc add section <file.md> --id ID --title T [--after SECTION] [--dry-run]
   supdoc move <file.md> <record-id> (--after ID | --before ID | --section S) [--dry-run]
   supdoc move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
-  supdoc set <file.md> <record-id> key=value [key=value ...] [--dry-run]
+  supdoc set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
+  supdoc set <file.md> --id a,b,c key=value ...   Same, ids by flag
+  supdoc set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
                            Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs. Same safety as add
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
   supdoc --help            Show this help
@@ -127,7 +135,8 @@ function add(args: string[]): number {
   const common = ["section", "after", "id"];
   const allowed: Record<string, string[]> = {
     chart: [...common, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience"],
-    summary: [...common, "lens", "text", "depth"],
+    summary: [...common, "lens", "text", "text-file", "depth"],
+    ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...common, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence"] : [])]])),
     diagram: [...common, "caption", "source", "source-file", "depth"],
     flow: [...common, "caption", "source", "source-file", "depth"],
     sequence: [...common, "caption", "source", "source-file", "depth"],
@@ -139,7 +148,7 @@ function add(args: string[]): number {
     process.stderr.write(`supdoc add needs one of: ${Object.keys(allowed).join(", ")}\n`);
     return 1;
   }
-  const p = flags(args.slice(1), allowed[kind] as string[]);
+  const p = flags(args.slice(1), allowed[kind] as string[], ["first"]);
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
     return 1;
@@ -150,10 +159,36 @@ function add(args: string[]): number {
     return 1;
   }
   const need = (...ks: string[]) => ks.filter((k) => !p.f[k]);
-  const required = { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens", "text"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
+  const isText = (TEXT_TYPES as readonly string[]).includes(kind);
+  if (p.f.first && p.f.after) {
+    process.stderr.write("give --after or --first, not both\n");
+    return 1;
+  }
+  if (p.f.first && kind === "section") {
+    process.stderr.write("--first does not apply to add section (use --after)\n");
+    return 1;
+  }
+  if (p.f.text && p.f["text-file"]) {
+    process.stderr.write("give --text or --text-file, not both\n");
+    return 1;
+  }
+  const required = isText ? (kind === "evidence" ? ["for"] : ["section"]) : { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
+  if (p.f.first) p.f.after = FIRST;
   const missing = need(...required);
   if (missing.length) {
     process.stderr.write(`supdoc add ${kind} needs ${missing.map((m) => `--${m}`).join(", ")}\n`);
+    return 1;
+  }
+  let text = p.f.text;
+  let rawText = false;
+  if (p.f["text-file"]) {
+    const t = readSource(p.f["text-file"]);
+    if (t === null) return 1;
+    text = t;
+    rawText = true;
+  }
+  if ((isText || kind === "summary") && !text) {
+    process.stderr.write(`supdoc add ${kind} needs --text or --text-file\n`);
     return 1;
   }
   let source: string;
@@ -240,7 +275,9 @@ function add(args: string[]): number {
     }
     res = addMock(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, start, body, depth: f.depth }));
   } else if (kind === "summary") {
-    res = addSummary(source, file, opt({ section: f.section as string, after: f.after, id: f.id, lens: f.lens as string, text: f.text as string, depth: f.depth }));
+    res = addSummary(source, file, opt({ section: f.section as string, after: f.after, id: f.id, lens: f.lens as string, text: text as string, depth: f.depth, ...(rawText ? { raw: true } : {}) }));
+  } else if (isText) {
+    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, src: f.src, evidence: f.evidence, ...(rawText ? { raw: true } : {}) }));
   } else {
     res = addSection(source, file, opt({ id: f.id as string, title: f.title as string, after: f.after }));
   }
@@ -255,6 +292,54 @@ function add(args: string[]): number {
   }
   writeFileSync(file, res.source);
   process.stdout.write(`Added ${res.id} to ${file} at line ${res.at}\n`);
+  return 0;
+}
+
+function create(args: string[]): number {
+  const sections: string[] = [];
+  let title: string | undefined;
+  let file: string | undefined;
+  let dry = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--dry-run") dry = true;
+    else if (a === "--title" || a === "--section") {
+      const v = args[++i];
+      if (v === undefined) {
+        process.stderr.write(`${a} needs a value\n`);
+        return 1;
+      }
+      if (a === "--title") title = v;
+      else sections.push(v);
+    } else if (a.startsWith("--")) {
+      process.stderr.write(`unknown flag ${a}\n`);
+      return 1;
+    } else if (file === undefined) file = a;
+    else {
+      process.stderr.write("supdoc new needs exactly one file\n");
+      return 1;
+    }
+  }
+  if (!file || !title) {
+    process.stderr.write("usage: supdoc new <file.md> --title T [--section id:Title ...] [--dry-run]\n");
+    return 1;
+  }
+  const res = newDoc({ title, sections });
+  if (!res.ok) {
+    for (const e of res.errors) process.stderr.write(`${e}\n`);
+    return 1;
+  }
+  if (dry) {
+    process.stdout.write(`${res.source}dry run: ${file} not written\n`);
+    return 0;
+  }
+  try {
+    writeFileSync(file, res.source, { flag: "wx" });
+  } catch (e) {
+    process.stderr.write((e as NodeJS.ErrnoException).code === "EEXIST" ? `${file} already exists, not overwriting\n` : `Cannot write ${file}: ${(e as Error).message}\n`);
+    return 1;
+  }
+  process.stdout.write(`Created ${file} with ${sections.length} section${sections.length === 1 ? "" : "s"}\n`);
   return 0;
 }
 
@@ -305,30 +390,65 @@ function move(args: string[]): number {
 }
 
 function set(args: string[]): number {
-  const p = flags(args, []);
+  const p = flags(args, ["id"], ["all-pending"]);
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
     return 1;
   }
-  const [file, id, ...pairs] = p.pos;
-  if (!file || !id || pairs.length === 0) {
-    process.stderr.write("usage: supdoc set <file.md> <record-id> key=value [key=value ...]\n");
+  const allPending = p.f["all-pending"] === "1";
+  const [file, ...rest] = p.pos;
+  const usage = "usage: supdoc set <file.md> <id[,id...]> key=value [key=value ...]   |   set <file.md> --id a,b,c key=value ...   |   set <file.md> --all-pending key=value ...";
+  // ids come from --id, else the first positional after the file (unless --all-pending, which takes none).
+  const idArg = p.f.id ?? (allPending ? undefined : rest.shift());
+  if (!file || rest.length === 0 || (!allPending && idArg === undefined) || (allPending && idArg !== undefined)) {
+    process.stderr.write(`${usage}\n`);
     return 1;
   }
-  let source = readSource(file);
-  if (source === null) return 1;
-  const original = source;
-  let res: EditResult = { ok: true, source, id, at: 0 };
-  for (const pair of pairs) {
+  const pairs: [string, string][] = [];
+  for (const pair of rest) {
     const eq = pair.indexOf("=");
     if (eq < 1) {
       process.stderr.write(`"${pair}" is not key=value\n`);
       return 1;
     }
-    res = setAttr(source, file, { id, key: pair.slice(0, eq), value: pair.slice(eq + 1) });
-    if (!res.ok) break;
-    source = res.source;
+    pairs.push([pair.slice(0, eq), pair.slice(eq + 1)]);
   }
+  let source = readSource(file);
+  if (source === null) return 1;
+  const original = source;
+  let ids: string[];
+  if (allPending) {
+    const { doc, errors } = parseDoc(source, file);
+    if (errors.length) {
+      for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
+      return 1;
+    }
+    ids = doc.records.filter((r) => r.status === "pending").map((r) => r.id);
+    if (ids.length === 0) {
+      process.stdout.write("nothing pending, no change\n");
+      return 0;
+    }
+  } else {
+    ids = (idArg as string).split(",").map((x) => x.trim());
+    if (ids.some((x) => !x)) {
+      process.stderr.write("--id has an empty id\n");
+      return 1;
+    }
+    ids = [...new Set(ids)];
+  }
+  let res: EditResult = { ok: true, source, id: ids[0] as string, at: 0 };
+  for (const id of ids) {
+    for (const [key, value] of pairs) {
+      res = setAttr(source, file, { id, key, value });
+      if (!res.ok) {
+        process.stderr.write(`${id}: `);
+        break;
+      }
+      source = res.source;
+    }
+    if (!res.ok) break;
+  }
+  if (res.ok && allPending && !p.dry) process.stdout.write(`Set ${pairs.map(([k, v]) => `${k}=${v}`).join(" ")} on ${ids.length} pending record${ids.length === 1 ? "" : "s"}\n`);
   return finishEdit(file, original, res, p.dry);
 }
 
@@ -421,6 +541,8 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = graph(process.argv.slice(3));
 } else if (arg === "add") {
   process.exitCode = add(process.argv.slice(3));
+} else if (arg === "new") {
+  process.exitCode = create(process.argv.slice(3));
 } else if (arg === "move") {
   process.exitCode = move(process.argv.slice(3));
 } else if (arg === "set") {

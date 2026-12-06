@@ -44,7 +44,7 @@ function load(src: string, file: string) {
 
 /** Insert a finished block into the file after record `after`, else at the end of `section`. */
 /** Sentinel for `after`: put the block before the first record of the section. runOp sets it from the `first` arg. */
-const FIRST = "@first";
+export const FIRST = "@first";
 
 function insertBlock(src: string, file: string, section: string, after: string | undefined, block: string[], newId: string): EditResult {
   const { doc, errors } = load(src, file);
@@ -92,7 +92,7 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   const id = o.id ?? freeId("chart", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   const a = attrs([
-    ["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "summary"],
+    ["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
     ["kind", o.kind ?? "bar"], ["x", o.x], ["y", o.y], ["unit", o.unit], ["source", o.source], ["caption", o.caption], ["status", "pending"],
   ]);
   if ("error" in a) return fail(a.error);
@@ -101,7 +101,7 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   return insertBlock(src, file, o.section, o.after, [`:::chart{${a.text}}`, "```csv", ...csv.split("\n"), "```", ":::"], id);
 }
 
-export interface AddSummary { section: string; after?: string; id?: string; lens: string; text: string; depth?: string }
+export interface AddSummary { section: string; after?: string; id?: string; lens: string; text: string; depth?: string; raw?: boolean }
 
 export function addSummary(src: string, file: string, o: AddSummary): EditResult {
   if (!(AUDIENCES as readonly string[]).includes(o.lens)) return fail(`--lens must be one of ${AUDIENCES.join(", ")}`);
@@ -112,8 +112,111 @@ export function addSummary(src: string, file: string, o: AddSummary): EditResult
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   const a = attrs([["id", id], ["section", o.section], ["audience", o.lens as Audience], ["depth", o.depth ?? "summary"], ["lens", o.lens], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
-  const text = o.text.replace(/\\n/g, "\n").trim();
+  const text = (o.raw ? o.text.replace(/\r\n/g, "\n") : o.text.replace(/\\n/g, "\n")).trim();
+  const bad = unsafeText(text);
+  if (bad) return fail(bad);
   return insertBlock(src, file, o.section, o.after, [`:::summary{${a.text}}`, ...text.split("\n"), ":::"], id);
+}
+
+/** A body line that starts with `::` would close or open a directive. Fence balance is checked by the caller's re-parse. */
+function unsafeText(text: string): string | null {
+  if (text.split("\n").some((l) => /^\s*::/.test(l))) return "text must not have a line starting with :: (it would close or open a record block)";
+  const fences = text.split("\n").filter((l) => /^\s{0,3}(```|~~~)/.test(l)).length;
+  if (fences % 2 === 1) return "text has an unclosed code fence";
+  return null;
+}
+
+export const TEXT_TYPES = ["claim", "evidence", "decision", "risk", "term", "goal"] as const;
+export type TextType = (typeof TEXT_TYPES)[number];
+
+export interface AddText {
+  section?: string; after?: string; id?: string; text: string; depth?: string; audience?: string;
+  /** Evidence only: the claim it supports. */
+  for?: string;
+  /** Evidence only: free-text source. */
+  src?: string;
+  /** Claim only: `src|text`, writes an evidence record right after the claim in the same edit. */
+  evidence?: string;
+  /** Text is taken as written (from a file): no `\n` unescaping. */
+  raw?: boolean;
+}
+
+/** claim, evidence, decision, risk, term, goal: one text record, defaults depth=detail, status=pending. */
+export function addText(type: TextType, src: string, file: string, o: AddText): EditResult {
+  if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
+  if (o.audience !== undefined) {
+    const parts = o.audience.split(",");
+    if (parts.some((p) => !(AUDIENCES as readonly string[]).includes(p))) return fail(`--audience must be ${AUDIENCES.join(", ")}, comma separated`);
+  }
+  if (o.src !== undefined && type !== "evidence") return fail("--src only applies to evidence");
+  if (o.for !== undefined && type !== "evidence") return fail("--for only applies to evidence");
+  if (o.evidence !== undefined && type !== "claim") return fail("--evidence only applies to claim");
+  const text = (o.raw ? o.text.replace(/\r\n/g, "\n") : o.text.replace(/\\n/g, "\n")).trim();
+  if (!text) return fail("--text is empty");
+  const bad = unsafeText(text);
+  if (bad) return fail(bad);
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const { doc } = loaded;
+  let section = o.section;
+  let after = o.after;
+  if (type === "evidence") {
+    if (!o.for) return fail("add-evidence needs for (the claim id)");
+    const target = doc.records.find((r) => r.id === o.for);
+    if (!target) return fail(`--for: no record "${o.for}"`);
+    if (target.type !== "claim") return fail(`--for: "${o.for}" is a ${target.type}, evidence must support a claim`);
+    section ??= target.section;
+    after ??= target.id;
+  }
+  if (!section) return fail(`add-${type} needs section`);
+  let pair: { src: string; text: string } | undefined;
+  if (o.evidence !== undefined) {
+    const i = o.evidence.indexOf("|");
+    const es = i < 0 ? "" : o.evidence.slice(0, i).trim();
+    const et = i < 0 ? "" : o.evidence.slice(i + 1).replace(/\\n/g, "\n").replace(/\r\n/g, "\n").trim();
+    if (!es || !et) return fail('--evidence must be "source|text", both parts non-empty');
+    const eb = unsafeText(et);
+    if (eb) return fail(`--evidence: ${eb}`);
+    pair = { src: es, text: et };
+  }
+  const taken = new Set(doc.records.map((r) => r.id));
+  const id = o.id ?? freeId(type, section, taken);
+  if (!ID.test(id)) return fail(`bad id "${id}"`);
+  if (taken.has(id)) return fail(`id "${id}" is already used`);
+  const a = attrs([
+    ["id", id], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
+    ...(type === "evidence" ? ([["for", o.for], ["src", o.src]] as [string, string | undefined][]) : []),
+    ["status", "pending"],
+  ]);
+  if ("error" in a) return fail(a.error);
+  const res = insertBlock(src, file, section, after, [`:::${type}{${a.text}}`, ...text.split("\n"), ":::"], id);
+  if (!res.ok) return res;
+  let next = res.source;
+  let added = 1;
+  let at = res.at;
+  if (pair) {
+    taken.add(id);
+    const eid = freeId("evidence", section, taken);
+    const ea = attrs([["id", eid], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["for", id], ["src", pair.src], ["status", "pending"]]);
+    if ("error" in ea) return fail(`--evidence: ${ea.error}`);
+    const r2 = insertBlock(next, file, section, id, [`:::evidence{${ea.text}}`, ...pair.text.split("\n"), ":::"], eid);
+    if (!r2.ok) return r2;
+    next = r2.source;
+    added = 2;
+    at = res.at;
+  }
+  // The re-parse already passed; also prove the text stayed inside its own record.
+  const after2 = load(next, file);
+  const rec = after2.doc.records.find((r) => r.id === id);
+  if (after2.doc.records.length !== doc.records.length + added || !rec || rec.type !== type || rec.body.replace(/\r\n/g, "\n") !== text) {
+    return fail("the text would not stay inside its record (check for stray ::: or code fences), nothing written");
+  }
+  if (type === "evidence" && o.src !== undefined && rec.extra.src !== o.src) return fail("the src would not stay inside its attribute, nothing written");
+  if (pair) {
+    const ev = after2.doc.records.find((r) => r.type === "evidence" && r.for === id);
+    if (!ev || ev.body.replace(/\r\n/g, "\n") !== pair.text || ev.extra.src !== pair.src) return fail("the evidence would not stay inside its record, nothing written");
+  }
+  return { ok: true, source: next, id, at };
 }
 
 export interface AddDiagram { section: string; after?: string; id?: string; caption: string; source: string; depth?: string }
@@ -125,7 +228,7 @@ export function addDiagram(src: string, file: string, o: AddDiagram): EditResult
   const { doc } = load(src, file);
   const id = o.id ?? freeId("diagram", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "summary"], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::diagram{${a.text}}`, "```mermaid", ...mermaid.split("\n"), "```", ":::"], id);
 }
@@ -250,6 +353,55 @@ function sectionRange(src: string): SecRange | string {
   return { lines, nl, starts, listEnd };
 }
 
+/** A YAML scalar that always reads back as the same string: plain only when it is plainly text. */
+function yamlText(s: string): string {
+  const plain = /^[A-Za-z][A-Za-z0-9 ,.()'/-]*$/.test(s) && !/\s$/.test(s) && !/^(true|false|yes|no|on|off|null|y|n)$/i.test(s);
+  return plain ? s : JSON.stringify(s);
+}
+
+/** `sections: []` or a bare `sections:` with no entries below it: the list a new doc starts with. */
+function emptySections(src: string): { at: number; nl: string } | null {
+  const lines = src.split(/\r?\n/);
+  if (lines[0] !== "---") return null;
+  const end = lines.indexOf("---", 1);
+  const at = lines.findIndex((l, i) => i > 0 && i < end && /^sections:\s*(\[\s*\])?\s*$/.test(l));
+  if (at < 0) return null;
+  if (/^\s+(- |\S)/.test(lines[at + 1] ?? "") && at + 1 < end) return null;
+  return { at, nl: eol(src) };
+}
+
+const SECTION_SPEC = /^([A-Za-z][\w-]*):(.*)$/;
+
+/** A new doc: frontmatter only. With no sections it holds `sections: []`, which `check` accepts and `add section` fills. */
+export function newDoc(o: { title: string; sections: string[] }): EditResult {
+  const title = o.title.trim();
+  if (!title) return fail("--title is empty");
+  if (/[\r\n\u2028\u2029]/.test(title)) return fail("--title has a newline");
+  const secs: { id: string; title: string }[] = [];
+  for (const spec of o.sections) {
+    const m = SECTION_SPEC.exec(spec);
+    if (!m) return fail(`--section "${spec}" must be id:Title (id starts with a letter, then letters, digits, _ or -)`);
+    const t = (m[2] as string).trim();
+    if (!t) return fail(`--section "${spec}" has an empty title`);
+    if (/[\r\n\u2028\u2029]/.test(t)) return fail(`--section "${m[1]}" title has a newline`);
+    if (secs.some((s) => s.id === m[1])) return fail(`section "${m[1]}" is given twice`);
+    secs.push({ id: m[1] as string, title: t });
+  }
+  const lines = ["---", `title: ${yamlText(title)}`];
+  if (secs.length) {
+    lines.push("sections:");
+    for (const s of secs) lines.push(`  - id: ${s.id}`, `    title: ${yamlText(s.title)}`);
+  } else lines.push("sections: []");
+  lines.push("---", "");
+  const source = lines.join("\n");
+  const { doc, errors } = load(source, "new.md");
+  if (errors.length) return fail("the new doc would not parse, nothing written:", ...errors);
+  if (doc.title !== title || doc.sections.length !== secs.length || doc.sections.some((s, i) => s.id !== secs[i]?.id || s.title !== secs[i]?.title)) {
+    return fail("the title or a section title would not read back unchanged, nothing written");
+  }
+  return { ok: true, source, id: secs[0]?.id ?? "", at: 1 };
+}
+
 /** Add an entry to the frontmatter `sections` list (block style only). Touches no other line. */
 export function addSection(src: string, file: string, o: AddSection): EditResult {
   if (!ID.test(o.id)) return fail(`bad section id "${o.id}"`);
@@ -257,6 +409,16 @@ export function addSection(src: string, file: string, o: AddSection): EditResult
   const before = load(src, file);
   if (before.errors.length) return fail("fix these first:", ...before.errors);
   if (before.doc.sections.some((s) => s.id === o.id)) return fail(`section "${o.id}" already exists`);
+  const empty = emptySections(src);
+  if (empty) {
+    if (o.after !== undefined) return fail(`--after: no section "${o.after}"`);
+    const lines = src.split(/\r?\n/);
+    lines.splice(empty.at, 1, "sections:", `  - id: ${o.id}`, `    title: ${yamlText(o.title)}`);
+    const next = lines.join(empty.nl);
+    const check = load(next, file);
+    if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+    return { ok: true, source: next, id: o.id, at: empty.at + 2 };
+  }
   const r = sectionRange(src);
   if (typeof r === "string") return fail(r);
   const { lines, nl, starts, listEnd } = r;
@@ -267,7 +429,7 @@ export function addSection(src: string, file: string, o: AddSection): EditResult
     at = starts[idx + 1] ?? listEnd;
   }
   const indent = /^(\s*)- /.exec(lines[starts[0] as number] as string)?.[1] ?? "  ";
-  const title = /[:#'"{}[\],&*!|>%@`]|^\s|\s$/.test(o.title) ? JSON.stringify(o.title) : o.title;
+  const title = yamlText(o.title);
   lines.splice(at, 0, `${indent}- id: ${o.id}`, `${indent}  title: ${title}`);
   const next = lines.join(nl);
   const check = load(next, file);
@@ -400,8 +562,11 @@ export function previewChange(before: string, after: string): string {
   return out.join("\n");
 }
 
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", "add-section", "move-record", "move-section", "set"] as const;
+export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-section", "move-record", "move-section", "set"] as const;
 export type Op = (typeof OPS)[number];
+const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
+const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
 
 /** Run one edit by name. Args are plain strings (from JSON), checked here; booleans are "1". */
 export function runOp(src: string, file: string, op: string, args: unknown): EditResult {
@@ -414,7 +579,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
   }
   // For add-* ops, `first` (anything but "false") puts the new block at the top of its section. move-section keeps its own `first`.
   if (op.startsWith("add-") && op !== "add-section" && a.first !== undefined) {
-    if (String(a.first) !== "false" && a.after === undefined) a.after = FIRST;
+    if (flag(a.first) && a.after === undefined) a.after = FIRST;
     delete a.first;
   }
   const need = (...ks: string[]) => ks.filter((k) => !a[k]);
@@ -427,6 +592,12 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     "add-timeline": ["section", "caption", "source"],
     "add-mock": ["section", "caption", "start", "body"],
     "add-summary": ["section", "lens", "text"],
+    "add-claim": ["section", "text"],
+    "add-evidence": ["for", "text"],
+    "add-decision": ["section", "text"],
+    "add-risk": ["section", "text"],
+    "add-term": ["section", "text"],
+    "add-goal": ["section", "text"],
     "add-section": ["id", "title"],
     "move-record": ["id"],
     "move-section": ["id"],
@@ -434,6 +605,9 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
   };
   const missing = need(...required[op as Op]);
   if (missing.length) return fail(`${op} needs ${missing.join(", ")}`);
+  if (isTextOp(op)) {
+    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, src: a.src, evidence: a.evidence, raw: flag(a.raw) ? true : undefined }));
+  }
   switch (op as Op) {
     case "add-chart":
       return addChart(src, file, opt({ section: a.section as string, after: a.after, id: a.id, kind: a.kind, x: a.x as string, y: a.y as string, unit: a.unit as string, caption: a.caption as string, csv: a.csv as string, source: a.source, depth: a.depth, audience: a.audience }));
@@ -448,13 +622,15 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     case "add-mock":
       return addMock(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, start: a.start as string, body: a.body as string, depth: a.depth }));
     case "add-summary":
-      return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens as string, text: a.text as string, depth: a.depth }));
+      return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens as string, text: a.text as string, depth: a.depth, raw: flag(a.raw) ? true : undefined }));
+    case "add-claim": case "add-evidence": case "add-decision": case "add-risk": case "add-term": case "add-goal":
+      return fail(`${op} is handled above`);
     case "add-section":
       return addSection(src, file, opt({ id: a.id as string, title: a.title as string, after: a.after }));
     case "move-record":
       return moveRecord(src, file, opt({ id: a.id as string, before: a.before, after: a.after, section: a.section }));
     case "move-section":
-      return moveSection(src, file, opt({ id: a.id as string, before: a.before, after: a.after, first: a.first ? true : undefined, last: a.last ? true : undefined }));
+      return moveSection(src, file, opt({ id: a.id as string, before: a.before, after: a.after, first: flag(a.first) ? true : undefined, last: flag(a.last) ? true : undefined }));
     case "set":
       return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string });
   }
