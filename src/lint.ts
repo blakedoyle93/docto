@@ -5,7 +5,7 @@ import { supersedersOf } from "./decisions.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value";
   message: string;
 }
 
@@ -32,7 +32,7 @@ function bareText(body: string): string {
 export const FLOW_SOFT_NODES = 12;
 
 export function lintDoc(doc: Doc): LintWarning[] {
-  const out: LintWarning[] = [];
+  const out: LintWarning[] = (doc.warnings ?? []).map((w) => ({ line: w.line, rule: "frontmatter-bad-value" as const, message: w.message }));
   const sectionOf = new Map(doc.records.map((r) => [r.id, r.section]));
   const supported = new Set(doc.records.filter((r) => r.type === "evidence" && r.for).map((r) => r.for));
   for (const r of doc.records) {

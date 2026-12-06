@@ -19,11 +19,13 @@ import {
   type RecordType,
   type Ref,
 } from "./records.js";
-import { DECISION_STATES, DOC_STATUSES, SOURCE_KINDS, type DecisionMeta, type DocStatus } from "./records.js";
+import { DECISION_STATES, DOC_STATUSES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocWarning } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 import { externalSends, parseMock } from "./mock.js";
 
 /** Attributes only a decision reads. */
+/** YYYY-MM-DD, optionally followed by a time and zone. Group 1 is the date. */
+const ISO_STAMP = /^(\d{4}-\d{2}-\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 export const DECISION_ATTRS = ["date", "decided_by", "state", "source", "url", "supersedes"] as const;
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
@@ -158,6 +160,16 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
   let declaredSections: DocSection[] | null = null;
   let docStatus: DocStatus | undefined;
   const docDates: { created?: string; shared?: string } = {};
+  // A bad lifecycle value is ignored with a warning: it must never stop the doc building.
+  const docWarnings: DocWarning[] = [];
+  const fmLine = (key: string) => {
+    const i = source.split(/\r?\n/).findIndex((l, n) => n > 0 && new RegExp(`^${key}\\s*:`).test(l));
+    return i < 0 ? 1 : i + 1;
+  };
+  const shown = (v: unknown) => {
+    const s = typeof v === "string" ? v : JSON.stringify(v) ?? String(v);
+    return s.length > 40 ? `${s.slice(0, 40)}...` : s;
+  };
   if (yaml !== null) {
     try {
       const fm = parseYaml(yaml) as unknown;
@@ -166,13 +178,16 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
         if (typeof obj.title === "string") title = obj.title;
         if (obj.status !== undefined) {
           if (typeof obj.status === "string" && oneOf(DOC_STATUSES, obj.status)) docStatus = obj.status;
-          else err(1, `frontmatter status must be one of ${DOC_STATUSES.join(", ")}`);
+          else docWarnings.push({ line: fmLine("status"), message: `frontmatter status "${shown(obj.status)}" ignored, use one of ${DOC_STATUSES.join(", ")}` });
         }
         for (const k of ["created", "shared"] as const) {
           const v = obj[k];
           if (v === undefined) continue;
-          if (typeof v === "string" && isDate(v)) docDates[k] = v;
-          else err(1, `frontmatter ${k} must be a real date written YYYY-MM-DD`);
+          // An ISO timestamp is fine: the day is what counts.
+          const day = v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString().slice(0, 10)
+            : typeof v === "string" ? (ISO_STAMP.exec(v.trim())?.[1] ?? "") : "";
+          if (day && isDate(day)) docDates[k] = day;
+          else docWarnings.push({ line: fmLine(k), message: `frontmatter ${k} "${shown(v)}" ignored, write a real date as YYYY-MM-DD` });
         }
         if (Array.isArray(obj.sections)) {
           declaredSections = [];
@@ -508,6 +523,6 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
   }
 
   errors.sort((a, b) => a.line - b.line);
-  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...docDates };
+  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...docDates, ...(docWarnings.length ? { warnings: docWarnings } : {}) };
   return { doc, errors };
 }

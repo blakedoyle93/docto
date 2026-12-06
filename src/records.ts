@@ -147,6 +147,13 @@ export interface Doc {
   /** Frontmatter `created:` and `shared:`, YYYY-MM-DD. */
   created?: string;
   shared?: string;
+  /** Frontmatter values the parser ignored (bad status, bad date). Shown by lint, never block a build. */
+  warnings?: DocWarning[];
+}
+
+export interface DocWarning {
+  line: number;
+  message: string;
 }
 
 export interface ParseError {

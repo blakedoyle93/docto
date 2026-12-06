@@ -669,13 +669,16 @@ export function setDoc(src: string, file: string, o: { key: string; value: strin
   const end = lines.indexOf("---", 1);
   if (end < 0) return fail("doc has no frontmatter");
   const at = lines.findIndex((l, i) => i > 0 && i < end && new RegExp(`^${o.key}:(\\s|$)`).test(l));
+  // 0-based index of the line written (or of the line that moved up after a removal).
+  let where = at;
   if (o.value === "") {
     if (at < 0) return fail(`the doc has no ${o.key} to remove`);
     lines.splice(at, 1);
   } else if (at >= 0) lines[at] = `${o.key}: ${o.value}`;
   else {
     const sec = lines.findIndex((l, i) => i > 0 && i < end && /^sections:/.test(l));
-    lines.splice(sec >= 0 ? sec : end, 0, `${o.key}: ${o.value}`);
+    where = sec >= 0 ? sec : end;
+    lines.splice(where, 0, `${o.key}: ${o.value}`);
   }
   const next = lines.join(nl);
   const check = load(next, file);
@@ -684,7 +687,7 @@ export function setDoc(src: string, file: string, o: { key: string; value: strin
   if (got !== (o.value === "" ? undefined : o.value) || check.doc.records.length !== before.doc.records.length || check.doc.title !== before.doc.title) {
     return fail(`${o.key} would not read back unchanged, nothing written`);
   }
-  return { ok: true, source: next, id: o.key, at: (at >= 0 ? at : 1) + 1 };
+  return { ok: true, source: next, id: o.key, at: where + 1 };
 }
 
 /** Small line diff for --dry-run: trims the common head and tail, shows two lines of context. */
