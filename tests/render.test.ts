@@ -441,6 +441,26 @@ describe("the Jump to menu stays on screen (P2: off-screen at 700 to 860 wide)",
       }
     });
   }
+  it("E2 M7 repro: 720 by 450 (a 1440 laptop at 200%), the button at the left of its own row: the list was at x = -198 to 102", () => {
+    const a = { left: 20, right: 102, bottom: 116 };
+    const p = place(a, 300, 720, 450) as { left: number; width: number; maxHeight: number; shift: number };
+    expect(a.left + p.left).toBeGreaterThanOrEqual(8);
+    expect(a.left + p.left + p.width).toBeLessThanOrEqual(712);
+    expect(p.width).toBe(300);
+    // And it ends above the bottom edge of the short window.
+    expect(a.bottom + 6 - p.shift + p.maxHeight).toBeLessThanOrEqual(450 - 8);
+  });
+  it("E2's sweep: every 20px from 480 to 1300, at 450 and 900 tall, the button anywhere along its row", () => {
+    let n = 0;
+    for (let vw = 480; vw <= 1300; vw += 20) for (const vh of [450, 900]) for (let left = 0; left + 82 <= vw; left += 37) {
+      const a = { left, right: left + 82, bottom: 116 };
+      const p = place(a, 300, vw, vh) as { left: number; width: number; maxHeight: number; shift: number };
+      const x = a.left + p.left, top = a.bottom + 6 - p.shift;
+      if (!(x >= 8 && x + p.width <= vw - 8 && top >= 8 && top + p.maxHeight <= vh - 8 && p.maxHeight >= 120)) throw new Error(`off screen at ${vw}x${vh}, button at ${left}: ${JSON.stringify(p)}`);
+      n++;
+    }
+    expect(n).toBeGreaterThan(1500);
+  });
   it("hangs from the button's right edge when there is room, as before", () => {
     expect(place({ left: 1300, right: 1390, bottom: 50 }, 300, 1440, 900)).toMatchObject({ left: -210, width: 300 });
   });

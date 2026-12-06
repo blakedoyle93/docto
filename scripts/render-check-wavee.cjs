@@ -268,6 +268,66 @@ const want = (s) => !only.size || only.has(s);
       }
     }
   }
+  // 4. The Jump to menu from 700 to 860 wide (E2 M7), and forced colours (E2 M6, p8).
+  if (want("env")) {
+    const url = build("problem-doc");
+    // E2's sweep: every 20px from 480 to 1300, at the height of a 1440 laptop zoomed to 200%.
+    for (const scheme of ["light", "dark"]) {
+      const { ctx, page, errs } = await open(720, 450, scheme, url);
+      const bad = [];
+      for (let w = 480; w <= 1300; w += 20) {
+        await page.setViewportSize({ width: w, height: 450 });
+        await page.evaluate(() => { const j = document.getElementById("jump"); j.open = false; });
+        await page.click("#jump > summary"); await page.waitForTimeout(60);
+        const m = await page.evaluate(() => { const p = document.querySelector("#jump .jump-pop").getBoundingClientRect(); const links = [...document.querySelectorAll("#jump-list a, #jump-list button")].map(a => a.getBoundingClientRect()).filter(r => r.width > 0); return { l: p.left, r: p.right, t: p.top, b: p.bottom, vw: document.documentElement.clientWidth, vh: innerHeight, links: links.length, firstIn: links.length ? links[0].left >= 0 && links[0].right <= innerWidth && links[0].top >= 0 && links[0].bottom <= innerHeight : false }; });
+        if (!(m.l >= 0 && m.r <= m.vw && m.t >= 0 && m.b <= m.vh + 1 && m.links > 0 && m.firstIn)) bad.push({ w, ...m });
+        if (w === 760) await shot(page, `jump-760-${scheme}`);
+        if (w === 720) await shot(page, `jump-720-${scheme}`);
+      }
+      check(`jump ${scheme}: the menu and its first link are on screen at every width from 480 to 1300`, bad.length === 0, bad.slice(0, 3));
+      // Escape closes it and focus goes back to the button (E2 m16).
+      await page.keyboard.press("Escape");
+      check(`jump ${scheme}: Escape closes the menu, focus on its button`, await page.evaluate(() => !document.getElementById("jump").open && document.activeElement === document.querySelector("#jump > summary")));
+      check(`jump ${scheme}: no errors`, errs.length === 0, errs);
+      await ctx.close();
+    }
+    for (const scheme of ["light", "dark"]) {
+      const tag = `forced ${scheme}`;
+      const { ctx, page, errs } = await open(1440, 900, scheme, `${url}#lens=po&depth=all`, { forcedColors: "active" });
+      const m = await page.evaluate(() => {
+        const cs = (e, p) => getComputedStyle(e, p);
+        const canvas = cs(document.body).backgroundColor;
+        const q = (s) => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length);
+        const differs = (c) => c !== canvas && !/rgba\(0, 0, 0, 0\)|transparent/.test(c);
+        const bars = q("#doc .chp-bar").map(b => cs(b).backgroundColor);
+        const chips = q("#doc .chip").map(c => parseFloat(cs(c).borderTopWidth) >= 1 && cs(c).borderTopStyle !== "none");
+        const lens = q(".lens input:checked + label").map(l => cs(l).backgroundColor), off = q(".lens input:not(:checked) + label").map(l => cs(l).backgroundColor);
+        const lvl = q('#doc .doc-depth button[aria-pressed="true"], #doc .depth button[aria-pressed="true"]').map(l => cs(l).backgroundColor), lvlOff = q('#doc .doc-depth button[aria-pressed="false"]').map(l => cs(l).backgroundColor);
+        const ring = q("#doc .conf svg .ring-v").map(r => cs(r).stroke);
+        const nodes = q("#doc .fl-node rect, #doc .fl-node polygon").map(n => [cs(n).fill, cs(n).stroke]);
+        const gnodes = (() => { const g = document.querySelector(".graph-panel"); if (!g) return []; g.open = true; return [...g.querySelectorAll(".fl-node rect, .fl-node polygon")].map(n => [cs(n).fill, cs(n).stroke]); })();
+        const pulls = [...document.querySelectorAll("#doc .pulls .in")].slice(0, 3).map(p => cs(p, "::before").backgroundColor);
+        const play = q("#doc .pb-play").slice(0, 1).map(p => { const c = cs(p, "::before"); return [c.borderLeftColor, c.borderTopColor]; });
+        return { canvas, text: cs(document.body).color, bars, chips, lens, off, lvl, lvlOff, ring, nodes, gnodes, pulls, play, differs: { bars: bars.every(differs), lens: lens.every(differs), lvl: lvl.every(differs), pulls: pulls.every(differs) } };
+      });
+      check(`${tag}: chart bars have a fill that is not the page's colour`, m.bars.length > 0 && m.differs.bars, m.bars.slice(0, 2));
+      check(`${tag}: every type chip has an outline`, m.chips.length > 0 && m.chips.every(Boolean), m.chips.length);
+      check(`${tag}: the chosen lens is filled, the others are not`, m.lens.length === 1 && m.differs.lens && m.off.every(c => c !== m.lens[0]), { on: m.lens, off: m.off });
+      check(`${tag}: the chosen level is filled, the others are not`, m.lvl.length > 0 && m.differs.lvl && m.lvlOff.every(c => c !== m.lvl[0]), { on: m.lvl.slice(0, 2), off: m.lvlOff });
+      check(`${tag}: the confidence ring is drawn in a system colour, not the page's`, m.ring.length > 0 && m.ring.every(c => c !== m.canvas && c !== "none"), m.ring.slice(0, 2));
+      check(`${tag}: flow boxes are the page colour with the text colour as outline`, m.nodes.length > 0 && m.nodes.every(([f, s]) => f === m.canvas && s !== m.canvas && s !== "none"), m.nodes.slice(0, 2));
+      check(`${tag}: record graph boxes too`, m.gnodes.length > 0 && m.gnodes.every(([f, s]) => f === m.canvas && s !== m.canvas && s !== "none"), m.gnodes.slice(0, 2));
+      check(`${tag}: the lens squares on a record keep their fill`, m.pulls.length > 0 && m.differs.pulls, m.pulls);
+      check(`${tag}: Play keeps its triangle (one coloured side, the rest clear)`, m.play.length === 1 && m.play[0][0] !== m.play[0][1], m.play);
+      await page.evaluate(() => { const r = [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === "ch-weeks"); if (r) { r.scrollIntoView({ block: "start" }); scrollBy(0, -420); } });
+      await page.waitForTimeout(200);
+      await shot(page, `forced-1440-${scheme}`);
+      await page.evaluate(() => { const g = document.querySelector(".graph-panel"); if (g) g.scrollIntoView({ block: "start" }); });
+      await shot(page, `forced-graph-1440-${scheme}`);
+      check(`${tag}: no errors`, errs.length === 0, errs);
+      await ctx.close();
+    }
+  }
   /*MORE*/
   await browser.close();
   console.log(bad ? `${bad} checks failed` : "wave E render check: all passed");
