@@ -34,3 +34,6 @@ export const BODIES_ID = `${CMD}-bodies`;
 export const VALS_ID = `${CMD}-vals`;
 /** Author mode: what the guided steps need to know about the doc (its sections, which records there are). */
 export const GUIDE_ID = `${CMD}-guide`;
+
+/** The id of the script block that carries a built page's saved comments. */
+export const SAVED_ID = `${STORAGE_PREFIX}-saved`;

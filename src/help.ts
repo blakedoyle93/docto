@@ -9,7 +9,7 @@ const COMMON = ["section", "after", "id"];
 export const ADD_FLAGS: Record<string, string[]> = {
   chart: [...COMMON, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "annotations"],
   summary: [...COMMON, "lens", "text", "text-file", "depth"],
-  ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...COMMON, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
+  ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...COMMON, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence"] : []), ...(t === "answer" ? ["cites"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
   conflict: [...COMMON, "between", "text", "text-file", "depth", "audience"],
   problem: [...COMMON, "text", "text-file", "source", "url", "from", "date", "ask", "depth", "audience"],
   impact: [...COMMON, "who", "count", "of", "unit", "source", "confidence", "text", "text-file", "depth", "audience"],
@@ -38,6 +38,7 @@ const ADD_SUMMARY: Record<string, string> = {
   risk: "something that could go wrong",
   term: "a word the reader needs explained",
   goal: "what the work is meant to achieve",
+  answer: "a reply to a reader's question, citing the records it relies on",
   summary: "the lead of a section for one lens (po, eng or vis)",
   conflict: "two records that disagree",
   problem: "the customer's own words that start the doc",
@@ -70,6 +71,7 @@ const FLAG_WORDS: Record<string, string> = {
   "summary:depth": "D   summary, detail or appendix (default summary: it is the lead)",
   audience: "A   Which lenses show it: po, eng, vis, comma separated (default all three)",
   for: "ID   The claim or decision this supports",
+  cites: "ID[,ID]   The records the answer relies on (each must exist)",
   src: "SOURCE   Where it comes from: an https link, a path in the repo (src/a.ts:42) or plain words",
   "figure:src": "PATH   An image already under the doc's folder (assets/name.png). Give --file or --src",
   evidence: '"source|text"   Also write an evidence record for the claim in the same edit',
@@ -121,6 +123,7 @@ const FLAG_WORDS: Record<string, string> = {
 
 const ADD_EXAMPLES: Record<string, string[]> = {
   claim: ['add claim doc.md --section impact --text "Holds expire early under load." --evidence "docs/bench.md|4 of 10 holds were lost"'],
+  answer: ['add answer doc.md --section impact --cites claim-impact-ab3f --text "Because the hold timer starts at checkout."'],
   evidence: ['add evidence doc.md --for claim-impact-ab3f --text "A second run lost 5 of 10." --src docs/bench.md'],
   decision: ['add decision doc.md --section decide --text "Extend the hold to 15 minutes." --by Dana --date 2026-12-01 --source meeting'],
   risk: ['add risk doc.md --section decide --text "Longer holds lower the sell-through on busy nights."'],

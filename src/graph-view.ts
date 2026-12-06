@@ -1,6 +1,7 @@
 // Record graph view: the shared dagre SVG from flow-view, fed by buildGraph. Build-time layout, no extra dependency.
 import type { Flow, FlowEdgeStyle, FlowShape } from "./flow.js";
 import { flowSvg } from "./flow-view.js";
+import { layoutFlow } from "./flow-layout.js";
 import { EDGE_KINDS, type EdgeKind, type RecordGraph } from "./graph.js";
 import { RECORD_TYPES, type RecordType } from "./records.js";
 import { CMD } from "./brand.js";
@@ -9,6 +10,9 @@ import { CMD } from "./brand.js";
 export const MIN_GRAPH_EDGES = 4;
 export const MAX_GRAPH_NODES = 400;
 export const MAX_GRAPH_EDGES = 1200;
+/** The tallest frame the graph is drawn in, and the width a frame has in a wide page: the two a drawing is fitted to. */
+export const GRAPH_MAX_H = 900;
+const GRAPH_FRAME_W = 880;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -122,7 +126,12 @@ export function graphPanelHtml(g: RecordGraph, lens: string): string {
   const nPending = flow.nodes.filter((n) => isPending(n.id)).length;
   const pendNote = nPending ? `, ${nPending} pending review` : "";
   const edgeClass = edges.map((e) => `ge-${e.kind}`);
-  const svg = flowSvg(flow, `Record graph: ${nRecords} records, ${edges.length} links${pendNote}`, `graph-${lens}`, { nodeClass, nodeTitle, edgeClass, fill: true });
+  // Left to right or top to bottom, whichever the frame shows larger: a wide drawing and a tall one fit the same frame very differently.
+  const across = layoutFlow(flow);
+  const down = layoutFlow({ ...flow, dir: "TD" });
+  const fit = (l: { width: number; height: number }) => Math.min(GRAPH_FRAME_W / (l.width || 1), GRAPH_MAX_H / (l.height || 1));
+  const layout = fit(down) > fit(across) ? down : across;
+  const svg = flowSvg(flow, `Record graph: ${nRecords} records, ${edges.length} links${pendNote}`, `graph-${lens}`, { nodeClass, nodeTitle, edgeClass, fill: true, maxh: GRAPH_MAX_H, layout });
   const types = RECORD_TYPES.filter((t) => flow.nodes.some((n) => byId.get(n.id)!.type === t));
   const kinds = EDGE_KINDS.filter((k) => edges.some((e) => e.kind === k));
   const legend =

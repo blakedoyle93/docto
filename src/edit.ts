@@ -213,7 +213,7 @@ function unsafeText(text: string): string | null {
   return null;
 }
 
-export const TEXT_TYPES = ["claim", "evidence", "decision", "risk", "term", "goal"] as const;
+export const TEXT_TYPES = ["claim", "evidence", "decision", "risk", "term", "goal", "answer"] as const;
 export type TextType = (typeof TEXT_TYPES)[number];
 
 export interface AddText {
@@ -226,6 +226,8 @@ export interface AddText {
   evidence?: string;
   /** Text is taken as written (from a file): no `\n` unescaping. */
   raw?: boolean;
+  /** Answer only: the ids of the records it relies on (`cites=`), space or comma separated. */
+  cites?: string;
   /** Decision only. `by` is written as decided_by. */
   date?: string; by?: string; state?: string; source?: string; url?: string; supersedes?: string;
 }
@@ -346,6 +348,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   const srcBad = badSrc(o.src);
   if (srcBad) return fail(srcBad);
   if (o.for !== undefined && type !== "evidence") return fail("--for only applies to evidence");
+  if (o.cites !== undefined && type !== "answer") return fail("--cites only applies to answer");
   if (o.evidence !== undefined && type !== "claim") return fail("--evidence only applies to claim");
   if (type !== "decision") for (const k of DECISION_FIELDS) if (o[k] !== undefined) return fail(`--${k} only applies to decision`);
   const text = (o.raw ? o.text.replace(/\r\n/g, "\n") : o.text.replace(/\\n/g, "\n")).trim();
@@ -399,9 +402,18 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   if (taken.has(id)) return fail(`id "${id}" is already used`);
   const dec = type === "decision" ? decisionAttrs(o, doc) : [];
   if (typeof dec === "string") return fail(dec);
+  let cites: string | undefined;
+  if (o.cites !== undefined) {
+    const ids = [...new Set(o.cites.split(/[\s,]+/).filter(Boolean))];
+    const known = new Set(doc.records.map((r) => r.id));
+    const gone = ids.filter((c) => !known.has(c));
+    if (gone.length) return fail(`--cites: no record "${gone[0]}"`);
+    cites = ids.join(" ") || undefined;
+  }
   const a = attrs([
     ["id", id], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
     ...(type === "evidence" ? ([["for", o.for], ["src", o.src]] as [string, string | undefined][]) : []),
+    ...(type === "answer" ? ([["cites", cites]] as [string, string | undefined][]) : []),
     ...dec,
     ["status", "pending"],
   ]);
@@ -1796,6 +1808,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     "add-risk": ["section", "text"],
     "add-term": ["section", "text"],
     "add-goal": ["section", "text"],
+    "add-answer": ["section", "text"],
     "add-conflict": ["between", "text"],
     "add-problem": ["section", "text", "source"],
     "add-impact": ["section", "who", "count", "unit"],
@@ -1817,7 +1830,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
   // set takes an empty value: it takes an optional attribute off (setAttr refuses it where the record needs one).
   if (op === "set" && a.value === undefined) return fail("set needs value");
   if (isTextOp(op)) {
-    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, src: a.src, evidence: a.evidence, raw: flag(a.raw) ? true : undefined, date: a.date, by: a.by, state: a.state, source: a.source, url: a.url, supersedes: a.supersedes }));
+    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, cites: a.cites, src: a.src, evidence: a.evidence, raw: flag(a.raw) ? true : undefined, date: a.date, by: a.by, state: a.state, source: a.source, url: a.url, supersedes: a.supersedes }));
   }
   switch (op as Op) {
     case "add-chart":
@@ -1834,7 +1847,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
       return addMock(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, start: a.start as string, body: a.body as string, depth: a.depth }));
     case "add-summary":
       return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens as string, text: a.text as string, depth: a.depth, raw: flag(a.raw) ? true : undefined }));
-    case "add-claim": case "add-evidence": case "add-decision": case "add-risk": case "add-term": case "add-goal":
+    case "add-claim": case "add-evidence": case "add-decision": case "add-risk": case "add-term": case "add-goal": case "add-answer":
       return fail(`${op} is handled above`);
     case "add-problem":
       return addProblem(src, file, opt({ section: a.section as string, text: a.text as string, source: a.source as string, url: a.url, from: a.from, date: a.date, questions: a.questions, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));

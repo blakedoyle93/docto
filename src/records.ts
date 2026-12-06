@@ -303,7 +303,8 @@ export function plainInline(s: string): string {
 }
 
 function firstLine(md: string): string {
-  const line = md.split("\n").find((l) => l.trim() !== "") ?? "";
+  // A code fence's opening line ("```sql") is not a title: the first line of code is, when nothing else comes first.
+  const line = md.split("\n").find((l) => l.trim() !== "" && !/^\s*(```|~~~)/.test(l)) ?? "";
   const plain = plainInline(line.replace(/^(?:[#>\s]+|[-*+][ \t]+)+/, "")).trim();
   if (plain.length <= TITLE_MAX) return plain;
   // Cut at a word boundary so a collapsed one-liner never ends mid-word.

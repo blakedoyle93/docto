@@ -108,6 +108,8 @@ export function parseFlow(src: string): FlowResult {
     if (t.id === "end") fail(`"end" is reserved, pick another node id`);
     if (groups.some((g) => g.id === t.id)) fail(`${t.id} is already a subgraph id`);
     const prev = nodes.get(t.id);
+    // A node named again inside a subgraph block belongs to it, even when an earlier line (an edge above the block) made it first.
+    if (prev && !prev.group && stack.length) prev.group = stack[stack.length - 1] as string;
     if (!prev) {
       const group = stack[stack.length - 1];
       nodes.set(t.id, { id: t.id, label: t.label ?? t.id, shape: t.shape ?? "box", ...(group ? { group } : {}), line });

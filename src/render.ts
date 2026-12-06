@@ -32,7 +32,7 @@ import { FORCED_CSS } from "./forced-colors.js";
 import { A11Y_CSS, A11Y_SCRIPT, SKIP_HTML } from "./a11y.js";
 import { guideData } from "./guide.js";
 import { estimateTokens } from "./instruct.js";
-import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
+import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export { markdownToHtml };
 
@@ -125,7 +125,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { /** The lenses already written, first lens first: the records each holds in full. A record that comes out the same here is written as a reference to the first of them that has it. */ base?: LensBase[] | undefined; /** Filled as records are drawn: the ones this lens writes in full, id to compare key. */ drawn: Map<string, string>; /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
+interface LensCtx { /** The lenses already written, first lens first: the records each holds in full. A record that comes out the same here is written as a reference to the first of them that has it. */ base?: LensBase[] | undefined; /** Filled as records are drawn: the ones this lens writes in full, id to compare key. */ drawn: Map<string, string>; /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -150,6 +150,10 @@ export interface RenderAssets {
   docId?: string;
   /** The page is a file written by `build`, with no server behind it: its policy allows no connection at all. */
   standalone?: boolean;
+  /** The comments saved beside the doc (what the served page's GET /reviews gives), embedded read-only in a built page so a copy opened from disk shows them. */
+  saved?: unknown[];
+  /** The calm reader view: no pending chips or confidence rings, no hover popovers, no Ask-with-AI, no record graph, contradictions panel or "Why we chose this" view; lens and depth are one quiet control. Author mode and a bare renderDoc keep the full view. */
+  simple?: boolean;
   /** The page is one of a library (`library`): its header links back to the library's index.html. Never set by a single-doc build. */
   library?: boolean;
 }
@@ -244,7 +248,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     // Where the evidence comes from: outside the capped text, so it is never cut off or folded away.
     if (r.type === "evidence") body += evidenceSourceLine(r);
   }
-  const conf = r.type === "claim" ? confidenceHtml(claimConfidence(ctx.doc, r, lens, ctx.confidence)) : "";
+  const conf = r.type === "claim" && !ctx.simple ? confidenceHtml(claimConfidence(ctx.doc, r, lens, ctx.confidence)) : "";
   // Author toolbar: the confidence the author wrote, if any.
   const cf = r.type === "claim" ? r.confidence : r.impact?.confidence;
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
@@ -253,16 +257,16 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     ? `<button type="button" class="ev-chip" aria-expanded="false" hidden>${kids.length} evidence</button><div class="evidence">${kids.map(pick).join("")}</div>`
     : "";
   // Review state is information for every reader: a record nobody has approved says so.
-  const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`;
+  const status = r.status === "approved" || ctx.simple ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`;
   const hash = recordHash(r);
   // Who approved it and when, where the record says (written by set status=approved).
   const appr = approvalLine(r);
   const head =
     `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${MV}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${dstate === "proposed" ? "Proposed" : TYPE_LABELS[r.type]}</span>` +
-    `<span class="rid"${appr ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>${conf}` +
-    `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
-    `<div class="rbody">${body}${refsHtml(r)}${connectionsHtml(graph, r.id)}<div class="rec-foot">${appr ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}<button class="ask-rec" type="button" aria-label="Ask about ${escapeHtml(`${r.type} ${r.id}`)}">Ask</button></div>`;
+    `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>${conf}` +
+    `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${ctx.simple ? "" : pulls(r)}</summary>` +
+    `<div class="rbody">${body}${refsHtml(r)}${ctx.simple ? "" : connectionsHtml(graph, r.id)}<div class="rec-foot">${appr ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Ask about ${escapeHtml(`${r.type} ${r.id}`)}">Ask</button>`}</div>`;
   const mv = par ? 1 : (ctx.groups.get(r.id) ?? 1);
   const put = (h: string) => h.replace(MV, String(mv));
   const key = `${head}${nested((d) => d.key)}</div></details>`;
@@ -323,7 +327,7 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
   // Where the page pins a record or groups it, for the author's Move buttons (order.ts).
   const groups = new Map<string, number>();
   for (const id of lede) groups.set(id, 0);
-  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, figureRefs: assets?.figureRefs, base, drawn: new Map() };
+  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, figureRefs: assets?.figureRefs, base, drawn: new Map(), simple: assets?.simple };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx).thin;
 
   const summaries = top.filter((r) => lede.has(r.id));
@@ -332,7 +336,7 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
   const ledes = only === undefined ? summaries : summaries.filter((r) => r.section === only);
   if (ledes.length) parts.push(`<section class="lens-summary" aria-label="Summary">${ledes.map(render).join("")}</section>`);
 
-  const panel = only === undefined ? graphPanelHtml(graph, lens) : "";
+  const panel = only === undefined && !assets?.simple ? graphPanelHtml(graph, lens) : "";
   if (panel) parts.push(panel);
 
   const known = new Set(doc.sections.map((s) => s.id));
@@ -356,7 +360,7 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
     );
   }
   if (only !== undefined) return { html: parts.join("\n"), drawn: ctx.drawn };
-  if (anySwitch) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
+  if (anySwitch && !assets?.simple) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
   if (!parts.length) parts.push(`<p class="empty">Nothing in this lens.</p>`);
   return { html: parts.join("\n"), drawn: ctx.drawn };
 }
@@ -379,6 +383,9 @@ export const DARK_PALETTE = `color-scheme:dark;
 --k-summary:var(--ink);--k-claim:oklch(0.66 0.037 205);--k-evidence:oklch(0.66 0.05 150);--k-goal:oklch(0.66 0.045 112);
 --k-decision:oklch(0.66 0.04 66);--k-risk:var(--red);--k-term:oklch(0.66 0.045 305);--k-diagram:oklch(0.66 0.025 236);
 --k-answer:oklch(0.66 0.045 345);--k-conflict:oklch(0.7 0.1 45);--amber:oklch(0.8 0.13 75);--amber-soft:oklch(0.8 0.13 75 / .13)`;
+
+/** Inline code: a monospace face a little under the text size, upright. (It was the text face in italic.) */
+export const CODE_CSS_RULE = `code{font:500 .88em/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-style:normal;padding:.08em .3em;border-radius:3px;background:color-mix(in oklch,var(--ink) 7%,var(--paper));overflow-wrap:anywhere}`;
 
 const CSS = `
 :root{--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;--t6:40px;
@@ -560,7 +567,7 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
 figcaption{color:var(--graphite);font:500 var(--t2)/1.45 var(--sans);margin-top:12px;max-width:62ch}
 pre{overflow-x:auto;max-width:100%}
 .md-raw{white-space:pre-wrap}
-code{font:inherit;font-style:italic}
+${CODE_CSS_RULE}
 pre code{font:500 var(--t2)/1.4 var(--sans);font-style:normal}
 table{display:block;overflow-x:auto;border-collapse:collapse;font:500 var(--t2)/1.4 var(--sans)}
 th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
@@ -593,6 +600,26 @@ main>.doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([
 *,*::before,*::after{animation:none!important;transition:none!important}
 html{scroll-behavior:auto}
 }
+`;
+
+/** The calm view: the lens and depth control is one quiet "View" menu, and what only an author needs is not drawn. */
+export const SIMPLE_CSS = `
+body[data-simple] .bar{border-bottom:1px solid var(--hair)}
+body[data-simple] .brand{border-right:0}
+.view{position:relative}.view>summary{list-style:none;border-color:var(--hair);color:var(--graphite);font-weight:500}
+.view>summary::-webkit-details-marker{display:none}
+.view-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:7;display:grid;gap:10px;width:max-content;max-width:calc(100vw - 2*var(--pad));padding:12px;background:var(--paper);border:1px solid var(--hair);border-radius:8px;box-shadow:var(--shadow)}
+.view-pop .lens{display:flex}.view-pop .lens-sel{display:none!important}
+.view-pop legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);float:none}
+.view-pop .lens label{white-space:nowrap;min-width:0}
+.view-pop .doc-depth{flex-wrap:nowrap}
+.view-pop .doc-depth{padding:0}
+body[data-simple] main .depth,body[data-simple] main .doc-depth,body[data-simple] .depth-note{display:none}
+body[data-simple] .rid,body[data-simple] .pulls{display:none!important}
+body[data-simple] .rec>summary .chip{min-width:0;padding:2px 7px;background:color-mix(in oklch,var(--k) 12%,var(--paper));color:var(--k);font-weight:600;letter-spacing:.06em}
+body[data-simple] .rec:not([data-status="approved"])>summary .chip{outline:0}
+body[data-simple] #ask-pop .more-btn,body[data-simple] [data-slot="more"]{display:none}
+@media (max-width:699px){.view{position:static}.view-pop{position:fixed;left:var(--pad);right:var(--pad);top:60px;width:auto}.view-pop .lens .opts{width:100%}.view-pop .lens label{flex:1;min-width:0;padding:0 8px}}
 `;
 
 /** The level a doc opens at when the reader has chosen none: everything but the appendix, long text folded behind its drawing. Summary and All are one click away. */
@@ -704,13 +731,13 @@ function showLens(lens){
   }
   main.replaceChildren(f);
 }
-main.addEventListener("click",(e)=>{
+document.addEventListener("click",(e)=>{
   const d=e.target.closest(".doc-depth button");
   if(d){
     dropRaised();for(const k of Object.keys(levels))delete levels[k];docLevel=d.dataset.level;saveLevels();
     main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();readSync();navSync();return;
   }
-  const b=e.target.closest(".depth button");if(!b)return;
+  const b=e.target.closest(".depth button");if(!b||!main.contains(b))return;
   const sec=b.closest(".doc-section");
   const had=dropRaised();
   levels[sec.dataset.section]=b.dataset.level;saveLevels();
@@ -725,7 +752,7 @@ function syncDoc(){
   const set=new Set();
   main.querySelectorAll(".doc-section").forEach(s=>{if(s.querySelector(".depth"))set.add(levelOf(s));});
   const one=set.size===1?[...set][0]:null;
-  main.querySelectorAll(".doc-depth button").forEach(b=>{setAttr(b,"aria-pressed",String(b.dataset.level===one));});
+  document.querySelectorAll(".doc-depth button").forEach(b=>{setAttr(b,"aria-pressed",String(b.dataset.level===one));});
 }
 function applyDepth(sec){
   const lv=levelOf(sec);
@@ -966,6 +993,9 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
       `<input type="radio" name="lens" id="lens-in-${l}" value="${l}"${l === first ? " checked" : ""}><label for="lens-in-${l}">${LENS_LABELS[l]}</label>`,
   ).join("");
   const options = AUDIENCES.map((l) => `<option value="${l}"${l === first ? " selected" : ""}>${LENS_LABELS[l]}</option>`).join("");
+  const simple = !!assets?.simple && !author;
+  const hasDepths = new Set(doc.records.filter((r) => r.visibility !== "hidden").map((r) => r.depth)).size > 1;
+  if (assets && assets.simple && author) assets = { ...assets, simple: false };
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
   // The first lens is in the page once, in <main>: its template is empty and the page script fills it from <main>
@@ -991,24 +1021,26 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
-<body>
+<body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span><h1 title="${escapeHtml(doc.title)}">${escapeHtml(doc.title)}</h1>` +
-    `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>` +
+    (simple
+      ? `<details class="view" id="view"><summary class="btn view-btn">View</summary><div class="view-pop"><fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>${hasDepths ? `<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>` : ""}</div></details>`
+      : `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>`) +
     `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop" role="navigation" aria-label="Sections"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>
 <p class="title-m">${escapeHtml(doc.title)}</p>
-${docMetaHtml(doc, model, reviewStateHtml(doc) + contraButtonHtml(doc))}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+${docMetaHtml(doc, model, simple ? "" : reviewStateHtml(doc) + contraButtonHtml(doc), !simple)}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <main id="doc" data-lens="${first}"${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>
-${trail}${whyHtml(doc, model, markdownToHtml)}${contraPanelHtml(doc)}
+${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml) + contraPanelHtml(doc)}
 ${templates}
-${askHtml()}
+${askHtml(simple)}
 ${navNoteHtml()}
-${author ? bodiesJson(doc, !!author.instruct) : ""}<script type="module">${script}</script>
+${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc, !!author.instruct) : ""}<script type="module">${script}</script>
 </body>
 </html>
 `;

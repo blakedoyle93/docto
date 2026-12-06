@@ -431,7 +431,7 @@ export const READER_CSS = `
 .evidence[data-chip="1"]{display:none}
 .evidence[data-chip="0"]{margin-top:8px}
 .doc-section[data-level="summary"] .evidence>.rec[open]:not([data-uncap])>.rbody>.body,.doc-section[data-level="detail"] .evidence>.rec[open]:not([data-uncap])>.rbody>.body{max-height:7.5em;overflow:hidden}
-.doc-section[data-level="summary"]>.rec[data-lead="1"]:not([data-uncap])>.rbody>.body{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${LEAD_LINES};overflow:hidden}
+.doc-section[data-level="summary"]>.rec[data-lead="1"]:not([data-uncap]):not([data-tzc="1"])>.rbody>.body{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${LEAD_LINES};overflow:hidden}
 @media print{.doc-section>.rec[data-lead]>.rbody>.body{display:block!important;-webkit-line-clamp:none!important;overflow:visible!important}}
 .ev-more{min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 .slugline{display:flex;gap:0 .55em;white-space:nowrap;overflow:hidden}

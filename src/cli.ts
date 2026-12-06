@@ -16,6 +16,7 @@ import { REVIEWS_HELP, reviewRenames, reviewsCmd, writeAll } from "./reviews-cli
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
 import { docPass } from "./pass.js";
+import { savedForBuild } from "./reviews.js";
 import { formatError } from "./records.js";
 import { BIND_HOST, startServer } from "./server.js";
 import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js";
@@ -39,7 +40,7 @@ const HELP = `Reference, every command and flag:
       [--overlay COL --overlay-label L --overlay-unit U]   A second y series on its own scale, drawn as a thin line with its own axis note.
       [--annotations "x-label | text\\nx-label | text"]   Up to 6 numbered notes, each on one row of the chart (the x label must match a row; text up to 120 characters).
   ${CMD} add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
-  ${CMD} add claim|decision|risk|term|goal <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
+  ${CMD} add claim|decision|risk|term|goal|answer <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
                            Ids are generated. A claim's or evidence's id is taken from its text (claim-S-ab3f: a letter and three more characters), so two people adding different claims on two git branches get different ids and the branches merge (about 1.2 million possible ids per section: a chance clash is rare, and check reports it as a duplicate id with the rename-id that fixes it); the same text added twice is refused as a duplicate (give --id to add it anyway). Every other type is numbered (risk-S-1). --id ID names any new record yourself (refused if in use). Ids already in a doc are never rewritten. status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
   ${CMD} add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit. A source over 200 characters that is not a link is written with a note, and check warns (src-too-long): keep it to a link, a path or a few words
   ${CMD} add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
@@ -244,7 +245,7 @@ function build(args: string[]): number {
   }
   // One pass, one deadline, the same as check (pass.ts).
   let figures: ReturnType<typeof loadFigures> = new Map();
-  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file) }) });
+  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d) }) });
   const { errors } = pass;
   if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
@@ -480,7 +481,7 @@ function add(args: string[]): number {
   } else if (kind === "conflict") {
     res = addConflict(source, file, opt({ between: f.between as string, text: text as string, section: f.section, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
   } else if (isText) {
-    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, src: f.src, evidence: f.evidence, date: f.date, by: f.by, state: f.state, source: f.source, url: f.url, supersedes: f.supersedes, ...(rawText ? { raw: true } : {}) }));
+    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, cites: f.cites, src: f.src, evidence: f.evidence, date: f.date, by: f.by, state: f.state, source: f.source, url: f.url, supersedes: f.supersedes, ...(rawText ? { raw: true } : {}) }));
   } else {
     res = addSection(source, file, opt({ id: f.id as string, title: f.title as string, after: f.after }));
   }

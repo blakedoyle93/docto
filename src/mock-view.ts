@@ -73,9 +73,26 @@ function flatHtml(m: MockData): string {
   );
 }
 
-function traceHtml(r: DocRecord, t: MockTrace): string {
+/** The words on the button that opens a trace (its `data-sends`), so the panel can say what was pressed. Null when no button says. */
+export function pressLabel(m: MockData, id: string): string | null {
+  const q = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`<button\\b[^>]*\\bdata-sends=(?:"${q}"|'${q}')[^>]*>([\\s\\S]*?)</button>`, "i");
+  for (const sc of m.screens) {
+    const hit = re.exec(sc.html);
+    if (!hit) continue;
+    const text = (hit[1] as string).replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+    if (text) return text.length > 60 ? `${text.slice(0, 59)}\u2026` : text;
+  }
+  return null;
+}
+
+export const TRACE_PREFIX = "What happens when you press: ";
+export const TRACE_FALLBACK = "What happens when this is pressed";
+
+function traceHtml(r: DocRecord, t: MockTrace, m: MockData): string {
   const f = t.flow;
-  return `<template data-trace="${esc(t.id)}">${flowSvg(f, "What happens: " + t.id, "trace-" + t.id)}${flowListHtml(f)}</template>`;
+  const label = pressLabel(m, t.id);
+  return `<template data-trace="${esc(t.id)}"${label ? ` data-title="${esc(label)}"` : ""}>${flowSvg(f, label ? TRACE_PREFIX + label : TRACE_FALLBACK, "trace-" + t.id)}${flowListHtml(f)}</template>`;
 }
 
 /** The lens a reader is sent to for the live mock: Engineer first, then PO. Null when the mock is for the Visual lens alone. */
@@ -113,7 +130,7 @@ export function mockHtml(r: DocRecord, lens?: string): string {
     `<div class="mock-trace" role="region" aria-label="What happens when pressed" hidden tabindex="-1">` +
     `<div class="mock-trace-head"><b class="mock-trace-title"></b><button type="button" class="mock-trace-close">Close</button></div>` +
     `<div class="mock-trace-body"></div></div>` +
-    m.traces.map((t) => traceHtml(r, t)).join("") +
+    m.traces.map((t) => traceHtml(r, t, m)).join("") +
     flatHtml(m) +
     `<figcaption id="after-${esc(r.id)}">${cap}</figcaption></figure>`
   );
@@ -187,7 +204,7 @@ function wireMocks(){
       else if(d.k==="sends"&&typeof d.id==="string"&&known.has(d.id)){
         const t=fig.querySelector('template[data-trace="'+CSS.escape(d.id)+'"]');
         body.replaceChildren(t.content.cloneNode(true));
-        panel.querySelector(".mock-trace-title").textContent="What happens: "+d.id;
+        panel.querySelector(".mock-trace-title").textContent=t.dataset.title?"${TRACE_PREFIX}"+t.dataset.title:"${TRACE_FALLBACK}";
         panel.hidden=false;wireFlows(body);panel.focus({preventScroll:true});
       }
     }};

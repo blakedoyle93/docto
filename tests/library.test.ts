@@ -822,10 +822,10 @@ describe("library: a card counts what a reader of the doc can see, in the doc's 
     const page = parseHtml(/<body[^>]*>([\s\S]*)<\/body>/.exec(renderLibrary(lib))![1]!.replace(/<script[\s\S]*?<\/script>/g, ""));
     const marks = Object.fromEntries(page.querySelectorAll("#lib-decs .dec").map((li) => [li.querySelector(".dec-t")!.textContent, li.querySelector(".pend")!.textContent]));
     expect(marks).toEqual({ "A draft call.": "Draft", "A pending call.": "Pending review" });
-    // The same two words the doc's own page uses for them.
+    // The calm reader page (slice 7) leaves review chips to authors: the doc's own page carries neither word.
     const doc = pages.get("a")!;
-    expect(doc).toContain(">Draft<");
-    expect(doc).toContain(">Pending review<");
+    expect(doc).not.toContain(">Draft<");
+    expect(doc).not.toContain(">Pending review<");
   });
   it("a hidden record is not counted: not as a record, not as pending, not as a conflict, and it raises no flag", () => {
     const root = tempDir("hidden");

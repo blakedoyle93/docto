@@ -52,8 +52,10 @@ export interface FlowDecor {
   nodeTitle?: Record<string, string>;
   /** same order as flow.edges */
   edgeClass?: string[];
-  /** Allow a taller viewing box (up to 720px) than the flow default of 380px. */
+  /** Allow a taller viewing box (up to `maxh`, default 720px) than the flow default of 380px. */
   fill?: boolean;
+  /** The tallest viewing box a `fill` drawing may have. */
+  maxh?: number;
   /** A layout made elsewhere: used instead of laying the flow out again. */
   layout?: FlowLayout;
   /** The phone drawing: larger label type (FLOW_PHONE_LABEL), so it can be drawn down to FLOW_PHONE_MIN and still be read. */
@@ -110,7 +112,7 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
     })
     .join("");
   return (
-    `<div class="fl${decor.phone ? " fl-phone" : ""}" data-w="${L.width}" data-h="${L.height}"${decor.phone ? ` data-min="${FLOW_PHONE_MIN}"` : ""}${first ? ` data-fx="${first.x}" data-fw="${first.w}"` : ""}${decor.fill ? ' data-fill="1" data-maxh="720"' : ""}>` +
+    `<div class="fl${decor.phone ? " fl-phone" : ""}" data-w="${L.width}" data-h="${L.height}"${decor.phone ? ` data-min="${FLOW_PHONE_MIN}"` : ""}${first ? ` data-fx="${first.x}" data-fw="${first.w}"` : ""}${decor.fill ? ` data-fill="1" data-maxh="${decor.maxh ?? 720}"` : ""}>` +
     `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>${FLOW_HINT}` +
     `<svg class="fl-svg" viewBox="0 0 ${L.width} ${L.height}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>` +
@@ -131,6 +133,16 @@ export function fitBox(W: number, H: number, cw: number, maxH: number, min: numb
   const vw = cw / s;
   const vh = boxH / s;
   return { s, boxH, vw, vh, x: vw > W ? (W - vw) / 2 : 0 };
+}
+
+/**
+ * The smallest scale a drawing is shown at before the reader has to pan. A wide frame draws the whole width at whatever
+ * scale fits it, as far down as 0.4 (below that the labels are not readable and the reader pans); the usual floor is 0.6.
+ * A narrow frame (a phone) keeps 0.88: there the frame scrolls sideways instead. Inlined into the page script.
+ */
+export function flowFloor(W: number, cw: number, narrow: boolean): number {
+  if (narrow) return 0.88;
+  return Math.max(0.4, Math.min(0.6, cw / W));
 }
 
 /** Where the view starts, left to right. `x` is fitBox's (centred when the whole width fits). When it does not fit, the
@@ -219,8 +231,9 @@ export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: 
   const decor: FlowDecor = elements ? { elements } : {};
   const wide = layoutFlow(flow);
   let alt = "";
-  if ((flow.dir === "LR" || flow.dir === "RL") && wide.width * FLOW_MIN_SCALE > FLOW_PHONE_W) {
-    const down = { ...flow, dir: "TD" as const };
+  if (wide.width * FLOW_MIN_SCALE > FLOW_PHONE_W) {
+    // A left-to-right flow goes top to bottom; one that already does is drawn again in the tight phone layout.
+    const down = { ...flow, dir: flow.dir === "LR" || flow.dir === "RL" ? ("TD" as const) : flow.dir };
     const L = layoutFlow(down, true);
     if (L.width < wide.width) alt = `<template class="fl-alt">${flowSvg(down, caption, id, { ...decor, layout: L, phone: true })}</template>`;
   }
@@ -260,6 +273,7 @@ if(typeof addEventListener==="function"){
   try{const pm=matchMedia("print");if(pm&&pm.addEventListener)pm.addEventListener("change",e=>{if(e.matches)flowPrintOn();else flowPrintOff();});}catch(e){}
 }
 ${fitBox.toString()}
+${flowFloor.toString()}
 ${startX.toString()}
 ${flowScrollW.toString()}
 ${flowScrollStart.toString()}
@@ -335,10 +349,11 @@ function wireFlows(root){
     const init=()=>{
       // A narrow frame may be taller, so a top-to-bottom drawing shows whole and the page scrolls past it under a finger.
       const frame=svg.getBoundingClientRect().width,narrow=frame<600,MAXH=Math.max(+fl.dataset.maxh||380,narrow?640:0);
-      const MIN=+fl.dataset.min||(narrow?${FLOW_MIN_SCALE}:0.6);
+      const MIN=+fl.dataset.min||flowFloor(W,frame,narrow);
       // A flow record that cannot show its whole width at a readable size is not cropped: the drawing keeps that
       // size, the frame scrolls sideways, and it opens on the first box.
-      const sw=trace?flowScrollW(W,frame,MIN):0,cw=sw||frame;
+      // A mock's trace panel is held to its frame the same way.
+      const sw=(trace||!!fl.closest(".mock-trace-body"))?flowScrollW(W,frame,MIN):0,cw=sw||frame;
       if(sw){svg.style.width=sw+"px";fl.classList.add("fl-scroll");}
       const g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
       svg.style.height=boxH+"px";

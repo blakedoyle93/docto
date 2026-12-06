@@ -229,8 +229,10 @@ export const FIGURE_CSS = `
 .rbody .fig{margin:0;display:flex;flex-direction:column;gap:10px;min-width:0}
 .fig-img{position:relative;align-self:flex-start;max-width:100%;border:1px solid var(--hair);border-radius:var(--r);line-height:0;background:color-mix(in oklch,var(--ink) 4%,var(--paper))}
 .fig-img img{display:block;max-width:100%;height:auto;min-width:160px;border-radius:inherit}
-.hs{position:absolute;transform:translate(-50%,-50%);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--ink);color:var(--paper);font:700 13px/1 var(--sans);font-variant-numeric:lining-nums;cursor:pointer;box-shadow:0 1px 4px rgb(0 0 0/.35)}
-.hs::before{content:"";position:absolute;inset:-10px}
+.hs{position:absolute;transform:translate(-50%,calc(-100% - 8px));display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--ink);color:var(--paper);font:700 13px/1 var(--sans);font-variant-numeric:lining-nums;cursor:pointer;box-shadow:0 1px 4px rgb(0 0 0/.35)}
+.hs::before{content:"";position:absolute;inset:-10px -10px -16px}
+/* The dot is lifted above the spot it names; a short tick runs down to the spot, so the spot itself stays uncovered. */
+.hs::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:8px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px var(--paper)}
 .hs:hover,.hs[aria-expanded="true"]{background:var(--amber);color:var(--ink-fixed,#16130f)}
 .hs:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .rbody .fig figcaption{color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}

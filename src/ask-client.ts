@@ -1,11 +1,12 @@
 import { ASK_KINDS, coreSource } from "./ask-core.js";
 import { escapeHtml } from "./render.js";
 import { ELEMENTS_SCRIPT } from "./elements.js";
-import { CMD, DOC_HEADER, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX } from "./brand.js";
+import { CMD, DOC_HEADER, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID } from "./brand.js";
 
 /** Markup for the popup and live region, built from the ask kind registry. The "n asks" list is added in the bar. */
-export function askHtml(): string {
-  const pill = ASK_KINDS.filter((k) => k.pill && (!k.stub || k.text))
+export function askHtml(simple = false): string {
+  // The calm view keeps one action on a highlight: Comment. Explain, Diagram and Evidence ask the author's AI.
+  const pill = ASK_KINDS.filter((k) => k.pill && (!k.stub || k.text) && (!simple || k.id === "comment"))
     .map(
       (k) =>
         `<button type="button" data-slot="${escapeHtml(k.id)}"${k.key ? ` aria-keyshortcuts="${escapeHtml(k.key)}"` : ""}>${escapeHtml(k.label)}</button>`,
@@ -221,6 +222,14 @@ const LOCAL_KEY="${STORAGE_PREFIX}-local:"+DOC_KEY;
 let localSeq=0;
 function localLoad(){
   try{const v=JSON.parse(localStorage.getItem(LOCAL_KEY)||"[]");return Array.isArray(v)?v.map(cleanAsk).filter(a=>a&&a.local):[];}catch(e){return [];}
+}
+// A built page carries the comments saved beside the doc when it was built (read-only: replying needs the served doc).
+function savedLoad(){
+  try{
+    const b=document.getElementById("${SAVED_ID}");if(!b)return [];
+    const v=JSON.parse(b.textContent||"{}"),list=v&&Array.isArray(v.reviews)?v.reviews:[];
+    return list.map(cleanAsk).filter(Boolean).map(a=>Object.assign(a,{saved:true}));
+  }catch(e){return [];}
 }
 function localSave(){
   try{
@@ -584,7 +593,7 @@ async function patch(id,body){
   return data;
 }
 async function probe(){
-  if(location.protocol!=="http:"){serverUp=false;asks=localLoad();applyAsks();restoreDraft();if(typeof navAsks==="function")navAsks();return;}
+  if(location.protocol!=="http:"){serverUp=false;asks=savedLoad().concat(localLoad());applyAsks();restoreDraft();if(typeof navAsks==="function")navAsks();return;}
   try{
     const r=await fetch("/reviews",{headers:DOC_HDR});
     if(!r.ok)throw new Error("status "+r.status);
@@ -799,9 +808,11 @@ function buildCard(a,n,outdated){
     a.replies.forEach(r=>{const p=el("p","qreply");p.append(metaLine(r.by,r.ts),el("span","qreply-t",r.text));th.append(p);});
     q.append(th);
   }
-  if(a.local)q.append(el("p","qnote","Only on this page so far. Send it to the author from the list."));
+  if(a.saved)q.append(el("p","qnote","Saved with this page. To reply or resolve, open the doc with ${CMD} serve."));
+  else if(a.local)q.append(el("p","qnote","Only on this page so far. Send it to the author from the list."));
   else if(!isComment||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):waitNote(a)));
   const act=el("div","q-act");
+  if(a.saved)return q;
   if(isComment&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
     const rs=el("button","q-resolve",a.status==="resolved"?"Reopen":"Resolve");rs.type="button";rs.dataset.askId=a.id;act.append(rs);

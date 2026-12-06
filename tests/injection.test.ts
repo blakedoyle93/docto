@@ -65,6 +65,7 @@ const TARGETS: { op: string; arg: string; args: Record<string, string>; adds: nu
   { op: "add-risk", arg: "text", args: { section: "a" }, adds: 1 },
   { op: "add-term", arg: "text", args: { section: "a" }, adds: 1 },
   { op: "add-goal", arg: "text", args: { section: "a" }, adds: 1 },
+  { op: "add-answer", arg: "text", args: { section: "a" }, adds: 1 },
   { op: "add-summary", arg: "text", args: { section: "a", lens: "po" }, adds: 1 },
   { op: "add-conflict", arg: "text", args: { between: "c0,c1" }, adds: 1 },
   { op: "add-problem", arg: "text", args: { section: "a", source: "slack" }, adds: 1 },
