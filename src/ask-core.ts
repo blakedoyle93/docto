@@ -223,6 +223,32 @@ export function fmtWhen(iso: string, now: number): { abs: string; rel: string } 
   return { abs, rel };
 }
 
+/**
+ * Where the Ask popup goes for an anchor rectangle (the selected text, the Ask button, a part of a drawing), so that it
+ * never covers the anchor: on the preferred side when it fits between the header (minTop) and the foot of the window,
+ * else on the other side, else on the roomier side, kept on screen. Left is centred on the anchor and clamped to the edges.
+ */
+export function placePop(
+  a: { left: number; top: number; right: number; bottom: number },
+  pw: number,
+  ph: number,
+  vw: number,
+  vh: number,
+  minTop: number,
+  prefer: "above" | "below",
+): { left: number; top: number; side: "above" | "below" } {
+  const m = 8;
+  const fitsAbove = a.top - m - ph >= minTop;
+  const fitsBelow = a.bottom + m + ph <= vh;
+  const other = prefer === "above" ? "below" : "above";
+  const fits = (side: string) => (side === "above" ? fitsAbove : fitsBelow);
+  const side = fits(prefer) ? prefer : fits(other) ? other : a.top - minTop >= vh - a.bottom ? "above" : "below";
+  const want = side === "above" ? a.top - m - ph : a.bottom + m;
+  const top = Math.max(minTop, Math.min(want, vh - ph));
+  const left = Math.max(m, Math.min((a.left + a.right) / 2 - pw / 2, vw - pw - m));
+  return { left, top, side };
+}
+
 export const CORE_FUNCTIONS = [
   collapseWs,
   wordCount,
@@ -236,6 +262,7 @@ export const CORE_FUNCTIONS = [
   isOutdated,
   buildRequest,
   fmtWhen,
+  placePop,
 ];
 
 /** Plain JS source of the core functions, for embedding in the viewer. */

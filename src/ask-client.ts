@@ -17,7 +17,7 @@ export function askHtml(): string {
     list.map((k) => `<button type="button" data-slot="${escapeHtml(k.id)}">${escapeHtml(k.label)}</button>`).join("\n");
   const live = rest.filter((k) => !k.stub);
   const stubs = rest.filter((k) => k.stub);
-  return `<div class="pop" id="ask-pop" hidden>
+  return `<div class="pop" id="ask-pop" role="dialog" aria-label="Ask about this text" hidden>
 <div class="slots" role="toolbar" aria-label="Ask about this text">
 ${pill}
 <button type="button" data-slot="more" aria-keyshortcuts="m">More</button>
@@ -44,12 +44,15 @@ ${stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div class="stubs
 
 export const ASK_CSS = `
 /* Ask flow: inverse pill, pencil cards */
-.pop{position:fixed;z-index:20;left:var(--px,0);top:var(--py,0);background:var(--ink);color:var(--paper);border-radius:var(--r);box-shadow:var(--shadow);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;max-width:min(360px,calc(100vw - 16px))}
+.pop{position:fixed;z-index:20;left:var(--px,0);top:var(--py,0);width:max-content;max-width:calc(100vw - 16px);background:var(--ink);color:var(--paper);border-radius:var(--r);box-shadow:var(--shadow);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;overflow-wrap:normal}
 .pop button{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px;min-width:44px;padding:0 14px}
-.pop button:focus-visible{outline:2px solid var(--paper);outline-offset:-5px}
+.pop button:focus-visible,.pop input:focus-visible,.pop textarea:focus-visible{outline:3px solid var(--blue);outline-offset:-3px;box-shadow:inset 0 0 0 1px var(--paper)}
 .pop button:disabled{opacity:.55;cursor:default}
-.slots{display:flex}
-.slots button+button{border-left:1px solid color-mix(in oklch,var(--paper) 30%,transparent)}
+/* A label is never broken: on a narrow window whole buttons go to a second row. */
+.slots{display:flex;flex-wrap:wrap}
+.slots button{flex:1 0 auto;min-width:64px;white-space:nowrap}
+.slots button+button{box-shadow:-1px 0 0 color-mix(in oklch,var(--paper) 30%,transparent)}
+.slots button+button:focus-visible{box-shadow:inset 0 0 0 1px var(--paper)}
 .slots button:not(:disabled):hover,.stubs button:not(:disabled):hover{background:var(--blue);color:var(--paper)}
 .more{display:block;padding:12px;width:min(340px,calc(100vw - 16px))}
 .more[hidden]{display:none}
@@ -183,8 +186,24 @@ function slotLabel(id){
   if(!k)return id;
   return k.termLabel&&cur&&cur.scope==="term"?k.termLabel:k.label;
 }
+// The full name of an action, for a screen reader: the visible word first, then what it acts on.
+const SLOT_SAY={clarify:"Explain",visualise:"Draw",evidence:"Find evidence for",comment:"Comment on"};
+function slotName(id){
+  if(id==="more")return "More ways to ask";
+  const what=cur&&cur.element?"this part":cur&&cur.scope!=="record"?"the selected text":"this record";
+  if(id==="visualise")return "Draw "+what+" as a diagram";
+  return (SLOT_SAY[id]||slotLabel(id))+" "+what;
+}
+function slotButtons(){return [...slotsEl.querySelectorAll("button")].filter(b=>!b.disabled);}
+// One tab stop in the toolbar: the action that has (or last had) focus. The arrow keys move it.
+function slotStop(b){slotsEl.querySelectorAll("button").forEach(x=>x.setAttribute("tabindex",x===b?"0":"-1"));}
+function focusSlots(){
+  const all=slotButtons();if(!all.length)return false;
+  const at=all.find(b=>b.getAttribute("tabindex")==="0")||all[0];
+  slotStop(at);at.focus({preventScroll:true});return true;
+}
 function renderSlots(){
-  slotsEl.querySelectorAll("button").forEach(b=>{b.disabled=false;b.textContent=slotLabel(b.dataset.slot);});
+  slotsEl.querySelectorAll("button").forEach((b,i)=>{b.disabled=false;b.textContent=slotLabel(b.dataset.slot);b.setAttribute("aria-label",slotName(b.dataset.slot));b.setAttribute("tabindex",i?"-1":"0");});
   pop.querySelectorAll(".stubs button,.go,textarea").forEach(b=>{b.disabled=false;});
   moreForm.querySelector(".go").disabled=!moreText.value.trim();
 }
@@ -202,7 +221,9 @@ function hide(){
 }
 // Closed from the keyboard or by sending: focus goes back to the part of the drawing the composer was opened on.
 function hideBack(){
-  const back=cur&&cur.back;
+  let back=cur&&cur.back;
+  // Opened on a selection with no opener to go back to: the record's own heading row, so focus is not dropped on the page.
+  if(!(back&&main.contains(back))&&cur&&pop.contains(document.activeElement)){const r=findRec(cur.recordId);back=r?r.querySelector("summary"):null;}
   hide();
   if(back&&main.contains(back)&&typeof back.focus==="function")back.focus({preventScroll:true});
 }
@@ -211,12 +232,12 @@ function position(){
   const r=cur.rect(),m=8,bar=document.querySelector(".bar").getBoundingClientRect().bottom;
   if((r.bottom<bar||r.top>innerHeight)&&popState==="idle"){hide();return;}
   if(coarse.matches)return;
-  const w=pop.offsetWidth,h=pop.offsetHeight;
-  let top=r.top-h-m;
-  if(top<bar+m)top=r.bottom+m;
-  top=Math.max(bar+m,Math.min(top,innerHeight-h-m));
-  const left=Math.max(m,Math.min(r.left+r.width/2-w/2,innerWidth-w-m));
-  pop.style.setProperty("--px",left+"px");pop.style.setProperty("--py",top+"px");
+  // Never on top of what it is about. From a record's Ask button it opens below the button, clear of the record;
+  // on a selection or a part of a drawing it opens above, and either flips when there is no room.
+  const box=pop.getBoundingClientRect();
+  const at=placePop(r,box.width,box.height,innerWidth,innerHeight,bar+m,cur.scope==="record"&&!cur.element?"below":"above");
+  pop.dataset.side=at.side;
+  pop.style.setProperty("--px",at.left+"px");pop.style.setProperty("--py",at.top+"px");
 }
 function showPop(){
   popState="idle";
@@ -289,8 +310,10 @@ function evaluate(){
   showPop();
 }
 function openRecordAsk(rec,anchorEl){
-  cur={recordId:rec.dataset.recordId,recordHash:rec.dataset.hash||"",quote:"",prefix:"",suffix:"",scope:"record",rect:()=>anchorEl.getBoundingClientRect()};
+  cur={recordId:rec.dataset.recordId,recordHash:rec.dataset.hash||"",quote:"",prefix:"",suffix:"",scope:"record",back:anchorEl,rect:()=>anchorEl.getBoundingClientRect()};
   showPop();
+  // Opened by a button or a key, so focus goes with it: the toolbar is at the end of the page and Tab would never reach it.
+  if(serverUp!==false)focusSlots();
 }
 async function save(slot,text){
   if(busy||!cur)return;
@@ -624,10 +647,7 @@ pop.addEventListener("pointerdown",keepSelection);
 pop.addEventListener("click",(e)=>{
   const b=e.target.closest("button[data-slot]");
   if(!b||b.disabled)return;
-  const slot=b.dataset.slot;
-  if(slot==="more")showMore();
-  else if(slot==="comment")showMore("comment");
-  else save(slot,b.closest(".stubs")?moreText.value.trim():"");
+  pickSlot(b.dataset.slot,b.closest(".stubs")?moreText.value.trim():"");
 });
 moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.value.trim();if(t)save(moreMode==="comment"?"comment":"ask",t);});
 moreText.addEventListener("input",()=>{moreForm.querySelector(".go").disabled=!moreText.value.trim();});
@@ -649,17 +669,40 @@ document.addEventListener("pointerdown",(e)=>{
   if(pop.hidden||pop.contains(e.target))return;
   if(popState==="more"||popState==="who"||(cur&&cur.scope==="record"&&!e.target.closest(".ask-rec")))hide();
 });
+function pickSlot(slot,text){
+  if(slot==="more")showMore();
+  else if(slot==="comment")showMore("comment");
+  else save(slot,text||"");
+}
+// Keys inside the toolbar: arrows move between actions, Tab leaves it (focus goes back where it came from), and the
+// single letters work here and nowhere else, so a letter typed on the page never fires an action.
+slotsEl.addEventListener("keydown",(e)=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const all=slotButtons(),at=all.indexOf(e.target.closest("button")),k=e.key;
+  if(k==="Tab"){e.preventDefault();hideBack();return;}
+  if(k==="ArrowRight"||k==="ArrowDown"||k==="ArrowLeft"||k==="ArrowUp"||k==="Home"||k==="End"){
+    if(!all.length)return;
+    e.preventDefault();
+    const to=k==="Home"?0:k==="End"?all.length-1:(Math.max(at,0)+(k==="ArrowRight"||k==="ArrowDown"?1:all.length-1))%all.length;
+    slotStop(all[to]);all[to].focus();return;
+  }
+  if(popState!=="idle"||serverUp===false||e.shiftKey)return;
+  const hit=ASK_KINDS.find(x=>x.pill&&x.key===k);
+  const slot=hit?hit.id:k==="m"?"more":"";
+  if(slot){e.preventDefault();pickSlot(slot,"");}
+});
 document.addEventListener("keydown",(e)=>{
   if(e.key==="Escape"&&!pop.hidden){hideBack();return;}
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=e.target;
-  const inField=t.closest&&t.closest("input,textarea,select,[contenteditable]");
-  if(inField)return;
-  if(!pop.hidden&&popState==="idle"&&serverUp!==false){
-    const hit=ASK_KINDS.find(k=>k.pill&&k.key===e.key);
-    const slot=hit?hit.id:e.key==="m"?"more":"";
-    if(slot){e.preventDefault();if(slot==="more")showMore();else if(slot==="comment")showMore("comment");else save(slot,"");return;}
+  // The toolbar is showing (a selection, say) and focus is still in the page: Tab goes into it, once.
+  if(e.key==="Tab"&&!e.shiftKey&&!pop.hidden&&popState==="idle"&&serverUp!==false&&!pop.contains(t)){
+    if(cur&&t&&t!==document.body&&main.contains(t))cur.back=t;
+    if(focusSlots())e.preventDefault();
+    return;
   }
+  const inField=t.closest&&t.closest("input,textarea,select,[contenteditable]");
+  if(inField||(t.closest&&t.closest(".pop")))return;
   if(e.key==="a"&&t.matches&&t.matches(".rec > summary")){e.preventDefault();openRecordAsk(t.parentElement,t);}
 });
 main.addEventListener("click",(e)=>{
