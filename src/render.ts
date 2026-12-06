@@ -320,7 +320,9 @@ button,input{font:inherit;color:inherit}
 /* Viewer bar */
 .bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--ink)}
 .bar-in{max-width:1180px;margin:0 auto;padding:10px var(--pad);display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
-.mark{display:block;width:32px;height:32px;flex:none;margin-right:-12px}.mark svg{display:block;width:100%;height:100%}
+.brand{display:flex;align-items:center;gap:8px;flex:none}
+.mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}
+.wm{font:600 var(--t4)/1 var(--serif);letter-spacing:-.01em}
 .bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;flex:1 1 12rem}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
 .btn:hover{background:var(--ink);color:var(--paper)}
@@ -345,7 +347,6 @@ button,input{font:inherit;color:inherit}
 .jump a:hover{background:var(--blue-tint)}
 @media (max-width:699px){
 .bar-in{flex-wrap:nowrap;gap:8px;padding:6px var(--pad)}
-.mark{margin-right:0}
 .bar h1,.lens,.tools>.theme-btn{display:none}
 .lens-sel{display:block;flex:1;min-width:0;min-height:44px;padding:0 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em}
 .tools{flex:none}
@@ -578,7 +579,7 @@ jumpList.addEventListener("click",(e)=>{
   jump.open=false;
 });
 ${STORE_JS}${DEPTH_JS}
-const DKEY="loupe-depth:"+document.title,DKEY_ALL=DKEY+"|all";
+const DKEY="loupe-depth:"+document.title.replace(/ · loupe$/,""),DKEY_ALL=DKEY+"|all";
 let levels=parseLevels(lsGet(DKEY));
 let docLevel=null;
 docLevel=lsGet(DKEY_ALL);
@@ -661,14 +662,14 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(doc.title)}</title>
+<title>${escapeHtml(doc.title)} · loupe</title>
 ${faviconLink()}
 <style>
 ${fontCss()}
 ${CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
 </head>
 <body>
-<header class="bar"><div class="bar-in"><span class="mark" role="img" aria-label="SupDoc">${logoSvg()}</span><h1>${escapeHtml(doc.title)}</h1>` +
+<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">loupe</span></span><h1>${escapeHtml(doc.title)}</h1>` +
     `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>` +
     `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>

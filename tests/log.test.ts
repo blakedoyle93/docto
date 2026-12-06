@@ -111,7 +111,7 @@ describe("instruct prompt", () => {
 
 describe("cli only: a doc with a superseded decision and a conflict", () => {
   it("new, add, log, add conflict, set-doc, check --strict, build", () => {
-    const dir = mkdtempSync(join(tmpdir(), "supdoc-trail-"));
+    const dir = mkdtempSync(join(tmpdir(), "loupe-trail-"));
     const f = join(dir, "doc.md");
     const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8" });
     const sd = (...a: string[]) => {

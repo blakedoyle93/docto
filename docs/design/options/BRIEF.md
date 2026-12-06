@@ -1,5 +1,5 @@
 # Shared brief (read first)
-Goal: one self-contained HTML BOARD (no framework, inline CSS/JS) showing a visual OPTION for the supdoc viewer. Boards, not words.
+Goal: one self-contained HTML BOARD (no framework, inline CSS/JS) showing a visual OPTION for the loupe viewer. Boards, not words.
 Read: PRODUCT.md, docs/design/02-design-direction.md, docs/research/08-diagram-options.md (own SVG diagrams, chart record), examples/supdoc-research.md (real content, use it).
 Load the impeccable skill (Skill tool, name impeccable) and follow new-work: pinned direction below, so skip the dice and the decision page. Read its craft-floor.md before writing UI. Do NOT run the detector until the end, once.
 Anti-reference: docs/design/mocks/index.html (Blake: "AI slop"). Known faults: repeated border+tint+radius cards, 18 font sizes, 9 radii, 4 families, targets under 44px at 390, text under 12px, side-tab borders. Do not repeat. Max 6 sizes, 2 families, 2 radii.

@@ -58,7 +58,7 @@ async function ask(text: string, reply: string | undefined, extra: Record<string
 }
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), "supdoc-instruct-"));
+  dir = mkdtempSync(join(tmpdir(), "loupe-instruct-"));
   file = join(dir, "d.md");
   writeFileSync(file, DOC);
   process.env.LOUPE_CLAUDE_BIN = resolve("tests/fixtures/fake-claude.sh");

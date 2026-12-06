@@ -42,7 +42,7 @@ let port: number;
 let dir: string;
 
 async function boot(answerer: Answerer | null): Promise<void> {
-  dir = mkdtempSync(join(tmpdir(), "supdoc-ask-"));
+  dir = mkdtempSync(join(tmpdir(), "loupe-ask-"));
   const file = join(dir, "doc.md");
   copyFileSync(EXAMPLE, file);
   server = await startServer({ file, port: 0, answerer, model: "claude-sonnet-5-5" });

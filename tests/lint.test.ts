@@ -62,7 +62,7 @@ describe("lintDoc", () => {
 
 describe("readInbox and loupe check", () => {
   const setup = () => {
-    const dir = mkdtempSync(join(tmpdir(), "supdoc-lint-"));
+    const dir = mkdtempSync(join(tmpdir(), "loupe-lint-"));
     writeFileSync(join(dir, "doc.md"), `:::claim{id=c1 section=s refs="github:a/b#1"}\nx\n:::\n`);
     mkdirSync(join(dir, "reviews", "jobs"), { recursive: true });
     writeFileSync(join(dir, "reviews", "jobs", "job-1.json"), JSON.stringify({ id: "job-1", status: "queued", question: { text: "why?", recordId: "c1" } }));

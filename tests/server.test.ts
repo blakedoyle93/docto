@@ -56,7 +56,7 @@ const good = {
 };
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), "supdoc-serve-"));
+  dir = mkdtempSync(join(tmpdir(), "loupe-serve-"));
   const file = join(dir, "doc.md");
   writeFileSync(file, DOC);
   server = await startServer({ file, port: 0, answerer: null });

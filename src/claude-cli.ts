@@ -23,7 +23,7 @@ export function createClaudeCliAnswerer(bin = "claude", run: Runner = runBinary)
   return {
     async answer(input: AnswerInput): Promise<AnswerOutput> {
       // Empty cwd so the CLI does not pick up this repo's CLAUDE.md; no tools, no MCP, no saved session.
-      const cwd = await mkdtemp(join(tmpdir(), "supdoc-claude-"));
+      const cwd = await mkdtemp(join(tmpdir(), "loupe-claude-"));
       const args = ["-p", "--output-format", "json", "--system-prompt", input.system, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", input.model];
       const prompt = [input.doc, ...input.messages.map((m) => (m.role === "user" ? m.content : `Your previous reply:\n${m.content}`))].join("\n\n");
       try {

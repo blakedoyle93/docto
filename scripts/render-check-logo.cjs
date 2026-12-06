@@ -5,7 +5,7 @@ const root = process.cwd();
   const { startServer } = await import(root + "/dist/server.js");
   const { copyFileSync, mkdtempSync } = require("fs");
   const { tmpdir } = require("os"); const { join } = require("path");
-  const dir = mkdtempSync(join(tmpdir(), "supdoc-logo-"));
+  const dir = mkdtempSync(join(tmpdir(), "loupe-logo-"));
   copyFileSync(root + "/examples/supdoc-research.md", dir + "/doc.md");
   const server = await startServer({ file: dir + "/doc.md", port: 4797, answerer: null });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });

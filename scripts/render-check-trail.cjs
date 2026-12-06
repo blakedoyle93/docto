@@ -96,7 +96,7 @@ const bad = (...a) => { failed++; console.log("FAIL", ...a); };
     server.close(); port++;
   }
   // Author mode: quick-log on a throwaway copy. Paste a link, see the kind detected, dry-run diff, Apply, file changed.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "supdoc-trail-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "loupe-trail-"));
   const copy = path.join(dir, "doc.md");
   for (const w of widths) for (const scheme of ["light", "dark"]) {
     fs.copyFileSync(root + "/examples/decision-trail.md", copy);

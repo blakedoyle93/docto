@@ -73,7 +73,7 @@ export async function planInstruct(instruction: string, source: string, file: st
   // The model sometimes answers in prose or truncates; retry once on unparseable JSON only (a CLI failure is not retried).
   let parsed: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const cwd = await mkdtemp(join(tmpdir(), "supdoc-instruct-"));
+    const cwd = await mkdtemp(join(tmpdir(), "loupe-instruct-"));
     let reply: string;
     try {
       const out = await run(bin, ["-p", "--output-format", "json", "--system-prompt", SYSTEM, "--tools", "", "--strict-mcp-config", "--no-session-persistence"], prompt, cwd, INSTRUCT_TIMEOUT_MS);

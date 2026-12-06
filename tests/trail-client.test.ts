@@ -239,7 +239,7 @@ describe("localStorage keys: loupe-*, with the old supdoc-* keys read once and m
   it("the built page reads depth through the migrating helper, defined once", () => {
     const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n", "x.md").doc, { token: "t", base: "b" });
     expect(html.match(/function lsGet\(/g)).toHaveLength(1);
-    expect(html).toContain('const DKEY="loupe-depth:"+document.title');
+    expect(html).toContain('const DKEY="loupe-depth:"+document.title.replace(/ · loupe$/,"")');
     expect(html).toContain("parseLevels(lsGet(DKEY))");
     expect(html).toContain('lsGet("loupe-who")');
     expect(html).toContain('<meta name="loupe-author" content="t"><meta name="loupe-base" content="b">');

@@ -1,10 +1,10 @@
-# SupDoc
+# loupe
 
 Personal tool: store a feature's research as typed markdown records, render it through audience lenses (PO, engineer, visual), let a reader highlight text and ask for what they need.
 
 - Plan: `docs/PLAN.md` (source of truth for scope and packages). Research: `../docs/research/2026-12-05-doc-tool/`.
 - Scope: Blake only, local, own API key. No hosting, auth, sharing. No Claude subscription credentials, ever.
-- Stack: TypeScript, Node CLI `supdoc`, vitest. Viewer is plain TS emitting one HTML file (no framework).
+- Stack: TypeScript, Node CLI `loupe`, vitest. Viewer is plain TS emitting one HTML file (no framework).
 - One writer per package. Briefs under 2,000 characters. Viewer work is not done without render-check screenshots at 390 and 1440.
 - Confirm library APIs with ctx7 before using them (remark, remark-directive, Mermaid, Anthropic SDK).
-- Commands: `npm test` (builds then runs vitest), `npm run supdoc -- --help`.
+- Commands: `npm test` (builds then runs vitest), `npm run loupe -- --help`.

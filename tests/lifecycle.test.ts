@@ -64,7 +64,7 @@ describe("doc lifecycle in frontmatter", () => {
     expect(parseDoc(doc("created: 2026-12-01Tgarbage\n"), "a.md").doc.created).toBeUndefined();
   });
   it("check prints the warning with the file line and still exits 0; --strict fails", () => {
-    const f = join(mkdtempSync(join(tmpdir(), "supdoc-fm-")), "a.md");
+    const f = join(mkdtempSync(join(tmpdir(), "loupe-fm-")), "a.md");
     writeFileSync(f, doc("status: done\n"));
     const r = spawnSync("node", [cli, "check", f], { encoding: "utf8" });
     expect(r.status).toBe(0);
@@ -146,7 +146,7 @@ describe("doc status in the viewer", () => {
 
 describe("cli: set-doc", () => {
   it("sets several keys, supports --dry-run, and is in --help", () => {
-    const dir = mkdtempSync(join(tmpdir(), "supdoc-life-"));
+    const dir = mkdtempSync(join(tmpdir(), "loupe-life-"));
     const f = join(dir, "d.md");
     writeFileSync(f, doc(""));
     const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8" });

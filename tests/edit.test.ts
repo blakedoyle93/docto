@@ -93,7 +93,7 @@ describe("addSection", () => {
 
 describe("loupe add (cli)", () => {
   const setup = () => {
-    const dir = mkdtempSync(join(tmpdir(), "supdoc-add-"));
+    const dir = mkdtempSync(join(tmpdir(), "loupe-add-"));
     copyFileSync(join(root, "examples", "supdoc-research.md"), join(dir, "d.md"));
     return join(dir, "d.md");
   };
@@ -286,7 +286,7 @@ describe("addFlow", () => {
     expect(missing.ok === false && missing.errors[0]).toMatch(/add-flow needs source/);
   });
   it("cli: --dry-run prints a diff, --source-file works, a bad flow exits 1 and leaves the file", () => {
-    const dir = mkdtempSync(join(tmpdir(), "supdoc-flow-"));
+    const dir = mkdtempSync(join(tmpdir(), "loupe-flow-"));
     const f = join(dir, "d.md");
     copyFileSync(join(root, "examples", "supdoc-research.md"), f);
     const before = readFileSync(f, "utf8");
@@ -398,7 +398,7 @@ describe("addTimeline", () => {
 
 describe("cli add sequence and timeline", () => {
   const setup = () => {
-    const dir = mkdtempSync(join(tmpdir(), "supdoc-st-"));
+    const dir = mkdtempSync(join(tmpdir(), "loupe-st-"));
     const f = join(dir, "d.md");
     copyFileSync(join(root, "examples", "supdoc-research.md"), f);
     return { dir, f };
@@ -559,7 +559,7 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
     if (!r.ok) expect(r.errors.join(" ")).toMatch(/must support a claim or a decision/);
   });
   it("cli: add claim --dry-run, --text-file keeps a literal backslash-n, --evidence, add summary --text-file", () => {
-    const dir = mkdtempSync(join(tmpdir(), "supdoc-claim-"));
+    const dir = mkdtempSync(join(tmpdir(), "loupe-claim-"));
     const f = join(dir, "d.md");
     copyFileSync(join(root, "examples", "supdoc-research.md"), f);
     const before = readFileSync(f, "utf8");
@@ -610,7 +610,7 @@ describe("newDoc and loupe new", () => {
     if (s.ok) expect(parseDoc(s.source, "n.md").doc.sections).toEqual([{ id: "one", title: "One" }]);
   });
   it("cli: creates the file, check passes, refuses to overwrite, dry-run writes nothing", () => {
-    const dir = mkdtempSync(join(tmpdir(), "supdoc-new-"));
+    const dir = mkdtempSync(join(tmpdir(), "loupe-new-"));
     const f = join(dir, "n.md");
     const run = (...a: string[]) => spawnSync("node", [cli, "new", ...a], { encoding: "utf8" });
     expect(run(f, "--title", "T", "--section", "a:A", "--section", "b:B", "--dry-run").status).toBe(0);
@@ -647,7 +647,7 @@ describe("depth defaults and batch set", () => {
     expect(help).toMatch(/depth=detail/);
   });
   const setup = () => {
-    const f = join(mkdtempSync(join(tmpdir(), "supdoc-set-")), "d.md");
+    const f = join(mkdtempSync(join(tmpdir(), "loupe-set-")), "d.md");
     copyFileSync(join(root, "examples", "supdoc-research.md"), f);
     return f;
   };
@@ -705,7 +705,7 @@ describe("depth defaults and batch set", () => {
 
 describe("authoring end to end with only CLI commands", () => {
   it("builds a small doc from nothing: new, add section, add claim with evidence, decision, risk, term, goal, summary, batch set, check --strict, build", () => {
-    const dir = mkdtempSync(join(tmpdir(), "supdoc-e2e-"));
+    const dir = mkdtempSync(join(tmpdir(), "loupe-e2e-"));
     const f = join(dir, "doc.md");
     const sd = (...a: string[]) => {
       const r = spawnSync("node", [cli, ...a], { encoding: "utf8" });
@@ -737,7 +737,7 @@ describe("authoring end to end with only CLI commands", () => {
 
 describe("partial failures leave the file byte-identical", () => {
   const setup = () => {
-    const f = join(mkdtempSync(join(tmpdir(), "supdoc-pf-")), "d.md");
+    const f = join(mkdtempSync(join(tmpdir(), "loupe-pf-")), "d.md");
     copyFileSync(join(root, "examples", "supdoc-research.md"), f);
     return f;
   };

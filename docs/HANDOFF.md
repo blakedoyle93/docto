@@ -1,16 +1,16 @@
-# Handoff: SupDoc tool (2026-12-06, rollover 3 note, after pkg 3)
+# Handoff: loupe tool (2026-12-06, rollover 3 note, after pkg 3)
 
 ## Goal
 Typed-record docs (claim, evidence, decision, risk, term, diagram, chart...), lenses as presets, readers highlight text and ask AI; "not covered" asks become queued research jobs. Personal MVP first, company-wide later. Plan: `docs/PLAN.md` (has a Decision log). Product: `PRODUCT.md`. Visual spec: `DESIGN.md`.
 
 ## Done (repo /Users/blakedoyle/repos/supdoc, NOT pushed, no remote)
-- `main` at `e56c254`: pkgs 0 to 3 merged, 70 vitest tests. A2 viewer (`0ccfe30`, nested-evidence fix `c2559ae`), `DESIGN.md`, diagram playground (`docs/design/diagram-demo.html`, artifact https://claude.ai/artifact/W3G1dMt5aKvfpu2ZhPNEYD), pkg 3 highlight popup plus `supdoc serve` (127.0.0.1, `/reviews` only), browser-verified at 390 and 1440 (`docs/render-check/ask-*.png`).
+- `main` at `e56c254`: pkgs 0 to 3 merged, 70 vitest tests. A2 viewer (`0ccfe30`, nested-evidence fix `c2559ae`), `DESIGN.md`, diagram playground (`docs/design/diagram-demo.html`, artifact https://claude.ai/artifact/W3G1dMt5aKvfpu2ZhPNEYD), pkg 3 highlight popup plus `loupe serve` (127.0.0.1, `/reviews` only), browser-verified at 390 and 1440 (`docs/render-check/ask-*.png`).
 - Lens gate PASSED by Blake: lenses are presets, not walls. Extensibility rule: ask kinds, record types, lens presets are registries; server saves unknown kinds and lenses.
 - Diagram research 08 pick: in-house SVG engine with dagre, lazy Mermaid for class/ER/state, new `chart` record type with csv body. Unbuilt (est. 11 to 15 days).
 
 ## Package 4 built, NOT merged (branch feat/pkg4-ask)
 - Code committed on `feat/pkg4-ask`, 104 tests green with a stubbed model. No live API call yet. `src/answer.ts` (Answerer, context, parse, diagram check, retry, cost), `src/anthropic.ts` (plain fetch to /v1/messages with cache_control, no SDK because installs were blocked for the agent; swap in `@anthropic-ai/sdk` later by replacing `createAnthropicAnswerer`), no streaming, light Mermaid check (flowchart and sequence only). USD rates in the cost log are an unchecked estimate.
-- STILL OWED before merging to main: browser check of the pencil reply card, cite flash and Approve flow plus render-check shots at 390 and 1440. `supdoc serve` has no stub hook; write a tiny script that starts `dist/server.js` with a stub `Answerer`, serve on localhost, drive with Playwright (Chrome executablePath). Then ff-merge.
+- STILL OWED before merging to main: browser check of the pencil reply card, cite flash and Approve flow plus render-check shots at 390 and 1440. `loupe serve` has no stub hook; write a tiny script that starts `dist/server.js` with a stub `Answerer`, serve on localhost, drive with Playwright (Chrome executablePath). Then ff-merge.
 - Then Blake runs a live ask with his own key.
 
 ## Next

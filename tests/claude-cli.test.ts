@@ -17,7 +17,7 @@ describe("claude-cli answerer", () => {
     expect(seen?.stdin).toBe("DOC\n\nQ");
     expect(seen?.args).toContain("--no-session-persistence");
     expect(seen?.args).not.toContain("--bare");
-    expect(seen?.cwd).toMatch(/supdoc-claude-/);
+    expect(seen?.cwd).toMatch(/loupe-claude-/);
   });
   it("maps failures to short errors", async () => {
     const enoent: Runner = async () => { throw Object.assign(new Error("x"), { code: "ENOENT" }); };

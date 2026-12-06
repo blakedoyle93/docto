@@ -5,7 +5,7 @@ const root = process.cwd();
   const { startServer } = await import(root + "/dist/server.js");
   const { copyFileSync, mkdtempSync, mkdirSync } = require("fs");
   const { tmpdir } = require("os"); const { join } = require("path");
-  const dir = mkdtempSync(join(tmpdir(), "supdoc-flow-"));
+  const dir = mkdtempSync(join(tmpdir(), "loupe-flow-"));
   const { readFileSync, writeFileSync } = require("fs");
   const second = `\n:::flow{id=f-second section=design audience=eng,vis depth=detail caption="Second flow: reader to store"}\n\`\`\`flow\nflowchart LR\n  A[Reader] --> B[Viewer]\n  B -->|read| C[Store]\n\`\`\`\n:::\n`;
   const src = readFileSync(root + "/examples/supdoc-research.md", "utf8");

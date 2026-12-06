@@ -149,7 +149,7 @@ describe("conflict in the viewer", () => {
 
 describe("cli: add conflict and check", () => {
   it("adds a conflict and check lists it without failing --strict", () => {
-    const dir = mkdtempSync(join(tmpdir(), "supdoc-conf-"));
+    const dir = mkdtempSync(join(tmpdir(), "loupe-conf-"));
     const f = join(dir, "d.md");
     writeFileSync(f, DOC.replace(/:::claim(\[Fixed fee\])?\{id=(c-\w) /g, ':::claim$1{id=$2 refs="github:a/b#1" '));
     const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8" });

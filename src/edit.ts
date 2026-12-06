@@ -161,7 +161,7 @@ function decisionAttrs(o: AddText, doc: { records: DocRecord[] }): [string, stri
     if ("error" in u) return `--url ${u.error}`;
     url = u.href;
     source ??= detectSource(url) ?? undefined;
-    if (source === undefined) return `--url needs --source (${SOURCE_KINDS.join(", ")}): the link's host is not one SupDoc recognises`;
+    if (source === undefined) return `--url needs --source (${SOURCE_KINDS.join(", ")}): the link's host is not one loupe recognises`;
   }
   if (source !== undefined && !(SOURCE_KINDS as readonly string[]).includes(source)) return `--source must be one of ${SOURCE_KINDS.join(", ")}`;
   if (o.supersedes !== undefined) {

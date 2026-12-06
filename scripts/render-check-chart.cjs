@@ -5,7 +5,7 @@ const root = process.cwd();
   const { startServer } = await import(root + "/dist/server.js");
   const { writeFileSync, mkdtempSync } = require("fs");
   const { tmpdir } = require("os"); const { join } = require("path");
-  const dir = mkdtempSync(join(tmpdir(), "supdoc-chart-"));
+  const dir = mkdtempSync(join(tmpdir(), "loupe-chart-"));
   const csv = '```csv\nscenario,usd\nPersonal (Haiku),0.11\nPersonal (Sonnet),2\nCompany (Haiku),3\n"Company (Sonnet, cached)",58\n"Company (Sonnet, no cache)",202\n```';
   writeFileSync(dir + "/doc.md", `---\ntitle: Chart check\nsections:\n  - {id: s, title: Costs}\n---\n\n` +
     ["bar", "dot", "line"].map(k => `:::chart{id=ch-${k} section=s depth=summary kind=${k} x=scenario y=usd unit=USD caption="Monthly cost, ${k}"}\n${csv}\n:::\n`).join("\n"));
