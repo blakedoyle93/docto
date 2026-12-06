@@ -123,20 +123,25 @@ describe("ordinary docs, large ones included, are untouched by the limits", () =
 
   it("text just under the bracket limits goes through parse, check and render quickly (our own link patterns were quadratic on an unclosed [)", () => {
     for (const body of [Array.from({ length: 6 }, () => "[".repeat(5400)).join("\n\n"), "[a](b".repeat(5900), "![a](".repeat(5900)]) {
-      // Processor time, not wall-clock: a busy machine stretches the clock, not the work.
-      const c0 = process.cpuUsage();
-      const { doc, errors } = parseDoc(rec(body), "d.md");
-      expect(errors).toEqual([]);
-      lintDoc(doc);
-      expect(renderDoc(doc)).toContain('id="rec-c1"');
-      const used = process.cpuUsage(c0);
-      // Before the patterns were bounded the first body cost over 4 s of processor time; it costs about 0.25 s now.
-      expect((used.user + used.system) / 1000).toBeLessThan(2000);
+      // Processor time, not wall-clock, and the best of three: a busy machine stretches the clock, and other tests
+      // in this process add to the count, but neither makes the fastest run slow.
+      let best = Infinity;
+      for (let i = 0; i < 3 && best > 1000; i++) {
+        const c0 = process.cpuUsage();
+        const { doc, errors } = parseDoc(rec(body + " ".repeat(i)), "d.md");
+        expect(errors).toEqual([]);
+        lintDoc(doc);
+        expect(renderDoc(doc)).toContain('id="rec-c1"');
+        const used = process.cpuUsage(c0);
+        best = Math.min(best, (used.user + used.system) / 1000);
+      }
+      // Before the patterns were bounded the first body cost over 4 s of processor time; it costs about 0.4 s now.
+      expect(best).toBeLessThan(2000);
     }
   });
 
   it("the limits are the documented numbers", () => {
-    expect(LIMITS).toEqual({ docChars: 2_000_000, lines: 60_000, nesting: 32, openRecords: 8, backtickWork: 20_000, bracketsInBlock: 6_000, bracketsInDoc: 50_000, budgetMs: 10_000 });
+    expect(LIMITS).toEqual({ docChars: 2_000_000, lines: 60_000, nesting: 32, openRecords: 8, backtickWork: 20_000, bracketsInBlock: 6_000, bracketsInDoc: 50_000, lazyLines: 3_000, nestedListLines: 8_000, treeDepth: 150, budgetMs: 10_000, tightBudgetMs: 3_000 });
   });
 });
 

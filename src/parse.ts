@@ -33,7 +33,7 @@ import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { fenceMap } from "./fences.js";
-import { BudgetError, LIMITS, markdownProblem, withBudget } from "./limits.js";
+import { BudgetError, LIMITS, markdownProblem, treeProblem, withBudget, type TreeNode } from "./limits.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
 // type packages that are not installed directly.
@@ -250,7 +250,22 @@ function unmask(node: MdNode): void {
   node.children?.forEach(unmask);
 }
 
+const NOTHING = (file: string, line: number, message: string): ParseResult => ({ doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line, message }] });
+
+/**
+ * Parse a doc. Never throws on any text: a stack overflow in the parser or in a walk of its tree (markup nested
+ * thousands deep) is reported as a parse error like any other.
+ */
 export function parseDoc(source: string, file = "doc.md", opts: { /** Milliseconds the markdown parse may take (limits.ts). */ budgetMs?: number } = {}): ParseResult {
+  try {
+    return readDoc(source, file, opts);
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+    return NOTHING(file, 1, "markup in this doc is nested too deeply to read (the parser ran out of stack): look for emphasis, links, lists or quotes inside each other hundreds of times");
+  }
+}
+
+function readDoc(source: string, file: string, opts: { budgetMs?: number }): ParseResult {
   const errors: ParseError[] = [];
   const err = (line: number, message: string) => errors.push({ file, line, message });
   let figureCount = 0;
@@ -319,15 +334,21 @@ export function parseDoc(source: string, file = "doc.md", opts: { /** Millisecon
   }
 
   const masked = maskFencedColons(body);
-  const budgetMs = opts.budgetMs ?? LIMITS.budgetMs;
+  // Counted again with fenced code included. The line scanner and the parser can disagree about what is fenced, so
+  // text that is over a limit on this stricter count gets a short parse budget, and the tree is checked after.
+  const doubt = markdownProblem(source, "the doc", { fences: false });
+  const budgetMs = opts.budgetMs ?? (doubt ? LIMITS.tightBudgetMs : LIMITS.budgetMs);
   let tree: MdNode;
   try {
     tree = withBudget(() => unified().use(remarkParse).use(remarkDirective).parse(masked) as unknown as MdNode, budgetMs);
   } catch (e) {
     if (!(e instanceof BudgetError)) throw e;
-    const message = `the markdown took longer than ${budgetMs.toLocaleString("en-US")} ms to parse and was stopped (time budget). Something in it has a shape the parser cannot handle: look for long runs of repeated markup and put them in a fenced code block`;
-    return { doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line: 1, message }] };
+    const cause = doubt ? ` Most likely line ${doubt.line}: ${doubt.message}` : " Something in it has a shape the parser cannot handle: look for long runs of repeated markup and put them in a fenced code block";
+    return NOTHING(file, doubt?.line ?? 1, `the markdown took longer than ${budgetMs.toLocaleString("en-US")} ms to parse and was stopped (time budget).${cause}`);
   }
+  // The limits again, on the parser's own reading of the text.
+  const deep = treeProblem(tree as unknown as TreeNode);
+  if (deep) return NOTHING(file, deep.line, `${deep.record ? `${deep.record}: ` : ""}${deep.message}`);
   if (masked !== body) unmask(tree);
 
   const records: DocRecord[] = [];

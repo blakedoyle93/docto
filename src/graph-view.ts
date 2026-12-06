@@ -7,6 +7,8 @@ import { CMD } from "./brand.js";
 
 /** Fewer drawn links than this and the graph says nothing the records do not, so the panel stays out of the page. */
 export const MIN_GRAPH_EDGES = 4;
+export const MAX_GRAPH_NODES = 400;
+export const MAX_GRAPH_EDGES = 1200;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -84,6 +86,9 @@ function toFlow(g: RecordGraph, edges: RecordGraph["edges"], counts: Map<string,
 export function graphPanelHtml(g: RecordGraph, lens: string): string {
   const { edges, counts } = collapseEvidence(g);
   if (edges.length < MIN_GRAPH_EDGES) return "";
+  // Past this size the drawing is unreadable and the layout is slow (and recursive: 9,000 chained records ran it out
+  // of stack). The per-record connection lists still show every link.
+  if (g.nodes.length > MAX_GRAPH_NODES || edges.length > MAX_GRAPH_EDGES) return "";
   const flow = toFlow(g, edges, counts);
   const nRecords = flow.nodes.length;
   const byId = new Map(g.nodes.map((n) => [n.id, n]));

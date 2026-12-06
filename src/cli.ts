@@ -7,6 +7,7 @@ import { buildGraph } from "./graph.js";
 import { CMD } from "./brand.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
+import { docPass } from "./pass.js";
 import { formatError } from "./records.js";
 import { renderDoc } from "./render.js";
 import { BIND_HOST, startServer } from "./server.js";
@@ -83,14 +84,16 @@ function check(args: string[]): number {
     process.stderr.write(`Cannot read ${file}: ${(e as Error).message}\n`);
     return 1;
   }
-  const { doc, errors } = parseDoc(source, file);
+  // The same pass build runs (parse, check, draw) under the same deadline: a doc check accepts is a doc build writes.
+  const pass = docPass(source, file, { assets: (d) => ({ figures: loadFigures(d, file) }) });
+  const { doc, errors } = pass;
   if (errors.length > 0) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
     process.stderr.write(`${errors.length} error${errors.length === 1 ? "" : "s"}\n`);
     return 1;
   }
   process.stdout.write(`OK: ${doc.records.length} records in ${doc.sections.length} sections\n`);
-  const warnings = [...lintDoc(doc), ...lintFigures(doc, file), ...orphanedAnchors(file, doc)].sort((a, b) => a.line - b.line);
+  const warnings = [...pass.warnings, ...lintFigures(doc, file), ...orphanedAnchors(file, doc)].sort((a, b) => a.line - b.line);
   for (const w of warnings) process.stdout.write(`${file}:${w.line}: warning: ${w.message}\n`);
   const conflicts = doc.records.filter((r) => r.type === "conflict" && r.between);
   if (conflicts.length > 0) {
@@ -170,8 +173,11 @@ function build(args: string[]): number {
     process.stderr.write(`Cannot read ${file}: ${(e as Error).message}\n`);
     return 1;
   }
-  const { doc, errors } = parseDoc(source, file);
-  if (errors.length > 0) {
+  // One pass, one deadline, the same as check (pass.ts).
+  let figures: ReturnType<typeof loadFigures> = new Map();
+  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)) }) });
+  const { errors } = pass;
+  if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
     process.stderr.write(`${errors.length} error${errors.length === 1 ? "" : "s"}, nothing built\n`);
     return 1;
@@ -202,9 +208,8 @@ function build(args: string[]): number {
   } catch (e) {
     return cannot(reason(e, `the folder ${folder} cannot be created`));
   }
-  const figures = loadFigures(doc, file);
   for (const [id, l] of figures) if (!l.ok) process.stderr.write(`warning: ${id}: ${l.error} (the image is left out)\n`);
-  const html = renderDoc(doc, undefined, { figures, standalone: true });
+  const html = pass.html;
   try {
     writeFileSync(target, html);
   } catch (e) {

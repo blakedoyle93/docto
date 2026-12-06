@@ -39,7 +39,7 @@ export function fenceMap(lines: readonly string[]): FenceMap {
       }
     }
     for (let i = from; i <= to; i++) inside[i] = true;
-    closers.push(...found);
+    for (const f of found) closers.push(f);
   };
   for (let i = 0; i < lines.length; i++) {
     // Lines may come from a CRLF file split on \n.

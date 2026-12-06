@@ -130,6 +130,10 @@ export function refusedLinks(md: string): string[] {
     n.children?.forEach(walk);
   };
   if (markdownProblem(md, "the text")) return [];
-  walk(parser.parse(md) as unknown as MdNode);
+  try {
+    walk(parser.parse(md) as unknown as MdNode);
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+  }
   return [...new Set(out)];
 }
