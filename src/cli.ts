@@ -27,7 +27,7 @@ Usage:
   loupe add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
   loupe add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
                            A dated, sourced decision for the trail. state defaults to made. --supersedes strikes the older decision through in the viewer. check warns on a decision with no date or no source, except a proposed one (it is still an option)
-  loupe log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
+  loupe log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state proposed|made|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
                            Quick-log a decision taken after the doc was written (a Slack thread, a ticket, a Notion page, said out loud). Date defaults to today, source to the link's kind or verbal, section to the superseded decision's or "decisions"
   loupe add evidence <file.md> --for CLAIM-OR-DECISION (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
   loupe add conflict <file.md> --between ID-A,ID-B (--text T | --text-file F) [--section S] [--after ID | --first] [--id ID] [--dry-run]
@@ -533,7 +533,7 @@ function log(args: string[]): number {
   }
   const file = p.pos[0];
   if (!file || p.pos.length > 1) {
-    process.stderr.write("usage: loupe log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--source KIND] [--url URL] [--supersedes ID] [--section S] [--dry-run]\n");
+    process.stderr.write("usage: loupe log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state STATE] [--source KIND] [--url URL] [--supersedes ID] [--section S] [--dry-run]\n");
     return 1;
   }
   const f = p.f as Record<string, string | undefined>;
