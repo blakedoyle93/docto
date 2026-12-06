@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { addText, runOp, setDoc } from "../src/edit.js";
+import { addText, runOp, setDoc, textId } from "../src/edit.js";
 import { parseDoc } from "../src/parse.js";
 import { refusedScheme } from "../src/url-policy.js";
 
@@ -29,10 +29,11 @@ describe("evidence is added in the order it was written", () => {
     let s = src(addText("evidence", DOC, "d.md", { for: "c1", text: "First.", src: "log" }));
     s = src(addText("evidence", s, "d.md", { for: "c1", text: "Second.", src: "log" }));
     s = src(addText("evidence", s, "d.md", { for: "c1", text: "Third.", src: "log" }));
-    expect(ids(s)).toEqual(["c1", "evidence-a-1", "evidence-a-2", "evidence-a-3", "c2"]);
+    const [e1, e2, e3, e4] = ["First.", "Second.", "Third.", "Put first."].map((t) => textId("evidence", "a", `${t}\nc1`, new Set()));
+    expect(ids(s)).toEqual(["c1", e1, e2, e3, "c2"]);
     // An explicit place still wins.
     s = src(addText("evidence", s, "d.md", { for: "c1", text: "Put first.", src: "log", after: "c1" }));
-    expect(ids(s)).toEqual(["c1", "evidence-a-4", "evidence-a-1", "evidence-a-2", "evidence-a-3", "c2"]);
+    expect(ids(s)).toEqual(["c1", e4, e1, e2, e3, "c2"]);
   });
 });
 
@@ -97,7 +98,7 @@ describe("review 7: an evidence src that is a script or a local-file address is 
     }
   });
   it("add claim --evidence \"src|text\" and set src=", () => {
-    const withEv = (addText("evidence", DOC, "d.md", { for: "c1", text: "Seen.", src: "log" }) as { source: string }).source;
+    const withEv = (addText("evidence", DOC, "d.md", { for: "c1", text: "Seen.", src: "log", id: "evidence-a-1" }) as { source: string }).source;
     for (const v of BAD) {
       const pair = addText("claim", DOC, "d.md", { section: "a", text: "New.", evidence: `${v}|Seen.` });
       expect(`${JSON.stringify(v)} ${pair.ok ? "accepted" : pair.errors[0]}`).toMatch(/address is not allowed/);

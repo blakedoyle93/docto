@@ -60,7 +60,7 @@ describe("a leading byte-order mark", () => {
     writeFileSync(join(dir, "d.md"), BOM + DOC);
     expect(run("check", "d.md").stdout).toMatch(/^OK: 3 records in 2 sections/);
     for (const args of [
-      ["add", "claim", "d.md", "--section", "a", "--text", "Added."],
+      ["add", "claim", "d.md", "--section", "a", "--text", "Added.", "--id", "claim-a-1"],
       ["add", "section", "d.md", "--id", "c", "--title", "Gamma"],
       ["set", "d.md", "c1", "depth=summary"],
       ["set", "d.md", "c1", "text=Rewritten."],
@@ -230,7 +230,7 @@ describe("::: inside a fenced code block is content", () => {
     for (const [nl, start] of [["\n", DOC], ["\r\n", crlf(DOC)]] as const) {
       writeFileSync(join(dir, "d.md"), start);
       writeFileSync(join(dir, "log.txt"), log.replace(/\n/g, nl) + nl);
-      const add = run("add", "evidence", "d.md", "--for", "c0", "--text-file", "log.txt");
+      const add = run("add", "evidence", "d.md", "--for", "c0", "--text-file", "log.txt", "--id", "evidence-a-1");
       expect(add.status, add.stderr).toBe(0);
       const set = run("set", "d.md", "c1", "--text-file", "log.txt");
       expect(set.status, set.stderr).toBe(0);

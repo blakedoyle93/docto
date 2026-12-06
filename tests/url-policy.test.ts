@@ -258,7 +258,7 @@ describe("the CLI, as in the report", () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-url-cli-"));
     writeFileSync(join(dir, "d.md"), BASE);
     for (const args of [
-      ["add", "claim", "d.md", "--section", "a", "--text", TEXT],
+      ["add", "claim", "d.md", "--section", "a", "--text", TEXT, "--id", "claim-a-1"],
       ["add", "decision", "d.md", "--section", "a", "--text", TEXT],
       ["add", "evidence", "d.md", "--for", "c0", "--text", TEXT],
       ["add", "conflict", "d.md", "--between", "c0,c1", "--text", TEXT],

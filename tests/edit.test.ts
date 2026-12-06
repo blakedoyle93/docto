@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseDoc } from "../src/parse.js";
-import { MOCK_TEMPLATES, newDoc, runOp, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
+import { MOCK_TEMPLATES, newDoc, runOp, textId, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -437,7 +437,8 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
       const res = runOp(example, "d.md", `add-${t}`, { section: "costs", text: `A ${t} body.` });
       expect(res.ok, t).toBe(true);
       if (!res.ok) continue;
-      expect(res.id).toBe(`${t}-costs-1`);
+      // A claim is named from its text (tests/hash-ids.test.ts); the rest are numbered.
+      expect(res.id).toBe(t === "claim" ? textId("claim", "costs", "A claim body.", new Set()) : `${t}-costs-1`);
       const { doc, errors } = parseDoc(res.source, "d.md");
       expect(errors).toEqual([]);
       const r = doc.records.find((x) => x.id === res.id)!;
@@ -455,7 +456,8 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
     const ids = parseDoc(b.source, "d.md").doc.records.filter((r) => r.section === "costs").map((r) => r.id);
     expect(ids[0]).toBe("lead");
     const c = runOp(b.source, "d.md", "add-claim", { section: "costs", text: "Three." });
-    expect(c.ok && c.id).toBe("claim-costs-2");
+    expect(c.ok && c.id).toBe(textId("claim", "costs", "Three.", new Set()));
+    expect(c.ok && c.id).not.toBe(a.id);
     expect(parseDoc(b.source, "d.md").doc.records.find((r) => r.id === "lead")?.depth).toBe("summary");
   });
   it("add-evidence needs for, defaults section and position from the claim, and takes src", () => {
@@ -574,7 +576,7 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
     const run = (...a: string[]) => spawnSync("node", [cli, "add", ...a], { encoding: "utf8", timeout: 15000 });
     const dry = run("claim", f, "--section", "costs", "--text", "Cheap.", "--dry-run");
     expect(dry.status).toBe(0);
-    expect(dry.stdout).toMatch(/\+:::claim\{id=claim-costs-1 /);
+    expect(dry.stdout).toContain(`+:::claim{id=${textId("claim", "costs", "Cheap.", new Set())} `);
     expect(readFileSync(f, "utf8")).toBe(before);
     writeFileSync(join(dir, "t.txt"), "Path is C:\\new\\n and a second line.\n\nPara two.\n");
     expect(run("claim", f, "--section", "costs", "--text-file", join(dir, "t.txt"), "--id", "from-file").status).toBe(0);
@@ -724,7 +726,7 @@ describe("authoring end to end with only CLI commands", () => {
     sd("new", f, "--title", "Cache rollout", "--section", "rec:Recommendation");
     sd("add", "section", f, "--id", "risks", "--title", "Risks");
     sd("add", "claim", f, "--section", "rec", "--text", "Ship the cache behind a flag.", "--depth", "summary", "--id", "c-ship", "--evidence", "load test|p95 fell from 300 ms to 90 ms");
-    sd("add", "claim", f, "--section", "rec", "--text-file", join(dir, "body.txt"));
+    sd("add", "claim", f, "--section", "rec", "--text-file", join(dir, "body.txt"), "--id", "claim-rec-1");
     sd("add", "evidence", f, "--for", "claim-rec-1", "--text", "Config doc, section 2.", "--src", "docs/cache.md#ttl");
     sd("add", "decision", f, "--section", "rec", "--text", "Use a 60 s TTL.", "--date", "2026-12-05", "--source", "verbal", "--by", "Blake");
     sd("add", "term", f, "--section", "rec", "--text", "TTL: how long an entry lives.");

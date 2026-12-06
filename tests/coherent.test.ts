@@ -155,17 +155,17 @@ describe("duplicate ids", () => {
 });
 
 describe("generated ids do not collide", () => {
-  it("a new id is one past the highest in use: the number of a deleted record is not handed out again", () => {
+  it("a numbered id (every type but claim and evidence, which are named from their text) is one past the highest in use: the number of a deleted record is not handed out again", () => {
     let src = FM;
-    for (const t of ["one", "two", "three"]) src = (addText("claim", src, "d.md", { section: "a", text: t }) as { source: string }).source;
-    expect(parseDoc(src, "d.md").doc.records.map((r) => r.id)).toEqual(["claim-a-1", "claim-a-2", "claim-a-3"]);
-    const del = deleteRecord(src, "d.md", { id: "claim-a-2" });
-    const next = addText("claim", (del as { source: string }).source, "d.md", { section: "a", text: "four" });
-    expect(next.ok && next.id).toBe("claim-a-4");
-    const gone = deleteRecord((next as { source: string }).source, "d.md", { id: "claim-a-4" });
+    for (const t of ["one", "two", "three"]) src = (addText("risk", src, "d.md", { section: "a", text: t }) as { source: string }).source;
+    expect(parseDoc(src, "d.md").doc.records.map((r) => r.id)).toEqual(["risk-a-1", "risk-a-2", "risk-a-3"]);
+    const del = deleteRecord(src, "d.md", { id: "risk-a-2" });
+    const next = addText("risk", (del as { source: string }).source, "d.md", { section: "a", text: "four" });
+    expect(next.ok && next.id).toBe("risk-a-4");
+    const gone = deleteRecord((next as { source: string }).source, "d.md", { id: "risk-a-4" });
     // The highest one deleted: its number is free again only because nothing in the file names it.
-    const again = runOp((gone as { source: string }).source, "d.md", "add-claim", { section: "a", text: "five" });
-    expect(again.ok && again.id).toBe("claim-a-4");
+    const again = runOp((gone as { source: string }).source, "d.md", "add-risk", { section: "a", text: "five" });
+    expect(again.ok && again.id).toBe("risk-a-4");
   });
   it("nextFreeId never returns an id in use", () => {
     expect(nextFreeId("c-2", new Set(["c-1", "c-2", "c-9"]))).toBe("c-10");

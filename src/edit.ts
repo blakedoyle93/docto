@@ -48,6 +48,36 @@ function freeId(prefix: string, section: string, taken: Set<string>): string {
   return taken.has(`${stem}-1`) || [...taken].some((t) => t.startsWith(`${stem}-`) && /^\d{1,9}$/.test(t.slice(stem.length + 1))) ? nextFreeId(`${stem}-1`, taken) : `${stem}-1`;
 }
 
+/** Text as it is compared and hashed for an id: trimmed, runs of white space as one space. */
+const squash = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** FNV-1a over the text's UTF-16 units, 32 bits. Not a secret, only a short stable name for a text. */
+function fnv(text: string, seed: number): number {
+  let h = seed >>> 0;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+/**
+ * The id a claim or evidence gets from what it says: prefix-section-xxxx, a letter then three base-36 characters of a
+ * hash of the text. Two authors who add different texts on two branches get different ids, and git merges both. If
+ * the four characters are in use (by another text) the id grows by a character until it is free.
+ */
+export function textId(prefix: string, section: string, text: string, taken: ReadonlySet<string>): string {
+  const t = squash(text);
+  const a = fnv(t, 2166136261);
+  const tail = a.toString(36).padStart(7, "0") + fnv(t, a ^ 0x9e3779b9).toString(36).padStart(7, "0");
+  const chars = "abcdefghijklmnopqrstuvwxyz"[a % 26] + tail;
+  for (let n = 4; n <= chars.length; n++) {
+    const id = `${prefix}-${section}-${chars.slice(0, n)}`;
+    if (!taken.has(id)) return id;
+  }
+  return nextFreeId(`${prefix}-${section}-${chars}-1`, taken);
+}
+
 function load(src: string, file: string) {
   const { doc, errors } = parseDoc(src, file);
   return { doc, errors: errors.map((e) => `${e.file}:${e.line}: ${e.message}`) };
@@ -348,7 +378,14 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     pair = { src: es, text: et };
   }
   const taken = new Set(doc.records.map((r) => r.id));
-  const id = o.id ?? freeId(type, section, taken);
+  // A claim's or evidence's id comes from its text (evidence: and what it is for), so two branches never hand out the same one.
+  const hashed = type === "claim" || type === "evidence";
+  const seedText = type === "evidence" ? `${text}\n${o.for}` : text;
+  if (hashed && o.id === undefined) {
+    const same = doc.records.find((r) => r.id === textId(type, section, seedText, new Set()));
+    if (same && same.type === type && squash(same.body) === squash(text)) return fail(`this ${type} is already in the doc as ${same.id} (the same text). To add it a second time give it an id of its own: --id`);
+  }
+  const id = o.id ?? (hashed ? textId(type, section, seedText, taken) : freeId(type, section, taken));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
   const dec = type === "decision" ? decisionAttrs(o, doc) : [];
@@ -367,7 +404,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   let at = res.at;
   if (pair) {
     taken.add(id);
-    const eid = freeId("evidence", section, taken);
+    const eid = textId("evidence", section, `${pair.text}\n${id}`, taken);
     const ea = attrs([["id", eid], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["for", id], ["src", pair.src], ["status", "pending"]]);
     if ("error" in ea) return fail(`--evidence: ${ea.error}`);
     const r2 = insertBlock(next, file, section, id, [`:::evidence{${ea.text}}`, ...pair.text.split("\n"), ":::"], eid);
