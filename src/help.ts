@@ -286,6 +286,12 @@ export const COMMANDS: CommandDoc[] = [
     exit: ["0  the library was built, or checked", "1  the folder cannot be read, the output cannot be written, or --strict found a problem"],
   },
   {
+    name: "mcp", group: "Share", summary: "let an agent work a folder of docs through MCP tools (local, stdio, no AI calls)",
+    usage: ["mcp <folder>"],
+    examples: ["mcp docs/"],
+    exit: ["0  serving on stdio until the client disconnects", "1  the folder cannot be read or the arguments are wrong"],
+  },
+  {
     name: "share", group: "Share", summary: "write one doc as a folder to hand over: the page, its comments export and a README",
     usage: ["share <file.md> [-o <folder>] [--no-approvers]"],
     flags: [["-o PATH", "Where to write the folder (default out/share/<name>/)"], ["--no-approvers", "Leave the names on approval stamps out of the copy (the day stays; the source doc is not changed). Without it the page shows who approved each record, and the command and README.txt say so"]],

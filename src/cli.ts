@@ -24,6 +24,7 @@ import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js"
 import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js";
 import { isBuiltPage } from "./page-marker.js";
 import { LIBRARY_HELP, libraryCmd, shareCmd } from "./library-cli.js";
+import { mcpCmd } from "./mcp.js";
 import { ADD_FLAGS, ADD_REQUIRED, COMMANDS, commandHelp, overview } from "./help.js";
 /** The full reference. --help prints the grouped overview (help.ts) and then this; one command's own help is <command> --help. */
 const HELP = `Reference, every command and flag:
@@ -1227,6 +1228,10 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = build(process.argv.slice(3));
 } else if (arg === "library") {
   libraryCmd(process.argv.slice(3)).then((code) => {
+    if (code !== 0) process.exitCode = code;
+  });
+} else if (arg === "mcp") {
+  mcpCmd(process.argv.slice(3)).then((code) => {
     if (code !== 0) process.exitCode = code;
   });
 } else if (arg === "share") {
