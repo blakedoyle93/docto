@@ -1,7 +1,7 @@
 import { ASK_KINDS, coreSource } from "./ask-core.js";
 import { escapeHtml } from "./render.js";
 import { ELEMENTS_SCRIPT } from "./elements.js";
-import { CMD, NAME } from "./brand.js";
+import { CMD, NAME, STORAGE_PREFIX } from "./brand.js";
 
 /** Markup for the popup and live region, built from the ask kind registry. The "n asks" list is added in the bar. */
 export function askHtml(): string {
@@ -22,8 +22,15 @@ export function askHtml(): string {
 ${pill}
 <button type="button" data-slot="more" aria-keyshortcuts="m">More</button>
 </div>
+<form class="more who" id="ask-who" hidden>
+<label for="ask-name">Your name</label>
+<input id="ask-name" type="text" maxlength="64" autocomplete="name">
+<p class="who-h">Shown with your comments and questions. Remembered on this device.</p>
+<button class="go" type="submit" disabled>Continue</button>
+</form>
 <form class="more" id="ask-more" hidden>
 <p class="ask-chip" id="ask-chip" hidden></p>
+<p class="ask-as" id="ask-as" hidden></p>
 <label for="ask-text" id="ask-label">Ask something else</label>
 <textarea id="ask-text" rows="3" maxlength="2000"></textarea>
 <button class="go" type="submit" disabled>Ask</button>
@@ -47,6 +54,10 @@ export const ASK_CSS = `
 .more{display:block;padding:12px;width:min(340px,calc(100vw - 16px))}
 .more[hidden]{display:none}
 .more label{display:block;margin-bottom:6px}
+.more input[type=text]{width:100%;min-height:44px;font:500 var(--t2)/1.4 var(--sans);padding:8px;background:var(--paper);color:var(--ink);border:1px solid var(--paper);border-radius:var(--r)}
+.who-h,.ask-as{margin:6px 0 0;font-weight:500;color:color-mix(in oklch,var(--paper) 80%,transparent)}
+.ask-as{margin:0 0 8px}
+.pop .ask-as button{min-height:24px;min-width:0;padding:0 2px;text-decoration:underline;text-underline-offset:.2em}
 .more textarea{width:100%;resize:vertical;font:500 var(--t2)/1.4 var(--sans);padding:8px;background:var(--paper);color:var(--ink);border:1px solid var(--paper);border-radius:var(--r)}
 .more .go{display:block;margin:8px 0 0;background:var(--paper);color:var(--ink);border-radius:var(--r)}
 .more .go:disabled{opacity:.55}
@@ -71,6 +82,12 @@ mark[data-ask]{cursor:pointer}
 .query:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
 .query header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font:700 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em}
 .query .key{margin-left:0}
+.q-meta{display:inline-flex;flex-wrap:wrap;gap:0 8px;align-items:baseline;font:500 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0;color:var(--graphite)}
+.q-meta .q-by{font-weight:700;color:var(--ink)}
+.query header .q-meta{flex-basis:100%}
+.query .qreply .q-meta{display:flex}
+.query .reply-form input[type=text]{width:100%;box-sizing:border-box;min-height:44px;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);padding:8px}
+.query .reply-as{margin:0;color:var(--graphite)}
 .query .qquote{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:44px;max-width:100%;margin:4px 0 0;padding:4px 0;background:none;border:0;text-align:left;font:italic 400 var(--t2)/1.4 var(--serif);color:var(--graphite);cursor:pointer}
 .query[data-state="outdated"] .qquote{text-decoration:line-through}
 .query[data-state="outdated"]{border-top-color:var(--red)}
@@ -109,13 +126,28 @@ mark[data-ask]{cursor:pointer}
 // Client code. Uses main, jump and friends from the base viewer script, which is why it is inlined there.
 // String.raw keeps the regex backslashes. No backticks inside, and the only dollar-braces are the brand names.
 const ASK_CLIENT = String.raw`
-const READER="blake";
+// The reader's name: given once, remembered under the brand's storage prefix, sent with every ask, comment and reply.
+const NAME_KEY="${STORAGE_PREFIX}-name";
+let nameNow="";
+function me(){
+  if(nameNow)return nameNow;
+  try{nameNow=(localStorage.getItem(NAME_KEY)||"").trim().slice(0,64);}catch(e){}
+  return nameNow;
+}
+function setMe(v){
+  nameNow=String(v||"").trim().slice(0,64);
+  try{if(nameNow)localStorage.setItem(NAME_KEY,nameNow);}catch(e){}
+  return nameNow;
+}
 const KIND_LABEL={};ASK_KINDS.forEach(k=>{KIND_LABEL[k.id]=k.label;});KIND_LABEL.simplify="Explain";
 let hasAnswerer=null;
 let asks=[],serverUp=location.protocol==="http:"?null:false,busy=false,cur=null,popState="hidden",selTimer=0;
 const discardedNote=new Set();
 const pop=document.getElementById("ask-pop"),slotsEl=pop.querySelector(".slots"),moreForm=document.getElementById("ask-more");
-const askChip=document.getElementById("ask-chip");
+const askChip=document.getElementById("ask-chip"),askAs=document.getElementById("ask-as");
+const whoForm=document.getElementById("ask-who"),whoName=document.getElementById("ask-name");
+// What to do once the reader has given a name: send what they were sending, or go back to the composer.
+let whoThen=null;
 const moreText=document.getElementById("ask-text"),msgEl=document.getElementById("ask-msg"),live=document.getElementById("live");
 const asksBox=document.createElement("details");
 asksBox.className="jump";asksBox.id="asks";asksBox.hidden=true;
@@ -164,7 +196,7 @@ function showMsg(text,retry){
 function hide(){
   clearTimeout(selTimer);
   pop.hidden=true;popState="hidden";cur=null;
-  moreForm.hidden=true;slotsEl.hidden=false;showMsg("");
+  moreForm.hidden=true;whoForm.hidden=true;whoThen=null;slotsEl.hidden=false;showMsg("");
   moreText.value="";moreMode="ask";
   askChip.hidden=true;askChip.textContent="";
 }
@@ -189,7 +221,7 @@ function position(){
 function showPop(){
   popState="idle";
   renderSlots();
-  moreForm.hidden=true;
+  moreForm.hidden=true;whoForm.hidden=true;
   if(serverUp===false){
     slotsEl.hidden=true;
     showMsg("The ${NAME} server is not running, so asks cannot be saved. Start it with: ${CMD} serve <file.md>",true);
@@ -206,9 +238,25 @@ function showMore(mode){
   // An element comment says what it is about: the chip is the anchor.
   askChip.hidden=!(cur&&cur.element);askChip.textContent=cur&&cur.element?cur.elementLabel||cur.element:"";
   slotsEl.hidden=true;showMsg("");
+  whoForm.hidden=true;
+  askAs.replaceChildren();askAs.hidden=!me();
+  if(me()){
+    const ch=el("button","","Change");ch.type="button";ch.setAttribute("aria-label","Change your name");
+    askAs.append("Posting as "+me()+" · ",ch);
+  }
   moreForm.hidden=false;renderSlots();
   position();
   moreText.focus();
+}
+// The name step. then: what happens once a name is given. The composer keeps its text underneath.
+function showWho(then){
+  whoThen=then;popState="who";
+  slotsEl.hidden=true;moreForm.hidden=true;showMsg("");
+  whoName.value=me();whoName.disabled=false;
+  const go=whoForm.querySelector(".go");go.disabled=!whoName.value.trim();
+  whoForm.hidden=false;
+  position();
+  whoName.focus();
 }
 function inDomain(rec,node){
   if(node.nodeType===3)return domainNodes(rec).includes(node);
@@ -216,7 +264,7 @@ function inDomain(rec,node){
   return !!c&&recOf(c)===rec;
 }
 function evaluate(){
-  if(popState==="more"||popState==="saving"||pop.contains(document.activeElement))return;
+  if(popState==="more"||popState==="who"||popState==="saving"||pop.contains(document.activeElement))return;
   const sel=getSelection();
   if(!sel||sel.rangeCount===0||sel.isCollapsed){if(cur&&cur.scope!=="record")hide();return;}
   const range=sel.getRangeAt(0);
@@ -246,12 +294,14 @@ function openRecordAsk(rec,anchorEl){
 }
 async function save(slot,text){
   if(busy||!cur)return;
+  // Nothing is sent without a name: asked once, then remembered.
+  if(!me()){const back=popState;showWho(()=>{popState=back;save(slot,text);});return;}
   busy=true;
   const c=cur,before=popState;
   popState="saving";
   pop.querySelectorAll("button,textarea").forEach(b=>{b.disabled=true;});
   const picked=slotsEl.querySelector('[data-slot="'+slot+'"]');
-  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:READER,element:c.element||""});
+  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||""});
   const instant=ASK_KINDS.some(k=>k.id===req.kind&&!k.stub);
   if(picked)picked.textContent=instant?"Asking":"Saving";
   try{
@@ -272,6 +322,8 @@ async function save(slot,text){
     say(ans==="none"||ans==="failed"?waitNote(data):(data.reply?"Answered: ":"Saved: ")+(KIND_LABEL[data.kind]||data.kind));
   }catch(err){
     popState=before==="more"?"more":"idle";
+    whoForm.hidden=true;
+    if(popState==="more")moreForm.hidden=false;else slotsEl.hidden=false;
     renderSlots();
     if(!err.server){serverUp=false;showMsg("Not saved. The ${NAME} server is not running. Start it with: ${CMD} serve <file.md>",true);}
     else showMsg("Not saved: "+err.message,false);
@@ -371,12 +423,18 @@ function openReply(id,btn){
   const f=el("form","reply-form");
   const lab=el("label","","Reply");const ta=el("textarea");ta.rows=3;ta.maxLength=2000;ta.id="rt-"+id;lab.htmlFor=ta.id;
   const go=el("button","go","Send");go.type="submit";go.disabled=true;
-  ta.addEventListener("input",()=>{go.disabled=!ta.value.trim();});
+  // A reader with no name yet gives it here, once; after that the form says who is replying.
+  let nm=null,nmLab=null;
+  if(me())f.append(el("p","reply-as","Replying as "+me()));
+  else{nmLab=el("label","","Your name");nm=el("input");nm.type="text";nm.maxLength=64;nm.id="rn-"+id;nmLab.htmlFor=nm.id;}
+  const ready=()=>{go.disabled=!ta.value.trim()||!(me()||(nm&&nm.value.trim()));};
+  ta.addEventListener("input",ready);if(nm)nm.addEventListener("input",ready);
   f.addEventListener("submit",async(e)=>{
     e.preventDefault();const t=ta.value.trim();if(!t)return;
+    if(!me()){if(!nm||!nm.value.trim())return;setMe(nm.value);}
     go.disabled=true;ta.disabled=true;
     try{
-      const data=await patch(id,{reply:t,by:READER});
+      const data=await patch(id,{reply:t,by:me()});
       const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
       applyAsks();say("Reply saved");
       const c=document.getElementById("q-"+id);if(c)c.focus();
@@ -385,6 +443,7 @@ function openReply(id,btn){
       f.querySelector(".qerr")?.remove();f.append(el("p","qerr","Not sent: "+err.message));
     }
   });
+  if(nm)f.append(nmLab,nm);
   f.append(lab,ta,go);
   q.insertBefore(f,q.querySelector(".q-act"));
   ta.focus();
@@ -403,16 +462,24 @@ async function approve(id,btn){
     q.insertBefore(p,q.querySelector(".q-act"));
   }
 }
+// Who and when, for a card or a reply: the name, then "Dec 6, 14:02 · 2 h ago".
+function metaLine(by,iso){
+  const m=el("span","q-meta");
+  m.append(el("span","q-by",by||"No name"));
+  const w=fmtWhen(iso||"",Date.now());
+  if(w){const t=el("time","q-when",w.abs+" · "+w.rel);t.setAttribute("datetime",iso);m.append(t);}
+  return m;
+}
 function buildCard(a,n,outdated){
   const label=KIND_LABEL[a.kind]||a.kind;
   const isComment=a.kind==="comment";
   const state=outdated?"outdated":isComment?(a.status==="resolved"?"resolved":"open"):replyState(a);
   const q=el("aside","query");
   q.id="q-"+a.id;q.tabIndex=-1;q.dataset.state=state;
-  q.setAttribute("aria-label","Query "+n+", "+label+", "+STATE_LABEL[state].toLowerCase());
+  q.setAttribute("aria-label","Query "+n+", "+label+", "+STATE_LABEL[state].toLowerCase()+", by "+(a.reader||"no name"));
   const head=el("header");
   const key=el("a","key","Q"+n);key.href="#m-"+a.id;key.dataset.cardKey=a.id;
-  head.append(key,el("span","",label),el("span","status status-"+state,STATE_LABEL[state]));
+  head.append(key,el("span","",label),el("span","status status-"+state,STATE_LABEL[state]),metaLine(a.reader,a.created));
   q.append(head);
   if(a.anchor.element){
     // Anchored to a part of a drawing: the chip goes to it. Its words come from the page, never from the saved comment.
@@ -432,7 +499,7 @@ function buildCard(a,n,outdated){
   if(a.reply)q.append(replyBlock(a));
   if(a.replies&&a.replies.length){
     const th=el("div","thread");
-    a.replies.forEach(r=>{const p=el("p","qreply");p.append(el("strong","",r.by+": "),r.text);th.append(p);});
+    a.replies.forEach(r=>{const p=el("p","qreply");p.append(metaLine(r.by,r.ts),el("span","qreply-t",r.text));th.append(p);});
     q.append(th);
   }
   if(!isComment||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):waitNote(a)));
@@ -564,10 +631,23 @@ pop.addEventListener("click",(e)=>{
 });
 moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.value.trim();if(t)save(moreMode==="comment"?"comment":"ask",t);});
 moreText.addEventListener("input",()=>{moreForm.querySelector(".go").disabled=!moreText.value.trim();});
+whoName.addEventListener("input",()=>{whoForm.querySelector(".go").disabled=!whoName.value.trim();});
+whoForm.addEventListener("submit",(e)=>{
+  e.preventDefault();
+  if(!whoName.value.trim())return;
+  setMe(whoName.value);
+  const then=whoThen;whoThen=null;whoForm.hidden=true;
+  if(then)then();
+});
+askAs.addEventListener("click",(e)=>{
+  if(!e.target.closest("button"))return;
+  const mode=moreMode;
+  showWho(()=>{showMore(mode);});
+});
 document.getElementById("ask-retry").addEventListener("click",async()=>{await probe();if(serverUp!==false&&cur){showPop();}});
 document.addEventListener("pointerdown",(e)=>{
   if(pop.hidden||pop.contains(e.target))return;
-  if(popState==="more"||(cur&&cur.scope==="record"&&!e.target.closest(".ask-rec")))hide();
+  if(popState==="more"||popState==="who"||(cur&&cur.scope==="record"&&!e.target.closest(".ask-rec")))hide();
 });
 document.addEventListener("keydown",(e)=>{
   if(e.key==="Escape"&&!pop.hidden){hideBack();return;}

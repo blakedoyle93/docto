@@ -13,7 +13,8 @@ import { startServer, validateRequest, type Review } from "../src/server.js";
 import { orphanedAnchors } from "../src/lint.js";
 import { buildRequest } from "../src/ask-core.js";
 import type { Doc as LDoc, FigureLoad } from "../src/records.js";
-import { Doc, El, h, parseHtml } from "./fake-dom.js";
+import { Doc, El, FakeStorage, h, parseHtml } from "./fake-dom.js";
+import { STORAGE_PREFIX } from "../src/brand.js";
 
 const SRC = `---
 title: Elements
@@ -473,6 +474,8 @@ async function page(opts: { reviews?: Review[]; up?: boolean; doc?: LDoc } = {})
     matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener: () => {}, innerWidth: 1440, innerHeight: 900,
     getSelection: () => ({ rangeCount: 0, isCollapsed: true, removeAllRanges() {} }), NodeFilter: { SHOW_TEXT: 4 },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
+    // A reader who has already given their name: the name step has its own tests (ask-author.test.ts).
+    localStorage: new FakeStorage({ [`${STORAGE_PREFIX}-name`]: "blake" }),
   };
   const names = Object.keys(env);
   const api = new Function(...names, `${askScript()}\nreturn {probe,applyAsks,elFind,elHide,hide,getElAt:()=>elAt,getCur:()=>cur,getAsks:()=>asks};`)(...names.map((k) => env[k])) as {

@@ -204,6 +204,25 @@ export function buildRequest(p: {
   };
 }
 
+/**
+ * When a comment was written, for the card: "Dec 6, 14:02" in the reader's own time zone (the year is added when it is
+ * not this year) and how long ago. null when there is no usable date. A time ahead of the reader's clock reads "just now".
+ */
+export function fmtWhen(iso: string, now: number): { abs: string; rel: string } | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return null;
+  const d = new Date(t);
+  const two = (n: number) => (n < 10 ? "0" : "") + n;
+  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()];
+  const year = d.getFullYear() === new Date(now).getFullYear() ? "" : " " + d.getFullYear();
+  const abs = month + " " + d.getDate() + year + ", " + two(d.getHours()) + ":" + two(d.getMinutes());
+  const s = Math.max(0, Math.floor((now - t) / 1000));
+  const n = (v: number, one: string) => v + " " + one + (v === 1 ? "" : "s") + " ago";
+  const days = Math.floor(s / 86400);
+  const rel = s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : days < 30 ? n(days, "day") : days < 365 ? n(Math.floor(days / 30), "month") : n(Math.floor(days / 365), "year");
+  return { abs, rel };
+}
+
 export const CORE_FUNCTIONS = [
   collapseWs,
   wordCount,
@@ -216,6 +235,7 @@ export const CORE_FUNCTIONS = [
   clampOffsets,
   isOutdated,
   buildRequest,
+  fmtWhen,
 ];
 
 /** Plain JS source of the core functions, for embedding in the viewer. */
