@@ -149,7 +149,7 @@ const want = (s) => !only.size || only.has(s);
         const tag = `approval author ${w} ${scheme}`;
         const { ctx, page, errs } = await open(w, h, scheme, "http://127.0.0.1:4798/");
         const m = await page.evaluate(() => { const b = document.querySelector(".au-hint"); if (!b) return null; const q = b.getBoundingClientRect(), hide = b.querySelector("button").getBoundingClientRect(); return { text: b.querySelector("p").textContent, l: q.left, r: q.right, top: q.top, hide: [hide.width, hide.height], vw: innerWidth, pageW: document.documentElement.scrollWidth }; });
-        check(`${tag}: the hint is on the author's page, inside it`, m && /^Everything here is pending review\. Approve with `docto set <file\.md> --all-pending status=approved`/.test(m.text) && m.l >= 0 && m.r <= m.vw && m.pageW <= m.vw, m);
+        check(`${tag}: the hint is on the author's page, inside it`, m && /^Everything here is pending review\. Approve with `docto set appr\.md --all-pending status=approved`/.test(m.text) && m.l >= 0 && m.r <= m.vw && m.pageW <= m.vw, m);
         check(`${tag}: Hide is 44px`, m && m.hide[0] >= 44 && m.hide[1] >= 44, m && m.hide);
         if (w === 1440) await shot(page, `approval-author-${w}-${scheme}`);
         await page.locator(".au-hint button").click();
