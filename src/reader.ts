@@ -1,6 +1,6 @@
 // Reader view (slice 3a): what makes a doc a five-minute read. Build-time HTML, a little page script, no model, no network.
 // Visual-first teaser: long text in a section that has a visual folds to one line behind it at Summary and Detail.
-import type { DocRecord, RecordType } from "./records.js";
+import type { Doc, DocRecord, RecordType } from "./records.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -68,7 +68,66 @@ export function teaserHtml(r: DocRecord): string {
   );
 }
 
+export interface Confidence {
+  /** 0 (nothing behind the claim) to 5. */
+  level: number;
+  /** Evidence records for the claim. */
+  evidence: number;
+  /** Of those, approved and saying where they come from. */
+  sourced: number;
+  /** Conflicts that name the claim or one of its evidence records. */
+  disputed: number;
+  /** The author set the level with confidence=. */
+  override: boolean;
+}
+
+/**
+ * How sure a reader can be of a claim, from the records alone (no model). The rule, in order:
+ * 1. An author's `confidence=1..5` on the claim wins.
+ * 2. No evidence record for the claim: 0, an empty ring.
+ * 3. Evidence counts as sourced when it is approved and says where it comes from (src=, source= or refs=).
+ *    No sourced evidence: 1. Otherwise 2 plus the number sourced, at most 5.
+ * 4. Each conflict record that names the claim or one of its evidence takes 1 off, never below 1.
+ * Hidden records are left out throughout: the ring must not leak that they exist.
+ */
+export function claimConfidence(doc: Doc, claim: DocRecord): Confidence {
+  const live = doc.records.filter((r) => r.visibility !== "hidden");
+  const ev = live.filter((r) => r.type === "evidence" && r.for === claim.id);
+  const sourced = ev.filter((r) => r.status === "approved" && (!!r.extra.src || !!r.extra.source || !!r.refs?.length)).length;
+  const ids = new Set([claim.id, ...ev.map((r) => r.id)]);
+  const disputed = live.filter((r) => r.type === "conflict" && r.between?.some((id) => ids.has(id))).length;
+  const base = { evidence: ev.length, sourced, disputed };
+  if (claim.confidence !== undefined) return { level: claim.confidence, ...base, override: true };
+  if (!ev.length) return { level: 0, ...base, override: false };
+  return { level: Math.max(1, (sourced ? Math.min(5, 2 + sourced) : 1) - disputed), ...base, override: false };
+}
+
+/** The ring's tooltip and screen-reader text: "Confidence 4 of 5: 3 evidence, 1 disputed". */
+export function confidenceLabel(c: Confidence): string {
+  const facts = c.evidence ? `${c.evidence} evidence${c.disputed ? `, ${c.disputed} disputed` : ""}` : c.disputed ? `no evidence yet, ${c.disputed} disputed` : "no evidence yet";
+  return `Confidence ${c.level} of 5: ${c.override ? `set by the author (${facts})` : facts}`;
+}
+
+/** A small ring with the number in it: level fifths of the circle drawn, empty at 0. */
+export function confidenceHtml(c: Confidence): string {
+  const label = esc(confidenceLabel(c));
+  return (
+    `<span class="conf${c.disputed ? " conf-disputed" : ""}" role="img" aria-label="${label}" title="${label}" data-level="${c.level}">` +
+    `<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-t" cx="12" cy="12" r="9"/>` +
+    (c.level ? `<circle class="ring-v" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="${c.level * 20} 100" transform="rotate(-90 12 12)"/>` : "") +
+    `</svg><span class="conf-n" aria-hidden="true">${c.level}</span></span>`
+  );
+}
+
 export const READER_CSS = `
+.conf{position:relative;display:inline-flex;flex:none;width:28px;height:28px;color:var(--ink);order:1;margin-left:auto}
+.conf svg{width:28px;height:28px}
+.conf .ring-v{stroke:var(--k-claim)}
+.conf-disputed .ring-v{stroke:var(--k-conflict)}
+.conf-n{position:absolute;inset:0;display:grid;place-items:center;font:700 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums}
+.conf[data-level="0"] .conf-n{color:var(--graphite)}
+@media (min-width:1000px){.rec>summary>.conf{grid-column:3;grid-row:1;justify-self:start;margin:1px 0 0}.rec>summary>.conf~.pulls{padding-left:44px}}
+@media print{.conf{print-color-adjust:exact}}
 .tz{display:none}
 .rec[data-tzc]>.rbody>.tz{display:block;margin:0}
 .rec[data-tzc="1"]>.rbody>.body{display:none}

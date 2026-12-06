@@ -432,6 +432,14 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       if (attrs.caption) record.caption = attrs.caption;
       for (const k of ["src", "alt"]) delete record.extra[k];
     }
+    if (type === "claim" && attrs.confidence !== undefined) {
+      // Empty means "derive it from the evidence": that is how the author takes an override back.
+      if (attrs.confidence !== "") {
+        if (!/^[1-5]$/.test(attrs.confidence)) err(line, `${id}: confidence "${attrs.confidence.slice(0, 40)}" must be a whole number from 1 to 5`);
+        else record.confidence = Number(attrs.confidence);
+      }
+      delete record.extra.confidence;
+    }
     if (type === "conflict") {
       const parts = (attrs.between ?? "").split(",").map((s) => s.trim()).filter(Boolean);
       if (parts.length !== 2) err(line, `${id}: conflict needs between="id-a,id-b" (the two records that disagree)`);

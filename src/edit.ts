@@ -6,7 +6,7 @@ import { targets } from "./graph.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
-import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord } from "./records.js";
+import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
 import { badName, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 
@@ -844,9 +844,9 @@ export function moveRecord(src: string, file: string, o: MoveRecord): EditResult
   return { ok: true, source: next, id: o.id, at: 0 };
 }
 
-const SETTABLE = ["audience", "depth", "visibility", "status", "section", "caption", "lens", "refs", "ticket-status", "date", "decided_by", "state", "source", "url", "supersedes", "between"];
+const SETTABLE = ["audience", "depth", "visibility", "status", "section", "caption", "lens", "refs", "ticket-status", "date", "decided_by", "state", "source", "url", "supersedes", "between", "confidence"];
 /** Keys that only mean something on one record type. Anywhere else they are refused, not silently stored. */
-const TYPE_KEYS: Record<string, "decision" | "conflict"> = { date: "decision", decided_by: "decision", state: "decision", source: "decision", url: "decision", supersedes: "decision", between: "conflict" };
+const TYPE_KEYS: Record<string, readonly RecordType[]> = { date: ["decision"], decided_by: ["decision"], state: ["decision"], source: ["decision"], url: ["decision"], supersedes: ["decision"], between: ["conflict"], confidence: ["claim", "impact"] };
 
 /** Set one attribute on a record's opening line. The parser validates the value. */
 export function setAttr(src: string, file: string, o: { id: string; key: string; value: string; /** text only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states. */ noSync?: boolean }): EditResult {
@@ -859,7 +859,7 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   const rec = loaded.doc.records.find((r) => r.id === o.id);
   if (!rec) return fail(`no record "${o.id}"`);
   const only = TYPE_KEYS[o.key];
-  if (only && rec.type !== only) return fail(`cannot set "${o.key}" on ${o.id}: it is a ${rec.type}, and ${o.key} belongs to a ${only}`);
+  if (only && !only.includes(rec.type)) return fail(`cannot set "${o.key}" on ${o.id}: it is a ${rec.type}, and ${o.key} belongs to a ${only.join(" or ")}`);
   const nl = eol(src);
   const lines = src.split(/\r?\n/);
   const first = lines[rec.line - 1] as string;

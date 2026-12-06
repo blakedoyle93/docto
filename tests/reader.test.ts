@@ -3,7 +3,9 @@
 import { describe, it, expect } from "vitest";
 import { parseDoc } from "../src/parse.js";
 import { DEPTH_JS, renderDoc, renderLens } from "../src/render.js";
-import { READ_JS, READER_SCRIPT, TEASER_MIN, plainText, wordCount } from "../src/reader.js";
+import { READ_JS, READER_SCRIPT, TEASER_MIN, claimConfidence, confidenceHtml, confidenceLabel, plainText, wordCount } from "../src/reader.js";
+import { setAttr } from "../src/edit.js";
+import { authorScript } from "../src/author-client.js";
 import { Doc, El, FakeStorage, h } from "./fake-dom.js";
 
 const LONG = "Checkout holds a seat for ten minutes and the bank approval step can take longer than that, so a buyer who is slow to approve pays for a seat that the system has already released and sold to someone else in the queue behind them, which is the whole problem in one sentence.";
@@ -266,5 +268,92 @@ describe("read line in the page", () => {
     (sec.querySelector(".rec") as El).hidden = true;
     p.readSync();
     expect(p.line.textContent).toContain("Showing 0 of 2 blocks, about 0 min");
+  });
+});
+
+describe("confidence ring", () => {
+  const ev = (id: string, attrs = "src=export status=approved", claim = "c1") => `:::evidence{id=${id} section=s for=${claim} ${attrs}}\nA fact.\n:::`;
+  const claim = (attrs = "") => `:::claim{id=c1 section=s${attrs}}\nA claim.\n:::`;
+  const conf = (body: string) => {
+    const d = doc(body);
+    return claimConfidence(d, d.records.find((r) => r.id === "c1")!);
+  };
+  it("no evidence is an empty ring", () => {
+    const c = conf(claim());
+    expect(c).toEqual({ level: 0, evidence: 0, sourced: 0, disputed: 0, override: false });
+    expect(confidenceLabel(c)).toBe("Confidence 0 of 5: no evidence yet");
+    const html = confidenceHtml(c);
+    expect(html).not.toContain("ring-v");
+    expect(html).toContain('<span class="conf-n" aria-hidden="true">0</span>');
+  });
+  it("counts approved evidence that says where it comes from", () => {
+    expect(conf([claim(), ev("e1")].join("\n\n")).level).toBe(3);
+    expect(conf([claim(), ev("e1"), ev("e2", 'source="orders export" status=approved')].join("\n\n")).level).toBe(4);
+    expect(conf([claim(), ev("e1"), ev("e2"), ev("e3", 'refs="github:a/b#1"')].join("\n\n")).level).toBe(5);
+    expect(conf([claim(), ev("e1"), ev("e2"), ev("e3"), ev("e4"), ev("e5")].join("\n\n")).level).toBe(5);
+  });
+  it("evidence with no source, or not approved, is worth 1 in all", () => {
+    expect(conf([claim(), ev("e1", "")].join("\n\n"))).toMatchObject({ level: 1, evidence: 1, sourced: 0 });
+    expect(conf([claim(), ev("e1", "src=x status=draft"), ev("e2", "src=x status=pending")].join("\n\n"))).toMatchObject({ level: 1, evidence: 2, sourced: 0 });
+    expect(conf([claim(), ev("e1"), ev("e2", "status=approved")].join("\n\n"))).toMatchObject({ level: 3, evidence: 2, sourced: 1 });
+  });
+  it("a conflict naming the claim or its evidence lowers it, never below 1", () => {
+    const other = ":::claim{id=c2 section=s}\nOther.\n:::";
+    const x = (id: string, a: string) => `:::conflict{id=${id} section=s between=${a},c2}\nThey disagree.\n:::`;
+    const three = [claim(), ev("e1"), ev("e2"), ev("e3"), other];
+    const c = conf([...three, x("x1", "e2")].join("\n\n"));
+    expect(c).toEqual({ level: 4, evidence: 3, sourced: 3, disputed: 1, override: false });
+    expect(confidenceLabel(c)).toBe("Confidence 4 of 5: 3 evidence, 1 disputed");
+    expect(conf([...three, x("x1", "c1"), x("x2", "e1")].join("\n\n")).level).toBe(3);
+    expect(conf([claim(), ev("e1", ""), other, x("x1", "c1"), x("x2", "e1")].join("\n\n")).level).toBe(1);
+    // A conflict between two other records says nothing about this claim.
+    expect(conf([...three, ":::claim{id=c3 section=s}\nThird.\n:::", ":::conflict{id=x1 section=s between=c2,c3}\nNo.\n:::"].join("\n\n")).disputed).toBe(0);
+  });
+  it("hidden evidence and hidden conflicts are not counted", () => {
+    const c = conf([claim(), ev("e1"), ev("e2", "src=x status=approved visibility=hidden"), ":::claim{id=c2 section=s}\nOther.\n:::", ":::conflict{id=x1 section=s between=c1,c2 visibility=hidden}\nNo.\n:::"].join("\n\n"));
+    expect(c).toMatchObject({ level: 3, evidence: 1, disputed: 0 });
+  });
+  it("the author can set it, and the tooltip says so", () => {
+    const c = conf([claim(" confidence=2"), ev("e1"), ev("e2")].join("\n\n"));
+    expect(c).toMatchObject({ level: 2, override: true });
+    expect(confidenceLabel(c)).toBe("Confidence 2 of 5: set by the author (2 evidence)");
+    expect(conf(claim(' confidence=""'))).toMatchObject({ level: 0, override: false });
+  });
+  it("a bad confidence on a claim is a parse error", () => {
+    for (const v of ["0", "6", "high", "2.5", "-1", "<b>4</b>", "4 onmouseover=x"]) {
+      const res = parseDoc(`---\ntitle: T\n---\n\n:::claim{id=c1 section=s confidence="${v}"}\nA claim.\n:::\n`, "t.md");
+      expect(res.errors.map((e) => e.message), v).toEqual([`c1: confidence "${v}" must be a whole number from 1 to 5`]);
+      expect(res.doc.records[0]!.confidence).toBeUndefined();
+    }
+  });
+  it("renders on claims only, with the tooltip text, and an impact keeps its own ring", () => {
+    const d = doc([claim(), ev("e1"), ":::risk{id=r1 section=s}\nA risk.\n:::", ':::impact{id=i1 section=s who=Buyers count=4 unit=orders confidence=2}\n:::'].join("\n\n"));
+    const html = renderLens(d, "po");
+    expect(html.match(/class="conf"/g)).toHaveLength(1);
+    expect(html).toMatch(/data-record-id="c1"[^>]*><summary><span class="slug">.*?<\/span><span class="conf" role="img" aria-label="Confidence 3 of 5: 1 evidence" title="Confidence 3 of 5: 1 evidence" data-level="3">/);
+    expect(html).toContain('stroke-dasharray="60 100"');
+    expect(html).toContain('aria-label="Confidence 2 of 5"');
+    expect(rec(html, "i1")).toContain('data-cf="2"');
+    expect(rec(html, "c1")).not.toContain("data-cf");
+    expect(rec(renderLens(doc(claim(" confidence=5")), "po"), "c1")).toContain('data-cf="5"');
+  });
+  it("set writes confidence on a claim or an impact, and refuses it elsewhere", () => {
+    const src = `---\ntitle: T\n---\n\n${claim()}\n\n:::risk{id=r1 section=s}\nA risk.\n:::\n\n:::impact{id=i1 section=s who=Buyers count=4 unit=orders}\n:::\n`;
+    const a = setAttr(src, "t.md", { id: "c1", key: "confidence", value: "4" });
+    expect(a.ok && a.source).toContain(":::claim{id=c1 section=s confidence=4}");
+    const back = a.ok ? setAttr(a.source, "t.md", { id: "c1", key: "confidence", value: "" }) : a;
+    expect(back.ok && parseDoc(back.source, "t.md").doc.records[0]!.confidence).toBeUndefined();
+    const i = setAttr(src, "t.md", { id: "i1", key: "confidence", value: "3" });
+    expect(i.ok && parseDoc(i.source, "t.md").doc.records[2]!.impact?.confidence).toBe(3);
+    const bad = setAttr(src, "t.md", { id: "c1", key: "confidence", value: "9" });
+    expect(bad.ok).toBe(false);
+    expect(!bad.ok && bad.errors.join()).toMatch(/must be a whole number from 1 to 5/);
+    const no = setAttr(src, "t.md", { id: "r1", key: "confidence", value: "3" });
+    expect(!no.ok && no.errors.join()).toBe('cannot set "confidence" on r1: it is a risk, and confidence belongs to a claim or impact');
+  });
+  it("the author toolbar offers it on claims and impacts", () => {
+    const js = authorScript();
+    expect(js).toContain('propose("set",{id,key:"confidence",value:cs.value})');
+    expect(() => new Function(js)).not.toThrow();
   });
 });

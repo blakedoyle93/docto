@@ -196,6 +196,8 @@ export interface DocRecord {
   cites?: string[];
   /** Decision only: date, who, state, source, supersedes. */
   decision?: DecisionMeta;
+  /** Claim only: the author's own confidence, 1 to 5 (`confidence=`). Without it the viewer derives one from the evidence. */
+  confidence?: number;
   /** Conflict only: the two records it sets against each other. */
   between?: [string, string];
   /** Problem only: the quote, its source and the follow-up questions. */

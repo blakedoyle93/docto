@@ -130,6 +130,17 @@ function auBuild(rec){
     auSelect(AU_DEPTH,rec.dataset.depth,"Depth",v=>propose("set",{id,key:"depth",value:v})),
     auSelect(AU_STATUS,rec.dataset.status,"Status",v=>propose("set",{id,key:"status",value:v}))
   );
+  // A claim's confidence is derived from its evidence unless the author sets one; an impact carries its own.
+  if(rec.dataset.type==="claim"||rec.dataset.type==="impact"){
+    const derived=rec.dataset.type==="claim"?"derived":"not set";
+    const cs=auEl("select");
+    for(const o of ["","1","2","3","4","5"]){const op=auEl("option",{value:o,text:o||derived});if(o===(rec.dataset.cf||""))op.selected=true;cs.append(op);}
+    cs.addEventListener("change",()=>{
+      if(!cs.value&&rec.dataset.type==="impact"){result.replaceChildren(auEl("p",{class:"au-err",role:"alert",text:"An impact keeps a confidence once it has one. Pick 1 to 5."}));return;}
+      propose("set",{id,key:"confidence",value:cs.value});
+    });
+    controls.append(auEl("label",{},"Confidence",cs));
+  }
   const aud=(rec.dataset.audience||"").split(",");
   const checks=auEl("div",{class:"au-checks"});
   for(const a of AU_AUD){
