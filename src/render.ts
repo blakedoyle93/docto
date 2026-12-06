@@ -25,7 +25,7 @@ import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./grap
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewStateHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
-import { BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
+import { BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export { markdownToHtml };
 
@@ -799,7 +799,7 @@ function fileOnly(script: string): string {
   return script.split('location.protocol==="http:"').join("false").split('location.protocol!=="http:"').join("true");
 }
 
-export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean }, assets?: RenderAssets): string {
+export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean; undo?: string }, assets?: RenderAssets): string {
   const first = AUDIENCES[0]!;
   const radios = AUDIENCES.map(
     (l) =>
@@ -822,7 +822,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span></span><h1>${escapeHtml(doc.title)}</h1>` +

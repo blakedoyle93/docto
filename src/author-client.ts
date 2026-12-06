@@ -3,7 +3,7 @@
 import { AUDIENCES, DECISION_STATES, DEPTHS, PROBLEM_SOURCES, RECORD_TYPES, SOURCE_KINDS, STATUSES } from "./records.js";
 import { BODY_KEYS, MOCK_TEMPLATES, settableKeys } from "./edit.js";
 import { DETECT_JS } from "./decisions.js";
-import { AUTHOR_HEADER, BODIES_ID, META_AUTHOR, META_BASE, STORAGE_PREFIX, VALS_ID } from "./brand.js";
+import { AUTHOR_HEADER, BODIES_ID, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX, VALS_ID } from "./brand.js";
 
 /** Fields the panel already has a control for: the Set menu offers the rest. */
 const OWN_CONTROL = ["depth", "status", "audience", "confidence", "text"];
@@ -36,7 +36,7 @@ export const AUTHOR_CSS = `
 .au-err ul{list-style:disc;padding-left:20px}
 .au-note{margin:0;color:var(--graphite);font-size:var(--t1)}
 .au-why{margin:0;flex:1 1 100%;color:var(--graphite);font:400 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0}
-.au-ins{margin:0 0 16px}
+.au-ins,.au-undo{margin:0 0 16px}
 .au-ins h2{margin:0;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
 .au-ins textarea{font-family:var(--sans);font-size:var(--t2)}
 .qlog{max-width:860px;margin:18px 0 0;padding:16px;border:1px dashed var(--graphite);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;font:400 var(--t2)/1.4 var(--sans)}
@@ -508,8 +508,42 @@ function auQuickLog(trail){
   form.append(auEl("h3",{text:"Quick-log a decision"}),grid,auEl("div",{class:"qfoot"},auEl("span",{text:"No AI involved. A sentence, a source, a name and a date."}),go),result,actions);
   return form;
 }
+// Undo: shown when the server kept a copy ahead of the last change and the file is still as that change left it.
+// Like every change here it is previewed first; Apply puts the kept version back.
+function auUndoBox(what){
+  const box=auEl("div",{class:"au-panel au-undo",role:"group","aria-label":"Undo"});
+  const say=auEl("p",{class:"au-why",text:"Last change: "+what+"."});
+  const go=auEl("button",{type:"button",class:"au-do","data-au":"undo",text:"Undo last change"});
+  const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
+  const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
+  const actions=auEl("div",{class:"au-actions"},apply,cancel);actions.hidden=true;
+  const result=auEl("div",{class:"au-result","aria-live":"polite"});
+  let busy=false;
+  const fail=j=>{
+    const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
+    const err=auEl("div",{class:"au-err",role:"alert"},ul);
+    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",auReload);err.append(b);}
+    actions.hidden=true;result.replaceChildren(err);
+  };
+  go.addEventListener("click",async()=>{
+    if(busy)return;busy=true;const j=await auPost("undo",{},true);busy=false;
+    if(!j.ok){fail(j);return;}
+    actions.hidden=false;apply.disabled=false;
+    result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet. Apply puts the doc back as it was before that change."}),auDiffNode(j.diff));
+  });
+  apply.addEventListener("click",async()=>{
+    if(busy)return;busy=true;apply.disabled=true;const j=await auPost("undo",{},false);busy=false;
+    if(j.ok){auReload();return;}
+    fail(j);
+  });
+  cancel.addEventListener("click",()=>{actions.hidden=true;result.replaceChildren();});
+  box.append(say,go,result,actions);
+  return box;
+}
 function authorWire(){
   if(!AU_TOKEN)return;
+  const undone=document.querySelector('meta[name="${META_UNDO}"]');
+  if(undone)main.prepend(auUndoBox(undone.content||"an edit"));
   const trail=document.getElementById("trail");
   if(trail&&!trail.querySelector(".qlog"))trail.append(auQuickLog(trail));
   if(AU_INSTRUCT)main.prepend(auInstructBox());

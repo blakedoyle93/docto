@@ -16,6 +16,8 @@ export const TITLE_SUFFIX = ` · ${NAME}`;
 /** `<meta>` names the author page carries, and the request header it sends the token back in. */
 export const META_AUTHOR = `${CMD}-author`;
 export const META_BASE = `${CMD}-base`;
+/** Author mode: what the last change was, when it can be undone. */
+export const META_UNDO = `${CMD}-undo`;
 /** `<meta>` that tells a page which doc it is (the doc id, see reviews.ts): what its comments are filed under. */
 export const META_DOC = `${CMD}-doc`;
 /** `<meta>` with the key a page keeps its own unsent comments and drafts under: the doc id plus a hash of id and title. */

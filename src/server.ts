@@ -1,3 +1,4 @@
+import { applyUndo, keepUndo, planUndo } from "./undo.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -365,28 +366,44 @@ export function createLdocServer(opts: ServeOptions): Server {
     }
   }
 
+  /** What the author's page is told: its token, the hash of the file it shows, and what the last change was if it can be undone. */
+  function authorPage(source: string): { token: string; base: string; instruct: boolean; undo?: string } {
+    const plan = planUndo(opts.file, source);
+    return { token: authorToken as string, instruct: instructOn, base: sha(source), ...(plan.ok ? { undo: plan.what } : {}) };
+  }
+
   async function authorEdit(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
     checkAuthorToken(req);
     const body = (await readBody(req)) as { op?: unknown; args?: unknown; dry?: unknown; base?: unknown };
     if (typeof body !== "object" || body === null || typeof body.op !== "string") throw new HttpError(400, "body needs an op");
     // An edit that removes or rewrites text must say which version of the file it was planned against.
     const a = (typeof body.args === "object" && body.args !== null ? body.args : {}) as Record<string, unknown>;
-    const destructive = body.op === "delete" || body.op === "move-section" || (body.op === "set" && typeof a.key === "string" && BODY_KEYS.includes(a.key));
+    const destructive = body.op === "undo" || body.op === "delete" || body.op === "move-section" || (body.op === "set" && typeof a.key === "string" && BODY_KEYS.includes(a.key));
     if (destructive && typeof body.base !== "string") throw new HttpError(400, `${body.op} needs base (the hash of the file this change was planned against)`);
     const run = async () => {
       const source = await readFile(opts.file, "utf8");
       if (typeof body.base === "string" && body.base !== sha(source)) {
         return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
       }
+      if (body.op === "undo") {
+        // The kept copy goes back only onto the file it was kept ahead of: the page's base and the copy's own record must both match.
+        const plan = planUndo(opts.file, source);
+        if (!plan.ok) return { status: 422, body: { ok: false, errors: plan.errors } };
+        const diff = `${previewChange(source, plan.source)}\nUndo: ${plan.what}`;
+        if (body.dry === true) return { status: 200, body: { ok: true, id: "", diff, written: false, base: sha(source) } };
+        applyUndo(opts.file, plan);
+        return { status: 200, body: { ok: true, id: "", diff, written: true, base: sha(plan.source) } };
+      }
       const res = runOp(source, opts.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(opts.file, id) });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
       // What the edit did beyond what was asked (an approval taken back) is said under the diff, before anything is written.
       const diff = previewChange(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
       if (body.dry === true) return { status: 200, body: { ok: true, id: res.id, diff, written: false, base: sha(source) } };
+      const kept = keepUndo(opts.file, source, res.source, `${body.op as string} ${res.id} (in the browser)`);
       const tmp = `${opts.file}.${randomBytes(4).toString("hex")}.tmp`;
       await writeFile(tmp, res.source, { flag: "wx" });
       await rename(tmp, opts.file);
-      return { status: 200, body: { ok: true, id: res.id, diff, written: true, base: sha(res.source) } };
+      return { status: 200, body: { ok: true, id: res.id, diff, written: true, base: sha(res.source), undo: kept.ok } };
     };
     const next = editChain.then(run, run);
     editChain = next.catch(() => undefined);
@@ -438,7 +455,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       const doc = await loadDoc();
       const assets = { figures: loadFigures(doc, opts.file), docId: docName };
-      const html = authorToken ? renderDoc(doc, { token: authorToken, instruct: instructOn, base: sha(await readFile(opts.file, "utf8")) }, assets) : renderDoc(doc, undefined, assets);
+      const html = authorToken ? renderDoc(doc, authorPage(await readFile(opts.file, "utf8")), assets) : renderDoc(doc, undefined, assets);
       send(res, 200, html, "text/html; charset=utf-8");
       return;
     }

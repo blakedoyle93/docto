@@ -10,6 +10,7 @@ import { decisionModel, staleSuperseded } from "./decisions.js";
 import { claimConfidenceByLens } from "./reader.js";
 import { CMD, TITLE_SUFFIX } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
+import { applyUndo, keepUndo, listUndo, planUndo } from "./undo.js";
 import { REVIEWS_HELP, reviewRenames, reviewsCmd, writeAll } from "./reviews-cli.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
@@ -69,6 +70,7 @@ Usage:
                            text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). A chart, diagram, flow, sequence, timeline or mock takes source=, csv= or body= instead (above)
                            Keys set takes, by record type (a refusal prints the list for that record):
 ${settableHelp().map((l) => `                             ${l}`).join("\n")}
+  ${CMD} undo <file.md> [--list] [--dry-run] [--force]   Put the doc back as it was before the last change ${CMD} made (terminal or browser). Each change keeps a copy in .${CMD}/undo beside the doc, the last 5; run undo again to go further back, --list shows them. Refused if the file was changed by anything else since (--force restores anyway). Reviews are not rolled back.
   ${CMD} rename-id <file.md> <old-id> <new-id> [--line N] [--dry-run]   Give a record another id and repoint all that names it: evidence for=, supersedes=, between=, cites=, a chart's source=, link lines in flows and sequences, an option row's decision=, a mock's data-sends, [text](#id) links, and the reviews and research jobs anchored to it. All of it or nothing; refused if the new id is in use. --line N renames only the record that opens on line N (and evidence straight under it): the fix for an id used twice, which check prints ready to run.
   ${CMD} delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
   ${CMD} set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
@@ -509,7 +511,7 @@ function add(args: string[]): number {
   }
   try {
     copy?.write();
-    writeFileSync(file, res.source);
+    writeDoc(file, source, res.source, res.id);
   } catch (e) {
     // The doc was not written: do not leave an image nothing points at.
     copy?.undo();
@@ -568,6 +570,48 @@ function create(args: string[]): number {
   return 0;
 }
 
+/** Every write of a doc that already exists goes through here: what the doc was is kept for undo first. */
+function writeDoc(file: string, before: string, after: string, id: string): void {
+  const kept = keepUndo(file, before, after, `${process.argv[2] ?? "edit"} ${id}`.trim());
+  writeFileSync(file, after);
+  if (kept.warning) process.stderr.write(`${kept.warning}\n`);
+  if (kept.hint) process.stdout.write(`${kept.hint}\n`);
+}
+
+function undoCmd(args: string[]): number {
+  const p = flags(args, [], ["list", "force"]);
+  if (typeof p === "string") {
+    process.stderr.write(`${p}\n`);
+    return 1;
+  }
+  const [file] = p.pos;
+  if (!file || p.pos.length !== 1) {
+    process.stderr.write(`usage: ${CMD} undo <file.md> [--list] [--dry-run] [--force]\n`);
+    return 1;
+  }
+  if (p.f.list) {
+    const list = listUndo(file);
+    if (!list.length) return process.stdout.write(`No earlier version of ${file} is kept\n`), 0;
+    for (const v of list) process.stdout.write(`${v.n + 1}  ${v.at.slice(0, 19).replace("T", " ")}  before: ${v.what}  (${v.lines} lines)\n`);
+    process.stdout.write(`${CMD} undo ${file} goes back one step (the first line); run it again for the next\n`);
+    return 0;
+  }
+  const source = readSource(file);
+  if (source === null) return 1;
+  const plan = planUndo(file, source, { force: Boolean(p.f.force) });
+  if (!plan.ok) {
+    for (const e of plan.errors) process.stderr.write(`${e}\n`);
+    return 1;
+  }
+  if (p.dry) {
+    process.stdout.write(`${previewChange(source, plan.source)}\ndry run: ${file} not written (would undo: ${plan.what})\n`);
+    return 0;
+  }
+  applyUndo(file, plan);
+  process.stdout.write(`Undid ${plan.what}: ${file} is as it was before${plan.left ? ` (${plan.left} more step${plan.left === 1 ? "" : "s"} kept)` : ""}\n`);
+  return 0;
+}
+
 function finishEdit(file: string, source: string, res: EditResult, dry: boolean, preview: (before: string, after: string) => string = previewChange): number {
   if (!res.ok) {
     for (const e of res.errors) process.stderr.write(`${e}\n`);
@@ -584,7 +628,7 @@ function finishEdit(file: string, source: string, res: EditResult, dry: boolean,
     process.stdout.write(`${notes}No change: ${file} left as it was\n`);
     return 0;
   }
-  writeFileSync(file, res.source);
+  writeDoc(file, source, res.source, res.id);
   process.stdout.write(notes);
   process.stdout.write(`Updated ${file} (${res.id})\n`);
   return 0;
@@ -874,7 +918,7 @@ function log(args: string[]): number {
     process.stdout.write(`${previewChange(source, res.source)}\ndry run: ${file} not written (would log ${res.id})\n`);
     return 0;
   }
-  writeFileSync(file, res.source);
+  writeDoc(file, source, res.source, res.id);
   const d = parseDoc(res.source, file).doc.records.find((r) => r.id === res.id)?.decision;
   process.stdout.write(`Logged ${res.id} in ${file} (${d?.date}, ${d?.source}${d?.supersedes ? `, will supersede ${d.supersedes} once it is approved: ${CMD} set ${file} ${res.id} status=approved` : ""})\n`);
   return 0;
@@ -1041,6 +1085,8 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = editCmd(process.argv.slice(3));
 } else if (arg === "reviews") {
   process.exitCode = reviewsCmd(process.argv.slice(3));
+} else if (arg === "undo") {
+  process.exitCode = undoCmd(process.argv.slice(3));
 } else if (arg === "rename-id") {
   process.exitCode = renameIdCmd(process.argv.slice(3));
 } else if (arg === "delete") {
