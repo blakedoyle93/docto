@@ -133,7 +133,7 @@ describe("markdown and page", () => {
   it("embeds the fonts and a tab colour for every record type", () => {
     const page = renderDoc(doc);
     expect(page).toContain("data:font/woff2;base64,");
-    for (const t of ["summary", "claim", "evidence", "goal", "decision", "risk", "term", "diagram", "answer"]) {
+    for (const t of ["summary", "claim", "evidence", "goal", "decision", "risk", "term", "diagram", "answer", "chart", "mock", "flow", "sequence", "timeline"]) {
       expect(page).toContain(`[data-type="${t}"]{--k:`);
     }
   });
@@ -294,6 +294,25 @@ describe("order and one-line titles", () => {
     expect(t.slice(0, -1).split(" ").every((w) => w === "word")).toBe(true);
     const { doc: d2 } = parseDoc(`:::claim{id=l section=s}\nShort line.\n:::\n`, "o.md");
     expect(recordTitle(d2.records[0]!)).toBe("Short line.");
+  });
+});
+
+describe("visual lens", () => {
+  const src = `:::claim{id=t1 section=s depth=summary}\nText lead.\n:::\n\n:::evidence{id=ev1 section=s for=t1}\nNo vis by default.\n:::\n\n:::evidence{id=ev2 section=s for=t1 audience=vis}\nVis evidence.\n:::\n\n:::chart{id=ch section=s depth=detail kind=bar x=n y=v unit=USD caption="Sizes"}\n\`\`\`csv\nn,v\na,1\nb,2\n\`\`\`\n:::\n`;
+  const { doc: vd, errors: verrs } = parseDoc(src, "v.md");
+  it("parses", () => expect(verrs).toEqual([]));
+  it("defaults evidence out of vis, keeps it when the audience says vis", () => {
+    expect(vd.records.find((r) => r.id === "ev1")!.audience).toEqual(["po", "eng"]);
+    expect(vd.records.find((r) => r.id === "ev2")!.audience).toEqual(["vis"]);
+  });
+  it("lists drawings first and open, even at detail depth", () => {
+    const html = renderLens(vd, "vis");
+    expect(html.indexOf('data-record-id="ch"')).toBeLessThan(html.indexOf('data-record-id="t1"'));
+    expect(html).toMatch(/data-record-id="ch"[^>]*data-depth="detail"[^>]*data-hash="[0-9a-f]+" open>/);
+    expect(renderLens(vd, "po")).not.toMatch(/data-record-id="ch"[^>]*open>/);
+  });
+  it("hides a section when every record in it is hidden by the depth level", () => {
+    expect(renderDoc(vd)).toContain("sec.hidden=sw&&");
   });
 });
 

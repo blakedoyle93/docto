@@ -76,8 +76,13 @@ export function markdownToHtml(md: string): string {
   return String(processor.processSync(md));
 }
 
-function isOpen(r: DocRecord): boolean {
-  return r.visibility !== "collapsed" && r.depth === "summary";
+/** Record types that are drawings. The Visual lens opens them and lists them first. */
+export const VISUAL_TYPES: readonly RecordType[] = ["chart", "flow", "diagram", "mock", "sequence", "timeline"];
+const isVisual = (r: DocRecord) => VISUAL_TYPES.includes(r.type);
+
+function isOpen(r: DocRecord, lens: Audience): boolean {
+  if (r.visibility === "collapsed") return false;
+  return r.depth === "summary" || (lens === "vis" && isVisual(r));
 }
 
 /** Pull register: which lenses carry the record. Filled box is in, open box is out. */
@@ -147,7 +152,7 @@ function chartHtml(r: DocRecord): string {
   return `<figure class="chart" role="img" aria-label="${escapeHtml(alt)}">${plot}<figcaption>${escapeHtml(r.caption ?? "")}${c.source ? ` <span class="ch-src">Source: ${escapeHtml(c.source)}</span>` : ""}</figcaption></figure>`;
 }
 
-function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string, DocRecord[]>, graph: RecordGraph): string {
+function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string, DocRecord[]>, graph: RecordGraph, lens: Audience): string {
   let body = "";
   if (r.type === "diagram") {
     body =
@@ -169,12 +174,12 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
     body = `<div class="body">${markdownToHtml(r.body)}</div>`;
   }
   const nested = children.length
-    ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], byParent, graph)).join("")}</div>`
+    ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], byParent, graph, lens)).join("")}</div>`
     : "";
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
   const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").update(r.sequenceSource ?? "").update(r.timelineSource ?? "").digest("hex").slice(0, 8);
   return (
-    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}" data-hash="${hash}"${isOpen(r) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}" data-hash="${hash}"${isOpen(r, lens) ? " open" : ""}>` +
     `<summary><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}</span>` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
@@ -207,7 +212,7 @@ export function renderLens(doc: Doc, lens: Audience): string {
     } else top.push(r);
   }
   const graph = filterGraph(buildGraph(doc), { lens });
-  const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], byParent, graph);
+  const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], byParent, graph, lens);
 
   const summaries = top.filter((r) => r.type === "summary");
   const rest = top.filter((r) => r.type !== "summary");
@@ -227,7 +232,9 @@ export function renderLens(doc: Doc, lens: Audience): string {
     if (!inSec.length) continue;
     // The lead (first depth=summary record) first, then file order.
     const lead = inSec.find((r) => r.depth === "summary");
-    const ordered = lead ? [lead, ...inSec.filter((r) => r !== lead)] : inSec;
+    const inOrder = lead ? [lead, ...inSec.filter((r) => r !== lead)] : inSec;
+    // Visual lens: drawings first, expanded, then the rest in the same order.
+    const ordered = lens === "vis" ? [...inOrder.filter(isVisual), ...inOrder.filter((r) => !isVisual(r))] : inOrder;
     const depths = new Set(doc.records.filter((r) => r.section === s.id && recordsForLens(doc, lens).includes(r)).map((r) => r.depth));
     if (depths.size > 1) anySwitch = true;
     const sw = depths.size > 1 ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">${levelButtons()}<span class="depth-note" aria-live="polite"></span></div>` : "";
@@ -334,7 +341,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .chip{display:inline-block;min-width:84px;padding:5px 8px 4px;border-radius:var(--r);background:var(--k);color:var(--paper);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;text-align:left;white-space:nowrap}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
-[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}
+[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}
 .rid{overflow-wrap:anywhere}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 .status{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
@@ -377,6 +384,7 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
 
 /* Diagrams */
 .chart{margin:0}
+.ch-src{display:block}
 .ch-rows{display:grid;gap:10px}
 .ch-row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 7.5em;align-items:center;gap:4px 12px;font:500 var(--t2)/1.3 var(--sans)}
 .ch-track{position:relative;height:14px;background:var(--hair);display:block}
@@ -469,7 +477,7 @@ const jumpList=document.getElementById("jump-list");
 function buildJump(){
   jumpList.replaceChildren();
   main.querySelectorAll(".doc-section").forEach((s,i)=>{
-    s.id="sec-"+i;
+    s.id="sec-"+i;if(s.hidden)return;
     const li=document.createElement("li"),a=document.createElement("a");
     a.href="#sec-"+i;a.textContent=s.querySelector("h2").textContent;
     li.appendChild(a);jumpList.appendChild(li);
@@ -505,17 +513,18 @@ function applyDepth(sec){
   sec.querySelectorAll(".rec").forEach(r=>{const h=sw&&RANK[r.dataset.depth]>MAXR[lv];r.hidden=h;if(h)hid++;});
   sec.querySelectorAll(".depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===lv));});
   const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
+  sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec")].every(r=>r.hidden);
 }
 main.addEventListener("click",(e)=>{
   const d=e.target.closest(".doc-depth button");
   if(d){
     levels={"*":d.dataset.level};saveLevels();
-    main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();graphDepth();return;
+    main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();return;
   }
   const b=e.target.closest(".depth button");if(!b)return;
   const sec=b.closest(".doc-section");
   levels[sec.dataset.section]=b.dataset.level;saveLevels();
-  applyDepth(sec);syncDoc();graphDepth();
+  applyDepth(sec);syncDoc();buildJump();graphDepth();
 });
 function applyLens(){
   const lens=lensFromHash();

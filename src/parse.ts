@@ -215,7 +215,8 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
     const section = attrs.section;
     if (!section) err(line, `${id}: missing required attribute "section"`);
 
-    let audience: Audience[] = [...AUDIENCES];
+    // Evidence backs a claim in words, so it does not pull into the Visual lens unless the audience says vis.
+    let audience: Audience[] = type === "evidence" ? AUDIENCES.filter((l) => l !== "vis") : [...AUDIENCES];
     if (attrs.audience !== undefined) {
       const parts = attrs.audience.split(",").map((s) => s.trim()).filter(Boolean);
       const bad = parts.filter((p) => !oneOf(AUDIENCES, p));
