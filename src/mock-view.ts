@@ -75,8 +75,32 @@ function traceHtml(r: DocRecord, t: MockTrace): string {
   return `<template data-trace="${esc(t.id)}">${flowSvg(f, "What happens: " + t.id, "trace-" + t.id)}${flowListHtml(f)}</template>`;
 }
 
-export function mockHtml(r: DocRecord): string {
+/** The lens a reader is sent to for the live mock: Engineer first, then PO. Null when the mock is for the Visual lens alone. */
+export function mockHome(r: DocRecord): string | null {
+  return (["eng", "po"] as const).find((l) => r.audience.includes(l)) ?? null;
+}
+
+/** Visual lens: a clear stand-in (caption, screen count, link to the live mock) instead of a framed app. The flat copy stays for print. */
+function mockPlaceholder(r: DocRecord, home: string): string {
   const m = r.mock!;
+  const cap = esc(r.caption ?? "");
+  const lensName = home === "eng" ? "Engineer" : "PO";
+  const n = m.screens.length;
+  return (
+    `<figure class="mock mock-ph" data-mock="${esc(r.id)}">` +
+    `<div class="mock-bar"><span class="mock-badge">Mock, not built</span></div>` +
+    `<div class="mock-card">` +
+    `<p class="mock-card-n">${n} screen${n === 1 ? "" : "s"}, starts at ${esc(m.start)}. The live mock is clickable in the ${lensName} lens.</p>` +
+    `<a class="mock-open" href="#lens=${esc(home)}" data-open-mock="${esc(r.id)}" data-open-lens="${esc(home)}">Open the live mock in the ${lensName} lens</a></div>` +
+    flatHtml(m) +
+    `<figcaption id="after-${esc(r.id)}">${cap}</figcaption></figure>`
+  );
+}
+
+export function mockHtml(r: DocRecord, lens?: string): string {
+  const m = r.mock!;
+  const home = lens === "vis" ? mockHome(r) : null;
+  if (home) return mockPlaceholder(r, home);
   const nonce = randomBytes(12).toString("base64");
   const cap = esc(r.caption ?? "");
   return (
@@ -106,6 +130,11 @@ export const MOCK_CSS = FLOW_CSS + `
 .mock-bar{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;font:600 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase}
 .mock-badge{padding:3px 6px;border:1px solid var(--hair);color:var(--graphite)}
 .mock-skip{color:var(--blue)}
+.mock-card{max-width:520px;padding:18px 20px;border:1px dashed var(--hair);background:var(--paper)}
+.mock-card p{margin:0}
+.mock-card-n{color:var(--graphite);font-size:var(--t2)}
+.mock-open{display:inline-flex;align-items:center;min-height:44px;margin-top:12px;color:var(--blue);font:700 var(--t2)/1.2 var(--sans);text-decoration:underline;text-underline-offset:3px}
+@media print{.mock-card,.mock-ph .mock-bar{display:none}}
 .mock-frame{display:block;width:100%;max-width:390px;height:320px;border:1px solid var(--hair);background:var(--paper)}
 @media (min-width:900px){.mock-frame{max-width:520px}}
 .mock-trace{margin:12px 0 0;padding:12px 14px;border:1px solid var(--hair);border-left:3px solid var(--blue)}
@@ -124,9 +153,16 @@ const mockFrames=new Map();
 function mockTheme(){mockFrames.forEach((f,w)=>{try{w.postMessage({k:"theme",dark:isDark()},"*");}catch(e){}});}
 function wireMocks(){
   mockFrames.clear();
+  main.querySelectorAll("a.mock-open").forEach(a=>a.addEventListener("click",e=>{
+    e.preventDefault();
+    const id=a.dataset.openMock;
+    addEventListener("hashchange",()=>setTimeout(()=>flashRecord(id,null),60),{once:true});
+    location.hash="lens="+a.dataset.openLens;
+  }));
   main.querySelectorAll(".mock-flat-shadow").forEach(h=>{const t=h.querySelector("template[data-flat]");if(t&&!h.shadowRoot){h.attachShadow({mode:"open"}).appendChild(t.content.cloneNode(true));t.remove();}});
   main.querySelectorAll("figure.mock").forEach(fig=>{
     const frame=fig.querySelector("iframe.mock-frame");
+    if(!frame)return;
     const panel=fig.querySelector(".mock-trace");
     const body=fig.querySelector(".mock-trace-body");
     const known=new Set([...fig.querySelectorAll("template[data-trace]")].map(t=>t.dataset.trace));

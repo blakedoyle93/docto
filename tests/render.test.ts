@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { parseDoc } from "../src/parse.js";
 import { recordTitle } from "../src/records.js";
+import { DIAGRAM_SCROLL_JS } from "../src/diagram-scroll.js";
 import { renderDoc, renderLens, markdownToHtml, MERMAID_URL, DEPTH_JS } from "../src/render.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -412,5 +413,37 @@ describe("doc-level depth switch", () => {
   it("is absent when no section has more than one depth", () => {
     const one = `:::claim{id=a section=s depth=detail}\nA\n:::\n`;
     expect(renderLens(parseDoc(one, "a.md").doc, "po")).not.toContain("doc-depth");
+  });
+});
+
+describe("wide diagram scroll cue", () => {
+  const load = () => new Function(DIAGRAM_SCROLL_JS + "\nreturn diagramScroll;")() as (fig: unknown) => void;
+  const fig = (scrollWidth: number, clientWidth: number, scrollLeft: number) => {
+    const set = new Set<string>();
+    const out = { scrollWidth, clientWidth, scrollLeft };
+    return { set, f: { querySelector: () => out, classList: { toggle: (c: string, on: boolean) => (on ? set.add(c) : set.delete(c)) } } };
+  };
+  it("flags more to the right at the start, both ways in the middle, left at the end, none when it fits", () => {
+    const ds = load();
+    let x = fig(720, 350, 0); ds(x.f); expect([...x.set]).toEqual(["more-r"]);
+    x = fig(720, 350, 100); ds(x.f); expect([...x.set].sort()).toEqual(["more-l", "more-r"]);
+    x = fig(720, 350, 370); ds(x.f); expect([...x.set]).toEqual(["more-l"]);
+    x = fig(340, 350, 0); ds(x.f); expect([...x.set]).toEqual([]);
+  });
+  it("ships the hint, the fade styles and the wiring in the page", () => {
+    const html = renderDoc(parseDoc(`:::diagram{id=d1 section=s caption=C}\n\`\`\`mermaid\nflowchart LR\nA-->B\n\`\`\`\n:::\n`, "a.md").doc);
+    expect(html).toContain("diagram-hint");
+    expect(html).toContain(".diagram.more-r .diagram-out{");
+    expect(html).toContain("wireDiagramScroll(fig)");
+  });
+});
+
+describe("menu with no sections", () => {
+  it("keeps the menu (and its theme button) and drops only the empty list", () => {
+    const html = renderDoc(parseDoc(`---\ntitle: T\nsections: []\n---\n:::claim{id=c1 section=x}\nA\n:::\n`, "a.md").doc);
+    expect(html).not.toContain("jump.hidden=");
+    expect(html).toContain('jump.classList.toggle("nosec"');
+    expect(html).toContain(".jump.nosec #jump-list{display:none}");
+    expect(html).toContain('class="btn theme-btn theme-m"');
   });
 });

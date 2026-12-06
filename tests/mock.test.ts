@@ -112,6 +112,22 @@ describe("mock record in a doc", () => {
       expect(mockHtml(rec)).toContain('data-diagrams="arch"');
     });
   });
+  it("shows a placeholder with the caption and a link to the Engineer lens in the Visual lens, the live frame elsewhere", () => {
+    const rec = parseDoc(doc(" audience=po,eng,vis"), "a.md").doc.records[0]!;
+    const vis = mockHtml(rec, "vis");
+    expect(vis).not.toContain("<iframe");
+    expect(vis).toContain("Sign in flow");
+    expect(vis).toContain('data-open-mock="m1" data-open-lens="eng"');
+    expect(vis).toContain("Open the live mock in the Engineer lens");
+    expect(vis).toContain("2 screens");
+    expect(vis).toContain('<template data-flat>');
+    expect(mockHtml(rec, "eng")).toContain("<iframe");
+    expect(mockHtml(rec)).toContain("<iframe");
+  });
+  it("keeps the live frame in the Visual lens when the mock is for no other lens", () => {
+    const rec = parseDoc(doc(" audience=vis"), "a.md").doc.records[0]!;
+    expect(mockHtml(rec, "vis")).toContain("<iframe");
+  });
   it("emits a flat captioned copy of every screen for print, leaving the live frame sandboxed", () => {
     const html = mockHtml(parseDoc(doc(), "a.md").doc.records[0]!);
     expect(html).toContain('<figcaption>Screen: login (start)</figcaption>');

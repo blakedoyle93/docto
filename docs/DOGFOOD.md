@@ -36,10 +36,10 @@ Fix: keep file order inside a section, or sort summary first and say so. Size: S
 > Fixed (feat/reader-polish): 65ch measure, halved record padding, Connections in the right gutter at 1280+.
 Fix: widen the measure to about 65 characters, halve record padding, use the right gutter for evidence and Connections. Size: M.
 
-**6. Record graph is unreadable for a doc like this.** 35 nodes, 22 links, but nearly all links are evidence to claim pairs, so the graph is a column of 2-node islands. Labels are record ids (`e-cheaper`, `c-nosetting`), not text. The panel clips at about 650 px and the layout is a tall strip 170 px wide with the rest empty (`dogfood-graph-eng-1440-light.png`). It is not useful at 390 either. The Visual lens, which most needs it, has no graph panel (fewer than 4 links).
+**6. [FIXED feat/diagram-polish] Record graph is unreadable for a doc like this.** 35 nodes, 22 links, but nearly all links are evidence to claim pairs, so the graph is a column of 2-node islands. Labels are record ids (`e-cheaper`, `c-nosetting`), not text. The panel clips at about 650 px and the layout is a tall strip 170 px wide with the rest empty (`dogfood-graph-eng-1440-light.png`). It is not useful at 390 either. The Visual lens, which most needs it, has no graph panel (fewer than 4 links).
 Fix: label with a short title, collapse evidence into a count badge on its claim, lay out wide, raise the panel height. Size: M.
 
-**7. Sequence diagram is cropped at 390.** A 4-participant sequence shows 2.5 lanes and needs a pan to read messages (`dogfood-rec-s-instruct-eng-390.png`). The "fit-first, legible scale" rule picks legibility over fit, so a reader sees the middle of a diagram with no hint to pan. The flow at 1440 has the opposite problem: 6 boxes in a 920 px canvas with 7 px text and 150 px of blank below.
+**7. [FIXED feat/diagram-polish: frame height fits the drawing; sequences under 480px show the open list] Sequence diagram is cropped at 390.** A 4-participant sequence shows 2.5 lanes and needs a pan to read messages (`dogfood-rec-s-instruct-eng-390.png`). The "fit-first, legible scale" rule picks legibility over fit, so a reader sees the middle of a diagram with no hint to pan. The flow at 1440 has the opposite problem: 6 boxes in a 920 px canvas with 7 px text and 150 px of blank below.
 Fix: a fixed min text size with a vertical stack layout under 480 px for sequences (or auto rotate flows to top-down), and shrink canvas height to content. Size: M.
 
 **8. [BACKEND HALF DONE: `set --all-pending status=approved`; reader half fixed on feat/reader-polish] Every CLI-added record lands `pending`, and pending is loud and unattached.** Four visuals plus both summaries show a floating "PENDING" label in the gutter, detached from the record (see the PO summary at the top of `dogfood-po-summary-1440-light.png`). A reader sees a doc that looks unfinished. The doc is not mine to approve, so I left them.
@@ -78,3 +78,5 @@ Fix: hide `pending` from the reader view unless the author mode is on, or show i
 
 ## Would I show this to a reader today?
 Not yet. The PO lens at Summary is the best view: nine short records with a lead per section, readable at 390 and 1440, dark and light both fine. It still needs items 3 to 5 fixed first (Visual lens, ordering, spacing), and the graph (6) hidden or fixed. Items 1 and 2 decide whether anyone but the author can build a doc at all; both are the next slice.
+
+> feat/diagram-polish: Visual-lens mock shows a placeholder with a link to the Engineer lens; wide Mermaid diagrams show an edge fade and a "Scroll sideways" hint; a doc with no sections keeps the menu and theme button at 390.

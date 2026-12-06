@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
 import { AUTHOR_CSS, authorScript } from "./author-client.js";
 import { faviconLink, logoSvg } from "./logo.js";
+import { DIAGRAM_SCROLL_CSS, DIAGRAM_SCROLL_JS } from "./diagram-scroll.js";
 import { MOCK_CSS, MOCK_SCRIPT, mockHtml } from "./mock-view.js";
 import { flowRecordHtml } from "./flow-view.js";
 import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-view.js";
@@ -157,7 +158,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
   if (r.type === "diagram") {
     body =
       `<figure class="diagram" role="img" aria-label="${escapeHtml(r.caption ?? "")}">` +
-      `<div class="diagram-out"></div>` +
+      `<div class="diagram-out"></div><p class="diagram-hint" aria-hidden="true">Scroll sideways for the rest \u2192</p>` +
       `<pre class="diagram-src" data-mermaid>${escapeHtml(r.mermaid ?? "")}</pre>` +
       `<figcaption>${escapeHtml(r.caption ?? "")}</figcaption></figure>`;
   } else if (r.type === "flow" && r.flow) {
@@ -169,7 +170,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
   } else if (r.type === "chart" && r.chart) {
     body = chartHtml(r);
   } else if (r.type === "mock" && r.mock) {
-    body = mockHtml(r);
+    body = mockHtml(r, lens);
   } else {
     body = `<div class="body">${markdownToHtml(r.body)}</div>`;
   }
@@ -307,6 +308,8 @@ button,input{font:inherit;color:inherit}
 .jump summary::-webkit-details-marker{display:none}
 .jump-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:6;width:min(300px,calc(100vw - 2*var(--pad)));background:var(--paper);box-shadow:var(--shadow);border-radius:var(--r);padding:6px 0}
 .theme-m{display:none}
+.jump.nosec #jump-list{display:none}
+.jump.nosec{display:none}
 .lens-sel,.title-m,.m-short{display:none}
 .jump a{display:flex;align-items:center;min-height:44px;padding:4px 14px;font:500 var(--t2)/1.3 var(--sans);color:var(--ink);text-decoration:none}
 .jump a:hover{background:var(--blue-tint)}
@@ -317,6 +320,7 @@ button,input{font:inherit;color:inherit}
 .lens-sel{display:block;flex:1;min-width:0;min-height:44px;padding:0 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em}
 .tools{flex:none}
 .m-long{display:none}.m-short{display:inline}
+.jump.nosec{display:block}.jump.nosec .jump-pop{padding:0}
 .jump-pop{left:auto;right:0;width:min(260px,calc(100vw - 2*var(--pad)))}
 .theme-m{display:flex;width:calc(100% - 28px);margin:6px 14px 8px}
 .title-m{display:block;margin:0;padding:10px var(--pad) 0;font-size:var(--t4);font-weight:600;line-height:1.2}
@@ -412,7 +416,7 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
 .ch-pt{fill:var(--paper);stroke:var(--k-diagram);stroke-width:2}
 .ch-legend{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px;font:500 var(--t2)/1.4 var(--sans)}
 @media (max-width:699px){.ch-row{grid-template-columns:minmax(0,1fr) 7.5em}.ch-label{grid-column:1/-1}.ch-track{grid-column:1}}
-.diagram{margin:0;overflow-x:auto}
+.diagram{margin:0}
 .diagram-out svg{max-width:none!important;min-width:min(100%,720px);width:720px;height:auto}
 .diagram-src{display:none;white-space:pre-wrap;background:transparent;border:1px solid var(--hair);padding:.6rem;border-radius:var(--r);font:500 var(--t2)/1.4 var(--sans)}
 .diagram.failed .diagram-src{display:block}
@@ -489,6 +493,7 @@ async function loadMermaid(){
   try{mermaid=(await import(${JSON.stringify(MERMAID_URL)})).default;}catch(e){mermaidFailed=true;}
   return mermaid;
 }
+${DIAGRAM_SCROLL_JS}
 async function renderDiagrams(){
   const figs=[...main.querySelectorAll("figure.diagram")];
   if(!figs.length)return;
@@ -504,6 +509,7 @@ async function renderDiagrams(){
       m.initialize({startOnLoad:false,securityLevel:"strict",theme:isDark()?"dark":"default"});
       const r=await m.render("mmd"+(seq++),src);
       out.innerHTML=r.svg;
+      wireDiagramScroll(fig);diagramScroll(fig);
     }catch(e){fail("Diagram error: "+(e&&e.message?e.message:String(e)));}
   }
 }
@@ -517,7 +523,8 @@ function buildJump(){
     a.href="#sec-"+i;a.textContent=s.querySelector("h2").textContent;
     li.appendChild(a);jumpList.appendChild(li);
   });
-  jump.hidden=!jumpList.children.length;
+  // With no sections the list is empty, but the menu still holds the theme button at 390, so only the list goes.
+  jump.classList.toggle("nosec",!jumpList.children.length);
   jump.open=false;
 }
 jumpList.addEventListener("click",(e)=>{
@@ -611,7 +618,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="supdoc-author" content="${author.token}"><meta name="supdoc-base" content="${author.base}">` : ""}
+${CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="supdoc-author" content="${author.token}"><meta name="supdoc-base" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="mark" role="img" aria-label="SupDoc">${logoSvg()}</span><h1>${escapeHtml(doc.title)}</h1>` +
