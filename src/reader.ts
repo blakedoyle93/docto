@@ -83,12 +83,22 @@ export function teaserHtml(r: DocRecord): string {
   );
 }
 
+/**
+ * The one rule for what the ring and the Contradictions list count: a record that is approved and not hidden.
+ * A pending or draft record is the author's work in progress; it must not move a ring or raise a contradiction until it is approved.
+ */
+export function counted(r: DocRecord): boolean {
+  return r.visibility !== "hidden" && r.status === "approved";
+}
+
 export interface Confidence {
   /** 0 (nothing behind the claim) to 5. */
   level: number;
-  /** Evidence records for the claim. */
+  /** Approved evidence records for the claim, in any lens. */
   evidence: number;
-  /** Of those, approved and saying where they come from. */
+  /** Evidence for the claim that is not approved yet: shown in the tooltip, worth nothing. */
+  pending: number;
+  /** Of the approved, those saying where they come from. */
   sourced: number;
   /** Conflicts that name the claim or one of its evidence records. */
   disputed: number;
@@ -99,28 +109,37 @@ export interface Confidence {
 /**
  * How sure a reader can be of a claim, from the records alone (no model). The rule, in order:
  * 1. An author's `confidence=1..5` on the claim wins.
- * 2. No evidence record for the claim: 0, an empty ring.
- * 3. Evidence counts as sourced when it is approved and says where it comes from (src=, source= or refs=).
+ * 2. Only approved records count (see counted): evidence and conflicts that are pending or draft are left out.
+ *    No approved evidence for the claim: 0, an empty ring.
+ * 3. Evidence is sourced when it says where it comes from (src=, source= or refs=).
  *    No sourced evidence: 1. Otherwise 2 plus the number sourced, at most 5.
  * 4. Each open conflict record that names the claim or one of its evidence takes 1 off, never below 1.
  *    A conflict marked explained or resolved no longer counts against the claim.
  * Hidden records are left out throughout: the ring must not leak that they exist.
+ * The ring is the same in every lens: it counts the doc's evidence, where the "N evidence" chip counts what this lens shows.
  */
 export function claimConfidence(doc: Doc, claim: DocRecord): Confidence {
-  const live = doc.records.filter((r) => r.visibility !== "hidden");
-  const ev = live.filter((r) => r.type === "evidence" && r.for === claim.id);
-  const sourced = ev.filter((r) => r.status === "approved" && (!!r.extra.src || !!r.extra.source || !!r.refs?.length)).length;
+  const forClaim = doc.records.filter((r) => r.type === "evidence" && r.for === claim.id && r.visibility !== "hidden");
+  const ev = forClaim.filter(counted);
+  const sourced = ev.filter((r) => !!r.extra.src || !!r.extra.source || !!r.refs?.length).length;
   const ids = new Set([claim.id, ...ev.map((r) => r.id)]);
-  const disputed = live.filter((r) => r.type === "conflict" && (r.conflict?.state ?? "open") === "open" && r.between?.some((id) => ids.has(id))).length;
-  const base = { evidence: ev.length, sourced, disputed };
+  const disputed = doc.records.filter((r) => r.type === "conflict" && counted(r) && (r.conflict?.state ?? "open") === "open" && r.between?.some((id) => ids.has(id))).length;
+  const base = { evidence: ev.length, pending: forClaim.length - ev.length, sourced, disputed };
   if (claim.confidence !== undefined) return { level: claim.confidence, ...base, override: true };
   if (!ev.length) return { level: 0, ...base, override: false };
   return { level: Math.max(1, (sourced ? Math.min(5, 2 + sourced) : 1) - disputed), ...base, override: false };
 }
 
-/** The ring's tooltip and screen-reader text: "Confidence 4 of 5: 3 evidence, 1 disputed". */
+/**
+ * The ring's tooltip and screen-reader text: "Confidence 4 of 5: 3 approved evidence in the doc, 1 disputed".
+ * It says what it counts, because the "N evidence" chip beside it counts something else: the evidence this lens shows, approved or not.
+ */
 export function confidenceLabel(c: Confidence): string {
-  const facts = c.evidence ? `${c.evidence} evidence${c.disputed ? `, ${c.disputed} disputed` : ""}` : c.disputed ? `no evidence yet, ${c.disputed} disputed` : "no evidence yet";
+  const facts = [
+    c.evidence ? `${c.evidence} approved evidence in the doc` : "no approved evidence yet",
+    ...(c.disputed ? [`${c.disputed} disputed`] : []),
+    ...(c.pending ? [`${c.pending} not approved yet`] : []),
+  ].join(", ");
   return `Confidence ${c.level} of 5: ${c.override ? `set by the author (${facts})` : facts}`;
 }
 
@@ -145,17 +164,22 @@ export function conflictStateHtml(r: DocRecord): string {
 }
 
 /**
- * The records the Contradictions panel lists: every conflict record that is not hidden.
+ * The records the Contradictions panel lists: every approved conflict record that is not hidden (see counted).
  * The record graph has no "contradicts" edge between evidence and a claim (see EDGE_KINDS in graph.ts), so a conflict record is the only way to say two records disagree.
  */
 export function contradictions(doc: Doc): DocRecord[] {
-  return doc.records.filter((r) => r.type === "conflict" && r.visibility !== "hidden" && r.between);
+  return doc.records.filter((r) => r.type === "conflict" && counted(r) && r.between);
 }
 
-/** Header button. Empty when nothing in the doc disagrees. */
+/**
+ * Header button. Empty when nothing in the doc disagrees. The number is the open ones: "Contradictions (2)" means two still to settle.
+ * With none open the panel is still worth a look, and the button says why it is quiet: "Contradictions (1 settled)".
+ */
 export function contraButtonHtml(doc: Doc): string {
-  const n = contradictions(doc).length;
-  return n ? `<button class="contra-btn" id="contra-btn" type="button" aria-expanded="false" aria-controls="contra">Contradictions (${n})</button>` : "";
+  const list = contradictions(doc);
+  if (!list.length) return "";
+  const open = list.filter((r) => (r.conflict?.state ?? "open") === "open").length;
+  return `<button class="contra-btn" id="contra-btn" type="button" aria-expanded="false" aria-controls="contra">Contradictions (${open || `${list.length} settled`})</button>`;
 }
 
 /** The panel: one two-sided row per conflict, the same in every lens. A row shows both records. */

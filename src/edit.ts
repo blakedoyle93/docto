@@ -868,7 +868,9 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   if (open < 0 || close < open) return fail(`cannot find attributes on the opening line of ${o.id}`);
   const inner = first.slice(open + 1, close);
   const re = new RegExp(`(^|\\s)${o.key}=("[^"]*"|[^\\s}]+)`);
-  const innerNext = re.test(inner) ? inner.replace(re, (_m, pre: string) => `${pre}${a}`) : `${inner} ${a}`;
+  // confidence= with no value takes the override back: the attribute goes, it is not left behind as confidence="".
+  const drop = o.key === "confidence" && o.value === "";
+  const innerNext = drop ? inner.replace(re, "").replace(/\s{2,}/g, " ").trim() : re.test(inner) ? inner.replace(re, (_m, pre: string) => `${pre}${a}`) : `${inner} ${a}`;
   lines[rec.line - 1] = `${first.slice(0, open + 1)}${innerNext}${first.slice(close)}`;
   const next = lines.join(nl);
   const check = load(next, file);

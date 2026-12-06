@@ -6,6 +6,7 @@ import { parseDoc } from "../src/parse.js";
 import { DEPTH_JS, DEPTH_STATE_JS, renderDoc, renderLens } from "../src/render.js";
 import { READ_JS, READER_CSS, READER_SCRIPT, TEASER_MIN, clip, claimConfidence, confidenceHtml, confidenceLabel, contraButtonHtml, contraPanelHtml, contradictions, plainText, wordCount } from "../src/reader.js";
 import { setAttr } from "../src/edit.js";
+import { lintDoc } from "../src/lint.js";
 import { authorScript } from "../src/author-client.js";
 import { STORE_JS } from "../src/store-client.js";
 import { Doc, El, FakeStorage, h } from "./fake-dom.js";
@@ -322,8 +323,8 @@ describe("confidence ring", () => {
   };
   it("no evidence is an empty ring", () => {
     const c = conf(claim());
-    expect(c).toEqual({ level: 0, evidence: 0, sourced: 0, disputed: 0, override: false });
-    expect(confidenceLabel(c)).toBe("Confidence 0 of 5: no evidence yet");
+    expect(c).toEqual({ level: 0, evidence: 0, pending: 0, sourced: 0, disputed: 0, override: false });
+    expect(confidenceLabel(c)).toBe("Confidence 0 of 5: no approved evidence yet");
     const html = confidenceHtml(c);
     expect(html).not.toContain("ring-v");
     expect(html).toContain('<span class="conf-n" aria-hidden="true">0</span>');
@@ -334,9 +335,12 @@ describe("confidence ring", () => {
     expect(conf([claim(), ev("e1"), ev("e2"), ev("e3", 'refs="github:a/b#1"')].join("\n\n")).level).toBe(5);
     expect(conf([claim(), ev("e1"), ev("e2"), ev("e3"), ev("e4"), ev("e5")].join("\n\n")).level).toBe(5);
   });
-  it("evidence with no source, or not approved, is worth 1 in all", () => {
+  it("evidence with no source is worth 1 in all; evidence that is not approved is worth nothing", () => {
     expect(conf([claim(), ev("e1", "")].join("\n\n"))).toMatchObject({ level: 1, evidence: 1, sourced: 0 });
-    expect(conf([claim(), ev("e1", "src=x status=draft"), ev("e2", "src=x status=pending")].join("\n\n"))).toMatchObject({ level: 1, evidence: 2, sourced: 0 });
+    const waiting = conf([claim(), ev("e1", "src=x status=draft"), ev("e2", "src=x status=pending")].join("\n\n"));
+    expect(waiting).toMatchObject({ level: 0, evidence: 0, pending: 2, sourced: 0 });
+    expect(confidenceLabel(waiting)).toBe("Confidence 0 of 5: no approved evidence yet, 2 not approved yet");
+    expect(conf([claim(), ev("e1"), ev("e2", "src=y status=pending")].join("\n\n"))).toMatchObject({ level: 3, evidence: 1, pending: 1 });
     expect(conf([claim(), ev("e1"), ev("e2", "status=approved")].join("\n\n"))).toMatchObject({ level: 3, evidence: 2, sourced: 1 });
   });
   it("a conflict naming the claim or its evidence lowers it, never below 1", () => {
@@ -344,8 +348,11 @@ describe("confidence ring", () => {
     const x = (id: string, a: string) => `:::conflict{id=${id} section=s between=${a},c2}\nThey disagree.\n:::`;
     const three = [claim(), ev("e1"), ev("e2"), ev("e3"), other];
     const c = conf([...three, x("x1", "e2")].join("\n\n"));
-    expect(c).toEqual({ level: 4, evidence: 3, sourced: 3, disputed: 1, override: false });
-    expect(confidenceLabel(c)).toBe("Confidence 4 of 5: 3 evidence, 1 disputed");
+    expect(c).toEqual({ level: 4, evidence: 3, pending: 0, sourced: 3, disputed: 1, override: false });
+    expect(confidenceLabel(c)).toBe("Confidence 4 of 5: 3 approved evidence in the doc, 1 disputed");
+    // A conflict that is not approved yet takes nothing off, and one naming pending evidence does not either.
+    expect(conf([...three, x("x1", "e2").replace("between=", "status=pending between=")].join("\n\n"))).toMatchObject({ level: 5, disputed: 0 });
+    expect(conf([...three, ev("e9", "src=x status=pending"), x("x1", "e9")].join("\n\n"))).toMatchObject({ level: 5, disputed: 0, pending: 1 });
     expect(conf([...three, x("x1", "c1"), x("x2", "e1")].join("\n\n")).level).toBe(3);
     expect(conf([claim(), ev("e1", ""), other, x("x1", "c1"), x("x2", "e1")].join("\n\n")).level).toBe(1);
     // A conflict between two other records says nothing about this claim.
@@ -358,7 +365,7 @@ describe("confidence ring", () => {
   it("the author can set it, and the tooltip says so", () => {
     const c = conf([claim(" confidence=2"), ev("e1"), ev("e2")].join("\n\n"));
     expect(c).toMatchObject({ level: 2, override: true });
-    expect(confidenceLabel(c)).toBe("Confidence 2 of 5: set by the author (2 evidence)");
+    expect(confidenceLabel(c)).toBe("Confidence 2 of 5: set by the author (2 approved evidence in the doc)");
     expect(conf(claim(' confidence=""'))).toMatchObject({ level: 0, override: false });
   });
   it("a bad confidence on a claim is a parse error", () => {
@@ -372,7 +379,7 @@ describe("confidence ring", () => {
     const d = doc([claim(), ev("e1"), ":::risk{id=r1 section=s}\nA risk.\n:::", ':::impact{id=i1 section=s who=Buyers count=4 unit=orders confidence=2}\n:::'].join("\n\n"));
     const html = renderLens(d, "po");
     expect(html.match(/class="conf"/g)).toHaveLength(1);
-    expect(html).toMatch(/data-record-id="c1"[^>]*><summary><span class="slug">.*?<\/span><span class="conf" role="img" aria-label="Confidence 3 of 5: 1 evidence" title="Confidence 3 of 5: 1 evidence" data-level="3">/);
+    expect(html).toMatch(/data-record-id="c1"[^>]*><summary><span class="slug">.*?<\/span><span class="conf" role="img" aria-label="Confidence 3 of 5: 1 approved evidence in the doc" title="Confidence 3 of 5: 1 approved evidence in the doc" data-level="3">/);
     expect(html).toContain('stroke-dasharray="60 100"');
     expect(html).toContain('aria-label="Confidence 2 of 5"');
     expect(rec(html, "i1")).toContain('data-cf="2"');
@@ -385,6 +392,9 @@ describe("confidence ring", () => {
     expect(a.ok && a.source).toContain(":::claim{id=c1 section=s confidence=4}");
     const back = a.ok ? setAttr(a.source, "t.md", { id: "c1", key: "confidence", value: "" }) : a;
     expect(back.ok && parseDoc(back.source, "t.md").doc.records[0]!.confidence).toBeUndefined();
+    // The attribute is gone, not left as confidence="".
+    expect(back.ok && back.source).toContain(":::claim{id=c1 section=s}");
+    expect(back.ok && back.source).not.toContain("confidence");
     const i = setAttr(src, "t.md", { id: "i1", key: "confidence", value: "3" });
     expect(i.ok && parseDoc(i.source, "t.md").doc.records[2]!.impact?.confidence).toBe(3);
     const bad = setAttr(src, "t.md", { id: "c1", key: "confidence", value: "9" });
@@ -464,7 +474,7 @@ describe("contradictions panel markup", () => {
     const d = doc(body);
     expect(contradictions(d).map((r) => r.id)).toEqual(["x1", "x2"]);
     const page = renderDoc(d);
-    expect(page).toContain('<button class="contra-btn" id="contra-btn" type="button" aria-expanded="false" aria-controls="contra">Contradictions (2)</button>');
+    expect(page).toContain('<button class="contra-btn" id="contra-btn" type="button" aria-expanded="false" aria-controls="contra">Contradictions (1)</button>');
     expect(page.match(/<aside class="contra"/g)).toHaveLength(1);
     expect(page.indexOf('<aside class="contra"')).toBeLessThan(page.indexOf('<template id="lens-po">'));
     expect(page).toContain('<aside class="contra" id="contra" aria-labelledby="contra-h" tabindex="-1" hidden>');
@@ -1044,5 +1054,27 @@ describe("what counts as long text and as a visual", () => {
     expect(print).toContain('.ev-chip[aria-expanded="true"],.sec-more[aria-expanded="true"]{display:none!important}');
     expect(print).toContain(".ev-chip:not([hidden]),.sec-more:not([hidden]){display:block;");
     expect(print).not.toMatch(/\.ev-chip,[^{]*\{display:none/);
+  });
+});
+
+describe("pending records and the header count", () => {
+  const two = ":::claim{id=c1 section=s}\nA.\n:::\n\n:::claim{id=c2 section=s}\nB.\n:::\n\n";
+  const x = (id: string, attrs = "") => `:::conflict{id=${id} section=s between=c1,c2${attrs}}\nThey disagree.\n:::`;
+  it("a conflict that is not approved is not listed and makes no button", () => {
+    const d = doc(two + x("x1", " status=pending"));
+    expect(contradictions(d)).toEqual([]);
+    expect(contraButtonHtml(d)).toBe("");
+    expect(contraPanelHtml(d)).toBe("");
+    expect(contradictions(doc(two + x("x1", " status=pending") + "\n\n" + x("x2"))).map((r) => r.id)).toEqual(["x2"]);
+  });
+  it("the button counts the open ones, and says so when all are settled", () => {
+    const text = (d: ReturnType<typeof doc>) => />([^<]*)<\/button>/.exec(contraButtonHtml(d))![1];
+    expect(text(doc(two + x("x1") + "\n\n" + x("x2") + "\n\n" + x("x3", " resolved=explained note=ok")))).toBe("Contradictions (2)");
+    expect(text(doc(two + x("x1", " resolved=explained note=ok")))).toBe("Contradictions (1 settled)");
+    expect(text(doc(two + x("x1", " resolved=resolved") + "\n\n" + x("x2", " resolved=explained")))).toBe("Contradictions (2 settled)");
+  });
+  it("check warns on confidence= where it does nothing", () => {
+    const w = lintDoc(doc(":::risk{id=r1 section=s confidence=4}\nA risk.\n:::\n\n:::claim{id=c1 section=s confidence=4 refs=\"github:a/b#1\"}\nA.\n:::"));
+    expect(w.filter((x) => x.rule === "confidence-ignored").map((x) => x.message)).toEqual(["r1: confidence= does nothing on a risk, it belongs to a claim or an impact"]);
   });
 });
