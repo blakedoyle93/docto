@@ -1495,12 +1495,148 @@ export function renameId(src: string, file: string, o: { from: string; to: strin
   return { ok: true, source: next, id: o.to, at: rec.line, notes: [`${o.from} is now ${o.to}${refs > 0 ? `: ${refs} line${refs === 1 ? "" : "s"} that named it now name${refs === 1 ? "s" : ""} ${o.to}` : ""}`] };
 }
 
+/** One opening line with section= changed from one section to another (quoted or bare), or the line as it was. */
+function sectionInOpening(line: string, from: string, to: string): string {
+  const brace = braceAt(line);
+  if (brace < 0) return line;
+  return line.slice(0, brace) + line.slice(brace).replace(/(^|[\s{])section=(?:"([^"]*)"|([^\s}"]*))/, (m, pre: string, q: string | undefined, bare: string | undefined) => ((q ?? bare) === from ? `${pre}section=${q !== undefined ? `"${to}"` : to}` : m));
+}
+
+/** section= rewritten on the opening line of every record of `from`. Returns how many, or the record whose line would not take it. */
+function rehome(lines: string[], doc: { records: DocRecord[] }, from: string, to: string): number | string {
+  let n = 0;
+  for (const r of doc.records) {
+    if (r.section !== from) continue;
+    const next = sectionInOpening(lines[r.line - 1] as string, from, to);
+    if (next === lines[r.line - 1]) return r.id;
+    lines[r.line - 1] = next;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * Give a section another id, another title, or both: its entry in the frontmatter and section= on every record in it,
+ * in one edit. Where a record is filed is placement, so approvals are kept. The records after are the records before
+ * with the one section changed, or nothing is written.
+ */
+export function renameSection(src: string, file: string, o: { id: string; to: string; title?: string }): EditResult {
+  if (!ID.test(o.to)) return fail(`"${o.to}" is not a section id: letters, digits, _ or -, starting with a letter`);
+  const title = o.title?.trim();
+  if (o.title !== undefined && (!title || /[\r\n\u2028\u2029]/.test(o.title))) return fail("the title is empty or has a newline");
+  const before = load(src, file);
+  if (before.errors.length) return fail("fix these first:", ...before.errors);
+  const { doc } = before;
+  const idx = doc.sections.findIndex((x) => x.id === o.id);
+  if (idx < 0) return fail(`no section "${o.id}". Sections: ${sectionList(doc)}`);
+  if (o.to === o.id && title === undefined) return fail(`section ${o.id} already has that id: give a new id, or --title to change its title`);
+  if (o.to !== o.id && doc.sections.some((x) => x.id === o.to)) return fail(`cannot rename section ${o.id} to ${o.to}: a section already has the id ${o.to}`);
+  const r = sectionRange(src);
+  if (typeof r === "string") return fail(r);
+  const { lines, nl, starts, listEnd } = r;
+  const byHand = `the section ${o.id} is written in the frontmatter in a way this command does not rewrite: change it by hand`;
+  const from = starts[idx] as number;
+  const end = starts[idx + 1] ?? listEnd;
+  let idAt = -1;
+  let titleAt = -1;
+  for (let i = from; i < end; i++) {
+    if (idAt < 0 && /^\s*(?:-\s+)?id:\s/.test(lines[i] as string)) idAt = i;
+    if (titleAt < 0 && /^\s*(?:-\s+)?title:\s/.test(lines[i] as string)) titleAt = i;
+  }
+  if (idAt < 0 || (title !== undefined && titleAt < 0)) return fail(byHand);
+  lines[idAt] = (lines[idAt] as string).replace(/^(\s*(?:-\s+)?id:\s+).*$/, `$1${o.to}`);
+  if (title !== undefined) lines[titleAt] = (lines[titleAt] as string).replace(/^(\s*(?:-\s+)?title:\s+).*$/, (_m, pre: string) => `${pre}${yamlText(title)}`);
+  const moved = o.to === o.id ? 0 : rehome(lines, doc, o.id, o.to);
+  if (typeof moved === "string") return fail(`section= on ${moved} is written in a way this command does not rewrite: change it by hand`);
+  const next = lines.join(nl);
+  const after = load(next, file);
+  if (after.errors.length) return fail("the rename would break the doc, nothing written:", ...after.errors);
+  const want = doc.sections.map((x) => (x.id === o.id ? `${o.to}\n${title ?? x.title}` : `${x.id}\n${x.title}`)).join("\n");
+  const recs = (d: { records: DocRecord[] }, map: (x: string) => string) => d.records.map((x) => `${x.id} ${x.type} ${map(x.section)} ${x.status}`).join("\n");
+  if (after.doc.sections.map((x) => `${x.id}\n${x.title}`).join("\n") !== want || recs(doc, (x) => (x === o.id ? o.to : x)) !== recs(after.doc, (x) => x)) return fail(byHand);
+  const went = moved ? `: ${moved} record${moved === 1 ? "" : "s"} went with it` : "";
+  return { ok: true, source: next, id: o.to, at: idAt + 1, notes: [o.to === o.id ? `section ${o.id} is now titled ${title}` : `section ${o.id} is now ${o.to}${went}`] };
+}
+
+/**
+ * Remove a section from the frontmatter. Refused while records are in it, unless `moveTo` names the section they go
+ * to in the same edit. The last section may go: the doc is left with `sections: []`.
+ */
+export function deleteSection(src: string, file: string, o: { id: string; moveTo?: string }): EditResult {
+  const before = load(src, file);
+  if (before.errors.length) return fail("fix these first:", ...before.errors);
+  const { doc } = before;
+  const idx = doc.sections.findIndex((x) => x.id === o.id);
+  if (idx < 0) return fail(`no section "${o.id}". Sections: ${sectionList(doc)}`);
+  if (o.moveTo === o.id) return fail("--move-to names the section being deleted");
+  if (o.moveTo !== undefined && !doc.sections.some((x) => x.id === o.moveTo)) return fail(`--move-to: no section "${o.moveTo}". Sections: ${sectionList(doc)}`);
+  const inIt = doc.records.filter((x) => x.section === o.id);
+  if (inIt.length && o.moveTo === undefined) {
+    const named = `${inIt.slice(0, 8).map((x) => x.id).join(", ")}${inIt.length > 8 ? `, and ${inIt.length - 8} more` : ""}`;
+    return fail(`cannot delete section ${o.id}: ${inIt.length} record${inIt.length === 1 ? " is" : "s are"} in it (${named}). Move ${inIt.length === 1 ? "it" : "them"} to another section in the same edit with --move-to <section>, or delete or move ${inIt.length === 1 ? "it" : "them"} first`);
+  }
+  const r = sectionRange(src);
+  if (typeof r === "string") return fail(r);
+  const { lines, nl, starts, listEnd } = r;
+  const moved = o.moveTo === undefined ? 0 : rehome(lines, doc, o.id, o.moveTo);
+  if (typeof moved === "string") return fail(`section= on ${moved} is written in a way this command does not rewrite: change it by hand`);
+  const from = starts[idx] as number;
+  if (starts.length === 1) {
+    const head = lines.findIndex((l, i) => i > 0 && i < from && /^sections:\s*$/.test(l));
+    if (head < 0) return fail("the sections list is written in a way this command does not rewrite: change it by hand");
+    lines.splice(head, listEnd - head, "sections: []");
+  } else lines.splice(from, (starts[idx + 1] ?? listEnd) - from);
+  const next = lines.join(nl);
+  const after = load(next, file);
+  if (after.errors.length) return fail("the delete would break the doc, nothing written:", ...after.errors);
+  const want = doc.sections.filter((x) => x.id !== o.id).map((x) => `${x.id}\n${x.title}`).join("\n");
+  const recs = (d: { records: DocRecord[] }, map: (x: string) => string) => d.records.map((x) => `${x.id} ${x.type} ${map(x.section)} ${x.status}`).join("\n");
+  if (after.doc.sections.map((x) => `${x.id}\n${x.title}`).join("\n") !== want || recs(doc, (x) => (x === o.id ? (o.moveTo as string) : x)) !== recs(after.doc, (x) => x)) return fail("the delete would change more than the one section, nothing written");
+  const sec = doc.sections[idx] as { id: string; title: string };
+  const name = sec.title && sec.title !== sec.id ? `${sec.id} (${sec.title})` : sec.id;
+  return { ok: true, source: next, id: o.id, at: from + 1, notes: [`section ${name} is deleted${moved ? `: its ${moved} record${moved === 1 ? " is" : "s are"} now in ${o.moveTo}` : ""}`] };
+}
+
+/**
+ * A line diff for an edit that changes lines in several places and may add or remove a few (rename-section,
+ * delete-section): each place under its line number in the file as it was. Lines that only moved up or down are not shown.
+ */
+export function previewDiff(before: string, after: string): string {
+  const a = before.split(/\r?\n/);
+  const b = after.split(/\r?\n/);
+  const out: string[] = [];
+  const REACH = 200;
+  let i = 0;
+  let j = 0;
+  const meet = (x: number, y: number) => (x >= a.length && y >= b.length) || (x < a.length && y < b.length && a[x] === b[y] && (a[x + 1] === b[y + 1] || a[x] !== ""));
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { i++; j++; continue; }
+    // The nearest place the two files run together again.
+    let da = a.length - i;
+    let db = b.length - j;
+    search: for (let sum = 1; sum <= REACH * 2; sum++) {
+      // An equal number of lines on both sides is tried first: a line changed where it stands.
+      const half = sum / 2;
+      const ks = Number.isInteger(half) ? [half] : [];
+      for (let k = 0; k <= sum; k++) if (k !== half) ks.push(k);
+      for (const k of ks) {
+        if (k > REACH || sum - k > REACH) continue;
+        if (meet(i + k, j + sum - k)) { da = k; db = sum - k; break search; }
+      }
+    }
+    out.push(`@@ line ${i + 1} @@`, ...a.slice(i, i + da).map((l) => `-${l}`), ...b.slice(j, j + db).map((l) => `+${l}`));
+    i += da;
+    j += db;
+  }
+  return out.join("\n");
+}
+
 export function deleteRecord(src: string, file: string, o: { id: string; /** Review items anchored to the record (comments, research jobs), read by the caller. */ attached?: string[] }): EditResult {
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const { doc } = loaded;
   const rec = doc.records.find((r) => r.id === o.id);
-  if (!rec) return fail(`no record "${o.id}"`);
+  if (!rec) return fail(doc.sections.some((x) => x.id === o.id) ? `no record "${o.id}". ${o.id} is a section: to remove it, ${CMD} delete-section ${file} ${o.id}` : `no record "${o.id}"`);
   const deps: string[] = [];
   for (const r of doc.records) {
     if (r.id === o.id) continue;
@@ -1603,7 +1739,7 @@ export function previewLines(before: string, after: string): string {
 }
 
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-options", "add-figure", "add-conflict", "log-decision", "add-section", "move-record", "move-visible", "move-section", "set", "set-doc", "delete"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-options", "add-figure", "add-conflict", "log-decision", "add-section", "move-record", "move-visible", "move-section", "rename-section", "delete-section", "set", "set-doc", "delete"] as const;
 export type Op = (typeof OPS)[number];
 const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
@@ -1648,6 +1784,8 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     "move-record": ["id"],
     "move-visible": ["id", "dir", "lens"],
     "move-section": ["id"],
+    "rename-section": ["id", "to"],
+    "delete-section": ["id"],
     set: ["id", "key"],
     delete: ["id"],
     "set-doc": ["key"],
@@ -1696,6 +1834,10 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
       return moveVisible(src, file, opt({ id: a.id as string, dir: a.dir as string, lens: a.lens as string, over: a.over }));
     case "move-section":
       return moveSection(src, file, opt({ id: a.id as string, before: a.before, after: a.after, first: flag(a.first) ? true : undefined, last: flag(a.last) ? true : undefined }));
+    case "rename-section":
+      return renameSection(src, file, opt({ id: a.id as string, to: a.to as string, title: a.title }));
+    case "delete-section":
+      return deleteSection(src, file, opt({ id: a.id as string, moveTo: a["move-to"] }));
     case "set-doc":
       return setDoc(src, file, { key: a.key as string, value: a.value ?? "" });
     case "set":

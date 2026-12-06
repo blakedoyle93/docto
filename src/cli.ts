@@ -3,7 +3,7 @@ import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, openS
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
 import { decisionModel, staleSuperseded } from "./decisions.js";
@@ -65,6 +65,8 @@ const HELP = `Reference, every command and flag:
   ${CMD} move <file.md> <record-id> (--after ID | --before ID | --section S [--first | --last] | --first | --last) [--dry-run]
                            Cut the record and paste it there. It takes the section it lands in: --after or --before a record of another section rewrites section= in the same edit (the output says "section a -> b"). --section S alone puts it last in S, and works on a section with no records yet; --first and --last without --section stay in its own section. Evidence written straight under the record moves with it, and its other evidence in the old section is re-homed. Links to the record (for=, between=, a flow's link, #id in text) are by id, so they hold. A section that does not exist is refused with the list of sections. An approval is kept: placement is not content
   ${CMD} move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
+  ${CMD} rename-section <file.md> <section-id> <new-id> [--title T] [--dry-run]   Give a section another id, another title, or both (the same id with --title changes the title only). Rewrites its entry in the frontmatter and section= on every record in it, in one edit and one undo; approvals are kept (where a record is filed is placement). Comments are anchored to records, not sections, so they follow. A reader's bookmark to #s=<old id> no longer finds the section. Refused if the new id is in use
+  ${CMD} delete-section <file.md> <section-id> [--move-to SECTION] [--dry-run]   Remove a section. Refused while records are in it (they are named): --move-to SECTION files them under that section in the same edit, or delete or move them first. The last section may go (the doc is left with sections: []). One undo puts the section and its records back
   ${CMD} set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
   ${CMD} set <file.md> --id a,b,c key=value ...   Same, ids by flag
   ${CMD} set <file.md> <id> source="..." | --source-file F   Replace the fenced source of a flow, sequence, timeline or diagram in place (fix a typo in a label). Same checks as the add command; links to record ids must still exist; the id, its comments and what links to it stay. A chart takes csv= (--csv-file) and annotations= ; a mock takes body= (--body-file) and start= ; an options table criteria= and rows= ("A | Title | v | v\\nB | ...") and chosen= ; a figure alt=, caption=, hotspots= ("x,y,label\\nx,y,label"). key= with no value takes an optional field off (of=, source=, alt=, chosen=)
@@ -715,6 +717,26 @@ function del(args: string[]): number {
   return finishEdit(file, source, deleteRecord(source, file, { id, attached: reviewItemsFor(file, id) }), p.dry, previewChange, `Deleted ${id} from ${file}`);
 }
 
+/** rename-section and delete-section: the frontmatter entry and section= on the section's records, in one edit and one undo. */
+function sectionCmd(which: "rename-section" | "delete-section", args: string[]): number {
+  const rename = which === "rename-section";
+  const p = flags(args, rename ? ["title"] : ["move-to"]);
+  if (typeof p === "string") {
+    process.stderr.write(`${p}\n`);
+    return 1;
+  }
+  const [file, id, to] = p.pos;
+  if (!file || !id || (rename ? !to || p.pos.length !== 3 : p.pos.length !== 2)) {
+    process.stderr.write(rename ? `usage: ${CMD} rename-section <file.md> <section-id> <new-id> [--title T] [--dry-run]\n` : `usage: ${CMD} delete-section <file.md> <section-id> [--move-to SECTION] [--dry-run]\n`);
+    return 1;
+  }
+  const source = readSource(file);
+  if (source === null) return 1;
+  const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+  const res = rename ? renameSection(source, file, opt({ id, to: to as string, title: p.f.title })) : deleteSection(source, file, opt({ id, moveTo: p.f["move-to"] }));
+  return finishEdit(file, source, res, p.dry, previewDiff, rename ? `Renamed section ${id} to ${to} in ${file}` : `Deleted section ${id} from ${file}`);
+}
+
 /** rename-id: the record, every link to it in the file, and the reviews and research jobs anchored to it. All of it or none of it. */
 function renameIdCmd(args: string[]): number {
   const p = flags(args, ["line"]);
@@ -1179,6 +1201,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = undoCmd(process.argv.slice(3));
 } else if (arg === "rename-id") {
   process.exitCode = renameIdCmd(process.argv.slice(3));
+} else if (arg === "rename-section" || arg === "delete-section") {
+  process.exitCode = sectionCmd(arg, process.argv.slice(3));
 } else if (arg === "delete") {
   process.exitCode = del(process.argv.slice(3));
 } else if (arg === "build") {

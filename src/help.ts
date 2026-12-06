@@ -225,7 +225,7 @@ export const COMMANDS: CommandDoc[] = [
     usage: ["delete <file.md> <record-id> [--dry-run]"],
     flags: [DRY],
     examples: ["delete holds.md risk-decide-1 --dry-run", "delete holds.md risk-decide-1"],
-    exit: ["0  deleted (undo puts it back)", "1  refused: other records or comments are attached to it (they are listed), or there is no such record."],
+    exit: ["0  deleted (undo puts it back)", "1  refused: other records or comments are attached to it (they are listed), or there is no such record. To remove a section: delete-section"],
   },
   {
     name: "set-doc", group: "Write", summary: "set the doc's own title, status and dates",
@@ -239,6 +239,20 @@ export const COMMANDS: CommandDoc[] = [
     flags: [["--list", "Show the kept versions (the last 5 changes)"], ["--force", "Restore even though the file was changed by something else since; the replaced file is kept beside the copies"], DRY],
     examples: ["undo holds.md --list", "undo holds.md"],
     exit: ["0  restored (or listed, or the dry run was shown)", "1  nothing is kept, or the file was changed outside the command since (see --force)"],
+  },
+  {
+    name: "rename-section", group: "Sections", summary: "give a section another id (and title) and move its records with it",
+    usage: ["rename-section <file.md> <section-id> <new-id> [--title T] [--dry-run]"],
+    flags: [["--title T", "A new title too (the id may stay the same: rename-section f.md risks risks --title \"Open risks\")"], DRY],
+    examples: ['rename-section holds.md decide decision --title "The decision"', "rename-section holds.md decide decision --dry-run"],
+    notes: () => ["Rewrites the section in the frontmatter, section= on every record in it, and the comments anchored to the section. One undo puts all of it back."],
+  },
+  {
+    name: "delete-section", group: "Sections", summary: "remove a section",
+    usage: ["delete-section <file.md> <section-id> [--move-to SECTION] [--dry-run]"],
+    flags: [["--move-to SECTION", "Move the section's records (and comments on it) to that section first"], DRY],
+    examples: ["delete-section holds.md scratch", "delete-section holds.md audit --move-to research"],
+    exit: ["0  removed (undo puts it back)", "1  refused: the section still has records (give --move-to, or delete or move them), it is the last section, or there is no such section"],
   },
   {
     name: "check", group: "Check and read", summary: "validate the doc, count pending and approved records, lint, list open comments",

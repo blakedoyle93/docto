@@ -5,7 +5,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
-import { BODY_KEYS, previewChange, runOp } from "./edit.js";
+import { BODY_KEYS, previewChange, previewDiff, runOp } from "./edit.js";
 import { planInstruct } from "./instruct.js";
 import { MAX_BATCH, MAX_NOTES_CHARS, draftGuard, draftInstruction, draftOutcome, guideStep, guidedDoc, runBatch, type BatchOp } from "./guide.js";
 import { AUDIENCES, type Audience } from "./records.js";
@@ -523,7 +523,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (typeof body !== "object" || body === null || typeof body.op !== "string") throw new HttpError(400, "body needs an op");
     // An edit that removes or rewrites text must say which version of the file it was planned against.
     const a = (typeof body.args === "object" && body.args !== null ? body.args : {}) as Record<string, unknown>;
-    const destructive = body.op === "undo" || body.op === "delete" || body.op === "move-section" || (body.op === "set" && typeof a.key === "string" && BODY_KEYS.includes(a.key));
+    const destructive = body.op === "undo" || body.op === "delete" || body.op === "move-section" || body.op === "rename-section" || body.op === "delete-section" || (body.op === "set" && typeof a.key === "string" && BODY_KEYS.includes(a.key));
     // So must every write: only a preview of a change that removes nothing may come without one.
     if ((destructive || body.dry !== true) && typeof body.base !== "string") throw new HttpError(400, `${body.op} needs base (the hash of the file this change was planned against)`);
     const run = async () => {
@@ -543,7 +543,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       const res = runOp(source, cur.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(cur.file, id) });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
       // What the edit did beyond what was asked (an approval taken back) is said under the diff, before anything is written.
-      const diff = previewChange(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
+      const diff = (body.op === "rename-section" || body.op === "delete-section" ? previewDiff : previewChange)(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
       if (body.dry === true) return { status: 200, body: { ok: true, id: res.id, diff, written: false, base: sha(source) } };
       // The doc is written through its real path with its own permissions, then what it was is kept for undo.
       const kept = writeWithUndo(cur.file, source, res.source, `${(body.op as string).replace(/-visible$/, "").replace(/-/g, " ")} ${res.id} (in the browser)`);

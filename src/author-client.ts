@@ -693,6 +693,33 @@ function auPicker(section,title){
   panel.append(auEl("p",{class:"au-note",text:"Pick a type. The record goes at the end of "+title+" as Pending review; you see the change before it is written."}),types,fields,auEl("div",{class:"au-row"},preview),px.result,px.actions);
   return panel;
 }
+// A section's own menu: another id or title, or remove it (its records moved to another section first, if it has any).
+// Both are previewed against the file the page shows, then applied; Undo puts either back.
+function auSectionPanel(id,title){
+  const panel=auEl("div",{class:"au-panel au-secpanel",role:"group","aria-label":"Section "+title,"data-au-sec":id});
+  const nid=auEl("input",{type:"text","data-au":"sec-id",maxlength:"60"});nid.value=id;
+  const nt=auEl("input",{type:"text","data-au":"sec-title",maxlength:"140"});nt.value=title;
+  const rn=auEl("button",{type:"button",class:"au-do",text:"Preview rename"});
+  const mv=auEl("select",{"data-au":"sec-move"});
+  mv.append(auEl("option",{value:"",text:"Nowhere: the section must be empty"}));
+  for(const sc of (typeof GD==="object"?GD.sections:[]))if(sc.id!==id)mv.append(auEl("option",{value:sc.id,text:sc.title}));
+  const rm=auEl("button",{type:"button",class:"au-do au-del",text:"Preview delete section"});
+  const px=auProposer();
+  rn.addEventListener("click",()=>{
+    const to=nid.value.trim(),t=nt.value.trim();
+    if(!to){px.note("Give the section an id: letters, digits, _ or -, starting with a letter.");return;}
+    if(!t){px.note("Give the section a title.");return;}
+    if(to===id&&t===title){px.note("Nothing changed.");return;}
+    const args={id:id,to:to};if(t!==title)args.title=t;
+    return px.propose("rename-section",args);
+  });
+  rm.addEventListener("click",()=>{const args={id:id};if(mv.value)args["move-to"]=mv.value;return px.propose("delete-section",args);});
+  panel.append(
+    auEl("div",{class:"au-row"},auEl("label",{},"Section id (records name it in section=)",nid),auEl("label",{},"Section title",nt),rn),
+    auEl("div",{class:"au-row"},auEl("label",{},"Delete: move its records to",mv),rm),
+    px.result,px.actions);
+  return panel;
+}
 // The author's bar, first in the doc: the guided steps, a new doc, and a record for any section (an empty one too).
 function auBar(){
   const bar=auEl("div",{class:"au-bar",role:"group","aria-label":"Author tools"},auEl("b",{text:"Author"}));
@@ -767,6 +794,13 @@ function authorWire(){
       if(p){p.remove();p=null;b.setAttribute("aria-expanded","false");return;}
       p=auPicker(sec.dataset.section,title);row.append(p);b.setAttribute("aria-expanded","true");
     });
+    const sb=auEl("button",{type:"button",class:"au-do au-sec","aria-expanded":"false",text:"Rename or delete section"});
+    let sp=null;
+    sb.addEventListener("click",()=>{
+      if(sp){sp.remove();sp=null;sb.setAttribute("aria-expanded","false");return;}
+      sp=auSectionPanel(sec.dataset.section,title);row.append(sp);sb.setAttribute("aria-expanded","true");
+    });
+    row.append(sb);
     sec.append(row);
   });
   main.prepend(auBar());
