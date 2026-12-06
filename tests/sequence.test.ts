@@ -22,6 +22,14 @@ describe("parseSequence", () => {
     expect(s.steps[2]).toMatchObject({ over: ["API", "DB"], text: "cache miss" });
     expect(s.links).toEqual({ API: "c-api" });
   });
+  it("accepts CRLF input", () => {
+    expect(ok("participants A, B\r\nA->>B: x\r\n").steps).toHaveLength(1);
+  });
+  it("allows a participant literally named participants", () => {
+    const s = ok("participants participants, B\nparticipants->>B: x\nB-->>participants: y");
+    expect(s.steps.map((x) => x.kind)).toEqual(["msg", "msg"]);
+    expect(errs("participants A, B\nparticipants C\nA->>B: x")).toEqual(['2: "participants" can only appear once, on the first line']);
+  });
   it("skips blank lines and %% comments", () => {
     expect(ok(`\n%% hi\nparticipants A, B\n\nA->>B: x`).steps).toHaveLength(1);
   });
@@ -47,7 +55,7 @@ describe("parseSequence", () => {
     expect(ok(`participants A, B\nA->>B: ${"x".repeat(80)}`).steps).toHaveLength(1);
     expect(errs(`participants A, B\nA->>B: <b>x</b>`)).toEqual(["2: label: html is not allowed"]);
     expect(errs(`participants A, B\nA->>B: x\nNote over A: a > b`)).toEqual(["3: note text: html is not allowed"]);
-    expect(errs(`participants A, <B>\nA->>B: x`)[0]).toMatch(/^1: participant "<B>" must be/);
+    expect(errs(`participants A, <B>\nA->>B: x`)[0]).toBe('1: participant "<B>" must be letters, digits, _ or - and start with a letter');
   });
 });
 

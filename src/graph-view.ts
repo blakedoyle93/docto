@@ -22,7 +22,7 @@ const PHRASE: Record<EdgeKind, { out: string; in: string }> = {
 };
 
 /** Shape is a second cue beside colour (the muted dark tokens, and claim vs drawn records, sit close in hue). */
-const SHAPE: Partial<Record<RecordType, FlowShape>> = { evidence: "round", diagram: "pill", flow: "pill", chart: "pill", mock: "pill" };
+const SHAPE: Partial<Record<RecordType, FlowShape>> = { evidence: "round", diagram: "pill", flow: "pill", sequence: "pill", timeline: "pill", chart: "pill", mock: "pill" };
 const shapeOf = (t: RecordType): FlowShape => SHAPE[t] ?? "box";
 
 /** The graph as a Flow, so layout and drawing are the flow code. Isolated records are left out. */
@@ -81,7 +81,7 @@ export function connectionsHtml(g: RecordGraph, id: string): string {
 const KCOLOR = ["claim", "evidence", "decision", "risk", "term", "goal", "answer", "summary"].map((t) => `.gk-${t}{--k:var(--k-${t})}`).join("");
 
 export const GRAPH_CSS = `
-${KCOLOR}.gk-diagram,.gk-flow,.gk-chart,.gk-mock{--k:var(--k-diagram)}
+${KCOLOR}.gk-diagram,.gk-flow,.gk-sequence,.gk-timeline,.gk-chart,.gk-mock{--k:var(--k-diagram)}
 .graph-panel{margin:8px 0 4px;border-top:1px solid var(--hair);padding-top:4px}
 .graph-panel>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;min-height:44px;padding:6px 0;cursor:pointer;list-style:none;font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em}
 .graph-panel>summary::-webkit-details-marker{display:none}

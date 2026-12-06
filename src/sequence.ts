@@ -21,6 +21,7 @@ const MAX_NAME = 20;
 
 // A hyphen belongs to a name unless it starts an arrow, so API-->>Client and api-gw both work.
 const NAME_SRC = "[A-Za-z_](?:\\w|-(?![-.>]))*";
+const MSG = new RegExp(`^(${NAME_SRC})\\s*(-->>|->>)\\s*(${NAME_SRC})\\s*:(.*)$`);
 const NAME = new RegExp(`^${NAME_SRC}$`);
 
 export function parseSequence(src: string): SeqResult {
@@ -64,7 +65,7 @@ export function parseSequence(src: string): SeqResult {
       if (parts.length < 2 && !errors.length) err(n, "list at least two participants");
       continue;
     }
-    if (/^participants\b/.test(line)) { err(n, `"participants" can only appear once, on the first line`); continue; }
+    if (/^participants\s+[A-Za-z_]/.test(line) && !MSG.test(line)) { err(n, `"participants" can only appear once, on the first line`); continue; }
     const lk = /^link\s+(\S+)\s+(\S+)$/.exec(line);
     if (lk) {
       if (!parts.includes(lk[1] as string)) err(n, `link: no participant "${lk[1]}"`);
@@ -81,7 +82,7 @@ export function parseSequence(src: string): SeqResult {
       if (t !== null) steps.push({ kind: "note", over: [...new Set(over)], text: t, line: n });
       continue;
     }
-    const m = new RegExp(`^(${NAME_SRC})\\s*(-->>|->>)\\s*(${NAME_SRC})\\s*:(.*)$`).exec(line);
+    const m = MSG.exec(line);
     if (!m) {
       if (/->|--/.test(line)) err(n, `unsupported message, use "A->>B: label" or "B-->>A: label"`);
       else err(n, `unexpected "${line.slice(0, 24)}", expected a message, Note over, or link`);

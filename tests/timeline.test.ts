@@ -22,6 +22,12 @@ describe("parseTimeline", () => {
     expect(t.rows[0]?.text).toBeUndefined();
     expect(t.rows[0]?.line).toBe(2);
   });
+  it("accepts CRLF input", () => {
+    expect(ok("2026 | A\r\n").rows.map((r) => r.label)).toEqual(["A"]);
+  });
+  it("sorts a year-only row before a later month", () => {
+    expect(ok("2026-02 | Feb\n2026 | Year\n2025-12 | Prev").rows.map((r) => r.label)).toEqual(["Prev", "Year", "Feb"]);
+  });
   it("skips blank lines and %% comments", () => {
     expect(ok(`\n%% c\n2026 | A\n`).rows).toHaveLength(1);
   });

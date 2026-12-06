@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { buildGraph, filterGraph, proseOf } from "../src/graph.js";
+import { renderDoc } from "../src/render.js";
 import { GRAPH_SCRIPT } from "../src/graph-view.js";
 
 const g = (src: string) => {
@@ -14,6 +15,22 @@ const g = (src: string) => {
 const rec = (type: string, id: string, attrs = "", body = "text") => `:::${type}{id=${id} section=s${attrs ? " " + attrs : ""}}\n${body}\n:::\n\n`;
 const flow = (id: string, link: string) => `:::flow{id=${id} section=s caption=C}\n\`\`\`flow\nflowchart LR\n A --> B\n link B ${link}\n\`\`\`\n:::\n\n`;
 const chart = (id: string, src: string) => `:::chart{id=${id} section=s x=k y=v unit=u caption=C source=${src}}\n\`\`\`csv\nk,v\nA,1\n\`\`\`\n:::\n\n`;
+
+describe("sequence and timeline in the graph", () => {
+  const seq = (id: string, link: string) => `:::sequence{id=${id} section=s caption=C}\n\`\`\`sequence\nparticipants A, B\nA->>B: x\nlink B ${link}\n\`\`\`\n:::\n\n`;
+  const tl = (id: string) => `:::timeline{id=${id} section=s caption=C}\n\`\`\`timeline\n2026 | A\n\`\`\`\n:::\n\n`;
+  it("draws a link edge from a sequence participant link, with caption titles", () => {
+    const graph = g(rec("risk", "r1") + seq("q1", "r1") + tl("t1"));
+    expect(graph.edges.map((e) => `${e.from}>${e.to}:${e.kind}`)).toEqual(["q1>r1:link"]);
+    expect(graph.nodes.map((n) => [n.id, n.type, n.title])).toEqual([["r1", "risk", "text"], ["q1", "sequence", "C"], ["t1", "timeline", "C"]]);
+  });
+  it("styles sequence and timeline nodes like flow", () => {
+    const html = renderDoc(parseDoc(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n` + rec("risk", "r1") + seq("q1", "r1") + tl("t1"), "a.md").doc);
+    expect(html).toMatch(/\.gk-sequence,\.gk-timeline/);
+    expect(html).toContain("gk-sequence");
+    expect(html).toContain("gk-timeline");
+  });
+});
 
 describe("buildGraph", () => {
   it("makes typed nodes in document order and the five edge kinds", () => {
