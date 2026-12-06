@@ -13,12 +13,12 @@ const root = process.cwd();
   const server = await startServer({ file: dir + "/doc.md", port: 4796, answerer: null });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
-  const SHOTS = new Set(["toolbar-1440-light", "toolbar-390-dark", "asks-1440-dark", "asks-390-light", "thread-1440-light", "jump-760-light", "standalone-1440-light", "standalone-390-dark"]);
+  const SHOTS = new Set(["toolbar-1440-light", "touch-390-light", "touch-320-dark", "asks-1440-dark", "asks-390-light", "jump-760-light", "standalone-1440-light", "standalone-390-dark"]);
   let bad = 0;
   const check = (what, ok, detail) => { if (!ok) { bad++; console.log("FAIL", what, detail === undefined ? "" : JSON.stringify(detail)); } };
   const shot = async (page, name) => { if (SHOTS.has(name)) await page.screenshot({ path: `${out}waveb-${name}.png` }); };
-  const open = async (w, h, scheme, url) => {
-    const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme });
+  const open = async (w, h, scheme, url, touch) => {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, ...(touch ? { hasTouch: true, isMobile: true } : {}) });
     await ctx.addInitScript((k) => { try { localStorage.setItem(k, "Priya"); } catch (e) {} }, `${STORAGE_PREFIX}-name`);
     const page = await ctx.newPage();
     const errs = []; page.on("pageerror", e => errs.push(String(e))); page.on("console", m => m.type() === "error" && !/404|ERR_/.test(m.text()) && errs.push(m.text()));
@@ -67,6 +67,26 @@ const root = process.cwd();
     await page.keyboard.press("Escape"); await page.waitForTimeout(100);
     check(`toolbar ${w} ${scheme}: Escape closes it`, await page.evaluate(() => document.getElementById("ask-pop").hidden));
     check(`toolbar ${w} ${scheme}: no horizontal scroll, no errors`, !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) && !errs.length, errs);
+    await ctx.close();
+  }
+
+  // 1b. On a phone (a touch screen, pointer: coarse) the toolbar is a bar along the bottom: it must fit the screen.
+  for (const [w, h] of [[390, 844], [320, 640]]) for (const scheme of ["light", "dark"]) {
+    const { ctx, page, errs } = await open(w, h, scheme, "http://127.0.0.1:4796/", true);
+    check(`touch ${w} ${scheme}: the context is a coarse pointer`, await page.evaluate(() => matchMedia("(pointer:coarse)").matches));
+    await select(page); await page.waitForTimeout(700);
+    const t = await toolbar(page);
+    const btns = await page.evaluate(() => [...document.querySelectorAll("#ask-pop .slots button")].map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.height)]; }));
+    const vw = await page.evaluate(() => document.documentElement.clientWidth);
+    check(`touch ${w} ${scheme}: the toolbar is inside the viewport`, !t.hidden && t.inside && t.box[0] >= 0 && t.box[2] <= vw, t.box);
+    check(`touch ${w} ${scheme}: every action is inside the viewport, 44px or taller`, btns.length === 5 && btns.every(b => b[0] >= 0 && b[1] <= vw && b[2] >= 44), btns);
+    check(`touch ${w} ${scheme}: every label on one line`, t.labels.every(l => l.lines === 1), t.labels);
+    check(`touch ${w} ${scheme}: does not cover the selection`, t.covers === false, t.box);
+    await shot(page, `touch-${w}-${scheme}`);
+    await page.locator('button[data-slot="comment"]').tap(); await page.waitForTimeout(200);
+    const f = await page.evaluate(() => { const b = document.getElementById("ask-pop").getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), document.documentElement.clientWidth]; });
+    check(`touch ${w} ${scheme}: the comment box fits too`, f[0] >= 0 && f[1] <= f[2], f);
+    check(`touch ${w} ${scheme}: no horizontal scroll, no errors`, !(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) && !errs.length, errs);
     await ctx.close();
   }
 

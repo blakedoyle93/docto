@@ -92,8 +92,9 @@ export const ASK_CSS = `
 .pop-hint code{font:600 .95em ui-monospace,Menlo,monospace;white-space:nowrap}
 .query[data-state="local"]{border-top-style:dashed}
 @media (pointer:coarse){
-.pop{left:0;right:0;top:auto;bottom:0;max-width:none;border-radius:0;padding-bottom:env(safe-area-inset-bottom)}
-.slots button{flex:1;min-height:48px}
+.pop{left:0;right:0;top:auto;bottom:0;width:auto;max-width:none;border-radius:0;padding-bottom:env(safe-area-inset-bottom)}
+.slots button{flex:1 0 auto;min-height:48px}
+.pop-hint{max-width:none}
 .more{width:auto}
 }
 .rec-foot{display:flex;min-height:0}
