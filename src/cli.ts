@@ -17,6 +17,7 @@ Usage:
   supdoc new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc. Refuses to overwrite an existing file. Fill it with add section and add claim ...
   supdoc build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
   supdoc serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
+  Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). Every new record is status=pending.
   supdoc add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
   supdoc add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
   supdoc add claim|decision|risk|term|goal <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
@@ -31,7 +32,9 @@ Usage:
   supdoc add section <file.md> --id ID --title T [--after SECTION] [--dry-run]
   supdoc move <file.md> <record-id> (--after ID | --before ID | --section S) [--dry-run]
   supdoc move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
-  supdoc set <file.md> <record-id> key=value [key=value ...] [--dry-run]
+  supdoc set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
+  supdoc set <file.md> --id a,b,c key=value ...   Same, ids by flag
+  supdoc set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
                            Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs. Same safety as add
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
   supdoc --help            Show this help
@@ -387,30 +390,65 @@ function move(args: string[]): number {
 }
 
 function set(args: string[]): number {
-  const p = flags(args, []);
+  const p = flags(args, ["id"], ["all-pending"]);
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
     return 1;
   }
-  const [file, id, ...pairs] = p.pos;
-  if (!file || !id || pairs.length === 0) {
-    process.stderr.write("usage: supdoc set <file.md> <record-id> key=value [key=value ...]\n");
+  const allPending = p.f["all-pending"] === "1";
+  const [file, ...rest] = p.pos;
+  const usage = "usage: supdoc set <file.md> <id[,id...]> key=value [key=value ...]   |   set <file.md> --id a,b,c key=value ...   |   set <file.md> --all-pending key=value ...";
+  // ids come from --id, else the first positional after the file (unless --all-pending, which takes none).
+  const idArg = p.f.id ?? (allPending ? undefined : rest.shift());
+  if (!file || rest.length === 0 || (!allPending && idArg === undefined) || (allPending && idArg !== undefined)) {
+    process.stderr.write(`${usage}\n`);
     return 1;
   }
-  let source = readSource(file);
-  if (source === null) return 1;
-  const original = source;
-  let res: EditResult = { ok: true, source, id, at: 0 };
-  for (const pair of pairs) {
+  const pairs: [string, string][] = [];
+  for (const pair of rest) {
     const eq = pair.indexOf("=");
     if (eq < 1) {
       process.stderr.write(`"${pair}" is not key=value\n`);
       return 1;
     }
-    res = setAttr(source, file, { id, key: pair.slice(0, eq), value: pair.slice(eq + 1) });
-    if (!res.ok) break;
-    source = res.source;
+    pairs.push([pair.slice(0, eq), pair.slice(eq + 1)]);
   }
+  let source = readSource(file);
+  if (source === null) return 1;
+  const original = source;
+  let ids: string[];
+  if (allPending) {
+    const { doc, errors } = parseDoc(source, file);
+    if (errors.length) {
+      for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
+      return 1;
+    }
+    ids = doc.records.filter((r) => r.status === "pending").map((r) => r.id);
+    if (ids.length === 0) {
+      process.stdout.write("nothing pending, no change\n");
+      return 0;
+    }
+  } else {
+    ids = (idArg as string).split(",").map((x) => x.trim());
+    if (ids.some((x) => !x)) {
+      process.stderr.write("--id has an empty id\n");
+      return 1;
+    }
+    ids = [...new Set(ids)];
+  }
+  let res: EditResult = { ok: true, source, id: ids[0] as string, at: 0 };
+  for (const id of ids) {
+    for (const [key, value] of pairs) {
+      res = setAttr(source, file, { id, key, value });
+      if (!res.ok) {
+        process.stderr.write(`${id}: `);
+        break;
+      }
+      source = res.source;
+    }
+    if (!res.ok) break;
+  }
+  if (res.ok && allPending && !p.dry) process.stdout.write(`Set ${pairs.map(([k, v]) => `${k}=${v}`).join(" ")} on ${ids.length} pending record${ids.length === 1 ? "" : "s"}\n`);
   return finishEdit(file, original, res, p.dry);
 }
 

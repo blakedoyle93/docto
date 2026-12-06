@@ -92,7 +92,7 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   const id = o.id ?? freeId("chart", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   const a = attrs([
-    ["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "summary"],
+    ["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
     ["kind", o.kind ?? "bar"], ["x", o.x], ["y", o.y], ["unit", o.unit], ["source", o.source], ["caption", o.caption], ["status", "pending"],
   ]);
   if ("error" in a) return fail(a.error);
@@ -227,7 +227,7 @@ export function addDiagram(src: string, file: string, o: AddDiagram): EditResult
   const { doc } = load(src, file);
   const id = o.id ?? freeId("diagram", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "summary"], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::diagram{${a.text}}`, "```mermaid", ...mermaid.split("\n"), "```", ":::"], id);
 }

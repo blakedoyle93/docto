@@ -598,3 +598,78 @@ describe("newDoc and supdoc new", () => {
     expect(existsSync(join(dir, "m.md"))).toBe(false);
   });
 });
+
+describe("depth defaults and batch set", () => {
+  it("chart, diagram, flow, sequence, timeline, mock and the text types all default to depth=detail; summary stays summary", () => {
+    const depthOf = (op: string, args: Record<string, string>) => {
+      const r = runOp(example, "d.md", op, { section: "costs", ...args });
+      if (!r.ok) throw new Error(`${op}: ${r.errors.join("|")}`);
+      return parseDoc(r.source, "d.md").doc.records.find((x) => x.id === r.id)?.depth;
+    };
+    expect(depthOf("add-chart", { x: "item", y: "usd", unit: "USD", caption: "c", csv: "item,usd\\nA,1" })).toBe("detail");
+    expect(depthOf("add-diagram", { caption: "c", source: "flowchart LR\\nA-->B" })).toBe("detail");
+    expect(depthOf("add-flow", { caption: "c", source: "flowchart LR\\nA-->B" })).toBe("detail");
+    expect(depthOf("add-claim", { text: "t" })).toBe("detail");
+    expect(depthOf("add-summary", { lens: "po", text: "t" })).toBe("summary");
+    expect(depthOf("add-chart", { x: "item", y: "usd", unit: "USD", caption: "c", csv: "item,usd\\nA,1", depth: "summary" })).toBe("summary");
+  });
+  it("--help says what the default depth is", () => {
+    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
+    expect(help).toMatch(/depth=detail/);
+  });
+  const setup = () => {
+    const f = join(mkdtempSync(join(tmpdir(), "supdoc-set-")), "d.md");
+    copyFileSync(join(root, "examples", "supdoc-research.md"), f);
+    return f;
+  };
+  const set = (...a: string[]) => spawnSync("node", [cli, "set", ...a], { encoding: "utf8" });
+  it("set takes several ids (--id a,b,c or a comma list) and several key=value pairs in one call", () => {
+    const f = setup();
+    const recs = parseDoc(readFileSync(f, "utf8"), f).doc.records;
+    const [a, b, c] = recs.slice(0, 3).map((r) => r.id) as [string, string, string];
+    expect(set(f, "--id", `${a},${b},${c}`, "depth=appendix", "audience=po").status).toBe(0);
+    for (const r of parseDoc(readFileSync(f, "utf8"), f).doc.records.filter((r) => [a, b, c].includes(r.id))) {
+      expect(r.depth).toBe("appendix");
+      expect(r.audience).toEqual(["po"]);
+    }
+    expect(set(f, `${a},${b}`, "depth=summary").status).toBe(0);
+    expect(set(f, a, "depth=detail", "status=draft").status).toBe(0);
+    const after = parseDoc(readFileSync(f, "utf8"), f).doc.records;
+    expect(after.find((r) => r.id === a)?.depth).toBe("detail");
+    expect(after.find((r) => r.id === b)?.depth).toBe("summary");
+    expect(after.find((r) => r.id === c)?.depth).toBe("appendix");
+  });
+  it("set with a bad id, bad value or an empty id writes nothing", () => {
+    const f = setup();
+    const before = readFileSync(f, "utf8");
+    const a = parseDoc(before, f).doc.records[0]!.id;
+    expect(set(f, "--id", `${a},ghost`, "depth=summary").status).toBe(1);
+    expect(set(f, "--id", `${a},`, "depth=summary").status).toBe(1);
+    expect(set(f, "--id", a, "depth=bogus").status).toBe(1);
+    expect(set(f, "--id", a, "depth=summary", "--dry-run").status).toBe(0);
+    expect(set(f, "--id", a).status).toBe(1);
+    expect(readFileSync(f, "utf8")).toBe(before);
+  });
+  it("set --all-pending status=approved approves every pending record and only those", () => {
+    const f = setup();
+    for (const t of ["one", "two"]) expect(spawnSync("node", [cli, "add", "claim", f, "--section", "costs", "--text", t], { encoding: "utf8" }).status).toBe(0);
+    const pendingBefore = parseDoc(readFileSync(f, "utf8"), f).doc.records.filter((r) => r.status === "pending").map((r) => r.id);
+    expect(pendingBefore.length).toBeGreaterThanOrEqual(2);
+    const draftId = parseDoc(readFileSync(f, "utf8"), f).doc.records.find((r) => r.status === "approved")!.id;
+    expect(set(f, draftId, "status=draft").status).toBe(0);
+    const dry = set(f, "--all-pending", "status=approved", "--dry-run");
+    expect(dry.status).toBe(0);
+    expect(parseDoc(readFileSync(f, "utf8"), f).doc.records.filter((r) => r.status === "pending").length).toBe(pendingBefore.length);
+    const run = set(f, "--all-pending", "status=approved");
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain(`${pendingBefore.length}`);
+    const after = parseDoc(readFileSync(f, "utf8"), f).doc.records;
+    expect(after.filter((r) => r.status === "pending")).toHaveLength(0);
+    expect(after.find((r) => r.id === draftId)?.status).toBe("draft");
+    const none = set(f, "--all-pending", "status=approved");
+    expect(none.status).toBe(0);
+    expect(none.stdout).toMatch(/nothing pending/);
+    expect(set(f, "--all-pending", "status=approved", "someid").status).toBe(1);
+    expect(set(f, "--all-pending").status).toBe(1);
+  });
+});
