@@ -175,18 +175,35 @@ function decisionAttrs(o: AddText, doc: { records: DocRecord[] }): [string, stri
 }
 
 /**
- * A decision that supersedes another one also writes state=superseded on the older decision, in the same edit,
- * so the file says what the viewer shows. A proposed or rejected decision supersedes nothing yet.
+ * state=superseded is derived, in the same edit, so the file says what the viewer shows: an older made decision is
+ * superseded exactly while a made decision supersedes it. Compared before and after, so deleting, repointing or
+ * un-making the newer decision restores the older one, and a hand-written superseded with no link is left alone.
  */
-function alsoSupersede(res: EditResult, file: string, id: string): EditResult {
+function syncSuperseded(before: string, res: EditResult, file: string): EditResult {
   if (!res.ok) return res;
-  const doc = load(res.source, file).doc;
-  const d = doc.records.find((r) => r.id === id)?.decision;
-  if (!d?.supersedes || d.state === "proposed" || d.state === "rejected") return res;
-  const older = doc.records.find((r) => r.id === d.supersedes);
-  if (!older || older.type !== "decision" || older.decision?.state === "superseded") return res;
-  const marked = setAttr(res.source, file, { id: older.id, key: "state", value: "superseded" });
-  return marked.ok ? { ...res, source: marked.source } : marked;
+  // Ids named by a decision that was really taken (made, or made and later superseded itself). A proposal or a rejection strikes nothing.
+  const struck = (src: string) => {
+    const out = new Set<string>();
+    for (const r of load(src, file).doc.records) {
+      const d = r.decision;
+      if (r.type === "decision" && d?.supersedes && (d.state === "made" || d.state === "superseded")) out.add(d.supersedes);
+    }
+    return out;
+  };
+  const was = struck(before);
+  const now = struck(res.source);
+  let source = res.source;
+  for (const r of load(res.source, file).doc.records) {
+    if (r.type !== "decision") continue;
+    const st = r.decision?.state ?? "made";
+    // Only a made decision is struck; only one this link struck is restored. Proposed and rejected are never touched.
+    const want = now.has(r.id) && st === "made" ? "superseded" : was.has(r.id) && !now.has(r.id) && st === "superseded" ? "made" : null;
+    if (!want) continue;
+    const m = setAttr(source, file, { id: r.id, key: "state", value: want, noSync: true });
+    if (!m.ok) return m;
+    source = m.source;
+  }
+  return { ...res, source };
 }
 
 /** claim, evidence, decision, risk, term, goal: one text record, defaults depth=detail, status=pending. */
@@ -275,7 +292,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     if (!ev || ev.body.replace(/\r\n/g, "\n") !== pair.text || ev.extra.src !== pair.src) return fail("the evidence would not stay inside its record, nothing written");
   }
   const done: EditResult = { ok: true, source: next, id, at };
-  return type === "decision" ? alsoSupersede(done, file, id) : done;
+  return type === "decision" ? syncSuperseded(src, done, file) : done;
 }
 
 export interface LogDecision { text: string; by: string; date?: string; source?: string; url?: string; supersedes?: string; section?: string; id?: string; state?: string; raw?: boolean; /** The clock, for tests. */ now?: Date }
@@ -832,7 +849,7 @@ const SETTABLE = ["audience", "depth", "visibility", "status", "section", "capti
 const TYPE_KEYS: Record<string, "decision" | "conflict"> = { date: "decision", decided_by: "decision", state: "decision", source: "decision", url: "decision", supersedes: "decision", between: "conflict" };
 
 /** Set one attribute on a record's opening line. The parser validates the value. */
-export function setAttr(src: string, file: string, o: { id: string; key: string; value: string; /** text only: take the value as typed, \\n stays two characters. */ raw?: boolean }): EditResult {
+export function setAttr(src: string, file: string, o: { id: string; key: string; value: string; /** text only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states. */ noSync?: boolean }): EditResult {
   if (o.key === "text") return setText(src, file, { id: o.id, text: o.value, ...(o.raw ? { raw: true } : {}) });
   if (!SETTABLE.includes(o.key)) return fail(`cannot set "${o.key}" (use ${SETTABLE.join(", ")}, text)`);
   const a = attr(o.key, o.value);
@@ -857,7 +874,7 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   const check = load(next, file);
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
   const done: EditResult = { ok: true, source: next, id: o.id, at: rec.line };
-  return rec.type === "decision" && (o.key === "supersedes" || o.key === "state") ? alsoSupersede(done, file, o.id) : done;
+  return !o.noSync && rec.type === "decision" && (o.key === "supersedes" || o.key === "state") ? syncSuperseded(src, done, file) : done;
 }
 
 /** Records whose body is one fenced source. Their text is not prose, so set text= leaves them alone. */
@@ -927,7 +944,7 @@ export function deleteRecord(src: string, file: string, o: { id: string }): Edit
   const check = load(next, file);
   if (check.errors.length) return fail("the delete would break the doc, nothing written:", ...check.errors);
   if (check.doc.records.length !== doc.records.length - 1 || check.doc.records.some((r) => r.id === o.id)) return fail("the delete would remove more than one record, nothing written");
-  return { ok: true, source: next, id: o.id, at: rec.line };
+  return syncSuperseded(src, { ok: true, source: next, id: o.id, at: rec.line }, file);
 }
 
 export const DOC_KEYS = ["status", "created", "shared"] as const;

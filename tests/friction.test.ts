@@ -288,3 +288,55 @@ describe("delete and set text in the instruct prompt and the skill", () => {
     expect(skill).toContain("text=");
   });
 });
+
+describe("superseded is derived: an older made decision is superseded exactly while a made decision supersedes it", () => {
+  const D = (id: string, extra = "") => `:::decision{id=${id} section=b date=2026-12-01 decided_by=Mara source=meeting${extra}}\n${id}.\n:::\n`;
+  const states = (src: string) => Object.fromEntries(parseDoc(src, "d.md").doc.records.filter((r) => r.type === "decision").map((r) => [r.id, r.decision!.state]));
+  const edit = async () => await import("../src/edit.js");
+  const must = (r: { ok: boolean; source?: string; errors?: string[] }) => { if (!r.ok) throw new Error((r.errors ?? []).join("|")); return r.source as string; };
+
+  it("a proposal in the middle is never flipped, and nothing cascades through it", async () => {
+    const { setAttr, addText } = await edit();
+    const src = BASE + "\n" + D("a") + "\n" + D("p", " state=proposed supersedes=a");
+    expect(states(src)).toEqual({ a: "made", p: "proposed" });
+    const next = must(addText("decision", src, "d.md", { section: "b", text: "C.", date: "2026-12-03", by: "Mara", source: "verbal", supersedes: "p", id: "c" }));
+    expect(states(next)).toEqual({ a: "made", p: "proposed", c: "made" });
+    const f = tmp(next);
+    const strict = run(["check", f, "--strict"]);
+    expect(strict.status, strict.stdout).toBe(0);
+    // Making the proposal later strikes a, and only a.
+    expect(states(must(setAttr(next, "d.md", { id: "p", key: "state", value: "made" })))).toEqual({ a: "superseded", p: "superseded", c: "made" });
+  });
+
+  it("a rejected older decision is never touched", async () => {
+    const { addText } = await edit();
+    const src = BASE + "\n" + D("a", " state=rejected");
+    const next = must(addText("decision", src, "d.md", { section: "b", text: "B.", date: "2026-12-03", by: "Mara", source: "verbal", supersedes: "a", id: "b" }));
+    expect(states(next)).toEqual({ a: "rejected", b: "made" });
+  });
+
+  it("set gives the same file in either order", async () => {
+    const { setAttr } = await edit();
+    const src = BASE + "\n" + D("a") + "\n" + D("b", " state=proposed");
+    const one = must(setAttr(must(setAttr(src, "d.md", { id: "b", key: "supersedes", value: "a" })), "d.md", { id: "b", key: "state", value: "made" }));
+    const two = must(setAttr(must(setAttr(src, "d.md", { id: "b", key: "state", value: "made" })), "d.md", { id: "b", key: "supersedes", value: "a" }));
+    expect(states(one)).toEqual({ a: "superseded", b: "made" });
+    expect(states(two)).toEqual(states(one));
+  });
+
+  it("deleting the superseder, repointing it, or rejecting it restores the older decision", async () => {
+    const { setAttr, deleteRecord } = await edit();
+    const src = BASE + "\n" + D("a", " state=superseded") + "\n" + D("x") + "\n" + D("b", " supersedes=a");
+    expect(states(must(deleteRecord(src, "d.md", { id: "b" })))).toEqual({ a: "made", x: "made" });
+    expect(states(must(setAttr(src, "d.md", { id: "b", key: "supersedes", value: "x" })))).toEqual({ a: "made", x: "superseded", b: "made" });
+    expect(states(must(setAttr(src, "d.md", { id: "b", key: "state", value: "rejected" })))).toEqual({ a: "made", x: "made", b: "rejected" });
+    expect(states(must(setAttr(src, "d.md", { id: "b", key: "state", value: "proposed" })))).toEqual({ a: "made", x: "made", b: "proposed" });
+  });
+
+  it("a chain stays struck when its newest link goes, and a hand-set superseded with no link is left alone", async () => {
+    const { deleteRecord, setAttr } = await edit();
+    const chain = BASE + "\n" + D("a", " state=superseded") + "\n" + D("b", " state=superseded supersedes=a") + "\n" + D("c", " supersedes=b") + "\n" + D("lone", " state=superseded");
+    expect(states(must(deleteRecord(chain, "d.md", { id: "c" })))).toEqual({ a: "superseded", b: "made", lone: "superseded" });
+    expect(states(must(setAttr(chain, "d.md", { id: "c", key: "depth", value: "summary" })))).toEqual({ a: "superseded", b: "superseded", c: "made", lone: "superseded" });
+  });
+});
