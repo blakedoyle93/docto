@@ -1,0 +1,105 @@
+// Author mode 5c: turn one typed instruction into at most 3 edit ops, using the user's own signed-in `claude -p`.
+// The model only ever returns JSON ops. It never writes markdown into the file and never gets file access;
+// the ops are checked against OPS and dry-run through runOp, and the viewer's Apply path writes them.
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { OPS, previewChange, runOp } from "./edit.js";
+import { runBinary, type Runner } from "./claude-cli.js";
+import { parseDoc } from "./parse.js";
+
+export const INSTRUCT_TIMEOUT_MS = 60_000;
+export const MAX_INSTRUCTION_CHARS = 1_000;
+const MAX_PROMPT_CHARS = 24_000;
+const MAX_OPS = 3;
+
+export interface PlannedOp { op: string; args: Record<string, string> }
+export type InstructResult = { ok: true; ops: PlannedOp[]; diff: string } | { ok: false; status: number; errors: string[] };
+
+const SYSTEM = `You edit a structured research document by choosing edit operations. Reply with ONE JSON value and nothing else: either {"op": "...", "args": {...}} or a JSON array of at most ${MAX_OPS} such objects. No prose, no code fences.
+All args values are strings. Ops and args (required first, optional after "|"):
+- add-chart: section, x, y, unit, caption, csv (header row then rows, rows separated by the two characters \\n) | after, kind (bar|line), depth, audience
+- add-diagram: section, caption, source (Mermaid) | after, depth
+- add-mock: section, caption, start, body | after, depth
+- add-summary: section, lens (po|eng|visual), text | after, depth
+- add-section: id, title | after
+- move-record: id | before, after, section
+- move-section: id | before, after, first, last
+- set: id, key (depth|status|audience), value
+"after" and "before" are record ids from the outline, "section" is a section id. Use only ids that appear in the outline. Invented numbers are not allowed: only chart values that the document itself states. If the instruction cannot be done with these ops, reply {"error": "short reason"}.`;
+
+function outline(source: string, file: string): string | null {
+  const { doc, errors } = parseDoc(source, file);
+  if (errors.length) return null;
+  const lines = ["Sections:", ...doc.sections.map((s) => `- ${s.id}: ${s.title}`), "", "Records (id | type | section | depth | status | start of text):"];
+  for (const r of doc.records) {
+    const text = (r.caption ?? r.body ?? "").replace(/\s+/g, " ").slice(0, 140);
+    lines.push(`- ${r.id} | ${r.type} | ${r.section} | ${r.depth} | ${r.status} | ${text}`);
+  }
+  return lines.join("\n");
+}
+
+/** Pulls the first JSON value out of the reply, tolerating a code fence the model should not have added. */
+function parseReply(text: string): unknown {
+  const t = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  return JSON.parse(t);
+}
+
+export async function planInstruct(instruction: string, source: string, file: string, bin: string, run: Runner = runBinary): Promise<InstructResult> {
+  const text = instruction.trim();
+  if (!text) return { ok: false, status: 400, errors: ["type an instruction first"] };
+  if (text.length > MAX_INSTRUCTION_CHARS) return { ok: false, status: 400, errors: [`instruction is over ${MAX_INSTRUCTION_CHARS} characters`] };
+  const ol = outline(source, file);
+  if (ol === null) return { ok: false, status: 422, errors: ["the doc has parse errors, fix them first (supdoc check)"] };
+  const prompt = `${ol}\n\nInstruction:\n${text}`;
+  if (prompt.length > MAX_PROMPT_CHARS) return { ok: false, status: 413, errors: ["the doc outline is too large to send, shorten the instruction or the doc"] };
+
+  // Empty cwd so the CLI does not read a repo CLAUDE.md; no tools, no MCP, no saved session. Doc text only, no file paths.
+  const cwd = await mkdtemp(join(tmpdir(), "supdoc-instruct-"));
+  let reply: string;
+  try {
+    const out = await run(bin, ["-p", "--output-format", "json", "--system-prompt", SYSTEM, "--tools", "", "--strict-mcp-config", "--no-session-persistence"], prompt, cwd, INSTRUCT_TIMEOUT_MS);
+    let data: { result?: unknown; is_error?: boolean } | null = null;
+    try {
+      data = JSON.parse(out);
+    } catch {
+      data = null;
+    }
+    if (!data || data.is_error || typeof data.result !== "string") return { ok: false, status: 502, errors: ["The claude CLI reply was not understood. Is it signed in? Run: claude"] };
+    reply = data.result;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { ok: false, status: 502, errors: ["The claude CLI was not found on PATH."] };
+    return { ok: false, status: 502, errors: ["The claude CLI failed or timed out (60s)."] };
+  } finally {
+    await rm(cwd, { recursive: true, force: true }).catch(() => {});
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = parseReply(reply);
+  } catch {
+    return { ok: false, status: 422, errors: ["The model did not return valid JSON, nothing changed. Try rephrasing."] };
+  }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && typeof (parsed as { error?: unknown }).error === "string") {
+    return { ok: false, status: 422, errors: [`The model declined: ${(parsed as { error: string }).error}`] };
+  }
+  const list = Array.isArray(parsed) ? parsed : [parsed];
+  if (list.length === 0 || list.length > MAX_OPS) return { ok: false, status: 422, errors: [`The model returned ${list.length} ops, the limit is ${MAX_OPS}.`] };
+
+  const ops: PlannedOp[] = [];
+  for (const item of list) {
+    const o = item as { op?: unknown; args?: unknown };
+    if (!o || typeof o !== "object" || typeof o.op !== "string") return { ok: false, status: 422, errors: ["The model reply had an item without an op."] };
+    if (!(OPS as readonly string[]).includes(o.op)) return { ok: false, status: 422, errors: [`The model asked for an unknown op "${o.op.slice(0, 40)}", rejected.`] };
+    ops.push({ op: o.op, args: o.args as Record<string, string> });
+  }
+
+  // Dry run the whole chain in memory; the first failure stops it and nothing is written.
+  let cur = source;
+  for (const [i, o] of ops.entries()) {
+    const res = runOp(cur, file, o.op, o.args);
+    if (!res.ok) return { ok: false, status: 422, errors: [`Step ${i + 1} (${o.op}) would not apply:`, ...res.errors] };
+    cur = res.source;
+  }
+  return { ok: true, ops, diff: previewChange(source, cur) };
+}

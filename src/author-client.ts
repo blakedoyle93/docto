@@ -26,13 +26,17 @@ export const AUTHOR_CSS = `
 .au-err{margin:0;padding:8px;border:1px solid var(--red);border-radius:var(--r);color:var(--red)}
 .au-err ul{list-style:disc;padding-left:20px}
 .au-note{margin:0;color:var(--graphite);font-size:var(--t1)}
+.au-ins{margin:0 0 16px}
+.au-ins h2{margin:0;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
+.au-ins textarea{font-family:var(--sans);font-size:var(--t2)}
 `;
 
-export function authorScript(): string {
+export function authorScript(instruct = false): string {
   return `
+const AU_INSTRUCT=${instruct ? "true" : "false"};
 const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_STATUS=${JSON.stringify(STATUSES)},AU_TPL=${JSON.stringify(MOCK_TEMPLATES)};
 const AU_TOKEN=document.querySelector('meta[name="supdoc-author"]')?.content;
-const AU_BASE=document.querySelector('meta[name="supdoc-base"]')?.content;
+let AU_BASE=document.querySelector('meta[name="supdoc-base"]')?.content;
 function auEl(tag,attrs,...kids){
   const e=document.createElement(tag);
   for(const k in attrs||{}){if(k==="class")e.className=attrs[k];else if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}
@@ -169,8 +173,56 @@ function auBuild(rec){
   panel.append(result,actions);
   return panel;
 }
+function auInstructBox(){
+  const box=auEl("div",{class:"au-panel au-ins",role:"group","aria-label":"Instruct"});
+  const ta=auEl("textarea",{rows:"2",maxlength:"1000",placeholder:"put a chart of costs after the cost claim"});
+  const field=auEl("label",{class:"au-wide"},"Instruct",ta);
+  const go=auEl("button",{type:"button",class:"au-do",text:"Preview"});
+  const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
+  const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
+  const actions=auEl("div",{class:"au-row"},apply,cancel);actions.hidden=true;
+  const note=auEl("p",{class:"au-note",text:"Uses your own claude session (counts against your plan). Preview only, nothing is written until you press Apply."});
+  const result=auEl("div",{"aria-live":"polite"});
+  let ops=null,busy=false;
+  const fail=(j)=>{
+    const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
+    const b=auEl("div",{class:"au-err",role:"alert"},ul);
+    if(j.status===409){const r=auEl("button",{type:"button",class:"au-do",text:"Reload page"});r.addEventListener("click",()=>location.reload());b.append(r);}
+    result.replaceChildren(b);
+  };
+  const clear=()=>{ops=null;actions.hidden=true;result.replaceChildren();};
+  go.addEventListener("click",async()=>{
+    if(busy||!ta.value.trim())return;
+    busy=true;go.disabled=true;clear();
+    result.replaceChildren(auEl("p",{class:"au-note",text:"Asking claude, up to 60 seconds..."}));
+    let j;
+    try{
+      const r=await fetch("/author/instruct",{method:"POST",headers:{"content-type":"application/json","x-supdoc-author":AU_TOKEN},body:JSON.stringify({text:ta.value,base:AU_BASE})});
+      try{j=await r.json();}catch(e){j={ok:false,errors:["Unexpected reply ("+r.status+")"]};}
+      j.status=r.status;if(!r.ok&&!j.errors)j.errors=[j.error||("Request failed ("+r.status+")")];
+    }catch(e){j={ok:false,status:0,errors:["Could not reach the server: "+e.message]};}
+    busy=false;go.disabled=false;
+    if(!j.ok){fail(j);return;}
+    ops=j.ops;actions.hidden=false;
+    result.replaceChildren(auEl("p",{class:"au-note",text:"Proposed "+ops.length+" edit"+(ops.length>1?"s":"")+": "+ops.map(o=>o.op).join(", ")+". New records start as pending."}),auDiffNode(j.diff));
+  });
+  apply.addEventListener("click",async()=>{
+    if(!ops||busy)return;busy=true;apply.disabled=true;
+    let done=0;const list=ops;
+    for(const o of list){
+      const j=await auPost(o.op,o.args,false);
+      if(!j.ok){busy=false;apply.disabled=false;ops=null;actions.hidden=true;if(done){j.errors=["Applied "+done+" of "+list.length+" edits, then stopped. Reload to see the file."].concat(j.errors||[]);j.status=409;}fail(j);return;}
+      AU_BASE=j.base;done++;
+    }
+    location.reload();
+  });
+  cancel.addEventListener("click",clear);
+  box.append(field,auEl("div",{class:"au-row"},go),note,result,actions);
+  return box;
+}
 function authorWire(){
   if(!AU_TOKEN)return;
+  if(AU_INSTRUCT)main.prepend(auInstructBox());
   main.querySelectorAll(".rec").forEach(rec=>{
     const foot=rec.querySelector(":scope > .rbody > .rec-foot");if(!foot)return;
     const btn=auEl("button",{type:"button",class:"au-btn","aria-expanded":"false",text:"Edit"});

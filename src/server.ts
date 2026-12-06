@@ -5,6 +5,8 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
 import { previewChange, runOp } from "./edit.js";
+import { planInstruct } from "./instruct.js";
+import type { Runner } from "./claude-cli.js";
 import { renderDoc } from "./render.js";
 import { DEFAULT_MODEL, estimateUsd, restatus, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
 import { AnswerServiceError, answererFromEnv } from "./anthropic.js";
@@ -239,6 +241,10 @@ export interface ServeOptions {
   model?: string;
   /** Allow the viewer to edit the doc file (POST /author/edit). Off by default. */
   author?: boolean;
+  /** With author: let the viewer turn a typed instruction into a reviewable edit via `claude -p` (POST /author/instruct). Off by default. */
+  instruct?: boolean;
+  /** Test seam for the claude binary. */
+  instructRunner?: Runner;
 }
 
 /** Builds the server without listening. Tests listen on port 0. */
@@ -282,11 +288,37 @@ export function createLdocServer(opts: ServeOptions): Server {
   const sha = (t: string) => createHash("sha1").update(t).digest("hex");
 
   /** One edit at a time, so two clicks cannot interleave a read-modify-write. */
-  async function authorEdit(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
-    const given = String(req.headers["x-supdoc-author"] ?? "");
-    const a = Buffer.from(given);
+  function checkAuthorToken(req: IncomingMessage): void {
+    const a = Buffer.from(String(req.headers["x-supdoc-author"] ?? ""));
     const b = Buffer.from(authorToken as string);
     if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(403, "missing or wrong author token");
+  }
+
+  const instructOn = Boolean(opts.author && opts.instruct);
+  let instructBusy = false;
+
+  /** One model call at a time; returns ops and a dry-run diff, never writes. */
+  async function authorInstruct(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
+    checkAuthorToken(req);
+    const body = (await readBody(req)) as { text?: unknown; base?: unknown };
+    if (typeof body !== "object" || body === null || typeof body.text !== "string") throw new HttpError(400, "body needs text");
+    if (instructBusy) return { status: 429, body: { ok: false, errors: ["another instruction is still running, wait for it"] } };
+    instructBusy = true;
+    try {
+      const source = await readFile(opts.file, "utf8");
+      if (typeof body.base === "string" && body.base !== sha(source)) {
+        return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
+      }
+      const r = await planInstruct(body.text, source, opts.file, process.env.SUPDOC_CLAUDE_BIN?.trim() || "claude", opts.instructRunner);
+      if (!r.ok) return { status: r.status, body: { ok: false, errors: r.errors } };
+      return { status: 200, body: { ok: true, ops: r.ops, diff: r.diff, base: sha(source) } };
+    } finally {
+      instructBusy = false;
+    }
+  }
+
+  async function authorEdit(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
+    checkAuthorToken(req);
     const body = (await readBody(req)) as { op?: unknown; args?: unknown; dry?: unknown; base?: unknown };
     if (typeof body !== "object" || body === null || typeof body.op !== "string") throw new HttpError(400, "body needs an op");
     const run = async () => {
@@ -347,7 +379,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (path === "/" || path === "/index.html") {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       const doc = await loadDoc();
-      const html = authorToken ? renderDoc(doc, { token: authorToken, base: sha(await readFile(opts.file, "utf8")) }) : renderDoc(doc);
+      const html = authorToken ? renderDoc(doc, { token: authorToken, instruct: instructOn, base: sha(await readFile(opts.file, "utf8")) }) : renderDoc(doc);
       send(res, 200, html, "text/html; charset=utf-8");
       return;
     }
@@ -356,6 +388,14 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
       if (method !== "POST") throw new HttpError(405, "method not allowed");
       const out = await authorEdit(req);
+      send(res, out.status, out.body);
+      return;
+    }
+
+    if (path === "/author/instruct") {
+      if (!instructOn) throw new HttpError(404, "instruct is off, start with --author --instruct");
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      const out = await authorInstruct(req);
       send(res, out.status, out.body);
       return;
     }

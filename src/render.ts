@@ -500,7 +500,7 @@ applyLens();
 probe();
 `;
 
-export function renderDoc(doc: Doc, author?: { token: string; base: string }): string {
+export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean }): string {
   const first = AUDIENCES[0]!;
   const radios = AUDIENCES.map(
     (l) =>
@@ -529,7 +529,7 @@ ${renderLens(doc, first)}
 </main>
 ${templates}
 ${askHtml()}
-<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + MOCK_SCRIPT + (author ? authorScript() : ""))}</script>
+<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + MOCK_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
 </body>
 </html>
 `;

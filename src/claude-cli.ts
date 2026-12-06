@@ -9,11 +9,11 @@ import { AnswerServiceError } from "./anthropic.js";
 
 const TIMEOUT_MS = 180_000;
 
-export type Runner = (bin: string, args: string[], stdin: string, cwd: string) => Promise<string>;
+export type Runner = (bin: string, args: string[], stdin: string, cwd: string, timeoutMs?: number) => Promise<string>;
 
-export const runBinary: Runner = (bin, args, stdin, cwd) =>
+export const runBinary: Runner = (bin, args, stdin, cwd, timeoutMs = TIMEOUT_MS) =>
   new Promise((resolve, reject) => {
-    const child = execFile(bin, args, { cwd, timeout: TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }, (err, stdout) =>
+    const child = execFile(bin, args, { cwd, timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024 }, (err, stdout) =>
       err ? reject(err) : resolve(stdout),
     );
     child.stdin?.end(stdin);
