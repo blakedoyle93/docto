@@ -119,13 +119,29 @@ export type Intake = { ok: true; items: IntakeItem[]; headings: string[] } | { o
 const BULLET = /^(?:[-*+]|\d{1,3}[.)])\s+(.*)$/;
 const QUOTED = /^["\u201c](.{3,})["\u201d]$/;
 
+/** A line with its quote marks, list markers and opening quotation marks taken off, to see what it would start with once filed. */
+function core(line: string): string {
+  let x = line.trim();
+  for (let guard = 0; guard < 40; guard++) {
+    const c = x[0];
+    if (c === ">" || c === "-" || c === "*" || c === "+" || c === '"' || c === "\u201c" || c === "'" || c === "`" && !x.startsWith("```")) x = x.slice(1).trimStart();
+    else break;
+  }
+  return x;
+}
+
 /** A heading line: 1 to 6 # then a space, the text with closing #s and spaces taken off. No regex, so no backtracking. */
 function headingOf(line: string): string | null {
   let n = 0;
   while (n < line.length && line[n] === "#") n++;
   if (n < 1 || n > 6 || n >= line.length || (line[n] !== " " && line[n] !== "\t")) return null;
   let end = line.length;
-  while (end > n && (line[end - 1] === "#" || line[end - 1] === " " || line[end - 1] === "\t")) end--;
+  while (end > n && (line[end - 1] === " " || line[end - 1] === "\t")) end--;
+  // A closing run of # goes only when a space or tab sits before it ("# Using C#" keeps its #).
+  let hash = end;
+  while (hash > n && line[hash - 1] === "#") hash--;
+  if (hash < end && hash > n && (line[hash - 1] === " " || line[hash - 1] === "\t")) end = hash;
+  else if (hash === n) end = n;
   const text = line.slice(n, end).trim();
   return text || null;
 }
@@ -143,9 +159,9 @@ export function parseNotes(text: unknown): Intake {
   const lines = t.split("\n");
   const fat = lines.findIndex((l) => l.length > INTAKE_LIMITS.recordChars);
   if (fat >= 0) return { ok: false, errors: [`line ${fat + 1} is over ${INTAKE_LIMITS.recordChars.toLocaleString("en-US")} characters: nothing written. Break it into bullets`] };
-  const colon = lines.findIndex((l) => l.trimStart().startsWith("::"));
+  const colon = lines.findIndex((l) => core(l).startsWith("::"));
   if (colon >= 0) return { ok: false, errors: [`line ${colon + 1} starts with ::, which would open or close a record block: nothing written. Take those colons out`] };
-  if (lines.some((l) => { const x = l.trimStart(); return x.startsWith("```") || x.startsWith("~~~"); })) return { ok: false, errors: ["the notes have a code fence: nothing written. Paste the text without code blocks"] };
+  if (lines.some((l) => { const x = core(l); return x.startsWith("```") || x.startsWith("~~~"); })) return { ok: false, errors: ["the notes have a code fence: nothing written. Paste the text without code blocks"] };
   const md = markdownProblem(t, "the notes");
   if (md) return { ok: false, errors: [md.message] };
 
@@ -181,7 +197,8 @@ export function parseNotes(text: unknown): Intake {
   flush();
   if (!items.length) return { ok: false, errors: ["nothing in the notes could be filed (only headings or blank lines)"] };
   const errors: string[] = [];
-  if (items.length > INTAKE_LIMITS.records) errors.push(`the notes make ${items.length} records, over the limit of ${INTAKE_LIMITS.records}: nothing written. Paste less, or in parts`);
+  const filed = items.filter((i) => i.kind === "claim").length + (items.some((i) => i.kind === "problem") ? 1 : 0);
+  if (filed > INTAKE_LIMITS.records) errors.push(`the notes make ${filed} records, over the limit of ${INTAKE_LIMITS.records}: nothing written. Paste less, or in parts`);
   if (headings.length > INTAKE_LIMITS.sections) errors.push(`the notes have ${headings.length} headings, over the limit of ${INTAKE_LIMITS.sections}: nothing written`);
   const long = items.findIndex((i) => i.text.length > INTAKE_LIMITS.recordChars);
   if (long >= 0) errors.push(`one piece of the notes is over ${INTAKE_LIMITS.recordChars.toLocaleString("en-US")} characters (starts "${(items[long] as IntakeItem).text.slice(0, 40)}"): break it into bullets`);
@@ -246,11 +263,11 @@ export function addNotes(source: string, file: string, notes: unknown): EditResu
     const id = freeId("n-quotes");
     if (!hasProblem) {
       blocks.unshift(`:::problem{id=${id} section=${section} audience=po,eng,vis depth=summary source=other status=pending}\n${joined}\n:::`);
-      want.unshift({ id, type: "problem", body: "" });
+      want.unshift({ id, type: "problem", body: joined });
     } else {
       const body = `Customer words from the pasted notes:\n\n${joined.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n")}`;
       blocks.unshift(`:::claim{id=${id} section=${section} audience=po,eng,vis depth=detail visibility=hidden status=pending notes=1}\n${body}\n:::`);
-      want.unshift({ id, type: "claim", body: "" });
+      want.unshift({ id, type: "claim", body });
     }
   }
   let cur = source;
@@ -269,7 +286,7 @@ export function addNotes(source: string, file: string, notes: unknown): EditResu
   const intact = old.every((r, i) => recs[i]?.id === r.id && recs[i]?.status === r.status);
   const ids = want.map((w) => w.id).sort().join();
   const sameShape = added.length === want.length && added.map((r) => r.id).sort().join() === ids
-    && want.every((w) => { const r = added.find((x) => x.id === w.id); return !!r && r.type === w.type && (w.body === "" || r.body.trim() === w.body.trim()); });
+    && want.every((w) => { const r = added.find((x) => x.id === w.id); return !!r && r.type === w.type && (w.type === "problem" ? r.problem?.quote === w.body && Object.keys(r.extra ?? {}).length === 0 : r.body.trim() === w.body.trim()); });
   if (!intact || !sameShape || added.some((r) => r.status !== "pending")) return { ok: false, errors: ["the text would not stay inside its records (check for stray ::: or code fences), nothing written"] };
   return { ok: true, source: next, id: (want[0] as { id: string }).id, at: 1 };
 }

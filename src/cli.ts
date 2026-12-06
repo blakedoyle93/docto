@@ -632,10 +632,17 @@ function readNotes(from: string): string | { error: string } {
     if (fd !== 0 && fstatSync(fd).isFile() && fstatSync(fd).size > cap) return over;
     const chunks: Buffer[] = [];
     let total = 0;
+    let waited = 0;
     for (;;) {
       const buf = Buffer.alloc(Math.min(65_536, cap - total));
       let n: number;
-      try { n = readSync(fd, buf, 0, buf.length, null); } catch (e) { if ((e as NodeJS.ErrnoException).code === "EOF") break; throw e; }
+      try { n = readSync(fd, buf, 0, buf.length, null); } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code === "EOF") break;
+        // A non-blocking stdin with nothing to read yet: wait a moment and look again, for up to a minute.
+        if (code === "EAGAIN" && waited < 60_000) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); waited += 20; continue; }
+        throw e;
+      }
       if (n === 0) break;
       chunks.push(buf.subarray(0, n));
       total += n;

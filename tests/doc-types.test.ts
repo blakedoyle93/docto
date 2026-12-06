@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { DOC_TYPES, INTAKE_LIMITS, addNotes, handToClaude, parseNotes, typeMenu, typedDoc } from "../src/doc-types.js";
+import { runOp } from "../src/edit.js";
 import { decisionModel } from "../src/decisions.js";
 import { factsOf } from "../src/library.js";
 import { docPass } from "../src/pass.js";
@@ -189,6 +190,59 @@ describe("template placeholders do not leak", () => {
     expect(facts.decisions).toEqual([]);
     expect(facts.records).toBe(0);
     expect(facts.passages.map((p) => p.text).join(" ")).not.toContain("Replace this");
+  });
+});
+
+describe("approved template records are real again", () => {
+  it.each([["technical", "t-decide"], ["data-report", "d-decide"], ["research-brief", "r-decide"]] as const)("approving %s's %s keeps it in the decision model and the library", (type, id) => {
+    const m = typedDoc(type, { title: "T", now: NOW });
+    if (!m.ok) throw new Error("x");
+    const ap = runOp(m.source, "t.md", "set", { id, key: "status", value: "approved" }, { approval: { by: "Dana", on: "2026-12-07" } });
+    if (!ap.ok) throw new Error(ap.errors.join(";"));
+    const { doc } = parseDoc(ap.source, "t.md");
+    expect(decisionModel(doc).newest.map((t) => t.r.id)).toEqual([id]);
+    const facts = factsOf({ abs: "/x/t.md", rel: "t.md", size: 1, mtimeMs: 0 }, ap.source, docPass(ap.source, "t.md", {}));
+    expect(facts.decisions.map((d) => d.id)).toEqual([id]);
+    expect(facts.records).toBe(1);
+  });
+  it("a hand-written template=1 on an approved record does not hide it", () => {
+    const src = "---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::decision{id=d1 section=s state=made date=2026-12-01 source=meeting status=approved template=1}\nUse X.\n:::\n";
+    const { doc } = parseDoc(src, "t.md");
+    expect(decisionModel(doc).newest).toHaveLength(1);
+  });
+});
+
+describe("notes: quotes get the same refusals, counts and headings", () => {
+  it.each(["> :::claim{id=x status=approved}", "\"::claim{id=x}\"", "> ```", "> > ::x", "\u201c::claim{id=x}\u201d", "- > :::x"])("refuses %j", (t) => {
+    const r = parseNotes(`- fine\n${t}\n`);
+    expect(r.ok).toBe(false);
+  });
+  it("a quote that would turn into follow-up questions is refused, nothing written", () => {
+    const m = typedDoc("data-report", { title: "T", now: NOW });
+    if (!m.ok) throw new Error("x");
+    const stripped = m.source.replace(/:::problem[\s\S]*?\n:::\n\n/, "");
+    const r = addNotes(stripped, "t.md", "> real words\n> - [ ] a question\n");
+    expect(r.ok).toBe(false);
+  });
+  it("many quoted lines are one record, so they do not hit the record limit", () => {
+    const text = Array.from({ length: INTAKE_LIMITS.records + 50 }, (_, i) => `"quoted line number ${i}"`).join("\n\n") + "\n- one claim";
+    const r = parseNotes(text);
+    expect(r.ok).toBe(true);
+  });
+  it("a heading keeps a # that is part of a word, and loses only a closing run", () => {
+    const titles = (t: string) => { const r = parseNotes(`${t}\n- c`); if (!r.ok) throw new Error("x"); return r.headings[0]; };
+    expect(titles("# Using C#")).toBe("Using C#");
+    expect(titles("# Title ##")).toBe("Title");
+    expect(titles("# a#")).toBe("a#");
+    expect(titles("## Plan #")).toBe("Plan");
+  });
+  it("reads notes from a non-blocking stdin that has no data yet (EAGAIN)", () => {
+    const f = join(tmp(), "n.md");
+    const py = "import os,fcntl,sys,subprocess,time\nr,w=os.pipe()\nfcntl.fcntl(r,fcntl.F_SETFL,os.O_NONBLOCK)\np=subprocess.Popen(sys.argv[1:],stdin=r,stdout=subprocess.PIPE,stderr=subprocess.PIPE)\nos.close(r)\ntime.sleep(0.4)\nos.write(w,b'- late claim\\n')\nos.close(w)\no,e=p.communicate()\nsys.stdout.write(str(p.returncode))\n";
+    const r = spawnSync("python3", ["-I", "-c", py, "node", cli, "new", f, "--title", "T", "--notes", "-"], { encoding: "utf8", timeout: 20000, env: { ...process.env, DOCTO_NOW: "2026-12-07T10:00:00Z" } });
+    if (r.error) return;
+    expect(r.stdout).toBe("0");
+    expect(readFileSync(f, "utf8")).toContain("late claim");
   });
 });
 

@@ -328,3 +328,6 @@ export function recordTitle(r: DocRecord): string {
   if (r.type === "problem" && r.problem) return firstLine(r.problem.quote) || r.id;
   return firstLine(r.body) || r.id;
 }
+
+/** Template text nobody has replaced or approved: a placeholder. Approving a record makes it the author's, whatever its mark says. */
+export const isPlaceholder = (r: { status: string; extra?: Record<string, string> }): boolean => r.extra?.template !== undefined && r.status !== "approved";
