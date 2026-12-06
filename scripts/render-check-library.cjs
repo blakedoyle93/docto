@@ -89,6 +89,9 @@ const CLAIM = `:::claim{id=c1 section=s audience=po,eng,vis depth=summary status
       if (await page.locator("main script, main img, main b, main style").count()) fail(`${tag}: hostile text became an element`);
       const small = await page.locator("#lib button, #lib select, #lib input, #theme").evaluateAll((els) => els.filter((e) => e.offsetParent && (e.getBoundingClientRect().height < 44)).map((e) => e.outerHTML.slice(0, 60)));
       if (small.length) fail(`${tag}: controls under 44px: ${small.join(" | ")}`);
+      const low = (sel) => page.locator(sel).evaluateAll((els) => els.filter((e) => e.offsetParent && e.getBoundingClientRect().height < 44).map((e) => `${e.textContent.slice(0, 30)} ${Math.round(e.getBoundingClientRect().height)}px`));
+      const lowCards = await low("a.card-t");
+      if (lowCards.length) fail(`${tag}: card links under 44px tall: ${lowCards.slice(0, 4).join(" | ")}`);
       if (w === 390 && scheme === "light") await page.screenshot({ path: `${shots}library-390-index.png` });
       if (w === 1440 && scheme === "light") await page.screenshot({ path: `${shots}library-1440-index.png` });
 
@@ -134,6 +137,8 @@ const CLAIM = `:::claim{id=c1 section=s audience=po,eng,vis depth=summary status
       const stamp = (t) => (t === "No date" ? -1 : Date.parse(t + " UTC"));
       if (dates.some((d, i) => i > 0 && stamp(d) > stamp(dates[i - 1]))) fail(`${tag}: decisions are not newest first`);
       if (await wide(page)) fail(`${tag}: decisions scroll sideways`);
+      const lowDecs = await low("a.dec-t");
+      if (lowDecs.length) fail(`${tag}: decision links under 44px tall: ${lowDecs.slice(0, 4).join(" | ")}`);
       if (w === 1440 && scheme === "dark") await page.screenshot({ path: `${shots}library-1440-decisions-dark.png` });
       const made = page.locator('#lib-states button[data-state="made"]');
       await made.click();
