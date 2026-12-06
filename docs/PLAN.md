@@ -21,7 +21,7 @@ What that means for the MVP design (cheap now, costly to retrofit):
 Store everything as typed records in markdown. Render a projection. Ask reads the store.
 
 Record types **[inferred, from critic 04 section 4]**: `claim`, `evidence`, `decision`, `risk`, `term`, `goal`, `diagram`, `flow`, `summary`, `answer`. `flow` is a standalone `:::flow{id section caption}` with one ```` ```flow ```` fence in the `src/flow.ts` subset (`link NODE record-id` must name a record in the doc).
-Every record: `id`, `section`, `audience[]` (po, eng, vis), `depth` (summary, detail, appendix), `visibility` (shown, collapsed, hidden), `status` (draft, approved, pending), `source_hash`.
+Every record: `id`, `section`, `audience[]` (po, eng, vis), `depth` (summary, detail, appendix), `visibility` (shown, collapsed, hidden), `status` (draft, approved, pending), `source_hash`. `audience` defaults to all three lenses, except `evidence`, which defaults to `po,eng` (add `vis` to put it in the Visual lens).
 Lens = filter plus order over records. **Lens is emphasis, not permission** (separate `visibility`/future `access` field).
 
 Format (diffable, git-friendly):

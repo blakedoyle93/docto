@@ -359,11 +359,12 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 .status{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
 /* Review state belongs to the author: the reader view never shows it, author mode shows a small badge on the record. */
-.rec>summary .status{display:none}
-[data-author] .rec>summary .status{display:inline-flex;align-items:center;padding:2px 6px;border:1px solid var(--graphite);border-radius:var(--r);font-size:11px}
+.rec>summary .status{display:inline-flex;align-items:center;padding:2px 6px;border:1px solid var(--graphite);border-radius:var(--r);font-size:11px}
+.rec>summary .status-pending{display:none}
+[data-author] .rec>summary .status-pending{display:inline-flex}
 .status-flagged,.status-error,.status-rejected{color:var(--red)}
 .rtitle{flex:1 1 100%;order:3;font-weight:600;line-height:1.35;min-width:0}
-.rec:not([open])>summary .rtitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.rec:not([open])>summary .rtitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .pulls{order:2;margin-left:auto;display:none;gap:10px;font:500 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
 .pulls span{display:inline-flex;align-items:center;gap:4px}
 .pulls span::before{content:"";width:7px;height:7px;border:1px solid var(--graphite)}
@@ -429,7 +430,6 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 .rec>summary{display:grid;grid-template-columns:118px minmax(0,65ch) minmax(160px,1fr);column-gap:32px;align-items:start;padding-right:0}
 .rec>summary::after{display:none}
 .rec[open]>summary{min-height:30px}
-.rec:not([open])>summary .rtitle{-webkit-line-clamp:2}
 .slug{grid-column:1;grid-row:1;flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:5px;padding-top:1px}
 .chip{width:104px}
 .rtitle{grid-column:2;grid-row:1;flex:none;order:0}
@@ -452,6 +452,27 @@ main>.doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([
 *,*::before,*::after{animation:none!important;transition:none!important}
 html{scroll-behavior:auto}
 }
+`;
+
+/** Depth switch logic, shared by the page script and the tests. Plain JS, no DOM. */
+export const DEPTH_JS = `
+const RANK={summary:0,detail:1,appendix:2},MAXR={summary:0,detail:1,all:2};
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const validLevel=(v)=>typeof v==="string"&&own(MAXR,v);
+function parseLevels(raw){
+  let o;try{o=JSON.parse(raw||"{}");}catch(e){return {};}
+  return o&&typeof o==="object"&&!Array.isArray(o)?o:{};
+}
+function depthDefault(levels,stored,ids){
+  if(validLevel(stored))return stored;
+  if(own(levels,"*")&&validLevel(levels["*"])&&ids.indexOf("*")<0)return levels["*"];
+  return null;
+}
+function depthLevel(levels,dflt,id){
+  if(own(levels,id)&&validLevel(levels[id]))return levels[id];
+  return validLevel(dflt)?dflt:"all";
+}
+function recHidden(hasSwitch,depth,level){return hasSwitch&&own(RANK,depth)&&RANK[depth]>MAXR[level];}
 `;
 
 const SCRIPT = `
@@ -505,15 +526,14 @@ jumpList.addEventListener("click",(e)=>{
   document.getElementById(a.getAttribute("href").slice(1))?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
   jump.open=false;
 });
-const RANK={summary:0,detail:1,appendix:2},MAXR={summary:0,detail:1,all:2};
-const DKEY="supdoc-depth:"+document.title;
-let levels={};
-try{levels=JSON.parse(localStorage.getItem(DKEY)||"{}")||{};}catch(e){levels={};}
-function levelOf(sec){
-  const v=levels[sec.dataset.section];if(MAXR[v]!==undefined)return v;
-  const d=levels["*"];return MAXR[d]!==undefined?d:"all";
-}
-function saveLevels(){try{localStorage.setItem(DKEY,JSON.stringify(levels));}catch(e){}}
+${DEPTH_JS}
+const DKEY="supdoc-depth:"+document.title,DKEY_ALL=DKEY+"|all";
+let levels=parseLevels(localStorage.getItem(DKEY));
+let docLevel=null;
+try{docLevel=localStorage.getItem(DKEY_ALL);}catch(e){}
+docLevel=depthDefault(levels,docLevel,[...document.querySelectorAll("template")].flatMap(t=>[...t.content.querySelectorAll(".doc-section")].map(s=>s.dataset.section)));
+function levelOf(sec){return depthLevel(levels,docLevel,sec.dataset.section);}
+function saveLevels(){try{localStorage.setItem(DKEY,JSON.stringify(levels));if(docLevel)localStorage.setItem(DKEY_ALL,docLevel);else localStorage.removeItem(DKEY_ALL);}catch(e){}}
 function syncDoc(){
   const set=new Set();
   main.querySelectorAll(".doc-section").forEach(s=>{if(s.querySelector(".depth"))set.add(levelOf(s));});
@@ -524,7 +544,7 @@ function applyDepth(sec){
   const lv=levelOf(sec);
   const sw=!!sec.querySelector(".depth");
   let hid=0;
-  sec.querySelectorAll(".rec").forEach(r=>{const h=sw&&RANK[r.dataset.depth]>MAXR[lv];r.hidden=h;if(h)hid++;});
+  sec.querySelectorAll(".rec").forEach(r=>{const h=recHidden(sw,r.dataset.depth,lv);r.hidden=h;if(h)hid++;});
   sec.querySelectorAll(".depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===lv));});
   const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
   sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec")].every(r=>r.hidden);
@@ -532,7 +552,7 @@ function applyDepth(sec){
 main.addEventListener("click",(e)=>{
   const d=e.target.closest(".doc-depth button");
   if(d){
-    levels={"*":d.dataset.level};saveLevels();
+    levels={};docLevel=d.dataset.level;saveLevels();
     main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();return;
   }
   const b=e.target.closest(".depth button");if(!b)return;

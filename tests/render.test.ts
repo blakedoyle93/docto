@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { parseDoc } from "../src/parse.js";
 import { recordTitle } from "../src/records.js";
-import { renderDoc, renderLens, markdownToHtml, MERMAID_URL } from "../src/render.js";
+import { renderDoc, renderLens, markdownToHtml, MERMAID_URL, DEPTH_JS } from "../src/render.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -260,20 +260,35 @@ describe("record graph panel", () => {
   });
 });
 
-describe("pending badge", () => {
-  const { doc: pdoc } = parseDoc(`:::claim{id=p1 section=s status=pending}\nPending claim.\n:::\n\n:::claim{id=p2 section=s status=approved}\nDone claim.\n:::\n`, "p.md");
-  it("attaches a small badge to the record, only for non-approved status", () => {
+/** Declarations of the last CSS rule in the page whose selector list contains `sel` exactly (a CSS-rule check, no browser). */
+function cssDecls(page: string, sel: string, within?: string): string {
+  const style = page.slice(page.indexOf("<style>"), page.indexOf("</style>"));
+  const scope = within ? style.slice(style.indexOf(within)) : style;
+  let found = "";
+  for (const m of scope.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (m[1]!.split(",").map((x) => x.trim()).includes(sel)) found = m[2]!;
+  }
+  return found;
+}
+
+describe("status badge", () => {
+  const { doc: pdoc } = parseDoc(`:::claim{id=p1 section=s status=pending}\nPending claim.\n:::\n\n:::claim{id=p2 section=s status=approved}\nDone claim.\n:::\n\n:::claim{id=p3 section=s status=draft}\nDraft claim.\n:::\n`, "p.md");
+  const plain = renderDoc(pdoc);
+  const author = renderDoc(pdoc, { token: "tok", base: "b" });
+  it("puts a badge inside the record summary for pending and draft, none for approved", () => {
     const html = renderLens(pdoc, "po");
-    expect(html).toContain('<span class="status status-pending">pending</span>');
+    expect(html).toMatch(/<details[^>]*data-record-id="p1"[\s\S]*?<summary>[\s\S]*?<span class="status status-pending">pending<\/span>[\s\S]*?<\/summary>/);
+    expect(html).toContain('<span class="status status-draft">draft</span>');
     expect(html).not.toContain("status-approved");
   });
-  it("hides the badge unless author mode is on", () => {
-    const plain = renderDoc(pdoc);
+  it("hides only pending in the reader view, and shows it when the page has the author token", () => {
     expect(plain).toContain('<html lang="en">');
-    expect(plain).toContain(".status{display:none}");
-    const author = renderDoc(pdoc, { token: "tok", base: "b" });
-    expect(author).toMatch(/<html lang="en" data-author>/);
-    expect(author).toContain("[data-author] .rec>summary .status");
+    expect(plain).not.toContain("tok");
+    expect(author).toContain('<html lang="en" data-author>');
+    expect(author).toContain('content="tok"');
+    expect(cssDecls(plain, ".rec>summary .status-pending")).toContain("display:none");
+    expect(cssDecls(plain, ".rec>summary .status")).not.toContain("display:none");
+    expect(cssDecls(plain, "[data-author] .rec>summary .status-pending")).toContain("display:inline-flex");
   });
 });
 
@@ -316,17 +331,73 @@ describe("visual lens", () => {
   });
 });
 
+describe("collapsed title clamp", () => {
+  it("clamps a collapsed title to 2 lines in the base rule, with no 3-line rule", () => {
+    const page = renderDoc(doc);
+    const d = cssDecls(page, ".rec:not([open])>summary .rtitle");
+    expect(d).toContain("-webkit-line-clamp:2");
+    expect(page).not.toContain("-webkit-line-clamp:3");
+  });
+});
+
 describe("narrow header", () => {
   const page = renderDoc(doc);
-  it("has a lens select and a menu that holds the theme button, with Dark and Light copy", () => {
+  const narrow = page.slice(page.indexOf("@media (max-width:699px){\n"));
+  it("has a lens select and a menu holding the theme button, with Dark and Light copy", () => {
     expect(page).toContain('<select class="lens-sel" id="lens-sel"');
     expect(page).toMatch(/<div class="jump-pop"><ol id="jump-list"><\/ol><button class="btn theme-btn theme-m"/);
     expect(page).toContain('"Light":"Dark"');
     expect(page).not.toContain("Night proof");
     expect(page).not.toContain("Day proof");
   });
-  it("collapses the bar to one row under 700px", () => {
-    expect(page).toContain("@media (max-width:699px){\n.bar-in{flex-wrap:nowrap");
+  it("under 700px shows one row: no wrap, title and radio lens hidden, select and menu shown", () => {
+    expect(cssDecls(page, ".bar-in", "@media (max-width:699px){\n")).toContain("flex-wrap:nowrap");
+    expect(cssDecls(page, ".lens", "@media (max-width:699px){\n")).toContain("display:none");
+    expect(cssDecls(page, ".bar h1", "@media (max-width:699px){\n")).toContain("display:none");
+    expect(cssDecls(page, ".lens-sel", "@media (max-width:699px){\n")).toContain("display:block");
+    expect(cssDecls(page, ".theme-m", "@media (max-width:699px){\n")).toContain("display:flex");
+    expect(narrow.length).toBeGreaterThan(0);
+  });
+});
+
+describe("depth levels store", () => {
+  const api = new Function(`${DEPTH_JS}; return {parseLevels, depthDefault, depthLevel, recHidden};`)() as {
+    parseLevels: (raw: string | null) => Record<string, unknown>;
+    depthDefault: (l: Record<string, unknown>, stored: unknown, ids: string[]) => string | null;
+    depthLevel: (l: Record<string, unknown>, d: unknown, id: string) => string;
+    recHidden: (sw: boolean, depth: string, level: string) => boolean;
+  };
+  it("treats a stored number, string or junk as an empty store", () => {
+    expect(api.parseLevels("5")).toEqual({});
+    expect(api.parseLevels('"x"')).toEqual({});
+    expect(api.parseLevels("[1]")).toEqual({});
+    expect(api.parseLevels("{bad")).toEqual({});
+    expect(api.parseLevels(null)).toEqual({});
+  });
+  it("ignores inherited and invalid values: toString is not a level", () => {
+    const l = api.parseLevels('{"x":"toString","y":"constructor","z":"summary"}');
+    expect(api.depthLevel(l, null, "x")).toBe("all");
+    expect(api.depthLevel(l, null, "y")).toBe("all");
+    expect(api.depthLevel(l, null, "z")).toBe("summary");
+    expect(api.depthLevel({}, "toString", "toString")).toBe("all");
+    expect(api.depthLevel({}, "detail", "toString")).toBe("detail");
+  });
+  it("reads the doc default from its own key, and the old star shape only when no section is called *", () => {
+    const old = api.parseLevels('{"*":"summary"}');
+    expect(api.depthDefault(old, null, ["a", "b"])).toBe("summary");
+    expect(api.depthDefault(old, null, ["*", "a"])).toBeNull();
+    expect(api.depthLevel(old, null, "*")).toBe("summary");
+    expect(api.depthDefault({}, "detail", ["*"])).toBe("detail");
+    expect(api.depthDefault({}, "bogus", ["a"])).toBeNull();
+    const starSec = api.parseLevels('{"*":"detail"}');
+    expect(api.depthLevel(starSec, "summary", "*")).toBe("detail");
+    expect(api.depthLevel(starSec, "summary", "other")).toBe("summary");
+  });
+  it("never hides records in a section without a depth switch", () => {
+    expect(api.recHidden(false, "appendix", "summary")).toBe(false);
+    expect(api.recHidden(true, "appendix", "summary")).toBe(true);
+    expect(api.recHidden(true, "detail", "detail")).toBe(false);
+    expect(api.recHidden(true, "summary", "summary")).toBe(false);
   });
 });
 
@@ -341,10 +412,5 @@ describe("doc-level depth switch", () => {
   it("is absent when no section has more than one depth", () => {
     const one = `:::claim{id=a section=s depth=detail}\nA\n:::\n`;
     expect(renderLens(parseDoc(one, "a.md").doc, "po")).not.toContain("doc-depth");
-  });
-  it("sets every section through the supdoc-depth store with a star default", () => {
-    const html = renderDoc(parseDoc(src, "a.md").doc);
-    expect(html).toContain('levels={"*":');
-    expect(html).toContain("function syncDoc");
   });
 });
