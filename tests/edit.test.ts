@@ -20,7 +20,7 @@ beforeAll(() => {
   const newest = Math.max(...readdirSync(src).filter((f) => f.endsWith(".ts")).map((f) => statSync(join(src, f)).mtimeMs));
   if (!existsSync(cli) || statSync(cli).mtimeMs < newest) spawnSync("npx", ["tsc"], { cwd: root, encoding: "utf8", timeout: 15000 });
 }, 120000);
-const example = readFileSync(join(root, "examples", "loupe-research.md"), "utf8");
+const example = readFileSync(join(root, "examples", "doctopus-research.md"), "utf8");
 const chart = { section: "costs", x: "item", y: "usd", unit: "USD", caption: "Cost by item", csv: "item,usd\\nModel,4\\nHosting,0" };
 
 const okSrc = (r: ReturnType<typeof addChart>) => {
@@ -95,10 +95,10 @@ describe("addSection", () => {
   });
 });
 
-describe("loupe add (cli)", () => {
+describe("docto add (cli)", () => {
   const setup = () => {
-    const dir = mkdtempSync(join(tmpdir(), "loupe-add-"));
-    copyFileSync(join(root, "examples", "loupe-research.md"), join(dir, "d.md"));
+    const dir = mkdtempSync(join(tmpdir(), "docto-add-"));
+    copyFileSync(join(root, "examples", "doctopus-research.md"), join(dir, "d.md"));
     return join(dir, "d.md");
   };
   const run = (...a: string[]) => spawnSync("node", [cli, "add", ...a], { encoding: "utf8", timeout: 15000 });
@@ -290,9 +290,9 @@ describe("addFlow", () => {
     expect(missing.ok === false && missing.errors[0]).toMatch(/add-flow needs source/);
   });
   it("cli: --dry-run prints a diff, --source-file works, a bad flow exits 1 and leaves the file", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loupe-flow-"));
+    const dir = mkdtempSync(join(tmpdir(), "docto-flow-"));
     const f = join(dir, "d.md");
-    copyFileSync(join(root, "examples", "loupe-research.md"), f);
+    copyFileSync(join(root, "examples", "doctopus-research.md"), f);
     const before = readFileSync(f, "utf8");
     const run = (...a: string[]) => spawnSync("node", [cli, "add", "flow", f, ...a], { encoding: "utf8", timeout: 15000 });
     const dry = run("--section", "design", "--caption", "C", "--source", "flowchart LR\\nA-->B", "--dry-run");
@@ -313,18 +313,18 @@ describe("addFlow", () => {
 
 describe("skill matches the cli", () => {
   it("every command the skill names is in --help", () => {
-    const skill = readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8");
+    const skill = readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8");
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
     const named = [...skill.matchAll(/`((?:add|move|set-doc|set|graph|new|log|delete)(?: (?:chart|diagram|flow|sequence|timeline|mock|summary|section|claim|evidence|decision|conflict|risk|term|goal|problem|impact|options|figure))?)[ `:]/g)].map((m) => m[1] as string);
     expect(named.length).toBeGreaterThan(5);
     for (const n of ["log", "set-doc", "add conflict"]) expect(named, n).toContain(n);
-    for (const n of new Set(named)) expect(help, n).toContain(`loupe ${n}`);
+    for (const n of new Set(named)) expect(help, n).toContain(`docto ${n}`);
   });
 });
 
 describe("first: top of section", () => {
   it("add-summary with first goes before the first record of the section and the file stays valid", () => {
-    const src = readFileSync("examples/loupe-research.md", "utf8");
+    const src = readFileSync("examples/doctopus-research.md", "utf8");
     const { doc } = parseDoc(src, "x.md");
     const sec = doc.sections[0].id;
     const firstRec = doc.records.find((r) => r.section === sec)!;
@@ -338,7 +338,7 @@ describe("first: top of section", () => {
     expect(ids[1]).toBe(firstRec.id);
   });
   it("an explicit after wins over first, and move-section keeps its own first", () => {
-    const src = readFileSync("examples/loupe-research.md", "utf8");
+    const src = readFileSync("examples/doctopus-research.md", "utf8");
     const { doc } = parseDoc(src, "x.md");
     const r0 = doc.records[0];
     const res = runOp(src, "x.md", "add-summary", { section: r0.section, lens: "po", text: "T.", after: r0.id, first: "1" });
@@ -402,9 +402,9 @@ describe("addTimeline", () => {
 
 describe("cli add sequence and timeline", () => {
   const setup = () => {
-    const dir = mkdtempSync(join(tmpdir(), "loupe-st-"));
+    const dir = mkdtempSync(join(tmpdir(), "docto-st-"));
     const f = join(dir, "d.md");
-    copyFileSync(join(root, "examples", "loupe-research.md"), f);
+    copyFileSync(join(root, "examples", "doctopus-research.md"), f);
     return { dir, f };
   };
   it("dry-run prints a diff and writes nothing, a real run passes check, a bad source exits 1", () => {
@@ -563,9 +563,9 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
     if (!r.ok) expect(r.errors.join(" ")).toMatch(/must support a claim or a decision/);
   });
   it("cli: add claim --dry-run, --text-file keeps a literal backslash-n, --evidence, add summary --text-file", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loupe-claim-"));
+    const dir = mkdtempSync(join(tmpdir(), "docto-claim-"));
     const f = join(dir, "d.md");
-    copyFileSync(join(root, "examples", "loupe-research.md"), f);
+    copyFileSync(join(root, "examples", "doctopus-research.md"), f);
     const before = readFileSync(f, "utf8");
     const run = (...a: string[]) => spawnSync("node", [cli, "add", ...a], { encoding: "utf8", timeout: 15000 });
     const dry = run("claim", f, "--section", "costs", "--text", "Cheap.", "--dry-run");
@@ -586,7 +586,7 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
   });
 });
 
-describe("newDoc and loupe new", () => {
+describe("newDoc and docto new", () => {
   it("builds a valid doc with ordered sections, quoting hostile titles", () => {
     const r = newDoc({ title: "Plan: Q1 #1 \"big\"", sections: ["intro:Introduction", "why:Why: the reason", "n:yes", "y:2026"] });
     expect(r.ok).toBe(true);
@@ -614,7 +614,7 @@ describe("newDoc and loupe new", () => {
     if (s.ok) expect(parseDoc(s.source, "n.md").doc.sections).toEqual([{ id: "one", title: "One" }]);
   });
   it("cli: creates the file, check passes, refuses to overwrite, dry-run writes nothing", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loupe-new-"));
+    const dir = mkdtempSync(join(tmpdir(), "docto-new-"));
     const f = join(dir, "n.md");
     const run = (...a: string[]) => spawnSync("node", [cli, "new", ...a], { encoding: "utf8", timeout: 15000 });
     expect(run(f, "--title", "T", "--section", "a:A", "--section", "b:B", "--dry-run").status).toBe(0);
@@ -651,8 +651,8 @@ describe("depth defaults and batch set", () => {
     expect(help).toMatch(/depth=detail/);
   });
   const setup = () => {
-    const f = join(mkdtempSync(join(tmpdir(), "loupe-set-")), "d.md");
-    copyFileSync(join(root, "examples", "loupe-research.md"), f);
+    const f = join(mkdtempSync(join(tmpdir(), "docto-set-")), "d.md");
+    copyFileSync(join(root, "examples", "doctopus-research.md"), f);
     return f;
   };
   const set = (...a: string[]) => spawnSync("node", [cli, "set", ...a], { encoding: "utf8", timeout: 15000 });
@@ -709,11 +709,11 @@ describe("depth defaults and batch set", () => {
 
 describe("authoring end to end with only CLI commands", () => {
   it("builds a small doc from nothing: new, add section, add claim with evidence, decision, risk, term, goal, summary, batch set, check --strict, build", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loupe-e2e-"));
+    const dir = mkdtempSync(join(tmpdir(), "docto-e2e-"));
     const f = join(dir, "doc.md");
     const sd = (...a: string[]) => {
       const r = spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });
-      if (r.status !== 0) throw new Error(`loupe ${a.join(" ")}: ${r.stderr}`);
+      if (r.status !== 0) throw new Error(`docto ${a.join(" ")}: ${r.stderr}`);
       return r.stdout;
     };
     writeFileSync(join(dir, "body.txt"), "Reads are cached for 60 s.\n\n- hit: return\n- miss: load\n");
@@ -741,8 +741,8 @@ describe("authoring end to end with only CLI commands", () => {
 
 describe("partial failures leave the file byte-identical", () => {
   const setup = () => {
-    const f = join(mkdtempSync(join(tmpdir(), "loupe-pf-")), "d.md");
-    copyFileSync(join(root, "examples", "loupe-research.md"), f);
+    const f = join(mkdtempSync(join(tmpdir(), "docto-pf-")), "d.md");
+    copyFileSync(join(root, "examples", "doctopus-research.md"), f);
     return f;
   };
   const sd = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });

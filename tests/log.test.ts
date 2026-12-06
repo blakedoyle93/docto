@@ -115,12 +115,12 @@ describe("instruct prompt", () => {
 
 describe("cli only: a doc with a superseded decision and a conflict", () => {
   it("new, add, log, add conflict, set-doc, check --strict, build", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loupe-trail-"));
+    const dir = mkdtempSync(join(tmpdir(), "docto-trail-"));
     const f = join(dir, "doc.md");
     const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });
     const sd = (...a: string[]) => {
       const r = run(...a);
-      if (r.status !== 0) throw new Error(`loupe ${a.join(" ")}: ${r.stderr}`);
+      if (r.status !== 0) throw new Error(`docto ${a.join(" ")}: ${r.stderr}`);
       return r.stdout;
     };
     sd("new", f, "--title", "Seat holds", "--section", "problem:The problem", "--section", "decisions:Decisions");
@@ -136,7 +136,7 @@ describe("cli only: a doc with a superseded decision and a conflict", () => {
     expect(dry).toMatch(/dry run/);
     expect(readFileSync(f, "utf8")).toBe(before);
     expect(sd("log", f, "--text", "Renew the hold by fifteen minutes, see [the bank claim](#c-bank).", "--by", "Priya Rao", "--date", "2026-12-05", "--url", "https://acme.slack.com/archives/C04/p1", "--supersedes", "d-ten")).toMatch(/Logged decision-decisions-1 .*2026-12-05, slack/);
-    const pinned = spawnSync("node", [cli, "log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--dry-run"], { encoding: "utf8", timeout: 15000, env: { ...process.env, LOUPE_NOW: "2031-03-04T12:00:00" } });
+    const pinned = spawnSync("node", [cli, "log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--dry-run"], { encoding: "utf8", timeout: 15000, env: { ...process.env, DOCTO_NOW: "2031-03-04T12:00:00" } });
     expect(pinned.stdout).toContain("date=2031-03-04");
     expect(sd("log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--date", "2026-12-06")).toContain("decision-decisions-2");
     expect(run("log", f, "--text", "x").stderr).toMatch(/needs --by/);
@@ -157,6 +157,6 @@ describe("cli only: a doc with a superseded decision and a conflict", () => {
     expect(html).toContain("Seat holds");
     expect(html).toMatch(/class="conflict"/);
     const help = sd("--help");
-    for (const c of ["loupe log", "loupe add conflict", "loupe set-doc", "loupe add decision"]) expect(help).toContain(c);
+    for (const c of ["docto log", "docto add conflict", "docto set-doc", "docto add decision"]) expect(help).toContain(c);
   });
 });

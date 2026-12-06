@@ -33,8 +33,8 @@ describe("openai-compat answerer", () => {
   });
   it("env selection: anthropic wins, compat needs base URL and model, else null", () => {
     expect(answererFromEnv({})).toBeNull();
-    expect(answererFromEnv({ LOUPE_OPENAI_BASE_URL: "http://x/v1" })).toBeNull();
-    expect(answererFromEnv({ LOUPE_OPENAI_BASE_URL: "http://x/v1", LOUPE_MODEL: "m" })).not.toBeNull();
+    expect(answererFromEnv({ DOCTO_OPENAI_BASE_URL: "http://x/v1" })).toBeNull();
+    expect(answererFromEnv({ DOCTO_OPENAI_BASE_URL: "http://x/v1", DOCTO_MODEL: "m" })).not.toBeNull();
     expect(answererFromEnv({ ANTHROPIC_API_KEY: "a" })).not.toBeNull();
   });
 });

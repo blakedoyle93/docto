@@ -17,7 +17,7 @@ import {
 import { createAnthropicAnswerer } from "../src/anthropic.js";
 import { parseDoc } from "../src/parse.js";
 
-const EXAMPLE = new URL("../examples/loupe-research.md", import.meta.url).pathname;
+const EXAMPLE = new URL("../examples/doctopus-research.md", import.meta.url).pathname;
 const USAGE = { input: 100, cacheRead: 5000, cacheWrite: 0, output: 200 };
 const FLOW = "flowchart LR\n  A[Reader] --> B[Viewer]\n  B --> C[Store]";
 
@@ -42,7 +42,7 @@ let port: number;
 let dir: string;
 
 async function boot(answerer: Answerer | null): Promise<void> {
-  dir = mkdtempSync(join(tmpdir(), "loupe-ask-"));
+  dir = mkdtempSync(join(tmpdir(), "docto-ask-"));
   const file = join(dir, "doc.md");
   copyFileSync(EXAMPLE, file);
   server = await startServer({ file, port: 0, answerer, model: "claude-sonnet-5-5" });

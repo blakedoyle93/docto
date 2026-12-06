@@ -140,9 +140,9 @@ describe("markdown and page", () => {
     }
   });
 
-  it("loupe build writes the file", () => {
-    const out = join(mkdtempSync(join(tmpdir(), "loupe-")), "x", "o.html");
-    execFileSync("node", [join(root, "dist", "cli.js"), "build", join(root, "examples", "loupe-research.md"), "-o", out]);
+  it("docto build writes the file", () => {
+    const out = join(mkdtempSync(join(tmpdir(), "docto-")), "x", "o.html");
+    execFileSync("node", [join(root, "dist", "cli.js"), "build", join(root, "examples", "doctopus-research.md"), "-o", out]);
     expect(existsSync(out)).toBe(true);
     expect(readFileSync(out, "utf8")).toContain("<!doctype html>");
   });

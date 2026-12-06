@@ -2,6 +2,7 @@
 // Config comes from the environment only. Plain fetch, no dependency.
 import type { AnswerInput, AnswerOutput, Answerer } from "./answer.js";
 import { AnswerServiceError } from "./anthropic.js";
+import { ENV_PREFIX } from "./brand.js";
 
 const MAX_TOKENS = 2048;
 const TIMEOUT_MS = 180_000; // local models are slow
@@ -25,7 +26,7 @@ export function createOpenAiCompatAnswerer(baseUrl: string, apiKey: string | und
         throw new AnswerServiceError("Could not reach the model endpoint. Is it running?");
       }
       if (!res.ok) {
-        const hint = res.status === 401 ? " Check LOUPE_OPENAI_API_KEY." : res.status === 429 ? " Rate limited, try again shortly." : "";
+        const hint = res.status === 401 ? ` Check ${ENV_PREFIX}_OPENAI_API_KEY.` : res.status === 429 ? " Rate limited, try again shortly." : "";
         throw new AnswerServiceError(`The model endpoint returned ${res.status}.${hint}`);
       }
       const data = (await res.json().catch(() => null)) as {

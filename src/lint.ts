@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
+import { CMD } from "./brand.js";
 
 /** The server's review id pattern (server.ts ID_RE): check reads the files the server would serve, no others. */
 const REVIEW_ID = /^ask-\d{8}T\d{6}-[a-z0-9]{4,12}$/;
@@ -78,7 +79,7 @@ export function lintDoc(doc: Doc): LintWarning[] {
       }
     }
     if (!r.problem && !r.impact && !r.options && !r.figure && /!\[[^\]]*\]\([^)]+\)/.test(r.body.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, ""))) {
-      out.push({ line: r.line, rule: "markdown-image-blocked", message: `${r.id}: a markdown image is not loaded by the page and shows as a link; add the picture with loupe add figure` });
+      out.push({ line: r.line, rule: "markdown-image-blocked", message: `${r.id}: a markdown image is not loaded by the page and shows as a link; add the picture with ${CMD} add figure` });
     }
     const text = bareText(r.body);
     const m = BARE_GH.exec(text) ?? BARE_URL.exec(text);

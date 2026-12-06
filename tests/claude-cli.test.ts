@@ -17,7 +17,7 @@ describe("claude-cli answerer", () => {
     expect(seen?.stdin).toBe("DOC\n\nQ");
     expect(seen?.args).toContain("--no-session-persistence");
     expect(seen?.args).not.toContain("--bare");
-    expect(seen?.cwd).toMatch(/loupe-claude-/);
+    expect(seen?.cwd).toMatch(/docto-claude-/);
   });
   it("maps failures to short errors", async () => {
     const enoent: Runner = async () => { throw Object.assign(new Error("x"), { code: "ENOENT" }); };
@@ -25,8 +25,8 @@ describe("claude-cli answerer", () => {
     const bad: Runner = async () => JSON.stringify({ is_error: true, result: "secret" });
     await expect(createClaudeCliAnswerer("claude", bad).answer(input)).rejects.toBeInstanceOf(AnswerServiceError);
   });
-  it("is selected only by LOUPE_PROVIDER=claude-cli", () => {
-    expect(answererFromEnv({ LOUPE_PROVIDER: "claude-cli" })).not.toBeNull();
+  it("is selected only by DOCTO_PROVIDER=claude-cli", () => {
+    expect(answererFromEnv({ DOCTO_PROVIDER: "claude-cli" })).not.toBeNull();
     expect(answererFromEnv({})).toBeNull();
   });
 });

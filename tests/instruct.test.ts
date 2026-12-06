@@ -52,16 +52,16 @@ async function ask(text: string, reply: string | undefined, extra: Record<string
   process.env.FAKE_REPLY = reply;
   Object.assign(process.env, extra);
   const html = (await call(port(on), "GET", "/")).text;
-  const r = await call(port(on), "POST", "/author/instruct", { text, base: meta(html, "loupe-base") }, { "x-loupe-author": meta(html, "loupe-author") });
+  const r = await call(port(on), "POST", "/author/instruct", { text, base: meta(html, "docto-base") }, { "x-docto-author": meta(html, "docto-author") });
   for (const k of Object.keys(extra)) delete process.env[k];
   return r;
 }
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), "loupe-instruct-"));
+  dir = mkdtempSync(join(tmpdir(), "docto-instruct-"));
   file = join(dir, "d.md");
   writeFileSync(file, DOC);
-  process.env.LOUPE_CLAUDE_BIN = resolve("tests/fixtures/fake-claude.sh");
+  process.env.DOCTO_CLAUDE_BIN = resolve("tests/fixtures/fake-claude.sh");
   on = await startServer({ file, port: 0, answerer: null, author: true, instruct: true });
   author = await startServer({ file, port: 0, answerer: null, author: true });
   plain = await startServer({ file, port: 0, answerer: null });
@@ -70,7 +70,7 @@ afterAll(() => {
   on.close();
   author.close();
   plain.close();
-  delete process.env.LOUPE_CLAUDE_BIN;
+  delete process.env.DOCTO_CLAUDE_BIN;
 });
 
 describe("POST /author/instruct", () => {
@@ -193,8 +193,8 @@ describe("POST /author/instruct", () => {
     process.env.FAKE_REPLY = JSON.stringify({ op: "set", args: { id: "c1", key: "depth", value: "detail" } });
     process.env.FAKE_SLEEP = "1";
     const html = (await call(port(on), "GET", "/")).text;
-    const h = { "x-loupe-author": meta(html, "loupe-author") };
-    const body = { text: "x", base: meta(html, "loupe-base") };
+    const h = { "x-docto-author": meta(html, "docto-author") };
+    const body = { text: "x", base: meta(html, "docto-base") };
     const first = call(port(on), "POST", "/author/instruct", body, h);
     await new Promise((r) => setTimeout(r, 300));
     const second = await call(port(on), "POST", "/author/instruct", body, h);
@@ -207,13 +207,13 @@ describe("POST /author/instruct", () => {
     const html = (await call(port(on), "GET", "/")).text;
     expect((await call(port(on), "POST", "/author/instruct", { text: "x" })).status).toBe(403);
     process.env.FAKE_REPLY = "{}";
-    const stale = await call(port(on), "POST", "/author/instruct", { text: "x", base: "0".repeat(40) }, { "x-loupe-author": meta(html, "loupe-author") });
+    const stale = await call(port(on), "POST", "/author/instruct", { text: "x", base: "0".repeat(40) }, { "x-docto-author": meta(html, "docto-author") });
     expect(stale.status).toBe(409);
   });
 
   it("has no route without --instruct, even with --author or neither", async () => {
     const aHtml = (await call(port(author), "GET", "/")).text;
-    const r = await call(port(author), "POST", "/author/instruct", { text: "x" }, { "x-loupe-author": meta(aHtml, "loupe-author") });
+    const r = await call(port(author), "POST", "/author/instruct", { text: "x" }, { "x-docto-author": meta(aHtml, "docto-author") });
     expect(r.status).toBe(404);
     expect((await call(port(plain), "POST", "/author/instruct", { text: "x" })).status).toBe(404);
   });

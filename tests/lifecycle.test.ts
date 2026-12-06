@@ -68,7 +68,7 @@ describe("doc lifecycle in frontmatter", () => {
     expect(parseDoc(doc("created: 2026-12-01Tgarbage\n"), "a.md").doc.created).toBeUndefined();
   });
   it("check prints the warning with the file line and still exits 0; --strict fails", () => {
-    const f = join(mkdtempSync(join(tmpdir(), "loupe-fm-")), "a.md");
+    const f = join(mkdtempSync(join(tmpdir(), "docto-fm-")), "a.md");
     writeFileSync(f, doc("status: done\n"));
     const r = spawnSync("node", [cli, "check", f], { encoding: "utf8", timeout: 15000 });
     expect(r.status).toBe(0);
@@ -150,7 +150,7 @@ describe("doc status in the viewer", () => {
 
 describe("cli: set-doc", () => {
   it("sets several keys, supports --dry-run, and is in --help", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loupe-life-"));
+    const dir = mkdtempSync(join(tmpdir(), "docto-life-"));
     const f = join(dir, "d.md");
     writeFileSync(f, doc(""));
     const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });
@@ -165,6 +165,6 @@ describe("cli: set-doc", () => {
     expect(bad.stderr).toMatch(/status must be one of/);
     expect(run("set-doc", f).status).toBe(1);
     expect(run("check", f, "--strict").status).toBe(0);
-    expect(run("--help").stdout).toContain("loupe set-doc");
+    expect(run("--help").stdout).toContain("docto set-doc");
   });
 });

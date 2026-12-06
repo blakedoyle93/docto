@@ -98,7 +98,7 @@ describe("teaser markup", () => {
     expect(rec(vis, "ch")).toMatch(/ open>$/);
     expect(rec(renderLens(d, "po"), "c1")).toMatch(/data-depth="summary"[^>]*data-hash="[0-9a-f]{8}" open>/);
     const page = renderDoc(d);
-    expect(page).toContain('"loupe-depth:"');
+    expect(page).toContain('"docto-depth:"');
     expect(page).toContain('content="img-src data:"');
   });
 });
@@ -167,7 +167,7 @@ export function readerPage(sections: El[], opts: PageOpts = {}) {
   const RANK: Record<string, number> = { summary: 0, detail: 1, appendix: 2 }, MAXR: Record<string, number> = { summary: 0, detail: 1, all: 2 };
   const findRec = (id: string) => main.querySelector(`[data-record-id="${id.replace(/["\\]/g, "")}"]`);
   const env: Record<string, unknown> = {
-    document: Object.assign(Object.create(document) as Doc, { title: "T · loupe" }), main, localStorage: storage, say: (t: string) => { said.push(t); }, reducedMotion: () => true,
+    document: Object.assign(Object.create(document) as Doc, { title: "T · Doctopus" }), main, localStorage: storage, say: (t: string) => { said.push(t); }, reducedMotion: () => true,
     setTimeout: (fn: () => void) => { timers.push(fn); }, findRec,
     LENSES: ["po", "eng", "vis"], LABELS: { po: "PO", eng: "Engineer", vis: "Visual" },
     history: { pushState: (_s: unknown, _t: string, url: string) => { replaced.push(url); } },
@@ -828,7 +828,7 @@ function lensRead(html: string, level: string) {
 }
 
 describe("PO Summary is a five-minute read", () => {
-  for (const file of ["examples/loupe-research.md", "examples/problem-doc.md", "examples/decision-trail.md"]) {
+  for (const file of ["examples/doctopus-research.md", "examples/problem-doc.md", "examples/decision-trail.md"]) {
     it(`${file}: 5 minutes or less at PO and Summary, and less than at All`, () => {
       const res = parseDoc(readFileSync(file, "utf8"), file);
       expect(res.errors).toEqual([]);
@@ -876,7 +876,7 @@ describe("a teased record opened by its title row", () => {
 });
 
 describe("a section raised by a jump is for this visit only", () => {
-  const KEY = "loupe-depth:T";
+  const KEY = "docto-depth:T";
   function page() {
     const depth = (...lv: string[]) => h("div", { class: "depth" }, ...lv.map((l) => h("button", { "data-level": l }, l)));
     const c1 = recEl("c1", { "data-depth": "summary", open: "" });

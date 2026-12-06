@@ -127,7 +127,7 @@ describe("options: add", () => {
   });
 
   it("the CLI adds one from repeated --option, and check --strict stays clean with no date or source anywhere", () => {
-    const f = join(mkdtempSync(join(tmpdir(), "loupe-options-")), "d.md");
+    const f = join(mkdtempSync(join(tmpdir(), "docto-options-")), "d.md");
     writeFileSync(f, HEAD + ":::decision{id=dec-b section=options state=proposed}\nRenew the hold.\n:::\n");
     const before = readFileSync(f, "utf8");
     const args = ["add", "options", f, "--section", "options", "--criteria", "effort | risk | undo", "--option", "A | Make every hold 20 minutes | 1 day | Low | Easy", "--option", "B | Renew the hold | 4 days | Medium | Easy | decision=dec-b", "--chosen", "B", "--caption", "Two ways"];
@@ -184,8 +184,8 @@ describe("options: view", () => {
 describe("options: instruct, help, skill and author menu", () => {
   it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
     expect(SYSTEM).toContain("- add-options:");
-    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("loupe add options <file.md>");
-    expect(readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8")).toContain("`add options <file>");
+    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("docto add options <file.md>");
+    expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toContain("`add options <file>");
     expect(authorScript()).toContain('op:"add-options"');
   });
 });

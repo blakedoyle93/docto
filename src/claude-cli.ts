@@ -1,11 +1,12 @@
 // Answerer that spawns the official `claude -p` binary the user is already signed in to.
-// We never read, copy or send subscription credentials: the binary does its own auth. Opt-in only (LOUPE_PROVIDER=claude-cli).
+// We never read, copy or send subscription credentials: the binary does its own auth. Opt-in only (DOCTO_PROVIDER=claude-cli).
 import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AnswerInput, AnswerOutput, Answerer } from "./answer.js";
 import { AnswerServiceError } from "./anthropic.js";
+import { CMD } from "./brand.js";
 
 const TIMEOUT_MS = 180_000;
 
@@ -23,7 +24,7 @@ export function createClaudeCliAnswerer(bin = "claude", run: Runner = runBinary)
   return {
     async answer(input: AnswerInput): Promise<AnswerOutput> {
       // Empty cwd so the CLI does not pick up this repo's CLAUDE.md; no tools, no MCP, no saved session.
-      const cwd = await mkdtemp(join(tmpdir(), "loupe-claude-"));
+      const cwd = await mkdtemp(join(tmpdir(), `${CMD}-claude-`));
       const args = ["-p", "--output-format", "json", "--system-prompt", input.system, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", input.model];
       const prompt = [input.doc, ...input.messages.map((m) => (m.role === "user" ? m.content : `Your previous reply:\n${m.content}`))].join("\n\n");
       try {

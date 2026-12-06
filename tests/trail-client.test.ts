@@ -155,9 +155,9 @@ describe("trailGo", () => {
 
 interface Sent { op: string; args: Record<string, string>; dry: boolean; base?: string }
 
-function authorPage(reply: (s: Sent) => { status?: number; body: Record<string, unknown> } = () => ({ body: { ok: true, diff: "+:::decision{id=x}\n-old" } }), stored: Record<string, string> = { "loupe-who": "Tess" }) {
+function authorPage(reply: (s: Sent) => { status?: number; body: Record<string, unknown> } = () => ({ body: { ok: true, diff: "+:::decision{id=x}\n-old" } }), stored: Record<string, string> = { "docto-who": "Tess" }) {
   const document = new Doc();
-  document.head.append(h("meta", { name: "loupe-author", content: "tok" }), h("meta", { name: "loupe-base", content: "base1" }));
+  document.head.append(h("meta", { name: "docto-author", content: "tok" }), h("meta", { name: "docto-base", content: "base1" }));
   const decisions = [{ id: "d-a", title: "Hold ten", date: "2026-12-03" }, { id: "d-x", title: "<img src=x onerror=alert(1)>" }];
   const trail = h("section", { id: "trail", "data-decisions": JSON.stringify(decisions) });
   const main = h("main", { id: "doc" });
@@ -192,36 +192,36 @@ function authorPage(reply: (s: Sent) => { status?: number; body: Record<string, 
   return { api, document, trail, form, what, link, who, when, kind, sup, det, button, type, pick, submit, sent, headers, store, reloads: () => reloads };
 }
 
-describe("localStorage keys: loupe-* only", () => {
+describe("localStorage keys: docto-* only", () => {
   const lsGet = (store: FakeStorage) => new Function("localStorage", `${STORE_JS}\nreturn lsGet;`)(store) as (k: string) => string | null;
 
-  it("the remembered name under loupe-who fills the quick-log", () => {
-    const p = authorPage(undefined, { "loupe-who": "Priya" });
+  it("the remembered name under docto-who fills the quick-log", () => {
+    const p = authorPage(undefined, { "docto-who": "Priya" });
     expect(p.who.value).toBe("Priya");
     expect(p.store.writes).toEqual([]);
   });
 
   it("reads exactly the key asked for: no other prefix, no copy, no removal", () => {
     const store = new FakeStorage({ "other-who": "Tess", "other-depth:My doc": "{}" });
-    expect(lsGet(store)("loupe-who")).toBeNull();
-    expect(lsGet(store)("loupe-depth:My doc")).toBeNull();
-    expect(store.reads).toEqual(["loupe-who", "loupe-depth:My doc"]);
+    expect(lsGet(store)("docto-who")).toBeNull();
+    expect(lsGet(store)("docto-depth:My doc")).toBeNull();
+    expect(store.reads).toEqual(["docto-who", "docto-depth:My doc"]);
     expect(store.writes).toEqual([]);
     expect(store.keys().sort()).toEqual(["other-depth:My doc", "other-who"]);
   });
 
   it("survives a storage that throws", () => {
     const broken = { getItem: () => { throw new Error("denied"); } } as unknown as FakeStorage;
-    expect(lsGet(broken)("loupe-who")).toBeNull();
+    expect(lsGet(broken)("docto-who")).toBeNull();
   });
 
   it("the built page reads depth through the helper, defined once", () => {
     const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n", "x.md").doc, { token: "t", base: "b" });
     expect(html.match(/function lsGet\(/g)).toHaveLength(1);
-    expect(html).toContain('const DKEY="loupe-depth:"+document.title.replace(/ · loupe$/,"")');
+    expect(html).toContain('const DKEY="docto-depth:"+document.title.replace(/ · Doctopus$/,"")');
     expect(html).toContain("parseLevels(lsGet(DKEY))");
-    expect(html).toContain('lsGet("loupe-who")');
-    expect(html).toContain('<meta name="loupe-author" content="t"><meta name="loupe-base" content="b">');
+    expect(html).toContain('lsGet("docto-who")');
+    expect(html).toContain('<meta name="docto-author" content="t"><meta name="docto-base" content="b">');
     expect(html).not.toContain("removeItem(old)");
   });
 });
@@ -249,7 +249,7 @@ describe("auQuickLog", () => {
     p.when.value = "2026-12-06";
     await p.submit();
     expect(p.sent).toEqual([{ op: "log-decision", args: { text: "Pilot starts Monday.", by: "Tess", date: "2026-12-06" }, dry: true, base: "base1" }]);
-    expect(p.headers[0]).toMatchObject({ "x-loupe-author": "tok" });
+    expect(p.headers[0]).toMatchObject({ "x-docto-author": "tok" });
   });
   it("a known link sets the kind and sends it with the url", async () => {
     const p = authorPage();
@@ -320,7 +320,7 @@ describe("auQuickLog", () => {
     await apply.fire("click");
     expect(p.sent.map((s) => s.dry)).toEqual([true, false]);
     expect(p.sent[1]?.args).toEqual(p.sent[0]?.args);
-    expect(p.store.get("loupe-who")).toBe("Priya Rao");
+    expect(p.store.get("docto-who")).toBe("Priya Rao");
     expect(p.reloads()).toBe(1);
   });
   it("Cancel drops the preview, and Apply then does nothing", async () => {

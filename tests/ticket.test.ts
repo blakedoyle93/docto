@@ -133,8 +133,8 @@ describe("ticket refs: set", () => {
     expect(setAttr(plain, "d.md", { id: "c1", key: "refs", value: "ticket:linear:ENG-1@javascript:alert(1)" }).ok).toBe(false);
   });
 
-  it("loupe set <id> ticket-status=... from the CLI, with a dry run", () => {
-    const f = join(mkdtempSync(join(tmpdir(), "loupe-ticket-")), "d.md");
+  it("docto set <id> ticket-status=... from the CLI, with a dry run", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "docto-ticket-")), "d.md");
     writeFileSync(f, src);
     const dry = spawnSync("node", [cli, "set", f, "c1", "ticket-status=In progress", "--dry-run"], { encoding: "utf8", timeout: 15000 });
     expect(dry.status, dry.stderr).toBe(0);
@@ -153,7 +153,7 @@ describe("ticket refs: instruct, help and skill", () => {
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
     expect(help).toContain("ticket:linear:ENG-412@https://linear.app/");
     expect(help).toContain("ticket-status");
-    const skill = readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8");
+    const skill = readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8");
     expect(skill).toContain("ticket:linear:ENG-412@https://");
     expect(skill).toContain("ticket-status");
   });

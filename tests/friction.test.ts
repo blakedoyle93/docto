@@ -16,7 +16,7 @@ const cli = join(root, "dist", "cli.js");
 const HEAD = "---\ntitle: T\nsections:\n  - id: a\n    title: A\n  - id: b\n    title: B\n---\n\n";
 const BASE = HEAD + ':::claim{id=c1 section=a refs="github:a/b#1"}\nOne.\n:::\n\n:::claim{id=c2 section=a refs="github:a/b#2"}\nTwo.\n:::\n\n:::claim{id=c3 section=b refs="github:a/b#3"}\nThree.\n:::\n';
 const tmp = (src = BASE) => {
-  const f = join(mkdtempSync(join(tmpdir(), "loupe-friction-")), "d.md");
+  const f = join(mkdtempSync(join(tmpdir(), "docto-friction-")), "d.md");
   writeFileSync(f, src);
   return f;
 };
@@ -27,7 +27,7 @@ const help = () => run(["--help"]).stdout;
 describe("log --state, add conflict --after/--section, and --between naming the missing id", () => {
   it("log --state proposed records an option that is not decided yet, and a bad state is refused", () => {
     const f = tmp();
-    const r = run(["log", f, "--text", "Renew the hold.", "--by", "Mara Okafor", "--state", "proposed", "--section", "b", "--id", "d-renew"], { LOUPE_NOW: "2026-12-04T10:00:00Z" });
+    const r = run(["log", f, "--text", "Renew the hold.", "--by", "Mara Okafor", "--state", "proposed", "--section", "b", "--id", "d-renew"], { DOCTO_NOW: "2026-12-04T10:00:00Z" });
     expect(r.status, r.stderr).toBe(0);
     const d = recs(f).find((x) => x.id === "d-renew")!;
     expect([d.type, d.section, d.decision!.state, d.decision!.date]).toEqual(["decision", "b", "proposed", "2026-12-04"]);
@@ -36,7 +36,7 @@ describe("log --state, add conflict --after/--section, and --between naming the 
     expect(bad.status).toBe(1);
     expect(bad.stderr).toContain("proposed, made, superseded, rejected");
     expect(readFileSync(f, "utf8")).toBe(before);
-    expect(help()).toMatch(/loupe log <file\.md> [^\n]*\[--state proposed\|made\|rejected\]/);
+    expect(help()).toMatch(/docto log <file\.md> [^\n]*\[--state proposed\|made\|rejected\]/);
   });
 
   it("add conflict lands after a record or in a named section", () => {
@@ -45,7 +45,7 @@ describe("log --state, add conflict --after/--section, and --between naming the 
     expect(recs(f).map((r) => r.id)).toEqual(["c1", "x1", "c2", "c3"]);
     expect(run(["add", "conflict", f, "--between", "c1,c2", "--text", "So do these.", "--section", "b", "--id", "x2"]).status).toBe(0);
     expect(recs(f).find((r) => r.id === "x2")!.section).toBe("b");
-    expect(help()).toMatch(/loupe add conflict <file\.md> [^\n]*\[--section S\] \[--after ID \| --first\]/);
+    expect(help()).toMatch(/docto add conflict <file\.md> [^\n]*\[--section S\] \[--after ID \| --first\]/);
   });
 
   it("--between says which id is missing", () => {
@@ -109,7 +109,7 @@ describe("--supersedes also marks the older decision superseded, in the same wri
   });
 });
 
-describe("loupe new stamps created: today", () => {
+describe("docto new stamps created: today", () => {
   it("writes created from the clock, so 'since this doc' works from the first decision", async () => {
     const { newDoc } = await import("../src/edit.js");
     const r = newDoc({ title: "Seat holds", sections: ["a:A"], now: new Date("2026-12-04T12:00:00Z") });
@@ -120,15 +120,15 @@ describe("loupe new stamps created: today", () => {
     expect(live.ok && /\ncreated: \d{4}-\d{2}-\d{2}\n/.test(live.source)).toBe(true);
   });
 
-  it("the CLI takes the clock from LOUPE_NOW, shows the line in a dry run, and check --strict passes", () => {
-    const f = join(mkdtempSync(join(tmpdir(), "loupe-new-")), "d.md");
-    const dry = run(["new", f, "--title", "Seat holds", "--section", "a:A", "--dry-run"], { LOUPE_NOW: "2026-12-04T10:00:00Z" });
+  it("the CLI takes the clock from DOCTO_NOW, shows the line in a dry run, and check --strict passes", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "docto-new-")), "d.md");
+    const dry = run(["new", f, "--title", "Seat holds", "--section", "a:A", "--dry-run"], { DOCTO_NOW: "2026-12-04T10:00:00Z" });
     expect(dry.status, dry.stderr).toBe(0);
     expect(dry.stdout).toContain("created: 2026-12-04");
-    expect(run(["new", f, "--title", "Seat holds", "--section", "a:A"], { LOUPE_NOW: "2026-12-04T10:00:00Z" }).status).toBe(0);
+    expect(run(["new", f, "--title", "Seat holds", "--section", "a:A"], { DOCTO_NOW: "2026-12-04T10:00:00Z" }).status).toBe(0);
     expect(parseDoc(readFileSync(f, "utf8"), f).doc.created).toBe("2026-12-04");
     expect(run(["check", f, "--strict"]).status).toBe(0);
-    expect(help()).toMatch(/loupe new <file\.md>[^\n]*created: today/);
+    expect(help()).toMatch(/docto new <file\.md>[^\n]*created: today/);
   });
 });
 
@@ -204,7 +204,7 @@ describe("set text= replaces a record's body", () => {
   });
 });
 
-describe("loupe delete", () => {
+describe("docto delete", () => {
   const LINKED = BASE + "\n:::evidence{id=e1 section=a for=c1}\nProof, see [the other](#c3).\n:::\n\n:::conflict{id=x1 section=a between=c1,c2}\nThey disagree.\n:::\n";
 
   it("removes a record nothing links to, with a dry run first, and leaves the rest byte for byte", async () => {
@@ -225,7 +225,7 @@ describe("loupe delete", () => {
     expect(run(["delete", f, "c2"]).status).toBe(0);
     expect(recs(f).map((x) => x.id)).toEqual(["c1", "c3"]);
     expect(run(["delete", f, "c2"]).status).toBe(1);
-    expect(help()).toContain("loupe delete <file.md> <record-id> [--dry-run]");
+    expect(help()).toContain("docto delete <file.md> <record-id> [--dry-run]");
   });
 
   it("refuses while other records link to it, names every one, and has no force flag", async () => {
@@ -267,9 +267,9 @@ describe("author toolbar: edit text and delete", () => {
     const { authorScript } = await import("../src/author-client.js");
     const src = BASE + "\n:::claim{id=secret section=b visibility=hidden}\nNot for readers </script><script>alert(1)</script>.\n:::\n\n:::claim{id=c4 section=b refs=\"github:a/b#4\"}\nHas </script> in it.\n:::\n";
     const d = parseDoc(src, "d.md").doc;
-    expect(renderDoc(d)).not.toContain("loupe-bodies");
+    expect(renderDoc(d)).not.toContain("docto-bodies");
     const html = renderDoc(d, { token: "t", base: "b" });
-    const m = /<script type="application\/json" id="loupe-bodies">([^]*?)<\/script>/.exec(html);
+    const m = /<script type="application\/json" id="docto-bodies">([^]*?)<\/script>/.exec(html);
     expect(m).not.toBeNull();
     const bodies = JSON.parse(m![1] as string) as Record<string, string>;
     expect(bodies).toEqual({ c1: "One.", c2: "Two.", c3: "Three.", c4: "Has </script> in it." });
@@ -287,7 +287,7 @@ describe("delete and set text in the instruct prompt and the skill", () => {
     const { SYSTEM } = await import("../src/instruct.js");
     expect(SYSTEM).toContain("- delete: id");
     expect(SYSTEM).toMatch(/- set: [^\n]*\btext\b/);
-    const skill = readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8");
+    const skill = readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8");
     expect(skill).toContain("`delete <file> <id>`");
     expect(skill).toContain("text=");
   });
@@ -356,7 +356,7 @@ describe("markdown images are not loaded: they render as a link, and check says 
     expect(html).toContain('<a href="https://example.com/chart.png">the chart</a>');
     expect(html).toContain('<a href="https://example.com/b.png">https://example.com/b.png</a>');
     expect(lintDoc(d).map((w) => [w.line, w.rule])).toEqual([[10, "markdown-image-blocked"]]);
-    expect(lintDoc(d)[0]!.message).toBe("c1: a markdown image is not loaded by the page and shows as a link; add the picture with loupe add figure");
+    expect(lintDoc(d)[0]!.message).toBe("c1: a markdown image is not loaded by the page and shows as a link; add the picture with docto add figure");
     expect(lintDoc(parseDoc(BASE, "d.md").doc)).toEqual([]);
   });
 });

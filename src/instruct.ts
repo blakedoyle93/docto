@@ -8,6 +8,7 @@ import { OPS, previewChange, runOp } from "./edit.js";
 import { runBinary, type Runner } from "./claude-cli.js";
 import { parseDoc } from "./parse.js";
 import { reviewItemsFor } from "./lint.js";
+import { CMD } from "./brand.js";
 
 export const INSTRUCT_TIMEOUT_MS = 60_000;
 export const MAX_INSTRUCTION_CHARS = 1_000;
@@ -71,7 +72,7 @@ export async function planInstruct(instruction: string, source: string, file: st
   if (!text) return { ok: false, status: 400, errors: ["type an instruction first"] };
   if (text.length > MAX_INSTRUCTION_CHARS) return { ok: false, status: 400, errors: [`instruction is over ${MAX_INSTRUCTION_CHARS} characters`] };
   const ol = outline(source, file);
-  if (ol === null) return { ok: false, status: 422, errors: ["the doc has parse errors, fix them first (loupe check)"] };
+  if (ol === null) return { ok: false, status: 422, errors: [`the doc has parse errors, fix them first (${CMD} check)`] };
   const prompt = `${ol}\n\nInstruction:\n${text}`;
   if (prompt.length > MAX_PROMPT_CHARS) return { ok: false, status: 413, errors: ["the doc outline is too large to send, shorten the instruction or the doc"] };
 
@@ -79,7 +80,7 @@ export async function planInstruct(instruction: string, source: string, file: st
   // The model sometimes answers in prose or truncates; retry once on unparseable JSON only (a CLI failure is not retried).
   let parsed: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const cwd = await mkdtemp(join(tmpdir(), "loupe-instruct-"));
+    const cwd = await mkdtemp(join(tmpdir(), `${CMD}-instruct-`));
     let reply: string;
     try {
       const out = await run(bin, ["-p", "--output-format", "json", "--system-prompt", SYSTEM, "--tools", "", "--strict-mcp-config", "--no-session-persistence"], prompt, cwd, INSTRUCT_TIMEOUT_MS);

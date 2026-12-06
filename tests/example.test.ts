@@ -11,9 +11,9 @@ import { parseDoc } from "../src/parse.js";
 import { formatError } from "../src/records.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const example = join(root, "examples", "loupe-research.md");
+const example = join(root, "examples", "doctopus-research.md");
 
-describe("examples/loupe-research.md", () => {
+describe("examples/doctopus-research.md", () => {
   const { doc, errors } = parseDoc(readFileSync(example, "utf8"), example);
 
   it("parses with no errors", () => {
@@ -48,7 +48,7 @@ describe("examples/loupe-research.md", () => {
     expect(doc.records.find((r) => r.id === "dec-viewer")?.label).toBe("Viewer stack");
   });
 
-  it("loupe check passes on the example and fails on a broken file", () => {
+  it("docto check passes on the example and fails on a broken file", () => {
     const ok = spawnSync("node", [join(root, "dist", "cli.js"), "check", example], { timeout: 15000 });
     expect(ok.status).toBe(0);
     expect(ok.stdout.toString()).toMatch(/^OK: \d+ records/);

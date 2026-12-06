@@ -1,5 +1,5 @@
 // Deterministic doc edits: insert records, add sections. Pure text in, text out; every edit is
-// re-parsed before it is returned, so a result that would fail `loupe check` is never produced.
+// re-parsed before it is returned, so a result that would fail `docto check` is never produced.
 import { validateDiagram } from "./answer.js";
 import { parseDoc } from "./parse.js";
 import { targets } from "./graph.js";
@@ -9,6 +9,7 @@ import { parseTimeline } from "./timeline.js";
 import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
 import { badName, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
+import { CMD, NAME } from "./brand.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number } | { ok: false; errors: string[] };
 
@@ -171,7 +172,7 @@ function decisionAttrs(o: AddText, doc: { records: DocRecord[] }): [string, stri
     if ("error" in u) return `--url ${u.error}`;
     url = u.href;
     source ??= detectSource(url) ?? undefined;
-    if (source === undefined) return `--url needs --source (${SOURCE_KINDS.join(", ")}): the link's host is not one loupe recognises`;
+    if (source === undefined) return `--url needs --source (${SOURCE_KINDS.join(", ")}): the link's host is not one ${NAME} recognises`;
   }
   if (source !== undefined && !(SOURCE_KINDS as readonly string[]).includes(source)) return `--source must be one of ${SOURCE_KINDS.join(", ")}`;
   if (o.supersedes !== undefined) {
@@ -322,7 +323,7 @@ export function logDecision(src: string, file: string, o: LogDecision): EditResu
     doc.sections.find((s) => s.id === "decisions")?.id ??
     decisions[decisions.length - 1]?.section ??
     doc.sections[doc.sections.length - 1]?.id;
-  if (!section) return fail("the doc has no sections, add one first (loupe add section)");
+  if (!section) return fail(`the doc has no sections, add one first (${CMD} add section)`);
   const opt = <T extends object>(x: T) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as T;
   return addText("decision", src, file, opt({
     section, text: o.text, id: o.id, by: o.by, date: o.date ?? today(o.now instanceof Date ? o.now : undefined), state: o.state ?? "made",

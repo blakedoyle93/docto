@@ -1,4 +1,6 @@
-/** Value of the LOUPE_<name> environment variable. */
+import { ENV_PREFIX } from "./brand.js";
+
+/** Value of the DOCTO_<name> environment variable (the prefix is ENV_PREFIX). */
 export function envVar(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env[`LOUPE_${name}`];
+  return env[`${ENV_PREFIX}_${name}`];
 }

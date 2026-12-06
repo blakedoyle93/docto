@@ -153,7 +153,7 @@ describe("conflict in the viewer", () => {
 
 describe("cli: add conflict and check", () => {
   it("adds a conflict and check lists it without failing --strict", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loupe-conf-"));
+    const dir = mkdtempSync(join(tmpdir(), "docto-conf-"));
     const f = join(dir, "d.md");
     writeFileSync(f, DOC.replace(/:::claim(\[Fixed fee\])?\{id=(c-\w) /g, ':::claim$1{id=$2 refs="github:a/b#1" '));
     const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });
@@ -168,6 +168,6 @@ describe("cli: add conflict and check", () => {
     const check = run("check", f, "--strict");
     expect(check.status).toBe(0);
     expect(check.stdout).toMatch(/Conflicts: 1 open\n {2}conflict-s-1: c-a vs c-b: Fixed fee vs tiers\./);
-    expect(run("--help").stdout).toContain("loupe add conflict");
+    expect(run("--help").stdout).toContain("docto add conflict");
   });
 });

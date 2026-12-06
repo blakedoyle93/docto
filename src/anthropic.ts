@@ -73,8 +73,8 @@ export function createAnthropicAnswerer(apiKey: string, fetchImpl: typeof fetch 
 
 /**
  * Answerer from the environment, or null when nothing is configured.
- * LOUPE_PROVIDER=claude-cli spawns the signed-in claude binary (subscription, no key). Else ANTHROPIC_API_KEY wins. Otherwise LOUPE_OPENAI_BASE_URL plus LOUPE_MODEL selects an OpenAI-compatible endpoint
- * (key optional, LOUPE_OPENAI_API_KEY), e.g. http://127.0.0.1:11434/v1 for Ollama.
+ * DOCTO_PROVIDER=claude-cli spawns the signed-in claude binary (subscription, no key). Else ANTHROPIC_API_KEY wins. Otherwise DOCTO_OPENAI_BASE_URL plus DOCTO_MODEL selects an OpenAI-compatible endpoint
+ * (key optional, DOCTO_OPENAI_API_KEY), e.g. http://127.0.0.1:11434/v1 for Ollama.
  */
 export function answererFromEnv(env: NodeJS.ProcessEnv = process.env): Answerer | null {
   if (envVar("PROVIDER", env)?.trim() === "claude-cli") return createClaudeCliAnswerer();

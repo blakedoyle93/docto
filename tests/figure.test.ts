@@ -29,7 +29,7 @@ const PNG = tinyPng();
 
 /** A doc directory with assets/shot.png inside it and a secret outside it. */
 function sandbox() {
-  const top = realpathSync(mkdtempSync(join(tmpdir(), "loupe-figure-")));
+  const top = realpathSync(mkdtempSync(join(tmpdir(), "docto-figure-")));
   const dir = join(top, "docs");
   mkdirSync(join(dir, "assets"), { recursive: true });
   writeFileSync(join(dir, "assets", "shot.png"), PNG);
@@ -224,7 +224,7 @@ describe("figure: view", () => {
     expect(renderLens(bad, "po", { figures: loadFigures(bad, s.file) })).toContain("assets/none.png was not found next to the doc");
   });
 
-  it("loupe build embeds the image and writes one file", () => {
+  it("docto build embeds the image and writes one file", () => {
     writeFileSync(s.file, src);
     const out = join(s.top, "o.html");
     const r = spawnSync("node", [cli, "build", s.file, "-o", out], { encoding: "utf8", timeout: 15000 });
@@ -275,7 +275,7 @@ describe("figure: add", () => {
   });
 });
 
-describe("figure: loupe add figure --file", () => {
+describe("figure: docto add figure --file", () => {
   let s: ReturnType<typeof sandbox>;
   const base = HEAD + ':::claim{id=c1 section=s refs="github:a/b#1"}\nA claim.\n:::\n';
   const run = (...args: string[]) => spawnSync("node", [cli, "add", "figure", s.file, ...args], { encoding: "utf8", timeout: 15000 });
@@ -361,8 +361,8 @@ describe("figure: loupe add figure --file", () => {
 describe("figure: instruct, help, skill and author menu", () => {
   it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
     expect(SYSTEM).toContain("- add-figure:");
-    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("loupe add figure <file.md>");
-    expect(readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8")).toContain("`add figure <file>");
+    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("docto add figure <file.md>");
+    expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toContain("`add figure <file>");
     expect(authorScript()).toContain('op:"add-figure"');
   });
 });
@@ -387,7 +387,7 @@ describe("figure: one copy per page, and limits per doc", () => {
     expect(html.length).toBeLessThan(6.2 * 1024 * 1024);
     // Every lens still names the figure it shows, for the script that fills the image in.
     expect([...html.matchAll(/<figure class="fig" data-fig="fa">/g)].length).toBe(4);
-    expect(html).toContain('<div id="loupe-figs" hidden><span data-fig="fb">');
+    expect(html).toContain('<div id="docto-figs" hidden><span data-fig="fb">');
     expect(html).toContain("fillFigs()");
   });
 

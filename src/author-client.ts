@@ -3,6 +3,7 @@
 import { AUDIENCES, DECISION_STATES, DEPTHS, PROBLEM_SOURCES, SOURCE_KINDS, STATUSES } from "./records.js";
 import { MOCK_TEMPLATES } from "./edit.js";
 import { DETECT_JS } from "./decisions.js";
+import { AUTHOR_HEADER, BODIES_ID, META_AUTHOR, META_BASE, STORAGE_PREFIX } from "./brand.js";
 
 export const AUTHOR_CSS = `
 .au-btn{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
@@ -50,9 +51,9 @@ export function authorScript(instruct = false): string {
   return `
 const AU_INSTRUCT=${instruct ? "true" : "false"};
 const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_STATUS=${JSON.stringify(STATUSES)},AU_TPL=${JSON.stringify(MOCK_TEMPLATES)},AU_SOURCE=${JSON.stringify(SOURCE_KINDS)},AU_DSTATE=${JSON.stringify(DECISION_STATES)},AU_PSOURCE=${JSON.stringify(PROBLEM_SOURCES)};
-const AU_TOKEN=document.querySelector('meta[name="loupe-author"]')?.content;
-let AU_BASE=document.querySelector('meta[name="loupe-base"]')?.content;
-let AU_BODIES={};try{AU_BODIES=JSON.parse(document.getElementById("loupe-bodies")?.textContent||"{}");}catch(e){}
+const AU_TOKEN=document.querySelector('meta[name="${META_AUTHOR}"]')?.content;
+let AU_BASE=document.querySelector('meta[name="${META_BASE}"]')?.content;
+let AU_BODIES={};try{AU_BODIES=JSON.parse(document.getElementById("${BODIES_ID}")?.textContent||"{}");}catch(e){}
 function auEl(tag,attrs,...kids){
   const e=document.createElement(tag);
   for(const k in attrs||{}){if(k==="class")e.className=attrs[k];else if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}
@@ -73,7 +74,7 @@ function auField(label,type,ph){
 async function auPost(op,args,dry){
   let r;
   try{
-    r=await fetch("/author/edit",{method:"POST",headers:{"content-type":"application/json","x-loupe-author":AU_TOKEN},body:JSON.stringify({op,args,dry,base:AU_BASE})});
+    r=await fetch("/author/edit",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify({op,args,dry,base:AU_BASE})});
   }catch(e){return {ok:false,status:0,errors:["Could not reach the server: "+e.message]};}
   let j;try{j=await r.json();}catch(e){j={ok:false,errors:["Unexpected reply ("+r.status+")"]};}
   j.status=r.status;
@@ -281,7 +282,7 @@ function auInstructBox(){
     result.replaceChildren(auEl("p",{class:"au-note",text:"Asking claude, up to 60 seconds..."}));
     let j;
     try{
-      const r=await fetch("/author/instruct",{method:"POST",headers:{"content-type":"application/json","x-loupe-author":AU_TOKEN},body:JSON.stringify({text:ta.value,base:AU_BASE})});
+      const r=await fetch("/author/instruct",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify({text:ta.value,base:AU_BASE})});
       try{j=await r.json();}catch(e){j={ok:false,errors:["Unexpected reply ("+r.status+")"]};}
       j.status=r.status;if(!r.ok&&!j.errors)j.errors=[j.error||("Request failed ("+r.status+")")];
     }catch(e){j={ok:false,status:0,errors:["Could not reach the server: "+e.message]};}
@@ -319,7 +320,7 @@ function auQuickLog(trail){
   // "" means not picked: the source is sent only when the link gave it away or the author chose one.
   const kind=auEl("select");kind.append(auEl("option",{value:"",text:"Auto"}));for(const k of AU_SOURCE)kind.append(auEl("option",{value:k,text:k}));
   const whoIn=auEl("input",{type:"text",maxlength:"80",placeholder:"Name"});
-  whoIn.value=lsGet("loupe-who")||"";
+  whoIn.value=lsGet("${STORAGE_PREFIX}-who")||"";
   const when=auEl("input",{type:"date"});when.value=auToday();
   const sup=auEl("select");sup.append(auEl("option",{value:"",text:"No, it is new"}));
   for(const d of decs)sup.append(auEl("option",{value:d.id,text:(d.date?d.date+": ":"")+d.title}));
@@ -365,7 +366,7 @@ function auQuickLog(trail){
   });
   apply.addEventListener("click",async()=>{
     if(!pending||busy)return;busy=true;apply.disabled=true;
-    try{localStorage.setItem("loupe-who",pending.by);}catch(e){}
+    try{localStorage.setItem("${STORAGE_PREFIX}-who",pending.by);}catch(e){}
     const j=await auPost("log-decision",pending,false);busy=false;
     if(j.ok){location.reload();return;}
     fail(j);

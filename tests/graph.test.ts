@@ -79,7 +79,7 @@ describe("buildGraph", () => {
   });
 
   it("reads the example doc", () => {
-    const { doc } = parseDoc(readFileSync("examples/loupe-research.md", "utf8"), "x.md");
+    const { doc } = parseDoc(readFileSync("examples/doctopus-research.md", "utf8"), "x.md");
     const graph = buildGraph(doc);
     expect(graph.edges.length).toBeGreaterThan(3);
     const ids = new Set(graph.nodes.map((n) => n.id));
@@ -101,10 +101,10 @@ describe("filterGraph", () => {
   });
 });
 
-describe("loupe graph", () => {
+describe("docto graph", () => {
   const cli = join(process.cwd(), "dist", "cli.js");
   const run = (...a: string[]) => spawnSync("node", [cli, "graph", ...a], { encoding: "utf8", timeout: 15000 });
-  const file = "examples/loupe-research.md";
+  const file = "examples/doctopus-research.md";
   it("prints one edge per line, same as buildGraph", () => {
     const r = run(file);
     expect(r.status).toBe(0);

@@ -110,7 +110,7 @@ describe("impact: add", () => {
   });
 
   it("the CLI adds one and check --strict passes when it has a source", () => {
-    const f = join(mkdtempSync(join(tmpdir(), "loupe-impact-")), "d.md");
+    const f = join(mkdtempSync(join(tmpdir(), "docto-impact-")), "d.md");
     writeFileSync(f, base);
     const args = ["add", "impact", f, "--section", "impact", "--who", "Organisers hit at least once", "--count", "37", "--of", "412", "--unit", "organisers", "--source", "Q-12 orders export", "--confidence", "4"];
     const dry = spawnSync("node", [cli, ...args, "--dry-run"], { encoding: "utf8", timeout: 15000 });
@@ -175,8 +175,8 @@ describe("impact: view", () => {
 describe("impact: instruct, help, skill and author menu", () => {
   it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
     expect(SYSTEM).toContain("- add-impact:");
-    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("loupe add impact <file.md>");
-    expect(readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8")).toContain("`add impact <file>");
+    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("docto add impact <file.md>");
+    expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toContain("`add impact <file>");
     expect(authorScript()).toContain('op:"add-impact"');
   });
 });

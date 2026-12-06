@@ -1,16 +1,16 @@
 {
-  "name": "@loupe-docs/loupe",
+  "name": "@doctopus/docto",
   "version": "0.0.1",
   "private": true,
   "type": "module",
   "description": "Store a feature's research as typed records, render it through audience lenses.",
   "bin": {
-    "loupe": "dist/cli.js"
+    "docto": "dist/cli.js"
   },
   "scripts": {
     "build": "tsc",
     "test": "tsc && vitest run",
-    "loupe": "npm run build --silent && node dist/cli.js"
+    "docto": "npm run build --silent && node dist/cli.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

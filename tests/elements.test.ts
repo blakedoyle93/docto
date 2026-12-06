@@ -178,7 +178,7 @@ describe("validateRequest: anchor.element", () => {
   });
 });
 
-describe("loupe serve: element comments are stored through /reviews", () => {
+describe("docto serve: element comments are stored through /reviews", () => {
   let server: Server, port: number, dir: string;
   const post = (body: unknown) => new Promise<{ status: number; json: any }>((resolve, reject) => {
     const payload = JSON.stringify(body);
@@ -191,7 +191,7 @@ describe("loupe serve: element comments are stored through /reviews", () => {
   });
   const body = (element: unknown, recordId = "ch") => ({ kind: "comment", lens: "po", reader: "blake", text: "Is this the mandate?", anchor: { recordId, quote: "", prefix: "", suffix: "", scope: "record", recordHash: "", element } });
   beforeAll(async () => {
-    dir = mkdtempSync(join(tmpdir(), "loupe-el-"));
+    dir = mkdtempSync(join(tmpdir(), "docto-el-"));
     // The figure's file is not needed to comment on its hotspots; the doc only has to parse.
     writeFileSync(join(dir, "doc.md"), SRC);
     server = await startServer({ file: join(dir, "doc.md"), port: 0, answerer: null });
@@ -219,11 +219,11 @@ describe("loupe serve: element comments are stored through /reviews", () => {
   });
 });
 
-describe("orphaned anchors (loupe check)", () => {
+describe("orphaned anchors (docto check)", () => {
   const d = load();
   const ID = (i: number) => `ask-2026120${i}T000000-abcd`;
   const setup = (reviews: Record<string, unknown>[]) => {
-    const dir = mkdtempSync(join(tmpdir(), "loupe-orph-"));
+    const dir = mkdtempSync(join(tmpdir(), "docto-orph-"));
     mkdirSync(join(dir, "reviews"));
     // Named as the server names them, the id inside matching: check reads no other file.
     reviews.forEach((r, i) => writeFileSync(join(dir, "reviews", `${ID(i)}.json`), JSON.stringify(typeof r === "object" ? { ...r, id: ID(i) } : r)));
@@ -268,7 +268,7 @@ describe("orphaned anchors (loupe check)", () => {
     ]);
   });
   it("no reviews folder, no warnings", () => {
-    expect(orphanedAnchors(join(mkdtempSync(join(tmpdir(), "loupe-orph-")), "doc.md"), d)).toEqual([]);
+    expect(orphanedAnchors(join(mkdtempSync(join(tmpdir(), "docto-orph-")), "doc.md"), d)).toEqual([]);
   });
 });
 
@@ -359,7 +359,7 @@ describe("a comment never moves to another element", () => {
 describe("a comment on a record that is hidden or out of the lens", () => {
   const HIDDEN_SRC = SRC.replace(":::chart{id=ch section=s depth=summary", ":::chart{id=ch section=s visibility=hidden depth=summary");
   it("GET /reviews leaves out the element and the quoted words once the record is hidden; the file keeps them", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "loupe-hid-"));
+    const dir = mkdtempSync(join(tmpdir(), "docto-hid-"));
     writeFileSync(join(dir, "doc.md"), SRC);
     const server = await startServer({ file: join(dir, "doc.md"), port: 0, answerer: null });
     const port = (server.address() as { port: number }).port;

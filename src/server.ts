@@ -14,6 +14,7 @@ import { DEFAULT_MODEL, estimateUsd, restatus, runAsk, type Answerer, type Reply
 import { AnswerServiceError, answererFromEnv } from "./anthropic.js";
 import { envVar } from "./env.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
+import { AUTHOR_HEADER, CMD } from "./brand.js";
 
 export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
@@ -256,7 +257,7 @@ export interface ServeOptions {
   file: string;
   /** Model access. Omit to read ANTHROPIC_API_KEY; null means no key, so /ask answers 503. */
   answerer?: Answerer | null;
-  /** Defaults to LOUPE_MODEL, then Sonnet. */
+  /** Defaults to DOCTO_MODEL, then Sonnet. */
   model?: string;
   /** Allow the viewer to edit the doc file (POST /author/edit). Off by default. */
   author?: boolean;
@@ -308,7 +309,7 @@ export function createLdocServer(opts: ServeOptions): Server {
 
   /** One edit at a time, so two clicks cannot interleave a read-modify-write. */
   function checkAuthorToken(req: IncomingMessage): void {
-    const a = Buffer.from(String(req.headers["x-loupe-author"] ?? ""));
+    const a = Buffer.from(String(req.headers[AUTHOR_HEADER] ?? ""));
     const b = Buffer.from(authorToken as string);
     if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(403, "missing or wrong author token");
   }
@@ -478,7 +479,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!checked.ok) throw new HttpError(400, checked.error);
       const instant = (INSTANT_KINDS as readonly string[]).includes(checked.value.kind);
       if (instant && !answerer) {
-        throw new HttpError(503, "No API key. Set ANTHROPIC_API_KEY and restart loupe serve to get answers.");
+        throw new HttpError(503, `No API key. Set ANTHROPIC_API_KEY and restart ${CMD} serve to get answers.`);
       }
       const id = newReviewId();
       const review: Review = { id, doc: docName, created: new Date().toISOString(), ...checked.value, status: "pending" };

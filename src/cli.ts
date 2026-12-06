@@ -4,6 +4,7 @@ import { basename, dirname, extname, join } from "node:path";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor } from "./lint.js";
 import { buildGraph } from "./graph.js";
+import { CMD } from "./brand.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
@@ -11,68 +12,68 @@ import { renderDoc } from "./render.js";
 import { BIND_HOST, startServer } from "./server.js";
 
 import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js";
-const HELP = `loupe: store research as typed records, read it through audience lenses
+const HELP = `${CMD}: store research as typed records, read it through audience lenses
 
 Usage:
-  loupe check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs, comments whose chart bar, flow box or other anchored element is gone), list open comments and research jobs. --strict fails on warnings
-  loupe graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges}. Kinds: ref (body link to #id), evidence, link (flow node), source (chart), cite (answer cites=). Read-only
-  loupe new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
-  loupe build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
-  loupe serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
+  ${CMD} check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs, comments whose chart bar, flow box or other anchored element is gone), list open comments and research jobs. --strict fails on warnings
+  ${CMD} graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges}. Kinds: ref (body link to #id), evidence, link (flow node), source (chart), cite (answer cites=). Read-only
+  ${CMD} new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
+  ${CMD} build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
+  ${CMD} serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
   Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). Every new record is status=pending.
-  loupe add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
+  ${CMD} add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
       [--compare COL --compare-label L]   A second series from the same csv, in the same unit, drawn as dashed outlines behind the first.
       [--overlay COL --overlay-label L --overlay-unit U]   A second y series on its own scale, drawn as a thin line with its own axis note.
       [--annotations "x-label | text\\nx-label | text"]   Up to 6 numbered notes, each on one row of the chart (the x label must match a row; text up to 120 characters).
-  loupe add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
-  loupe add claim|decision|risk|term|goal <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
+  ${CMD} add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
+  ${CMD} add claim|decision|risk|term|goal <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
                            Ids are generated (claim-S-1). status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
-  loupe add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
-  loupe add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
+  ${CMD} add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
+  ${CMD} add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
                            A dated, sourced decision for the trail. state defaults to made. --supersedes strikes the older decision through in the viewer and writes state=superseded on it in the same edit (set supersedes= does too; a proposed or rejected decision supersedes nothing). check warns on a decision with no date or no source, except a proposed one (it is still an option)
-  loupe log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state proposed|made|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
+  ${CMD} log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state proposed|made|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
                            Quick-log a decision taken after the doc was written (a Slack thread, a ticket, a Notion page, said out loud). Date defaults to today, source to the link's kind or verbal, section to the superseded decision's or "decisions"
-  loupe add evidence <file.md> --for CLAIM-OR-DECISION (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
-  loupe add conflict <file.md> --between ID-A,ID-B (--text T | --text-file F) [--section S] [--after ID | --first] [--id ID] [--dry-run]
+  ${CMD} add evidence <file.md> --for CLAIM-OR-DECISION (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
+  ${CMD} add conflict <file.md> --between ID-A,ID-B (--text T | --text-file F) [--section S] [--after ID | --first] [--id ID] [--dry-run]
                            Two records that disagree, shown as a two-sided card, counted in the section header and, once approved, listed in the viewer's Contradictions panel (the header button counts the open ones, or reads "N settled"). Section defaults to ID-A's. check lists conflicts. Once it is settled: set resolved=explained|resolved and note="how" on it (an open conflict lowers the confidence ring of the claim it names)
-  loupe add problem <file.md> --section S (--text T | --text-file F) --source slack|email|meeting|ticket|call|other [--url https://...] [--from NAME] [--date YYYY-MM-DD] [--ask QUESTION ...] [--after ID] [--id ID] [--dry-run]
+  ${CMD} add problem <file.md> --section S (--text T | --text-file F) --source slack|email|meeting|ticket|call|other [--url https://...] [--from NAME] [--date YYYY-MM-DD] [--ask QUESTION ...] [--after ID] [--id ID] [--dry-run]
                            The customer's words that start the doc (up to 1200 characters), shown as a quote card with a source chip. --ask adds a follow-up question to the open checklist (repeat it). Lands first in its section at depth=summary. One per doc (check warns on a second)
-  loupe add impact <file.md> --section S --who WHO --count N [--of N] --unit U [--source TEXT] [--confidence 1-5] [--text NOTE] [--after ID | --first] [--id ID] [--dry-run]
+  ${CMD} add impact <file.md> --section S --who WHO --count N [--of N] --unit U [--source TEXT] [--confidence 1-5] [--text NOTE] [--after ID | --first] [--id ID] [--dry-run]
                            Who is affected and how many, shown as a stat tile (big number, "of N", unit, source, confidence ring). Impacts next to each other share one row. count above of is an error. check warns on an impact with no source
-  loupe add options <file.md> --section S --criteria "effort | risk | undo" --option "A | Title | value | value | value" --option "B | ..." [--chosen KEY] [--caption C] [--after ID | --first] [--id ID] [--dry-run]
+  ${CMD} add options <file.md> --section S --criteria "effort | risk | undo" --option "A | Title | value | value | value" --option "B | ..." [--chosen KEY] [--caption C] [--after ID | --first] [--id ID] [--dry-run]
                            2 to 4 options compared on the same criteria, shown as a table. Each --option is one row: key, title, then one value per criterion; end a row with "| decision=ID" to open that decision from it. --chosen highlights the winning row (Proposed until its decision is made, then Chosen). Needs no date and no source
-  loupe add figure <file.md> --section S (--file IMAGE | --src assets/name.png) --alt TEXT [--caption C] [--hotspot "x,y,label" ...] [--after ID | --first] [--id ID] [--dry-run]
+  ${CMD} add figure <file.md> --section S (--file IMAGE | --src assets/name.png) --alt TEXT [--caption C] [--hotspot "x,y,label" ...] [--after ID | --first] [--id ID] [--dry-run]
                            A screenshot or photo: png, jpg, webp or gif, at most 2 MB, never svg. --file copies the image to assets/<content hash>.<ext> next to the doc; --src names one already there. build embeds it in the page. Hotspots are numbered dots, x and y in percent of the image, at most 12. The path may not leave the doc's directory. check warns on missing alt text or a file that is missing, too big or not an image
-  loupe add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
-  loupe add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
+  ${CMD} add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
+  ${CMD} add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
                            The reader gets Play, Pause and Step under the drawing, captions taken from the edge labels: label the arrows. A line "NODE kind=person" (or service, database, queue, external) draws a small icon in that box.
-  loupe add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
-  loupe add timeline <file.md> --section S --caption C (--source "2026-01-15 | label | text\\n2026-03 | label" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
-  loupe add mock <file.md> --section S --caption C (--template login | --body-file F --start SCREEN) [--after ID] [--id ID] [--dry-run]
-  loupe add section <file.md> --id ID --title T [--after SECTION] [--dry-run]
-  loupe move <file.md> <record-id> (--after ID | --before ID | --section S) [--dry-run]
-  loupe move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
-  loupe set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
-  loupe set <file.md> --id a,b,c key=value ...   Same, ids by flag
-  loupe set <file.md> <id> text="New body" | --text-file F [--dry-run]   text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). Not for chart, diagram, flow, sequence, timeline or mock
-  loupe delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
-  loupe set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
+  ${CMD} add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
+  ${CMD} add timeline <file.md> --section S --caption C (--source "2026-01-15 | label | text\\n2026-03 | label" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
+  ${CMD} add mock <file.md> --section S --caption C (--template login | --body-file F --start SCREEN) [--after ID] [--id ID] [--dry-run]
+  ${CMD} add section <file.md> --id ID --title T [--after SECTION] [--dry-run]
+  ${CMD} move <file.md> <record-id> (--after ID | --before ID | --section S) [--dry-run]
+  ${CMD} move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
+  ${CMD} set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
+  ${CMD} set <file.md> --id a,b,c key=value ...   Same, ids by flag
+  ${CMD} set <file.md> <id> text="New body" | --text-file F [--dry-run]   text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). Not for chart, diagram, flow, sequence, timeline or mock
+  ${CMD} delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
+  ${CMD} set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
-  loupe set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
+  ${CMD} set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
                            Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs, ticket-status; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between, resolved (open, explained, resolved) and note (up to 280 characters); on a claim or an impact confidence (1 to 5). Same safety as add
                            A claim's confidence ring is derived from approved records only: no approved evidence 0, evidence with no source 1, else 2 plus the evidence that names a source (src=, source= or refs), at most 5, minus 1 for each open conflict. Pending evidence and pending conflicts count for nothing until approved. confidence=N on the claim overrides it, confidence= with no value removes the override. check warns on confidence= anywhere else
                            Reader view: at Summary each section shows its lead and the rest waits behind "N more" and "N evidence" counts; at Summary and Detail a claim, evidence or section summary over 220 characters folds to one line when its section has a visual. The line under the title says how many blocks are on screen and how long they take to read (200 words a minute, 15 seconds a drawing)
                            refs takes github:owner/repo#N, notion:URL, slack:URL and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets)
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
-  loupe --help            Show this help
-  loupe --version         Show version
+  ${CMD} --help            Show this help
+  ${CMD} --version         Show version
 `;
 
 function check(args: string[]): number {
   const strict = args.includes("--strict");
   const file = args.find((a) => !a.startsWith("--"));
   if (!file) {
-    process.stderr.write("loupe check needs a file\n");
+    process.stderr.write(`${CMD} check needs a file\n`);
     return 1;
   }
   let source: string;
@@ -118,7 +119,7 @@ function build(args: string[]): number {
     else if (file === undefined) file = a;
   }
   if (!file) {
-    process.stderr.write("loupe build needs a file\n");
+    process.stderr.write(`${CMD} build needs a file\n`);
     return 1;
   }
   if (args.includes("-o") && !out) {
@@ -187,7 +188,7 @@ function add(args: string[]): number {
     section: ["id", "title", "after"],
   };
   if (!kind || !allowed[kind]) {
-    process.stderr.write(`loupe add needs one of: ${Object.keys(allowed).join(", ")}\n`);
+    process.stderr.write(`${CMD} add needs one of: ${Object.keys(allowed).join(", ")}\n`);
     return 1;
   }
   const p = flags(args.slice(1), allowed[kind] as string[], ["first"], ["ask", "hotspot", "option"]);
@@ -197,7 +198,7 @@ function add(args: string[]): number {
   }
   const file = p.pos[0];
   if (!file || p.pos.length > 1) {
-    process.stderr.write(`loupe add ${kind} needs exactly one file\n`);
+    process.stderr.write(`${CMD} add ${kind} needs exactly one file\n`);
     return 1;
   }
   const need = (...ks: string[]) => ks.filter((k) => !p.f[k]);
@@ -218,7 +219,7 @@ function add(args: string[]): number {
   if (p.f.first) p.f.after = FIRST;
   const missing = need(...required);
   if (missing.length) {
-    process.stderr.write(`loupe add ${kind} needs ${missing.map((m) => `--${m}`).join(", ")}\n`);
+    process.stderr.write(`${CMD} add ${kind} needs ${missing.map((m) => `--${m}`).join(", ")}\n`);
     return 1;
   }
   let text = p.f.text;
@@ -230,7 +231,7 @@ function add(args: string[]): number {
     rawText = true;
   }
   if ((isText || kind === "summary" || kind === "conflict" || kind === "problem") && !text) {
-    process.stderr.write(`loupe add ${kind} needs --text or --text-file\n`);
+    process.stderr.write(`${CMD} add ${kind} needs --text or --text-file\n`);
     return 1;
   }
   let source: string;
@@ -256,7 +257,7 @@ function add(args: string[]): number {
       }
     }
     if (!csv) {
-      process.stderr.write("loupe add chart needs --csv or --csv-file\n");
+      process.stderr.write(`${CMD} add chart needs --csv or --csv-file\n`);
       return 1;
     }
     res = addChart(source, file, opt({ section: f.section as string, after: f.after, id: f.id, kind: f.kind, x: f.x as string, y: f.y as string, unit: f.unit as string, caption: f.caption as string, csv, source: f.source, depth: f.depth, audience: f.audience, compare: f.compare, compareLabel: f["compare-label"], overlay: f.overlay, overlayLabel: f["overlay-label"], overlayUnit: f["overlay-unit"], annotations: f.annotations }));
@@ -268,7 +269,7 @@ function add(args: string[]): number {
       mermaid = t;
     }
     if (!mermaid) {
-      process.stderr.write("loupe add diagram needs --source or --source-file\n");
+      process.stderr.write(`${CMD} add diagram needs --source or --source-file\n`);
       return 1;
     }
     res = addDiagram(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, source: mermaid, depth: f.depth }));
@@ -280,7 +281,7 @@ function add(args: string[]): number {
       text = t;
     }
     if (!text) {
-      process.stderr.write("loupe add flow needs --source or --source-file\n");
+      process.stderr.write(`${CMD} add flow needs --source or --source-file\n`);
       return 1;
     }
     res = addFlow(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, source: text, depth: f.depth }));
@@ -292,7 +293,7 @@ function add(args: string[]): number {
       text = t;
     }
     if (!text) {
-      process.stderr.write(`loupe add ${kind} needs --source or --source-file\n`);
+      process.stderr.write(`${CMD} add ${kind} needs --source or --source-file\n`);
       return 1;
     }
     const make = kind === "sequence" ? addSequence : addTimeline;
@@ -314,7 +315,7 @@ function add(args: string[]): number {
       body = t;
     }
     if (!body || !start) {
-      process.stderr.write("loupe add mock needs --template, or --body-file with --start\n");
+      process.stderr.write(`${CMD} add mock needs --template, or --body-file with --start\n`);
       return 1;
     }
     res = addMock(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, start, body, depth: f.depth }));
@@ -329,7 +330,7 @@ function add(args: string[]): number {
     res = addOptions(source, file, opt({ section: f.section as string, criteria: f.criteria as string, rows: f.option as string, chosen: f.chosen, caption: f.caption, after: f.after, id: f.id, depth: f.depth, audience: f.audience, raw: true }));
   } else if (kind === "figure") {
     if (!!f.file === !!f.src) {
-      process.stderr.write("loupe add figure needs --file or --src (one of them)\n");
+      process.stderr.write(`${CMD} add figure needs --file or --src (one of them)\n`);
       return 1;
     }
     let src = f.src as string;
@@ -399,12 +400,12 @@ function create(args: string[]): number {
       return 1;
     } else if (file === undefined) file = a;
     else {
-      process.stderr.write("loupe new needs exactly one file\n");
+      process.stderr.write(`${CMD} new needs exactly one file\n`);
       return 1;
     }
   }
   if (!file || !title) {
-    process.stderr.write("usage: loupe new <file.md> --title T [--section id:Title ...] [--dry-run]\n");
+    process.stderr.write(`usage: ${CMD} new <file.md> --title T [--section id:Title ...] [--dry-run]\n`);
     return 1;
   }
   const res = newDoc({ title, sections, ...(envVar("NOW") ? { now: new Date(envVar("NOW") as string) } : {}) });
@@ -460,7 +461,7 @@ function move(args: string[]): number {
   }
   const [file, id] = p.pos;
   if (!file || !id || p.pos.length > 2) {
-    process.stderr.write(`usage: loupe move ${isSection ? "section " : ""}<file.md> <${isSection ? "section" : "record"}-id> ...\n`);
+    process.stderr.write(`usage: ${CMD} move ${isSection ? "section " : ""}<file.md> <${isSection ? "section" : "record"}-id> ...\n`);
     return 1;
   }
   const source = readSource(file);
@@ -480,7 +481,7 @@ function del(args: string[]): number {
   }
   const [file, id] = p.pos;
   if (!file || !id || p.pos.length !== 2) {
-    process.stderr.write("usage: loupe delete <file.md> <record-id> [--dry-run]\n");
+    process.stderr.write(`usage: ${CMD} delete <file.md> <record-id> [--dry-run]\n`);
     return 1;
   }
   const source = readSource(file);
@@ -496,7 +497,7 @@ function set(args: string[]): number {
   }
   const allPending = p.f["all-pending"] === "1";
   const [file, ...rest] = p.pos;
-  const usage = "usage: loupe set <file.md> <id[,id...]> key=value [key=value ...]   |   set <file.md> --id a,b,c key=value ...   |   set <file.md> --all-pending key=value ...";
+  const usage = `usage: ${CMD} set <file.md> <id[,id...]> key=value [key=value ...]   |   set <file.md> --id a,b,c key=value ...   |   set <file.md> --all-pending key=value ...`;
   // ids come from --id, else the first positional after the file (unless --all-pending, which takes none).
   const idArg = p.f.id ?? (allPending ? undefined : rest.shift());
   if (!file || (rest.length === 0 && !p.f["text-file"]) || (!allPending && idArg === undefined) || (allPending && idArg !== undefined)) {
@@ -575,7 +576,7 @@ function log(args: string[]): number {
   }
   const file = p.pos[0];
   if (!file || p.pos.length > 1) {
-    process.stderr.write("usage: loupe log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state STATE] [--source KIND] [--url URL] [--supersedes ID] [--section S] [--dry-run]\n");
+    process.stderr.write(`usage: ${CMD} log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state STATE] [--source KIND] [--url URL] [--supersedes ID] [--section S] [--dry-run]\n`);
     return 1;
   }
   const f = p.f as Record<string, string | undefined>;
@@ -592,17 +593,17 @@ function log(args: string[]): number {
     raw = true;
   }
   if (!text) {
-    process.stderr.write("loupe log needs --text or --text-file\n");
+    process.stderr.write(`${CMD} log needs --text or --text-file\n`);
     return 1;
   }
   if (!f.by) {
-    process.stderr.write("loupe log needs --by (who decided)\n");
+    process.stderr.write(`${CMD} log needs --by (who decided)\n`);
     return 1;
   }
   const source = readSource(file);
   if (source === null) return 1;
   const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-  // LOUPE_NOW pins the clock (an ISO time), so "defaults to today" can be tested.
+  // DOCTO_NOW pins the clock (an ISO time), so "defaults to today" can be tested.
   const pinned = envVar("NOW") ? new Date(envVar("NOW") as string) : undefined;
   const now = pinned && !Number.isNaN(pinned.getTime()) ? pinned : undefined;
   const res = logDecision(source, file, opt({ now, text, by: f.by, date: f.date, source: f.source, url: f.url, supersedes: f.supersedes, section: f.section, id: f.id, state: f.state, ...(raw ? { raw: true } : {}) }));
@@ -628,7 +629,7 @@ function setDocCmd(args: string[]): number {
   }
   const [file, ...rest] = p.pos;
   if (!file || rest.length === 0) {
-    process.stderr.write("usage: loupe set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]\n");
+    process.stderr.write(`usage: ${CMD} set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]\n`);
     return 1;
   }
   let source = readSource(file);
@@ -652,7 +653,7 @@ function graph(args: string[]): number {
   const json = args.includes("--json");
   const file = args.find((a) => !a.startsWith("--"));
   if (!file) {
-    process.stderr.write("loupe graph needs a file\n");
+    process.stderr.write(`${CMD} graph needs a file\n`);
     return 1;
   }
   let source: string;
@@ -699,7 +700,7 @@ async function serve(args: string[]): Promise<number> {
     return 1;
   }
   if (!file) {
-    process.stderr.write("loupe serve needs a file\n");
+    process.stderr.write(`${CMD} serve needs a file\n`);
     return 1;
   }
   let source: string;

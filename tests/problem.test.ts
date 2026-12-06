@@ -128,7 +128,7 @@ describe("problem: add", () => {
   });
 
   it("the CLI adds one with repeated --ask, and --dry-run writes nothing", () => {
-    const f = join(mkdtempSync(join(tmpdir(), "loupe-problem-")), "d.md");
+    const f = join(mkdtempSync(join(tmpdir(), "docto-problem-")), "d.md");
     writeFileSync(f, base);
     const args = ["add", "problem", f, "--section", "problem", "--text", "Forty people paid.\\nSeats were gone.", "--source", "slack", "--url", "https://acme.slack.com/archives/C1/p2", "--from", "Odile Marsh", "--date", "2026-11-28", "--ask", "who is affected", "--ask", "how many"];
     const dry = spawnSync("node", [cli, ...args, "--dry-run"], { encoding: "utf8", timeout: 15000 });
@@ -185,8 +185,8 @@ describe("problem: instruct, help, skill and author menu", () => {
   it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
     expect(SYSTEM).toContain("- add-problem:");
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
-    expect(help).toContain("loupe add problem <file.md>");
-    expect(readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8")).toContain("`add problem <file>");
+    expect(help).toContain("docto add problem <file.md>");
+    expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toContain("`add problem <file>");
     const js = authorScript();
     expect(js).toContain('"problem"');
     expect(js).toContain('op:"add-problem"');

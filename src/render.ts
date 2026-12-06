@@ -24,6 +24,7 @@ import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./grap
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { BODIES_ID, FIGS_ID, META_AUTHOR, META_BASE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -583,7 +584,7 @@ function recHidden(hasSwitch,depth,level){return hasSwitch&&own(RANK,depth)&&RAN
  * Needs STORE_JS and DEPTH_JS before it, and main, applyDepth, syncDoc, buildJump, graphDepth and readSync in scope.
  */
 export const DEPTH_STATE_JS = `
-const DKEY="loupe-depth:"+document.title.replace(/ · loupe$/,""),DKEY_ALL=DKEY+"|all";
+const DKEY="${STORAGE_PREFIX}-depth:"+document.title.replace(/${TITLE_SUFFIX}$/,""),DKEY_ALL=DKEY+"|all";
 const levels=parseLevels(lsGet(DKEY));
 let docLevel=null;
 docLevel=lsGet(DKEY_ALL);
@@ -737,7 +738,7 @@ function figureStore(doc: Doc, first: Audience, assets?: RenderAssets): string {
   const drawn = new Set(recordsForLens(doc, first).map((r) => r.id));
   const rest = doc.records.filter((r) => r.type === "figure" && r.visibility !== "hidden" && !drawn.has(r.id) && assets.figures?.get(r.id)?.ok);
   if (!rest.length) return "";
-  return `<div id="loupe-figs" hidden>${rest.map((r) => { const l = assets.figures?.get(r.id); return l?.ok ? `<span data-fig="${escapeHtml(r.id)}"><img src="${l.dataUri}" alt=""></span>` : ""; }).join("")}</div>`;
+  return `<div id="${FIGS_ID}" hidden>${rest.map((r) => { const l = assets.figures?.get(r.id); return l?.ok ? `<span data-fig="${escapeHtml(r.id)}"><img src="${l.dataUri}" alt=""></span>` : ""; }).join("")}</div>`;
 }
 
 const TEXT_FREE: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "mock"];
@@ -746,7 +747,7 @@ const TEXT_FREE: readonly RecordType[] = ["chart", "diagram", "flow", "sequence"
 function bodiesJson(doc: Doc): string {
   const out: Record<string, string> = {};
   for (const r of doc.records) if (r.visibility !== "hidden" && !TEXT_FREE.includes(r.type)) out[r.id] = r.body;
-  return `<script type="application/json" id="loupe-bodies">${JSON.stringify(out).replace(/</g, "\\u003c")}</script>\n`;
+  return `<script type="application/json" id="${BODIES_ID}">${JSON.stringify(out).replace(/</g, "\\u003c")}</script>\n`;
 }
 
 export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean }, assets?: RenderAssets): string {
@@ -765,14 +766,14 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="img-src data:">
-<title>${escapeHtml(doc.title)} · loupe</title>
+<title>${escapeHtml(doc.title)}${TITLE_SUFFIX}</title>
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">` : ""}
 </head>
 <body>
-<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">loupe</span></span><h1>${escapeHtml(doc.title)}</h1>` +
+<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span></span><h1>${escapeHtml(doc.title)}</h1>` +
     `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>` +
     `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>

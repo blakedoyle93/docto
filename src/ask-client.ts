@@ -1,6 +1,7 @@
 import { ASK_KINDS, coreSource } from "./ask-core.js";
 import { escapeHtml } from "./render.js";
 import { ELEMENTS_SCRIPT } from "./elements.js";
+import { CMD, NAME } from "./brand.js";
 
 /** Markup for the popup and live region, built from the ask kind registry. The "n asks" list is added in the bar. */
 export function askHtml(): string {
@@ -106,7 +107,7 @@ mark[data-ask]{cursor:pointer}
 `;
 
 // Client code. Uses main, jump and friends from the base viewer script, which is why it is inlined there.
-// String.raw keeps the regex backslashes. No backticks or dollar-braces inside.
+// String.raw keeps the regex backslashes. No backticks inside, and the only dollar-braces are the brand names.
 const ASK_CLIENT = String.raw`
 const READER="blake";
 const KIND_LABEL={};ASK_KINDS.forEach(k=>{KIND_LABEL[k.id]=k.label;});KIND_LABEL.simplify="Explain";
@@ -190,7 +191,7 @@ function showPop(){
   moreForm.hidden=true;
   if(serverUp===false){
     slotsEl.hidden=true;
-    showMsg("The loupe server is not running, so asks cannot be saved. Start it with: loupe serve <file.md>",true);
+    showMsg("The ${NAME} server is not running, so asks cannot be saved. Start it with: ${CMD} serve <file.md>",true);
   }else{slotsEl.hidden=false;showMsg("");}
   pop.hidden=false;
   position();
@@ -267,7 +268,7 @@ async function save(slot,text){
   }catch(err){
     popState=before==="more"?"more":"idle";
     renderSlots();
-    if(!err.server){serverUp=false;showMsg("Not saved. The loupe server is not running. Start it with: loupe serve <file.md>",true);}
+    if(!err.server){serverUp=false;showMsg("Not saved. The ${NAME} server is not running. Start it with: ${CMD} serve <file.md>",true);}
     else showMsg((instant?"No answer: ":"Not saved: ")+err.message,false);
   }finally{busy=false;}
 }

@@ -11,10 +11,10 @@ import { dirname, join } from "node:path";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
 
-describe("loupe cli", () => {
+describe("docto cli", () => {
   it("prints help", () => {
     const out = execFileSync("node", [cli, "--help"]).toString();
-    expect(out).toContain("loupe: store research");
+    expect(out).toContain("docto: store research");
   });
 
   it("prints version", () => {
@@ -30,8 +30,8 @@ describe("loupe cli", () => {
 
   it("has one command name and no alias", () => {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-    expect(pkg.bin).toEqual({ loupe: "dist/cli.js" });
-    expect(pkg.name).toBe("@loupe-docs/loupe");
+    expect(pkg.bin).toEqual({ docto: "dist/cli.js" });
+    expect(pkg.name).toBe("@doctopus/docto");
     expect(pkg.private).toBe(true);
   });
 });
