@@ -3,10 +3,11 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
-import { DEPTH_JS, renderDoc, renderLens } from "../src/render.js";
+import { DEPTH_JS, DEPTH_STATE_JS, renderDoc, renderLens } from "../src/render.js";
 import { READ_JS, READER_SCRIPT, TEASER_MIN, claimConfidence, confidenceHtml, confidenceLabel, contraButtonHtml, contraPanelHtml, contradictions, plainText, wordCount } from "../src/reader.js";
 import { setAttr } from "../src/edit.js";
 import { authorScript } from "../src/author-client.js";
+import { STORE_JS } from "../src/store-client.js";
 import { Doc, El, FakeStorage, h } from "./fake-dom.js";
 
 const LONG = "Checkout holds a seat for ten minutes and the bank approval step can take longer than that, so a buyer who is slow to approve pays for a seat that the system has already released and sold to someone else in the queue behind them, which is the whole problem in one sentence.";
@@ -151,7 +152,10 @@ export function readerPage(sections: El[], opts: PageOpts = {}) {
   document.body.append(line, ...(opts.extra ?? []), main);
   for (const [lens, kids] of Object.entries(opts.templates ?? {})) {
     const t = h("template", { id: `lens-${lens}` });
-    t.tplContent = h("div", {}, ...kids);
+    const content = h("div", {}, ...kids);
+    // The page clones the template. Here the same elements go in, so a test can hold on to them.
+    content.cloneNode = () => content;
+    t.tplContent = content;
     document.body.append(t);
   }
   const storage = new FakeStorage();
@@ -159,36 +163,35 @@ export function readerPage(sections: El[], opts: PageOpts = {}) {
   const calls: string[] = [];
   const replaced: string[] = [];
   const timers: (() => void)[] = [];
-  const levels: Record<string, string> = {};
-  const levelOf = (sec: El) => levels[sec.getAttribute("data-section") ?? ""] ?? opts.level ?? "all";
   const RANK: Record<string, number> = { summary: 0, detail: 1, appendix: 2 }, MAXR: Record<string, number> = { summary: 0, detail: 1, all: 2 };
   const findRec = (id: string) => main.querySelector(`[data-record-id="${id.replace(/["\\]/g, "")}"]`);
   const env: Record<string, unknown> = {
-    document, main, localStorage: storage, say: (t: string) => { said.push(t); }, reducedMotion: () => true,
-    setTimeout: (fn: () => void) => { timers.push(fn); }, levelOf, levels, findRec,
+    document: Object.assign(Object.create(document) as Doc, { title: "T · loupe" }), main, localStorage: storage, say: (t: string) => { said.push(t); }, reducedMotion: () => true,
+    setTimeout: (fn: () => void) => { timers.push(fn); }, findRec,
     LENSES: ["po", "eng", "vis"], LABELS: { po: "PO", eng: "Engineer", vis: "Visual" },
-    history: { replaceState: (_s: unknown, _t: string, url: string) => { replaced.push(url); } },
+    history: { pushState: (_s: unknown, _t: string, url: string) => { replaced.push(url); } },
     syncDoc: () => { calls.push("syncDoc"); }, buildJump: () => { calls.push("buildJump"); }, graphDepth: () => { calls.push("graphDepth"); },
   };
   // Like the viewer's applyDepth: hide by depth, then let the reader script fold what is left.
   const applyDepth = (sec: El) => {
-    const lv = levelOf(sec);
+    const lv = api.levelOf(sec);
     for (const r of sec.querySelectorAll(".rec")) r.hidden = (RANK[r.getAttribute("data-depth") ?? ""] ?? 0) > (MAXR[lv] as number);
     api.readerDepth(sec, lv, true);
   };
   env.applyDepth = (sec: El) => { calls.push("applyDepth"); applyDepth(sec); };
   env.applyLens = () => {
     const lens = (replaced[replaced.length - 1] ?? "").replace("#lens=", "");
-    const t = document.getElementById(`lens-${lens}`);
-    main.replaceChildren(...(t?.tplContent?.children ?? []));
+    // The real lens swap (it also drops what a jump raised), then depth as the viewer applies it.
+    api.showLens(lens);
     main.setAttribute("data-lens", lens);
+    for (const s of main.querySelectorAll(".doc-section")) applyDepth(s);
   };
   const names = Object.keys(env);
-  const api = new Function(...names, `${DEPTH_JS}${READ_JS}${READER_SCRIPT}\nreturn {readerDepth,readSync,revealRecord};`)(...names.map((k) => env[k])) as {
-    readerDepth: (sec: El, level: string, sw: boolean) => void; readSync: () => void; revealRecord: (id: string, sameLens?: boolean) => El | null;
+  const api = new Function(...names, `${STORE_JS}${DEPTH_JS}${READ_JS}${DEPTH_STATE_JS}\ndocLevel=${JSON.stringify(opts.level ?? "all")};${READER_SCRIPT}\nreturn {readerDepth,readSync,revealRecord,levels,raised,levelOf,showLens};`)(...names.map((k) => env[k])) as {
+    levels: Record<string, string>; raised: Record<string, string>; levelOf: (sec: El) => string; showLens: (lens: string) => void; readerDepth: (sec: El, level: string, sw: boolean) => void; readSync: () => void; revealRecord: (id: string, sameLens?: boolean) => El | null;
   };
   const flashed = () => main.querySelectorAll(".flash").map((e) => e.getAttribute("data-record-id"));
-  return { document, main, line, storage, said, calls, replaced, timers, levels, flashed, applyDepth: (sec: El) => { applyDepth(sec); api.readSync(); }, ...api };
+  return { document, main, line, storage, said, calls, replaced, timers, flashed, applyDepth: (sec: El) => { applyDepth(sec); api.readSync(); }, ...api };
 }
 
 describe("teaser in the page", () => {
@@ -511,7 +514,8 @@ describe("reveal on jump and the panel in the page", () => {
     const p = page();
     expect(p.revealRecord("c2")).toBe(p.c2);
     expect(p.c2.hidden).toBe(false);
-    expect(p.levels).toEqual({ s: "detail" });
+    expect(p.raised).toEqual({ s: "detail" });
+    expect(p.levels).toEqual({});
     expect(p.calls).toEqual(["applyDepth", "syncDoc", "buildJump", "graphDepth"]);
     // The teaser it would sit behind is opened: the reader asked for this record.
     expect(p.c2.getAttribute("data-tzc")).toBe("0");
@@ -522,7 +526,7 @@ describe("reveal on jump and the panel in the page", () => {
   it("nested evidence deeper than its parent raises the section as far as it needs", () => {
     const p = page();
     expect(p.revealRecord("e1")).toBe(p.e1);
-    expect(p.levels).toEqual({ s: "all" });
+    expect(p.raised).toEqual({ s: "all" });
     expect(p.e1.hidden).toBe(false);
     expect(p.c2.hidden).toBe(false);
   });
@@ -845,5 +849,70 @@ describe("a teased record opened by its title row", () => {
     expect(rec.getAttribute("data-tzc")).toBe("0");
     expect(btn.getAttribute("aria-expanded")).toBe("true");
     expect(p.storage.writes).toEqual([]);
+  });
+});
+
+describe("a section raised by a jump is for this visit only", () => {
+  const KEY = "loupe-depth:T";
+  function page() {
+    const depth = (...lv: string[]) => h("div", { class: "depth" }, ...lv.map((l) => h("button", { "data-level": l }, l)));
+    const c1 = recEl("c1", { "data-depth": "summary", open: "" });
+    const c2 = recEl("c2", { "data-depth": "detail" });
+    const s = h("section", { class: "doc-section", "data-section": "s" }, depth("summary", "detail", "all"), c1, c2);
+    const tDepth = depth("summary", "detail", "all");
+    const t1 = recEl("t1", { "data-depth": "summary", open: "" });
+    const t2 = recEl("t2", { "data-depth": "detail" });
+    const t = h("section", { class: "doc-section", "data-section": "t" }, tDepth, t1, t2);
+    const docDepth = h("div", { class: "doc-depth" }, h("button", { "data-level": "summary" }, "Summary"));
+    const eng = h("section", { class: "doc-section", "data-section": "s" }, recEl("c1", { "data-depth": "summary" }), recEl("c2", { "data-depth": "detail" }), recEl("c9", { "data-depth": "summary" }));
+    const p = readerPage([docDepth, s, t], { level: "summary", templates: { eng: [eng] } });
+    p.applyDepth(s); p.applyDepth(t);
+    return { ...p, s, t, c2, t2, tDepth, docDepth, eng };
+  }
+  it("the next depth click on another section stores that click and nothing of the raise", async () => {
+    const p = page();
+    p.revealRecord("c2");
+    expect(p.c2.hidden).toBe(false);
+    expect(p.levelOf(p.s)).toBe("detail");
+    expect(p.storage.writes).toEqual([]);
+    await p.tDepth.children[1]!.fire("click");
+    expect(JSON.parse(p.storage.get(KEY)!)).toEqual({ t: "detail" });
+    expect(p.storage.get(KEY)).not.toContain('"s"');
+    expect(p.raised).toEqual({});
+    expect(p.levelOf(p.s)).toBe("summary");
+  });
+  it("a doc-wide depth click drops the raise and stores no section", async () => {
+    const p = page();
+    p.revealRecord("c2");
+    await p.docDepth.children[0]!.fire("click");
+    expect(p.raised).toEqual({});
+    expect(JSON.parse(p.storage.get(KEY)!)).toEqual({});
+    expect(p.storage.get(KEY + "|all")).toBe("summary");
+  });
+  it("a lens change drops the raise: the same section is back at the reader's level", () => {
+    const p = page();
+    p.revealRecord("c2");
+    expect(p.raised).toEqual({ s: "detail" });
+    // c9 is only in the Engineer lens: the jump switches lens, with pushState so Back works.
+    p.revealRecord("c9");
+    expect(p.replaced).toEqual(["#lens=eng"]);
+    expect(p.raised).toEqual({});
+    expect(p.levelOf(p.eng)).toBe("summary");
+    expect(p.main.querySelector('[data-record-id="c2"]')!.hidden).toBe(true);
+    expect(p.storage.writes).toEqual([]);
+  });
+  it("opening a count tells the graph panel", async () => {
+    const more = h("button", { class: "sec-more" }, "more");
+    const sec = h("section", { class: "doc-section", "data-section": "s" }, recEl("c1", { "data-depth": "summary", open: "" }), recEl("c2", { "data-depth": "summary" }), more);
+    const p = readerPage([sec], { level: "summary" });
+    p.applyDepth(sec);
+    p.calls.length = 0;
+    await more.fire("click");
+    expect(p.calls).toContain("graphDepth");
+    p.calls.length = 0;
+    await more.fire("click");
+    p.calls.length = 0;
+    p.revealRecord("c2");
+    expect(p.calls).toContain("graphDepth");
   });
 });

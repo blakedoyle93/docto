@@ -83,6 +83,13 @@ export class El {
   removeAttribute(k: string): void { delete this.attrs[k]; }
   hasAttribute(k: string): boolean { return k in this.attrs; }
   get parentElement(): El | null { return this.parent; }
+  /** Deep copy, listeners left behind, like the browser. */
+  cloneNode(_deep?: boolean): El {
+    const c = new El(this.tag);
+    c.attrs = { ...this.attrs };
+    for (const k of this.kids) c.append(k instanceof El ? k.cloneNode(true) : k.textContent);
+    return c;
+  }
   /** A template's content: set by the test, read by scripts as `template.content`. */
   tplContent?: El;
   focused = 0;

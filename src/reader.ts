@@ -295,7 +295,7 @@ function readLine(c,short){
 }
 `;
 
-/** Page script. Uses main and levelOf from the viewer script and the functions of DEPTH_JS and READ_JS. */
+/** Page script. Uses main, levelOf and raised from DEPTH_STATE_JS and the functions of DEPTH_JS and READ_JS. */
 export const READER_SCRIPT = `
 function recInfo(el){
   const a=(k)=>el.getAttribute(k);
@@ -348,13 +348,13 @@ main.addEventListener("click",(e)=>{
   const m=e.target.closest(".ev-more");
   if(m){const el=m.closest(".rec");if(el.getAttribute("data-uncap")==="1")el.removeAttribute("data-uncap");else el.setAttribute("data-uncap","1");capSync(el);return;}
   const sm=e.target.closest(".sec-more");
-  if(sm){const sec=sm.closest(".doc-section");if(sec.getAttribute("data-more")==="1")sec.removeAttribute("data-more");else sec.setAttribute("data-more","1");applyDepth(sec);readSync();return;}
+  if(sm){const sec=sm.closest(".doc-section");if(sec.getAttribute("data-more")==="1")sec.removeAttribute("data-more");else sec.setAttribute("data-more","1");applyDepth(sec);graphDepth();readSync();return;}
   const c=e.target.closest(".ev-chip");if(!c)return;
   const el=c.closest(".rec"),sec=el.closest(".doc-section");
   if(el.getAttribute("data-evo")==="1")el.removeAttribute("data-evo");else el.setAttribute("data-evo","1");
-  if(sec){applyDepth(sec);readSync();}
+  if(sec){applyDepth(sec);graphDepth();readSync();}
 });
-// Reveal-on-jump. A link to a record the depth switch hides raises that section's level for this visit (not saved);
+// Reveal-on-jump. A link to a record the depth switch hides raises that section's level for this visit (in raised, never saved);
 // a record only another lens carries switches the lens. Returns the record, or null when no lens shows it.
 function lensWith(id){
   const q='[data-record-id="'+id.replace(/["\\\\]/g,"")+'"]';
@@ -366,11 +366,13 @@ function revealRecord(id,sameLens){
   if(!rec){
     const l=sameLens?null:lensWith(id);
     if(!l)return null;
-    history.replaceState(null,"","#lens="+l);applyLens();
+    // pushState like the lens radios (which set the hash): Back returns to the lens the reader came from.
+    history.pushState(null,"","#lens="+l);applyLens();
     say("Switched to the "+LABELS[l]+" pull to show this record");
     rec=findRec(id);if(!rec)return null;
   }
   const sec=rec.closest(".doc-section");
+  let moved=false;
   // Behind a count ("N more" for the section, "N evidence" on a record): open that count, outermost first.
   if(sec){
     const chain=[];for(let r=rec;r;r=r.parentElement?r.parentElement.closest(".rec"):null)chain.unshift(r);
@@ -378,17 +380,18 @@ function revealRecord(id,sameLens){
       const how=r.getAttribute("data-evh");if(!how)continue;
       const up=r.parentElement?r.parentElement.closest(".rec"):null;
       if(how==="more")sec.setAttribute("data-more","1");else if(up)up.setAttribute("data-evo","1");
-      applyDepth(sec);
+      applyDepth(sec);moved=true;
     }
   }
   if(sec&&rec.closest("[hidden]")){
     let need=0;
     for(let r=rec;r;r=r.parentElement?r.parentElement.closest(".rec"):null){const d=r.getAttribute("data-depth");if(own(RANK,d)&&RANK[d]>need)need=RANK[d];}
     if(need>MAXR[levelOf(sec)]){
-      levels[sec.getAttribute("data-section")]=["summary","detail","all"][need];
-      applyDepth(sec);syncDoc();buildJump();graphDepth();
+      raised[sec.getAttribute("data-section")]=["summary","detail","all"][need];
+      applyDepth(sec);syncDoc();buildJump();moved=true;
     }
   }
+  if(moved)graphDepth();
   if(rec.hasAttribute("data-tzc")){rec.setAttribute("data-tzo","1");teaserSet(rec,true);}
   readSync();
   return rec;

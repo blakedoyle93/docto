@@ -606,6 +606,42 @@ function depthLevel(levels,dflt,id){
 function recHidden(hasSwitch,depth,level){return hasSwitch&&own(RANK,depth)&&RANK[depth]>MAXR[level];}
 `;
 
+/**
+ * The reader's depth choices in the page: what is stored, what a jump raised for this visit, the depth clicks and the lens swap.
+ * Needs STORE_JS and DEPTH_JS before it, and main, applyDepth, syncDoc, buildJump, graphDepth and readSync in scope.
+ */
+export const DEPTH_STATE_JS = `
+const DKEY="loupe-depth:"+document.title.replace(/ · loupe$/,""),DKEY_ALL=DKEY+"|all";
+const levels=parseLevels(lsGet(DKEY));
+let docLevel=null;
+docLevel=lsGet(DKEY_ALL);
+docLevel=depthDefault(levels,docLevel,[...document.querySelectorAll("template")].flatMap(t=>[...t.content.querySelectorAll(".doc-section")].map(s=>s.dataset.section)));
+// A jump to a record the depth hides raises its section for this visit. That lives here, apart from levels:
+// saveLevels never writes it, and any depth click or lens change drops it.
+const raised={};
+function dropRaised(){const n=Object.keys(raised).length;for(const k of Object.keys(raised))delete raised[k];return n>0;}
+function levelOf(sec){const id=sec.dataset.section;return own(raised,id)&&validLevel(raised[id])?raised[id]:depthLevel(levels,docLevel,id);}
+function saveLevels(){try{localStorage.setItem(DKEY,JSON.stringify(levels));if(docLevel)localStorage.setItem(DKEY_ALL,docLevel);else localStorage.removeItem(DKEY_ALL);}catch(e){}}
+function showLens(lens){
+  const t=document.getElementById("lens-"+lens);
+  dropRaised();
+  main.replaceChildren(t.content.cloneNode(true));
+}
+main.addEventListener("click",(e)=>{
+  const d=e.target.closest(".doc-depth button");
+  if(d){
+    dropRaised();for(const k of Object.keys(levels))delete levels[k];docLevel=d.dataset.level;saveLevels();
+    main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();readSync();return;
+  }
+  const b=e.target.closest(".depth button");if(!b)return;
+  const sec=b.closest(".doc-section");
+  const had=dropRaised();
+  levels[sec.dataset.section]=b.dataset.level;saveLevels();
+  if(had)main.querySelectorAll(".doc-section").forEach(applyDepth);else applyDepth(sec);
+  syncDoc();buildJump();graphDepth();readSync();
+});
+`;
+
 export const JUMP_JS = `function jumpState(jump,count){jump.classList.toggle("nosec",!count);jump.open=false;}`;
 const SCRIPT = `
 const LENSES=${JSON.stringify(AUDIENCES)};
@@ -665,13 +701,7 @@ jumpList.addEventListener("click",(e)=>{
   jump.open=false;
 });
 ${STORE_JS}${DEPTH_JS}${READ_JS}
-const DKEY="loupe-depth:"+document.title.replace(/ · loupe$/,""),DKEY_ALL=DKEY+"|all";
-let levels=parseLevels(lsGet(DKEY));
-let docLevel=null;
-docLevel=lsGet(DKEY_ALL);
-docLevel=depthDefault(levels,docLevel,[...document.querySelectorAll("template")].flatMap(t=>[...t.content.querySelectorAll(".doc-section")].map(s=>s.dataset.section)));
-function levelOf(sec){return depthLevel(levels,docLevel,sec.dataset.section);}
-function saveLevels(){try{localStorage.setItem(DKEY,JSON.stringify(levels));if(docLevel)localStorage.setItem(DKEY_ALL,docLevel);else localStorage.removeItem(DKEY_ALL);}catch(e){}}
+${DEPTH_STATE_JS}
 function syncDoc(){
   const set=new Set();
   main.querySelectorAll(".doc-section").forEach(s=>{if(s.querySelector(".depth"))set.add(levelOf(s));});
@@ -690,21 +720,9 @@ function applyDepth(sec){
   sec.querySelectorAll(".tiles").forEach(t=>{t.hidden=[...t.children].every(r=>r.hidden);});
   sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")].every(r=>r.hidden);
 }
-main.addEventListener("click",(e)=>{
-  const d=e.target.closest(".doc-depth button");
-  if(d){
-    levels={};docLevel=d.dataset.level;saveLevels();
-    main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();readSync();return;
-  }
-  const b=e.target.closest(".depth button");if(!b)return;
-  const sec=b.closest(".doc-section");
-  levels[sec.dataset.section]=b.dataset.level;saveLevels();
-  applyDepth(sec);syncDoc();buildJump();graphDepth();readSync();
-});
 ${FIGURE_JS}function applyLens(){
   const lens=lensFromHash();
-  const t=document.getElementById("lens-"+lens);
-  main.replaceChildren(t.content.cloneNode(true));fillFigs();
+  showLens(lens);fillFigs();
   document.querySelectorAll(".lens input").forEach(i=>{i.checked=i.value===lens;});
   document.getElementById("lens-sel").value=lens;
   main.dataset.lens=lens;
