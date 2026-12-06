@@ -26,7 +26,7 @@ describe("lintDoc", () => {
     expect(lint(chart(" status=pending source=c1"))).toEqual([]);
     expect(lint(chart(" status=approved"))).toEqual([]);
   });
-  it("flags a flow over 12 nodes shown at summary depth, and a link into another section", () => {
+  it("flags a flow over 12 nodes shown at summary depth; a link into another section is fine", () => {
     const chain = (n: number) => "flowchart LR\n" + Array.from({ length: n - 1 }, (_, i) => `N${i} --> N${i + 1}`).join("\n");
     const flow = (id: string, section: string, depth: string, body: string) => `:::flow{id=${id} section=${section} depth=${depth} caption=c status=approved}\n\`\`\`flow\n${body}\n\`\`\`\n:::\n\n`;
     const claim = (id: string, section: string) => `:::claim{id=${id} section=${section} refs="github:a/b#1"}\nx\n:::\n\n`;
@@ -38,7 +38,7 @@ describe("lintDoc", () => {
     expect(w.message).toMatch(/13 nodes.*depth=detail/);
     const link = (target: string) => flow("f1", "s", "detail", "flowchart LR\nA --> B\nlink B " + target) + claim("c1", "s") + claim("c2", "t");
     expect(lint(link("c1"))).toEqual([]);
-    expect(lint(link("c2"))).toEqual(["flow-link-other-section"]);
+    expect(lint(link("c2"))).toEqual([]);
   });
   it("warns on a sequence participant that never sends or receives, not on one that only receives", () => {
     const seq = (body: string) => `:::sequence{id=q1 section=s caption=c}\n\`\`\`sequence\n${body}\n\`\`\`\n:::\n`;

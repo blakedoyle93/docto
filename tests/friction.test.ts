@@ -127,3 +127,19 @@ describe("loupe new stamps created: today", () => {
     expect(help()).toMatch(/loupe new <file\.md>[^\n]*created: today/);
   });
 });
+
+describe("a flow may link its nodes to records in any section", () => {
+  it("add flow with links into another section passes check --strict", () => {
+    const f = tmp();
+    const r = run(["add", "flow", f, "--section", "a", "--caption", "How it goes", "--source", "flowchart LR\\nA[Start] --> B[End]\\nlink A c1\\nlink B c3", "--id", "f1"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(recs(f).find((x) => x.id === "f1")!.flow!.links).toEqual({ A: "c1", B: "c3" });
+    const strict = run(["check", f, "--strict"]);
+    expect(strict.status, strict.stdout).toBe(0);
+    expect(strict.stdout).not.toContain("warning");
+    // A link to a record that is not there is still an error, and nothing is written.
+    const before = readFileSync(f, "utf8");
+    expect(run(["add", "flow", f, "--section", "a", "--caption", "Bad", "--source", "flowchart LR\\nA --> B\\nlink A nope"]).status).toBe(1);
+    expect(readFileSync(f, "utf8")).toBe(before);
+  });
+});

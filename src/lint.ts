@@ -5,7 +5,7 @@ import { supersedersOf } from "./decisions.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file";
   message: string;
 }
 
@@ -33,7 +33,6 @@ export const FLOW_SOFT_NODES = 12;
 
 export function lintDoc(doc: Doc): LintWarning[] {
   const out: LintWarning[] = (doc.warnings ?? []).map((w) => ({ line: w.line, rule: "frontmatter-bad-value" as const, message: w.message }));
-  const sectionOf = new Map(doc.records.map((r) => [r.id, r.section]));
   const supported = new Set(doc.records.filter((r) => r.type === "evidence" && r.for).map((r) => r.for));
   for (const r of doc.records) {
     if (r.type === "claim" && !supported.has(r.id) && !r.refs?.length) {
@@ -55,12 +54,6 @@ export function lintDoc(doc: Doc): LintWarning[] {
     if (r.flow) {
       if (r.flow.nodes.length > FLOW_SOFT_NODES && r.depth === "summary") {
         out.push({ line: r.line, rule: "flow-too-big", message: `${r.id}: flow has ${r.flow.nodes.length} nodes at depth=summary, draw a short overview for the summary and move this one to depth=detail` });
-      }
-      for (const [node, target] of Object.entries(r.flow.links)) {
-        const there = sectionOf.get(target);
-        if (there !== undefined && there !== r.section) {
-          out.push({ line: r.line, rule: "flow-link-other-section", message: `${r.id}: link ${node} -> ${target} is in section "${there}", not "${r.section}", the jump may land outside the reader's current section` });
-        }
       }
     }
     if (r.sequence) {
