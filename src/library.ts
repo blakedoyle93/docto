@@ -494,32 +494,72 @@ export function libraryCheck(lib: Library): { errors: string[]; warnings: string
 // ---- share: a folder holding one doc, for a static host or a shared drive -------------------------------------------
 
 /**
- * A path on one person's machine, wherever it sits in text: /Users/<name>/..., ~/..., a drive path (C:\... or C:/...)
- * and file:// forms of them. Not a URL path (/api/users), and not a path inside an https address.
+ * Where a path on one person's machine starts: /Users/, /home/, /Volumes/, /mnt/<drive>/, /private/, /var/folders/,
+ * /root/, $HOME/, ~/ and ~name/, a drive (C:\ or C:/), a network share (\\host\share) and the file:// forms of them.
+ * Never inside a web address: a route such as https://example.com/home is left alone.
  */
-const LOCAL_PATH = /(?<![\w/.:~\\-])(?:file:\/\/)?(?:\/Users\/|~\/|[A-Za-z]:[\\/](?!\/))[^\s"'`<>()[\]{}|,;]{1,400}/g;
+const PATH_ROOT = String.raw`(?:file:\/\/)?(?:\/(?:Users|home|Volumes)\/|\/mnt\/[A-Za-z]\/|\/private\/|\/var\/folders\/|\/root\/|\$HOME\/|\$\{HOME\}\/|~(?:[A-Za-z][A-Za-z0-9._-]{0,31})?\/|[A-Za-z]:[\\/](?!\/)|\\\\[A-Za-z0-9._-]{1,63}\\)`;
+const PATH_STOP = String.raw`\s"'\x60<>()[\]{}|,;`;
+const LOCAL_PATH = new RegExp(String.raw`(?<![\w/.:~\\$-])${PATH_ROOT}[^${PATH_STOP}]{1,400}`, "g");
+/** In a path written bare, what ends the run that may still be the same path: a closing mark, or the next address or path. */
+const PATH_REST_END = new RegExp(String.raw`["'\x60<>()[\]{}|;]|\s(?=[A-Za-z][A-Za-z0-9+.-]*:\/\/|${PATH_ROOT})`);
+/** The part of a path that names the machine or the person: nothing of it is kept. */
+const PATH_HEAD = /^(?:file:\/\/)?(?:\/(?:Users|home|Volumes)\/[^\\/]*|\/mnt\/[A-Za-z]|\/private|\/var\/folders|\/root|\$HOME|\$\{HOME\}|~[A-Za-z0-9._-]*|[A-Za-z]:|\\\\[^\\]+\\[^\\]*)[\\/]?/;
+const PATH_HOME_INSIDE = /^(?:Users|home|Documents and Settings)[\\/][^\\/]*[\\/]?/i;
+const PATH_CLOSER: Record<string, string> = { '"': '"', "'": "'", "`": "`", "(": ")", "<": ">", "[": "]" };
+const PATH_MAX = 400;
 export const LOCAL_PATH_TOKEN = "[local-path]";
 
-/** The text with every local path replaced by a token and the file's own name, and the 1-based line of each one found. */
-export function scrubLocalPaths(text: string): { text: string; lines: number[]; found: string[] } {
+/**
+ * The text with every local path replaced by a token and the file's own name; for each one its 1-based line, what
+ * was found and what it became. A path may hold spaces: one written inside quotes, brackets or backticks runs to the
+ * closing mark on its line; one written bare runs on through spaces for as long as a later word on the line still
+ * holds a path separator, and a bare home folder takes a second capitalised word (/Users/Ada Lovelace).
+ */
+export function scrubLocalPaths(text: string): { text: string; lines: number[]; found: string[]; replaced: string[] } {
   const lines: number[] = [];
   const found: string[] = [];
+  const replaced: string[] = [];
+  const re = new RegExp(LOCAL_PATH.source, "g");
+  let out = "";
   let line = 1;
-  let from = 0;
-  const out = text.replace(LOCAL_PATH, (m0: string, at: number) => {
-    const tail = /[.:!?]+$/.exec(m0)?.[0] ?? "";
-    const m = tail ? m0.slice(0, -tail.length) : m0;
-    for (let i = from; i < at; i++) if (text.charCodeAt(i) === 10) line++;
-    from = at;
+  let done = 0;
+  for (let hit = re.exec(text); hit; hit = re.exec(text)) {
+    const at = hit.index;
+    let end = at + hit[0].length;
+    const nl = text.indexOf("\n", at);
+    const stop = Math.min(nl < 0 ? text.length : nl, at + PATH_MAX);
+    const closer = at > 0 ? PATH_CLOSER[text[at - 1] as string] : undefined;
+    const close = closer ? text.indexOf(closer, end) : -1;
+    let m: string;
+    if (close >= 0 && close <= stop) {
+      end = close;
+      m = text.slice(at, end);
+    } else {
+      let rest = text.slice(end, stop);
+      const cut = rest.search(PATH_REST_END);
+      if (cut >= 0) rest = rest.slice(0, cut);
+      const sep = Math.max(rest.lastIndexOf("/"), rest.lastIndexOf("\\"));
+      if (sep >= 0) end += sep + (/^\S*/.exec(rest.slice(sep)) as RegExpExecArray)[0].length;
+      else if (!hit[0].replace(PATH_HEAD, "")) end += /^ [A-Z][\w'-]*/.exec(rest)?.[0].length ?? 0;
+      m = text.slice(at, end).replace(/[.:!?,]+$/, "");
+      end = at + m.length;
+    }
+    for (let i = done; i < at; i++) if (text.charCodeAt(i) === 10) line++;
+    const base = m.replace(PATH_HEAD, "").replace(PATH_HOME_INSIDE, "").split(/[\\/]/).filter(Boolean).pop() ?? "";
+    const put = `${LOCAL_PATH_TOKEN}${base ? `/${base}` : ""}`;
+    out += text.slice(done, at) + put;
     lines.push(line);
     found.push(m);
-    // What follows the home folder: a path that names only the person keeps nothing.
-    const rest = m.replace(/^(?:file:\/\/)?(?:\/Users\/[^\\/]*|~|[A-Za-z]:)[\\/]?/, "");
-    const base = rest.split(/[\\/]/).filter(Boolean).pop() ?? "";
-    return `${LOCAL_PATH_TOKEN}${base ? `/${base}` : ""}${tail}`;
-  });
-  return { text: out, lines, found };
+    replaced.push(put);
+    done = end;
+    re.lastIndex = end;
+  }
+  return { text: out + text.slice(done), lines, found, replaced };
 }
+
+/** Exactly what was replaced, for the author to check: "<path>" became "<token>". */
+const pathSwap = (found: string, became: string): string => `"${clip(oneLine(found), 160)}" became "${clip(became, 160)}"`;
 
 export const SHARE_FILES = ["index.html", "reviews-export.json", "README.txt"] as const;
 const README_MARK = `This folder was written by ${CMD} share.`;
@@ -558,10 +598,10 @@ What ${NAME} does not do
 `;
 }
 
-function scrubDeep(v: unknown, hit: () => void): unknown {
+function scrubDeep(v: unknown, hit: (found: string, became: string) => void): unknown {
   if (typeof v === "string") {
     const s = scrubLocalPaths(v);
-    if (s.lines.length) hit();
+    s.found.forEach((f, i) => hit(f, s.replaced[i] as string));
     return s.text;
   }
   if (Array.isArray(v)) return v.map((x) => scrubDeep(x, hit));
@@ -655,10 +695,10 @@ export function shareDoc(file: string, out: string, opts: { now?: Date } = {}): 
   if (pass.errors.length > 0 || pass.html === null) return { ok: false, error: `${pass.errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("\n")}\n${plural(pass.errors.length, "error")}, nothing shared` };
   const refused = shareRefusal(out);
   if (refused) return { ok: false, error: refused };
-  const warnings = scrubbed.lines.map((line, i) => `${file}:${line}: warning: local path taken out of the shared copy: ${clip(scrubbed.found[i] as string, 80)}`);
+  const warnings = scrubbed.lines.map((line, i) => `${file}:${line}: warning: local path replaced in the shared copy: ${pathSwap(scrubbed.found[i] as string, scrubbed.replaced[i] as string)}`);
   for (const w of pass.warnings) if (w.rule === "local-path-in-src") warnings.push(`${file}:${w.line}: warning: ${w.message}`);
   const picked = shareableReviews(pass.doc, loadReviews(file).mine);
-  const reviews = picked.reviews.map((r) => scrubDeep(r, () => warnings.push(`review ${String(r.id)}: warning: local path taken out of the shared copy of this comment`)));
+  const reviews = picked.reviews.map((r) => scrubDeep(r, (f, b) => warnings.push(`review ${String(r.id)}: warning: local path replaced in the shared copy of this comment: ${pathSwap(f, b)}`)));
   const summary = shareSummary(picked.counts);
   const now = opts.now ?? new Date();
   const files: Record<(typeof SHARE_FILES)[number], string> = {

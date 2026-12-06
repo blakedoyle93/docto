@@ -579,6 +579,36 @@ describe("share: a folder for one doc", () => {
     expect(readFileSync(join(out, "index.html"), "utf8").includes("acquisition")).toBe(false);
   });
 
+  it("takes out a path with spaces, a path under any home root, and says exactly what it replaced", () => {
+    const s = (t: string) => scrubLocalPaths(t).text;
+    expect(s('see "/Users/Blake Doyle/My Docs/plan v2.md" for more')).toBe('see "[local-path]/plan v2.md" for more');
+    expect(s("[the plan](/Users/Blake Doyle/x y.md)")).toBe("[the plan]([local-path]/x y.md)");
+    expect(s("at /Users/Blake Doyle/notes/a.md today")).toBe("at [local-path]/a.md today");
+    expect(s("home is /Users/Blake Doyle")).toBe("home is [local-path]");
+    expect(s("/home/ada/x.txt")).toBe("[local-path]/x.txt");
+    expect(s("/home/ada")).toBe("[local-path]");
+    expect(s("/mnt/c/Users/ada/x.txt")).toBe("[local-path]/x.txt");
+    expect(s("/mnt/c/Users/ada")).toBe("[local-path]");
+    expect(s("/Volumes/Backup Disk/a/b.png and more")).toBe("[local-path]/b.png and more");
+    expect(s("/private/tmp/x.log")).toBe("[local-path]/x.log");
+    expect(s("/var/folders/ab/cd/T/x.txt")).toBe("[local-path]/x.txt");
+    expect(s("/root/.ssh/id_ed")).toBe("[local-path]/id_ed");
+    expect(s("$HOME/notes/a.md")).toBe("[local-path]/a.md");
+    expect(s("~ada/notes/a.md")).toBe("[local-path]/a.md");
+    expect(s("C:\\Users\\Ada Lovelace\\Desktop\\plan.docx")).toBe("[local-path]/plan.docx");
+    expect(s("\\\\fileserver\\team\\plans\\q3.docx")).toBe("[local-path]/q3.docx");
+    for (const same of ["https://example.com/home/feed", "http://x.test/private/a b", "https://x.test/~ada/page", "https://x.test/mnt/c/a", "see https://x.test/root/a and https://x.test/Volumes/b", "about ~5 of them", "$HOMEWORK/a"]) expect(s(same)).toBe(same);
+    expect(s("/Users/ada/a.md and https://example.com/home/feed")).toBe("[local-path]/a.md and https://example.com/home/feed");
+    const r = scrubLocalPaths('x\n"/home/ada/My Notes/a.md"');
+    expect(r.lines).toEqual([2]);
+    expect(r.found).toEqual(["/home/ada/My Notes/a.md"]);
+    expect(r.replaced).toEqual(["[local-path]/a.md"]);
+    const root = tempDir("share");
+    const file = put(root, "plan.md", docSource({ title: "Plan", body: claim("c1", 'Kept in "/home/ada/My Notes/a.md" for now.') }));
+    const res = shareDoc(file, join(tempDir("shared"), "plan"));
+    expect(res.ok && res.warnings.some((w) => w.includes('"/home/ada/My Notes/a.md" became "[local-path]/a.md"'))).toBe(true);
+  });
+
   it("finds a local path wherever it sits and leaves ordinary text alone", () => {
     const s = (t: string) => scrubLocalPaths(t).text;
     expect(s("at /Users/ada/a b.txt")).toBe("at [local-path]/a b.txt");
