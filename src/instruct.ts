@@ -16,7 +16,7 @@ const MAX_PROMPT_CHARS = 24_000;
 const MAX_OPS = 3;
 
 export interface PlannedOp { op: string; args: Record<string, string> }
-export type InstructResult = { ok: true; ops: PlannedOp[]; diff: string } | { ok: false; status: number; errors: string[] };
+export type InstructResult = { ok: true; ops: PlannedOp[]; diff: string; /** What the ops did that was not asked for by name (an approval taken back). */ notes: string[] } | { ok: false; status: number; errors: string[] };
 
 export const SYSTEM = `You edit a structured research document by choosing edit operations. Reply with ONE JSON value and nothing else: either {"op": "...", "args": {...}} or a JSON array of at most ${MAX_OPS} such objects. No prose, no code fences.
 All args values are strings. Ops and args (required first, optional after "|"):
@@ -43,7 +43,8 @@ All args values are strings. Ops and args (required first, optional after "|"):
 - move-record: id | before, after, section
 - move-section: id | before, after, first, last
 - delete: id (removes one record; refused while any other record links to it, so delete the dependents first, in the same list, before it)
-- set: id, key (depth|status|audience|refs|ticket-status|text; on a decision also date|decided_by|state|source|url|supersedes), value (refs is a space-separated list; a ticket in it is written ticket:provider:ID@https://... with provider linear|jira|github-issue and the link taken from the instruction, never guessed; ticket-status is the status text to show on that ticket, as given, never looked up; text replaces the whole body of one record, newlines as the two characters \\n, and is not for chart, diagram, flow, sequence, timeline or mock)
+- set: id, key, value | keep-status ("1"). key is (depth|status|audience|refs|ticket-status|text; on a decision also date|decided_by|state|source|url|supersedes), value (refs is a space-separated list; a ticket in it is written ticket:provider:ID@https://... with provider linear|jira|github-issue and the link taken from the instruction, never guessed; ticket-status is the status text to show on that ticket, as given, never looked up; text replaces the whole body of one record, newlines as the two characters \\n, and is not for chart, diagram, flow, sequence, timeline or mock)
+  Changing an approved record's text or what it states (confidence, state, decided_by, source, url, supersedes, between) puts it back to status=pending, and the preview says so. Add "keep-status": "1" to a set only when the instruction says the approval should stand (a typo fix the author calls trivial); never add status=approved yourself unless asked to approve.
 - set-doc: key (status|created|shared), value (status is researching|decided|built|shipped|archived, the others YYYY-MM-DD)
 Flow source: first line "flowchart LR" (or TD), then lines like A[Box] -->|label| B{Decision}. Shapes: [box], (round), {diamond}, ([pill]). Optional "subgraph Title" ... "end" groups, and "link NODE record-id" opens a record from a node (the record id must be in the outline). Optional "NODE kind=person" (or service, database, queue, external) draws a small icon in that box. Rows are separated by the two characters \\n. Use add-flow for backend or data flows, add-diagram for anything else.
 Sequence source: first line "participants A, B, C" (2 to 8 names: letters, digits, _ or -), then lines "A->>B: label", "B-->>A: reply", "Note over A,B: text" and optional "link A record-id" (record id from the outline). Labels are 80 characters or fewer, no angle brackets, at most 40 messages. Rows are separated by the two characters \\n. Use add-sequence for who-calls-whom over time.
@@ -124,10 +125,12 @@ export async function planInstruct(instruction: string, source: string, file: st
 
   // Dry run the whole chain in memory; the first failure stops it and nothing is written.
   let cur = source;
+  const notes: string[] = [];
   for (const [i, o] of ops.entries()) {
     const res = runOp(cur, file, o.op, o.args, { attached: (id) => reviewItemsFor(file, id) });
     if (!res.ok) return { ok: false, status: 422, errors: [`Step ${i + 1} (${o.op}) would not apply:`, ...res.errors] };
     cur = res.source;
+    notes.push(...(res.notes ?? []));
   }
-  return { ok: true, ops, diff: previewChange(source, cur) };
+  return { ok: true, ops, notes, diff: previewChange(source, cur) + (notes.length ? `\n${notes.join("\n")}` : "") };
 }

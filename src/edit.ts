@@ -7,7 +7,7 @@ import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
-import { badName, detectSource, isDate, sourceUrl, today } from "./decisions.js";
+import { badName, decisionModel, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
 
@@ -217,6 +217,8 @@ function syncSuperseded(before: string, res: EditResult, file: string): EditResu
 }
 
 /** Attributes that only place a record (which lens, how deep, where): changing one does not change what was approved. */
+/** Written on a conflict whose approval an edit took back (was=approved): see dropApproval and counted. Not settable by hand. */
+const WAS = "was";
 const PLACEMENT_KEYS = ["audience", "depth", "visibility", "section", "lens"];
 
 /**
@@ -224,13 +226,37 @@ const PLACEMENT_KEYS = ["audience", "depth", "visibility", "section", "lens"];
  * attribute that carries content, the record goes back to status=pending in the same edit, and the result says so.
  * `keep`: the author passed --keep-status. Changing status itself, or only where a record is placed, takes nothing back.
  */
+/** Keys that file a record without changing what it states: a date, a ticket's state, the links beside it. */
+const METADATA_KEYS = ["date", "ticket-status", "refs"];
+/** True when setting `key` on a record of this type leaves its approval alone. */
+function keepsApproval(type: RecordType, key: string): boolean {
+  if (key === "status" || PLACEMENT_KEYS.includes(key) || METADATA_KEYS.includes(key)) return true;
+  // A caption on a decision or a claim is a label beside the statement, not the statement.
+  if (key === "caption" && (type === "decision" || type === "claim")) return true;
+  // resolved and note are the conflict's own status: closing a dispute is not rewriting it.
+  return type === "conflict" && (key === "resolved" || key === "note");
+}
+
 function dropApproval(before: string, res: EditResult, file: string, o: { id: string; what: string; keep?: boolean | undefined }): EditResult {
   if (!res.ok || o.keep || res.source === before) return res;
-  const was = load(before, file).doc.records.find((r) => r.id === o.id);
+  const old = load(before, file).doc;
+  const was = old.records.find((r) => r.id === o.id);
   if (!was || was.status !== "approved") return res;
-  const back = setAttr(res.source, file, { id: o.id, key: "status", value: "pending" });
+  const written = /[{\s]status=/.test(before.split(/\r?\n/)[was.line - 1] ?? "");
+  let back = setAttr(res.source, file, { id: o.id, key: "status", value: "pending" });
   if (!back.ok) return back;
-  return { ...res, source: back.source, notes: [...(res.notes ?? []), `${o.id}: was approved, now status=pending (its ${o.what} changed after approval). Approve it again once checked, or pass --keep-status to keep the approval`] };
+  const notes = [...(res.notes ?? []), `${o.id}: was approved${written ? "" : " (no status written)"}, now status=pending (its ${o.what} changed after approval). Approve it again once checked, or pass --keep-status to keep the approval`];
+  if (was.type === "conflict") {
+    // An open dispute that was approved keeps lowering the rings while its new wording waits for review.
+    back = setAttr(back.source, file, { id: o.id, key: WAS, value: "approved", noSync: true });
+    if (!back.ok) return back;
+    notes.push(`${o.id}: still counts as an open contradiction until it is approved again or resolved`);
+  }
+  const target = was.decision?.supersedes;
+  if (was.type === "decision" && target && decisionModel(old).items.find((t) => t.r.id === target)?.replacedBy?.id === o.id) {
+    notes.push(`${o.id}: ${target} is no longer struck through, because ${o.id}, which supersedes it, is pending again`);
+  }
+  return { ...res, source: back.source, notes };
 }
 
 /** claim, evidence, decision, risk, term, goal: one text record, defaults depth=detail, status=pending. */
@@ -878,7 +904,7 @@ const TYPE_KEYS: Record<string, readonly RecordType[]> = { date: ["decision"], d
 /** Set one attribute on a record's opening line. The parser validates the value. */
 export function setAttr(src: string, file: string, o: { id: string; key: string; value: string; /** text only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean }): EditResult {
   if (o.key === "text") return setText(src, file, { id: o.id, text: o.value, ...(o.raw ? { raw: true } : {}), ...(o.keepStatus ? { keepStatus: true } : {}) });
-  if (!SETTABLE.includes(o.key)) return fail(`cannot set "${o.key}" (use ${SETTABLE.join(", ")}, text)`);
+  if (!SETTABLE.includes(o.key) && !(o.key === WAS && o.noSync)) return fail(`cannot set "${o.key}" (use ${SETTABLE.join(", ")}, text)`);
   const a = attr(o.key, o.value);
   if (a === null) return fail("quotes and newlines are not allowed in a value");
   const loaded = load(src, file);
@@ -896,17 +922,20 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   const inner = first.slice(open + 1, close);
   const re = new RegExp(`(^|\\s)${o.key}=("[^"]*"|[^\\s}]+)`);
   // confidence= with no value takes the override back: the attribute goes, it is not left behind as confidence="".
-  const drop = o.key === "confidence" && o.value === "";
+  const drop = (o.key === "confidence" || o.key === WAS) && o.value === "";
   const innerNext = drop ? inner.replace(re, "").replace(/\s{2,}/g, " ").trim() : re.test(inner) ? inner.replace(re, (_m, pre: string) => `${pre}${a}`) : `${inner} ${a}`;
   lines[rec.line - 1] = `${first.slice(0, open + 1)}${innerNext}${first.slice(close)}`;
   const next = lines.join(nl);
   const check = load(next, file);
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
-  const done: EditResult = { ok: true, source: next, id: o.id, at: rec.line };
+  let done: EditResult = { ok: true, source: next, id: o.id, at: rec.line };
   if (o.noSync) return done;
+  // An explicit status on a conflict settles the question the was= mark kept open.
+  if (o.key === "status" && rec.extra?.[WAS] !== undefined) done = setAttr(next, file, { id: o.id, key: WAS, value: "", noSync: true });
+  if (!done.ok) return done;
   // A decision's approval decides whether it strikes the one it supersedes, so status is synced like state.
   const synced = rec.type === "decision" && (o.key === "supersedes" || o.key === "state" || o.key === "status") ? syncSuperseded(src, done, file) : done;
-  return o.key === "status" || PLACEMENT_KEYS.includes(o.key) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
+  return keepsApproval(rec.type, o.key) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
 }
 
 /** Records whose body is one fenced source. Their text is not prose, so set text= leaves them alone. */

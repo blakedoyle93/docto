@@ -359,7 +359,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       }
       const r = await planInstruct(body.text, source, opts.file, envVar("CLAUDE_BIN")?.trim() || "claude", opts.instructRunner);
       if (!r.ok) return { status: r.status, body: { ok: false, errors: r.errors } };
-      return { status: 200, body: { ok: true, ops: r.ops, diff: r.diff, base: sha(source) } };
+      return { status: 200, body: { ok: true, ops: r.ops, diff: r.diff, notes: r.notes, base: sha(source) } };
     } finally {
       instructBusy = false;
     }

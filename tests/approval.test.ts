@@ -39,12 +39,13 @@ describe("an edit to an approved record takes the approval back", () => {
     expect(r.notes).toHaveLength(1);
   });
   it("any attribute that carries content does it too; where a record is placed does not", () => {
-    for (const [key, value] of [["confidence", "4"], ["refs", "github:a/b#1"]] as const) {
+    for (const [key, value] of [["confidence", "4"]] as const) {
       const r = must(setAttr(SRC, "t.md", { id: "c1", key, value }));
       expect(status(r.source, "c1"), key).toBe("pending");
       expect(r.notes?.[0], key).toContain(`its ${key} changed after approval`);
     }
-    for (const [key, value] of [["depth", "summary"], ["audience", "eng"], ["visibility", "collapsed"]] as const) {
+    // Nor does what files it: the links beside it, a caption.
+    for (const [key, value] of [["depth", "summary"], ["audience", "eng"], ["visibility", "collapsed"], ["refs", "github:a/b#1"], ["caption", "A label"]] as const) {
       const r = must(setAttr(SRC, "t.md", { id: "c1", key, value }));
       expect(status(r.source, "c1"), key).toBe("approved");
       expect(r.notes, key).toBeUndefined();

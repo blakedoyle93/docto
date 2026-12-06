@@ -161,8 +161,11 @@ function auBuild(rec){
   let pending=null,busy=false;
   const clear=()=>{pending=null;apply.disabled=true;actions.hidden=true;result.replaceChildren();};
   panel.auNote=(t)=>{result.replaceChildren(auEl("p",{class:"au-note",text:t}));};
+  // An approved record goes back to pending when what it says changes. The author can say the approval stands.
+  const keep=auEl("input",{type:"checkbox","data-au":"keep"});
   async function propose(op,args){
     if(busy)return;busy=true;
+    if(op==="set"&&args.id===id&&args.key!=="status"&&keep.checked)args=Object.assign({},args,{"keep-status":"1"});
     result.replaceChildren(auEl("p",{class:"au-note",text:"Checking..."}));
     const j=await auPost(op,args,true);busy=false;
     if(!j.ok){
@@ -191,6 +194,7 @@ function auBuild(rec){
     auSelect(AU_DEPTH,rec.dataset.depth,"Depth",v=>propose("set",{id,key:"depth",value:v})),
     auSelect(AU_STATUS,rec.dataset.status,"Status",v=>propose("set",{id,key:"status",value:v}))
   );
+  if(rec.dataset.status==="approved")controls.append(auEl("label",{class:"au-keep",title:"Without this, changing what an approved record says puts it back to Pending review"},keep,"Keep approved"));
   // A claim's confidence is derived from its evidence unless the author sets one; an impact carries its own.
   if(rec.dataset.type==="claim"||rec.dataset.type==="impact"){
     const derived=rec.dataset.type==="claim"?"derived":"not set";

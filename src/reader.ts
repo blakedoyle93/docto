@@ -120,11 +120,14 @@ export function evidenceSourceLine(r: DocRecord): string {
 }
 
 /**
- * The one rule for what the ring and the Contradictions list count: a record that is approved and not hidden.
+ * The one rule for what the ring and the Contradictions list count: a record that is approved and not hidden
+ * (and a conflict that was approved until an edit reworded it, until someone approves or resolves it).
  * A pending or draft record is the author's work in progress; it must not move a ring or raise a contradiction until it is approved.
  */
 export function counted(r: DocRecord): boolean {
-  return r.visibility !== "hidden" && r.status === "approved";
+  if (r.visibility === "hidden") return false;
+  // A conflict whose approval an edit took back (was=approved, written by the edit) still counts: rewording a dispute must not raise a ring.
+  return r.status === "approved" || (r.type === "conflict" && r.status === "pending" && r.extra?.was === "approved");
 }
 
 export interface Confidence {
