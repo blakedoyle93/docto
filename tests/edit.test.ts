@@ -251,3 +251,13 @@ describe("addDiagram and addMock", () => {
     expect(addMock(example, "d.md", { section: "design", caption: "x", start: "a", body: dangling }).ok).toBe(false);
   });
 });
+
+describe("skill matches the cli", () => {
+  it("every command the skill names is in --help", () => {
+    const skill = readFileSync(join(root, ".claude", "skills", "supdoc", "SKILL.md"), "utf8");
+    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
+    const named = [...skill.matchAll(/`((?:add|move|set)(?: (?:chart|diagram|mock|summary|section))?)[ `:]/g)].map((m) => m[1] as string);
+    expect(named.length).toBeGreaterThan(5);
+    for (const n of new Set(named)) expect(help, n).toContain(`supdoc ${n}`);
+  });
+});
