@@ -7,8 +7,7 @@ import { tmpdir } from "node:os";
 import { parseDoc } from "../src/parse.js";
 import { recordTitle } from "../src/records.js";
 import { JUMP_JS } from "../src/render.js";
-import { DIAGRAM_SCROLL_JS } from "../src/diagram-scroll.js";
-import { renderDoc, renderLens, markdownToHtml, MERMAID_URL, DEPTH_JS } from "../src/render.js";
+import { renderDoc, renderLens, markdownToHtml, DEPTH_JS } from "../src/render.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -123,10 +122,9 @@ describe("markdown and page", () => {
     expect(markdownToHtml("**b**")).toBe("<p><strong>b</strong></p>");
   });
 
-  it("is one self-contained file with pinned Mermaid and hash lens", () => {
+  it("is one self-contained file that loads no script (diagrams are drawn at build time) and has a hash lens", () => {
     const page = renderDoc(doc);
-    expect(page).toContain(MERMAID_URL);
-    expect(MERMAID_URL).toMatch(/^https:\/\/cdn\.jsdelivr\.net\/npm\/mermaid@\d+\.\d+\.\d+\//);
+    expect(page).not.toMatch(/jsdelivr|mermaid@|\bimport\s*\(|<script[^>]+src=/);
     expect(page).toContain("lens=");
     expect(page).toContain("prefers-color-scheme");
     expect(page).not.toMatch(/<link[^>]+stylesheet/);
@@ -415,28 +413,6 @@ describe("doc-level depth switch", () => {
   it("is absent when no section has more than one depth", () => {
     const one = `:::claim{id=a section=s depth=detail}\nA\n:::\n`;
     expect(renderLens(parseDoc(one, "a.md").doc, "po")).not.toContain("doc-depth");
-  });
-});
-
-describe("wide diagram scroll cue", () => {
-  const load = () => new Function(DIAGRAM_SCROLL_JS + "\nreturn diagramScroll;")() as (fig: unknown) => void;
-  const fig = (scrollWidth: number, clientWidth: number, scrollLeft: number) => {
-    const set = new Set<string>();
-    const out = { scrollWidth, clientWidth, scrollLeft };
-    return { set, f: { querySelector: () => out, classList: { toggle: (c: string, on: boolean) => (on ? set.add(c) : set.delete(c)) } } };
-  };
-  it("flags more to the right at the start, both ways in the middle, left at the end, none when it fits", () => {
-    const ds = load();
-    let x = fig(720, 350, 0); ds(x.f); expect([...x.set]).toEqual(["more-r"]);
-    x = fig(720, 350, 100); ds(x.f); expect([...x.set].sort()).toEqual(["more-l", "more-r"]);
-    x = fig(720, 350, 370); ds(x.f); expect([...x.set]).toEqual(["more-l"]);
-    x = fig(340, 350, 0); ds(x.f); expect([...x.set]).toEqual([]);
-  });
-  it("ships the hint, the fade styles and the wiring in the page", () => {
-    const html = renderDoc(parseDoc(`:::diagram{id=d1 section=s caption=C}\n\`\`\`mermaid\nflowchart LR\nA-->B\n\`\`\`\n:::\n`, "a.md").doc);
-    expect(html).toContain("diagram-hint");
-    expect(html).toContain(".diagram.more-r .diagram-out{");
-    expect(html).toContain("wireDiagramScroll(fig)");
   });
 });
 

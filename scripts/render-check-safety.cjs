@@ -1,0 +1,150 @@
+// Render check for wave A: the built page is self-contained and runs nothing a doc wrote.
+// Run: npm run build && node scripts/render-check-safety.cjs [folder of extra hostile .md files ...]
+//  1. Offline: the example doc (two diagram records, flows, a mock) built to a file and opened with the network
+//     blocked, at 1440 and 390: zero requests, zero policy violations, diagrams drawn, the mock frame running.
+//  2. Hostile links: a doc of obfuscated javascript:, data: and vbscript: links in every markdown form, built and
+//     opened: no address outside the URL policy anywhere in the DOM (templates and frames included), every link
+//     text clicked, no dialog, no script run.
+//  3. Any folder given on the command line: each .md in it is built and scanned the same way.
+const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
+const { execFileSync } = require("child_process");
+const { mkdtempSync, mkdirSync, writeFileSync, readdirSync, copyFileSync, existsSync, cpSync } = require("fs");
+const { tmpdir } = require("os");
+const { join, basename } = require("path");
+const root = process.cwd();
+const cli = join(root, "dist", "cli.js");
+
+(async () => {
+  const dir = mkdtempSync(join(tmpdir(), "docto-safety-"));
+  const out = join(root, "docs", "render-check");
+  mkdirSync(out, { recursive: true });
+  let bad = 0;
+  const check = (name, ok, extra = "") => { console.log(ok ? "  ok  " : "  FAIL", name, ok ? "" : extra); if (!ok) bad++; };
+  const build = (md, html) => { try { execFileSync("node", [cli, "build", md, "-o", html], { stdio: "pipe" }); return true; } catch (e) { return String(e.stderr || e.message).split("\n")[0]; } };
+  const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
+
+  /** Open a built file with every request but the file itself refused. Returns what the page did. */
+  const open = async (html, w, h, hash = "") => {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, offline: true });
+    const page = await ctx.newPage();
+    const seen = { requests: [], errors: [], dialogs: [], violations: [] };
+    const self = "file://" + html;
+    await ctx.route("**/*", (route) => { const u = route.request().url(); if (u.split("#")[0] === self) return route.continue(); seen.requests.push(u); return route.abort(); });
+    page.on("request", (r) => { const u = r.url(); if (u.split("#")[0] !== self && !u.startsWith("data:") && !u.startsWith("about:") && !seen.requests.includes(u)) seen.requests.push(u); });
+    page.on("pageerror", (e) => seen.errors.push(String(e)));
+    page.on("console", (m) => { if (m.type() === "error") seen.errors.push(m.text()); });
+    page.on("dialog", (d) => { seen.dialogs.push(d.message()); d.dismiss().catch(() => {}); });
+    await page.addInitScript(() => { window.__violations = []; document.addEventListener("securitypolicyviolation", (e) => window.__violations.push(e.violatedDirective + " " + e.blockedURI)); });
+    await page.goto(self + hash);
+    await page.waitForTimeout(500);
+    const done = async () => { seen.violations = await page.evaluate(() => window.__violations).catch(() => []); await ctx.close(); return seen; };
+    done.peek = async () => seen;
+    return { ctx, page, seen, done };
+  };
+
+  /** Every address in the DOM, templates and same-page frames included, that the URL policy would refuse. */
+  const scanDom = (page) => page.evaluate(() => {
+    const ATTRS = ["href", "src", "action", "formaction", "xlink:href", "data", "poster", "background", "ping"];
+    const allowed = (v, el) => /^#/.test(v) || /^https?:\/\/[^\s]+$/i.test(v) || /^mailto:[^\s]+$/i.test(v) || ((el.tagName === "IMG" || el.tagName === "LINK") && /^data:image\//.test(v));
+    const badOnes = [];
+    const walk = (rootNode) => {
+      for (const el of rootNode.querySelectorAll("*")) {
+        for (const a of el.attributes) {
+          if (/^on/i.test(a.name)) badOnes.push(`<${el.tagName} ${a.name}>`);
+          if (ATTRS.includes(a.name.toLowerCase()) && !allowed(a.value, el)) badOnes.push(`<${el.tagName} ${a.name}="${a.value.slice(0, 60)}">`);
+        }
+        if (el.tagName === "TEMPLATE") walk(el.content);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(document);
+    return { bad: badOnes, scripts: document.querySelectorAll("script").length, pwned: window.__pwned === true };
+  });
+
+  // ---- 1. Offline, with diagrams ----
+  cpSync(join(root, "examples"), join(dir, "examples"), { recursive: true });
+  const exHtml = join(dir, "example.html");
+  check("example builds", build(join(dir, "examples", "doctopus-research.md"), exHtml) === true);
+  for (const [w, h] of [[1440, 900], [390, 844]]) {
+    console.log("offline", w);
+    const { page, done } = await open(exHtml, w, h, "#lens=eng");
+    for (const id of ["d-context", "d-sequence"]) {
+      const rec = page.locator(`details[data-record-id="${id}"]`).first();
+      check(`${id} is in the page`, (await rec.count()) === 1);
+      if (!(await rec.evaluate((e) => e.open))) await rec.locator(":scope > summary").click();
+      await rec.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(250);
+      const drawn = await rec.evaluate((e) => { const sv = e.querySelector("figure.diagram svg.fl-svg"); if (!sv) return null; const b = sv.getBoundingClientRect(); return { w: b.width, h: b.height, shapes: sv.querySelectorAll("rect,polygon,line,path").length, wired: !!e.querySelector(".fl[data-wired]"), listOnly: getComputedStyle(e.querySelector(".fl")).display === "none" }; });
+      check(`${id} is drawn as SVG at build time (${drawn && Math.round(drawn.w)}x${drawn && Math.round(drawn.h)}, ${drawn && drawn.shapes} shapes)`, !!drawn && drawn.shapes > 4 && drawn.wired && (drawn.listOnly || (drawn.w > 200 && drawn.h > 60)), JSON.stringify(drawn));
+      check(`${id} shows no Mermaid error or raw source`, (await rec.locator(".diagram-err, .diagram-src").count()) === 0);
+      if (id === "d-context" || w === 1440) await rec.screenshot({ path: join(out, `offline-${id}-${w}.png`) });
+    }
+    // The mock frame is a sandboxed srcdoc frame under the page's policy: its script must still run.
+    const mock = page.locator('details[data-record-id="m-ask"]').first();
+    if (!(await mock.evaluate((e) => e.open))) await mock.locator(":scope > summary").click();
+    await mock.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    const frame = page.frames().find((f) => f !== page.mainFrame());
+    const shown = frame ? await frame.evaluate(() => [...document.querySelectorAll("section[data-s]")].filter((s) => !s.hidden).map((s) => s.getAttribute("data-s"))) : null;
+    check(`mock frame script runs under the policy (screen shown: ${shown})`, Array.isArray(shown) && shown.length === 1);
+    await page.screenshot({ path: join(out, `offline-page-${w}.png`) });
+    for (const lens of ["po", "vis"]) { await page.evaluate((l) => { location.hash = "lens=" + l; }, lens); await page.waitForTimeout(300); }
+    const policy = await page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]').content);
+    check("policy: hashed script, connect-src 'none'", /script-src 'sha256-[^;]+; connect-src 'none'; img-src data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'/.test(policy), policy);
+    // Everything the page itself did is counted here, before the probe below trips the policy on purpose.
+    const ownViolations = await page.evaluate(() => window.__violations.slice());
+    const ownErrors = (await done.peek()).errors.slice();
+    // The policy is live: an inline script and a fetch added now are both refused.
+    const live = await page.evaluate(async () => { const s = document.createElement("script"); s.textContent = "window.__pwned=true"; document.head.appendChild(s); let fetched = "blocked"; try { await fetch("https://example.com/"); fetched = "allowed"; } catch (e) {} return { pwned: window.__pwned === true, fetched }; });
+    check("an injected inline script does not run, a fetch is refused", !live.pwned && live.fetched === "blocked", JSON.stringify(live));
+    const seen = await done();
+    check(`zero requests (${seen.requests.filter((u) => !/example\.com/.test(u)).length})`, seen.requests.filter((u) => !/example\.com/.test(u)).length === 0, seen.requests.join(" "));
+    check(`zero console errors and zero policy violations from the page (${ownErrors.length}, ${ownViolations.length})`, ownViolations.length === 0 && ownErrors.length === 0, [...ownErrors, ...ownViolations].join(" | "));
+    check(`the probe was refused twice by the policy (${seen.violations.length - ownViolations.length} violations)`, seen.violations.length - ownViolations.length === 2, seen.violations.join(" | "));
+    check("zero dialogs", seen.dialogs.length === 0);
+  }
+
+  // ---- 2. Hostile links ----
+  const urls = ["javascript:window.__pwned=true;alert(1)", "JaVaScRiPt:window.__pwned=true;alert(1)", "java&#9;script:window.__pwned=true;alert(1)", "javascript&colon;window.__pwned=true;alert(1)", "&#1;javascript:window.__pwned=true;alert(1)", "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==", "vbscript:msgbox(1)", "file:///etc/passwd", "//evil.example/x", "&#106;avascript:alert(1)", "javascript\\:alert(1)", "java%0ascript:alert(1)"];
+  const forms = [(u) => `[click][rb]\n\n[rb]: ${u}`, (u) => `[click](${u})`, (u) => `[click](<${u}>)`, (u) => `<${u}>`, (u) => `![click](${u})`, (u) => `[click][]\n\n[click]: ${u}`, (u) => `[<img src=x onerror="window.__pwned=true">click](${u})`, (u) => `<a href="${u}" onclick="window.__pwned=true">click</a>`, (u) => `<iframe src="${u}"></iframe><form action="${u}"><button formaction="${u}">click</button></form>`, (u) => `![click][rb]\n\n[rb]: ${u}`];
+  let n = 0;
+  const types = ["claim", "risk", "term", "goal"];
+  let md = `---\ntitle: Hostile links\nsections:\n  - id: a\n    title: Alpha\n---\n\n:::summary{id=s1 section=a lens=po audience=po depth=summary}\nSee the [runbook][rb] for details.\n\n[rb]: javascript:window.__pwned=true;alert(document.title)\n:::\n\n:::claim{id=c0 section=a audience=po,eng,vis depth=summary}\nA claim.\n:::\n\n:::evidence{id=e0 section=a for=c0}\n[log][l]\n\n[l]: javascript:window.__pwned=true;alert(2)\n:::\n\n:::decision{id=d0 section=a audience=po,eng,vis date=2026-12-01 decided_by=Dana source=verbal}\n[thread][t]\n\n[t]: javascript:window.__pwned=true;alert(3)\n:::\n`;
+  for (const u of urls) for (const f of forms) md += `\n:::${types[n % 4]}{id=h${n++} section=a audience=po,eng,vis depth=summary}\n${f(u)}\n:::\n`;
+  const jobs = [["hostile corpus", join(dir, "hostile.md")]];
+  writeFileSync(jobs[0][1], md);
+  for (const folder of process.argv.slice(2)) for (const f of readdirSync(folder).filter((x) => x.endsWith(".md"))) { const to = join(dir, `extra-${basename(folder)}-${f}`); copyFileSync(join(folder, f), to); jobs.push([`${basename(folder)}/${f}`, to]); }
+  console.log(`hostile: ${n} records in the corpus, ${jobs.length - 1} extra docs`);
+  for (const [name, file] of jobs) {
+    const html = file.replace(/\.md$/, ".html");
+    const built = build(file, html);
+    if (built !== true) { check(`${name}: refused at build (nothing to open)`, true); console.log("        ", String(built).slice(0, 140)); continue; }
+    const { page, done } = await open(html, 1440, 900);
+    let clicks = 0;
+    for (const lens of ["po", "eng", "vis"]) {
+      await page.evaluate((l) => { location.hash = "lens=" + l; }, lens);
+      await page.waitForTimeout(250);
+      await page.evaluate(() => { document.querySelectorAll("#doc details").forEach((d) => { d.open = true; }); document.querySelectorAll("#doc .doc-depth button[data-level=all]").forEach((b) => b.click()); });
+      const dom = await scanDom(page);
+      check(`${name} [${lens}]: no address outside the policy, no handler attribute`, dom.bad.length === 0, dom.bad.slice(0, 5).join(" "));
+      // Click what a reader would click: every link, and every piece of body text that names a link.
+      clicks += await page.evaluate(() => { let c = 0; for (const el of document.querySelectorAll("#doc .body a, #doc .body p, #doc .body li")) { if (el.tagName === "A" && /^(https?:|mailto:)/i.test(el.getAttribute("href") || "")) continue; el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); c++; } return c; });
+      await page.waitForTimeout(100);
+      const after = await scanDom(page);
+      check(`${name} [${lens}]: nothing ran after ${clicks} clicks`, !after.pwned);
+    }
+    if (name === "hostile corpus") {
+      const run = await page.evaluate(() => { const s = document.querySelector('[data-record-id="s1"] .body'); return s ? { html: s.innerHTML, links: s.querySelectorAll("a").length } : null; });
+      await page.evaluate(() => { location.hash = "lens=po"; });
+      await page.waitForTimeout(250);
+      const po = await page.evaluate(() => { const s = document.querySelector('[data-record-id="s1"] .body'); return s ? { text: s.textContent.trim(), links: s.querySelectorAll("a").length } : null; });
+      check(`the E1 repro: "runbook" is plain text (${po && po.text})`, !!po && po.links === 0 && /See the runbook for details\./.test(po.text), JSON.stringify(po || run));
+      await page.screenshot({ path: join(out, "safety-hostile-1440.png") });
+    }
+    const seen = await done();
+    check(`${name}: zero dialogs, zero requests, zero violations (${seen.dialogs.length}/${seen.requests.length}/${seen.violations.length})`, seen.dialogs.length === 0 && seen.requests.length === 0 && seen.violations.length === 0, [...seen.dialogs, ...seen.requests, ...seen.violations].slice(0, 4).join(" | "));
+  }
+  await browser.close();
+  console.log(bad ? `${bad} FAILED` : "all ok");
+  process.exit(bad ? 1 : 0);
+})();

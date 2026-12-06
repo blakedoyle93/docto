@@ -50,6 +50,9 @@ show(${JSON.stringify(start)},false);
 })();`;
 }
 
+/** The one script a mock frame runs. The page's Content-Security-Policy names it by hash: a srcdoc frame inherits that policy. */
+export const frameScript = (mock: MockData): string => bootstrap(mock.start);
+
 export function frameDoc(mock: MockData, nonce: string): string {
   const csp = `default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'nonce-${nonce}'`;
   const secs = mock.screens.map((s) => `<section data-s="${esc(s.id)}" hidden>${s.html}</section>`).join("");

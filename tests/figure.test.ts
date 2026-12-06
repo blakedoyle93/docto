@@ -207,7 +207,7 @@ describe("figure: view", () => {
 
   it("every image in the page is a data URI, and the page says so in its content security policy", () => {
     const html = renderDoc(d, undefined, { figures });
-    expect(html).toContain('<meta http-equiv="Content-Security-Policy" content="img-src data:">');
+    expect(html).toMatch(/<meta http-equiv="Content-Security-Policy" content="[^"]*; img-src data:; /);
     const imgs = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]*)"/g)].map((m) => m[1] as string);
     expect(imgs.length).toBeGreaterThan(0);
     for (const u of imgs) expect(u.startsWith("data:image/")).toBe(true);

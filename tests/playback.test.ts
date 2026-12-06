@@ -183,7 +183,7 @@ describe("playback markup", () => {
     const { doc, errors } = parseDoc(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::flow{id=f1 section=s caption="One checkout"}\n\`\`\`flow\n${CHECKOUT}\n\`\`\`\n:::\n\n:::sequence{id=q1 section=s caption="Calls"}\n\`\`\`sequence\n${CALLS}\n\`\`\`\n:::\n`, "t.md");
     expect(errors).toEqual([]);
     const html = renderDoc(doc);
-    expect(html).toContain('content="img-src data:"');
+    expect(html).toMatch(/http-equiv="Content-Security-Policy" content="[^"]*; img-src data:; /);
     const main = parseHtml(/<main[^>]*>([\s\S]*?)<\/main>/.exec(html)![1]!);
     expect(main.querySelectorAll(".flowrec > .pb")).toHaveLength(1);
     expect(main.querySelectorAll(".seqrec > .pb")).toHaveLength(1);

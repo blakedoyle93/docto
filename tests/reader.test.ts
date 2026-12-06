@@ -99,7 +99,7 @@ describe("teaser markup", () => {
     expect(rec(renderLens(d, "po"), "c1")).toMatch(/data-depth="summary"[^>]*data-hash="[0-9a-f]{8}" open>/);
     const page = renderDoc(d);
     expect(page).toContain('"docto-depth:"');
-    expect(page).toContain('content="img-src data:"');
+    expect(page).toMatch(/http-equiv="Content-Security-Policy" content="[^"]*; img-src data:; /);
   });
 });
 
@@ -480,7 +480,7 @@ describe("contradictions panel markup", () => {
     expect(page).toContain('<aside class="contra" id="contra" aria-labelledby="contra-h" tabindex="-1" hidden>');
     expect(page).toContain('<span class="cx-count">1 open of 2</span>');
     expect(page).not.toContain("Secret.");
-    expect(page).toContain('content="img-src data:"');
+    expect(page).toMatch(/http-equiv="Content-Security-Policy" content="[^"]*; img-src data:; /);
   });
   it("a row has both sides, the text, and a status chip", () => {
     const html = contraPanelHtml(doc(body));

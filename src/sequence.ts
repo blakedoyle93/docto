@@ -9,6 +9,8 @@ export interface Sequence {
   steps: SeqStep[];
   /** participant id -> record id */
   links: Record<string, string>;
+  /** participant id -> the name shown, when it differs from the id (a diagram's `participant S as Ask service`). */
+  labels?: Record<string, string>;
 }
 export interface SeqError { line: number; message: string }
 export type SeqResult = { ok: true; seq: Sequence } | { ok: false; errors: SeqError[] };
