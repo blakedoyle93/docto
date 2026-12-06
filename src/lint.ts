@@ -4,7 +4,7 @@ import type { Doc } from "./records.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source";
   message: string;
 }
 
@@ -34,6 +34,9 @@ export function lintDoc(doc: Doc): LintWarning[] {
   for (const r of doc.records) {
     if (r.type === "claim" && !supported.has(r.id) && !r.refs?.length) {
       out.push({ line: r.line, rule: "claim-no-evidence", message: `${r.id}: claim has no evidence record and no refs` });
+    }
+    if (r.type === "chart" && !r.chart?.source && r.status !== "approved") {
+      out.push({ line: r.line, rule: "chart-no-source", message: `${r.id}: chart has no source= and is not approved, cite where the numbers come from` });
     }
     const text = bareText(r.body);
     const m = BARE_GH.exec(text) ?? BARE_URL.exec(text);

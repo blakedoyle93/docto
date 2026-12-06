@@ -19,6 +19,13 @@ describe("lintDoc", () => {
     expect(lint(`:::claim{id=c1 section=s}\nx\n:::\n\n:::evidence{id=e1 section=s for=c1}\ny\n:::\n`)).toEqual([]);
     expect(lint(`:::claim{id=c1 section=s refs="github:a/b#1"}\nx\n:::\n`)).toEqual([]);
   });
+  it("flags a chart with no source unless approved", () => {
+    const chart = (attrs: string) => `:::chart{id=ch1 section=s x=k y=v unit=u caption=c${attrs}}\n\`\`\`csv\nk,v\nA,1\n\`\`\`\n:::\n`;
+    expect(lint(chart(" status=pending"))).toEqual(["chart-no-source"]);
+    expect(lint(chart(""))).toEqual([]);  // status defaults to approved
+    expect(lint(chart(" status=pending source=c1"))).toEqual([]);
+    expect(lint(chart(" status=approved"))).toEqual([]);
+  });
   it("flags bare refs and urls but not links or code", () => {
     expect(lint(`:::decision{id=d1 section=s}\nSee acme/app#12 and https://www.notion.so/x\n:::\n`)).toEqual(["ref-not-link", ]);
     expect(lint(`:::decision{id=d1 section=s}\nSee [PR](https://github.com/a/b/pull/1), \`a/b#2\`, <https://slack.com/x>\n:::\n`)).toEqual([]);
