@@ -232,7 +232,7 @@ function auKindForm(kind,ctx){
     const b=auField("Against (record id)","input","c-other"),t=auField("What disagrees","textarea");
     fields.append(b.wrap,t.wrap);
     build=()=>({op:"add-conflict",args:{section,after:id,between:(id?id+",":"")+b.i.value.trim(),text:t.i.value}});
-  }else if(kind==="claim"||kind==="evidence"||kind==="decision"||kind==="risk"||kind==="term"||kind==="goal"){
+  }else if(kind==="claim"||kind==="evidence"||kind==="risk"||kind==="term"||kind==="goal"){
     const t=auField("Text","textarea"),sr=kind==="evidence"?auField("Source","input","docs/file.md#heading"):null;
     fields.append(t.wrap);if(sr)fields.append(sr.wrap);
     // Evidence from a section's picker has no record to hang under: it says which claim or decision it supports.

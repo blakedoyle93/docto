@@ -36,6 +36,8 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display
 .gd h2,.gd h3,.gd h4,.gd p,.gd ol,.gd ul{margin:0;padding:0}
 .gd ol,.gd ul{list-style:none}
 .gd-top{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+.gd-nokeep{flex:1 1 100%;margin:0}
+.gd-nokeep[hidden]{display:none}
 .gd-top h2{font:700 var(--t3)/1.2 var(--sans)}
 .gd-meter{flex:1 1 260px;min-width:0;display:grid;gap:4px}
 .gd-meter progress{width:100%;height:8px;accent-color:var(--k-evidence)}
@@ -162,7 +164,10 @@ function gdLoad(){
   if(v.drafts&&typeof v.drafts==="object")for(const k of Object.keys(v.drafts)){const d=v.drafts[k];if(!d||typeof d!=="object")continue;const o={};for(const f of Object.keys(d))if(typeof d[f]==="string")o[f]=d[f];gdState.drafts[k]=o;}
   if(v.sources&&typeof v.sources==="object")for(const k of Object.keys(v.sources))if(Array.isArray(v.sources[k]))gdState.sources[k]=v.sources[k].filter(s=>s&&typeof s.text==="string"&&typeof s.for==="string").map(s=>({text:s.text,for:s.for,src:typeof s.src==="string"?s.src:""}));
 }
-function gdSave(){try{sessionStorage.setItem(GD_KEY,JSON.stringify(gdState));}catch(e){}}
+// A browser that cannot keep the text (storage full or off) is said so on the page: the text is then only in the form.
+let gdKept=true;
+function gdKeepNote(){const n=gdRoot?gdRoot.querySelector(".gd-nokeep"):null;if(n)n.hidden=gdKept;}
+function gdSave(){try{sessionStorage.setItem(GD_KEY,JSON.stringify(gdState));gdKept=true;}catch(e){gdKept=false;}gdKeepNote();}
 const gdT=(s)=>String(s==null?"":s).replace(/\\r\\n/g,"\\n").trim();
 const gdRec=(id)=>GD.recs.find(r=>r.id===id);
 const gdFields=(slot)=>GD_FIELDS[slot.kind]||["text"];
@@ -311,7 +316,9 @@ function gdRender(focus){
   const meter=auEl("div",{class:"gd-meter","data-gd":"meter"},prog,
     auEl("span",{},auEl("b",{text:m.done+" of "+m.total+" steps have a record"})),
     auEl("small",{text:"Counts steps that have at least one record written for review (pending or approved). Template text does not count, nor does anything typed and not applied. It is a count of records, not of quality: It does not say whether they are right or enough."}));
-  fresh.append(auEl("div",{class:"gd-top"},auEl("h2",{text:"Guided steps"}),meter,exit));
+  const nokeep=auEl("p",{class:"gd-nokeep au-err",role:"alert",text:"This browser could not keep your text (its storage is full or switched off). It is still in the form, but a reload or closing the tab would lose it: copy it somewhere safe before you go on."});
+  nokeep.hidden=gdKept;
+  fresh.append(auEl("div",{class:"gd-top"},auEl("h2",{text:"Guided steps"}),meter,exit,nokeep));
   // rail (a stepper on a phone): one button per step
   const ol=auEl("ol");
   const rail=auEl("nav",{class:"gd-rail","aria-label":"Steps"},ol);
@@ -467,12 +474,15 @@ function gdRender(focus){
   const add=auEl("button",{type:"button",class:"au-do","data-gd":"src-add",text:"Add source"});
   add.addEventListener("click",addSource);
   sFor.addEventListener("focus",targets);
-  srcBox.addEventListener("dragover",(e)=>{e.preventDefault();srcBox.setAttribute("data-over","");});
+  // Only a dragged file is taken here. Dragged text is left to the browser, so it can be dropped into a field.
+  const hasFiles=(e)=>{const d=e.dataTransfer;if(!d)return false;if(d.files&&d.files.length)return true;return !!d.types&&[...d.types].includes("Files");};
+  srcBox.addEventListener("dragover",(e)=>{if(!hasFiles(e))return;e.preventDefault();srcBox.setAttribute("data-over","");});
   srcBox.addEventListener("dragleave",()=>srcBox.removeAttribute("data-over"));
   srcBox.addEventListener("drop",(e)=>{
-    e.preventDefault();srcBox.removeAttribute("data-over");
+    srcBox.removeAttribute("data-over");
     const files=e.dataTransfer&&e.dataTransfer.files?[...e.dataTransfer.files]:[];
     if(!files.length)return;
+    e.preventDefault();
     sLink.value=String(files[0].name||"");
     sNote.textContent="Only the file's name was taken, as a path next to the doc. Nothing was read or uploaded: put the file beside the doc yourself.";
   });

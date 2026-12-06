@@ -253,6 +253,28 @@ describe("POST /author/batch", () => {
   });
 });
 
+describe("POST /author/batch takes a step's edits only", () => {
+  it("refuses delete, set-doc and an id over 80 characters, and says a body over 16 KB in plain words", async () => {
+    const one = runBatch((guidedDoc({ title: "Seats", now: NOW }) as { source: string }).source, "d.md", STEP);
+    if (!one.ok) throw new Error("x");
+    const s = await served({ source: one.source });
+    const post = (ops: unknown[]) => call(s.p, "POST", "/author/batch", { ops, dry: true, base: s.base() }, s.h);
+    const del = await post([{ op: "delete", args: { id: "g-impact-who" } }]);
+    expect(del.status).toBe(400);
+    expect(del.json().error).toContain("a batch does not take delete");
+    const doc = await post([{ op: "set-doc", args: { key: "title", value: "Other" } }]);
+    expect(doc.status).toBe(400);
+    expect(doc.json().error).toContain("a batch does not take set-doc");
+    const long = await post([{ op: "add-claim", args: { section: "impact", id: "a" + "b".repeat(80), text: "x" } }]);
+    expect(long.status).toBe(400);
+    expect(long.json().error).toContain("over 80 characters");
+    const big = await post([{ op: "add-claim", args: { section: "impact", id: "big", text: "x".repeat(17 * 1024) } }]);
+    expect(big.status).toBe(413);
+    expect(big.json().error).toBe("that is too much to send at once (over 16 KB): shorten the text, or apply it in smaller parts");
+    expect(s.read()).toBe(one.source);
+  });
+});
+
 describe("POST /author/draft (opt-in AI)", () => {
   it("does not exist without --instruct, with --author or without", async () => {
     const a = await served();
@@ -398,6 +420,30 @@ describe("POST /author/new", () => {
     expect(mine.status).toBe(201);
     expect(mine.json().doc).toBe("holds.md");
     expect((await call(s.p, "GET", "/reviews", undefined, { "x-docto-doc": "holds.md" })).json().reviews).toHaveLength(1);
+  });
+  it("refuses names Windows reserves, a title over 200 characters, and more than 10 new docs a minute", async () => {
+    const s = await served();
+    const post = (body: unknown) => call(s.p, "POST", "/author/new", body, s.h);
+    for (const name of ["CON.md", "nul.md", "com1.md", "LPT9.md", "aux.notes.md"]) {
+      const r = await post({ title: "T", name, base: s.base() });
+      expect([name, r.status]).toEqual([name, 400]);
+      expect(r.json().error).toContain("reserved name on Windows");
+    }
+    const long = await post({ title: "x".repeat(201), name: "long.md", base: s.base() });
+    expect(long.status).toBe(400);
+    expect(long.json().error).toBe("the title is 201 characters, the limit is 200: shorten it");
+    expect(existsSync(join(s.dir, "long.md"))).toBe(false);
+    // Ten creates go through (each switches the served doc, so each needs the new page's base); the eleventh waits.
+    let base = s.base();
+    for (let i = 0; i < 10; i++) {
+      const r = await post({ title: `Doc ${i}`, name: `n${i}.md`, base });
+      expect([i, r.status]).toEqual([i, 201]);
+      base = meta((await call(s.p, "GET", "/")).text, "docto-base");
+    }
+    const over = await post({ title: "One more", name: "n10.md", base });
+    expect(over.status).toBe(429);
+    expect(over.json().errors[0]).toContain("10 new docs in a minute");
+    expect(existsSync(join(s.dir, "n10.md"))).toBe(false);
   });
   it("never overwrites, never leaves the doc's folder, and needs the token and a base", async () => {
     const s = await served();

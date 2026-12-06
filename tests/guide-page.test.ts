@@ -357,6 +357,24 @@ describe("sources for a step", () => {
     expect(read).toBe(0);
     expect(p.sent.length).toBe(sentBefore);
   });
+  it("dragging text (not a file) over the sources box is left to the browser, so it can be dropped into a field", async () => {
+    const p = await openPage(await serveDoc());
+    const text = { files: [], types: ["text/plain"] };
+    expect((await p.press(p.gd("sources"), "dragover", { dataTransfer: text } as never)).defaultPrevented).toBe(false);
+    expect((await p.press(p.gd("sources"), "drop", { dataTransfer: text } as never)).defaultPrevented).toBe(false);
+    expect(p.gd("sources").hasAttribute("data-over")).toBe(false);
+    expect((await p.press(p.gd("sources"), "dragover", { dataTransfer: { files: [], types: ["Files"] } } as never)).defaultPrevented).toBe(true);
+  });
+  it("says so when the browser cannot keep the typed text, instead of losing it silently", async () => {
+    class Full extends FakeStorage { setItem(): void { throw new Error("QuotaExceededError"); } }
+    const p = await openPage(await serveDoc(), { session: new Full() });
+    await p.fill(p.field("g-problem-job"), "Buy twelve seats.");
+    const warn = p.guide().querySelector(".gd-nokeep") as any;
+    expect(warn.hidden).toBe(false);
+    expect(warn.getAttribute("role")).toBe("alert");
+    expect(warn.textContent).toContain("could not keep your text");
+    expect(warn.textContent).toContain("copy it");
+  });
 });
 
 describe("Draft with my AI is opt-in", () => {

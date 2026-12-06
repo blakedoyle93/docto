@@ -202,7 +202,7 @@ function readBody(req: IncomingMessage): Promise<unknown> {
     }
     const declared = Number(req.headers["content-length"] ?? 0);
     if (declared > MAX_BODY_BYTES) {
-      reject(new HttpError(413, "body too large"));
+      reject(new HttpError(413, `that is too much to send at once (over ${MAX_BODY_BYTES / 1024} KB): shorten the text, or apply it in smaller parts`));
       return;
     }
     const chunks: Buffer[] = [];
@@ -213,7 +213,7 @@ function readBody(req: IncomingMessage): Promise<unknown> {
       size += c.length;
       if (size > MAX_BODY_BYTES) {
         done = true;
-        reject(new HttpError(413, "body too large"));
+        reject(new HttpError(413, `that is too much to send at once (over ${MAX_BODY_BYTES / 1024} KB): shorten the text, or apply it in smaller parts`));
         return;
       }
       chunks.push(c);
@@ -397,6 +397,10 @@ export function createLdocServer(opts: ServeOptions): Server {
     for (const o of body.ops as unknown[]) {
       const one = o as { op?: unknown; args?: unknown } | null;
       if (!one || typeof one !== "object" || typeof one.op !== "string") throw new HttpError(400, "every edit needs an op");
+      // A batch is a step's answers: it adds and sets. Deleting a record and changing the doc itself have their own, single, previewed routes.
+      if (one.op === "delete" || one.op === "set-doc") throw new HttpError(400, `a batch does not take ${one.op}: use the record's own Delete, or the doc settings`);
+      const oid = (one.args as { id?: unknown } | null)?.id;
+      if (typeof oid === "string" && oid.length > 80) throw new HttpError(400, "an id is over 80 characters");
       ops.push({ op: one.op, args: (typeof one.args === "object" && one.args !== null ? one.args : {}) as Record<string, unknown> });
     }
     const lens: Audience = (AUDIENCES as readonly string[]).includes(body.lens as string) ? (body.lens as Audience) : (AUDIENCES[0] as Audience);
@@ -461,6 +465,11 @@ export function createLdocServer(opts: ServeOptions): Server {
 
   /** A file name for a new doc: one name, no folder, no leading dot, ending .md. It is made next to the doc being served. */
   const NEW_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.md$/;
+  /** Names Windows keeps for devices, whatever follows the first dot: a doc called CON.md cannot be opened there. */
+  const WIN_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+  const NEW_TITLE_MAX = 200;
+  const NEW_PER_MINUTE = 10;
+  const newTimes: number[] = [];
 
   /**
    * New doc from the page: a guided skeleton next to the doc this server shows, never over a file that exists. The
@@ -473,6 +482,8 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (typeof body !== "object" || body === null || typeof body.title !== "string" || typeof body.name !== "string") throw new HttpError(400, "body needs title and name");
     if (typeof body.base !== "string") throw new HttpError(400, "new needs base (the hash of the file the page shows)");
     if (!NEW_NAME.test(body.name)) throw new HttpError(400, "name must be a file name ending .md: letters, digits, dot, dash and underscore, no folder");
+    if (WIN_RESERVED.test(body.name)) throw new HttpError(400, `${body.name.split(".")[0]} is a reserved name on Windows: pick another file name`);
+    if (body.title.length > NEW_TITLE_MAX) throw new HttpError(400, `the title is ${body.title.length} characters, the limit is ${NEW_TITLE_MAX}: shorten it`);
     const title = body.title;
     const name = body.name;
     const run = async () => {
@@ -480,6 +491,9 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (body.base !== sha(source)) return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
       const made = guidedDoc({ title });
       if (!made.ok) return { status: 422, body: { ok: false, errors: made.errors } };
+      const t = Date.now();
+      while (newTimes.length && t - (newTimes[0] as number) > 60_000) newTimes.shift();
+      if (newTimes.length >= NEW_PER_MINUTE) return { status: 429, body: { ok: false, errors: [`${NEW_PER_MINUTE} new docs in a minute is the limit: wait a minute, then try again`] } };
       const target = join(dirname(cur.file), name);
       try {
         writeFileSync(target, made.source, { flag: "wx" });
@@ -487,6 +501,7 @@ export function createLdocServer(opts: ServeOptions): Server {
         if ((e as NodeJS.ErrnoException).code === "EEXIST") return { status: 409, body: { ok: false, errors: [`${name} already exists next to this doc, not overwriting. Pick another name`] } };
         return { status: 500, body: { ok: false, errors: [`could not write ${name}`] } };
       }
+      newTimes.push(t);
       cur.file = target;
       log(`Now serving ${target} (New doc in the browser). A page still open on the doc served before is refused; start the server on that file to go back to it.`);
       return { status: 201, body: { ok: true, name, url: "/?guide=1" } };
