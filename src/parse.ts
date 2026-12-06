@@ -33,6 +33,7 @@ import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { fenceMap } from "./fences.js";
+import { BudgetError, LIMITS, markdownProblem, withBudget } from "./limits.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
 // type packages that are not installed directly.
@@ -249,7 +250,7 @@ function unmask(node: MdNode): void {
   node.children?.forEach(unmask);
 }
 
-export function parseDoc(source: string, file = "doc.md"): ParseResult {
+export function parseDoc(source: string, file = "doc.md", opts: { /** Milliseconds the markdown parse may take (limits.ts). */ budgetMs?: number } = {}): ParseResult {
   const errors: ParseError[] = [];
   const err = (line: number, message: string) => errors.push({ file, line, message });
   let figureCount = 0;
@@ -261,6 +262,9 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       ? "this file uses CR line endings (old Mac style): save it with LF or CRLF line endings"
       : null;
   if (notText) return { doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line: 1, message: notText }] };
+  // Shapes the markdown parser cannot get through in reasonable time are refused before it sees them.
+  const tooMuch = markdownProblem(source);
+  if (tooMuch) return { doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line: tooMuch.line, message: tooMuch.message }] };
 
   const { yaml, body } = splitFrontmatter(source);
 
@@ -315,7 +319,15 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
   }
 
   const masked = maskFencedColons(body);
-  const tree = unified().use(remarkParse).use(remarkDirective).parse(masked) as unknown as MdNode;
+  const budgetMs = opts.budgetMs ?? LIMITS.budgetMs;
+  let tree: MdNode;
+  try {
+    tree = withBudget(() => unified().use(remarkParse).use(remarkDirective).parse(masked) as unknown as MdNode, budgetMs);
+  } catch (e) {
+    if (!(e instanceof BudgetError)) throw e;
+    const message = `the markdown took longer than ${budgetMs.toLocaleString("en-US")} ms to parse and was stopped (time budget). Something in it has a shape the parser cannot handle: look for long runs of repeated markup and put them in a fenced code block`;
+    return { doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line: 1, message }] };
+  }
   if (masked !== body) unmask(tree);
 
   const records: DocRecord[] = [];

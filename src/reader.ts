@@ -15,7 +15,7 @@ export const TEASER_VISUALS: readonly RecordType[] = ["chart", "diagram", "flow"
 export function plainText(md: string): string {
   return md
     .replace(/^ {0,3}(`{3,}|~{3,})[\s\S]*?^ {0,3}\1[^\n]*$/gm, " ")
-    .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
+    .replace(/!?\[([^\]]{0,500})\]\((?:[^()]|\([^()]{0,200}\)){0,2000}\)/g, "$1")
     .replace(/^[ \t]*(?:[#>]+|[-*+]|\d+[.)])[ \t]+/gm, "")
     .replace(/[*_`~]/g, "")
     .replace(/\s+/g, " ")

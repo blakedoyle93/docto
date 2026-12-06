@@ -498,6 +498,7 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
 .diagram-err{color:var(--red);font:500 var(--t2)/1.4 var(--sans);margin:.4rem 0}
 figcaption{color:var(--graphite);font:500 var(--t2)/1.45 var(--sans);margin-top:12px;max-width:62ch}
 pre{overflow-x:auto;max-width:100%}
+.md-raw{white-space:pre-wrap}
 code{font:inherit;font-style:italic}
 pre code{font:500 var(--t2)/1.4 var(--sans);font-style:normal}
 table{display:block;overflow-x:auto;border-collapse:collapse;font:500 var(--t2)/1.4 var(--sans)}

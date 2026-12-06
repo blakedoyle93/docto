@@ -48,7 +48,7 @@ export function proseOf(body: string): string {
     prevCode = code || (blank && prevCode);
     prevBlank = blank;
   }
-  return out.join("\n").replace(/`[^`]*`/g, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+  return out.join("\n").replace(/`[^`]*`/g, " ").replace(/!\[[^\]]{0,500}\]\([^)]{0,2000}\)/g, " ");
 }
 
 /** Record ids linked from a body as [text](#id), outside code. */

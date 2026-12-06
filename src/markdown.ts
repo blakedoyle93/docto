@@ -6,6 +6,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
 import { isExternal, safeUrl } from "./url-policy.js";
+import { LIMITS, markdownProblem, withBudget } from "./limits.js";
 
 // Loose node shapes so we need no mdast or hast type packages.
 interface MdNode { type: string; value?: string; url?: string; alt?: string | null; identifier?: string; label?: string; referenceType?: string; children?: MdNode[] }
@@ -80,10 +81,27 @@ const processor = unified().use(remarkParse).use(literalHtmlAndImages).use(remar
 const cache = new Map<string, string>();
 const CACHE_MAX = 4000;
 
+const RAW_MAX = 20_000;
+
+/** Text the parser is not given (over a limit, or it failed): shown as it was written, escaped, never as markup. */
+function rawText(md: string): string {
+  const shown = md.length > RAW_MAX ? `${md.slice(0, RAW_MAX)}\n... (${(md.length - RAW_MAX).toLocaleString("en-US")} more characters)` : md;
+  return `<pre class="md-raw">${shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`;
+}
+
 export function markdownToHtml(md: string): string {
   const hit = cache.get(md);
   if (hit !== undefined) return hit;
-  const html = String(processor.processSync(md));
+  let html: string;
+  if (markdownProblem(md, "the text")) html = rawText(md);
+  else {
+    try {
+      // A short body cannot run long; a long one gets the same time budget as a whole doc.
+      html = md.length < 5000 ? String(processor.processSync(md)) : withBudget(() => String(processor.processSync(md)), LIMITS.budgetMs);
+    } catch {
+      html = rawText(md);
+    }
+  }
   if (cache.size >= CACHE_MAX) cache.clear();
   cache.set(md, html);
   return html;
@@ -96,6 +114,7 @@ export function refusedLinks(md: string): string[] {
     if ((n.type === "link" || n.type === "image" || n.type === "definition") && typeof n.url === "string" && safeUrl(n.url) === null) out.push(n.url);
     n.children?.forEach(walk);
   };
+  if (markdownProblem(md, "the text")) return [];
   walk(parser.parse(md) as unknown as MdNode);
   return [...new Set(out)];
 }
