@@ -1405,7 +1405,7 @@ export function renameId(src: string, file: string, o: { from: string; to: strin
       const x = lines[i] as string;
       let y = x;
       if (inside[i]) {
-        if (r.type === "flow" || r.type === "sequence") y = y.replace(linkLine, `$1${o.to}$2`);
+        if (r.type === "flow" || r.type === "sequence" || r.type === "mock") y = y.replace(linkLine, `$1${o.to}$2`);
         if (r.type === "mock") y = y.replace(sends, `$1${o.to}$2`);
       } else {
         if (r.type === "options") y = y.replace(decisionCell, `$1${o.to}$2`);

@@ -752,6 +752,11 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
         if (!ids.has(t)) err(r.line, `${r.id}: link "${t}" is not a record in this doc`);
       }
     }
+    for (const trace of r.mock?.traces ?? []) {
+      for (const t of Object.values(trace.flow.links)) {
+        if (!ids.has(t)) err(r.line, `${r.id}: link "${t}" is not a record in this doc`);
+      }
+    }
     if (r.sequence) {
       for (const t of Object.values(r.sequence.links)) {
         if (!ids.has(t)) err(r.line, `${r.id}: link "${t}" is not a record in this doc`);

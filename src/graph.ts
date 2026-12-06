@@ -1,3 +1,4 @@
+import { externalSends } from "./mock.js";
 // Record graph: how the records in a doc relate. Pure, derived from parsed records only (no network, no model).
 import { DEPTHS, recordTitle, type Audience, type DecisionState, type Depth, type Doc, type DocRecord, type RecordType, type Status } from "./records.js";
 
@@ -64,7 +65,10 @@ export function bodyRefs(body: string): string[] {
   return [...proseOf(body).matchAll(BODY_LINK)].map((m) => m[1] as string);
 }
 
-/** Ids a record points at, by kind. Unknown ids are dropped by the caller. */
+/**
+ * Every id a record names, by kind: the one scan of "what points at what". The graph draws it, delete and rename-id
+ * act on it, and check reports what it finds pointing at nothing (danglingRefs), so they cannot disagree.
+ */
 export function targets(r: DocRecord): [EdgeKind, string][] {
   const out: [EdgeKind, string][] = [];
   // ref: a markdown link to another record, [text](#record-id), outside code.
@@ -74,10 +78,30 @@ export function targets(r: DocRecord): [EdgeKind, string][] {
   if (r.flow) for (const t of Object.values(r.flow.links)) out.push(["link", t]);
   if (r.sequence) for (const t of Object.values(r.sequence.links)) out.push(["link", t]);
   for (const row of r.options?.rows ?? []) if (row.decision) out.push(["link", row.decision]);
+  // A mock: the link lines of the flows inside it, and a button's data-sends that names a diagram record.
+  if (r.mock) {
+    for (const t of r.mock.traces) for (const to of Object.values(t.flow.links)) out.push(["link", to]);
+    for (const to of externalSends(r.mock)) out.push(["link", to]);
+  }
   if (r.chart?.source) out.push(["source", r.chart.source]);
   if (r.type === "answer") for (const t of r.cites ?? []) out.push(["cite", t]);
   for (const t of r.between ?? []) out.push(["conflict", t]);
   if (r.decision?.supersedes) out.push(["supersedes", r.decision.supersedes]);
+  return out;
+}
+
+/** What names an id no record has, with the line of the record that names it. */
+export function danglingRefs(doc: Doc): { from: string; to: string; kind: EdgeKind; line: number }[] {
+  const ids = new Set(doc.records.map((r) => r.id));
+  const out: { from: string; to: string; kind: EdgeKind; line: number }[] = [];
+  for (const r of doc.records) {
+    const seen = new Set<string>();
+    for (const [kind, to] of targets(r)) {
+      if (ids.has(to) || seen.has(`${kind} ${to}`)) continue;
+      seen.add(`${kind} ${to}`);
+      out.push({ from: r.id, to, kind, line: r.line });
+    }
+  }
   return out;
 }
 

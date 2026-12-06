@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { conflictMarkers, nextFreeId, parseDoc } from "../src/parse.js";
 import { addText, deleteRecord, renameId, runOp } from "../src/edit.js";
-import { buildGraph } from "../src/graph.js";
+import { buildGraph, danglingRefs } from "../src/graph.js";
+import { lintDoc } from "../src/lint.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -301,5 +302,31 @@ describe("review 2: undo of a rename-id takes the reviews back with the doc", ()
     expect(run("check", f, "--strict").status).toBe(1);
     expect(run("rename-id", f, "c-hand", "c1").status).toBe(0);
     expect(run("check", f).stdout + run("check", f).stderr).not.toContain("no longer has");
+  });
+});
+
+describe("review 3: one scan of what names a record, shared by rename-id, the graph and check", () => {
+  const example = readFileSync(join(root, "examples", "doctopus-research.md"), "utf8");
+  it("rename-id rewrites a link line in a flow inside a mock (examples/doctopus-research.md line 194)", () => {
+    expect(example.split("\n")[193]).toBe("  link FS c-store");
+    const r = ok(renameId(example, "d.md", { from: "c-store", to: "c-storage" }));
+    expect(r.source.split("\n")[193]).toBe("  link FS c-storage");
+    expect(r.source).not.toMatch(/\bc-store\b/);
+    expect(parseDoc(r.source, "d.md").errors).toEqual([]);
+    expect(edges(r.source)).toEqual(edges(example).map((e) => e.replace(/(^|>)c-store(?=[>:])/g, "$1c-storage")).sort());
+  });
+  it("the graph has the mock's links, so nothing that names a record is invisible to rename-id or delete", () => {
+    expect(edges(example)).toContain("m-ask>c-store:link");
+    expect(edges(example)).toContain("m-ask>dec-auth:link");
+    const del = deleteRecord(example, "d.md", { id: "c-store" });
+    expect(!del.ok && del.errors.join("\n")).toContain("m-ask");
+  });
+  it("check reports what the scan finds dangling: a mock link is an error like a flow's, a dead link in text is a warning", () => {
+    const bad = parseDoc(example.replace("  link FS c-store", "  link FS c-gone"), "d.md");
+    expect(bad.errors.map((e) => e.message)).toEqual(['m-ask: link "c-gone" is not a record in this doc']);
+    const { doc, errors } = parseDoc(`${FM}:::claim{id=c1 section=a}\nSee [the window](#c-nonexistent) and [this one](#c1).\n:::\n`, "d.md");
+    expect(errors).toEqual([]);
+    expect(lintDoc(doc).filter((w) => w.rule === "link-dead").map((w) => w.message)).toEqual(['c1: the link to #c-nonexistent goes nowhere: no record has that id']);
+    expect(danglingRefs(doc)).toEqual([{ from: "c1", to: "c-nonexistent", kind: "ref", line: 10 }]);
   });
 });
