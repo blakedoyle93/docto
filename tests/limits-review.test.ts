@@ -60,11 +60,13 @@ describe("the bypasses are closed: each repro is one parse error, never a crash"
     }, 30000);
   }
 
-  it("check and build print one line for each, exit 1, and agree", () => {
-    const dir = mkdtempSync(join(tmpdir(), "docto-review-"));
-    for (const [name, src] of REPROS.filter(([n]) => /quote5000|nestlist800|nbsp|4colon|g-lazy:|emphasis/.test(n))) {
-      writeFileSync(join(dir, "d.md"), src);
-      const out = [["check", "d.md"], ["build", "d.md", "-o", "o.html"]].map((cmd) => spawnSync("node", [cli, ...cmd], { encoding: "utf8", cwd: dir, timeout: 40000 }));
+  // One test for each: two runs of the CLI apiece, so no single test waits on twelve.
+  const dir = mkdtempSync(join(tmpdir(), "docto-review-"));
+  for (const [name, src] of REPROS.filter(([n]) => /quote5000|nestlist800|nbsp|4colon|g-lazy:|emphasis/.test(n))) {
+    it(`check and build print one line, exit 1, and agree: ${name}`, () => {
+      const file = `d${REPROS.findIndex(([n]) => n === name)}.md`;
+      writeFileSync(join(dir, file), src);
+      const out = [["check", file], ["build", file, "-o", "o.html"]].map((cmd) => spawnSync("node", [cli, ...cmd], { encoding: "utf8", cwd: dir, timeout: 40000 }));
       for (const r of out) {
         expect(r.error, name).toBeUndefined();
         expect(r.status, `${name}: ${r.stderr.slice(0, 200)}`).toBe(1);
@@ -74,8 +76,8 @@ describe("the bypasses are closed: each repro is one parse error, never a crash"
       // The same first line, apart from the trailing count line each command adds.
       const first = (s: string) => (s.split("\n")[0] as string).replace(/took longer than [\d,]+ ms/, "took longer than N ms");
       expect(first(out[0]!.stderr), name).toBe(first(out[1]!.stderr));
-    }
-  }, 240000);
+    }, 90000);
+  }
 });
 
 describe("the counts read the text as the markdown parser does", () => {

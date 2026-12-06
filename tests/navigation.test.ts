@@ -369,12 +369,19 @@ describe("with storage blocked or cleared nothing above breaks", () => {
 });
 
 describe("the example docs", () => {
+  const SPREAD = 30;
   for (const f of ["problem-doc.md", "doctopus-research.md", "decision-trail.md"]) {
-    it(`${f}: every record of every lens can be reached by address from a Summary read, one after another`, () => {
+    it(`${f}: records of every lens can be reached by address from a Summary read, one after another (all of a short doc, an even spread of ${SPREAD} from a long one)`, () => {
       const src = readFileSync(`examples/${f}`, "utf8");
       const title = /^title:\s*(.+)$/m.exec(src)![1]!.replace(/^["']|["']$/g, "");
-      const ids = [...src.matchAll(/^:::\w+(?:\[[^\]]*\])?\{[^}]*\bid=([\w-]+)[^}]*\}/gm)].filter((m) => !/visibility=hidden/.test(m[0])).map((m) => m[1] as string);
-      expect(ids.length).toBeGreaterThan(10);
+      const every = [...src.matchAll(/^:::\w+(?:\[[^\]]*\])?\{[^}]*\bid=([\w-]+)[^}]*\}/gm)].filter((m) => !/visibility=hidden/.test(m[0])).map((m) => m[1] as string);
+      expect(every.length).toBeGreaterThan(10);
+      // Each address is a walk of the whole page in the fake DOM: 200 of them took 8 s, 25 s on a busy machine (review
+      // of wave E). A long doc is sampled evenly, first and last always in, so the cost is fixed whatever the doc grows to.
+      const step = Math.max(1, (every.length - 1) / (SPREAD - 1));
+      const ids = every.length <= SPREAD ? every : [...new Set(Array.from({ length: SPREAD }, (_, i) => every[Math.min(every.length - 1, Math.round(i * step))] as string))];
+      expect(ids.length).toBeLessThanOrEqual(SPREAD);
+      expect([ids[0], ids[ids.length - 1]]).toEqual([every[0], every[every.length - 1]]);
       // Cold, for the first and the last; then the same page is sent to each address in turn, as a reader pasting links would.
       for (const id of [ids[0] as string, ids[ids.length - 1] as string]) {
         const cold = wholePage(src, { hash: `#r=${id}`, storage: new FakeStorage({ [`${STORAGE_PREFIX}-depth:${title}|all`]: "summary" }) });
