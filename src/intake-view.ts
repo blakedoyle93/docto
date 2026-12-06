@@ -161,10 +161,10 @@ export const IMPACT_CSS = `
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,232px),1fr));gap:12px;margin:8px 0 12px}
 .tiles>.rec{max-width:460px}
 .tiles>.rec{position:relative;display:flex;flex-direction:column;min-width:0;padding:14px 16px 4px;border:1px solid var(--hair);border-top:3px solid var(--k);border-radius:var(--r)}
-.tiles>.rec>summary{position:absolute;top:4px;right:8px;display:flex;min-height:0;padding:0;pointer-events:none;grid-template-columns:none}
+.tiles>.rec>summary{display:flex;flex-wrap:wrap;justify-content:flex-end;min-height:16px;margin:-8px -6px 4px 0;padding:0;pointer-events:none;grid-template-columns:none}
 .tiles>.rec>summary::after{display:none}
 .tiles>.rec>summary .chip,.tiles>.rec>summary .rtitle,.tiles>.rec>summary .pulls{display:none}
-.tiles>.rec>summary .slug{flex-direction:row;padding:0}
+.tiles>.rec>summary .slug{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;padding:0}
 .tiles>.rec>.rbody{display:flex;flex-direction:column;flex:1;padding:0;max-width:none}
 .tiles>.rec>.rbody>.tile{flex:1}
 .tiles>.rec>.rbody>.rec-foot{margin-top:0}

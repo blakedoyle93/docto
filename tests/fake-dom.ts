@@ -261,6 +261,8 @@ export class El {
     else this.val = String(v);
   }
 
+  /** Like the browser's: the markup is parsed and takes the place of what was there. */
+  set innerHTML(html: string) { El.writes++; this.kids = []; this.append(...parseHtml(html).kids); }
   setAttribute(k: string, v: string): void { El.writes++; this.attrs[k] = String(v); }
   getAttribute(k: string): string | null { return k in this.attrs ? (this.attrs[k] as string) : null; }
   append(...xs: (El | Txt | string)[]): void {

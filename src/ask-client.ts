@@ -1,7 +1,7 @@
 import { ASK_KINDS, coreSource } from "./ask-core.js";
 import { escapeHtml } from "./render.js";
 import { ELEMENTS_SCRIPT } from "./elements.js";
-import { CMD, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX } from "./brand.js";
+import { CMD, DOC_HEADER, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX } from "./brand.js";
 
 /** Markup for the popup and live region, built from the ask kind registry. The "n asks" list is added in the bar. */
 export function askHtml(): string {
@@ -207,6 +207,9 @@ function setMe(v){
 const KIND_LABEL={};ASK_KINDS.forEach(k=>{KIND_LABEL[k.id]=k.label;});KIND_LABEL.simplify="Explain";
 // Which doc this page is: the id its comments are filed under.
 const DOC_ID=(document.querySelector('meta[name="${META_DOC}"]')||{}).content||"";
+// Every reviews and ask call names the doc this page shows, so a server that has moved to another doc refuses it.
+const DOC_HDR=DOC_ID?{"${DOC_HEADER}":encodeURIComponent(DOC_ID)}:{};
+const JSON_HDR=Object.assign({"content-type":"application/json"},DOC_HDR);
 // With no server (the built file opened from disk) a comment is kept on the page: in memory, and in this browser's
 // storage so a reload keeps it. It leaves through the export in the asks panel.
 const metaOf=(n)=>{const m=document.querySelector('meta[name="'+n+'"]');return m?m.getAttribute("content")||"":"";};
@@ -530,7 +533,7 @@ async function save(slot,text){
   const instant=ASK_KINDS.some(k=>k.id===req.kind&&!k.stub);
   if(picked)picked.textContent=instant?"Asking":"Saving";
   try{
-    const r=await fetch(instant?"/ask":"/reviews",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(req)});
+    const r=await fetch(instant?"/ask":"/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify(req)});
     const data=await r.json().catch(()=>({}));
     if(!r.ok){const er=new Error(data.error||("Server said "+r.status));er.server=true;throw er;}
     serverUp=true;
@@ -575,7 +578,7 @@ function saveLocal(slot,text){
   say("Kept on this page. Send it to the author from the list.");
 }
 async function patch(id,body){
-  const r=await fetch("/reviews/"+encodeURIComponent(id),{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+  const r=await fetch("/reviews/"+encodeURIComponent(id),{method:"PATCH",headers:JSON_HDR,body:JSON.stringify(body)});
   const data=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(data.error||("Server said "+r.status));
   return data;
@@ -583,7 +586,7 @@ async function patch(id,body){
 async function probe(){
   if(location.protocol!=="http:"){serverUp=false;asks=localLoad();applyAsks();restoreDraft();if(typeof navAsks==="function")navAsks();return;}
   try{
-    const r=await fetch("/reviews");
+    const r=await fetch("/reviews",{headers:DOC_HDR});
     if(!r.ok)throw new Error("status "+r.status);
     const data=await r.json();
     const list=Array.isArray(data.reviews)?data.reviews:[];
@@ -611,7 +614,7 @@ async function syncLocal(){
   try{
     for(const a of mine){
       const an=Object.assign({},a.anchor);
-      const r=await fetch("/reviews",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind:a.kind,lens:a.lens,reader:a.reader,text:a.text,anchor:an,clientId:a.id})});
+      const r=await fetch("/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify({kind:a.kind,lens:a.lens,reader:a.reader,text:a.text,anchor:an,clientId:a.id})});
       // Refused (the record is gone, say): it stays on the page, still exportable. Others are still tried.
       if(!r.ok)continue;
       const data=cleanAsk(await r.json().catch(()=>null));

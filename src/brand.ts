@@ -25,8 +25,12 @@ export const META_DOC_KEY = `${CMD}-doc-key`;
 /** `<meta>` with the doc title, carried in a comments export so the author can see what it was written on. */
 export const META_DOC_TITLE = `${CMD}-doc-title`;
 export const AUTHOR_HEADER = `x-${CMD}-author`;
+/** Sent by the page on every reviews and ask call: the id of the doc the page shows (URI-encoded). The server refuses a call for another doc than the one it serves. */
+export const DOC_HEADER = `x-${CMD}-doc`;
 /** Element ids for the data blocks a built page carries. */
 export const FIGS_ID = `${CMD}-figs`;
 export const BODIES_ID = `${CMD}-bodies`;
 /** Author mode: each record's field values as `set` takes them, for the Set menu. */
 export const VALS_ID = `${CMD}-vals`;
+/** Author mode: what the guided steps need to know about the doc (its sections, which records there are). */
+export const GUIDE_ID = `${CMD}-guide`;

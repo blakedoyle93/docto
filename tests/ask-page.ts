@@ -32,6 +32,10 @@ export interface PageOpts {
   undo?: string;
   /** The lens the page shows (default po). */
   lens?: "po" | "eng" | "vis";
+  /** Author mode against a real server: the token and file hash that server put in its page. */
+  authorPage?: { token: string; base: string };
+  /** The query of the address the page was opened at, such as "?guide=1". */
+  search?: string;
 }
 
 export async function askPage(o: PageOpts) {
@@ -39,7 +43,7 @@ export async function askPage(o: PageOpts) {
   if (errors.length) throw new Error(errors.map((e) => e.message).join("; "));
   const document = new Doc();
   if (o.author) document.documentElement.setAttribute("data-author", "");
-  const full = renderDoc(doc, o.edit ? { token: "tok", base: "base0", instruct: !!o.instruct, ...(o.undo !== undefined ? { undo: o.undo } : {}) } : undefined, o.docId ? { docId: o.docId } : undefined);
+  const full = renderDoc(doc, o.edit ? { token: o.authorPage?.token ?? "tok", base: o.authorPage?.base ?? "base0", instruct: !!o.instruct, ...(o.undo !== undefined ? { undo: o.undo } : {}) } : undefined, o.docId ? { docId: o.docId } : undefined);
   if (o.edit) document.documentElement.setAttribute("data-author", "");
   const header = /<header class="bar">[\s\S]*?<\/header>/.exec(full)![0];
   const metas = [...full.matchAll(/<meta name="[^"]+" content="[^"]*">/g)].map((m) => m[0]).join("");
@@ -51,12 +55,12 @@ export async function askPage(o: PageOpts) {
   for (const data of full.matchAll(/<script type="application\/json" id="([\w-]+)">([\s\S]*?)<\/script>/g)) document.body.append(h("script", { type: "application/json", id: data[1] as string }, data[2] as string));
   const local = o.local ?? new FakeStorage(o.name === "" ? {} : { [`${STORAGE_PREFIX}-name`]: o.name ?? "Mara" });
   const session = o.session ?? new FakeStorage();
-  const sent: { url: string; method: string; body: any }[] = [];
+  const sent: { url: string; method: string; body: any; headers: Record<string, string> }[] = [];
   let pending = 0;
   const fetch = async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(init.body) : undefined;
-    sent.push({ url, method, body });
+    sent.push({ url, method, body, headers: init?.headers ?? {} });
     pending++;
     try {
       if (o.base) {
@@ -81,11 +85,13 @@ export async function askPage(o: PageOpts) {
   const downloads = { get list() { return El.clicked.filter((a) => a.tag === "a" && a.hasAttribute("download")).map((a) => ({ name: a.getAttribute("download") as string, text: blobs[Number(String((a as unknown as { href: string }).href).slice(5))] as string })); } };
   const clipboard: string[] = [];
   const reloads: number[] = [];
+  /** Addresses the page went to by itself (location.assign). */
+  const assigned: string[] = [];
   /** Listeners the page put on the window (resize, pagehide, pageshow), so a test can fire them. */
   const winOn = new Map<string, ((e: unknown) => void)[]>();
   const win = { fire(type: string, ev: Record<string, unknown> = {}) { for (const fn of winOn.get(type) ?? []) fn({ type, ...ev }); }, has: (type: string) => (winOn.get(type) ?? []).length > 0 };
   const env: Record<string, unknown> = {
-    document, main, fetch, location: { protocol: o.protocol ?? "http:", reload: () => { reloads.push(1); } },
+    document, main, fetch, location: { protocol: o.protocol ?? "http:", search: o.search ?? "", reload: () => { reloads.push(1); }, assign: (u: string) => { assigned.push(u); } },
     matchMedia: (q: string) => ({ matches: /max-width:\s*699px/.test(q) ? view.innerWidth < 700 : false, addEventListener() {} }), addEventListener: (type: string, fn: (e: unknown) => void) => { winOn.set(type, [...(winOn.get(type) ?? []), fn]); },
     innerWidth: view.innerWidth, innerHeight: view.innerHeight,
     getSelection: () => ({ rangeCount: 0, isCollapsed: true, removeAllRanges() {} }), NodeFilter: { SHOW_TEXT: 4 },
@@ -94,7 +100,7 @@ export async function askPage(o: PageOpts) {
     Date: o.now === undefined ? Date : class extends Date { constructor(...a: unknown[]) { if (a.length) super(...(a as [number])); else super(o.now as number); } static override now() { return o.now as number; } },
     navigator: { clipboard: { writeText: async (t: string) => { clipboard.push(t); } } },
     Blob: class { constructor(public parts: string[], public opts?: unknown) {} },
-    URL: { createObjectURL: (b: { parts: string[] }) => { blobs.push(b.parts.join("")); return `blob:${blobs.length - 1}`; }, revokeObjectURL() {} },
+    URL: Object.assign(class extends URL {}, { createObjectURL: (b: { parts: string[] }) => { blobs.push(b.parts.join("")); return `blob:${blobs.length - 1}`; }, revokeObjectURL() {} }),
   };
   const names = Object.keys(env);
   const api = new Function(...names, `${askScript()}\n${o.edit ? `${STORE_JS}${authorScript(!!o.instruct)}\nauthorWire();` : ""}\nreturn {probe,applyAsks,hide,getCur:()=>cur,getAsks:()=>asks,position,restoreDraft,stashDraft};`)(...names.map((k) => env[k])) as {
@@ -121,5 +127,5 @@ export async function askPage(o: PageOpts) {
   /** What a reader can see: the page's text, leaving out everything under a hidden element. */
   const seen = (e: El): string => (e.hidden ? "" : e.kids.map((k) => (k instanceof El ? seen(k) : k.textContent)).join(""));
   const text = () => seen(document.body);
-  return { document, main, pop, $, rec, slot, openAsk, press, idle, type, compose, flush, text, sent, timers, local, session, view, win, get downloads() { return downloads.list; }, clipboard, reloads, ...api };
+  return { document, main, pop, $, rec, slot, openAsk, press, idle, type, compose, flush, text, sent, timers, local, session, view, win, get downloads() { return downloads.list; }, clipboard, reloads, assigned, ...api };
 }

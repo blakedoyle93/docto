@@ -1115,12 +1115,31 @@ export function currentValues(r: DocRecord): Record<string, string> {
 }
 
 /** Set one attribute on a record's opening line, or one part of its body (BODY_KEYS). The parser validates the value. */
-export function setAttr(src: string, file: string, o: { id: string; key: string; value: string; /** body keys only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean }): EditResult {
+/** Written by `new --template` on a placeholder record (template=1): it holds template text nobody has written yet. Not settable by hand; the first content edit takes it off. */
+export const TEMPLATE = "template";
+type SetArgs = { id: string; key: string; value: string; /** body keys only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean };
+
+/** Mark a record as template text (for the template writer only). */
+export function markTemplate(src: string, file: string, id: string): EditResult {
+  return setAttrCore(src, file, { id, key: TEMPLATE, value: "1", noSync: true });
+}
+
+export function setAttr(src: string, file: string, o: SetArgs): EditResult {
+  const res = setAttrCore(src, file, o);
+  if (!res.ok || o.noSync || res.source === src || o.key === "status" || PLACEMENT_KEYS.includes(o.key)) return res;
+  // The first edit of what a template record says makes it the author's: the template mark goes in the same edit.
+  const was = load(src, file).doc.records.find((r) => r.id === o.id);
+  if (was?.extra?.[TEMPLATE] === undefined) return res;
+  const off = setAttrCore(res.source, file, { id: o.id, key: TEMPLATE, value: "", noSync: true });
+  return off.ok ? { ...res, source: off.source } : off;
+}
+
+function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const rec = loaded.doc.records.find((r) => r.id === o.id);
   if (!rec) return fail(`no record "${o.id}"`);
-  const internal = o.key === WAS && o.noSync;
+  const internal = (o.key === WAS || o.key === TEMPLATE) && o.noSync;
   if (!internal && !settableKeys(rec.type).includes(o.key)) {
     const owners = (Object.keys(TYPE_SET_KEYS) as RecordType[]).filter((t) => t !== "answer" && TYPE_SET_KEYS[t].includes(o.key));
     const takes = `${an(rec.type)[0]?.toUpperCase()}${an(rec.type).slice(1)} takes: ${settableKeys(rec.type).join(", ")}`;
@@ -1592,12 +1611,14 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     "move-record": ["id"],
     "move-visible": ["id", "dir", "lens"],
     "move-section": ["id"],
-    set: ["id", "key", "value"],
+    set: ["id", "key"],
     delete: ["id"],
     "set-doc": ["key"],
   };
   const missing = need(...required[op as Op]);
   if (missing.length) return fail(`${op} needs ${missing.join(", ")}`);
+  // set takes an empty value: it takes an optional attribute off (setAttr refuses it where the record needs one).
+  if (op === "set" && a.value === undefined) return fail("set needs value");
   if (isTextOp(op)) {
     return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, src: a.src, evidence: a.evidence, raw: flag(a.raw) ? true : undefined, date: a.date, by: a.by, state: a.state, source: a.source, url: a.url, supersedes: a.supersedes }));
   }

@@ -3,6 +3,7 @@
 import { AUDIENCES, DECISION_STATES, DEPTHS, PROBLEM_SOURCES, RECORD_TYPES, SOURCE_KINDS, STATUSES } from "./records.js";
 import { BODY_KEYS, MOCK_TEMPLATES, settableKeys } from "./edit.js";
 import { DETECT_JS } from "./decisions.js";
+import { GUIDE_CSS, guideScript } from "./guide-client.js";
 import { AUTHOR_HEADER, BODIES_ID, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX, VALS_ID } from "./brand.js";
 
 /** Fields the panel already has a control for: the Set menu offers the rest. */
@@ -55,7 +56,7 @@ export const AUTHOR_CSS = `
 .qlog .au-go,.qlog button[type=submit]{background:var(--ink);color:var(--paper)}
 .qlog .au-do:disabled{opacity:.4;cursor:default}
 @media (max-width:699px){.qgrid{grid-template-columns:minmax(0,1fr)}}
-`;
+${GUIDE_CSS}`;
 
 export function authorScript(instruct = false): string {
   return `
@@ -115,6 +116,12 @@ function auCollect(){
     if(sk&&sk.value&&sv&&sv.value!==((AU_VALS[id]||{})[sk.value]||"")){one.setKey=sk.value;one.setValue=sv.value;}
     if(one.text!==undefined||one.kind||one.setKey)out.panels.push(one);
   });
+  const inl=[];
+  document.querySelectorAll(".au-inline[data-au-inline]").forEach(b=>{
+    const id=b.getAttribute("data-au-inline"),tx=b.querySelector("textarea"),rec=b.closest(".rec");
+    if(tx&&rec&&tx.value!==auInlineStart(id,auInlineKey(rec)))inl.push({id:id,text:tx.value});
+  });
+  if(inl.length)out.inline=inl;
   const ins=document.querySelector('textarea[data-au="instruct"]');
   if(ins&&ins.value.trim())out.instruct=ins.value;
   const qw=document.querySelector('input[data-au="q-what"]'),ql=document.querySelector('input[data-au="q-link"]');
@@ -151,6 +158,14 @@ function auRestore(d){
     if(typeof one.setKey==="string"&&typeof p.auSet==="function"&&p.auSet(one.setKey,one.setValue))n++;
     if(typeof p.auNote==="function")p.auNote("This is what you had typed before the reload. Nothing was written: preview it again against the new file.");
   });
+  (Array.isArray(d.inline)?d.inline:[]).forEach(one=>{
+    const rec=one&&typeof one.id==="string"&&typeof one.text==="string"?[...main.querySelectorAll(".rec")].find(r=>r.dataset.recordId===one.id):null;
+    const ed=rec?rec.querySelector(":scope > .rbody > .rec-foot > .au-ed"):null;
+    if(!ed)return;
+    ed.click();
+    const tx=rec.querySelector(":scope > .rbody > .au-inline textarea");
+    if(tx){tx.value=one.text;n++;}
+  });
   const ins=document.querySelector('textarea[data-au="instruct"]');
   if(ins&&typeof d.instruct==="string"){ins.value=d.instruct;n++;}
   if(d.qlog&&typeof d.qlog==="object"){
@@ -159,6 +174,81 @@ function auRestore(d){
     if(ql&&typeof d.qlog.link==="string")ql.value=d.qlog.link;
   }
   return n;
+}
+// The fields of one kind of record, and the edit they make. ctx: the section it goes in, the record it goes after
+// (none: the end of the section) and, for evidence added from a record's own panel, the record it supports.
+function auKindForm(kind,ctx){
+  const section=ctx.section,id=ctx.after,nodes=[];
+  const fields={append:(...n)=>{for(const x of n)if(x)nodes.push(x);}};
+  let build=null;
+  if(kind==="chart"){
+    const c=auField("Caption","input"),x=auField("X label","input","scenario"),y=auField("Y label","input","usd_per_month"),u=auField("Unit","input","USD"),d=auField("CSV rows","textarea","scenario,usd_per_month\\nA,1\\nB,2");
+    fields.append(c.wrap,x.wrap,y.wrap,u.wrap,d.wrap);
+    build=()=>({op:"add-chart",args:{section,after:id,caption:c.i.value,x:x.i.value,y:y.i.value,unit:u.i.value,csv:d.i.value}});
+  }else if(kind==="diagram"){
+    const c=auField("Caption","input"),s=auField("Mermaid source","textarea","flowchart LR\\n  A --> B");
+    fields.append(c.wrap,s.wrap);
+    build=()=>({op:"add-diagram",args:{section,after:id,caption:c.i.value,source:s.i.value}});
+  }else if(kind==="flow"){
+    const c=auField("Caption","input"),s=auField("Flow source","textarea","flowchart LR\\n  A[Client] --> B[Server]\\n  link B record-id");
+    fields.append(c.wrap,s.wrap);
+    build=()=>({op:"add-flow",args:{section,after:id,caption:c.i.value,source:s.i.value}});
+  }else if(kind==="sequence"){
+    const c=auField("Caption","input"),s=auField("Sequence source","textarea","participants Client, API\\nClient->>API: GET /x\\nAPI-->>Client: 200");
+    fields.append(c.wrap,s.wrap);
+    build=()=>({op:"add-sequence",args:{section,after:id,caption:c.i.value,source:s.i.value}});
+  }else if(kind==="timeline"){
+    const c=auField("Caption","input"),s=auField("Timeline rows","textarea","2026-01-15 | Kickoff | optional text\\n2026-03 | Launch");
+    fields.append(c.wrap,s.wrap);
+    build=()=>({op:"add-timeline",args:{section,after:id,caption:c.i.value,source:s.i.value}});
+  }else if(kind==="mock"){
+    const c=auField("Caption","input"),t=auSelect(Object.keys(AU_TPL),Object.keys(AU_TPL)[0],"Template",()=>{});
+    fields.append(c.wrap,t);
+    build=()=>{const tpl=AU_TPL[t.querySelector("select").value];return {op:"add-mock",args:{section,after:id,caption:c.i.value,start:tpl.start,body:tpl.body}};};
+  }else if(kind==="decision"){
+    const t=auField("What was decided","textarea"),by=auField("Who decided","input"),dt=auEl("input",{type:"date"}),sr=auEl("select"),ur=auField("Link","input","https://..."),su=auField("Supersedes (decision id)","input");
+    sr.append(auEl("option",{value:"",text:"(none)"}));for(const k of AU_SOURCE)sr.append(auEl("option",{value:k,text:k}));
+    const st=auEl("select");for(const k of AU_DSTATE){const o=auEl("option",{value:k,text:k});if(k==="made")o.selected=true;st.append(o);}
+    fields.append(t.wrap,by.wrap,auEl("label",{},"Date",dt),auEl("label",{},"State",st),auEl("label",{},"Source",sr),ur.wrap,su.wrap);
+    build=()=>{const args={section,after:id,text:t.i.value,state:st.value};if(by.i.value)args.by=by.i.value;if(dt.value)args.date=dt.value;if(sr.value)args.source=sr.value;if(ur.i.value.trim())args.url=ur.i.value.trim();if(su.i.value.trim())args.supersedes=su.i.value.trim();return {op:"add-decision",args};};
+  }else if(kind==="problem"){
+    const t=auField("The customer's words (as said, up to 1200 characters)","textarea"),sr=auSelect(AU_PSOURCE,AU_PSOURCE[0],"Where it came from",()=>{}),ur=auField("Link","input","https://..."),fr=auField("Who said it","input"),dt=auEl("input",{type:"date"}),qs=auField("Follow-up questions, one per line","textarea","who is affected\\nhow many");
+    fields.append(t.wrap,sr,ur.wrap,fr.wrap,auEl("label",{},"Date",dt),qs.wrap);
+    // A problem leads its section, so it is not placed after this record. raw: the text is sent as typed.
+    build=()=>{const args={section,text:t.i.value,source:sr.querySelector("select").value,raw:"1"};if(ur.i.value.trim())args.url=ur.i.value.trim();if(fr.i.value.trim())args.from=fr.i.value.trim();if(dt.value)args.date=dt.value;if(qs.i.value.trim())args.questions=qs.i.value;return {op:"add-problem",args};};
+  }else if(kind==="impact"){
+    const w=auField("Who is affected","input","Organisers hit at least once"),c=auField("How many","input","37"),o=auField("Out of (optional)","input","412"),u=auField("Unit","input","organisers"),s=auField("Where the number comes from","input"),cf=auSelect(["","1","2","3","4","5"],"","Confidence 1 to 5",()=>{});
+    fields.append(w.wrap,c.wrap,o.wrap,u.wrap,s.wrap,cf);
+    build=()=>{const args={section,after:id,who:w.i.value.trim(),count:c.i.value.trim(),unit:u.i.value.trim()};if(o.i.value.trim())args.of=o.i.value.trim();if(s.i.value.trim())args.source=s.i.value.trim();const cv=cf.querySelector("select").value;if(cv)args.confidence=cv;return {op:"add-impact",args};};
+  }else if(kind==="options"){
+    const cp=auField("Title (optional)","input"),cr=auField("Criteria, separated by |","input","effort | risk | undo"),rw=auField("Options, one per line: KEY | Title | value | value | value","textarea","A | Do nothing | none | high | n/a\\nB | Renew the hold | 4 days | low | easy | decision=dec-id"),ch=auField("Chosen key (optional)","input","B");
+    fields.append(cp.wrap,cr.wrap,rw.wrap,ch.wrap);
+    build=()=>{const args={section,after:id,criteria:cr.i.value,rows:rw.i.value,raw:"1"};if(cp.i.value.trim())args.caption=cp.i.value.trim();if(ch.i.value.trim())args.chosen=ch.i.value.trim();return {op:"add-options",args};};
+  }else if(kind==="figure"){
+    const sr=auField("Image path next to the doc (png, jpg, webp, gif)","input","assets/shot.png"),al=auField("Alt text: what the image shows","input"),cp=auField("Caption (optional)","input"),hs=auField("Hotspots, one per line: x,y,label (percent)","textarea","40,25,Pay button");
+    fields.append(sr.wrap,al.wrap,cp.wrap,hs.wrap);
+    build=()=>{const args={section,after:id,src:sr.i.value.trim(),alt:al.i.value.trim(),raw:"1"};if(cp.i.value.trim())args.caption=cp.i.value.trim();if(hs.i.value.trim())args.hotspots=hs.i.value;return {op:"add-figure",args};};
+  }else if(kind==="conflict"){
+    const b=auField("Against (record id)","input","c-other"),t=auField("What disagrees","textarea");
+    fields.append(b.wrap,t.wrap);
+    build=()=>({op:"add-conflict",args:{section,after:id,between:(id?id+",":"")+b.i.value.trim(),text:t.i.value}});
+  }else if(kind==="claim"||kind==="evidence"||kind==="risk"||kind==="term"||kind==="goal"){
+    const t=auField("Text","textarea"),sr=kind==="evidence"?auField("Source","input","docs/file.md#heading"):null;
+    fields.append(t.wrap);if(sr)fields.append(sr.wrap);
+    // Evidence from a section's picker has no record to hang under: it says which claim or decision it supports.
+    let pickFor=null;
+    if(kind==="evidence"&&!ctx.forId){
+      pickFor=auEl("select");
+      for(const r of (typeof GD==="object"?GD.recs:[]))if(r.section===section&&(r.type==="claim"||r.type==="decision"))pickFor.append(auEl("option",{value:r.id,text:r.id}));
+      fields.append(auEl("label",{},"Supports (a claim or decision in this section)",pickFor));
+    }
+    build=()=>{const args={text:t.i.value};if(id)args.after=id;if(kind==="evidence"){args.for=ctx.forId||(pickFor?pickFor.value:"");if(sr.i.value)args.src=sr.i.value;}else args.section=section;return {op:"add-"+kind,args};};
+  }else{
+    const l=auSelect(AU_AUD,AU_AUD[0],"Lens",()=>{}),t=auField("Text","textarea");
+    fields.append(l,t.wrap);
+    build=()=>({op:"add-summary",args:{section,after:id,lens:l.querySelector("select").value,text:t.i.value}});
+  }
+  return {nodes,build};
 }
 function auBuild(rec){
   const id=rec.dataset.recordId;
@@ -308,66 +398,8 @@ function auBuild(rec){
     function show(kind){
       fields.replaceChildren();build=null;form.hidden=!kind;clear();
       if(!kind)return;
-      if(kind==="chart"){
-        const c=auField("Caption","input"),x=auField("X label","input","scenario"),y=auField("Y label","input","usd_per_month"),u=auField("Unit","input","USD"),d=auField("CSV rows","textarea","scenario,usd_per_month\\nA,1\\nB,2");
-        fields.append(c.wrap,x.wrap,y.wrap,u.wrap,d.wrap);
-        build=()=>({op:"add-chart",args:{section,after:id,caption:c.i.value,x:x.i.value,y:y.i.value,unit:u.i.value,csv:d.i.value}});
-      }else if(kind==="diagram"){
-        const c=auField("Caption","input"),s=auField("Mermaid source","textarea","flowchart LR\\n  A --> B");
-        fields.append(c.wrap,s.wrap);
-        build=()=>({op:"add-diagram",args:{section,after:id,caption:c.i.value,source:s.i.value}});
-      }else if(kind==="flow"){
-        const c=auField("Caption","input"),s=auField("Flow source","textarea","flowchart LR\\n  A[Client] --> B[Server]\\n  link B record-id");
-        fields.append(c.wrap,s.wrap);
-        build=()=>({op:"add-flow",args:{section,after:id,caption:c.i.value,source:s.i.value}});
-      }else if(kind==="sequence"){
-        const c=auField("Caption","input"),s=auField("Sequence source","textarea","participants Client, API\\nClient->>API: GET /x\\nAPI-->>Client: 200");
-        fields.append(c.wrap,s.wrap);
-        build=()=>({op:"add-sequence",args:{section,after:id,caption:c.i.value,source:s.i.value}});
-      }else if(kind==="timeline"){
-        const c=auField("Caption","input"),s=auField("Timeline rows","textarea","2026-01-15 | Kickoff | optional text\\n2026-03 | Launch");
-        fields.append(c.wrap,s.wrap);
-        build=()=>({op:"add-timeline",args:{section,after:id,caption:c.i.value,source:s.i.value}});
-      }else if(kind==="mock"){
-        const c=auField("Caption","input"),t=auSelect(Object.keys(AU_TPL),Object.keys(AU_TPL)[0],"Template",()=>{});
-        fields.append(c.wrap,t);
-        build=()=>{const tpl=AU_TPL[t.querySelector("select").value];return {op:"add-mock",args:{section,after:id,caption:c.i.value,start:tpl.start,body:tpl.body}};};
-      }else if(kind==="decision"){
-        const t=auField("What was decided","textarea"),by=auField("Who decided","input"),dt=auEl("input",{type:"date"}),sr=auEl("select"),ur=auField("Link","input","https://..."),su=auField("Supersedes (decision id)","input");
-        sr.append(auEl("option",{value:"",text:"(none)"}));for(const k of AU_SOURCE)sr.append(auEl("option",{value:k,text:k}));
-        const st=auEl("select");for(const k of AU_DSTATE){const o=auEl("option",{value:k,text:k});if(k==="made")o.selected=true;st.append(o);}
-        fields.append(t.wrap,by.wrap,auEl("label",{},"Date",dt),auEl("label",{},"State",st),auEl("label",{},"Source",sr),ur.wrap,su.wrap);
-        build=()=>{const args={section,after:id,text:t.i.value,state:st.value};if(by.i.value)args.by=by.i.value;if(dt.value)args.date=dt.value;if(sr.value)args.source=sr.value;if(ur.i.value.trim())args.url=ur.i.value.trim();if(su.i.value.trim())args.supersedes=su.i.value.trim();return {op:"add-decision",args};};
-      }else if(kind==="problem"){
-        const t=auField("The customer's words (as said, up to 1200 characters)","textarea"),sr=auSelect(AU_PSOURCE,AU_PSOURCE[0],"Where it came from",()=>{}),ur=auField("Link","input","https://..."),fr=auField("Who said it","input"),dt=auEl("input",{type:"date"}),qs=auField("Follow-up questions, one per line","textarea","who is affected\\nhow many");
-        fields.append(t.wrap,sr,ur.wrap,fr.wrap,auEl("label",{},"Date",dt),qs.wrap);
-        // A problem leads its section, so it is not placed after this record. raw: the text is sent as typed.
-        build=()=>{const args={section,text:t.i.value,source:sr.querySelector("select").value,raw:"1"};if(ur.i.value.trim())args.url=ur.i.value.trim();if(fr.i.value.trim())args.from=fr.i.value.trim();if(dt.value)args.date=dt.value;if(qs.i.value.trim())args.questions=qs.i.value;return {op:"add-problem",args};};
-      }else if(kind==="impact"){
-        const w=auField("Who is affected","input","Organisers hit at least once"),c=auField("How many","input","37"),o=auField("Out of (optional)","input","412"),u=auField("Unit","input","organisers"),s=auField("Where the number comes from","input"),cf=auSelect(["","1","2","3","4","5"],"","Confidence 1 to 5",()=>{});
-        fields.append(w.wrap,c.wrap,o.wrap,u.wrap,s.wrap,cf);
-        build=()=>{const args={section,after:id,who:w.i.value.trim(),count:c.i.value.trim(),unit:u.i.value.trim()};if(o.i.value.trim())args.of=o.i.value.trim();if(s.i.value.trim())args.source=s.i.value.trim();const cv=cf.querySelector("select").value;if(cv)args.confidence=cv;return {op:"add-impact",args};};
-      }else if(kind==="options"){
-        const cp=auField("Title (optional)","input"),cr=auField("Criteria, separated by |","input","effort | risk | undo"),rw=auField("Options, one per line: KEY | Title | value | value | value","textarea","A | Do nothing | none | high | n/a\\nB | Renew the hold | 4 days | low | easy | decision=dec-id"),ch=auField("Chosen key (optional)","input","B");
-        fields.append(cp.wrap,cr.wrap,rw.wrap,ch.wrap);
-        build=()=>{const args={section,after:id,criteria:cr.i.value,rows:rw.i.value,raw:"1"};if(cp.i.value.trim())args.caption=cp.i.value.trim();if(ch.i.value.trim())args.chosen=ch.i.value.trim();return {op:"add-options",args};};
-      }else if(kind==="figure"){
-        const sr=auField("Image path next to the doc (png, jpg, webp, gif)","input","assets/shot.png"),al=auField("Alt text: what the image shows","input"),cp=auField("Caption (optional)","input"),hs=auField("Hotspots, one per line: x,y,label (percent)","textarea","40,25,Pay button");
-        fields.append(sr.wrap,al.wrap,cp.wrap,hs.wrap);
-        build=()=>{const args={section,after:id,src:sr.i.value.trim(),alt:al.i.value.trim(),raw:"1"};if(cp.i.value.trim())args.caption=cp.i.value.trim();if(hs.i.value.trim())args.hotspots=hs.i.value;return {op:"add-figure",args};};
-      }else if(kind==="conflict"){
-        const b=auField("Against (record id)","input","c-other"),t=auField("What disagrees","textarea");
-        fields.append(b.wrap,t.wrap);
-        build=()=>({op:"add-conflict",args:{section,after:id,between:id+","+b.i.value.trim(),text:t.i.value}});
-      }else if(kind==="claim"||kind==="evidence"||kind==="decision"||kind==="risk"||kind==="term"||kind==="goal"){
-        const t=auField("Text","textarea"),sr=kind==="evidence"?auField("Source","input","docs/file.md#heading"):null;
-        fields.append(t.wrap);if(sr)fields.append(sr.wrap);
-        build=()=>{const args={after:id,text:t.i.value};if(kind==="evidence"){args.for=id;if(sr.i.value)args.src=sr.i.value;}else args.section=section;return {op:"add-"+kind,args};};
-      }else{
-        const l=auSelect(AU_AUD,AU_AUD[0],"Lens",()=>{}),t=auField("Text","textarea");
-        fields.append(l,t.wrap);
-        build=()=>({op:"add-summary",args:{section,after:id,lens:l.querySelector("select").value,text:t.i.value}});
-      }
+      const f=auKindForm(kind,{section,after:id,forId:id});
+      fields.append(...f.nodes);build=f.build;
     }
     const kindSel=auEl("select",{"data-au":"kind"});
     panel.auShow=show;
@@ -542,6 +574,153 @@ function auUndoBox(what){
   box.append(say,go,result,actions);
   return box;
 }
+// One change, checked then written: the dry run's diff (or the server's refusal), then Apply. Shared by the inline
+// editor, Delete and the record picker. write() skips the preview, for a change with nothing to warn about.
+function auProposer(){
+  const result=auEl("div",{"aria-live":"polite"});
+  const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"}),cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
+  const actions=auEl("div",{class:"au-row"},apply,cancel);actions.hidden=true;
+  let pending=null,busy=false;
+  const fail=(j)=>{
+    pending=null;actions.hidden=true;
+    const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
+    const box=auEl("div",{class:"au-err",role:"alert"},ul);
+    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",auReload);box.append(b);}
+    result.replaceChildren(box);
+  };
+  const clear=()=>{pending=null;actions.hidden=true;result.replaceChildren();};
+  async function propose(op,args){
+    if(busy)return;busy=true;
+    result.replaceChildren(auEl("p",{class:"au-note",text:"Checking..."}));
+    const j=await auPost(op,args,true);busy=false;
+    if(!j.ok){fail(j);return;}
+    pending={op,args};actions.hidden=false;apply.disabled=false;
+    result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(j.diff));
+  }
+  async function write(op,args){
+    if(busy)return;busy=true;
+    const j=await auPost(op,args,false);busy=false;
+    if(j.ok){location.reload();return;}
+    fail(j);
+  }
+  apply.addEventListener("click",()=>{if(!pending||busy)return;apply.disabled=true;const p=pending;return write(p.op,p.args);});
+  cancel.addEventListener("click",clear);
+  return {result,actions,propose,write,clear,note:(t)=>{result.replaceChildren(auEl("p",{class:"au-note",text:t}));}};
+}
+// What Edit changes on a record: its text, or for a drawing the source it is drawn from. null: nothing to edit in place.
+function auInlineKey(rec){
+  const id=rec.dataset.recordId,t=rec.dataset.type;
+  if(Object.prototype.hasOwnProperty.call(AU_BODIES,id))return "text";
+  const k=t==="chart"?"csv":t==="mock"?"body":"source";
+  return typeof (AU_VALS[id]||{})[k]==="string"?k:null;
+}
+const auInlineStart=(id,key)=>key==="text"?AU_BODIES[id]:(AU_VALS[id]||{})[key];
+// Edit in place: the record's text in a box where the record stands. Save writes it (base-checked). A change with
+// something to warn about is shown as a diff first: an approved record (it goes back to pending), a record that has
+// evidence, a drawing's source, a record whose body is structured.
+function auInline(rec,btn){
+  const id=rec.dataset.recordId,key=auInlineKey(rec),start=auInlineStart(id,key);
+  const box=auEl("div",{class:"au-inline"+(key==="text"?"":" au-mono"),role:"group","aria-label":"Edit "+id,"data-au-inline":id});
+  const ta=auEl("textarea",{"data-au":"inline-text","aria-label":(key==="text"?"Text of ":"Source of ")+id,rows:String(Math.min(16,Math.max(3,start.split("\\n").length+1)))});
+  ta.value=start;
+  const save=auEl("button",{type:"button",class:"au-do au-go",text:"Save"}),cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
+  const keep=auEl("input",{type:"checkbox","data-au":"keep"});
+  const px=auProposer();
+  const approved=rec.dataset.status==="approved",backed=(typeof GD==="object"?GD.recs:[]).some(r=>r.for===id);
+  const risky=key!=="text"||approved||backed||["problem","options","figure","impact"].includes(rec.dataset.type);
+  const shut=()=>{box.remove();rec.classList.remove("au-editing");btn.setAttribute("aria-expanded","false");btn.focus();};
+  // Changed text is never dropped on one key: Esc, Cancel and the Edit button ask here first. Esc on the question keeps editing.
+  const keepOn=auEl("button",{type:"button",class:"au-do au-go",text:"Keep editing"}),drop=auEl("button",{type:"button",class:"au-do",text:"Discard"});
+  const ask=auEl("div",{class:"au-discard",role:"alertdialog","aria-label":"Discard what you typed?"},auEl("p",{text:"Discard what you typed? It has not been saved."}),auEl("div",{class:"au-row"},keepOn,drop));
+  ask.hidden=true;
+  const back=()=>{ask.hidden=true;ta.focus();};
+  keepOn.addEventListener("click",back);
+  drop.addEventListener("click",shut);
+  ask.addEventListener("keydown",(e)=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();back();}});
+  const close=()=>{if(ta.value===start){shut();return;}ask.hidden=false;keepOn.focus();};
+  const args=()=>{const a={id,key,value:ta.value||" ",raw:"1"};if(keep.checked)a["keep-status"]="1";return a;};
+  save.addEventListener("click",()=>{
+    if(ta.value===start){px.note("Nothing changed.");return;}
+    return risky?px.propose("set",args()):px.write("set",args());
+  });
+  cancel.addEventListener("click",close);
+  ta.addEventListener("keydown",(e)=>{
+    if(e.key==="Escape"){e.preventDefault();close();}
+    else if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();save.click();}
+  });
+  // A preview is of the text as it was then: typing on drops it, so Apply can only write what was shown.
+  ta.addEventListener("input",()=>px.clear());
+  const why=[];
+  if(approved)why.push("This record is approved. Saving a change puts it back to Pending review, unless you tick Keep approved.");
+  if(backed)why.push("Evidence supports this record: you see the change before it is written.");
+  const row=auEl("div",{class:"au-row"},save,cancel);
+  if(approved)row.append(auEl("label",{class:"au-keep"},keep,"Keep approved"));
+  box.append(ta);
+  if(why.length)box.append(auEl("p",{class:"au-why",text:why.join(" ")}));
+  box.append(row,ask,px.result,px.actions);
+  box.auClose=close;
+  return {box,ta};
+}
+// Delete: always a dry run first. While other records depend on this one the server refuses and lists them.
+function auDeleteBox(rec){
+  const id=rec.dataset.recordId;
+  const box=auEl("div",{class:"au-inline",role:"group","aria-label":"Delete "+id,"data-au-del":id});
+  const px=auProposer();
+  box.append(px.result,px.actions);
+  box.auGo=()=>px.propose("delete",{id});
+  return box;
+}
+const AU_PICK=["claim","evidence","decision","risk","term","goal","problem","impact","options","figure","chart","flow","sequence","timeline","diagram","mock"];
+// The record picker: choose a type, fill its fields, preview, apply. The record lands at the end of the section.
+function auPicker(section,title){
+  const panel=auEl("div",{class:"au-panel au-pick",role:"group","aria-label":"Add a record to "+title,"data-au-pick":section});
+  const types=auEl("div",{class:"au-types",role:"group","aria-label":"Record type"});
+  const fields=auEl("div",{class:"au-row","data-au":"fields"});
+  const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});preview.hidden=true;
+  const px=auProposer();
+  let build=null;
+  for(const k of AU_PICK){
+    const b=auEl("button",{type:"button",class:"au-do au-type","aria-pressed":"false","data-kind":k,text:k});
+    b.addEventListener("click",()=>{
+      types.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b?"true":"false"));
+      px.clear();
+      const f=auKindForm(k,{section});
+      fields.replaceChildren(...f.nodes);build=f.build;preview.hidden=false;
+    });
+    types.append(b);
+  }
+  preview.addEventListener("click",()=>{if(build){const b=build();return px.propose(b.op,b.args);}});
+  panel.append(auEl("p",{class:"au-note",text:"Pick a type. The record goes at the end of "+title+" as Pending review; you see the change before it is written."}),types,fields,auEl("div",{class:"au-row"},preview),px.result,px.actions);
+  return panel;
+}
+// The author's bar, first in the doc: the guided steps, a new doc, and a record for any section (an empty one too).
+function auBar(){
+  const bar=auEl("div",{class:"au-bar",role:"group","aria-label":"Author tools"},auEl("b",{text:"Author"}));
+  const guide=auEl("button",{type:"button",class:"au-do",text:"Guided steps"});
+  const fresh=auEl("button",{type:"button",class:"au-do","aria-expanded":"false",text:"New doc"});
+  const add=auEl("button",{type:"button",class:"au-do","aria-expanded":"false",text:"Add record"});
+  let open=null;
+  const show=(btn,make)=>{
+    const was=open&&open.btn===btn;
+    if(open){open.el.remove();open.btn.setAttribute("aria-expanded","false");open=null;}
+    if(was)return;
+    const el=make();bar.append(el);btn.setAttribute("aria-expanded","true");open={btn,el};
+  };
+  guide.addEventListener("click",()=>gdOpen());
+  fresh.addEventListener("click",()=>show(fresh,gdNewForm));
+  add.addEventListener("click",()=>show(add,()=>{
+    const wrap=auEl("div",{class:"au-panel"});
+    const sel=auEl("select",{"data-au":"add-section"});
+    for(const sc of GD.sections)sel.append(auEl("option",{value:sc.id,text:sc.title}));
+    const slot=auEl("div");
+    const put=()=>{const sc=GD.sections.find(x=>x.id===sel.value);slot.replaceChildren(...(sc?[auPicker(sc.id,sc.title)]:[auEl("p",{class:"au-note",text:"This doc has no sections yet."})]));};
+    sel.addEventListener("change",put);put();
+    wrap.append(auEl("div",{class:"au-row"},auEl("label",{},"Section",sel)),slot);
+    return wrap;
+  }));
+  bar.append(guide,fresh,add);
+  return bar;
+}
 function authorWire(){
   if(!AU_TOKEN)return;
   const undone=document.querySelector('meta[name="${META_UNDO}"]');
@@ -551,14 +730,48 @@ function authorWire(){
   if(AU_INSTRUCT)main.prepend(auInstructBox());
   main.querySelectorAll(".rec").forEach(rec=>{
     const foot=rec.querySelector(":scope > .rbody > .rec-foot");if(!foot)return;
-    const btn=auEl("button",{type:"button",class:"au-btn","aria-expanded":"false",text:"Edit"});
+    const btn=auEl("button",{type:"button",class:"au-btn","aria-expanded":"false",text:"More","aria-label":"More for "+rec.dataset.recordId+": depth, status, audience, move, fields"});
     let panel=null;
     btn.addEventListener("click",()=>{
       if(panel){panel.remove();panel=null;btn.setAttribute("aria-expanded","false");return;}
       panel=auBuild(rec);foot.parentElement.insertBefore(panel,foot);btn.setAttribute("aria-expanded","true");
     });
     foot.append(btn);
+    const id=rec.dataset.recordId;
+    let boxDel=null;
+    if(auInlineKey(rec)){
+      const ed=auEl("button",{type:"button",class:"au-lnk au-ed","aria-expanded":"false","aria-label":"Edit "+id,text:"Edit"});
+      ed.addEventListener("click",()=>{
+        const have=[...foot.parentElement.children].find(c=>c.classList&&c.classList.contains("au-inline")&&c.hasAttribute("data-au-inline"));
+        if(have){have.auClose();return;}
+        const x=auInline(rec,ed);
+        foot.parentElement.insertBefore(x.box,foot);rec.classList.add("au-editing");ed.setAttribute("aria-expanded","true");x.ta.focus();
+      });
+      foot.append(ed);
+    }
+    const rm=auEl("button",{type:"button",class:"au-lnk au-rm","aria-label":"Delete "+id,text:"Delete"});
+    rm.addEventListener("click",()=>{
+      if(boxDel){boxDel.remove();boxDel=null;return;}
+      boxDel=auDeleteBox(rec);foot.parentElement.insertBefore(boxDel,foot);
+      return boxDel.auGo();
+    });
+    foot.append(rm);
   });
+  // A record picker at the end of every section.
+  main.querySelectorAll(".doc-section").forEach(sec=>{
+    const h2=sec.querySelector("h2"),title=h2?h2.textContent:sec.dataset.section;
+    const b=auEl("button",{type:"button",class:"au-do au-add","aria-expanded":"false",text:"Add to "+title});
+    const row=auEl("div",{class:"au-addrow"},b);
+    let p=null;
+    b.addEventListener("click",()=>{
+      if(p){p.remove();p=null;b.setAttribute("aria-expanded","false");return;}
+      p=auPicker(sec.dataset.section,title);row.append(p);b.setAttribute("aria-expanded","true");
+    });
+    sec.append(row);
+  });
+  main.prepend(auBar());
+  guideWire();
 }
+${guideScript(instruct)}
 `;
 }
