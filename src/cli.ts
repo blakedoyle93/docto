@@ -20,6 +20,7 @@ import { savedForBuild } from "./reviews.js";
 import { formatError } from "./records.js";
 import { BIND_HOST, startServer } from "./server.js";
 import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js";
+import { DOC_TYPES, addNotes, handToClaude, isDocType, typeMenu, typedDoc, INTAKE_LIMITS } from "./doc-types.js";
 
 import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js";
 import { isBuiltPage } from "./page-marker.js";
@@ -517,21 +518,25 @@ function create(args: string[]): number | Promise<number> {
   let dry = false;
   let template: string | undefined;
   let guided = false;
+  let notesFrom: string | undefined;
+  let pick = false;
   // --guided goes on to serve the new doc: these are handed to serve as given.
   const serveArgs: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (a === "--dry-run") dry = true;
     else if (a === "--guided") guided = true;
+    else if (a === "--pick") pick = true;
     else if (a === "--instruct") serveArgs.push(a);
-    else if (a === "--title" || a === "--section" || a === "--template" || a === "--port") {
+    else if (a === "--title" || a === "--section" || a === "--template" || a === "--type" || a === "--notes" || a === "--port") {
       const v = args[++i];
       if (v === undefined) {
         process.stderr.write(`${a} needs a value\n`);
         return 1;
       }
       if (a === "--title") title = v;
-      else if (a === "--template") template = v;
+      else if (a === "--template" || a === "--type") template = v;
+      else if (a === "--notes") notesFrom = v;
       else if (a === "--port") serveArgs.push(a, v);
       else sections.push(v);
     } else if (a.startsWith("--")) {
@@ -544,7 +549,22 @@ function create(args: string[]): number | Promise<number> {
     }
   }
   if (!file || !title) {
-    process.stderr.write(`usage: ${CMD} new <file.md> --title T [--section id:Title ... | --template ${TEMPLATES.join("|")} | --guided [--port N] [--instruct]] [--dry-run]\n`);
+    process.stderr.write(`usage: ${CMD} new <file.md> --title T [--section id:Title ... | --template ${[...TEMPLATES, ...DOC_TYPES].join("|")} | --pick | --guided [--port N] [--instruct]] [--notes file|-] [--dry-run]\n`);
+    return 1;
+  }
+  if (pick) {
+    if (template !== undefined || guided || sections.length) {
+      process.stderr.write("--pick asks which type: do not combine it with --template, --guided or --section\n");
+      return 1;
+    }
+    if (!process.stdin.isTTY) {
+      process.stderr.write(`--pick needs a terminal. Give the type instead: --template <type>\n${typeMenu()}\n`);
+      return 1;
+    }
+    return pickType().then((t) => (t === undefined ? 1 : create([...args.filter((x) => x !== "--pick"), "--template", t])));
+  }
+  if (notesFrom !== undefined && guided) {
+    process.stderr.write("--notes cannot be combined with --guided: paste the notes into the guided steps\n");
     return 1;
   }
   if ((template !== undefined || guided) && sections.length) {
@@ -560,7 +580,15 @@ function create(args: string[]): number | Promise<number> {
     return 1;
   }
   const now = envVar("NOW") ? { now: new Date(envVar("NOW") as string) } : {};
-  const res = guided ? guidedDoc({ title, ...now }) : template !== undefined ? templateDoc(template, { title, ...now }) : newDoc({ title, sections, ...now });
+  let res = guided ? guidedDoc({ title, ...now }) : template !== undefined ? (isDocType(template) ? typedDoc(template, { title, ...now }) : templateDoc(template, { title, ...now })) : newDoc({ title, sections, ...now });
+  if (res.ok && notesFrom !== undefined) {
+    const text = readNotes(notesFrom);
+    if (typeof text !== "string") {
+      process.stderr.write(`${text.error}\n`);
+      return 1;
+    }
+    res = addNotes(res.source, file, text);
+  }
   if (!res.ok) {
     for (const e of res.errors) process.stderr.write(`${e}\n`);
     return 1;
@@ -580,8 +608,34 @@ function create(args: string[]): number | Promise<number> {
     process.stderr.write((e as NodeJS.ErrnoException).code === "EEXIST" ? `${file} already exists, not overwriting\n` : `Cannot write ${file}: ${(e as Error).message}\n`);
     return 1;
   }
-  process.stdout.write(`Created ${file} with ${n} section${n === 1 ? "" : "s"}${made.records.length ? ` and ${made.records.length} placeholder records, all pending: replace their text (${CMD} set, ${CMD} edit, or Edit in ${CMD} serve --author)` : ""}\n`);
+  const hand = template !== undefined && isDocType(template) ? `\nHand to Claude: ${handToClaude(template, file)}\n` : "";
+  process.stdout.write(`Created ${file} with ${n} section${n === 1 ? "" : "s"}${made.records.length ? ` and ${made.records.length} placeholder records, all pending: replace their text (${CMD} set, ${CMD} edit, or Edit in ${CMD} serve --author)` : ""}\n${hand}`);
   return 0;
+}
+
+/** The pasted notes for `new --notes`: a file, or - for stdin. Read no further than the intake limit allows. */
+function readNotes(from: string): string | { error: string } {
+  try {
+    const buf = from === "-" ? readFileSync(0) : readFileSync(from);
+    if (buf.length > INTAKE_LIMITS.chars * 4) return { error: `the notes are over the limit of ${INTAKE_LIMITS.chars.toLocaleString("en-US")} characters: nothing written` };
+    return buf.toString("utf8");
+  } catch (e) {
+    return { error: `Cannot read the notes (${from}): ${(e as Error).message}` };
+  }
+}
+
+/** The terminal picker: three types, by number or name. */
+async function pickType(): Promise<string | undefined> {
+  const { createInterface } = await import("node:readline/promises");
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const a = (await rl.question(`What are you writing?\n${typeMenu()}\nType a number or a name: `)).trim();
+    const t = DOC_TYPES[Number(a) - 1] ?? (isDocType(a) ? a : undefined);
+    if (!t) process.stderr.write(`"${a.slice(0, 40)}" is not one of ${DOC_TYPES.join(", ")}\n`);
+    return t;
+  } finally {
+    rl.close();
+  }
 }
 
 /** Every write of a doc that already exists goes through here: the doc is written, then what it was is kept for undo. Throws if the doc cannot be written (nothing is kept then). */

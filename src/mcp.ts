@@ -12,6 +12,7 @@ import { approver, gitUserName } from "./approval.js";
 import { CMD } from "./brand.js";
 import { today } from "./decisions.js";
 import { previewChange, previewDiff, runOp } from "./edit.js";
+import { DOC_TYPES, DOC_TYPE_INFO, addNotes, handToClaude, isDocType, typedDoc } from "./doc-types.js";
 import { loadFigures } from "./figure.js";
 import { LIMITS } from "./limits.js";
 import { reviewItemsFor } from "./lint.js";
@@ -65,6 +66,28 @@ export function locate(rootReal: string, path: unknown): Located {
   if (st.nlink > 1) return { ok: false, error: `${rel} has more than one hard link: not read or written` };
   if (st.size > LIMITS.docChars) return { ok: false, error: `${rel} is over the doc size limit of ${LIMITS.docChars.toLocaleString("en-US")} bytes: not read` };
   return { ok: true, abs, rel, source: readFileSync(abs, "utf8"), dev: st.dev, ino: st.ino };
+}
+
+/**
+ * Where a NEW doc may go: the same path rules as locate, the folder it sits in already inside the folder (no link along
+ * it, never made here), and nothing at the end of the path. The write itself uses flag wx, so a file made in between is
+ * not overwritten either.
+ */
+export function locateNew(rootReal: string, path: unknown): { ok: true; abs: string; rel: string } | { ok: false; error: string } {
+  if (typeof path !== "string" || path === "" || path.length > 300) return { ok: false, error: "path must be where the new doc goes inside the folder, for example holds.md" };
+  if (/[\u0000-\u001f\u007f\\]/.test(path) || isAbsolute(path) || /^[a-z]:/i.test(path)) return { ok: false, error: "path must be relative to the folder, with forward slashes" };
+  const parts = path.split("/");
+  if (parts.some((p) => p === "" || p === "." || p === ".." || p.startsWith("."))) return { ok: false, error: "path must stay inside the folder: no .., no empty parts, no dot folders" };
+  if (!MARKDOWN.test(path)) return { ok: false, error: "path must be a markdown doc (.md)" };
+  if (parts[0] === "out" || parts[0] === "reviews") return { ok: false, error: `${parts[0]} is where ${CMD} writes its own files: pick another folder` };
+  const rel = posix.join(...parts);
+  const abs = join(rootReal, ...parts);
+  const dir = join(rootReal, ...parts.slice(0, -1));
+  let realDir: string;
+  try { realDir = realpathSync(dir); } catch { return { ok: false, error: "the folder for the new doc does not exist: start_doc does not make folders" }; }
+  if (realDir !== dir) return { ok: false, error: "path must stay inside the folder: a link along it is not followed" };
+  if (existsSync(abs) || isLink(abs)) return { ok: false, error: `${rel} already exists: start_doc never overwrites. Pick another path, or read_doc to work on it` };
+  return { ok: true, abs, rel };
 }
 
 /** Why these args may not be sent to an edit, or null. They are strings, and small. */
@@ -158,6 +181,29 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     }
     if (walk.cut) skipped.push("the folder walk stopped early (too many entries): the list is incomplete");
     return data({ docs, skipped, truncated: walk.cut });
+  });
+
+  server.registerTool("start_doc", {
+    title: "Start a doc of a type", annotations: { readOnlyHint: false, destructiveHint: false },
+    description: `Make a new doc from a type's skeleton: ${DOC_TYPES.map((t) => `${t} (${DOC_TYPE_INFO[t].question})`).join("; ")}. Sections in reading order, placeholder records all pending and marked template. notes (optional, pasted text) is filed into pending records by rules: headings become sections, bullets claims, quoted lines the customer's words. Never overwrites a file, never makes folders; refuses notes over the limits or with a line starting ::. Then replace the placeholders with add_record and set_record. Nothing is approved.`,
+    inputSchema: { path, type: z.enum(DOC_TYPES), title: z.string().max(200), notes: z.string().max(60_000).optional() },
+  }, ({ path: p, type, title, notes }) => {
+    if (!isDocType(type)) return refuse(`type must be one of ${DOC_TYPES.join(", ")}`);
+    const where = locateNew(rootReal, p);
+    if (!where.ok) return refuse(where.error);
+    let res = typedDoc(type, { title, now: new Date(`${day()}T12:00:00Z`) });
+    if (res.ok && notes !== undefined && notes.trim() !== "") res = addNotes(res.source, where.abs, notes);
+    if (!res.ok) return refuse(...res.errors);
+    if (res.source.length > LIMITS.docChars) return refuse("the new doc would be over the size limit: nothing written");
+    const after = parseDoc(res.source, where.abs);
+    if (after.errors.length) return refuse("the new doc would have errors:", ...after.errors.map(formatError));
+    try {
+      writeFileSync(where.abs, res.source, { flag: "wx" });
+    } catch (e) {
+      return refuse((e as NodeJS.ErrnoException).code === "EEXIST" ? `${where.rel} already exists: not overwriting` : `could not write ${where.rel}: ${(e as Error).message}`);
+    }
+    const next = readFileSync(where.abs, "utf8");
+    return data({ ok: true, path: where.rel, type, records: after.doc.records.length, base: sha(next), status: "every record is pending and the template ones are marked: a write never approves", next: handToClaude(type, where.rel) });
   });
 
   server.registerTool("read_doc", { title: "Read a doc", annotations: { readOnlyHint: true }, description: "The doc's full source and its base hash. Pass that hash with every write.", inputSchema: { path } }, ({ path: p }) => {

@@ -32,6 +32,15 @@ docto new holds.md --title "Seat holds expire early" --section problem:Problem -
 docto add problem holds.md --section problem --id p-lost-seats --source slack --from "Sam, support" --text "Three buyers lost their seats at checkout today."
 ```
 
+**Or start from a doc type.** Three types, each with its sections in reading order and placeholder records (all pending, marked template until you replace them): `technical` (how it works and what to change), `data-report` (what the numbers say) and `research-brief` (what we learned, what to do). `--notes` files pasted notes into pending records with no AI and no tokens: a heading becomes a section, a bullet a claim, a quoted line the customer's words. Notes over the limits, or with a line starting `::`, write nothing and say why.
+
+```sh
+docto new seats.md --title "Seat holds expire early" --pick                                    # asks which type (terminal)
+docto new seats.md --title "Seat holds expire early" --template research-brief --notes notes.txt   # or "--notes -" to paste on stdin
+```
+
+It prints the line to hand to Claude. Over MCP, `start_doc` does the same (`path`, `type`, `title`, optional `notes`; never overwrites, never makes folders).
+
 **3. Add what you found: a claim, the evidence for it, and the decision.**
 
 ```sh
