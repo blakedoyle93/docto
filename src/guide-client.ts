@@ -3,7 +3,7 @@
 // so a built page and a plain serve carry none of it. Every answer goes through the edit ops as one batch per step:
 // a dry run with its diff first, then Apply, with the base hash on every call.
 import { PROBLEM_SOURCES } from "./records.js";
-import { AUTHOR_HEADER, GUIDE_ID, STORAGE_PREFIX } from "./brand.js";
+import { AUTHOR_HEADER, CMD, GUIDE_ID, STORAGE_PREFIX } from "./brand.js";
 
 export const GUIDE_CSS = `
 html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display:none!important}
@@ -144,7 +144,7 @@ const AI_BLOCK = `
 /** Page script. Runs inside the author script: needs auEl, auDiffNode, auReload, AU_TOKEN, AU_BASE, AU_BODIES, AU_VALS, AU_INSTRUCT, detectSource, main. */
 export function guideScript(instruct = false): string {
   return `
-let GD={steps:[],sections:[],recs:[],meter:{done:0,total:0,steps:[]},ai:0};try{GD=Object.assign(GD,JSON.parse(document.getElementById("${GUIDE_ID}")?.textContent||"{}"));}catch(e){}
+let GD={steps:[],sections:[],recs:[],meter:{done:0,total:0,steps:[]},hidden:[],ai:0};try{GD=Object.assign(GD,JSON.parse(document.getElementById("${GUIDE_ID}")?.textContent||"{}"));}catch(e){}
 const GD_PSOURCE=${JSON.stringify(PROBLEM_SOURCES)};
 const GD_KEY="${STORAGE_PREFIX}-guide:"+(typeof DOC_KEY==="string"?DOC_KEY:document.title);
 const GD_FIELDS={impact:["who","count","of","unit","source"],options:["criteria","rows"],decision:["text","by"],problem:["text","source","url","from"]};
@@ -177,6 +177,8 @@ function gdCurrent(slot){
   return {text:b};
 }
 // Template text (new --template) is nobody's answer yet: the form shows it as a hint and starts empty.
+// A hidden record under a question's id: the page does not show hidden records, so the question cannot be edited here.
+const gdHid=(slot)=>GD.hidden.includes(slot.id);
 const gdTpl=(slot)=>{const r=gdRec(slot.id);return !!(r&&r.template);};
 function gdVals(slot){
   const cur=gdCurrent(slot)||{},d=gdState.drafts[slot.id]||{},out={},tpl=gdTpl(slot);
@@ -189,14 +191,32 @@ function gdVals(slot){
 function gdSlotState(slot){
   const cur=gdCurrent(slot),v=gdVals(slot);
   const fs=gdFields(slot).filter(f=>!(slot.kind==="problem"&&f==="source"&&!cur));
+  if(gdHid(slot))return "hidden";
   if(cur&&gdTpl(slot))return fs.some(f=>!(slot.kind==="problem"&&f==="source")&&gdT(v[f]))?"edited":"template";
   if(cur)return fs.some(f=>gdT(v[f])!==gdT(cur[f]))?"edited":"saved";
   return fs.some(f=>gdT(v[f]))?"typed":"gap";
 }
 // The edits one question's answer is: an add under the question's own id the first time, a set on that id after.
 const gdIsGap=(st)=>st==="gap"||st==="template";
+// Fields a record can do without: clearing one takes the attribute off. Any other field, once saved, cannot be emptied.
+const GD_OPTIONAL={impact:["of","source"],decision:["by"],problem:["url","from"]};
+const gdCanClear=(slot,f)=>(GD_OPTIONAL[slot.kind]||[]).includes(f);
+// What stops a step from applying, in words: a saved answer whose own text (or a field it needs) was emptied.
+function gdBlocks(step){
+  const out=[];
+  for(const slot of step.slots){
+    const cur=gdCurrent(slot);if(!cur||gdTpl(slot)||gdHid(slot))continue;
+    const v=gdVals(slot);
+    for(const f of gdFields(slot)){
+      if(gdT(v[f])||!gdT(cur[f])||gdCanClear(slot,f))continue;
+      out.push(f==="text"?slot.q+": an answer cannot be left empty. Write new text, or go to Reader view and use Delete on "+slot.id+" to take the answer out.":slot.q+": "+(GD_LABEL[f]||f)+" cannot be left empty.");
+    }
+  }
+  return out;
+}
 function gdSlotOps(step,slot){
   const cur=gdCurrent(slot),v=gdVals(slot),id=slot.id,section=step.id;
+  if(gdHid(slot))return [];
   if(!cur){
     if(gdSlotState(slot)==="gap")return [];
     if(slot.kind==="impact"){const a={section,id,who:gdT(v.who),count:gdT(v.count),unit:gdT(v.unit)};if(gdT(v.of))a.of=gdT(v.of);if(gdT(v.source))a.source=gdT(v.source);return [{op:"add-impact",args:a}];}
@@ -207,7 +227,7 @@ function gdSlotOps(step,slot){
     return [{op:"add-"+slot.kind,args:{section,id,text:gdT(v.text),raw:"1"}}];
   }
   const ops=[],changed=(f)=>gdT(v[f])!==gdT(cur[f]);
-  const attr=(f,key)=>{if(gdT(v[f])&&changed(f))ops.push({op:"set",args:{id,key:key||f,value:gdT(v[f])}});};
+  const attr=(f,key)=>{if(changed(f)&&(gdT(v[f])||gdCanClear(slot,f)))ops.push({op:"set",args:{id,key:key||f,value:gdT(v[f])}});};
   if(slot.kind==="impact"){
     // count may never pass of: whichever grows is written first.
     const order=Number(gdT(v.of)||0)>=Number(cur.of||0)?["of","count"]:["count","of"];
@@ -330,7 +350,7 @@ function gdRender(focus){
     for(const li of qs.children){
       const slot=step.slots.find(s=>s.id===li.dataset.slot),st=gdSlotState(slot),rec=gdRec(slot.id);
       li.setAttribute("data-state",st);
-      li.querySelector(".gd-chip").textContent=st==="saved"?(rec.status==="approved"?"Saved, approved":"Saved, pending review"):st==="edited"?"Edited, not applied":st==="typed"?"Typed, not applied":st==="template"?"Template text, not yet written":"Not yet researched";
+      li.querySelector(".gd-chip").textContent=st==="saved"?(rec.status==="approved"?"Saved, approved":"Saved, pending review"):st==="edited"?"Edited, not applied":st==="typed"?"Typed, not applied":st==="template"?"Template text, not yet written":st==="hidden"?"Answered by a hidden record":"Not yet researched";
     }
     GD.steps.forEach((st,i)=>{
       const b=ol.children[i].querySelector("button"),have=st.slots.filter(s=>gdRec(s.id)&&!gdTpl(s)).length,gap=st.slots.filter(s=>gdIsGap(gdSlotState(s))).length;
@@ -343,7 +363,12 @@ function gdRender(focus){
   };
   // preview: the section as the server's renderer draws it after these edits. Dry run, base-checked, nothing written.
   const preview=async(show)=>{
-    const ops=gdStepOps(step),n=++gdSeq;
+    const ops=gdStepOps(step),n=++gdSeq,blocks=gdBlocks(step);
+    if(show&&blocks.length){
+      gdPending=null;apply.hidden=true;
+      result.replaceChildren(gdErr({errors:blocks}));
+      return;
+    }
     if(show)result.replaceChildren(auEl("p",{class:"au-note",text:"Checking..."}));
     const j=await gdSend("/author/batch",{ops,dry:true,preview:step.id,lens:"po"});
     if(n!==gdSeq)return;
@@ -378,6 +403,7 @@ function gdRender(focus){
       if(GD_PH[f])i.placeholder=GD_PH[f];
       if(gdTpl(slot)){const c=gdCurrent(slot)||{};if(c[f])i.placeholder=c[f];}
       if(i.tagName!=="SELECT")i.value=vals[f];
+      if(gdHid(slot))i.disabled=true;
       const on=()=>{(gdState.drafts[slot.id]=gdState.drafts[slot.id]||{})[f]=i.value;gdSave();stale();marks();};
       i.addEventListener("input",on);
       i.addEventListener("change",()=>{on();preview(false);});
@@ -386,6 +412,7 @@ function gdRender(focus){
       else grid.append(auEl("label",{},f==="source"&&slot.kind==="problem"?"Where it came from":GD_LABEL[f],i));
     }
     if(grid.children.length)li.append(grid);
+    if(gdHid(slot))li.append(auEl("p",{class:"gd-hidden au-note",text:slot.id+" is in the file but hidden (visibility=hidden), so it is not shown or edited here. To work on it, show it again: ${CMD} set "+(typeof DOC_ID==="string"&&DOC_ID?DOC_ID:"<file>")+" "+slot.id+" visibility=shown, then reload."}));
     qs.append(li);
   });
   form.append(qs);
@@ -401,7 +428,7 @@ function gdRender(focus){
     const keep=sFor.value,out=[];
     for(const s of step.slots){
       if(s.kind==="problem"&&(!gdRec(s.id)||gdTpl(s)))out.push([s.id,"The customer's words (the problem itself)"]);
-      else if((s.kind==="claim"||s.kind==="decision")&&!gdIsGap(gdSlotState(s)))out.push([s.id,"Evidence for: "+s.q]);
+      else if((s.kind==="claim"||s.kind==="decision")&&!gdIsGap(gdSlotState(s))&&!gdHid(s))out.push([s.id,"Evidence for: "+s.q]);
     }
     sFor.replaceChildren(...out.map(([v,t])=>auEl("option",{value:v,text:t})));
     if(keep)sFor.value=keep;

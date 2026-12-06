@@ -1611,12 +1611,14 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     "move-record": ["id"],
     "move-visible": ["id", "dir", "lens"],
     "move-section": ["id"],
-    set: ["id", "key", "value"],
+    set: ["id", "key"],
     delete: ["id"],
     "set-doc": ["key"],
   };
   const missing = need(...required[op as Op]);
   if (missing.length) return fail(`${op} needs ${missing.join(", ")}`);
+  // set takes an empty value: it takes an optional attribute off (setAttr refuses it where the record needs one).
+  if (op === "set" && a.value === undefined) return fail("set needs value");
   if (isTextOp(op)) {
     return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, src: a.src, evidence: a.evidence, raw: flag(a.raw) ? true : undefined, date: a.date, by: a.by, state: a.state, source: a.source, url: a.url, supersedes: a.supersedes }));
   }

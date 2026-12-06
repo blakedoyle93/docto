@@ -156,6 +156,59 @@ describe("answers become pending records, one diff and one write a step", () => 
     await again.press(again.gd("apply"));
     expect(s.doc().records.map((r) => [r.id, r.impact!.count, r.impact!.of])).toEqual([["g-impact", 300, 400]]);
   });
+  it("a saved optional field can be cleared: the attribute is taken off; an answer's own text cannot be emptied, and the page says what to do", async () => {
+    const made = runBatch(SKELETON, "d.md", [
+      { op: "add-impact", args: { section: "impact", id: "g-impact", who: "VAT checkouts", count: "60", of: "214", unit: "checkouts", source: "impact_q3.sql" } },
+      { op: "add-claim", args: { section: "impact", id: "g-impact-who", text: "EU teams." } },
+    ]);
+    if (!made.ok) throw new Error("x");
+    const s = await serveDoc(made.source);
+    const p = await openPage(s);
+    await p.press(p.steps()[1]!);
+    await p.fill(p.field("g-impact", "of"), "");
+    await p.fill(p.field("g-impact", "source"), "");
+    expect(p.chip("g-impact")).toBe("Edited, not applied");
+    await p.press(p.gd("preview-btn"));
+    expect(p.gd("result").querySelector(".au-diff")).not.toBeNull();
+    await p.press(p.gd("apply"));
+    const imp = s.doc().records.find((r) => r.id === "g-impact")!.impact!;
+    expect([imp.count, imp.of, imp.source]).toEqual([60, undefined, undefined]);
+    expect(s.read()).not.toMatch(/of=""|source=""/);
+    // A required part cannot be emptied: said in words before anything is sent to be written.
+    const again = await openPage(s);
+    await again.press(again.steps()[1]!);
+    const before = s.read();
+    await again.fill(again.field("g-impact-who"), "");
+    await again.press(again.gd("preview-btn"));
+    expect(again.gd("result").textContent).toContain("Which customers, and how valuable are they?: an answer cannot be left empty");
+    expect(again.gd("result").textContent).toContain("Delete");
+    expect(again.gd("apply").hidden).toBe(true);
+    await again.fill(again.field("g-impact", "who"), "");
+    await again.press(again.gd("preview-btn"));
+    expect(again.gd("result").textContent).toContain("Who is affected cannot be left empty");
+    expect(s.read()).toBe(before);
+  });
+  it("a hidden record under a question's id is named as such, not reported as 'id already used'", async () => {
+    const made = runBatch(SKELETON, "d.md", [
+      { op: "add-claim", args: { section: "impact", id: "g-impact-who", text: "Hidden for now." } },
+      { op: "set", args: { id: "g-impact-who", key: "visibility", value: "hidden" } },
+    ]);
+    if (!made.ok) throw new Error("x");
+    const s = await serveDoc(made.source);
+    const p = await openPage(s);
+    await p.press(p.steps()[1]!);
+    expect(p.chip("g-impact-who")).toBe("Answered by a hidden record");
+    expect(p.q("g-impact-who").getAttribute("data-state")).toBe("hidden");
+    expect(p.field("g-impact-who").disabled).toBe(true);
+    expect(p.q("g-impact-who").querySelector(".gd-hidden")!.textContent).toContain("g-impact-who is in the file but hidden (visibility=hidden)");
+    expect(p.q("g-impact-who").querySelector(".gd-hidden")!.textContent).toContain("docto set d.md g-impact-who visibility=shown");
+    // The rest of the step still applies, and nothing is tried under the hidden id.
+    await p.fill(p.field("g-impact-cost"), "38 tickets.");
+    await p.press(p.gd("preview-btn"));
+    expect(p.gd("result").querySelector(".au-diff")).not.toBeNull();
+    expect(p.gd("result").textContent).not.toContain("already used");
+    expect(p.posts("/author/batch").at(-1)!.body.ops.map((o: any) => o.args.id)).toEqual(["g-impact-cost"]);
+  });
   it("a doc without the step's section gets it in the same edit", async () => {
     const s = await serveDoc("---\ntitle: Bare\nsections:\n  - id: problem\n    title: Problem\n---\n");
     const p = await openPage(s);

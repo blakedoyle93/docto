@@ -236,12 +236,13 @@ export function draftOutcome(step: GuideStep, before: Doc, after: Doc): string |
 }
 
 /** What the page is told so it can run the interview: the steps, the doc's sections, and which records there are. */
-export function guideData(doc: Doc, aiTokens = 0): { steps: readonly GuideStep[]; sections: { id: string; title: string }[]; recs: { id: string; type: string; section: string; status: string; for?: string; template?: true }[]; meter: ReturnType<typeof completeness>; ai: number } {
+export function guideData(doc: Doc, aiTokens = 0): { steps: readonly GuideStep[]; sections: { id: string; title: string }[]; recs: { id: string; type: string; section: string; status: string; for?: string; template?: true }[]; meter: ReturnType<typeof completeness>; /** Ids of hidden records: the page does not show them, and says so where a question's id is one of them. */ hidden: string[]; ai: number } {
   return {
     steps: GUIDE_STEPS,
     sections: doc.sections.map((s) => ({ id: s.id, title: s.title })),
     recs: doc.records.filter((r) => r.visibility !== "hidden").map((r) => ({ id: r.id, type: r.type, section: r.section, status: r.status, ...(r.for ? { for: r.for } : {}), ...(isTemplate(r) ? { template: true as const } : {}) })),
     meter: completeness(doc),
+    hidden: doc.records.filter((r) => r.visibility === "hidden").map((r) => r.id),
     ai: aiTokens,
   };
 }
