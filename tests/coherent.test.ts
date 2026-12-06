@@ -1,10 +1,10 @@
 // Wave D item 5: the file stays coherent. check names git conflict markers and both places of a duplicate id,
 // generated ids never reuse a number, and rename-id moves a record to another id with everything that names it.
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, afterAll } from "vitest";
 import { vi } from "vitest";
 vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -14,11 +14,9 @@ import { buildGraph } from "../src/graph.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
-beforeAll(() => {
-  const src = join(root, "src");
-  const newest = Math.max(...readdirSync(src).filter((f) => f.endsWith(".ts")).map((f) => statSync(join(src, f)).mtimeMs));
-  if (!existsSync(cli) || statSync(cli).mtimeMs < newest) spawnSync("npx", ["tsc"], { cwd: root, encoding: "utf8", timeout: 60000 });
-}, 120000);
+const made: string[] = [];
+const tmp = (name: string) => { const d = mkdtempSync(join(tmpdir(), name)); made.push(d); return d; };
+afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const run = (...args: string[]) => spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000 });
 
 const FM = "---\ntitle: Seats\nsections:\n  - id: a\n    title: A\n  - id: b\n    title: B\n---\n\n";
@@ -95,7 +93,7 @@ describe("git conflict markers", () => {
     expect(conflictMarkers("a\n<<<<<<<< eight\n=======\n>>>>>>>x")).toEqual([]);
   });
   it("at the terminal: check exits 1 with file:line, and an edit refuses to write over it", () => {
-    const dir = mkdtempSync(join(tmpdir(), "docto-conflict-"));
+    const dir = tmp("docto-conflict-");
     const f = join(dir, "d.md");
     writeFileSync(f, conflicted);
     const c = run("check", f);
@@ -117,7 +115,7 @@ describe("duplicate ids", () => {
     expect(errors[0]!.message).toContain("docto rename-id notes/d.md claim-a-2 claim-a-4 --line 18");
   });
   it("the printed command, run as printed, fixes the file: the second record and the evidence under it take the new id", () => {
-    const dir = mkdtempSync(join(tmpdir(), "docto-dup-"));
+    const dir = tmp("docto-dup-");
     const f = join(dir, "d.md");
     writeFileSync(f, dup);
     const c = run("check", f);
@@ -200,7 +198,7 @@ describe("rename-id", () => {
     expect(e({ from: "c1", to: "x}\n:::\n\n:::claim{id=inj section=a" })).toMatch(/is not an id/);
   });
   it("at the terminal: dry run shows the diff and writes nothing; the real run repoints reviews and research jobs too", () => {
-    const dir = mkdtempSync(join(tmpdir(), "docto-rename-"));
+    const dir = tmp("docto-rename-");
     const f = join(dir, "d.md");
     writeFileSync(f, DOC);
     mkdirSync(join(dir, "reviews", "jobs"), { recursive: true });
@@ -232,5 +230,76 @@ describe("rename-id", () => {
     const taken = run("rename-id", f, "c10", "c-holds");
     expect(taken.status).toBe(1);
     expect(taken.stderr).toContain("a record already has the id c-holds");
+  });
+});
+
+describe("review 2: undo of a rename-id takes the reviews back with the doc", () => {
+  const review = (id: string, rec: string) => ({ id, kind: "comment", doc: "d.md", created: "2026-12-06T14:02:01Z", reader: "Sam", text: "Why?", status: "pending", anchor: { recordId: rec, recordHash: "h", quote: "", prefix: "", suffix: "", scope: "record" } });
+  const a = "ask-20261206T140201-aaaa11";
+  const setup = () => {
+    const dir = tmp("docto-rename-undo-");
+    const f = join(dir, "d.md");
+    writeFileSync(f, DOC);
+    mkdirSync(join(dir, "reviews", "jobs"), { recursive: true });
+    const ra = join(dir, "reviews", `${a}.json`), job = join(dir, "reviews", "jobs", "job-1.json");
+    writeFileSync(ra, `${JSON.stringify(review(a, "c1"), null, 2)}\n`);
+    writeFileSync(job, `${JSON.stringify({ id: "job-1", doc: "d.md", status: "queued", review: a, question: { text: "Why?", recordId: "c1" } }, null, 2)}\n`);
+    return { dir, f, ra, job, before: { ra: readFileSync(ra, "utf8"), job: readFileSync(job, "utf8") } };
+  };
+  it("rename, then undo: the doc, the review and the research job are all as they were, and check has nothing to say about them", () => {
+    const { f, ra, job, before } = setup();
+    expect(run("rename-id", f, "c1", "c-holds").status).toBe(0);
+    expect(JSON.parse(readFileSync(ra, "utf8")).anchor.recordId).toBe("c-holds");
+    expect(run("undo", f, "--list").stdout).toContain("before: rename-id c-holds  (63 lines, and 2 review files)");
+    const dry = run("undo", f, "--dry-run");
+    expect(dry.stdout).toContain("would put back 2 review files");
+    expect(readFileSync(ra, "utf8")).not.toBe(before.ra);
+    const u = run("undo", f);
+    expect(`${u.status} ${u.stderr}`).toBe("0 ");
+    expect(u.stdout).toContain("Put back 2 review files with it");
+    expect(readFileSync(f, "utf8")).toBe(DOC);
+    expect(readFileSync(ra, "utf8")).toBe(before.ra);
+    expect(readFileSync(job, "utf8")).toBe(before.job);
+    const c = run("check", f);
+    expect(c.stdout + c.stderr).not.toContain("no longer has");
+  });
+  it("a review that changed again after the rename stops the whole undo: nothing is written, and the way back is named", () => {
+    const { f, ra, job } = setup();
+    expect(run("rename-id", f, "c1", "c-holds").status).toBe(0);
+    const renamed = readFileSync(f, "utf8");
+    const replied = `${JSON.stringify({ ...review(a, "c-holds"), status: "answered" }, null, 2)}\n`;
+    writeFileSync(ra, replied);
+    const jobNow = readFileSync(job, "utf8");
+    const u = run("undo", f);
+    expect(u.status).toBe(1);
+    expect(u.stderr).toContain(`reviews/${a}.json`);
+    expect(u.stderr).toContain("rename-id");
+    expect(readFileSync(f, "utf8")).toBe(renamed);
+    expect(readFileSync(ra, "utf8")).toBe(replied);
+    expect(readFileSync(job, "utf8")).toBe(jobNow);
+  });
+  it("a kept list that names a file outside reviews/ is refused: undo writes nothing anywhere", () => {
+    const { dir, f } = setup();
+    expect(run("rename-id", f, "c1", "c-holds").status).toBe(0);
+    const renamed = readFileSync(f, "utf8");
+    const side = join(dir, ".docto", "undo", "d.md", "0.files.json");
+    const list = JSON.parse(readFileSync(side, "utf8"));
+    writeFileSync(join(dir, "victim.json"), "{}");
+    list[0].path = "../" + dir.split("/").pop() + "/victim.json";
+    writeFileSync(side, JSON.stringify(list));
+    const u = run("undo", f);
+    expect(u.status).toBe(1);
+    expect(u.stderr).toContain("not a review file of this doc");
+    expect(readFileSync(join(dir, "victim.json"), "utf8")).toBe("{}");
+    expect(readFileSync(f, "utf8")).toBe(renamed);
+  });
+  it("check warns about a comment on a record the doc no longer has (an id renamed by hand), and stops once it is renamed back", () => {
+    const { f } = setup();
+    writeFileSync(f, DOC.split("c1").join("c-hand"));
+    const c = run("check", f);
+    expect(c.stdout + c.stderr).toContain(`comment ${a} is on record "c1", which this doc no longer has`);
+    expect(run("check", f, "--strict").status).toBe(1);
+    expect(run("rename-id", f, "c-hand", "c1").status).toBe(0);
+    expect(run("check", f).stdout + run("check", f).stderr).not.toContain("no longer has");
   });
 });

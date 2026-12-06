@@ -10,7 +10,7 @@ import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src";
+  rule: "comment-orphaned-record" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src";
   message: string;
 }
 
@@ -171,8 +171,13 @@ export function orphanedAnchors(file: string, doc: Doc, set: ReviewSet = loadRev
   const out: LintWarning[] = [];
   for (const r of set.mine) {
     const el = r.anchor.element;
-    if (typeof el !== "string" || !el || r.status === "resolved" || r.status === "discarded") continue;
+    if (r.status === "resolved" || r.status === "discarded") continue;
     const rec = clean(r.anchor.recordId, 100);
+    if (typeof el !== "string" || !el) {
+      // A comment or question on a record the doc no longer has (deleted, or renamed by hand): nobody sees it on the page.
+      if (!lines.has(r.anchor.recordId)) out.push({ line: 1, rule: "comment-orphaned-record", message: `${r.kind === "comment" ? "comment" : "question"} ${clean(r.id, 60)} is on record "${rec}", which this doc no longer has; resolve it (${CMD} reviews resolve), or if the record was renamed give it the id back: ${CMD} rename-id ${file} <new-id> ${rec}` });
+      continue;
+    }
     // A hidden record is not drawn, so nothing on it can be said to be gone: the comment comes back with the record.
     if (keys.get(rec)?.has(el) || hidden.has(rec)) continue;
     if (legacy.get(rec)?.has(el)) {
