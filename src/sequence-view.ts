@@ -11,7 +11,7 @@ const PAD = 16;
 const HEAD_Y = 8;
 const HEAD_H = 34;
 const LINE_H = 15;
-const CHAR_W = 6.6;
+const CHAR_W = 7.2;
 
 /** Greedy word wrap to a character budget; a word longer than the budget is split. */
 export function wrapText(text: string, max: number): string[] {
@@ -92,7 +92,7 @@ export function sequenceSvg(seq: Sequence, title: string, uid = ""): string {
     })
     .join("");
   return (
-    `<div class="fl sq" data-w="${W}" data-h="${H}" data-maxh="560">` +
+    `<div class="fl sq" data-w="${W}" data-h="${H}" data-maxh="560" data-min="0.85">` +
     `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>` +
     `<svg class="fl-svg sq-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>` +
@@ -110,10 +110,10 @@ export const SEQ_CSS = `
 .sq-msg line{stroke:currentColor;stroke-width:1.5}
 .sq-dashed line{stroke-dasharray:5 4}
 .sq-hit{fill:transparent;stroke:none}
-.sq-label{fill:var(--ink);font:500 12px var(--sans);pointer-events:none}
+.sq-label{fill:var(--ink);font:500 13px var(--sans);pointer-events:none}
 .sq-msg:focus-visible{outline:none}.sq-msg:focus-visible .sq-hit{stroke:var(--blue);stroke-width:2}
 .sq-note rect{fill:var(--paper);stroke:var(--hair);stroke-dasharray:4 3}
-.sq-note text{fill:var(--graphite);font:italic 500 12px var(--sans)}
+.sq-note text{fill:var(--graphite);font:italic 500 13px var(--sans)}
 .sq.hl .sq-msg:not(.on),.sq.hl .sq-note{opacity:.25}
 .sq.hl .sq-part:not(.on){opacity:.45}
 .sq.hl .sq-msg.on{color:var(--ink)}.sq.hl .sq-msg.on line{stroke-width:2.5}

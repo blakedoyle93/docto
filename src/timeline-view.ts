@@ -30,11 +30,11 @@ export function timelineRecordHtml(t: Timeline, caption: string, depth: string, 
 }
 
 export const TIMELINE_CSS = `
-.tlrec{margin:0;max-width:720px}
+.tlrec{margin:0;max-width:720px;padding-left:6px}
 .tl{list-style:none;margin:0;padding:0 0 0 18px;border-left:2px solid var(--hair)}
 .tl-row{position:relative;display:grid;grid-template-columns:1fr;gap:2px;padding:0 0 18px 14px}
 .tl-row:last-child{padding-bottom:4px}
-.tl-row::before{content:"";position:absolute;left:-26px;top:5px;width:10px;height:10px;background:var(--paper);border:2px solid var(--blue);border-radius:50%}
+.tl-row::before{content:"";position:absolute;left:-24px;top:5px;width:10px;height:10px;background:var(--paper);border:2px solid var(--blue);border-radius:50%}
 .tl-date{font:600 var(--t1)/1.4 var(--sans);letter-spacing:.04em;color:var(--graphite);font-variant-numeric:tabular-nums}
 .tl-label{font:600 var(--t2)/1.4 var(--sans);color:var(--ink)}
 .tl-text{margin:4px 0 0;font:400 var(--t2)/1.5 var(--serif);color:var(--ink)}
@@ -42,7 +42,7 @@ export const TIMELINE_CSS = `
 .tl-main{min-width:0}
 .tlrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
 @media(min-width:640px){.tl-row{grid-template-columns:120px 1fr;gap:14px}.tl-date{padding-top:2px}}
-@media print{.tl-toggle{display:none}.tl-text[hidden]{display:block}.tl-row{break-inside:avoid}}`;
+@media print{.tl-toggle{display:none}.tl-text[hidden]{display:block!important}.tl-row{break-inside:avoid}}`;
 
 /** One delegated handler on the doc, so it survives lens switches (the lens swaps main's children). */
 export const TIMELINE_SCRIPT = `

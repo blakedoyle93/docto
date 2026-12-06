@@ -168,7 +168,7 @@ function wireFlows(root){
       const cw=svg.getBoundingClientRect().width,boxH=Math.min(MAXH,Math.max(180,Math.ceil(H*0.8)+8)),ar=boxH/cw;
       svg.style.height=boxH+"px";
       // Whole graph in the box (Fit); below MIN px per unit the text stops being legible, so hold that scale and let the reader pan.
-      const MIN=0.6;
+      const MIN=+fl.dataset.min||0.6;
       const fit=()=>{const k=Math.max(W/cw,H/boxH);const w=cw*k;return {x:(W-w)/2,y:0,w:w,h:boxH*k};};
       const start=()=>{const f=fit();if(cw/f.w>=MIN)return f;const w=cw/MIN;return {x:0,y:0,w:w,h:w*ar};};
       let vb=start();

@@ -273,11 +273,10 @@ No product was found that combines reader lenses, a highlight question returning
 Open questions: who are the first five readers, is hidden content confidential or only de-emphasised, and do reader answers become part of the doc or stay private.
 :::
 
-:::timeline{id=tl-build section=decisions audience=po,eng depth=detail caption="How the scope moved, from research to author mode"}
+:::timeline{id=tl-build section=decisions audience=po,eng depth=detail caption="How the scope moved, from research to company use"}
 ```timeline
 2026-12-05 | Research and plan drafted | Four research reports and the MVP plan, personal use only.
 2026-12-06 | Lens gate passed | Lenses became presets, not walls. Priority moved to comments, typed refs and author lint before more AI.
-2026-12 | Author mode | Edit toolbar and CLI edits, no tokens by default.
 2027 | Company use | Auth, invites and hosting, only after the personal gate holds.
 ```
 :::
