@@ -37,6 +37,8 @@ export const AUTHOR_CSS = `
 .au-note{margin:0;color:var(--graphite);font-size:var(--t1)}
 .au-why{margin:0;flex:1 1 100%;color:var(--graphite);font:400 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0}
 .au-ins,.au-undo{margin:0 0 16px}
+.au-undo button.au-do{justify-self:start}
+.tiles>.rec:has(.au-panel){grid-column:1/-1;max-width:none}
 .au-ins h2{margin:0;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
 .au-ins textarea{font-family:var(--sans);font-size:var(--t2)}
 .qlog{max-width:860px;margin:18px 0 0;padding:16px;border:1px dashed var(--graphite);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;font:400 var(--t2)/1.4 var(--sans)}

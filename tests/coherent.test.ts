@@ -178,6 +178,12 @@ describe("rename-id", () => {
     expect(doc.records[0]!.status).toBe("approved");
     expect(r.notes?.join()).toMatch(/c1 is now c-holds: \d+ lines that named it now name c-holds/);
   });
+  it("a label with braces and id= in it is not taken for the attributes", () => {
+    const src = `${FM}:::claim[see {id=c1} here]{id=c1 section=a}\nOne.\n:::\n\n:::evidence[for=c1]{id=e1 section=a for=c1}\nTwo.\n:::\n`;
+    const r = ok(renameId(src, "d.md", { from: "c1", to: "c2" }));
+    expect(r.source).toContain(":::claim[see {id=c1} here]{id=c2 section=a}");
+    expect(r.source).toContain(":::evidence[for=c1]{id=e1 section=a for=c2}");
+  });
   it("supersedes and an option row's decision= follow a renamed decision", () => {
     const r = ok(renameId(DOC, "d.md", { from: "d1", to: "dec-short" }));
     expect(r.source).toContain("supersedes=dec-short}");

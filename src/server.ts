@@ -399,7 +399,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       // What the edit did beyond what was asked (an approval taken back) is said under the diff, before anything is written.
       const diff = previewChange(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
       if (body.dry === true) return { status: 200, body: { ok: true, id: res.id, diff, written: false, base: sha(source) } };
-      const kept = keepUndo(opts.file, source, res.source, `${body.op as string} ${res.id} (in the browser)`);
+      const kept = keepUndo(opts.file, source, res.source, `${(body.op as string).replace(/-visible$/, "").replace(/-/g, " ")} ${res.id} (in the browser)`);
       const tmp = `${opts.file}.${randomBytes(4).toString("hex")}.tmp`;
       await writeFile(tmp, res.source, { flag: "wx" });
       await rename(tmp, opts.file);

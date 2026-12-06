@@ -1315,9 +1315,12 @@ const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Attributes on an opening line that hold record ids (comma-separated where there are several). */
 const ID_ATTRS = ["for", "supersedes", "between", "cites"];
 
+/** Where the attributes of an opening line start: the { after the name and an optional [label], or -1. */
+const braceAt = (line: string): number => { const m = /^ {0,3}:{3,}[A-Za-z]+(?:\[[^\]]*\])?\{/.exec(line); return m ? m[0].length - 1 : -1; };
+
 /** One opening line with `id=` or an id-holding attribute changed from one id to another. Quoted and bare values both. */
 function renameInOpening(line: string, from: string, to: string, o: { own: boolean; chart: boolean }): string {
-  const brace = line.indexOf("{");
+  const brace = braceAt(line);
   if (brace < 0) return line;
   const keys = [...(o.own ? ["id"] : []), ...ID_ATTRS, ...(o.chart ? ["source"] : [])];
   const re = new RegExp(`(^|[\\s{])(${keys.join("|")})=(?:"([^"]*)"|([^\\s}"]*))`, "g");
@@ -1343,7 +1346,7 @@ export function renameId(src: string, file: string, o: { from: string; to: strin
   const lines = src.split(/\r?\n/);
   const { inside } = fenceMap(lines);
   const opening = (l: string) => /^ {0,3}:{3,}[A-Za-z]+(?:\[[^\]]*\])?\{/.test(l);
-  const idOf = (l: string) => /[\s{]id=(?:"([^"]*)"|([^\s}"]*))/.exec(l.slice(l.indexOf("{")));
+  const idOf = (l: string) => /[\s{]id=(?:"([^"]*)"|([^\s}"]*))/.exec(l.slice(Math.max(0, braceAt(l))));
   const allIds = new Set<string>();
   lines.forEach((l, i) => { if (!inside[i] && opening(l)) { const m = idOf(l); if (m) allIds.add((m[1] ?? m[2]) as string); } });
   if (allIds.has(o.to)) return fail(`cannot rename ${o.from} to ${o.to}: a record already has the id ${o.to}`);
