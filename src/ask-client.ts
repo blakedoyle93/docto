@@ -41,6 +41,7 @@ ${stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div class="stubs
 </div>
 <aside class="asks-panel" id="asks-panel" role="dialog" aria-label="Asks and comments" tabindex="-1" hidden>
 <div class="ap-head"><h2 id="asks-h">Asks and comments</h2><button type="button" class="ap-close">Close</button></div>
+<p class="ap-note" id="asks-note" hidden></p>
 <ol id="asks-list"></ol>
 </aside>
 <p class="vh" id="live" role="status" aria-live="polite"></p>`;
@@ -133,6 +134,7 @@ mark[data-ask]{cursor:pointer}
 .ap-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 16px;border-bottom:1px solid var(--hair)}
 .ap-head h2{margin:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
 .ap-close{min-height:44px;min-width:44px;padding:0 10px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+.ap-note{flex:none;margin:0;padding:8px 16px;border-bottom:1px solid var(--hair);border-left:3px solid var(--red);font:500 var(--t1)/1.4 var(--sans);color:var(--ink)}
 #asks-list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 #asks-list li{display:block;border-bottom:1px solid var(--hair)}
 #asks-list .ai{display:grid;gap:4px;min-height:44px;padding:10px 16px;color:var(--ink);text-decoration:none}
@@ -143,6 +145,7 @@ mark[data-ask]{cursor:pointer}
 .ai-top .key{margin:0;flex:none}
 .ai-top .ai-by{font-weight:700;color:var(--ink)}
 .ai-top .status{margin-left:auto}
+.ai-un{padding:0 6px;border:1px dashed var(--graphite);border-radius:var(--round)}
 .ai-what{font-weight:700}
 .ai-chip{display:inline-block;max-width:100%;padding:1px 8px;border:1px solid var(--amber);border-radius:var(--round);background:var(--amber-soft);font:600 var(--t1)/1.4 var(--sans)}
 .ai-quote{font:italic 400 var(--t2)/1.4 var(--serif);color:var(--graphite)}
@@ -173,6 +176,24 @@ function setMe(v){
 }
 const KIND_LABEL={};ASK_KINDS.forEach(k=>{KIND_LABEL[k.id]=k.label;});KIND_LABEL.simplify="Explain";
 let hasAnswerer=null;
+// What the folder holds that is not shown: files that could not be read, reviews with no doc. Said to the author only.
+let revNotes={unreadable:0,unassigned:0};
+const isAuthor=()=>document.documentElement.hasAttribute("data-author");
+// A review the page can draw, or null. One bad entry must never take the others with it.
+function cleanAsk(a){
+  if(!a||typeof a!=="object"||typeof a.id!=="string"||typeof a.kind!=="string")return null;
+  const an=a.anchor;
+  if(!an||typeof an!=="object"||typeof an.recordId!=="string"||!an.recordId)return null;
+  const s=(v)=>typeof v==="string"?v:"";
+  const out=Object.assign({},a,{text:s(a.text),reader:s(a.reader),created:s(a.created),status:s(a.status)||"pending",
+    anchor:Object.assign({},an,{quote:s(an.quote),prefix:s(an.prefix),suffix:s(an.suffix),recordHash:s(an.recordHash)})});
+  if(typeof an.element!=="string")delete out.anchor.element;
+  out.replies=Array.isArray(a.replies)?a.replies.filter(r=>r&&typeof r==="object"&&typeof r.text==="string").map(r=>({ts:s(r.ts),by:s(r.by)||"author",text:r.text})):[];
+  const rp=a.reply;
+  if(rp&&typeof rp==="object"&&Array.isArray(rp.records))out.reply=Object.assign({},rp,{records:rp.records.filter(x=>x&&typeof x==="object").map(x=>Object.assign({},x,{type:s(x.type),body:s(x.body),status:s(x.status),cites:Array.isArray(x.cites)?x.cites.filter(c=>typeof c==="string"):[]}))});
+  else delete out.reply;
+  return out;
+}
 let asks=[],serverUp=location.protocol==="http:"?null:false,busy=false,cur=null,popState="hidden",selTimer=0;
 const discardedNote=new Set();
 const pop=document.getElementById("ask-pop"),slotsEl=pop.querySelector(".slots"),moreForm=document.getElementById("ask-more");
@@ -407,8 +428,14 @@ async function probe(){
     const r=await fetch("/reviews");
     if(!r.ok)throw new Error("status "+r.status);
     const data=await r.json();
-    asks=data.reviews||[];hasAnswerer=typeof data.answerer==="boolean"?data.answerer:null;serverUp=true;applyAsks();
-  }catch(e){serverUp=false;}
+    const list=Array.isArray(data.reviews)?data.reviews:[];
+    asks=list.map(cleanAsk).filter(Boolean);
+    const n=(v)=>typeof v==="number"&&v>0?v:0;
+    revNotes={unreadable:n(data.unreadable)+(list.length-asks.length),unassigned:n(data.unassigned)};
+    hasAnswerer=typeof data.answerer==="boolean"?data.answerer:null;serverUp=true;
+  }catch(e){serverUp=false;return;}
+  // Drawing is not the server's business: a failure here is not "the server is down".
+  applyAsks();
 }
 
 /* Marks, cards, jump list */
@@ -594,10 +621,12 @@ function applyAsks(){
   const numbers=new Map();
   live_.forEach((a,i)=>numbers.set(a.id,i+1));
   const items=[];
+  let undrawn=0;
   live_.forEach(a=>{
     const rec=findRec(a.anchor.recordId);
     const n=numbers.get(a.id);
     let outdated=false;
+    try{
     if(rec){
       const d=domainOf(rec);
       // A comment on an element stands while the element does: a new number in the chart does not make it stale.
@@ -615,6 +644,7 @@ function applyAsks(){
       body.insertBefore(buildCard(a,n,outdated),body.querySelector(":scope > .rec-foot"));
     }
     items.push({a:a,n:n,inLens:!!rec,outdated:outdated});
+    }catch(e){undrawn++;}
   });
   discardedNote.forEach(id=>{
     const a=asks.find(x=>x.id===id);
@@ -643,6 +673,7 @@ function applyAsks(){
     top.append(el("span","key","Q"+it.n),el("span","ai-by",a.reader||"No name"));
     const w=fmtWhen(a.created||"",Date.now());
     if(w){const t=el("time","",w.abs+" · "+w.rel);t.setAttribute("datetime",a.created);top.append(t);}
+    if(a.unassigned)top.append(el("span","ai-un","Unassigned"));
     top.append(el("span","status status-"+state,STATE_LABEL[state]));
     // What it is about: the kind, then the part of the drawing as a chip or the quoted words.
     const what=el("span","ai-what",(KIND_LABEL[a.kind]||a.kind)+": ");
@@ -656,8 +687,14 @@ function applyAsks(){
   });
   asksBtn.textContent=open?open+(open===1?" ask":" asks"):"Asks";
   asksBtn.setAttribute("aria-label",(open?open+" open "+(open===1?"ask or comment":"asks and comments"):"Asks and comments, none open")+", show the list");
-  asksBtn.hidden=!items.length;
-  if(!items.length)asksClose(false);
+  // The author is told what the folder holds that is not shown. A reader is not: it is not theirs to fix.
+  const note=document.getElementById("asks-note"),lines=[];
+  const bad=revNotes.unreadable+undrawn;
+  if(isAuthor()&&bad)lines.push(bad+(bad===1?" review file could not be read and was skipped.":" review files could not be read and were skipped.")+" Run ${CMD} check to see which.");
+  if(isAuthor()&&revNotes.unassigned)lines.push(revNotes.unassigned+(revNotes.unassigned===1?" review has":" reviews have")+" no doc field and this folder holds several docs: marked Unassigned below.");
+  note.textContent=lines.join(" ");note.hidden=!lines.length;
+  asksBtn.hidden=!items.length&&!lines.length;
+  if(asksBtn.hidden)asksClose(false);
   elBadges(live_);
   elCache=null;
   elRove();

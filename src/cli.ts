@@ -118,6 +118,12 @@ function check(args: string[]): number {
   if (reviews.unassigned.length > 0) {
     process.stdout.write(`Reviews: ${plural(reviews.unassigned.length, "review has", "reviews have")} no doc field and this folder holds more than one doc, so ${reviews.unassigned.length === 1 ? "it is" : "they are"} unassigned: shown only to the author (serve --author), not counted here\n`);
   }
+  // A file in reviews/ that is not a review this version can read is skipped, and said to be: it never hides the others.
+  if (reviews.unreadable.length > 0) {
+    const safe = (t: string) => t.replace(/[^\x20-\x7e]/g, "?").slice(0, 80);
+    process.stdout.write(`Reviews: ${plural(reviews.unreadable.length, "review file", "review files")} could not be read and ${reviews.unreadable.length === 1 ? "was" : "were"} skipped:\n`);
+    for (const u of reviews.unreadable) process.stdout.write(`  ${safe(u.name)} (${safe(u.reason)})\n`);
+  }
   if (warnings.length > 0) process.stdout.write(`${warnings.length} warning${warnings.length === 1 ? "" : "s"}\n`);
   return strict && warnings.length > 0 ? 1 : 0;
 }
