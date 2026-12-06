@@ -14,6 +14,8 @@ const HEAD_Y = 8;
 const HEAD_H = 34;
 const LINE_H = 15;
 const CHAR_W = 7.2;
+/** How far a call to itself reaches right of the lifeline. */
+const SELF_W = 28;
 
 /** Greedy word wrap to a character budget; a word longer than the budget is split. */
 export function wrapText(text: string, max: number): string[] {
@@ -47,7 +49,23 @@ export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: M
   const body: string[] = [];
   let i = 0;
   for (const s of seq.steps as SeqStep[]) {
-    if (s.kind === "msg") {
+    if (s.kind === "msg" && s.from === s.to) {
+      // A call to itself: a short loop to the right of the lifeline, the label beside it.
+      const x1 = cx(s.from);
+      const tx = x1 + SELF_W + 8;
+      const lines = wrapText(s.label, Math.max(8, Math.floor((W - 8 - tx) / CHAR_W)));
+      const drop = Math.max(16, lines.length * LINE_H - 2);
+      const h = drop + 22;
+      const aria = `${nm(s.from)} to itself: ${s.label}`;
+      body.push(
+        `<g class="sq-msg sq-self${s.dashed ? " sq-dashed" : ""}" data-i="${i}" data-from="${esc(s.from)}" data-to="${esc(s.to)}" role="button" tabindex="0" aria-pressed="false" aria-label="${esc(aria)}"${elAttrs(elements?.get(String(i)), { at: { x: x1 + SELF_W - 12, y: y + 9 }, tab: false })}>` +
+          `<rect class="sq-hit" x="${x1 - 4}" y="${y - 2}" width="${W - 4 - (x1 - 4)}" height="${h}"/>` +
+          `<text class="sq-label" text-anchor="start">${tspans(lines, tx, y + 14)}</text>` +
+          `<line x1="${x1}" y1="${y + 6}" x2="${x1 + SELF_W}" y2="${y + 6}"/><line x1="${x1 + SELF_W}" y1="${y + 6}" x2="${x1 + SELF_W}" y2="${y + 6 + drop}"/>` +
+          `<line x1="${x1 + SELF_W}" y1="${y + 6 + drop}" x2="${x1}" y2="${y + 6 + drop}" marker-end="url(#${esc(arrow)})"/></g>`,
+      );
+      y += h;
+    } else if (s.kind === "msg") {
       const x1 = cx(s.from);
       const x2 = cx(s.to);
       const span = Math.abs(x2 - x1);

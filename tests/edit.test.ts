@@ -421,9 +421,9 @@ describe("cli add sequence and timeline", () => {
     expect(readFileSync(f, "utf8")).toContain(":::timeline{id=my-tl ");
     expect(spawnSync("node", [cli, "check", f], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
     const after = readFileSync(f, "utf8");
-    const bad = run("sequence", "--section", "design", "--caption", "C", "--source", "participants A, B\\nA->>B: <b>");
+    const bad = run("sequence", "--section", "design", "--caption", "C", "--source", "participants A, B\\nA->>C: x");
     expect(bad.status).toBe(1);
-    expect(bad.stderr).toMatch(/sequence: line 2: label: html is not allowed/);
+    expect(bad.stderr).toMatch(/sequence: line 2: message: no participant "C"/);
     expect(run("timeline", "--section", "design", "--source", "2026 | A").status).toBe(1);
     expect(readFileSync(f, "utf8")).toBe(after);
   });

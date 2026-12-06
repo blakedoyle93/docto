@@ -36,7 +36,6 @@ describe("parseSequence", () => {
   it("reports line numbers", () => {
     expect(errs(`A->>B: x`)).toEqual(['1: start with "participants A, B, C"']);
     expect(errs(`participants A, B\nA->>C: x`)).toEqual(['2: message: no participant "C"']);
-    expect(errs(`participants A, B\nA->>A: x`)).toEqual(["2: a message needs two different participants"]);
     expect(errs(`participants A, B\nA->B: x`)).toEqual(['2: unsupported message, use "A->>B: label" or "B-->>A: label"']);
     expect(errs(`participants A, B\nA->>B:   `)).toEqual(["2: label is empty"]);
     expect(errs(`participants A, B\nlink Z c1\nA->>B: x`)).toEqual(['2: link: no participant "Z"']);
@@ -53,8 +52,8 @@ describe("parseSequence", () => {
     expect(errs(`participants A, B\n${many}`)).toEqual(["1: 41 messages, the limit is 40"]);
     expect(errs(`participants A, B\nA->>B: ${"x".repeat(81)}`)).toEqual(["2: label is longer than 80 characters"]);
     expect(ok(`participants A, B\nA->>B: ${"x".repeat(80)}`).steps).toHaveLength(1);
-    expect(errs(`participants A, B\nA->>B: <b>x</b>`)).toEqual(["2: label: html is not allowed"]);
-    expect(errs(`participants A, B\nA->>B: x\nNote over A: a > b`)).toEqual(["3: note text: html is not allowed"]);
+    // < and > are text in a label (wave D): they are drawn escaped. See labels.test.ts.
+    expect(ok(`participants A, B\nA->>B: <b>x</b>\nNote over A: a > b`).steps.map((s) => (s.kind === "msg" ? s.label : s.text))).toEqual(["<b>x</b>", "a > b"]);
     expect(errs(`participants A, <B>\nA->>B: x`)[0]).toBe('1: participant "<B>" must be letters, digits, _ or - and start with a letter');
   });
 });
@@ -128,7 +127,8 @@ describe("sequence record", () => {
     const bad = parseDoc(src.replace("link B c1", 'link B c"1'), "s.md");
     expect(bad.errors.map((e) => e.message).join()).toMatch(/link "c"1" is not a record/);
     const lt = parseDoc(src.replace("A->>B: Tom", "A->>B: <img onerror=x> Tom"), "s.md");
-    expect(lt.errors.map((e) => e.message).join()).toMatch(/html is not allowed/);
+    expect(lt.errors).toEqual([]);
+    expect(renderLens(lt.doc, "eng")).not.toContain("<img onerror");
   });
 
   it("wraps long labels so none is wider than its lane span", () => {

@@ -78,7 +78,6 @@ function readNode(s: string, at: number): NodeTok {
     label = label.trim();
     if (!label) return fail(`node ${id} has an empty label`);
     if (label.length > MAX_LABEL) return fail(`label of ${id} is longer than ${MAX_LABEL} characters`);
-    if (/[<>]/.test(label)) return fail(`label of ${id}: html is not allowed`);
     return { id, label, shape: sh.shape, end: i };
   }
   return { id, end: i };
@@ -188,7 +187,6 @@ export function parseFlow(src: string): FlowResult {
           label = line.slice(pos + 1, c).trim().replace(/^"|"$/g, "");
           if (!label) fail("empty edge label");
           if (label.length > MAX_LABEL) fail(`edge label is longer than ${MAX_LABEL} characters`);
-          if (/[<>]/.test(label)) fail("edge label: html is not allowed");
           pos = c + 1;
         }
         while (line[pos] === " ") pos++;

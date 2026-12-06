@@ -274,9 +274,35 @@ export function formatError(e: ParseError): string {
 
 const TITLE_MAX = 140;
 
+const HOLD = "\uE001";
+
+/**
+ * Inline markdown as the words a reader sees: a link or image is its text, emphasis marks are dropped where they are
+ * marks. What only looks like a mark stays as written: an underscore or asterisk inside a word (HOLD_TTL_SECONDS,
+ * payment_intent.succeeded, 2*3), a dunder name (__init__), a glob (*.ts), and everything inside a code span.
+ */
+export function plainInline(s: string): string {
+  const code: string[] = [];
+  const hold = (t: string) => `${HOLD}${code.push(t) - 1}${HOLD}`;
+  // Every run is bounded (a mark and its closing mark are at most 300 characters apart, on one line), so a very
+  // long line costs its length times a constant, never its square.
+  return s
+    .split(HOLD).join("")
+    .replace(/(?<!`)(`{1,3})(?!`)([^`\n]{1,300})\1(?!`)/g, (_m, _ticks: string, inner: string) => hold(inner.trim()))
+    .replace(/!?\[([^[\]]{0,500})\]\((?:[^()]|\([^()]{0,200}\)){0,2000}\)/g, "$1")
+    .replace(/\[([^[\]]{1,500})\]\[[^[\]]{0,200}\]/g, "$1")
+    .replace(/\*\*(?=[^\s*])([^*\n]{0,300}?[^\s*])\*\*/g, "$1")
+    .replace(/(?<![\w_])__(?=[^\s_])([^\n]{0,300}?[^\s_])__(?![\w_])/g, (m, inner: string) => (/^\w+$/.test(inner) ? m : inner))
+    .replace(/(?<![\w*])\*(?=[^\s*])([^*\n]{0,300}?[^\s*])\*(?![\w*])/g, "$1")
+    .replace(/(?<![\w_])_(?=[^\s_])([^\n]{0,300}?[^\s_])_(?![\w_])/g, "$1")
+    .replace(/~~(?=[^\s~])([^~\n]{0,300}?[^\s~])~~/g, "$1")
+    .replace(/`+/g, "")
+    .replace(new RegExp(`${HOLD}(\\d+)${HOLD}`, "g"), (_m, i: string) => code[Number(i)] ?? "");
+}
+
 function firstLine(md: string): string {
   const line = md.split("\n").find((l) => l.trim() !== "") ?? "";
-  const plain = line.replace(/^[#>\-*\s]+/, "").replace(/[*_`]/g, "").trim();
+  const plain = plainInline(line.replace(/^(?:[#>\s]+|[-*+][ \t]+)+/, "")).trim();
   if (plain.length <= TITLE_MAX) return plain;
   // Cut at a word boundary so a collapsed one-liner never ends mid-word.
   const head = plain.slice(0, TITLE_MAX + 1);

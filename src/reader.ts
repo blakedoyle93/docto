@@ -1,7 +1,7 @@
 // Reader view (slice 3a): what makes a doc a five-minute read. Build-time HTML, a little page script, no model, no network.
 // Visual-first teaser: long text in a section that has a visual folds to one line behind it at Summary and Detail.
 import { withoutFences } from "./fences.js";
-import { recordTitle, type Audience, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { plainInline, recordTitle, type Audience, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { URL_MAX, safeUrl } from "./url-policy.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -15,10 +15,8 @@ export const TEASER_VISUALS: readonly RecordType[] = ["chart", "diagram", "flow"
 
 /** Markdown as the words a reader sees: fenced code dropped, links and images reduced to their text, marks removed. Not HTML: escape it. */
 export function plainText(md: string): string {
-  return withoutFences(md)
-    .replace(/!?\[([^[\]]{0,500})\]\((?:[^()]|\([^()]{0,200}\)){0,2000}\)/g, "$1")
-    .replace(/^[ \t]*(?:[#>]+|[-*+]|\d+[.)])[ \t]+/gm, "")
-    .replace(/[*_`~]/g, "")
+  // Block marks at the start of a line (heading, quote, list item), then the inline marks as plainInline reads them.
+  return plainInline(withoutFences(md).replace(/^[ \t]*(?:[#>]+|[-*+]|\d+[.)])[ \t]+/gm, ""))
     .replace(/\s+/g, " ")
     .trim();
 }

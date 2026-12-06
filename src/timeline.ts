@@ -60,7 +60,6 @@ export function parseTimeline(src: string): TimelineResult {
     if (!label) { errors.push({ line: n, message: `needs a label: "${date} | label | optional text"` }); continue; }
     if (label.length > MAX_TIMELINE_LABEL) { errors.push({ line: n, message: `label is longer than ${MAX_TIMELINE_LABEL} characters` }); continue; }
     if (text.length > MAX_TIMELINE_TEXT) { errors.push({ line: n, message: `text is longer than ${MAX_TIMELINE_TEXT} characters` }); continue; }
-    if (/[<>]/.test(label + text)) { errors.push({ line: n, message: "html is not allowed" }); continue; }
     rows.push({ date, label, ...(text ? { text } : {}), line: n });
   }
   if (rows.length > MAX_TIMELINE_ROWS) errors.push({ line: 1, message: `${rows.length} rows, the limit is ${MAX_TIMELINE_ROWS}` });

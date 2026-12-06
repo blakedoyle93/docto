@@ -21,6 +21,7 @@ export const MAX_MESSAGES = 40;
 export const MAX_NOTES = 40;
 export const MAX_SEQ_LABEL = 80;
 const MAX_NAME = 20;
+const CONTROL = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]");
 
 // A hyphen belongs to a name unless it starts an arrow, so API-->>Client and api-gw both work.
 const NAME_SRC = "[A-Za-z_](?:\\w|-(?![-.>]))*";
@@ -43,7 +44,8 @@ export function parseSequence(src: string): SeqResult {
     const t = v.trim();
     if (!t) { err(line, `${what} is empty`); return null; }
     if (t.length > MAX_SEQ_LABEL) { err(line, `${what} is longer than ${MAX_SEQ_LABEL} characters`); return null; }
-    if (/[<>]/.test(t)) { err(line, `${what}: html is not allowed`); return null; }
+    // Any visible character is text here: ->, <, >, &, quotes. It is drawn as text (escaped), never read as markup.
+    if (CONTROL.test(t)) { err(line, `${what} must not hold control or direction characters`); return null; }
     return t;
   };
 
@@ -97,7 +99,6 @@ export function parseSequence(src: string): SeqResult {
     const to = m[3] as string;
     const missing = [from, to].find((p) => !parts.includes(p));
     if (missing !== undefined) { err(n, `message: no participant "${missing}"`); continue; }
-    if (from === to) { err(n, "a message needs two different participants"); continue; }
     const label = text(n, "label", m[4] as string);
     if (label !== null) steps.push({ kind: "msg", from, to, label, dashed: m[2] === "-->>", line: n });
   }

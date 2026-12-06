@@ -56,7 +56,7 @@ describe("parseFlow", () => {
     expect(errs(`flowchart LR\nsubgraph s [S]\nA --> B`)).toEqual(['3: subgraph "s" is not closed with "end"']);
     expect(errs(`flowchart LR\nA --> B\nend`)).toEqual(['3: "end" without "subgraph"']);
     expect(errs(`flowchart LR\nA`)).toEqual(["1: no edges, add at least one A --> B"]);
-    expect(errs(`flowchart LR\nA[<b>x</b>] --> B`)).toEqual(["2: label of A: html is not allowed"]);
+    expect(errs(`flowchart LR\nA[<b>x</b> --> B`)).toEqual(['2: missing "]"']);
     expect(errs(`flowchart LR\nend --> B`)).toEqual(['2: "end" is reserved, pick another node id']);
     expect(errs(``)).toEqual(['1: empty, start with "flowchart LR"']);
   });

@@ -47,8 +47,8 @@ describe("parseTimeline", () => {
     expect(ok(many.split("\n").slice(0, 30).join("\n")).rows).toHaveLength(30);
     expect(errs(`2026 | ${"x".repeat(81)}`)).toEqual(["1: label is longer than 80 characters"]);
     expect(errs(`2026 | a | ${"x".repeat(301)}`)).toEqual(["1: text is longer than 300 characters"]);
-    expect(errs(`2026 | <b>x</b>`)).toEqual(["1: html is not allowed"]);
-    expect(errs(`2026 | a | 1 > 0`)).toEqual(["1: html is not allowed"]);
+    // < and > are text (wave D): drawn escaped. See labels.test.ts.
+    expect(errs(`2026 | <b>x</b>\n2027 | a | 1 > 0`)).toEqual([]);
   });
 });
 
@@ -92,6 +92,8 @@ describe("timeline record", () => {
     expect(html).toContain("say &quot;hi&quot; &amp; bye");
     expect(html).toContain('aria-label="Say &quot;hi&quot; &amp; &lt;b&gt;"');
     expect(html).not.toContain('Tom & "');
-    expect(parseDoc(src.replace("Tom &", "<img onerror=x> Tom &"), "t.md").errors.map((e) => e.message).join()).toMatch(/html is not allowed/);
+    const lt = parseDoc(src.replace("Tom &", "<img onerror=x> Tom &"), "t.md");
+    expect(lt.errors).toEqual([]);
+    expect(renderLens(lt.doc, "eng")).not.toContain("<img onerror");
   });
 });
