@@ -112,4 +112,12 @@ describe("mock record in a doc", () => {
       expect(mockHtml(rec)).toContain('data-diagrams="arch"');
     });
   });
+  it("emits a flat captioned copy of every screen for print, leaving the live frame sandboxed", () => {
+    const html = mockHtml(parseDoc(doc(), "a.md").doc.records[0]!);
+    expect(html).toContain('<figcaption>Screen: login (start)</figcaption>');
+    expect(html).toContain('<figcaption>Screen: home</figcaption>');
+    expect(html.match(/<template data-flat>/g)?.length).toBe(2);
+    expect(html).toContain('sandbox="allow-scripts"');
+    expect(html).not.toContain("allow-same-origin");
+  });
 });

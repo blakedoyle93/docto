@@ -56,6 +56,20 @@ export function frameDoc(mock: MockData, nonce: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${FRAME_CSS}</style></head><body>${secs}<script nonce="${nonce}">${bootstrap(mock.start)}</script></body></html>`;
 }
 
+/** Light-only copy of the frame styles for the flat print view: :root becomes :host, body becomes the wrapper. */
+const FLAT_CSS = FRAME_CSS.replace(/html\[data-theme="dark"\]\{[^}]*\}\n/, "").replace(":root{", ":host{display:block;").replace("body{margin:0;padding:16px;", ".s{margin:0;padding:16px;");
+
+/** Print and static-export fallback: every screen flat, one after another, each captioned with its id. wireMocks moves each template into a shadow root (cloneNode of a lens template drops declarative shadow DOM), which keeps a screen's <style> from leaking into the page. Screens never run script here. */
+function flatHtml(m: MockData): string {
+  return (
+    `<div class="mock-flat">` +
+    m.screens
+      .map((sc) => `<figure class="mock-flat-screen"><figcaption>Screen: ${esc(sc.id)}${sc.id === m.start ? " (start)" : ""}</figcaption><div class="mock-flat-shadow"><template data-flat><style>${FLAT_CSS}</style><div class="s">${sc.html}</div></template></div></figure>`)
+      .join("") +
+    `</div>`
+  );
+}
+
 function traceHtml(r: DocRecord, t: MockTrace): string {
   const f = t.flow;
   const label = (id: string) => {
@@ -82,6 +96,7 @@ export function mockHtml(r: DocRecord): string {
     `<div class="mock-trace-head"><b class="mock-trace-title"></b><button type="button" class="mock-trace-close">Close</button></div>` +
     `<div class="mock-trace-body"></div></div>` +
     m.traces.map((t) => traceHtml(r, t)).join("") +
+    flatHtml(m) +
     `<figcaption id="after-${esc(r.id)}">${cap}</figcaption></figure>`
   );
 }
@@ -89,6 +104,14 @@ export function mockHtml(r: DocRecord): string {
 export const MOCK_CSS = FLOW_CSS + `
 .hops-alt{margin:10px 0 0}.hops-alt summary{cursor:pointer;color:var(--graphite);font:600 var(--t1)/1.6 var(--sans)}.hops-alt .hops{margin-top:8px}
 .mock{margin:0}
+.mock-flat{display:none}
+@media print{
+.mock-bar,.mock-frame,.mock-trace{display:none!important}
+.mock-flat{display:grid;gap:12px;margin:0 0 8px}
+.mock-flat-screen{margin:0;break-inside:avoid}
+.mock-flat-screen figcaption{font:600 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;margin:0 0 4px}
+.mock-flat-shadow{max-width:390px;border:1px solid #16202e47}
+}
 .mock-bar{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;font:600 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase}
 .mock-badge{padding:3px 6px;border:1px solid var(--hair);color:var(--graphite)}
 .mock-skip{color:var(--blue)}
@@ -110,6 +133,7 @@ const mockFrames=new Map();
 function mockTheme(){mockFrames.forEach((f,w)=>{try{w.postMessage({k:"theme",dark:isDark()},"*");}catch(e){}});}
 function wireMocks(){
   mockFrames.clear();
+  main.querySelectorAll(".mock-flat-shadow").forEach(h=>{const t=h.querySelector("template[data-flat]");if(t&&!h.shadowRoot){h.attachShadow({mode:"open"}).appendChild(t.content.cloneNode(true));t.remove();}});
   main.querySelectorAll("figure.mock").forEach(fig=>{
     const frame=fig.querySelector("iframe.mock-frame");
     const panel=fig.querySelector(".mock-trace");

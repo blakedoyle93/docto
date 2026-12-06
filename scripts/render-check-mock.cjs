@@ -77,6 +77,30 @@ const root = process.cwd();
     check("no page errors " + JSON.stringify(errs), errs.length === 0);
     await ctx.close();
   }
+  // print media: flat screens, one after another, each captioned; iframe, bar and trace panel gone
+  console.log("print");
+  for (const [w, h] of [[390, 900], [1440, 900]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: "light" });
+    const page = await ctx.newPage();
+    await page.goto("http://127.0.0.1:4796/"); await page.waitForTimeout(600);
+    const rec = page.locator('details[data-record-id="m-ask"]');
+    if (!(await rec.evaluate(e => e.open))) await rec.locator("summary").click();
+    await page.emulateMedia({ media: "print" });
+    const fig = page.locator("figure.mock").first();
+    await fig.scrollIntoViewIfNeeded();
+    const n = await page.locator("figure.mock .mock-flat-screen").count();
+    const caps = await page.locator("figure.mock .mock-flat-screen figcaption").allInnerTexts();
+    check(`print ${w}: ${n} captioned screens ${JSON.stringify(caps)}`, n >= 2 && caps.every(c => /^screen: \S+/i.test(c)));
+    check(`print ${w}: iframe hidden`, await page.locator("figure.mock iframe").first().isHidden());
+    check(`print ${w}: flat screens visible with real size`, (await page.locator("figure.mock .mock-flat-shadow").evaluateAll(ns => ns.every(n => { const b = n.getBoundingClientRect(); return b.width > 100 && b.height > 40; }))));
+    const shadowText = await page.locator("figure.mock .mock-flat-shadow").evaluateAll(ns => ns.map(n => n.shadowRoot ? n.shadowRoot.textContent.length : -1));
+    check(`print ${w}: shadow roots attached with content ${JSON.stringify(shadowText)}`, shadowText.every(l => l > 20));
+    check(`print ${w}: no horizontal scroll`, !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
+    await fig.screenshot({ path: `${out}mock-${w}-print.png` });
+    await page.emulateMedia({ media: "screen" });
+    check(`screen ${w}: flat view hidden again`, await page.locator("figure.mock .mock-flat").first().isHidden());
+    await ctx.close();
+  }
   await browser.close(); server.close();
   process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
