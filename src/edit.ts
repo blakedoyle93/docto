@@ -5,7 +5,7 @@ import { parseDoc } from "./parse.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
-import { AUDIENCES, DECISION_STATES, DEPTHS, SOURCE_KINDS, type Audience, type DocRecord } from "./records.js";
+import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, SOURCE_KINDS, type Audience, type DocRecord } from "./records.js";
 import { badName, detectSource, isDate, sourceUrl } from "./decisions.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number } | { ok: false; errors: string[] };
@@ -622,6 +622,41 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   return { ok: true, source: next, id: o.id, at: rec.line };
 }
 
+export const DOC_KEYS = ["status", "created", "shared"] as const;
+
+/** Set (or with an empty value, remove) a doc-level frontmatter key: status, created, shared. Touches that one line. */
+export function setDoc(src: string, file: string, o: { key: string; value: string }): EditResult {
+  if (!(DOC_KEYS as readonly string[]).includes(o.key)) return fail(`cannot set "${o.key}" on the doc (use ${DOC_KEYS.join(", ")})`);
+  if (o.value !== "") {
+    if (o.key === "status" && !(DOC_STATUSES as readonly string[]).includes(o.value)) return fail(`status must be one of ${DOC_STATUSES.join(", ")}`);
+    if (o.key !== "status" && !isDate(o.value)) return fail(`${o.key} must be a real date written YYYY-MM-DD`);
+  }
+  const before = load(src, file);
+  if (before.errors.length) return fail("fix these first:", ...before.errors);
+  const nl = eol(src);
+  const lines = src.split(/\r?\n/);
+  if (lines[0] !== "---") return fail("doc has no frontmatter");
+  const end = lines.indexOf("---", 1);
+  if (end < 0) return fail("doc has no frontmatter");
+  const at = lines.findIndex((l, i) => i > 0 && i < end && new RegExp(`^${o.key}:(\\s|$)`).test(l));
+  if (o.value === "") {
+    if (at < 0) return fail(`the doc has no ${o.key} to remove`);
+    lines.splice(at, 1);
+  } else if (at >= 0) lines[at] = `${o.key}: ${o.value}`;
+  else {
+    const sec = lines.findIndex((l, i) => i > 0 && i < end && /^sections:/.test(l));
+    lines.splice(sec >= 0 ? sec : end, 0, `${o.key}: ${o.value}`);
+  }
+  const next = lines.join(nl);
+  const check = load(next, file);
+  if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+  const got = (check.doc as unknown as Record<string, string | undefined>)[o.key];
+  if (got !== (o.value === "" ? undefined : o.value) || check.doc.records.length !== before.doc.records.length || check.doc.title !== before.doc.title) {
+    return fail(`${o.key} would not read back unchanged, nothing written`);
+  }
+  return { ok: true, source: next, id: o.key, at: (at >= 0 ? at : 1) + 1 };
+}
+
 /** Small line diff for --dry-run: trims the common head and tail, shows two lines of context. */
 export function previewChange(before: string, after: string): string {
   const a = before.split(/\r?\n/);
@@ -639,7 +674,7 @@ export function previewChange(before: string, after: string): string {
 }
 
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-conflict", "add-section", "move-record", "move-section", "set"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-conflict", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
 export type Op = (typeof OPS)[number];
 const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
@@ -679,6 +714,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     "move-record": ["id"],
     "move-section": ["id"],
     set: ["id", "key", "value"],
+    "set-doc": ["key"],
   };
   const missing = need(...required[op as Op]);
   if (missing.length) return fail(`${op} needs ${missing.join(", ")}`);
@@ -710,6 +746,8 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
       return moveRecord(src, file, opt({ id: a.id as string, before: a.before, after: a.after, section: a.section }));
     case "move-section":
       return moveSection(src, file, opt({ id: a.id as string, before: a.before, after: a.after, first: flag(a.first) ? true : undefined, last: flag(a.last) ? true : undefined }));
+    case "set-doc":
+      return setDoc(src, file, { key: a.key as string, value: a.value ?? "" });
     case "set":
       return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string });
   }

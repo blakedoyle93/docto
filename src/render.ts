@@ -2,7 +2,8 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
-import { AUDIENCES, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { AUDIENCES, recordTitle as title, type Audience, type Doc, type DocRecord, type DocStatus, type RecordType } from "./records.js";
+import { shortDate } from "./decisions.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
@@ -351,6 +352,13 @@ button,input{font:inherit;color:inherit}
 }
 
 main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
+.doc-meta{max-width:1180px;margin:0 auto;padding:12px var(--pad) 0}
+.dm-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.doc-status{--c:var(--graphite);display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:3px 12px 3px 10px;border:1px solid var(--c);border-radius:var(--round);color:var(--ink);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.doc-status i{width:8px;height:8px;border-radius:50%;background:var(--c)}
+.ds-researching{--c:var(--blue)}.ds-decided{--c:var(--amber)}.ds-built{--c:var(--k-claim)}.ds-shipped{--c:var(--k-evidence)}
+.ds-archived{--c:var(--graphite);color:var(--graphite)}.ds-archived i{background:transparent;border:1.5px solid var(--c)}
+.doc-date{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .slugline{max-width:1180px;margin:0 auto;font:500 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--graphite);padding:14px var(--pad) 12px}
 
 /* Sections: hairline, large regular heading */
@@ -635,6 +643,18 @@ applyLens();
 probe();
 `;
 
+const DOC_STATUS_LABELS: Record<DocStatus, string> = { researching: "Researching", decided: "Decided", built: "Built", shipped: "Shipped", archived: "Archived" };
+
+/** Under the title: where the doc is in its life. */
+function docMetaHtml(doc: Doc): string {
+  const parts: string[] = [];
+  if (doc.status) parts.push(`<span class="doc-status ds-${doc.status}" title="Where this doc is in its life"><i aria-hidden="true"></i>${DOC_STATUS_LABELS[doc.status]}</span>`);
+  if (doc.shared) parts.push(`<span class="doc-date">Shared ${shortDate(doc.shared, true)}</span>`);
+  else if (doc.created) parts.push(`<span class="doc-date">Created ${shortDate(doc.created, true)}</span>`);
+  if (!parts.length) return "";
+  return `<div class="doc-meta"><div class="dm-row">${parts.join("")}</div></div>\n`;
+}
+
 export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean }): string {
   const first = AUDIENCES[0]!;
   const radios = AUDIENCES.map(
@@ -660,7 +680,7 @@ ${CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE
     `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>
 <p class="title-m">${escapeHtml(doc.title)}</p>
-<p class="slugline" id="slugline"></p>
+${docMetaHtml(doc)}<p class="slugline" id="slugline"></p>
 <main id="doc" data-lens="${first}">
 ${renderLens(doc, first)}
 </main>

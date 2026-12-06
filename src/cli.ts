@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { parseDoc } from "./parse.js";
@@ -38,6 +38,8 @@ Usage:
   supdoc move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
   supdoc set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
   supdoc set <file.md> --id a,b,c key=value ...   Same, ids by flag
+  supdoc set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
+                           Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
   supdoc set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
                            Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs. Same safety as add
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
@@ -464,6 +466,34 @@ function set(args: string[]): number {
   return finishEdit(file, original, res, p.dry);
 }
 
+function setDocCmd(args: string[]): number {
+  const p = flags(args, []);
+  if (typeof p === "string") {
+    process.stderr.write(`${p}\n`);
+    return 1;
+  }
+  const [file, ...rest] = p.pos;
+  if (!file || rest.length === 0) {
+    process.stderr.write("usage: supdoc set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]\n");
+    return 1;
+  }
+  let source = readSource(file);
+  if (source === null) return 1;
+  const original = source;
+  let res: EditResult = { ok: true, source, id: "", at: 0 };
+  for (const pair of rest) {
+    const eq = pair.indexOf("=");
+    if (eq < 1) {
+      process.stderr.write(`"${pair}" is not key=value\n`);
+      return 1;
+    }
+    res = setDoc(source, file, { key: pair.slice(0, eq), value: pair.slice(eq + 1) });
+    if (!res.ok) break;
+    source = res.source;
+  }
+  return finishEdit(file, original, res, p.dry);
+}
+
 function graph(args: string[]): number {
   const json = args.includes("--json");
   const file = args.find((a) => !a.startsWith("--"));
@@ -557,6 +587,8 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = create(process.argv.slice(3));
 } else if (arg === "move") {
   process.exitCode = move(process.argv.slice(3));
+} else if (arg === "set-doc") {
+  process.exitCode = setDocCmd(process.argv.slice(3));
 } else if (arg === "set") {
   process.exitCode = set(process.argv.slice(3));
 } else if (arg === "build") {
