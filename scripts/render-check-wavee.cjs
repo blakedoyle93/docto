@@ -202,18 +202,45 @@ const want = (s) => !only.size || only.has(s);
         await page.waitForTimeout(350);
         const now = await page.evaluate((id) => { const r = [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id), svg = r.querySelector(".fl svg"), sb = svg.getBoundingClientRect(); return [...svg.querySelectorAll(".pb-now")].map(e => { const b = e.getBoundingClientRect(); return b.left >= sb.left - 1 && b.right <= sb.right + 1 && b.top >= sb.top - 1 && b.bottom <= sb.bottom + 1; }); }, rec);
         check(`${tag}: the step being played is lit and in view`, now.length > 0 && now.every(Boolean), now);
-        // Two fingers moving apart zoom in (the drawing's own view gets narrower).
+        // Two fingers moving apart zoom in about the point between them (off centre here), a zoomed drawing moves
+        // under one finger both ways, and at Fit the page scrolls under a finger again.
         if (scheme === "light") {
-          const box = await page.evaluate((id) => { const r = [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id), svg = r.querySelector(".fl svg"); svg.scrollIntoView({ block: "center" }); const b = svg.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, vb: svg.viewBox.baseVal.width }; }, rec);
+          const at = (fx, fy) => page.evaluate(([id, fx, fy]) => { const r = [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id), svg = r.querySelector(".fl svg"); const b = svg.getBoundingClientRect(), v = svg.viewBox.baseVal; return { x: b.left + b.width * fx, y: b.top + b.height * fy, ux: v.x + v.width * fx, uy: v.y + v.height * fy, vx: v.x, vy: v.y, vb: v.width, touch: getComputedStyle(svg).touchAction }; }, [rec, fx, fy]);
+          await page.evaluate((id) => [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id).querySelector(".fl svg").scrollIntoView({ block: "center" }), rec);
+          const box = await at(0.3, 0.6);
           const cdp = await ctx.newCDPSession(page);
           const pts = (d) => [{ x: box.x - d, y: box.y, id: 1 }, { x: box.x + d, y: box.y, id: 2 }];
           await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pts(20) });
           for (const d of [30, 45, 60]) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pts(d) });
           await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
           await page.waitForTimeout(150);
-          const vb2 = await page.evaluate((id) => [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id).querySelector(".fl svg").viewBox.baseVal.width, rec);
-          check(`${tag}: a pinch zooms the drawing`, vb2 < box.vb * 0.8, { before: box.vb, after: vb2 });
+          const z = await at(0.3, 0.6);
+          check(`${tag}: a pinch zooms the drawing`, z.vb < box.vb * 0.8, { before: box.vb, after: z.vb });
+          check(`${tag}: the pinch is about the fingers: what was between them still is`, Math.abs(z.ux - box.ux) < 2 && Math.abs(z.uy - box.uy) < 2, { before: [box.ux, box.uy], after: [z.ux, z.uy] });
+          check(`${tag}: zoomed, the drawing takes the finger (touch-action none)`, z.touch === "none", z.touch);
+          // One finger, up and to the left: the view moves right and down over the drawing.
+          const one = (x, y) => [{ x, y, id: 1 }];
+          // A finger put down on a box presses the box: start on the paper between them.
+          const free = await page.evaluate((id) => { const r = [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id), svg = r.querySelector(".fl svg"), b = svg.getBoundingClientRect(); for (let y = b.top + 60; y < Math.min(b.bottom, innerHeight) - 10; y += 8) for (let x = b.left + 60; x < b.right - 10; x += 8) { const e = document.elementFromPoint(x, y); if (e && svg.contains(e) && !e.closest(".fl-node,.fl-gtoggle,.sq-msg,.sq-link")) return { x, y }; } return null; }, rec);
+          check(`${tag}: there is paper to put a finger on`, !!free, free);
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: one(free.x, free.y) });
+          for (const d of [10, 25, 40]) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: one(free.x - d, free.y - d) });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          await page.waitForTimeout(150);
+          const moved = await at(0.3, 0.6);
+          const k = z.vb / (await page.evaluate((id) => [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id).querySelector(".fl svg").getBoundingClientRect().width, rec));
+          check(`${tag}: zoomed, one finger moves the drawing both ways`, Math.abs(moved.vx - z.vx - 40 * k) < 3 && Math.abs(moved.vy - z.vy - 40 * k) < 3 && Math.abs(moved.vb - z.vb) < 0.01, { dx: moved.vx - z.vx, dy: moved.vy - z.vy, want: 40 * k });
           await page.evaluate((id) => [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id).querySelector('.fl-tools [data-z="fit"]').click(), rec);
+          const fit = await at(0.5, 0.5);
+          check(`${tag}: at Fit the page scrolls under a finger again (touch-action pan-y)`, fit.touch === "pan-y", fit.touch);
+          // And it does: a finger dragged up the drawing scrolls the page.
+          const y0 = await page.evaluate(() => scrollY);
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: one(box.x, box.y + 60) });
+          for (const d of [20, 60, 120]) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: one(box.x, box.y + 60 - d) });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          await page.waitForTimeout(250);
+          const y1 = await page.evaluate(() => scrollY);
+          check(`${tag}: not zoomed, a finger on the drawing scrolls the page`, y1 > y0 + 40, { y0, y1 });
         }
         await page.evaluate((id) => [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id).querySelector(".flowrec").scrollIntoView({ block: "start" }), rec);
         await page.evaluate(() => scrollBy(0, -70));

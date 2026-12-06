@@ -285,8 +285,16 @@ function wireFlows(root){
       const fit=()=>{const k=Math.max(W/cw,H/boxH,1/1.2);const w=cw*k;return {x:(W-w)/2,y:0,w:w,h:boxH*k};};
       const start=()=>({x:startX(W,g.vw,g.x,+fl.dataset.fx,+fl.dataset.fw),y:0,w:g.vw,h:g.vh});
       let vb=start();
-      const apply=()=>svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);
-      const zoom=(k)=>{const cx=vb.x+vb.w/2,cy=vb.y+vb.h/2;vb.w=Math.min(W*4,Math.max(W/6,vb.w*k));vb.h=vb.w*ar;vb.x=cx-vb.w/2;vb.y=cy-vb.h/2;apply();};
+      // Closer than the start view is "zoomed": then a finger on the drawing moves the drawing, both ways, and the
+      // browser does not take the gesture to scroll the page. At the start view or wider the style sheet's own
+      // touch-action is back (pan-y on a phone), so the page scrolls under a finger.
+      const zoomed=()=>vb.w<g.vw*0.99;
+      const apply=()=>{svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);const t=zoomed()?"none":"";if((svg.style.touchAction||"")!==t)svg.style.touchAction=t;};
+      // Zoom about a point of the screen (the buttons give none: the middle of the view). What is under it stays under it.
+      const zoom=(k,px,py)=>{
+        const r=svg.getBoundingClientRect(),fx=px===undefined||!r.width?0.5:(px-r.left)/r.width,fy=py===undefined||!r.height?0.5:(py-r.top)/r.height;
+        const ux=vb.x+vb.w*fx,uy=vb.y+vb.h*fy;
+        vb.w=Math.min(W*4,Math.max(W/6,vb.w*k));vb.h=vb.w*ar;vb.x=ux-vb.w*fx;vb.y=uy-vb.h*fy;apply();};
       apply();
       // Playback asks for the step it is on: if it is outside the view (a wide flow at 390 starts panned), centre it.
       fl.__reveal=(el)=>{
@@ -301,18 +309,24 @@ function wireFlows(root){
       };
       fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
         if(z.dataset.z==="fit"){vb=fit();apply();}else zoom(z.dataset.z==="in"?0.8:1.25);});
-      // One finger or the mouse drags; two fingers pinch (the distance between them is the zoom).
-      let drag=null,pinch=0;const pts=new Map();
+      // One finger or the mouse drags; two fingers pinch: the distance between them is the zoom, about the point
+      // between them, and that point carries the drawing with it when the fingers travel.
+      let drag=null,pinch=0,mid=null;const pts=new Map();
       const span=()=>{const p=[...pts.values()];return Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);};
+      const between=()=>{const p=[...pts.values()];return {x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2};};
       svg.addEventListener("pointerdown",e=>{
         pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
-        if(pts.size===2){pinch=span();drag=null;svg.classList.remove("drag");return;}
+        if(pts.size===2){pinch=span();mid=between();drag=null;svg.classList.remove("drag");return;}
         if(e.target.closest(".fl-node,.fl-gtoggle,.sq-msg,.sq-link"))return;drag={x:e.clientX,y:e.clientY};svg.classList.add("drag");try{svg.setPointerCapture(e.pointerId);}catch(_){}});
       svg.addEventListener("pointermove",e=>{
         if(pts.has(e.pointerId))pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
-        if(pts.size===2&&pinch){const d=span();if(d>0){zoom(pinch/d);pinch=d;}return;}
+        if(pts.size===2&&pinch){
+          const d=span(),m=between();
+          if(d>0){zoom(pinch/d,mid.x,mid.y);pinch=d;}
+          const k=vb.w/(svg.getBoundingClientRect().width||1);vb.x-=(m.x-mid.x)*k;vb.y-=(m.y-mid.y)*k;mid=m;apply();
+          return;}
         if(!drag)return;const k=vb.w/svg.getBoundingClientRect().width;vb.x-=(e.clientX-drag.x)*k;vb.y-=(e.clientY-drag.y)*k;drag={x:e.clientX,y:e.clientY};apply();});
-      const end=(e)=>{pts.delete(e.pointerId);pinch=0;drag=null;svg.classList.remove("drag");};
+      const end=(e)=>{pts.delete(e.pointerId);pinch=0;mid=null;drag=null;svg.classList.remove("drag");};
       svg.addEventListener("pointerup",end);svg.addEventListener("pointercancel",end);
       // Print gets the whole drawing as a static SVG, whatever the pan and zoom state is.
       const toPrint=(on)=>{if(on){svg.setAttribute("viewBox","0 0 "+W+" "+H);svg.style.height="auto";}else{svg.style.height=boxH+"px";apply();}};

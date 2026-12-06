@@ -104,3 +104,80 @@ describe("the page on a phone uses the phone drawing (the real page script)", ()
     expect(hint.textContent).toMatch(/Drag|pinch/i);
   });
 });
+
+// Review of wave E, should-fix 4: a pinch zoomed about the centre of the view, not about the fingers, and a zoomed
+// drawing could not be moved with one finger (the browser took the gesture to scroll the page). The real page script,
+// laid out at 320 (the drawing's box is given, as a browser would measure it), driven with pointer events.
+describe("pinch and pan on a phone (the real page script, synthetic pointers)", () => {
+  const src = readFileSync("examples/problem-doc.md", "utf8");
+  const BOX = { left: 21, top: 300, width: 278 };
+  const laidOut = () => {
+    const seen: (() => void)[] = [];
+    const p = wholePage(src, { width: 320, before: (env) => { env.ResizeObserver = class { constructor(cb: () => void) { seen.push(cb); } observe() {} disconnect() {} }; } });
+    const fl = (p.rec("f-checkout") as El).querySelector(".flowrec > .fl") as El;
+    const svg = fl.querySelector("svg.fl-svg") as El;
+    const W = num(fl, "data-w"), H = num(fl, "data-h");
+    const g = fitBox(W, H, BOX.width, Math.max(num(fl, "data-maxh") || 380, 640), floor(fl));
+    svg.box = { left: BOX.left, top: BOX.top, width: BOX.width, height: g.boxH, right: BOX.left + BOX.width, bottom: BOX.top + g.boxH };
+    for (const cb of seen) cb();
+    const vb = () => { const [x, y, w, h] = (svg.getAttribute("viewBox") as string).split(" ").map(Number) as [number, number, number, number]; return { x, y, w, h }; };
+    /** The point of the drawing under a point of the screen. */
+    const under = (cx: number, cy: number) => { const v = vb(); return { x: v.x + ((cx - BOX.left) / BOX.width) * v.w, y: v.y + ((cy - BOX.top) / g.boxH) * v.h }; };
+    const ptr = (type: string, id: number, x: number, y: number) => svg.fire(type, { pointerId: id, clientX: x, clientY: y, target: svg } as never);
+    return { p, fl, svg, g, vb, under, ptr, touch: () => (svg.style as { touchAction?: string }).touchAction || "" };
+  };
+  it("at 320 the drawing does not fit its frame and the hint says so", () => {
+    const { fl, g, vb } = laidOut();
+    expect(fl.classList.contains("fl-phone")).toBe(true);
+    expect(g.vw).toBeLessThan(num(fl, "data-w") - 1);
+    expect((fl.querySelector(".fl-hint") as El).hidden).toBe(false);
+    expect(vb().w).toBeCloseTo(g.vw, 3);
+  });
+  it("before any zoom the drawing leaves the page's scroll alone (no touch-action of its own)", () => {
+    expect(laidOut().touch()).toBe("");
+  });
+  it("two fingers spreading zoom about the point between them: what was under it stays under it", async () => {
+    const { vb, under, ptr, touch } = laidOut();
+    // Off centre on purpose: a quarter in from the left, low in the frame.
+    const mid = { x: BOX.left + 70, y: BOX.top + 250 };
+    const w0 = vb().w, held = under(mid.x, mid.y);
+    await ptr("pointerdown", 1, mid.x - 20, mid.y);
+    await ptr("pointerdown", 2, mid.x + 20, mid.y);
+    await ptr("pointermove", 1, mid.x - 40, mid.y);
+    await ptr("pointermove", 2, mid.x + 40, mid.y);
+    expect(vb().w).toBeCloseTo(w0 / 2, 3);
+    const now = under(mid.x, mid.y);
+    expect([now.x, now.y].map((n) => +n.toFixed(2))).toEqual([held.x, held.y].map((n) => +n.toFixed(2)));
+    expect(touch()).toBe("none");
+  });
+  it("zoomed, one finger moves the drawing both ways; at Fit the page scrolls under a finger again", async () => {
+    const { fl, vb, ptr, touch } = laidOut();
+    await ptr("pointerdown", 1, 100, 500); await ptr("pointerdown", 2, 140, 500);
+    await ptr("pointermove", 1, 80, 500); await ptr("pointermove", 2, 160, 500);
+    await ptr("pointerup", 1, 80, 500); await ptr("pointerup", 2, 160, 500);
+    expect(touch()).toBe("none");
+    const a = vb(), k = a.w / BOX.width;
+    await ptr("pointerdown", 1, 150, 500);
+    await ptr("pointermove", 1, 120, 460);
+    await ptr("pointerup", 1, 120, 460);
+    const b = vb();
+    expect([+(b.x - a.x).toFixed(3), +(b.y - a.y).toFixed(3), b.w]).toEqual([+(30 * k).toFixed(3), +(40 * k).toFixed(3), a.w]);
+    await (fl.querySelector('.fl-tools [data-z="fit"]') as El).fire("click");
+    expect(touch()).toBe("");
+    // Pinched back out past the start view is not zoomed either.
+    await (fl.querySelector('.fl-tools [data-z="in"]') as El).fire("click");
+    await (fl.querySelector('.fl-tools [data-z="in"]') as El).fire("click");
+    expect(touch()).toBe("none");
+    for (let i = 0; i < 6; i++) await (fl.querySelector('.fl-tools [data-z="out"]') as El).fire("click");
+    expect(touch()).toBe("");
+  });
+  it("two fingers moving together carry the drawing with them", async () => {
+    const { vb, ptr } = laidOut();
+    await ptr("pointerdown", 1, 100, 500); await ptr("pointerdown", 2, 140, 500);
+    const a = vb(), k = a.w / BOX.width;
+    await ptr("pointermove", 1, 110, 520); await ptr("pointermove", 2, 150, 520);
+    const b = vb();
+    // Both fingers went 10 right and 20 down: the same size, and the drawing went with them.
+    expect([+b.w.toFixed(3), +(a.x - b.x).toFixed(3), +(a.y - b.y).toFixed(3)]).toEqual([+a.w.toFixed(3), +(10 * k).toFixed(3), +(20 * k).toFixed(3)]);
+  });
+});
