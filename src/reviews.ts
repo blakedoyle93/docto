@@ -418,9 +418,9 @@ export function patchReview(current: Review, patch: ReviewPatch, now = new Date(
  * The comments a built page carries (read-only): this doc's own reviews as the served page's GET /reviews gives a
  * reader. The reason an answer failed is the author's business, and a comment on a hidden record loses its quoted words.
  */
-export function savedForBuild(file: string, doc: { records: { id: string; visibility?: string }[] }): Review[] {
+export function savedForBuild(file: string, doc: { records: { id: string; visibility?: string }[] }, commentsOnly = true): Review[] {
   const shown = new Set(doc.records.filter((r) => r.visibility !== "hidden").map((r) => r.id));
-  return loadReviews(file).mine.map((one) => {
+  return loadReviews(file).mine.filter((one) => !commentsOnly || one.kind === "comment").map((one) => {
     const { answerError: _a, ...r } = one as Review & { answerError?: unknown };
     if (shown.has(r.anchor.recordId)) return r as Review;
     const { element: _e, ...anchor } = r.anchor;

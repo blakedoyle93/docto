@@ -353,7 +353,7 @@ function wireFlows(root){
       // A flow record that cannot show its whole width at a readable size is not cropped: the drawing keeps that
       // size, the frame scrolls sideways, and it opens on the first box.
       // A mock's trace panel is held to its frame the same way.
-      const sw=(trace||!!fl.closest(".mock-trace-body"))?flowScrollW(W,frame,MIN):0,cw=sw||frame;
+      const sw=(trace||!!fl.dataset.fill||!!fl.closest(".mock-trace-body"))?flowScrollW(W,frame,MIN):0,cw=sw||frame;
       if(sw){svg.style.width=sw+"px";fl.classList.add("fl-scroll");}
       const g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
       svg.style.height=boxH+"px";

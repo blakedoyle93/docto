@@ -1,17 +1,45 @@
 // Slice 7 render check. Run: npm run build && node scripts/render-check-slice7.cjs [outDir]
-// The calm default view and the author view of examples/problem-doc.md at 390 and 1440, light:
-// slice7-default-<w>.png, slice7-default-menu-<w>.png (the View menu open), slice7-author-<w>.png.
+// Needs playwright (resolved from node_modules, then the global install) and Chrome (DOCTO_CHROME=<path>, else Playwright's "chrome" channel).
+// 1. examples/problem-doc.md served, calm view and author view, at 390 and 1440 (slice7-default-<w>.png, slice7-default-menu-<w>.png, slice7-author-<w>.png).
+// 2. A doc WITH saved comments, built to a static file, at 320, 390 and 1440 (slice7-comments-<w>.png): the header must fit
+//    (no sideways scroll, "View" on one line, the asks button whole and inside the screen), the menu closes after a choice,
+//    and at Summary no lead is cut mid-line (its "Show all" shows whenever text is cut).
 // Fails on a page error, sideways scroll, or anything the calm view should not draw.
-const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
 const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const root = process.cwd();
 const outDir = process.argv[2] || root + "/docs/render-check";
+let playwright;
+try { playwright = require("playwright"); } catch { playwright = require(path.join(spawnSync("npm", ["root", "-g"], { encoding: "utf8" }).stdout.trim(), "playwright")); }
+const launch = () => playwright.chromium.launch(process.env.DOCTO_CHROME ? { executablePath: process.env.DOCTO_CHROME } : { channel: "chrome" });
 let failed = 0;
 const bad = (...a) => { failed++; console.log("FAIL", ...a); };
+
+const DOC = `---
+title: Saved comments
+sections:
+  - id: s
+    title: Section
+---
+
+:::claim{id=c-one section=s depth=summary status=approved}
+We wait twelve seconds for the bank to answer. On busy Saturdays it takes thirty to forty-five. We then tell the customer the payment failed and put the seats back on sale, but the bank finishes the charge anyway, and the customer pays twice when they try again.
+
+A second paragraph that adds more words so the lead is longer than five lines on a phone and has to be cut.
+:::
+
+:::claim{id=c-two section=s depth=detail status=approved}
+A detail claim.
+:::
+`;
+const review = (n, kind, text) => ({ id: `ask-20261206T19360${n}-aaaaa${n}`, doc: "d.md", created: "2026-12-06T19:36:06.000Z", reader: "Dana", lens: "po", kind, text, status: "pending", anchor: { recordId: "c-one", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" } });
+
 (async () => {
   fs.mkdirSync(outDir, { recursive: true });
   const { startServer } = await import(root + "/dist/server.js");
-  const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
+  const browser = await launch();
   let port = 4880;
   for (const author of [false, true]) {
     const server = await startServer({ file: root + "/examples/problem-doc.md", port: port++, answerer: null, author });
@@ -19,7 +47,7 @@ const bad = (...a) => { failed++; console.log("FAIL", ...a); };
     for (const w of [390, 1440]) {
       const page = await (await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: "light", reducedMotion: "reduce" })).newPage();
       const errs = []; page.on("pageerror", (e) => errs.push(String(e)));
-      await page.goto(`http://127.0.0.1:${p}/${author ? "" : ""}`);
+      await page.goto(`http://127.0.0.1:${p}/`);
       await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForTimeout(500);
       const tag = author ? "author" : "default";
       await page.screenshot({ path: `${outDir}/slice7-${tag}-${w}.png`, fullPage: true });
@@ -27,22 +55,59 @@ const bad = (...a) => { failed++; console.log("FAIL", ...a); };
         over: document.documentElement.scrollWidth > innerWidth + 1,
         pend: document.querySelectorAll(".rec>summary .status").length, conf: document.querySelectorAll(".conf").length,
         graph: document.querySelectorAll(".graph-panel").length, why: !!document.getElementById("why-btn"), ask: document.querySelectorAll(".ask-rec").length,
-        view: !!document.getElementById("view"), lensBar: [...document.querySelectorAll("fieldset.lens")].some((f) => f.offsetParent && !f.closest("#view")),
+        view: !!document.getElementById("view"), aiSlots: document.querySelectorAll('#ask-pop [data-slot]:not([data-slot="comment"])').length,
       }));
       if (o.over) bad(tag, w, "sideways scroll");
-      if (!author && (o.pend || o.conf || o.graph || o.why || o.ask || !o.view)) bad(tag, w, "calm view draws author parts", JSON.stringify(o));
+      if (!author && (o.pend || o.conf || o.graph || o.why || o.ask || o.aiSlots || !o.view)) bad(tag, w, "calm view draws author parts", JSON.stringify(o));
       if (author && (!o.pend && !o.ask)) bad(tag, w, "author view lost its parts", JSON.stringify(o));
       if (!author) {
         await page.locator("#view > summary").click(); await page.waitForTimeout(150);
         await page.screenshot({ path: `${outDir}/slice7-default-menu-${w}.png` });
-        await page.locator('#view .doc-depth button[data-level="summary"]').click();
         await page.locator('#view input[value="eng"] + label').click(); await page.waitForTimeout(300);
         if (!(await page.evaluate(() => document.getElementById("doc").dataset.lens === "eng"))) bad(w, "View menu did not switch the lens");
+        if (await page.evaluate(() => document.getElementById("view").open)) bad(w, "View menu stayed open after a choice");
       }
       if (errs.length) bad(tag, w, "page errors", errs.join(" | "));
       await page.context().close();
     }
     server.close();
+  }
+  // The doc with saved comments, built static.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "docto-s7-rc-"));
+  fs.writeFileSync(path.join(dir, "d.md"), DOC);
+  fs.mkdirSync(path.join(dir, "reviews"));
+  for (const [n, kind, text] of [[1, "comment", "Is this the whole story?"], [2, "comment", "Why twelve seconds?"], [3, "clarify", "An ask the calm view must not show"]]) {
+    const r = review(n, kind, text); fs.writeFileSync(path.join(dir, "reviews", `${r.id}.json`), JSON.stringify(r));
+  }
+  const built = spawnSync("node", [root + "/dist/cli.js", "build", path.join(dir, "d.md"), "-o", path.join(dir, "out.html")], { encoding: "utf8" });
+  if (built.status !== 0) bad("build", built.stderr);
+  for (const w of [320, 390, 1440]) {
+    const page = await (await browser.newContext({ viewport: { width: w, height: 844 }, colorScheme: "light", reducedMotion: "reduce" })).newPage();
+    const errs = []; page.on("pageerror", (e) => errs.push(String(e)));
+    await page.goto("file://" + path.join(dir, "out.html")); await page.waitForTimeout(600);
+    await page.screenshot({ path: `${outDir}/slice7-comments-${w}.png` });
+    const h = await page.evaluate(() => {
+      const box = (el) => { const r = el.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), h: Math.round(r.height) }; };
+      const asks = document.getElementById("asks-btn"), view = document.querySelector("#view > summary");
+      return { over: document.documentElement.scrollWidth - innerWidth, vw: innerWidth, asks: asks && !asks.hidden ? { ...box(asks), text: asks.textContent } : null, view: box(view), viewText: view.textContent };
+    });
+    if (h.over > 1) bad(w, "sideways scroll by", h.over);
+    if (!h.asks) bad(w, "the saved comments' button is missing");
+    else {
+      if (h.asks.r > h.vw || h.asks.l < 0) bad(w, "asks button is cut off", JSON.stringify(h.asks));
+      if (h.asks.text.replace(/\D/g, "") !== "2") bad(w, "asks button counts", h.asks.text, "(a calm page holds comments only: 2)");
+    }
+    if (h.view.h > 56) bad(w, "View wraps", JSON.stringify(h.view));
+    // A lead at Summary: cut text always has its "Show all", and the cut is on a line boundary (the clamp, not a clip).
+    await page.evaluate(() => document.querySelector('#view .doc-depth button[data-level="summary"]')?.click());
+    await page.waitForTimeout(300);
+    const lead = await page.evaluate(() => [...document.querySelectorAll('.doc-section>.rec[data-lead="1"]')].map((el) => {
+      const b = el.querySelector(":scope>.rbody>.body"), btn = el.querySelector(":scope>.rbody>.ev-more");
+      return { id: el.dataset.recordId, ch: b.clientHeight, sh: b.scrollHeight, btn: !!btn && !btn.hidden };
+    }));
+    for (const l of lead) if (l.sh > l.ch + 2 && !l.btn) bad(w, "lead is cut with no Show all", JSON.stringify(l));
+    if (errs.length) bad("comments", w, "page errors", errs.join(" | "));
+    await page.context().close();
   }
   await browser.close();
   console.log(failed ? `${failed} failure(s)` : "slice 7 render check: ok");

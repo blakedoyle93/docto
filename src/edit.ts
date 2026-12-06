@@ -213,6 +213,8 @@ function unsafeText(text: string): string | null {
   return null;
 }
 
+/** The most records one answer may cite. */
+export const MAX_CITES = 12;
 export const TEXT_TYPES = ["claim", "evidence", "decision", "risk", "term", "goal", "answer"] as const;
 export type TextType = (typeof TEXT_TYPES)[number];
 
@@ -406,6 +408,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   if (o.cites !== undefined) {
     const ids = [...new Set(o.cites.split(/[\s,]+/).filter(Boolean))];
     const known = new Set(doc.records.map((r) => r.id));
+    if (ids.length > MAX_CITES) return fail(`--cites: ${ids.length} ids, the most one answer cites is ${MAX_CITES}`);
     const gone = ids.filter((c) => !known.has(c));
     if (gone.length) return fail(`--cites: no record "${gone[0]}"`);
     cites = ids.join(" ") || undefined;

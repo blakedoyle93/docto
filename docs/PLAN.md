@@ -195,6 +195,14 @@ Everything an author creates can be changed and moved afterwards, and the file s
 - **Tests:** `tests/library.test.ts` (scan, cards, index page, search, hostile text, weight, outputs, check, share), `tests/library-page.test.ts` (the page script in the fake DOM), `tests/library-server.test.ts` (the server and the commands). `scripts/render-check-library.cjs` walks a library of the three examples, a hostile doc, a stale doc and a broken doc at 390 and 1440, light and dark, on paper, from files and through the server; `DOCTO_REAL_DOCS=<a.md>:<b.md>` adds copies of real docs (the committed screenshots were made with two; the originals are never written).
 - **Not built:** a tag filter (tags are shown and searched); the search and filters in the page address (a reload starts clean); comments on served library pages; `share --zip`; a `doc` ref kind; rebuilding a served doc when only its image file changed; CJK text is matched from the start of each unbroken run only.
 
+### Simple-mode reader **[built on feat/slice-7, 2026-12-07]**
+The default reader view is calm; what only an author needs is not drawn. `RenderAssets.simple` (set by `docPass`, so `build`, `check`, `library` and `share`, and by non-author `serve`) turns it on. Author mode and a bare `renderDoc` keep the full view; nothing was deleted.
+- **Not drawn in the calm view:** pending chips and confidence rings (and "Show only approved"), the pull register and id tooltip (hover popovers), every highlight action but Comment (markup omitted: no More list, no Explain, Diagram, Evidence, per-record Ask), the record graph and Connections lists, the Contradictions button and panel, and "Why we chose this". Lens and depth are one "View" menu (closes on a choice, Escape or a click elsewhere).
+- **Kept:** typed records, the PO and Engineer lenses, flows, charts, mocks, the decision trail, highlight-to-comment and element comments. A built page embeds the saved comments (kind comment only, read-only) in `<script id="docto-saved">`.
+- **Decision (Blake, 2026-12-07): pending is shown to authors only.** A reader of the calm view cannot tell a pending record from an approved one.
+- **Risk:** in a shared build a pending claim, and above all a pending `answer`, reads as settled. Mitigations that exist: `docto check` warns `pending-in-finished-doc` and `answer-no-cites`, and `build` says when every record is pending. Not built: a build flag that keeps the chips (`--full`), or a build that refuses pending records.
+- **Check:** `node scripts/render-check-slice7.cjs` (calm and author views at 390 and 1440; a doc with saved comments at 320, 390 and 1440).
+
 ## What people can ask: one request shape, one response shape
 Every ask is `Request{kind, anchor(recordId + quote), text, lens, reader}`.
 Every reply is **proposed records** (`answer`, `diagram`, `evidence`, `summary`, `patch`) with `status: pending` until Blake approves. Replies cite record ids. No citation means flagged.

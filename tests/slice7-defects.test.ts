@@ -15,10 +15,13 @@ import { graphPanelHtml } from "../src/graph-view.js";
 import { buildGraph } from "../src/graph.js";
 import { FIGURE_CSS } from "../src/intake-view.js";
 import { READER_CSS } from "../src/reader.js";
-import { renderDoc, renderLens, CODE_CSS_RULE } from "../src/render.js";
+import { renderDoc, renderLens, CODE_CSS_RULE, SIMPLE_CSS } from "../src/render.js";
 import { parseDoc } from "../src/parse.js";
 import { recordTitle } from "../src/records.js";
 import { addText } from "../src/edit.js";
+import { lintDoc } from "../src/lint.js";
+import { askHtml } from "../src/ask-client.js";
+import { savedForBuild } from "../src/reviews.js";
 import { Doc as FDoc, parseHtml } from "./fake-dom.js";
 
 const flow = (src: string): Flow => {
@@ -238,3 +241,44 @@ describe("defect 11: a big record graph is laid out to be read", () => {
 void parseHtml;
 void FDoc;
 void renderLens;
+
+describe("critic round: calm view fixes", () => {
+  it("an answer with no cites is a check warning; one with cites is not", () => {
+    const d = doc(":::claim{id=c1 section=s status=approved}\nx\n:::\n\n:::answer{id=a1 section=s status=approved}\nBare.\n:::\n\n:::answer{id=a2 section=s status=approved cites=c1}\nCited.\n:::");
+    const w = lintDoc(d).filter((x) => x.rule === "answer-no-cites");
+    expect(w).toHaveLength(1);
+    expect(w[0]!.message).toContain("a1");
+  });
+  it("add answer caps the cite list", () => {
+    const ids = Array.from({ length: 13 }, (_, i) => `c${i}`);
+    const body = ids.map((id) => `:::claim{id=${id} section=s status=approved}\nx ${id}\n:::`).join("\n\n");
+    const src = `---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n${body}\n`;
+    expect(addText("answer", src, "t.md", { section: "s", text: "a", cites: ids.join(",") }).ok).toBe(false);
+    expect(addText("answer", src, "t.md", { section: "s", text: "a", cites: ids.slice(0, 12).join(",") }).ok).toBe(true);
+  });
+  it("the calm view's markup holds no More button and no AI action lists", () => {
+    const html = askHtml(true);
+    for (const k of ["more", "simplify", "research", "audit", "design", "clarify", "visualise", "evidence"]) expect(html).not.toContain(`data-slot="${k}"`);
+    expect(html).toContain('data-slot="comment"');
+    expect(askHtml(false)).toContain('data-slot="more"');
+  });
+  it("a built page embeds comments only, not asks", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-s7-"));
+    const file = join(dir, "d.md");
+    writeFileSync(file, "---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim{id=c1 section=s status=approved}\nx\n:::\n");
+    mkdirSync(join(dir, "reviews"));
+    const mk = (id: string, kind: string) => ({ id, doc: "d.md", created: "2026-12-06T19:36:06.000Z", reader: "D", lens: "po", kind, text: "t", status: "pending", anchor: { recordId: "c1", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" } });
+    writeFileSync(join(dir, "reviews", "ask-20261206T193606-aaaaaa.json"), JSON.stringify(mk("ask-20261206T193606-aaaaaa", "comment")));
+    writeFileSync(join(dir, "reviews", "ask-20261206T193606-bbbbbb.json"), JSON.stringify(mk("ask-20261206T193606-bbbbbb", "clarify")));
+    expect(savedForBuild(file, parseDoc(readFileSync(file, "utf8"), file).doc).map((r) => r.kind)).toEqual(["comment"]);
+  });
+  it("the View menu closes on a choice, on Escape and on a click elsewhere", () => {
+    const page = renderDoc(doc(":::claim{id=c1 section=s status=approved}\nx\n:::"), undefined, { simple: true });
+    expect(page).toContain("viewEl.open=false");
+    expect(page).toContain('e.key==="Escape"&&viewEl.open');
+  });
+  it("the View button never wraps and the bar fits a 320 phone", () => {
+    expect(SIMPLE_CSS).toMatch(/\.view>summary\{white-space:nowrap/);
+    expect(SIMPLE_CSS).toMatch(/max-width:479px\)\{body\[data-simple\] \.wm\{display:none\}/);
+  });
+});

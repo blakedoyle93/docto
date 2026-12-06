@@ -21,7 +21,7 @@ export function askHtml(simple = false): string {
   return `<div class="pop" id="ask-pop" role="group" aria-label="Ask about this text" hidden>
 <div class="slots" role="toolbar" aria-label="Actions" aria-orientation="horizontal">
 ${pill}
-<button type="button" data-slot="more" aria-keyshortcuts="m">More</button>
+${simple ? "" : `<button type="button" data-slot="more" aria-keyshortcuts="m">More</button>`}
 </div>
 <p class="pop-hint" id="ask-hint" hidden>Questions need <code>${CMD} serve</code>. Comments work here: write one, then send it to the author from the list.</p>
 <form class="more who" id="ask-who" hidden>
@@ -36,8 +36,8 @@ ${pill}
 <label for="ask-text" id="ask-label">Ask something else</label>
 <textarea id="ask-text" rows="3" maxlength="2000"></textarea>
 <button class="go" type="submit" disabled>Ask</button>
-${live.length ? `<div class="stubs">\n${more(live)}\n</div>` : ""}
-${stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div class="stubs">\n${more(stubs)}\n</div>` : ""}
+${!simple && live.length ? `<div class="stubs">\n${more(live)}\n</div>` : ""}
+${!simple && stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div class="stubs">\n${more(stubs)}\n</div>` : ""}
 </form>
 <div class="msg" id="ask-msg" role="alert" hidden><p></p><button type="button" id="ask-retry">Check again</button></div>
 </div>

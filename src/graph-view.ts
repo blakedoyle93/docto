@@ -11,7 +11,7 @@ export const MIN_GRAPH_EDGES = 4;
 export const MAX_GRAPH_NODES = 400;
 export const MAX_GRAPH_EDGES = 1200;
 /** The tallest frame the graph is drawn in, and the width a frame has in a wide page: the two a drawing is fitted to. */
-export const GRAPH_MAX_H = 900;
+export const GRAPH_MAX_H = 1400;
 const GRAPH_FRAME_W = 880;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

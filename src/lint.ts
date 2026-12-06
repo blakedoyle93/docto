@@ -12,7 +12,7 @@ import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites";
   message: string;
 }
 
@@ -93,6 +93,9 @@ export function lintDoc(doc: Doc): LintWarning[] {
     }
     if (r.type === "impact" && r.impact && !r.impact.source && !r.refs?.length) {
       out.push({ line: r.line, rule: "impact-no-source", message: `${r.id}: impact has no source, say where the number comes from (source="...")` });
+    }
+    if (r.type === "answer" && !r.cites?.length) {
+      out.push({ line: r.line, rule: "answer-no-cites", message: `${r.id}: an answer with no cites reads as settled and says what it rests on nowhere; write cites="record-id ..." on its block` });
     }
     if (r.type === "figure" && r.figure && !r.figure.alt) {
       out.push({ line: r.line, rule: "figure-no-alt", message: `${r.id}: figure has no alt text, say what the image shows (alt="...")` });

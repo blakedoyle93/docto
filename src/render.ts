@@ -606,7 +606,8 @@ html{scroll-behavior:auto}
 export const SIMPLE_CSS = `
 body[data-simple] .bar{border-bottom:1px solid var(--hair)}
 body[data-simple] .brand{border-right:0}
-.view{position:relative}.view>summary{list-style:none;border-color:var(--hair);color:var(--graphite);font-weight:500}
+@media (max-width:479px){body[data-simple] .wm{display:none}}
+.view{position:relative}.view>summary{white-space:nowrap;list-style:none;border-color:var(--hair);color:var(--graphite);font-weight:500}
 .view>summary::-webkit-details-marker{display:none}
 .view-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:7;display:grid;gap:10px;width:max-content;max-width:calc(100vw - 2*var(--pad));padding:12px;background:var(--paper);border:1px solid var(--hair);border-radius:8px;box-shadow:var(--shadow)}
 .view-pop .lens{display:flex}.view-pop .lens-sel{display:none!important}
@@ -619,7 +620,7 @@ body[data-simple] .rid,body[data-simple] .pulls{display:none!important}
 body[data-simple] .rec>summary .chip{min-width:0;padding:2px 7px;background:color-mix(in oklch,var(--k) 12%,var(--paper));color:var(--k);font-weight:600;letter-spacing:.06em}
 body[data-simple] .rec:not([data-status="approved"])>summary .chip{outline:0}
 body[data-simple] #ask-pop .more-btn,body[data-simple] [data-slot="more"]{display:none}
-@media (max-width:699px){.view{position:static}.view-pop{position:fixed;left:var(--pad);right:var(--pad);top:60px;width:auto}.view-pop .lens .opts{width:100%}.view-pop .lens label{flex:1;min-width:0;padding:0 8px}}
+@media (max-width:699px){body[data-simple] .bar .btn{padding:0 10px;min-width:0}body[data-simple] .bar-in{gap:6px}.view{position:static}.view-pop{position:fixed;left:var(--pad);right:var(--pad);top:60px;width:auto}.view-pop .lens .opts{width:100%}.view-pop .lens label{flex:1;min-width:0;padding:0 8px}}
 `;
 
 /** The level a doc opens at when the reader has chosen none: everything but the appendix, long text folded behind its drawing. Summary and All are one click away. */
@@ -904,6 +905,13 @@ const themeBtns=document.querySelectorAll(".theme-btn");
 function syncTheme(){themeBtns.forEach(b=>{b.textContent=isDark()?"Light":"Dark";});}
 themeBtns.forEach(b=>b.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();mockTheme();}));
 document.getElementById("lens-sel").addEventListener("change",(e)=>{navLens(e.target.value);});
+// The calm view's one View menu closes once a choice is made, on Escape and on a click elsewhere.
+const viewEl=document.getElementById("view");
+if(viewEl){
+  viewEl.addEventListener("click",(e)=>{if(e.target.closest(".doc-depth button,.lens label"))setTimeout(()=>{viewEl.open=false;},0);});
+  viewEl.addEventListener("keydown",(e)=>{if(e.key==="Escape"&&viewEl.open){viewEl.open=false;const s=viewEl.querySelector("summary");if(s)s.focus();}});
+  document.addEventListener("click",(e)=>{if(viewEl.open&&!viewEl.contains(e.target))viewEl.open=false;});
+}
 dark.addEventListener("change",()=>{syncTheme();mockTheme();});
 /*ASK*//*AUTHOR*/
 syncTheme();
