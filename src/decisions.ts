@@ -134,6 +134,9 @@ export interface DecisionModel {
  * rejected, and never one still pending review: state=made alone is not enough, the same rule pending evidence and
  * pending conflicts follow. Once it is approved it takes effect.
  */
+/** Decisions whose file says state=superseded while the page shows them as made (see decisionModel). */
+export const staleSuperseded = (m: DecisionModel): DocRecord[] => m.items.filter((t) => t.r.decision?.state === "superseded" && t.state === "made").map((t) => t.r);
+
 export const canSupersede = (r: DocRecord) => r.status === "approved" && r.decision?.state !== "rejected" && r.decision?.state !== "proposed";
 
 /** For each superseded id, every live decision that names it, in file order. More than one is a lint warning. */
@@ -170,9 +173,15 @@ export function decisionModel(doc: Doc): DecisionModel {
   if (doc.shared) { baseline = doc.shared; baselineKind = "shared"; }
   else if (doc.created) { baseline = doc.created; baselineKind = "created"; }
   const after = (date: string) => !!baseline && (baselineKind === "shared" ? date >= baseline : date > baseline);
+  // Decisions some decision names with supersedes=, whether or not that one can supersede yet.
+  const named = new Set(decs.map((r) => r.decision?.supersedes).filter((x): x is string => !!x));
   const items: TrailItem[] = decs.map((r) => {
-    const raw = r.decision?.state ?? "made";
-    const by = raw === "rejected" ? undefined : replacedBy.get(r.id);
+    const written = r.decision?.state ?? "made";
+    const by = written === "rejected" ? undefined : replacedBy.get(r.id);
+    // A file can say state=superseded while the decision replacing it is still pending, proposed or rejected (older
+    // CLIs wrote it at once). Nothing has replaced it yet, so it is read as made. With no decision naming it at all
+    // the author wrote superseded by hand and it stays.
+    const raw = written === "superseded" && !by && named.has(r.id) ? "made" : written;
     const d = r.decision?.date;
     const since = !!d && after(d) && (baselineKind !== "shared" || raw !== "proposed");
     const sup = r.decision?.supersedes;
