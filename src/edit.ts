@@ -10,7 +10,6 @@ import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOUR
 import { badName, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
-import { TEASER_MIN, plainText } from "./reader.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
 
@@ -49,25 +48,6 @@ function load(src: string, file: string) {
 
 /** Insert a finished block into the file after record `after`, else at the end of `section`. */
 /** Sentinel for `after`: put the block before the first record of the section. runOp sets it from the `first` arg. */
-/** A text record longer than this (in characters a reader sees) is long: the same length the reader view folds at. */
-const LONG_TEXT = TEASER_MIN;
-/** More boxes than this and a flow is an appendix drawing, not a lead (check warns on one at depth=summary). */
-const BIG_FLOW_NODES = 12;
-
-/**
- * The depth a new record gets when the author gives none. A fresh doc must read as finished, not as a list of closed
- * title rows, so the default is open: depth=summary. Two things go to depth=detail: evidence (it hangs under what it
- * supports), and a record that is not the first of its kind in its section and is long (`text` over LONG_TEXT
- * characters as read) or big (`big`: a flow with many boxes).
- */
-function depthFor(src: string, file: string, type: RecordType, section: string | undefined, o: { text?: string; big?: boolean } = {}): string {
-  if (type === "evidence") return "detail";
-  if (o.big) return "detail";
-  const first = !load(src, file).doc.records.some((r) => r.type === type && r.section === section);
-  if (first) return "summary";
-  return o.text !== undefined && [...plainText(o.text)].length > LONG_TEXT ? "detail" : "summary";
-}
-
 export const FIRST = "@first";
 
 function insertBlock(src: string, file: string, section: string, after: string | undefined, block: string[], newId: string): EditResult {
@@ -120,7 +100,7 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   const id = o.id ?? freeId("chart", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   const a = attrs([
-    ["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, "chart", o.section)],
+    ["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
     ["kind", o.kind ?? "bar"], ["x", o.x], ["y", o.y], ["unit", o.unit],
     ["compare", o.compare], ["compare-label", o.compareLabel], ["overlay", o.overlay], ["overlay-label", o.overlayLabel], ["overlay-unit", o.overlayUnit],
     ["source", o.source], ["caption", o.caption], ["status", "pending"],
@@ -299,7 +279,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   const dec = type === "decision" ? decisionAttrs(o, doc) : [];
   if (typeof dec === "string") return fail(dec);
   const a = attrs([
-    ["id", id], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, type, section, { text })],
+    ["id", id], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
     ...(type === "evidence" ? ([["for", o.for], ["src", o.src]] as [string, string | undefined][]) : []),
     ...dec,
     ["status", "pending"],
@@ -313,7 +293,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   if (pair) {
     taken.add(id);
     const eid = freeId("evidence", section, taken);
-    const ea = attrs([["id", eid], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, "evidence", section)], ["for", id], ["src", pair.src], ["status", "pending"]]);
+    const ea = attrs([["id", eid], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["for", id], ["src", pair.src], ["status", "pending"]]);
     if ("error" in ea) return fail(`--evidence: ${ea.error}`);
     const r2 = insertBlock(next, file, section, id, [`:::evidence{${ea.text}}`, ...pair.text.split("\n"), ":::"], eid);
     if (!r2.ok) return r2;
@@ -395,7 +375,7 @@ export function addConflict(src: string, file: string, o: AddConflict): EditResu
   const id = o.id ?? freeId("conflict", section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
-  const a = attrs([["id", id], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, "conflict", section)], ["between", ids.join(",")], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["between", ids.join(",")], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const res = insertBlock(src, file, section, o.after, [`:::conflict{${a.text}}`, ...text.split("\n"), ":::"], id);
   if (!res.ok) return res;
@@ -489,7 +469,7 @@ export function addImpact(src: string, file: string, o: AddImpact): EditResult {
   const id = o.id ?? freeId("impact", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, "impact", o.section)], ["who", o.who], ["count", o.count], ["of", o.of], ["unit", o.unit], ["source", o.source], ["confidence", o.confidence], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["who", o.who], ["count", o.count], ["of", o.of], ["unit", o.unit], ["source", o.source], ["confidence", o.confidence], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const res = insertBlock(src, file, o.section, o.after, [`:::impact{${a.text}}`, ...(text ? text.split("\n") : []), ":::"], id);
   if (!res.ok) return res;
@@ -536,7 +516,7 @@ export function addOptions(src: string, file: string, o: AddOptions): EditResult
   const id = o.id ?? freeId("options", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, "options", o.section)], ["chosen", o.chosen], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["chosen", o.chosen], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const res = insertBlock(src, file, o.section, o.after, [`:::options{${a.text}}`, ...body.split("\n"), ":::"], id);
   if (!res.ok) return res;
@@ -578,7 +558,7 @@ export function addFigure(src: string, file: string, o: AddFigure): EditResult {
   const id = o.id ?? freeId("figure", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, "figure", o.section)], ["src", o.src], ["alt", o.alt], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["src", o.src], ["alt", o.alt], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const res = insertBlock(src, file, o.section, o.after, [`:::figure{${a.text}}`, ...(body ? body.split("\n") : []), ":::"], id);
   if (!res.ok) return res;
@@ -599,7 +579,7 @@ export function addDiagram(src: string, file: string, o: AddDiagram): EditResult
   const { doc } = load(src, file);
   const id = o.id ?? freeId("diagram", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, "diagram", o.section)], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::diagram{${a.text}}`, "```mermaid", ...mermaid.split("\n"), "```", ":::"], id);
 }
@@ -618,7 +598,7 @@ export function addFlow(src: string, file: string, o: AddFlow): EditResult {
   for (const t of Object.values(res.flow.links)) if (!taken.has(t)) return fail(`flow: link "${t}" is not a record in this doc`);
   const id = o.id ?? freeId("flow", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, "flow", o.section, { big: res.flow.nodes.length > BIG_FLOW_NODES })], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::flow{${a.text}}`, "```flow", ...text.split("\n"), "```", ":::"], id);
 }
@@ -637,7 +617,7 @@ export function addSequence(src: string, file: string, o: AddSequence): EditResu
   for (const t of Object.values(res.seq.links)) if (!taken.has(t)) return fail(`sequence: link "${t}" is not a record in this doc`);
   const id = o.id ?? freeId("sequence", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, "sequence", o.section)], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::sequence{${a.text}}`, "```sequence", ...text.split("\n"), "```", ":::"], id);
 }
@@ -654,7 +634,7 @@ export function addTimeline(src: string, file: string, o: AddTimeline): EditResu
   const { doc } = load(src, file);
   const id = o.id ?? freeId("timeline", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, "timeline", o.section)], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::timeline{${a.text}}`, "```timeline", ...text.split("\n"), "```", ":::"], id);
 }
@@ -695,7 +675,7 @@ export function addMock(src: string, file: string, o: AddMock): EditResult {
   const { doc } = load(src, file);
   const id = o.id ?? freeId("mock", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? depthFor(src, file, "mock", o.section)], ["start", o.start], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["start", o.start], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::mock{${a.text}}`, ...o.body.trim().split("\n"), ":::"], id);
 }

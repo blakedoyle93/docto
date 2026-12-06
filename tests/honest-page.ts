@@ -1,7 +1,7 @@
 // The reader's page script running against the renderer's own HTML (parsed into the fake DOM): the real depth, read-line
 // and filter code, the real markup. The viewer functions the script calls but this file does not test are stand-ins.
 import { parseDoc } from "../src/parse.js";
-import { APPLY_DEPTH_JS, DEPTH_JS, DEPTH_STATE_JS, renderDoc } from "../src/render.js";
+import { APPLY_DEPTH_JS, APPLY_LENS_JS, DEPTH_JS, DEPTH_STATE_JS, renderDoc } from "../src/render.js";
 import { READ_JS, READER_SCRIPT } from "../src/reader.js";
 import { GRAPH_SCRIPT } from "../src/graph-view.js";
 import { STORE_JS } from "../src/store-client.js";
@@ -45,11 +45,16 @@ export function honestPage(doc: RecDoc, opts: { level?: string } = {}): HonestPa
     document: Object.assign(Object.create(document) as Doc, { title: "T · Doctopus" }), main, localStorage: storage, say: (t: string) => { said.push(t); }, reducedMotion: () => true,
     setTimeout: () => 0, findRec, flashRecord: () => {}, LENSES: ["po", "eng", "vis"], LABELS: { po: "PO", eng: "Engineer", vis: "Visual" },
     history: { pushState: () => {}, replaceState: () => {} }, buildJump: () => {}, addEventListener: () => {},
+    // Viewer parts the lens switch calls and these tests do not look at.
+    fillFigs: () => {}, renderDiagrams: () => {}, wireMocks: () => {}, wireFlows: () => {}, wireSequences: () => {}, wirePlayback: () => {}, trailSync: () => {}, hide: () => {}, applyAsks: () => {},
+    matchMedia: () => ({ matches: false }),
   };
   const names = Object.keys(env);
   const api = new Function(...names, `${STORE_JS}${DEPTH_JS}${READ_JS}${DEPTH_STATE_JS}\ndocLevel=${JSON.stringify(opts.level ?? "all")};${APPLY_DEPTH_JS}${READER_SCRIPT}${GRAPH_SCRIPT}
-    function applyLens(l){showLens(l);main.setAttribute("data-lens",l);main.querySelectorAll(".doc-section").forEach(applyDepth);pendSync();syncDoc();graphDepth();readNow();}
-    return {applyLens,readNow,readCount,readItems,levelOf};`)(...names.map((k) => env[k])) as HonestPage["api"] & { applyLens: (l: string) => void; readNow: () => void };
+    let curLens="po";function lensFromHash(){return curLens;}
+    ${APPLY_LENS_JS}
+    function setLens(l){curLens=l;applyLens();}
+    return {applyLens:setLens,readNow,readCount,readItems,levelOf};`)(...names.map((k) => env[k])) as HonestPage["api"] & { applyLens: (l: string) => void; readNow: () => void };
   api.applyLens("po");
   const up = (e: El): boolean => (e === main ? true : e.hidden ? false : e.parent ? up(e.parent) : true);
   return {

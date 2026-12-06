@@ -49,6 +49,18 @@ describe("the header count and the approved-only filter", () => {
     expect(p.document.getElementById("pend")!.querySelector(".pend-n")!.textContent).toBe("4 of 6 pending review");
     expect(p.document.getElementById("pend-btn")!.textContent).toBe("Show only approved");
   });
+  it("the filter holds across a lens switch: the next lens's pending lede is taken out too", async () => {
+    const p = honestPage(parse(BODY + `\n\n:::summary{id=s-eng section=s lens=eng audience=eng status=pending}\nThe engineer lede.\n:::\n\n:::summary{id=s-vis section=s lens=vis audience=vis status=approved}\nThe visual lede.\n:::`));
+    await p.click(p.document.getElementById("pend-btn"));
+    p.lens("eng");
+    expect(p.rec("s-eng")).not.toBeNull();
+    expect(p.shown()).not.toContain("s-eng");
+    p.lens("vis");
+    expect(p.shown()).toContain("s-vis");
+    await p.click(p.document.getElementById("pend-btn"));
+    p.lens("eng");
+    expect(p.shown()).toContain("s-eng");
+  });
   it("a doc with everything approved has no count and no filter", () => {
     const p = honestPage(parse(`:::claim{id=c1 section=s status=approved}\nA.\n:::`));
     expect(p.document.getElementById("pend")).toBeNull();

@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseDoc } from "../src/parse.js";
 import { LEAD_WORDS, WORDS_PER_MINUTE } from "../src/reader.js";
-import type { El } from "./fake-dom.js";
+import { parseHtml, type El } from "./fake-dom.js";
+import { renderLens } from "../src/render.js";
 import { honestPage, parse } from "./honest-page.js";
 
 const cli = join(process.cwd(), "dist", "cli.js");
@@ -15,7 +16,7 @@ const words = (n: number, w = "word") => Array.from({ length: n }, () => w).join
 const closed = (p: ReturnType<typeof honestPage>) => p.main.querySelectorAll(".rec").filter((r) => !r.closest("[hidden]") && !r.open).map((r) => r.getAttribute("data-record-id"));
 const sec = (p: ReturnType<typeof honestPage>, id: string) => p.main.querySelectorAll(".doc-section").find((s) => s.getAttribute("data-section") === id) as El;
 
-describe("a doc built with plain add commands opens with its records open", () => {
+describe("a doc built with plain add commands reads open at All", () => {
   const f = join(mkdtempSync(join(tmpdir(), "docto-fresh-")), "seats.md");
   const run = (...a: string[]) => { const r = spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 }); if (r.status !== 0) throw new Error(`${a.join(" ")}: ${r.stderr}`); return r.stdout; };
   run("new", f, "--title", "Seats", "--section", "audit:Audit", "--section", "decisions:Decisions");
@@ -28,11 +29,8 @@ describe("a doc built with plain add commands opens with its records open", () =
   for (const t of ["Renew the hold once.", "Keep ten minutes as the base.", "Ship behind a flag."]) run("add", "decision", f, "--section", "decisions", "--text", t, "--date", "2026-12-01", "--source", "verbal");
   const doc = parseDoc(readFileSync(f, "utf8"), f).doc;
 
-  it("the CLI wrote depth=summary on everything but the evidence", () => {
-    expect(Object.fromEntries(doc.records.map((r) => [r.id, r.depth]))).toEqual({
-      "claim-audit-1": "summary", "evidence-audit-1": "detail", "claim-audit-2": "summary", "chart-audit-1": "summary", "flow-audit-1": "summary",
-      "sequence-audit-1": "summary", "risk-audit-1": "summary", "decision-decisions-1": "summary", "decision-decisions-2": "summary", "decision-decisions-3": "summary",
-    });
+  it("the CLI wrote depth=detail, as it always has", () => {
+    expect([...new Set(doc.records.map((r) => r.depth))]).toEqual(["detail"]);
   });
   it("P1 M4 repro: at All, the default, no record is closed to a title row (it was 21 of 31)", () => {
     const p = honestPage(doc);
@@ -40,9 +38,9 @@ describe("a doc built with plain add commands opens with its records open", () =
     expect(closed(p)).toEqual([]);
     expect(p.rec("chart-audit-1")!.open && p.rec("flow-audit-1")!.open && p.rec("sequence-audit-1")!.open).toBe(true);
   });
-  it("as rendered, before any script runs, only the evidence is a closed row", () => {
-    const p = honestPage(doc, { level: "detail" });
-    expect(closed(p)).toEqual(["evidence-audit-1"]);
+  it("as rendered, before any script runs, every one of them is a closed title row: All is what opens them", () => {
+    const html = parseHtml(renderLens(doc, "po"));
+    expect(html.querySelectorAll(".rec").filter((r) => !r.open)).toHaveLength(10);
   });
   it("check --strict has nothing to say about the defaults (no flow-too-big, no depth warning)", () => {
     const out = spawnSync("node", [cli, "check", f], { encoding: "utf8" }).stdout;
@@ -103,7 +101,19 @@ describe("at Summary a section's lead is cut to a few lines and read as far as t
     await p.click(more);
     expect(p.api.readCount(p.api.readItems()).words).toBe(LEAD_WORDS + 2);
   });
-  it("a doc shaped like the booking doc (a lede, eight section leads of 35 to 110 words, four drawings) reads in 5 minutes at PO Summary, not 6", async () => {
+  // Read time is measured on the built page: the real read line, before and after the reader lifts every cut.
+  const measure = async (doc: ReturnType<typeof parse>) => {
+    const p = honestPage(doc);
+    await p.level("summary");
+    const leads = p.main.querySelectorAll(".rec").filter((r) => r.getAttribute("data-lead") === "1");
+    const capped = { line: p.line(), ...p.api.readCount(p.api.readItems()) };
+    // What the page itself says the cut saves: each lead's own word count against the cap.
+    const saved = leads.reduce((a, r) => a + Math.max(0, Number(r.getAttribute("data-w")) - LEAD_WORDS), 0);
+    for (const r of leads) r.setAttribute("data-uncap", "1");
+    const full = { line: p.line(), ...p.api.readCount(p.api.readItems()) };
+    return { capped, full, saved, leads: leads.length };
+  };
+  it("a generated doc shaped like the booking doc (a lede, eight section leads of 35 to 110 words, four drawings): 5 min at PO Summary, 6 with every lead in full", async () => {
     const lens = [35, 83, 110, 54, 62, 32, 35, 60];
     const secs = lens.map((_, i) => `  - id: s${i}\n    title: Section ${i}\n`).join("");
     const drawn = (i: number) => `:::chart{id=ch${i} section=s${i % 8} depth=summary kind=bar x=week y=n unit=orders caption="Orders a week by cause"}\n\`\`\`csv\nweek,n\nw1,3\n\`\`\`\n:::`;
@@ -116,17 +126,20 @@ describe("at Summary a section's lead is cut to a few lines and read as far as t
         ...(i === 0 ? [drawn(0), drawn(8)] : i === 5 || i === 6 ? [drawn(i)] : []),
         `:::claim{id=c${i} section=s${i} depth=detail}\n${words(30)}\n:::`,
       ])].join("\n\n");
-    const p = honestPage(parse(body, `sections:\n${secs}`));
-    await p.level("summary");
-    const items = p.api.readItems() as { shown: boolean; open: boolean; lead: boolean; w: number; type: string }[];
-    const c = p.api.readCount(items);
-    // What the same page cost before the cap: every lead in full.
-    const uncapped = p.api.readCount(items.map((i) => ({ ...i, lead: false })));
-    expect(uncapped.minutes).toBe(6);
-    expect(c.minutes).toBe(5);
-    expect(c.visuals).toBe(4);
-    expect(c.words).toBeLessThanOrEqual(4 * WORDS_PER_MINUTE);
-    expect(uncapped.words - c.words).toBe(lens.filter((n) => n > LEAD_WORDS).reduce((a, n) => a + n - LEAD_WORDS, 0));
-    expect(p.line()).toMatch(/^Showing \d+ of \d+ blocks, about 5 min$/);
+    const m = await measure(parse(body, `sections:\n${secs}`));
+    expect([m.full.line, m.capped.line]).toEqual(["Showing 18 of 37 blocks, about 6 min", "Showing 18 of 37 blocks, about 5 min"]);
+    expect(m.full.words - m.capped.words).toBe(m.saved);
+    expect(m.saved).toBe(28 + 55 + 7 + 5);
+    expect(m.capped.visuals).toBe(4);
+  });
+  it("the example docs: the line at PO Summary counts each cut lead as far as the cut, and no further", async () => {
+    for (const f of ["problem-doc.md", "doctopus-research.md", "decision-trail.md"]) {
+      const m = await measure(parseDoc(readFileSync(`examples/${f}`, "utf8"), f).doc);
+      expect(m.leads, f).toBeGreaterThan(0);
+      expect(m.full.words - m.capped.words, f).toBe(m.saved);
+      expect(m.capped.minutes, f).toBeLessThanOrEqual(m.full.minutes);
+      expect(m.capped.line, f).toMatch(new RegExp(`about ${m.capped.minutes} min$`));
+      expect(m.capped.minutes, f).toBe(Math.ceil((m.capped.words / WORDS_PER_MINUTE * 60 + m.capped.visuals * 15) / 60));
+    }
   });
 });

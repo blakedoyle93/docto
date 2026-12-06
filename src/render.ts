@@ -700,6 +700,35 @@ function jumpWire(jump){
   });
   return fit;
 }`;
+/** The page's lens switch: everything that must be redone when the lens changes. Exported so tests run this exact text. */
+export const APPLY_LENS_JS = `function applyLens(){
+  const lens=lensFromHash();
+  // The lens swap replaces every drawing: end the walks playing on the old ones, and let go of the part the comment dot was on.
+  if(typeof playbackReset==="function")playbackReset();
+  if(typeof elHide==="function")elHide();
+  showLens(lens);fillFigs();
+  document.querySelectorAll(".lens input").forEach(i=>{i.checked=i.value===lens;});
+  document.getElementById("lens-sel").value=lens;
+  main.dataset.lens=lens;
+  document.getElementById("slug-lens").textContent=LABELS[lens]+" pull";
+  main.querySelectorAll(".doc-section").forEach(applyDepth);
+  pendSync();
+  readSync();
+  syncDoc();
+  buildJump();
+  if(matchMedia("(min-width:1280px)").matches)main.querySelectorAll(".conns").forEach(d=>{d.open=true;});
+  renderDiagrams();
+  wireMocks();
+  wireFlows(main);
+  wireSequences(main);
+  wirePlayback(main);
+  graphDepth();
+  if(typeof authorWire==="function")authorWire();
+  trailSync();
+  hide();
+  applyAsks();
+}
+`;
 const SCRIPT = `
 const LENSES=${JSON.stringify(AUDIENCES)};
 const LABELS=${JSON.stringify(LENS_LABELS)};
@@ -735,6 +764,7 @@ async function renderDiagrams(){
   }
 }
 const jump=document.getElementById("jump");
+
 const jumpList=document.getElementById("jump-list");
 ${JUMP_JS}
 function buildJump(){
@@ -760,34 +790,7 @@ jumpList.addEventListener("click",(e)=>{
 });
 ${STORE_JS}${DEPTH_JS}${READ_JS}
 ${DEPTH_STATE_JS}
-${APPLY_DEPTH_JS}${FIGURE_JS}function applyLens(){
-  const lens=lensFromHash();
-  // The lens swap replaces every drawing: end the walks playing on the old ones, and let go of the part the comment dot was on.
-  if(typeof playbackReset==="function")playbackReset();
-  if(typeof elHide==="function")elHide();
-  showLens(lens);fillFigs();
-  document.querySelectorAll(".lens input").forEach(i=>{i.checked=i.value===lens;});
-  document.getElementById("lens-sel").value=lens;
-  main.dataset.lens=lens;
-  document.getElementById("slug-lens").textContent=LABELS[lens]+" pull";
-  main.querySelectorAll(".doc-section").forEach(applyDepth);
-  pendSync();
-  readSync();
-  syncDoc();
-  buildJump();
-  if(matchMedia("(min-width:1280px)").matches)main.querySelectorAll(".conns").forEach(d=>{d.open=true;});
-  renderDiagrams();
-  wireMocks();
-  wireFlows(main);
-  wireSequences(main);
-  wirePlayback(main);
-  graphDepth();
-  if(typeof authorWire==="function")authorWire();
-  trailSync();
-  hide();
-  applyAsks();
-}
-document.querySelectorAll(".lens input").forEach(i=>i.addEventListener("change",()=>{if(i.checked)location.hash="lens="+i.value;}));
+${APPLY_DEPTH_JS}${FIGURE_JS}${APPLY_LENS_JS}document.querySelectorAll(".lens input").forEach(i=>i.addEventListener("change",()=>{if(i.checked)location.hash="lens="+i.value;}));
 const themeBtns=document.querySelectorAll(".theme-btn");
 function syncTheme(){themeBtns.forEach(b=>{b.textContent=isDark()?"Light":"Dark";});}
 themeBtns.forEach(b=>b.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();renderDiagrams();mockTheme();}));
