@@ -11,6 +11,7 @@ import { badName, decisionModel, detectSource, isDate, sourceUrl, today } from "
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
 import { DIRECTIVE_CLOSE, fenceMap } from "./fences.js";
+import { refusedScheme } from "./url-policy.js";
 import { visibleSiblings, type Shown } from "./order.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
@@ -160,6 +161,12 @@ export function addSummary(src: string, file: string, o: AddSummary): EditResult
  * A body line that starts with `::` would close or open a record block, unless it sits inside a code fence, where the
  * parser reads it as content (fences.ts: both sides use the same scanner). The caller's re-parse has the last word.
  */
+/** Why a src (where evidence comes from) may not be written, or null: the central URL policy's word on its scheme. */
+function badSrc(src: string | undefined): string | null {
+  const scheme = src === undefined ? null : refusedScheme(src);
+  return scheme ? `src: a ${scheme}: address is not allowed. Give an https link, a path in the repo (src/holds/ttl.ts:42) or plain words` : null;
+}
+
 function unsafeText(text: string): string | null {
   const lines = text.split("\n");
   const { inside, open } = fenceMap(lines);
@@ -297,6 +304,8 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     if (parts.some((p) => !(AUDIENCES as readonly string[]).includes(p))) return fail(`--audience must be ${AUDIENCES.join(", ")}, comma separated`);
   }
   if (o.src !== undefined && type !== "evidence") return fail("--src only applies to evidence");
+  const srcBad = badSrc(o.src);
+  if (srcBad) return fail(srcBad);
   if (o.for !== undefined && type !== "evidence") return fail("--for only applies to evidence");
   if (o.evidence !== undefined && type !== "claim") return fail("--evidence only applies to claim");
   if (type !== "decision") for (const k of DECISION_FIELDS) if (o[k] !== undefined) return fail(`--${k} only applies to decision`);
@@ -334,6 +343,8 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     if (!es || !et) return fail('--evidence must be "source|text", both parts non-empty');
     const eb = unsafeText(et);
     if (eb) return fail(`--evidence: ${eb}`);
+    const sb = badSrc(es);
+    if (sb) return fail(`--evidence: ${sb}`);
     pair = { src: es, text: et };
   }
   const taken = new Set(doc.records.map((r) => r.id));
@@ -1125,6 +1136,10 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   if (o.value === "" && NEVER_EMPTY.includes(o.key)) return fail(`${o.key} needs a value (${o.key}= with nothing after it would leave ${o.id} without one)`);
   const a = attr(o.key, o.value);
   if (a === null) return fail("quotes and newlines are not allowed in a value");
+  if (o.key === "src" && rec.type === "evidence") {
+    const sb = badSrc(o.value);
+    if (sb) return fail(sb);
+  }
   if (o.key === "for") {
     const t = loaded.doc.records.find((r) => r.id === o.value);
     if (!t) return fail(`for: no record "${o.value}"`);

@@ -30,3 +30,18 @@ export function safeUrl(raw: unknown): string | null {
 
 /** True for an address that leaves the page (http, https or mailto). */
 export const isExternal = (url: string) => url[0] !== "#";
+
+/**
+ * For text that names a source and may or may not be an address (an evidence src): the scheme, when the text is an
+ * address the page must never link (javascript, vbscript, data, file), else null. Read as a browser reads an href:
+ * case ignored, spaces, tabs and control characters inside the scheme ignored. "Data: weekly export" and
+ * "file: holds.csv" are words, not addresses: data and file count only when the address follows the colon at once.
+ */
+export function refusedScheme(text: string): "javascript" | "vbscript" | "data" | "file" | null {
+  const m = /^([^:]{0,40}):(.?)/s.exec(text);
+  if (!m) return null;
+  const scheme = (m[1] as string).replace(/[\u0000-\u0020\u007f-\u00a0\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff]/g, "").toLowerCase();
+  if (scheme === "javascript" || scheme === "vbscript") return scheme;
+  if ((scheme === "data" || scheme === "file") && m[2] !== "" && !/\s/.test(m[2] as string)) return scheme;
+  return null;
+}

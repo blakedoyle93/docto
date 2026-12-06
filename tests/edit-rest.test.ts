@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { addText, runOp, setDoc } from "../src/edit.js";
 import { parseDoc } from "../src/parse.js";
+import { refusedScheme } from "../src/url-policy.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -78,5 +79,38 @@ describe("what the commands say", () => {
     const dry = run("delete", f, "c1", "--dry-run");
     expect(dry.stdout).toContain("dry run:");
     expect(dry.stdout).not.toContain("Deleted");
+  });
+});
+
+describe("review 7: an evidence src that is a script or a local-file address is refused when it is written", () => {
+  const BAD = ["javascript:alert(1)", "JaVaScRiPt:alert(document.domain)", " javascript:alert(1)", "java\tscript:alert(1)", "vbscript:msgbox(1)", "data:text/html,<script>alert(1)</script>", "DATA:text/html;base64,PHNjcmlwdD4=", "file:///etc/passwd", "javascript :alert(1)"];
+  const GOOD = ["https://github.com/acme/holds/pull/12", "http://intranet.example/runbook", "mailto:dana@example.com", "src/holds/ttl.ts:42", "docs/a.md:12, 'x'", "Paywell dashboard, 4 Dec", "run 12", "Data: weekly export from Stripe", "file: holds.csv in the shared drive", "Slack: #seat-holds"];
+  const src = (s: string) => parseDoc(s, "d.md").doc.records.find((r) => r.type === "evidence")?.extra.src;
+  it("add evidence --src", () => {
+    for (const v of BAD) {
+      const r = addText("evidence", DOC, "d.md", { for: "c1", text: "Seen.", src: v });
+      expect(`${JSON.stringify(v)} ${r.ok ? "accepted" : r.errors[0]}`).toMatch(/ src: a (javascript|vbscript|data|file): address is not allowed\. Give an https link, a path in the repo \(src\/holds\/ttl\.ts:42\) or plain words$/);
+    }
+    for (const v of GOOD) {
+      const r = addText("evidence", DOC, "d.md", { for: "c1", text: "Seen.", src: v });
+      expect(`${v}: ${r.ok ? src(r.source) : r.errors[0]}`).toBe(`${v}: ${v}`);
+    }
+  });
+  it("add claim --evidence \"src|text\" and set src=", () => {
+    const withEv = (addText("evidence", DOC, "d.md", { for: "c1", text: "Seen.", src: "log" }) as { source: string }).source;
+    for (const v of BAD) {
+      const pair = addText("claim", DOC, "d.md", { section: "a", text: "New.", evidence: `${v}|Seen.` });
+      expect(`${JSON.stringify(v)} ${pair.ok ? "accepted" : pair.errors[0]}`).toMatch(/address is not allowed/);
+      const set = runOp(withEv, "d.md", "set", { id: "evidence-a-1", key: "src", value: v });
+      expect(`${JSON.stringify(v)} ${set.ok ? "accepted" : set.errors[0]}`).toMatch(/address is not allowed/);
+    }
+    for (const v of GOOD) {
+      const set = runOp(withEv, "d.md", "set", { id: "evidence-a-1", key: "src", value: v });
+      expect(`${v}: ${set.ok ? src(set.source) : set.errors[0]}`).toBe(`${v}: ${v}`);
+    }
+  });
+  it("the policy's own word on it", () => {
+    expect(BAD.map(refusedScheme)).toEqual(["javascript", "javascript", "javascript", "javascript", "vbscript", "data", "data", "file", "javascript"]);
+    expect(GOOD.map(refusedScheme)).toEqual(GOOD.map(() => null));
   });
 });
