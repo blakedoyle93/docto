@@ -1,6 +1,6 @@
 ---
 name: supdoc
-description: Edit a SupDoc markdown doc from plain instructions (add a chart, diagram, flow, mock, summary or section; move or re-tag records). Use only when typed as /supdoc.
+description: Edit a SupDoc markdown doc from plain instructions (add a chart, diagram, flow, sequence, timeline, mock, summary or section; move or re-tag records). Use only when typed as /supdoc.
 disable-model-invocation: true
 ---
 
@@ -19,6 +19,8 @@ You never edit the markdown by hand. Every change goes through `npm run supdoc -
 - `add chart`: needs `--section --x --y --unit --caption` and `--csv "a,b\nx,1"`. Numbers must come from a record in the doc, name it with `--source <record-id>`. Never make numbers up. If no record has them, say so and stop.
 - `add diagram`: Mermaid flowchart or sequenceDiagram in `--source` (`\n` for newlines). Start with `flowchart LR` or `flowchart TD`.
 - `add flow`: a backend or data flow drawn by SupDoc itself (no CDN, click-through, collapsible groups). `--source` or `--source-file` holds `flowchart LR` then lines like `A[Box] -->|label| B{Decision}`, optional `subgraph Title` ... `end`, and `link NODE record-id` to open a record from a node (the record must exist). `\n` for newlines. Prefer it over `add diagram` for anything with steps and branches.
+- `add sequence`: who calls whom over time, drawn by SupDoc itself. `--source` or `--source-file` holds `participants A, B, C` (2 to 8) then lines `A->>B: label`, `B-->>A: reply`, `Note over A,B: text`, optional `link A record-id` (the record must exist). Labels are 80 characters or fewer, no angle brackets, at most 40 messages. `\n` for newlines. Every participant should send or receive something.
+- `add timeline`: dated milestones. `--source` or `--source-file` holds one row per line, `2026-03-14 | label | optional text` (also `2026-03` or `2026`), at most 30 rows, no angle brackets. Rows sort by date. Use only dates the doc or the user states. Use distinct dates.
 - `add mock`: `--template login` for a login example, or `--body-file` with `screen` and `flow` fences plus `--start`. Screens are plain HTML with `<h1>`, buttons use `data-go="screen-id"` and `data-sends="trace-id"`. No scripts, forms, iframes, inline styles or remote URLs.
 - `add summary`: one per section and lens, `--lens po|eng|vis --text`.
 - `add section`: `--id --title [--after]`.

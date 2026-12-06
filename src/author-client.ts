@@ -136,7 +136,7 @@ function auBuild(rec){
   panel.append(controls,mv);
   // add after
   if(top){
-    const kinds=["chart","diagram","flow","mock","summary"];
+    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary"];
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
     const fields=auEl("div",{class:"au-row"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
@@ -156,6 +156,14 @@ function auBuild(rec){
         const c=auField("Caption","input"),s=auField("Flow source","textarea","flowchart LR\\n  A[Client] --> B[Server]\\n  link B record-id");
         fields.append(c.wrap,s.wrap);
         build=()=>({op:"add-flow",args:{section,after:id,caption:c.i.value,source:s.i.value}});
+      }else if(kind==="sequence"){
+        const c=auField("Caption","input"),s=auField("Sequence source","textarea","participants Client, API\\nClient->>API: GET /x\\nAPI-->>Client: 200");
+        fields.append(c.wrap,s.wrap);
+        build=()=>({op:"add-sequence",args:{section,after:id,caption:c.i.value,source:s.i.value}});
+      }else if(kind==="timeline"){
+        const c=auField("Caption","input"),s=auField("Timeline rows","textarea","2026-01-15 | Kickoff | optional text\\n2026-03 | Launch");
+        fields.append(c.wrap,s.wrap);
+        build=()=>({op:"add-timeline",args:{section,after:id,caption:c.i.value,source:s.i.value}});
       }else if(kind==="mock"){
         const c=auField("Caption","input"),t=auSelect(Object.keys(AU_TPL),Object.keys(AU_TPL)[0],"Template",()=>{});
         fields.append(c.wrap,t);

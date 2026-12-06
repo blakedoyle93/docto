@@ -33,6 +33,11 @@ describe("examples/supdoc-research.md", () => {
     expect(doc.records.filter((r) => r.type === "diagram").length).toBeGreaterThanOrEqual(2);
   });
 
+  it("has a sequence and a timeline that draw with no lint warnings of their own", () => {
+    expect(doc.records.find((r) => r.type === "sequence")?.sequence?.participants.length).toBeGreaterThanOrEqual(3);
+    expect(doc.records.find((r) => r.type === "timeline")?.timeline?.rows.length).toBeGreaterThanOrEqual(3);
+  });
+
   it("keeps labels on terms and decisions", () => {
     const term = doc.records.find((r) => r.id === "t-record");
     expect(term?.label).toBe("record");

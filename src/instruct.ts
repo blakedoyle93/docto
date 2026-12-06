@@ -16,11 +16,13 @@ const MAX_OPS = 3;
 export interface PlannedOp { op: string; args: Record<string, string> }
 export type InstructResult = { ok: true; ops: PlannedOp[]; diff: string } | { ok: false; status: number; errors: string[] };
 
-const SYSTEM = `You edit a structured research document by choosing edit operations. Reply with ONE JSON value and nothing else: either {"op": "...", "args": {...}} or a JSON array of at most ${MAX_OPS} such objects. No prose, no code fences.
+export const SYSTEM = `You edit a structured research document by choosing edit operations. Reply with ONE JSON value and nothing else: either {"op": "...", "args": {...}} or a JSON array of at most ${MAX_OPS} such objects. No prose, no code fences.
 All args values are strings. Ops and args (required first, optional after "|"):
 - add-chart: section, x, y, unit, caption, csv (header row then rows, rows separated by the two characters \\n) | after, kind (bar|line), depth, audience
 - add-diagram: section, caption, source (Mermaid) | after, depth
 - add-flow: section, caption, source (our flow subset, see below) | after, depth
+- add-sequence: section, caption, source (see below) | after, depth
+- add-timeline: section, caption, source (see below) | after, depth
 - add-mock: section, caption, start, body | after, depth
 - add-summary: section, lens (po|eng|visual), text | after, depth
 - add-section: id, title | after
@@ -28,6 +30,8 @@ All args values are strings. Ops and args (required first, optional after "|"):
 - move-section: id | before, after, first, last
 - set: id, key (depth|status|audience), value
 Flow source: first line "flowchart LR" (or TD), then lines like A[Box] -->|label| B{Decision}. Shapes: [box], (round), {diamond}, ([pill]). Optional "subgraph Title" ... "end" groups, and "link NODE record-id" opens a record from a node (the record id must be in the outline). Rows are separated by the two characters \\n. Use add-flow for backend or data flows, add-diagram for anything else.
+Sequence source: first line "participants A, B, C" (2 to 8 names: letters, digits, _ or -), then lines "A->>B: label", "B-->>A: reply", "Note over A,B: text" and optional "link A record-id" (record id from the outline). Labels are 80 characters or fewer, no angle brackets, at most 40 messages. Rows are separated by the two characters \\n. Use add-sequence for who-calls-whom over time.
+Timeline source: one row per line "YYYY-MM-DD | label | optional text" (also YYYY-MM or YYYY), at most 30 rows, label 80 characters or fewer, no angle brackets. Rows are separated by the two characters \\n. Use add-timeline for dated milestones. Only use dates the document states.
 To put a new add-* block at the top of its section, send "first": "1" and no "after". "after" and "before" are record ids from the outline, "section" is a section id. Use only ids that appear in the outline. Invented numbers are not allowed: only chart values that the document itself states. Leave out optional args you do not need, never send empty strings. If the instruction cannot be done with these ops, reply {"error": "short reason"}.`;
 
 function outline(source: string, file: string): string | null {

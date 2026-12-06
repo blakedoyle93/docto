@@ -145,6 +145,8 @@ describe("runOp", () => {
     expect(runOp(DOC, "d.md", "move-section", { id: "b", first: "1" }).ok).toBe(true);
     expect(runOp(DOC, "d.md", "add-summary", { section: "a", lens: "po", text: "hi" }).ok).toBe(true);
     expect(runOp(DOC, "d.md", "add-flow", { section: "a", caption: "c", source: "flowchart LR\\nA-->B" }).ok).toBe(true);
+    expect(runOp(DOC, "d.md", "add-sequence", { section: "a", caption: "c", source: "participants A, B\\nA->>B: hi" }).ok).toBe(true);
+    expect(runOp(DOC, "d.md", "add-timeline", { section: "a", caption: "c", source: "2026-01 | Start" }).ok).toBe(true);
     expect(runOp(DOC, "d.md", "add-chart", { section: "a", x: "k", y: "v", unit: "u", caption: "c", csv: "k,v\\nA,1" }).ok).toBe(true);
   });
 });
@@ -158,6 +160,8 @@ describe("viewer author UI", () => {
     expect(onHtml).toMatch(/\.au-panel\{/);
     expect(onHtml).toMatch(/data-status="/);
     expect(onHtml).toMatch(/op:"add-flow"/);
-    expect(onHtml).toMatch(/kinds=\["chart","diagram","flow"/);
+    expect(onHtml).toMatch(/kinds=\["chart","diagram","flow","sequence","timeline"/);
+    expect(onHtml).toMatch(/op:"add-sequence"/);
+    expect(onHtml).toMatch(/op:"add-timeline"/);
   });
 });

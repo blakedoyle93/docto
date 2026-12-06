@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startServer } from "../src/server.js";
+import { SYSTEM } from "../src/instruct.js";
 
 const DOC = `---
 title: Instruct
@@ -110,6 +111,19 @@ describe("POST /author/instruct", () => {
     const bad = await ask("draw the flow", JSON.stringify({ op: "add-flow", args: { section: "a", caption: "x", source: "flowchart LR\\nA-->B\\nlink B nope" } }));
     expect(bad.status).toBe(422);
     expect(readFileSync(file, "utf8")).toBe(DOC);
+  });
+
+  it("add-sequence and add-timeline: valid sources give a diff, a bad one is refused, the prompt teaches both", async () => {
+    const seq = await ask("draw the calls", JSON.stringify({ op: "add-sequence", args: { section: "a", caption: "Calls", source: "participants A, B\\nA->>B: hi\\nlink B c1", after: "c1" } }));
+    expect(seq.status).toBe(200);
+    expect(seq.json().diff).toMatch(/\+:::sequence\{id=sequence-a-1 /);
+    const tl = await ask("add the dates", JSON.stringify({ op: "add-timeline", args: { section: "a", caption: "Dates", source: "2026-01 | Start\\n2026 | Year" } }));
+    expect(tl.status).toBe(200);
+    expect(tl.json().diff).toMatch(/\+:::timeline\{id=timeline-a-1 /);
+    const bad = await ask("draw", JSON.stringify({ op: "add-sequence", args: { section: "a", caption: "x", source: "participants A, B\\nA->>C: no" } }));
+    expect(bad.status).toBe(422);
+    expect(readFileSync(file, "utf8")).toBe(DOC);
+    expect(SYSTEM).toMatch(/add-sequence[\s\S]*add-timeline[\s\S]*Sequence source[\s\S]*Timeline source/);
   });
 
   it("first=1 puts a new block at the top of its section, not the end", async () => {

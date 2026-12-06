@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseDoc } from "../src/parse.js";
-import { MOCK_TEMPLATES, runOp, addChart, addDiagram, addFlow, addMock, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
+import { MOCK_TEMPLATES, runOp, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -311,7 +311,7 @@ describe("skill matches the cli", () => {
   it("every command the skill names is in --help", () => {
     const skill = readFileSync(join(root, ".claude", "skills", "supdoc", "SKILL.md"), "utf8");
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
-    const named = [...skill.matchAll(/`((?:add|move|set)(?: (?:chart|diagram|flow|mock|summary|section))?)[ `:]/g)].map((m) => m[1] as string);
+    const named = [...skill.matchAll(/`((?:add|move|set)(?: (?:chart|diagram|flow|sequence|timeline|mock|summary|section))?)[ `:]/g)].map((m) => m[1] as string);
     expect(named.length).toBeGreaterThan(5);
     for (const n of new Set(named)) expect(help, n).toContain(`supdoc ${n}`);
   });
@@ -340,5 +340,85 @@ describe("first: top of section", () => {
     expect(res.ok).toBe(true);
     const mv = runOp(src, "x.md", "move-section", { id: doc.sections[1].id, first: "1" });
     expect(mv.ok).toBe(true);
+  });
+});
+
+describe("addSequence", () => {
+  const src = "participants Reader, Viewer\\nReader->>Viewer: open\\nViewer-->>Reader: page\\nNote over Viewer: cached\\nlink Viewer c-store";
+  it("adds a pending sequence record that parses with the link", () => {
+    const r = okSrc(addSequence(example, "d.md", { section: "design", caption: "Open", source: src, after: "c-store" }));
+    const rec = parseDoc(r.source, "d.md").doc.records.find((x) => x.id === r.id);
+    expect(rec?.type).toBe("sequence");
+    expect(rec?.status).toBe("pending");
+    expect(rec?.sequence?.links).toEqual({ Viewer: "c-store" });
+    expect(r.id).toMatch(/^sequence-design-/);
+  });
+  it("rejects bad input with a line number, a dangling link, fences, and a bad depth", () => {
+    const bad = addSequence(example, "d.md", { section: "design", caption: "x", source: "participants A, B\\nA->>Z: hi" });
+    expect(bad.ok === false && bad.errors[0]).toMatch(/^sequence: line 2: message: no participant "Z"/);
+    const dangling = addSequence(example, "d.md", { section: "design", caption: "x", source: "participants A, B\\nA->>B: hi\\nlink A nope" });
+    expect(dangling.ok === false && dangling.errors.join("\n")).toMatch(/link "nope" is not a record/);
+    expect(addSequence(example, "d.md", { section: "design", caption: "x", source: "```\\nparticipants A, B" }).ok).toBe(false);
+    expect(addSequence(example, "d.md", { section: "design", caption: "x", source: "participants A, B\\nA->>B: hi", depth: "deep" }).ok).toBe(false);
+  });
+  it("runOp add-sequence needs its args and accepts first", () => {
+    const first = runOp(example, "d.md", "add-sequence", { section: "design", caption: "Top", source: "participants A, B\\nA->>B: x", first: "1" });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const ids = parseDoc(first.source, "d.md").doc.records.filter((r) => r.section === "design").map((r) => r.id);
+    expect(ids[0]).toBe(first.id);
+    const missing = runOp(example, "d.md", "add-sequence", { section: "design", caption: "x" });
+    expect(missing.ok === false && missing.errors[0]).toMatch(/add-sequence needs source/);
+  });
+});
+
+describe("addTimeline", () => {
+  const src = "2026-03 | Launch | Went live\\n2025 | Idea";
+  it("adds a pending timeline record with sorted rows", () => {
+    const r = okSrc(addTimeline(example, "d.md", { section: "decisions", caption: "Dates", source: src }));
+    const rec = parseDoc(r.source, "d.md").doc.records.find((x) => x.id === r.id);
+    expect(rec?.type).toBe("timeline");
+    expect(rec?.status).toBe("pending");
+    expect(rec?.timeline?.rows.map((x) => x.label)).toEqual(["Idea", "Launch"]);
+    expect(r.id).toMatch(/^timeline-decisions-/);
+  });
+  it("rejects a bad row with a line number, and fences", () => {
+    const bad = addTimeline(example, "d.md", { section: "design", caption: "x", source: "2026 | A\\nsoon | B" });
+    expect(bad.ok === false && bad.errors[0]).toMatch(/^timeline: line 2: "soon" is not a date/);
+    expect(addTimeline(example, "d.md", { section: "design", caption: "x", source: "```\\n2026 | A" }).ok).toBe(false);
+  });
+  it("runOp add-timeline accepts first", () => {
+    const first = runOp(example, "d.md", "add-timeline", { section: "design", caption: "Top", source: "2026 | A", first: "1" });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(parseDoc(first.source, "d.md").doc.records.filter((r) => r.section === "design")[0]?.id).toBe(first.id);
+  });
+});
+
+describe("cli add sequence and timeline", () => {
+  const setup = () => {
+    const dir = mkdtempSync(join(tmpdir(), "supdoc-st-"));
+    const f = join(dir, "d.md");
+    copyFileSync(join(root, "examples", "supdoc-research.md"), f);
+    return { dir, f };
+  };
+  it("dry-run prints a diff and writes nothing, a real run passes check, a bad source exits 1", () => {
+    const { dir, f } = setup();
+    const before = readFileSync(f, "utf8");
+    const run = (kind: string, ...a: string[]) => spawnSync("node", [cli, "add", kind, f, ...a], { encoding: "utf8" });
+    const dry = run("sequence", "--section", "design", "--caption", "C", "--source", "participants A, B\\nA->>B: x", "--dry-run");
+    expect(dry.status).toBe(0);
+    expect(dry.stdout).toMatch(/\+:::sequence\{id=sequence-design-1 /);
+    expect(readFileSync(f, "utf8")).toBe(before);
+    writeFileSync(join(dir, "t.txt"), "2026-01 | Start\n2026-02 | Next | more\n");
+    expect(run("timeline", "--section", "decisions", "--caption", "C", "--source-file", join(dir, "t.txt"), "--id", "my-tl").status).toBe(0);
+    expect(readFileSync(f, "utf8")).toContain(":::timeline{id=my-tl ");
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+    const after = readFileSync(f, "utf8");
+    const bad = run("sequence", "--section", "design", "--caption", "C", "--source", "participants A, B\\nA->>B: <b>");
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toMatch(/sequence: line 2: label: html is not allowed/);
+    expect(run("timeline", "--section", "design", "--source", "2026 | A").status).toBe(1);
+    expect(readFileSync(f, "utf8")).toBe(after);
   });
 });

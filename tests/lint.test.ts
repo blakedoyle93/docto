@@ -40,6 +40,20 @@ describe("lintDoc", () => {
     expect(lint(link("c1"))).toEqual([]);
     expect(lint(link("c2"))).toEqual(["flow-link-other-section"]);
   });
+  it("warns on a sequence participant that never sends or receives, not on one that only receives", () => {
+    const seq = (body: string) => `:::sequence{id=q1 section=s caption=c}\n\`\`\`sequence\n${body}\n\`\`\`\n:::\n`;
+    expect(lint(seq("participants A, B, C\nA->>B: x\nB-->>A: y"))).toEqual(["sequence-idle-participant"]);
+    expect(lint(seq("participants A, B, C\nA->>B: x\nB-->>C: y"))).toEqual([]);
+    expect(lint(seq("participants A, B, C\nA->>B: x\nNote over C: lonely"))).toEqual(["sequence-idle-participant"]);
+    const w = lintDoc(parseDoc(seq("participants A, B, Zed\nA->>B: x"), "a.md").doc)[0]!;
+    expect(w.message).toMatch(/participant Zed never sends or receives/);
+  });
+  it("warns on a timeline with duplicate dates, not on the same year and a different month", () => {
+    const tl = (body: string) => `:::timeline{id=t1 section=s caption=c}\n\`\`\`timeline\n${body}\n\`\`\`\n:::\n`;
+    expect(lint(tl("2026-03-01 | A\n2026-03-01 | B"))).toEqual(["timeline-duplicate-date"]);
+    expect(lint(tl("2026 | A\n2026-03 | B\n2026-03-01 | C"))).toEqual([]);
+    expect(lint(tl("2026 | A\n2026 | B\n2026 | C"))).toEqual(["timeline-duplicate-date", "timeline-duplicate-date"]);
+  });
   it("flags bare refs and urls but not links or code", () => {
     expect(lint(`:::decision{id=d1 section=s}\nSee acme/app#12 and https://www.notion.so/x\n:::\n`)).toEqual(["ref-not-link", ]);
     expect(lint(`:::decision{id=d1 section=s}\nSee [PR](https://github.com/a/b/pull/1), \`a/b#2\`, <https://slack.com/x>\n:::\n`)).toEqual([]);

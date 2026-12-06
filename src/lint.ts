@@ -4,7 +4,7 @@ import type { Doc } from "./records.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section" | "sequence-idle-participant" | "timeline-duplicate-date";
   message: string;
 }
 
@@ -50,6 +50,19 @@ export function lintDoc(doc: Doc): LintWarning[] {
         if (there !== undefined && there !== r.section) {
           out.push({ line: r.line, rule: "flow-link-other-section", message: `${r.id}: link ${node} -> ${target} is in section "${there}", not "${r.section}", the jump may land outside the reader's current section` });
         }
+      }
+    }
+    if (r.sequence) {
+      const active = new Set(r.sequence.steps.flatMap((s) => (s.kind === "msg" ? [s.from, s.to] : [])));
+      for (const p of r.sequence.participants) {
+        if (!active.has(p)) out.push({ line: r.line, rule: "sequence-idle-participant", message: `${r.id}: participant ${p} never sends or receives a message, add a message or remove it` });
+      }
+    }
+    if (r.timeline) {
+      const seen = new Set<string>();
+      for (const row of r.timeline.rows) {
+        if (seen.has(row.date)) out.push({ line: r.line, rule: "timeline-duplicate-date", message: `${r.id}: more than one row dated ${row.date}, use a distinct date or merge the rows` });
+        seen.add(row.date);
       }
     }
     const text = bareText(r.body);

@@ -110,6 +110,21 @@ flowchart LR
 ```
 :::
 
+:::sequence{id=s-ask section=design audience=eng,vis depth=detail caption="One question over time: reader, viewer, ask service, model"}
+```sequence
+participants Reader, Viewer, Server, Model
+Reader->>Viewer: highlight text, pick a kind
+Viewer->>Server: POST /ask with record id and quote
+Note over Server: build context from permitted records only
+Server->>Model: one call, cached doc context
+Model-->>Server: cited reply
+Server-->>Viewer: pending records
+Viewer-->>Reader: answer anchored to the highlight
+link Server c-visibility
+link Viewer c-anchor
+```
+:::
+
 :::claim{id=c-lens section=design audience=eng depth=detail}
 A lens is a filter plus an ordering over records. PO shows why, scope and risks. Engineer adds detail and appendix. Visual reduces each section to a diagram and a one-line takeaway.
 :::
@@ -256,4 +271,13 @@ No product was found that combines reader lenses, a highlight question returning
 
 :::claim{id=c-open section=risks audience=po,eng depth=detail}
 Open questions: who are the first five readers, is hidden content confidential or only de-emphasised, and do reader answers become part of the doc or stay private.
+:::
+
+:::timeline{id=tl-build section=decisions audience=po,eng depth=detail caption="How the scope moved, from research to author mode"}
+```timeline
+2026-12-05 | Research and plan drafted | Four research reports and the MVP plan, personal use only.
+2026-12-06 | Lens gate passed | Lenses became presets, not walls. Priority moved to comments, typed refs and author lint before more AI.
+2026-12 | Author mode | Edit toolbar and CLI edits, no tokens by default.
+2027 | Company use | Auth, invites and hosting, only after the personal gate holds.
+```
 :::

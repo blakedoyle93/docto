@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { MOCK_TEMPLATES, addChart, addDiagram, addFlow, addMock, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
+import { MOCK_TEMPLATES, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
@@ -18,6 +18,8 @@ Usage:
   supdoc add summary <file.md> --section S --lens po|eng|vis --text T [--after ID] [--id ID] [--dry-run]
   supdoc add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
   supdoc add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
+  supdoc add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
+  supdoc add timeline <file.md> --section S --caption C (--source "2026-01-15 | label | text\\n2026-03 | label" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
   supdoc add mock <file.md> --section S --caption C (--template login | --body-file F --start SCREEN) [--after ID] [--id ID] [--dry-run]
   supdoc add section <file.md> --id ID --title T [--after SECTION] [--dry-run]
   supdoc move <file.md> <record-id> (--after ID | --before ID | --section S) [--dry-run]
@@ -126,6 +128,8 @@ function add(args: string[]): number {
     summary: [...common, "lens", "text", "depth"],
     diagram: [...common, "caption", "source", "source-file", "depth"],
     flow: [...common, "caption", "source", "source-file", "depth"],
+    sequence: [...common, "caption", "source", "source-file", "depth"],
+    timeline: [...common, "caption", "source", "source-file", "depth"],
     mock: [...common, "caption", "template", "body-file", "start", "depth"],
     section: ["id", "title", "after"],
   };
@@ -144,7 +148,7 @@ function add(args: string[]): number {
     return 1;
   }
   const need = (...ks: string[]) => ks.filter((k) => !p.f[k]);
-  const required = { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens", "text"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "section" | "diagram" | "flow" | "mock"];
+  const required = { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens", "text"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
   const missing = need(...required);
   if (missing.length) {
     process.stderr.write(`supdoc add ${kind} needs ${missing.map((m) => `--${m}`).join(", ")}\n`);
@@ -199,6 +203,19 @@ function add(args: string[]): number {
       return 1;
     }
     res = addFlow(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, source: text, depth: f.depth }));
+  } else if (kind === "sequence" || kind === "timeline") {
+    let text = f.source;
+    if (f["source-file"]) {
+      const t = readSource(f["source-file"]);
+      if (t === null) return 1;
+      text = t;
+    }
+    if (!text) {
+      process.stderr.write(`supdoc add ${kind} needs --source or --source-file\n`);
+      return 1;
+    }
+    const make = kind === "sequence" ? addSequence : addTimeline;
+    res = make(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, source: text, depth: f.depth }));
   } else if (kind === "mock") {
     let body: string | undefined;
     let start = f.start;
