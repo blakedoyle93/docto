@@ -7,6 +7,8 @@
 //     text clicked, no dialog, no script run.
 //  3. Any folder given on the command line: each .md in it is built and scanned the same way.
 //  4. A problem record with text pasted from Slack: links, bold and italic shown as such at 1440 and 390.
+//  5. The built page behind a static web server (it must ask for nothing but itself), and the page from serve with
+//     and without author mode: zero console errors and policy violations, the mock frame running, at 1440 and 390.
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
 const { execFileSync } = require("child_process");
 const { mkdtempSync, mkdirSync, writeFileSync, readdirSync, copyFileSync, existsSync, cpSync } = require("fs");
@@ -91,7 +93,9 @@ const cli = join(root, "dist", "cli.js");
     await page.screenshot({ path: join(out, `offline-page-${w}.png`) });
     for (const lens of ["po", "vis"]) { await page.evaluate((l) => { location.hash = "lens=" + l; }, lens); await page.waitForTimeout(300); }
     const policy = await page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]').content);
-    check("policy: hashed script, connect-src 'none'", /script-src 'sha256-[^;]+; connect-src 'none'; img-src data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'/.test(policy), policy);
+    check("policy: default-src 'none', hashed script, connect-src 'none', no frame, media or worker address", /^default-src 'none'; script-src 'sha256-[^;]+; connect-src 'none'; img-src data:; style-src 'self' 'unsafe-inline'; font-src data:; frame-src 'none'; media-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'$/.test(policy), policy);
+    const fonts = await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.status === "loaded").length; });
+    check(`embedded fonts load under font-src data: (${fonts} faces)`, fonts > 0);
     // Everything the page itself did is counted here, before the probe below trips the policy on purpose.
     const ownViolations = await page.evaluate(() => window.__violations.slice());
     const ownErrors = (await done.peek()).errors.slice();
@@ -145,6 +149,63 @@ const cli = join(root, "dist", "cli.js");
     const seen = await done();
     check(`${name}: zero dialogs, zero requests, zero violations (${seen.dialogs.length}/${seen.requests.length}/${seen.violations.length})`, seen.dialogs.length === 0 && seen.requests.length === 0 && seen.violations.length === 0, [...seen.dialogs, ...seen.requests, ...seen.violations].slice(0, 4).join(" | "));
   }
+  // ---- 5. The built page on a static web host, and the served and author pages, under the policy ----
+  console.log("over http");
+  {
+    const http = require("http");
+    const { readFileSync } = require("fs");
+    const hits = [];
+    const stat = http.createServer((req, res) => { hits.push(req.url); if (req.url === "/example.html") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(readFileSync(exHtml)); } else { res.writeHead(404); res.end(); } });
+    await new Promise((r) => stat.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${stat.address().port}`;
+    const watch = async (url, w, steps) => {
+      const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+      const page = await ctx.newPage();
+      const errors = [];
+      const reqs = [];
+      page.on("pageerror", (e) => errors.push(String(e)));
+      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+      page.on("request", (r) => { if (!r.url().startsWith("data:")) reqs.push(r.url().replace(/^https?:\/\/[^/]+/, "")); });
+      await page.addInitScript(() => { window.__violations = []; document.addEventListener("securitypolicyviolation", (e) => window.__violations.push(e.violatedDirective + " " + e.blockedURI)); });
+      await page.goto(url);
+      await page.waitForTimeout(700);
+      const extra = steps ? await steps(page) : null;
+      const violations = await page.evaluate(() => window.__violations);
+      const mock = page.locator('details[data-record-id="m-ask"]').first();
+      let shown = null;
+      if (await mock.count()) {
+        if (!(await mock.evaluate((e) => e.open))) await mock.locator(":scope > summary").click();
+        await mock.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(400);
+        const frame = page.frames().find((f) => f !== page.mainFrame());
+        shown = frame ? await frame.evaluate(() => [...document.querySelectorAll("section[data-s]")].filter((x) => !x.hidden).length) : null;
+      }
+      const v2 = await page.evaluate(() => window.__violations);
+      await ctx.close();
+      return { errors, reqs, violations: [...violations, ...v2.slice(violations.length)], shown, extra };
+    };
+    for (const w of [1440, 390]) {
+      hits.length = 0;
+      const r = await watch(`${base}/example.html#lens=eng`, w);
+      check(`built page on a static host at ${w}: one request (the page), none to /reviews (${r.reqs.join(" ")})`, r.reqs.length === 1 && hits.filter((h) => h !== "/example.html").length === 0, hits.join(" "));
+      check(`built page on a static host at ${w}: zero console errors, zero violations, mock frame runs`, r.errors.length === 0 && r.violations.length === 0 && r.shown === 1, JSON.stringify(r));
+    }
+    stat.close();
+    const { startServer } = await import("file://" + join(root, "dist", "server.js"));
+    for (const author of [false, true]) {
+      const srv = await startServer({ file: join(dir, "examples", "doctopus-research.md"), port: 0, answerer: null, ...(author ? { author: true } : {}) });
+      const url = `http://127.0.0.1:${srv.address().port}/`;
+      for (const w of [1440, 390]) {
+        const r = await watch(url + "#lens=eng", w, async (page) => page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]').content.replace(/'sha256-[^']+'/g, "H")));
+        const name = author ? "author page" : "served page";
+        check(`${name} at ${w}: policy keeps connect-src 'self' (${r.extra})`, /^default-src 'none'; script-src H( H)*; connect-src 'self'; /.test(r.extra || ""));
+        check(`${name} at ${w}: asks its own server for reviews (${r.reqs.filter((x) => x !== "/").join(" ")})`, r.reqs.some((x) => x.startsWith("/reviews")));
+        check(`${name} at ${w}: zero console errors, zero violations, mock frame runs`, r.errors.length === 0 && r.violations.length === 0 && r.shown === 1, JSON.stringify({ e: r.errors, v: r.violations, shown: r.shown }));
+      }
+      srv.close();
+    }
+  }
+
   // ---- 4. Pasted Slack text in a problem record ----
   console.log("slack paste");
   const slackMd = join(dir, "slack.md");

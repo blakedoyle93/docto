@@ -115,7 +115,21 @@ Two ways out were weighed:
 
 **Chosen: build time.** `src/diagram.ts` turns a flowchart into a `Flow` and a `sequenceDiagram` into a `Sequence` (aliases become the names shown; a message a participant sends itself becomes a note on its lane). What it cannot read (other diagram types, `alt`/`loop` blocks, `--o` edges, `style` lines) is shown as its source in a code block under "This diagram needs Mermaid, which this page does not load", and `docto check` warns (`diagram-needs-mermaid`) so the author can rewrite it as a flow or sequence record. Nothing is dropped silently. Cost accepted: the long tail of Mermaid types is source-only until someone asks for one.
 
-The page now carries `Content-Security-Policy`: `script-src` with the sha256 of its one inline script (and of the small script each mock frame runs, since a srcdoc frame inherits the policy), `connect-src 'none'` for a file written by `build` and `'self'` for a page from `serve` (review, ask and author routes), `img-src data:`, `style-src 'self' 'unsafe-inline'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'none'`. `scripts/render-check-safety.cjs` opens a built page with the network blocked and counts zero requests.
+The page carries this `Content-Security-Policy` (hardened after review, 2026-12-07):
+
+| Directive | Value | Why |
+|---|---|---|
+| `default-src` | `'none'` | Anything not named below is refused. |
+| `script-src` | one `'sha256-...'` per inline script the build wrote | The page's one script, and the small script each mock frame runs (a srcdoc frame inherits the policy). Nothing a doc's text adds can run, and no script is fetched. |
+| `connect-src` | `'none'` for a file from `build`, `'self'` for a page from `serve` | Reviews, ask and author routes exist only behind `serve`. A built page's script is also told it has no server, so a copy on a static web host asks for nothing but itself. |
+| `img-src` | `data:` | Only the images the build embeds. |
+| `style-src` | `'self' 'unsafe-inline'` | The page's own style block and the inline styles the drawings use. |
+| `font-src` | `data:` | The embedded woff2 faces. |
+| `frame-src` | `'none'` | A mock is an `<iframe srcdoc>`, which loads no address. Checked in Chrome only: the mock runs with this value. If another browser applies `frame-src` to srcdoc frames, mocks there would stay blank, and this is the line to revisit. |
+| `media-src`, `worker-src`, `object-src` | `'none'` | Never used. |
+| `base-uri`, `form-action` | `'none'` | No `<base>`, no form posts. |
+
+`scripts/render-check-safety.cjs` opens a built page with the network blocked (zero requests, fonts loaded, mock running), the same file behind a static web server (one request: the page), and the pages from `serve` and `serve --author` (zero console errors and policy violations) at 1440 and 390.
 
 ### Authoring: CLI, skill, author mode **[decided Blake 2026-12-06; research 11]**
 - **Shipped on main:** `docto add chart|diagram|mock|summary|section`, `move` (record, section), `set`. Every edit re-parses before writing, never writes a broken doc, `--dry-run` shows the diff, new records land `status=pending`. Skill `.claude/skills/docto/SKILL.md` (`/docto`) only calls the CLI. No tokens by default.

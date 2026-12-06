@@ -131,6 +131,14 @@ describe("Content-Security-Policy", () => {
     expect(p["base-uri"]).toEqual(["'none'"]);
     expect(p["form-action"]).toEqual(["'none'"]);
     expect(p["object-src"]).toEqual(["'none'"]);
+    // Review S5: everything not named is refused, and the kinds the page never uses are named so a later default cannot open them.
+    expect(p["default-src"]).toEqual(["'none'"]);
+    expect(p["font-src"]).toEqual(["data:"]);
+    expect(p["media-src"]).toEqual(["'none'"]);
+    expect(p["worker-src"]).toEqual(["'none'"]);
+    expect(p["frame-src"]).toEqual(["'none'"]);
+    expect(Object.keys(p).sort()).toEqual(["base-uri", "connect-src", "default-src", "font-src", "form-action", "frame-src", "img-src", "media-src", "object-src", "script-src", "style-src", "worker-src"]);
+    expect(Object.keys(p)[0]).toBe("default-src");
     const own = scripts(html);
     expect(own).toHaveLength(1);
     expect(p["script-src"]).toContain(sha(own[0]!));
@@ -156,6 +164,15 @@ describe("Content-Security-Policy", () => {
     expect(csp(author)["connect-src"]).toEqual(["'self'"]);
     expect(csp(author)["script-src"]).toContain(sha(scripts(author)[0]!));
     expect(scripts(author)[0]).not.toBe(scripts(served)[0]);
+  });
+
+  it("a built page never asks a server for anything: its script has no server mode, so a copy on a static web host makes no request", () => {
+    const built = renderDoc(doc, undefined, { standalone: true });
+    const served = renderDoc(doc);
+    // The page script asks for /reviews only when the page came over http. A built page is told it did not.
+    expect(scripts(served)[0]).toMatch(/location\.protocol[!=]==?"http:"/);
+    expect(scripts(built)[0]).not.toMatch(/location\.protocol/);
+    expect(csp(built)["script-src"]).toContain(sha(scripts(built)[0]!));
   });
 
   it("docto build writes connect-src 'none', docto serve sends connect-src 'self'", async () => {

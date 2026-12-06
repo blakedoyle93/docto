@@ -707,14 +707,31 @@ function bodiesJson(doc: Doc): string {
 export function contentPolicy(scripts: string[], standalone: boolean): string {
   const hashes = scripts.map((s) => `'sha256-${createHash("sha256").update(s, "utf8").digest("base64")}'`);
   return [
+    // Anything not named below is refused. The kinds the page never uses are named anyway.
+    "default-src 'none'",
     `script-src ${hashes.join(" ")}`,
     `connect-src ${standalone ? "'none'" : "'self'"}`,
     "img-src data:",
     "style-src 'self' 'unsafe-inline'",
+    // The embedded woff2 faces.
+    "font-src data:",
+    // A mock is an <iframe srcdoc>: it loads no address, so no frame address is allowed.
+    "frame-src 'none'",
+    "media-src 'none'",
+    "worker-src 'none'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; ");
+}
+
+/**
+ * The page script for a file written by `build`. The script talks to its server (reviews, ask) only when the page
+ * came over http; a built page has no server even when a static web host serves it, and its policy allows no
+ * connection. So the built page's script is told the answer: it is always in file mode, and never tries.
+ */
+function fileOnly(script: string): string {
+  return script.split('location.protocol==="http:"').join("false").split('location.protocol!=="http:"').join("true");
 }
 
 export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean }, assets?: RenderAssets): string {
@@ -727,7 +744,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
   const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l, { ...assets, figureRefs: true })}</template>`).join("\n");
-  const script = SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""));
+  const script = (assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : "")));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
   const frames = [...new Set(doc.records.filter((r) => r.mock && r.visibility !== "hidden").map((r) => frameScript(r.mock!)))];
   return `<!doctype html>
