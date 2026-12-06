@@ -35,6 +35,13 @@ const over = (t: Map<string, string>, v: string, bg: number[], alpha = 1): numbe
 describe("contrast of the author chrome", () => {
   const themes = { light: tokens(LIGHT_PALETTE), dark: tokens(DARK_PALETTE) };
   const touch = Number(/@media \(hover:none\)\{\.au-handle\{opacity:([\d.]+)\}\}/.exec(AUTHOR_CSS)![1]);
+  it.each(["light", "dark"] as const)("%s: the phone sheet's edge is 3:1 against the page as the scrim dims it", (name) => {
+    const t = themes[name], paper = hex(t, "var(--paper)");
+    const a = parseInt(/\.au-scrim:not\(\[hidden\]\)\{[^}]*background:#000000([0-9a-f]{2})/i.exec(AUTHOR_CSS)![1]!, 16) / 255;
+    const dimmed = paper.map((x) => x * (1 - a));
+    expect(/@media \(max-width:699px\)\{\.au-pop\{[^}]*border:2px solid var\(--ink\)/.test(AUTHOR_CSS)).toBe(true);
+    expect(ratio(hex(t, "var(--ink)"), dimmed)).toBeGreaterThanOrEqual(3);
+  });
   it.each(["light", "dark"] as const)("%s: the touch handle (graphite at its resting opacity) is 3:1, --red is 4.5:1, the menu edge is 3:1", (name) => {
     const t = themes[name], paper = hex(t, "var(--paper)"), surface = hex(t, "var(--surface)");
     expect(touch).toBeGreaterThanOrEqual(0.8);
@@ -204,12 +211,17 @@ describe("the menu, round two", () => {
     await p.press(p.button("Close", box));
     expect(p.rec("r1").querySelector(":scope > .rbody > .au-inline")).toBeNull();
   });
-  it("Tab closes the menu; Home and End move to the first and last item", async () => {
+  it("a greyed Move item says why in its own text", async () => {
+    const { p } = await open();
+    await p.press(handle(p, "c1"));
+    expect(item(p, "c1", "Move up").querySelector("small")!.textContent.toLowerCase()).toContain("first");
+    await p.press(handle(p, "r1"));
+    expect(item(p, "r1", "Move down").querySelector("small")!.textContent.toLowerCase()).toContain("last");
+  });
+  it("Home goes to the first item; Tab closes the menu", async () => {
     const { p } = await open();
     await p.press(handle(p, "c1"));
     const all = menu(p, "c1").querySelectorAll('[role="menuitem"]');
-    await p.press(menu(p, "c1"), "keydown", { key: "End" });
-    expect(p.document.activeElement).toBe(all[all.length - 1]);
     await p.press(menu(p, "c1"), "keydown", { key: "Home" });
     expect(p.document.activeElement).toBe(all[0]);
     await p.press(menu(p, "c1"), "keydown", { key: "Tab" });
@@ -254,6 +266,54 @@ A fact.
       expect(await page.locator('.rec[data-record-id="c2"]').evaluate((e: Element) => e.hasAttribute("open"))).toBe(true);
       await page.locator('.rec[data-record-id="c2"] [role="menuitem"]', { hasText: "Edit" }).click();
       expect(await page.locator('.rec[data-record-id="c2"] .au-inline textarea').isVisible()).toBe(true);
+    });
+  }, 60000);
+  it("Arrow keys, Home and End walk the visible items only (the phone-only Close is not one on desktop)", async () => {
+    await run(1440, 900, false, async (page) => {
+      const label = () => page.evaluate(() => (document.activeElement as HTMLElement).textContent!.trim());
+      await page.locator('.rec[data-record-id="c2"] .au-handle').focus();
+      await page.keyboard.press("Enter");
+      expect(await label()).toMatch(/^Approve/);
+      await page.keyboard.press("ArrowUp");
+      expect(await label()).toMatch(/^Delete/);
+      await page.keyboard.press("Home");
+      expect(await label()).toMatch(/^Approve/);
+      await page.keyboard.press("End");
+      expect(await label()).toMatch(/^Delete/);
+      await page.keyboard.press("ArrowDown");
+      expect(await label()).toMatch(/^Approve/);
+    });
+  }, 60000);
+  it("the popover stays inside a short window (it scrolls when nothing fits)", async () => {
+    for (const hgt of [400, 700]) await run(800, hgt, false, async (page) => {
+      for (const id of ["c1", "r1"]) {
+        await page.locator(`.rec[data-record-id="${id}"] .au-handle`).focus();
+        await page.keyboard.press("Enter"); await page.waitForTimeout(150);
+        const b = await page.locator(`.rec[data-record-id="${id}"] .au-pop`).boundingBox();
+        expect(b!.y, `${hgt} ${id} top`).toBeGreaterThanOrEqual(0);
+        expect(b!.y + b!.height, `${hgt} ${id} bottom`).toBeLessThanOrEqual(hgt + 0.5);
+        await page.keyboard.press("Escape");
+      }
+    });
+  }, 60000);
+  it("Tab from an item passes through the handle (focus is not thrown to wherever follows the hidden menu)", async () => {
+    await run(1440, 900, false, async (page) => {
+      await page.evaluate(() => { (window as any).__f = []; document.addEventListener("focusin", (e) => (window as any).__f.push((e.target as HTMLElement).className), true); });
+      await page.locator('.rec[data-record-id="c1"] .au-handle').focus();
+      await page.keyboard.press("Enter"); await page.keyboard.press("Tab");
+      const log: string[] = await page.evaluate(() => (window as any).__f);
+      expect(log.slice(-2)[0]).toContain("au-handle");
+      expect(log.slice(-1)[0]).not.toContain("au-mi");
+    });
+  }, 60000);
+  it("navigating with the phone sheet open (a lens change) gives the page its scroll back", async () => {
+    await run(390, 844, true, async (page) => {
+      await page.locator('.rec[data-record-id="c1"] .au-handle').tap(); await page.waitForTimeout(200);
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).toBe("hidden");
+      await page.evaluate(() => { location.hash = "#lens=vis"; });
+      await page.waitForTimeout(400);
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).not.toBe("hidden");
+      expect(await page.locator(".au-scrim:visible").count()).toBe(0);
     });
   }, 60000);
   it("Tab leaves the menu closed", async () => {

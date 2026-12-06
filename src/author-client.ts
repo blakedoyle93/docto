@@ -45,7 +45,7 @@ html[data-author] .rec.conns-on>.rbody>.conns{display:block}
 .au-menu hr{border:0;border-top:1px solid var(--hair);margin:4px 0}
 @media (prefers-reduced-motion:reduce){.au-pop{animation:none}.au-handle{transition:none}}
 @media (min-width:1000px){html[data-author] .rec>summary>.au-handle{position:static;grid-column:3;grid-row:1;justify-self:start;margin:-8px 0}}
-@media (max-width:699px){.au-pop{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-width:none;max-height:70vh;overflow-y:auto}.au-scrim:not([hidden]){display:block;position:fixed;inset:0;z-index:5;background:#00000066}.au-menu .au-close{display:flex}}
+@media (max-width:699px){.au-pop{border:2px solid var(--ink);position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-width:none;max-height:70vh;overflow-y:auto}.au-scrim:not([hidden]){display:block;position:fixed;inset:0;z-index:5;background:#00000066}.au-menu .au-close{display:flex}}
 @media print{.au-handle,.au-pop,.au-scrim{display:none!important}}
 .rec-foot{flex-wrap:wrap;column-gap:8px}
 .au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
@@ -112,6 +112,11 @@ function auEl(tag,attrs,...kids){
 }
 // The one open record menu, and the one place a click outside closes it.
 let auCloseOpen=null;
+// A page that is drawn again (a lens change) takes the open menu and its scrim with it: let the page scroll again.
+let auOpenPop=null;
+const auDrop=()=>{if(auCloseOpen)auCloseOpen(false);};
+addEventListener("hashchange",auDrop);addEventListener("popstate",auDrop);
+if(typeof MutationObserver==="function"&&typeof main!=="undefined")new MutationObserver(()=>{if(auOpenPop&&!auOpenPop.isConnected)auDrop();}).observe(main,{childList:true,subtree:true});
 document.addEventListener("click",(e)=>{if(auCloseOpen&&!(e.target&&e.target.closest&&e.target.closest(".au-menu,.au-handle")))auCloseOpen(false);});
 function auSelect(opts,cur,label,onchange){
   const s=auEl("select",{"data-orig":cur||""});
@@ -847,11 +852,11 @@ function auHandle(rec,foot,more,rm,ed){
   const small=()=>typeof matchMedia==="function"&&matchMedia("(max-width:699px)").matches;
   let lockedFrom=null;
   const closeMenu=(back)=>{
-    if(pop.hidden)return;
+    if(pop.hidden&&lockedFrom===null)return;
     pop.hidden=true;scrim.hidden=true;h.setAttribute("aria-expanded","false");
     if(lockedFrom!==null){document.documentElement.style.overflow=lockedFrom;lockedFrom=null;}
-    if(auCloseOpen===closeMenu)auCloseOpen=null;
-    if(back)h.focus();
+    if(auCloseOpen===closeMenu){auCloseOpen=null;auOpenPop=null;}
+    if(back&&h.isConnected!==false)h.focus();
   };
   const item=(label,fn,o)=>{
     o=o||{};
@@ -883,7 +888,7 @@ function auHandle(rec,foot,more,rm,ed){
     const p=panelOf();if(!p)return;
     const b=[...p.querySelectorAll("button")].find(x=>x.textContent===label);
     if(b&&!b.disabled){p.auWant=true;b.click();}
-  })]);};
+  },{small:" "})]);};
   mv("Move up");mv("Move down");
   item("Set depth and audience",()=>{const p=panelOf();const s=p&&p.querySelector("select");if(s)s.focus();},{small:(rec.dataset.depth||"")+" \\u00B7 "+(rec.dataset.audience||"").split(",").join(", ")});
   const conns=rec.querySelector(":scope > .rbody > .conns");
@@ -905,19 +910,26 @@ function auHandle(rec,foot,more,rm,ed){
     for(const m of moves){
       const tb=[...t.querySelectorAll("button")].find(x=>x.textContent===m[0]),off=!tb||tb.disabled;
       m[1].setAttribute("aria-disabled",off?"true":"false");
-      if(off&&tb&&tb.title)m[1].setAttribute("title",tb.title);else m[1].removeAttribute("title");
+      const why=off&&tb?(tb.getAttribute("title")||""):"",sm=m[1].querySelector("small");
+      if(why)m[1].setAttribute("title",why);else m[1].removeAttribute("title");
+      if(sm)sm.textContent=!off?"":/first/i.test(why)?"Already first":/last/i.test(why)?"Already last":"Not here";
     }
   };
-  const items=()=>[...menu.querySelectorAll('[role="menuitem"]')].filter(b=>!b.hidden);
+  // Only what is drawn: the phone-only Close has no box on a wide screen.
+  const items=()=>[...menu.querySelectorAll('[role="menuitem"]')].filter(b=>!b.hidden&&(typeof b.getClientRects!=="function"||b.getClientRects().length>0));
   const place=()=>{
-    pop.style.left="";pop.style.top="";pop.style.right="";
+    pop.style.left="";pop.style.top="";pop.style.right="";pop.style.maxHeight="";pop.style.overflowY="";
     if(small())return;
     const hr=h.getBoundingClientRect(),rr=rec.getBoundingClientRect();
     if(!hr||!rr||!hr.height)return;
     const left=hr.left-rr.left;
     pop.style.left=Math.max(0,Math.min(left,rr.width-pop.offsetWidth))+"px";pop.style.right="auto";
-    const down=hr.bottom-rr.top-4,mh=pop.offsetHeight;
-    pop.style.top=((innerHeight-hr.bottom<mh+8&&hr.top>mh+8)?hr.top-rr.top-mh+4:down)+"px";
+    // Below the handle if it fits, else above, else the roomier side with the menu scrolling inside it.
+    const mh=pop.offsetHeight,below=innerHeight-hr.bottom-8,above=hr.top-8;
+    let up=false;
+    if(mh>below){if(mh<=above)up=true;else{up=above>below;pop.style.maxHeight=Math.max(120,up?above:below)+"px";pop.style.overflowY="auto";}}
+    const used=Math.min(mh,parseFloat(pop.style.maxHeight)||mh);
+    pop.style.top=(up?hr.top-rr.top-used+4:hr.bottom-rr.top-4)+"px";
   };
   h.addEventListener("click",()=>{
     if(!pop.hidden){closeMenu(true);return;}
@@ -930,14 +942,14 @@ function auHandle(rec,foot,more,rm,ed){
       lockedFrom=document.documentElement.style.overflow||"";document.documentElement.style.overflow="hidden";scrim.hidden=false;
     }
     pop.hidden=false;h.setAttribute("aria-expanded","true");
-    place();auCloseOpen=closeMenu;
+    place();auCloseOpen=closeMenu;auOpenPop=pop;
     const first=items()[0];if(first)first.focus();
   });
   scrim.addEventListener("click",(e)=>{if(e.preventDefault)e.preventDefault();if(e.stopPropagation)e.stopPropagation();closeMenu(true);});
   const keys=(e)=>{
     if(pop.hidden)return;
     if(e.key==="Escape"){if(e.preventDefault)e.preventDefault();closeMenu(true);return;}
-    if(e.key==="Tab"){closeMenu(false);return;}
+    if(e.key==="Tab"){closeMenu(true);return;}
     if(e.key==="ArrowDown"||e.key==="ArrowUp"||e.key==="Home"||e.key==="End"){
       const all=items(),i=all.indexOf(document.activeElement);
       const n=e.key==="Home"?0:e.key==="End"?all.length-1:e.key==="ArrowDown"?(i+1)%all.length:(i<=0?all.length-1:i-1);
