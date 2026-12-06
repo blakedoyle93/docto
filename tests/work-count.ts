@@ -4,8 +4,8 @@
 //    read: from where a run starts to the end of what it finds, or to the end of the text when it finds nothing.
 //    A scan that starts again from every opener and fails each time, the usual way a pattern goes quadratic, shows
 //    up as characters far beyond the length of the text.
-//    (What one run does inside the engine cannot be counted from here: the bounds on line and source length are what
-//    keep a single run small, and tests/source-fuzz.test.ts checks those are applied before any pattern runs.)
+//    What one run does inside the engine is NOT counted: a single run that backtracks from every opener reads the
+//    same here as a linear one. tests/regex-audit.test.ts covers that with a scaling test (n against 4n).
 //  - reads: how many times the items of an array were read while fn ran.
 export interface RegexWork { calls: number; chars: number; longest: number }
 
