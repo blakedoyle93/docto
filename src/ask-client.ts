@@ -41,8 +41,12 @@ ${stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div class="stubs
 </div>
 <aside class="asks-panel" id="asks-panel" role="dialog" aria-label="Asks and comments" tabindex="-1" hidden>
 <div class="ap-head"><h2 id="asks-h">Asks and comments</h2><button type="button" class="ap-close">Close</button></div>
+<div class="ap-filter" id="asks-filter" role="group" aria-label="Show">
+<button type="button" data-f="open" aria-pressed="true">Open</button><button type="button" data-f="resolved" aria-pressed="false">Resolved</button><button type="button" data-f="all" aria-pressed="false">All</button>
+</div>
 <p class="ap-note" id="asks-note" hidden></p>
 <ol id="asks-list"></ol>
+<p class="ap-empty" id="asks-empty" hidden></p>
 </aside>
 <p class="vh" id="live" role="status" aria-live="polite"></p>`;
 }
@@ -134,6 +138,12 @@ mark[data-ask]{cursor:pointer}
 .ap-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 16px;border-bottom:1px solid var(--hair)}
 .ap-head h2{margin:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
 .ap-close{min-height:44px;min-width:44px;padding:0 10px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+.ap-filter{flex:none;display:flex;gap:0;padding:8px 16px;border-bottom:1px solid var(--hair)}
+.ap-filter button{flex:1;min-height:44px;padding:0 8px;background:transparent;color:var(--ink);border:1px solid var(--ink);font:700 var(--t1)/1 var(--sans);letter-spacing:.03em;white-space:nowrap;cursor:pointer}
+.ap-filter button+button{border-left:0}
+.ap-filter button:first-child{border-radius:var(--r) 0 0 var(--r)}.ap-filter button:last-child{border-radius:0 var(--r) var(--r) 0}
+.ap-filter button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.ap-empty{margin:0;padding:16px;color:var(--graphite)}
 .ap-note{flex:none;margin:0;padding:8px 16px;border-bottom:1px solid var(--hair);border-left:3px solid var(--red);font:500 var(--t1)/1.4 var(--sans);color:var(--ink)}
 #asks-list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 #asks-list li{display:block;border-bottom:1px solid var(--hair)}
@@ -208,6 +218,26 @@ asksBtn.type="button";asksBtn.className="btn asks-btn";asksBtn.id="asks-btn";ask
 asksBtn.setAttribute("aria-expanded","false");asksBtn.setAttribute("aria-controls","asks-panel");
 const asksPanel=document.getElementById("asks-panel"),asksList=document.getElementById("asks-list");
 document.querySelector(".tools").insertBefore(asksBtn,document.getElementById("theme"));
+// Which rows the panel shows: what is still open (the default), what is resolved, or all of it.
+let asksFilter="open";
+function asksApplyFilter(){
+  let open=0,done=0,shown=0;
+  [...asksList.children].forEach(li=>{
+    const isO=li.dataset.open==="1";
+    if(isO)open++;else done++;
+    li.hidden=!(asksFilter==="all"||(asksFilter==="open")===isO);
+    if(!li.hidden)shown++;
+  });
+  const n={open:open,resolved:done,all:open+done},name={open:"Open",resolved:"Resolved",all:"All"};
+  document.getElementById("asks-filter").querySelectorAll("button").forEach(b=>{
+    const f=b.dataset.f;
+    b.textContent=name[f]+" ("+n[f]+")";
+    b.setAttribute("aria-pressed",String(f===asksFilter));
+  });
+  const empty=document.getElementById("asks-empty");
+  empty.hidden=shown>0;
+  empty.textContent=shown?"":asksFilter==="open"?(done?"Nothing open. "+done+" resolved.":"Nothing here yet."):asksFilter==="resolved"?"Nothing resolved yet.":"Nothing here yet.";
+}
 function asksPlace(){
   const bar=document.querySelector(".bar");
   if(bar)asksPanel.style.setProperty("--ap-top",Math.max(0,Math.round(bar.getBoundingClientRect().bottom))+"px");
@@ -685,6 +715,7 @@ function applyAsks(){
     li.append(row);
     asksList.append(li);
   });
+  asksApplyFilter();
   asksBtn.textContent=open?open+(open===1?" ask":" asks"):"Asks";
   asksBtn.setAttribute("aria-label",(open?open+" open "+(open===1?"ask or comment":"asks and comments"):"Asks and comments, none open")+", show the list");
   // The author is told what the folder holds that is not shown. A reader is not: it is not theirs to fix.
@@ -830,6 +861,10 @@ asksList.addEventListener("click",(e)=>{
   e.preventDefault();asksClose(false);focusAsk(a.dataset.jumpAsk);
 });
 asksBtn.addEventListener("click",()=>{if(asksPanel.hidden)asksOpen();else asksClose(true);});
+document.getElementById("asks-filter").addEventListener("click",(e)=>{
+  const b=e.target.closest("button[data-f]");if(!b)return;
+  asksFilter=b.dataset.f;asksApplyFilter();
+});
 asksPanel.querySelector(".ap-close").addEventListener("click",()=>asksClose(true));
 asksPanel.addEventListener("keydown",(e)=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();asksClose(true);}});
 document.addEventListener("pointerdown",(e)=>{

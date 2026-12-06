@@ -6,6 +6,7 @@ import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { CMD } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
+import { REVIEWS_HELP, reviewsCmd } from "./reviews-cli.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
@@ -66,7 +67,7 @@ Usage:
                            Reader view: at Summary each section shows its lead and the rest waits behind "N more" and "N evidence" counts; at Summary and Detail a claim, evidence or section summary over 220 characters folds to one line when its section has a visual. The line under the title says how many blocks are on screen and how long they take to read (200 words a minute, 15 seconds a drawing)
                            refs takes github:owner/repo#N, notion:URL, slack:URL and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets)
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
-  ${CMD} --help            Show this help
+${REVIEWS_HELP}  ${CMD} --help            Show this help
   ${CMD} --version         Show version
 `;
 
@@ -766,6 +767,8 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = setDocCmd(process.argv.slice(3));
 } else if (arg === "set") {
   process.exitCode = set(process.argv.slice(3));
+} else if (arg === "reviews") {
+  process.exitCode = reviewsCmd(process.argv.slice(3));
 } else if (arg === "delete") {
   process.exitCode = del(process.argv.slice(3));
 } else if (arg === "build") {

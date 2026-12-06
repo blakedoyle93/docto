@@ -127,7 +127,7 @@ function docsIn(dir: string): string[] {
   return names.filter((n) => {
     if (!n.endsWith(".md")) return false;
     try {
-      const head = readFileSync(join(dir, n), "utf8").slice(0, 4000).replace(/^﻿/, "");
+      const head = readFileSync(join(dir, n), "utf8").slice(0, 4000).replace(/^\uFEFF/, "");
       const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(head);
       return Boolean(m && /^title:/m.test(m[1] as string));
     } catch {

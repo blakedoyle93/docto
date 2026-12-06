@@ -103,6 +103,37 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
     expect(p.document.activeElement).toBe(card);
     expect(card.scrolled).toHaveLength(1);
   });
+  it("the panel opens on what is open; Resolved and All are one press away, each with its count (P3: resolved threads pile up)", async () => {
+    const p = await boot();
+    await p.btn.fire("click");
+    const f = (name: string) => p.$("asks-filter").querySelectorAll("button").find((b) => b.getAttribute("data-f") === name)!;
+    const shown = () => p.rows().filter((li) => !li.hidden).map((li) => li.querySelector(".ai-by")!.textContent);
+    expect(p.$("asks-filter").querySelectorAll("button").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["Open (3)", "true"], ["Resolved (1)", "false"], ["All (4)", "false"]]);
+    expect(shown()).toEqual(["Mara", "Jonas", "Priya"]);
+    await f("resolved").fire("click");
+    expect(shown()).toEqual(["Priya"]);
+    expect(p.rows().filter((li) => !li.hidden)[0]!.querySelector(".status")!.textContent).toBe("Resolved");
+    expect(f("resolved").getAttribute("aria-pressed")).toBe("true");
+    await f("all").fire("click");
+    expect(shown()).toHaveLength(4);
+    // Resolving one in the page moves it between the lists without a reload; the filter stays where it was put.
+    await f("open").fire("click");
+    await p.press(p.rec("c-window").querySelector(".q-resolve")!);
+    expect(shown()).toEqual(["Jonas", "Priya"]);
+    expect(f("open").textContent).toBe("Open (2)");
+    expect(p.btn.textContent).toBe("2 asks");
+  });
+  it("with everything resolved the Open list says so instead of looking empty", async () => {
+    const dir = folder(["one.md"]);
+    put(dir, `${id(3)}.json`, raw(id(3), { status: "resolved" }));
+    const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+    servers.push(server);
+    const p = await askPage({ src: DOC("one.md"), base: `http://127.0.0.1:${(server.address() as { port: number }).port}` });
+    expect(p.$("asks-btn").textContent).toBe("Asks");
+    await p.$("asks-btn").fire("click");
+    expect(p.$("asks-empty").hidden).toBe(false);
+    expect(p.$("asks-empty").textContent).toBe("Nothing open. 1 resolved.");
+  });
   it("with nothing saved there is no button at all", async () => {
     const dir = folder(["one.md"]);
     const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });

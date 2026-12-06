@@ -43,6 +43,9 @@ You never edit the markdown by hand. Every change goes through `npm run docto --
 - Tickets: put one in `refs` as `ticket:linear:ENG-412@https://linear.app/...` (providers `linear`, `jira`, `github-issue`; https only), then `set <file> <id> ticket-status="In progress"`. The status is what Blake tells you; Doctopus never fetches it. It shows as a chip under the record.
 - `set <file> <id> text="New body"` (or `--text-file F`): replaces one record's body and nothing else. Use it to fix wording instead of adding a second record. Not for chart, diagram, flow, sequence, timeline or mock.
 - `delete <file> <id>`: removes one record. It refuses while other records link to it and lists them; delete or repoint those first. There is no force flag. Dry-run it and show Blake before deleting anything he did not ask to remove.
+- `reviews list <file>`: this doc's open comments and asks, each with its id (`--all` adds resolved ones). `check` shows the same inbox. Reviews are scoped to the doc they were left on: another doc's are counted, never listed.
+- `reviews reply <file> <review-id> --text T [--by NAME]`: answer a reader's comment or question in its thread. Only write what Blake said, or what the doc and its sources say; sign it with his name via `--by`.
+- `reviews resolve <file> <review-id> [--note T] [--by NAME]`: close a comment or ask once it is dealt with. `--note` adds a closing reply first. Dry-run it and show Blake before resolving anything he did not ask to close. The id may be shortened to its ending.
 - `set <file> --all-pending status=approved`: approves every pending record. Only run it after Blake says so.
 
 ## Rules
