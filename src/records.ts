@@ -192,6 +192,8 @@ export interface DocRecord {
   /** Flow only: parsed model and the source of the fenced block. */
   flow?: Flow;
   flowSource?: string;
+  /** Chart only: the csv as written, for the author's editor. */
+  chartSource?: string;
   /** Sequence only: parsed model and the source of the fenced block. */
   sequence?: Sequence;
   sequenceSource?: string;

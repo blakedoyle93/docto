@@ -277,7 +277,7 @@ describe("set: decision and conflict keys are refused on other record types", ()
       for (const [key, value] of cases) {
         const r = set(id, key, value);
         expect(r.ok, `${id} ${key}`).toBe(false);
-        if (!r.ok) expect(r.errors.join()).toMatch(new RegExp(`cannot set "${key}" on ${id}: it is a (claim|conflict), and ${key} belongs to a decision`));
+        if (!r.ok) expect(r.errors.join()).toMatch(new RegExp(`cannot set "${key}" on ${id}: it is a (claim|conflict), and ${key} belongs to (an? \\w+ or )*a decision( or|\\.)`));
       }
     }
   });

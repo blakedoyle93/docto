@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
 import { decisionModel, staleSuperseded } from "./decisions.js";
@@ -60,13 +62,17 @@ Usage:
   ${CMD} move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
   ${CMD} set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
   ${CMD} set <file.md> --id a,b,c key=value ...   Same, ids by flag
+  ${CMD} set <file.md> <id> source="..." | --source-file F   Replace the fenced source of a flow, sequence, timeline or diagram in place (fix a typo in a label). Same checks as the add command; links to record ids must still exist; the id, its comments and what links to it stay. A chart takes csv= (--csv-file) and annotations= ; a mock takes body= (--body-file) and start= ; an options table criteria= and rows= ("A | Title | v | v\\nB | ...") and chosen= ; a figure alt=, caption=, hotspots= ("x,y,label\\nx,y,label"). key= with no value takes an optional field off (of=, source=, alt=, chosen=)
+  ${CMD} edit <file.md> <record-id> [--keep-status] [--dry-run]   Open that one record's body (its text, or its fenced source) in $EDITOR and write it back through the same checks as set. Refused when $EDITOR is not set. If the text does not pass, it is kept in a temporary file and the message names it
   ${CMD} set <file.md> <id> text="New body" | --text-file F [--keep-status] [--dry-run]   An approval is of what the record said: changing an approved record's text, or what it states (confidence, between, a decision's state, decided_by, source, url, supersedes), puts it back to status=pending in the same edit and says so (in the dry run too). Where it is placed (audience, depth, visibility, section, lens), what files it (date, refs, ticket-status, a caption on a claim or decision) and a conflict's resolved and note do not. An approved conflict that is reworded stays in the rings and the Contradictions list until approved again or resolved. --keep-status keeps the approval
-                           text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). Not for chart, diagram, flow, sequence, timeline or mock
+                           text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). A chart, diagram, flow, sequence, timeline or mock takes source=, csv= or body= instead (above)
+                           Keys set takes, by record type (a refusal prints the list for that record):
+${settableHelp().map((l) => `                             ${l}`).join("\n")}
   ${CMD} delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
   ${CMD} set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
   ${CMD} set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
-                           Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs, ticket-status; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between, resolved (open, explained, resolved) and note (up to 280 characters); on a claim or an impact confidence (1 to 5). Same safety as add
+                           Reorder records and sections, or set any field an add command writes: on every record audience, depth, visibility, status, section, refs, ticket-status; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between, resolved (open, explained, resolved) and note (up to 280 characters); on a claim or an impact confidence (1 to 5); on an impact who, count, of, unit, source; on evidence src and for; on a problem source, url, from, date. Same safety as add
                            A claim's confidence ring is derived from approved records the lens shows: no approved evidence 0 (labelled "No evidence yet"), evidence with no source 1, else 2 plus the evidence that names a source (src=, source= or refs), at most 5, minus 1 for each open conflict. Pending evidence and pending conflicts count for nothing until approved; approved evidence only another lens shows counts for nothing and is said ("+N hidden in this lens"). A doc with no evidence records draws no rings. confidence=N on the claim sets the number; above what the evidence supports it is drawn dashed as "Author-set N" and check warns (confidence-unsupported). confidence= with no value removes the override. check warns on confidence= anywhere else
                            Reader view: at Summary each section shows its lead and the rest waits behind "N more" and "N evidence" counts; at Summary and Detail a claim, evidence or section summary over 220 characters folds to one line when its section has a visual. The line under the title says how many blocks are on screen and how long they take to read (200 words a minute, 15 seconds a drawing)
                            refs takes github:owner/repo#N, notion:URL, slack:URL and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets)
@@ -624,8 +630,11 @@ function del(args: string[]): number {
   return finishEdit(file, source, deleteRecord(source, file, { id, attached: reviewItemsFor(file, id) }), p.dry);
 }
 
+/** set: a body part read from a file, taken as written. Flag name -> the key it sets. */
+const SET_FILES: Record<string, string> = { "text-file": "text", "source-file": "source", "csv-file": "csv", "body-file": "body", "rows-file": "rows", "hotspots-file": "hotspots", "annotations-file": "annotations" };
+
 function set(args: string[]): number {
-  const p = flags(args, ["id", "text-file"], ["all-pending", "keep-status"]);
+  const p = flags(args, ["id", ...Object.keys(SET_FILES)], ["all-pending", "keep-status"]);
   const keepStatus = p !== null && typeof p !== "string" && p.f["keep-status"] === "1";
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
@@ -633,10 +642,11 @@ function set(args: string[]): number {
   }
   const allPending = p.f["all-pending"] === "1";
   const [file, ...rest] = p.pos;
-  const usage = `usage: ${CMD} set <file.md> <id[,id...]> key=value [key=value ...]   |   set <file.md> --id a,b,c key=value ...   |   set <file.md> --all-pending key=value ...`;
+  const usage = `usage: ${CMD} set <file.md> <id[,id...]> key=value [key=value ...]   |   set <file.md> --id a,b,c key=value ...   |   set <file.md> --all-pending key=value ...\nKeys, by record type:\n${settableHelp().map((l) => `  ${l}`).join("\n")}`;
+  const fileFlags = Object.keys(SET_FILES).filter((k) => p.f[k] !== undefined);
   // ids come from --id, else the first positional after the file (unless --all-pending, which takes none).
   const idArg = p.f.id ?? (allPending ? undefined : rest.shift());
-  if (!file || (rest.length === 0 && !p.f["text-file"]) || (!allPending && idArg === undefined) || (allPending && idArg !== undefined)) {
+  if (!file || (rest.length === 0 && !fileFlags.length) || (!allPending && idArg === undefined) || (allPending && idArg !== undefined)) {
     process.stderr.write(`${usage}\n`);
     return 1;
   }
@@ -649,17 +659,18 @@ function set(args: string[]): number {
     }
     pairs.push([pair.slice(0, eq), pair.slice(eq + 1)]);
   }
-  // --text-file: the new body, taken as written. text=... on the command line reads \n as a newline.
-  let rawText = false;
-  if (p.f["text-file"]) {
-    if (pairs.some(([k]) => k === "text")) {
-      process.stderr.write("give text=... or --text-file, not both\n");
+  // --text-file, --source-file, --csv-file, --body-file: the new body, taken as written. key=... on the command line reads \n as a newline.
+  const rawKeys = new Set<string>();
+  for (const flag of fileFlags) {
+    const key = SET_FILES[flag] as string;
+    if (pairs.some(([k]) => k === key)) {
+      process.stderr.write(`give ${key}=... or --${flag}, not both\n`);
       return 1;
     }
-    const t = readSource(p.f["text-file"]);
+    const t = readSource(p.f[flag] as string);
     if (t === null) return 1;
-    pairs.push(["text", t.replace(/\r?\n$/, "")]);
-    rawText = true;
+    pairs.push([key, t.replace(/\r?\n$/, "")]);
+    rawKeys.add(key);
   }
   let source = readSource(file);
   if (source === null) return 1;
@@ -684,15 +695,16 @@ function set(args: string[]): number {
     }
     ids = [...new Set(ids)];
   }
-  if (ids.length > 1 && pairs.some(([k]) => k === "text")) {
-    process.stderr.write("text= sets one record's body: name one id\n");
+  const bodyKey = pairs.find(([k]) => BODY_KEYS.includes(k))?.[0];
+  if (ids.length > 1 && bodyKey) {
+    process.stderr.write(`${bodyKey}= sets one record's body: name one id\n`);
     return 1;
   }
   let res: EditResult = { ok: true, source, id: ids[0] as string, at: 0 };
   const notes: string[] = [];
   for (const id of ids) {
     for (const [key, value] of pairs) {
-      res = setAttr(source, file, { id, key, value, ...(key === "text" && rawText ? { raw: true } : {}), ...(keepStatus ? { keepStatus: true } : {}) });
+      res = setAttr(source, file, { id, key, value, ...(rawKeys.has(key) ? { raw: true } : {}), ...(keepStatus ? { keepStatus: true } : {}) });
       if (!res.ok) {
         process.stderr.write(`${id}: `);
         break;
@@ -710,6 +722,65 @@ function set(args: string[]): number {
   }
   if (res.ok && allPending && !p.dry) process.stdout.write(`Set ${pairs.map(([k, v]) => `${k}=${v}`).join(" ")} on ${ids.length} pending record${ids.length === 1 ? "" : "s"}\n`);
   return finishEdit(file, original, res, p.dry);
+}
+
+/**
+ * edit: one record's body in the author's own editor. Only that text is in the temporary file; it comes back through
+ * the same checks as set (the :: guard, the record's own parser, a parse of the whole doc) before the doc is written.
+ */
+function editCmd(args: string[]): number {
+  const p = flags(args, [], ["keep-status"]);
+  if (typeof p === "string") {
+    process.stderr.write(`${p}\n`);
+    return 1;
+  }
+  const [file, id] = p.pos;
+  if (!file || !id || p.pos.length !== 2) {
+    process.stderr.write(`usage: ${CMD} edit <file.md> <record-id> [--keep-status] [--dry-run]\n`);
+    return 1;
+  }
+  const source = readSource(file);
+  if (source === null) return 1;
+  const e = editableText(source, file, id);
+  if (!e.ok) {
+    for (const m of e.errors) process.stderr.write(`${m}\n`);
+    return 1;
+  }
+  const fileFlag = Object.entries(SET_FILES).find(([, k]) => k === e.key)?.[0] as string;
+  const editor = process.env.EDITOR?.trim();
+  if (!editor) {
+    process.stderr.write(`${CMD} edit opens the record in your editor, and $EDITOR is not set. Set it (for example: export EDITOR=nano), or change the record without an editor: ${CMD} set ${file} ${id} --${fileFlag} <file>\n`);
+    return 1;
+  }
+  const dir = mkdtempSync(join(tmpdir(), `${CMD}-edit-`));
+  const tmp = join(dir, `${id}.${e.key === "csv" ? "csv" : e.key === "text" ? "md" : "txt"}`);
+  writeFileSync(tmp, `${e.text}\n`);
+  const kept = `Your text is kept in ${tmp}. Fix it there and run: ${CMD} set ${file} ${id} --${fileFlag} ${tmp}`;
+  const run = spawnSync(`${editor} "${tmp.replace(/(["\\$`])/g, "\\$1")}"`, { shell: true, stdio: "inherit" });
+  if (run.error || run.status !== 0) {
+    rmSync(dir, { recursive: true, force: true });
+    process.stderr.write(`the editor (${editor}) ${run.error ? `could not be started: ${run.error.message}` : `exited with ${run.status ?? run.signal}`}, nothing written\n`);
+    return 1;
+  }
+  const text = readFileSync(tmp, "utf8").replace(/\r\n/g, "\n").replace(/\n+$/, "");
+  if (text === e.text.replace(/\r\n/g, "\n").replace(/\n+$/, "")) {
+    rmSync(dir, { recursive: true, force: true });
+    process.stdout.write(`No change: ${id} left as it was\n`);
+    return 0;
+  }
+  // The doc may have been changed while the editor was open: this edit was made against the text as it was.
+  if (readSource(file) !== source) {
+    process.stderr.write(`${file} changed while the editor was open, nothing written. ${kept}\n`);
+    return 1;
+  }
+  const res = setAttr(source, file, { id, key: e.key, value: text, raw: true, ...(p.f["keep-status"] ? { keepStatus: true } : {}) });
+  if (!res.ok) {
+    for (const m of res.errors) process.stderr.write(`${m}\n`);
+    process.stderr.write(`${kept}\n`);
+    return 1;
+  }
+  rmSync(dir, { recursive: true, force: true });
+  return finishEdit(file, source, res, p.dry);
 }
 
 function log(args: string[]): number {
@@ -922,6 +993,8 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = setDocCmd(process.argv.slice(3));
 } else if (arg === "set") {
   process.exitCode = set(process.argv.slice(3));
+} else if (arg === "edit") {
+  process.exitCode = editCmd(process.argv.slice(3));
 } else if (arg === "reviews") {
   process.exitCode = reviewsCmd(process.argv.slice(3));
 } else if (arg === "delete") {

@@ -678,6 +678,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
         else if (annErrors.length) for (const m of annErrors) err(notes?.position?.start.line ?? line, `${id}: ${m}`);
         else {
           record.chart = { kind, x: attrs.x, y: attrs.y, unit: attrs.unit, rows: res, ...(attrs.source ? { source: attrs.source } : {}) };
+          record.chartSource = code.value;
           if (attrs.compare !== undefined) record.chart.compare = { column: attrs.compare, label: compareLabel || attrs.compare };
           if (attrs.overlay !== undefined) record.chart.overlay = { column: attrs.overlay, label: overlayLabel || attrs.overlay, unit: overlayUnit ?? "" };
           if (ann.length) record.chart.annotations = ann as { label: string; text: string }[];

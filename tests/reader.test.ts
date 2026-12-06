@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { DEPTH_JS, DEPTH_STATE_JS, renderDoc, renderLens } from "../src/render.js";
 import { READ_JS, READER_CSS, READER_SCRIPT, TEASER_MIN, clip, claimConfidence, confidenceHtml, confidenceLabel, contraButtonHtml, contraPanelHtml, contradictions, plainText, wordCount } from "../src/reader.js";
-import { setAttr } from "../src/edit.js";
+import { setAttr, settableKeys } from "../src/edit.js";
 import { lintDoc } from "../src/lint.js";
 import { authorScript } from "../src/author-client.js";
 import { STORE_JS } from "../src/store-client.js";
@@ -404,7 +404,7 @@ describe("confidence ring", () => {
     expect(bad.ok).toBe(false);
     expect(!bad.ok && bad.errors.join()).toMatch(/must be a whole number from 1 to 5/);
     const no = setAttr(src, "t.md", { id: "r1", key: "confidence", value: "3" });
-    expect(!no.ok && no.errors.join()).toBe('cannot set "confidence" on r1: it is a risk, and confidence belongs to a claim or impact');
+    expect(!no.ok && no.errors.join()).toBe(`cannot set "confidence" on r1: it is a risk, and confidence belongs to an impact or a claim. A risk takes: ${settableKeys("risk").join(", ")}`);
   });
   it("the author toolbar offers it on claims and impacts", () => {
     const js = authorScript();
@@ -441,7 +441,7 @@ describe("conflict resolved= and note=", () => {
     const bad = setAttr(src, "t.md", { id: "x1", key: "resolved", value: "done" });
     expect(!bad.ok && bad.errors.join()).toMatch(/invalid resolved "done"/);
     const no = setAttr(src, "t.md", { id: "c1", key: "resolved", value: "resolved" });
-    expect(!no.ok && no.errors.join()).toBe('cannot set "resolved" on c1: it is a claim, and resolved belongs to a conflict');
+    expect(!no.ok && no.errors.join()).toBe(`cannot set "resolved" on c1: it is a claim, and resolved belongs to a conflict. A claim takes: ${settableKeys("claim").join(", ")}`);
   });
   it("only an open conflict lowers a claim's confidence", () => {
     const withEv = (attrs: string) => {

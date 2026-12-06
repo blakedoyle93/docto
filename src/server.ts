@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { parseDoc } from "./parse.js";
-import { previewChange, runOp } from "./edit.js";
+import { BODY_KEYS, previewChange, runOp } from "./edit.js";
 import { planInstruct } from "./instruct.js";
 import type { Runner } from "./claude-cli.js";
 import { loadFigures } from "./figure.js";
@@ -371,7 +371,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (typeof body !== "object" || body === null || typeof body.op !== "string") throw new HttpError(400, "body needs an op");
     // An edit that removes or rewrites text must say which version of the file it was planned against.
     const a = (typeof body.args === "object" && body.args !== null ? body.args : {}) as Record<string, unknown>;
-    const destructive = body.op === "delete" || body.op === "move-section" || (body.op === "set" && a.key === "text");
+    const destructive = body.op === "delete" || body.op === "move-section" || (body.op === "set" && typeof a.key === "string" && BODY_KEYS.includes(a.key));
     if (destructive && typeof body.base !== "string") throw new HttpError(400, `${body.op} needs base (the hash of the file this change was planned against)`);
     const run = async () => {
       const source = await readFile(opts.file, "utf8");

@@ -26,3 +26,5 @@ export const AUTHOR_HEADER = `x-${CMD}-author`;
 /** Element ids for the data blocks a built page carries. */
 export const FIGS_ID = `${CMD}-figs`;
 export const BODIES_ID = `${CMD}-bodies`;
+/** Author mode: each record's field values as `set` takes them, for the Set menu. */
+export const VALS_ID = `${CMD}-vals`;

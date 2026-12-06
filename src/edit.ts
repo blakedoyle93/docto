@@ -927,22 +927,91 @@ export function moveRecord(src: string, file: string, o: MoveRecord): EditResult
   return { ok: true, source: next, id: o.id, at: 0 };
 }
 
-const SETTABLE = ["audience", "depth", "visibility", "status", "section", "caption", "lens", "refs", "ticket-status", "date", "decided_by", "state", "source", "url", "supersedes", "between", "confidence", "resolved", "note"];
-/** Keys that only mean something on one record type. Anywhere else they are refused, not silently stored. */
-const TYPE_KEYS: Record<string, readonly RecordType[]> = { date: ["decision"], decided_by: ["decision"], state: ["decision"], source: ["decision"], url: ["decision"], supersedes: ["decision"], between: ["conflict"], resolved: ["conflict"], note: ["conflict"], confidence: ["claim", "impact"] };
+const COMMON_KEYS = ["audience", "depth", "visibility", "status", "section", "refs", "ticket-status"] as const;
+const DECISION_KEYS = ["date", "decided_by", "state", "source", "url", "supersedes"] as const;
+/** Keys that replace (part of) a record's body, not an attribute. From the browser they need the base hash, like text. */
+export const BODY_KEYS: readonly string[] = ["text", "source", "csv", "annotations", "body", "criteria", "rows", "hotspots"];
+/** What `set` can change, per record type: every field an add command writes. The error, the help and the browser's Set menu all read this table. */
+const TYPE_SET_KEYS: Record<RecordType, readonly string[]> = {
+  problem: ["source", "url", "from", "date", "text"],
+  impact: ["who", "count", "of", "unit", "source", "confidence", "text"],
+  claim: ["caption", "confidence", "text"],
+  evidence: ["for", "src", "caption", "text"],
+  decision: ["caption", ...DECISION_KEYS, "text"],
+  options: ["caption", "chosen", "criteria", "rows", "text"],
+  figure: ["src", "alt", "caption", "hotspots", "text"],
+  conflict: ["between", "resolved", "note", "caption", "text"],
+  risk: ["caption", "text"],
+  term: ["caption", "text"],
+  goal: ["caption", "text"],
+  diagram: ["caption", "source"],
+  flow: ["caption", "source"],
+  sequence: ["caption", "source"],
+  timeline: ["caption", "source"],
+  chart: ["caption", "kind", "x", "y", "unit", "source", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "csv", "annotations"],
+  mock: ["caption", "start", "body"],
+  summary: ["lens", "caption", "text"],
+  answer: ["caption", "text"],
+};
+/** Every key `set` takes on a record of this type, placement and review keys first. */
+export function settableKeys(type: RecordType): string[] {
+  return [...COMMON_KEYS, ...TYPE_SET_KEYS[type]];
+}
+/** One line per record type, for --help and for a refusal. */
+export function settableHelp(): string[] {
+  const types = Object.keys(TYPE_SET_KEYS) as RecordType[];
+  return [`every record: ${COMMON_KEYS.join(", ")}`, ...types.map((t) => `${t}: ${TYPE_SET_KEYS[t].join(", ")}`)];
+}
+const an = (type: string) => `${/^[aeio]/.test(type) ? "an" : "a"} ${type}`;
+/** Keys whose value the parser would quietly default when empty: an empty value is refused, not written. */
+const NEVER_EMPTY = ["audience", "depth", "visibility", "status", "section", "lens", "for", "between"];
 
-/** Set one attribute on a record's opening line. The parser validates the value. */
-export function setAttr(src: string, file: string, o: { id: string; key: string; value: string; /** text only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean }): EditResult {
-  if (o.key === "text") return setText(src, file, { id: o.id, text: o.value, ...(o.raw ? { raw: true } : {}), ...(o.keepStatus ? { keepStatus: true } : {}) });
-  if (!SETTABLE.includes(o.key) && !(o.key === WAS && o.noSync)) return fail(`cannot set "${o.key}" (use ${SETTABLE.join(", ")}, text)`);
-  const a = attr(o.key, o.value);
-  if (a === null) return fail("quotes and newlines are not allowed in a value");
+/** A record's values as `set` would take them back: what the browser's Set menu and `edit` start from. */
+export function currentValues(r: DocRecord): Record<string, string> {
+  const o: Record<string, string | undefined> = { section: r.section, caption: r.caption, lens: r.lens, for: r.for };
+  if (r.type === "evidence") o.src = r.extra.src;
+  if (r.decision) Object.assign(o, { date: r.decision.date, decided_by: r.decision.by, state: r.decision.state, source: r.decision.source, url: r.decision.url, supersedes: r.decision.supersedes });
+  if (r.problem) Object.assign(o, { source: r.problem.source, url: r.problem.url, from: r.problem.from, date: r.problem.date });
+  if (r.impact) Object.assign(o, { who: r.impact.who, count: String(r.impact.count), of: r.impact.of === undefined ? undefined : String(r.impact.of), unit: r.impact.unit, source: r.impact.source });
+  if (r.figure) Object.assign(o, { src: r.figure.src, alt: r.figure.alt, hotspots: r.figure.hotspots.map((h) => `${h.x},${h.y},${h.label}`).join("\n") });
+  if (r.options) Object.assign(o, { chosen: r.options.chosen, criteria: r.options.criteria.join(" | "), rows: r.options.rows.map((x) => [x.key, x.title, ...x.values, ...(x.decision ? [`decision=${x.decision}`] : [])].join(" | ")).join("\n") });
+  if (r.conflict) Object.assign(o, { between: r.between?.join(","), resolved: r.conflict.state, note: r.conflict.note });
+  if (r.chart) Object.assign(o, { kind: r.chart.kind, x: r.chart.x, y: r.chart.y, unit: r.chart.unit, source: r.chart.source, compare: r.chart.compare?.column, overlay: r.chart.overlay?.column, annotations: (r.chart.annotations ?? []).map((n) => `${n.label.replace(/\|/g, "\\|")} | ${n.text}`).join("\n") });
+  if (r.type === "mock") Object.assign(o, { start: r.mock?.start, body: r.body });
+  const fenced = r.flowSource ?? r.sequenceSource ?? r.timelineSource ?? r.mermaid;
+  if (fenced !== undefined && r.type !== "chart") o.source = fenced;
+  if (r.type === "chart") o.csv = r.chartSource;
+  const keys = new Set(settableKeys(r.type));
+  return Object.fromEntries(Object.entries(o).filter(([k, v]) => v !== undefined && v !== "" && keys.has(k))) as Record<string, string>;
+}
+
+/** Set one attribute on a record's opening line, or one part of its body (BODY_KEYS). The parser validates the value. */
+export function setAttr(src: string, file: string, o: { id: string; key: string; value: string; /** body keys only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean }): EditResult {
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const rec = loaded.doc.records.find((r) => r.id === o.id);
   if (!rec) return fail(`no record "${o.id}"`);
-  const only = TYPE_KEYS[o.key];
-  if (only && !only.includes(rec.type)) return fail(`cannot set "${o.key}" on ${o.id}: it is a ${rec.type}, and ${o.key} belongs to a ${only.join(" or ")}`);
+  const internal = o.key === WAS && o.noSync;
+  if (!internal && !settableKeys(rec.type).includes(o.key)) {
+    const owners = (Object.keys(TYPE_SET_KEYS) as RecordType[]).filter((t) => t !== "answer" && TYPE_SET_KEYS[t].includes(o.key));
+    const takes = `${an(rec.type)[0]?.toUpperCase()}${an(rec.type).slice(1)} takes: ${settableKeys(rec.type).join(", ")}`;
+    if (o.key === "text") return fail(`cannot set text on ${o.id}: ${an(rec.type)} holds a fenced source, not text (set ${rec.type === "chart" ? "csv" : rec.type === "mock" ? "body" : "source"}=, or ${CMD} edit <file> ${o.id}). ${takes}`);
+    if (owners.length) return fail(`cannot set "${o.key}" on ${o.id}: it is ${an(rec.type)}, and ${o.key} belongs to ${owners.length > 10 ? "other record types" : owners.map(an).join(" or ")}. ${takes}`);
+    return fail(`cannot set "${o.key}" on ${o.id}: ${an(rec.type)} has no such field. ${takes}`);
+  }
+  if (BODY_KEYS.includes(o.key) && !(o.key === "source" && (rec.type === "chart" || !FENCE_LANG[rec.type]))) {
+    const body = { id: o.id, ...(o.raw ? { raw: true } : {}), ...(o.keepStatus ? { keepStatus: true } : {}) };
+    if (o.key === "text") return setText(src, file, { ...body, text: o.value });
+    return setBodyPart(src, file, { ...body, key: o.key, value: o.value });
+  }
+  if (o.value === "" && NEVER_EMPTY.includes(o.key)) return fail(`${o.key} needs a value (${o.key}= with nothing after it would leave ${o.id} without one)`);
+  const a = attr(o.key, o.value);
+  if (a === null) return fail("quotes and newlines are not allowed in a value");
+  if (o.key === "for") {
+    const t = loaded.doc.records.find((r) => r.id === o.value);
+    if (!t) return fail(`for: no record "${o.value}"`);
+    if (t.type !== "claim" && t.type !== "decision") return fail(`for: "${o.value}" is ${an(t.type)}, evidence must support a claim or a decision`);
+  }
   const nl = eol(src);
   const lines = src.split(/\r?\n/);
   const first = lines[rec.line - 1] as string;
@@ -951,13 +1020,14 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   if (open < 0 || close < open) return fail(`cannot find attributes on the opening line of ${o.id}`);
   const inner = first.slice(open + 1, close);
   const re = new RegExp(`(^|\\s)${o.key}=("[^"]*"|[^\\s}]+)`);
-  // confidence= with no value takes the override back: the attribute goes, it is not left behind as confidence="".
-  const drop = (o.key === "confidence" || o.key === WAS) && o.value === "";
+  // key= with no value takes the attribute off: it is not left behind as key="". The parser says so when the record needs it.
+  const drop = o.value === "";
   const innerNext = drop ? inner.replace(re, "").replace(/\s{2,}/g, " ").trim() : re.test(inner) ? inner.replace(re, (_m, pre: string) => `${pre}${a}`) : `${inner} ${a}`;
   lines[rec.line - 1] = `${first.slice(0, open + 1)}${innerNext}${first.slice(close)}`;
   const next = lines.join(nl);
   const check = load(next, file);
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+  if (!sameRecords(loaded.doc, check.doc)) return fail("the value would not stay inside its attribute, nothing written");
   let done: EditResult = { ok: true, source: next, id: o.id, at: rec.line };
   if (o.noSync) return done;
   // An explicit status on a conflict settles the question the was= mark kept open.
@@ -968,20 +1038,134 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   return keepsApproval(rec.type, o.key) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
 }
 
-/** Records whose body is one fenced source. Their text is not prose, so set text= leaves them alone. */
-const FENCED_TYPES = ["chart", "diagram", "flow", "sequence", "timeline", "mock"];
+/** The same records in the same order, each of the same type: what every edit of one record must leave true. */
+function sameRecords(a: { records: DocRecord[] }, b: { records: DocRecord[] }): boolean {
+  return a.records.length === b.records.length && a.records.every((r, i) => r.id === b.records[i]?.id && r.type === b.records[i]?.type);
+}
+
+/** Records whose body is one fenced source: the fence's language, and the key that replaces it. */
+const FENCE_LANG: Record<string, string> = { diagram: "mermaid", flow: "flow", sequence: "sequence", timeline: "timeline", chart: "csv" };
+
+/** 0-based line indexes of a fence's opening and closing lines inside a record, or null. */
+function fenceRange(lines: readonly string[], rec: DocRecord, lang: string): { open: number; close: number } | null {
+  for (let i = rec.line; i < rec.endLine - 1; i++) {
+    const m = /^ {0,3}(`{3,}|~{3,})\s*([\w-]+)?\s*$/.exec(lines[i] ?? "");
+    if (!m) continue;
+    const mark = m[1] as string;
+    let j = i + 1;
+    while (j < rec.endLine - 1 && !new RegExp(`^ {0,3}\\${mark[0]}{${mark.length},}\\s*$`).test(lines[j] ?? "")) j++;
+    if (j >= rec.endLine - 1) return null;
+    if (m[2] === lang) return { open: i, close: j };
+    i = j;
+  }
+  return null;
+}
+
+/**
+ * Replace one part of a record's body: the fenced source of a flow, sequence, timeline or diagram (source), a chart's
+ * rows (csv) or notes (annotations), a mock's screens (body), an options table's criteria or rows, a figure's hotspots.
+ * The value passes the same checks as the add command, then the whole doc is parsed again before anything is returned.
+ */
+function setBodyPart(src: string, file: string, o: { id: string; key: string; value: string; raw?: boolean; keepStatus?: boolean }): EditResult {
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const { doc } = loaded;
+  const rec = doc.records.find((r) => r.id === o.id);
+  if (!rec) return fail(`no record "${o.id}"`);
+  const text = typed(o.value, o.raw);
+  const keep = o.keepStatus ? { keepStatus: true } : {};
+  if (rec.type === "options" && rec.options) {
+    const cur = currentValues(rec);
+    const criteria = o.key === "criteria" ? text.replace(/^criteria\s*:/i, "").trim() : (cur.criteria ?? "");
+    if (/\n/.test(criteria)) return fail("criteria must be one line (a newline was found)");
+    const rows = (o.key === "rows" ? text : (cur.rows ?? "")).split("\n").map((l) => l.trim()).filter(Boolean);
+    const body = [`criteria: ${criteria.split("|").map((c) => c.trim()).join(" | ")}`, ...rows.map((l) => l.split("|").map((c) => c.trim()).join(" | "))].join("\n");
+    return setText(src, file, { id: o.id, text: body, raw: true, what: o.key, ...keep });
+  }
+  if (rec.type === "figure") return setText(src, file, { id: o.id, text: text.split("\n").map((l) => l.trim()).filter(Boolean).join("\n"), raw: true, what: o.key, ...keep });
+  const nl = eol(src);
+  const lines = src.split(/\r?\n/);
+  if (!/^:::\s*$/.test(lines[rec.endLine - 1] ?? "")) return fail(`cannot find the closing ::: of ${o.id}`);
+  let nextLines: string[];
+  if (rec.type === "mock") {
+    if (!text) return fail("body is empty");
+    const bad = unsafeText(text);
+    if (bad) return fail(`body: ${bad.replace(/^text /, "")}`);
+    nextLines = [...lines.slice(0, rec.line), ...text.split("\n"), ...lines.slice(rec.endLine - 1)];
+  } else {
+    const lang = o.key === "annotations" ? "annotations" : (FENCE_LANG[rec.type] as string);
+    if (text.includes("```") || text.includes("~~~") || /^\s*::/m.test(text)) return fail(`${o.key} must not contain code fences or a line starting with ::`);
+    if (!text && o.key !== "annotations") return fail(`${o.key} is empty`);
+    const say = (errors: { line: number; message: string }[]) => fail(...errors.map((e) => `${rec.type}: line ${e.line}: ${e.message}`));
+    const known = new Set(doc.records.map((r) => r.id));
+    const linksOk = (links: Record<string, string>) => Object.values(links).find((t) => !known.has(t));
+    if (rec.type === "flow") {
+      const res = parseFlow(text);
+      if (!res.ok) return say(res.errors);
+      const lost = linksOk(res.flow.links);
+      if (lost !== undefined) return fail(`flow: link "${lost}" is not a record in this doc`);
+    } else if (rec.type === "sequence") {
+      const res = parseSequence(text);
+      if (!res.ok) return say(res.errors);
+      const lost = linksOk(res.seq.links);
+      if (lost !== undefined) return fail(`sequence: link "${lost}" is not a record in this doc`);
+    } else if (rec.type === "timeline") {
+      const res = parseTimeline(text);
+      if (!res.ok) return say(res.errors);
+    } else if (rec.type === "diagram") {
+      const bad = validateDiagram(text);
+      if (bad) return fail(`diagram: ${bad}`);
+    }
+    const at = fenceRange(lines, rec, lang);
+    if (at) nextLines = text ? [...lines.slice(0, at.open + 1), ...text.split("\n"), ...lines.slice(at.close)] : [...lines.slice(0, at.open), ...lines.slice(at.close + 1)];
+    else if (o.key === "annotations") {
+      if (!text) return fail(`${o.id} has no annotations to remove`);
+      nextLines = [...lines.slice(0, rec.endLine - 1), "```annotations", ...text.split("\n"), "```", ...lines.slice(rec.endLine - 1)];
+    } else return fail(`cannot find the \`\`\`${lang} block of ${o.id}`);
+  }
+  const next = nextLines.join(nl);
+  const check = load(next, file);
+  if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+  const back = check.doc.records.find((r) => r.id === o.id);
+  const othersSame = sameRecords(doc, check.doc) && check.doc.records.every((r, i) => r.id === o.id || (r.body === doc.records[i]?.body && r.status === doc.records[i]?.status));
+  const got = back && (back.flowSource ?? back.sequenceSource ?? back.timelineSource ?? back.mermaid);
+  const landed = !!back && (rec.type === "mock" ? back.body.replace(/\r\n/g, "\n") === text : rec.type === "chart" ? !!back.chart : (got ?? "").replace(/\r\n/g, "\n") === text);
+  if (!back || !othersSame || !landed) return fail(`the ${o.key} would not stay inside its record (check for stray ::: or code fences), nothing written`);
+  return dropApproval(src, { ok: true, source: next, id: o.id, at: rec.line }, file, { id: o.id, what: o.key, keep: o.keepStatus });
+}
+
+/** What `edit` opens in the author's editor for a record: the key it is written back through, and the text as it stands. */
+export function editableText(src: string, file: string, id: string): { ok: true; key: string; text: string; type: RecordType } | { ok: false; errors: string[] } {
+  const loaded = load(src, file);
+  if (loaded.errors.length) return { ok: false, errors: ["fix these first:", ...loaded.errors] };
+  const rec = loaded.doc.records.find((r) => r.id === id);
+  if (!rec) return { ok: false, errors: [`no record "${id}"`] };
+  const lines = src.split(/\r?\n/);
+  const lang = FENCE_LANG[rec.type];
+  if (lang) {
+    const f = fenceRange(lines, rec, lang);
+    if (!f) return { ok: false, errors: [`cannot find the \`\`\`${lang} block of ${id}`] };
+    return { ok: true, key: rec.type === "chart" ? "csv" : "source", text: lines.slice(f.open + 1, f.close).join("\n"), type: rec.type };
+  }
+  const body = lines.slice(rec.line, rec.endLine - 1).join("\n");
+  if (rec.type === "mock") return { ok: true, key: "body", text: body, type: rec.type };
+  if (rec.type === "figure") return { ok: true, key: "hotspots", text: body, type: rec.type };
+  if (rec.type === "options") return { ok: true, key: "rows", text: currentValues(rec).rows ?? "", type: rec.type };
+  return { ok: true, key: "text", text: body, type: rec.type };
+}
+
 /** Records whose body may be empty. */
 const BODY_OPTIONAL = ["impact", "figure"];
 
 /** Replace a record's body. The opening line and every other record stay as they are; the parser has the last word. */
-export function setText(src: string, file: string, o: { id: string; text: string; raw?: boolean; keepStatus?: boolean }): EditResult {
+export function setText(src: string, file: string, o: { id: string; text: string; raw?: boolean; keepStatus?: boolean; /** What the note calls the change (default text). */ what?: string }): EditResult {
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const rec = loaded.doc.records.find((r) => r.id === o.id);
   if (!rec) return fail(`no record "${o.id}"`);
-  if (FENCED_TYPES.includes(rec.type)) return fail(`cannot set text on ${o.id}: a ${rec.type} holds a fenced source, not text (delete it and add it again to change it)`);
+  if (!settableKeys(rec.type).includes(o.what ?? "text")) return setAttr(src, file, { id: o.id, key: "text", value: o.text });
   const text = typed(o.text, o.raw);
-  if (!text && !BODY_OPTIONAL.includes(rec.type)) return fail("text is empty");
+  if (!text && !BODY_OPTIONAL.includes(rec.type)) return fail(`${o.what ?? "text"} is empty`);
   const bad = unsafeText(text);
   if (bad) return fail(bad);
   const nl = eol(src);
@@ -996,7 +1180,7 @@ export function setText(src: string, file: string, o: { id: string; text: string
   if (!back || back.type !== rec.type || !sameOthers || (!structured && back.body.replace(/\r\n/g, "\n") !== text)) {
     return fail("the text would not stay inside its record (check for stray ::: or code fences), nothing written");
   }
-  return dropApproval(src, { ok: true, source: next, id: o.id, at: rec.line }, file, { id: o.id, what: "text", keep: o.keepStatus });
+  return dropApproval(src, { ok: true, source: next, id: o.id, at: rec.line }, file, { id: o.id, what: o.what ?? "text", keep: o.keepStatus });
 }
 
 const LINK_WORDS: Record<string, string> = {

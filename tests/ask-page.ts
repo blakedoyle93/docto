@@ -28,6 +28,8 @@ export interface PageOpts {
   /** Run the author's edit script too (author mode), with or without the instruct box. */
   edit?: boolean;
   instruct?: boolean;
+  /** The lens the page shows (default po). */
+  lens?: "po" | "eng" | "vis";
 }
 
 export async function askPage(o: PageOpts) {
@@ -40,12 +42,11 @@ export async function askPage(o: PageOpts) {
   const header = /<header class="bar">[\s\S]*?<\/header>/.exec(full)![0];
   const metas = [...full.matchAll(/<meta name="[^"]+" content="[^"]*">/g)].map((m) => m[0]).join("");
   document.head.append(...parseHtml(metas).kids);
-  const main = h("main", { id: "doc", "data-lens": "po" });
-  main.append(...parseHtml(renderLens(doc, "po")).kids);
+  const main = h("main", { id: "doc", "data-lens": o.lens ?? "po" });
+  main.append(...parseHtml(renderLens(doc, o.lens ?? "po")).kids);
   document.body.append(...parseHtml(header).kids, main, ...parseHtml(askHtml()).kids);
   // The record bodies the author's text editor starts from, as the page carries them.
-  const bodies = /<script type="application\/json" id="([\w-]+)">([\s\S]*?)<\/script>/.exec(full);
-  if (bodies) document.body.append(h("script", { type: "application/json", id: bodies[1] as string }, bodies[2] as string));
+  for (const data of full.matchAll(/<script type="application\/json" id="([\w-]+)">([\s\S]*?)<\/script>/g)) document.body.append(h("script", { type: "application/json", id: data[1] as string }, data[2] as string));
   const local = o.local ?? new FakeStorage(o.name === "" ? {} : { [`${STORAGE_PREFIX}-name`]: o.name ?? "Mara" });
   const session = o.session ?? new FakeStorage();
   const sent: { url: string; method: string; body: any }[] = [];

@@ -1,9 +1,14 @@
 // Author mode viewer UI (5b). Only emitted by renderDoc when the server passes an author token, so a
 // normal build or serve has no toolbar code, markup or meta. Every change is a dry run first, then Apply.
-import { AUDIENCES, DECISION_STATES, DEPTHS, PROBLEM_SOURCES, SOURCE_KINDS, STATUSES } from "./records.js";
-import { MOCK_TEMPLATES } from "./edit.js";
+import { AUDIENCES, DECISION_STATES, DEPTHS, PROBLEM_SOURCES, RECORD_TYPES, SOURCE_KINDS, STATUSES } from "./records.js";
+import { BODY_KEYS, MOCK_TEMPLATES, settableKeys } from "./edit.js";
 import { DETECT_JS } from "./decisions.js";
-import { AUTHOR_HEADER, BODIES_ID, META_AUTHOR, META_BASE, STORAGE_PREFIX } from "./brand.js";
+import { AUTHOR_HEADER, BODIES_ID, META_AUTHOR, META_BASE, STORAGE_PREFIX, VALS_ID } from "./brand.js";
+
+/** Fields the panel already has a control for: the Set menu offers the rest. */
+const OWN_CONTROL = ["depth", "status", "audience", "confidence", "text"];
+/** The Set menu's fields per record type: the same table `set` checks against (edit.ts). */
+export const SET_MENU: Record<string, string[]> = Object.fromEntries(RECORD_TYPES.map((t) => [t, settableKeys(t).filter((k) => !OWN_CONTROL.includes(k))]));
 
 export const AUTHOR_CSS = `
 .au-btn{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
@@ -56,6 +61,8 @@ const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_
 const AU_TOKEN=document.querySelector('meta[name="${META_AUTHOR}"]')?.content;
 let AU_BASE=document.querySelector('meta[name="${META_BASE}"]')?.content;
 let AU_BODIES={};try{AU_BODIES=JSON.parse(document.getElementById("${BODIES_ID}")?.textContent||"{}");}catch(e){}
+let AU_VALS={};try{AU_VALS=JSON.parse(document.getElementById("${VALS_ID}")?.textContent||"{}");}catch(e){}
+const AU_KEYS=${JSON.stringify(SET_MENU)},AU_LONG=${JSON.stringify([...BODY_KEYS, "note"])};
 function auEl(tag,attrs,...kids){
   const e=document.createElement(tag);
   for(const k in attrs||{}){if(k==="class")e.className=attrs[k];else if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}
@@ -101,7 +108,9 @@ function auCollect(){
       one.kind=kind.value;
       one.fields=[...p.querySelector('[data-au="fields"]').querySelectorAll("input,textarea,select")].map(f=>f.value);
     }
-    if(one.text!==undefined||one.kind)out.panels.push(one);
+    const sk=p.querySelector('select[data-au="set-key"]'),sv=p.querySelector('[data-au="set-value"]');
+    if(sk&&sk.value&&sv&&sv.value!==((AU_VALS[id]||{})[sk.value]||"")){one.setKey=sk.value;one.setValue=sv.value;}
+    if(one.text!==undefined||one.kind||one.setKey)out.panels.push(one);
   });
   const ins=document.querySelector('textarea[data-au="instruct"]');
   if(ins&&ins.value.trim())out.instruct=ins.value;
@@ -136,6 +145,7 @@ function auRestore(d){
         n++;
       }
     }
+    if(typeof one.setKey==="string"&&typeof p.auSet==="function"&&p.auSet(one.setKey,one.setValue))n++;
     if(typeof p.auNote==="function")p.auNote("This is what you had typed before the reload. Nothing was written: preview it again against the new file.");
   });
   const ins=document.querySelector('textarea[data-au="instruct"]');
@@ -230,6 +240,34 @@ function auBuild(rec){
   dn.addEventListener("click",()=>propose("move-record",{id,after:sibs[ix+1].dataset.recordId}));
   mv.append(up,dn);
   panel.append(controls,mv);
+  // Set a field: every field the record's type takes (the list set itself checks against), as a dry run first.
+  const setKeys=AU_KEYS[rec.dataset.type]||[];
+  if(setKeys.length){
+    const vals=AU_VALS[id]||{};
+    const ks=auEl("select",{"data-au":"set-key"});
+    ks.append(auEl("option",{value:"",text:"Choose a field..."}));
+    for(const k of setKeys)ks.append(auEl("option",{value:k,text:k}));
+    const holder=auEl("div",{class:"au-wide","data-au":"set-field"});holder.hidden=true;
+    const sb=auEl("button",{type:"button",class:"au-do",text:"Preview set"});sb.hidden=true;
+    let input=null;
+    const showKey=()=>{
+      clear();holder.replaceChildren();input=null;holder.hidden=!ks.value;sb.hidden=!ks.value;
+      if(!ks.value)return;
+      const cur=vals[ks.value]||"";
+      const long=AU_LONG.includes(ks.value)&&(cur.includes("\\n")||cur.length>60||ks.value!=="source");
+      input=long?auEl("textarea",{rows:String(Math.min(14,Math.max(3,cur.split("\\n").length+1)))}):auEl("input",{type:"text"});
+      input.setAttribute("data-au","set-value");input.value=cur;
+      holder.append(auEl("label",{class:"au-wide"},"New value for "+ks.value+(cur?"":" (not set yet)"),input));
+    };
+    ks.addEventListener("change",showKey);
+    panel.auSet=(k,v)=>{ks.value=k;if(ks.value!==k)return false;showKey();if(input&&typeof v==="string")input.value=v;return true;};
+    sb.addEventListener("click",()=>{
+      if(!input||!ks.value)return;
+      if(input.value===(vals[ks.value]||"")){result.replaceChildren(auEl("p",{class:"au-note",text:"The value is unchanged."}));return;}
+      propose("set",{id,key:ks.value,value:input.value,raw:"1"});
+    });
+    panel.append(auEl("div",{class:"au-row","data-au":"set"},auEl("label",{},"Set a field",ks),holder,sb));
+  }
   // add after
   if(top){
     const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem","impact","options","figure"];
