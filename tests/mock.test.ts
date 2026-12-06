@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseDoc } from "../src/parse.js";
-import { checkScreenHtml, parseMock } from "../src/mock.js";
+import { checkScreenHtml, externalSends, parseMock } from "../src/mock.js";
+import { mockHtml } from "../src/mock-view.js";
 
 const login = "<h1>Sign in</h1>\n<button data-go=\"home\" data-sends=\"t-login\">Sign in</button>";
 const home = "<h1>Home</h1><button data-go=\"login\">Out</button>";
@@ -86,5 +87,29 @@ describe("mock record in a doc", () => {
       'm1: mock needs a "caption" (used as the frame title)',
       'm1: start "zzz" is not a screen',
     ]);
+  });
+  describe("data-sends to a diagram record", () => {
+    const withDiagram = (target: string, dia = true) =>
+      doc().replace('data-sends="t-login"', `data-sends="${target}"`).replace("\n:::mock", "\n:::mock") +
+      (dia ? `\n:::diagram{id=arch section=s caption="Arch"}\n\`\`\`mermaid\nflowchart LR\n  A-->B\n\`\`\`\n:::\n` : "");
+    it("accepts a diagram id defined anywhere in the doc", () => {
+      const r = parseDoc(withDiagram("arch"), "a.md");
+      expect(r.errors).toEqual([]);
+      expect(externalSends(r.doc.records[0]!.mock!)).toEqual(["arch"]);
+    });
+    it("rejects an id that is neither a flow nor a diagram", () => {
+      const r = parseDoc(withDiagram("arch", false), "a.md");
+      expect(r.errors.map((e) => e.message)).toEqual(['m1: data-sends "arch" is not a flow in this mock or a diagram record']);
+      const claim = withDiagram("c1", false) + `\n:::claim{id=c1 section=s refs="github:a/b#1"}\nx\n:::\n`;
+      expect(parseDoc(claim, "a.md").errors.length).toBe(1);
+    });
+    it("still flags a bare parseMock call, and flow targets are not external", () => {
+      expect(errs(fences().filter((f) => f.lang !== "flow"))).toContain('screen login: data-sends "t-login" is not a flow in this mock');
+      expect(externalSends((parseMock(fences(), "login") as any).mock)).toEqual([]);
+    });
+    it("marks diagram targets on the figure for the trace panel", () => {
+      const rec = parseDoc(withDiagram("arch"), "a.md").doc.records[0]!;
+      expect(mockHtml(rec)).toContain('data-diagrams="arch"');
+    });
   });
 });

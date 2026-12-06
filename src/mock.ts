@@ -83,7 +83,20 @@ export function checkScreenHtml(html: string): string[] {
 export interface FenceIn { lang: string; meta: string; value: string }
 export type MockResult = { ok: true; mock: MockData } | { ok: false; errors: string[] };
 
-export function parseMock(fences: FenceIn[], start: string | undefined): MockResult {
+/** data-sends ids in a mock's screens that are not flows in it. A valid doc has each of these naming a diagram record. */
+export function externalSends(mock: MockData): string[] {
+  const out = new Set<string>();
+  for (const s of mock.screens) {
+    for (const m of s.html.matchAll(/data-sends\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+      const t = (m[1] ?? m[2]) as string;
+      if (!mock.traces.some((x) => x.id === t)) out.add(t);
+    }
+  }
+  return [...out];
+}
+
+/** With deferExternal, a data-sends target that is not a flow is left for the caller to check against the doc's diagram records. */
+export function parseMock(fences: FenceIn[], start: string | undefined, deferExternal = false): MockResult {
   const errors: string[] = [];
   const screens: MockScreen[] = [];
   const traces: MockTrace[] = [];
@@ -121,7 +134,7 @@ export function parseMock(fences: FenceIn[], start: string | undefined): MockRes
     }
     for (const m of s.html.matchAll(/data-sends\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
       const t = (m[1] ?? m[2]) as string;
-      if (!traces.some((x) => x.id === t)) errors.push(`screen ${s.id}: data-sends "${t}" is not a flow in this mock`);
+      if (!deferExternal && !traces.some((x) => x.id === t)) errors.push(`screen ${s.id}: data-sends "${t}" is not a flow in this mock`);
     }
   }
   return errors.length ? { ok: false, errors } : { ok: true, mock: { start: start as string, screens, traces } };

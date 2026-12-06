@@ -2,7 +2,7 @@
 // Parent trusts only messages whose source is the frame, and only ids it already knows from the parsed mock.
 import { randomBytes } from "node:crypto";
 import type { DocRecord } from "./records.js";
-import type { MockData, MockTrace } from "./mock.js";
+import { externalSends, type MockData, type MockTrace } from "./mock.js";
 import { FLOW_CSS, FLOW_SCRIPT, flowSvg } from "./flow-view.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -75,7 +75,7 @@ export function mockHtml(r: DocRecord): string {
   const nonce = randomBytes(12).toString("base64");
   const cap = esc(r.caption ?? "");
   return (
-    `<figure class="mock" data-mock="${esc(r.id)}">` +
+    `<figure class="mock" data-mock="${esc(r.id)}" data-diagrams="${esc(externalSends(m).join(" "))}">` +
     `<div class="mock-bar"><span class="mock-badge">Mock, not built</span><a class="mock-skip" href="#after-${esc(r.id)}">Skip mock</a></div>` +
     `<iframe class="mock-frame" sandbox="allow-scripts" title="${cap}" referrerpolicy="no-referrer" srcdoc="${esc(frameDoc(m, nonce))}"></iframe>` +
     `<div class="mock-trace" role="region" aria-label="What happens when pressed" hidden tabindex="-1">` +
@@ -115,6 +115,7 @@ function wireMocks(){
     const panel=fig.querySelector(".mock-trace");
     const body=fig.querySelector(".mock-trace-body");
     const known=new Set([...fig.querySelectorAll("template[data-trace]")].map(t=>t.dataset.trace));
+    const diagrams=new Set((fig.dataset.diagrams||"").split(" ").filter(Boolean));
     const send=(m)=>frame.contentWindow&&frame.contentWindow.postMessage(m,"*");
     const close=()=>{if(panel.hidden)return;panel.hidden=true;send({k:"refocus"});};
     frame.addEventListener("load",()=>{mockFrames.set(frame.contentWindow,frame);send({k:"theme",dark:isDark()});});
@@ -125,6 +126,7 @@ function wireMocks(){
       if(d.k==="h"&&typeof d.px==="number"){frame.style.height=Math.min(1200,Math.max(200,Math.ceil(d.px)+2))+"px";}
       else if(d.k==="go"){panel.hidden=true;}
       else if(d.k==="esc"){close();}
+      else if(d.k==="sends"&&typeof d.id==="string"&&diagrams.has(d.id)){panel.hidden=true;flashRecord(d.id,null);}
       else if(d.k==="sends"&&typeof d.id==="string"&&known.has(d.id)){
         const t=fig.querySelector('template[data-trace="'+CSS.escape(d.id)+'"]');
         body.replaceChildren(t.content.cloneNode(true));

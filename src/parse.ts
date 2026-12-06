@@ -19,7 +19,7 @@ import {
   type RecordType,
   type Ref,
 } from "./records.js";
-import { parseMock } from "./mock.js";
+import { externalSends, parseMock } from "./mock.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
 // type packages that are not installed directly.
@@ -308,7 +308,7 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       if (!attrs.caption) err(line, `${id}: mock needs a "caption" (used as the frame title)`);
       else record.caption = attrs.caption;
       const fences = bodyKids.filter((c) => c.type === "code").map((c) => ({ lang: c.lang ?? "", meta: c.meta ?? "", value: c.value ?? "" }));
-      const res = parseMock(fences, attrs.start);
+      const res = parseMock(fences, attrs.start, true);
       if (res.ok) record.mock = res.mock;
       else for (const m of res.errors) err(line, `${id}: ${m}`);
       delete record.extra.start;
@@ -319,7 +319,13 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
 
   // Cross-record checks, reported at the record's line.
   const ids = new Set(records.map((r) => r.id));
+  const diagramIds = new Set(records.filter((r) => r.type === "diagram").map((r) => r.id));
   for (const r of records) {
+    if (r.mock) {
+      for (const t of externalSends(r.mock)) {
+        if (!diagramIds.has(t)) err(r.line, `${r.id}: data-sends "${t}" is not a flow in this mock or a diagram record`);
+      }
+    }
     if (r.chart?.source !== undefined && !ids.has(r.chart.source)) {
       err(r.line, `${r.id}: chart "source" points at unknown id "${r.chart.source}"`);
     }
