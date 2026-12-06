@@ -304,7 +304,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .slugline{max-width:1180px;margin:0 auto;font:500 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--graphite);padding:14px var(--pad) 12px}
 
 /* Sections: hairline, large regular heading */
-.doc-section{border-top:1px solid var(--hair);padding:20px 0 28px;scroll-margin-top:120px}
+.doc-section{border-top:1px solid var(--hair);padding:16px 0 18px;scroll-margin-top:120px}
 .sec-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:10px}
 .sec-head>h2{margin-bottom:0}
 .depth{display:inline-flex;align-items:center;gap:0}
@@ -314,11 +314,11 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .depth-note{margin-left:12px;color:var(--graphite);font:500 var(--t2)/1 var(--sans)}
 .rec[hidden]{display:none}
 .doc-section>h2{font-size:var(--t5);font-weight:400;line-height:1.15;letter-spacing:-.01em;margin-bottom:10px;text-wrap:balance}
-.lens-summary{padding-bottom:12px}
+.lens-summary{padding-bottom:6px}
 
 /* Record: slug row (tab, id), title, pull register; body beneath */
-.rec{position:relative;padding:4px 0}
-.rec>summary{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:44px;padding:6px 36px 6px 0;cursor:pointer;list-style:none}
+.rec{position:relative;padding:2px 0}
+.rec>summary{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:44px;padding:3px 36px 3px 0;cursor:pointer;list-style:none}
 .rec>summary::-webkit-details-marker{display:none}
 .rec>summary::after{content:"+";position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;text-align:center;color:var(--graphite);font:700 var(--t3)/1 var(--sans)}
 .rec[open]>summary::after{content:"\\2212"}
@@ -338,7 +338,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .pulls .in{color:var(--ink)}
 .pulls .in::before{background:var(--ink);border-color:var(--ink)}
 .rec:hover>summary .pulls,.rec:focus-within>summary .pulls{display:flex}
-.rbody{padding:2px 0 14px;max-width:62ch}
+.rbody{padding:0 0 6px;max-width:65ch}
 .rbody>.body>:first-child{margin-top:0}
 .rbody p{margin:.6em 0 0}
 .rbody>.body>p:first-child{margin-top:0}
@@ -392,17 +392,26 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 
 @media (min-width:1000px){
 :root{--pad:40px}
-.rec>summary{display:grid;grid-template-columns:118px minmax(0,62ch) minmax(160px,1fr);column-gap:32px;align-items:start;padding-right:0}
+.rec>summary{display:grid;grid-template-columns:118px minmax(0,65ch) minmax(160px,1fr);column-gap:32px;align-items:start;padding-right:0}
 .rec>summary::after{display:none}
+.rec[open]>summary{min-height:30px}
 .slug{grid-column:1;grid-row:1;flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:5px;padding-top:1px}
 .chip{width:104px}
 .rtitle{grid-column:2;grid-row:1;flex:none;order:0}
 .pulls{grid-column:3;grid-row:1;margin-left:0;padding-top:6px}
-.rbody{padding-left:150px}
+.rbody{padding-left:150px;max-width:calc(150px + 65ch)}
 .evidence{margin-left:0}
 .evidence .rec>summary{grid-template-columns:104px minmax(0,1fr);column-gap:24px}
 .evidence .pulls{grid-column:2;grid-row:2;padding-top:2px}
-.evidence .rbody{padding-left:128px}
+.evidence .rbody{padding-left:128px;max-width:none}
+}
+/* Wide screens: Connections moves to the right gutter beside the text. Drawn records keep their full width. */
+@media (min-width:1280px){
+main>.doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="chart"]):not([data-type="diagram"])>.rbody,.lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,65ch) 220px;column-gap:32px;max-width:none;align-content:start}
+.rec>.rbody>*{grid-column:1}
+.rec>.rbody>.conns{grid-column:2;grid-row:1/span 4;align-self:start;margin-top:0}
+.rec>.rbody>.conns>summary{min-height:28px;font-size:var(--t1)}
+.rec>.rbody>.conns li{font-size:var(--t1);line-height:1.35;padding:2px 0}
 }
 @media (prefers-reduced-motion:reduce){
 *,*::before,*::after{animation:none!important;transition:none!important}
@@ -488,6 +497,7 @@ function applyLens(){
   document.getElementById("slugline").textContent=LABELS[lens]+" pull \\u00b7 "+main.querySelectorAll(".rec").length+" records";
   main.querySelectorAll(".doc-section").forEach(applyDepth);
   buildJump();
+  if(matchMedia("(min-width:1280px)").matches)main.querySelectorAll(".conns").forEach(d=>{d.open=true;});
   renderDiagrams();
   wireMocks();
   wireFlows(main);
