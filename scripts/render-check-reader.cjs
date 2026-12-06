@@ -119,7 +119,7 @@ const inView = (id) => { const el = document.querySelector('#doc [data-record-id
     // 3. Contradictions: the button, the panel, a row that shows both sides although Summary hides them.
     await open(page, "po"); await level(page, "summary");
     const btn = page.locator("#contra-btn");
-    if ((await btn.innerText()).trim() !== "Contradictions (1)") bad("contra", w, scheme, "button reads", await btn.innerText());
+    if ((await btn.innerText()).trim() !== "Contradictions (1 settled)") bad("contra", w, scheme, "button reads", await btn.innerText());
     await btn.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(150);
     const pan = await page.evaluate(() => { const c = document.getElementById("contra"), r = c.getBoundingClientRect(); return { hidden: c.hidden, in: r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1, focus: document.activeElement === c, chip: c.querySelector(".cx-chip").textContent, note: (c.querySelector(".cx-note") || {}).textContent || "", count: c.querySelector(".cx-count").textContent }; });
     if (pan.hidden || !pan.in || !pan.focus) bad("contra", w, scheme, "panel", JSON.stringify(pan));
