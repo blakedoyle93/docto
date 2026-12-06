@@ -79,6 +79,7 @@ export function buildDocContext(doc: Doc): string {
     out.push(r.body.trim());
     if (r.mermaid) out.push(`diagram source:\n${r.mermaid.trim()}`);
     if (r.flowSource) out.push(`flow source:\n${r.flowSource.trim()}`);
+    if (r.timelineSource) out.push(`timeline source:\n${r.timelineSource.trim()}`);
     if (r.sequenceSource) out.push(`sequence source:\n${r.sequenceSource.trim()}`);
   }
   return out.join("\n");

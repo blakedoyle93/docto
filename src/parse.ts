@@ -22,6 +22,7 @@ import {
 import { externalSends, parseMock } from "./mock.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
+import { parseTimeline } from "./timeline.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
 // type packages that are not installed directly.
@@ -317,6 +318,21 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
         if (res.ok) {
           record.sequence = res.seq;
           record.sequenceSource = code.value;
+        } else for (const e of res.errors) err(base + e.line, `${id}: ${e.message}`);
+      }
+    }
+
+    if (type === "timeline") {
+      const code = bodyKids.find((c) => c.type === "code" && c.lang === "timeline");
+      if (!attrs.caption) err(line, `${id}: timeline needs a "caption" (used as alt text)`);
+      else record.caption = attrs.caption;
+      if (!code || !code.value) err(line, `${id}: timeline needs a fenced \`\`\`timeline block`);
+      else {
+        const res = parseTimeline(code.value);
+        const base = code.position?.start.line ?? line;
+        if (res.ok) {
+          record.timeline = res.timeline;
+          record.timelineSource = code.value;
         } else for (const e of res.errors) err(base + e.line, `${id}: ${e.message}`);
       }
     }
