@@ -33,7 +33,7 @@ describe("slackHtml: the customer's words, as pasted from Slack", () => {
     expect(html).toContain("<strong>Dana</strong> 10:42");
     expect(html).toContain("<em>four</em> seats");
     expect(html).toContain("<del>not yet</del>");
-    expect(html).toContain("@U123ABC @here can someone in #support look?");
+    expect(html).toContain("@user @here can someone in #support look?"); // wave E 7: an id names nobody, so it reads "@user"
     expect(html).toContain(":rotating_light:");
   });
 
@@ -83,7 +83,7 @@ describe("markdown bodies: Slack links and mentions, markdown's own emphasis", (
   it("<url|label> is a link whether or not the label has a space; mentions lose their brackets", () => {
     expect(markdownToHtml("See <https://example.com/a|the thread> now")).toBe('<p>See <a href="https://example.com/a" rel="noopener noreferrer">the thread</a> now</p>');
     expect(markdownToHtml("See <https://example.com/a|thread>.")).toBe('<p>See <a href="https://example.com/a" rel="noopener noreferrer">thread</a>.</p>');
-    expect(markdownToHtml("cc <@U123ABC> in <#C04|support> <!here>")).toBe("<p>cc @U123ABC in #support @here</p>");
+    expect(markdownToHtml("cc <@U123ABC> in <#C04|support> <!here>")).toBe("<p>cc @user in #support @here</p>");
     // An ordinary autolink is untouched, and so is code.
     expect(markdownToHtml("<https://example.com/a>")).toBe('<p><a href="https://example.com/a" rel="noopener noreferrer">https://example.com/a</a></p>');
     expect(markdownToHtml("`<https://example.com/a|x>`")).toBe("<p><code>&#x3C;https://example.com/a|x></code></p>");

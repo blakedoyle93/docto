@@ -328,6 +328,29 @@ const want = (s) => !only.size || only.has(s);
       await ctx.close();
     }
   }
+  // 7. Slack markup in the customer's words (P1 M5): pasted with add problem, kept as pasted in the file, read as written on the page.
+  if (want("slack")) {
+    const paste = "*Dana* 10:42\nThird time this month :rotating_light: a buyer paid for _four_ seats, ~maybe five~, see <https://chat.example.com/archives/C04/p1764|the thread>.\n\n<@U123ABC> <!here> can someone in <#C04SUPPORT|support> look? <b>urgent</b>";
+    writeFileSync(`${dir}/slack.txt`, paste);
+    writeFileSync(`${dir}/slack.md`, `---\ntitle: Pasted from Slack\nsections:\n  - id: a\n    title: The problem\n---\n\n:::goal{id=c1 section=a}\n*Dana* said _four_ seats.\n:::\n`);
+    cli("add", "problem", `${dir}/slack.md`, "--section", "a", "--text-file", `${dir}/slack.txt`, "--source", "slack", "--from", "Dana Whitlock");
+    const file = readFileSync(`${dir}/slack.md`, "utf8");
+    check("slack: the file keeps the paste as pasted", paste.split("\n").every(l => file.includes(l)), file.slice(-400));
+    check("slack: check --strict is clean", (() => { try { cli("check", `${dir}/slack.md`, "--strict"); return true; } catch (e) { console.log(String(e.stdout || e)); return false; } })());
+    cli("build", `${dir}/slack.md`, "-o", `${dir}/slack.html`);
+    for (const [w, h] of [[390, 844], [1440, 900]]) for (const scheme of ["light", "dark"]) {
+      const { ctx, page, errs } = await open(w, h, scheme, `file://${dir}/slack.html`);
+      const m = await page.evaluate(() => { const q = document.querySelector("#doc .pq blockquote"); const c = [...document.querySelectorAll("#doc .rec")].find(r => r.dataset.recordId === "c1").querySelector(".body"); const tags = (e, t) => [...e.querySelectorAll(t)].map(x => x.textContent); return { text: q.innerText, strong: tags(q, "strong"), em: tags(q, "em"), del: tags(q, "del"), links: [...q.querySelectorAll("a")].map(a => [a.textContent, a.getAttribute("href")]), b: q.querySelectorAll("b").length, claimStrong: tags(c, "strong"), claimEm: tags(c, "em"), scrollW: document.documentElement.scrollWidth, vw: innerWidth }; });
+      const tag = `slack ${w} ${scheme}`;
+      check(`${tag}: bold, italic and strike are styled`, m.strong.join() === "Dana" && m.em.join() === "four" && m.del.join() === "maybe five", m);
+      check(`${tag}: the Slack link is a link with its label`, m.links.length === 1 && m.links[0][0] === "the thread" && m.links[0][1] === "https://chat.example.com/archives/C04/p1764", m.links);
+      check(`${tag}: mentions read as words, the emoji code and the pasted tag stay text`, m.text.includes("@user @here can someone in #support look? <b>urgent</b>") && m.text.includes(":rotating_light:") && m.b === 0 && !/<@|<#|<!|U123ABC/.test(m.text), m.text);
+      check(`${tag}: another record keeps markdown's own emphasis`, m.claimStrong.length === 0 && m.claimEm.join() === "Dana,four", m);
+      check(`${tag}: no sideways scroll, no errors`, m.scrollW <= m.vw && errs.length === 0, { errs, w: m.scrollW });
+      await shot(page, `slack-${w}-${scheme}`);
+      await ctx.close();
+    }
+  }
   /*MORE*/
   await browser.close();
   console.log(bad ? `${bad} checks failed` : "wave E render check: all passed");

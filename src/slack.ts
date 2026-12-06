@@ -8,7 +8,7 @@ const TOKEN = /<((?:[Hh][Tt][Tt][Pp][Ss]?:\/\/|[Mm][Aa][Ii][Ll][Tt][Oo]:)[^|<>\s
 
 export type SlackPart = { kind: "text"; text: string } | { kind: "link"; url: string; label: string };
 
-/** Split pasted text into plain text and links. Mentions and channels become plain text without their brackets. */
+/** Split pasted text into plain text and links. A mention becomes @name (or @user when Slack gave only an id), a channel #name (or #channel). */
 export function slackParts(text: string): SlackPart[] {
   const out: SlackPart[] = [];
   const say = (t: string) => {
@@ -25,8 +25,8 @@ export function slackParts(text: string): SlackPart[] {
       const url = safeUrl(m[1]);
       if (url) out.push({ kind: "link", url, label: m[2]?.trim() || m[1] });
       else say(m[0]);
-    } else if (m[3] !== undefined) say(`@${m[4] ?? m[3]}`);
-    else if (m[5] !== undefined) say(`#${m[6] ?? m[5]}`);
+    } else if (m[3] !== undefined) say(`@${m[4]?.trim() || "user"}`); // an id (U123ABC) names nobody to a reader
+    else if (m[5] !== undefined) say(`#${m[6]?.trim() || "channel"}`);
     else say(`@${m[7]}`);
   }
   say(text.slice(at));
