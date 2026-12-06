@@ -1,4 +1,6 @@
-// Render check for the SupDoc mark. Run: npm run build && node scripts/render-check-logo.cjs
+// Render check for the loupe mark (Folio) and wordmark. Run: npm run build && node scripts/render-check-logo.cjs
+// Writes logo-<w>-<scheme>.png (the viewer bar at 390 and 1440) and logo-marks-<scheme>.png
+// (favicon at 16px and 4x, header mark at 32px and 4x, on the viewer's own paper colour).
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
 const root = process.cwd();
 (async () => {
@@ -10,15 +12,49 @@ const root = process.cwd();
   const server = await startServer({ file: dir + "/doc.md", port: 4797, answerer: null });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   let bad = 0;
+  const marks = {};
   for (const [w, h] of [[390, 300], [1440, 300]]) for (const scheme of ["light", "dark"]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme });
     const page = await ctx.newPage();
     await page.goto("http://127.0.0.1:4797/"); await page.waitForTimeout(400);
-    const ok = await page.evaluate(() => !!document.querySelector(".bar .mark svg") && !!document.querySelector('link[rel=icon]'));
-    const hscroll = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+    const f = await page.evaluate(() => {
+      const svg = document.querySelector(".bar .brand .mark svg"), wm = document.querySelector(".bar .brand .wm"), icon = document.querySelector('link[rel=icon]');
+      const box = svg ? svg.getBoundingClientRect() : null, wb = wm ? wm.getBoundingClientRect() : null;
+      return {
+        mark: !!svg && box.width === 32 && box.height === 32 && Number.isInteger(box.x) && Number.isInteger(box.y),
+        crisp: !!svg && svg.getAttribute("shape-rendering") === "crispEdges" && svg.getAttribute("viewBox") === "0 0 32 32",
+        wordmark: !!wm && wm.textContent === "loupe" && wb.width > 0 && wb.right <= innerWidth,
+        favicon: !!icon && icon.href.startsWith("data:image/svg+xml,") && decodeURIComponent(icon.href).includes('viewBox="0 0 16 16"'),
+        title: document.title.endsWith(" · loupe"),
+        old: /supdoc/i.test(document.querySelector("header.bar").outerHTML) || /supdoc/i.test(document.title),
+        hscroll: document.documentElement.scrollWidth > innerWidth,
+        icon: icon ? icon.href : "", svg: svg ? svg.outerHTML : "", paper: getComputedStyle(document.body).backgroundColor, ink: getComputedStyle(document.body).color,
+      };
+    });
     await page.screenshot({ path: `${root}/docs/render-check/logo-${w}-${scheme}.png` });
-    console.log(w, scheme, "mark", ok, "hscroll", hscroll);
-    if (!ok || hscroll) bad++;
+    const ok = f.mark && f.crisp && f.wordmark && f.favicon && f.title && !f.old && !f.hscroll;
+    console.log(w, scheme, "mark", f.mark, "crisp", f.crisp, "wordmark", f.wordmark, "favicon", f.favicon, "title", f.title, "old-name", f.old, "hscroll", f.hscroll);
+    if (!ok) bad++;
+    marks[scheme] = f;
+    await ctx.close();
+  }
+  // The marks on their own, at true size and 4x, on the viewer's paper. deviceScaleFactor 1 so a pixel is a pixel.
+  for (const scheme of ["light", "dark"]) {
+    const f = marks[scheme];
+    const ctx = await browser.newContext({ viewport: { width: 420, height: 180 }, colorScheme: scheme, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    const big = f.svg.replace("<svg ", '<svg width="128" height="128" ');
+    const one = f.svg.replace("<svg ", '<svg width="32" height="32" ');
+    await page.setContent(`<body style="margin:0;padding:24px;background:${f.paper};color:${f.ink};font:12px sans-serif;display:flex;gap:32px;align-items:flex-end">` +
+      `<figure style="margin:0"><img id="f16" src="${f.icon}" width="16" height="16" style="display:block"><figcaption>favicon 16</figcaption></figure>` +
+      `<figure style="margin:0"><img id="f64" src="${f.icon}" width="64" height="64" style="display:block;image-rendering:pixelated"><figcaption>favicon 4x</figcaption></figure>` +
+      `<figure style="margin:0">${one}<figcaption>header 32</figcaption></figure>` +
+      `<figure style="margin:0">${big}<figcaption>header 4x</figcaption></figure></body>`);
+    await page.waitForTimeout(200);
+    const loaded = await page.evaluate(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0));
+    await page.screenshot({ path: `${root}/docs/render-check/logo-marks-${scheme}.png` });
+    console.log("marks", scheme, "favicon loads", loaded);
+    if (!loaded) bad++;
     await ctx.close();
   }
   await browser.close(); server.close();

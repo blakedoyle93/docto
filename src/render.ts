@@ -321,6 +321,7 @@ button,input{font:inherit;color:inherit}
 .bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--ink)}
 .bar-in{max-width:1180px;margin:0 auto;padding:10px var(--pad);display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
 .brand{display:flex;align-items:center;gap:8px;flex:none}
+@media (min-width:700px){.brand{padding-right:24px;border-right:1px solid var(--hair)}}
 .mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}
 .wm{font:600 var(--t4)/1 var(--serif);letter-spacing:-.01em}
 .bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;flex:1 1 12rem}
