@@ -187,16 +187,17 @@ const want = (s) => !only.size || only.has(s);
           const nodes = [...svg.querySelectorAll(".fl-node")];
           const hint = fl.querySelector(".fl-hint");
           const ctl = [...r.querySelectorAll(".pb-bar > button, .fl-tools button")].map(b => { const q = b.getBoundingClientRect(); return { l: q.left, r: q.right, w: q.width, h: q.height }; });
-          return { W: +fl.dataset.w, phone: fl.classList.contains("fl-phone"), k, minPx: Math.min(...px), first: inside(nodes[0]), whole: nodes.every(inside), hint: !hint.hidden, hintH: hint.getBoundingClientRect().height, ctl, vw: innerWidth, scrollW: document.documentElement.scrollWidth, drawings: r.querySelectorAll(".flowrec > .fl").length, svgH: sb.height, touch: getComputedStyle(svg).touchAction };
+          return { W: +fl.dataset.w, phone: fl.classList.contains("fl-phone"), scroll: fl.classList.contains("fl-scroll"), k, minPx: Math.min(...px), first: inside(nodes[0]), whole: nodes.every(inside), hint: !hint.hidden, hintH: hint.getBoundingClientRect().height, ctl, vw: innerWidth, scrollW: document.documentElement.scrollWidth, drawings: r.querySelectorAll(".flowrec > .fl").length, svgH: sb.height, touch: getComputedStyle(svg).touchAction };
         }, rec);
         check(`${tag}: the phone drawing is the one in the frame`, m.phone && m.drawings === 1, m);
         check(`${tag}: labels are 11px or more on the glass`, m.minPx >= 10.95, m.minPx);
         check(`${tag}: the first box is whole`, m.first, m);
-        check(`${tag}: every box is in view, or the frame says how to see the rest`, m.whole ? !m.hint : m.hint && m.hintH > 10, { whole: m.whole, hint: m.hint });
+        // Wave F 5: a drawing that cannot fit at a readable size is laid out whole in a frame that scrolls sideways, and the frame says so (render-check-wavef.cjs looks at every box).
+        check(`${tag}: every box is in view, or the frame says how to see the rest`, m.scroll ? m.hint && m.hintH > 10 : m.whole ? !m.hint : m.hint && m.hintH > 10, { whole: m.whole, hint: m.hint, scroll: m.scroll });
         if (w === 390) check(`${tag}: at 390 nothing needs moving`, m.whole && !m.hint, m);
         check(`${tag}: controls are in reach: on screen, 44px`, m.ctl.every(c => c.l >= 0 && c.r <= m.vw && c.w >= 44 && c.h >= 44), m.ctl);
         check(`${tag}: the page does not scroll sideways`, m.scrollW <= m.vw, m.scrollW);
-        check(`${tag}: a finger moving down the page is not caught by the drawing`, m.touch === "pan-y", m.touch);
+        check(`${tag}: a finger moving down the page is not caught by the drawing`, m.touch === (m.scroll ? "pan-x pan-y" : "pan-y"), m.touch);
         // Playback from the phone drawing: Next lights a part of it, and the part is in view.
         await page.evaluate((id) => { const r = [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id); r.querySelector(".pb-next").click(); r.querySelector(".pb-next").click(); }, rec);
         await page.waitForTimeout(350);
@@ -232,7 +233,7 @@ const want = (s) => !only.size || only.has(s);
           check(`${tag}: zoomed, one finger moves the drawing both ways`, Math.abs(moved.vx - z.vx - 40 * k) < 3 && Math.abs(moved.vy - z.vy - 40 * k) < 3 && Math.abs(moved.vb - z.vb) < 0.01, { dx: moved.vx - z.vx, dy: moved.vy - z.vy, want: 40 * k });
           await page.evaluate((id) => [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id).querySelector('.fl-tools [data-z="fit"]').click(), rec);
           const fit = await at(0.5, 0.5);
-          check(`${tag}: at Fit the page scrolls under a finger again (touch-action pan-y)`, fit.touch === "pan-y", fit.touch);
+          check(`${tag}: at Fit the page scrolls under a finger again (touch-action pan-y)`, fit.touch === (m.scroll ? "pan-x pan-y" : "pan-y"), fit.touch);
           // And it does: a finger dragged up the drawing scrolls the page.
           const y0 = await page.evaluate(() => scrollY);
           await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: one(box.x, box.y + 60) });

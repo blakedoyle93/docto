@@ -140,10 +140,28 @@ export function startX(W: number, vw: number, x: number, fx: number, fw: number)
   return Math.max(0, Math.min(W - vw, fx + fw / 2 - vw / 2));
 }
 
+/**
+ * A flow record in a narrow frame (a phone) that cannot show its whole width at the floor scale `min` is not cropped:
+ * the drawing is laid out at that scale, wider than the frame, and the frame scrolls sideways. Returns the drawing's
+ * width in px then, else 0 (it fits, or the frame is wide and the drawing is scaled to it). Inlined into the page script.
+ */
+export function flowScrollW(W: number, cw: number, min: number): number {
+  return cw < 600 && W * min > cw + 1 ? Math.ceil(W * min) : 0;
+}
+
+/** Where a scrolling frame opens: the first box (fx, fw in drawing units, at scale s) in the middle, as far as the ends allow. Inlined into the page script. */
+export function flowScrollStart(sw: number, frame: number, fx: number, fw: number, s: number): number {
+  return Math.round(Math.max(0, Math.min(sw - frame, (fx + fw / 2) * s - frame / 2)));
+}
+
 export const FLOW_CSS = `
 .fl{position:relative;border:1px solid var(--hair);border-radius:10px;background:var(--paper);overflow:hidden}
 .fl-svg{display:block;width:100%;height:auto;cursor:grab;touch-action:none;color:var(--graphite)}
 .fl-svg.drag{cursor:grabbing}
+/* A phone drawing wider than its frame at a readable size: the frame scrolls sideways, its tools and hint stay put. */
+.fl.fl-scroll{overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain}
+.fl-scroll>.fl-tools,.fl-scroll>.fl-hint{position:sticky;left:0}
+.fl-scroll>.fl-svg{max-width:none;touch-action:pan-x pan-y}
 .fl-hint{margin:0;padding:6px 10px;border-bottom:1px solid var(--hair);color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 @media (max-width:599px){.fl-svg{touch-action:pan-y}}
 .fl-phone .fl-node text{font-size:14px}.fl-phone .fl-elabel,.fl-phone .fl-group text{font-size:${FLOW_PHONE_LABEL}px}
@@ -169,8 +187,8 @@ export const FLOW_CSS = `
 @media print{
 .fl-tools,.fl-hint,.fl-off-paper{display:none!important}
 .fl-paper{margin:0 auto}
-.fl{overflow:visible;break-inside:avoid}
-.fl-svg{height:auto!important;cursor:default}
+.fl,.fl.fl-scroll{overflow:visible;break-inside:avoid}
+.fl-svg{height:auto!important;width:100%!important;cursor:default}
 .fl.hl .fl-node:not(.on),.fl.hl .fl-edge:not(.on){opacity:1}
 }
 .fl-group text{fill:var(--graphite);font:600 11px var(--sans);letter-spacing:.04em;text-transform:uppercase}
@@ -243,6 +261,8 @@ if(typeof addEventListener==="function"){
 }
 ${fitBox.toString()}
 ${startX.toString()}
+${flowScrollW.toString()}
+${flowScrollStart.toString()}
 ${flowPath.toString()}
 function wireFlows(root){
   // On a narrow screen a flow that carries a phone drawing shows that one. Done before anything is wired to the frame.
@@ -314,10 +334,17 @@ function wireFlows(root){
     // Pan and zoom need a measured width; a flow inside a closed record has none yet, so wait until it is shown.
     const init=()=>{
       // A narrow frame may be taller, so a top-to-bottom drawing shows whole and the page scrolls past it under a finger.
-      const cw=svg.getBoundingClientRect().width,narrow=cw<600,MAXH=Math.max(+fl.dataset.maxh||380,narrow?640:0);
-      const MIN=+fl.dataset.min||(narrow?${FLOW_MIN_SCALE}:0.6),g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
+      const frame=svg.getBoundingClientRect().width,narrow=frame<600,MAXH=Math.max(+fl.dataset.maxh||380,narrow?640:0);
+      const MIN=+fl.dataset.min||(narrow?${FLOW_MIN_SCALE}:0.6);
+      // A flow record that cannot show its whole width at a readable size is not cropped: the drawing keeps that
+      // size, the frame scrolls sideways, and it opens on the first box.
+      const sw=trace?flowScrollW(W,frame,MIN):0,cw=sw||frame;
+      if(sw){svg.style.width=sw+"px";fl.classList.add("fl-scroll");}
+      const g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
       svg.style.height=boxH+"px";
-      const hint=fl.querySelector(".fl-hint");if(hint)hint.hidden=!(g.vw<W-1||g.vh<H-1);
+      const hint=fl.querySelector(".fl-hint");
+      if(hint){if(sw)hint.textContent="Swipe sideways to see the rest, or pinch to zoom.";hint.hidden=!(sw||g.vw<W-1||g.vh<H-1);}
+      if(sw)fl.scrollLeft=flowScrollStart(sw,frame,+fl.dataset.fx||0,+fl.dataset.fw||0,g.s);
       // Whole graph in the box (Fit); the start view is the fitted scale, or the legible floor with the reader panning.
       // Fit shows the whole drawing in the box, capped at the same 1.2x as the start view so a small drawing is not blown up.
       const fit=()=>{const k=Math.max(W/cw,H/boxH,1/1.2);const w=cw*k;return {x:(W-w)/2,y:0,w:w,h:boxH*k};};
@@ -345,6 +372,13 @@ function wireFlows(root){
         if(vb.h<H)vb.y=Math.max(0,Math.min(H-vb.h,cy));
         apply();
       };
+      // In a scrolling frame the step is brought into the frame by scrolling it, when it is not already whole in it.
+      if(sw){const pan=fl.__reveal;fl.__reveal=(el)=>{
+        pan(el);
+        if(typeof el.getBBox!=="function")return;
+        const b=el.getBBox(),k=sw/vb.w,l=(b.x-vb.x)*k,r=(b.x+b.width-vb.x)*k,m=8;
+        if(l<fl.scrollLeft+m||r>fl.scrollLeft+frame-m)fl.scrollLeft=Math.round(Math.max(0,Math.min(sw-frame,(l+r)/2-frame/2)));
+      };}
       fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
         if(z.dataset.z==="fit"){vb=fit();apply();}else zoom(z.dataset.z==="in"?0.8:1.25);});
       // One finger or the mouse drags; two fingers pinch: the distance between them is the zoom, about the point

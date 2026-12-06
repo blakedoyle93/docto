@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { renderLens } from "../src/render.js";
-import { fitBox, startX, FLOW_MIN_SCALE, FLOW_PHONE_W, FLOW_PHONE_MIN, FLOW_PHONE_LABEL } from "../src/flow-view.js";
+import { fitBox, startX, flowScrollW, flowScrollStart, FLOW_MIN_SCALE, FLOW_PHONE_W, FLOW_PHONE_MIN, FLOW_PHONE_LABEL } from "../src/flow-view.js";
 import { El, parseHtml } from "./fake-dom.js";
 import { wholePage } from "./whole-page.js";
 
@@ -29,11 +29,20 @@ for (const f of readdirSync("examples").filter((x) => x.endsWith(".md"))) {
     drawings.push({ doc: f, id: (fig.closest("[data-record-id]") as El).getAttribute("data-record-id")!, wide, phone: alt ? ((alt.content as El).querySelector(".fl") as El) : wide });
   }
 }
+/** How the page lays a flow record's drawing out in a frame cw px wide: `sw` is the drawing's own width when the frame scrolls sideways (wave F 5), else 0. */
 const view = (fl: El, cw: number) => {
   const W = num(fl, "data-w"), H = num(fl, "data-h");
-  const g = fitBox(W, H, cw, Math.max(Number(fl.getAttribute("data-maxh")) || 380, 640), floor(fl));
+  const sw = flowScrollW(W, cw, floor(fl));
+  const g = fitBox(W, H, sw || cw, Math.max(Number(fl.getAttribute("data-maxh")) || 380, 640), floor(fl));
   const x = startX(W, g.vw, g.x, num(fl, "data-fx"), num(fl, "data-fw"));
-  return { W, H, g, x };
+  return { W, H, g, x, sw };
+};
+/** A box's left and right edge in the drawing's units, from the shape the renderer drew. */
+const extent = (node: El): [number, number] => {
+  const r = node.querySelector("rect");
+  if (r) return [num(r, "x"), num(r, "x") + num(r, "width")];
+  const xs = (node.querySelector("polygon") as El).getAttribute("points")!.split(" ").map((p) => Number(p.split(",")[0]));
+  return [Math.min(...xs), Math.max(...xs)];
 };
 
 describe("a flow on a phone", () => {
@@ -44,7 +53,7 @@ describe("a flow on a phone", () => {
   });
   it("P2 M5 repro: the checkout flow at 390 opens whole, at a size its labels can be read (it opened cropped to two boxes)", () => {
     const d = drawings.find((x) => x.doc === "problem-doc.md" && x.id === "f-checkout")!;
-    const before = view(d.wide, 348);
+    const before = { W: num(d.wide, "data-w"), g: fitBox(num(d.wide, "data-w"), num(d.wide, "data-h"), 348, 640, floor(d.wide)) };
     expect(before.g.vw, "the left-to-right drawing does not fit a phone at a readable size").toBeLessThan(before.W * 0.6);
     expect(d.phone, "so the page carries a top-to-bottom one for a phone").not.toBe(d.wide);
     const v = view(d.phone, 348);
@@ -60,8 +69,24 @@ describe("a flow on a phone", () => {
         expect(fw, at).toBeGreaterThan(20);
         expect(fx, `${at}: first box starts in view`).toBeGreaterThanOrEqual(v.x);
         expect(fx + fw, `${at}: first box ends in view`).toBeLessThanOrEqual(v.x + v.g.vw);
-        // Fits at the floor: then the whole width is in view, and nothing needs moving.
-        if (v.W * floor(d.phone) <= cw) expect(v.g.vw, at).toBeGreaterThanOrEqual(v.W);
+        // Wave F 5: the whole width is laid out, always. Where it cannot fit at a readable size the frame scrolls
+        // sideways: every box lies inside the scroll width, is narrower than the frame (so it can be seen whole),
+        // and the frame opens scrolled to show the first box whole.
+        expect(v.g.vw, `${at}: no box is outside the drawing's own width`).toBeGreaterThanOrEqual(v.W);
+        expect(v.sw > 0, `${at}: scrolls only when it cannot fit at the floor`).toBe(v.W * floor(d.phone) > cw + 1);
+        if (v.sw) {
+          const left = flowScrollStart(v.sw, cw, fx, fw, v.g.s);
+          expect(left, at).toBeGreaterThanOrEqual(0);
+          expect(left, at).toBeLessThanOrEqual(v.sw - cw);
+          expect(fx * v.g.s, `${at}: first box starts in the frame`).toBeGreaterThanOrEqual(left);
+          expect((fx + fw) * v.g.s, `${at}: first box ends in the frame`).toBeLessThanOrEqual(left + cw);
+          for (const n of d.phone.querySelectorAll(".fl-node")) {
+            const [a, b] = extent(n).map((u) => u * v.g.s) as [number, number];
+            expect(a, `${at} ${n.getAttribute("data-id")}`).toBeGreaterThanOrEqual(0);
+            expect(b, `${at} ${n.getAttribute("data-id")}`).toBeLessThanOrEqual(v.sw);
+            expect(b - a, `${at} ${n.getAttribute("data-id")}: fits the frame`).toBeLessThanOrEqual(cw);
+          }
+        }
         // The whole height is in view too, so a finger moving down the page is never caught by the drawing.
         expect(v.g.vh, `${at}: height`).toBeGreaterThanOrEqual(Math.min(v.H, 640 / v.g.s));
       }
@@ -111,27 +136,53 @@ describe("the page on a phone uses the phone drawing (the real page script)", ()
 describe("pinch and pan on a phone (the real page script, synthetic pointers)", () => {
   const src = readFileSync("examples/problem-doc.md", "utf8");
   const BOX = { left: 21, top: 300, width: 278 };
+  // What the browser measures once the page has laid the drawing out: in a scrolling frame (wave F 5) the drawing is wider than the frame.
+  const NOW = { width: BOX.width };
   const laidOut = () => {
     const seen: (() => void)[] = [];
     const p = wholePage(src, { width: 320, before: (env) => { env.ResizeObserver = class { constructor(cb: () => void) { seen.push(cb); } observe() {} disconnect() {} }; } });
     const fl = (p.rec("f-checkout") as El).querySelector(".flowrec > .fl") as El;
     const svg = fl.querySelector("svg.fl-svg") as El;
     const W = num(fl, "data-w"), H = num(fl, "data-h");
-    const g = fitBox(W, H, BOX.width, Math.max(num(fl, "data-maxh") || 380, 640), floor(fl));
-    svg.box = { left: BOX.left, top: BOX.top, width: BOX.width, height: g.boxH, right: BOX.left + BOX.width, bottom: BOX.top + g.boxH };
+    const cropped = fitBox(W, H, BOX.width, Math.max(num(fl, "data-maxh") || 380, 640), floor(fl));
+    svg.box = { left: BOX.left, top: BOX.top, width: BOX.width, height: cropped.boxH, right: BOX.left + BOX.width, bottom: BOX.top + cropped.boxH };
     for (const cb of seen) cb();
+    NOW.width = parseFloat((svg.style as { width?: string }).width ?? "") || BOX.width;
+    const g = fitBox(W, H, NOW.width, Math.max(num(fl, "data-maxh") || 380, 640), floor(fl));
+    svg.box = { left: BOX.left, top: BOX.top, width: NOW.width, height: g.boxH, right: BOX.left + NOW.width, bottom: BOX.top + g.boxH };
     const vb = () => { const [x, y, w, h] = (svg.getAttribute("viewBox") as string).split(" ").map(Number) as [number, number, number, number]; return { x, y, w, h }; };
     /** The point of the drawing under a point of the screen. */
-    const under = (cx: number, cy: number) => { const v = vb(); return { x: v.x + ((cx - BOX.left) / BOX.width) * v.w, y: v.y + ((cy - BOX.top) / g.boxH) * v.h }; };
+    const under = (cx: number, cy: number) => { const v = vb(); return { x: v.x + ((cx - BOX.left) / NOW.width) * v.w, y: v.y + ((cy - BOX.top) / g.boxH) * v.h }; };
     const ptr = (type: string, id: number, x: number, y: number) => svg.fire(type, { pointerId: id, clientX: x, clientY: y, target: svg } as never);
-    return { p, fl, svg, g, vb, under, ptr, touch: () => (svg.style as { touchAction?: string }).touchAction || "" };
+    return { p, fl, svg, g, cropped, vb, under, ptr, touch: () => (svg.style as { touchAction?: string }).touchAction || "" };
   };
-  it("at 320 the drawing does not fit its frame and the hint says so", () => {
-    const { fl, g, vb } = laidOut();
+  it("RETEST N7 at 320: the drawing cannot fit its frame at a readable size, so the frame scrolls sideways over the whole drawing and says so", () => {
+    const { fl, svg, g, cropped, vb } = laidOut();
     expect(fl.classList.contains("fl-phone")).toBe(true);
-    expect(g.vw).toBeLessThan(num(fl, "data-w") - 1);
-    expect((fl.querySelector(".fl-hint") as El).hidden).toBe(false);
-    expect(vb().w).toBeCloseTo(g.vw, 3);
+    // What cut the diamond and the right-hand label: at the floor scale the frame held this much of the width.
+    expect(cropped.vw).toBeLessThan(num(fl, "data-w") - 1);
+    const sw = flowScrollW(num(fl, "data-w"), BOX.width, floor(fl));
+    expect(sw).toBe(Math.ceil(num(fl, "data-w") * floor(fl)));
+    expect((svg.style as { width?: string }).width).toBe(`${sw}px`);
+    expect(fl.classList.contains("fl-scroll")).toBe(true);
+    // The whole width is in the view box: nothing is cropped, the frame scrolls.
+    expect(vb().x).toBeLessThanOrEqual(0);
+    expect(vb().x + vb().w).toBeGreaterThanOrEqual(num(fl, "data-w"));
+    const hint = fl.querySelector(".fl-hint") as El;
+    expect(hint.hidden).toBe(false);
+    expect(hint.textContent).toBe("Swipe sideways to see the rest, or pinch to zoom.");
+    // It opens on the first box.
+    expect((fl as El & { scrollLeft?: number }).scrollLeft).toBe(flowScrollStart(sw, BOX.width, num(fl, "data-fx"), num(fl, "data-fw"), g.s));
+    expect(g.s * small(fl)).toBeGreaterThanOrEqual(LEGIBLE);
+  });
+  it("flowScrollW: only a narrow frame scrolls, and only when the floor scale does not fit it", () => {
+    expect(flowScrollW(433, 278, 0.8)).toBe(347);
+    expect(flowScrollW(433, 348, 0.8)).toBe(0);
+    expect(flowScrollW(300, 278, 0.88)).toBe(0);
+    expect(flowScrollW(2000, 800, 0.6)).toBe(0);
+    expect(flowScrollStart(347, 278, 150, 80, 0.8)).toBe(13);
+    expect(flowScrollStart(347, 278, 0, 80, 0.8)).toBe(0);
+    expect(flowScrollStart(347, 278, 400, 30, 0.8)).toBe(69);
   });
   it("before any zoom the drawing leaves the page's scroll alone (no touch-action of its own)", () => {
     expect(laidOut().touch()).toBe("");
@@ -156,7 +207,7 @@ describe("pinch and pan on a phone (the real page script, synthetic pointers)", 
     await ptr("pointermove", 1, 80, 500); await ptr("pointermove", 2, 160, 500);
     await ptr("pointerup", 1, 80, 500); await ptr("pointerup", 2, 160, 500);
     expect(touch()).toBe("none");
-    const a = vb(), k = a.w / BOX.width;
+    const a = vb(), k = a.w / NOW.width;
     await ptr("pointerdown", 1, 150, 500);
     await ptr("pointermove", 1, 120, 460);
     await ptr("pointerup", 1, 120, 460);
@@ -174,7 +225,7 @@ describe("pinch and pan on a phone (the real page script, synthetic pointers)", 
   it("two fingers moving together carry the drawing with them", async () => {
     const { vb, ptr } = laidOut();
     await ptr("pointerdown", 1, 100, 500); await ptr("pointerdown", 2, 140, 500);
-    const a = vb(), k = a.w / BOX.width;
+    const a = vb(), k = a.w / NOW.width;
     await ptr("pointermove", 1, 110, 520); await ptr("pointermove", 2, 150, 520);
     const b = vb();
     // Both fingers went 10 right and 20 down: the same size, and the drawing went with them.
