@@ -9,7 +9,7 @@ export const MIN_GRAPH_EDGES = 4;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const EDGE_STYLE: Record<EdgeKind, FlowEdgeStyle> = { evidence: "solid", link: "solid", source: "solid", cite: "dotted", ref: "dotted" };
+const EDGE_STYLE: Record<EdgeKind, FlowEdgeStyle> = { evidence: "solid", link: "solid", source: "solid", cite: "dotted", ref: "dotted", conflict: "dotted", supersedes: "solid" };
 const TYPE_LABEL = (t: RecordType) => t[0]!.toUpperCase() + t.slice(1);
 
 /** Words for one edge seen from the record that carries it (out) or the one it points at (in). */
@@ -19,6 +19,8 @@ const PHRASE: Record<EdgeKind, { out: string; in: string }> = {
   source: { out: "Draws from", in: "Source for" },
   cite: { out: "Cites", in: "Cited by" },
   ref: { out: "Mentions", in: "Mentioned by" },
+  conflict: { out: "Sets against", in: "In conflict" },
+  supersedes: { out: "Replaces", in: "Replaced by" },
 };
 
 /** Shape is a second cue beside colour (the muted dark tokens, and claim vs drawn records, sit close in hue). */
@@ -119,7 +121,7 @@ export function connectionsHtml(g: RecordGraph, id: string): string {
   return `<details class="conns"><summary>Connections (${rows.length})</summary><ul>${rows.join("")}</ul></details>`;
 }
 
-const KCOLOR = ["claim", "evidence", "decision", "risk", "term", "goal", "answer", "summary"].map((t) => `.gk-${t}{--k:var(--k-${t})}`).join("");
+const KCOLOR = ["claim", "evidence", "decision", "conflict", "risk", "term", "goal", "answer", "summary"].map((t) => `.gk-${t}{--k:var(--k-${t})}`).join("");
 
 export const GRAPH_CSS = `
 ${KCOLOR}.gk-diagram,.gk-flow,.gk-sequence,.gk-timeline,.gk-chart,.gk-mock{--k:var(--k-diagram)}
@@ -170,7 +172,7 @@ function graphLinkId(a){
 function graphClick(e){
   // A link to a record, in the Connections list or written in a record body, flashes it instead of changing the hash (the hash picks the lens).
   if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
-  const a=e.target.closest(".conns a[data-jump],.body a[href^='#']");if(!a)return;
+  const a=e.target.closest(".conns a[data-jump],.conflict a[data-jump],.body a[href^='#']");if(!a)return;
   e.preventDefault();
   const id=graphLinkId(a);
   if(id===null){say("Not in this lens");return;}

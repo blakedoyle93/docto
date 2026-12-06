@@ -25,6 +25,7 @@ const TYPE_LABELS: Record<RecordType, string> = {
   claim: "Claim",
   evidence: "Evidence",
   decision: "Decision",
+  conflict: "Conflict",
   risk: "Risk",
   term: "Term",
   goal: "Goal",
@@ -153,7 +154,24 @@ function chartHtml(r: DocRecord): string {
   return `<figure class="chart" role="img" aria-label="${escapeHtml(alt)}">${plot}<figcaption>${escapeHtml(r.caption ?? "")}${c.source ? ` <span class="ch-src">Source: ${escapeHtml(c.source)}</span>` : ""}</figcaption></figure>`;
 }
 
-function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string, DocRecord[]>, graph: RecordGraph, lens: Audience): string {
+/** What a record needs to know about the rest of the lens. */
+interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string> }
+
+/** Two-sided card: the records a conflict sets against each other. A side outside this lens is named, not linked. */
+function conflictHtml(r: DocRecord, ctx: LensCtx): string {
+  const side = (id: string) => {
+    const t = ctx.doc.records.find((x) => x.id === id);
+    if (!t) return "";
+    const head = `<span class="cf-k">${TYPE_LABELS[t.type]} <span class="cf-id">${escapeHtml(t.id)}</span></span>`;
+    if (!ctx.ids.has(id)) return `<div class="cf-side cf-out" data-type="${t.type}">${head}<span class="cf-t">${escapeHtml(title(t))}</span><span class="cf-note">Not in this lens</span></div>`;
+    return `<div class="cf-side" data-type="${t.type}">${head}<a class="cf-t" href="#rec-${escapeHtml(id)}" data-jump="${escapeHtml(id)}">${escapeHtml(title(t))}</a></div>`;
+  };
+  const [a, b] = r.between as [string, string];
+  return `<div class="conflict">${side(a)}<span class="cf-vs" aria-label="versus">vs</span>${side(b)}</div>`;
+}
+
+function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx): string {
+  const { byParent, graph, lens } = ctx;
   let body = "";
   if (r.type === "diagram") {
     body =
@@ -171,11 +189,13 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
     body = chartHtml(r);
   } else if (r.type === "mock" && r.mock) {
     body = mockHtml(r, lens);
+  } else if (r.type === "conflict" && r.between) {
+    body = `${conflictHtml(r, ctx)}<div class="body">${markdownToHtml(r.body)}</div>`;
   } else {
     body = `<div class="body">${markdownToHtml(r.body)}</div>`;
   }
   const nested = children.length
-    ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], byParent, graph, lens)).join("")}</div>`
+    ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx)).join("")}</div>`
     : "";
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
   const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").update(r.sequenceSource ?? "").update(r.timelineSource ?? "").digest("hex").slice(0, 8);
@@ -213,7 +233,8 @@ export function renderLens(doc: Doc, lens: Audience): string {
     } else top.push(r);
   }
   const graph = filterGraph(buildGraph(doc), { lens });
-  const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], byParent, graph, lens);
+  const ctx: LensCtx = { doc, lens, graph, byParent, ids };
+  const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => r.type === "summary");
   const rest = top.filter((r) => r.type !== "summary");
@@ -239,8 +260,10 @@ export function renderLens(doc: Doc, lens: Audience): string {
     const depths = new Set(doc.records.filter((r) => r.section === s.id && recordsForLens(doc, lens).includes(r)).map((r) => r.depth));
     if (depths.size > 1) anySwitch = true;
     const sw = depths.size > 1 ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">${levelButtons()}<span class="depth-note" aria-live="polite"></span></div>` : "";
+    const nConf = inSec.filter((r) => r.type === "conflict").length;
+    const conf = nConf ? `<span class="sec-conf" title="Records in this section that disagree">${nConf} conflict${nConf === 1 ? "" : "s"}</span>` : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${sw}</div>${ordered.map(render).join("")}</section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div>${ordered.map(render).join("")}</section>`,
     );
   }
   if (anySwitch) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
@@ -259,21 +282,21 @@ const CSS = `
 --hair:oklch(0.23 0.035 262 / .28);--shadow:0 10px 28px -8px oklch(0.23 0.035 262 / .38);
 --k-summary:var(--ink);--k-claim:oklch(0.45 0.085 205);--k-evidence:oklch(0.45 0.1 150);--k-goal:oklch(0.45 0.09 112);
 --k-decision:oklch(0.45 0.09 66);--k-risk:var(--red);--k-term:oklch(0.45 0.13 305);--k-diagram:oklch(0.45 0.06 236);
---k-answer:oklch(0.45 0.11 345)}
+--k-answer:oklch(0.45 0.11 345);--k-conflict:oklch(0.5 0.15 45);--amber:oklch(0.5 0.12 70);--amber-soft:oklch(0.5 0.12 70 / .12)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
 --paper:oklch(0.205 0.018 170);--ink:oklch(0.9 0.02 150);--graphite:oklch(0.72 0.015 170);
 --blue:oklch(0.78 0.11 250);--blue-tint:oklch(0.78 0.11 250 / .2);--red:oklch(0.74 0.15 28);
 --hair:oklch(0.9 0.02 150 / .3);--shadow:0 10px 28px -8px oklch(0 0 0 / .7);
 --k-summary:var(--ink);--k-claim:oklch(0.66 0.037 205);--k-evidence:oklch(0.66 0.05 150);--k-goal:oklch(0.66 0.045 112);
 --k-decision:oklch(0.66 0.04 66);--k-risk:var(--red);--k-term:oklch(0.66 0.045 305);--k-diagram:oklch(0.66 0.025 236);
---k-answer:oklch(0.66 0.045 345)}}
+--k-answer:oklch(0.66 0.045 345);--k-conflict:oklch(0.7 0.1 45);--amber:oklch(0.8 0.13 75);--amber-soft:oklch(0.8 0.13 75 / .13)}}
 [data-theme="dark"]{color-scheme:dark;
 --paper:oklch(0.205 0.018 170);--ink:oklch(0.9 0.02 150);--graphite:oklch(0.72 0.015 170);
 --blue:oklch(0.78 0.11 250);--blue-tint:oklch(0.78 0.11 250 / .2);--red:oklch(0.74 0.15 28);
 --hair:oklch(0.9 0.02 150 / .3);--shadow:0 10px 28px -8px oklch(0 0 0 / .7);
 --k-summary:var(--ink);--k-claim:oklch(0.66 0.037 205);--k-evidence:oklch(0.66 0.05 150);--k-goal:oklch(0.66 0.045 112);
 --k-decision:oklch(0.66 0.04 66);--k-risk:var(--red);--k-term:oklch(0.66 0.045 305);--k-diagram:oklch(0.66 0.025 236);
---k-answer:oklch(0.66 0.045 345)}
+--k-answer:oklch(0.66 0.045 345);--k-conflict:oklch(0.7 0.1 45);--amber:oklch(0.8 0.13 75);--amber-soft:oklch(0.8 0.13 75 / .13)}
 *,*::before,*::after{box-sizing:border-box}
 html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.5 var(--serif);font-variant-numeric:oldstyle-nums;overflow-wrap:anywhere}
@@ -358,7 +381,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .chip{display:inline-block;min-width:84px;padding:5px 8px 4px;border-radius:var(--r);background:var(--k);color:var(--paper);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;text-align:left;white-space:nowrap}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
-[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}
+[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}
 .rid{overflow-wrap:anywhere}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 .status{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
@@ -385,6 +408,16 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .refs{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px}
 .ref{font:500 var(--t2)/1.4 var(--sans);color:var(--blue);text-decoration:underline;text-underline-offset:.2em}
 .ref-k{color:var(--graphite);text-transform:uppercase;letter-spacing:.06em;font-size:.85em}
+.sec-conf{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border:1px solid var(--k-conflict);border-radius:var(--round);color:var(--k-conflict);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;margin-right:auto}
+.conflict{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;gap:0;margin:0 0 10px;border:1px solid var(--hair);border-radius:var(--r)}
+.cf-side{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-top:3px solid var(--k);min-width:0}
+.cf-k{font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
+.cf-id{font-weight:500;text-transform:none;letter-spacing:0}
+.cf-t{font-weight:600;line-height:1.35;color:var(--ink);text-decoration-color:var(--hair)}
+a.cf-t:hover{text-decoration-color:var(--ink)}
+.cf-note{font:500 var(--t1)/1.3 var(--sans);color:var(--graphite)}
+.cf-vs{display:flex;align-items:center;padding:0 10px;border-left:1px solid var(--hair);border-right:1px solid var(--hair);color:var(--k-conflict);font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+@media (max-width:699px){.conflict{grid-template-columns:minmax(0,1fr)}.cf-vs{justify-content:center;padding:4px 0;border:0;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}}
 .evidence{margin-top:12px;padding-left:14px;border-left:1px solid var(--ink)}
 .evidence .rec{padding:0}
 

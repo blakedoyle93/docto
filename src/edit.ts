@@ -260,6 +260,41 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   return { ok: true, source: next, id, at };
 }
 
+export interface AddConflict { between: string; text: string; section?: string; after?: string; id?: string; depth?: string; audience?: string; raw?: boolean }
+
+/** A conflict between two records: `between` is "id-a,id-b". Section defaults to the first record's. */
+export function addConflict(src: string, file: string, o: AddConflict): EditResult {
+  if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
+  if (o.audience !== undefined && o.audience.split(",").some((p) => !(AUDIENCES as readonly string[]).includes(p))) return fail(`--audience must be ${AUDIENCES.join(", ")}, comma separated`);
+  const text = (o.raw ? o.text.replace(/\r\n/g, "\n") : o.text.replace(/\\n/g, "\n")).trim();
+  if (!text) return fail("--text is empty");
+  const bad = unsafeText(text);
+  if (bad) return fail(bad);
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const { doc } = loaded;
+  const ids = o.between.split(",").map((s) => s.trim());
+  if (ids.length !== 2 || ids.some((x) => !x)) return fail("--between needs two record ids, comma separated (a,b)");
+  if (ids[0] === ids[1]) return fail("--between names the same record twice");
+  const sides = ids.map((x) => doc.records.find((r) => r.id === x));
+  for (const [i, s] of sides.entries()) if (!s) return fail(`--between: no record "${ids[i]}"`);
+  const section = o.section ?? (sides[0] as DocRecord).section;
+  const taken = new Set(doc.records.map((r) => r.id));
+  const id = o.id ?? freeId("conflict", section, taken);
+  if (!ID.test(id)) return fail(`bad id "${id}"`);
+  if (taken.has(id)) return fail(`id "${id}" is already used`);
+  const a = attrs([["id", id], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["between", ids.join(",")], ["status", "pending"]]);
+  if ("error" in a) return fail(a.error);
+  const res = insertBlock(src, file, section, o.after, [`:::conflict{${a.text}}`, ...text.split("\n"), ":::"], id);
+  if (!res.ok) return res;
+  const after = load(res.source, file);
+  const rec = after.doc.records.find((r) => r.id === id);
+  if (after.doc.records.length !== doc.records.length + 1 || !rec || rec.type !== "conflict" || rec.body.replace(/\r\n/g, "\n") !== text || rec.between?.join(",") !== ids.join(",")) {
+    return fail("the text would not stay inside its record (check for stray ::: or code fences), nothing written");
+  }
+  return res;
+}
+
 export interface AddDiagram { section: string; after?: string; id?: string; caption: string; source: string; depth?: string }
 
 export function addDiagram(src: string, file: string, o: AddDiagram): EditResult {
@@ -604,7 +639,7 @@ export function previewChange(before: string, after: string): string {
 }
 
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-section", "move-record", "move-section", "set"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-conflict", "add-section", "move-record", "move-section", "set"] as const;
 export type Op = (typeof OPS)[number];
 const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
@@ -639,6 +674,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     "add-risk": ["section", "text"],
     "add-term": ["section", "text"],
     "add-goal": ["section", "text"],
+    "add-conflict": ["between", "text"],
     "add-section": ["id", "title"],
     "move-record": ["id"],
     "move-section": ["id"],
@@ -666,6 +702,8 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
       return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens as string, text: a.text as string, depth: a.depth, raw: flag(a.raw) ? true : undefined }));
     case "add-claim": case "add-evidence": case "add-decision": case "add-risk": case "add-term": case "add-goal":
       return fail(`${op} is handled above`);
+    case "add-conflict":
+      return addConflict(src, file, opt({ between: a.between as string, text: a.text as string, section: a.section, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "add-section":
       return addSection(src, file, opt({ id: a.id as string, title: a.title as string, after: a.after }));
     case "move-record":

@@ -7,6 +7,7 @@ export const RECORD_TYPES = [
   "claim",
   "evidence",
   "decision",
+  "conflict",
   "risk",
   "term",
   "goal",

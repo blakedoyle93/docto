@@ -1,7 +1,7 @@
 // Record graph: how the records in a doc relate. Pure, derived from parsed records only (no network, no model).
 import { DEPTHS, recordTitle, type Audience, type Depth, type Doc, type DocRecord, type RecordType } from "./records.js";
 
-export const EDGE_KINDS = ["ref", "evidence", "link", "source", "cite"] as const;
+export const EDGE_KINDS = ["ref", "evidence", "link", "source", "cite", "conflict", "supersedes"] as const;
 export type EdgeKind = (typeof EDGE_KINDS)[number];
 
 export interface GraphNode {
@@ -66,6 +66,8 @@ function targets(r: DocRecord): [EdgeKind, string][] {
   if (r.sequence) for (const t of Object.values(r.sequence.links)) out.push(["link", t]);
   if (r.chart?.source) out.push(["source", r.chart.source]);
   if (r.type === "answer") for (const t of r.cites ?? []) out.push(["cite", t]);
+  for (const t of r.between ?? []) out.push(["conflict", t]);
+  if (r.decision?.supersedes) out.push(["supersedes", r.decision.supersedes]);
   return out;
 }
 

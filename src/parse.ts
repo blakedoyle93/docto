@@ -339,6 +339,15 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       record.decision = d;
       for (const k of DECISION_ATTRS) delete record.extra[k];
     }
+    if (type === "conflict") {
+      const parts = (attrs.between ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      if (parts.length !== 2) err(line, `${id}: conflict needs between="id-a,id-b" (the two records that disagree)`);
+      else if (parts[0] === parts[1]) err(line, `${id}: conflict "between" names the same record twice`);
+      else if (parts.includes(id)) err(line, `${id}: conflict "between" cannot name itself`);
+      else record.between = [parts[0] as string, parts[1] as string];
+      if (!text) err(line, `${id}: conflict needs text saying what disagrees`);
+      delete record.extra.between;
+    }
     if (type === "diagram") {
       const code = bodyKids.find((c) => c.type === "code" && c.lang === "mermaid");
       if (!code || !code.value) err(line, `${id}: diagram needs a fenced \`\`\`mermaid block`);
@@ -446,6 +455,9 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
     }
     for (const c of r.cites ?? []) {
       if (!ids.has(c)) err(r.line, `${r.id}: "cites" points at unknown id "${c}"`);
+    }
+    for (const t of r.between ?? []) {
+      if (!ids.has(t)) err(r.line, `${r.id}: conflict "between" points at unknown id "${t}"`);
     }
     if (r.for !== undefined && !ids.has(r.for)) {
       err(r.line, `${r.id}: "for" points at unknown id "${r.for}"`);
