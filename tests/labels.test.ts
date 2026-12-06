@@ -1,11 +1,11 @@
 // Wave D item 4: ordinary engineering text is text. Sequence, flow and timeline labels take ->, generics, &, quotes
 // (drawn escaped, never read as markup), a sequence can call itself, and the one-line teasers keep underscores and
 // asterisks that are part of a word. Strings are the ones from the P1, P3 and E1 reports.
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, afterAll } from "vitest";
 import { vi } from "vitest";
 vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -20,11 +20,9 @@ import { scanHtml } from "./html-scan.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
-beforeAll(() => {
-  const src = join(root, "src");
-  const newest = Math.max(...readdirSync(src).filter((f) => f.endsWith(".ts")).map((f) => statSync(join(src, f)).mtimeMs));
-  if (!existsSync(cli) || statSync(cli).mtimeMs < newest) spawnSync("npx", ["tsc"], { cwd: root, encoding: "utf8", timeout: 60000 });
-}, 120000);
+const made: string[] = [];
+const tmp = (name: string) => { const d = mkdtempSync(join(tmpdir(), name)); made.push(d); return d; };
+afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 
 const FM = "---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n";
 const seqDoc = (source: string) => `${FM}:::sequence{id=q1 section=s depth=summary caption="Hold"}\n\`\`\`sequence\n${source}\n\`\`\`\n:::\n`;
@@ -96,7 +94,7 @@ describe("sequence labels take ordinary engineering text", () => {
     expect(t.ok && t.timeline.rows[0]).toMatchObject({ label: "p95 > 2s", text: "retries < 3 && List<String>" });
   });
   it("at the terminal: add sequence with the strings P1 was refused", () => {
-    const dir = mkdtempSync(join(tmpdir(), "docto-labels-"));
+    const dir = tmp("docto-labels-");
     const f = join(dir, "d.md");
     writeFileSync(f, FM);
     const r = spawnSync("node", [cli, "add", "sequence", f, "--section", "s", "--caption", "Hold", "--source", "participants Checkout, Inventory\\nCheckout->>Inventory: assignSeats -> 409\\nInventory-->>Checkout: returns Map<string, Seat>\\nInventory-->>Inventory: hold expires"], { encoding: "utf8", timeout: 15000 });

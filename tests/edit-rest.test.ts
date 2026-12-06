@@ -1,11 +1,11 @@
 // Wave D item 7: the smaller edit defects from the P1 report. Evidence is added in the order it was written
 // (minor 11), a command that changes several things names them all (minor 6), delete says Deleted, and the doc's
 // title can be changed (minor 16).
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, afterAll } from "vitest";
 import { vi } from "vitest";
 vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -14,11 +14,9 @@ import { parseDoc } from "../src/parse.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
-beforeAll(() => {
-  const src = join(root, "src");
-  const newest = Math.max(...readdirSync(src).filter((f) => f.endsWith(".ts")).map((f) => statSync(join(src, f)).mtimeMs));
-  if (!existsSync(cli) || statSync(cli).mtimeMs < newest) spawnSync("npx", ["tsc"], { cwd: root, encoding: "utf8", timeout: 60000 });
-}, 120000);
+const made: string[] = [];
+const tmp = (name: string) => { const d = mkdtempSync(join(tmpdir(), name)); made.push(d); return d; };
+afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const run = (...args: string[]) => spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000 });
 
 const DOC = "---\ntitle: Seats\nstatus: researching\nsections:\n  - id: a\n    title: A\n---\n\n:::claim{id=c1 section=a}\nHolds expire.\n:::\n\n:::claim{id=c2 section=a}\nSeats are held.\n:::\n";
@@ -62,7 +60,7 @@ describe("the doc's title can be changed", () => {
 
 describe("what the commands say", () => {
   it("replays P1 minor 6: set on several records and set-doc with several keys name all of them; delete says Deleted", () => {
-    const dir = mkdtempSync(join(tmpdir(), "docto-rest-"));
+    const dir = tmp("docto-rest-");
     const f = join(dir, "d.md");
     writeFileSync(f, DOC);
     expect(run("set", f, "c1,c2", "status=pending").stdout).toContain(`Updated ${f} (2 records: c1, c2)`);

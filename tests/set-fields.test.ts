@@ -1,10 +1,10 @@
 // Wave D item 1: every field an add command writes can be changed afterwards with `set` (or `edit`), through the
 // same checks. Replays P1 M1 (set refused count, who, alt, from, src, for, chosen, chart text) and E1 p8.
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, afterAll } from "vitest";
 import { vi } from "vitest";
 vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -14,11 +14,9 @@ import { BODY_KEYS, currentValues, editableText, runOp, setAttr, settableHelp, s
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
-beforeAll(() => {
-  const src = join(root, "src");
-  const newest = Math.max(...readdirSync(src).filter((f) => f.endsWith(".ts")).map((f) => statSync(join(src, f)).mtimeMs));
-  if (!existsSync(cli) || statSync(cli).mtimeMs < newest) spawnSync("npx", ["tsc"], { cwd: root, encoding: "utf8", timeout: 60000 });
-}, 120000);
+const made: string[] = [];
+const tmp = (name: string) => { const d = mkdtempSync(join(tmpdir(), name)); made.push(d); return d; };
+afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 
 // The P1 doc in small: every record type an author creates with add.
 const DOC = `---
@@ -263,16 +261,26 @@ describe("every body part set can replace keeps its text inside the one record",
   const withMock = ok(runOp(DOC, "d.md", "add-mock", { section: "audit", caption: "Login", start: "one", body: "```screen one\n<h1>One</h1>\n```" })).source;
   const before = parseDoc(withMock, "d.md").doc;
   const targets: [string, string][] = [["flow-a-1", "source"], ["seq-1", "source"], ["tl-1", "source"], ["dg-1", "source"], ["chart-impact-1", "csv"], ["chart-impact-1", "annotations"], ["mock-audit-1", "body"], ["options-options-1", "rows"], ["options-options-1", "criteria"], ["figure-mock-1", "hotspots"], ["impact-impact-1", "text"], ["problem-problem-1", "text"], ["evidence-audit-1", "src"], ["impact-impact-1", "who"], ["figure-mock-1", "alt"]];
+  // How many of the 18 tries (9 payloads, as a file and as typed) each target takes as content. The rest are refused.
+  // Fenced sources, tables and record text refuse all of them; a one-line attribute takes the one payload that is a
+  // single line once typed (it is stored as that attribute's text, which the checks below hold it to).
+  const ACCEPTED: Record<string, number> = { "evidence-audit-1 src": 1, "impact-impact-1 who": 1, "figure-mock-1 alt": 1 };
   for (const [id, key] of targets) {
     it(`set ${key} on ${id}`, () => {
+      let n = 0;
       for (const payload of PAYLOADS) for (const raw of [true, false]) {
         const res = setAttr(withMock, "d.md", { id, key, value: raw ? payload : payload.replace(/\n/g, "\\n"), ...(raw ? { raw: true } : {}), keepStatus: true });
-        if (!res.ok) continue;
-        const { doc, errors } = parseDoc(res.source, "d.md");
+        // Refused: nothing to write. Accepted: the doc must be the same records, with only this one's content changed.
+        const out = res.ok ? res.source : withMock;
+        if (res.ok) n++;
+        else expect(res.errors.length).toBeGreaterThan(0);
+        const { doc, errors } = parseDoc(out, "d.md");
         expect(errors).toEqual([]);
         expect(doc.records.map((r) => `${r.id} ${r.type} ${r.status}`)).toEqual(before.records.map((r) => `${r.id} ${r.type} ${r.status}`));
         for (const r of before.records) if (r.id !== id) expect(doc.records.find((x) => x.id === r.id)?.body).toBe(r.body);
+        expect(out).not.toMatch(/^:::decision\{id=injected/m);
       }
+      expect(`${id} ${key}: ${n}`).toBe(`${id} ${key}: ${ACCEPTED[`${id} ${key}`] ?? 0}`);
     });
   }
 });
@@ -304,7 +312,7 @@ describe("what set refuses, and what it says", () => {
 });
 
 describe("the CLI", () => {
-  const dir = mkdtempSync(join(tmpdir(), "docto-setfields-"));
+  const dir = tmp("docto-setfields-");
   const run = (args: string[], env: Record<string, string | undefined> = {}) => spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000, env: { ...process.env, ...env } });
   const fresh = (name: string) => {
     const f = join(dir, name);
@@ -358,6 +366,26 @@ describe("the CLI", () => {
     expect(after).toContain("B[Payment]");
     expect(parseDoc(after, f).errors).toEqual([]);
     expect(r.stdout).toMatch(/was approved, now status=pending/);
+  });
+  it("review 5: edit --dry-run shows the diff, writes nothing, and keeps what was typed with the command that applies it", () => {
+    const f = fresh("edit-dry.md");
+    const ed = join(dir, "ed-dry.sh");
+    writeFileSync(ed, `#!/bin/sh\nsed -i.bak 's/Paymnet/Payment/' "$1"\nrm -f "$1.bak"\n`);
+    chmodSync(ed, 0o755);
+    const r = run(["edit", f, "flow-a-1", "--dry-run"], { EDITOR: ed });
+    expect(`${r.status} ${r.stderr}`).toBe("0 ");
+    expect(r.stdout).toContain("-A[Cart] -->|pay| B[Paymnet]\n");
+    expect(r.stdout).toContain("+A[Cart] -->|pay| B[Payment]\n");
+    expect(r.stdout).toContain("dry run:");
+    expect(readFileSync(f, "utf8")).toBe(DOC);
+    const m = /Your text is kept in (\S+)\. To apply it: docto (set \S+ flow-a-1 --source-file \S+)\n/.exec(r.stdout);
+    expect(m).not.toBeNull();
+    const kept = m![1] as string;
+    made.push(join(kept, ".."));
+    expect(readFileSync(kept, "utf8")).toBe("flowchart LR\nA[Cart] -->|pay| B[Payment]\nlink B claim-audit-1\n");
+    // The printed command, run as printed, makes the change the dry run showed.
+    expect(run((m![2] as string).split(" ")).status).toBe(0);
+    expect(readFileSync(f, "utf8")).toBe(DOC.replace("Paymnet", "Payment").replace(/(:::flow\{id=flow-a-1[^}]*)status=approved/, "$1status=pending"));
   });
   it("edit refuses without $EDITOR, keeps a text that does not pass, and says when nothing changed", () => {
     const f = fresh("edit2.md");

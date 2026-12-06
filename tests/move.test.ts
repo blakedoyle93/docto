@@ -1,10 +1,10 @@
 // Wave D items 2 and 3 (file side): a moved record takes the section it lands in, order is kept, links hold, and a
 // "move up" asked of the page is a move up on the page. Replays P1 M2, P1 M3 and P3 minor 4.
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, afterAll } from "vitest";
 import { vi } from "vitest";
 vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -15,11 +15,9 @@ import { buildGraph } from "../src/graph.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
-beforeAll(() => {
-  const src = join(root, "src");
-  const newest = Math.max(...readdirSync(src).filter((f) => f.endsWith(".ts")).map((f) => statSync(join(src, f)).mtimeMs));
-  if (!existsSync(cli) || statSync(cli).mtimeMs < newest) spawnSync("npx", ["tsc"], { cwd: root, encoding: "utf8", timeout: 60000 });
-}, 120000);
+const made: string[] = [];
+const tmp = (name: string) => { const d = mkdtempSync(join(tmpdir(), name)); made.push(d); return d; };
+afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 
 const DOC = `---
 title: Seats
@@ -188,16 +186,25 @@ describe("move-visible: up and down as the lens lists the records", () => {
     const r = ok(moveVisible(src, "d.md", { id: "r2", dir: "up", lens: "po" }));
     expect(shown(r.source, "r2")).toEqual(["risk-risks-2", "r2", "risk-risks-1", "x1"]);
     const src2 = src.replace(":::risk{id=risk-risks-1 section=risks}\nDouble booking.\n:::\n\n:::risk{id=risk-risks-2 section=risks depth=summary}\nStale holds.\n:::", ":::risk{id=risk-risks-2 section=risks depth=summary}\nStale holds.\n:::\n\n:::risk{id=risk-risks-1 section=risks}\nDouble booking.\n:::");
+    // Every move in this section: it is either made exactly as asked, or refused with the reason. Nothing in between.
+    const outcome: Record<string, string> = {};
     for (const id of ["risk-risks-1", "r2", "x1"]) for (const dir of ["up", "down"]) {
       const res = moveVisible(src2, "d.md", { id, dir, lens: "po" });
-      if (!res.ok) continue;
-      const before = shown(src2, id), after = shown(res.source, id);
+      const before = shown(src2, id);
       const i = before.indexOf(id);
       const want = [...before];
       want.splice(i, 1);
       want.splice(dir === "up" ? i - 1 : i + 1, 0, id);
-      expect(after).toEqual(want);
+      outcome[`${id} ${dir}`] = res.ok ? (JSON.stringify(shown(res.source, id)) === JSON.stringify(want) ? "moved one place" : `WRONG ORDER ${shown(res.source, id).join(",")}`) : `refused: ${res.errors[0]}`;
     }
+    expect(outcome).toEqual({
+      "risk-risks-1 up": "refused: risk-risks-1 cannot move above risk-risks-2: it is the first depth=summary record of its section, which leads the section",
+      "risk-risks-1 down": "moved one place",
+      "r2 up": "moved one place",
+      "r2 down": "moved one place",
+      "x1 up": "moved one place",
+      "x1 down": "refused: x1 is already last in this list",
+    });
   });
   it("runs as an op, like the server runs it", () => {
     expect(runOp(DOC, "d.md", "move-visible", { id: "x1", dir: "up", lens: "po" }).ok).toBe(true);
@@ -207,7 +214,7 @@ describe("move-visible: up and down as the lens lists the records", () => {
 });
 
 describe("the CLI", () => {
-  const dir = mkdtempSync(join(tmpdir(), "docto-move-"));
+  const dir = tmp("docto-move-");
   const run = (args: string[]) => spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000 });
   const fresh = (name: string) => {
     const f = join(dir, name);

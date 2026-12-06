@@ -888,8 +888,14 @@ function editCmd(args: string[]): number {
     process.stderr.write(`${kept}\n`);
     return 1;
   }
+  // A dry run writes nothing, so what was typed is kept: it is the only copy.
+  if (p.dry) {
+    const code = finishEdit(file, source, res, true);
+    process.stdout.write(`Your text is kept in ${tmp}. To apply it: ${CMD} set ${file} ${id} --${fileFlag} ${tmp}\n`);
+    return code;
+  }
   rmSync(dir, { recursive: true, force: true });
-  return finishEdit(file, source, res, p.dry);
+  return finishEdit(file, source, res, false);
 }
 
 function log(args: string[]): number {
