@@ -182,75 +182,104 @@ function auRestore(d){
 function auKindForm(kind,ctx){
   const section=ctx.section,id=ctx.after,nodes=[];
   const fields={append:(...n)=>{for(const x of n)if(x)nodes.push(x);}};
+  // What the record cannot do without: [the control, what to say when it is empty]. Asked for before anything is sent.
+  const need=[];
   let build=null;
   if(kind==="chart"){
     const c=auField("Caption","input"),x=auField("X label","input","scenario"),y=auField("Y label","input","usd_per_month"),u=auField("Unit","input","USD"),d=auField("CSV rows","textarea","scenario,usd_per_month\\nA,1\\nB,2");
     fields.append(c.wrap,x.wrap,y.wrap,u.wrap,d.wrap);
+    need.push([c.i,"Give the chart a caption first."],[x.i,"Name the x column first."],[y.i,"Name the y column first."],[u.i,"Give the unit first."],[d.i,"Paste the csv rows first."]);
     build=()=>({op:"add-chart",args:{section,after:id,caption:c.i.value,x:x.i.value,y:y.i.value,unit:u.i.value,csv:d.i.value}});
   }else if(kind==="diagram"){
     const c=auField("Caption","input"),s=auField("Mermaid source","textarea","flowchart LR\\n  A --> B");
     fields.append(c.wrap,s.wrap);
+    need.push([c.i,"Give the diagram a caption first."],[s.i,"Write the diagram source first."]);
     build=()=>({op:"add-diagram",args:{section,after:id,caption:c.i.value,source:s.i.value}});
   }else if(kind==="flow"){
     const c=auField("Caption","input"),s=auField("Flow source","textarea","flowchart LR\\n  A[Client] --> B[Server]\\n  link B record-id");
     fields.append(c.wrap,s.wrap);
+    need.push([c.i,"Give the flow a caption first."],[s.i,"Write the flow source first."]);
     build=()=>({op:"add-flow",args:{section,after:id,caption:c.i.value,source:s.i.value}});
   }else if(kind==="sequence"){
     const c=auField("Caption","input"),s=auField("Sequence source","textarea","participants Client, API\\nClient->>API: GET /x\\nAPI-->>Client: 200");
     fields.append(c.wrap,s.wrap);
+    need.push([c.i,"Give the sequence a caption first."],[s.i,"Write the sequence source first."]);
     build=()=>({op:"add-sequence",args:{section,after:id,caption:c.i.value,source:s.i.value}});
   }else if(kind==="timeline"){
     const c=auField("Caption","input"),s=auField("Timeline rows","textarea","2026-01-15 | Kickoff | optional text\\n2026-03 | Launch");
     fields.append(c.wrap,s.wrap);
+    need.push([c.i,"Give the timeline a caption first."],[s.i,"Write the timeline rows first."]);
     build=()=>({op:"add-timeline",args:{section,after:id,caption:c.i.value,source:s.i.value}});
   }else if(kind==="mock"){
     const c=auField("Caption","input"),t=auSelect(Object.keys(AU_TPL),Object.keys(AU_TPL)[0],"Template",()=>{});
     fields.append(c.wrap,t);
+    need.push([c.i,"Give the mock a caption first."]);
     build=()=>{const tpl=AU_TPL[t.querySelector("select").value];return {op:"add-mock",args:{section,after:id,caption:c.i.value,start:tpl.start,body:tpl.body}};};
   }else if(kind==="decision"){
     const t=auField("What was decided","textarea"),by=auField("Who decided","input"),dt=auEl("input",{type:"date"}),sr=auEl("select"),ur=auField("Link","input","https://..."),su=auField("Supersedes (decision id)","input");
     sr.append(auEl("option",{value:"",text:"(none)"}));for(const k of AU_SOURCE)sr.append(auEl("option",{value:k,text:k}));
     const st=auEl("select");for(const k of AU_DSTATE){const o=auEl("option",{value:k,text:k});if(k==="made")o.selected=true;st.append(o);}
     fields.append(t.wrap,by.wrap,auEl("label",{},"Date",dt),auEl("label",{},"State",st),auEl("label",{},"Source",sr),ur.wrap,su.wrap);
+    need.push([t.i,"Write what was decided first."]);
     build=()=>{const args={section,after:id,text:t.i.value,state:st.value};if(by.i.value)args.by=by.i.value;if(dt.value)args.date=dt.value;if(sr.value)args.source=sr.value;if(ur.i.value.trim())args.url=ur.i.value.trim();if(su.i.value.trim())args.supersedes=su.i.value.trim();return {op:"add-decision",args};};
   }else if(kind==="problem"){
     const t=auField("The customer's words (as said, up to 1200 characters)","textarea"),sr=auSelect(AU_PSOURCE,AU_PSOURCE[0],"Where it came from",()=>{}),ur=auField("Link","input","https://..."),fr=auField("Who said it","input"),dt=auEl("input",{type:"date"}),qs=auField("Follow-up questions, one per line","textarea","who is affected\\nhow many");
     fields.append(t.wrap,sr,ur.wrap,fr.wrap,auEl("label",{},"Date",dt),qs.wrap);
+    need.push([t.i,"Paste the customer's words first."]);
     // A problem leads its section, so it is not placed after this record. raw: the text is sent as typed.
     build=()=>{const args={section,text:t.i.value,source:sr.querySelector("select").value,raw:"1"};if(ur.i.value.trim())args.url=ur.i.value.trim();if(fr.i.value.trim())args.from=fr.i.value.trim();if(dt.value)args.date=dt.value;if(qs.i.value.trim())args.questions=qs.i.value;return {op:"add-problem",args};};
   }else if(kind==="impact"){
     const w=auField("Who is affected","input","Organisers hit at least once"),c=auField("How many","input","37"),o=auField("Out of (optional)","input","412"),u=auField("Unit","input","organisers"),s=auField("Where the number comes from","input"),cf=auSelect(["","1","2","3","4","5"],"","Confidence 1 to 5",()=>{});
     fields.append(w.wrap,c.wrap,o.wrap,u.wrap,s.wrap,cf);
+    need.push([w.i,"Say who is affected first."],[c.i,"Say how many first."],[u.i,"Give the unit first."]);
     build=()=>{const args={section,after:id,who:w.i.value.trim(),count:c.i.value.trim(),unit:u.i.value.trim()};if(o.i.value.trim())args.of=o.i.value.trim();if(s.i.value.trim())args.source=s.i.value.trim();const cv=cf.querySelector("select").value;if(cv)args.confidence=cv;return {op:"add-impact",args};};
   }else if(kind==="options"){
     const cp=auField("Title (optional)","input"),cr=auField("Criteria, separated by |","input","effort | risk | undo"),rw=auField("Options, one per line: KEY | Title | value | value | value","textarea","A | Do nothing | none | high | n/a\\nB | Renew the hold | 4 days | low | easy | decision=dec-id"),ch=auField("Chosen key (optional)","input","B");
     fields.append(cp.wrap,cr.wrap,rw.wrap,ch.wrap);
+    need.push([cr.i,"List the criteria first."],[rw.i,"List the options first."]);
     build=()=>{const args={section,after:id,criteria:cr.i.value,rows:rw.i.value,raw:"1"};if(cp.i.value.trim())args.caption=cp.i.value.trim();if(ch.i.value.trim())args.chosen=ch.i.value.trim();return {op:"add-options",args};};
   }else if(kind==="figure"){
     const sr=auField("Image path next to the doc (png, jpg, webp, gif)","input","assets/shot.png"),al=auField("Alt text: what the image shows","input"),cp=auField("Caption (optional)","input"),hs=auField("Hotspots, one per line: x,y,label (percent)","textarea","40,25,Pay button");
     fields.append(sr.wrap,al.wrap,cp.wrap,hs.wrap);
+    need.push([sr.i,"Give the image path first."],[al.i,"Describe the image (alt text) first."]);
     build=()=>{const args={section,after:id,src:sr.i.value.trim(),alt:al.i.value.trim(),raw:"1"};if(cp.i.value.trim())args.caption=cp.i.value.trim();if(hs.i.value.trim())args.hotspots=hs.i.value;return {op:"add-figure",args};};
   }else if(kind==="conflict"){
     const b=auField("Against (record id)","input","c-other"),t=auField("What disagrees","textarea");
     fields.append(b.wrap,t.wrap);
+    need.push([b.i,"Name the record it disagrees with first."],[t.i,"Write what disagrees first."]);
     build=()=>({op:"add-conflict",args:{section,after:id,between:(id?id+",":"")+b.i.value.trim(),text:t.i.value}});
   }else if(kind==="claim"||kind==="evidence"||kind==="risk"||kind==="term"||kind==="goal"){
-    const t=auField("Text","textarea"),sr=kind==="evidence"?auField("Source","input","docs/file.md#heading"):null;
+    const t=auField("New "+kind+" text","textarea"),sr=kind==="evidence"?auField("Source","input","docs/file.md#heading"):null;
     fields.append(t.wrap);if(sr)fields.append(sr.wrap);
+    need.push([t.i,"Write the "+kind+" text first."]);
     // Evidence from a section's picker has no record to hang under: it says which claim or decision it supports.
     let pickFor=null;
     if(kind==="evidence"&&!ctx.forId){
       pickFor=auEl("select");
       for(const r of (typeof GD==="object"?GD.recs:[]))if(r.section===section&&(r.type==="claim"||r.type==="decision"))pickFor.append(auEl("option",{value:r.id,text:r.id}));
       fields.append(auEl("label",{},"Supports (a claim or decision in this section)",pickFor));
+      need.push([pickFor,"This section has no claim or decision for the evidence to support: add one first."]);
     }
     build=()=>{const args={text:t.i.value};if(id)args.after=id;if(kind==="evidence"){args.for=ctx.forId||(pickFor?pickFor.value:"");if(sr.i.value)args.src=sr.i.value;}else args.section=section;return {op:"add-"+kind,args};};
   }else{
-    const l=auSelect(AU_AUD,AU_AUD[0],"Lens",()=>{}),t=auField("Text","textarea");
+    const l=auSelect(AU_AUD,AU_AUD[0],"Lens",()=>{}),t=auField("New summary text","textarea");
     fields.append(l,t.wrap);
+    need.push([t.i,"Write the summary text first."]);
     build=()=>({op:"add-summary",args:{section,after:id,lens:l.querySelector("select").value,text:t.i.value}});
   }
-  return {nodes,build};
+  const check=()=>{for(const n of need)if(!String(n[0].value||"").trim())return {el:n[0],msg:n[1]};return null;};
+  return {nodes,build,check};
+}
+// A form that is not filled in yet: say which field, in words, and put the cursor there. Nothing is sent.
+function auMissing(result,miss){
+  result.replaceChildren(auEl("p",{class:"au-err",role:"alert",text:miss.msg}));
+  if(miss.el&&typeof miss.el.focus==="function")miss.el.focus();
+}
+// After a 409: the file changed under the page. One click reloads, and what was typed is put back (auReload).
+function auStale(box){
+  const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});
+  b.addEventListener("click",auReload);
+  box.append(b,auEl("span",{class:"au-note",text:" Reloading keeps what you typed."}));
 }
 function auBuild(rec){
   const id=rec.dataset.recordId;
@@ -279,7 +308,7 @@ function auBuild(rec){
       pending=null;apply.disabled=true;actions.hidden=false;
       const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
       const box=auEl("div",{class:"au-err",role:"alert"},ul);
-      if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",auReload);box.append(b);}
+      if(j.status===409)auStale(box);
       result.replaceChildren(box);return;
     }
     pending={op,args};apply.disabled=false;actions.hidden=false;
@@ -292,7 +321,7 @@ function auBuild(rec){
     apply.disabled=true;pending=null;
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
     const box=auEl("div",{class:"au-err",role:"alert"},ul);
-    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",auReload);box.append(b);}
+    if(j.status===409)auStale(box);
     result.replaceChildren(box);
   });
   cancel.addEventListener("click",clear);
@@ -396,26 +425,31 @@ function auBuild(rec){
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
     const fields=auEl("div",{class:"au-row","data-au":"fields"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
-    let build=null;
+    let build=null,check=null;
     function show(kind){
-      fields.replaceChildren();build=null;form.hidden=!kind;clear();
+      fields.replaceChildren();build=null;check=null;form.hidden=!kind;clear();
       if(!kind)return;
       const f=auKindForm(kind,{section,after:id,forId:id});
-      fields.append(...f.nodes);build=f.build;
+      fields.append(...f.nodes);build=f.build;check=f.check;
     }
     const kindSel=auEl("select",{"data-au":"kind"});
     panel.auShow=show;
     kindSel.append(auEl("option",{value:"",text:"Choose..."}));
     for(const k of kinds)kindSel.append(auEl("option",{value:k,text:k}));
     kindSel.addEventListener("change",()=>show(kindSel.value));
-    preview.addEventListener("click",()=>{if(build){const b=build();propose(b.op,b.args);}});
+    preview.addEventListener("click",()=>{
+      if(!build)return;
+      const miss=check();
+      if(miss){clear();auMissing(result,miss);return;}
+      const b=build();return propose(b.op,b.args);
+    });
     panel.append(auEl("div",{class:"au-row"},auEl("label",{},"Add after this record",kindSel)),form);
     form.append(fields,auEl("div",{class:"au-row"},preview));
   }
   // edit the text, or delete the record: both are dry runs first
   const ed=auEl("div",{class:"au-row"});
   if(Object.prototype.hasOwnProperty.call(AU_BODIES,id)){
-    const tx=auField("Text","textarea");tx.i.setAttribute("data-au","text");tx.i.value=AU_BODIES[id];tx.i.rows=Math.min(12,Math.max(3,AU_BODIES[id].split("\\n").length+1));
+    const tx=auField("Edit this "+rec.dataset.type+"'s text","textarea");tx.i.setAttribute("data-au","text");tx.i.value=AU_BODIES[id];tx.i.rows=Math.min(12,Math.max(3,AU_BODIES[id].split("\\n").length+1));
     const tb=auEl("button",{type:"button",class:"au-do",text:"Preview text change"});
     tb.addEventListener("click",()=>{if(tx.i.value===AU_BODIES[id]){result.replaceChildren(auEl("p",{class:"au-note",text:"The text is unchanged."}));return;}propose("set",{id,key:"text",value:tx.i.value||" ",raw:"1"});});
     ed.append(tx.wrap,tb);
@@ -441,7 +475,7 @@ ${on(`function auInstructBox(){
   const fail=(j)=>{
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
     const b=auEl("div",{class:"au-err",role:"alert"},ul);
-    if(j.status===409){const r=auEl("button",{type:"button",class:"au-do",text:"Reload page"});r.addEventListener("click",auReload);b.append(r);}
+    if(j.status===409)auStale(b);
     result.replaceChildren(b);
   };
   const clear=()=>{ops=null;actions.hidden=true;result.replaceChildren();};
@@ -517,7 +551,7 @@ function auQuickLog(trail){
     pending=null;actions.hidden=true;
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
     const box=auEl("div",{class:"au-err",role:"alert"},ul);
-    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",auReload);box.append(b);}
+    if(j.status===409)auStale(box);
     result.replaceChildren(box);
   };
   form.addEventListener("submit",async(e)=>{
@@ -558,7 +592,7 @@ function auUndoBox(what){
   const fail=j=>{
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
     const err=auEl("div",{class:"au-err",role:"alert"},ul);
-    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",auReload);err.append(b);}
+    if(j.status===409)auStale(err);
     actions.hidden=true;result.replaceChildren(err);
   };
   go.addEventListener("click",async()=>{
@@ -587,7 +621,7 @@ function auProposer(){
     pending=null;actions.hidden=true;
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
     const box=auEl("div",{class:"au-err",role:"alert"},ul);
-    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",auReload);box.append(b);}
+    if(j.status===409)auStale(box);
     result.replaceChildren(box);
   };
   const clear=()=>{pending=null;actions.hidden=true;result.replaceChildren();};
@@ -680,18 +714,23 @@ function auPicker(section,title){
   const fields=auEl("div",{class:"au-row","data-au":"fields"});
   const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});preview.hidden=true;
   const px=auProposer();
-  let build=null;
+  let build=null,check=null;
   for(const k of AU_PICK){
     const b=auEl("button",{type:"button",class:"au-do au-type","aria-pressed":"false","data-kind":k,text:k});
     b.addEventListener("click",()=>{
       types.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b?"true":"false"));
       px.clear();
       const f=auKindForm(k,{section});
-      fields.replaceChildren(...f.nodes);build=f.build;preview.hidden=false;
+      fields.replaceChildren(...f.nodes);build=f.build;check=f.check;preview.hidden=false;
     });
     types.append(b);
   }
-  preview.addEventListener("click",()=>{if(build){const b=build();return px.propose(b.op,b.args);}});
+  preview.addEventListener("click",()=>{
+    if(!build)return;
+    const miss=check();
+    if(miss){px.clear();auMissing(px.result,miss);return;}
+    const b=build();return px.propose(b.op,b.args);
+  });
   panel.append(auEl("p",{class:"au-note",text:"Pick a type. The record goes at the end of "+title+" as Pending review; you see the change before it is written."}),types,fields,auEl("div",{class:"au-row"},preview),px.result,px.actions);
   return panel;
 }
