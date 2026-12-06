@@ -1,0 +1,48 @@
+// Review of wave F, 3 (mutant m15: the server never passed `approval` and no test noticed). Approving from the author
+// page goes through the real server route and writes who and when: the server names the approver, never the page.
+import { describe, it, expect, afterAll } from "vitest";
+import { approver, gitUserName } from "../src/approval.js";
+import { AUTHOR_HEADER, META_AUTHOR, META_BASE } from "../src/brand.js";
+import { parseDoc } from "../src/parse.js";
+import { call, closeAll, meta, serveDoc } from "./guide-page.js";
+
+afterAll(closeAll);
+const DOC = `---
+title: Holds
+sections:
+  - id: a
+    title: Alpha
+---
+
+:::claim{id=c1 section=a audience=po,eng,vis depth=summary status=pending}
+A seat hold lasts ten minutes.
+:::
+
+:::risk{id=r1 section=a audience=po,eng,vis depth=summary status=pending}
+Holds may expire early.
+:::
+`;
+const rec = (src: string, id: string) => { const p = parseDoc(src, "d.md"); expect(p.errors).toEqual([]); return p.doc.records.find((r) => r.id === id)!; };
+
+describe("POST /author/edit set status=approved", () => {
+  it("review 3: approving from the author page, through the real server route, writes who and when", async () => {
+    const s = await serveDoc(DOC);
+    const html = (await call(s.port, "GET", "/")).text;
+    const post = (body: unknown) => call(s.port, "POST", "/author/edit", body, { [AUTHOR_HEADER]: meta(html, META_AUTHOR) });
+    const who = approver(undefined, process.env, () => gitUserName(s.dir));
+    expect(who).not.toBe("");
+    // The page cannot name the approver: what it sends beside the status is not what is written.
+    const r = await post({ op: "set", args: { id: "c1", key: "status", value: "approved" }, base: meta(html, META_BASE) });
+    expect([r.status, r.json().written]).toEqual([200, true]);
+    const c1 = rec(s.read(), "c1");
+    expect(c1.status).toBe("approved");
+    expect(c1.extra.approved_by).toBe(who);
+    expect(c1.extra.approved_on).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // The preview shows the same line the write makes; another key writes no stamp.
+    const dry = await post({ op: "set", args: { id: "r1", key: "status", value: "approved" }, dry: true });
+    expect(dry.json().diff).toContain("approved_by=");
+    const depth = await post({ op: "set", args: { id: "r1", key: "depth", value: "detail" }, base: r.json().base });
+    expect(depth.status).toBe(200);
+    expect(rec(s.read(), "r1").extra).toEqual({});
+  });
+});
