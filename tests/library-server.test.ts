@@ -96,7 +96,7 @@ describe("library --serve", () => {
     expect((await call("GET", "/a.html")).body).toContain("First version of the claim.");
     const file = join(root, "a.md");
     writeFileSync(file, docSource({ title: "Alpha rewritten", body: claim("c1", "Second version of the claim.") + decision("d1", "Decided since.") }));
-    const later = new Date("2026-12-06T12:00:00Z");
+    const later = new Date(2026, 11, 6, 12);
     utimesSync(file, later, later);
     const page = (await call("GET", "/a.html")).body;
     expect(page).toContain("Second version of the claim.");

@@ -161,7 +161,7 @@ a.card-t:hover{text-decoration:underline;text-decoration-thickness:1px}
 .card-s a:hover{text-decoration:underline;text-decoration-thickness:1px}
 mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;border-radius:1px}
 .decs{border-top:1px solid var(--ink)}
-.dec{display:grid;grid-template-columns:7.5rem 13rem minmax(0,1fr);gap:4px 16px;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--hair)}
+.dec{display:grid;grid-template-columns:7rem 9.5rem minmax(0,1fr);gap:4px 16px;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--hair)}
 .dec-d{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);font-variant-numeric:tabular-nums}
 .dec-s{display:flex;flex-wrap:wrap;gap:6px}
 .dec-t{font:600 var(--t3)/1.35 var(--serif);color:var(--ink);text-decoration-color:var(--hair)}
@@ -187,8 +187,11 @@ mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;bor
 .seg{width:100%}.seg button{flex:1}
 }
 @media (forced-colors:active){.fchip[aria-pressed="true"],.seg button[aria-pressed="true"]{outline:2px solid CanvasText;outline-offset:-4px}mark{outline:1px solid Highlight}}
+@page{margin:16mm 14mm 18mm}
 @media print{
-:root,[data-theme]{${LIGHT_PALETTE}}
+:root:root,:root:root[data-theme]{${LIGHT_PALETTE};--paper:#fff;--shadow:none}
+html,body{background:#fff!important}
+body{font-size:11pt}
 .bar{position:static}
 #theme,.lib-find,.lib-ctl,.seg,.lib-none,.skip,.lib-skip{display:none!important}
 main{padding:12px 0;max-width:none}

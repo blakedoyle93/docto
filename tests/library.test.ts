@@ -70,6 +70,16 @@ describe("library: which files are docs", () => {
     expect(collect(root).lib.entries.map((e) => e.rel)).toEqual(["real/a.md"]);
   });
 
+  it("a file or folder with a control character in its name is skipped and named without it", () => {
+    const root = tempDir();
+    put(root, "ok.md", docSource({ title: "Ok" }));
+    put(root, "bad\nname.md", docSource({ title: "Line break in the name" }));
+    put(root, "dir\u001b[31m/in.md", docSource({ title: "Escape in the folder name" }));
+    const { lib } = collect(root);
+    expect(lib.entries.map((e) => e.rel)).toEqual(["ok.md"]);
+    expect(lib.skipped.map((s) => s.rel).sort()).toEqual(["bad?name.md", "dir?[31m"]);
+  });
+
   it("skips a file over the doc size limit without reading it as a doc", () => {
     const root = tempDir();
     put(root, "ok.md", docSource({ title: "Ok" }));
@@ -92,6 +102,18 @@ describe("library: which files are docs", () => {
     const note = /<p class="lib-cap"[^>]*>([^<]*)</.exec(html);
     expect(note?.[1]).toMatch(/first 4 docs/);
     expect(collect(root, { maxDocs: 6 }).lib.capped).toBe(false);
+  });
+
+  it("a library that runs out of time lists the docs it did not reach, each with the reason, and keeps the ones it built", () => {
+    const root = tempDir();
+    for (let i = 0; i < 5; i++) put(root, `d${i}.md`, docSource({ title: `Doc ${i}` }));
+    // A clock that moves a second each time it is read: no real time is spent or measured.
+    let t = 0;
+    const { lib, pages } = collect(root, { totalBudgetMs: 2500, clock: () => { const now = t; t += 1000; return now; } });
+    expect(lib.entries.map((e) => !!e.error)).toEqual([false, false, true, true, true]);
+    expect([...pages.keys()]).toEqual(["d0", "d1"]);
+    expect(lib.entries[2]!.error!.message).toMatch(/time budget/);
+    expect(collect(root).lib.entries.every((e) => !e.error)).toBe(true);
   });
 
   it("walks the tree once per folder, in name order", () => {

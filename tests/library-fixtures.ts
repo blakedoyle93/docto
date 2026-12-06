@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const NOW = new Date("2026-12-07T12:00:00Z");
+/** Noon on this machine's clock, like every file time below: the library names days as the machine does, in any time zone. */
+export const NOW = new Date(2026, 11, 7, 12);
 
 export interface DocOpts {
   title: string;
@@ -33,12 +34,12 @@ export function tempDir(name = "lib"): string {
   return mkdtempSync(join(tmpdir(), `docto-${name}-`));
 }
 
-/** Writes a file (folders made as needed) and, when `day` is given, sets its modified time to noon UTC that day. */
+/** Writes a file (folders made as needed) and, when `day` is given, sets its modified time to noon that day. */
 export function put(root: string, rel: string, text: string, day?: string): string {
   const p = join(root, rel);
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, text);
-  if (day) { const t = new Date(`${day}T12:00:00Z`); utimesSync(p, t, t); }
+  if (day) { const [y, m, d] = day.split("-").map(Number) as [number, number, number]; const t = new Date(y, m - 1, d, 12); utimesSync(p, t, t); }
   return p;
 }
 

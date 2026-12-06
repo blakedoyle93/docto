@@ -4,10 +4,10 @@
 import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, join, posix, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { CMD, NAME } from "./brand.js";
-import { decisionModel, decisionTitle } from "./decisions.js";
+import { CMD, ENV_PREFIX, NAME } from "./brand.js";
+import { decisionModel, decisionTitle, today } from "./decisions.js";
 import { loadFigures } from "./figure.js";
-import { LIMITS } from "./limits.js";
+import { LIMITS, commandBudget } from "./limits.js";
 import { reviewTally } from "./lint.js";
 import type { Passage } from "./library-search.js";
 import { renderLibrary } from "./library-view.js";
@@ -50,6 +50,8 @@ export function walkMarkdown(root: string): Walk {
       if (out.cut) return;
       if (++seen > WALK_MAX_ENTRIES) { out.cut = true; return; }
       if (d.name.startsWith(".") || d.name === "node_modules") continue;
+      // A name with a line break or another control character in it is never printed or linked as it is.
+      if (/[\u0000-\u001f\u007f]/.test(d.name)) { out.skipped.push({ rel: `${relDir ? `${relDir}/` : ""}${d.name.replace(/[\u0000-\u001f\u007f]/g, "?")}`, reason: "a control character in its name: not read" }); continue; }
       const rel = relDir ? posix.join(relDir, d.name) : d.name;
       const abs = join(rootReal, rel);
       if (d.isSymbolicLink()) {
@@ -105,7 +107,7 @@ export interface DocFacts {
   status?: DocStatus;
   created?: string;
   shared?: string;
-  /** The day the file last changed (UTC). */
+  /** The day the file last changed, on this machine's clock. */
   updated?: string;
   sections: number;
   records: number;
@@ -143,7 +145,7 @@ export interface Library {
   capped: boolean;
   /** Markdown files that are not docs. */
   other: number;
-  /** The day the library was built (UTC): what "no change for N days" counts from. */
+  /** The day the library was built, on this machine's clock: what "no change for N days" counts from. */
   built: string;
   staleDays: number;
 }
@@ -253,7 +255,7 @@ export function factsOf(file: FoundFile, source: string, pass: DocPass): DocFact
     docId: basename(file.abs),
     title: ok ? doc.title : where,
     ...(doc.status ? { status: doc.status } : {}), ...(doc.created ? { created: doc.created } : {}), ...(doc.shared ? { shared: doc.shared } : {}),
-    updated: new Date(file.mtimeMs).toISOString().slice(0, 10),
+    updated: today(new Date(file.mtimeMs)),
     sections: doc.sections.length,
     records: doc.records.length,
     pending: reviewTally(doc).pending,
@@ -284,7 +286,8 @@ export function attentionOf(f: DocFacts, now: Date, staleDays: number): Attentio
   // Only a doc that says it is still being worked on can go stale: a shipped or archived doc is meant to sit still.
   const last = f.updated ?? f.shared ?? f.created;
   if (IN_FLIGHT.includes(f.status) && f.status && last) {
-    const days = Math.floor((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - Date.parse(`${last}T00:00:00Z`)) / DAY);
+    // Whole days between two calendar dates, both as this machine's clock names them.
+    const days = Math.round((Date.parse(`${today(now)}T00:00:00Z`) - Date.parse(`${last}T00:00:00Z`)) / DAY);
     if (days >= staleDays) out.push({ kind: "stale", text: `No change for ${n(days)} days, still ${f.status}` });
   }
   return out;
@@ -340,6 +343,22 @@ export interface CollectOpts {
   cache?: LibCache;
   /** The docs to build, when the caller has already looked (findDocs). */
   found?: FoundDocs;
+  /** Milliseconds the whole library may take. Default: thirty single-doc deadlines plus half a second a doc. */
+  totalBudgetMs?: number;
+  /** The clock the total is measured on (a test hands in its own). */
+  clock?: () => number;
+}
+
+/** The time one library build may take in all: each doc also has its own deadline, and a folder of slow docs must still end. */
+export const libraryBudget = (docs: number): number => commandBudget() * 30 + docs * 500;
+
+/** A doc the build did not reach before its time ran out. Never kept: the next build tries it again. */
+function unreached(f: FoundFile, ms: number): DocFacts {
+  const message = `not built: the library took longer than ${n(Math.round(ms / 1000))} s and was stopped before this doc (time budget). Build a subfolder, or allow longer with ${ENV_PREFIX}_BUDGET_MS=<milliseconds>`;
+  return {
+    docId: basename(f.abs), title: f.rel, updated: today(new Date(f.mtimeMs)), sections: 0, records: 0, pending: 0, conflicts: 0, decisions: [], tags: [],
+    error: { line: 1, message, count: 1 }, passages: [{ kind: 0, at: "", text: f.rel }], ids: [], decisionIds: [], errors: [{ line: 1, message }], supersedes: [], links: [],
+  };
 }
 
 /** One doc through the one pass (parse, check, draw) under the command's deadline, as a library page. */
@@ -356,11 +375,15 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
   const found = opts.found ?? findDocs(root, { ...(opts.maxDocs !== undefined ? { maxDocs: opts.maxDocs } : {}), ...(opts.cache ? { cache: opts.cache } : {}) });
   const entries: LibEntry[] = [];
   const skipped = [...found.skipped];
+  const clock = opts.clock ?? Date.now;
+  const allowed = opts.totalBudgetMs ?? libraryBudget(found.docs.length);
+  const started = clock();
   for (const f of found.docs) {
     const hit = opts.cache?.get(f.abs);
     let facts = hit && hit.mtimeMs === f.mtimeMs && hit.size === f.size ? hit.facts : undefined;
     let html: string | null = null;
-    if (!facts) {
+    if (!facts && clock() - started > allowed) facts = unreached(f, allowed);
+    else if (!facts) {
       let source: string;
       try { source = readFileSync(f.abs, "utf8"); } catch { skipped.push({ rel: f.rel, reason: "cannot be read" }); continue; }
       const pass = passFile(f.abs, source);
@@ -372,7 +395,7 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
     entries.push(entry);
     if (html !== null) opts.onPage?.(entry, html);
   }
-  return { entries, skipped, capped: found.capped, other: found.other, built: opts.now.toISOString().slice(0, 10), staleDays };
+  return { entries, skipped, capped: found.capped, other: found.other, built: today(opts.now), staleDays };
 }
 
 /**
@@ -600,7 +623,7 @@ export function shareDoc(file: string, out: string, opts: { now?: Date } = {}): 
   const files: Record<(typeof SHARE_FILES)[number], string> = {
     "index.html": pass.html,
     "reviews-export.json": `${JSON.stringify({ format: EXPORT_FORMAT, version: 1, doc: docId, title: pass.doc.title, exported: now.toISOString(), shared: true, reviews }, null, 2)}\n`,
-    "README.txt": readmeText(pass.doc.title, docId, reviews.length, now.toISOString().slice(0, 10)),
+    "README.txt": readmeText(pass.doc.title, docId, reviews.length, today(now)),
   };
   try { mkdirSync(out, { recursive: true }); } catch (e) { return { ok: false, error: writeProblem(out, e) }; }
   const written: string[] = [];
