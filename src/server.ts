@@ -379,7 +379,8 @@ export function createLdocServer(opts: ServeOptions): Server {
     // An edit that removes or rewrites text must say which version of the file it was planned against.
     const a = (typeof body.args === "object" && body.args !== null ? body.args : {}) as Record<string, unknown>;
     const destructive = body.op === "undo" || body.op === "delete" || body.op === "move-section" || (body.op === "set" && typeof a.key === "string" && BODY_KEYS.includes(a.key));
-    if (destructive && typeof body.base !== "string") throw new HttpError(400, `${body.op} needs base (the hash of the file this change was planned against)`);
+    // So must every write: only a preview of a change that removes nothing may come without one.
+    if ((destructive || body.dry !== true) && typeof body.base !== "string") throw new HttpError(400, `${body.op} needs base (the hash of the file this change was planned against)`);
     const run = async () => {
       const source = await readFile(opts.file, "utf8");
       if (typeof body.base === "string" && body.base !== sha(source)) {

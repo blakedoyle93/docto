@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../src/server.js";
 import { parseDoc } from "../src/parse.js";
-import { runOp } from "../src/edit.js";
+import { OPS, runOp } from "../src/edit.js";
 
 const DOC = `---
 title: Authored
@@ -118,29 +118,37 @@ describe("POST /author/edit", () => {
   });
 
   it("returns 422 with the parser's errors for a bad edit and leaves the file alone", async () => {
-    const token = meta((await call(onPort, "GET", "/")).text, "docto-author");
-    const r = await call(onPort, "POST", "/author/edit", { op: "set", args: { id: "c1", key: "depth", value: "bogus" } }, { "x-docto-author": token });
+    const html = (await call(onPort, "GET", "/")).text;
+    const token = meta(html, "docto-author");
+    const r = await call(onPort, "POST", "/author/edit", { op: "set", args: { id: "c1", key: "depth", value: "bogus" }, base: meta(html, "docto-base") }, { "x-docto-author": token });
     expect(r.status).toBe(422);
     expect(r.json().errors.join("\n")).toMatch(/invalid depth "bogus"/);
     expect(readFileSync(file, "utf8")).toBe(DOC);
   });
 
   it("rejects unknown ops and non-string args", async () => {
-    const token = meta((await call(onPort, "GET", "/")).text, "docto-author");
-    const h = { "x-docto-author": token };
-    expect((await call(onPort, "POST", "/author/edit", { op: "rm-rf", args: {} }, h)).status).toBe(422);
-    expect((await call(onPort, "POST", "/author/edit", { op: "set", args: { id: 1 } }, h)).status).toBe(422);
+    const html = (await call(onPort, "GET", "/")).text;
+    const h = { "x-docto-author": meta(html, "docto-author") };
+    const base = meta(html, "docto-base");
+    expect((await call(onPort, "POST", "/author/edit", { op: "rm-rf", args: {}, base }, h)).status).toBe(422);
+    expect((await call(onPort, "POST", "/author/edit", { op: "set", args: { id: 1 }, base }, h)).status).toBe(422);
     expect((await call(onPort, "POST", "/author/edit", { args: {} }, h)).status).toBe(400);
   });
 
-  it("serialises concurrent edits: both land", async () => {
-    const token = meta((await call(onPort, "GET", "/")).text, "docto-author");
-    const h = { "x-docto-author": token };
+  it("serialises concurrent edits: two planned against the same file do not both land, the second is told to reload", async () => {
+    const html = (await call(onPort, "GET", "/")).text;
+    const h = { "x-docto-author": meta(html, "docto-author") };
+    const base = meta(html, "docto-base");
     const [a, b] = await Promise.all([
-      call(onPort, "POST", "/author/edit", { op: "add-section", args: { id: "x1", title: "X1" } }, h),
-      call(onPort, "POST", "/author/edit", { op: "add-section", args: { id: "x2", title: "X2" } }, h),
+      call(onPort, "POST", "/author/edit", { op: "add-section", args: { id: "x1", title: "X1" }, base }, h),
+      call(onPort, "POST", "/author/edit", { op: "add-section", args: { id: "x2", title: "X2" }, base }, h),
     ]);
-    expect([a.status, b.status]).toEqual([200, 200]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    const landed = a.status === 200 ? "x1" : "x2";
+    expect(parseDoc(readFileSync(file, "utf8"), file).doc.sections.map((s) => s.id).sort()).toEqual(["a", "b", landed]);
+    // With the base the first one returned, the second lands too: nothing is lost, nothing is written blind.
+    const again = await call(onPort, "POST", "/author/edit", { op: "add-section", args: landed === "x1" ? { id: "x2", title: "X2" } : { id: "x1", title: "X1" }, base: (a.status === 200 ? a : b).json().base }, h);
+    expect(again.status).toBe(200);
     expect(parseDoc(readFileSync(file, "utf8"), file).doc.sections.map((s) => s.id).sort()).toEqual(["a", "b", "x1", "x2"]);
     writeFileSync(file, DOC);
   });
@@ -172,6 +180,41 @@ describe("viewer author UI", () => {
     expect(onHtml).toMatch(/op:"add-timeline"/);
     expect(onHtml).toMatch(/"summary","claim","evidence","decision","risk","term","goal"/);
     expect(onHtml).toMatch(/op:"add-"\+kind/);
+  });
+});
+
+describe("review 6: every write through POST /author/edit needs the base it was planned against", () => {
+  it("no op writes without base: 400 and the file untouched, for every op there is; with a stale base, 409", async () => {
+    writeFileSync(file, DOC);
+    const html = (await call(onPort, "GET", "/")).text;
+    const h = { "x-docto-author": meta(html, "docto-author") };
+    const base = meta(html, "docto-base");
+    const named: { op: string; args: Record<string, string> }[] = [
+      { op: "move-visible", args: { id: "c2", dir: "up", lens: "po" } },
+      { op: "move-record", args: { id: "c2", first: "1" } },
+      { op: "set", args: { id: "c2", key: "depth", value: "summary" } },
+      { op: "set", args: { id: "c2", key: "status", value: "approved" } },
+      { op: "add-claim", args: { section: "a", text: "New." } },
+      { op: "set-doc", args: { key: "status", value: "decided" } },
+      { op: "undo", args: {} },
+    ];
+    // And every op name the server knows, with whatever arguments: the refusal comes before the op is looked at.
+    const all = [...named, ...OPS.map((op) => ({ op, args: {} }))];
+    for (const o of all) {
+      const none = await call(onPort, "POST", "/author/edit", o, h);
+      expect(`${o.op} ${none.status} ${none.text.includes("needs base")}`).toBe(`${o.op} 400 true`);
+      const typed = await call(onPort, "POST", "/author/edit", { ...o, base: 12 }, h);
+      expect(`${o.op} ${typed.status}`).toBe(`${o.op} 400`);
+      const stale = await call(onPort, "POST", "/author/edit", { ...o, base: "0".repeat(40) }, h);
+      expect(`${o.op} ${stale.status}`).toBe(`${o.op} 409`);
+    }
+    expect(readFileSync(file, "utf8")).toBe(DOC);
+    // A preview of a change that removes nothing still needs none; the same change with the page's base is written.
+    expect((await call(onPort, "POST", "/author/edit", { ...named[2], dry: true }, h)).status).toBe(200);
+    expect(readFileSync(file, "utf8")).toBe(DOC);
+    expect((await call(onPort, "POST", "/author/edit", { ...named[2], base }, h)).status).toBe(200);
+    expect(readFileSync(file, "utf8")).not.toBe(DOC);
+    writeFileSync(file, DOC);
   });
 });
 
