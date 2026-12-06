@@ -118,6 +118,8 @@ export const SEQ_CSS = `
 .sq.hl .sq-part:not(.on){opacity:.45}
 .sq.hl .sq-msg.on{color:var(--ink)}.sq.hl .sq-msg.on line{stroke-width:2.5}
 .seqrec{margin:0;max-width:880px}
+@media (max-width:479px){.seqrec[data-narrow-list] .sq{display:none}.seqrec[data-narrow-list] .hops-alt>summary{display:none}.seqrec[data-narrow-list] .hops{margin-top:0}}
+@media print{.seqrec[data-narrow-list] .sq{display:block}}
 .rec[data-type="sequence"]>.rbody{max-width:none}
 .seqrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
 .hops li.hop-note{color:var(--graphite);font-style:italic}
@@ -140,7 +142,7 @@ export function sequenceListHtml(seq: Sequence): string {
 }
 
 export function sequenceRecordHtml(seq: Sequence, caption: string, id = ""): string {
-  return `<figure class="seqrec">${sequenceSvg(seq, caption, id)}${sequenceListHtml(seq)}<figcaption>${esc(caption)}</figcaption></figure>`;
+  return `<figure class="seqrec" data-narrow-list>${sequenceSvg(seq, caption, id)}${sequenceListHtml(seq)}<figcaption>${esc(caption)}</figcaption></figure>`;
 }
 
 /** Call wireSequences(root) after content is placed. Pan, zoom and print come from wireFlows. Uses flashRecord. */
@@ -148,6 +150,9 @@ export const SEQ_SCRIPT = `
 function wireSequences(root){
   root.querySelectorAll(".seqrec:not([data-wired])").forEach(fig=>{
     fig.dataset.wired="1";
+    // Under 480px the drawing needs a pan to read every lane, so the list is the view: open it and hide the drawing (CSS).
+    const narrow=matchMedia("(max-width:479px)"),alt=fig.querySelector(".hops-alt");
+    const sync=()=>{if(alt&&narrow.matches)alt.open=true;};sync();narrow.addEventListener("change",sync);
     const sq=fig.querySelector(".sq"),msgs=[...sq.querySelectorAll(".sq-msg")],parts=[...sq.querySelectorAll(".sq-part")];
     fig.querySelectorAll(".hop-link[data-jump]").forEach(b=>b.addEventListener("click",()=>flashRecord(b.dataset.jump,b)));
     let pinned=null;

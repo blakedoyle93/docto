@@ -79,13 +79,21 @@ describe("sequence record", () => {
     const { doc, errors } = parseDoc(HEAD + rec("participants Client, API\nClient->>API: GET\nAPI-->>Client: 200\nNote over API: cached\nlink API c1"), "s.md");
     expect(errors).toEqual([]);
     const html = renderLens(doc, "eng");
-    expect(html).toContain('class="seqrec"');
+    expect(html).toContain('class="seqrec" data-narrow-list');
     expect((html.match(/class="sq-msg/g) ?? []).length).toBe(2);
     expect(html).toContain('class="sq-note"');
     expect(html).toContain('data-jump="c1"');
     expect(html).toContain("List view");
     expect(html).toContain("sq-dashed");
     expect(html).not.toMatch(/mermaid/i);
+  });
+
+  it("swaps the drawing for the open list under 480px, and keeps it for print and wider screens", async () => {
+    const { SEQ_CSS, SEQ_SCRIPT } = await import("../src/sequence-view.js");
+    expect(SEQ_CSS).toMatch(/@media \(max-width:479px\)\{\.seqrec\[data-narrow-list\] \.sq\{display:none\}/);
+    expect(SEQ_CSS).toMatch(/@media print\{\.seqrec\[data-narrow-list\] \.sq\{display:block\}/);
+    expect(SEQ_SCRIPT).toContain('matchMedia("(max-width:479px)")');
+    expect(SEQ_SCRIPT).toContain("alt.open=true");
   });
 
   it("gives each sequence SVG its own marker id", () => {
