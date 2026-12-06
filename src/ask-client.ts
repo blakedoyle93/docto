@@ -274,7 +274,7 @@ function restoreDraft(){
   const c=d.composer;
   if(c&&typeof c.text==="string"&&typeof c.recordId==="string"){
     const rec=findRec(c.recordId);
-    const at=rec?(c.element&&typeof elFind==="function"&&elFind(rec,c.element))||rec.querySelector(".ask-rec")||rec:null;
+    const at=rec?(c.element&&typeof elFind==="function"&&elFind(rec,c.element))||rec.querySelector(":scope > summary .au-handle")||rec.querySelector(".ask-rec")||rec:null;
     if(at){
       const s=(v)=>typeof v==="string"?v:"";
       cur={recordId:c.recordId,recordHash:s(c.recordHash),quote:s(c.quote),prefix:s(c.prefix),suffix:s(c.suffix),scope:scopeOf(s(c.quote)),back:at,rect:()=>at.getBoundingClientRect()};

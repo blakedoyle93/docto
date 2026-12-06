@@ -24,25 +24,29 @@ html[data-author] .rec-foot>.appr,html[data-author] .rec-foot>.au-btn,html[data-
 html[data-author] .rec>.rbody>.conns{display:none}
 html[data-author] .rec.conns-on>.rbody>.conns{display:block}
 .au-handle{position:absolute;top:-8px;right:-8px;z-index:1;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;background:none;border:0;border-radius:var(--r);color:var(--graphite);font:700 20px/1 var(--sans);cursor:pointer;opacity:0;transition:opacity 120ms var(--ease)}
-.rec:hover>summary .au-handle,.rec:focus-within>summary .au-handle,.au-handle[aria-expanded="true"],.au-handle:focus-visible{opacity:1}
-@media (hover:none){.au-handle{opacity:.6}}
+.rec:hover:not(:has(.rec:hover))>summary .au-handle,.rec:focus-within:not(:has(.rec:focus-within))>summary .au-handle,.au-handle[aria-expanded="true"],.au-handle:focus-visible{opacity:1}
+@media (hover:none){.au-handle{opacity:.85}}
 .au-handle:hover{background:var(--hair-soft);color:var(--ink)}
-.au-handle[aria-expanded="true"]{background:var(--hair);color:var(--ink)}
-.au-menu{position:absolute;right:-8px;top:36px;z-index:6;width:240px;max-width:calc(100vw - 16px);padding:8px;background:var(--surface);border:1px solid var(--hair);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.2 var(--sans);animation:au-in 140ms var(--ease)}
+.au-handle[aria-expanded="true"]{background:var(--hair);color:var(--ink);box-shadow:inset 0 0 0 2px var(--graphite)}
+.au-pop{position:absolute;right:-8px;top:36px;z-index:6;width:240px;max-width:calc(100vw - 16px);padding:8px;background:var(--surface);border:1px solid var(--graphite);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.2 var(--sans);animation:au-in 140ms var(--ease)}
+.au-pop[hidden]{display:none}
 @keyframes au-in{from{opacity:0;transform:translateY(4px)}}
+.au-scrim{display:none}
 .au-menu .au-mi{display:flex;width:100%;min-height:44px;align-items:center;justify-content:space-between;gap:8px;padding:0 12px;background:none;border:0;border-radius:var(--r);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .au-menu .au-mi:hover{background:var(--hair-soft)}
-.au-menu .au-mi[aria-expanded="true"],.au-menu .au-mi:active{background:var(--hair)}
-.au-menu .au-mi[aria-disabled="true"]{opacity:.35;cursor:default}
+.au-menu .au-mi:active{background:var(--hair)}
+.au-menu .au-mi[aria-disabled="true"]{opacity:.55;cursor:default}
 .au-menu .au-mi small{color:var(--graphite);font-size:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .au-menu .au-primary{background:var(--ink);color:var(--paper)}
 .au-menu .au-primary:hover{background:var(--ink)}
 .au-menu .au-danger{color:var(--accent)}
-.au-menu .au-mh{margin:0;padding:4px 12px 8px;color:var(--graphite);font-size:var(--t1);line-height:1.3;overflow-wrap:anywhere}
-.au-menu hr{border:0;border-top:1px solid var(--hair-soft);margin:4px 0}
+.au-menu .au-close{display:none}
+.au-pop .au-mh{margin:0;padding:4px 12px 8px;color:var(--graphite);font-size:var(--t1);line-height:1.3;overflow-wrap:anywhere}
+.au-menu hr{border:0;border-top:1px solid var(--hair);margin:4px 0}
+@media (prefers-reduced-motion:reduce){.au-pop{animation:none}.au-handle{transition:none}}
 @media (min-width:1000px){html[data-author] .rec>summary>.au-handle{position:static;grid-column:3;grid-row:1;justify-self:start;margin:-8px 0}}
-@media (max-width:699px){.au-menu{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-width:none;max-height:70vh;overflow-y:auto}}
-@media print{.au-handle,.au-menu{display:none!important}}
+@media (max-width:699px){.au-pop{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-width:none;max-height:70vh;overflow-y:auto}.au-scrim:not([hidden]){display:block;position:fixed;inset:0;z-index:5;background:#00000066}.au-menu .au-close{display:flex}}
+@media print{.au-handle,.au-pop,.au-scrim{display:none!important}}
 .rec-foot{flex-wrap:wrap;column-gap:8px}
 .au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
 .au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
@@ -110,7 +114,7 @@ function auEl(tag,attrs,...kids){
 let auCloseOpen=null;
 document.addEventListener("click",(e)=>{if(auCloseOpen&&!(e.target&&e.target.closest&&e.target.closest(".au-menu,.au-handle")))auCloseOpen(false);});
 function auSelect(opts,cur,label,onchange){
-  const s=auEl("select");
+  const s=auEl("select",{"data-orig":cur||""});
   for(const o of opts){const op=auEl("option",{value:o,text:o});if(o===cur)op.selected=true;s.append(op);}
   s.addEventListener("change",()=>onchange(s.value));
   return auEl("label",{},label,s);
@@ -329,7 +333,9 @@ function auBuild(rec){
   const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
   apply.disabled=true;actions.append(apply,cancel);actions.hidden=true;
   let pending=null,busy=false;
-  const clear=()=>{pending=null;apply.disabled=true;actions.hidden=true;result.replaceChildren();};
+  // A select that showed an unapplied change goes back to what the record has.
+  const resetSel=()=>panel.querySelectorAll("select[data-orig]").forEach(x=>{x.value=x.getAttribute("data-orig");});
+  const clear=()=>{pending=null;apply.disabled=true;actions.hidden=true;result.replaceChildren();resetSel();};
   panel.auPropose=(op,args)=>propose(op,args);
   panel.auNote=(t)=>{result.replaceChildren(auEl("p",{class:"au-note",text:t}));};
   // An approved record goes back to pending when what it says changes. The author can say the approval stands.
@@ -340,14 +346,17 @@ function auBuild(rec){
     result.replaceChildren(auEl("p",{class:"au-note",text:"Checking..."}));
     const j=await auPost(op,args,true);busy=false;
     if(!j.ok){
-      pending=null;apply.disabled=true;actions.hidden=false;
+      pending=null;apply.disabled=true;actions.hidden=false;resetSel();
       const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
       const box=auEl("div",{class:"au-err",role:"alert"},ul);
       if(j.status===409)auStale(box);
-      result.replaceChildren(box);return;
+      result.replaceChildren(box);
+      if(panel.auWant){panel.auWant=false;box.setAttribute("tabindex","-1");box.focus();}
+      return;
     }
     pending={op,args};apply.disabled=false;actions.hidden=false;
     result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(j.diff));
+    if(panel.auWant){panel.auWant=false;apply.focus();}
   }
   apply.addEventListener("click",async()=>{
     if(!pending||busy)return;busy=true;apply.disabled=true;
@@ -825,18 +834,22 @@ function auBar(){
   return bar;
 }
 // One handle per record and its menu. The menu's items press the record's own (hidden) controls, so every action is the
-// one it always was: a dry run first, then Apply.
+// one it always was: a dry run first, then Apply. The menu opens the record first (a collapsed record hides its contents).
 function auHandle(rec,foot,more,rm,ed){
   const id=rec.dataset.recordId,sum=rec.querySelector(":scope > summary");
   if(!sum)return;
-  const h=auEl("button",{type:"button",class:"au-handle","aria-label":"Actions for "+id,"aria-haspopup":"menu","aria-expanded":"false",text:"\u22EF"});
+  const h=auEl("button",{type:"button",class:"au-handle","aria-label":"Actions for "+id,"aria-haspopup":"menu","aria-expanded":"false",text:"\\u22EF"});
+  const pop=auEl("div",{class:"au-pop"});pop.hidden=true;
   const menu=auEl("div",{class:"au-menu",role:"menu","aria-label":"Actions for "+id});
-  menu.hidden=true;
+  const scrim=auEl("div",{class:"au-scrim"});scrim.hidden=true;
   // The controls the menu stands in for are not drawn: focus that would go to one goes to the handle.
   for(const x of [more,rm,ed])if(x)x.focus=()=>h.focus();
+  const small=()=>typeof matchMedia==="function"&&matchMedia("(max-width:699px)").matches;
+  let lockedFrom=null;
   const closeMenu=(back)=>{
-    if(menu.hidden)return;
-    menu.hidden=true;h.setAttribute("aria-expanded","false");
+    if(pop.hidden)return;
+    pop.hidden=true;scrim.hidden=true;h.setAttribute("aria-expanded","false");
+    if(lockedFrom!==null){document.documentElement.style.overflow=lockedFrom;lockedFrom=null;}
     if(auCloseOpen===closeMenu)auCloseOpen=null;
     if(back)h.focus();
   };
@@ -844,63 +857,99 @@ function auHandle(rec,foot,more,rm,ed){
     o=o||{};
     const b=auEl("button",{type:"button",role:"menuitem",class:"au-mi"+(o.cls?" "+o.cls:"")},label);
     if(o.small)b.append(auEl("small",{text:o.small}));
-    b.addEventListener("click",()=>{closeMenu(false);fn();});
+    b.addEventListener("click",()=>{if(b.getAttribute("aria-disabled")==="true")return;closeMenu(false);fn();});
     menu.append(b);
     return b;
   };
   const shown=()=>{if(!rec.hasAttribute("open"))rec.setAttribute("open","");};
   const panelOf=()=>{shown();if(more.getAttribute("aria-expanded")!=="true")more.click();return rec.querySelector(":scope > .rbody > .au-panel[data-au-rec]");};
   const appr=foot.querySelector(".appr");
-  if(appr&&appr.textContent)menu.append(auEl("p",{class:"au-mh",text:appr.textContent}));
+  if(appr&&appr.textContent)pop.append(auEl("p",{class:"au-mh",text:appr.textContent}));
+  pop.append(menu);
   if(rec.dataset.status!=="approved")item("Approve",()=>{
     const p=panelOf();if(!p)return;
     const st=[...p.querySelectorAll("select")].find(x=>[...x.querySelectorAll("option")].some(o=>o.value==="approved"));
     if(st)st.value="approved";
-    Promise.resolve(p.auPropose("set",{id:id,key:"status",value:"approved"})).then(()=>{const g=p.querySelector(".au-go");if(g&&!g.disabled)g.focus();});
+    p.auWant=true;p.auPropose("set",{id:id,key:"status",value:"approved"});
   },{cls:"au-primary"});
-  if(ed)item("Edit",()=>ed.click());
-  const mv=(label)=>item(label,()=>{
+  if(ed)item("Edit",()=>{
+    shown();
+    const have=rec.querySelector(":scope > .rbody > .au-inline[data-au-inline]");
+    if(have){const t=have.querySelector("textarea");if(t)t.focus();return;}
+    ed.click();
+  });
+  const moves=[];
+  const mv=(label)=>{moves.push([label,item(label,()=>{
     const p=panelOf();if(!p)return;
     const b=[...p.querySelectorAll("button")].find(x=>x.textContent===label);
-    if(b&&!b.disabled)b.click();
-  });
+    if(b&&!b.disabled){p.auWant=true;b.click();}
+  })]);};
   mv("Move up");mv("Move down");
-  item("Set depth and audience",()=>{const p=panelOf();const s=p&&p.querySelector("select");if(s)s.focus();},{small:(rec.dataset.depth||"")+" \u00B7 "+(rec.dataset.audience||"").split(",").join(", ")});
+  item("Set depth and audience",()=>{const p=panelOf();const s=p&&p.querySelector("select");if(s)s.focus();},{small:(rec.dataset.depth||"")+" \\u00B7 "+(rec.dataset.audience||"").split(",").join(", ")});
   const conns=rec.querySelector(":scope > .rbody > .conns");
   if(conns)item("Connections",()=>{shown();rec.classList.add("conns-on");conns.setAttribute("open","");const sm=conns.querySelector("summary");if(sm)sm.focus();},{small:String(conns.querySelectorAll("li").length)});
   const ask=foot.querySelector(".ask-rec");
   if(ask)item("Ask",()=>{if(typeof openRecordAsk==="function")openRecordAsk(rec,h);else ask.click();});
   menu.append(auEl("hr"));
-  item("Delete",()=>rm.click(),{cls:"au-danger"});
-  const items=()=>[...menu.querySelectorAll('[role="menuitem"]')];
+  item("Delete",()=>{
+    shown();
+    const have=rec.querySelector(":scope > .rbody > .au-inline[data-au-del]");
+    if(!have)rm.click();
+    const bx=rec.querySelector(":scope > .rbody > .au-inline[data-au-del]");
+    if(bx){bx.setAttribute("tabindex","-1");bx.focus();}
+  },{cls:"au-danger"});
+  item("Close",()=>{h.focus();},{cls:"au-close"});
+  // Move up/down say so when there is nowhere to go: the same answer the panel gives, read from a panel built apart.
+  const refreshMoves=()=>{
+    let t=null;try{t=auBuild(rec);}catch(e){return;}
+    for(const m of moves){
+      const tb=[...t.querySelectorAll("button")].find(x=>x.textContent===m[0]),off=!tb||tb.disabled;
+      m[1].setAttribute("aria-disabled",off?"true":"false");
+      if(off&&tb&&tb.title)m[1].setAttribute("title",tb.title);else m[1].removeAttribute("title");
+    }
+  };
+  const items=()=>[...menu.querySelectorAll('[role="menuitem"]')].filter(b=>!b.hidden);
   const place=()=>{
-    menu.style.left="";menu.style.top="";
-    if(typeof matchMedia==="function"&&matchMedia("(max-width:699px)").matches)return;
+    pop.style.left="";pop.style.top="";pop.style.right="";
+    if(small())return;
     const hr=h.getBoundingClientRect(),rr=rec.getBoundingClientRect();
     if(!hr||!rr||!hr.height)return;
     const left=hr.left-rr.left;
-    menu.style.left=Math.max(0,Math.min(left,rr.width-menu.offsetWidth))+"px";menu.style.right="auto";
-    const down=hr.bottom-rr.top-4,mh=menu.offsetHeight;
-    menu.style.top=((innerHeight-hr.bottom<mh+8&&hr.top>mh+8)?hr.top-rr.top-mh+4:down)+"px";
+    pop.style.left=Math.max(0,Math.min(left,rr.width-pop.offsetWidth))+"px";pop.style.right="auto";
+    const down=hr.bottom-rr.top-4,mh=pop.offsetHeight;
+    pop.style.top=((innerHeight-hr.bottom<mh+8&&hr.top>mh+8)?hr.top-rr.top-mh+4:down)+"px";
   };
   h.addEventListener("click",()=>{
-    if(!menu.hidden){closeMenu(true);return;}
+    if(!pop.hidden){closeMenu(true);return;}
     if(auCloseOpen)auCloseOpen(false);
-    menu.hidden=false;h.setAttribute("aria-expanded","true");
+    shown();refreshMoves();
+    if(small()){
+      // The sheet is at the foot of the screen: bring the handle to the top first so the sheet never covers it, then hold the page still.
+      const r=h.getBoundingClientRect();
+      if(typeof scrollBy==="function"&&(r.top>innerHeight*0.3||r.top<70))scrollBy(0,r.top-90);
+      lockedFrom=document.documentElement.style.overflow||"";document.documentElement.style.overflow="hidden";scrim.hidden=false;
+    }
+    pop.hidden=false;h.setAttribute("aria-expanded","true");
     place();auCloseOpen=closeMenu;
     const first=items()[0];if(first)first.focus();
   });
+  scrim.addEventListener("click",(e)=>{if(e.preventDefault)e.preventDefault();if(e.stopPropagation)e.stopPropagation();closeMenu(true);});
   const keys=(e)=>{
-    if(menu.hidden)return;
+    if(pop.hidden)return;
     if(e.key==="Escape"){if(e.preventDefault)e.preventDefault();closeMenu(true);return;}
-    if(e.key==="ArrowDown"||e.key==="ArrowUp"){
-      const all=items(),i=all.indexOf(document.activeElement),n=e.key==="ArrowDown"?(i+1)%all.length:(i<=0?all.length-1:i-1);
+    if(e.key==="Tab"){closeMenu(false);return;}
+    if(e.key==="ArrowDown"||e.key==="ArrowUp"||e.key==="Home"||e.key==="End"){
+      const all=items(),i=all.indexOf(document.activeElement);
+      const n=e.key==="Home"?0:e.key==="End"?all.length-1:e.key==="ArrowDown"?(i+1)%all.length:(i<=0?all.length-1:i-1);
       if(e.preventDefault)e.preventDefault();
       if(all[n])all[n].focus();
     }
   };
-  menu.addEventListener("keydown",keys);h.addEventListener("keydown",keys);
-  sum.append(h);rec.append(menu);
+  pop.addEventListener("keydown",keys);h.addEventListener("keydown",keys);
+  // A press on an item keeps focus where it is until the click lands (Safari does not focus buttons).
+  pop.addEventListener("mousedown",(e)=>{if(e.preventDefault)e.preventDefault();});
+  pop.addEventListener("focusout",(e)=>{const to=e.relatedTarget;if(to&&!pop.contains(to)&&to!==h)closeMenu(false);});
+  sum.append(h);rec.append(pop,scrim);
 }
 function authorWire(){
   if(!AU_TOKEN)return;
@@ -925,6 +974,7 @@ function authorWire(){
     btn.addEventListener("click",()=>{
       if(panel){panel.remove();panel=null;btn.setAttribute("aria-expanded","false");return;}
       panel=auBuild(rec);foot.parentElement.insertBefore(panel,foot);btn.setAttribute("aria-expanded","true");
+      const shutP=auEl("button",{type:"button",class:"au-do au-pclose",text:"Close"});shutP.addEventListener("click",()=>{btn.click();btn.focus();});panel.append(shutP);
     });
     foot.append(btn);
     const id=rec.dataset.recordId;
@@ -943,6 +993,7 @@ function authorWire(){
     rm.addEventListener("click",()=>{
       if(boxDel){boxDel.remove();boxDel=null;return;}
       boxDel=auDeleteBox(rec);foot.parentElement.insertBefore(boxDel,foot);
+      const shutD=auEl("button",{type:"button",class:"au-do au-dclose",text:"Close"});shutD.addEventListener("click",()=>{rm.click();rm.focus();});boxDel.append(shutD);
       return boxDel.auGo();
     });
     foot.append(rm);

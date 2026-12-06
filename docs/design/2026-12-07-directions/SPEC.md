@@ -110,7 +110,7 @@ Principle: the document is the page, controls are a guest. At rest it reads like
 
 | State | Per record | Per section |
 |---|---|---|
-| Rest (pointer away, no focus) | Body. Quiet label row: role dot, type label. If status is not approved: amber "Draft" dot and word (or "Pending"). Nothing for approved. The handle slot exists, 44x44, opacity 0 (touch: opacity .6, always) | Heading only |
+| Rest (pointer away, no focus) | Body. Quiet label row: role dot, type label. If status is not approved: amber "Draft" dot and word (or "Pending"). Nothing for approved. The handle slot exists, 44x44, opacity 0 (touch: opacity .85, always; .6 measured 2.63:1 and fails 3:1) | Heading only |
 | Hover or `:focus-within` | The same, plus the handle at opacity 1 (120ms ease-out). No other change: no surface, no id, no squares | A quiet "+ Add" text button at the section end appears (opacity only) |
 | Focus (keyboard) | Each record's summary is one tab stop and the handle is the second; handle gets the 2px accent focus ring; Enter or Space opens the menu; Esc closes and returns focus to the handle. Menu is a popover over content | "+ Add" is reachable by Tab after the last record |
 | Handle pressed | Popover (240px wide, absolute, does not push content): **Approve** (primary, only when Draft), Edit, Move up or down, Set depth and audience (shows current value), Connections (N), then divider and Delete (dry run as today) | n/a |
@@ -133,7 +133,7 @@ Feedback only: handle opacity 120ms `cubic-bezier(.16,1,.3,1)` in, 80ms out; pop
 
 | State | Handle | Menu item | Draft dot |
 |---|---|---|---|
-| default | opacity 0 desktop, .6 touch, graphite | ink on surface | warn dot + word |
+| default | opacity 0 desktop, .85 touch, graphite | ink on surface | warn dot + word |
 | hover | opacity 1, bg `hair-soft`, ink | bg `hair-soft` | no change |
 | focus-visible | 2px accent ring, offset 2px | same ring | n/a |
 | active (pressed) | bg `hair`, `aria-expanded=true` | bg `hair` | n/a |
@@ -146,7 +146,7 @@ Feedback only: handle opacity 120ms `cubic-bezier(.16,1,.3,1)` in, 80ms out; pop
 
 ### Responsive
 - 1440: the handle at the row end (A, B) or in the rail (C). Popover opens down and left-aligned to the handle, flips up if less than 280px below.
-- 390 and 320: no hover, so the handle is always at opacity .6 inside the label row (the row already exists, so nothing moves). Popover is a bottom sheet, full width minus 16px, max-height 70vh, items 44px high. No toolbar row under any body.
+- 390 and 320: no hover, so the handle is always at opacity .85 inside the label row (the row already exists, so nothing moves). Popover is a bottom sheet, full width minus 16px, max-height 70vh, items 44px high. No toolbar row under any body.
 - Long ids and names go only in the menu, truncated with ellipsis; 0 / 1 / many records: the label row is the same height for all. Missing evidence or many chips wrap under the body, unchanged.
 - Safe area: bottom sheet pads `env(safe-area-inset-bottom)`.
 
@@ -158,7 +158,7 @@ Feedback only: handle opacity 120ms `cubic-bezier(.16,1,.3,1)` in, 80ms out; pop
 4. Palette: all pairs in the contrast table pass in the repo's contrast test in light and dark; flow, chart and graph use `c1-c4` only; `mock-view.ts`, `library-view.ts`, `print.ts` match the new paper.
 5. Widths 390, 1440, plus 320 for the menu sheet; themes light and dark; forced-colors and print still render the label as text.
 6. Reduced motion: no transitions on handle or popover.
-7. Hover on touch emulation (`hover:none`): handle visible at .6, nothing else appears.
+7. Hover on touch emulation (`hover:none`): handle visible at .85, nothing else appears.
 
 ## 8. Risks and handoffs
 

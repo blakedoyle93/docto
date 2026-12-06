@@ -289,5 +289,7 @@ From the retest in user-testing/RETEST.md. Each item has a regression test that 
 - Evidence source over 200 characters (not a link): a note on add, a `src-too-long` warning in check.
 - Not done: larger comment chips (N11), the Ask popover covering the next record (N13), the empty card of a saved Explain or Simplify ask (N10), the edge label that overlaps the diamond at 390.
 
+- Look A, cut or open: the section-level handle ("+ Add" fade, rename and delete behind a handle) is not built (section buttons unchanged); the 80ms handle and popover fade-out is not built; the handle is a button inside the record `<summary>` (nested interactive content), which a sibling mount would fix but breaks the `.rec` grid and `:scope` selectors; audience checkboxes are not reset on Cancel (selects are).
+
 ## Not inspected
 Costs (research 05 pending), Notion options, local model quality, MCP-based reader surface.

@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { DARK_PALETTE, LIGHT_PALETTE } from "../src/render.js";
+import { AUTHOR_CSS } from "../src/author-client.js";
 import { El } from "./fake-dom.js";
 import { closeAll, openPage, serveDoc, type GuidePage } from "./guide-page.js";
 
@@ -22,6 +23,33 @@ const hex = (t: Map<string, string>, v: string): [number, number, number] => {
 };
 const lum = (c: number[]) => { const l = c.map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * l[0]! + 0.7152 * l[1]! + 0.0722 * l[2]!; };
 const ratio = (a: number[], b: number[]) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number]; return (hi + 0.05) / (lo + 0.05); };
+
+// Alpha tokens (hair, tints) and element opacity are composited over the paper before they are measured.
+const over = (t: Map<string, string>, v: string, bg: number[], alpha = 1): number[] => {
+  const m = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(t.get(v.replace(/^var\((.*)\)$/, "$1")) ?? v);
+  const a = (m ? parseInt(m[2]!, 16) / 255 : 1) * alpha;
+  const fg = hex(t, v);
+  return fg.map((x, i) => x * a + bg[i]! * (1 - a));
+};
+
+describe("contrast of the author chrome", () => {
+  const themes = { light: tokens(LIGHT_PALETTE), dark: tokens(DARK_PALETTE) };
+  const touch = Number(/@media \(hover:none\)\{\.au-handle\{opacity:([\d.]+)\}\}/.exec(AUTHOR_CSS)![1]);
+  it.each(["light", "dark"] as const)("%s: the touch handle (graphite at its resting opacity) is 3:1, --red is 4.5:1, the menu edge is 3:1", (name) => {
+    const t = themes[name], paper = hex(t, "var(--paper)"), surface = hex(t, "var(--surface)");
+    expect(touch).toBeGreaterThanOrEqual(0.8);
+    expect(ratio(over(t, "var(--graphite)", paper, touch), paper)).toBeGreaterThanOrEqual(3);
+    expect(ratio(hex(t, "var(--red)"), paper)).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(hex(t, "var(--red)"), surface)).toBeGreaterThanOrEqual(4.5);
+    expect(/\.au-pop\{[^}]*border:1px solid var\(--graphite\)/.test(AUTHOR_CSS)).toBe(true);
+    expect(ratio(hex(t, "var(--graphite)"), surface)).toBeGreaterThanOrEqual(3);
+    expect(ratio(hex(t, "var(--graphite)"), paper)).toBeGreaterThanOrEqual(3);
+    // The pressed handle is marked by a 2px graphite ring, not by its fill (the fill alone is far under 3:1).
+    expect(/\.au-handle\[aria-expanded="true"\]\{[^}]*box-shadow:inset 0 0 0 2px var\(--graphite\)/.test(AUTHOR_CSS)).toBe(true);
+    // The hairline is for rules between things, never for a boundary that must be seen.
+    expect(ratio(over(t, "var(--hair)", paper), paper)).toBeLessThan(3);
+  });
+});
 
 describe("direction A palette", () => {
   const themes = { light: tokens(LIGHT_PALETTE), dark: tokens(DARK_PALETTE) };
@@ -66,7 +94,7 @@ Holds may expire early. See [the claim](#c1).
 `;
 const open = async () => { const s = await serveDoc(DOC); return { s, p: await openPage(s, { guide: false }) }; };
 const handle = (p: GuidePage, id: string) => p.rec(id).querySelector(":scope > summary .au-handle") as El;
-const menu = (p: GuidePage, id: string) => p.rec(id).querySelector(":scope > .au-menu") as El;
+const menu = (p: GuidePage, id: string) => p.rec(id).querySelector(":scope > .au-pop") as El;
 const item = (p: GuidePage, id: string, text: string) => menu(p, id).querySelectorAll("button").find((b) => b.textContent.replace(/\s+/g, " ").trim().startsWith(text)) as El;
 
 describe("the record handle (author view)", () => {
@@ -78,7 +106,7 @@ describe("the record handle (author view)", () => {
       expect(h.getAttribute("aria-label")).toBe(`Actions for ${id}`);
       expect([h.getAttribute("aria-haspopup"), h.getAttribute("aria-expanded")]).toEqual(["menu", "false"]);
       expect(menu(p, id).hidden).toBe(true);
-      expect(menu(p, id).getAttribute("role")).toBe("menu");
+      expect(menu(p, id).querySelector(".au-menu")!.getAttribute("role")).toBe("menu");
     }
   });
   it("opens a menu: Approve only on a draft, then Edit, Move up, Move down, Set depth and audience, Connections (when there are any), Ask, Delete", async () => {
@@ -86,7 +114,7 @@ describe("the record handle (author view)", () => {
     await p.press(handle(p, "c2"));
     expect(handle(p, "c2").getAttribute("aria-expanded")).toBe("true");
     const names = (id: string) => menu(p, id).querySelectorAll('[role="menuitem"]').map((b) => b.textContent.replace(/\s+/g, " ").trim());
-    expect(names("c2").map((n) => n.split(" ")[0])).toEqual(["Approve", "Edit", "Move", "Move", "Set", "Ask", "Delete"]);
+    expect(names("c2").map((n) => n.split(" ")[0])).toEqual(["Approve", "Edit", "Move", "Move", "Set", "Ask", "Delete", "Close"]);
     await p.press(handle(p, "r1"));
     expect(names("r1").some((n) => n.startsWith("Connections"))).toBe(true);
     await p.press(handle(p, "c1"));
@@ -134,6 +162,61 @@ describe("the record handle (author view)", () => {
   });
 });
 
+describe("the menu, round two", () => {
+  it("the menu role holds only items and separators; the approved-by line sits outside it", async () => {
+    const { p } = await open();
+    await p.press(handle(p, "c1"));
+    const inner = menu(p, "c1").querySelector(".au-menu")!;
+    expect(inner.kids.filter((k) => k instanceof El).map((k) => (k as El).getAttribute("role") ?? (k as El).tagName.toLowerCase()).every((r) => r === "menuitem" || r === "hr")).toBe(true);
+    expect(inner.querySelector(".au-mh")).toBeNull();
+  });
+  it("Move up is aria-disabled on the first record and Move down on the last", async () => {
+    const { p } = await open();
+    await p.press(handle(p, "c1"));
+    expect([item(p, "c1", "Move up").getAttribute("aria-disabled"), item(p, "c1", "Move down").getAttribute("aria-disabled")]).toEqual(["true", "false"]);
+    await p.press(handle(p, "r1"));
+    expect([item(p, "r1", "Move up").getAttribute("aria-disabled"), item(p, "r1", "Move down").getAttribute("aria-disabled")]).toEqual(["false", "true"]);
+    await p.press(item(p, "r1", "Move down"));
+    expect(menu(p, "r1").hidden).toBe(false);
+  });
+  it("after Approve, focus is on Apply; Cancel puts the Status select back and Close closes the panel", async () => {
+    const { p } = await open();
+    await p.press(handle(p, "c2")); await p.press(item(p, "c2", "Approve"));
+    const panel = p.rec("c2").querySelector(".au-panel")!;
+    expect(p.document.activeElement).toBe(p.button("Apply", panel));
+    const status = panel.querySelectorAll("select").find((x) => x.querySelectorAll("option").some((o) => o.value === "approved"))!;
+    expect(status.value).toBe("approved");
+    await p.press(p.button("Cancel", panel));
+    expect(status.value).toBe("pending");
+    await p.press(p.button("Close", panel));
+    expect(p.rec("c2").querySelector(".au-panel")).toBeNull();
+    expect(p.document.activeElement).toBe(handle(p, "c2"));
+  });
+  it("Edit and Delete only open; a second press focuses the box, and Close shuts Delete", async () => {
+    const { p } = await open();
+    await p.press(handle(p, "c1")); await p.press(item(p, "c1", "Edit"));
+    await p.press(handle(p, "c1")); await p.press(item(p, "c1", "Edit"));
+    expect(p.rec("c1").querySelectorAll(".au-inline").length).toBe(1);
+    await p.press(handle(p, "r1")); await p.press(item(p, "r1", "Delete"));
+    await p.press(handle(p, "r1")); await p.press(item(p, "r1", "Delete"));
+    const box = p.rec("r1").querySelector(":scope > .rbody > .au-inline")!;
+    expect(box).toBeTruthy();
+    await p.press(p.button("Close", box));
+    expect(p.rec("r1").querySelector(":scope > .rbody > .au-inline")).toBeNull();
+  });
+  it("Tab closes the menu; Home and End move to the first and last item", async () => {
+    const { p } = await open();
+    await p.press(handle(p, "c1"));
+    const all = menu(p, "c1").querySelectorAll('[role="menuitem"]');
+    await p.press(menu(p, "c1"), "keydown", { key: "End" });
+    expect(p.document.activeElement).toBe(all[all.length - 1]);
+    await p.press(menu(p, "c1"), "keydown", { key: "Home" });
+    expect(p.document.activeElement).toBe(all[0]);
+    await p.press(menu(p, "c1"), "keydown", { key: "Tab" });
+    expect(menu(p, "c1").hidden).toBe(true);
+  });
+});
+
 // Real layout, in Chrome.
 const req = createRequire(import.meta.url);
 function loadPlaywright(): any {
@@ -144,6 +227,73 @@ const pw = loadPlaywright();
 const chrome = process.env.DOCTO_CHROME || "";
 const canRun = !!pw && (!chrome || existsSync(chrome));
 if (!canRun) console.log("look-a layout tests skipped: no Playwright");
+
+describe.skipIf(!canRun)("the handle on a collapsed record, the phone sheet, nested records, in Chrome", () => {
+  const NEST = DOC + `
+:::evidence{id=e1 section=a for=c1 src=a status=approved depth=detail}
+A fact.
+:::
+`;
+  const run = async (w: number, h: number, touch: boolean, body: (page: any) => Promise<void>, doc = DOC) => {
+    const s = await serveDoc(doc);
+    const browser = await pw.chromium.launch(chrome ? { executablePath: chrome } : { channel: "chrome" });
+    try {
+      const page = await (await browser.newContext({ viewport: { width: w, height: h }, colorScheme: "light", reducedMotion: "reduce", hasTouch: touch, isMobile: touch })).newPage();
+      await page.goto(`http://127.0.0.1:${s.port}/`);
+      await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForTimeout(400);
+      await body(page);
+    } finally { await browser.close(); }
+  };
+  it("a collapsed record opens when its handle does, and every action is reachable", async () => {
+    await run(1440, 900, false, async (page) => {
+      await page.evaluate(() => document.querySelector('.rec[data-record-id="c2"]')!.removeAttribute("open"));
+      await page.locator('.rec[data-record-id="c2"] .au-handle').focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(200);
+      expect(await page.locator('.rec[data-record-id="c2"] .au-pop').isVisible()).toBe(true);
+      expect(await page.locator('.rec[data-record-id="c2"]').evaluate((e: Element) => e.hasAttribute("open"))).toBe(true);
+      await page.locator('.rec[data-record-id="c2"] [role="menuitem"]', { hasText: "Edit" }).click();
+      expect(await page.locator('.rec[data-record-id="c2"] .au-inline textarea').isVisible()).toBe(true);
+    });
+  }, 60000);
+  it("Tab leaves the menu closed", async () => {
+    await run(1440, 900, false, async (page) => {
+      await page.locator('.rec[data-record-id="c1"] .au-handle').focus();
+      await page.keyboard.press("Enter"); await page.keyboard.press("Tab");
+      expect(await page.locator('.rec[data-record-id="c1"] .au-pop').isVisible()).toBe(false);
+    });
+  }, 60000);
+  it("a nested record shows its own handle and not its parent's", async () => {
+    await run(1440, 900, false, async (page) => {
+      await page.evaluate(() => document.querySelectorAll(".ev-chip").forEach((b) => (b as HTMLElement).click()));
+      await page.waitForTimeout(200);
+      await page.locator('.rec[data-record-id="e1"] .rbody').hover(); await page.waitForTimeout(250);
+      const op = (id: string) => page.locator(`.rec[data-record-id="${id}"] > summary .au-handle`).evaluate((e: Element) => Number(getComputedStyle(e).opacity));
+      expect(await op("e1")).toBeGreaterThan(0.95);
+      expect(await op("c1")).toBeLessThan(0.05);
+    }, NEST);
+  }, 60000);
+  it("320x640 touch: the handle is drawn at its touch opacity; the sheet has a scrim, locks the page, has Close, and does not cover the handle", async () => {
+    await run(320, 640, true, async (page) => {
+      const h = page.locator('.rec[data-record-id="r1"] .au-handle');
+      expect(await h.evaluate((e: Element) => Number(getComputedStyle(e).opacity))).toBeGreaterThanOrEqual(0.8);
+      await h.tap(); await page.waitForTimeout(300);
+      expect(await page.locator('.rec[data-record-id="r1"] .au-pop').isVisible()).toBe(true);
+      expect(await page.locator('.rec[data-record-id="r1"] .au-scrim').isVisible()).toBe(true);
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).toBe("hidden");
+      const sheet = await page.locator('.rec[data-record-id="r1"] .au-pop').boundingBox();
+      const hb = await h.boundingBox();
+      expect(hb!.y + hb!.height).toBeLessThanOrEqual(sheet!.y);
+      expect(await page.locator('.rec[data-record-id="r1"] .au-close').isVisible()).toBe(true);
+      // A tap outside closes it and does nothing else (the record does not toggle).
+      const before = await page.locator('.rec[data-record-id="r1"]').evaluate((e: Element) => e.hasAttribute("open"));
+      await page.mouse.click(10, 10);
+      expect(await page.locator('.rec[data-record-id="r1"] .au-pop').isVisible()).toBe(false);
+      expect(await page.locator('.rec[data-record-id="r1"]').evaluate((e: Element) => e.hasAttribute("open"))).toBe(before);
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).not.toBe("hidden");
+    });
+  }, 60000);
+});
 
 describe.skipIf(!canRun)("calm author record, in Chrome", () => {
   for (const w of [390, 1440]) {
@@ -160,7 +310,7 @@ describe.skipIf(!canRun)("calm author record, in Chrome", () => {
           const out: Record<string, number[]> = {};
           for (const el of document.querySelectorAll(".rec")) {
             const parts = [el, ...el.querySelectorAll(":scope > summary, :scope > summary *, :scope > .rbody > .body, :scope > .rbody > .body *")];
-            out[(el as HTMLElement).dataset.recordId!] = parts.flatMap((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; });
+            out[(el as HTMLElement).dataset.recordId!] = parts.flatMap((e) => { const r = e.getBoundingClientRect(); return r.width + r.height === 0 ? [0, 0, 0, 0] : [r.x + scrollX, r.y + scrollY, r.width, r.height]; });
           }
           return out;
         });

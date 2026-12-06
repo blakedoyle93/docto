@@ -121,7 +121,7 @@ const review = (n, kind, text) => ({ id: `ask-20261206T19360${n}-aaaaa${n}`, doc
     await page.screenshot({ path: `${outDir}/look-a-${view}-${theme}-${w}.png`, fullPage: true });
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) bad("look-a", view, theme, w, "sideways scroll");
     if (view === "author") {
-      const snap = () => page.evaluate(() => [...document.querySelectorAll(".rec")].flatMap((r) => [r, ...r.querySelectorAll(":scope > summary, :scope > summary *")].flatMap((e) => { const b = e.getBoundingClientRect(); return [b.x + scrollX, b.y + scrollY, b.width, b.height]; })));
+      const snap = () => page.evaluate(() => [...document.querySelectorAll(".rec")].flatMap((r) => [r, ...r.querySelectorAll(":scope > summary, :scope > summary *")].flatMap((e) => { const b = e.getBoundingClientRect(); return b.width + b.height === 0 ? [0, 0, 0, 0] : [b.x + scrollX, b.y + scrollY, b.width, b.height]; })));
       // Warm up first (the page lays out off-screen records lazily), so rest and hover are measured on the same layout.
       await page.locator(".rec .rbody").last().scrollIntoViewIfNeeded(); await page.locator(".rec .rbody").first().scrollIntoViewIfNeeded(); await page.mouse.move(0, 0); await page.waitForTimeout(250);
       const rest = await snap();
