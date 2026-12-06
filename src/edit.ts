@@ -13,6 +13,7 @@ import { CMD, NAME } from "./brand.js";
 import { DIRECTIVE_CLOSE, fenceMap } from "./fences.js";
 import { refusedScheme } from "./url-policy.js";
 import { visibleSiblings, type Shown } from "./order.js";
+import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
 
@@ -312,7 +313,8 @@ function dropApproval(before: string, res: EditResult, file: string, o: { id: st
   const written = /[{\s]status=/.test(before.split(/\r?\n/)[was.line - 1] ?? "");
   let back = setAttr(res.source, file, { id: o.id, key: "status", value: "pending" });
   if (!back.ok) return back;
-  const notes = [...(res.notes ?? []), `${o.id}: was approved${written ? "" : " (no status written)"}, now status=pending (its ${o.what} changed after approval). Approve it again once checked, or pass --keep-status to keep the approval`];
+  const stamp = [was.extra?.[APPROVED_BY], was.extra?.[APPROVED_ON]].filter((x): x is string => !!x);
+  const notes = [...(res.notes ?? []), `${o.id}: was approved${written ? "" : " (no status written)"}, now status=pending (its ${o.what} changed after approval). Approve it again once checked, or pass --keep-status to keep the approval${stamp.length ? `. Its ${APPROVED_BY} and ${APPROVED_ON} (${stamp.join(", ")}) were taken off` : ""}`];
   if (was.type === "conflict") {
     // An open dispute that was approved keeps lowering the rings while its new wording waits for review.
     back = setAttr(back.source, file, { id: o.id, key: WAS, value: "approved", noSync: true });
@@ -1154,7 +1156,7 @@ export function currentValues(r: DocRecord): Record<string, string> {
 /** Set one attribute on a record's opening line, or one part of its body (BODY_KEYS). The parser validates the value. */
 /** Written by `new --template` on a placeholder record (template=1): it holds template text nobody has written yet. Not settable by hand; the first content edit takes it off. */
 export const TEMPLATE = "template";
-type SetArgs = { id: string; key: string; value: string; /** body keys only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean };
+type SetArgs = { id: string; key: string; value: string; /** body keys only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean; /** With status=approved: who approves and on which day, written beside the status. */ approval?: Approval | undefined };
 
 /** Mark a record as template text (for the template writer only). */
 export function markTemplate(src: string, file: string, id: string): EditResult {
@@ -1176,7 +1178,8 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const rec = loaded.doc.records.find((r) => r.id === o.id);
   if (!rec) return fail(`no record "${o.id}"`);
-  const internal = (o.key === WAS || o.key === TEMPLATE) && o.noSync;
+  const internal = (o.key === WAS || o.key === TEMPLATE || o.key === APPROVED_BY || o.key === APPROVED_ON) && o.noSync;
+  if (o.key === "status" && o.value === "approved" && o.approval && !isDate(o.approval.on)) return fail(`${APPROVED_ON} must be a day, YYYY-MM-DD`);
   if (!internal && !settableKeys(rec.type).includes(o.key)) {
     const owners = (Object.keys(TYPE_SET_KEYS) as RecordType[]).filter((t) => t !== "answer" && TYPE_SET_KEYS[t].includes(o.key));
     const takes = `${an(rec.type)[0]?.toUpperCase()}${an(rec.type).slice(1)} takes: ${settableKeys(rec.type).join(", ")}`;
@@ -1222,6 +1225,17 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   // An explicit status on a conflict settles the question the was= mark kept open.
   if (o.key === "status" && rec.extra?.[WAS] !== undefined) done = setAttr(next, file, { id: o.id, key: WAS, value: "", noSync: true });
   if (!done.ok) return done;
+  // Who approved and when goes with the approval: written with it, taken off when the status becomes anything else.
+  if (o.key === "status") {
+    const stamp = o.value === "approved" ? o.approval : undefined;
+    if (o.value !== "approved" || stamp) {
+      for (const [k, v] of [[APPROVED_BY, stamp?.by ?? ""], [APPROVED_ON, stamp?.on ?? ""]] as const) {
+        if (v === (rec.extra?.[k] ?? "")) continue;
+        done = setAttrCore(done.source, file, { id: o.id, key: k, value: v, noSync: true });
+        if (!done.ok) return done;
+      }
+    }
+  }
   // A decision's approval decides whether it strikes the one it supersedes, so status is synced like state.
   const synced = rec.type === "decision" && (o.key === "supersedes" || o.key === "state" || o.key === "status") ? syncSuperseded(src, done, file) : done;
   return keepsApproval(rec.type, o.key) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
@@ -1745,7 +1759,7 @@ const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].i
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
 
 /** Run one edit by name. Args are plain strings (from JSON), checked here; booleans are "1". */
-export function runOp(src: string, file: string, op: string, args: unknown, ctx: { /** Review items anchored to a record, for delete. */ attached?: (id: string) => string[] } = {}): EditResult {
+export function runOp(src: string, file: string, op: string, args: unknown, ctx: { /** Review items anchored to a record, for delete. */ attached?: (id: string) => string[]; /** Who approves and when, for set status=approved: the server says, never the page. */ approval?: Approval } = {}): EditResult {
   if (!(OPS as readonly string[]).includes(op)) return fail(`unknown op "${op}" (use ${OPS.join(", ")})`);
   if (typeof args !== "object" || args === null || Array.isArray(args)) return fail("args must be an object");
   const a: Record<string, string> = {};
@@ -1841,7 +1855,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     case "set-doc":
       return setDoc(src, file, { key: a.key as string, value: a.value ?? "" });
     case "set":
-      return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string, ...(flag(a.raw) ? { raw: true } : {}), ...(flag(a["keep-status"]) ? { keepStatus: true } : {}) });
+      return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string, ...(flag(a.raw) ? { raw: true } : {}), ...(flag(a["keep-status"]) ? { keepStatus: true } : {}), ...(a.key === "status" && ctx.approval ? { approval: ctx.approval } : {}) });
     case "delete":
       return deleteRecord(src, file, { id: a.id as string, ...(ctx.attached ? { attached: ctx.attached(a.id as string) } : {}) });
   }

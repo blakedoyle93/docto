@@ -179,6 +179,7 @@ export const COMMANDS: CommandDoc[] = [
     usage: ["build <file.md> [-o out.html]"],
     flags: [["-o PATH", "Where to write the page (default out/<name>.html). Never a markdown file, never the doc itself"]],
     examples: ["build holds.md", "build holds.md -o ~/Desktop/holds.html"],
+    notes: () => [`While every record is still pending review the command says so and prints the command that approves them (${CMD} set <file.md> --all-pending status=approved).`],
     exit: ["0  the page was written", "1  the doc has errors (they are listed) or the page cannot be written there: nothing is built"],
   },
   {
@@ -195,10 +196,10 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "set", group: "Write", summary: "change fields of records that are already in the doc",
-    usage: ["set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]", "set <file.md> --id a,b,c key=value ...", "set <file.md> --all-pending status=approved", "set <file.md> <id> text=\"New text\" | --text-file F [--keep-status]"],
-    flags: [["--id a,b,c", "The record ids by flag instead of by position"], ["--all-pending", "Every record that is still status=pending (the author's \"approve all\")"], ["--keep-status", "Keep an approval although the record's content changes"], ["--text-file F", "text= from a file, taken as written (also --source-file, --csv-file, --body-file, --rows-file, --hotspots-file, --annotations-file)"], DRY],
-    examples: ["set holds.md --all-pending status=approved", "set holds.md claim-impact-ab3f status=approved", "set holds.md claim-impact-ab3f depth=summary audience=po,eng", 'set holds.md i-orders count=230 source="orders db, week 49"', "set holds.md d-hold date=2026-12-01"],
-    notes: () => ["Approving: a new record is pending. Readers see it marked \"Pending review\" and it counts for nothing in a confidence ring.", "Changing what an approved record says puts it back to pending, unless --keep-status is given. key= with no value takes an optional field off.", "", "Keys, by record type:", ...settableHelp().map((l) => `  ${l}`)],
+    usage: ["set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]", "set <file.md> --id a,b,c key=value ...", "set <file.md> --all-pending status=approved", "set <file.md> <id> status=approved [--by NAME]", "set <file.md> <id> text=\"New text\" | --text-file F [--keep-status]"],
+    flags: [["--id a,b,c", "The record ids by flag instead of by position"], ["--all-pending", "Every record that is still status=pending (the author's \"approve all\")"], ["--by NAME", "With status=approved: who approves (default: git's user.name, else $USER). Written on the record as approved_by, with the day as approved_on"], ["--keep-status", "Keep an approval although the record's content changes"], ["--text-file F", "text= from a file, taken as written (also --source-file, --csv-file, --body-file, --rows-file, --hotspots-file, --annotations-file)"], DRY],
+    examples: ["set holds.md --all-pending status=approved", "set holds.md claim-impact-ab3f status=approved --by Dana", "set holds.md claim-impact-ab3f depth=summary audience=po,eng", 'set holds.md i-orders count=230 source="orders db, week 49"', "set holds.md d-hold date=2026-12-01"],
+    notes: () => ["Approving: a new record is pending. Readers see it marked \"Pending review\" and it counts for nothing in a confidence ring.", "Approving writes who and when beside the status (approved_by, approved_on); the page shows them. Neither is set by hand.", "Changing what an approved record says puts it back to pending and takes approved_by and approved_on off (the command says so), unless --keep-status is given. key= with no value takes an optional field off.", "", "Keys, by record type:", ...settableHelp().map((l) => `  ${l}`)],
   },
   {
     name: "edit", group: "Write", summary: "open one record's text in $EDITOR and write it back through the same checks as set",

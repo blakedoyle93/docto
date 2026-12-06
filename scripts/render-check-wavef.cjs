@@ -135,7 +135,60 @@ const want = (s) => !only.size || only.has(s);
     }
   }
 
-  /*APPROVAL*/
+  // 3. Approval (RETEST N2): the author is told how to approve while everything is pending, and an approval shows who and when.
+  if (want("approval")) {
+    const { startServer } = await import(root + "/dist/server.js");
+    const env = { ...process.env, USER: "robin" };
+    const DOC = "---\ntitle: Seat holds expire early\nsections:\n  - id: a\n    title: Findings\n---\n\n:::claim{id=c1 section=a audience=po,eng,vis depth=summary status=pending}\nHolds expire before a slow bank approval comes back.\n:::\n\n:::risk{id=r1 section=a audience=po,eng,vis depth=summary status=pending}\nA longer hold keeps seats off sale.\n:::\n";
+    writeFileSync(`${dir}/appr.md`, DOC);
+    const built = execFileSync("node", [root + "/dist/cli.js", "build", "appr.md", "-o", "appr-pending.html"], { encoding: "utf8", cwd: dir, env });
+    check("approval: build says how to approve while everything is pending", built.includes("Everything here is pending review. Approve with `docto set appr.md --all-pending status=approved`"), built);
+    const server = await startServer({ file: `${dir}/appr.md`, port: 4798, answerer: null, author: true });
+    try {
+      for (const [w, h] of [[1440, 900], [390, 844]]) for (const scheme of ["light", "dark"]) {
+        const tag = `approval author ${w} ${scheme}`;
+        const { ctx, page, errs } = await open(w, h, scheme, "http://127.0.0.1:4798/");
+        const m = await page.evaluate(() => { const b = document.querySelector(".au-hint"); if (!b) return null; const q = b.getBoundingClientRect(), hide = b.querySelector("button").getBoundingClientRect(); return { text: b.querySelector("p").textContent, l: q.left, r: q.right, top: q.top, hide: [hide.width, hide.height], vw: innerWidth, pageW: document.documentElement.scrollWidth }; });
+        check(`${tag}: the hint is on the author's page, inside it`, m && /^Everything here is pending review\. Approve with `docto set <file\.md> --all-pending status=approved`/.test(m.text) && m.l >= 0 && m.r <= m.vw && m.pageW <= m.vw, m);
+        check(`${tag}: Hide is 44px`, m && m.hide[0] >= 44 && m.hide[1] >= 44, m && m.hide);
+        if (w === 1440) await shot(page, `approval-author-${w}-${scheme}`);
+        await page.locator(".au-hint button").click();
+        check(`${tag}: Hide puts it away`, await page.locator(".au-hint").count() === 0);
+        check(`${tag}: no page errors`, errs.length === 0, errs);
+        await ctx.close();
+      }
+      // A reader's page (the built file) has no hint.
+      { const { ctx, page } = await open(1440, 900, "light", `file://${dir}/appr-pending.html`); check("approval: no hint on a reader's page", await page.locator(".au-hint").count() === 0); await ctx.close(); }
+    } finally { server.close(); }
+    execFileSync("node", [root + "/dist/cli.js", "set", "appr.md", "c1", "status=approved", "--by", "Dana Lee"], { cwd: dir, env: { ...env, DOCTO_NOW: "2026-12-07T10:00:00Z" } });
+    cli("build", "appr.md", "-o", "appr.html");
+    for (const [w, h] of [[1440, 900], [390, 844], [320, 640]]) for (const scheme of ["light", "dark"]) {
+      const tag = `approval meta ${w} ${scheme}`;
+      const { ctx, page, errs } = await open(w, h, scheme, `file://${dir}/appr.html#depth=all`);
+      const m = await page.evaluate(() => {
+        const rec = (id) => [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id);
+        const a = rec("c1").querySelector(".rec-foot > .appr"), foot = rec("c1").querySelector(".rec-foot").getBoundingClientRect(), ask = rec("c1").querySelector(".ask-rec");
+        if (!a) return null;
+        const b = a.getBoundingClientRect(), q = ask.getBoundingClientRect(), cs = getComputedStyle(a);
+        // Colours are oklch in the page: a canvas pixel gives them as sRGB.
+        const rgb = (c) => { const cv = document.createElement("canvas"); cv.width = cv.height = 1; const x = cv.getContext("2d"); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+        const lum = (c) => { const [r, g, bl] = rgb(c).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; };
+        let bg = "rgba(0, 0, 0, 0)"; for (let e = a; e && /rgba\(0, 0, 0, 0\)|transparent/.test(bg); e = e.parentElement) bg = getComputedStyle(e).backgroundColor;
+        const l1 = lum(cs.color), l2 = lum(bg);
+        return { fg: cs.color, bg, text: a.textContent, w: b.width, h: b.height, l: b.left, r: b.right, footL: foot.left, footR: foot.right, overlap: !(b.right <= q.left + 0.5 || b.left >= q.right - 0.5 || b.bottom <= q.top + 0.5 || b.top >= q.bottom - 0.5), px: parseFloat(cs.fontSize), contrast: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05), tip: rec("c1").querySelector("summary .rid").getAttribute("title"), other: !!rec("r1").querySelector(".appr"), pageW: document.documentElement.scrollWidth, vw: innerWidth };
+      });
+      check(`${tag}: the approved record says who and when`, m && m.text === "Approved by Dana Lee on 2026-12-07" && m.tip === m.text && m.w > 0 && m.h > 0, m);
+      check(`${tag}: the line is inside the record's foot and clear of Ask`, m && m.l >= m.footL - 0.5 && m.r <= m.footR + 0.5 && !m.overlap, m);
+      check(`${tag}: it is readable: 12px or more, contrast 4.5 or more`, m && m.px >= 12 && m.contrast >= 4.5, m && { px: m.px, contrast: m.contrast, fg: m.fg, bg: m.bg });
+      check(`${tag}: the pending record has no such line`, m && !m.other, m);
+      check(`${tag}: the page does not scroll sideways`, m && m.pageW <= m.vw, m && m.pageW);
+      await page.evaluate(() => [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === "c1").scrollIntoView({ block: "center" })); await page.waitForTimeout(100);
+      await shot(page, `approval-meta-${w}-${scheme}`);
+      check(`${tag}: no page errors`, errs.length === 0, errs);
+      await ctx.close();
+    }
+  }
+
   await browser.close();
   console.log(bad ? `${bad} FAILED` : "wave F render check OK");
   process.exit(bad ? 1 : 0);

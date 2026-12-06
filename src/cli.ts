@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
-import { decisionModel, staleSuperseded } from "./decisions.js";
+import { decisionModel, staleSuperseded, today } from "./decisions.js";
+import { approver, pendingHint } from "./approval.js";
 import { claimConfidenceByLens } from "./reader.js";
 import { CMD, TITLE_SUFFIX } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
@@ -81,6 +82,7 @@ ${settableHelp().map((l) => `                             ${l}`).join("\n")}
   ${CMD} set-doc <file.md> [title="New title"] [status=researching|decided|built|shipped|archived] [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
   ${CMD} set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
+  ${CMD} set <file.md> <id> status=approved [--by NAME]   Approving also writes approved_by (--by, else git's user.name, else $USER) and approved_on (today) on the record; the page shows them, and a content edit that puts the record back to pending takes them off. build says so while every record is still pending
                            Reorder records and sections, or set any field an add command writes: on every record audience, depth, visibility, status, section, refs, ticket-status; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between, resolved (open, explained, resolved) and note (up to 280 characters); on a claim or an impact confidence (1 to 5); on an impact who, count, of, unit, source; on evidence src and for; on a problem source, url, from, date. Same safety as add
                            A claim's confidence ring is derived from approved records the lens shows: no approved evidence 0 (labelled "No evidence yet"), evidence with no source 1, else 2 plus the evidence that names a source (src=, source= or refs), at most 5, minus 1 for each open conflict. Pending evidence and pending conflicts count for nothing until approved; approved evidence only another lens shows counts for nothing and is said ("+N hidden in this lens"). A doc with no evidence records draws no rings. confidence=N on the claim sets the number; above what the evidence supports it is drawn dashed as "Author-set N" and check warns (confidence-unsupported). confidence= with no value removes the override. check warns on confidence= anywhere else
                            Reader view: at Summary each section shows its lead and the rest waits behind "N more" and "N evidence" counts; at Summary and Detail a claim, evidence or section summary over 220 characters folds to one line when its section has a visual. The line under the title says how many blocks are on screen and how long they take to read (200 words a minute, 15 seconds a drawing)
@@ -295,6 +297,9 @@ function build(args: string[]): number {
     return cannot(reason(e, existsSync(target) ? "the file is read-only" : `the folder ${folder} is read-only`));
   }
   process.stdout.write(`Wrote ${target}\n`);
+  // Nothing approved yet: the author is told how, where they are looking.
+  const hint = pass.doc ? pendingHint(pass.doc, file) : "";
+  if (hint) process.stdout.write(`${hint}\n`);
   return 0;
 }
 
@@ -778,7 +783,7 @@ function renameIdCmd(args: string[]): number {
 const SET_FILES: Record<string, string> = { "text-file": "text", "source-file": "source", "csv-file": "csv", "body-file": "body", "rows-file": "rows", "hotspots-file": "hotspots", "annotations-file": "annotations" };
 
 function set(args: string[]): number {
-  const p = flags(args, ["id", ...Object.keys(SET_FILES)], ["all-pending", "keep-status"]);
+  const p = flags(args, ["id", "by", ...Object.keys(SET_FILES)], ["all-pending", "keep-status"]);
   const keepStatus = p !== null && typeof p !== "string" && p.f["keep-status"] === "1";
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
@@ -816,6 +821,13 @@ function set(args: string[]): number {
     pairs.push([key, t.replace(/\r?\n$/, "")]);
     rawKeys.add(key);
   }
+  // Who approves and when is written with status=approved. DOCTO_NOW pins the day, as it does for log.
+  const approves = pairs.some(([k, v]) => k === "status" && v === "approved");
+  if (p.f.by !== undefined && !approves) {
+    process.stderr.write("--by names who approves: use it with status=approved\n");
+    return 1;
+  }
+  const approval = approves ? { by: approver(p.f.by), on: today(envVar("NOW") ? new Date(envVar("NOW") as string) : new Date()) } : undefined;
   let source = readSource(file);
   if (source === null) return 1;
   const original = source;
@@ -848,7 +860,7 @@ function set(args: string[]): number {
   const notes: string[] = [];
   for (const id of ids) {
     for (const [key, value] of pairs) {
-      res = setAttr(source, file, { id, key, value, ...(rawKeys.has(key) ? { raw: true } : {}), ...(keepStatus ? { keepStatus: true } : {}) });
+      res = setAttr(source, file, { id, key, value, ...(rawKeys.has(key) ? { raw: true } : {}), ...(keepStatus ? { keepStatus: true } : {}), ...(key === "status" && approval ? { approval } : {}) });
       if (!res.ok) {
         process.stderr.write(`${id}: `);
         break;

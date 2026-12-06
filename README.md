@@ -12,20 +12,65 @@ Doctopus is the sleepy octopus doctor who looks after your research docs.
 
 ## Quickstart
 
+Ten minutes, from nothing to an approved doc and a page to read.
+
+**1. Install.**
+
 ```sh
 npm install
 npm run build
 npm link                                         # puts `docto` on your PATH
-
-docto --help                                     # every command and flag
-docto check examples/doctopus-research.md --strict
-docto build examples/doctopus-research.md        # one HTML file in out/
-docto serve examples/doctopus-research.md        # viewer on 127.0.0.1:4747
 ```
 
 Without `npm link`, `npm run docto -- <command>` builds and runs the same thing. `npm test` builds, then runs the tests.
 
-Docs are plain `.md` files with `:::type{...}` record blocks. Edit them through the CLI (`docto new`, `add`, `log`, `move`, `set`): every edit is parsed before it is written, and `--dry-run` shows the change first.
+**2. Create a doc and write the problem down.** A doc is one plain `.md` file: a list of sections, and records in them.
+
+```sh
+# test
+docto new holds.md --title "Seat holds expire early" --section problem:Problem --section findings:Findings --section decide:Decide
+docto add problem holds.md --section problem --id p-lost-seats --source slack --from "Sam, support" --text "Three buyers lost their seats at checkout today."
+```
+
+**3. Add what you found: a claim, the evidence for it, and the decision.**
+
+```sh
+# test
+docto add claim holds.md --section findings --id c-expiry --text "Holds expire before a slow bank approval comes back."
+docto add evidence holds.md --for c-expiry --src docs/bench.md --text "4 of 10 holds were lost in the load test."
+docto add decision holds.md --section decide --id d-fifteen --text "Extend the hold to 15 minutes." --by Dana --date 2026-12-01 --source meeting
+docto add evidence holds.md --for d-fifteen --src "Dana, payments" --text "Bank approvals take up to 12 minutes."
+docto build holds.md                             # out/holds.html: open it in a browser
+```
+
+Leave `--id` out and the id is generated and printed. Every edit is parsed before it is written, `--dry-run` shows the change first, and `docto undo holds.md` takes the last one back.
+
+**4. Approve.** Every new record starts as `status=pending`: it is in the page, drawn with a dashed tab and a "Pending review" chip, and it does not count as backing for anything yet (pending evidence does not raise a claim's confidence, a pending decision replaces nothing). That is why the build in step 3 printed "Everything here is pending review". Approving is the author saying "I have checked this":
+
+```sh
+# test
+docto set holds.md --all-pending status=approved     # everything still pending
+docto set holds.md c-expiry status=approved          # or one record (add --by NAME to say who)
+docto check holds.md --strict                        # exit 0: no errors, no warnings
+docto build holds.md
+```
+
+An approval is written on the record with who gave it and when (`approved_by`, from `--by`, else git's `user.name`, else `$USER`; and `approved_on`), and the page shows it. Change what an approved record says and it goes back to pending, and the command says so.
+
+**5. Read it, and edit in the browser.**
+
+```sh
+docto serve holds.md --author                    # viewer and editor on 127.0.0.1:4747; approve per record under More, then Status
+docto new plan.md --title "Plan" --guided        # or start a doc from guided steps in the browser
+```
+
+`docto --help` lists the commands in groups, and `docto <command> --help` has each one's flags and examples. The examples in `examples/` are full docs: `docto serve examples/doctopus-research.md`.
+
+## Library and sharing
+
+<!-- PLACEHOLDER (wave F): the library and share one-liners land with slice 6. When merging, keep slice 6's section in place of this one. -->
+
+`docto library <folder>` (one page that lists and searches every doc) and `docto share <file.md>` (one doc as a folder to hand over) are documented here once slice 6 is merged.
 
 ## Names
 

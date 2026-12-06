@@ -18,6 +18,8 @@ import { answererFromEnv } from "./anthropic.js";
 import { envVar } from "./env.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { AUTHOR_HEADER, DOC_HEADER } from "./brand.js";
+import { approver, gitUserName } from "./approval.js";
+import { today } from "./decisions.js";
 import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, writeReview, type Review } from "./reviews.js";
 
 export { MAX_REPLIES, REVIEW_STATUSES, type Review };
@@ -540,7 +542,9 @@ export function createLdocServer(opts: ServeOptions): Server {
         applyUndo(cur.file, plan);
         return { status: 200, body: { ok: true, id: "", diff, written: true, base: sha(plan.source) } };
       }
-      const res = runOp(source, cur.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(cur.file, id) });
+      // Who approves is the person running the server, and the day is the server's: the page cannot say either.
+      const approval = body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() } } : {};
+      const res = runOp(source, cur.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(cur.file, id), ...approval });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
       // What the edit did beyond what was asked (an approval taken back) is said under the diff, before anything is written.
       const diff = (body.op === "rename-section" || body.op === "delete-section" ? previewDiff : previewChange)(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");

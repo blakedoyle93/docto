@@ -4,6 +4,7 @@ import { AUDIENCES, DECISION_STATES, DEPTHS, PROBLEM_SOURCES, RECORD_TYPES, SOUR
 import { BODY_KEYS, MOCK_TEMPLATES, settableKeys } from "./edit.js";
 import { DETECT_JS } from "./decisions.js";
 import { GUIDE_CSS, guideScript } from "./guide-client.js";
+import { pendingHint } from "./approval.js";
 import { AUTHOR_HEADER, BODIES_ID, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX, VALS_ID } from "./brand.js";
 
 /** Fields the panel already has a control for: the Set menu offers the rest. */
@@ -37,7 +38,9 @@ export const AUTHOR_CSS = `
 .au-err ul{list-style:disc;padding-left:20px}
 .au-note{margin:0;color:var(--graphite);font-size:var(--t1)}
 .au-why{margin:0;flex:1 1 100%;color:var(--graphite);font:400 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0}
-.au-ins,.au-undo{margin:0 0 16px}
+.au-ins,.au-undo,.au-hint{margin:0 0 16px}
+.au-hint{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.au-hint p{margin:0;flex:1 1 240px;font-size:var(--t2);overflow-wrap:anywhere}
 .au-undo button.au-do{justify-self:start}
 .tiles>.rec:has(.au-panel){grid-column:1/-1;max-width:none}
 .au-ins h2{margin:0;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
@@ -793,6 +796,15 @@ function authorWire(){
   if(!AU_TOKEN)return;
   const undone=document.querySelector('meta[name="${META_UNDO}"]');
   if(undone)main.prepend(auUndoBox(undone.content||"an edit"));
+  // Nothing approved yet: say how to approve, until the author puts the note away.
+  const all=[...main.querySelectorAll(".rec")].filter(r=>r.dataset.status);
+  let hintOff=false;try{hintOff=sessionStorage.getItem("${STORAGE_PREFIX}-hint-off")==="1";}catch(e){}
+  if(all.length&&all.every(r=>r.dataset.status==="pending")&&!hintOff){
+    const hide=auEl("button",{type:"button",class:"au-do",text:"Hide"});
+    const box=auEl("div",{class:"au-panel au-hint",role:"note"},auEl("p",{text:${JSON.stringify(pendingHint({ records: [{ status: "pending" }] } as never))}}),hide);
+    hide.addEventListener("click",()=>{try{sessionStorage.setItem("${STORAGE_PREFIX}-hint-off","1");}catch(e){}box.remove();});
+    main.prepend(box);
+  }
   const trail=document.getElementById("trail");
   if(trail&&!trail.querySelector(".qlog"))trail.append(auQuickLog(trail));
   ${on("main.prepend(auInstructBox());")}
