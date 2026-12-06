@@ -1,6 +1,6 @@
 ---
 name: loupe
-description: Create and edit a loupe markdown doc from plain instructions (new doc; log a decision; add a problem, impact, options, claim, evidence, decision, conflict, risk, term, goal, chart, diagram, flow, sequence, timeline, mock, summary or section; move or re-tag records). Use only when typed as /loupe.
+description: Create and edit a loupe markdown doc from plain instructions (new doc; log a decision; add a problem, impact, options, figure, claim, evidence, decision, conflict, risk, term, goal, chart, diagram, flow, sequence, timeline, mock, summary or section; move or re-tag records). Use only when typed as /loupe.
 disable-model-invocation: true
 ---
 
@@ -32,6 +32,7 @@ You never edit the markdown by hand. Every change goes through `npm run loupe --
 - `add problem <file> --section S --text T --source slack|email|meeting|ticket|call|other [--url U] [--from NAME] [--date D] [--ask Q ...]`: the customer's words that start the doc, kept exactly as they were said (paste them, never reword, at most 1200 characters). `--ask` adds a follow-up question still to answer (who is affected, how many, what happens today); repeat it. One per doc, first in its section. The name, date and link must come from Blake or the source.
 - `add impact <file> --section S --who WHO --count N [--of N] --unit U [--source TEXT] [--confidence 1-5]`: one number that says how big the problem is, as a stat tile. Add them one after another to get a row. Never make a number up: take it from the doc or from Blake and say where it comes from in `--source` (`check` warns without one). `--confidence` is 1 (a guess) to 5 (counted).
 - `add options <file> --section S --criteria "effort | risk | undo" --option "A | Title | v | v | v" --option "B | ..." [--chosen KEY] [--caption C]`: 2 to 4 options compared on the same criteria, as a table. One value per criterion in every row. End a row with `| decision=ID` when that option has a decision record (add it with `add decision --state proposed`, which needs no date or source). `--chosen` marks the row the doc proposes.
+- `add figure <file> --section S --file ./shot.png --alt "what it shows" [--caption C] [--hotspot "x,y,label" ...]`: a screenshot or photo (png, jpg, webp, gif; at most 2 MB; no svg). `--file` copies it to `assets/` next to the doc under a content-hash name; `build` embeds it in the page. Always write `--alt`. Hotspots are numbered dots at x,y percent of the image, at most 12.
 - `add summary`: one per section and lens, `--lens po|eng|vis` with `--text` or `--text-file`.
 - `add section`: `--id --title [--after]`.
 - `move <file> <record-id> (--after|--before|--section)` and `move section <file> <id> (--first|--last|--before|--after)`.

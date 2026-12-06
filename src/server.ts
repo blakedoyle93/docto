@@ -7,6 +7,7 @@ import { parseDoc } from "./parse.js";
 import { previewChange, runOp } from "./edit.js";
 import { planInstruct } from "./instruct.js";
 import type { Runner } from "./claude-cli.js";
+import { loadFigures } from "./figure.js";
 import { renderDoc } from "./render.js";
 import { DEFAULT_MODEL, estimateUsd, restatus, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
 import { AnswerServiceError, answererFromEnv } from "./anthropic.js";
@@ -380,7 +381,8 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (path === "/" || path === "/index.html") {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       const doc = await loadDoc();
-      const html = authorToken ? renderDoc(doc, { token: authorToken, instruct: instructOn, base: sha(await readFile(opts.file, "utf8")) }) : renderDoc(doc);
+      const assets = { figures: loadFigures(doc, opts.file) };
+      const html = authorToken ? renderDoc(doc, { token: authorToken, instruct: instructOn, base: sha(await readFile(opts.file, "utf8")) }, assets) : renderDoc(doc, undefined, assets);
       send(res, 200, html, "text/html; charset=utf-8");
       return;
     }

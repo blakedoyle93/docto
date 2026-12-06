@@ -1,5 +1,5 @@
 // Records a customer-problem doc starts from: problem, impact, options, figure. Pure validators, no DOM, no file access.
-import { PROBLEM_SOURCES, type ImpactData, type OptionsData, type ProblemData } from "./records.js";
+import { PROBLEM_SOURCES, type FigureData, type ImpactData, type OptionsData, type ProblemData } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 
 /** An error in a record. `at` is the 0-based line inside the body, or null for the opening line (attributes). */
@@ -177,4 +177,60 @@ export function parseOptions(attrs: Record<string, string>, body: string): { dat
   if (attrs.chosen !== undefined && !errors.length && !rows.some((r) => r.key === attrs.chosen)) bad(`chosen="${attrs.chosen}" is not a row key (${rows.map((r) => r.key).join(", ")})`);
   if (errors.length) return { errors };
   return { data: { criteria, rows, ...(attrs.chosen !== undefined ? { chosen: attrs.chosen } : {}) }, errors };
+}
+
+export const HOTSPOTS_MAX = 12;
+export const HOTSPOT_LABEL_MAX = 120;
+export const FIGURE_ALT_MAX = 300;
+const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
+
+/** Why a figure's src is not a plain relative path to a raster file, or null. Says nothing about the disk. */
+export function figureSrcError(src: string): string | null {
+  if (!src) return "is empty";
+  if (src.length > 200) return "is over 200 characters";
+  if (src.includes("\\")) return "must use / only (no backslashes)";
+  if (src.startsWith("/") || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(src)) return "must be a relative path next to the doc (no leading /, no drive letter, no URL)";
+  const parts = src.split("/");
+  if (parts.some((p) => p === "")) return "has an empty path segment";
+  if (parts.some((p) => p === ".." || p === ".")) return "must not use .. or . segments";
+  if (parts.some((p) => !/^[A-Za-z0-9._-]+$/.test(p))) return "may only hold letters, digits, dot, dash and underscore in each segment";
+  if (/\.svgz?$/i.test(src)) return "svg is not allowed, use png, jpg, webp or gif";
+  if (!/\.(png|jpe?g|webp|gif)$/i.test(src)) return "must end in .png, .jpg, .jpeg, .webp or .gif";
+  return null;
+}
+
+/** A figure: `src`, `alt`, and body rows `x,y,label` for the hotspots. The file itself is checked where it is read. */
+export function parseFigure(attrs: Record<string, string>, body: string): { data?: FigureData; errors: IntakeError[] } {
+  const errors: IntakeError[] = [];
+  const bad = (message: string, at: number | null = null) => errors.push({ at, message });
+  if (attrs.src === undefined) bad('figure needs src="..." (an image file next to the doc)');
+  else {
+    const e = figureSrcError(attrs.src);
+    if (e) bad(`src ${e}`);
+  }
+  if (attrs.alt !== undefined) {
+    const b = badText(attrs.alt, FIGURE_ALT_MAX);
+    if (b) bad(`alt ${b}`);
+  }
+  if (attrs.caption !== undefined) {
+    const b = badText(attrs.caption, 200);
+    if (b) bad(`caption ${b}`);
+  }
+  const hotspots: FigureData["hotspots"] = [];
+  const rows = body.replace(/\r\n/g, "\n").split("\n").map((text, at) => ({ text: text.trim(), at })).filter((l) => l.text);
+  if (rows.length > HOTSPOTS_MAX) bad(`${rows.length} hotspots, the limit is ${HOTSPOTS_MAX}`);
+  else {
+    for (const l of rows) {
+      const m = /^([^,]*),([^,]*),(.*)$/.exec(l.text);
+      const label = m ? (m[3] as string).trim() : "";
+      if (!m || !label) { bad("a hotspot is x,y,label (for example 40,25,Pay button)", l.at); continue; }
+      const [xs, ys] = [(m[1] as string).trim(), (m[2] as string).trim()];
+      if (!PERCENT.test(xs) || !PERCENT.test(ys) || Number(xs) > 100 || Number(ys) > 100) { bad("hotspot x and y must be numbers from 0 to 100", l.at); continue; }
+      if (label.length > HOTSPOT_LABEL_MAX) { bad(`a hotspot label is over ${HOTSPOT_LABEL_MAX} characters`, l.at); continue; }
+      if (HIDDEN_CHARS.test(label)) { bad("a hotspot label must not hold control or direction characters", l.at); continue; }
+      hotspots.push({ x: Number(xs), y: Number(ys), label });
+    }
+  }
+  if (errors.length || attrs.src === undefined) return { errors };
+  return { data: { src: attrs.src, ...(attrs.alt !== undefined ? { alt: attrs.alt } : {}), hotspots }, errors };
 }

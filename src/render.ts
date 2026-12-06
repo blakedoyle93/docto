@@ -18,7 +18,8 @@ import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-vi
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
-import { IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
+import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
+import type { FigureLoad } from "./records.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -32,6 +33,7 @@ const TYPE_LABELS: Record<RecordType, string> = {
   evidence: "Evidence",
   decision: "Decision",
   options: "Options",
+  figure: "Figure",
   conflict: "Conflict",
   risk: "Risk",
   term: "Term",
@@ -86,10 +88,10 @@ export function markdownToHtml(md: string): string {
 }
 
 /** Record types that are drawings. The Visual lens opens them and lists them first. */
-export const VISUAL_TYPES: readonly RecordType[] = ["problem", "impact", "options", "chart", "flow", "diagram", "mock", "sequence", "timeline"];
+export const VISUAL_TYPES: readonly RecordType[] = ["problem", "impact", "options", "figure", "chart", "flow", "diagram", "mock", "sequence", "timeline"];
 const isVisual = (r: DocRecord) => VISUAL_TYPES.includes(r.type);
 /** Cards that are the point of the record: open in every lens unless the author collapsed them. */
-const CARD_TYPES: readonly RecordType[] = ["problem", "impact", "options"];
+const CARD_TYPES: readonly RecordType[] = ["problem", "impact", "options", "figure"];
 
 function isOpen(r: DocRecord, lens: Audience): boolean {
   // A tile has no closed form.
@@ -166,7 +168,10 @@ function chartHtml(r: DocRecord): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel }
+interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; figures?: Map<string, FigureLoad> | undefined }
+
+/** What the page needs from the disk, read by the caller: this module never touches a file. */
+export interface RenderAssets { figures?: Map<string, FigureLoad> }
 
 /** Two-sided card: the records a conflict sets against each other. A side outside this lens is named, not linked. */
 function conflictHtml(r: DocRecord, ctx: LensCtx): string {
@@ -201,6 +206,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx): string
     body = chartHtml(r);
   } else if (r.type === "mock" && r.mock) {
     body = mockHtml(r, lens);
+  } else if (r.type === "figure" && r.figure) {
+    body = figureHtml(r, ctx.figures?.get(r.id));
   } else if (r.type === "options" && r.options) {
     body = optionsHtml(r, (id) => {
       const t = ctx.decisions.items.find((x) => x.r.id === id);
@@ -227,7 +234,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx): string
     `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>` +
-    `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || (r.type === "options" && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
+    `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
     `<div class="rbody">${body}${refsHtml(r)}${connectionsHtml(graph, r.id)}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
   );
 }
@@ -262,7 +269,7 @@ function tileRows(records: DocRecord[], render: (r: DocRecord) => string): strin
 }
 
 /** HTML for one lens. Excluded and hidden records are absent from the output. */
-export function renderLens(doc: Doc, lens: Audience): string {
+export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): string {
   const visible = recordsForLens(doc, lens);
   const ids = new Set(visible.map((r) => r.id));
   const byParent = new Map<string, DocRecord[]>();
@@ -273,7 +280,7 @@ export function renderLens(doc: Doc, lens: Audience): string {
     } else top.push(r);
   }
   const graph = filterGraph(buildGraph(doc), { lens });
-  const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc) };
+  const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc), figures: assets?.figures };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => r.type === "summary");
@@ -423,7 +430,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .chip{display:inline-block;min-width:84px;padding:5px 8px 4px;border-radius:var(--r);background:var(--k);color:var(--paper);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;text-align:left;white-space:nowrap}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
-[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--amber)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}
+[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--amber)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}[data-type="figure"]{--k:var(--k-evidence)}
 .rid{overflow-wrap:anywhere}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 .status{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
@@ -647,7 +654,7 @@ main.addEventListener("click",(e)=>{
   levels[sec.dataset.section]=b.dataset.level;saveLevels();
   applyDepth(sec);syncDoc();buildJump();graphDepth();
 });
-function applyLens(){
+${FIGURE_JS}function applyLens(){
   const lens=lensFromHash();
   const t=document.getElementById("lens-"+lens);
   main.replaceChildren(t.content.cloneNode(true));
@@ -682,7 +689,7 @@ applyLens();
 probe();
 `;
 
-export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean }): string {
+export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean }, assets?: RenderAssets): string {
   const first = AUDIENCES[0]!;
   const radios = AUDIENCES.map(
     (l) =>
@@ -691,17 +698,18 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
   const options = AUDIENCES.map((l) => `<option value="${l}"${l === first ? " selected" : ""}>${LENS_LABELS[l]}</option>`).join("");
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
-  const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l)}</template>`).join("\n");
+  const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l, assets)}</template>`).join("\n");
   return `<!doctype html>
 <html lang="en"${author ? " data-author" : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="img-src data:">
 <title>${escapeHtml(doc.title)} · loupe</title>
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">loupe</span></span><h1>${escapeHtml(doc.title)}</h1>` +
@@ -711,7 +719,7 @@ ${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_C
 <p class="title-m">${escapeHtml(doc.title)}</p>
 ${docMetaHtml(doc, model)}<p class="slugline" id="slugline"></p>
 <main id="doc" data-lens="${first}"${trail ? ' class="has-trail"' : ""}>
-${renderLens(doc, first)}
+${renderLens(doc, first, assets)}
 </main>
 ${trail}${whyHtml(doc, model, markdownToHtml)}
 ${templates}

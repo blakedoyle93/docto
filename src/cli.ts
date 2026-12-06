@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { envVar } from "./env.js";
@@ -10,6 +10,7 @@ import { formatError } from "./records.js";
 import { renderDoc } from "./render.js";
 import { BIND_HOST, startServer } from "./server.js";
 
+import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js";
 const HELP = `loupe: store research as typed records, read it through audience lenses
 
 Usage:
@@ -37,6 +38,8 @@ Usage:
                            Who is affected and how many, shown as a stat tile (big number, "of N", unit, source, confidence ring). Impacts next to each other share one row. count above of is an error. check warns on an impact with no source
   loupe add options <file.md> --section S --criteria "effort | risk | undo" --option "A | Title | value | value | value" --option "B | ..." [--chosen KEY] [--caption C] [--after ID | --first] [--id ID] [--dry-run]
                            2 to 4 options compared on the same criteria, shown as a table. Each --option is one row: key, title, then one value per criterion; end a row with "| decision=ID" to open that decision from it. --chosen highlights the winning row (Proposed until its decision is made, then Chosen). Needs no date and no source
+  loupe add figure <file.md> --section S (--file IMAGE | --src assets/name.png) --alt TEXT [--caption C] [--hotspot "x,y,label" ...] [--after ID | --first] [--id ID] [--dry-run]
+                           A screenshot or photo: png, jpg, webp or gif, at most 2 MB, never svg. --file copies the image to assets/<content hash>.<ext> next to the doc; --src names one already there. build embeds it in the page. Hotspots are numbered dots, x and y in percent of the image, at most 12. The path may not leave the doc's directory. check warns on missing alt text or a file that is missing, too big or not an image
   loupe add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
   loupe add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
   loupe add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
@@ -77,7 +80,7 @@ function check(args: string[]): number {
     return 1;
   }
   process.stdout.write(`OK: ${doc.records.length} records in ${doc.sections.length} sections\n`);
-  const warnings = lintDoc(doc);
+  const warnings = [...lintDoc(doc), ...lintFigures(doc, file)].sort((a, b) => a.line - b.line);
   for (const w of warnings) process.stdout.write(`${file}:${w.line}: warning: ${w.message}\n`);
   const conflicts = doc.records.filter((r) => r.type === "conflict" && r.between);
   if (conflicts.length > 0) {
@@ -126,7 +129,9 @@ function build(args: string[]): number {
   }
   const target = out ?? join("out", `${basename(file, extname(file))}.html`);
   mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, renderDoc(doc));
+  const figures = loadFigures(doc, file);
+  for (const [id, l] of figures) if (!l.ok) process.stderr.write(`warning: ${id}: ${l.error} (the image is left out)\n`);
+  writeFileSync(target, renderDoc(doc, undefined, { figures }));
   process.stdout.write(`Wrote ${target}\n`);
   return 0;
 }
@@ -162,6 +167,7 @@ function add(args: string[]): number {
     problem: [...common, "text", "text-file", "source", "url", "from", "date", "ask", "depth", "audience"],
     impact: [...common, "who", "count", "of", "unit", "source", "confidence", "text", "text-file", "depth", "audience"],
     options: [...common, "criteria", "option", "chosen", "caption", "depth", "audience"],
+    figure: [...common, "file", "src", "alt", "caption", "hotspot", "depth", "audience"],
     diagram: [...common, "caption", "source", "source-file", "depth"],
     flow: [...common, "caption", "source", "source-file", "depth"],
     sequence: [...common, "caption", "source", "source-file", "depth"],
@@ -197,7 +203,7 @@ function add(args: string[]): number {
     process.stderr.write("give --text or --text-file, not both\n");
     return 1;
   }
-  const required = isText ? (kind === "evidence" ? ["for"] : ["section"]) : { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], conflict: ["between"], problem: ["section", "source"], impact: ["section", "who", "count", "unit"], options: ["section", "criteria", "option"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "conflict" | "problem" | "impact" | "options" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
+  const required = isText ? (kind === "evidence" ? ["for"] : ["section"]) : { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], conflict: ["between"], problem: ["section", "source"], impact: ["section", "who", "count", "unit"], options: ["section", "criteria", "option"], figure: ["section", "alt"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "conflict" | "problem" | "impact" | "options" | "figure" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
   if (p.f.first) p.f.after = FIRST;
   const missing = need(...required);
   if (missing.length) {
@@ -226,6 +232,8 @@ function add(args: string[]): number {
   const f = p.f as Record<string, string>;
   const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
   let res: EditResult;
+  // add figure --file: the copy into assets/, made only once the doc edit is known to be good.
+  let copy: (() => void) | undefined;
   if (kind === "chart") {
     let csv = f.csv;
     if (f["csv-file"]) {
@@ -308,6 +316,28 @@ function add(args: string[]): number {
   } else if (kind === "options") {
     // Each --option is one row, taken as typed.
     res = addOptions(source, file, opt({ section: f.section as string, criteria: f.criteria as string, rows: f.option as string, chosen: f.chosen, caption: f.caption, after: f.after, id: f.id, depth: f.depth, audience: f.audience, raw: true }));
+  } else if (kind === "figure") {
+    if (!!f.file === !!f.src) {
+      process.stderr.write("loupe add figure needs --file or --src (one of them)\n");
+      return 1;
+    }
+    let src = f.src as string;
+    if (f.file) {
+      const imp = importFigure(file, f.file);
+      if (!imp.ok) {
+        process.stderr.write(`${imp.error}\n`);
+        return 1;
+      }
+      src = imp.src;
+      copy = imp.write;
+    } else {
+      const there = loadFigure(file, src);
+      if (!there.ok) {
+        process.stderr.write(`${there.error}\n`);
+        return 1;
+      }
+    }
+    res = addFigure(source, file, opt({ section: f.section as string, src, alt: f.alt as string, caption: f.caption, hotspots: f.hotspot, after: f.after, id: f.id, depth: f.depth, audience: f.audience, raw: true }));
   } else if (kind === "conflict") {
     res = addConflict(source, file, opt({ between: f.between as string, text: text as string, section: f.section, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
   } else if (isText) {
@@ -323,6 +353,14 @@ function add(args: string[]): number {
     process.stdout.write(`${previewChange(source, res.source)}\n`);
     process.stdout.write(`dry run: ${file} not written (would add ${res.id})\n`);
     return 0;
+  }
+  if (copy) {
+    try {
+      copy();
+    } catch (e) {
+      process.stderr.write(`${(e as Error).message}\n`);
+      return 1;
+    }
   }
   writeFileSync(file, res.source);
   process.stdout.write(`Added ${res.id} to ${file} at line ${res.at}\n`);

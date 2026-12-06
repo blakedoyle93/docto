@@ -7,7 +7,7 @@ import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord } from "./records.js";
 import { badName, detectSource, isDate, sourceUrl, today } from "./decisions.js";
-import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseImpact, parseOptions, parseProblem } from "./intake.js";
+import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number } | { ok: false; errors: string[] };
 
@@ -469,6 +469,46 @@ export function addOptions(src: string, file: string, o: AddOptions): EditResult
   return res;
 }
 
+export interface AddFigure {
+  section: string;
+  /** Path of a raster image next to the doc, relative to the doc's directory. This function never reads or copies it. */
+  src: string;
+  alt: string;
+  caption?: string;
+  /** One hotspot per line: `x,y,label`, x and y in percent. */
+  hotspots?: string;
+  after?: string; id?: string; depth?: string; audience?: string; raw?: boolean;
+}
+
+/** An image next to the doc, with alt text, an optional caption and up to 12 numbered hotspots. */
+export function addFigure(src: string, file: string, o: AddFigure): EditResult {
+  const cb = commonBad(o);
+  if (cb) return fail(cb);
+  if (!o.alt.trim()) return fail("--alt is empty: say what the image shows");
+  const body = (o.hotspots === undefined ? [] : typed(o.hotspots, o.raw).split("\n")).map((l) => l.trim()).filter(Boolean).join("\n");
+  const pre = parseFigure(defined({ src: o.src, alt: o.alt, caption: o.caption }), body);
+  if (pre.errors.length || !pre.data) return fail(...pre.errors.map((e) => e.message));
+  const bad = unsafeText(body);
+  if (bad) return fail(bad);
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const { doc } = loaded;
+  const taken = new Set(doc.records.map((r) => r.id));
+  const id = o.id ?? freeId("figure", o.section, taken);
+  if (!ID.test(id)) return fail(`bad id "${id}"`);
+  if (taken.has(id)) return fail(`id "${id}" is already used`);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["src", o.src], ["alt", o.alt], ["caption", o.caption], ["status", "pending"]]);
+  if ("error" in a) return fail(a.error);
+  const res = insertBlock(src, file, o.section, o.after, [`:::figure{${a.text}}`, ...(body ? body.split("\n") : []), ":::"], id);
+  if (!res.ok) return res;
+  const back = load(res.source, file).doc;
+  const rec = back.records.find((r) => r.id === id);
+  if (back.records.length !== doc.records.length + 1 || !rec || rec.type !== "figure" || JSON.stringify(rec.figure) !== JSON.stringify(pre.data) || (rec.caption ?? "") !== (o.caption ?? "") || Object.keys(rec.extra).length) {
+    return fail("a value would not stay inside its record (check for stray ::: or code fences), nothing written");
+  }
+  return res;
+}
+
 export interface AddDiagram { section: string; after?: string; id?: string; caption: string; source: string; depth?: string }
 
 export function addDiagram(src: string, file: string, o: AddDiagram): EditResult {
@@ -855,7 +895,7 @@ export function previewChange(before: string, after: string): string {
 }
 
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-options", "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-options", "add-figure", "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
 export type Op = (typeof OPS)[number];
 const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
@@ -894,6 +934,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     "add-problem": ["section", "text", "source"],
     "add-impact": ["section", "who", "count", "unit"],
     "add-options": ["section", "criteria", "rows"],
+    "add-figure": ["section", "src", "alt"],
     "log-decision": ["text", "by"],
     "add-section": ["id", "title"],
     "move-record": ["id"],
@@ -929,6 +970,8 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
       return addImpact(src, file, opt({ section: a.section as string, who: a.who as string, count: a.count as string, of: a.of, unit: a.unit as string, source: a.source, confidence: a.confidence, text: a.text, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "add-options":
       return addOptions(src, file, opt({ section: a.section as string, criteria: a.criteria as string, rows: a.rows as string, chosen: a.chosen, caption: a.caption, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
+    case "add-figure":
+      return addFigure(src, file, opt({ section: a.section as string, src: a.src as string, alt: a.alt as string, caption: a.caption, hotspots: a.hotspots, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "add-conflict":
       return addConflict(src, file, opt({ between: a.between as string, text: a.text as string, section: a.section, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "log-decision":

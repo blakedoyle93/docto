@@ -1,6 +1,6 @@
 // HTML and CSS for the intake records: problem (quote card), impact (stat tile), options (table), figure (image).
 // Everything an author typed is escaped here: these bodies are never run through markdown.
-import { type DecisionState, type DocRecord, type ProblemSource } from "./records.js";
+import { type DecisionState, type DocRecord, type FigureLoad, type ProblemSource } from "./records.js";
 
 const num = (n: number) => n.toLocaleString("en-US");
 import { shortDate } from "./decisions.js";
@@ -98,6 +98,37 @@ export function optionsHtml(r: DocRecord, look: (id: string) => { state: Decisio
   return `<div class="opts-wrap"><table class="opts"><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
 
+/**
+ * A figure: the image as a data URI with numbered dots over it and the labels listed under it.
+ * An image that failed any check is never embedded or linked: the reader gets the alt text and the reason.
+ */
+export function figureHtml(r: DocRecord, load: FigureLoad | undefined): string {
+  const f = r.figure;
+  if (!f) return "";
+  const cap = r.caption ? `<figcaption>${esc(r.caption)}</figcaption>` : "";
+  if (!load || !load.ok) {
+    const why = load ? `<span class="fig-why">${esc(load.error)}</span>` : "";
+    return `<figure class="fig"><div class="fig-missing" role="img" aria-label="${esc(f.alt ?? "Image")}"><b>Image not shown</b>${why}</div>${cap}</figure>`;
+  }
+  const id = esc(r.id);
+  const dots = f.hotspots.map((h, i) => `<button type="button" class="hs" style="left:${h.x}%;top:${h.y}%" aria-expanded="false" aria-controls="hs-${id}-${i + 1}" aria-label="Point ${i + 1}: ${esc(h.label)}">${i + 1}</button>`).join("");
+  const list = f.hotspots.length ? `<ol class="hs-list">${f.hotspots.map((h, i) => `<li id="hs-${id}-${i + 1}" data-hs="${i + 1}">${esc(h.label)}</li>`).join("")}</ol>` : "";
+  return `<figure class="fig"><div class="fig-img"><img src="${load.dataUri}" alt="${esc(f.alt ?? "")}" decoding="async">${dots}</div>${cap}${list}</figure>`;
+}
+
+/** A dot opens its label: the matching line under the image is marked, one at a time. */
+export const FIGURE_JS = `
+document.addEventListener("click",(e)=>{
+  const b=e.target.closest&&e.target.closest(".hs");if(!b)return;
+  const f=b.closest(".fig"),was=b.getAttribute("aria-expanded")==="true";
+  f.querySelectorAll(".hs").forEach(x=>x.setAttribute("aria-expanded","false"));
+  f.querySelectorAll(".hs-list li").forEach(x=>x.classList.remove("on"));
+  if(was)return;
+  b.setAttribute("aria-expanded","true");
+  const li=f.querySelector('.hs-list [data-hs="'+b.textContent+'"]');if(li)li.classList.add("on");
+});
+`;
+
 export const INTAKE_CSS = `
 .pq{position:relative;padding:16px 20px 16px 23px;border:1px solid var(--hair);border-radius:var(--r);background:var(--amber-soft)}
 .pq::before{content:"";position:absolute;left:-1px;top:-1px;bottom:-1px;width:4px;background:var(--amber);border-radius:var(--r) 0 0 var(--r)}
@@ -180,4 +211,24 @@ a.opt-t:hover{text-decoration-color:var(--ink)}
 .opt-on>*{background:none}.opt-on>th{box-shadow:none}
 .opts tr.opt-on{background:color-mix(in oklch,var(--k-evidence) 13%,var(--paper));box-shadow:inset 4px 0 0 var(--k-evidence)}
 }
+`;
+
+export const FIGURE_CSS = `
+.rbody .fig{margin:0;display:flex;flex-direction:column;gap:10px;min-width:0}
+.fig-img{position:relative;align-self:flex-start;max-width:100%;border:1px solid var(--hair);border-radius:var(--r);line-height:0;background:color-mix(in oklch,var(--ink) 4%,var(--paper))}
+.fig-img img{display:block;max-width:100%;height:auto;min-width:min(100%,160px);border-radius:inherit;image-rendering:auto}
+.hs{position:absolute;transform:translate(-50%,-50%);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--ink);color:var(--paper);font:700 13px/1 var(--sans);font-variant-numeric:lining-nums;cursor:pointer;box-shadow:0 1px 4px rgb(0 0 0/.35)}
+.hs::before{content:"";position:absolute;inset:-10px}
+.hs:hover,.hs[aria-expanded="true"]{background:var(--amber);color:var(--ink-fixed,#16130f)}
+.hs:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.rbody .fig figcaption{color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
+.rbody ol.hs-list{list-style:none;counter-reset:hs;margin:0;padding:0;display:grid;gap:2px}
+.rbody .hs-list li{counter-increment:hs;display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:baseline;margin:0;padding:5px 8px;border-radius:var(--r);font:500 var(--t2)/1.4 var(--sans);overflow-wrap:anywhere}
+.hs-list li::before{content:counter(hs);display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;border:1px solid var(--ink);font:700 12px/1 var(--sans);font-variant-numeric:lining-nums}
+.hs-list li.on{background:color-mix(in oklch,var(--amber) 26%,var(--paper))}
+.hs-list li.on::before{background:var(--ink);color:var(--paper)}
+.fig-missing{display:flex;flex-direction:column;gap:4px;padding:18px 16px;border:1px dashed var(--graphite);border-radius:var(--r);color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
+.fig-missing b{color:var(--ink);font-weight:700}
+.fig-why{overflow-wrap:anywhere}
+@media print{.hs{box-shadow:none}}
 `;

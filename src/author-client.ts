@@ -151,7 +151,7 @@ function auBuild(rec){
   panel.append(controls,mv);
   // add after
   if(top){
-    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem","impact","options"];
+    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem","impact","options","figure"];
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
     const fields=auEl("div",{class:"au-row"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
@@ -202,6 +202,10 @@ function auBuild(rec){
         const cp=auField("Title (optional)","input"),cr=auField("Criteria, separated by |","input","effort | risk | undo"),rw=auField("Options, one per line: KEY | Title | value | value | value","textarea","A | Do nothing | none | high | n/a\\nB | Renew the hold | 4 days | low | easy | decision=dec-id"),ch=auField("Chosen key (optional)","input","B");
         fields.append(cp.wrap,cr.wrap,rw.wrap,ch.wrap);
         build=()=>{const args={section,after:id,criteria:cr.i.value,rows:rw.i.value,raw:"1"};if(cp.i.value.trim())args.caption=cp.i.value.trim();if(ch.i.value.trim())args.chosen=ch.i.value.trim();return {op:"add-options",args};};
+      }else if(kind==="figure"){
+        const sr=auField("Image path next to the doc (png, jpg, webp, gif)","input","assets/shot.png"),al=auField("Alt text: what the image shows","input"),cp=auField("Caption (optional)","input"),hs=auField("Hotspots, one per line: x,y,label (percent)","textarea","40,25,Pay button");
+        fields.append(sr.wrap,al.wrap,cp.wrap,hs.wrap);
+        build=()=>{const args={section,after:id,src:sr.i.value.trim(),alt:al.i.value.trim(),raw:"1"};if(cp.i.value.trim())args.caption=cp.i.value.trim();if(hs.i.value.trim())args.hotspots=hs.i.value;return {op:"add-figure",args};};
       }else if(kind==="conflict"){
         const b=auField("Against (record id)","input","c-other"),t=auField("What disagrees","textarea");
         fields.append(b.wrap,t.wrap);

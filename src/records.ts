@@ -10,6 +10,7 @@ export const RECORD_TYPES = [
   "evidence",
   "decision",
   "options",
+  "figure",
   "conflict",
   "risk",
   "term",
@@ -111,6 +112,17 @@ export interface OptionsData {
   chosen?: string;
 }
 
+export interface FigureData {
+  /** Path of a raster image, relative to the doc's directory. */
+  src: string;
+  alt?: string;
+  /** Numbered points on the image, x and y in percent of its width and height. */
+  hotspots: { x: number; y: number; label: string }[];
+}
+
+/** What reading a figure's file gave: the image as a data URI, or why it is not shown. */
+export type FigureLoad = { ok: true; mime: string; bytes: number; dataUri: string } | { ok: false; error: string };
+
 /** Doc lifecycle, frontmatter `status:`. */
 export const DOC_STATUSES = ["researching", "decided", "built", "shipped", "archived"] as const;
 export type DocStatus = (typeof DOC_STATUSES)[number];
@@ -184,6 +196,8 @@ export interface DocRecord {
   impact?: ImpactData;
   /** Options only: the comparison table. */
   options?: OptionsData;
+  /** Figure only: the image and its hotspots. */
+  figure?: FigureData;
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];
   /** Any other attributes, kept as written. */
@@ -254,6 +268,7 @@ export function recordTitle(r: DocRecord): string {
     const keys = r.options.rows.map((x) => x.key);
     return `Options ${keys.slice(0, -1).join(", ")} and ${keys[keys.length - 1]}`;
   }
+  if (r.type === "figure" && r.figure) return r.caption || r.figure.alt || r.figure.src;
   if (r.type === "impact" && r.impact) return `${r.impact.who}: ${r.impact.count.toLocaleString("en-US")}${r.impact.of !== undefined ? ` of ${r.impact.of.toLocaleString("en-US")}` : ""} ${r.impact.unit}`;
   if (r.type === "problem" && r.problem) return firstLine(r.problem.quote) || r.id;
   return firstLine(r.body) || r.id;
