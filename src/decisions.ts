@@ -80,10 +80,10 @@ export function decisionTitle(r: DocRecord): string {
   const line = r.body.split("\n").find((l) => l.trim() !== "") ?? "";
   const plain = line
     .replace(/^[#>\-*\s]+/, "")
-    .replace(/!?\[([^\]]{0,500})\]\([^)]{0,2000}\)/g, "$1")
+    .replace(/!?\[([^[\]]{0,500})\]\([^)]{0,2000}\)/g, "$1")
     .replace(/[*`]/g, "")
     .replace(/(^|\s)_+(?=\S)/g, "$1")
-    .replace(/(\S)_+(?=$|[\s.,;:!?)])/g, "$1")
+    .replace(/([^\s_])_+(?=$|[\s.,;:!?)])/g, "$1")
     .trim();
   if (!plain) return r.id;
   if (plain.length <= TITLE_MAX) return plain;

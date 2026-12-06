@@ -58,3 +58,19 @@ export function fenceMap(lines: readonly string[]): FenceMap {
   }
   return { inside, open: fence !== null, closers };
 }
+
+/**
+ * The text without its fenced code blocks (each becomes one blank line). One pass over the lines: the pattern this
+ * replaces (a lazy match with a back-reference) rescanned the rest of the text from every fence that never closed.
+ */
+export function withoutFences(text: string): string {
+  if (!text.includes("```") && !text.includes("~~~")) return text;
+  const lines = text.split("\n");
+  const { inside } = fenceMap(lines);
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!inside[i]) out.push(lines[i] as string);
+    else if (!inside[i - 1]) out.push("");
+  }
+  return out.join("\n");
+}

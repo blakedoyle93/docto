@@ -17,6 +17,9 @@ import { BudgetError, LIMITS, budgetLeft, markdownProblem, withBudget } from "..
 import { docPass } from "../src/pass.js";
 import { ENV_PREFIX } from "../src/brand.js";
 
+// Processor time of this thread where the runtime can tell it apart (other test files run beside this one).
+const usage = (since?: NodeJS.CpuUsage): NodeJS.CpuUsage => ((process as unknown as { threadCpuUsage?: (s?: NodeJS.CpuUsage) => NodeJS.CpuUsage }).threadCpuUsage ?? process.cpuUsage)(since);
+
 const H = "---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n\n";
 const rec = (id: string, body: string) => `:::claim{id=${id} section=a audience=po depth=detail status=approved}\n${body}\n:::\n\n`;
 /** The bypass: an HTML block holding a ``` line. The line scanner saw a code fence; the markdown parser does not. */
@@ -27,9 +30,9 @@ const nestEm = (n: number) => `${Array.from({ length: n }, (_, i) => `${i % 2 ? 
 const cli = join(__dirname, "..", "dist", "cli.js");
 
 function cpu<T>(fn: () => T): [T, number] {
-  const c0 = process.cpuUsage();
+  const c0 = usage();
   const v = fn();
-  const u = process.cpuUsage(c0);
+  const u = usage(c0);
   return [v, (u.user + u.system) / 1000];
 }
 

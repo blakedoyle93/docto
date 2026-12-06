@@ -32,8 +32,8 @@ function bareText(body: string): string {
   return body
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/`[^`]*`/g, " ")
-    .replace(/\[[^\]]{0,500}\]\([^)]{0,2000}\)/g, " ")
-    .replace(/<https?:[^>]*>/g, " ");
+    .replace(/\[[^[\]]{0,500}\]\([^)]{0,2000}\)/g, " ")
+    .replace(/<https?:[^<>\s]{0,2000}>/g, " ");
 }
 
 /** Author lint: advisory warnings, never parse errors. */
@@ -91,7 +91,7 @@ export function lintDoc(doc: Doc): LintWarning[] {
         seen.add(row.date);
       }
     }
-    if (!r.problem && !r.impact && !r.options && !r.figure && /!\[[^\]]{0,500}\]\([^)]{1,2000}\)/.test(r.body.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, ""))) {
+    if (!r.problem && !r.impact && !r.options && !r.figure && /!\[[^[\]]{0,500}\]\([^)]{1,2000}\)/.test(r.body.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, ""))) {
       out.push({ line: r.line, rule: "markdown-image-blocked", message: `${r.id}: a markdown image is not loaded by the page and shows as a link; add the picture with ${CMD} add figure` });
     }
     const text = bareText(r.body);

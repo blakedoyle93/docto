@@ -13,6 +13,9 @@ import { renderDoc } from "../src/render.js";
 import { lintDoc } from "../src/lint.js";
 import { LIMITS, markdownProblem, withBudget } from "../src/limits.js";
 
+// Processor time of this thread where the runtime can tell it apart (other test files run beside this one).
+const usage = (since?: NodeJS.CpuUsage): NodeJS.CpuUsage => ((process as unknown as { threadCpuUsage?: (s?: NodeJS.CpuUsage) => NodeJS.CpuUsage }).threadCpuUsage ?? process.cpuUsage)(since);
+
 const HEAD = "---\ntitle: misc\ncreated: 2026-12-01\nsections:\n  - id: a\n    title: A\n---\n\n";
 const rec = (body: string) => `${HEAD}:::claim{id=c1 section=a audience=po,eng,vis depth=summary status=approved}\n${body}\n:::\n`;
 const runs = (n: number) => Array.from({ length: n }, (_, i) => "`".repeat(i + 1)).join(" ");
@@ -127,12 +130,12 @@ describe("ordinary docs, large ones included, are untouched by the limits", () =
       // in this process add to the count, but neither makes the fastest run slow.
       let best = Infinity;
       for (let i = 0; i < 3 && best > 1000; i++) {
-        const c0 = process.cpuUsage();
+        const c0 = usage();
         const { doc, errors } = parseDoc(rec(body + " ".repeat(i)), "d.md");
         expect(errors).toEqual([]);
         lintDoc(doc);
         expect(renderDoc(doc)).toContain('id="rec-c1"');
-        const used = process.cpuUsage(c0);
+        const used = usage(c0);
         best = Math.min(best, (used.user + used.system) / 1000);
       }
       // Before the patterns were bounded the first body cost over 4 s of processor time; it costs about 0.4 s now.
@@ -141,7 +144,7 @@ describe("ordinary docs, large ones included, are untouched by the limits", () =
   });
 
   it("the limits are the documented numbers", () => {
-    expect(LIMITS).toEqual({ docChars: 2_000_000, lines: 60_000, nesting: 32, openRecords: 8, backtickWork: 20_000, bracketsInBlock: 6_000, bracketsInDoc: 50_000, lazyLines: 3_000, nestedListLines: 8_000, treeDepth: 150, budgetMs: 10_000, tightBudgetMs: 3_000 });
+    expect(LIMITS).toEqual({ docChars: 2_000_000, lines: 60_000, nesting: 32, openRecords: 8, backtickWork: 20_000, bracketsInBlock: 6_000, bracketsInDoc: 50_000, emphasisInBlock: 6_000, lazyLines: 3_000, nestedListLines: 8_000, treeDepth: 150, budgetMs: 10_000, tightBudgetMs: 3_000 });
   });
 });
 

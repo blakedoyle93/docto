@@ -14,11 +14,14 @@ import { renderDoc } from "../src/render.js";
 import { SOURCE_LIMITS, sourceProblem } from "../src/source-limits.js";
 import { LIMITS } from "../src/limits.js";
 
+// Processor time of this thread where the runtime can tell it apart (other test files run beside this one).
+const usage = (since?: NodeJS.CpuUsage): NodeJS.CpuUsage => ((process as unknown as { threadCpuUsage?: (s?: NodeJS.CpuUsage) => NodeJS.CpuUsage }).threadCpuUsage ?? process.cpuUsage)(since);
+
 /** Processor milliseconds used by fn. */
 function cpu(fn: () => void): number {
-  const c0 = process.cpuUsage();
+  const c0 = usage();
   fn();
-  const u = process.cpuUsage(c0);
+  const u = usage(c0);
   return (u.user + u.system) / 1000;
 }
 

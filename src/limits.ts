@@ -31,6 +31,8 @@ export const LIMITS = {
   /** Measured: 5,000 links or brackets in one paragraph parse in about 0.1 s; the cost climbs steeply past 10,000. */
   bracketsInBlock: 6_000,
   bracketsInDoc: 50_000,
+  /** Runs of * or _ that can open or close emphasis, in one paragraph. Measured: 10,000 closing marks parse in 0.5 s, 40,000 in 8 to 20 s. */
+  emphasisInBlock: 6_000,
   /** Lines in a row that continue a quote or list item without its marker. Measured: 8,000 parse in 0.7 s, 55,000 in 30 s. */
   lazyLines: 3_000,
   /** Lines of one list that has nested items. Measured: 6,400 parse in 0.4 s, 40,000 in 25 s. */
@@ -63,11 +65,14 @@ const MESSAGES = {
   backticks: "this paragraph has more unmatched backtick runs than the parser can pair in reasonable time (the limit is on that work): close each `code` span, or put the text in a fenced code block",
   blockBrackets: `more than ${n(LIMITS.bracketsInBlock)} [ in one paragraph, the limit is ${n(LIMITS.bracketsInBlock)}: if this is code or a log, put it in a fenced code block`,
   docBrackets: `more than ${n(LIMITS.bracketsInDoc)} [ in the doc outside code fences, the limit is ${n(LIMITS.bracketsInDoc)}`,
+  emphasis: `more than ${n(LIMITS.emphasisInBlock)} emphasis marks (* or _) in one paragraph, the limit is ${n(LIMITS.emphasisInBlock)}: if this is code or a log, put it in a fenced code block`,
   nesting: (depth: number) => `lists and quotes are nested ${n(depth)} levels deep here, the limit is ${LIMITS.nesting}`,
   records: (open: number) => `record blocks are nested ${n(open)} deep here, the limit is ${LIMITS.openRecords}: a closing ::: is missing above`,
   lazy: `more than ${n(LIMITS.lazyLines)} lines continue a quote or list item without its marker, the limit is ${n(LIMITS.lazyLines)}: start each line with the marker, or end the quote with a blank line`,
   nestedList: `one list with nested items runs for more than ${n(LIMITS.nestedListLines)} lines, the limit is ${n(LIMITS.nestedListLines)}: break it with a paragraph or a heading`,
 };
+
+const isWord = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c > 127;
 
 /** How deep the list and quote markers at the start of a line go: `> > - 1. x` is 4, and a marker indented 2n spaces sits n levels in. */
 function nestingOf(line: string): number {
@@ -122,6 +127,7 @@ export function markdownProblem(text: string, what = "the doc", opts: { fences?:
   const open: number[] = [];
   let blockStart = 0;
   let blockBrackets = 0;
+  let blockMarks = 0;
   let docBrackets = 0;
   let work = 0;
   let runs: number[] = [];
@@ -145,6 +151,7 @@ export function markdownProblem(text: string, what = "the doc", opts: { fences?:
     if (blank || inside?.[li]) {
       if (!endBlock()) return problem(blockStart, MESSAGES.backticks);
       blockBrackets = 0;
+      blockMarks = 0;
       blockStart = li + 1;
       marked = false;
       lazy = 0;
@@ -185,8 +192,15 @@ export function markdownProblem(text: string, what = "the doc", opts: { fences?:
         while (line.charCodeAt(j) === 96) j++;
         runs.push(j - i);
         i = j - 1;
+      } else if (c === 42 || c === 95) {
+        let j = i + 1;
+        while (line.charCodeAt(j) === c) j++;
+        // An underscore run inside a word (snake_case) is not emphasis and costs the parser nothing.
+        if (c === 42 || !(isWord(line.charCodeAt(i - 1)) && isWord(line.charCodeAt(j)))) blockMarks++;
+        i = j - 1;
       }
     }
+    if (blockMarks > LIMITS.emphasisInBlock) return problem(blockStart, MESSAGES.emphasis);
     if (blockBrackets > LIMITS.bracketsInBlock) return problem(blockStart, MESSAGES.blockBrackets);
     if (docBrackets > LIMITS.bracketsInDoc) return problem(li, MESSAGES.docBrackets);
     // A long paragraph is checked as it is read, so the check stops early.
