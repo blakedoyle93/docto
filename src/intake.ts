@@ -180,6 +180,8 @@ export function parseOptions(attrs: Record<string, string>, body: string): { dat
 }
 
 export const HOTSPOTS_MAX = 12;
+/** Figures per doc. Each is embedded in the page, so the count is bounded. */
+export const FIGURES_MAX = 12;
 export const HOTSPOT_LABEL_MAX = 120;
 export const FIGURE_ALT_MAX = 300;
 const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;

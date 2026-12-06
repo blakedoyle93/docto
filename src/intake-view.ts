@@ -102,7 +102,7 @@ export function optionsHtml(r: DocRecord, look: (id: string) => { state: Decisio
  * A figure: the image as a data URI with numbered dots over it and the labels listed under it.
  * An image that failed any check is never embedded or linked: the reader gets the alt text and the reason.
  */
-export function figureHtml(r: DocRecord, load: FigureLoad | undefined): string {
+export function figureHtml(r: DocRecord, load: FigureLoad | undefined, refOnly = false): string {
   const f = r.figure;
   if (!f) return "";
   const cap = r.caption ? `<figcaption>${esc(r.caption)}</figcaption>` : "";
@@ -113,11 +113,15 @@ export function figureHtml(r: DocRecord, load: FigureLoad | undefined): string {
   const id = esc(r.id);
   const dots = f.hotspots.map((h, i) => `<button type="button" class="hs" style="left:${h.x}%;top:${h.y}%" aria-expanded="false" aria-controls="hs-${id}-${i + 1}" aria-label="Point ${i + 1}: ${esc(h.label)}">${i + 1}</button>`).join("");
   const list = f.hotspots.length ? `<ol class="hs-list">${f.hotspots.map((h, i) => `<li id="hs-${id}-${i + 1}" data-hs="${i + 1}">${esc(h.label)}</li>`).join("")}</ol>` : "";
-  return `<figure class="fig"><div class="fig-img"><img src="${load.dataUri}" alt="${esc(f.alt ?? "")}" decoding="async">${dots}</div>${cap}${list}</figure>`;
+  const img = refOnly ? `<img alt="${esc(f.alt ?? "")}" decoding="async">` : `<img src="${load.dataUri}" alt="${esc(f.alt ?? "")}" decoding="async">`;
+  return `<figure class="fig" data-fig="${id}"><div class="fig-img">${img}${dots}</div>${cap}${list}</figure>`;
 }
 
 /** A dot opens its label: the matching line under the image is marked, one at a time. */
 export const FIGURE_JS = `
+// Each image is in the page once. Remember it by figure id, then fill every lens that names it.
+const FIGS={};document.querySelectorAll("[data-fig] img[src]").forEach(i=>{FIGS[i.closest("[data-fig]").dataset.fig]=i.src;});
+function fillFigs(){document.querySelectorAll(".fig[data-fig] img:not([src])").forEach(i=>{const s=FIGS[i.closest("[data-fig]").dataset.fig];if(s)i.src=s;});}
 document.addEventListener("click",(e)=>{
   const b=e.target.closest&&e.target.closest(".hs");if(!b)return;
   const f=b.closest(".fig"),was=b.getAttribute("aria-expanded")==="true";

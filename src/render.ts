@@ -180,10 +180,10 @@ function chartHtml(r: DocRecord): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; figures?: Map<string, FigureLoad> | undefined }
+interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
-export interface RenderAssets { figures?: Map<string, FigureLoad> }
+export interface RenderAssets { figures?: Map<string, FigureLoad>; /** Name each image but leave its bytes out: the page holds them once, elsewhere. */ figureRefs?: boolean }
 
 /** Two-sided card: the records a conflict sets against each other. A side outside this lens is named, not linked. */
 function conflictHtml(r: DocRecord, ctx: LensCtx): string {
@@ -219,7 +219,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx): string
   } else if (r.type === "mock" && r.mock) {
     body = mockHtml(r, lens);
   } else if (r.type === "figure" && r.figure) {
-    body = figureHtml(r, ctx.figures?.get(r.id));
+    body = figureHtml(r, ctx.figures?.get(r.id), !!ctx.figureRefs);
   } else if (r.type === "options" && r.options) {
     body = optionsHtml(r, (id) => {
       const t = ctx.decisions.items.find((x) => x.r.id === id);
@@ -292,7 +292,7 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
     } else top.push(r);
   }
   const graph = filterGraph(buildGraph(doc), { lens });
-  const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc), figures: assets?.figures };
+  const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc), figures: assets?.figures, figureRefs: assets?.figureRefs };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => r.type === "summary");
@@ -675,7 +675,7 @@ main.addEventListener("click",(e)=>{
 ${FIGURE_JS}function applyLens(){
   const lens=lensFromHash();
   const t=document.getElementById("lens-"+lens);
-  main.replaceChildren(t.content.cloneNode(true));
+  main.replaceChildren(t.content.cloneNode(true));fillFigs();
   document.querySelectorAll(".lens input").forEach(i=>{i.checked=i.value===lens;});
   document.getElementById("lens-sel").value=lens;
   main.dataset.lens=lens;
@@ -707,6 +707,15 @@ applyLens();
 probe();
 `;
 
+/** Images of figures the first lens does not draw, kept once in a hidden store so the other lenses can show them. */
+function figureStore(doc: Doc, first: Audience, assets?: RenderAssets): string {
+  if (!assets?.figures) return "";
+  const drawn = new Set(recordsForLens(doc, first).map((r) => r.id));
+  const rest = doc.records.filter((r) => r.type === "figure" && r.visibility !== "hidden" && !drawn.has(r.id) && assets.figures?.get(r.id)?.ok);
+  if (!rest.length) return "";
+  return `<div id="loupe-figs" hidden>${rest.map((r) => { const l = assets.figures?.get(r.id); return l?.ok ? `<span data-fig="${escapeHtml(r.id)}"><img src="${l.dataUri}" alt=""></span>` : ""; }).join("")}</div>`;
+}
+
 const TEXT_FREE: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "mock"];
 
 /** Author mode only: each editable record's body as written, for the toolbar's text editor. Hidden records stay out of the page. */
@@ -725,7 +734,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
   const options = AUDIENCES.map((l) => `<option value="${l}"${l === first ? " selected" : ""}>${LENS_LABELS[l]}</option>`).join("");
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
-  const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l, assets)}</template>`).join("\n");
+  const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l, { ...assets, figureRefs: true })}</template>`).join("\n");
   return `<!doctype html>
 <html lang="en"${author ? " data-author" : ""}>
 <head>
@@ -746,7 +755,7 @@ ${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIA
 <p class="title-m">${escapeHtml(doc.title)}</p>
 ${docMetaHtml(doc, model)}<p class="slugline" id="slugline"></p>
 <main id="doc" data-lens="${first}"${trail ? ' class="has-trail"' : ""}>
-${renderLens(doc, first, assets)}
+${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>
 ${trail}${whyHtml(doc, model, markdownToHtml)}
 ${templates}

@@ -23,7 +23,7 @@ import {
 import { DECISION_STATES, DOC_STATUSES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocWarning } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 import { externalSends, parseMock } from "./mock.js";
-import { parseFigure, parseImpact, parseOptions, parseProblem, type IntakeError } from "./intake.js";
+import { FIGURES_MAX, parseFigure, parseImpact, parseOptions, parseProblem, type IntakeError } from "./intake.js";
 
 /** Attributes only a decision reads. */
 /** YYYY-MM-DD, optionally followed by a time and zone. Group 1 is the date. */
@@ -175,6 +175,7 @@ export function parseRef(tok: string): Ref | string {
 export function parseDoc(source: string, file = "doc.md"): ParseResult {
   const errors: ParseError[] = [];
   const err = (line: number, message: string) => errors.push({ file, line, message });
+  let figureCount = 0;
 
   const { yaml, body } = splitFrontmatter(source);
 
@@ -426,6 +427,8 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       const res = parseFigure(attrs, text);
       intake(res.errors);
       if (res.data) record.figure = res.data;
+      figureCount++;
+      if (figureCount > FIGURES_MAX) err(line, `${id}: a doc holds at most ${FIGURES_MAX} figures, this is number ${figureCount}`);
       if (attrs.caption) record.caption = attrs.caption;
       for (const k of ["src", "alt"]) delete record.extra[k];
     }

@@ -362,3 +362,45 @@ describe("figure: instruct, help, skill and author menu", () => {
     expect(authorScript()).toContain('op:"add-figure"');
   });
 });
+
+describe("figure: one copy per page, and limits per doc", () => {
+  const big = (seed: number) => Buffer.concat([tinyPng(2, 2, [seed, seed, seed]), Buffer.alloc(FIGURE_MAX_BYTES - 80, seed)]);
+
+  it("two 2 MB figures: each data URI is in the page exactly once, whatever the lens", () => {
+    const s = sandbox();
+    writeFileSync(join(s.dir, "a.png"), big(1));
+    writeFileSync(join(s.dir, "b.png"), big(2));
+    // b is only in the Engineer lens, so it is not in the first lens drawn.
+    const src = HEAD + ":::figure{id=fa section=s src=a.png alt=A}\n10,10,Spot\n:::\n\n:::figure{id=fb section=s src=b.png alt=B audience=eng}\n:::\n";
+    const d = parseDoc(src, s.file).doc;
+    const figures = loadFigures(d, s.file);
+    const html = renderDoc(d, undefined, { figures });
+    for (const id of ["fa", "fb"]) {
+      const l = figures.get(id)!;
+      if (!l.ok) throw new Error(l.error);
+      expect(html.split(l.dataUri).length - 1, id).toBe(1);
+    }
+    expect(html.length).toBeLessThan(6.2 * 1024 * 1024);
+    // Every lens still names the figure it shows, for the script that fills the image in.
+    expect([...html.matchAll(/<figure class="fig" data-fig="fa">/g)].length).toBe(4);
+    expect(html).toContain('<div id="loupe-figs" hidden><span data-fig="fb">');
+    expect(html).toContain("fillFigs()");
+  });
+
+  it("a doc embeds at most 8 MB of images: the figure that would pass it is left out, with the reason", () => {
+    const s = sandbox();
+    const names = ["a", "b", "c", "d", "e"];
+    names.forEach((n, i) => writeFileSync(join(s.dir, `${n}.png`), big(i + 1)));
+    const src = HEAD + names.map((n) => `:::figure{id=f${n} section=s src=${n}.png alt=A}\n:::\n`).join("\n");
+    const d = parseDoc(src, s.file).doc;
+    const figures = loadFigures(d, s.file);
+    expect(names.map((n) => figures.get("f" + n)!.ok)).toEqual([true, true, true, true, false]);
+    expect(figures.get("fe")).toEqual({ ok: false, error: "e.png would take this doc past 8 MB of embedded images" });
+    expect(lintFigures(d, s.file).map((w) => w.message)).toEqual(["fe: e.png would take this doc past 8 MB of embedded images"]);
+  });
+
+  it("a doc holds at most 12 figures: the thirteenth is a parse error on its own line", () => {
+    const src = HEAD + Array.from({ length: 13 }, (_, i) => `:::figure{id=f${i} section=s src=a${i}.png alt=A}\n:::\n`).join("\n");
+    expect(parseDoc(src, "d.md").errors.map((e) => `${e.line}: ${e.message}`)).toEqual(["44: f12: a doc holds at most 12 figures, this is number 13"]);
+  });
+});

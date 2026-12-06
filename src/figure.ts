@@ -9,6 +9,8 @@ import type { LintWarning } from "./lint.js";
 import type { Doc, FigureLoad } from "./records.js";
 
 export const FIGURE_MAX_BYTES = 2 * 1024 * 1024;
+/** All figures of one doc together. The page is one file; this keeps it openable. */
+export const FIGURES_TOTAL_BYTES = 8 * 1024 * 1024;
 export type ImageKind = "png" | "jpeg" | "gif" | "webp";
 
 const MIME: Record<ImageKind, string> = { png: "image/png", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
@@ -84,17 +86,29 @@ export function loadFigure(docFile: string, src: string): FigureLoad {
 /** Every figure in the doc, loaded once, by record id. */
 export function loadFigures(doc: Doc, docFile: string): Map<string, FigureLoad> {
   const out = new Map<string, FigureLoad>();
-  for (const r of doc.records) if (r.type === "figure" && r.figure) out.set(r.id, loadFigure(docFile, r.figure.src));
+  let total = 0;
+  for (const r of doc.records) {
+    if (r.type !== "figure" || !r.figure) continue;
+    let l: FigureLoad;
+    try {
+      l = loadFigure(docFile, r.figure.src);
+    } catch {
+      l = { ok: false, error: `${r.figure.src} could not be read` };
+    }
+    if (l.ok && total + l.bytes > FIGURES_TOTAL_BYTES) l = { ok: false, error: `${r.figure.src} would take this doc past 8 MB of embedded images` };
+    if (l.ok) total += l.bytes;
+    out.set(r.id, l);
+  }
   return out;
 }
 
 /** Warnings for figures whose file is missing, too big, the wrong type or outside the doc's directory. */
 export function lintFigures(doc: Doc, docFile: string): LintWarning[] {
   const out: LintWarning[] = [];
+  const loaded = loadFigures(doc, docFile);
   for (const r of doc.records) {
-    if (r.type !== "figure" || !r.figure) continue;
-    const l = loadFigure(docFile, r.figure.src);
-    if (!l.ok) out.push({ line: r.line, rule: "figure-file", message: `${r.id}: ${l.error}` });
+    const l = loaded.get(r.id);
+    if (l && !l.ok) out.push({ line: r.line, rule: "figure-file", message: `${r.id}: ${l.error}` });
   }
   return out;
 }
