@@ -65,14 +65,18 @@ function fnv(text: string, seed: number): number {
 
 /**
  * The id a claim or evidence gets from what it says: prefix-section-xxxx, a letter then three base-36 characters of a
- * hash of the text. Two authors who add different texts on two branches get different ids, and git merges both. If
- * the four characters are in use (by another text) the id grows by a character until it is free.
+ * hash of the text (about 1.2 million possible). Two authors who add different texts on two branches almost always
+ * get different ids, and git merges both; the rare clash is a duplicate id, which check reports with the rename-id
+ * that fixes it. If the four characters are in use in this doc (by another text) the id grows by a character until it is free.
  */
 export function textId(prefix: string, section: string, text: string, taken: ReadonlySet<string>): string {
   const t = squash(text);
   const a = fnv(t, 2166136261);
-  const tail = a.toString(36).padStart(7, "0") + fnv(t, a ^ 0x9e3779b9).toString(36).padStart(7, "0");
-  const chars = "abcdefghijklmnopqrstuvwxyz"[a % 26] + tail;
+  const b = fnv(t, a ^ 0x9e3779b9);
+  // Low digits first: every one of them takes all 36 values (the top digit of a 32-bit number in base 36 is 0 or 1).
+  // The letter comes from the second hash, so it is independent of them: 26 x 36^3, about 1.2 million ids of four characters.
+  const low = (n: number) => [...n.toString(36).padStart(7, "0")].reverse().join("").slice(0, 6);
+  const chars = "abcdefghijklmnopqrstuvwxyz"[b % 26] + low(a) + low(Math.floor(b / 26));
   for (let n = 4; n <= chars.length; n++) {
     const id = `${prefix}-${section}-${chars.slice(0, n)}`;
     if (!taken.has(id)) return id;
@@ -383,7 +387,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     pair = { src: es, text: et };
   }
   const taken = new Set(doc.records.map((r) => r.id));
-  // A claim's or evidence's id comes from its text (evidence: and what it is for), so two branches never hand out the same one.
+  // A claim's or evidence's id comes from its text (evidence: and what it is for), so two branches hand out the same one only for the same text (or, about once in a million pairs, by chance: check then names both).
   const hashed = type === "claim" || type === "evidence";
   const seedText = type === "evidence" ? `${text}\n${o.for}` : text;
   if (hashed && o.id === undefined) {

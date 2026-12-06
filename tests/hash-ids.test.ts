@@ -61,6 +61,18 @@ describe("generated ids for claims and evidence come from the text", () => {
     expect(other).not.toBe(first);
   });
 
+  it("the four characters use their whole space: 200,000 texts give well over 150,000 different ids (it was under 68,000 possible)", () => {
+    // Review of wave F: the hash was padded to seven base-36 digits, so the second character was always 0 or 1.
+    const none = new Set<string>(), seen = new Set<string>(), second = new Set<string>();
+    for (let i = 0; i < 200_000; i++) {
+      const id = textId("claim", "s", `Finding number ${i} about seat holds.`, none);
+      seen.add(id);
+      second.add(id.charAt("claim-s-".length + 1));
+    }
+    expect(second.size).toBe(36);
+    expect(seen.size).toBeGreaterThan(150_000);
+  });
+
   it("evidence, and the evidence written with --evidence, are named from their text too", () => {
     const c = ok(addText("claim", DOC, "d.md", { section: "impact", text: "Holds expire early.", evidence: "docs/bench.md|4 of 10 holds lost" }));
     const [, claim, ev] = ids(c.source);
