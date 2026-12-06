@@ -1,5 +1,6 @@
 // Flow parser: Mermaid flowchart subset plus `link NODE record-id` for click-through.
 // Pure: source text in, typed model or line-numbered errors out. Layout and drawing live elsewhere.
+import { sourceProblem } from "./source-limits.js";
 
 export const FLOW_DIRS = ["LR", "RL", "TD", "TB", "BT"] as const;
 export type FlowDir = (typeof FLOW_DIRS)[number];
@@ -29,6 +30,8 @@ const MAX_LABEL = 80;
 
 // A hyphen belongs to an id unless it starts an edge operator, so A-->B and a-b both work.
 const ID = /^[A-Za-z_](?:\w|-(?![-.>]))*/;
+/** The same pattern, matched in place at lastIndex: no copy of the rest of the line for each node. */
+const ID_AT = new RegExp(ID.source.slice(1), "y");
 const EDGE_OPS: [string, FlowEdgeStyle][] = [
   ["-.->", "dotted"],
   ["-->", "solid"],
@@ -50,7 +53,8 @@ const fail = (message: string): never => {
 interface NodeTok { id: string; label?: string; shape?: FlowShape; end: number }
 
 function readNode(s: string, at: number): NodeTok {
-  const m = ID.exec(s.slice(at));
+  ID_AT.lastIndex = at;
+  const m = ID_AT.exec(s);
   if (!m) return fail(`expected a node id at "${s.slice(at, at + 12)}"`);
   const id = m[0];
   let i = at + id.length;
@@ -96,6 +100,8 @@ export function parseFlow(src: string): FlowResult {
   const kindLines: Record<string, number> = {};
   const stack: string[] = [];
   let dir: FlowDir | null = null;
+  const tooBig = sourceProblem(src);
+  if (tooBig) return { ok: false, errors: [tooBig] };
 
   const touch = (t: NodeTok, line: number) => {
     if (t.id === "end") fail(`"end" is reserved, pick another node id`);

@@ -1,5 +1,6 @@
 // Sequence parser: `participants A, B` then `A->>B: label`, `B-->>A: label`, `Note over A,B: text`, `link A record-id`.
 // Pure: source text in, typed model or line-numbered errors out. Drawing lives in sequence-view.ts.
+import { sourceProblem } from "./source-limits.js";
 
 export interface SeqMessage { kind: "msg"; from: string; to: string; label: string; dashed: boolean; line: number }
 export interface SeqNote { kind: "note"; over: string[]; text: string; line: number }
@@ -35,6 +36,8 @@ export function parseSequence(src: string): SeqResult {
   const steps: SeqStep[] = [];
   const links: Record<string, string> = {};
   let declared = false;
+  const tooBig = sourceProblem(src);
+  if (tooBig) return { ok: false, errors: [tooBig] };
 
   const text = (line: number, what: string, v: string): string | null => {
     const t = v.trim();
@@ -74,7 +77,7 @@ export function parseSequence(src: string): SeqResult {
       else links[lk[1] as string] = lk[2] as string;
       continue;
     }
-    const nt = /^Note\s+over\s+([^:]+):(.*)$/.exec(line);
+    const nt = /^Note\s+over\s+([^:\s][^:]*):(.*)$/.exec(line);
     if (nt) {
       const over = (nt[1] as string).split(",").map((s) => s.trim());
       const unknown = over.find((p) => !parts.includes(p));
