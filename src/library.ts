@@ -1,7 +1,8 @@
 // The library: every doc under one folder, built with the same pass a single build runs, plus what a card and the
 // search need to know about each. Also the library-level check and the per-doc share folder.
 // Nothing here talks to a network, and nothing is written outside the folder the caller names.
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { basename, extname, join, posix, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -14,6 +15,7 @@ import type { Passage } from "./library-search.js";
 import { renderLibrary } from "./library-view.js";
 import { isBuiltPage } from "./page-marker.js";
 import { docPass, type DocPass } from "./pass.js";
+import { LIBRARY_LINK } from "./render.js";
 import { plainInline, type DecisionState, type Doc, type DocRecord, type DocStatus } from "./records.js";
 import { docIdOf, loadReviews, type Review } from "./reviews.js";
 import { EXPORT_FORMAT } from "./reviews-cli.js";
@@ -316,16 +318,33 @@ export function attentionOf(f: DocFacts, now: Date, staleDays: number): Attentio
   return out;
 }
 
-/** A flat, unique page name for each doc path: letters, digits and dashes. Never "index": that is the library. */
-function slugger(): (rel: string) => string {
-  const used = new Set<string>(["index"]);
-  return (rel) => {
-    const base = rel.slice(0, rel.length - extname(rel).length).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/, "") || "doc";
+/** Names no page gets bare: "index" is the library itself, the rest are device names on Windows whatever follows the dot. */
+const RESERVED_SLUG = /^(?:index|con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
+const slugBase = (rel: string): string =>
+  rel.slice(0, rel.length - extname(rel).length).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/, "") || "doc";
+
+/**
+ * A flat page name for each doc path: letters, digits and dashes, made from the path alone, so a page keeps its name
+ * (and every link to it keeps working) whatever else is added to or removed from the folder. When two paths spell the
+ * same name ("a/plan.md" and "a-plan.md"), or the name is reserved, each such page carries six characters of a hash
+ * of its own path. A page is renamed only on the day a second path first spells its name.
+ */
+export function slugsFor(rels: string[]): Map<string, string> {
+  const count = new Map<string, number>();
+  for (const rel of rels) { const b = slugBase(rel); count.set(b, (count.get(b) ?? 0) + 1); }
+  const out = new Map<string, string>();
+  const used = new Set<string>();
+  for (const rel of rels) {
+    const base = slugBase(rel);
     let slug = base;
-    for (let i = 2; used.has(slug); i++) slug = `${base}-${i}`;
+    if ((count.get(base) as number) > 1 || RESERVED_SLUG.test(base)) {
+      const hash = createHash("sha256").update(rel).digest("hex");
+      for (let len = 6; len <= hash.length; len += 2) { slug = `${base}-${hash.slice(0, len)}`; if (!used.has(slug)) break; }
+    }
     used.add(slug);
-    return slug;
-  };
+    out.set(rel, slug);
+  }
+  return out;
 }
 
 export interface FoundDocs { docs: (FoundFile & { slug: string })[]; skipped: Skipped[]; capped: boolean; other: number }
@@ -339,7 +358,6 @@ export function findDocs(root: string, opts: { maxDocs?: number; cache?: LibCach
   const walk = walkMarkdown(root);
   const out: FoundDocs = { docs: [], skipped: [...walk.skipped], capped: false, other: 0 };
   if (walk.cut) out.skipped.push({ rel: ".", reason: `the folder holds more than ${n(WALK_MAX_ENTRIES)} files and folders: the scan stopped there` });
-  const slug = slugger();
   for (const f of walk.files) {
     const hit = opts.cache?.get(f.abs);
     let isDoc: boolean;
@@ -352,8 +370,10 @@ export function findDocs(root: string, opts: { maxDocs?: number; cache?: LibCach
     }
     if (!isDoc) { out.other++; continue; }
     if (out.docs.length >= max) { out.capped = true; break; }
-    out.docs.push({ ...f, slug: slug(f.rel) });
+    out.docs.push({ ...f, slug: "" });
   }
+  const slugs = slugsFor(out.docs.map((d) => d.rel));
+  for (const d of out.docs) d.slug = slugs.get(d.rel) as string;
   return out;
 }
 
@@ -509,7 +529,29 @@ const writeProblem = (path: string, e: unknown): string => {
   return `Cannot write ${path}: ${why}`;
 };
 
-export type WriteResult = { ok: true; lib: Library; written: string[] } | { ok: false; error: string };
+export type WriteResult = { ok: true; lib: Library; written: string[]; /** Pages of docs that are gone, taken out of the folder. */ removed: string[] } | { ok: false; error: string };
+
+/** A page a library build wrote: a built page that carries the link back to the library. Only such a file is ever removed. */
+function isLibraryPage(path: string): boolean {
+  let l: import("node:fs").Stats;
+  try { l = lstatSync(path); } catch { return false; }
+  if (!l.isFile() || l.nlink > 1 || !isBuiltPage(path)) return false;
+  try { return readFileSync(path, "utf8").includes(LIBRARY_LINK); } catch { return false; }
+}
+
+/** Takes out of `out` the pages of docs that are no longer in the library. Files the library did not write are left. */
+function removeStalePages(out: string, keep: Set<string>): string[] {
+  const removed: string[] = [];
+  let names: string[];
+  try { names = readdirSync(out); } catch { return removed; }
+  for (const name of names.sort()) {
+    if (!/^[a-z0-9][a-z0-9-]{0,99}\.html$/.test(name) || keep.has(name)) continue;
+    const p = join(out, name);
+    if (!isLibraryPage(p)) continue;
+    try { unlinkSync(p); removed.push(p); } catch { /* left where it is: the next build tries again */ }
+  }
+  return removed;
+}
 
 /** Build the library of `root` into `out`: one page per doc and index.html. All of the checks run before the first write. */
 export function writeLibrary(root: string, out: string, opts: Omit<CollectOpts, "onPage" | "found" | "cache"> & { progress?: (done: number, of: number) => void }): WriteResult {
@@ -532,7 +574,9 @@ export function writeLibrary(root: string, out: string, opts: Omit<CollectOpts, 
   if (failed) return { ok: false, error: failed };
   const index = join(out, "index.html");
   try { writeFileSync(index, renderLibrary(lib)); written.push(index); } catch (e) { return { ok: false, error: writeProblem(index, e) }; }
-  return { ok: true, lib, written };
+  // A build that stopped at the cap does not know every doc: it removes nothing.
+  const removed = found.capped ? [] : removeStalePages(out, new Set(["index.html", ...found.docs.map((d) => `${d.slug}.html`)]));
+  return { ok: true, lib, written, removed };
 }
 
 /**

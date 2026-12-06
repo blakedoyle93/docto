@@ -2,7 +2,7 @@
 // index, what may be written where, the library-level check and the per-doc share folder.
 import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseHtml } from "./fake-dom.js";
@@ -713,5 +713,48 @@ describe("library: where a doc's updated day comes from", () => {
     expect([...info.days].sort()).toEqual([["a.md", "2026-11-11"], ["sub/b c.md", "2026-10-10"]]);
     expect([...info.dirty].sort()).toEqual(["new.md", "sub/b c.md"]);
     expect(gitDays(tempDir("nogit"))).toBeNull();
+  });
+});
+
+describe("library: page names stay put and pages of removed docs are taken away", () => {
+  const slugs = (root: string) => Object.fromEntries(collect(root, { git: () => null }).lib.entries.map((e) => [e.rel, e.slug]));
+  it("a name comes from the doc's path alone: adding another doc does not rename the pages that are there", () => {
+    const root = tempDir("slug");
+    put(root, "plan.md", docSource({ title: "Plan" }));
+    put(root, "a/plan.md", docSource({ title: "A plan" }));
+    put(root, "a-plan.md", docSource({ title: "A-plan" }));
+    const before = slugs(root);
+    expect(before["plan.md"]).toBe("plan");
+    // Two paths that spell the same name each carry a short mark of their own path: neither depends on the other being there.
+    expect(before["a/plan.md"]).toMatch(/^a-plan-[0-9a-f]{6}$/);
+    expect(before["a-plan.md"]).toMatch(/^a-plan-[0-9a-f]{6}$/);
+    expect(before["a/plan.md"]).not.toBe(before["a-plan.md"]);
+    put(root, "a plan.md", docSource({ title: "Third" }));
+    put(root, "0-first.md", docSource({ title: "First" }));
+    const after = slugs(root);
+    for (const rel of Object.keys(before)) expect(after[rel], rel).toBe(before[rel]);
+  });
+  it("a doc named index, or with a name Windows keeps for itself, gets a page name that can be written anywhere", () => {
+    const root = tempDir("slug");
+    for (const name of ["index", "con", "NUL", "com1", "lpt9", "aux", "prn"]) put(root, `${name}.md`, docSource({ title: name }));
+    const got = slugs(root);
+    for (const [rel, slug] of Object.entries(got)) expect(slug, rel).toMatch(new RegExp(`^${rel.slice(0, -3).toLowerCase()}-[0-9a-f]{6}$`));
+  });
+  it("a rebuild removes the page of a doc that is gone, says so, and touches no file it did not write", () => {
+    const root = tempDir("stale");
+    const out = tempDir("stale-out");
+    put(root, "a.md", docSource({ title: "A" }));
+    const b = put(root, "b.md", docSource({ title: "B" }));
+    const first = writeLibrary(root, out, { now: NOW });
+    expect(first.ok && first.removed).toEqual([]);
+    // Someone's own page, a page from a single-doc build, and a note: none is the library's to remove.
+    writeFileSync(join(out, "notes.html"), "<!doctype html><title>Mine</title>");
+    writeFileSync(join(out, "single.html"), renderDoc(parseDoc(docSource({ title: "Single" }), "s.md").doc, undefined, { standalone: true }));
+    writeFileSync(join(out, "keep.txt"), "x");
+    rmSync(b);
+    put(root, "c.md", docSource({ title: "C" }));
+    const second = writeLibrary(root, out, { now: NOW });
+    expect(second.ok && second.removed).toEqual([join(out, "b.html")]);
+    expect(readdirSync(out).sort()).toEqual(["a.html", "c.html", "index.html", "keep.txt", "notes.html", "single.html"]);
   });
 });

@@ -928,7 +928,8 @@ export function tidyScript(js: string): string {
 }
 
 /** The way back to the library, in a library build only. The address is fixed by the build, never taken from a doc. */
-const LIBRARY_LINK = `<a class="lib-back" href="index.html">Library</a>`;
+/** Also how a library build knows a page as its own. */
+export const LIBRARY_LINK = `<a class="lib-back" href="index.html">Library</a>`;
 const LIBRARY_LINK_CSS = `.lib-back{display:inline-flex;align-items:center;min-height:44px;margin-left:6px;padding:0 4px;font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;color:var(--blue)}
 @media print{.lib-back{display:none}}
 `;
