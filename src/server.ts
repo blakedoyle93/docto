@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { appendFile, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { basename, dirname, join } from "node:path";
+import { join } from "node:path";
 import { parseDoc } from "./parse.js";
 import { previewChange, runOp } from "./edit.js";
 import { planInstruct } from "./instruct.js";
@@ -10,47 +10,22 @@ import type { Runner } from "./claude-cli.js";
 import { loadFigures } from "./figure.js";
 import { reviewItemsFor } from "./lint.js";
 import { renderDoc } from "./render.js";
-import { DEFAULT_MODEL, estimateUsd, restatus, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
+import { DEFAULT_MODEL, estimateUsd, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
 import { AnswerServiceError, answererFromEnv } from "./anthropic.js";
 import { envVar } from "./env.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { AUTHOR_HEADER, CMD } from "./brand.js";
+import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, patchReview, reviewsDirOf, writeReview, type Review } from "./reviews.js";
+
+export { MAX_REPLIES, REVIEW_STATUSES, type Review };
 
 export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
 const ID_SHAPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const SCOPES = ["term", "passage", "record"] as const;
-export const REVIEW_STATUSES = ["pending", "discarded", "approved", "resolved"] as const;
 /** Kinds that get one model call. Any other kind sent to /ask is saved like /reviews, no call. */
 export const INSTANT_KINDS = ["clarify", "simplify", "visualise", "evidence"] as const;
-const ID_RE = /^ask-\d{8}T\d{6}-[a-z0-9]{4,12}$/;
 const RECORD_ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
-
-export interface Review {
-  id: string;
-  doc: string;
-  created: string;
-  reader: string;
-  lens: string;
-  kind: string;
-  text: string;
-  status: string;
-  outdated?: boolean;
-  /** Thread replies from the doc author (or anyone), oldest first. */
-  replies?: { ts: string; by: string; text: string }[];
-  /** Proposed records from /ask. Absent on a plain saved ask. */
-  reply?: Reply;
-  anchor: {
-    recordId: string;
-    quote: string;
-    prefix: string;
-    suffix: string;
-    scope: string;
-    recordHash: string;
-    /** Key of the element of the record the comment is about (see elements.ts). Absent on a text or whole-record ask. */
-    element?: string;
-  };
-}
 
 /** Only the loopback names on the port we bound are accepted. Defeats DNS rebinding. */
 export function isLocalHost(host: string | undefined, port: number): boolean {
@@ -59,7 +34,7 @@ export function isLocalHost(host: string | undefined, port: number): boolean {
 }
 
 export function isValidReviewId(id: string): boolean {
-  return ID_RE.test(id);
+  return isReviewFileId(id);
 }
 
 export function newReviewId(now = new Date()): string {
@@ -150,8 +125,6 @@ export function validateRequest(
     },
   };
 }
-
-export const MAX_REPLIES = 200;
 
 export function validatePatch(
   body: unknown,
@@ -269,8 +242,8 @@ export interface ServeOptions {
 
 /** Builds the server without listening. Tests listen on port 0. */
 export function createLdocServer(opts: ServeOptions): Server {
-  const reviewsDir = join(dirname(opts.file), "reviews");
-  const docName = basename(opts.file);
+  const reviewsDir = reviewsDirOf(opts.file);
+  const docName = docIdOf(opts.file);
   const answerer = opts.answerer === undefined ? answererFromEnv() : opts.answerer;
   const model = opts.model ?? (envVar("MODEL")?.trim() || DEFAULT_MODEL);
 
@@ -295,6 +268,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       kind: "research",
       status: "queued",
       review: review.id,
+      doc: docName,
       created: review.created,
       question: { text: review.text, quote: review.anchor.quote, recordId: review.anchor.recordId, asked: review.kind },
       missing: review.reply?.note ?? "",
@@ -372,44 +346,26 @@ export function createLdocServer(opts: ServeOptions): Server {
   }
 
   /**
-   * What GET /reviews gives the page. A comment on a record that has since been hidden keeps its thread, but not
-   * the words it quoted from the record nor the name of the part it pointed at: those are the hidden record's content.
-   * If the doc cannot be read, every anchor is treated that way.
+   * What GET /reviews gives the page: this doc's reviews and no other doc's. A comment on a record that has since been
+   * hidden keeps its thread, but not the words it quoted from the record nor the name of the part it pointed at: those
+   * are the hidden record's content. If the doc cannot be read, every anchor is treated that way.
+   * Reviews with no doc field in a folder of several docs go to the author only, marked unassigned.
    */
-  async function reviewsForPage(): Promise<Review[]> {
-    const all = await listReviews();
+  async function reviewsForPage(): Promise<{ reviews: Review[]; others: number; unassigned: number; unreadable: number }> {
+    const set = loadReviews(opts.file);
     let shown: Set<string> | null = null;
     try {
       shown = new Set((await loadDoc()).records.filter((r) => r.visibility !== "hidden").map((r) => r.id));
     } catch {
       shown = null;
     }
-    return all.map((r) => {
-      if (!r.anchor || shown?.has(r.anchor.recordId)) return r;
+    const all = authorToken ? [...set.mine, ...set.unassigned.map((r) => ({ ...r, unassigned: true }))] : set.mine;
+    const reviews = all.map((r) => {
+      if (shown?.has(r.anchor.recordId)) return r;
       const { element: _element, ...anchor } = r.anchor;
       return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } };
     });
-  }
-
-  async function listReviews(): Promise<Review[]> {
-    let names: string[];
-    try {
-      names = await readdir(reviewsDir);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw e;
-    }
-    const out: Review[] = [];
-    for (const n of names) {
-      if (!n.endsWith(".json") || !ID_RE.test(n.slice(0, -5))) continue;
-      try {
-        const r = JSON.parse(await readFile(join(reviewsDir, n), "utf8")) as Review;
-        if (r && typeof r.id === "string" && r.id === n.slice(0, -5)) out.push(r);
-      } catch {
-        // A damaged file is skipped, not fatal.
-      }
-    }
-    return out.sort((a, b) => (a.created === b.created ? a.id.localeCompare(b.id) : a.created.localeCompare(b.created)));
+    return { reviews, others: [...set.others.values()].reduce((a, b) => a + b, 0), unassigned: set.unassigned.length, unreadable: set.unreadable.length };
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, port: number): Promise<void> {
@@ -447,7 +403,7 @@ export function createLdocServer(opts: ServeOptions): Server {
 
     if (path === "/reviews") {
       if (method === "GET") {
-        send(res, 200, { reviews: await reviewsForPage() });
+        send(res, 200, await reviewsForPage());
         return;
       }
       if (method === "POST") {
@@ -507,29 +463,17 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (m) {
       const id = m[1] as string;
       if (method !== "PATCH") throw new HttpError(405, "method not allowed");
-      if (!isValidReviewId(id)) throw new HttpError(400, "invalid review id");
+      if (!isReviewFileId(id)) throw new HttpError(400, "invalid review id");
       const patch = validatePatch(await readBody(req));
       if (!patch.ok) throw new HttpError(400, patch.error);
-      const target = join(reviewsDir, `${id}.json`);
-      let current: Review;
-      try {
-        current = JSON.parse(await readFile(target, "utf8")) as Review;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new HttpError(404, "no such review");
-        throw e;
-      }
-      if (patch.value.status === "approved" && !current.reply?.records.some((r) => r.status !== "error")) {
-        throw new HttpError(409, "nothing to approve");
-      }
-      const { reply: newReply, ...fields } = patch.value;
-      if (newReply && (current.replies?.length ?? 0) >= MAX_REPLIES) throw new HttpError(409, "too many replies");
-      const updated: Review = { ...current, ...fields };
-      if (newReply) updated.replies = [...(current.replies ?? []), { ts: new Date().toISOString(), ...newReply }];
-      if (updated.reply && (patch.value.status === "approved" || patch.value.status === "pending")) {
-        const to = patch.value.status === "approved" ? "approved" : "pending";
-        updated.reply = { ...updated.reply, records: restatus(updated.reply.records, to) };
-      }
-      await atomicWriteJson(target, updated);
+      // Only this doc's reviews can be changed from its page; an unassigned one only by the author.
+      const set = loadReviews(opts.file);
+      const current = set.mine.find((r) => r.id === id) ?? (authorToken ? set.unassigned.find((r) => r.id === id) : undefined);
+      if (!current) throw new HttpError(404, "no such review");
+      const next = patchReview(current, patch.value);
+      if (!next.ok) throw new HttpError(409, next.error);
+      const updated = next.review;
+      writeReview(opts.file, updated);
       send(res, 200, updated);
       return;
     }

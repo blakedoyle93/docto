@@ -5,6 +5,7 @@ import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, de
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { CMD } from "./brand.js";
+import { docIdOf, loadReviews } from "./reviews.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
@@ -90,7 +91,8 @@ function check(args: string[]): number {
     return 1;
   }
   process.stdout.write(`OK: ${doc.records.length} records in ${doc.sections.length} sections\n`);
-  const warnings = [...lintDoc(doc), ...lintFigures(doc, file), ...orphanedAnchors(file, doc)].sort((a, b) => a.line - b.line);
+  const reviews = loadReviews(file);
+  const warnings = [...lintDoc(doc), ...lintFigures(doc, file), ...orphanedAnchors(file, doc, reviews)].sort((a, b) => a.line - b.line);
   for (const w of warnings) process.stdout.write(`${file}:${w.line}: warning: ${w.message}\n`);
   const conflicts = doc.records.filter((r) => r.type === "conflict" && r.between);
   if (conflicts.length > 0) {
@@ -99,12 +101,22 @@ function check(args: string[]): number {
     process.stdout.write(`Conflicts: ${open} open${settled ? `, ${settled} explained or resolved` : ""}\n`);
     for (const c of conflicts) process.stdout.write(`  ${c.id}: ${c.between?.join(" vs ")}: ${c.body.replace(/\s+/g, " ").slice(0, 80)}${c.conflict && c.conflict.state !== "open" ? ` [${c.conflict.state}]` : ""}\n`);
   }
-  const inbox = readInbox(file);
+  const inbox = readInbox(file, reviews);
   if (inbox.length > 0) {
     process.stdout.write(`Inbox: ${inbox.length} open\n`);
     for (const i of inbox) {
       process.stdout.write(`  ${i.kind} ${i.id} on ${i.recordId || "(no record)"}: ${i.text.replace(/\s+/g, " ").slice(0, 80)}\n`);
     }
+  }
+  // Reviews are scoped to the doc they were left on (their doc field). What is not this doc's is counted, never listed.
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const others = [...reviews.others.entries()];
+  if (others.length > 0) {
+    const n = others.reduce((a, [, c]) => a + c, 0);
+    process.stdout.write(`Reviews: ${plural(n, "review belongs", "reviews belong")} to other docs and ${n === 1 ? "is" : "are"} ignored here (${others.map(([d, c]) => `${d.replace(/[^\x20-\x7e]/g, "?").slice(0, 60)}: ${c}`).join(", ")}). This doc is ${docIdOf(file)}\n`);
+  }
+  if (reviews.unassigned.length > 0) {
+    process.stdout.write(`Reviews: ${plural(reviews.unassigned.length, "review has", "reviews have")} no doc field and this folder holds more than one doc, so ${reviews.unassigned.length === 1 ? "it is" : "they are"} unassigned: shown only to the author (serve --author), not counted here\n`);
   }
   if (warnings.length > 0) process.stdout.write(`${warnings.length} warning${warnings.length === 1 ? "" : "s"}\n`);
   return strict && warnings.length > 0 ? 1 : 0;

@@ -71,14 +71,14 @@ describe("readInbox and docto check", () => {
     mkdirSync(join(dir, "reviews", "jobs"), { recursive: true });
     writeFileSync(join(dir, "reviews", "jobs", "job-1.json"), JSON.stringify({ id: "job-1", status: "queued", question: { text: "why?", recordId: "c1" } }));
     writeFileSync(join(dir, "reviews", "job-2.json"), JSON.stringify({ id: "job-2", status: "queued" }));
-    writeFileSync(join(dir, "reviews", "rev-a.json"), JSON.stringify({ id: "rev-a", kind: "comment", status: "open", text: "hmm", anchor: { recordId: "c1" } }));
-    writeFileSync(join(dir, "reviews", "rev-b.json"), JSON.stringify({ id: "rev-b", kind: "comment", status: "resolved", text: "done", anchor: { recordId: "c1" } }));
-    writeFileSync(join(dir, "reviews", "rev-c.json"), JSON.stringify({ id: "rev-c", kind: "comment", status: "open", text: "answered", replies: [{ text: "r" }], anchor: { recordId: "c1" } }));
+    writeFileSync(join(dir, "reviews", "ask-20261206T000001-reva.json"), JSON.stringify({ id: "ask-20261206T000001-reva", kind: "comment", status: "open", text: "hmm", anchor: { recordId: "c1" } }));
+    writeFileSync(join(dir, "reviews", "ask-20261206T000002-revb.json"), JSON.stringify({ id: "ask-20261206T000002-revb", kind: "comment", status: "resolved", text: "done", anchor: { recordId: "c1" } }));
+    writeFileSync(join(dir, "reviews", "ask-20261206T000003-revc.json"), JSON.stringify({ id: "ask-20261206T000003-revc", kind: "comment", status: "open", text: "answered", replies: [{ text: "r" }], anchor: { recordId: "c1" } }));
     return dir;
   };
   it("lists queued jobs and unanswered open comments only", () => {
     const dir = setup();
-    expect(readInbox(join(dir, "doc.md")).map((i) => i.id)).toEqual(["job-1", "rev-a"]);
+    expect(readInbox(join(dir, "doc.md")).map((i) => i.id)).toEqual(["job-1", "ask-20261206T000001-reva"]);
   });
   it("check prints the inbox and exits 0; --strict fails only on warnings", () => {
     const dir = setup();
