@@ -82,6 +82,12 @@ describe("POST /author/instruct", () => {
     expect(readFileSync(file, "utf8")).toBe(DOC);
   });
 
+  it("drops empty optional args the model padded in", async () => {
+    const r = await ask("add a summary", JSON.stringify({ op: "add-summary", args: { section: "a", lens: "po", text: "Short.", after: "", before: null, depth: "" } }));
+    expect(r.status).toBe(200);
+    expect(r.json().diff).toMatch(/\+:::summary/);
+  });
+
   it("accepts a list of up to 3 and chains the dry run", async () => {
     const ops = [
       { op: "add-section", args: { id: "z", title: "Zed" } },

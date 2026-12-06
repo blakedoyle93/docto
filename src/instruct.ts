@@ -26,7 +26,7 @@ All args values are strings. Ops and args (required first, optional after "|"):
 - move-record: id | before, after, section
 - move-section: id | before, after, first, last
 - set: id, key (depth|status|audience), value
-"after" and "before" are record ids from the outline, "section" is a section id. Use only ids that appear in the outline. Invented numbers are not allowed: only chart values that the document itself states. If the instruction cannot be done with these ops, reply {"error": "short reason"}.`;
+"after" and "before" are record ids from the outline, "section" is a section id. Use only ids that appear in the outline. Invented numbers are not allowed: only chart values that the document itself states. Leave out optional args you do not need, never send empty strings. If the instruction cannot be done with these ops, reply {"error": "short reason"}.`;
 
 function outline(source: string, file: string): string | null {
   const { doc, errors } = parseDoc(source, file);
@@ -91,7 +91,10 @@ export async function planInstruct(instruction: string, source: string, file: st
     const o = item as { op?: unknown; args?: unknown };
     if (!o || typeof o !== "object" || typeof o.op !== "string") return { ok: false, status: 422, errors: ["The model reply had an item without an op."] };
     if (!(OPS as readonly string[]).includes(o.op)) return { ok: false, status: 422, errors: [`The model asked for an unknown op "${o.op.slice(0, 40)}", rejected.`] };
-    ops.push({ op: o.op, args: o.args as Record<string, string> });
+    // Models often pad optional args with "" or null; an empty after/before would be read as a record id.
+    const args: Record<string, string> = {};
+    if (o.args && typeof o.args === "object") for (const [k, v] of Object.entries(o.args as Record<string, unknown>)) if (v !== "" && v !== null && v !== undefined) args[k] = v as string;
+    ops.push({ op: o.op, args });
   }
 
   // Dry run the whole chain in memory; the first failure stops it and nothing is written.
