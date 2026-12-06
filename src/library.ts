@@ -240,9 +240,19 @@ function sourceFacts(source: string): Pick<DocFacts, "supersedes" | "links"> {
   const supersedes: DocFacts["supersedes"] = [];
   const links: DocFacts["links"] = [];
   const lines = source.split("\n");
+  // A code fence is open from its ``` or ~~~ line to the next line of the same mark that is at least as long.
+  let fence = "";
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] as string;
-    if (line.length > 4000) continue;
+    const raw = lines[i] as string;
+    if (raw.length > 4000) continue;
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
+    if (fence) {
+      if (mark && mark[0] === fence[0] && mark.length >= fence.length && /^ {0,3}[`~]+\s*$/.test(raw)) fence = "";
+      continue;
+    }
+    if (mark) { fence = mark; continue; }
+    // What is written as code is an example, and a web address is somewhere else: neither is a link into this library.
+    const line = raw.replace(/(`+)[^`]*?\1/g, " ").replace(/\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>)\]]*/g, " ");
     if (/^ {0,3}:{3,}decision[[{]/.test(line)) {
       const s = SUPERSEDES_ATTR.exec(line);
       const id = ID_ATTR.exec(line);

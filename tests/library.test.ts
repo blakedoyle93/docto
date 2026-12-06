@@ -758,3 +758,32 @@ describe("library: page names stay put and pages of removed docs are taken away"
     expect(readdirSync(out).sort()).toEqual(["a.html", "c.html", "index.html", "keep.txt", "notes.html", "single.html"]);
   });
 });
+
+describe("library --check: what counts as a link to another doc", () => {
+  it("only a link written as a link: not one inside code, and not a web address", () => {
+    const root = tempDir("links");
+    put(root, "other.md", docSource({ title: "Other" }));
+    const body = claim("c1", [
+      "See [the claim](other.md#r=missing) for more.",
+      "In code: `other.md#r=inline-code` is how a link is written.",
+      "Published at https://docs.example.com/lib/other.md#r=on-the-web and <http://x.test/gone.md#r=web2>.",
+      "",
+      "```",
+      "other.md#r=in-a-fence",
+      "gone.md#r=in-a-fence",
+      "```",
+      "",
+      "~~~md",
+      "[x](gone.md#r=tilde-fence)",
+      "~~~",
+      "",
+      "After the code: gone.md#r=real-one.",
+    ].join("\n"));
+    put(root, "a.md", docSource({ title: "A", body }));
+    const { warnings, errors } = libraryCheck(collect(root).lib);
+    expect(errors).toEqual([]);
+    expect(warnings.length).toBe(2);
+    expect(warnings[0]).toMatch(/^a\.md:\d+: the link other\.md#r=missing goes nowhere/);
+    expect(warnings[1]).toMatch(/^a\.md:\d+: the link gone\.md#r=real-one names a doc that is not in this library/);
+  });
+});
