@@ -404,3 +404,98 @@ describe("figure: one copy per page, and limits per doc", () => {
     expect(parseDoc(src, "d.md").errors.map((e) => `${e.line}: ${e.message}`)).toEqual(["44: f12: a doc holds at most 12 figures, this is number 13"]);
   });
 });
+
+describe("figure: hardening", () => {
+  it("a FIFO named like an image is refused at once, it never blocks the read", () => {
+    const s = sandbox();
+    expect(spawnSync("mkfifo", [join(s.dir, "pipe.png")], { timeout: 5000 }).status).toBe(0);
+    writeFileSync(s.file, HEAD + ":::figure{id=f1 section=s src=pipe.png alt=A}\n:::\n");
+    const r = spawnSync("node", [cli, "check", s.file], { encoding: "utf8", timeout: 8000 });
+    expect(r.error, "check hung on a FIFO").toBeUndefined();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("warning: f1: pipe.png is not a file");
+    const b = spawnSync("node", [cli, "build", s.file, "-o", join(s.top, "o.html")], { encoding: "utf8", timeout: 8000 });
+    expect(b.error).toBeUndefined();
+    expect(b.status).toBe(0);
+    const add = spawnSync("node", [cli, "add", "figure", s.file, "--file", join(s.dir, "pipe.png"), "--section", "s", "--alt", "A"], { encoding: "utf8", timeout: 8000 });
+    expect(add.error).toBeUndefined();
+    expect(add.stderr).toContain("pipe.png is not a file");
+  });
+
+  it("refuses an image whose header declares a huge canvas, in every format it can read", () => {
+    const s = sandbox();
+    const le16 = (n: number) => [n & 255, n >> 8];
+    const gif = (w: number, h: number) => Buffer.from([...Buffer.from("GIF89a", "latin1"), ...le16(w), ...le16(h), 0, 0, 0, 0x3b]);
+    const jpeg = (w: number, h: number) => Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0, 0xff, 0xd9]);
+    const webp = (w: number, h: number) => Buffer.concat([Buffer.from("RIFF", "latin1"), Buffer.from([22, 0, 0, 0]), Buffer.from("WEBPVP8X", "latin1"), Buffer.from([10, 0, 0, 0, 0, 0, 0, 0, (w - 1) & 255, ((w - 1) >> 8) & 255, (w - 1) >> 16, (h - 1) & 255, ((h - 1) >> 8) & 255, (h - 1) >> 16])]);
+    const cases: [string, Buffer, boolean][] = [
+      ["ok.png", tinyPng(2, 2), true],
+      ["wide.png", (() => { const b = Buffer.from(tinyPng(2, 2)); b.writeUInt32BE(60000, 16); return b; })(), false],
+      ["tall.png", (() => { const b = Buffer.from(tinyPng(2, 2)); b.writeUInt32BE(8001, 20); return b; })(), false],
+      ["area.png", (() => { const b = Buffer.from(tinyPng(2, 2)); b.writeUInt32BE(7000, 16); b.writeUInt32BE(7000, 20); return b; })(), false],
+      ["edge.png", (() => { const b = Buffer.from(tinyPng(2, 2)); b.writeUInt32BE(8000, 16); b.writeUInt32BE(5000, 20); return b; })(), true],
+      ["ok.gif", gif(640, 480), true],
+      ["big.gif", gif(65535, 65535), false],
+      ["ok.jpg", jpeg(1200, 800), true],
+      ["big.jpg", jpeg(65000, 100), false],
+      ["ok.webp", webp(1200, 800), true],
+      ["big.webp", webp(16000, 16000), false],
+    ];
+    for (const [name, bytes, ok] of cases) {
+      writeFileSync(join(s.dir, name), bytes);
+      const r = loadFigure(s.file, name);
+      expect(r.ok, name).toBe(ok);
+      if (!r.ok) expect(r.error, name).toMatch(/pixels, the limit is 8000 on a side and 40 megapixels$/);
+    }
+    expect(loadFigure(s.file, "wide.png")).toEqual({ ok: false, error: "wide.png is 60,000 x 2 pixels, the limit is 8000 on a side and 40 megapixels" });
+    const imp = importFigure(s.file, join(s.dir, "wide.png"));
+    expect(imp.ok).toBe(false);
+  });
+
+  it("an existing assets file must hold the bytes its name says", () => {
+    const s = sandbox();
+    writeFileSync(s.file, HEAD + ':::claim{id=c1 section=s refs="github:a/b#1"}\nA claim.\n:::\n');
+    const from = join(s.top, "new.png");
+    writeFileSync(from, tinyPng(2, 2, [9, 9, 9]));
+    const plan = importFigure(s.file, from);
+    if (!plan.ok) throw new Error(plan.error);
+    writeFileSync(join(s.dir, plan.src), tinyPng(2, 2, [1, 1, 1]));
+    const again = importFigure(s.file, from);
+    expect(again).toEqual({ ok: false, error: `${plan.src} already exists and holds different bytes than its name says; remove it and add the figure again` });
+    const r = spawnSync("node", [cli, "add", "figure", s.file, "--file", from, "--section", "s", "--alt", "A"], { encoding: "utf8", timeout: 8000 });
+    expect(r.status).toBe(1);
+    expect(readFileSync(s.file, "utf8")).not.toContain("figure");
+  });
+
+  it("a dangling assets link gives a readable error, and a failed doc write leaves no orphan image", () => {
+    const s = sandbox();
+    const base = HEAD + ':::claim{id=c1 section=s refs="github:a/b#1"}\nA claim.\n:::\n';
+    writeFileSync(s.file, base);
+    spawnSync("rm", ["-rf", join(s.dir, "assets")], { timeout: 5000 });
+    symlinkSync(join(s.top, "nowhere"), join(s.dir, "assets"));
+    const from = join(s.top, "ok.png");
+    writeFileSync(from, PNG);
+    expect(importFigure(s.file, from)).toEqual({ ok: false, error: "assets is a link that points nowhere, nothing copied" });
+    // The copy is undone when asked.
+    const t = sandbox();
+    const plan = importFigure(t.file, from.replace(s.top, s.top));
+    writeFileSync(join(t.top, "x.png"), tinyPng(2, 2, [7, 7, 7]));
+    const p2 = importFigure(t.file, join(t.top, "x.png"));
+    if (!p2.ok || !plan.ok) throw new Error("import failed");
+    const made = p2.write();
+    expect(made).toBe(true);
+    expect(existsSync(join(t.dir, p2.src))).toBe(true);
+    p2.undo();
+    expect(existsSync(join(t.dir, p2.src))).toBe(false);
+    // An image that was already there is not removed by undo.
+    writeFileSync(join(t.top, "shot-copy.png"), PNG);
+    const p3 = importFigure(t.file, join(t.top, "shot-copy.png"));
+    if (!p3.ok) throw new Error(p3.error);
+    p3.write(); p3.undo(); p3.write();
+    const p4 = importFigure(t.file, join(t.top, "shot-copy.png"));
+    if (!p4.ok) throw new Error(p4.error);
+    expect(p4.write()).toBe(false);
+    p4.undo();
+    expect(existsSync(join(t.dir, p4.src))).toBe(true);
+  });
+});

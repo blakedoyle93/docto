@@ -236,7 +236,7 @@ function add(args: string[]): number {
   const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
   let res: EditResult;
   // add figure --file: the copy into assets/, made only once the doc edit is known to be good.
-  let copy: (() => void) | undefined;
+  let copy: { write: () => boolean; undo: () => void } | undefined;
   if (kind === "chart") {
     let csv = f.csv;
     if (f["csv-file"]) {
@@ -332,7 +332,7 @@ function add(args: string[]): number {
         return 1;
       }
       src = imp.src;
-      copy = imp.write;
+      copy = imp;
     } else {
       const there = loadFigure(file, src);
       if (!there.ok) {
@@ -357,15 +357,15 @@ function add(args: string[]): number {
     process.stdout.write(`dry run: ${file} not written (would add ${res.id})\n`);
     return 0;
   }
-  if (copy) {
-    try {
-      copy();
-    } catch (e) {
-      process.stderr.write(`${(e as Error).message}\n`);
-      return 1;
-    }
+  try {
+    copy?.write();
+    writeFileSync(file, res.source);
+  } catch (e) {
+    // The doc was not written: do not leave an image nothing points at.
+    copy?.undo();
+    process.stderr.write(`${(e as Error).message}\n`);
+    return 1;
   }
-  writeFileSync(file, res.source);
   process.stdout.write(`Added ${res.id} to ${file} at line ${res.at}\n`);
   return 0;
 }

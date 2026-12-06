@@ -2,7 +2,7 @@
 // A file is embedded only when it resolves inside the doc's directory, is a regular file of at most 2 MB, and its
 // first bytes say it is the raster type its name claims. SVG is never accepted (it can carry script).
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { figureSrcError } from "./intake.js";
 import type { LintWarning } from "./lint.js";
@@ -28,14 +28,55 @@ export function sniffImage(b: Buffer): ImageKind | null {
   return null;
 }
 
+export const FIGURE_MAX_SIDE = 8000;
+export const FIGURE_MAX_PIXELS = 40_000_000;
+
+/** Width and height as the file's own header declares them, or null when the header does not say. */
+export function imageSize(b: Buffer, kind: ImageKind): { w: number; h: number } | null {
+  if (kind === "png") return b.length >= 24 ? { w: b.readUInt32BE(16), h: b.readUInt32BE(20) } : null;
+  if (kind === "gif") return b.length >= 10 ? { w: b.readUInt16LE(6), h: b.readUInt16LE(8) } : null;
+  if (kind === "webp") {
+    const tag = b.subarray(12, 16).toString("latin1");
+    if (tag === "VP8X" && b.length >= 30) return { w: 1 + b.readUIntLE(24, 3), h: 1 + b.readUIntLE(27, 3) };
+    if (tag === "VP8L" && b.length >= 25) { const n = b.readUInt32LE(21); return { w: 1 + (n & 0x3fff), h: 1 + ((n >> 14) & 0x3fff) }; }
+    if (tag === "VP8 " && b.length >= 30) return { w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+    return null;
+  }
+  // JPEG: walk the segments to the first start-of-frame.
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b[i] !== 0xff) { i++; continue; }
+    const m = b[i + 1] as number;
+    if (m === 0xff) { i++; continue; }
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+    if (m === 0xd8 || (m >= 0xd0 && m <= 0xd7) || m === 0x01) { i += 2; continue; }
+    if (m === 0xd9 || m === 0xda) return null;
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
+/** Why the declared canvas is too big to hand a browser, or null. */
+function tooLarge(b: Buffer, kind: ImageKind, name: string): string | null {
+  const s = imageSize(b, kind);
+  if (!s) return null;
+  if (s.w > FIGURE_MAX_SIDE || s.h > FIGURE_MAX_SIDE || s.w * s.h > FIGURE_MAX_PIXELS) {
+    return `${name} is ${s.w.toLocaleString("en-US")} x ${s.h.toLocaleString("en-US")} pixels, the limit is ${FIGURE_MAX_SIDE} on a side and ${FIGURE_MAX_PIXELS / 1e6} megapixels`;
+  }
+  return null;
+}
+
 const insideDir = (dir: string, p: string) => p === dir || p.startsWith(dir + sep);
 const bytesText = (n: number) => `${n.toLocaleString("en-US")} bytes, the limit is 2 MB`;
 
 /** Read a regular file of at most FIGURE_MAX_BYTES through one descriptor. `name` is what errors call it. */
 function readBounded(path: string, name: string): { ok: true; data: Buffer } | { ok: false; error: string } {
+  // Resolve first, look without opening (a FIFO or device would block or misbehave on open), then open without following or blocking.
   let fd: number;
   try {
-    fd = openSync(path, "r");
+    const real = realpathSync(path);
+    if (!lstatSync(real).isFile()) return { ok: false, error: `${name} is not a file` };
+    fd = openSync(real, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   } catch {
     return { ok: false, error: `Cannot read ${name}` };
   }
@@ -80,6 +121,8 @@ export function loadFigure(docFile: string, src: string): FigureLoad {
   const kind = sniffImage(read.data);
   if (!kind) return { ok: false, error: `${src} ${NOT_IMAGE}` };
   if (EXT_KIND[extname(src).toLowerCase()] !== kind) return { ok: false, error: `${src} holds a ${NAME[kind]} image, rename it to match` };
+  const large = tooLarge(read.data, kind, src);
+  if (large) return { ok: false, error: large };
   return { ok: true, mime: MIME[kind], bytes: read.data.length, dataUri: `data:${MIME[kind]};base64,${read.data.toString("base64")}` };
 }
 
@@ -117,12 +160,14 @@ export function lintFigures(doc: Doc, docFile: string): LintWarning[] {
  * Check an image anywhere on disk and plan its copy to `assets/<content hash>.<ext>` next to the doc.
  * Nothing is written until `write()` is called. The extension comes from the bytes, not from the name.
  */
-export function importFigure(docFile: string, from: string): { ok: true; src: string; write: () => void } | { ok: false; error: string } {
+export function importFigure(docFile: string, from: string): { ok: true; src: string; /** Copies the image; true when it made the file. */ write: () => boolean; /** Removes the copy, if write made it. */ undo: () => void } | { ok: false; error: string } {
   const name = basename(from);
   const read = readBounded(from, name);
   if (!read.ok) return read;
   const kind = sniffImage(read.data);
   if (!kind) return { ok: false, error: `${name} ${NOT_IMAGE}` };
+  const large = tooLarge(read.data, kind, name);
+  if (large) return { ok: false, error: large };
   let dir: string;
   try {
     dir = realpathSync(dirname(resolve(docFile)));
@@ -131,7 +176,13 @@ export function importFigure(docFile: string, from: string): { ok: true; src: st
   }
   const assets = join(dir, "assets");
   const assetsOk = (): string | null => {
-    if (!existsSync(assets)) return null;
+    let there = false;
+    try {
+      there = !!lstatSync(assets);
+    } catch {
+      return null;
+    }
+    if (there && !existsSync(assets)) return "assets is a link that points nowhere, nothing copied";
     let real: string;
     try {
       real = realpathSync(assets);
@@ -142,15 +193,37 @@ export function importFigure(docFile: string, from: string): { ok: true; src: st
   };
   const bad = assetsOk();
   if (bad) return { ok: false, error: bad };
-  const file = `${createHash("sha256").update(read.data).digest("hex").slice(0, 16)}.${STORE_EXT[kind]}`;
+  const hash = (b: Buffer) => createHash("sha256").update(b).digest("hex").slice(0, 16);
+  const file = `${hash(read.data)}.${STORE_EXT[kind]}`;
+  // A file already under that name must hold those bytes: the name is a promise about the content.
+  const sameThere = (): string | null => {
+    if (!existsSync(join(assets, file))) return null;
+    let ok = false;
+    try {
+      ok = lstatSync(join(assets, file)).isFile() && hash(readFileSync(join(assets, file))) === hash(read.data);
+    } catch {
+      ok = false;
+    }
+    return ok ? null : `assets/${file} already exists and holds different bytes than its name says; remove it and add the figure again`;
+  };
+  const clash = sameThere();
+  if (clash) return { ok: false, error: clash };
+  let made = false;
   return {
     ok: true,
     src: `assets/${file}`,
     write: () => {
       mkdirSync(assets, { recursive: true });
-      const again = assetsOk();
+      const again = assetsOk() ?? sameThere();
       if (again) throw new Error(again);
-      if (!existsSync(join(assets, file))) writeFileSync(join(assets, file), read.data, { flag: "wx" });
+      if (existsSync(join(assets, file))) return false;
+      writeFileSync(join(assets, file), read.data, { flag: "wx" });
+      made = true;
+      return true;
+    },
+    undo: () => {
+      if (made) rmSync(join(assets, file), { force: true });
+      made = false;
     },
   };
 }
