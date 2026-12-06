@@ -379,7 +379,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (path === "/" || path === "/index.html") {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       const doc = await loadDoc();
-      const assets = { figures: loadFigures(doc, opts.file) };
+      const assets = { figures: loadFigures(doc, opts.file), docId: docName };
       const html = authorToken ? renderDoc(doc, { token: authorToken, instruct: instructOn, base: sha(await readFile(opts.file, "utf8")) }, assets) : renderDoc(doc, undefined, assets);
       send(res, 200, html, "text/html; charset=utf-8");
       return;

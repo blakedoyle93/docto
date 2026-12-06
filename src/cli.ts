@@ -162,7 +162,7 @@ function build(args: string[]): number {
   mkdirSync(dirname(target), { recursive: true });
   const figures = loadFigures(doc, file);
   for (const [id, l] of figures) if (!l.ok) process.stderr.write(`warning: ${id}: ${l.error} (the image is left out)\n`);
-  writeFileSync(target, renderDoc(doc, undefined, { figures }));
+  writeFileSync(target, renderDoc(doc, undefined, { figures, docId: docIdOf(file) }));
   process.stdout.write(`Wrote ${target}\n`);
   return 0;
 }

@@ -1,7 +1,7 @@
 import { ASK_KINDS, coreSource } from "./ask-core.js";
 import { escapeHtml } from "./render.js";
 import { ELEMENTS_SCRIPT } from "./elements.js";
-import { CMD, NAME, STORAGE_PREFIX } from "./brand.js";
+import { CMD, META_DOC, STORAGE_PREFIX } from "./brand.js";
 
 /** Markup for the popup and live region, built from the ask kind registry. The "n asks" list is added in the bar. */
 export function askHtml(): string {
@@ -22,6 +22,7 @@ export function askHtml(): string {
 ${pill}
 <button type="button" data-slot="more" aria-keyshortcuts="m">More</button>
 </div>
+<p class="pop-hint" id="ask-hint" hidden>Questions need <code>${CMD} serve</code>. Comments work here: write one, then send it to the author from the list.</p>
 <form class="more who" id="ask-who" hidden>
 <label for="ask-name">Your name</label>
 <input id="ask-name" type="text" maxlength="64" autocomplete="name">
@@ -45,6 +46,13 @@ ${stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div class="stubs
 <button type="button" data-f="open" aria-pressed="true">Open</button><button type="button" data-f="resolved" aria-pressed="false">Resolved</button><button type="button" data-f="all" aria-pressed="false">All</button>
 </div>
 <p class="ap-note" id="asks-note" hidden></p>
+<div class="ap-export" id="asks-export" hidden>
+<p id="asks-export-say"></p>
+<div class="ap-export-act"><button type="button" class="ap-copy">Copy</button><button type="button" class="ap-download">Download JSON</button></div>
+<label class="vh" for="asks-export-text">Comments to send to the author</label>
+<textarea id="asks-export-text" rows="5" readonly spellcheck="false"></textarea>
+<p class="ap-export-how" id="asks-export-how"></p>
+</div>
 <ol id="asks-list"></ol>
 <p class="ap-empty" id="asks-empty" hidden></p>
 </aside>
@@ -80,6 +88,9 @@ export const ASK_CSS = `
 .msg p{margin:0 0 4px;font-weight:500}
 .msg button{padding:0;min-width:0;text-decoration:underline;text-underline-offset:.2em}
 .slots[hidden],.msg[hidden]{display:none}
+.pop-hint{margin:0;padding:8px 14px 10px;max-width:420px;font-weight:500;border-top:1px solid color-mix(in oklch,var(--paper) 30%,transparent)}
+.pop-hint code{font:600 .95em ui-monospace,Menlo,monospace;white-space:nowrap}
+.query[data-state="local"]{border-top-style:dashed}
 @media (pointer:coarse){
 .pop{left:0;right:0;top:auto;bottom:0;max-width:none;border-radius:0;padding-bottom:env(safe-area-inset-bottom)}
 .slots button{flex:1;min-height:48px}
@@ -144,6 +155,14 @@ mark[data-ask]{cursor:pointer}
 .ap-filter button:first-child{border-radius:var(--r) 0 0 var(--r)}.ap-filter button:last-child{border-radius:0 var(--r) var(--r) 0}
 .ap-filter button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
 .ap-empty{margin:0;padding:16px;color:var(--graphite)}
+.ap-export{flex:none;display:grid;gap:8px;padding:10px 16px;border-bottom:1px solid var(--hair);background:var(--amber-soft)}
+.ap-export p{margin:0}
+.ap-export-act{display:flex;flex-wrap:wrap;gap:8px}
+.ap-export-act button{min-height:44px;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:var(--ink);color:var(--paper);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.ap-export-act .ap-download{background:transparent;color:var(--ink)}
+.ap-export textarea{width:100%;box-sizing:border-box;resize:vertical;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t1)/1.4 ui-monospace,Menlo,monospace}
+.ap-export-how{font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
+.ap-export-how code{font:600 1em ui-monospace,Menlo,monospace;color:var(--ink)}
 .ap-note{flex:none;margin:0;padding:8px 16px;border-bottom:1px solid var(--hair);border-left:3px solid var(--red);font:500 var(--t1)/1.4 var(--sans);color:var(--ink)}
 #asks-list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 #asks-list li{display:block;border-bottom:1px solid var(--hair)}
@@ -185,6 +204,29 @@ function setMe(v){
   return nameNow;
 }
 const KIND_LABEL={};ASK_KINDS.forEach(k=>{KIND_LABEL[k.id]=k.label;});KIND_LABEL.simplify="Explain";
+// Which doc this page is: the id its comments are filed under.
+const DOC_ID=(document.querySelector('meta[name="${META_DOC}"]')||{}).content||"";
+// With no server (the built file opened from disk) a comment is kept on the page: in memory, and in this browser's
+// storage so a reload keeps it. It leaves through the export in the asks panel.
+const LOCAL_KEY="${STORAGE_PREFIX}-local:"+DOC_ID;
+let localSeq=0;
+function localLoad(){
+  try{const v=JSON.parse(localStorage.getItem(LOCAL_KEY)||"[]");return Array.isArray(v)?v.map(cleanAsk).filter(a=>a&&a.local):[];}catch(e){return [];}
+}
+function localSave(){
+  try{
+    const mine=asks.filter(a=>a.local);
+    if(mine.length)localStorage.setItem(LOCAL_KEY,JSON.stringify(mine));else localStorage.removeItem(LOCAL_KEY);
+  }catch(e){}
+}
+function exportText(){
+  const mine=asks.filter(a=>a.local&&a.status!=="discarded");
+  return JSON.stringify({format:"${CMD}-reviews",version:1,doc:DOC_ID,exported:new Date().toISOString(),reviews:mine.map(a=>{
+    const an={recordId:a.anchor.recordId,quote:a.anchor.quote,prefix:a.anchor.prefix,suffix:a.anchor.suffix,scope:a.anchor.scope,recordHash:a.anchor.recordHash};
+    if(a.anchor.element)an.element=a.anchor.element;
+    return {kind:a.kind,lens:a.lens,reader:a.reader,created:a.created,text:a.text,anchor:an};
+  })},null,2);
+}
 let hasAnswerer=null;
 // What the folder holds that is not shown: files that could not be read, reviews with no doc. Said to the author only.
 let revNotes={unreadable:0,unassigned:0};
@@ -297,7 +339,13 @@ function focusSlots(){
   slotStop(at);at.focus({preventScroll:true});return true;
 }
 function renderSlots(){
-  slotsEl.querySelectorAll("button").forEach((b,i)=>{b.disabled=false;b.textContent=slotLabel(b.dataset.slot);b.setAttribute("aria-label",slotName(b.dataset.slot));b.setAttribute("tabindex",i?"-1":"0");});
+  // With no server a question has nowhere to go, so those actions are off and say why; a comment still works.
+  const off=serverUp===false;
+  slotsEl.querySelectorAll("button").forEach(b=>{
+    b.disabled=off&&b.dataset.slot!=="comment";b.textContent=slotLabel(b.dataset.slot);b.setAttribute("aria-label",slotName(b.dataset.slot));
+    if(b.disabled){b.setAttribute("aria-describedby","ask-hint");b.title="Questions need ${CMD} serve";}else{b.removeAttribute("aria-describedby");b.removeAttribute("title");}
+  });
+  slotStop(slotButtons()[0]||null);
   pop.querySelectorAll(".stubs button,.go,textarea").forEach(b=>{b.disabled=false;});
   moreForm.querySelector(".go").disabled=!moreText.value.trim();
 }
@@ -337,10 +385,10 @@ function showPop(){
   popState="idle";
   renderSlots();
   moreForm.hidden=true;whoForm.hidden=true;
-  if(serverUp===false){
-    slotsEl.hidden=true;
-    showMsg("The ${NAME} server is not running, so asks cannot be saved. Start it with: ${CMD} serve <file.md>",true);
-  }else{slotsEl.hidden=false;showMsg("");}
+  slotsEl.hidden=false;
+  document.getElementById("ask-hint").hidden=serverUp!==false;
+  // A page that was served and lost its server can look for it again; a file opened from disk has none to look for.
+  showMsg(serverUp===false&&location.protocol==="http:"?"The server is not answering.":"",true);
   pop.hidden=false;
   position();
 }
@@ -352,7 +400,7 @@ function showMore(mode){
   popState="more";
   // An element comment says what it is about: the chip is the anchor.
   askChip.hidden=!(cur&&cur.element);askChip.textContent=cur&&cur.element?cur.elementLabel||cur.element:"";
-  slotsEl.hidden=true;showMsg("");
+  slotsEl.hidden=true;showMsg("");document.getElementById("ask-hint").hidden=true;
   whoForm.hidden=true;
   askAs.replaceChildren();askAs.hidden=!me();
   if(me()){
@@ -366,7 +414,7 @@ function showMore(mode){
 // The name step. then: what happens once a name is given. The composer keeps its text underneath.
 function showWho(then){
   whoThen=then;popState="who";
-  slotsEl.hidden=true;moreForm.hidden=true;showMsg("");
+  slotsEl.hidden=true;moreForm.hidden=true;showMsg("");document.getElementById("ask-hint").hidden=true;
   whoName.value=me();whoName.disabled=false;
   const go=whoForm.querySelector(".go");go.disabled=!whoName.value.trim();
   whoForm.hidden=false;
@@ -407,12 +455,13 @@ function openRecordAsk(rec,anchorEl){
   cur={recordId:rec.dataset.recordId,recordHash:rec.dataset.hash||"",quote:"",prefix:"",suffix:"",scope:"record",back:anchorEl,rect:()=>anchorEl.getBoundingClientRect()};
   showPop();
   // Opened by a button or a key, so focus goes with it: the toolbar is at the end of the page and Tab would never reach it.
-  if(serverUp!==false)focusSlots();
+  focusSlots();
 }
 async function save(slot,text){
   if(busy||!cur)return;
   // Nothing is sent without a name: asked once, then remembered.
   if(!me()){const back=popState;showWho(()=>{popState=back;save(slot,text);});return;}
+  if(serverUp===false){saveLocal(slot,text);return;}
   busy=true;
   const c=cur,before=popState;
   popState="saving";
@@ -442,9 +491,29 @@ async function save(slot,text){
     whoForm.hidden=true;
     if(popState==="more")moreForm.hidden=false;else slotsEl.hidden=false;
     renderSlots();
-    if(!err.server){serverUp=false;showMsg("Not saved. The ${NAME} server is not running. Start it with: ${CMD} serve <file.md>",true);}
+    if(!err.server){
+      // The server went away. A comment is kept on the page instead of being lost; a question waits with its words intact.
+      serverUp=false;
+      if(req.kind==="comment"){busy=false;saveLocal(slot,text);return;}
+      renderSlots();
+      showMsg("Not saved: the server is not answering. Your words are still here.",true);
+    }
     else showMsg("Not saved: "+err.message,false);
   }finally{busy=false;}
+}
+// No server: the comment stays on the page until the reader sends it to the author (see the export in the asks panel).
+function saveLocal(slot,text){
+  const c=cur;if(!c)return;
+  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||""});
+  if(req.kind!=="comment"){showPop();return;}
+  const a=cleanAsk(Object.assign({id:"local-"+Date.now().toString(36)+"-"+(localSeq++),local:true,doc:DOC_ID,created:new Date().toISOString(),status:"pending"},req));
+  asks.push(a);localSave();
+  hideBack();
+  const sel=getSelection();if(sel)sel.removeAllRanges();
+  applyAsks();
+  const card=document.getElementById("q-"+a.id);
+  if(card)card.focus();
+  say("Kept on this page. Send it to the author from the list.");
 }
 async function patch(id,body){
   const r=await fetch("/reviews/"+encodeURIComponent(id),{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
@@ -453,17 +522,17 @@ async function patch(id,body){
   return data;
 }
 async function probe(){
-  if(location.protocol!=="http:"){serverUp=false;return;}
+  if(location.protocol!=="http:"){serverUp=false;asks=localLoad();applyAsks();return;}
   try{
     const r=await fetch("/reviews");
     if(!r.ok)throw new Error("status "+r.status);
     const data=await r.json();
     const list=Array.isArray(data.reviews)?data.reviews:[];
-    asks=list.map(cleanAsk).filter(Boolean);
+    asks=list.map(cleanAsk).filter(Boolean).concat(localLoad());
     const n=(v)=>typeof v==="number"&&v>0?v:0;
-    revNotes={unreadable:n(data.unreadable)+(list.length-asks.length),unassigned:n(data.unassigned)};
+    revNotes={unreadable:n(data.unreadable)+(list.length-asks.filter(a=>!a.local).length),unassigned:n(data.unassigned)};
     hasAnswerer=typeof data.answerer==="boolean"?data.answerer:null;serverUp=true;
-  }catch(e){serverUp=false;return;}
+  }catch(e){serverUp=false;if(!asks.length)asks=localLoad();}
   // Drawing is not the server's business: a failure here is not "the server is down".
   applyAsks();
 }
@@ -498,7 +567,7 @@ function waitNote(a){
   if(instant&&hasAnswerer===false)return "Saved. No answerer is set up; the author will see it";
   return instant?"Saved. No answer yet; the author will see it":"Saved. The author will see it";
 }
-const STATE_LABEL={open:"Open",resolved:"Resolved",pending:"Pending",approved:"Approved",flagged:"Flagged",error:"Error",outdated:"Outdated"};
+const STATE_LABEL={local:"Not sent",open:"Open",resolved:"Resolved",pending:"Pending",approved:"Approved",flagged:"Flagged",error:"Error",outdated:"Outdated"};
 function replyBlock(a){
   const r=a.reply,box=el("div","reply");
   if(r.outcome==="not_covered"){
@@ -593,7 +662,7 @@ function metaLine(by,iso){
   if(w){const t=el("time","q-when",w.abs+" · "+w.rel);t.setAttribute("datetime",iso);m.append(t);}
   return m;
 }
-function cardState(a,outdated){return outdated?"outdated":a.kind==="comment"?(a.status==="resolved"?"resolved":"open"):a.status==="resolved"?"resolved":replyState(a);}
+function cardState(a,outdated){return a.local?"local":outdated?"outdated":a.kind==="comment"?(a.status==="resolved"?"resolved":"open"):a.status==="resolved"?"resolved":replyState(a);}
 // Still waiting on someone: not resolved, not approved into the doc.
 function isOpen(a){return a.status!=="resolved"&&a.status!=="approved";}
 function buildCard(a,n,outdated){
@@ -628,9 +697,10 @@ function buildCard(a,n,outdated){
     a.replies.forEach(r=>{const p=el("p","qreply");p.append(metaLine(r.by,r.ts),el("span","qreply-t",r.text));th.append(p);});
     q.append(th);
   }
-  if(!isComment||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):waitNote(a)));
+  if(a.local)q.append(el("p","qnote","Only on this page so far. Send it to the author from the list."));
+  else if(!isComment||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):waitNote(a)));
   const act=el("div","q-act");
-  if(isComment){
+  if(isComment&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
     const rs=el("button","q-resolve",a.status==="resolved"?"Reopen":"Resolve");rs.type="button";rs.dataset.askId=a.id;act.append(rs);
   }
@@ -724,6 +794,15 @@ function applyAsks(){
   if(isAuthor()&&bad)lines.push(bad+(bad===1?" review file could not be read and was skipped.":" review files could not be read and were skipped.")+" Run ${CMD} check to see which.");
   if(isAuthor()&&revNotes.unassigned)lines.push(revNotes.unassigned+(revNotes.unassigned===1?" review has":" reviews have")+" no doc field and this folder holds several docs: marked Unassigned below.");
   note.textContent=lines.join(" ");note.hidden=!lines.length;
+  // Comments that exist only on this page: the way out is a block to copy or a file to download.
+  const mine=asks.filter(a=>a.local&&a.status!=="discarded"),ex=document.getElementById("asks-export");
+  ex.hidden=!mine.length;
+  if(mine.length){
+    document.getElementById("asks-export-say").textContent=mine.length+(mine.length===1?" comment is":" comments are")+" only on this page. Send "+(mine.length===1?"it":"them")+" to the author: copy the block or download the file.";
+    document.getElementById("asks-export-text").value=exportText();
+    const how=document.getElementById("asks-export-how");
+    how.replaceChildren("The author takes "+(mine.length===1?"it":"them")+" in with ",el("code","","${CMD} reviews import "+(DOC_ID||"<doc.md>")+" <file>"));
+  }
   asksBtn.hidden=!items.length&&!lines.length;
   if(asksBtn.hidden)asksClose(false);
   elBadges(live_);
@@ -743,6 +822,9 @@ function focusMark(id){
   if(m)m.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
 }
 async function discard(id,btn){
+  const mine=asks.find(x=>x.id===id);
+  // Never sent anywhere: discarding it just takes it off the page.
+  if(mine&&mine.local){asks=asks.filter(x=>x!==mine);localSave();applyAsks();say("Removed");return;}
   btn.disabled=true;
   try{
     await patch(id,{status:"discarded"});
@@ -791,7 +873,7 @@ askAs.addEventListener("click",(e)=>{
   const mode=moreMode;
   showWho(()=>{showMore(mode);});
 });
-document.getElementById("ask-retry").addEventListener("click",async()=>{await probe();if(serverUp!==false&&cur){showPop();}});
+document.getElementById("ask-retry").addEventListener("click",async()=>{const c=cur;await probe();if(c){cur=c;showPop();}});
 document.addEventListener("pointerdown",(e)=>{
   if(pop.hidden||pop.contains(e.target))return;
   if(popState==="more"||popState==="who"||(cur&&cur.scope==="record"&&!e.target.closest(".ask-rec")))hide();
@@ -813,10 +895,11 @@ slotsEl.addEventListener("keydown",(e)=>{
     const to=k==="Home"?0:k==="End"?all.length-1:(Math.max(at,0)+(k==="ArrowRight"||k==="ArrowDown"?1:all.length-1))%all.length;
     slotStop(all[to]);all[to].focus();return;
   }
-  if(popState!=="idle"||serverUp===false||e.shiftKey)return;
+  if(popState!=="idle"||e.shiftKey)return;
   const hit=ASK_KINDS.find(x=>x.pill&&x.key===k);
   const slot=hit?hit.id:k==="m"?"more":"";
-  if(slot){e.preventDefault();pickSlot(slot,"");}
+  const btn=slot?slotsEl.querySelector('[data-slot="'+slot+'"]'):null;
+  if(btn&&!btn.disabled){e.preventDefault();pickSlot(slot,"");}
 });
 document.addEventListener("keydown",(e)=>{
   if(e.key==="Escape"&&!pop.hidden){hideBack();return;}
@@ -824,7 +907,7 @@ document.addEventListener("keydown",(e)=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=e.target;
   // The toolbar is showing (a selection, say) and focus is still in the page: Tab goes into it, once.
-  if(e.key==="Tab"&&!e.shiftKey&&!pop.hidden&&popState==="idle"&&serverUp!==false&&!pop.contains(t)){
+  if(e.key==="Tab"&&!e.shiftKey&&!pop.hidden&&popState==="idle"&&!pop.contains(t)){
     if(cur&&t&&t!==document.body&&main.contains(t))cur.back=t;
     if(focusSlots())e.preventDefault();
     return;
@@ -866,6 +949,25 @@ document.getElementById("asks-filter").addEventListener("click",(e)=>{
   asksFilter=b.dataset.f;asksApplyFilter();
 });
 asksPanel.querySelector(".ap-close").addEventListener("click",()=>asksClose(true));
+asksPanel.querySelector(".ap-copy").addEventListener("click",async(e)=>{
+  const ta=document.getElementById("asks-export-text"),b=e.target.closest("button");
+  let ok=false;
+  try{await navigator.clipboard.writeText(ta.value);ok=true;}catch(err){
+    // No clipboard access (some browsers on a file opened from disk): select the block so Copy is one keystroke away.
+    try{ta.focus();if(typeof ta.select==="function")ta.select();ok=document.execCommand("copy");}catch(e2){}
+  }
+  b.textContent=ok?"Copied":"Select the text below and copy it";
+  say(ok?"Copied":"Could not copy. The text below is selected: copy it by hand.");
+  setTimeout(()=>{b.textContent="Copy";},2000);
+});
+asksPanel.querySelector(".ap-download").addEventListener("click",()=>{
+  const url=URL.createObjectURL(new Blob([document.getElementById("asks-export-text").value],{type:"application/json"}));
+  const a=document.createElement("a");
+  a.href=url;a.setAttribute("download",(DOC_ID.replace(/\.[^.]*$/,"")||"doc")+"-comments.json");
+  document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  say("Downloaded");
+});
 asksPanel.addEventListener("keydown",(e)=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();asksClose(true);}});
 document.addEventListener("pointerdown",(e)=>{
   if(asksPanel.hidden||asksPanel.contains(e.target)||(e.target.closest&&e.target.closest("#asks-btn")))return;

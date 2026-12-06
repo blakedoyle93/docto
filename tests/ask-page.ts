@@ -63,7 +63,10 @@ export async function askPage(o: PageOpts) {
   };
   const timers: (() => void)[] = [];
   const view = { innerWidth: o.width ?? 1440, innerHeight: o.height ?? 900 };
-  const downloads: { name: string; text: string }[] = [];
+  const blobs: string[] = [];
+  El.clicked = [];
+  /** Files the page has offered for download: an <a download> it made and clicked. */
+  const downloads = { get list() { return El.clicked.filter((a) => a.tag === "a" && a.hasAttribute("download")).map((a) => ({ name: a.getAttribute("download") as string, text: blobs[Number(String((a as unknown as { href: string }).href).slice(5))] as string })); } };
   const clipboard: string[] = [];
   const reloads: number[] = [];
   const env: Record<string, unknown> = {
@@ -76,7 +79,7 @@ export async function askPage(o: PageOpts) {
     Date: o.now === undefined ? Date : class extends Date { constructor(...a: unknown[]) { if (a.length) super(...(a as [number])); else super(o.now as number); } static override now() { return o.now as number; } },
     navigator: { clipboard: { writeText: async (t: string) => { clipboard.push(t); } } },
     Blob: class { constructor(public parts: string[], public opts?: unknown) {} },
-    URL: { createObjectURL: (b: { parts: string[] }) => { downloads.push({ name: "", text: b.parts.join("") }); return "blob:x"; }, revokeObjectURL() {} },
+    URL: { createObjectURL: (b: { parts: string[] }) => { blobs.push(b.parts.join("")); return `blob:${blobs.length - 1}`; }, revokeObjectURL() {} },
   };
   const names = Object.keys(env);
   const api = new Function(...names, `${askScript()}\nreturn {probe,applyAsks,hide,getCur:()=>cur,getAsks:()=>asks,position,restoreDraft:typeof restoreDraft==="function"?restoreDraft:null,stashDraft:typeof stashDraft==="function"?stashDraft:null};`)(...names.map((k) => env[k])) as {
@@ -100,6 +103,8 @@ export async function askPage(o: PageOpts) {
     await press($("ask-more"), "submit");
   };
   const flush = () => { for (const t of timers.splice(0)) t(); };
-  const text = () => document.body.textContent;
-  return { document, main, pop, $, rec, slot, openAsk, press, idle, type, compose, flush, text, sent, timers, local, session, view, downloads, clipboard, reloads, ...api };
+  /** What a reader can see: the page's text, leaving out everything under a hidden element. */
+  const seen = (e: El): string => (e.hidden ? "" : e.kids.map((k) => (k instanceof El ? seen(k) : k.textContent)).join(""));
+  const text = () => seen(document.body);
+  return { document, main, pop, $, rec, slot, openAsk, press, idle, type, compose, flush, text, sent, timers, local, session, view, get downloads() { return downloads.list; }, clipboard, reloads, ...api };
 }

@@ -889,12 +889,12 @@ describe("commenting on an element", () => {
     expect(p.main.querySelectorAll(".query, .el-n")).toHaveLength(0);
     expect(p.document.getElementById("ask-msg")!.textContent).toContain("anchor.element is not an element of that record");
   });
-  it("with no server the dot explains instead of opening a form that cannot save", async () => {
+  it("with no server the dot still opens the comment box: the comment is kept on the page", async () => {
     const p = await page({ up: false });
-    await p.part("ch", "27 Oct").fire("pointerover");
-    await p.dot.fire("click");
-    expect(p.pop.hidden).toBe(false);
-    expect(p.document.getElementById("ask-more")!.hidden).toBe(true);
-    expect(p.document.getElementById("ask-msg")!.textContent).toContain("server is not running");
+    await p.comment(p.part("ch", "27 Oct"), "Kept here");
+    expect(p.sent.filter((x) => x.method !== "GET")).toEqual([]);
+    expect(p.rec("ch").querySelector(".query")!.getAttribute("data-state")).toBe("local");
+    expect(p.rec("ch").querySelector(".query .qtext")!.textContent).toBe("Kept here");
   });
+
 });

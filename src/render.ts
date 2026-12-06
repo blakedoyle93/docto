@@ -24,7 +24,7 @@ import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./grap
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
-import { BODIES_ID, FIGS_ID, META_AUTHOR, META_BASE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
+import { BODIES_ID, FIGS_ID, META_AUTHOR, META_BASE, META_DOC, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -162,7 +162,7 @@ function fmtNum(n: number): string {
 interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
-export interface RenderAssets { figures?: Map<string, FigureLoad>; /** Name each image but leave its bytes out: the page holds them once, elsewhere. */ figureRefs?: boolean }
+export interface RenderAssets { figures?: Map<string, FigureLoad>; /** Name each image but leave its bytes out: the page holds them once, elsewhere. */ figureRefs?: boolean; /** The doc id (reviews.ts docIdOf), written into the page so its comments are filed under the right doc. */ docId?: string }
 
 /** Two-sided card: the records a conflict sets against each other. A side outside this lens is named, not linked. */
 function conflictHtml(r: DocRecord, ctx: LensCtx): string {
@@ -767,7 +767,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="img-src data:">
 <title>${escapeHtml(doc.title)}${TITLE_SUFFIX}</title>
-${faviconLink()}
+${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">` : ""}
 <style>
 ${fontCss()}
 ${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">` : ""}

@@ -224,6 +224,9 @@ export class El {
     return null;
   }
   scrollIntoView(o?: unknown): void { this.scrolled.push(o); }
+  /** Every element a script has clicked by calling click(), in order: how a test sees a download being started. */
+  static clicked: El[] = [];
+  click(): void { El.clicked.push(this); void this.fire("click"); }
   addEventListener(type: string, fn: Handler): void { (this.listeners[type] ??= []).push(fn); }
   /** Fire an event here and let it bubble. Resolves when every (possibly async) handler has finished. */
   async fire(type: string, init: Partial<FakeEvent> = {}): Promise<FakeEvent> {
