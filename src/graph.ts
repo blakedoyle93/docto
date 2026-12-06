@@ -1,5 +1,5 @@
 // Record graph: how the records in a doc relate. Pure, derived from parsed records only (no network, no model).
-import { DEPTHS, recordTitle, type Audience, type Depth, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { DEPTHS, recordTitle, type Audience, type DecisionState, type Depth, type Doc, type DocRecord, type RecordType, type Status } from "./records.js";
 
 export const EDGE_KINDS = ["ref", "evidence", "link", "source", "cite", "conflict", "supersedes"] as const;
 export type EdgeKind = (typeof EDGE_KINDS)[number];
@@ -13,6 +13,14 @@ export interface GraphNode {
   depth: Depth;
   /** Summary records only: the lens they are written for. */
   lens?: Audience;
+  /** Review state: only an approved record counts for anything. */
+  status: Status;
+  /** Decision only: as written (the view may show it superseded). With its date and who decided, when given. */
+  state?: DecisionState;
+  date?: string;
+  decided_by?: string;
+  /** Evidence only: where it says it comes from (src=, else source=). Absent when it names none. */
+  src?: string;
 }
 /** `from` is the record that carries the link, `to` is the record it points at. */
 export interface GraphEdge { from: string; to: string; kind: EdgeKind }
@@ -84,6 +92,9 @@ export function buildGraph(doc: Doc): RecordGraph {
     audience: [...r.audience],
     depth: r.depth,
     ...(r.lens ? { lens: r.lens } : {}),
+    status: r.status,
+    ...(r.type === "decision" ? { state: r.decision?.state ?? "made", ...(r.decision?.date ? { date: r.decision.date } : {}), ...(r.decision?.by ? { decided_by: r.decision.by } : {}) } : {}),
+    ...(r.type === "evidence" && (r.extra.src || r.extra.source) ? { src: (r.extra.src || r.extra.source) as string } : {}),
   }));
   const seen = new Set<string>();
   const edges: GraphEdge[] = [];

@@ -51,28 +51,44 @@ export function shortTitle(raw: string): string {
   return lines.join("\n");
 }
 
-/** Evidence that only supports a claim is not drawn: its claim carries a count instead. Returns the edges left to draw and the counts. */
-export function collapseEvidence(g: RecordGraph): { edges: RecordGraph["edges"]; counts: Map<string, number> } {
+/**
+ * Evidence that only supports a claim is not drawn: its claim carries a count instead. Returns the edges left to draw and the counts.
+ * `counts` is approved evidence only, the same evidence the claim's ring counts; `pending` is the rest, named as pending.
+ */
+export function collapseEvidence(g: RecordGraph): { edges: RecordGraph["edges"]; counts: Map<string, number>; pending: Map<string, number> } {
   const type = new Map(g.nodes.map((n) => [n.id, n.type]));
+  const status = new Map(g.nodes.map((n) => [n.id, n.status]));
+  const pending = new Map<string, number>();
   const plain = new Set(g.nodes.filter((n) => n.type === "evidence" && g.edges.every((e) => (e.from !== n.id && e.to !== n.id) || (e.kind === "evidence" && e.from === n.id))).map((n) => n.id));
   const counts = new Map<string, number>();
   const edges = g.edges.filter((e) => {
-    if (e.kind === "evidence" && plain.has(e.from) && type.get(e.to) !== "evidence") { counts.set(e.to, (counts.get(e.to) ?? 0) + 1); return false; }
+    if (e.kind === "evidence" && plain.has(e.from) && type.get(e.to) !== "evidence") {
+      const into = status.get(e.from) === "approved" ? counts : pending;
+      into.set(e.to, (into.get(e.to) ?? 0) + 1);
+      return false;
+    }
     return true;
   });
-  return { edges, counts };
+  return { edges, counts, pending };
+}
+
+/** The line under a claim's title: "2 evidence", "1 evidence, 1 pending", "1 evidence pending". Empty when it has none. */
+export function evidenceCountLabel(approved: number, pending: number): string {
+  if (approved && pending) return `${approved} evidence, ${pending} pending`;
+  if (approved) return `${approved} evidence`;
+  return pending ? `${pending} evidence pending` : "";
 }
 
 /** The graph as a Flow, so layout and drawing are the flow code. Plain evidence is not drawn; its claim carries a count under the title. Records with no drawn link and no evidence are left out. */
-function toFlow(g: RecordGraph, edges: RecordGraph["edges"], counts: Map<string, number>): Flow {
+function toFlow(g: RecordGraph, edges: RecordGraph["edges"], counts: Map<string, number>, pending: Map<string, number>): Flow {
   const used = new Set(edges.flatMap((e) => [e.from, e.to]));
-  const nodes = g.nodes.filter((n) => used.has(n.id) || counts.has(n.id));
+  const nodes = g.nodes.filter((n) => used.has(n.id) || counts.has(n.id) || pending.has(n.id));
   return {
     dir: "LR",
     nodes: nodes.map((n, i) => {
-      const c = counts.get(n.id);
+      const c = evidenceCountLabel(counts.get(n.id) ?? 0, pending.get(n.id) ?? 0);
       const t = shortTitle(n.title) || n.id;
-      return { id: n.id, label: c ? `${t}\n${c} evidence` : t, shape: shapeOf(n.type), line: i + 1 };
+      return { id: n.id, label: c ? `${t}\n${c}` : t, shape: shapeOf(n.type), line: i + 1 };
     }),
     edges: edges.map((e, i) => ({ from: e.from, to: e.to, style: EDGE_STYLE[e.kind], line: i + 1 })),
     groups: [],
@@ -82,25 +98,30 @@ function toFlow(g: RecordGraph, edges: RecordGraph["edges"], counts: Map<string,
 
 /** The collapsible panel for one lens. Empty when fewer than MIN_GRAPH_EDGES links would be drawn (evidence links are counted on claims, not drawn). */
 export function graphPanelHtml(g: RecordGraph, lens: string): string {
-  const { edges, counts } = collapseEvidence(g);
+  const { edges, counts, pending } = collapseEvidence(g);
   if (edges.length < MIN_GRAPH_EDGES) return "";
-  const flow = toFlow(g, edges, counts);
+  const flow = toFlow(g, edges, counts, pending);
   const nRecords = flow.nodes.length;
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
-  const nodeClass = Object.fromEntries(flow.nodes.map((n) => [n.id, `gk-${byId.get(n.id)!.type}`]));
-  const nodeTitle = Object.fromEntries(flow.nodes.map((n) => [n.id, `${TYPE_LABEL(byId.get(n.id)!.type)}: ${byId.get(n.id)!.title}`]));
+  const isPending = (id: string) => byId.get(id)!.status !== "approved";
+  // A record nobody approved is drawn with a dashed outline, the same sign its tab carries in the doc.
+  const nodeClass = Object.fromEntries(flow.nodes.map((n) => [n.id, `gk-${byId.get(n.id)!.type}${isPending(n.id) ? " gp-pend" : ""}`]));
+  const nodeTitle = Object.fromEntries(flow.nodes.map((n) => [n.id, `${TYPE_LABEL(byId.get(n.id)!.type)}${isPending(n.id) ? " (pending review)" : ""}: ${byId.get(n.id)!.title}`]));
+  const nPending = flow.nodes.filter((n) => isPending(n.id)).length;
+  const pendNote = nPending ? `, ${nPending} pending review` : "";
   const edgeClass = edges.map((e) => `ge-${e.kind}`);
-  const svg = flowSvg(flow, `Record graph: ${nRecords} records, ${edges.length} links`, `graph-${lens}`, { nodeClass, nodeTitle, edgeClass, fill: true });
+  const svg = flowSvg(flow, `Record graph: ${nRecords} records, ${edges.length} links${pendNote}`, `graph-${lens}`, { nodeClass, nodeTitle, edgeClass, fill: true });
   const types = RECORD_TYPES.filter((t) => flow.nodes.some((n) => byId.get(n.id)!.type === t));
   const kinds = EDGE_KINDS.filter((k) => edges.some((e) => e.kind === k));
   const legend =
     `<ul class="gp-legend" aria-label="Legend">` +
     types.map((t) => `<li class="gk-${t} gs-${shapeOf(t)}"><span class="gp-sw" aria-hidden="true"></span>${TYPE_LABEL(t)}</li>`).join("") +
+    (nPending ? `<li class="gp-pend-k"><span class="gp-sw" aria-hidden="true"></span>Pending review</li>` : "") +
     `</ul>` +
     `<p class="gp-note">Arrows run from the record that carries the link to the record it points at: ${kinds.map((k) => PHRASE[k].out.toLowerCase()).join(", ")}. Dotted arrows are looser (cites, mentions). Select a record to jump to it. The drawing leaves out evidence links (shown as counts); the Connections lists and the ${CMD} graph command show every link.</p>`;
   return (
     `<details class="graph-panel" data-graph="${esc(lens)}"><summary><span class="gp-t">Record graph</span>` +
-    `<span class="gp-n">${nRecords} records, ${edges.length} links</span></summary>` +
+    `<span class="gp-n">${nRecords} records, ${edges.length} links${pendNote}</span></summary>` +
     `<div class="gp-body">${svg}${legend}<p class="gp-hidden" aria-live="polite"></p></div></details>`
   );
 }
@@ -122,10 +143,19 @@ export function connectionsHtml(g: RecordGraph, id: string): string {
   return `<details class="conns"><summary>Connections (${rows.length})</summary><ul>${rows.join("")}</ul></details>`;
 }
 
-const KCOLOR = ["claim", "evidence", "decision", "conflict", "risk", "term", "goal", "answer", "summary"].map((t) => `.gk-${t}{--k:var(--k-${t})}`).join("");
+/**
+ * The colour token each kind of record is drawn in: the same one its tab uses in the doc. Every record type has one,
+ * so no node falls back to the SVG default (black), which is what impact and options nodes did.
+ */
+export const GRAPH_KIND_TOKEN: Record<RecordType, string> = {
+  problem: "--amber", impact: "--k-claim", claim: "--k-claim", evidence: "--k-evidence", decision: "--k-decision", options: "--k-decision",
+  figure: "--k-evidence", conflict: "--k-conflict", risk: "--k-risk", term: "--k-term", goal: "--k-goal", diagram: "--k-diagram", flow: "--k-diagram",
+  sequence: "--k-diagram", timeline: "--k-diagram", chart: "--k-diagram", mock: "--k-diagram", summary: "--k-summary", answer: "--k-answer",
+};
+const KCOLOR = RECORD_TYPES.map((t) => `.gk-${t}{--k:var(${GRAPH_KIND_TOKEN[t]})}`).join("");
 
 export const GRAPH_CSS = `
-${KCOLOR}.gk-diagram,.gk-flow,.gk-sequence,.gk-timeline,.gk-chart,.gk-mock{--k:var(--k-diagram)}
+${KCOLOR}
 .graph-panel{margin:8px 0 4px;border-top:1px solid var(--hair);padding-top:4px}
 .graph-panel>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;min-height:44px;padding:6px 0;cursor:pointer;list-style:none;font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em}
 .graph-panel>summary::-webkit-details-marker{display:none}
@@ -133,7 +163,9 @@ ${KCOLOR}.gk-diagram,.gk-flow,.gk-sequence,.gk-timeline,.gk-chart,.gk-mock{--k:v
 .graph-panel[open]>summary::before{content:"\\2212"}
 .gp-n{color:var(--graphite);font-weight:500}
 .gp-body{padding:4px 0 12px}
-.graph-panel .fl-node rect,.graph-panel .fl-node polygon{stroke:var(--k);stroke-width:2;fill:color-mix(in oklch,var(--k) 18%,var(--paper))}
+.graph-panel .fl-node rect,.graph-panel .fl-node polygon{stroke:var(--k,var(--graphite));stroke-width:2;fill:color-mix(in oklch,var(--k,var(--graphite)) 18%,var(--paper))}
+.graph-panel .fl-node.gp-pend rect,.graph-panel .fl-node.gp-pend polygon{stroke-dasharray:5 3;fill:var(--paper)}
+.gp-pend-k .gp-sw{border:2px dashed var(--ink);background:var(--paper)}
 .graph-panel .fl-node text{font-weight:600;font-size:12px}
 .graph-panel .fl-link:focus-visible rect{stroke:var(--blue);stroke-width:3}
 .graph-panel .fl-edge path{stroke-width:1.25}
@@ -142,7 +174,7 @@ ${KCOLOR}.gk-diagram,.gk-flow,.gk-sequence,.gk-timeline,.gk-chart,.gk-mock{--k:v
 .gp-legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font:500 var(--t2)/1.3 var(--sans)}
 .gp-legend li{display:flex;align-items:center;gap:6px}
 .gs-round .gp-sw{border-radius:4px}.gs-pill .gp-sw{border-radius:99px}
-.gp-sw{width:12px;height:12px;border:2px solid var(--k);background:color-mix(in oklch,var(--k) 18%,var(--paper))}
+.gp-sw{width:12px;height:12px;border:2px solid var(--k,var(--graphite));background:color-mix(in oklch,var(--k,var(--graphite)) 18%,var(--paper))}
 .gp-note,.gp-hidden{margin:6px 0 0;max-width:62ch;color:var(--graphite);font:500 var(--t2)/1.45 var(--sans)}
 .gp-hidden:empty{display:none}
 .conns{margin-top:10px}
@@ -153,7 +185,7 @@ ${KCOLOR}.gk-diagram,.gk-flow,.gk-sequence,.gk-timeline,.gk-chart,.gk-mock{--k:v
 .conns a{color:var(--blue)}
 .cn-k{color:var(--graphite);text-transform:uppercase;letter-spacing:.06em;font-size:.85em;margin-right:4px}
 .cn-id{font-weight:700;white-space:nowrap;overflow-wrap:normal}
-@media print{.graph-panel .fl{max-width:560px}.graph-panel .fl-svg{height:auto!important}.conns:not([open])>ul{display:none}}
+@media print{.graph-panel .fl-node rect,.graph-panel .fl-node polygon,.gp-sw{print-color-adjust:exact;-webkit-print-color-adjust:exact}.graph-panel .fl{max-width:560px}.graph-panel .fl-svg{height:auto!important}.conns:not([open])>ul{display:none}}
 `;
 
 /** Parent-side: nodes and edges of records the depth switch has hidden are taken out of the drawing. */
@@ -163,7 +195,9 @@ function graphDepth(){
     const gone=new Set();
     p.querySelectorAll(".fl-node").forEach(n=>{const r=findRec(n.dataset.id);const g=!r||!!r.closest("[hidden]");n.classList.toggle("dgone",g);if(g)gone.add(n.dataset.id);});
     p.querySelectorAll(".fl-edge").forEach(x=>x.classList.toggle("dgone",gone.has(x.dataset.from)||gone.has(x.dataset.to)));
-    const note=p.querySelector(".gp-hidden");if(note)note.textContent=gone.size?gone.size+" hidden by the detail level":"";
+    // What took them out is said: the depth switch, or the reader's "Show only approved".
+    const only=typeof approvedOnly==="function"&&approvedOnly();
+    const note=p.querySelector(".gp-hidden");if(note)note.textContent=gone.size?gone.size+" of "+p.querySelectorAll(".fl-node").length+" hidden by the detail level"+(only?" or the approved-only filter":""):"";
   });
 }
 function graphLinkId(a){

@@ -3,7 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
-import { buildGraph } from "./graph.js";
+import { EDGE_KINDS, buildGraph } from "./graph.js";
+import { decisionModel } from "./decisions.js";
+import { claimConfidence } from "./reader.js";
 import { CMD } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
 import { REVIEWS_HELP, reviewsCmd } from "./reviews-cli.js";
@@ -18,7 +20,7 @@ const HELP = `${CMD}: store research as typed records, read it through audience 
 
 Usage:
   ${CMD} check <file.md> [--strict]   Validate, count pending and approved records (a warning when a doc marked decided, built or shipped still has pending ones), lint (claims without evidence, bare refs, comments whose chart bar, flow box or other anchored element is gone), list open comments and research jobs. --strict fails on warnings
-  ${CMD} graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges}. Kinds: ref (body link to #id), evidence, link (flow node), source (chart), cite (answer cites=). Read-only
+  ${CMD} graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges, edge_kinds}. Edge kinds: ref (body link to #id), evidence, link (flow or sequence node, option row), source (chart), cite (answer cites=), conflict (between=), supersedes. Each JSON node has id, type, title, section, audience, depth and status (approved, pending, draft); a summary its lens; a decision state (superseded only once an approved decision replaces it), date and decided_by; evidence src; a claim confidence {computed, author_set, approved_evidence, pending_evidence, sourced_evidence, open_conflicts}. Read-only
   ${CMD} new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
   ${CMD} build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
   ${CMD} serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
@@ -709,7 +711,19 @@ function graph(args: string[]): number {
     return 1;
   }
   const g = buildGraph(doc);
-  if (json) process.stdout.write(`${JSON.stringify(g, null, 2)}\n`);
+  if (json) {
+    // What a review script asks: is it approved, where does a decision stand, where does evidence come from, what backs a claim.
+    const byId = new Map(doc.records.map((r) => [r.id, r]));
+    const shown = new Map(decisionModel(doc).items.map((t) => [t.r.id, t.state]));
+    const nodes = g.nodes.map((n) => {
+      const r = byId.get(n.id);
+      if (r?.type === "decision") return { ...n, state: shown.get(n.id) ?? n.state };
+      if (r?.type !== "claim") return n;
+      const c = claimConfidence(doc, r);
+      return { ...n, confidence: { computed: c.derived, author_set: r.confidence ?? null, approved_evidence: c.evidence, pending_evidence: c.pending, sourced_evidence: c.sourced, open_conflicts: c.disputed } };
+    });
+    process.stdout.write(`${JSON.stringify({ nodes, edges: g.edges, edge_kinds: EDGE_KINDS }, null, 2)}\n`);
+  }
   else for (const e of g.edges) process.stdout.write(`${e.from} --${e.kind}--> ${e.to}\n`);
   return 0;
 }

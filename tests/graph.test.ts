@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { buildGraph, filterGraph, proseOf } from "../src/graph.js";
 import { renderDoc } from "../src/render.js";
-import { GRAPH_SCRIPT, collapseEvidence, graphPanelHtml, shortTitle } from "../src/graph-view.js";
+import { GRAPH_KIND_TOKEN, GRAPH_SCRIPT, collapseEvidence, graphPanelHtml, shortTitle } from "../src/graph-view.js";
 
 const g = (src: string) => {
   const r = parseDoc(src, "a.md");
@@ -30,7 +30,7 @@ describe("sequence and timeline in the graph", () => {
   });
   it("styles sequence and timeline nodes like flow", () => {
     const html = renderDoc(parseDoc(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n` + rec("risk", "r1") + seq("q1", "r1") + tl("t1"), "a.md").doc);
-    expect(html).toMatch(/\.gk-sequence,\.gk-timeline/);
+    expect([GRAPH_KIND_TOKEN.sequence, GRAPH_KIND_TOKEN.timeline]).toEqual([GRAPH_KIND_TOKEN.flow, GRAPH_KIND_TOKEN.flow]);
     expect(html).toContain("gk-sequence");
     expect(html).toContain("gk-timeline");
   });
@@ -117,7 +117,7 @@ describe("docto graph", () => {
     const r = run(file, "--json");
     expect(r.status).toBe(0);
     const j = JSON.parse(r.stdout);
-    expect(Object.keys(j)).toEqual(["nodes", "edges"]);
+    expect(Object.keys(j)).toEqual(["nodes", "edges", "edge_kinds"]);
     expect(j.edges[0]).toHaveProperty("kind");
   });
   it("fails on a missing file, no file, and a broken doc", () => {
@@ -225,7 +225,7 @@ describe("graph click handler and depth filter", () => {
     const h = load((id) => recs[id as string] ?? null, () => {}, () => {}, { addEventListener() {}, querySelectorAll: () => [panel] });
     h.graphDepth();
     expect(toggles).toEqual({ na: false, nb: true, nc: true, eab: true, eac: true });
-    expect(note.textContent).toBe("2 hidden by the detail level");
+    expect(note.textContent).toBe("2 of 3 hidden by the detail level");
   });
 });
 
