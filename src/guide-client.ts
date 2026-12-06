@@ -395,11 +395,17 @@ function gdRender(focus){
       const d=gdState.drafts[slot.id]=gdState.drafts[slot.id]||{};
       d.text=p.text;
       if(p.src){d.url=p.src;const k=detectSource(p.src);d.source=GD_PSOURCE.includes(k)?k:(d.source||"other");}
-      gdSave();gdRender(false);return;
+      gdSave();gdRender(false);
+      // The form was drawn again: focus goes to the words just placed, so the keyboard is not left nowhere.
+      const put=[...gdRoot.querySelectorAll(".gd-q")].find(q=>q.getAttribute("data-slot")===slot.id);
+      const tx=put?[...put.querySelectorAll("[data-f]")].find(e=>e.getAttribute("data-f")==="text"):null;
+      if(tx)tx.focus();
+      return;
     }
     (gdState.sources[step.id]=gdState.sources[step.id]||[]).push({text:p.text,src:p.src,for:to});
     sText.value="";sLink.value="";sNote.textContent="Added to this step. It is written with the step when you apply.";
     gdSave();stale();listSources();preview(false);
+    sText.focus();
   };
   const add=auEl("button",{type:"button",class:"au-do","data-gd":"src-add",text:"Add source"});
   add.addEventListener("click",addSource);
@@ -494,7 +500,8 @@ function guideWire(){
   gdLoad();
   let asked=false;try{asked=/[?&]guide=1(&|$)/.test(String(location.search||""));}catch(e){}
   if(asked)gdState.on=true;
-  if(gdState.on&&GD.steps.length){gdSave();gdRender(false);}
+  // On load (a link to ?guide=1, the reload after Apply) focus goes to the step's heading, as it does on a step change.
+  if(gdState.on&&GD.steps.length){gdSave();gdRender(true);}
 }
 `;
 }

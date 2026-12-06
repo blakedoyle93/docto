@@ -81,6 +81,8 @@ const root = process.cwd();
     // ---- guided: rail or stepper, a step with gaps, the preview
     await page.goto("http://127.0.0.1:4788/?guide=1"); await page.locator("#guide").waitFor();
     check("guide opens on step 1 of 8", (await page.locator(".gd-kick").innerText()).toUpperCase() === "STEP 1 OF 8");
+    const focused = () => page.evaluate(() => { const a = document.activeElement; return a ? a.tagName + ":" + (a.getAttribute("data-gd") || a.getAttribute("data-f") || a.textContent || "").slice(0, 30) : "none"; });
+    check("focus after ?guide=1 is on the step heading (" + (await focused()) + ")", (await focused()) === "H3:Problem");
     check("eight steps", (await page.locator(".gd-step").count()) === 8);
     check("reader doc is out of the way", !(await page.locator("#doc").isVisible()));
     await page.locator(".gd-step").nth(1).click();
@@ -128,6 +130,13 @@ const root = process.cwd();
     await page.locator("#guide").waitFor();
     check("apply wrote the record, pending", records().some(r => r.id === "g-impact-cost" && r.status === "pending"));
     check("the page comes back on the same step", (await page.locator(".gd-form h3").innerText()) === "Impact");
+    check("focus after the Apply reload is on the step heading (" + (await focused()) + ")", (await focused()) === "H3:Impact");
+    // Add source: focus stays in the source box, on its first field, ready for the next one
+    await page.locator('[data-gd="src-text"]').fill("Finance export, October.");
+    await page.locator('[data-gd="src-link"]').fill("exports/finance.csv");
+    await page.locator('[data-gd="src-add"]').click();
+    check("focus after Add source is on the first source field (" + (await focused()) + ")", (await focused()) === "TEXTAREA:src-text");
+    await page.locator('.gd-srcs li[data-src="pending"] button').click();
     check("the answer now reads as saved", (await page.locator('.gd-q[data-slot="g-impact-cost"] .gd-chip').innerText()) === "Saved, pending review");
     // drafts survive a reload
     await page.locator('.gd-q[data-slot="g-impact-sure"] textarea').fill("Sessions without analytics consent are missing.");
