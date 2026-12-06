@@ -184,11 +184,6 @@ describe("Why we chose this", () => {
     expect(why).toMatch(/<a href="#c1">the claim<\/a>/);
     expect(why).not.toContain("<img");
   });
-  it("the page script toggles it without rebuilding the lens", () => {
-    expect(html).toContain("function setWhy(");
-    expect(html).toContain("history.replaceState");
-    expect(html).toMatch(/trailSync\(\);\n {2}hide\(\);/);
-  });
 });
 
 describe("quick-log form", () => {
@@ -197,11 +192,16 @@ describe("quick-log form", () => {
     const off = renderDoc(d);
     expect(off).not.toMatch(/auQuickLog|data-decisions|class="qlog"|\.qlog\{/);
     const on = renderDoc(d, { token: "t", base: "b" });
-    expect(on).toContain("function auQuickLog(");
-    expect(on).toContain('auPost("log-decision",args,true)');
-    expect(on).toContain("function detectSource(");
     expect(on).toMatch(/data-decisions="\[\{&quot;id&quot;:&quot;d-a&quot;,&quot;title&quot;:&quot;Hold for ten minutes/);
     expect(on).toContain(".qlog{");
+  });
+  it("main gets bottom padding only when a trail follows it", () => {
+    expect(renderDoc(d)).toContain('<main id="doc" data-lens="po" class="has-trail">');
+    const none = renderDoc(doc("", `\n:::claim{id=c1 section=s}\nx\n:::\n`));
+    expect(none).toContain('<main id="doc" data-lens="po">');
+    expect(none).not.toContain('id="trail"');
+    expect(none).toContain("main.has-trail{padding-bottom:40px}");
+    expect(none).not.toMatch(/[^.\w-]main\{padding-bottom/);
   });
   it("an author sees the trail section even before the first decision", () => {
     const empty = doc("", `\n:::claim{id=c1 section=s}\nx\n:::\n`);

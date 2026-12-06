@@ -1,0 +1,177 @@
+// A small fake DOM, just enough to execute the viewer's client scripts in a test.
+// No jsdom in this repo: this covers the calls the trail and quick-log scripts make.
+
+type Handler = (e: FakeEvent) => unknown;
+export interface FakeEvent {
+  type: string;
+  target: El;
+  defaultPrevented: boolean;
+  preventDefault: () => void;
+  button?: number;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+}
+
+export class Txt {
+  parent: El | null = null;
+  constructor(public textContent: string) {}
+}
+
+interface Compound { tag?: string; id?: string; classes: string[]; attrs: { name: string; op?: string; value?: string }[] }
+
+function parseCompound(s: string): Compound {
+  const c: Compound = { classes: [], attrs: [] };
+  const re = /^([a-zA-Z][\w-]*)|#([\w:-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)["']?([^"'\]]*)["']?)?\]/;
+  let rest = s;
+  while (rest) {
+    const m = re.exec(rest);
+    if (!m) throw new Error(`fake-dom: unsupported selector "${s}"`);
+    if (m[1]) c.tag = m[1].toLowerCase();
+    else if (m[2]) c.id = m[2];
+    else if (m[3]) c.classes.push(m[3]);
+    else if (m[4]) c.attrs.push({ name: m[4], ...(m[5] ? { op: m[5], value: m[6] ?? "" } : {}) });
+    rest = rest.slice(m[0].length);
+  }
+  return c;
+}
+
+function matchCompound(el: El, c: Compound): boolean {
+  if (c.tag && el.tag !== c.tag) return false;
+  if (c.id && el.id !== c.id) return false;
+  if (!c.classes.every((k) => el.classList.contains(k))) return false;
+  return c.attrs.every((a) => {
+    const v = el.getAttribute(a.name);
+    if (v === null) return false;
+    if (!a.op) return true;
+    return a.op === "^=" ? v.startsWith(a.value ?? "") : v === a.value;
+  });
+}
+
+function matches(el: El, selector: string): boolean {
+  return selector.split(",").some((one) => {
+    const parts = one.trim().split(/\s+/).map(parseCompound);
+    if (!matchCompound(el, parts[parts.length - 1] as Compound)) return false;
+    let up = el.parent;
+    for (let i = parts.length - 2; i >= 0; i--) {
+      while (up && !matchCompound(up, parts[i] as Compound)) up = up.parent;
+      if (!up) return false;
+      up = up.parent;
+    }
+    return true;
+  });
+}
+
+export class El {
+  parent: El | null = null;
+  kids: (El | Txt)[] = [];
+  attrs: Record<string, string> = {};
+  listeners: Record<string, Handler[]> = {};
+  hidden = false;
+  disabled = false;
+  selected = false;
+  placeholder = "";
+  scrolled: unknown[] = [];
+  private val: string | undefined;
+  readonly tag: string;
+  constructor(tag: string) { this.tag = tag.toLowerCase(); }
+
+  get id(): string { return this.attrs.id ?? ""; }
+  set id(v: string) { this.attrs.id = v; }
+  get className(): string { return this.attrs.class ?? ""; }
+  set className(v: string) { this.attrs.class = v; }
+  get classList() {
+    const get = () => this.className.split(/\s+/).filter(Boolean);
+    const put = (l: string[]) => { this.className = l.join(" "); };
+    return {
+      contains: (k: string) => get().includes(k),
+      add: (k: string) => { if (!get().includes(k)) put([...get(), k]); },
+      remove: (k: string) => put(get().filter((x) => x !== k)),
+      toggle: (k: string, force?: boolean) => {
+        const on = force === undefined ? !get().includes(k) : force;
+        put(get().filter((x) => x !== k).concat(on ? [k] : []));
+        return on;
+      },
+    };
+  }
+  get dataset(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(this.attrs)) {
+      if (k.startsWith("data-")) out[k.slice(5).replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase())] = v;
+    }
+    return out;
+  }
+  get offsetWidth(): number { return 0; }
+  get content(): string | undefined { return this.attrs.content; }
+  get firstChild(): El | Txt | null { return this.kids[0] ?? null; }
+  get children(): El[] { return this.kids.filter((k): k is El => k instanceof El); }
+  get textContent(): string { return this.kids.map((k) => k.textContent).join(""); }
+  set textContent(v: string) { this.kids = []; if (v !== "") this.append(v); }
+
+  /** Like the browser: a select only takes a value one of its options has, otherwise it ends up empty. */
+  get value(): string {
+    if (this.tag === "select") {
+      if (this.val !== undefined) return this.val;
+      const opts = this.children.filter((c) => c.tag === "option");
+      return (opts.find((o) => o.selected) ?? opts[0])?.getAttribute("value") ?? "";
+    }
+    return this.val ?? this.attrs.value ?? "";
+  }
+  set value(v: string) {
+    if (this.tag === "select") this.val = this.children.some((c) => c.tag === "option" && c.getAttribute("value") === v) ? v : "";
+    else this.val = String(v);
+  }
+
+  setAttribute(k: string, v: string): void { this.attrs[k] = String(v); }
+  getAttribute(k: string): string | null { return k in this.attrs ? (this.attrs[k] as string) : null; }
+  append(...xs: (El | Txt | string)[]): void {
+    for (const x of xs) {
+      const n = typeof x === "string" ? new Txt(x) : x;
+      if (n.parent) n.parent.kids = n.parent.kids.filter((k) => k !== n);
+      n.parent = this;
+      this.kids.push(n);
+    }
+  }
+  prepend(x: El): void { x.parent = this; this.kids.unshift(x); }
+  replaceChildren(...xs: (El | Txt | string)[]): void { this.kids = []; this.append(...xs); }
+  remove(): void { if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; }
+  all(): El[] { return this.children.flatMap((c) => [c, ...c.all()]); }
+  matches(sel: string): boolean { return matches(this, sel); }
+  querySelectorAll(sel: string): El[] { return this.all().filter((e) => matches(e, sel)); }
+  querySelector(sel: string): El | null { return this.querySelectorAll(sel)[0] ?? null; }
+  closest(sel: string): El | null {
+    for (let e: El | null = this; e; e = e.parent) if (matches(e, sel)) return e;
+    return null;
+  }
+  scrollIntoView(o?: unknown): void { this.scrolled.push(o); }
+  addEventListener(type: string, fn: Handler): void { (this.listeners[type] ??= []).push(fn); }
+  /** Fire an event here and let it bubble. Resolves when every (possibly async) handler has finished. */
+  async fire(type: string, init: Partial<FakeEvent> = {}): Promise<FakeEvent> {
+    const e: FakeEvent = { type, target: this, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; }, ...init };
+    for (let at: El | null = this; at; at = at.parent) {
+      for (const fn of at.listeners[type] ?? []) await fn(e);
+    }
+    return e;
+  }
+}
+
+/** Build a tree: h("a", { "data-goto": "trail" }, "text", child). */
+export function h(tag: string, attrs: Record<string, string> = {}, ...kids: (El | string)[]): El {
+  const e = new El(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  e.append(...kids);
+  return e;
+}
+
+export class Doc {
+  /** The root: events bubble up to it, as they do to `document`. */
+  root = new El("#document");
+  head = new El("head");
+  body = new El("body");
+  constructor() { this.root.append(this.head, this.body); }
+  createElement(tag: string): El { return new El(tag); }
+  getElementById(id: string): El | null { return this.root.all().find((e) => e.id === id) ?? null; }
+  querySelector(sel: string): El | null { return this.root.querySelector(sel); }
+  querySelectorAll(sel: string): El[] { return this.root.querySelectorAll(sel); }
+  addEventListener(type: string, fn: Handler): void { this.root.addEventListener(type, fn); }
+}

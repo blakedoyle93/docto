@@ -273,18 +273,21 @@ function auQuickLog(trail){
   const what=auEl("input",{type:"text",maxlength:"400",placeholder:"e.g. Pilot starts with five organisers"});
   const det=auEl("em",{text:"Verbal note"});
   const link=auEl("input",{type:"text",maxlength:"500",inputmode:"url",placeholder:"Paste a Slack, ticket or Notion link. Leave empty if it was said out loud."});
-  const kind=auEl("select");for(const k of AU_SOURCE){const o=auEl("option",{value:k,text:k});if(k==="verbal")o.selected=true;kind.append(o);}
+  // "" means not picked: the source is sent only when the link gave it away or the author chose one.
+  const kind=auEl("select");kind.append(auEl("option",{value:"",text:"Auto"}));for(const k of AU_SOURCE)kind.append(auEl("option",{value:k,text:k}));
   const whoIn=auEl("input",{type:"text",maxlength:"80",placeholder:"Name"});
   try{whoIn.value=localStorage.getItem("supdoc-who")||"";}catch(e){}
   const when=auEl("input",{type:"date"});when.value=auToday();
   const sup=auEl("select");sup.append(auEl("option",{value:"",text:"No, it is new"}));
   for(const d of decs)sup.append(auEl("option",{value:d.id,text:(d.date?d.date+": ":"")+d.title}));
   let picked=false;
-  kind.addEventListener("change",()=>{picked=true;det.textContent=AU_SRC_LABEL[kind.value]||kind.value;});
+  const say=()=>{det.textContent=kind.value?(AU_SRC_LABEL[kind.value]||kind.value):(link.value.trim()?"Link, pick the kind":"Verbal note");};
+  kind.addEventListener("change",()=>{picked=kind.value!=="";say();});
   link.addEventListener("input",()=>{
     const v=link.value.trim(),k=v?detectSource(v):null;
-    if(k){kind.value=k;picked=false;}else if(!v&&!picked)kind.value="verbal";
-    det.textContent=v&&!k?(picked?AU_SRC_LABEL[kind.value]:"Link, pick the kind"):AU_SRC_LABEL[kind.value];
+    // An explicit pick holds. Otherwise the kind follows the link, and an unknown host clears the last detection.
+    if(!picked)kind.value=k||"";
+    say();
   });
   const grid=auEl("div",{class:"qgrid"},
     cell("What was decided",what,"full"),
@@ -306,7 +309,8 @@ function auQuickLog(trail){
   };
   form.addEventListener("submit",async(e)=>{
     e.preventDefault();if(busy)return;
-    const args={text:what.value.trim(),by:whoIn.value.trim(),date:when.value||auToday(),source:kind.value};
+    const args={text:what.value.trim(),by:whoIn.value.trim(),date:when.value||auToday()};
+    if(kind.value)args.source=kind.value;
     if(link.value.trim())args.url=link.value.trim();
     if(sup.value)args.supersedes=sup.value;
     if(!args.text||!args.by){fail({errors:["Say what was decided and who decided it."]});return;}

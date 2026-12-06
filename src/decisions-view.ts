@@ -202,7 +202,7 @@ export const TRAIL_CSS = `
 .dstrip .ds-t{flex:1 1 16rem;min-width:0}
 .dstrip b{font-weight:700}
 .dstrip .go{color:var(--amber);font-weight:700;white-space:nowrap}
-main{padding-bottom:40px}
+main.has-trail{padding-bottom:40px}
 .trail-sec,.why-sec{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px;scroll-margin-top:110px}
 .trail-sec>.sec-head,.why-sec>.sec-head{border-top:1px solid var(--hair);padding-top:16px;justify-content:flex-start;align-items:baseline}
 .trail-sec h2,.why-sec h2{font-size:var(--t5);font-weight:400;line-height:1.15;letter-spacing:-.01em;text-wrap:balance}

@@ -653,6 +653,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
   ).join("");
   const options = AUDIENCES.map((l) => `<option value="${l}"${l === first ? " selected" : ""}>${LENS_LABELS[l]}</option>`).join("");
   const model = decisionModel(doc);
+  const trail = trailHtml(doc, model, !!author);
   const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l)}</template>`).join("\n");
   return `<!doctype html>
 <html lang="en"${author ? " data-author" : ""}>
@@ -672,10 +673,10 @@ ${CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>
 <p class="title-m">${escapeHtml(doc.title)}</p>
 ${docMetaHtml(doc, model)}<p class="slugline" id="slugline"></p>
-<main id="doc" data-lens="${first}">
+<main id="doc" data-lens="${first}"${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first)}
 </main>
-${trailHtml(doc, model, !!author)}${whyHtml(doc, model, markdownToHtml)}
+${trail}${whyHtml(doc, model, markdownToHtml)}
 ${templates}
 ${askHtml()}
 <script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
