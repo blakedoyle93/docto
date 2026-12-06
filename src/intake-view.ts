@@ -63,7 +63,7 @@ export function impactHtml(r: DocRecord, elAttr: (key: string) => string = () =>
   const ring = m.confidence !== undefined ? ringHtml(m.confidence) : "";
   const note = r.body ? `<p class="tile-note">${esc(r.body)}</p>` : "";
   return (
-    `<div class="tile"${elAttr("tile")}><p class="tile-w">${esc(m.who)}</p>` +
+    `<div class="tile" role="group" aria-label="${esc(m.who)}"${elAttr("tile")}><p class="tile-w">${esc(m.who)}</p>` +
     `<p class="tile-v"><b class="tile-n">${num(m.count)}</b>${of}<span class="tile-u">${esc(m.unit)}</span></p>` +
     (bar ? `<p class="tile-share">${bar}</p>` : "") +
     note +

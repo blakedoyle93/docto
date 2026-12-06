@@ -351,6 +351,96 @@ const want = (s) => !only.size || only.has(s);
       await ctx.close();
     }
   }
+  // 9. Accessibility (E2 M5, m16, m17, m19; P2 m7): the keyboard path, focus that can be seen, 44px on a phone, reduced motion.
+  if (want("a11y")) {
+    const url = build("problem-doc");
+    // 44px at 390, on three docs. What may be smaller: a link inside a sentence, a part of a drawing (the List view
+    // beside it has the 44px equivalent), a chart column (as wide as the data makes it), a step dot (not pressable on a phone).
+    for (const name of ["problem-doc", "doctopus-research", "decision-trail"]) {
+      const { ctx, page, errs } = await open(390, 844, "light", `${build(name)}#lens=po&depth=all`, { hasTouch: true });
+      const small = await page.evaluate(() => {
+        const out = [];
+        for (const e of document.querySelectorAll('a[href], button, summary, input, select, [role="button"], [tabindex="0"]')) {
+          const b = e.getBoundingClientRect(); if (!b.width || !b.height || e.closest("[hidden]")) continue;
+          const cs = getComputedStyle(e);
+          if (cs.pointerEvents === "none" || e.closest("svg") || e.matches(".chp-col, .skip")) continue;
+          if (e.tagName === "A" && cs.display === "inline" && e.parentElement && e.parentElement.closest("p, li, td, .body") && !e.matches(".opt-t, .tr-open, .chg, .mock-skip, .ref")) continue;
+          let w = b.width, h = b.height;
+          for (const p of ["::before", "::after"]) { const c = getComputedStyle(e, p); if (c.content !== "none" && c.position === "absolute") { w = Math.max(w, b.width - parseFloat(c.left) - parseFloat(c.right)); h = Math.max(h, b.height - parseFloat(c.top) - parseFloat(c.bottom)); } }
+          if (w < 43.5 || h < 43.5) out.push(`${e.tagName.toLowerCase()}.${String(e.className).split(" ").slice(0, 2).join(".")} ${Math.round(w)}x${Math.round(h)}`);
+        }
+        return [...new Set(out)];
+      });
+      check(`a11y ${name} 390: every control a finger uses is 44px`, small.length === 0, small);
+      check(`a11y ${name} 390: no sideways scroll, no errors`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && errs.length === 0, errs);
+      await ctx.close();
+    }
+    for (const scheme of ["light", "dark"]) {
+      const tag = `a11y keyboard ${scheme}`;
+      const { ctx, page, errs } = await open(1440, 900, scheme, url);
+      // One Tab: the skip link, visible. Enter: focus is in the doc and the next Tab is a control inside it.
+      await page.keyboard.press("Tab");
+      const sk = await page.evaluate(() => { const a = document.activeElement, r = a.getBoundingClientRect(); return { cls: a.className, top: r.top, h: r.height }; });
+      check(`${tag}: the first Tab is the skip link, on screen`, sk.cls === "skip" && sk.top >= 0 && sk.h >= 44, sk);
+      await page.keyboard.press("Enter"); await page.keyboard.press("Tab");
+      check(`${tag}: after it the next Tab is inside the doc`, await page.evaluate(() => !!document.activeElement.closest("#doc")));
+      // Every stop on the way through the page shows where focus is: an outline, a ring or a changed stroke.
+      const unseen = [];
+      let stops = 0, inFlow = 0;
+      for (let i = 0; i < 140; i++) {
+        await page.keyboard.press("Tab");
+        const f = await page.evaluate(() => { const e = document.activeElement; if (!e || e === document.body) return null; const c = getComputedStyle(e); const ring = (parseFloat(c.outlineWidth) >= 2 && c.outlineStyle !== "none") || c.boxShadow !== "none"; let svgRing = false; if (e.closest("svg")) { const sh = e.querySelector("rect, polygon, path, line, .sq-hit, .fl-ehit"); const sc = sh ? getComputedStyle(sh) : null; svgRing = !!sc && (parseFloat(sc.strokeWidth) >= 2) && sc.stroke !== "none"; } const r = e.getBoundingClientRect(); return { k: e.tagName.toLowerCase() + "." + String(e.className.baseVal ?? e.className).split(" ")[0], ring: ring || svgRing, svg: !!e.closest("svg"), on: r.bottom > 0 && r.top < innerHeight }; });
+        if (!f) continue; stops++; if (f.svg) inFlow++;
+        if (!f.ring) unseen.push(f.k);
+        if (i === 12) await shot(page, `focus-1440-${scheme}`);
+      }
+      check(`${tag}: 140 Tabs reach controls, drawings included, and every stop shows its focus`, stops > 100 && inFlow > 0 && unseen.length === 0, { stops, inFlow, unseen: [...new Set(unseen)] });
+      // Jump to by keyboard (E2 m16): Enter on a section moves focus to its heading.
+      await page.focus("#jump > summary"); await page.keyboard.press("Enter"); await page.waitForTimeout(80);
+      await page.keyboard.press("Tab"); await page.keyboard.press("Enter"); await page.waitForTimeout(300);
+      check(`${tag}: choosing a section from Jump to puts focus on its heading`, await page.evaluate(() => document.activeElement.tagName === "H2" && !!document.activeElement.closest(".doc-section")), await page.evaluate(() => document.activeElement.tagName));
+      check(`${tag}: no errors`, errs.length === 0, errs);
+      await ctx.close();
+    }
+    // Reduced motion: nothing glides or fades, and a jump does not scroll smoothly.
+    {
+      const { ctx, page, errs } = await open(1440, 900, "light", url, { reducedMotion: "reduce" });
+      const m = await page.evaluate(() => { const dur = (sel) => [...document.querySelectorAll(sel)].slice(0, 3).map(e => Math.max(...getComputedStyle(e).transitionDuration.split(",").map(parseFloat), ...getComputedStyle(e).animationDuration.split(",").map(parseFloat))); return { parts: dur("#doc .fl-node, #doc .fl-edge, #doc .rec, .jump-pop, .btn, #doc .chp-bar"), scroll: getComputedStyle(document.documentElement).scrollBehavior }; });
+      check("a11y reduced motion: no transition or animation longer than a blink", m.parts.every(d => d <= 0.011) && m.scroll !== "smooth", m);
+      await page.evaluate(() => { const a = document.querySelector("#doc .conns a[data-jump]"); a.closest("details").open = true; a.click(); });
+      await page.waitForTimeout(120);
+      const y1 = await page.evaluate(() => scrollY); await page.waitForTimeout(250); const y2 = await page.evaluate(() => scrollY);
+      check("a11y reduced motion: a jump lands at once", y1 === y2 && y1 > 0, { y1, y2 });
+      check("a11y reduced motion: no errors", errs.length === 0, errs);
+      await ctx.close();
+    }
+    // The served page: Ask by keyboard alone (E2 M5).
+    {
+      const { startServer } = await import(root + "/dist/server.js");
+      copyFileSync(`${root}/examples/problem-doc.md`, `${dir}/served.md`);
+      const server = await startServer({ file: `${dir}/served.md`, port: 4797, answerer: { async answer() { throw new Error("no model in this check"); } } });
+      try {
+        const { ctx, page, errs } = await open(1440, 900, "light", "http://localhost:4797/");
+        await page.waitForTimeout(500);
+        await page.evaluate(() => { const b = [...document.querySelectorAll("#doc .rec")].find(r => r.dataset.recordId === "c-window").querySelector(".ask-rec"); b.scrollIntoView({ block: "center" }); b.focus(); });
+        const posted = []; page.on("request", r => { if (r.method() === "POST") posted.push(r.url()); });
+        await page.keyboard.press("Enter"); await page.waitForTimeout(250);
+        const a1 = await page.evaluate(() => { const e = document.activeElement, bar = e.closest('[role="toolbar"]'); return { inBar: !!bar, label: bar ? bar.getAttribute("aria-label") : null, k: e.className, text: e.textContent.trim().slice(0, 20) }; });
+        check("a11y ask: Enter on Ask moves focus into the toolbar, which has a name", a1.inBar && !!a1.label, a1);
+        await page.keyboard.press("ArrowRight"); await page.waitForTimeout(60);
+        const a2 = await page.evaluate(() => { const e = document.activeElement; return { inBar: !!e.closest('[role="toolbar"]'), text: e.textContent.trim().slice(0, 20) }; });
+        check("a11y ask: the arrow keys move along it", a2.inBar && a2.text !== a1.text, { a1: a1.text, a2: a2.text });
+        await page.keyboard.press("Escape"); await page.waitForTimeout(150);
+        const a3 = await page.evaluate(() => ({ cls: document.activeElement.className, rec: document.activeElement.closest("[data-record-id]") ? document.activeElement.closest("[data-record-id]").dataset.recordId : null, y: scrollY }));
+        check("a11y ask: Escape closes it and focus is back on the Ask it came from", a3.cls === "ask-rec" && a3.rec === "c-window", a3);
+        // With the toolbar closed a typed letter does nothing.
+        await page.keyboard.press("e"); await page.waitForTimeout(200);
+        check("a11y ask: a stray letter with the toolbar closed posts nothing", posted.length === 0, posted);
+        check("a11y ask: no errors", errs.length === 0, errs);
+        await ctx.close();
+      } finally { server.close(); }
+    }
+  }
   /*MORE*/
   await browser.close();
   console.log(bad ? `${bad} checks failed` : "wave E render check: all passed");

@@ -355,7 +355,7 @@ describe("narrow header", () => {
   const narrow = page.slice(page.indexOf("@media (max-width:699px){\n"));
   it("has a lens select and a menu holding the theme button, with Dark and Light copy", () => {
     expect(page).toContain('<select class="lens-sel" id="lens-sel"');
-    expect(page).toMatch(/<div class="jump-pop"><ol id="jump-list"><\/ol><button class="btn theme-btn theme-m"/);
+    expect(page).toMatch(/<div class="jump-pop" role="navigation" aria-label="Sections"><ol id="jump-list"><\/ol><button class="btn theme-btn theme-m"/);
     expect(page).toContain('"Light":"Dark"');
     expect(page).not.toContain("Night proof");
     expect(page).not.toContain("Day proof");

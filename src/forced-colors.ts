@@ -3,7 +3,7 @@
 // Here each of those gets a system colour of its own or an outline. (User testing E2 M6 and p8.)
 export const FORCED_CSS = `
 @media (forced-colors:active){
-.chp-bar,.ch-k-main,.tile-bar i,.doc-status i,.chp-pt,.chp-ov,.ch-ov,.ch-flag,.chp-flag,.chp-flag::after,.chp-stem{forced-color-adjust:none;background:CanvasText;color:Canvas}
+.chp-bar,.ch-k-main,.tile-bar span,.doc-status i,.chp-pt,.chp-ov,.ch-ov,.ch-flag,.chp-flag,.chp-flag::after,.chp-stem{forced-color-adjust:none;background:CanvasText;color:Canvas}
 .chp-pt{border-color:CanvasText}
 .chp-cpt,.ch-cmp{forced-color-adjust:none;background:Canvas;border-color:CanvasText}
 .tile-bar{outline:1px solid CanvasText}
