@@ -1,5 +1,6 @@
 // HTML and CSS for the intake records: problem (quote card), impact (stat tile), options (table), figure (image).
 // Everything an author typed is escaped here: these bodies are never run through markdown.
+import { safeUrl } from "./url-policy.js";
 import { type DecisionState, type DocRecord, type FigureLoad, type ProblemSource } from "./records.js";
 
 const num = (n: number) => n.toLocaleString("en-US");
@@ -27,7 +28,7 @@ export function problemHtml(r: DocRecord): string {
   const paras = p.quote.split(/\n{2,}/).map((t) => `<p>${esc(t).replace(/\n/g, "<br>")}</p>`).join("");
   const kind = `<span class="src-k">${PROBLEM_SOURCE_LABELS[p.source]}</span>`;
   const chip = p.url
-    ? `<a class="src-chip pq-src" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${kind}<span class="src-l">${esc(linkLabel(p.url))}</span></a>`
+    ? `<a class="src-chip pq-src" href="${esc(safeUrl(p.url) ?? "#")}" target="_blank" rel="noopener noreferrer">${kind}<span class="src-l">${esc(linkLabel(p.url))}</span></a>`
     : `<span class="src-chip pq-src">${kind}</span>`;
   const who = p.from ? `<b>${esc(p.from)}</b>` : "";
   const when = p.date ? `<time datetime="${p.date}">${shortDate(p.date, true)}</time>` : "";

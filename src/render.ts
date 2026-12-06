@@ -1,7 +1,5 @@
-import { unified } from "unified";
-import remarkParse from "remark-parse";
-import remarkRehype from "remark-rehype";
-import rehypeStringify from "rehype-stringify";
+import { markdownToHtml } from "./markdown.js";
+import { safeUrl } from "./url-policy.js";
 import { AUDIENCES, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { decisionModel, type DecisionModel } from "./decisions.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
@@ -27,6 +25,8 @@ import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, co
 import { BODIES_ID, FIGS_ID, META_AUTHOR, META_BASE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
+
+export { markdownToHtml };
 
 export const LENS_LABELS: Record<Audience, string> = { po: "PO", eng: "Engineer", vis: "Visual" };
 const LENS_SHORT: Record<Audience, string> = { po: "PO", eng: "Eng", vis: "Vis" };
@@ -62,46 +62,6 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
-// Loose node shape so we need no mdast type packages.
-interface Node {
-  type: string;
-  value?: string;
-  url?: string;
-  alt?: string | null;
-  children?: Node[];
-}
-
-/**
- * Raw HTML in a record body is shown as literal text, never emitted. Unsafe link schemes are dropped.
- * A markdown image becomes a plain link with its alt text: the page loads no outside image (CSP img-src data:),
- * pictures come in as figure records.
- */
-function safeMarkdown() {
-  return (tree: Node) => {
-    const walk = (n: Node) => {
-      if (n.type === "html") {
-        n.type = "text";
-      }
-      if ((n.type === "link" || n.type === "image") && n.url && /^\s*(javascript|data|vbscript):/i.test(n.url)) {
-        n.url = "#";
-      }
-      if (n.type === "image") {
-        n.type = "link";
-        n.children = [{ type: "text", value: n.alt || n.url || "image" }];
-        delete n.alt;
-      }
-      n.children?.forEach(walk);
-    };
-    walk(tree);
-  };
-}
-
-const processor = unified().use(remarkParse).use(safeMarkdown).use(remarkRehype).use(rehypeStringify);
-
-export function markdownToHtml(md: string): string {
-  return String(processor.processSync(md));
-}
-
 /** Record types that are drawings. The Visual lens opens them and lists them first. */
 export const VISUAL_TYPES: readonly RecordType[] = ["problem", "impact", "options", "figure", "chart", "flow", "diagram", "mock", "sequence", "timeline"];
 const isVisual = (r: DocRecord) => VISUAL_TYPES.includes(r.type);
@@ -131,7 +91,7 @@ const TICKET_LABELS: Record<string, string> = { linear: "Linear", jira: "Jira", 
 /** A ticket chip: provider, id, and the status the author set. A plain link; nothing is fetched. */
 function ticketHtml(f: Ref): string {
   return (
-    `<a class="ref ref-ticket" href="${escapeHtml(f.href)}" target="_blank" rel="noopener noreferrer">` +
+    `<a class="ref ref-ticket" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
     `<span class="ref-k">${TICKET_LABELS[f.provider ?? ""] ?? "Ticket"}</span><span class="tk-id">${escapeHtml(f.id ?? "")}</span>` +
     (f.status ? `<span class="tk-st">${escapeHtml(f.status)}</span>` : "") +
     `</a>`
@@ -146,7 +106,7 @@ function refsHtml(r: DocRecord): string {
       .map(
         (f) =>
           f.kind === "ticket" ? ticketHtml(f) :
-          `<a class="ref ref-${f.kind}" href="${escapeHtml(f.href)}" target="_blank" rel="noopener noreferrer">` +
+          `<a class="ref ref-${f.kind}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
           `<span class="ref-k">${REF_LABELS[f.kind]}</span> ${escapeHtml(f.target.replace(/^https:\/\/(www\.)?/, "").slice(0, 48))}</a>`,
       )
       .join("") +

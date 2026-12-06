@@ -4,6 +4,7 @@ import type { Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
 import { CMD } from "./brand.js";
+import { refusedLinks } from "./markdown.js";
 
 /** The server's review id pattern (server.ts ID_RE): check reads the files the server would serve, no others. */
 const REVIEW_ID = /^ask-\d{8}T\d{6}-[a-z0-9]{4,12}$/;
@@ -11,7 +12,7 @@ const isReviewId = (s: string) => REVIEW_ID.test(s);
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor";
+  rule: "link-refused" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor";
   message: string;
 }
 
@@ -37,10 +38,17 @@ function bareText(body: string): string {
 /** Author lint: advisory warnings, never parse errors. */
 export const FLOW_SOFT_NODES = 12;
 
+/** Records whose body is a fenced source or a structured card, not markdown. */
+const FENCED: readonly string[] = ["chart", "diagram", "flow", "sequence", "timeline", "mock", "problem", "options", "figure"];
+
 export function lintDoc(doc: Doc): LintWarning[] {
   const out: LintWarning[] = (doc.warnings ?? []).map((w) => ({ line: w.line, rule: "frontmatter-bad-value" as const, message: w.message }));
   const supported = new Set(doc.records.filter((r) => r.type === "evidence" && r.for).map((r) => r.for));
   for (const r of doc.records) {
+    // The page shows such a link as plain text (url-policy.ts): say so here, where the author can fix it.
+    if (r.body && /[\]<]/.test(r.body) && !FENCED.includes(r.type)) {
+      for (const u of refusedLinks(r.body)) out.push({ line: r.line, rule: "link-refused", message: `${r.id}: the link to "${u.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 60)}" is shown as plain text: a link may be http, https, mailto or #record-id` });
+    }
     if (r.type === "claim" && !supported.has(r.id) && !r.refs?.length) {
       out.push({ line: r.line, rule: "claim-no-evidence", message: `${r.id}: claim has no evidence record and no refs` });
     }

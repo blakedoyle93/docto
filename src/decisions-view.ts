@@ -1,5 +1,6 @@
 // Decision trail in the viewer: the "since this doc" strip, the dated trail, the "Why we chose this" view,
 // and the chips a decision puts on itself and on the records it changes. Build-time HTML, all text escaped.
+import { safeUrl } from "./url-policy.js";
 import { recordTitle, type DecisionState, type Doc, type DocRecord, type DocStatus, type SourceKind } from "./records.js";
 import { decisionTitle, shortDate, type DecisionModel, type TrailItem } from "./decisions.js";
 
@@ -39,7 +40,7 @@ export function sourceChip(r: DocRecord): string {
   if (!d?.source) return "";
   const inner = `${icon(d.source)}<span class="src-k">${SOURCE_LABELS[d.source]}</span>`;
   if (!d.url) return `<span class="src-chip src-${d.source}">${inner}</span>`;
-  return `<a class="src-chip src-${d.source}" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${inner}<span class="src-l">${esc(linkLabel(d.url))}</span></a>`;
+  return `<a class="src-chip src-${d.source}" href="${esc(safeUrl(d.url) ?? "#")}" target="_blank" rel="noopener noreferrer">${inner}<span class="src-l">${esc(linkLabel(d.url))}</span></a>`;
 }
 
 const stateChip = (s: DecisionState) => `<span class="dstate dstate-${s}">${STATE_LABELS[s]}</span>`;

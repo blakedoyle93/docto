@@ -353,8 +353,8 @@ describe("markdown images are not loaded: they render as a link, and check says 
     const d = parseDoc(src, "d.md").doc;
     const html = renderDoc(d);
     expect(html).not.toMatch(/<img[^>]*example\.com/);
-    expect(html).toContain('<a href="https://example.com/chart.png">the chart</a>');
-    expect(html).toContain('<a href="https://example.com/b.png">https://example.com/b.png</a>');
+    expect(html).toContain('<a href="https://example.com/chart.png" rel="noopener noreferrer">the chart</a>');
+    expect(html).toContain('<a href="https://example.com/b.png" rel="noopener noreferrer">https://example.com/b.png</a>');
     expect(lintDoc(d).map((w) => [w.line, w.rule])).toEqual([[10, "markdown-image-blocked"]]);
     expect(lintDoc(d)[0]!.message).toBe("c1: a markdown image is not loaded by the page and shows as a link; add the picture with docto add figure");
     expect(lintDoc(parseDoc(BASE, "d.md").doc)).toEqual([]);

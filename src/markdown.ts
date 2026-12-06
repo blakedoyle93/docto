@@ -1,0 +1,101 @@
+// Markdown to HTML for every record body, summary, evidence text and answer. One pipeline, one URL policy
+// (url-policy.ts): whatever the source wrote, the HTML this returns holds only the tags markdown makes, and a link
+// only where safeUrl allows the address.
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import remarkRehype from "remark-rehype";
+import rehypeStringify from "rehype-stringify";
+import { isExternal, safeUrl } from "./url-policy.js";
+
+// Loose node shapes so we need no mdast or hast type packages.
+interface MdNode { type: string; value?: string; url?: string; alt?: string | null; identifier?: string; label?: string; referenceType?: string; children?: MdNode[] }
+interface HNode { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HNode[] }
+
+/**
+ * Raw HTML in a body is shown as literal text, never emitted. A markdown image becomes a link with its alt text:
+ * the page loads no outside image (CSP img-src data:), pictures come in as figure records.
+ */
+function literalHtmlAndImages() {
+  return (tree: MdNode) => {
+    const walk = (n: MdNode) => {
+      if (n.type === "html") n.type = "text";
+      if (n.type === "image") {
+        n.type = "link";
+        n.children = [{ type: "text", value: n.alt || n.url || "image" }];
+        delete n.alt;
+      }
+      if (n.type === "imageReference") {
+        n.type = "linkReference";
+        n.children = [{ type: "text", value: n.alt || n.label || "image" }];
+        delete n.alt;
+      }
+      n.children?.forEach(walk);
+    };
+    walk(tree);
+  };
+}
+
+/** The tags markdown makes. Anything else is unwrapped to its text. */
+const TAGS = new Set(["p", "a", "em", "strong", "del", "code", "pre", "blockquote", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "br", "table", "thead", "tbody", "tr", "th", "td"]);
+/** Properties kept on a tag other than a link: the language class of a code block, the first number of a list. */
+const KEPT_PROPS = new Set(["className", "start"]);
+
+/**
+ * The URL policy, applied to the finished HTML tree: by now reference links are resolved against their definitions and
+ * autolinks are plain <a> elements, so one check covers every way markdown can write a link. A link whose address is
+ * refused is unwrapped: its text stays, as text.
+ */
+function urlPolicy() {
+  const clean = (nodes: HNode[]): HNode[] => {
+    const out: HNode[] = [];
+    for (const n of nodes) {
+      if (n.type === "text") { out.push(n); continue; }
+      if (n.type !== "element") continue; // raw html, comments, doctypes: never emitted
+      const kids = clean(n.children ?? []);
+      const tag = n.tagName ?? "";
+      if (tag === "img") { out.push({ type: "text", value: String(n.properties?.alt ?? "") }); continue; }
+      if (!TAGS.has(tag)) { out.push(...kids); continue; }
+      if (tag === "a") {
+        const href = safeUrl(n.properties?.href);
+        if (href === null) { out.push(...kids); continue; }
+        const title = n.properties?.title;
+        out.push({ type: "element", tagName: "a", properties: { href, ...(typeof title === "string" ? { title } : {}), ...(isExternal(href) ? { rel: ["noopener", "noreferrer"] } : {}) }, children: kids });
+        continue;
+      }
+      const props: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(n.properties ?? {})) if (KEPT_PROPS.has(k)) props[k] = v;
+      out.push({ type: "element", tagName: tag, properties: props, children: kids });
+    }
+    return out;
+  };
+  return (tree: HNode) => {
+    tree.children = clean(tree.children ?? []);
+  };
+}
+
+const parser = unified().use(remarkParse);
+const processor = unified().use(remarkParse).use(literalHtmlAndImages).use(remarkRehype).use(urlPolicy).use(rehypeStringify);
+
+/** A page draws each record once per lens: the same text is converted once. */
+const cache = new Map<string, string>();
+const CACHE_MAX = 4000;
+
+export function markdownToHtml(md: string): string {
+  const hit = cache.get(md);
+  if (hit !== undefined) return hit;
+  const html = String(processor.processSync(md));
+  if (cache.size >= CACHE_MAX) cache.clear();
+  cache.set(md, html);
+  return html;
+}
+
+/** Link and image addresses in a body that the URL policy refuses (they are shown as plain text). For `check`. */
+export function refusedLinks(md: string): string[] {
+  const out: string[] = [];
+  const walk = (n: MdNode) => {
+    if ((n.type === "link" || n.type === "image" || n.type === "definition") && typeof n.url === "string" && safeUrl(n.url) === null) out.push(n.url);
+    n.children?.forEach(walk);
+  };
+  walk(parser.parse(md) as unknown as MdNode);
+  return [...new Set(out)];
+}
