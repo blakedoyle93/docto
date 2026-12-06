@@ -71,7 +71,7 @@ export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: M
       const lines = wrapText(s.text, Math.max(8, Math.floor((w - 16) / CHAR_W)));
       const h = lines.length * LINE_H + 12;
       body.push(
-        `<g class="sq-note"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2"/>` +
+        `<g class="sq-note"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/>` +
           `<text text-anchor="middle">${tspans(lines, x + w / 2, y + 17)}</text></g>`,
       );
       y += h + 10;
@@ -88,7 +88,7 @@ export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: M
       const jump = rec ? ` role="button" tabindex="0" data-jump="${esc(rec)}" aria-label="${esc(p)}, open record ${esc(rec)}"` : "";
       return (
         `<g class="sq-part${rec ? " sq-link" : ""}" data-id="${esc(p)}"${jump}>` +
-        `<rect x="${cx(p) - (COL - 24) / 2}" y="${HEAD_Y}" width="${COL - 24}" height="${HEAD_H}" rx="2"/>` +
+        `<rect x="${cx(p) - (COL - 24) / 2}" y="${HEAD_Y}" width="${COL - 24}" height="${HEAD_H}" rx="8"/>` +
         `<text x="${cx(p)}" y="${HEAD_Y + 22}" text-anchor="middle">${esc(p)}</text></g>`
       );
     })
@@ -97,14 +97,14 @@ export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: M
     `<div class="fl sq" data-w="${W}" data-h="${H}" data-maxh="900" data-min="0.85">` +
     `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>` +
     `<svg class="fl-svg sq-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
-    `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>` +
+    `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>` +
     `${lanes}${body.join("")}${heads}</svg></div>`
   );
 }
 
 export const SEQ_CSS = `
 .sq-life{stroke:var(--hair);stroke-width:1.5;stroke-dasharray:4 4}
-.sq-part rect{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}
+.sq-part rect{fill:color-mix(in oklch,var(--k-diagram) 7%,var(--paper));stroke:var(--k-diagram);stroke-width:1.5}
 .sq-part text{fill:var(--ink);font:600 13px var(--sans);pointer-events:none}
 .sq-link rect{stroke:var(--blue)}.sq-link{cursor:pointer}
 .sq-link:focus-visible rect{stroke-width:3}.sq-part:focus-visible{outline:none}

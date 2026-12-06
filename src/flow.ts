@@ -6,7 +6,10 @@ export type FlowDir = (typeof FLOW_DIRS)[number];
 export type FlowShape = "box" | "round" | "diamond" | "pill";
 export type FlowEdgeStyle = "solid" | "open" | "dotted" | "thick";
 
-export interface FlowNode { id: string; label: string; shape: FlowShape; group?: string; line: number }
+/** What a box stands for, drawn as a small icon: `NODE kind=person`. Anything else is no icon. */
+export const FLOW_KINDS = ["person", "service", "database", "queue", "external"] as const;
+export type FlowKind = (typeof FLOW_KINDS)[number];
+export interface FlowNode { id: string; label: string; shape: FlowShape; group?: string; kind?: FlowKind; line: number }
 export interface FlowEdge { from: string; to: string; label?: string; style: FlowEdgeStyle; line: number }
 export interface FlowGroup { id: string; title: string; parent?: string; line: number }
 export interface Flow {
@@ -87,6 +90,8 @@ export function parseFlow(src: string): FlowResult {
   const groups: FlowGroup[] = [];
   const links: Record<string, string> = {};
   const linkLines: Record<string, number> = {};
+  const kinds: Record<string, string> = {};
+  const kindLines: Record<string, number> = {};
   const stack: string[] = [];
   let dir: FlowDir | null = null;
 
@@ -126,6 +131,12 @@ export function parseFlow(src: string): FlowResult {
       if (lk) {
         links[lk[1] as string] = lk[2] as string;
         linkLines[lk[1] as string] = n;
+        continue;
+      }
+      const kd = /^(\S+)\s+kind=(\S*)$/.exec(line);
+      if (kd) {
+        kinds[kd[1] as string] = kd[2] as string;
+        kindLines[kd[1] as string] = n;
         continue;
       }
       if (line === "end") {
@@ -193,6 +204,11 @@ export function parseFlow(src: string): FlowResult {
   if (edges.length === 0 && !errors.length) errors.push({ line: 1, message: "no edges, add at least one A --> B" });
   for (const id of Object.keys(links)) {
     if (!nodes.has(id)) errors.push({ line: linkLines[id] as number, message: `link: no node "${id}"` });
+  }
+  for (const id of Object.keys(kinds)) {
+    const node = nodes.get(id);
+    if (!node) errors.push({ line: kindLines[id] as number, message: `kind: no node "${id.slice(0, 40)}"` });
+    else if ((FLOW_KINDS as readonly string[]).includes(kinds[id] as string)) node.kind = kinds[id] as FlowKind;
   }
   if (errors.length) return { ok: false, errors: errors.sort((a, b) => a.line - b.line) };
   return { ok: true, flow: { dir, nodes: [...nodes.values()], edges, groups, links } };

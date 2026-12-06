@@ -35,11 +35,12 @@ export const TIMELINE_CSS = `
 .tl{list-style:none;margin:0;padding:0 0 0 18px;border-left:2px solid var(--hair)}
 .tl-row{position:relative;display:grid;grid-template-columns:1fr;gap:2px;padding:0 0 18px 14px}
 .tl-row:last-child{padding-bottom:4px}
-.tl-row::before{content:"";position:absolute;left:-24px;top:5px;width:10px;height:10px;background:var(--paper);border:2px solid var(--blue);border-radius:50%}
+.tl-row::before{content:"";position:absolute;left:-25px;top:4px;width:12px;height:12px;box-sizing:border-box;background:var(--paper);border:2.5px solid var(--k-diagram);border-radius:50%}
+.tl-row:last-child::before{background:var(--k-diagram)}
 .tl-date{font:600 var(--t1)/1.4 var(--sans);letter-spacing:.04em;color:var(--graphite);font-variant-numeric:tabular-nums}
 .tl-label{font:600 var(--t2)/1.4 var(--sans);color:var(--ink)}
 .tl-text{margin:4px 0 0;font:400 var(--t2)/1.5 var(--serif);color:var(--ink)}
-.tl-toggle{display:inline-block;margin:4px 0 0 10px;font:600 var(--t1)/1 var(--sans);min-height:32px;padding:0 8px;color:var(--blue);background:none;border:1px solid var(--hair);border-radius:0;cursor:pointer}
+.tl-toggle{display:inline-block;margin:4px 0 0 10px;font:600 var(--t1)/1 var(--sans);min-height:32px;padding:0 8px;color:var(--blue);background:none;border:1px solid var(--hair);border-radius:6px;cursor:pointer}
 .tl-main{min-width:0}
 .tlrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
 @media(min-width:640px){.tl-row{grid-template-columns:120px 1fr;gap:14px}.tl-date{padding-top:2px}}

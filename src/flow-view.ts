@@ -1,7 +1,8 @@
 // Flow viewer: static SVG from the build-time layout, plus a small client script for
 // neighbour highlight, click-through (data-jump), and pan/zoom. No dagre in the browser.
 import type { Flow } from "./flow.js";
-import { layoutFlow, type PlacedNode } from "./flow-layout.js";
+import { ICON_W, layoutFlow, type PlacedNode } from "./flow-layout.js";
+import type { FlowKind } from "./flow.js";
 import { flowPath, flowSteps, playbackHtml } from "./playback.js";
 import { elAttrs, type ElementRef } from "./elements.js";
 
@@ -10,9 +11,23 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 function shapeEl(n: PlacedNode): string {
   const { x, y, w, h } = n;
   if (n.shape === "diamond") return `<polygon points="${x + w / 2},${y} ${x + w},${y + h / 2} ${x + w / 2},${y + h} ${x},${y + h / 2}"/>`;
-  const rx = n.shape === "pill" ? h / 2 : n.shape === "round" ? 10 : 2;
+  const rx = n.shape === "pill" ? h / 2 : n.shape === "round" ? 14 : 8;
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`;
 }
+
+/** A flow is never drawn smaller than this: below it a 13px label is under 10px and the reader pans instead. */
+export const FLOW_MIN_SCALE = 0.8;
+
+/** One 16 x 16 line drawing per kind. Fixed strings: nothing from the doc is ever written into them. */
+const KIND_ICONS: Record<FlowKind, string> = {
+  person: `<circle cx="8" cy="5" r="2.8"/><path d="M2.6 14c0-3 2.4-4.8 5.4-4.8s5.4 1.8 5.4 4.8"/>`,
+  service: `<rect x="2.2" y="3" width="11.6" height="10" rx="2"/><path d="M2.2 6.4h11.6M4.6 9.6h3.2"/>`,
+  database: `<ellipse cx="8" cy="4" rx="5.2" ry="2"/><path d="M2.8 4v8c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2V4M2.8 8c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2"/>`,
+  queue: `<rect x="1.8" y="4" width="3.4" height="8" rx="1"/><rect x="6.3" y="4" width="3.4" height="8" rx="1"/><rect x="10.8" y="4" width="3.4" height="8" rx="1"/>`,
+  external: `<circle cx="8" cy="8" r="5.8"/><path d="M2.2 8h11.6M8 2.2c-3.4 3.4-3.4 8.2 0 11.6M8 2.2c3.4 3.4 3.4 8.2 0 11.6"/>`,
+};
+const kindIcon = (n: PlacedNode): string =>
+  n.kind ? `<g class="fl-ico" data-kind="${n.kind}" aria-hidden="true" transform="translate(${n.x + 10} ${n.y + n.h / 2 - 8})">${KIND_ICONS[n.kind]}</g>` : "";
 
 /** A DOM-safe id fragment: several flows share a page, so each SVG needs its own marker id. */
 const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
@@ -54,7 +69,7 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
   const keyed = new Set<string>();
   const edges = L.edges
     .map((e, i) => {
-      const lab = e.label ? `<text class="fl-elabel" x="${e.lx}" y="${e.ly - 5}" text-anchor="middle">${esc(e.label)}</text>` : "";
+      const lab = e.label ? `<text class="fl-elabel" x="${e.lx}" y="${e.below ? e.ly + 15 : e.ly - 6}" text-anchor="middle">${esc(e.label)}</text>` : "";
       const key = `${e.from}>${e.to}`;
       const ref = keyed.has(key) ? undefined : decor.elements?.get(key);
       keyed.add(key);
@@ -67,20 +82,20 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
     .map((n) => {
       const lines = n.label.split("\n");
       const cy = n.y + n.h / 2 - ((lines.length - 1) * 9);
-      const text = lines.map((l, i) => `<tspan x="${n.x + n.w / 2}" y="${cy + i * 18 + 5}">${esc(l.length > 28 ? l.slice(0, 27) + "…" : l)}</tspan>`).join("");
+      const text = lines.map((l, i) => `<tspan x="${n.x + n.w / 2 + (n.kind ? (ICON_W - 6) / 2 : 0)}" y="${cy + i * 18 + 5}">${esc(l.length > 28 ? l.slice(0, 27) + "…" : l)}</tspan>`).join("");
       const ref = decor.elements?.get(n.id);
       const jump = n.link
         ? ` role="button" tabindex="0" data-jump="${esc(n.link)}" aria-label="${esc(n.label.replace(/\n/g, ", "))}, open record ${esc(n.link)}"`
         : ref ? ` role="button" aria-label="${esc(n.label.replace(/\n/g, ", "))}"` : "";
       const el = elAttrs(ref, { at: { x: n.x + n.w - 4, y: n.y + 4 }, tab: !n.link });
-      return `<g class="fl-node${n.link ? " fl-link" : ""}${decor.nodeClass?.[n.id] ? " " + esc(decor.nodeClass[n.id] as string) : ""}" data-id="${esc(n.id)}" data-above="${esc(chain(groupOf.get(n.id)))}"${jump}${el}>${decor.nodeTitle?.[n.id] ? `<title>${esc(decor.nodeTitle[n.id] as string)}</title>` : ""}${shapeEl(n)}<text text-anchor="middle">${text}</text></g>`;
+      return `<g class="fl-node${n.link ? " fl-link" : ""}${decor.nodeClass?.[n.id] ? " " + esc(decor.nodeClass[n.id] as string) : ""}" data-id="${esc(n.id)}" data-above="${esc(chain(groupOf.get(n.id)))}"${jump}${el}>${decor.nodeTitle?.[n.id] ? `<title>${esc(decor.nodeTitle[n.id] as string)}</title>` : ""}${shapeEl(n)}${kindIcon(n)}<text text-anchor="middle">${text}</text></g>`;
     })
     .join("");
   return (
     `<div class="fl" data-w="${L.width}" data-h="${L.height}"${decor.fill ? ' data-fill="1" data-maxh="720"' : ""}>` +
     `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>` +
     `<svg class="fl-svg" viewBox="0 0 ${L.width} ${L.height}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
-    `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>` +
+    `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>` +
     `${groups}${edges}${nodes}</svg></div>`
   );
 }
@@ -99,19 +114,20 @@ export function fitBox(W: number, H: number, cw: number, maxH: number, min: numb
 }
 
 export const FLOW_CSS = `
-.fl{position:relative;border:1px solid var(--hair);background:var(--paper);overflow:hidden}
+.fl{position:relative;border:1px solid var(--hair);border-radius:10px;background:var(--paper);overflow:hidden}
 .fl-svg{display:block;width:100%;height:auto;cursor:grab;touch-action:none;color:var(--graphite)}
 .fl-svg.drag{cursor:grabbing}
 .fl-tools{display:flex;justify-content:flex-end;gap:4px;padding:4px;border-bottom:1px solid var(--hair)}
-.fl-tools button{font:600 var(--t1)/1 var(--sans);min-width:36px;min-height:32px;padding:0 8px;color:var(--blue);background:var(--paper);border:1px solid var(--hair);border-radius:0;cursor:pointer}
-.fl-node rect,.fl-node polygon{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}
-.fl-node text{fill:var(--ink);font:500 13px var(--sans);pointer-events:none}
+.fl-tools button{font:600 var(--t1)/1 var(--sans);min-width:36px;min-height:32px;padding:0 8px;color:var(--blue);background:var(--paper);border:1px solid var(--hair);border-radius:6px;cursor:pointer}
+.fl-node rect,.fl-node polygon{fill:color-mix(in oklch,var(--k-diagram) 7%,var(--paper));stroke:var(--k-diagram);stroke-width:1.5;stroke-linejoin:round}
+.fl-node text{fill:var(--ink);font:600 13px var(--sans);pointer-events:none}
+.fl-ico{fill:none;stroke:var(--k-diagram);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .fl-link rect,.fl-link polygon{stroke:var(--blue)}.fl-link{cursor:pointer}
 .fl-link:focus-visible rect,.fl-link:focus-visible polygon{stroke-width:3;outline:none}
 .fl-edge path{fill:none;stroke:currentColor;stroke-width:1.5}
 .fl-dotted path{stroke-dasharray:5 4}.fl-thick path{stroke-width:3}.fl-open path{marker-end:none}
-.fl-elabel{fill:var(--graphite);font:italic 500 12px var(--sans)}
-.fl-group>rect{fill:none;stroke:var(--hair);stroke-dasharray:4 3}
+.fl-elabel{fill:var(--ink);font:500 12.5px var(--sans);paint-order:stroke;stroke:var(--paper);stroke-width:4px;stroke-linejoin:round}
+.fl-group>rect{fill:none;stroke:var(--hair);stroke-dasharray:4 3;rx:10px}
 .fl-gtoggle{cursor:pointer}.fl-ghit{fill:transparent;stroke:none}
 .fl-gtoggle:focus-visible .fl-ghit{stroke:var(--blue);stroke-width:2;outline:none}
 .fl-gtoggle text{pointer-events:none}
@@ -217,7 +233,7 @@ function wireFlows(root){
     svg.addEventListener("click",e=>{if(pinned&&!e.target.closest(".fl-node")){pinned=null;hl(null);}});
     // Pan and zoom need a measured width; a flow inside a closed record has none yet, so wait until it is shown.
     const init=()=>{
-      const cw=svg.getBoundingClientRect().width,MIN=+fl.dataset.min||0.6,g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
+      const cw=svg.getBoundingClientRect().width,MIN=+fl.dataset.min||${FLOW_MIN_SCALE},g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
       svg.style.height=boxH+"px";
       // Whole graph in the box (Fit); the start view is the fitted scale, or the legible floor with the reader panning.
       // Fit shows the whole drawing in the box, capped at the same 1.2x as the start view so a small drawing is not blown up.
