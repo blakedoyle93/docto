@@ -54,3 +54,13 @@ Order is by what a first real doc needs: 1, 3, 2, 4, then 5 to 7. The booking-re
 5. **Two reading levels per fact.** Keep lens and depth, and fix the Summary view so a PM can finish a doc in about five minutes (lead per section, evidence as a count).
 
 Open questions that remain: where the shared viewer lives (company server, or a static site per doc), how people sign in, and whether comments should sync back to Slack or Notion.
+
+## More from Blake (2026-12-06, later)
+- **A doc is only one part of the story.** After it, tickets are made and work starts, and further decisions get made as questions come up. They live in Slack threads, tickets, Notion, or were verbal. The doc needs to stay current without a heavy edit each time.
+- **Too word-heavy.** He wants it far more visual and easy to take in. Flows and charts in current tools look plain and boring. He wants interactivity and a nicer-looking platform than Notion allows.
+
+### What this adds
+1. **Decisions since** (quick-log): add a decision in under 30 seconds from a pasted Slack, ticket or Notion link or a typed verbal note: date, who decided, and the earlier claim or decision it changes. It lands on the dated decision trail with a source chip, and a superseded decision is struck through with an arrow to its replacement. A drift nudge when a new decision contradicts a claim still shown as current.
+2. **Linked tickets.** A `ticket` ref kind (Linear, Jira, GitHub issue) with status shown inline, so the doc shows what was built from it. Read-only, link and status only.
+3. **Visual-first rendering.** Diagram or chart first, text collapsed behind it. Animated step-through playback for flows and sequences, hover-to-trace paths, annotated and comparison charts, icons per record type, and a calmer, richer visual design than the current plain SVG.
+4. **Word budget lint.** Warn on a section whose visible text at Summary depth exceeds a limit and has no visual, so authors are pushed toward diagrams.
