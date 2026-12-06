@@ -33,6 +33,32 @@ export type Visibility = (typeof VISIBILITIES)[number];
 export const STATUSES = ["draft", "approved", "pending"] as const;
 export type Status = (typeof STATUSES)[number];
 
+/** Decision only: where the decision stands. Separate from the review `status` every record has. */
+export const DECISION_STATES = ["proposed", "made", "superseded", "rejected"] as const;
+export type DecisionState = (typeof DECISION_STATES)[number];
+
+/** Decision only: where the decision was taken. */
+export const SOURCE_KINDS = ["slack", "ticket", "notion", "verbal", "meeting", "email"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+export interface DecisionMeta {
+  /** YYYY-MM-DD. */
+  date?: string;
+  /** Who decided: plain text, no markup. */
+  by?: string;
+  /** As written (`state=`), default made. The view marks a decision superseded when another one names it. */
+  state: DecisionState;
+  source?: SourceKind;
+  /** https link to the source. */
+  url?: string;
+  /** Id of the decision this one replaces. */
+  supersedes?: string;
+}
+
+/** Doc lifecycle, frontmatter `status:`. */
+export const DOC_STATUSES = ["researching", "decided", "built", "shipped", "archived"] as const;
+export type DocStatus = (typeof DOC_STATUSES)[number];
+
 export const REF_KINDS = ["github", "notion", "slack"] as const;
 export type RefKind = (typeof REF_KINDS)[number];
 
@@ -92,6 +118,10 @@ export interface DocRecord {
   caption?: string;
   /** Answer only: ids of the records the answer relies on (`cites=`). Ignored on other types. */
   cites?: string[];
+  /** Decision only: date, who, state, source, supersedes. */
+  decision?: DecisionMeta;
+  /** Conflict only: the two records it sets against each other. */
+  between?: [string, string];
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];
   /** Any other attributes, kept as written. */
@@ -111,6 +141,11 @@ export interface Doc {
   title: string;
   sections: DocSection[];
   records: DocRecord[];
+  /** Frontmatter `status:` lifecycle. */
+  status?: DocStatus;
+  /** Frontmatter `created:` and `shared:`, YYYY-MM-DD. */
+  created?: string;
+  shared?: string;
 }
 
 export interface ParseError {

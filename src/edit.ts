@@ -5,7 +5,8 @@ import { parseDoc } from "./parse.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
-import { AUDIENCES, DEPTHS, type Audience, type DocRecord } from "./records.js";
+import { AUDIENCES, DECISION_STATES, DEPTHS, SOURCE_KINDS, type Audience, type DocRecord } from "./records.js";
+import { badName, detectSource, isDate, sourceUrl } from "./decisions.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number } | { ok: false; errors: string[] };
 
@@ -139,6 +140,36 @@ export interface AddText {
   evidence?: string;
   /** Text is taken as written (from a file): no `\n` unescaping. */
   raw?: boolean;
+  /** Decision only. `by` is written as decided_by. */
+  date?: string; by?: string; state?: string; source?: string; url?: string; supersedes?: string;
+}
+
+const DECISION_FIELDS = ["date", "by", "state", "source", "url", "supersedes"] as const;
+
+/** Check the decision fields before anything is written. Returns the attribute pairs or an error. */
+function decisionAttrs(o: AddText, doc: { records: DocRecord[] }): [string, string | undefined][] | string {
+  if (o.date !== undefined && !isDate(o.date)) return `--date "${o.date}" is not a real date written YYYY-MM-DD`;
+  if (o.by !== undefined) {
+    const bad = badName(o.by);
+    if (bad) return `--by ${bad}`;
+  }
+  if (o.state !== undefined && !(DECISION_STATES as readonly string[]).includes(o.state)) return `--state must be one of ${DECISION_STATES.join(", ")}`;
+  let source = o.source;
+  let url = o.url;
+  if (url !== undefined) {
+    const u = sourceUrl(url);
+    if ("error" in u) return `--url ${u.error}`;
+    url = u.href;
+    source ??= detectSource(url) ?? undefined;
+    if (source === undefined) return `--url needs --source (${SOURCE_KINDS.join(", ")}): the link's host is not one SupDoc recognises`;
+  }
+  if (source !== undefined && !(SOURCE_KINDS as readonly string[]).includes(source)) return `--source must be one of ${SOURCE_KINDS.join(", ")}`;
+  if (o.supersedes !== undefined) {
+    const t = doc.records.find((r) => r.id === o.supersedes);
+    if (!t) return `--supersedes: no record "${o.supersedes}"`;
+    if (t.type !== "decision") return `--supersedes: "${o.supersedes}" is a ${t.type}, it must be a decision`;
+  }
+  return [["date", o.date], ["decided_by", o.by], ["state", o.state], ["source", source], ["url", url], ["supersedes", o.supersedes]];
 }
 
 /** claim, evidence, decision, risk, term, goal: one text record, defaults depth=detail, status=pending. */
@@ -151,6 +182,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   if (o.src !== undefined && type !== "evidence") return fail("--src only applies to evidence");
   if (o.for !== undefined && type !== "evidence") return fail("--for only applies to evidence");
   if (o.evidence !== undefined && type !== "claim") return fail("--evidence only applies to claim");
+  if (type !== "decision") for (const k of DECISION_FIELDS) if (o[k] !== undefined) return fail(`--${k} only applies to decision`);
   const text = (o.raw ? o.text.replace(/\r\n/g, "\n") : o.text.replace(/\\n/g, "\n")).trim();
   if (!text) return fail("--text is empty");
   const bad = unsafeText(text);
@@ -161,10 +193,10 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   let section = o.section;
   let after = o.after;
   if (type === "evidence") {
-    if (!o.for) return fail("add-evidence needs for (the claim id)");
+    if (!o.for) return fail("add-evidence needs for (the claim or decision id)");
     const target = doc.records.find((r) => r.id === o.for);
     if (!target) return fail(`--for: no record "${o.for}"`);
-    if (target.type !== "claim") return fail(`--for: "${o.for}" is a ${target.type}, evidence must support a claim`);
+    if (target.type !== "claim" && target.type !== "decision") return fail(`--for: "${o.for}" is a ${target.type}, evidence must support a claim or a decision`);
     section ??= target.section;
     after ??= target.id;
   }
@@ -183,9 +215,12 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   const id = o.id ?? freeId(type, section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
+  const dec = type === "decision" ? decisionAttrs(o, doc) : [];
+  if (typeof dec === "string") return fail(dec);
   const a = attrs([
     ["id", id], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
     ...(type === "evidence" ? ([["for", o.for], ["src", o.src]] as [string, string | undefined][]) : []),
+    ...dec,
     ["status", "pending"],
   ]);
   if ("error" in a) return fail(a.error);
@@ -212,6 +247,12 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     return fail("the text would not stay inside its record (check for stray ::: or code fences), nothing written");
   }
   if (type === "evidence" && o.src !== undefined && rec.extra.src !== o.src) return fail("the src would not stay inside its attribute, nothing written");
+  if (type === "decision") {
+    const want = Object.fromEntries(dec.filter(([, v]) => v !== undefined && v !== "")) as Record<string, string>;
+    const got = rec.decision;
+    const same = got && got.date === want.date && got.by === want.decided_by && got.state === (want.state ?? "made") && got.source === want.source && got.url === want.url && got.supersedes === want.supersedes;
+    if (!same || Object.keys(rec.extra).length) return fail("a decision field would not stay inside its attribute, nothing written");
+  }
   if (pair) {
     const ev = after2.doc.records.find((r) => r.type === "evidence" && r.for === id);
     if (!ev || ev.body.replace(/\r\n/g, "\n") !== pair.text || ev.extra.src !== pair.src) return fail("the evidence would not stay inside its record, nothing written");
@@ -606,7 +647,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
   const missing = need(...required[op as Op]);
   if (missing.length) return fail(`${op} needs ${missing.join(", ")}`);
   if (isTextOp(op)) {
-    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, src: a.src, evidence: a.evidence, raw: flag(a.raw) ? true : undefined }));
+    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, src: a.src, evidence: a.evidence, raw: flag(a.raw) ? true : undefined, date: a.date, by: a.by, state: a.state, source: a.source, url: a.url, supersedes: a.supersedes }));
   }
   switch (op as Op) {
     case "add-chart":

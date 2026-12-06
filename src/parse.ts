@@ -19,7 +19,12 @@ import {
   type RecordType,
   type Ref,
 } from "./records.js";
+import { DECISION_STATES, DOC_STATUSES, SOURCE_KINDS, type DecisionMeta, type DocStatus } from "./records.js";
+import { badName, isDate, sourceUrl } from "./decisions.js";
 import { externalSends, parseMock } from "./mock.js";
+
+/** Attributes only a decision reads. */
+export const DECISION_ATTRS = ["date", "decided_by", "state", "source", "url", "supersedes"] as const;
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
@@ -151,12 +156,24 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
 
   let title = "Untitled";
   let declaredSections: DocSection[] | null = null;
+  let docStatus: DocStatus | undefined;
+  const docDates: { created?: string; shared?: string } = {};
   if (yaml !== null) {
     try {
       const fm = parseYaml(yaml) as unknown;
       if (fm && typeof fm === "object") {
         const obj = fm as Record<string, unknown>;
         if (typeof obj.title === "string") title = obj.title;
+        if (obj.status !== undefined) {
+          if (typeof obj.status === "string" && oneOf(DOC_STATUSES, obj.status)) docStatus = obj.status;
+          else err(1, `frontmatter status must be one of ${DOC_STATUSES.join(", ")}`);
+        }
+        for (const k of ["created", "shared"] as const) {
+          const v = obj[k];
+          if (v === undefined) continue;
+          if (typeof v === "string" && isDate(v)) docDates[k] = v;
+          else err(1, `frontmatter ${k} must be a real date written YYYY-MM-DD`);
+        }
         if (Array.isArray(obj.sections)) {
           declaredSections = [];
           for (const s of obj.sections) {
@@ -289,6 +306,39 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       if (!oneOf(AUDIENCES, attrs.lens)) err(line, `${id}: summary needs lens=${AUDIENCES.join("|")}`);
       else record.lens = attrs.lens;
     }
+    if (type === "decision") {
+      // Attributes sit on the opening line, so every error here carries that line.
+      const d: DecisionMeta = { state: "made" };
+      if (attrs.date !== undefined) {
+        if (!isDate(attrs.date)) err(line, `${id}: date "${attrs.date}" is not a real date written YYYY-MM-DD`);
+        else d.date = attrs.date;
+      }
+      if (attrs.decided_by !== undefined) {
+        const bad = badName(attrs.decided_by);
+        if (bad) err(line, `${id}: decided_by ${bad}`);
+        else d.by = attrs.decided_by;
+      }
+      if (attrs.state !== undefined) {
+        if (!oneOf(DECISION_STATES, attrs.state)) err(line, `${id}: invalid state "${attrs.state}" (use ${DECISION_STATES.join(", ")})`);
+        else d.state = attrs.state;
+      }
+      if (attrs.source !== undefined) {
+        if (!oneOf(SOURCE_KINDS, attrs.source)) err(line, `${id}: invalid source "${attrs.source}" (use ${SOURCE_KINDS.join(", ")})`);
+        else d.source = attrs.source;
+      }
+      if (attrs.url !== undefined) {
+        const u = sourceUrl(attrs.url);
+        if ("error" in u) err(line, `${id}: url ${u.error}`);
+        else if (attrs.source === undefined) err(line, `${id}: url needs a source kind (source=${SOURCE_KINDS.join("|")})`);
+        else d.url = u.href;
+      }
+      if (attrs.supersedes !== undefined) {
+        if (!attrs.supersedes) err(line, `${id}: supersedes is empty`);
+        else d.supersedes = attrs.supersedes;
+      }
+      record.decision = d;
+      for (const k of DECISION_ATTRS) delete record.extra[k];
+    }
     if (type === "diagram") {
       const code = bodyKids.find((c) => c.type === "code" && c.lang === "mermaid");
       if (!code || !code.value) err(line, `${id}: diagram needs a fenced \`\`\`mermaid block`);
@@ -402,6 +452,32 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
     }
   }
 
+  // supersedes: must name another decision, and the chain must not loop.
+  const byId = new Map(records.map((r) => [r.id, r]));
+  for (const r of records) {
+    const s = r.decision?.supersedes;
+    if (s === undefined) continue;
+    const target = byId.get(s);
+    let bad: string | null = null;
+    if (s === r.id) bad = `${r.id}: a decision cannot supersede itself`;
+    else if (!target) bad = `${r.id}: "supersedes" points at unknown id "${s}"`;
+    else if (target.type !== "decision") bad = `${r.id}: "supersedes" must name a decision, "${s}" is a ${target.type}`;
+    if (bad) {
+      err(r.line, bad);
+      delete r.decision!.supersedes;
+    }
+  }
+  for (const r of records) {
+    if (!r.decision?.supersedes) continue;
+    const path = [r.id];
+    let cur: string | undefined = r.decision.supersedes;
+    while (cur !== undefined && cur !== r.id && !path.includes(cur)) {
+      path.push(cur);
+      cur = byId.get(cur)?.decision?.supersedes;
+    }
+    if (cur === r.id) err(r.line, `${r.id}: "supersedes" makes a cycle (${[...path, r.id].join(" -> ")})`);
+  }
+
   let sections: DocSection[];
   if (declaredSections) {
     sections = declaredSections;
@@ -418,6 +494,6 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
   }
 
   errors.sort((a, b) => a.line - b.line);
-  const doc: Doc = { title, sections, records };
+  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...docDates };
   return { doc, errors };
 }

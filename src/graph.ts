@@ -51,6 +51,11 @@ export function proseOf(body: string): string {
   return out.join("\n").replace(/`[^`]*`/g, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
 }
 
+/** Record ids linked from a body as [text](#id), outside code. */
+export function bodyRefs(body: string): string[] {
+  return [...proseOf(body).matchAll(BODY_LINK)].map((m) => m[1] as string);
+}
+
 /** Ids a record points at, by kind. Unknown ids are dropped by the caller. */
 function targets(r: DocRecord): [EdgeKind, string][] {
   const out: [EdgeKind, string][] = [];

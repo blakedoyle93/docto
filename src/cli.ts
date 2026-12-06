@@ -23,7 +23,9 @@ Usage:
   supdoc add claim|decision|risk|term|goal <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
                            Ids are generated (claim-S-1). status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
   supdoc add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
-  supdoc add evidence <file.md> --for CLAIM (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
+  supdoc add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
+                           A dated, sourced decision for the trail. state defaults to made. --supersedes strikes the older decision through in the viewer. check warns on a decision with no date or no source
+  supdoc add evidence <file.md> --for CLAIM-OR-DECISION (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
   supdoc add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
   supdoc add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
   supdoc add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
@@ -136,7 +138,7 @@ function add(args: string[]): number {
   const allowed: Record<string, string[]> = {
     chart: [...common, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience"],
     summary: [...common, "lens", "text", "text-file", "depth"],
-    ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...common, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence"] : [])]])),
+    ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...common, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
     diagram: [...common, "caption", "source", "source-file", "depth"],
     flow: [...common, "caption", "source", "source-file", "depth"],
     sequence: [...common, "caption", "source", "source-file", "depth"],
@@ -277,7 +279,7 @@ function add(args: string[]): number {
   } else if (kind === "summary") {
     res = addSummary(source, file, opt({ section: f.section as string, after: f.after, id: f.id, lens: f.lens as string, text: text as string, depth: f.depth, ...(rawText ? { raw: true } : {}) }));
   } else if (isText) {
-    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, src: f.src, evidence: f.evidence, ...(rawText ? { raw: true } : {}) }));
+    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, src: f.src, evidence: f.evidence, date: f.date, by: f.by, state: f.state, source: f.source, url: f.url, supersedes: f.supersedes, ...(rawText ? { raw: true } : {}) }));
   } else {
     res = addSection(source, file, opt({ id: f.id as string, title: f.title as string, after: f.after }));
   }

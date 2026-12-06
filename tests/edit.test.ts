@@ -550,12 +550,12 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
       expect(after.find((x) => x.id === r.id)?.body).toBe("x\ny");
     }
   });
-  it("add-evidence must support a claim", () => {
-    const dec = runOp(example, "d.md", "add-decision", { section: "costs", text: "D.", id: "dd" });
+  it("add-evidence must support a claim or a decision", () => {
+    const dec = runOp(example, "d.md", "add-risk", { section: "costs", text: "D.", id: "dd" });
     if (!dec.ok) throw new Error("x");
     const r = runOp(dec.source, "d.md", "add-evidence", { for: "dd", text: "x" });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.errors.join(" ")).toMatch(/must support a claim/);
+    if (!r.ok) expect(r.errors.join(" ")).toMatch(/must support a claim or a decision/);
   });
   it("cli: add claim --dry-run, --text-file keeps a literal backslash-n, --evidence, add summary --text-file", () => {
     const dir = mkdtempSync(join(tmpdir(), "supdoc-claim-"));
@@ -717,7 +717,7 @@ describe("authoring end to end with only CLI commands", () => {
     sd("add", "claim", f, "--section", "rec", "--text", "Ship the cache behind a flag.", "--depth", "summary", "--id", "c-ship", "--evidence", "load test|p95 fell from 300 ms to 90 ms");
     sd("add", "claim", f, "--section", "rec", "--text-file", join(dir, "body.txt"));
     sd("add", "evidence", f, "--for", "claim-rec-1", "--text", "Config doc, section 2.", "--src", "docs/cache.md#ttl");
-    sd("add", "decision", f, "--section", "rec", "--text", "Use a 60 s TTL.");
+    sd("add", "decision", f, "--section", "rec", "--text", "Use a 60 s TTL.", "--date", "2026-12-05", "--source", "verbal", "--by", "Blake");
     sd("add", "term", f, "--section", "rec", "--text", "TTL: how long an entry lives.");
     sd("add", "goal", f, "--section", "rec", "--text", "Cut p95 below 100 ms.", "--first");
     sd("add", "risk", f, "--section", "risks", "--text", "Stale reads for up to 60 s.");

@@ -55,8 +55,8 @@ describe("lintDoc", () => {
     expect(lint(tl("2026 | A\n2026 | B\n2026 | C"))).toEqual(["timeline-duplicate-date", "timeline-duplicate-date"]);
   });
   it("flags bare refs and urls but not links or code", () => {
-    expect(lint(`:::decision{id=d1 section=s}\nSee acme/app#12 and https://www.notion.so/x\n:::\n`)).toEqual(["ref-not-link", ]);
-    expect(lint(`:::decision{id=d1 section=s}\nSee [PR](https://github.com/a/b/pull/1), \`a/b#2\`, <https://slack.com/x>\n:::\n`)).toEqual([]);
+    expect(lint(`:::risk{id=d1 section=s}\nSee acme/app#12 and https://www.notion.so/x\n:::\n`)).toEqual(["ref-not-link", ]);
+    expect(lint(`:::risk{id=d1 section=s}\nSee [PR](https://github.com/a/b/pull/1), \`a/b#2\`, <https://slack.com/x>\n:::\n`)).toEqual([]);
   });
 });
 
