@@ -2,12 +2,12 @@
 import { basename, extname, join } from "node:path";
 import { BIND_HOST } from "./server.js";
 import { CMD } from "./brand.js";
-import { LIBRARY_MAX_DOCS, STALE_DAYS, collectLibrary, isFolder, libraryCheck, shareDoc, writeLibrary, type Library } from "./library.js";
+import { LIBRARY_MAX_DOCS, STALE_DAYS, collectLibrary, isFolder, libraryCheck, libraryGaps, shareDoc, writeLibrary, type Library } from "./library.js";
 import { startLibraryServer } from "./library-server.js";
 
-export const LIBRARY_HELP = `  ${CMD} library <folder> [-o <out-folder>] [--stale-days N]   Build every doc under the folder (markdown with ${CMD}'s frontmatter and ::: records; not node_modules, not folders or files starting with a dot, never through a link, never a file over the doc size limit, at most ${LIBRARY_MAX_DOCS.toLocaleString("en-US")} docs) to <out>/<name>.html, each with the same pass and deadline as build, and write <out>/index.html (default out/library/): one self-contained page of cards (title, status, dates, section, record and pending counts, latest decision, open conflicts, owner: and tags: from frontmatter) with search over titles, decisions and text (start of a word; title ranks over decision over claim over the rest), status chips, a Decisions view across all docs linking to each record (<name>.html#r=<id>), Needs attention (pending records in a decided, built or shipped doc; open conflicts; a researching or decided doc unchanged for N days, default ${STALE_DAYS}), and sort. Keys: / search, arrows through results, Enter opens. A doc that does not parse is listed with its error and the rest are built (exit 1); the whole build has a time budget as well, and docs it does not reach are listed the same way. Each built doc gets a small Library link. A page is named after its path alone, so its name does not change when other docs are added; a rebuild removes the pages of docs that are gone (only pages a library build wrote) and lists them. Only replaces pages it wrote
+export const LIBRARY_HELP = `  ${CMD} library <folder> [-o <out-folder>] [--stale-days N] [--strict]   Build every doc under the folder (markdown with ${CMD}'s frontmatter and ::: records; not node_modules, not folders or files starting with a dot, never through a link, never a file over the doc size limit, at most ${LIBRARY_MAX_DOCS.toLocaleString("en-US")} docs) to <out>/<name>.html, each with the same pass and deadline as build, and write <out>/index.html (default out/library/): one self-contained page of cards (title, status, dates, section, record and pending counts, latest decision, open conflicts, owner: and tags: from frontmatter) with search over titles, decisions and text (start of a word; title ranks over decision over claim over the rest), status chips, a Decisions view across all docs linking to each record (<name>.html#r=<id>), Needs attention (pending records in a decided, built or shipped doc; open conflicts; a researching or decided doc unchanged for N days, default ${STALE_DAYS}), and sort. Keys: / search, arrows through results, Enter opens. A doc that does not parse is listed with its error and the rest are built (exit 1); the whole build has a time budget as well, and docs it does not reach are listed the same way. Each built doc gets a small Library link. A page is named after its path alone, so its name does not change when other docs are added; a rebuild removes the pages of docs that are gone (only pages a library build wrote) and lists them. Only replaces pages it wrote
   ${CMD} library --serve <folder> [--port N]   The same library on 127.0.0.1 (a free port unless --port), read-only: GET only, no author mode, no comments or asks read or written. A doc is rebuilt when its file changes
-  ${CMD} library --check <folder> [--strict]   Across docs: every doc that does not parse (with a plain line when a decision supersedes one in another doc), two docs with one file name or one title, and a link to another doc's record (plan.md#r=id) that is not there. Ends "Library: N docs, E with errors, W warnings". Exit 1 on errors, and on warnings with --strict
+  ${CMD} library --check <folder> [--strict]   Across docs: every doc that does not parse (with a plain line when a decision supersedes one in another doc), two docs with one file name or one title, and a link to another doc's record (plan.md#r=id) that is not there. Ends "Library: N docs, E with errors, W warnings". Exit 1 on errors, and with --strict on warnings and when the library is not whole (stopped at the doc cap, a folder more than 40 levels down, docs not built for lack of time: each printed as "Not the whole library: ..."). --strict on a plain build fails the same way when the library is not whole
   ${CMD} share <file.md> [-o <folder>]   Write a folder holding one doc for a static host or a shared drive (default out/share/<name>/): index.html (the built page), reviews-export.json and README.txt. The export holds only comments and asks on records that are in the page (never one on a hidden record), only the approved parts of an answer, names without email addresses, and nothing discarded; the last line says how many ("2 comments, 1 ask (answers approved only), 0 dropped"). Paths on your machine (/Users/..., /home/..., ~/..., $HOME/..., /Volumes/..., C:\\..., network shares; spaces included) are replaced in the copy, each with a warning naming its line and exactly what was replaced; the source is not changed. Only writes into a new or empty folder, or one it made. Nothing is uploaded: there is no sign-in and no hosting, you copy the folder where your team can read it
 `;
 
@@ -15,9 +15,13 @@ const err = (line: string) => process.stderr.write(`${line}\n`);
 const say = (line: string) => process.stdout.write(`${line}\n`);
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-function listed(lib: Library): void {
+/** Says what was skipped and every way the library is not whole. Returns how many such ways: --strict fails on any. */
+function listed(lib: Library): number {
   for (const s of lib.skipped) err(`skipped ${s.rel}: ${s.reason}`);
   if (lib.capped) err(`Stopped at ${plural(lib.entries.length, "doc")}: the folder holds more, and ${CMD} library reads at most ${LIBRARY_MAX_DOCS.toLocaleString("en-US")}. Run it on a subfolder to cover the rest`);
+  const gaps = libraryGaps(lib);
+  for (const g of gaps) err(`Not the whole library: ${g}`);
+  return gaps.length;
 }
 
 export async function libraryCmd(args: string[]): Promise<number> {
@@ -48,19 +52,19 @@ export async function libraryCmd(args: string[]): Promise<number> {
   }
   if (!folder) return err(`${CMD} library needs a folder`), 1;
   if (serve && check) return err("--serve and --check are two commands: give one"), 1;
-  if (strict && !check) return err("--strict goes with --check"), 1;
+  if (strict && serve) return err("--strict goes with a build or with --check, not with --serve"), 1;
   if ((serve || check) && out !== undefined) return err(`-o goes with ${CMD} library <folder> alone: --serve and --check write nothing`), 1;
   if (!isFolder(folder)) return err(`${folder} is not a folder. ${CMD} library reads every doc under a folder; for one doc use ${CMD} build`), 1;
 
   if (check) {
     const lib = collectLibrary(folder, { now: new Date(), staleDays });
-    listed(lib);
+    const gaps = listed(lib);
     const { errors, warnings } = libraryCheck(lib);
     for (const e of errors) err(e);
     for (const w of warnings) say(`warning: ${w}`);
     const bad = lib.entries.filter((e) => e.error).length;
     say(`Library: ${plural(lib.entries.length, "doc")}, ${bad} with errors, ${plural(warnings.length, "warning")}`);
-    return errors.length > 0 || (strict && warnings.length > 0) ? 1 : 0;
+    return errors.length > 0 || (strict && (warnings.length > 0 || gaps > 0)) ? 1 : 0;
   }
 
   if (serve) {
@@ -81,7 +85,7 @@ export async function libraryCmd(args: string[]): Promise<number> {
     progress: (done, of) => { if (of >= 200 && done % 100 === 0) err(`built ${done} of ${of}`); },
   });
   if (!res.ok) return err(res.error), 1;
-  listed(res.lib);
+  const gaps = listed(res.lib);
   let bad = 0;
   for (const e of res.lib.entries) {
     if (!e.error) continue;
@@ -91,7 +95,7 @@ export async function libraryCmd(args: string[]): Promise<number> {
   for (const w of res.written) say(`Wrote ${w}`);
   for (const r of res.removed) say(`Removed ${r} (its doc is no longer in the library)`);
   say(`Library: ${plural(res.lib.entries.length, "doc")}, ${bad} with errors${bad ? " (listed in the library with the error, not built)" : ""}. Open ${join(target, "index.html")}`);
-  return bad > 0 ? 1 : 0;
+  return bad > 0 || (strict && gaps > 0) ? 1 : 0;
 }
 
 export function shareCmd(args: string[]): number {

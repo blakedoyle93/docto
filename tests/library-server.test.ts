@@ -177,3 +177,28 @@ describe("the commands", () => {
     expect(run(["share", "docs/plan.md", "--zip"], work).code).toBe(1);
   });
 });
+
+describe("the commands: a library that is not whole fails under --strict", () => {
+  const cli = resolve("dist/cli.js");
+  const run = (args: string[]) => {
+    const r = spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000 });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  it("a folder too deep to read is reported with a count; --strict turns it into a failure for --check and for a build", () => {
+    const lib = tempDir("cli-deep");
+    put(lib, "a.md", docSource({ title: "Alpha" }));
+    put(lib, `${Array.from({ length: 41 }, () => "d").join("/")}/far.md`, docSource({ title: "Far" }));
+    const loose = run(["library", "--check", lib]);
+    expect(loose.code).toBe(0);
+    expect(loose.err).toMatch(/skipped d\/d\/.*: too deep/);
+    expect(loose.err).toContain("Not the whole library: 1 folder skipped (too deep)");
+    const strict = run(["library", "--check", "--strict", lib]);
+    expect(strict.code).toBe(1);
+    const out = join(tempDir("cli-deep-out"), "site");
+    expect(run(["library", lib, "-o", out]).code).toBe(0);
+    const built = run(["library", "--strict", lib, "-o", out]);
+    expect(built.code).toBe(1);
+    expect(built.err).toContain("Not the whole library: 1 folder skipped (too deep)");
+    expect(readdirSync(out).sort()).toEqual(["a.html", "index.html"]);
+  });
+});

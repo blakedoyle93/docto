@@ -65,7 +65,11 @@ export function walkMarkdown(root: string): Walk {
         if (!inside && (isDir || MARKDOWN.test(d.name))) out.skipped.push({ rel, reason: "a link that leaves the folder: not followed" });
         continue;
       }
-      if (d.isDirectory()) { if (depth < WALK_MAX_DEPTH) visit(rel, depth + 1); continue; }
+      if (d.isDirectory()) {
+        if (depth < WALK_MAX_DEPTH) visit(rel, depth + 1);
+        else out.skipped.push({ rel, reason: TOO_DEEP });
+        continue;
+      }
       if (!d.isFile() || !MARKDOWN.test(d.name)) continue;
       let st: import("node:fs").Stats;
       try { st = statSync(abs); } catch { continue; }
@@ -76,6 +80,8 @@ export function walkMarkdown(root: string): Walk {
   visit("", 0);
   return out;
 }
+
+const TOO_DEEP = `too deep: folders more than ${WALK_MAX_DEPTH} levels down are not read`;
 
 const FRONT = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const RECORD_OPENER = /^ {0,3}:{3,}[a-z]+[[{]/m;
@@ -159,6 +165,10 @@ export interface Library {
   skipped: Skipped[];
   /** More docs were found than the cap: only the first `entries.length` are here. */
   capped: boolean;
+  /** The cap the build ran with. */
+  maxDocs: number;
+  /** Docs listed but not built because the whole build ran out of time. */
+  unreached: number;
   /** Markdown files that are not docs. */
   other: number;
   /** The day the library was built, on this machine's clock: what "no change for N days" counts from. */
@@ -357,7 +367,7 @@ export function slugsFor(rels: string[]): Map<string, string> {
   return out;
 }
 
-export interface FoundDocs { docs: (FoundFile & { slug: string })[]; skipped: Skipped[]; capped: boolean; other: number }
+export interface FoundDocs { docs: (FoundFile & { slug: string })[]; skipped: Skipped[]; capped: boolean; maxDocs: number; other: number }
 
 /** What a file gave last time it was read, kept by a server between requests. */
 export type LibCache = Map<string, { mtimeMs: number; size: number; isDoc: boolean; facts?: DocFacts }>;
@@ -366,7 +376,7 @@ export type LibCache = Map<string, { mtimeMs: number; size: number; isDoc: boole
 export function findDocs(root: string, opts: { maxDocs?: number; cache?: LibCache } = {}): FoundDocs {
   const max = opts.maxDocs ?? LIBRARY_MAX_DOCS;
   const walk = walkMarkdown(root);
-  const out: FoundDocs = { docs: [], skipped: [...walk.skipped], capped: false, other: 0 };
+  const out: FoundDocs = { docs: [], skipped: [...walk.skipped], capped: false, maxDocs: max, other: 0 };
   if (walk.cut) out.skipped.push({ rel: ".", reason: `the folder holds more than ${n(WALK_MAX_ENTRIES)} files and folders: the scan stopped there` });
   for (const f of walk.files) {
     const hit = opts.cache?.get(f.abs);
@@ -488,12 +498,13 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
   const clock = opts.clock ?? Date.now;
   const allowed = opts.totalBudgetMs ?? libraryBudget(found.docs.length);
   const started = clock();
+  let late = 0;
   const git = found.docs.length ? (opts.git ?? gitDays)(root) : null;
   for (const f of found.docs) {
     const hit = opts.cache?.get(f.abs);
     let facts = hit && hit.mtimeMs === f.mtimeMs && hit.size === f.size ? hit.facts : undefined;
     let html: string | null = null;
-    if (!facts && clock() - started > allowed) facts = unreached(f, allowed);
+    if (!facts && clock() - started > allowed) { facts = unreached(f, allowed); late++; }
     else if (!facts) {
       let source: string;
       try { source = readFileSync(f.abs, "utf8"); } catch { skipped.push({ rel: f.rel, reason: "cannot be read" }); continue; }
@@ -507,7 +518,21 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
     entries.push(entry);
     if (html !== null) opts.onPage?.(entry, html);
   }
-  return { entries, skipped, capped: found.capped, other: found.other, built: today(opts.now), staleDays };
+  return { entries, skipped, capped: found.capped, maxDocs: found.maxDocs, unreached: late, other: found.other, built: today(opts.now), staleDays };
+}
+
+/**
+ * Every way this library is less than the folder: one plain line each, none when it is whole. A build or a check
+ * that must cover everything (--strict) fails on any of them.
+ */
+export function libraryGaps(lib: Library): string[] {
+  const out: string[] = [];
+  if (lib.capped) out.push(`stopped at ${plural(lib.entries.length, "doc")}: the folder holds more than the cap of ${n(lib.maxDocs)}`);
+  const deep = lib.skipped.filter((s) => s.reason === TOO_DEEP).length;
+  if (deep) out.push(`${plural(deep, "folder")} skipped (too deep): the docs under ${deep === 1 ? "it" : "them"} are not in this library`);
+  if (lib.skipped.some((s) => s.rel === "." && s.reason.includes("the scan stopped"))) out.push(`the scan stopped after ${n(WALK_MAX_ENTRIES)} files and folders`);
+  if (lib.unreached) out.push(`${plural(lib.unreached, "doc")} not built: the build ran out of time`);
+  return out;
 }
 
 /**

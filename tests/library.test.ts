@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, 
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseHtml } from "./fake-dom.js";
-import { LIBRARY_MAX_DOCS, collectLibrary, gitDays, libraryCheck, looksLikeDoc, outputRefusal, scrubLocalPaths, shareDoc, walkMarkdown, writeLibrary } from "../src/library.js";
+import { LIBRARY_MAX_DOCS, collectLibrary, gitDays, libraryGaps, libraryCheck, looksLikeDoc, outputRefusal, scrubLocalPaths, shareDoc, walkMarkdown, writeLibrary } from "../src/library.js";
 import { buildSearchIndex, libSearch, libSnippet, libTokens, type Passage } from "../src/library-search.js";
 import { renderLibrary } from "../src/library-view.js";
 import { LIMITS } from "../src/limits.js";
@@ -785,5 +785,31 @@ describe("library --check: what counts as a link to another doc", () => {
     expect(warnings.length).toBe(2);
     expect(warnings[0]).toMatch(/^a\.md:\d+: the link other\.md#r=missing goes nowhere/);
     expect(warnings[1]).toMatch(/^a\.md:\d+: the link gone\.md#r=real-one names a doc that is not in this library/);
+  });
+});
+
+describe("library: a library that is not whole says so", () => {
+  const deep = (root: string) => { const rel = `${Array.from({ length: 41 }, () => "d").join("/")}`; put(root, `${rel}/far.md`, docSource({ title: "Far" })); return rel; };
+  it("a folder more than 40 levels down is listed as skipped, with the reason", () => {
+    const root = tempDir("deep");
+    put(root, "near.md", docSource({ title: "Near" }));
+    const rel = deep(root);
+    const { lib } = collect(root);
+    expect(lib.entries.map((e) => e.rel)).toEqual(["near.md"]);
+    expect(lib.skipped).toEqual([{ rel: rel.slice(0, 81), reason: "too deep: folders more than 40 levels down are not read" }]);
+    expect(libraryGaps(lib)).toEqual(["1 folder skipped (too deep): the docs under it are not in this library"]);
+  });
+  it("names every way it fell short: the doc cap with its number, and docs it ran out of time for", () => {
+    const root = tempDir("gaps");
+    for (let i = 0; i < 6; i++) put(root, `d${i}.md`, docSource({ title: `Doc ${i}` }));
+    expect(libraryGaps(collect(root).lib)).toEqual([]);
+    expect(libraryGaps(collect(root, { maxDocs: 4 }).lib)).toEqual(["stopped at 4 docs: the folder holds more than the cap of 4"]);
+    let t = 0;
+    const { lib } = collect(root, { totalBudgetMs: 2500, clock: () => { const now = t; t += 1000; return now; } });
+    expect(lib.unreached).toBe(4);
+    expect(libraryGaps(lib)).toEqual(["4 docs not built: the build ran out of time"]);
+    const note = /<p class="lib-cap lib-partial"[^>]*>([^<]*)</.exec(renderLibrary(lib));
+    expect(note?.[1]).toMatch(/^Partial library: 4 of 6 docs were not built because the build ran out of time/);
+    expect(renderLibrary(collect(root).lib)).not.toMatch(/lib-partial"/);
   });
 });

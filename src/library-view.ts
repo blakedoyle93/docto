@@ -2,7 +2,7 @@
 // Needs attention filter. Same rules as a built doc: one inline script named by hash in the page's policy, no
 // connection, no address taken from a doc's text. Every card and decision row is written here as escaped HTML, so the
 // list reads and prints with the script off; the script only hides, orders and writes text (textContent, never HTML).
-import { CMD, NAME, TITLE_SUFFIX, WORDMARK } from "./brand.js";
+import { CMD, ENV_PREFIX, NAME, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 import { shortDate } from "./decisions.js";
 import { fontCss } from "./fonts.js";
 import type { LibDecision, LibEntry, Library, UpdatedFrom } from "./library.js";
@@ -419,6 +419,7 @@ ${tail}<script type="module">${script}</script>
   const first = entries.map((e, i) => ({ e, i })).sort((a, b) => ((a.e.updated ?? "") > (b.e.updated ?? "") ? -1 : (a.e.updated ?? "") < (b.e.updated ?? "") ? 1 : shownTitle(a.e.title).toLowerCase() < shownTitle(b.e.title).toLowerCase() ? -1 : 1));
   const failed = entries.filter((e) => e.error).length;
   const notes =
+    (lib.unreached ? `<p class="lib-cap lib-partial" role="note">Partial library: ${n(lib.unreached)} of ${plural(entries.length, "doc")} were not built because the build ran out of time. They are listed below as Not built. Build a subfolder, or allow longer with ${ENV_PREFIX}_BUDGET_MS.</p>\n` : "") +
     (lib.capped ? `<p class="lib-cap" role="note">This library shows the first ${n(entries.length)} docs it found. The folder holds more: ${CMD} library stops at ${n(entries.length)}. Build a subfolder to see the rest.</p>\n` : "") +
     (index.cut ? `<p class="lib-part" role="note">Search reads the title, decisions and first ${n(index.perDoc)} characters of each doc here: ${plural(index.cut, "doc is", "docs are")} longer than that, and a word further in is only found by opening the doc.</p>\n` : "");
   return `${head}<div class="lib-top"><p class="lib-sum">${plural(entries.length, "doc")}${failed ? `, ${n(failed)} not built` : ""} · ${plural(rows.length, "decision")}</p>` +
