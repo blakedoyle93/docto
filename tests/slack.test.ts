@@ -89,3 +89,53 @@ describe("markdown bodies: Slack links and mentions, markdown's own emphasis", (
     }
   });
 });
+
+// Review of wave A, S4: check said "shown as plain text" about links the page drew as links (Slack forms, and
+// addresses the HTML step rewrites, like mailto:a@b.co?subject="hi"). check now reads the refusals out of the same
+// run that makes the HTML, so the two cannot disagree.
+describe("check and the page agree on every link", async () => {
+  const { refusedLinks, convertMarkdown } = await import("../src/markdown.js");
+  const { GOOD_URLS } = await import("./url-corpus.js");
+  const { lintDoc } = await import("../src/lint.js");
+  const anchors = (html: string) => scanHtml(html).filter((t) => t.tag === "a");
+
+  it("the reviewer's cases: Slack links and a mailto with a quoted subject are links, and check is silent", () => {
+    for (const md of ["See <https://example.com|docs> and <mailto:a@b.co|mail>", "See <https://example.com/a|the docs> now", '[m](mailto:a@b.co?subject="hi")', "[m](mailto:a@b.co)", "<mailto:a@b.co>", "<https://example.com/a>", "![pic](https://example.com/p.png)", "[r][x]\n\n[x]: https://example.com/r"]) {
+      const { html, refused } = convertMarkdown(md);
+      expect(anchors(html).length, md).toBeGreaterThan(0);
+      expect(refused, md).toEqual([]);
+      expect(refusedLinks(md), md).toEqual([]);
+    }
+    const doc = parseDoc(`---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n\n:::claim{id=c1 section=a}\nSee <https://example.com|docs> and <mailto:a@b.co|mail>, or [m](mailto:a@b.co?subject="hi").\n:::\n`, "d.md").doc;
+    expect(lintDoc(doc).filter((w) => w.rule === "link-refused")).toEqual([]);
+    expect(anchors(renderDoc(doc).slice(renderDoc(doc).indexOf('id="rec-c1"'))).filter((a) => /example\.com|mailto/.test(a.attrs.href ?? ""))).not.toHaveLength(0);
+  });
+
+  it("over a corpus of every link form and address: one link in the text is either one <a> on the page or one refusal in check, never both, never neither", () => {
+    const forms: ((u: string) => string)[] = [
+      (u) => `[t](${u})`, (u) => `[t](<${u}>)`, (u) => `<${u}>`, (u) => `![t](${u})`, (u) => `[t][r]\n\n[r]: ${u}`, (u) => `[t][r]\n\n[r]: <${u}>`, (u) => `![t][r]\n\n[r]: ${u}`,
+      (u) => `<${u}|label>`, (u) => `<${u}|two words>`, (u) => `**[t](${u})**`, (u) => `- [t](${u})`, (u) => `> [t](${u} "title")`, (u) => `[t](${u}?subject="hi")`, (u) => `[t](${u}#frag)`,
+    ];
+    const urls = [...GOOD_URLS, ...BAD_URLS, "mailto:a@b.co", "MAILTO:a@b.co", "mailto:a@b.co?subject=hi", "https://example.com/a b", "https://example.com/é", "https://example.com/%20x", "HTTPS://EXAMPLE.COM/", "http://[::1]/", "#c1", "#", "", "c1", "./x.md", "ftp://example.com/", "tel:+1", "https://exa mple.com/", "https://example.com/\"q\"", "https://example.com/<x>", "https://example.com/|pipe"];
+    let links = 0;
+    let refusals = 0;
+    for (const u of urls) {
+      for (const f of forms) {
+        const md = f(u);
+        const { html, refused } = convertMarkdown(md);
+        const a = anchors(html);
+        // What check reports is exactly what the same run refused.
+        expect(refusedLinks(md), md).toEqual(refused);
+        // Every <a> on the page passed the policy, and nothing refused is on the page as an address.
+        expect(unsafeIn(html), md).toEqual([]);
+        for (const r of refused) expect(a.map((x) => x.attrs.href), md).not.toContain(r);
+        expect(a.length + refused.length, `${JSON.stringify(md)} -> ${html}`).toBeLessThanOrEqual(1);
+        links += a.length;
+        refusals += refused.length;
+      }
+    }
+    // The corpus exercises both outcomes heavily.
+    expect(links).toBeGreaterThan(100);
+    expect(refusals).toBeGreaterThan(500);
+  });
+});

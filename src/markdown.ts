@@ -62,6 +62,8 @@ const KEPT_PROPS = new Set(["className", "start"]);
  * refused is unwrapped: its text stays, as text.
  */
 function urlPolicy() {
+ return (tree: HNode, file: { data: Record<string, unknown> }) => {
+  const refused: string[] = [];
   const clean = (nodes: HNode[]): HNode[] => {
     const out: HNode[] = [];
     for (const n of nodes) {
@@ -73,7 +75,13 @@ function urlPolicy() {
       if (!TAGS.has(tag)) { out.push(...kids); continue; }
       if (tag === "a") {
         const href = safeUrl(n.properties?.href);
-        if (href === null) { out.push(...kids); continue; }
+        if (href === null) {
+          // Remembered for check: the same run that draws the page says which links it did not draw.
+          const raw = n.properties?.href;
+          if (typeof raw === "string" && !refused.includes(raw)) refused.push(raw);
+          out.push(...kids);
+          continue;
+        }
         const title = n.properties?.title;
         out.push({ type: "element", tagName: "a", properties: { href, ...(typeof title === "string" ? { title } : {}), ...(isExternal(href) ? { rel: ["noopener", "noreferrer"] } : {}) }, children: kids });
         continue;
@@ -84,56 +92,60 @@ function urlPolicy() {
     }
     return out;
   };
-  return (tree: HNode) => {
-    tree.children = clean(tree.children ?? []);
-  };
+  tree.children = clean(tree.children ?? []);
+  file.data.refused = refused;
+ };
 }
 
-const parser = unified().use(remarkParse);
 const processor = unified().use(remarkParse).use(literalHtmlAndImages).use(remarkRehype).use(urlPolicy).use(rehypeStringify);
 
-/** A page draws each record once per lens: the same text is converted once. */
-const cache = new Map<string, string>();
+export interface Converted {
+  html: string;
+  /** Addresses the URL policy refused in this text (their links are shown as plain text), as the HTML step saw them. */
+  refused: string[];
+}
+
+/** A page draws each record once per lens, and check reads the same text: it is converted once. */
+const cache = new Map<string, Converted>();
 const CACHE_MAX = 4000;
 
 const RAW_MAX = 20_000;
 
 /** Text the parser is not given (over a limit, or it failed): shown as it was written, escaped, never as markup. */
-function rawText(md: string): string {
+function rawText(md: string): Converted {
   const shown = md.length > RAW_MAX ? `${md.slice(0, RAW_MAX)}\n... (${(md.length - RAW_MAX).toLocaleString("en-US")} more characters)` : md;
-  return `<pre class="md-raw">${shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`;
+  return { html: `<pre class="md-raw">${shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`, refused: [] };
 }
 
-export function markdownToHtml(md: string): string {
+function run(md: string): Converted {
+  const file = processor.processSync(md);
+  const refused = (file.data as { refused?: string[] }).refused ?? [];
+  return { html: String(file), refused };
+}
+
+/**
+ * Markdown to HTML, and the links refused on the way. One run gives both, so what `check` reports and what the page
+ * shows cannot disagree. Never throws: text over a limit, or that the parser fails on, comes back as escaped text.
+ */
+export function convertMarkdown(md: string): Converted {
   const hit = cache.get(md);
   if (hit !== undefined) return hit;
-  let html: string;
-  if (markdownProblem(md, "the text")) html = rawText(md);
+  let out: Converted;
+  if (markdownProblem(md, "the text")) out = rawText(md);
   else {
     try {
       // A short body cannot run long; a long one gets the same time budget as a whole doc.
-      html = md.length < 5000 ? String(processor.processSync(md)) : withBudget(() => String(processor.processSync(md)), LIMITS.budgetMs);
+      out = md.length < 5000 ? run(md) : withBudget(() => run(md), LIMITS.budgetMs);
     } catch {
-      html = rawText(md);
+      out = rawText(md);
     }
   }
   if (cache.size >= CACHE_MAX) cache.clear();
-  cache.set(md, html);
-  return html;
+  cache.set(md, out);
+  return out;
 }
 
+export const markdownToHtml = (md: string): string => convertMarkdown(md).html;
+
 /** Link and image addresses in a body that the URL policy refuses (they are shown as plain text). For `check`. */
-export function refusedLinks(md: string): string[] {
-  const out: string[] = [];
-  const walk = (n: MdNode) => {
-    if ((n.type === "link" || n.type === "image" || n.type === "definition") && typeof n.url === "string" && safeUrl(n.url) === null) out.push(n.url);
-    n.children?.forEach(walk);
-  };
-  if (markdownProblem(md, "the text")) return [];
-  try {
-    walk(parser.parse(md) as unknown as MdNode);
-  } catch (e) {
-    if (!(e instanceof RangeError)) throw e;
-  }
-  return [...new Set(out)];
-}
+export const refusedLinks = (md: string): string[] => convertMarkdown(md).refused;
