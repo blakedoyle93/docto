@@ -422,3 +422,133 @@ describe("cli add sequence and timeline", () => {
     expect(readFileSync(f, "utf8")).toBe(after);
   });
 });
+
+describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", () => {
+  const TYPES = ["claim", "decision", "risk", "term", "goal"] as const;
+  const count = () => parseDoc(example, "d.md").doc.records.length;
+  it("each type adds one pending detail record that parses clean, with a generated id", () => {
+    for (const t of TYPES) {
+      const res = runOp(example, "d.md", `add-${t}`, { section: "costs", text: `A ${t} body.` });
+      expect(res.ok, t).toBe(true);
+      if (!res.ok) continue;
+      expect(res.id).toBe(`${t}-costs-1`);
+      const { doc, errors } = parseDoc(res.source, "d.md");
+      expect(errors).toEqual([]);
+      const r = doc.records.find((x) => x.id === res.id)!;
+      expect(r.type).toBe(t);
+      expect(r.status).toBe("pending");
+      expect(r.depth).toBe("detail");
+      expect(r.body).toBe(`A ${t} body.`);
+    }
+  });
+  it("ids never collide, first places the record, explicit id and depth are honoured", () => {
+    const a = runOp(example, "d.md", "add-claim", { section: "costs", text: "One." });
+    if (!a.ok) throw new Error("x");
+    const b = runOp(a.source, "d.md", "add-claim", { section: "costs", text: "Two.", first: "1", depth: "summary", id: "lead" });
+    if (!b.ok) throw new Error(b.errors.join());
+    const ids = parseDoc(b.source, "d.md").doc.records.filter((r) => r.section === "costs").map((r) => r.id);
+    expect(ids[0]).toBe("lead");
+    const c = runOp(b.source, "d.md", "add-claim", { section: "costs", text: "Three." });
+    expect(c.ok && c.id).toBe("claim-costs-2");
+    expect(parseDoc(b.source, "d.md").doc.records.find((r) => r.id === "lead")?.depth).toBe("summary");
+  });
+  it("add-evidence needs for, defaults section and position from the claim, and takes src", () => {
+    const res = runOp(example, "d.md", "add-evidence", { for: "c-cost-company", text: "Priced at 4 USD.", src: "docs/a.md:12, 'x'" });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const { doc, errors } = parseDoc(res.source, "d.md");
+    expect(errors).toEqual([]);
+    const claim = doc.records.find((r) => r.id === "c-cost-company")!;
+    const ev = doc.records.find((r) => r.id === res.id)!;
+    expect(ev.for).toBe("c-cost-company");
+    expect(ev.section).toBe(claim.section);
+    expect(ev.extra.src).toBe("docs/a.md:12, 'x'");
+    const ids = doc.records.map((r) => r.id);
+    expect(ids.indexOf(res.id)).toBe(ids.indexOf("c-cost-company") + 1);
+    const bad = runOp(example, "d.md", "add-evidence", { text: "x" });
+    expect(bad.ok === false && bad.errors[0]).toMatch(/needs for/);
+    expect(runOp(example, "d.md", "add-evidence", { for: "nope", text: "x" }).ok).toBe(false);
+  });
+  it("add-claim with evidence writes both records in one edit", () => {
+    const res = runOp(example, "d.md", "add-claim", { section: "costs", text: "Hosting is free.", evidence: "pricing page|Free tier, 0 USD." });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const { doc, errors } = parseDoc(res.source, "d.md");
+    expect(errors).toEqual([]);
+    expect(doc.records.length).toBe(count() + 2);
+    const ev = doc.records.find((r) => r.type === "evidence" && r.for === res.id)!;
+    expect(ev.body).toBe("Free tier, 0 USD.");
+    expect(ev.extra.src).toBe("pricing page");
+    expect(runOp(example, "d.md", "add-claim", { section: "costs", text: "x", evidence: "no pipe here" }).ok).toBe(false);
+    expect(runOp(example, "d.md", "add-decision", { section: "costs", text: "x", evidence: "a|b" }).ok).toBe(false);
+  });
+  it("refuses bad input and writes nothing", () => {
+    const e = (args: Record<string, string>) => runOp(example, "d.md", "add-claim", { section: "costs", text: "ok", ...args });
+    expect(e({ section: "nope" }).ok).toBe(false);
+    expect(e({ text: "   " }).ok).toBe(false);
+    expect(e({ depth: "huge" }).ok).toBe(false);
+    expect(e({ audience: "po,boss" }).ok).toBe(false);
+    expect(e({ id: "bad id}" }).ok).toBe(false);
+    expect(e({ id: "c-cost-company" }).ok).toBe(false);
+    expect(e({ after: "ghost" }).ok).toBe(false);
+    expect(e({ src: "x" }).ok).toBe(false);
+  });
+  it("hostile text: block fences, directives and unbalanced code fences cannot escape the record", () => {
+    const hostile = [
+      "fine\n:::\n:::claim{id=evil section=costs}\npwned\n:::",
+      ":::claim{id=evil2 section=costs}",
+      "line\n  ::: \nmore",
+      "```\nopen fence never closed",
+      "text\n::note{a=b}\nmore",
+    ];
+    for (const text of hostile) {
+      for (const args of [{ text: text.replace(/\n/g, "\\n") }, { text, raw: "1" }]) {
+        const res = runOp(example, "d.md", "add-claim", { section: "costs", ...args });
+        if (res.ok) {
+          const { doc, errors } = parseDoc(res.source, "d.md");
+          expect(errors).toEqual([]);
+          expect(doc.records.some((r) => r.id.startsWith("evil"))).toBe(false);
+          expect(doc.records.length).toBe(count() + 1);
+        }
+      }
+    }
+    expect(runOp(example, "d.md", "add-claim", { section: "costs", text: "a\n:::\nb", raw: "1" }).ok).toBe(false);
+    expect(runOp(example, "d.md", "add-claim", { section: "costs", text: "```\nopen", raw: "1" }).ok).toBe(false);
+  });
+  it("hostile src and evidence: quotes, newlines and braces never break the attribute line", () => {
+    for (const src of ['a"b', "a\nb", "a}b{c", 'x" id=evil', "$(rm -rf)", "a|b"]) {
+      const res = runOp(example, "d.md", "add-claim", { section: "costs", text: "T.", evidence: `${src}|body` });
+      if (res.ok) {
+        const { doc, errors } = parseDoc(res.source, "d.md");
+        expect(errors).toEqual([]);
+        expect(doc.records.some((r) => r.id === "evil")).toBe(false);
+      }
+    }
+    const brace = runOp(example, "d.md", "add-claim", { section: "costs", text: "T.", evidence: "a}b{c|body" });
+    expect(brace.ok).toBe(true);
+    if (brace.ok) expect(parseDoc(brace.source, "d.md").doc.records.find((r) => r.type === "evidence" && r.for === brace.id)?.extra.src).toBe("a}b{c");
+    expect(runOp(example, "d.md", "add-claim", { section: "costs", text: "T.", evidence: 'a"b|body' }).ok).toBe(false);
+  });
+  it("cli: add claim --dry-run, --text-file keeps a literal backslash-n, --evidence, add summary --text-file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "supdoc-claim-"));
+    const f = join(dir, "d.md");
+    copyFileSync(join(root, "examples", "supdoc-research.md"), f);
+    const before = readFileSync(f, "utf8");
+    const run = (...a: string[]) => spawnSync("node", [cli, "add", ...a], { encoding: "utf8" });
+    const dry = run("claim", f, "--section", "costs", "--text", "Cheap.", "--dry-run");
+    expect(dry.status).toBe(0);
+    expect(dry.stdout).toMatch(/\+:::claim\{id=claim-costs-1 /);
+    expect(readFileSync(f, "utf8")).toBe(before);
+    writeFileSync(join(dir, "t.txt"), "Path is C:\\new\\n and a second line.\n\nPara two.\n");
+    expect(run("claim", f, "--section", "costs", "--text-file", join(dir, "t.txt"), "--id", "from-file").status).toBe(0);
+    const rec = parseDoc(readFileSync(f, "utf8"), f).doc.records.find((r) => r.id === "from-file")!;
+    expect(rec.body).toBe("Path is C:\\new\\n and a second line.\n\nPara two.");
+    expect(run("claim", f, "--section", "costs", "--text", "Lead.", "--first", "--evidence", "src|Because.").status).toBe(0);
+    expect(run("summary", f, "--section", "costs", "--lens", "po", "--text-file", join(dir, "t.txt")).status).toBe(0);
+    expect(run("evidence", f, "--for", "from-file", "--text", "Proof.", "--src", "a.md").status).toBe(0);
+    expect(run("claim", f, "--section", "costs", "--text", "x", "--first", "--after", "from-file").status).toBe(1);
+    expect(run("claim", f, "--section", "costs", "--text", "x", "--text-file", join(dir, "t.txt")).status).toBe(1);
+    expect(run("risk", f, "--section", "costs").status).toBe(1);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+  });
+});

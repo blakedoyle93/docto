@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { MOCK_TEMPLATES, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addText, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { parseDoc } from "./parse.js";
@@ -17,7 +17,11 @@ Usage:
   supdoc build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
   supdoc serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
   supdoc add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
-  supdoc add summary <file.md> --section S --lens po|eng|vis --text T [--after ID] [--id ID] [--dry-run]
+  supdoc add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
+  supdoc add claim|decision|risk|term|goal <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
+                           Ids are generated (claim-S-1). status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
+  supdoc add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
+  supdoc add evidence <file.md> --for CLAIM (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
   supdoc add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
   supdoc add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
   supdoc add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
@@ -127,7 +131,8 @@ function add(args: string[]): number {
   const common = ["section", "after", "id"];
   const allowed: Record<string, string[]> = {
     chart: [...common, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience"],
-    summary: [...common, "lens", "text", "depth"],
+    summary: [...common, "lens", "text", "text-file", "depth"],
+    ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...common, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence"] : [])]])),
     diagram: [...common, "caption", "source", "source-file", "depth"],
     flow: [...common, "caption", "source", "source-file", "depth"],
     sequence: [...common, "caption", "source", "source-file", "depth"],
@@ -139,7 +144,7 @@ function add(args: string[]): number {
     process.stderr.write(`supdoc add needs one of: ${Object.keys(allowed).join(", ")}\n`);
     return 1;
   }
-  const p = flags(args.slice(1), allowed[kind] as string[]);
+  const p = flags(args.slice(1), allowed[kind] as string[], ["first"]);
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
     return 1;
@@ -150,10 +155,36 @@ function add(args: string[]): number {
     return 1;
   }
   const need = (...ks: string[]) => ks.filter((k) => !p.f[k]);
-  const required = { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens", "text"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
+  const isText = (TEXT_TYPES as readonly string[]).includes(kind);
+  if (p.f.first && p.f.after) {
+    process.stderr.write("give --after or --first, not both\n");
+    return 1;
+  }
+  if (p.f.first && kind === "section") {
+    process.stderr.write("--first does not apply to add section (use --after)\n");
+    return 1;
+  }
+  if (p.f.text && p.f["text-file"]) {
+    process.stderr.write("give --text or --text-file, not both\n");
+    return 1;
+  }
+  const required = isText ? (kind === "evidence" ? ["for"] : ["section"]) : { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
+  if (p.f.first) p.f.after = FIRST;
   const missing = need(...required);
   if (missing.length) {
     process.stderr.write(`supdoc add ${kind} needs ${missing.map((m) => `--${m}`).join(", ")}\n`);
+    return 1;
+  }
+  let text = p.f.text;
+  let rawText = false;
+  if (p.f["text-file"]) {
+    const t = readSource(p.f["text-file"]);
+    if (t === null) return 1;
+    text = t;
+    rawText = true;
+  }
+  if ((isText || kind === "summary") && !text) {
+    process.stderr.write(`supdoc add ${kind} needs --text or --text-file\n`);
     return 1;
   }
   let source: string;
@@ -240,7 +271,9 @@ function add(args: string[]): number {
     }
     res = addMock(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, start, body, depth: f.depth }));
   } else if (kind === "summary") {
-    res = addSummary(source, file, opt({ section: f.section as string, after: f.after, id: f.id, lens: f.lens as string, text: f.text as string, depth: f.depth }));
+    res = addSummary(source, file, opt({ section: f.section as string, after: f.after, id: f.id, lens: f.lens as string, text: text as string, depth: f.depth, ...(rawText ? { raw: true } : {}) }));
+  } else if (isText) {
+    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, src: f.src, evidence: f.evidence, ...(rawText ? { raw: true } : {}) }));
   } else {
     res = addSection(source, file, opt({ id: f.id as string, title: f.title as string, after: f.after }));
   }
