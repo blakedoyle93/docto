@@ -64,3 +64,16 @@ Open questions that remain: where the shared viewer lives (company server, or a 
 2. **Linked tickets.** A `ticket` ref kind (Linear, Jira, GitHub issue) with status shown inline, so the doc shows what was built from it. Read-only, link and status only.
 3. **Visual-first rendering.** Diagram or chart first, text collapsed behind it. Animated step-through playback for flows and sequences, hover-to-trace paths, annotated and comparison charts, icons per record type, and a calmer, richer visual design than the current plain SVG.
 4. **Word budget lint.** Warn on a section whose visible text at Summary depth exceeds a limit and has no visual, so authors are pushed toward diagrams.
+
+## Direction chosen (2026-12-06): concept A is the reader view, concept B is the authoring flow
+Concepts live outside the repo in the session scratchpad (A document-first, B guided workflow, C evidence map). Blake likes A and B. From C keep only the confidence ring and the Contradictions panel; the map itself is a later tab.
+
+### Slice order (one Fable builder each, critic after each, merge and push after each)
+1. **Decision trail.** Decisions get `date`, `decided_by`, `status` (proposed, made, superseded, rejected), `supersedes`, and may carry evidence. A `conflict` record (`--between a,b`). Doc `status` lifecycle in frontmatter. Viewer: a "Decisions since this doc" strip and dated trail with source chips (slack, ticket, notion, verbal), a superseded decision struck through with an arrow to its replacement, and a quick-log in author mode.
+2. **New records.** `problem` (quote, source chip, saved excerpt), `impact`, `options` (shared criteria, chosen marked), `figure` (image copied next to the doc, alt required), `ticket` refs with status shown inline.
+3. **Reader view per A.** Visual first with the paragraph collapsed to a one-line teaser and word count, a live "showing N of M blocks, about X min" line, step-through playback on flows and sequences, annotated and comparison charts, element-level comments (bars, nodes, messages, rows), confidence ring and a Contradictions panel.
+4. **Guided authoring per B.** A browser "New doc" interview and an 8-step rail (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) with 3 to 5 guiding questions per step, "what good looks like", a source drop-zone, gaps shown as visible "Not yet researched" blocks, completeness meter, live preview, and an opt-in "draft with my AI" button showing cost first.
+5. **Inline editor.** Edit text in place, record picker, delete, undo.
+6. **Library and sharing.** Search across docs, filters by status and decision, internal hosted viewer and sign-in.
+
+Skipped for now: the Today / With option B scenario switch (needs a model of alternatives per figure).
