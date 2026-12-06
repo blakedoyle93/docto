@@ -586,17 +586,18 @@ function create(args: string[]): number | Promise<number> {
     process.stdout.write(`${res.source}dry run: ${file} not written\n`);
     return 0;
   }
+  const made = parseDoc(res.source, file).doc;
+  const n = made.sections.length;
+  // The interview: author mode on the new doc, opened on its first step. The port and the path are checked and the
+  // server is listening before the file is made. Nothing costs tokens unless --instruct was given and the author presses the button.
+  if (guided) return serve([file, "--author", ...serveArgs], { source: res.source, created: `Created ${file} with ${n} section${n === 1 ? "" : "s"}\n` });
   try {
     writeFileSync(file, res.source, { flag: "wx" });
   } catch (e) {
     process.stderr.write((e as NodeJS.ErrnoException).code === "EEXIST" ? `${file} already exists, not overwriting\n` : `Cannot write ${file}: ${(e as Error).message}\n`);
     return 1;
   }
-  const made = parseDoc(res.source, file).doc;
-  const n = made.sections.length;
   process.stdout.write(`Created ${file} with ${n} section${n === 1 ? "" : "s"}${made.records.length ? ` and ${made.records.length} placeholder records, all pending: replace their text (${CMD} set, ${CMD} edit, or Edit in ${CMD} serve --author)` : ""}\n`);
-  // The interview: author mode on the new doc, opened on its first step. Nothing costs tokens unless --instruct was given and the author presses the button.
-  if (guided) return serve([file, "--author", ...serveArgs], true);
   return 0;
 }
 
@@ -1059,7 +1060,8 @@ function graph(args: string[]): number {
 
 const arg = process.argv[2];
 
-async function serve(args: string[], guide = false): Promise<number> {
+async function serve(args: string[], /** new --guided: the doc to create once the server is listening, and the line to print for it. */ fresh?: { source: string; created: string }): Promise<number> {
+  const guide = fresh !== undefined;
   let file: string | undefined;
   let port = 4747;
   let author = false;
@@ -1086,11 +1088,24 @@ async function serve(args: string[], guide = false): Promise<number> {
     return 1;
   }
   let source: string;
-  try {
-    source = readFileSync(file, "utf8");
-  } catch (e) {
-    process.stderr.write(`Cannot read ${file}: ${(e as Error).message}\n`);
-    return 1;
+  if (fresh) {
+    // Checked before anything is started or written: the file must not exist and its folder must.
+    if (existsSync(file)) {
+      process.stderr.write(`${file} already exists, not overwriting\n`);
+      return 1;
+    }
+    if (!existsSync(dirname(resolve(file)))) {
+      process.stderr.write(`Cannot write ${file}: the folder ${dirname(resolve(file))} does not exist\n`);
+      return 1;
+    }
+    source = fresh.source;
+  } else {
+    try {
+      source = readFileSync(file, "utf8");
+    } catch (e) {
+      process.stderr.write(`Cannot read ${file}: ${(e as Error).message}\n`);
+      return 1;
+    }
   }
   const { errors } = parseDoc(source, file);
   if (errors.length > 0) {
@@ -1100,6 +1115,17 @@ async function serve(args: string[], guide = false): Promise<number> {
   }
   try {
     const server = await startServer({ file, port, author, instruct });
+    if (fresh) {
+      // The server is listening: only now is the file made. If that fails the server stops and nothing is left behind.
+      try {
+        writeFileSync(file, fresh.source, { flag: "wx" });
+      } catch (e) {
+        server.close();
+        process.stderr.write((e as NodeJS.ErrnoException).code === "EEXIST" ? `${file} already exists, not overwriting\n` : `Cannot write ${file}: ${(e as Error).message}\n`);
+        return 1;
+      }
+      process.stdout.write(fresh.created);
+    }
     const addr = server.address();
     const bound = typeof addr === "object" && addr ? addr.port : port;
     process.stdout.write(`Serving ${file} at http://${BIND_HOST}:${bound}/${guide ? "?guide=1" : ""} (reviews in ${join(dirname(file), "reviews")})${author ? ` AUTHOR MODE: the viewer can edit this file${instruct ? "; instruct box runs your own claude -p" : ""}` : ""}\n`);

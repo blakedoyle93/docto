@@ -1,6 +1,7 @@
 // docto new --template problem and docto new --guided (research 12 slice 4, part C): through the built CLI.
 import { describe, it, expect, vi } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:net";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -82,6 +83,30 @@ describe("docto new --guided", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("already exists, not overwriting");
     expect(readFileSync(f, "utf8")).toBe("mine");
+  });
+  it("leaves nothing behind when it cannot serve: a bad port, a port in use, a folder that is not there", async () => {
+    const dir = tmp();
+    const bad = run("new", join(dir, "a.md"), "--title", "T", "--guided", "--port", "99999");
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain("--port needs a number from 0 to 65535");
+    expect(existsSync(join(dir, "a.md"))).toBe(false);
+    const blocker = createServer();
+    await new Promise<void>((r) => blocker.listen(0, "127.0.0.1", () => r()));
+    try {
+      const taken = String((blocker.address() as { port: number }).port);
+      const used = run("new", join(dir, "b.md"), "--title", "T", "--guided", "--port", taken);
+      expect(used.status).toBe(1);
+      expect(used.stderr).toContain("Cannot start server");
+      expect(used.stdout).not.toContain("Created");
+      expect(existsSync(join(dir, "b.md"))).toBe(false);
+    } finally {
+      blocker.close();
+    }
+    const nowhere = run("new", join(dir, "missing", "c.md"), "--title", "T", "--guided", "--port", "0");
+    expect(nowhere.status).toBe(1);
+    expect(nowhere.stderr).toContain("Cannot write");
+    expect(nowhere.stdout).not.toContain("Serving");
+    expect(existsSync(join(dir, "missing"))).toBe(false);
   });
   it("--dry-run prints the skeleton and starts no server", () => {
     const f = join(tmp(), "g.md");
