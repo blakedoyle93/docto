@@ -151,7 +151,7 @@ function auBuild(rec){
   panel.append(controls,mv);
   // add after
   if(top){
-    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem","impact"];
+    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem","impact","options"];
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
     const fields=auEl("div",{class:"au-row"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
@@ -198,6 +198,10 @@ function auBuild(rec){
         const w=auField("Who is affected","input","Organisers hit at least once"),c=auField("How many","input","37"),o=auField("Out of (optional)","input","412"),u=auField("Unit","input","organisers"),s=auField("Where the number comes from","input"),cf=auSelect(["","1","2","3","4","5"],"","Confidence 1 to 5",()=>{});
         fields.append(w.wrap,c.wrap,o.wrap,u.wrap,s.wrap,cf);
         build=()=>{const args={section,after:id,who:w.i.value.trim(),count:c.i.value.trim(),unit:u.i.value.trim()};if(o.i.value.trim())args.of=o.i.value.trim();if(s.i.value.trim())args.source=s.i.value.trim();const cv=cf.querySelector("select").value;if(cv)args.confidence=cv;return {op:"add-impact",args};};
+      }else if(kind==="options"){
+        const cp=auField("Title (optional)","input"),cr=auField("Criteria, separated by |","input","effort | risk | undo"),rw=auField("Options, one per line: KEY | Title | value | value | value","textarea","A | Do nothing | none | high | n/a\\nB | Renew the hold | 4 days | low | easy | decision=dec-id"),ch=auField("Chosen key (optional)","input","B");
+        fields.append(cp.wrap,cr.wrap,rw.wrap,ch.wrap);
+        build=()=>{const args={section,after:id,criteria:cr.i.value,rows:rw.i.value,raw:"1"};if(cp.i.value.trim())args.caption=cp.i.value.trim();if(ch.i.value.trim())args.chosen=ch.i.value.trim();return {op:"add-options",args};};
       }else if(kind==="conflict"){
         const b=auField("Against (record id)","input","c-other"),t=auField("What disagrees","textarea");
         fields.append(b.wrap,t.wrap);

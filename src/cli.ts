@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addImpact, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { envVar } from "./env.js";
@@ -25,7 +25,7 @@ Usage:
                            Ids are generated (claim-S-1). status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
   loupe add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
   loupe add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
-                           A dated, sourced decision for the trail. state defaults to made. --supersedes strikes the older decision through in the viewer. check warns on a decision with no date or no source
+                           A dated, sourced decision for the trail. state defaults to made. --supersedes strikes the older decision through in the viewer. check warns on a decision with no date or no source, except a proposed one (it is still an option)
   loupe log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
                            Quick-log a decision taken after the doc was written (a Slack thread, a ticket, a Notion page, said out loud). Date defaults to today, source to the link's kind or verbal, section to the superseded decision's or "decisions"
   loupe add evidence <file.md> --for CLAIM-OR-DECISION (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
@@ -35,6 +35,8 @@ Usage:
                            The customer's words that start the doc (up to 1200 characters), shown as a quote card with a source chip. --ask adds a follow-up question to the open checklist (repeat it). Lands first in its section at depth=summary. One per doc (check warns on a second)
   loupe add impact <file.md> --section S --who WHO --count N [--of N] --unit U [--source TEXT] [--confidence 1-5] [--text NOTE] [--after ID | --first] [--id ID] [--dry-run]
                            Who is affected and how many, shown as a stat tile (big number, "of N", unit, source, confidence ring). Impacts next to each other share one row. count above of is an error. check warns on an impact with no source
+  loupe add options <file.md> --section S --criteria "effort | risk | undo" --option "A | Title | value | value | value" --option "B | ..." [--chosen KEY] [--caption C] [--after ID | --first] [--id ID] [--dry-run]
+                           2 to 4 options compared on the same criteria, shown as a table. Each --option is one row: key, title, then one value per criterion; end a row with "| decision=ID" to open that decision from it. --chosen highlights the winning row (Proposed until its decision is made, then Chosen). Needs no date and no source
   loupe add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
   loupe add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
   loupe add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
@@ -159,6 +161,7 @@ function add(args: string[]): number {
     conflict: [...common, "between", "text", "text-file", "depth", "audience"],
     problem: [...common, "text", "text-file", "source", "url", "from", "date", "ask", "depth", "audience"],
     impact: [...common, "who", "count", "of", "unit", "source", "confidence", "text", "text-file", "depth", "audience"],
+    options: [...common, "criteria", "option", "chosen", "caption", "depth", "audience"],
     diagram: [...common, "caption", "source", "source-file", "depth"],
     flow: [...common, "caption", "source", "source-file", "depth"],
     sequence: [...common, "caption", "source", "source-file", "depth"],
@@ -170,7 +173,7 @@ function add(args: string[]): number {
     process.stderr.write(`loupe add needs one of: ${Object.keys(allowed).join(", ")}\n`);
     return 1;
   }
-  const p = flags(args.slice(1), allowed[kind] as string[], ["first"], ["ask", "hotspot"]);
+  const p = flags(args.slice(1), allowed[kind] as string[], ["first"], ["ask", "hotspot", "option"]);
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
     return 1;
@@ -194,7 +197,7 @@ function add(args: string[]): number {
     process.stderr.write("give --text or --text-file, not both\n");
     return 1;
   }
-  const required = isText ? (kind === "evidence" ? ["for"] : ["section"]) : { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], conflict: ["between"], problem: ["section", "source"], impact: ["section", "who", "count", "unit"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "conflict" | "problem" | "impact" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
+  const required = isText ? (kind === "evidence" ? ["for"] : ["section"]) : { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], conflict: ["between"], problem: ["section", "source"], impact: ["section", "who", "count", "unit"], options: ["section", "criteria", "option"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "conflict" | "problem" | "impact" | "options" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
   if (p.f.first) p.f.after = FIRST;
   const missing = need(...required);
   if (missing.length) {
@@ -302,6 +305,9 @@ function add(args: string[]): number {
     res = addProblem(source, file, opt({ section: f.section as string, text: text as string, source: f.source as string, url: f.url, from: f.from, date: f.date, questions: f.ask, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
   } else if (kind === "impact") {
     res = addImpact(source, file, opt({ section: f.section as string, who: f.who as string, count: f.count as string, of: f.of, unit: f.unit as string, source: f.source, confidence: f.confidence, text, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
+  } else if (kind === "options") {
+    // Each --option is one row, taken as typed.
+    res = addOptions(source, file, opt({ section: f.section as string, criteria: f.criteria as string, rows: f.option as string, chosen: f.chosen, caption: f.caption, after: f.after, id: f.id, depth: f.depth, audience: f.audience, raw: true }));
   } else if (kind === "conflict") {
     res = addConflict(source, file, opt({ between: f.between as string, text: text as string, section: f.section, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
   } else if (isText) {

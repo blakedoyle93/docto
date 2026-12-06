@@ -32,6 +32,7 @@ All args values are strings. Ops and args (required first, optional after "|"):
 - add-conflict: between ("id-a,id-b", the two records that disagree), text | section, after, depth
 - add-problem: section, text (the customer's own words, at most 1200 characters, never reworded), source (slack|email|meeting|ticket|call|other) | url (https link), from (who said it, plain text), date (YYYY-MM-DD), questions (follow-up questions still to ask, one per row), depth, audience (lands first in its section; at most one per document)
 - add-impact: section, who (who is affected), count (whole number), unit (what is counted) | of (the total, whole number, count must not be above it), source (where the number comes from), confidence (1 to 5), text (a short note), after, depth, audience (numbers must come from the document or the instruction, never invented)
+- add-options: section, criteria ("effort | risk | undo", 1 to 6 names), rows (2 to 4 rows separated by the two characters \\n, each "KEY | Title | value | value | value" with one value per criterion; a row may end "| decision=<id>" naming a decision in the outline) | chosen (the key of the winning row), caption, after, depth, audience
 - add-risk: section, text | after, depth, audience
 - add-term: section, text | after, depth, audience
 - add-goal: section, text | after, depth, audience

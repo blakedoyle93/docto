@@ -1,6 +1,6 @@
 // HTML and CSS for the intake records: problem (quote card), impact (stat tile), options (table), figure (image).
 // Everything an author typed is escaped here: these bodies are never run through markdown.
-import { type DocRecord, type ProblemSource } from "./records.js";
+import { type DecisionState, type DocRecord, type ProblemSource } from "./records.js";
 
 const num = (n: number) => n.toLocaleString("en-US");
 import { shortDate } from "./decisions.js";
@@ -69,6 +69,35 @@ export function impactHtml(r: DocRecord): string {
   );
 }
 
+const OPTION_STATE: Record<DecisionState, string> = { proposed: "Proposed", made: "Chosen", superseded: "Superseded", rejected: "Rejected" };
+
+/**
+ * Options on shared criteria. The chosen row is highlighted and says Proposed until its decision is made, then Chosen.
+ * A row with a decision opens it; `look` gives that decision's state and whether it is in this lens.
+ */
+export function optionsHtml(r: DocRecord, look: (id: string) => { state: DecisionState; shown: boolean } | undefined): string {
+  const o = r.options;
+  if (!o) return "";
+  const head = `<th scope="col">Option</th>${o.criteria.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}`;
+  const rows = o.rows.map((row) => {
+    const on = row.key === o.chosen;
+    const d = row.decision ? look(row.decision) : undefined;
+    const title = d?.shown
+      ? `<a class="opt-t" href="#rec-${esc(row.decision as string)}" data-jump="${esc(row.decision as string)}">${esc(row.title)}</a>`
+      : `<span class="opt-t">${esc(row.title)}</span>`;
+    let chip = "";
+    if (on) chip = `<span class="opt-chip opt-chosen">${d ? OPTION_STATE[d.state] : "Chosen"}</span>`;
+    else if (d && (d.state === "rejected" || d.state === "superseded")) chip = `<span class="opt-chip">${OPTION_STATE[d.state]}</span>`;
+    return (
+      `<tr class="opt${on ? " opt-on" : ""}" data-opt="${esc(row.key)}">` +
+      `<th scope="row"><span class="opt-h"><span class="opt-k">${esc(row.key)}</span>${title}</span>${chip}</th>` +
+      row.values.map((v, i) => `<td data-h="${esc(o.criteria[i] ?? "")}">${v ? esc(v) : "\u2014"}</td>`).join("") +
+      `</tr>`
+    );
+  });
+  return `<div class="opts-wrap"><table class="opts"><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+}
+
 export const INTAKE_CSS = `
 .pq{position:relative;padding:16px 20px 16px 23px;border:1px solid var(--hair);border-radius:var(--r);background:var(--amber-soft)}
 .pq::before{content:"";position:absolute;left:-1px;top:-1px;bottom:-1px;width:4px;background:var(--amber);border-radius:var(--r) 0 0 var(--r)}
@@ -118,4 +147,37 @@ export const IMPACT_CSS = `
 .ring-t{fill:none;stroke:var(--hair);stroke-width:3}
 .ring-v{fill:none;stroke:var(--k,var(--ink));stroke-width:3;stroke-linecap:butt}
 @media (max-width:699px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tiles>.rec{padding:12px 12px 2px}.tiles>.rec:first-child:nth-last-child(odd){grid-column:1/-1}.tile-n{font-size:var(--t5)}}
+`;
+
+export const OPTIONS_CSS = `
+.opts-wrap{border:1px solid var(--hair);border-radius:var(--r);overflow-x:auto}
+.rbody table.opts{display:table;width:100%;border-collapse:collapse;font:500 var(--t2)/1.4 var(--sans)}
+.opts th,.opts td{border:0;border-bottom:1px solid var(--hair);padding:12px 14px;text-align:left;vertical-align:top}
+.opts thead th{padding:9px 14px;background:color-mix(in oklch,var(--ink) 6%,var(--paper));color:var(--graphite);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.opts tbody tr:last-child>*{border-bottom:0}
+.opts tbody th{width:42%;font-weight:400}
+.opt-h{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start}
+.opt-k{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;border:1px solid var(--ink);border-radius:var(--r);font:700 var(--t1)/1 var(--sans)}
+.opt-t{font:700 var(--t2)/1.4 var(--sans);color:var(--ink)}
+a.opt-t{text-decoration:underline;text-decoration-color:var(--graphite);text-underline-offset:.2em}
+a.opt-t:hover{text-decoration-color:var(--ink)}
+.opt-chip{display:inline-flex;align-items:center;min-height:22px;margin:8px 0 0 34px;padding:2px 9px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.opt-chosen{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
+.opt-on>*{background:color-mix(in oklch,var(--k-evidence) 13%,var(--paper))}
+.opt-on>th{box-shadow:inset 4px 0 0 var(--k-evidence)}
+.opt-on .opt-k{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
+@media (min-width:1000px){.rec[data-type="options"]>.rbody{max-width:calc(150px + 860px)}}
+@media (max-width:699px){
+.opts-wrap{overflow-x:visible}
+.rbody table.opts,.opts tbody,.opts tr,.opts th,.opts td{display:block;width:auto}
+.opts thead{display:none}
+.opts tbody tr{padding:10px 0 8px;border-bottom:1px solid var(--hair)}
+.opts tbody tr:last-child{border-bottom:0}
+.opts tbody th,.opts td{border:0;padding:3px 12px;background:none}
+.opts tbody th{width:auto;padding-bottom:8px}
+.opts td[data-h]{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px}
+.opts td[data-h]::before{content:attr(data-h);padding-top:2px;color:var(--graphite);font:700 var(--t1)/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase;overflow-wrap:anywhere}
+.opt-on>*{background:none}.opt-on>th{box-shadow:none}
+.opts tr.opt-on{background:color-mix(in oklch,var(--k-evidence) 13%,var(--paper));box-shadow:inset 4px 0 0 var(--k-evidence)}
+}
 `;

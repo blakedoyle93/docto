@@ -22,7 +22,7 @@ import {
 import { DECISION_STATES, DOC_STATUSES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocWarning } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 import { externalSends, parseMock } from "./mock.js";
-import { parseImpact, parseProblem, type IntakeError } from "./intake.js";
+import { parseImpact, parseOptions, parseProblem, type IntakeError } from "./intake.js";
 
 /** Attributes only a decision reads. */
 /** YYYY-MM-DD, optionally followed by a time and zone. Group 1 is the date. */
@@ -370,6 +370,13 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       if (res.data) record.impact = res.data;
       for (const k of ["who", "count", "of", "unit", "source", "confidence"]) delete record.extra[k];
     }
+    if (type === "options") {
+      const res = parseOptions(attrs, text);
+      intake(res.errors);
+      if (res.data) record.options = { ...res.data, rows: res.data.rows.map((row) => ({ ...row, line: bodyLine + row.line })) };
+      if (attrs.caption) record.caption = attrs.caption;
+      delete record.extra.chosen;
+    }
     if (type === "conflict") {
       const parts = (attrs.between ?? "").split(",").map((s) => s.trim()).filter(Boolean);
       if (parts.length !== 2) err(line, `${id}: conflict needs between="id-a,id-b" (the two records that disagree)`);
@@ -491,6 +498,12 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       if (!ids.has(t)) err(r.line, `${r.id}: conflict "between" points at unknown id "${t}"`);
       // A hidden record is never rendered, so a card must not be able to name it.
       else if (records.find((x) => x.id === t)?.visibility === "hidden") err(r.line, `${r.id}: conflict "between" names hidden record "${t}" (a hidden record is never shown, so it cannot be one side of a card)`);
+    }
+    for (const row of r.options?.rows ?? []) {
+      if (row.decision === undefined) continue;
+      const t = records.find((x) => x.id === row.decision);
+      if (!t) err(row.line, `${r.id}: row ${row.key}: decision "${row.decision}" is not a record in this doc`);
+      else if (t.type !== "decision") err(row.line, `${r.id}: row ${row.key}: decision "${row.decision}" is a ${t.type}, it must be a decision`);
     }
     if (r.for !== undefined && !ids.has(r.for)) {
       err(r.line, `${r.id}: "for" points at unknown id "${r.for}"`);

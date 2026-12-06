@@ -39,7 +39,7 @@ export function lintDoc(doc: Doc): LintWarning[] {
     if (r.type === "claim" && !supported.has(r.id) && !r.refs?.length) {
       out.push({ line: r.line, rule: "claim-no-evidence", message: `${r.id}: claim has no evidence record and no refs` });
     }
-    if (r.type === "decision") {
+    if (r.type === "decision" && r.decision?.state !== "proposed") {
       if (!r.decision?.date) out.push({ line: r.line, rule: "decision-no-date", message: `${r.id}: decision has no date, add date=YYYY-MM-DD so it lands on the trail` });
       if (!r.decision?.source) out.push({ line: r.line, rule: "decision-no-source", message: `${r.id}: decision has no source, add source=slack|ticket|notion|verbal|meeting|email (and url= when there is a link)` });
     }

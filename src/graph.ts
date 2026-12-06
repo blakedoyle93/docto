@@ -64,6 +64,7 @@ function targets(r: DocRecord): [EdgeKind, string][] {
   if (r.type === "evidence" && r.for) out.push(["evidence", r.for]);
   if (r.flow) for (const t of Object.values(r.flow.links)) out.push(["link", t]);
   if (r.sequence) for (const t of Object.values(r.sequence.links)) out.push(["link", t]);
+  for (const row of r.options?.rows ?? []) if (row.decision) out.push(["link", row.decision]);
   if (r.chart?.source) out.push(["source", r.chart.source]);
   if (r.type === "answer") for (const t of r.cites ?? []) out.push(["cite", t]);
   for (const t of r.between ?? []) out.push(["conflict", t]);

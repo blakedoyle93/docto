@@ -7,7 +7,7 @@ import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord } from "./records.js";
 import { badName, detectSource, isDate, sourceUrl, today } from "./decisions.js";
-import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseImpact, parseProblem } from "./intake.js";
+import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseImpact, parseOptions, parseProblem } from "./intake.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number } | { ok: false; errors: string[] };
 
@@ -420,6 +420,55 @@ export function addImpact(src: string, file: string, o: AddImpact): EditResult {
   return res;
 }
 
+export interface AddOptions {
+  section: string;
+  /** `effort | risk | undo`. */
+  criteria: string;
+  /** One row per line: `KEY | Title | value | value | value`, optionally ending `| decision=<id>`. */
+  rows: string;
+  chosen?: string; caption?: string;
+  after?: string; id?: string; depth?: string; audience?: string; raw?: boolean;
+}
+
+/** 2 to 4 options compared on shared criteria. No date and no source: an option is not a decision yet. */
+export function addOptions(src: string, file: string, o: AddOptions): EditResult {
+  const cb = commonBad(o);
+  if (cb) return fail(cb);
+  const criteria = o.criteria.trim().replace(/^criteria\s*:/i, "").trim();
+  if (/[\r\n]/.test(criteria)) return fail("--criteria must be one line (a newline was found)");
+  const rowLines = typed(o.rows, o.raw).split("\n").map((l) => l.trim()).filter(Boolean);
+  const body = [`criteria: ${criteria.split("|").map((c) => c.trim()).join(" | ")}`, ...rowLines.map((l) => l.split("|").map((c) => c.trim()).join(" | "))].join("\n");
+  const pre = parseOptions(defined({ chosen: o.chosen }), body);
+  if (pre.errors.length || !pre.data) return fail(...pre.errors.map((e) => e.message));
+  const bad = unsafeText(body);
+  if (bad) return fail(bad);
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const { doc } = loaded;
+  for (const row of pre.data.rows) {
+    if (row.decision === undefined) continue;
+    const t = doc.records.find((r) => r.id === row.decision);
+    if (!t) return fail(`row ${row.key}: decision "${row.decision}" is not a record in this doc`);
+    if (t.type !== "decision") return fail(`row ${row.key}: decision "${row.decision}" is a ${t.type}, it must be a decision`);
+  }
+  const taken = new Set(doc.records.map((r) => r.id));
+  const id = o.id ?? freeId("options", o.section, taken);
+  if (!ID.test(id)) return fail(`bad id "${id}"`);
+  if (taken.has(id)) return fail(`id "${id}" is already used`);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["chosen", o.chosen], ["caption", o.caption], ["status", "pending"]]);
+  if ("error" in a) return fail(a.error);
+  const res = insertBlock(src, file, o.section, o.after, [`:::options{${a.text}}`, ...body.split("\n"), ":::"], id);
+  if (!res.ok) return res;
+  const back = load(res.source, file).doc;
+  const rec = back.records.find((r) => r.id === id);
+  const flat = (d: { criteria: string[]; rows: { key: string; title: string; values: string[]; decision?: string }[]; chosen?: string } | undefined) =>
+    JSON.stringify(d && [d.criteria, d.chosen ?? "", d.rows.map((r) => [r.key, r.title, r.values, r.decision ?? ""])]);
+  if (back.records.length !== doc.records.length + 1 || !rec || rec.type !== "options" || flat(rec.options) !== flat(pre.data) || (rec.caption ?? "") !== (o.caption ?? "") || Object.keys(rec.extra).length) {
+    return fail("a value would not stay inside its record (check for stray ::: or code fences), nothing written");
+  }
+  return res;
+}
+
 export interface AddDiagram { section: string; after?: string; id?: string; caption: string; source: string; depth?: string }
 
 export function addDiagram(src: string, file: string, o: AddDiagram): EditResult {
@@ -806,7 +855,7 @@ export function previewChange(before: string, after: string): string {
 }
 
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-options", "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
 export type Op = (typeof OPS)[number];
 const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
@@ -844,6 +893,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     "add-conflict": ["between", "text"],
     "add-problem": ["section", "text", "source"],
     "add-impact": ["section", "who", "count", "unit"],
+    "add-options": ["section", "criteria", "rows"],
     "log-decision": ["text", "by"],
     "add-section": ["id", "title"],
     "move-record": ["id"],
@@ -877,6 +927,8 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
       return addProblem(src, file, opt({ section: a.section as string, text: a.text as string, source: a.source as string, url: a.url, from: a.from, date: a.date, questions: a.questions, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "add-impact":
       return addImpact(src, file, opt({ section: a.section as string, who: a.who as string, count: a.count as string, of: a.of, unit: a.unit as string, source: a.source, confidence: a.confidence, text: a.text, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
+    case "add-options":
+      return addOptions(src, file, opt({ section: a.section as string, criteria: a.criteria as string, rows: a.rows as string, chosen: a.chosen, caption: a.caption, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "add-conflict":
       return addConflict(src, file, opt({ between: a.between as string, text: a.text as string, section: a.section, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "log-decision":

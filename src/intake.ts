@@ -1,5 +1,5 @@
 // Records a customer-problem doc starts from: problem, impact, options, figure. Pure validators, no DOM, no file access.
-import { PROBLEM_SOURCES, type ImpactData, type ProblemData } from "./records.js";
+import { PROBLEM_SOURCES, type ImpactData, type OptionsData, type ProblemData } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 
 /** An error in a record. `at` is the 0-based line inside the body, or null for the opening line (attributes). */
@@ -112,4 +112,69 @@ export function parseImpact(attrs: Record<string, string>, body: string): { data
   if (body.length > IMPACT_NOTE_MAX) bad(`the note is ${body.length} characters, the limit is ${IMPACT_NOTE_MAX}`);
   if (errors.length || who === undefined || unit === undefined || count === undefined) return { errors };
   return { data: { who, count, ...(of !== undefined ? { of } : {}), unit, ...(source !== undefined ? { source } : {}), ...(confidence !== undefined ? { confidence } : {}) }, errors };
+}
+
+export const OPTIONS_MIN = 2;
+export const OPTIONS_MAX = 4;
+export const CRITERIA_MAX = 6;
+export const OPTION_CELL_MAX = 120;
+const OPTION_KEY = /^[A-Za-z0-9]{1,8}$/;
+const DECISION_CELL = /^decision=([A-Za-z][\w-]*)$/;
+const cells = (line: string) => line.split("|").map((c) => c.trim());
+
+/**
+ * The body of an options record: `criteria: a | b | c`, then one row per option, `KEY | Title | value | value | value`,
+ * with an optional last cell `decision=<id>`. Row lines in the result are 0-based body lines until the caller rebases them.
+ */
+export function parseOptions(attrs: Record<string, string>, body: string): { data?: OptionsData; errors: IntakeError[] } {
+  const errors: IntakeError[] = [];
+  const bad = (message: string, at: number | null = null) => errors.push({ at, message });
+  const lines = body.replace(/\r\n/g, "\n").split("\n").map((text, at) => ({ text: text.trim(), at })).filter((l) => l.text);
+  const head = lines[0];
+  const m = head ? /^criteria\s*:(.*)$/i.exec(head.text) : null;
+  if (!head || !m) {
+    bad("the first line must be criteria: name | name | ...", head?.at ?? null);
+    return { errors };
+  }
+  const criteria = cells(m[1] as string).filter((c, i, all) => c || all.length > 1);
+  let criteriaOk = true;
+  const badCriteria = (msg: string) => { criteriaOk = false; bad(msg, head.at); };
+  if (criteria.length === 0 || criteria.every((c) => !c)) badCriteria("the criteria line names nothing");
+  else if (criteria.length > CRITERIA_MAX) badCriteria(`${criteria.length} criteria, the limit is ${CRITERIA_MAX}`);
+  else {
+    const seen = new Set<string>();
+    for (const c of criteria) {
+      const b = c ? badText(c, 30) : "is empty";
+      if (b) badCriteria(`a criterion ${b}`);
+      else if (seen.has(c.toLowerCase())) badCriteria(`criteria "${c}" is named twice`);
+      seen.add(c.toLowerCase());
+    }
+  }
+  const rows: OptionsData["rows"] = [];
+  const keys = new Set<string>();
+  for (const l of lines.slice(1)) {
+    const parts = cells(l.text);
+    const key = parts[0] as string;
+    if (!OPTION_KEY.test(key)) { bad(`row key "${key.slice(0, 20)}" must be 1 to 8 letters or digits`, l.at); continue; }
+    if (keys.has(key)) { bad(`row key "${key}" is used twice`, l.at); continue; }
+    keys.add(key);
+    let decision: string | undefined;
+    const last = parts.length > 2 ? DECISION_CELL.exec(parts[parts.length - 1] as string) : null;
+    if (last) { decision = last[1] as string; parts.pop(); }
+    const title = parts[1] ?? "";
+    const values = parts.slice(2);
+    if (!title) { bad(`row ${key} has no title`, l.at); continue; }
+    if ([title, ...values].some((c) => c.length > OPTION_CELL_MAX)) { bad(`row ${key}: a cell is over ${OPTION_CELL_MAX} characters`, l.at); continue; }
+    if ([title, ...values].some((c) => HIDDEN_CHARS.test(c))) { bad(`row ${key}: a cell must not hold control or direction characters`, l.at); continue; }
+    if (criteriaOk && values.length !== criteria.length) {
+      bad(`row ${key} has ${values.length} value${values.length === 1 ? "" : "s"}, the criteria line names ${criteria.length} (${criteria.join(", ")})`, l.at);
+      continue;
+    }
+    rows.push({ key, title, values, ...(decision ? { decision } : {}), line: l.at });
+  }
+  const nRows = lines.length - 1;
+  if (nRows < OPTIONS_MIN || nRows > OPTIONS_MAX) bad(`options needs ${OPTIONS_MIN} to ${OPTIONS_MAX} rows, found ${nRows}`);
+  if (attrs.chosen !== undefined && !errors.length && !rows.some((r) => r.key === attrs.chosen)) bad(`chosen="${attrs.chosen}" is not a row key (${rows.map((r) => r.key).join(", ")})`);
+  if (errors.length) return { errors };
+  return { data: { criteria, rows, ...(attrs.chosen !== undefined ? { chosen: attrs.chosen } : {}) }, errors };
 }

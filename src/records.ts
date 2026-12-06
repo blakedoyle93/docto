@@ -9,6 +9,7 @@ export const RECORD_TYPES = [
   "claim",
   "evidence",
   "decision",
+  "options",
   "conflict",
   "risk",
   "term",
@@ -91,6 +92,25 @@ export interface ImpactData {
   confidence?: number;
 }
 
+export interface OptionRow {
+  /** Short key the author picks: A, B, C. */
+  key: string;
+  title: string;
+  /** One value per criterion, in the criteria order. */
+  values: string[];
+  /** Id of the decision this option became (`decision=id` as the row's last cell). */
+  decision?: string;
+  /** 1-based line of the row in the source file. */
+  line: number;
+}
+
+export interface OptionsData {
+  criteria: string[];
+  rows: OptionRow[];
+  /** Key of the winning row. */
+  chosen?: string;
+}
+
 /** Doc lifecycle, frontmatter `status:`. */
 export const DOC_STATUSES = ["researching", "decided", "built", "shipped", "archived"] as const;
 export type DocStatus = (typeof DOC_STATUSES)[number];
@@ -150,7 +170,7 @@ export interface DocRecord {
   chart?: ChartData;
   /** Mock only: screens and press-traces. */
   mock?: MockData;
-  /** Diagram, flow, sequence, timeline, chart and mock: caption, used as alt text. */
+  /** Diagram, flow, sequence, timeline, chart and mock: caption, used as alt text. Options: an optional title. */
   caption?: string;
   /** Answer only: ids of the records the answer relies on (`cites=`). Ignored on other types. */
   cites?: string[];
@@ -162,6 +182,8 @@ export interface DocRecord {
   problem?: ProblemData;
   /** Impact only: the stat tile. */
   impact?: ImpactData;
+  /** Options only: the comparison table. */
+  options?: OptionsData;
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];
   /** Any other attributes, kept as written. */
@@ -227,6 +249,11 @@ function firstLine(md: string): string {
 export function recordTitle(r: DocRecord): string {
   if (r.label) return r.label;
   if ((r.type === "diagram" || r.type === "flow" || r.type === "sequence" || r.type === "timeline" || r.type === "chart" || r.type === "mock") && r.caption) return r.caption;
+  if (r.type === "options" && r.options) {
+    if (r.caption) return r.caption;
+    const keys = r.options.rows.map((x) => x.key);
+    return `Options ${keys.slice(0, -1).join(", ")} and ${keys[keys.length - 1]}`;
+  }
   if (r.type === "impact" && r.impact) return `${r.impact.who}: ${r.impact.count.toLocaleString("en-US")}${r.impact.of !== undefined ? ` of ${r.impact.of.toLocaleString("en-US")}` : ""} ${r.impact.unit}`;
   if (r.type === "problem" && r.problem) return firstLine(r.problem.quote) || r.id;
   return firstLine(r.body) || r.id;
