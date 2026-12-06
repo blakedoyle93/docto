@@ -165,7 +165,7 @@ ${KCOLOR}
 .gp-body{padding:4px 0 12px}
 .graph-panel .fl-node rect,.graph-panel .fl-node polygon{stroke:var(--k,var(--graphite));stroke-width:2;fill:color-mix(in oklch,var(--k,var(--graphite)) 18%,var(--paper))}
 .graph-panel .fl-node.gp-pend rect,.graph-panel .fl-node.gp-pend polygon{stroke-dasharray:5 3;fill:var(--paper)}
-.gp-pend-k .gp-sw{border:2px dashed var(--ink);background:var(--paper)}
+.gp-pend-k .gp-sw{width:20px;border:1.5px dashed var(--ink);background:var(--paper);border-radius:4px}
 .graph-panel .fl-node text{font-weight:600;font-size:12px}
 .graph-panel .fl-link:focus-visible rect{stroke:var(--blue);stroke-width:3}
 .graph-panel .fl-edge path{stroke-width:1.25}

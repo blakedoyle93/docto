@@ -69,7 +69,8 @@ const inView = (id) => { const el = document.querySelector('#doc [data-record-id
           ringText: [...document.querySelectorAll("#doc .conf")].map(c => c.title).filter(t => !/^Confidence [0-5] of 5: /.test(t)),
           tiles: document.querySelectorAll("#doc .tile .ring").length,
           chips: [...document.querySelectorAll("#doc .ev-chip")].filter(c => c.offsetParent).length, more: [...document.querySelectorAll("#doc .sec-more")].filter(c => c.offsetParent).map(c => c.textContent),
-          mustShow: [...document.querySelectorAll("#doc .rec[data-evh]")].map(r => r.dataset.type).filter(t => ["decision", "risk", "conflict", "problem"].includes(t)),
+          // data-evh="dec" is a depth=detail decision behind its section's "N decisions, latest <date>. Show" line: said, not hidden behind a count.
+          mustShow: [...document.querySelectorAll('#doc .rec[data-evh]:not([data-evh="dec"])')].map(r => r.dataset.type).filter(t => ["decision", "risk", "conflict", "problem"].includes(t)),
           hscroll: document.documentElement.scrollWidth > innerWidth,
         }));
         if (lv === "all" && s.teased) bad(tag, w, scheme, "teaser at All:", s.teased);

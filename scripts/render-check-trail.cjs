@@ -129,7 +129,15 @@ const bad = (...a) => { failed++; console.log("FAIL", ...a); };
     if (!after.includes("supersedes=d-five") || !after.includes("Pilot with six organisers <b>now</b>")) bad("author", w, scheme, "Apply did not write the decision");
     const struck = await page.locator("#trail .tr[data-decision=d-five] .tr-t s").count();
     const rawTag = await page.locator("#trail b:text-is('now'), #why b:text-is('now')").count();
-    if (!struck) bad("author", w, scheme, "superseded decision is not struck through after Apply");
+    // A logged decision is pending: it says what it would replace and strikes nothing until someone approves it.
+    if (struck) bad("author", w, scheme, "a pending decision struck the approved one it would replace");
+    const would = await page.locator("#trail .tr .tr-was").evaluateAll((els) => els.map((e) => e.textContent).filter((t) => t.startsWith("Would replace, once approved:")).length);
+    if (would !== 1) bad("author", w, scheme, "the new decision does not say 'Would replace, once approved'");
+    const newId = (after.match(/:::decision\{id=([^ }]+)[^}]*supersedes=d-five/) || [])[1];
+    const ap = require("node:child_process").spawnSync("node", [root + "/dist/cli.js", "set", copy, newId, "status=approved"], { encoding: "utf8" });
+    if (ap.status !== 0) bad("author", w, scheme, "approving the new decision failed:", ap.stderr.slice(0, 200));
+    await page.reload(); await page.waitForTimeout(400);
+    if (!(await page.locator("#trail .tr[data-decision=d-five] .tr-t s").count())) bad("author", w, scheme, "superseded decision is not struck through once the new one is approved");
     if (rawTag) bad("author", w, scheme, "typed markup was rendered as HTML");
     await page.locator("#trail").screenshot({ path: `${outDir}/trail-author-after-${w}-${scheme}.png` });
     console.log("author", w, scheme, "| detected:", detected, "| applied, d-five struck:", struck, "| errors", JSON.stringify(errs));
