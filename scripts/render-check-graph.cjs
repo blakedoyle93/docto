@@ -104,12 +104,17 @@ const root = process.cwd();
     check("no-JS: graph panel is plain details with a drawing", (await page.evaluate(() => document.getElementById("lens-eng").content.querySelectorAll("details.graph-panel .fl-svg").length)) === 1);
     await ctx.close();
   }
-  // print: panel opens, whole drawing static
+  // print: a panel the reader has open prints whole and static; a closed one is left out (wave E 3: paper starts with the problem)
   console.log("print");
   for (const [w, h] of [[390, 900], [1440, 900]]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: "light" });
     const page = await ctx.newPage();
     const panel = await open(page);
+    await panel.evaluate(e => { e.open = false; });
+    await page.emulateMedia({ media: "print" });
+    check(`print ${w}: a closed panel is not printed`, await panel.isHidden());
+    await page.emulateMedia({ media: "screen" });
+    await panel.evaluate(e => { e.open = true; });
     await page.emulateMedia({ media: "print" });
     const fl = panel.locator(".fl");
     await fl.scrollIntoViewIfNeeded();

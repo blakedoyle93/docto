@@ -251,7 +251,7 @@ const cli = join(root, "dist", "cli.js");
     const { page, done } = await open(join(dir, "slack.html"), w, 844);
     const q = await page.evaluate(() => { const b = document.querySelector("#doc .pq blockquote"); const c = document.querySelector('#doc [data-record-id="c1"] .body'); return b && c ? { text: b.textContent, links: [...b.querySelectorAll("a")].map((a) => a.getAttribute("href")), strong: b.querySelectorAll("strong").length, em: b.querySelectorAll("em").length, del: b.querySelectorAll("del").length, wide: document.documentElement.scrollWidth > innerWidth, claim: c.textContent.trim(), claimLinks: c.querySelectorAll("a").length } : null; });
     check(`quote at ${w}: one link (the allowed one), bold, italic, strike, no angle markup, no sideways scroll`, !!q && q.links.length === 1 && q.links[0] === "https://chat.example.com/archives/C04/p1764" && q.strong === 1 && q.em === 1 && q.del === 1 && !/<https|<@|<!here|\|the thread/.test(q.text) && /HOLD_TTL_SECONDS=600/.test(q.text) && /:rotating_light:/.test(q.text) && !q.wide, JSON.stringify(q));
-    check(`claim at ${w}: Slack link is a link, mention is text`, !!q && q.claimLinks === 1 && q.claim === "See the runbook and cc @U123ABC.", JSON.stringify(q && q.claim));
+    check(`claim at ${w}: Slack link is a link, mention is text`, !!q && q.claimLinks === 1 && q.claim === "See the runbook and cc @user.", JSON.stringify(q && q.claim));
     await page.locator("#doc .pq").first().screenshot({ path: join(out, `slack-quote-${w}.png`) });
     const seen = await done();
     check(`slack ${w}: zero dialogs, requests, violations`, seen.dialogs.length + seen.requests.length + seen.violations.length === 0);

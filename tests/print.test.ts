@@ -43,6 +43,20 @@ describe("printing opens what is on the page, and closes it again", () => {
   });
 });
 
+describe("the record graph on paper", () => {
+  it("P2 M9 repro: page 1 was the record graph. Printing no longer opens it; a reader who has it open keeps it open", () => {
+    const p = wholePage(readFileSync("examples/problem-doc.md", "utf8"));
+    const panel = p.document.querySelector(".graph-panel") as unknown as { open: boolean };
+    expect(panel.open).toBe(false);
+    p.fire("beforeprint");
+    expect(panel.open, "a closed graph stays closed (the print sheet leaves a closed one out)").toBe(false);
+    p.fire("afterprint");
+    panel.open = true;
+    p.fire("beforeprint"); p.fire("afterprint");
+    expect(panel.open).toBe(true);
+  });
+});
+
 describe("the print stylesheet", () => {
   const html = renderDoc(parseDoc(SRC, "d.md").doc);
   const css = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;

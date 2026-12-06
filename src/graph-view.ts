@@ -243,8 +243,5 @@ function graphClick(e){
   flashRecord(id,a);
 }
 main.addEventListener("click",graphClick);
-// A closed panel does not print, so open it for the print pass and put it back after.
-let gpOpened=[];
-addEventListener("beforeprint",()=>{gpOpened=[...document.querySelectorAll(".graph-panel:not([open])")];gpOpened.forEach(p=>{p.open=true;});});
-addEventListener("afterprint",()=>{gpOpened.forEach(p=>{p.open=false;});gpOpened=[];});
+// On paper the doc starts with the problem: the record graph prints only when the reader has it open (print.ts).
 `;
