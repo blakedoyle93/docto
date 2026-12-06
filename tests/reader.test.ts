@@ -323,9 +323,11 @@ describe("confidence ring", () => {
   };
   it("no evidence is an empty ring", () => {
     const c = conf(claim());
-    expect(c).toEqual({ level: 0, evidence: 0, pending: 0, sourced: 0, disputed: 0, override: false });
+    expect(c).toMatchObject({ level: 0, evidence: 0, pending: 0, sourced: 0, disputed: 0, override: false, docHasEvidence: false });
     expect(confidenceLabel(c)).toBe("Confidence 0 of 5: no approved evidence yet");
-    const html = confidenceHtml(c);
+    // A doc with no evidence records at all draws no ring; one that has evidence elsewhere draws this claim's empty.
+    expect(confidenceHtml(c)).toBe("");
+    const html = confidenceHtml(conf([claim(), ":::claim{id=c2 section=s}\nOther.\n:::", ev("e9", "src=x status=approved", "c2")].join("\n\n")));
     expect(html).not.toContain("ring-v");
     expect(html).toContain('<span class="conf-n" aria-hidden="true">0</span>');
   });
@@ -339,7 +341,7 @@ describe("confidence ring", () => {
     expect(conf([claim(), ev("e1", "")].join("\n\n"))).toMatchObject({ level: 1, evidence: 1, sourced: 0 });
     const waiting = conf([claim(), ev("e1", "src=x status=draft"), ev("e2", "src=x status=pending")].join("\n\n"));
     expect(waiting).toMatchObject({ level: 0, evidence: 0, pending: 2, sourced: 0 });
-    expect(confidenceLabel(waiting)).toBe("Confidence 0 of 5: no approved evidence yet, 2 not approved yet");
+    expect(confidenceLabel(waiting)).toBe("Confidence 0 of 5: no approved evidence yet, 2 pending review");
     expect(conf([claim(), ev("e1"), ev("e2", "src=y status=pending")].join("\n\n"))).toMatchObject({ level: 3, evidence: 1, pending: 1 });
     expect(conf([claim(), ev("e1"), ev("e2", "status=approved")].join("\n\n"))).toMatchObject({ level: 3, evidence: 2, sourced: 1 });
   });
@@ -348,7 +350,7 @@ describe("confidence ring", () => {
     const x = (id: string, a: string) => `:::conflict{id=${id} section=s between=${a},c2}\nThey disagree.\n:::`;
     const three = [claim(), ev("e1"), ev("e2"), ev("e3"), other];
     const c = conf([...three, x("x1", "e2")].join("\n\n"));
-    expect(c).toEqual({ level: 4, evidence: 3, pending: 0, sourced: 3, disputed: 1, override: false });
+    expect(c).toMatchObject({ level: 4, derived: 4, evidence: 3, pending: 0, sourced: 3, disputed: 1, override: false, unsupported: false });
     expect(confidenceLabel(c)).toBe("Confidence 4 of 5: 3 approved evidence in the doc (3 name a source), 1 disputed");
     // A conflict that is not approved yet takes nothing off, and one naming pending evidence does not either.
     expect(conf([...three, x("x1", "e2").replace("between=", "status=pending between=")].join("\n\n"))).toMatchObject({ level: 5, disputed: 0 });
@@ -379,7 +381,7 @@ describe("confidence ring", () => {
     const d = doc([claim(), ev("e1"), ":::risk{id=r1 section=s}\nA risk.\n:::", ':::impact{id=i1 section=s who=Buyers count=4 unit=orders confidence=2}\n:::'].join("\n\n"));
     const html = renderLens(d, "po");
     expect(html.match(/class="conf"/g)).toHaveLength(1);
-    expect(html).toMatch(/data-record-id="c1"[^>]*><summary><span class="slug">.*?<\/span><span class="conf" role="img" aria-label="Confidence 3 of 5: 1 approved evidence in the doc \(1 names a source\)" title="Confidence 3 of 5: 1 approved evidence in the doc \(1 names a source\)" data-level="3">/);
+    expect(html).toMatch(/data-record-id="c1"[^>]*><summary><span class="slug">.*?<\/span><span class="conf" role="img" aria-label="Confidence 3 of 5: 1 approved evidence in this lens \(1 names a source\)" title="Confidence 3 of 5: 1 approved evidence in this lens \(1 names a source\)" data-level="3">/);
     expect(html).toContain('stroke-dasharray="60 100"');
     expect(html).toContain('aria-label="Confidence 2 of 5"');
     expect(rec(html, "i1")).toContain('data-cf="2"');

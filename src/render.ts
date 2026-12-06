@@ -244,7 +244,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     // Where the evidence comes from: outside the capped text, so it is never cut off or folded away.
     if (r.type === "evidence") body += evidenceSourceLine(r);
   }
-  const conf = r.type === "claim" ? confidenceHtml(claimConfidence(ctx.doc, r)) : "";
+  const conf = r.type === "claim" ? confidenceHtml(claimConfidence(ctx.doc, r, lens)) : "";
   // Author toolbar: the confidence the author wrote, if any.
   const cf = r.type === "claim" ? r.confidence : r.impact?.confidence;
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;

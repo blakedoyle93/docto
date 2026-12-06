@@ -2,12 +2,13 @@ import type { Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
 import { CMD } from "./brand.js";
+import { claimConfidence } from "./reader.js";
 import { ASK_KINDS } from "./ask-core.js";
 import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported";
   message: string;
 }
 
@@ -51,6 +52,10 @@ export function lintDoc(doc: Doc): LintWarning[] {
     if (r.type === "decision" && r.decision?.state !== "proposed") {
       if (!r.decision?.date) out.push({ line: r.line, rule: "decision-no-date", message: `${r.id}: decision has no date, add date=YYYY-MM-DD so it lands on the trail` });
       if (!r.decision?.source) out.push({ line: r.line, rule: "decision-no-source", message: `${r.id}: decision has no source, add source=slack|ticket|notion|verbal|meeting|email (and url= when there is a link)` });
+    }
+    if (r.type === "claim" && r.confidence !== undefined) {
+      const c = claimConfidence(doc, r);
+      if (c.unsupported) out.push({ line: r.line, rule: "confidence-unsupported", message: `${r.id}: confidence=${r.confidence} is set by hand, but ${c.evidence ? `its approved evidence supports ${c.derived}` : `it has no approved evidence${c.pending ? ` (${c.pending} pending review)` : ""}`}; the viewer shows "Author-set ${r.confidence}" with a dashed ring. Add or approve evidence, or take the override off (confidence=)` });
     }
     if (r.type !== "claim" && r.type !== "impact" && r.extra.confidence !== undefined) {
       out.push({ line: r.line, rule: "confidence-ignored", message: `${r.id}: confidence= does nothing on a ${r.type}, it belongs to a claim or an impact` });

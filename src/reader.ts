@@ -1,6 +1,6 @@
 // Reader view (slice 3a): what makes a doc a five-minute read. Build-time HTML, a little page script, no model, no network.
 // Visual-first teaser: long text in a section that has a visual folds to one line behind it at Summary and Detail.
-import { recordTitle, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { recordTitle, type Audience, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { sourceUrl } from "./decisions.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -125,11 +125,13 @@ export function counted(r: DocRecord): boolean {
 }
 
 export interface Confidence {
-  /** 0 (nothing behind the claim) to 5. */
+  /** What the ring draws, 0 (nothing behind the claim) to 5: the author's number when there is one, else `derived`. */
   level: number;
-  /** Approved evidence records for the claim, in any lens. */
+  /** What the records support, by the rule below, counting only what `lens` shows. */
+  derived: number;
+  /** Approved evidence records for the claim that this lens shows (every lens when none is given). */
   evidence: number;
-  /** Evidence for the claim that is not approved yet: shown in the tooltip, worth nothing. */
+  /** Evidence for the claim, in this lens, that is not approved yet: shown in the tooltip, worth nothing. */
   pending: number;
   /** Of the approved, those saying where they come from. */
   sourced: number;
@@ -137,53 +139,97 @@ export interface Confidence {
   disputed: number;
   /** The author set the level with confidence=. */
   override: boolean;
+  /** Approved evidence for the claim that only another lens shows. Counted for nothing here, and said: "+N hidden in this lens". */
+  elsewhere: number;
+  /** The author's number is above what the evidence on the page supports. Drawn dashed, and check warns. */
+  unsupported: boolean;
+  /** The doc has at least one evidence record a reader can meet. Without any, no ring is drawn: thirty empty rings say nothing. */
+  docHasEvidence: boolean;
+  /** The lens the count was made for. */
+  lens?: Audience;
 }
 
 /**
  * How sure a reader can be of a claim, from the records alone (no model). The rule, in order:
- * 1. An author's `confidence=1..5` on the claim wins.
+ * 1. Only what the reader can reach counts: evidence in the lens being drawn. Approved evidence that only another
+ *    lens shows is worth nothing here and is reported as `elsewhere` ("+N hidden in this lens"), so the ring never
+ *    implies support the reader cannot open. The "N evidence" chip beside it counts the same records, approved or not.
  * 2. Only approved records count (see counted): evidence and conflicts that are pending or draft are left out.
- *    No approved evidence for the claim: 0, an empty ring.
+ *    No approved evidence for the claim: 0, an empty ring labelled "No evidence yet".
  * 3. Evidence is sourced when it says where it comes from (src=, source= or refs=).
  *    No sourced evidence: 1. Otherwise 2 plus the number sourced, at most 5.
  * 4. Each open conflict record that names the claim or one of its evidence takes 1 off, never below 1.
  *    A conflict marked explained or resolved no longer counts against the claim.
- * Hidden records are left out throughout: the ring must not leak that they exist.
- * The ring is the same in every lens: it counts the doc's evidence, where the "N evidence" chip counts what this lens shows.
+ * 5. An author's `confidence=1..5` is what the ring shows, but it does not hide the rule: when it is above what the
+ *    evidence supports the ring is dashed and reads "Author-set 5 (no evidence on the page)".
+ * Records with visibility=hidden are left out throughout: the ring must not leak that they exist.
+ * Without a lens (check, the graph command) every lens counts.
  */
-export function claimConfidence(doc: Doc, claim: DocRecord): Confidence {
-  const forClaim = doc.records.filter((r) => r.type === "evidence" && r.for === claim.id && r.visibility !== "hidden");
+export function claimConfidence(doc: Doc, claim: DocRecord, lens?: Audience): Confidence {
+  const all = doc.records.filter((r) => r.type === "evidence" && r.for === claim.id && r.visibility !== "hidden");
+  const forClaim = lens ? all.filter((r) => r.audience.includes(lens)) : all;
   const ev = forClaim.filter(counted);
-  const sourced = ev.filter((r) => !!r.extra.src || !!r.extra.source || !!r.refs?.length).length;
+  const sourced = ev.filter((r) => !!evidenceSource(r) || !!r.refs?.length).length;
   const ids = new Set([claim.id, ...ev.map((r) => r.id)]);
   const disputed = doc.records.filter((r) => r.type === "conflict" && counted(r) && (r.conflict?.state ?? "open") === "open" && r.between?.some((id) => ids.has(id))).length;
-  const base = { evidence: ev.length, pending: forClaim.length - ev.length, sourced, disputed };
-  if (claim.confidence !== undefined) return { level: claim.confidence, ...base, override: true };
-  if (!ev.length) return { level: 0, ...base, override: false };
-  return { level: Math.max(1, (sourced ? Math.min(5, 2 + sourced) : 1) - disputed), ...base, override: false };
+  const derived = ev.length ? Math.max(1, (sourced ? Math.min(5, 2 + sourced) : 1) - disputed) : 0;
+  const override = claim.confidence !== undefined;
+  return {
+    level: override ? (claim.confidence as number) : derived, derived, evidence: ev.length, pending: forClaim.length - ev.length, sourced, disputed, override,
+    elsewhere: all.filter(counted).length - ev.length,
+    unsupported: override && (claim.confidence as number) > derived,
+    docHasEvidence: doc.records.some((r) => r.type === "evidence" && r.visibility !== "hidden"),
+    ...(lens ? { lens } : {}),
+  };
+}
+
+/** The facts behind a ring, as words: what was counted and where. */
+function confidenceFacts(c: Confidence, none: string): string {
+  const where = c.lens ? "in this lens" : "in the doc";
+  return [
+    c.evidence ? `${c.evidence} approved evidence ${where} (${c.sourced ? `${c.sourced} ${c.sourced === 1 ? "names" : "name"} a source` : "none names a source"})` : none,
+    ...(c.disputed ? [`${c.disputed} disputed`] : []),
+    ...(c.pending ? [`${c.pending} pending review`] : []),
+    ...(c.elsewhere ? [`+${c.elsewhere} hidden in this lens`] : []),
+  ].join(", ");
 }
 
 /**
- * The ring's tooltip and screen-reader text: "Confidence 4 of 5: 3 approved evidence in the doc, 1 disputed".
- * It says what it counts, because the "N evidence" chip beside it counts something else: the evidence this lens shows, approved or not.
+ * The ring's tooltip and screen-reader text: "Confidence 4 of 5: 3 approved evidence in this lens (2 name a source), 1 disputed".
+ * An author's number above what the page supports reads "Author-set 5 (no evidence on the page)".
  */
 export function confidenceLabel(c: Confidence): string {
-  const facts = [
-    c.evidence ? `${c.evidence} approved evidence in the doc (${c.sourced ? `${c.sourced} ${c.sourced === 1 ? "names" : "name"} a source` : "none names a source"})` : "no approved evidence yet",
-    ...(c.disputed ? [`${c.disputed} disputed`] : []),
-    ...(c.pending ? [`${c.pending} not approved yet`] : []),
-  ].join(", ");
+  if (c.unsupported) {
+    if (!c.evidence) return `Author-set ${c.level} (${!c.pending && !c.elsewhere ? "no evidence on the page" : confidenceFacts(c, "no approved evidence on the page")})`;
+    return `Author-set ${c.level} (the evidence on the page supports ${c.derived}: ${confidenceFacts(c, "")})`;
+  }
+  const facts = confidenceFacts(c, c.lens ? "no approved evidence in this lens" : "no approved evidence yet");
   return `Confidence ${c.level} of 5: ${c.override ? `set by the author (${facts})` : facts}`;
 }
 
-/** A small ring with the number in it: level fifths of the circle drawn, empty at 0. */
+/** The words beside a ring that cannot speak for itself: an empty one, and an author's number the page does not back. A tooltip is no use on a phone. */
+export function confidenceNote(c: Confidence): string {
+  if (c.unsupported) return "Author-set";
+  if (c.level > 0) return "";
+  if (c.pending) return "Evidence pending review";
+  if (c.elsewhere) return "No evidence in this lens";
+  return "No evidence yet";
+}
+
+/**
+ * A small ring with the number in it: level fifths of the circle drawn, empty at 0, dashed with no arc when the author's
+ * number is unsupported. Nothing at all for a claim in a doc that has no evidence records (and no author's number).
+ */
 export function confidenceHtml(c: Confidence): string {
+  if (!c.override && !c.docHasEvidence) return "";
   const label = esc(confidenceLabel(c));
+  const note = confidenceNote(c);
   return (
-    `<span class="conf${c.disputed ? " conf-disputed" : ""}" role="img" aria-label="${label}" title="${label}" data-level="${c.level}">` +
+    `<span class="conf${c.disputed ? " conf-disputed" : ""}${c.unsupported ? " conf-set" : ""}" role="img" aria-label="${label}" title="${label}" data-level="${c.level}">` +
     `<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-t" cx="12" cy="12" r="9"/>` +
-    (c.level ? `<circle class="ring-v" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="${c.level * 20} 100" transform="rotate(-90 12 12)"/>` : "") +
-    `</svg><span class="conf-n" aria-hidden="true">${c.level}</span></span>`
+    (c.level && !c.unsupported ? `<circle class="ring-v" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="${c.level * 20} 100" transform="rotate(-90 12 12)"/>` : "") +
+    `</svg><span class="conf-n" aria-hidden="true">${c.level}</span></span>` +
+    (note ? `<span class="conf-l" aria-hidden="true">${note}</span>` : "")
   );
 }
 
@@ -306,7 +352,11 @@ export const READER_CSS = `
 .conf-disputed .ring-v{stroke:var(--k-conflict)}
 .conf-n{position:absolute;inset:0;display:grid;place-items:center;font:700 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums}
 .conf[data-level="0"] .conf-n{color:var(--graphite)}
-@media (min-width:1000px){.rec>summary>.conf{grid-column:3;grid-row:1;justify-self:start;margin:1px 0 0}.rec>summary>.conf~.pulls{padding-left:44px}}
+.conf-set .ring-t{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:3 2.6}
+.conf-l{order:1;color:var(--graphite);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.conf-set+.conf-l{color:var(--ink)}
+@media (min-width:1000px){.rec>summary>.conf{grid-column:3;grid-row:1;justify-self:start;margin:1px 0 0}.rec>summary>.conf~.pulls{padding-left:44px}
+.rec>summary>.conf-l{grid-column:3;grid-row:1;justify-self:start;margin:9px 0 0 38px}.rec>summary>.conf-l~.pulls{padding-top:34px;padding-left:0}}
 @media print{.conf{print-color-adjust:exact}}
 .ev-src{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:8px 0 0;max-width:65ch;color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
 .ev-src-k{flex:none;color:var(--graphite);font:700 var(--t1)/1.45 var(--sans);letter-spacing:.08em;text-transform:uppercase}
