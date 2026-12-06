@@ -1,4 +1,4 @@
-# 09 LLM providers for `ldoc serve` (researched 2026-12-06)
+# 09 LLM providers for `supdoc serve` (researched 2026-12-06)
 
 **Recommendation: default provider = spawn the official `claude -p` binary (Blake's logged-in subscription). Fallback = Gemini free tier through its OpenAI-compatible endpoint, for non-sensitive docs only. Keep a single `/chat/completions`-shaped adapter plus a `claude -p` adapter behind one interface.**
 
@@ -31,9 +31,9 @@ Notes:
 ## Q3. Company-wide later
 
 - [verified] Legal page: each end user must authenticate with their own API key, subscription credentials or 3P provider credential. Do not pay for or intermediate their usage. Running unmodified Claude Code on each person's machine with their own login is the permitted pattern.
-- Option A (recommended): each person installs `ldoc` and signs in to their own `claude` CLI. The tool only spawns the binary. No central server holds tokens.
+- Option A (recommended): each person installs `supdoc` and signs in to their own `claude` CLI. The tool only spawns the binary. No central server holds tokens.
 - Option B: BYO API key in each person's local env (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or any OpenAI-compatible base URL and key). Billed to the key owner.
-- Not allowed: a shared hosted `ldoc` that proxies everyone through one subscription or collects tokens. A central company-paid API key would be a separate Commercial Terms decision [inferred]; owner is Blake.
+- Not allowed: a shared hosted `supdoc` that proxies everyone through one subscription or collects tokens. A central company-paid API key would be a separate Commercial Terms decision [inferred]; owner is Blake.
 
 ## Pick and what would flip it
 - Pick beats Gemini-first because it gives the best quality, nothing to sign up for, no training on content, and respects the credential rule. Cost: slower spawns and plan usage limits.

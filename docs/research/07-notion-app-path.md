@@ -1,4 +1,4 @@
-# 07 Notion app path: can living-doc be Notion-native?
+# 07 Notion app path: can SupDoc be Notion-native?
 
 Date: 2026-12-05. Size: M-L. Builds on 06-ai-integration-options.md (rows 16, 21 to 24) and docs/PLAN.md.
 Tags: [verified] = fetched from Notion official docs/help/blog this session (URL in Sources); [inferred] = reasoned from verified facts; [unverified] = not confirmed.
@@ -44,7 +44,7 @@ Direct answers to 06's "not confirmed" list:
 | Our concept | Notion form | Fidelity |
 |---|---|---|
 | Doc | One parent page plus one database (data source) of records | good |
-| Record (claim, evidence, decision, risk, term, goal, summary, answer) | Database row; body as page content; `type`, `id`, `section`, `audience` (multi-select), `depth`, `visibility`, `status`, `source_hash`, `author` as properties | Properties are not enforced types. No parser-grade validation (our `ldoc check`) unless a Worker or our sync does it [inferred] |
+| Record (claim, evidence, decision, risk, term, goal, summary, answer) | Database row; body as page content; `type`, `id`, `section`, `audience` (multi-select), `depth`, `visibility`, `status`, `source_hash`, `author` as properties | Properties are not enforced types. No parser-grade validation (our `supdoc check`) unless a Worker or our sync does it [inferred] |
 | Diagram | Row with a code block `language: mermaid` | Source is storable [verified]. Render in app unverified. No `mermaid.parse` gate unless our sync runs it |
 | Evidence link (`for=c12`) | Relation property | good |
 | Lens (PO/Eng/Visual) | Saved database view with `audience` filter and sort | Good for filtering [verified API]. Lens is a view the reader chooses, and filtering is the only effect: no prose re-ordering, no per-lens collapse default |

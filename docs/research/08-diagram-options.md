@@ -1,4 +1,4 @@
-# 08 Diagram options for living-doc
+# 08 Diagram options for SupDoc
 
 Date: 2026-12-05. Size: L. Researcher run. Tags: [verified] read or fetched this session, [inferred] reasoned from verified facts, [unverified] not confirmed against a primary source.
 
@@ -14,7 +14,7 @@ Date: 2026-12-05. Size: L. Researcher run. Tags: [verified] read or fetched this
 
 ## 1. Frame
 
-Decision: how living-doc draws diagrams in the static viewer and the package 4 answer service. Owner: Blake. Crux: does interactivity plus our design language (ink and pencil, tokens, dark) need DOM-level control (own SVG), or is a graph library's tested interaction worth losing that. Blake has said separate libraries per kind are fine, and building our own is fine if it works better.
+Decision: how SupDoc draws diagrams in the static viewer and the package 4 answer service. Owner: Blake. Crux: does interactivity plus our design language (ink and pencil, tokens, dark) need DOM-level control (own SVG), or is a graph library's tested interaction worth losing that. Blake has said separate libraries per kind are fine, and building our own is fine if it works better.
 
 ## 2. Current state
 
