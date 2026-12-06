@@ -147,3 +147,14 @@ describe("runOp", () => {
     expect(runOp(DOC, "d.md", "add-chart", { section: "a", x: "k", y: "v", unit: "u", caption: "c", csv: "k,v\\nA,1" }).ok).toBe(true);
   });
 });
+
+describe("viewer author UI", () => {
+  it("is absent without --author and present with it", async () => {
+    const offHtml = (await call(offPort, "GET", "/")).text;
+    expect(offHtml).not.toMatch(/function authorWire|au-panel|supdoc-base/);
+    const onHtml = (await call(onPort, "GET", "/")).text;
+    expect(onHtml).toMatch(/function authorWire/);
+    expect(onHtml).toMatch(/\.au-panel\{/);
+    expect(onHtml).toMatch(/data-status="/);
+  });
+});

@@ -6,6 +6,7 @@ import { AUDIENCES, type Audience, type Doc, type DocRecord, type RecordType } f
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
+import { AUTHOR_CSS, authorScript } from "./author-client.js";
 import { faviconLink, logoSvg } from "./logo.js";
 import { MOCK_CSS, MOCK_SCRIPT, mockHtml } from "./mock-view.js";
 
@@ -171,7 +172,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
   const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).digest("hex").slice(0, 8);
   return (
-    `<details class="rec record type-${r.type}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-hash="${hash}"${isOpen(r) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}" data-hash="${hash}"${isOpen(r) ? " open" : ""}>` +
     `<summary><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}</span>` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
@@ -483,6 +484,7 @@ function applyLens(){
   buildJump();
   renderDiagrams();
   wireMocks();
+  if(typeof authorWire==="function")authorWire();
   hide();
   applyAsks();
 }
@@ -492,13 +494,13 @@ function syncTheme(){themeBtn.textContent=isDark()?"Day proof":"Night proof";}
 themeBtn.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();renderDiagrams();mockTheme();});
 addEventListener("hashchange",applyLens);
 dark.addEventListener("change",()=>{syncTheme();renderDiagrams();mockTheme();});
-/*ASK*/
+/*ASK*//*AUTHOR*/
 syncTheme();
 applyLens();
 probe();
 `;
 
-export function renderDoc(doc: Doc): string {
+export function renderDoc(doc: Doc, author?: { token: string; base: string }): string {
   const first = AUDIENCES[0]!;
   const radios = AUDIENCES.map(
     (l) =>
@@ -514,7 +516,7 @@ export function renderDoc(doc: Doc): string {
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${ASK_CSS}${MOCK_CSS}</style>
+${CSS}${ASK_CSS}${MOCK_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="supdoc-author" content="${author.token}"><meta name="supdoc-base" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="mark" role="img" aria-label="SupDoc">${logoSvg()}</span><h1>${escapeHtml(doc.title)}</h1>` +
@@ -527,7 +529,7 @@ ${renderLens(doc, first)}
 </main>
 ${templates}
 ${askHtml()}
-<script type="module">${SCRIPT.replace("/*ASK*/", () => askScript() + MOCK_SCRIPT)}</script>
+<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + MOCK_SCRIPT + (author ? authorScript() : ""))}</script>
 </body>
 </html>
 `;

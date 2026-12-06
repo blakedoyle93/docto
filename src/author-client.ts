@@ -1,0 +1,186 @@
+// Author mode viewer UI (5b). Only emitted by renderDoc when the server passes an author token, so a
+// normal build or serve has no toolbar code, markup or meta. Every change is a dry run first, then Apply.
+import { AUDIENCES, DEPTHS, STATUSES } from "./records.js";
+import { MOCK_TEMPLATES } from "./edit.js";
+
+export const AUTHOR_CSS = `
+.au-btn{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+.au-btn:hover{color:var(--ink)}
+.rec-foot{flex-wrap:wrap;column-gap:8px}
+.au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
+.au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
+.au-panel label,.au-panel .au-lbl{display:grid;gap:4px;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
+.au-panel select,.au-panel input[type=text],.au-panel textarea{min-height:44px;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans);text-transform:none;letter-spacing:0;max-width:100%}
+.au-panel textarea{width:100%;min-height:88px;resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:var(--t1)}
+.au-panel .au-wide{flex:1 1 100%}
+.au-checks{display:flex;gap:4px 12px;flex-wrap:wrap}
+.au-checks label{display:inline-flex;grid-auto-flow:column;align-items:center;gap:6px;min-height:44px;font:400 var(--t2)/1 var(--sans);text-transform:none;letter-spacing:0;color:var(--ink)}
+.au-checks input{width:20px;height:20px;margin:0}
+.au-panel button.au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.au-panel button.au-do:hover:not(:disabled){background:var(--ink);color:var(--paper)}
+.au-panel button.au-do:disabled{opacity:.4;cursor:default}
+.au-panel button.au-go{background:var(--ink);color:var(--paper)}
+.au-diff{margin:0;padding:8px;border:1px solid var(--hair);border-radius:var(--r);overflow:auto;max-height:240px;font:400 var(--t1)/1.5 ui-monospace,Menlo,monospace;white-space:pre;overflow-wrap:normal}
+.au-diff .add{color:var(--k-evidence)}
+.au-diff .del{color:var(--red)}
+.au-err{margin:0;padding:8px;border:1px solid var(--red);border-radius:var(--r);color:var(--red)}
+.au-err ul{list-style:disc;padding-left:20px}
+.au-note{margin:0;color:var(--graphite);font-size:var(--t1)}
+`;
+
+export function authorScript(): string {
+  return `
+const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_STATUS=${JSON.stringify(STATUSES)},AU_TPL=${JSON.stringify(MOCK_TEMPLATES)};
+const AU_TOKEN=document.querySelector('meta[name="supdoc-author"]')?.content;
+const AU_BASE=document.querySelector('meta[name="supdoc-base"]')?.content;
+function auEl(tag,attrs,...kids){
+  const e=document.createElement(tag);
+  for(const k in attrs||{}){if(k==="class")e.className=attrs[k];else if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}
+  for(const c of kids)if(c)e.append(c);
+  return e;
+}
+function auSelect(opts,cur,label,onchange){
+  const s=auEl("select");
+  for(const o of opts){const op=auEl("option",{value:o,text:o});if(o===cur)op.selected=true;s.append(op);}
+  s.addEventListener("change",()=>onchange(s.value));
+  return auEl("label",{},label,s);
+}
+function auField(label,type,ph){
+  const i=type==="textarea"?auEl("textarea",{rows:"4"}):auEl("input",{type:"text"});
+  if(ph)i.placeholder=ph;
+  return {i,wrap:auEl("label",{class:type==="textarea"?"au-wide":""},label,i)};
+}
+async function auPost(op,args,dry){
+  let r;
+  try{
+    r=await fetch("/author/edit",{method:"POST",headers:{"content-type":"application/json","x-supdoc-author":AU_TOKEN},body:JSON.stringify({op,args,dry,base:AU_BASE})});
+  }catch(e){return {ok:false,status:0,errors:["Could not reach the server: "+e.message]};}
+  let j;try{j=await r.json();}catch(e){j={ok:false,errors:["Unexpected reply ("+r.status+")"]};}
+  j.status=r.status;
+  if(!r.ok&&!j.errors)j.errors=[j.error||("Request failed ("+r.status+")")];
+  return j;
+}
+function auDiffNode(d){
+  const pre=auEl("pre",{class:"au-diff",tabindex:"0","aria-label":"Change preview"});
+  for(const line of d.split("\\n")){pre.append(auEl("span",{class:line[0]==="+"?"add":line[0]==="-"?"del":"",text:line+"\\n"}));}
+  return pre;
+}
+function auBuild(rec){
+  const id=rec.dataset.recordId;
+  const top=rec.parentElement&&rec.parentElement.classList.contains("doc-section");
+  const section=top?rec.parentElement.dataset.section:null;
+  const panel=auEl("div",{class:"au-panel",role:"group","aria-label":"Edit "+id});
+  const controls=auEl("div",{class:"au-row"});
+  const result=auEl("div",{"aria-live":"polite"});
+  const actions=auEl("div",{class:"au-row"});
+  const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
+  const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
+  apply.disabled=true;actions.append(apply,cancel);actions.hidden=true;
+  let pending=null,busy=false;
+  const clear=()=>{pending=null;apply.disabled=true;actions.hidden=true;result.replaceChildren();};
+  async function propose(op,args){
+    if(busy)return;busy=true;
+    result.replaceChildren(auEl("p",{class:"au-note",text:"Checking..."}));
+    const j=await auPost(op,args,true);busy=false;
+    if(!j.ok){
+      pending=null;apply.disabled=true;actions.hidden=false;
+      const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
+      const box=auEl("div",{class:"au-err",role:"alert"},ul);
+      if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",()=>location.reload());box.append(b);}
+      result.replaceChildren(box);return;
+    }
+    pending={op,args};apply.disabled=false;actions.hidden=false;
+    result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(j.diff));
+  }
+  apply.addEventListener("click",async()=>{
+    if(!pending||busy)return;busy=true;apply.disabled=true;
+    const j=await auPost(pending.op,pending.args,false);busy=false;
+    if(j.ok){location.reload();return;}
+    apply.disabled=true;pending=null;
+    const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
+    const box=auEl("div",{class:"au-err",role:"alert"},ul);
+    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",()=>location.reload());box.append(b);}
+    result.replaceChildren(box);
+  });
+  cancel.addEventListener("click",clear);
+  // set: depth, status, audience
+  controls.append(
+    auSelect(AU_DEPTH,rec.dataset.depth,"Depth",v=>propose("set",{id,key:"depth",value:v})),
+    auSelect(AU_STATUS,rec.dataset.status,"Status",v=>propose("set",{id,key:"status",value:v}))
+  );
+  const aud=(rec.dataset.audience||"").split(",");
+  const checks=auEl("div",{class:"au-checks"});
+  for(const a of AU_AUD){
+    const cb=auEl("input",{type:"checkbox",value:a});cb.checked=aud.includes(a);
+    cb.addEventListener("change",()=>{
+      const v=[...checks.querySelectorAll("input:checked")].map(x=>x.value);
+      if(!v.length){cb.checked=true;result.replaceChildren(auEl("p",{class:"au-err",role:"alert",text:"Keep at least one audience."}));return;}
+      propose("set",{id,key:"audience",value:v.join(",")});
+    });
+    checks.append(auEl("label",{},cb,a));
+  }
+  controls.append(auEl("div",{class:"au-lbl"},"Audience",checks));
+  // move up/down among siblings in this lens
+  const sibs=rec.parentElement?[...rec.parentElement.children].filter(c=>c.classList&&c.classList.contains("rec")):[];
+  const ix=sibs.indexOf(rec);
+  const mv=auEl("div",{class:"au-row"});
+  const up=auEl("button",{type:"button",class:"au-do",text:"Move up"}),dn=auEl("button",{type:"button",class:"au-do",text:"Move down"});
+  up.disabled=ix<=0;dn.disabled=ix<0||ix>=sibs.length-1;
+  up.addEventListener("click",()=>propose("move-record",{id,before:sibs[ix-1].dataset.recordId}));
+  dn.addEventListener("click",()=>propose("move-record",{id,after:sibs[ix+1].dataset.recordId}));
+  mv.append(up,dn);
+  panel.append(controls,mv);
+  // add after
+  if(top){
+    const kinds=["chart","diagram","mock","summary"];
+    const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
+    const fields=auEl("div",{class:"au-row"});
+    const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
+    let build=null;
+    function show(kind){
+      fields.replaceChildren();build=null;form.hidden=!kind;clear();
+      if(!kind)return;
+      if(kind==="chart"){
+        const c=auField("Caption","input"),x=auField("X label","input","scenario"),y=auField("Y label","input","usd_per_month"),u=auField("Unit","input","USD"),d=auField("CSV rows","textarea","scenario,usd_per_month\\nA,1\\nB,2");
+        fields.append(c.wrap,x.wrap,y.wrap,u.wrap,d.wrap);
+        build=()=>({op:"add-chart",args:{section,after:id,caption:c.i.value,x:x.i.value,y:y.i.value,unit:u.i.value,csv:d.i.value}});
+      }else if(kind==="diagram"){
+        const c=auField("Caption","input"),s=auField("Mermaid source","textarea","flowchart LR\\n  A --> B");
+        fields.append(c.wrap,s.wrap);
+        build=()=>({op:"add-diagram",args:{section,after:id,caption:c.i.value,source:s.i.value}});
+      }else if(kind==="mock"){
+        const c=auField("Caption","input"),t=auSelect(Object.keys(AU_TPL),Object.keys(AU_TPL)[0],"Template",()=>{});
+        fields.append(c.wrap,t);
+        build=()=>{const tpl=AU_TPL[t.querySelector("select").value];return {op:"add-mock",args:{section,after:id,caption:c.i.value,start:tpl.start,body:tpl.body}};};
+      }else{
+        const l=auSelect(AU_AUD,AU_AUD[0],"Lens",()=>{}),t=auField("Text","textarea");
+        fields.append(l,t.wrap);
+        build=()=>({op:"add-summary",args:{section,after:id,lens:l.querySelector("select").value,text:t.i.value}});
+      }
+    }
+    const kindSel=auEl("select");
+    kindSel.append(auEl("option",{value:"",text:"Choose..."}));
+    for(const k of kinds)kindSel.append(auEl("option",{value:k,text:k}));
+    kindSel.addEventListener("change",()=>show(kindSel.value));
+    preview.addEventListener("click",()=>{if(build){const b=build();propose(b.op,b.args);}});
+    panel.append(auEl("div",{class:"au-row"},auEl("label",{},"Add after this record",kindSel)),form);
+    form.append(fields,auEl("div",{class:"au-row"},preview));
+  }
+  panel.append(result,actions);
+  return panel;
+}
+function authorWire(){
+  if(!AU_TOKEN)return;
+  main.querySelectorAll(".rec").forEach(rec=>{
+    const foot=rec.querySelector(":scope > .rbody > .rec-foot");if(!foot)return;
+    const btn=auEl("button",{type:"button",class:"au-btn","aria-expanded":"false",text:"Edit"});
+    let panel=null;
+    btn.addEventListener("click",()=>{
+      if(panel){panel.remove();panel=null;btn.setAttribute("aria-expanded","false");return;}
+      panel=auBuild(rec);foot.parentElement.insertBefore(panel,foot);btn.setAttribute("aria-expanded","true");
+    });
+    foot.append(btn);
+  });
+}
+`;
+}

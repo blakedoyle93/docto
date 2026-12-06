@@ -346,11 +346,8 @@ export function createLdocServer(opts: ServeOptions): Server {
 
     if (path === "/" || path === "/index.html") {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
-      let html = renderDoc(await loadDoc());
-      if (authorToken) {
-        const base = sha(await readFile(opts.file, "utf8"));
-        html = html.replace("</head>", () => `<meta name="supdoc-author" content="${authorToken}"><meta name="supdoc-base" content="${base}">\n</head>`);
-      }
+      const doc = await loadDoc();
+      const html = authorToken ? renderDoc(doc, { token: authorToken, base: sha(await readFile(opts.file, "utf8")) }) : renderDoc(doc);
       send(res, 200, html, "text/html; charset=utf-8");
       return;
     }
