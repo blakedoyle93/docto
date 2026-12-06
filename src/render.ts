@@ -225,8 +225,9 @@ export function renderLens(doc: Doc, lens: Audience): string {
   for (const s of sections) {
     const inSec = rest.filter((r) => r.section === s.id);
     if (!inSec.length) continue;
-    // Records written for this lens first (primary audience), then shared ones; stable otherwise.
-    const ordered = [...inSec.filter((r) => r.audience[0] === lens), ...inSec.filter((r) => r.audience[0] !== lens)];
+    // The lead (first depth=summary record) first, then file order.
+    const lead = inSec.find((r) => r.depth === "summary");
+    const ordered = lead ? [lead, ...inSec.filter((r) => r !== lead)] : inSec;
     const depths = new Set(doc.records.filter((r) => r.section === s.id && recordsForLens(doc, lens).includes(r)).map((r) => r.depth));
     if (depths.size > 1) anySwitch = true;
     const sw = depths.size > 1 ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">${levelButtons()}<span class="depth-note" aria-live="polite"></span></div>` : "";
@@ -342,6 +343,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 [data-author] .rec>summary .status{display:inline-flex;align-items:center;padding:2px 6px;border:1px solid var(--graphite);border-radius:var(--r);font-size:11px}
 .status-flagged,.status-error,.status-rejected{color:var(--red)}
 .rtitle{flex:1 1 100%;order:3;font-weight:600;line-height:1.35;min-width:0}
+.rec:not([open])>summary .rtitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .pulls{order:2;margin-left:auto;display:none;gap:10px;font:500 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
 .pulls span{display:inline-flex;align-items:center;gap:4px}
 .pulls span::before{content:"";width:7px;height:7px;border:1px solid var(--graphite)}
@@ -405,6 +407,7 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 .rec>summary{display:grid;grid-template-columns:118px minmax(0,65ch) minmax(160px,1fr);column-gap:32px;align-items:start;padding-right:0}
 .rec>summary::after{display:none}
 .rec[open]>summary{min-height:30px}
+.rec:not([open])>summary .rtitle{-webkit-line-clamp:2}
 .slug{grid-column:1;grid-row:1;flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:5px;padding-top:1px}
 .chip{width:104px}
 .rtitle{grid-column:2;grid-row:1;flex:none;order:0}

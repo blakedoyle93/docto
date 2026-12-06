@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { parseDoc } from "../src/parse.js";
+import { recordTitle } from "../src/records.js";
 import { renderDoc, renderLens, markdownToHtml, MERMAID_URL } from "../src/render.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -273,6 +274,26 @@ describe("pending badge", () => {
     const author = renderDoc(pdoc, { token: "tok", base: "b" });
     expect(author).toMatch(/<html lang="en" data-author>/);
     expect(author).toContain("[data-author] .rec>summary .status");
+  });
+});
+
+describe("order and one-line titles", () => {
+  it("puts the depth=summary lead first in a section, then file order, in every lens", () => {
+    const src = `:::claim{id=a section=s audience=po,eng depth=detail}\nA\n:::\n\n:::claim{id=b section=s audience=eng depth=detail}\nB\n:::\n\n:::claim{id=lead section=s audience=po,eng depth=summary}\nL\n:::\n\n:::claim{id=c section=s audience=po,eng depth=detail}\nC\n:::\n`;
+    const { doc: d } = parseDoc(src, "o.md");
+    const ids = (lens: "po" | "eng") => [...renderLens(d, lens).matchAll(/data-record-id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids("eng")).toEqual(["lead", "a", "b", "c"]);
+    expect(ids("po")).toEqual(["lead", "a", "c"]);
+  });
+  it("cuts a long first line at a word boundary with an ellipsis", () => {
+    const long = "word ".repeat(60).trim();
+    const { doc: d } = parseDoc(`:::claim{id=l section=s}\n${long}\n:::\n`, "o.md");
+    const t = recordTitle(d.records[0]!);
+    expect(t.endsWith("…")).toBe(true);
+    expect(t.length).toBeLessThanOrEqual(141);
+    expect(t.slice(0, -1).split(" ").every((w) => w === "word")).toBe(true);
+    const { doc: d2 } = parseDoc(`:::claim{id=l section=s}\nShort line.\n:::\n`, "o.md");
+    expect(recordTitle(d2.records[0]!)).toBe("Short line.");
   });
 });
 

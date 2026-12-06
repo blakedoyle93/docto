@@ -128,10 +128,17 @@ export function formatError(e: ParseError): string {
   return `${e.file}:${e.line}: ${e.message}`;
 }
 
+const TITLE_MAX = 140;
+
 function firstLine(md: string): string {
   const line = md.split("\n").find((l) => l.trim() !== "") ?? "";
   const plain = line.replace(/^[#>\-*\s]+/, "").replace(/[*_`]/g, "").trim();
-  return plain.length > 110 ? `${plain.slice(0, 107)}...` : plain;
+  if (plain.length <= TITLE_MAX) return plain;
+  // Cut at a word boundary so a collapsed one-liner never ends mid-word.
+  const head = plain.slice(0, TITLE_MAX + 1);
+  const sp = head.lastIndexOf(" ");
+  const cut = (sp > TITLE_MAX / 2 ? head.slice(0, sp) : head.slice(0, TITLE_MAX)).replace(/[\s,;:\-\u2013\u2014(]+$/, "");
+  return `${cut}\u2026`;
 }
 
 /** Human title of a record: label, caption for drawn records, else the first line of the body. */
