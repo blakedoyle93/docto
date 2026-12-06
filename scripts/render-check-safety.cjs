@@ -192,6 +192,7 @@ const cli = join(root, "dist", "cli.js");
     }
     stat.close();
     const { startServer } = await import("file://" + join(root, "dist", "server.js"));
+    const { STORAGE_PREFIX } = await import("file://" + join(root, "dist", "brand.js"));
     for (const author of [false, true]) {
       const srv = await startServer({ file: join(dir, "examples", "doctopus-research.md"), port: 0, answerer: null, ...(author ? { author: true } : {}) });
       const url = `http://127.0.0.1:${srv.address().port}/`;
@@ -201,6 +202,41 @@ const cli = join(root, "dist", "cli.js");
         check(`${name} at ${w}: policy keeps connect-src 'self' (${r.extra})`, /^default-src 'none'; script-src H( H)*; connect-src 'self'; /.test(r.extra || ""));
         check(`${name} at ${w}: asks its own server for reviews (${r.reqs.filter((x) => x !== "/").join(" ")})`, r.reqs.some((x) => x.startsWith("/reviews")));
         check(`${name} at ${w}: zero console errors, zero violations, mock frame runs`, r.errors.length === 0 && r.violations.length === 0 && r.shown === 1, JSON.stringify({ e: r.errors, v: r.violations, shown: r.shown }));
+      }
+      // The selection toolbar and the comments panel (the page script's Ask half) run under the hashed-script policy.
+      for (const w of [1440, 390]) {
+        const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(String(e)));
+        page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+        await page.addInitScript(() => { window.__violations = []; document.addEventListener("securitypolicyviolation", (e) => window.__violations.push(e.violatedDirective + " " + e.blockedURI)); });
+        // A reader who has given a name before (the page asks once, then remembers).
+        await ctx.addInitScript((k) => { try { localStorage.setItem(k, "Priya"); } catch (e) {} }, `${STORAGE_PREFIX}-name`);
+        await page.goto(url);
+        await page.waitForTimeout(600);
+        await page.evaluate(() => { const p = document.querySelector(".rec .body p"); p.scrollIntoView({ block: "center" }); const t = document.createTreeWalker(p, NodeFilter.SHOW_TEXT).nextNode(); const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, Math.min(30, t.length)); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); });
+        await page.waitForTimeout(700);
+        const bar = await page.evaluate(() => { const pop = document.getElementById("ask-pop"); const b = pop.getBoundingClientRect(); return { hidden: pop.hidden, buttons: pop.querySelectorAll(".slots button").length, inside: b.left >= 0 && b.right <= document.documentElement.clientWidth }; });
+        const name = author ? "author page" : "served page";
+        check(`${name} at ${w}: selecting text shows the toolbar (${bar.buttons} buttons)`, !bar.hidden && bar.buttons >= 3 && bar.inside, JSON.stringify(bar));
+        await page.screenshot({ path: join(out, `csp-${author ? "author" : "serve"}-toolbar-${w}.png`) });
+        // Leave a comment through the toolbar (it is posted to the page's own server), then open the list.
+        await page.locator('button[data-slot="comment"]').click();
+        await page.fill("#ask-text", "Checked under the script policy.");
+        await page.locator("#ask-more .go").click();
+        await page.waitForTimeout(600);
+        const saved = await page.evaluate(() => document.querySelectorAll(".query").length);
+        check(`${name} at ${w}: a comment is posted and shown on the page (${saved})`, saved >= 1);
+        await page.evaluate(() => { getSelection().removeAllRanges(); scrollTo(0, 0); });
+        await page.locator("#asks-btn").click();
+        await page.waitForTimeout(400);
+        const panel = await page.evaluate(() => { const e = document.querySelector(".asks-panel, #asks-panel"); return e ? { hidden: e.hidden, text: e.textContent.trim().slice(0, 60) } : null; });
+        check(`${name} at ${w}: the comments panel opens (${panel && panel.text})`, !!panel && !panel.hidden, JSON.stringify(panel));
+        await page.screenshot({ path: join(out, `csp-${author ? "author" : "serve"}-panel-${w}.png`) });
+        const violations = await page.evaluate(() => window.__violations);
+        check(`${name} at ${w}: toolbar and panel with zero console errors and zero violations`, errors.length === 0 && violations.length === 0, JSON.stringify({ errors, violations }));
+        await ctx.close();
       }
       srv.close();
     }

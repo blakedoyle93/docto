@@ -17,6 +17,8 @@ const path = process.cwd();
     // fresh reviews each run
     rmSync(dir + "/reviews", { recursive: true, force: true });
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme });
+    // A reader gives a name once before the first comment; here it is already remembered.
+    await ctx.addInitScript(() => { try { localStorage.setItem("docto-name", "Mara"); } catch (e) {} });
     const page = await ctx.newPage();
     const errs = []; page.on("console", m => m.type() === "error" && errs.push(m.text())); page.on("pageerror", e => errs.push(String(e)));
     await page.goto("http://127.0.0.1:4791/");

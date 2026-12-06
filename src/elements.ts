@@ -328,7 +328,7 @@ function openElementComment(t){
   cur={recordId:rec.getAttribute("data-record-id"),recordHash:rec.getAttribute("data-hash")||"",quote:"",prefix:"",suffix:"",scope:"record",
     element:t.getAttribute("data-el"),elementLabel:elLabel(t),back:t,rect:()=>t.getBoundingClientRect()};
   showPop();
-  if(serverUp!==false)showMore("comment");
+  showMore("comment");
 }
 elDot.addEventListener("click",()=>{const t=elAt;if(!t)return;elHide();openElementComment(t);});
 // The keyboard way in: c on a focused element. Enter and Space keep what they already do there (open a link, pin, toggle).

@@ -169,7 +169,6 @@ describe("render hooks for asks", () => {
     expect(page).toContain('aria-live="polite"');
     expect(page).toContain("mark");
     expect(page).toContain("data-ask");
-    expect(page).toContain("The Doctopus server is not running");
     expect(page).toContain("function applyAsks()");
     expect(page).toContain("function locateQuote(");
     expect(page).toContain("applyAsks();\n}");

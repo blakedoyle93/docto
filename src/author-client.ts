@@ -86,13 +86,72 @@ function auDiffNode(d){
   for(const line of d.split("\\n")){pre.append(auEl("span",{class:line[0]==="+"?"add":line[0]==="-"?"del":"",text:line+"\\n"}));}
   return pre;
 }
+// "Reload page" after a stale edit: what was typed (this record's text, a half-filled add form, the instruct box, an
+// unsent comment) is stashed first and put back after the reload, so the reload costs nothing.
+function auCollect(){
+  const out={panels:[]};
+  document.querySelectorAll(".au-panel[data-au-rec]").forEach(p=>{
+    const id=p.getAttribute("data-au-rec"),one={id:id};
+    const tx=p.querySelector('textarea[data-au="text"]');
+    if(tx&&tx.value!==AU_BODIES[id])one.text=tx.value;
+    const kind=p.querySelector('select[data-au="kind"]');
+    if(kind&&kind.value){
+      one.kind=kind.value;
+      one.fields=[...p.querySelector('[data-au="fields"]').querySelectorAll("input,textarea,select")].map(f=>f.value);
+    }
+    if(one.text!==undefined||one.kind)out.panels.push(one);
+  });
+  const ins=document.querySelector('textarea[data-au="instruct"]');
+  if(ins&&ins.value.trim())out.instruct=ins.value;
+  const qw=document.querySelector('input[data-au="q-what"]'),ql=document.querySelector('input[data-au="q-link"]');
+  if((qw&&qw.value.trim())||(ql&&ql.value.trim()))out.qlog={what:qw?qw.value:"",link:ql?ql.value:""};
+  return out;
+}
+function auReload(){
+  if(typeof stashDraft==="function")stashDraft({author:auCollect()});
+  location.reload();
+}
+// Puts back what auCollect took. Returns how many things came back.
+function auRestore(d){
+  let n=0;
+  if(!d||typeof d!=="object")return 0;
+  (Array.isArray(d.panels)?d.panels:[]).forEach(one=>{
+    const rec=one&&typeof one.id==="string"?[...main.querySelectorAll(".rec")].find(r=>r.dataset.recordId===one.id):null;
+    if(!rec)return;
+    const btn=rec.querySelector(":scope > .rbody > .rec-foot > .au-btn");
+    if(!btn)return;
+    if(btn.getAttribute("aria-expanded")!=="true")btn.click();
+    const p=rec.querySelector(".au-panel[data-au-rec]");if(!p)return;
+    const tx=p.querySelector('textarea[data-au="text"]');
+    if(tx&&typeof one.text==="string"){tx.value=one.text;n++;}
+    if(typeof one.kind==="string"&&typeof p.auShow==="function"){
+      const kind=p.querySelector('select[data-au="kind"]');
+      kind.value=one.kind;
+      if(kind.value===one.kind){
+        p.auShow(one.kind);
+        const fs=[...p.querySelector('[data-au="fields"]').querySelectorAll("input,textarea,select")];
+        (Array.isArray(one.fields)?one.fields:[]).forEach((v,i)=>{if(fs[i]&&typeof v==="string")fs[i].value=v;});
+        n++;
+      }
+    }
+    if(typeof p.auNote==="function")p.auNote("This is what you had typed before the reload. Nothing was written: preview it again against the new file.");
+  });
+  const ins=document.querySelector('textarea[data-au="instruct"]');
+  if(ins&&typeof d.instruct==="string"){ins.value=d.instruct;n++;}
+  if(d.qlog&&typeof d.qlog==="object"){
+    const qw=document.querySelector('input[data-au="q-what"]'),ql=document.querySelector('input[data-au="q-link"]');
+    if(qw&&typeof d.qlog.what==="string"){qw.value=d.qlog.what;n++;}
+    if(ql&&typeof d.qlog.link==="string")ql.value=d.qlog.link;
+  }
+  return n;
+}
 function auBuild(rec){
   const id=rec.dataset.recordId;
   // A stat tile sits in a row of tiles inside its section.
   const host=rec.parentElement&&rec.parentElement.classList.contains("tiles")?rec.parentElement.parentElement:rec.parentElement;
   const top=!!host&&host.classList.contains("doc-section");
   const section=top?host.dataset.section:null;
-  const panel=auEl("div",{class:"au-panel",role:"group","aria-label":"Edit "+id});
+  const panel=auEl("div",{class:"au-panel",role:"group","aria-label":"Edit "+id,"data-au-rec":id});
   const controls=auEl("div",{class:"au-row"});
   const result=auEl("div",{"aria-live":"polite"});
   const actions=auEl("div",{class:"au-row"});
@@ -101,6 +160,7 @@ function auBuild(rec){
   apply.disabled=true;actions.append(apply,cancel);actions.hidden=true;
   let pending=null,busy=false;
   const clear=()=>{pending=null;apply.disabled=true;actions.hidden=true;result.replaceChildren();};
+  panel.auNote=(t)=>{result.replaceChildren(auEl("p",{class:"au-note",text:t}));};
   async function propose(op,args){
     if(busy)return;busy=true;
     result.replaceChildren(auEl("p",{class:"au-note",text:"Checking..."}));
@@ -109,7 +169,7 @@ function auBuild(rec){
       pending=null;apply.disabled=true;actions.hidden=false;
       const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
       const box=auEl("div",{class:"au-err",role:"alert"},ul);
-      if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",()=>location.reload());box.append(b);}
+      if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",auReload);box.append(b);}
       result.replaceChildren(box);return;
     }
     pending={op,args};apply.disabled=false;actions.hidden=false;
@@ -122,7 +182,7 @@ function auBuild(rec){
     apply.disabled=true;pending=null;
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
     const box=auEl("div",{class:"au-err",role:"alert"},ul);
-    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",()=>location.reload());box.append(b);}
+    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",auReload);box.append(b);}
     result.replaceChildren(box);
   });
   cancel.addEventListener("click",clear);
@@ -168,7 +228,7 @@ function auBuild(rec){
   if(top){
     const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem","impact","options","figure"];
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
-    const fields=auEl("div",{class:"au-row"});
+    const fields=auEl("div",{class:"au-row","data-au":"fields"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
     let build=null;
     function show(kind){
@@ -235,7 +295,8 @@ function auBuild(rec){
         build=()=>({op:"add-summary",args:{section,after:id,lens:l.querySelector("select").value,text:t.i.value}});
       }
     }
-    const kindSel=auEl("select");
+    const kindSel=auEl("select",{"data-au":"kind"});
+    panel.auShow=show;
     kindSel.append(auEl("option",{value:"",text:"Choose..."}));
     for(const k of kinds)kindSel.append(auEl("option",{value:k,text:k}));
     kindSel.addEventListener("change",()=>show(kindSel.value));
@@ -246,7 +307,7 @@ function auBuild(rec){
   // edit the text, or delete the record: both are dry runs first
   const ed=auEl("div",{class:"au-row"});
   if(Object.prototype.hasOwnProperty.call(AU_BODIES,id)){
-    const tx=auField("Text","textarea");tx.i.value=AU_BODIES[id];tx.i.rows=Math.min(12,Math.max(3,AU_BODIES[id].split("\\n").length+1));
+    const tx=auField("Text","textarea");tx.i.setAttribute("data-au","text");tx.i.value=AU_BODIES[id];tx.i.rows=Math.min(12,Math.max(3,AU_BODIES[id].split("\\n").length+1));
     const tb=auEl("button",{type:"button",class:"au-do",text:"Preview text change"});
     tb.addEventListener("click",()=>{if(tx.i.value===AU_BODIES[id]){result.replaceChildren(auEl("p",{class:"au-note",text:"The text is unchanged."}));return;}propose("set",{id,key:"text",value:tx.i.value||" ",raw:"1"});});
     ed.append(tx.wrap,tb);
@@ -260,7 +321,7 @@ function auBuild(rec){
 }
 function auInstructBox(){
   const box=auEl("div",{class:"au-panel au-ins",role:"group","aria-label":"Instruct"});
-  const ta=auEl("textarea",{rows:"2",maxlength:"1000",placeholder:"put a chart of costs after the cost claim"});
+  const ta=auEl("textarea",{rows:"2",maxlength:"1000","data-au":"instruct",placeholder:"put a chart of costs after the cost claim"});
   const field=auEl("label",{class:"au-wide"},"Instruct",ta);
   const go=auEl("button",{type:"button",class:"au-do",text:"Preview"});
   const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
@@ -272,7 +333,7 @@ function auInstructBox(){
   const fail=(j)=>{
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
     const b=auEl("div",{class:"au-err",role:"alert"},ul);
-    if(j.status===409){const r=auEl("button",{type:"button",class:"au-do",text:"Reload page"});r.addEventListener("click",()=>location.reload());b.append(r);}
+    if(j.status===409){const r=auEl("button",{type:"button",class:"au-do",text:"Reload page"});r.addEventListener("click",auReload);b.append(r);}
     result.replaceChildren(b);
   };
   const clear=()=>{ops=null;actions.hidden=true;result.replaceChildren();};
@@ -314,9 +375,9 @@ function auQuickLog(trail){
   const form=auEl("form",{class:"qlog","aria-label":"Quick-log a decision",novalidate:""});
   const uid="ql"+Math.random().toString(36).slice(2,7);
   const cell=(label,input,cls,hint)=>{input.id=uid+"-"+label.replace(/[^A-Za-z0-9]+/g,"").toLowerCase();const l=auEl("label",{for:input.id},label);if(hint)l.append(hint);return auEl("div",{class:cls||""},l,input);};
-  const what=auEl("input",{type:"text",maxlength:"400",placeholder:"e.g. Pilot starts with five organisers"});
+  const what=auEl("input",{type:"text",maxlength:"400","data-au":"q-what",placeholder:"e.g. Pilot starts with five organisers"});
   const det=auEl("em",{text:"Verbal note"});
-  const link=auEl("input",{type:"text",maxlength:"500",inputmode:"url",placeholder:"Paste a Slack, ticket or Notion link. Leave empty if it was said out loud."});
+  const link=auEl("input",{type:"text",maxlength:"500",inputmode:"url","data-au":"q-link",placeholder:"Paste a Slack, ticket or Notion link. Leave empty if it was said out loud."});
   // "" means not picked: the source is sent only when the link gave it away or the author chose one.
   const kind=auEl("select");kind.append(auEl("option",{value:"",text:"Auto"}));for(const k of AU_SOURCE)kind.append(auEl("option",{value:k,text:k}));
   const whoIn=auEl("input",{type:"text",maxlength:"80",placeholder:"Name"});
@@ -348,7 +409,7 @@ function auQuickLog(trail){
     pending=null;actions.hidden=true;
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
     const box=auEl("div",{class:"au-err",role:"alert"},ul);
-    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",()=>location.reload());box.append(b);}
+    if(j.status===409){const b=auEl("button",{type:"button",class:"au-do",text:"Reload page"});b.addEventListener("click",auReload);box.append(b);}
     result.replaceChildren(box);
   };
   form.addEventListener("submit",async(e)=>{

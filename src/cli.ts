@@ -5,6 +5,8 @@ import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, de
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { CMD, TITLE_SUFFIX } from "./brand.js";
+import { docIdOf, loadReviews } from "./reviews.js";
+import { REVIEWS_HELP, reviewsCmd } from "./reviews-cli.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
 import { docPass } from "./pass.js";
@@ -66,7 +68,7 @@ Usage:
                            Reader view: at Summary each section shows its lead and the rest waits behind "N more" and "N evidence" counts; at Summary and Detail a claim, evidence or section summary over 220 characters folds to one line when its section has a visual. The line under the title says how many blocks are on screen and how long they take to read (200 words a minute, 15 seconds a drawing)
                            refs takes github:owner/repo#N, notion:URL, slack:URL and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets)
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
-  ${CMD} --help            Show this help
+${REVIEWS_HELP}  ${CMD} --help            Show this help
   ${CMD} --version         Show version
 `;
 
@@ -85,7 +87,7 @@ function check(args: string[]): number {
     return 1;
   }
   // The same pass build runs (parse, check, draw) under the same deadline: a doc check accepts is a doc build writes.
-  const pass = docPass(source, file, { assets: (d) => ({ figures: loadFigures(d, file) }) });
+  const pass = docPass(source, file, { assets: (d) => ({ figures: loadFigures(d, file), docId: docIdOf(file) }) });
   const { doc, errors } = pass;
   if (errors.length > 0) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
@@ -93,7 +95,8 @@ function check(args: string[]): number {
     return 1;
   }
   process.stdout.write(`OK: ${doc.records.length} records in ${doc.sections.length} sections\n`);
-  const warnings = [...pass.warnings, ...lintFigures(doc, file), ...orphanedAnchors(file, doc)].sort((a, b) => a.line - b.line);
+  const reviews = loadReviews(file);
+  const warnings = [...pass.warnings, ...lintFigures(doc, file), ...orphanedAnchors(file, doc, reviews)].sort((a, b) => a.line - b.line);
   for (const w of warnings) process.stdout.write(`${file}:${w.line}: warning: ${w.message}\n`);
   const conflicts = doc.records.filter((r) => r.type === "conflict" && r.between);
   if (conflicts.length > 0) {
@@ -102,12 +105,34 @@ function check(args: string[]): number {
     process.stdout.write(`Conflicts: ${open} open${settled ? `, ${settled} explained or resolved` : ""}\n`);
     for (const c of conflicts) process.stdout.write(`  ${c.id}: ${c.between?.join(" vs ")}: ${c.body.replace(/\s+/g, " ").slice(0, 80)}${c.conflict && c.conflict.state !== "open" ? ` [${c.conflict.state}]` : ""}\n`);
   }
-  const inbox = readInbox(file);
+  const inbox = readInbox(file, reviews);
   if (inbox.length > 0) {
     process.stdout.write(`Inbox: ${inbox.length} open\n`);
     for (const i of inbox) {
-      process.stdout.write(`  ${i.kind} ${i.id} on ${i.recordId || "(no record)"}: ${i.text.replace(/\s+/g, " ").slice(0, 80)}\n`);
+      process.stdout.write(`  ${i.kind} ${i.id} on ${i.recordId || "(no record)"}: ${i.text.replace(/\s+/g, " ").slice(0, 80)}${i.answerError ? ` [the answer did not arrive: ${i.answerError.replace(/[^a-z0-9-]/gi, "").slice(0, 30)}]` : ""}\n`);
     }
+  }
+  // Reviews are scoped to the doc they were left on (their doc field). What is not this doc's is counted, never listed.
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const others = [...reviews.others.entries()];
+  if (others.length > 0) {
+    const n = others.reduce((a, [, c]) => a + c, 0);
+    process.stdout.write(`Reviews: ${plural(n, "review belongs", "reviews belong")} to other docs and ${n === 1 ? "is" : "are"} ignored here (${others.map(([d, c]) => `${d.replace(/[^\x20-\x7e]/g, "?").slice(0, 60)}: ${c}`).join(", ")}). This doc is ${docIdOf(file)}\n`);
+  }
+  // A doc id with no file behind it: the doc was renamed or removed. Its reviews are not lost, and this is how they come back.
+  for (const d of reviews.gone) {
+    const n = reviews.others.get(d) ?? 0;
+    const safe = d.replace(/[^\x20-\x7e]/g, "?").slice(0, 60);
+    process.stdout.write(`Reviews: ${plural(n, "review is", "reviews are")} filed under ${safe}, and no file of that name is in this folder. If this doc was renamed from it, re-attach them: ${CMD} reviews adopt ${file} --from ${safe}\n`);
+  }
+  if (reviews.unassigned.length > 0) {
+    process.stdout.write(`Reviews: ${plural(reviews.unassigned.length, "review has", "reviews have")} no doc field and this folder holds more than one doc, so ${reviews.unassigned.length === 1 ? "it is" : "they are"} unassigned: shown only to the author (serve --author), not counted here. To make them this doc's: ${CMD} reviews adopt ${file}\n`);
+  }
+  // A file in reviews/ that is not a review this version can read is skipped, and said to be: it never hides the others.
+  if (reviews.unreadable.length > 0) {
+    const safe = (t: string) => t.replace(/[^\x20-\x7e]/g, "?").slice(0, 80);
+    process.stdout.write(`Reviews: ${plural(reviews.unreadable.length, "review file", "review files")} could not be read and ${reviews.unreadable.length === 1 ? "was" : "were"} skipped:\n`);
+    for (const u of reviews.unreadable) process.stdout.write(`  ${safe(u.name)} (${safe(u.reason)})\n`);
   }
   if (warnings.length > 0) process.stdout.write(`${warnings.length} warning${warnings.length === 1 ? "" : "s"}\n`);
   return strict && warnings.length > 0 ? 1 : 0;
@@ -205,7 +230,7 @@ function build(args: string[]): number {
   }
   // One pass, one deadline, the same as check (pass.ts).
   let figures: ReturnType<typeof loadFigures> = new Map();
-  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)) }) });
+  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file) }) });
   const { errors } = pass;
   if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
@@ -864,6 +889,8 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = setDocCmd(process.argv.slice(3));
 } else if (arg === "set") {
   process.exitCode = set(process.argv.slice(3));
+} else if (arg === "reviews") {
+  process.exitCode = reviewsCmd(process.argv.slice(3));
 } else if (arg === "delete") {
   process.exitCode = del(process.argv.slice(3));
 } else if (arg === "build") {

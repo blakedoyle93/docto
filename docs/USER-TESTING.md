@@ -1,6 +1,6 @@
 # User-testing findings and fix plan (2026-12-06)
 
-Five persona runs on a frozen build of main at b7fef89. Full reports with repros and screenshots live in `/Users/blakedoyle/supdoc-docs/user-testing/` (P1 product engineer, P2 product manager, P3 tech lead, E1 scale/text/hostile/CLI, E2 environment/a11y/concurrency). Scores for "would I use this instead of Notion": P1 4, P2 5, P3 4.
+Five persona runs on a frozen build of main at b7fef89. Full reports with repros and screenshots live in the `user-testing/` folder of Blake's private docs folder, outside this repo (P1 product engineer, P2 product manager, P3 tech lead, E1 scale/text/hostile/CLI, E2 environment/a11y/concurrency). Scores for "would I use this instead of Notion": P1 4, P2 5, P3 4.
 
 Counts: blocker 3, major 47, minor 88, polish 50 (before de-duplication).
 

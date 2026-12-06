@@ -367,14 +367,14 @@ describe("delete also counts comments and research jobs kept in reviews/", () =>
     const f = tmp();
     const rv = join(dirname(f), "reviews");
     mkdirSync(join(rv, "jobs"), { recursive: true });
-    writeFileSync(join(rv, "k1.json"), JSON.stringify({ kind: "comment", id: "k1", status: "open", anchor: { recordId: "c2" }, text: "Is this right?" }));
-    writeFileSync(join(rv, "k2.json"), JSON.stringify({ kind: "comment", id: "k2", status: "resolved", anchor: { recordId: "c2" }, text: "Old." }));
-    writeFileSync(join(rv, "k3.json"), JSON.stringify({ kind: "comment", id: "k3", status: "open", anchor: { recordId: "c1" }, text: "Other." }));
+    writeFileSync(join(rv, "ask-20261206T000001-k1aa.json"), JSON.stringify({ kind: "comment", id: "ask-20261206T000001-k1aa", status: "open", anchor: { recordId: "c2" }, text: "Is this right?" }));
+    writeFileSync(join(rv, "ask-20261206T000002-k2aa.json"), JSON.stringify({ kind: "comment", id: "ask-20261206T000002-k2aa", status: "resolved", anchor: { recordId: "c2" }, text: "Old." }));
+    writeFileSync(join(rv, "ask-20261206T000003-k3aa.json"), JSON.stringify({ kind: "comment", id: "ask-20261206T000003-k3aa", status: "open", anchor: { recordId: "c1" }, text: "Other." }));
     writeFileSync(join(rv, "jobs", "j1.json"), JSON.stringify({ id: "j1", status: "queued", question: { recordId: "c2", text: "Why?" } }));
     writeFileSync(join(rv, "broken.json"), "{not json");
     const r = run(["delete", f, "c2"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toBe("cannot delete c2: 3 review items are attached to it. Resolve or remove them first:\n  comment k1 (open)\n  comment k2 (resolved)\n  research job j1 (queued)\n");
+    expect(r.stderr).toBe("cannot delete c2: 3 review items are attached to it. Resolve or remove them first:\n  comment ask-20261206T000001-k1aa (open)\n  comment ask-20261206T000002-k2aa (resolved)\n  research job j1 (queued)\n");
     expect(readFileSync(f, "utf8")).toBe(BASE);
     expect(run(["delete", f, "c3"]).status).toBe(0);
     const { deleteRecord, runOp } = await import("../src/edit.js");

@@ -204,6 +204,51 @@ export function buildRequest(p: {
   };
 }
 
+/**
+ * When a comment was written, for the card: "Dec 6, 14:02" in the reader's own time zone (the year is added when it is
+ * not this year) and how long ago. null when there is no usable date. A time ahead of the reader's clock reads "just now".
+ */
+export function fmtWhen(iso: string, now: number): { abs: string; rel: string } | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return null;
+  const d = new Date(t);
+  const two = (n: number) => (n < 10 ? "0" : "") + n;
+  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()];
+  const year = d.getFullYear() === new Date(now).getFullYear() ? "" : " " + d.getFullYear();
+  const abs = month + " " + d.getDate() + year + ", " + two(d.getHours()) + ":" + two(d.getMinutes());
+  const s = Math.max(0, Math.floor((now - t) / 1000));
+  const n = (v: number, one: string) => v + " " + one + (v === 1 ? "" : "s") + " ago";
+  const days = Math.floor(s / 86400);
+  const rel = s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : days < 30 ? n(days, "day") : days < 365 ? n(Math.floor(days / 30), "month") : n(Math.floor(days / 365), "year");
+  return { abs, rel };
+}
+
+/**
+ * Where the Ask popup goes for an anchor rectangle (the selected text, the Ask button, a part of a drawing), so that it
+ * never covers the anchor: on the preferred side when it fits between the header (minTop) and the foot of the window,
+ * else on the other side, else on the roomier side, kept on screen. Left is centred on the anchor and clamped to the edges.
+ */
+export function placePop(
+  a: { left: number; top: number; right: number; bottom: number },
+  pw: number,
+  ph: number,
+  vw: number,
+  vh: number,
+  minTop: number,
+  prefer: "above" | "below",
+): { left: number; top: number; side: "above" | "below" } {
+  const m = 8;
+  const fitsAbove = a.top - m - ph >= minTop;
+  const fitsBelow = a.bottom + m + ph <= vh;
+  const other = prefer === "above" ? "below" : "above";
+  const fits = (side: string) => (side === "above" ? fitsAbove : fitsBelow);
+  const side = fits(prefer) ? prefer : fits(other) ? other : a.top - minTop >= vh - a.bottom ? "above" : "below";
+  const want = side === "above" ? a.top - m - ph : a.bottom + m;
+  const top = Math.max(minTop, Math.min(want, vh - ph));
+  const left = Math.max(m, Math.min((a.left + a.right) / 2 - pw / 2, vw - pw - m));
+  return { left, top, side };
+}
+
 export const CORE_FUNCTIONS = [
   collapseWs,
   wordCount,
@@ -216,6 +261,8 @@ export const CORE_FUNCTIONS = [
   clampOffsets,
   isOutdated,
   buildRequest,
+  fmtWhen,
+  placePop,
 ];
 
 /** Plain JS source of the core functions, for embedding in the viewer. */

@@ -23,6 +23,14 @@ export class Txt {
   get nodeType(): number { return 3; }
   get nodeValue(): string { return this.textContent; }
   get parentElement(): El | null { return this.parent; }
+  get parentNode(): El | null { return this.parent; }
+  /** Like the browser's: this node keeps the text before `at`, a new sibling right after it takes the rest. */
+  splitText(at: number): Txt {
+    const rest = new Txt(this.textContent.slice(at));
+    this.textContent = this.textContent.slice(0, at);
+    if (this.parent) { rest.parent = this.parent; this.parent.kids.splice(this.parent.kids.indexOf(this) + 1, 0, rest); }
+    return rest;
+  }
 }
 
 interface Compound { tag?: string; id?: string; classes: string[]; attrs: { name: string; op?: string; value?: string }[]; nots: Compound[]; /** `:scope`: only the element the query was made on. */ scope?: boolean; /** Reached from the compound before it with ">". */ child?: boolean }
@@ -102,6 +110,7 @@ export class El {
   removeAttribute(k: string): void { delete this.attrs[k]; }
   hasAttribute(k: string): boolean { return k in this.attrs; }
   get parentElement(): El | null { return this.parent; }
+  get parentNode(): El | null { return this.parent; }
   /** Deep copy, listeners left behind, like the browser. */
   cloneNode(_deep?: boolean): El {
     const c = new El(this.tag);
@@ -112,7 +121,9 @@ export class El {
   /** A template's content: set by the test, read by scripts as `template.content`. */
   tplContent?: El;
   focused = 0;
-  focus(): void { this.focused++; }
+  /** The element that last took focus, as document.activeElement would say. */
+  static active: El | null = null;
+  focus(_o?: unknown): void { this.focused++; El.active = this; }
   get id(): string { return this.attrs.id ?? ""; }
   set id(v: string) { this.attrs.id = v; }
   get className(): string { return this.attrs.class ?? ""; }
@@ -213,6 +224,9 @@ export class El {
     return null;
   }
   scrollIntoView(o?: unknown): void { this.scrolled.push(o); }
+  /** Every element a script has clicked by calling click(), in order: how a test sees a download being started. */
+  static clicked: El[] = [];
+  click(): void { El.clicked.push(this); void this.fire("click"); }
   addEventListener(type: string, fn: Handler): void { (this.listeners[type] ??= []).push(fn); }
   /** Fire an event here and let it bubble. Resolves when every (possibly async) handler has finished. */
   async fire(type: string, init: Partial<FakeEvent> = {}): Promise<FakeEvent> {
@@ -238,7 +252,9 @@ export class Doc {
   root = new El("#document");
   head = new El("head");
   body = new El("body");
-  constructor() { this.root.append(this.head, this.body); }
+  documentElement = new El("html");
+  constructor() { this.root.append(this.head, this.body); El.active = null; }
+  get activeElement(): El | null { return El.active && this.root.contains(El.active) ? El.active : this.body; }
   createElement(tag: string): El { return new El(tag); }
   createElementNS(_ns: string, tag: string): El { return new El(tag); }
   /** Text nodes under a root, in order: all the ask script uses a TreeWalker for. */

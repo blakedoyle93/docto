@@ -22,7 +22,7 @@ import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./grap
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
-import { BODIES_ID, FIGS_ID, META_AUTHOR, META_BASE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
+import { BODIES_ID, FIGS_ID, META_AUTHOR, META_BASE, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export { markdownToHtml };
 
@@ -120,10 +120,26 @@ function fmtNum(n: number): string {
 interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
+/** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
+export function recordHash(r: DocRecord): string {
+  return createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").update(r.sequenceSource ?? "").update(r.timelineSource ?? "").digest("hex").slice(0, 8);
+}
+
+/**
+ * The key a page files its own unsent comments and drafts under in the browser's storage: the doc id plus a hash of the
+ * id and the title. Two built files with the same file name (every "index.html" source called doc.md) share one
+ * file:// storage; the title in the key keeps their comments apart.
+ */
+export function docKeyOf(docId: string, title: string): string {
+  return `${docId}:${createHash("sha1").update(docId).update("\0").update(title).digest("hex").slice(0, 10)}`;
+}
+
 export interface RenderAssets {
   figures?: Map<string, FigureLoad>;
   /** Name each image but leave its bytes out: the page holds them once, elsewhere. */
   figureRefs?: boolean;
+  /** The doc id (reviews.ts docIdOf), written into the page so its comments are filed under the right doc. */
+  docId?: string;
   /** The page is a file written by `build`, with no server behind it: its policy allows no connection at all. */
   standalone?: boolean;
 }
@@ -209,7 +225,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     ? `<button type="button" class="ev-chip" aria-expanded="false" hidden>${children.length} evidence</button><div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx, r, sec)).join("")}</div>`
     : "";
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
-  const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").update(r.sequenceSource ?? "").update(r.timelineSource ?? "").digest("hex").slice(0, 8);
+  const hash = recordHash(r);
   return (
     `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
@@ -367,7 +383,7 @@ button,input{font:inherit;color:inherit}
 .jump{position:relative}
 .jump summary{list-style:none}
 .jump summary::-webkit-details-marker{display:none}
-.jump-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:6;width:min(300px,calc(100vw - 2*var(--pad)));background:var(--paper);box-shadow:var(--shadow);border-radius:var(--r);padding:6px 0}
+.jump-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:6;width:min(300px,calc(100vw - 2*var(--pad)));background:var(--paper);box-shadow:var(--shadow);border-radius:var(--r);padding:6px 0;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain}
 .theme-m{display:none}
 .jump.nosec #jump-list{display:none}
 .jump.nosec{display:none}
@@ -592,7 +608,45 @@ main.addEventListener("click",(e)=>{
 });
 `;
 
-export const JUMP_JS = `function jumpState(jump,count){jump.classList.toggle("nosec",!count);jump.open=false;}`;
+export const JUMP_JS = `function jumpState(jump,count){jump.classList.toggle("nosec",!count);jump.open=false;}
+// Where the menu goes: hung from the button's right edge, moved sideways to stay inside the viewport (the header
+// wraps between 700 and 860 wide and the button is then at the left), and no taller than the space under the button.
+// a is the button's box, pw the menu's width; left is measured from the button's left edge.
+// When less than 120px is left under the button the menu is still 120 tall if the viewport has that much, moved up
+// by "shift" so it ends at the bottom edge; in a viewport shorter than that it takes what there is.
+function jumpPlace(a,pw,vw,vh){
+  const pad=8,w=Math.max(0,Math.min(pw,vw-2*pad));
+  let x=a.right-w;
+  if(x+w>vw-pad)x=vw-pad-w;
+  if(x<pad)x=pad;
+  const under=vh-(a.bottom+6)-pad,min=Math.max(0,Math.min(120,vh-2*pad));
+  const h=Math.max(under,min);
+  return {left:x-a.left,width:w,maxHeight:h,shift:Math.max(0,h-under)};
+}
+// Places the menu whenever it opens and whenever what it is measured against moves: a resize, a scroll, a pinch zoom
+// (the visual viewport, where there is one, is the part of the page the reader can see). Escape closes it.
+function jumpWire(jump){
+  const pop=jump.querySelector(".jump-pop");
+  function fit(){
+    if(!jump.open||!pop)return;
+    pop.style.width="";
+    const vv=typeof visualViewport==="object"&&visualViewport?visualViewport:null;
+    const r=jump.getBoundingClientRect(),ox=vv?vv.offsetLeft:0,oy=vv?vv.offsetTop:0;
+    const p=jumpPlace({left:r.left-ox,right:r.right-ox,bottom:r.bottom-oy},pop.offsetWidth,vv?vv.width:document.documentElement.clientWidth,vv?vv.height:innerHeight);
+    pop.style.right="auto";pop.style.left=p.left+"px";pop.style.width=p.width+"px";pop.style.maxHeight=p.maxHeight+"px";
+    pop.style.top="calc(100% + "+(6-p.shift)+"px)";
+  }
+  jump.addEventListener("toggle",fit);
+  addEventListener("resize",fit);
+  addEventListener("scroll",fit,{passive:true});
+  if(typeof visualViewport==="object"&&visualViewport){visualViewport.addEventListener("resize",fit);visualViewport.addEventListener("scroll",fit);}
+  jump.addEventListener("keydown",(e)=>{
+    if(e.key!=="Escape"||!jump.open)return;
+    e.stopPropagation();jump.open=false;
+    const s=jump.querySelector("summary");if(s)s.focus();
+  });
+  return fit;
+}`;
 const SCRIPT = `
 const LENSES=${JSON.stringify(AUDIENCES)};
 const LABELS=${JSON.stringify(LENS_LABELS)};
@@ -617,6 +671,7 @@ function buildJump(){
   // With no sections the list is empty, but the menu still holds the theme button at 390, so only the list goes.
   jumpState(jump,jumpList.children.length);
 }
+jumpWire(jump);
 jumpList.addEventListener("click",(e)=>{
   const a=e.target.closest("a");if(!a)return;
   e.preventDefault();
@@ -755,7 +810,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${contentPolicy([script, ...frames], !!assets?.standalone)}">
 <title>${escapeHtml(doc.title)}${TITLE_SUFFIX}</title>
-${faviconLink()}
+${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
 ${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">` : ""}

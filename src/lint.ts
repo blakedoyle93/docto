@@ -1,15 +1,11 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import type { Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
 import { CMD } from "./brand.js";
 import { refusedLinks } from "./markdown.js";
 import { drawDiagram } from "./diagram.js";
-
-/** The server's review id pattern (server.ts ID_RE): check reads the files the server would serve, no others. */
-const REVIEW_ID = /^ask-\d{8}T\d{6}-[a-z0-9]{4,12}$/;
-const isReviewId = (s: string) => REVIEW_ID.test(s);
+import { ASK_KINDS } from "./ask-core.js";
+import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
@@ -18,10 +14,12 @@ export interface LintWarning {
 }
 
 export interface InboxItem {
-  kind: "job" | "comment";
+  kind: "job" | "comment" | "ask";
   id: string;
   recordId: string;
   text: string;
+  /** On an ask whose answer was tried and failed: the short code. */
+  answerError?: string;
 }
 
 const BARE_GH = /(?:^|[\s(])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:#\d+|@[0-9a-f]{7,40}))(?![\w/])/;
@@ -124,53 +122,32 @@ export function lintDoc(doc: Doc): LintWarning[] {
   return out.sort((a, b) => a.line - b.line);
 }
 
-/** Open author work from the reviews dir next to the doc: queued research jobs, unanswered comments. */
-/** Every comment and research job in reviews/ anchored to one record, whatever its status: what a delete would orphan. */
+/** Every comment and research job in reviews/ anchored to one record of this doc, whatever its status: what a delete would orphan. */
 export function reviewItemsFor(file: string, recordId: string): string[] {
-  const dir = join(dirname(file), "reviews");
+  const set = loadReviews(file);
   const out: string[] = [];
-  const each = (d: string, f: (j: any) => void) => {
-    if (!existsSync(d)) return;
-    for (const n of readdirSync(d).sort()) {
-      if (!n.endsWith(".json")) continue;
-      try {
-        f(JSON.parse(readFileSync(join(d, n), "utf8")));
-      } catch {
-        // An unreadable file is no one's dependent.
-      }
-    }
-  };
-  each(dir, (r) => { if (r && r.kind === "comment" && r.anchor?.recordId === recordId) out.push(`comment ${String(r.id).slice(0, 60)} (${String(r.status ?? "open").slice(0, 20)})`); });
-  each(join(dir, "jobs"), (j) => { if (j && j.question?.recordId === recordId) out.push(`research job ${String(j.id).slice(0, 60)} (${String(j.status ?? "queued").slice(0, 20)})`); });
+  for (const r of set.mine) if (r.kind === "comment" && r.anchor.recordId === recordId) out.push(`comment ${r.id.slice(0, 60)} (${r.status === "pending" || !r.status ? "open" : r.status.slice(0, 20)})`);
+  for (const j of loadJobs(file, set)) if (j.recordId === recordId) out.push(`research job ${j.id.slice(0, 60)} (${j.status.slice(0, 20)})`);
   return out;
 }
 
 /**
  * Comments in reviews/ anchored to an element the doc no longer has: the chart row was renamed, the flow box removed,
  * or the whole record deleted. The thread is still listed in the viewer; this tells the author to re-anchor or resolve it.
- * Resolved and discarded threads are left alone. Text from the review file is cut short and stripped of control characters.
+ * Resolved and discarded threads are left alone, and so is every review that belongs to another doc.
+ * Text from the review file is cut short and stripped of control characters.
  */
-export function orphanedAnchors(file: string, doc: Doc): LintWarning[] {
-  const dir = join(dirname(file), "reviews");
-  if (!existsSync(dir)) return [];
+export function orphanedAnchors(file: string, doc: Doc, set: ReviewSet = loadReviews(file)): LintWarning[] {
   const keys = elementKeys(doc);
   const legacy = legacyElementKeys(doc);
   const hidden = new Set(doc.records.filter((r) => r.visibility === "hidden").map((r) => r.id));
   const lines = new Map(doc.records.map((r) => [r.id, r.line]));
   const clean = (v: unknown, max: number) => String(v ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").slice(0, max);
   const out: LintWarning[] = [];
-  for (const n of readdirSync(dir).sort()) {
-    // The same files the server serves: its own id pattern, and the id inside matching the name.
-    if (!n.endsWith(".json") || !isReviewId(n.slice(0, -5))) continue;
-    let r: any;
-    try {
-      r = JSON.parse(readFileSync(join(dir, n), "utf8"));
-    } catch {
-      continue;
-    }
-    const el = r?.anchor?.element;
-    if (r?.id !== n.slice(0, -5) || typeof el !== "string" || !el || r.status === "resolved" || r.status === "discarded") continue;
-    const rec = clean(r.anchor?.recordId, 100);
+  for (const r of set.mine) {
+    const el = r.anchor.element;
+    if (typeof el !== "string" || !el || r.status === "resolved" || r.status === "discarded") continue;
+    const rec = clean(r.anchor.recordId, 100);
     // A hidden record is not drawn, so nothing on it can be said to be gone: the comment comes back with the record.
     if (keys.get(rec)?.has(el) || hidden.has(rec)) continue;
     if (legacy.get(rec)?.has(el)) {
@@ -182,32 +159,15 @@ export function orphanedAnchors(file: string, doc: Doc): LintWarning[] {
   return out;
 }
 
-export function readInbox(file: string): InboxItem[] {
-  const dir = join(dirname(file), "reviews");
+/** Open author work for this doc from the reviews dir next to it: queued research jobs, unanswered comments, unanswered questions. */
+export function readInbox(file: string, set: ReviewSet = loadReviews(file)): InboxItem[] {
   const items: InboxItem[] = [];
-  const jobs = join(dir, "jobs");
-  const readJson = (p: string): any => {
-    try {
-      return JSON.parse(readFileSync(p, "utf8"));
-    } catch {
-      return null;
-    }
-  };
-  if (existsSync(jobs)) {
-    for (const n of readdirSync(jobs).sort()) {
-      const j = n.endsWith(".json") ? readJson(join(jobs, n)) : null;
-      if (j && j.status === "queued") {
-        items.push({ kind: "job", id: String(j.id), recordId: String(j.question?.recordId ?? ""), text: String(j.question?.text ?? "") });
-      }
-    }
-  }
-  if (existsSync(dir)) {
-    for (const n of readdirSync(dir).sort()) {
-      const r = n.endsWith(".json") ? readJson(join(dir, n)) : null;
-      if (r && r.kind === "comment" && r.status !== "resolved" && !(r.replies?.length > 0)) {
-        items.push({ kind: "comment", id: String(r.id), recordId: String(r.anchor?.recordId ?? ""), text: String(r.text ?? "") });
-      }
-    }
+  for (const j of loadJobs(file, set)) if (j.status === "queued") items.push({ kind: "job", id: j.id, recordId: j.recordId, text: j.text });
+  for (const r of set.mine) {
+    if (r.status === "resolved" || r.status === "discarded" || (r.replies && r.replies.length > 0)) continue;
+    if (r.kind === "comment") items.push({ kind: "comment", id: r.id, recordId: r.anchor.recordId, text: r.text });
+    // A question nobody has answered: no answerer was set up, or it failed, or the kind has none. It waits for the author.
+    else if (r.status === "pending" && !r.reply) items.push({ kind: "ask", id: r.id, recordId: r.anchor.recordId, text: r.text || `${r.kind === "simplify" ? "Explain" : (ASK_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind)}${r.anchor.quote ? `: "${r.anchor.quote}"` : ""}`, ...(r.answerError ? { answerError: r.answerError } : {}) });
   }
   return items;
 }

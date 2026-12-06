@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { appendFile, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { basename, dirname, join } from "node:path";
+import { join } from "node:path";
 import { parseDoc } from "./parse.js";
 import { previewChange, runOp } from "./edit.js";
 import { planInstruct } from "./instruct.js";
@@ -10,47 +10,22 @@ import type { Runner } from "./claude-cli.js";
 import { loadFigures } from "./figure.js";
 import { reviewItemsFor } from "./lint.js";
 import { renderDoc } from "./render.js";
-import { DEFAULT_MODEL, estimateUsd, restatus, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
-import { AnswerServiceError, answererFromEnv } from "./anthropic.js";
+import { DEFAULT_MODEL, estimateUsd, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
+import { answererFromEnv } from "./anthropic.js";
 import { envVar } from "./env.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
-import { AUTHOR_HEADER, CMD } from "./brand.js";
+import { AUTHOR_HEADER } from "./brand.js";
+import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, writeReview, type Review } from "./reviews.js";
+
+export { MAX_REPLIES, REVIEW_STATUSES, type Review };
 
 export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
 const ID_SHAPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const SCOPES = ["term", "passage", "record"] as const;
-export const REVIEW_STATUSES = ["pending", "discarded", "approved", "resolved"] as const;
 /** Kinds that get one model call. Any other kind sent to /ask is saved like /reviews, no call. */
 export const INSTANT_KINDS = ["clarify", "simplify", "visualise", "evidence"] as const;
-const ID_RE = /^ask-\d{8}T\d{6}-[a-z0-9]{4,12}$/;
 const RECORD_ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
-
-export interface Review {
-  id: string;
-  doc: string;
-  created: string;
-  reader: string;
-  lens: string;
-  kind: string;
-  text: string;
-  status: string;
-  outdated?: boolean;
-  /** Thread replies from the doc author (or anyone), oldest first. */
-  replies?: { ts: string; by: string; text: string }[];
-  /** Proposed records from /ask. Absent on a plain saved ask. */
-  reply?: Reply;
-  anchor: {
-    recordId: string;
-    quote: string;
-    prefix: string;
-    suffix: string;
-    scope: string;
-    recordHash: string;
-    /** Key of the element of the record the comment is about (see elements.ts). Absent on a text or whole-record ask. */
-    element?: string;
-  };
-}
 
 /** Only the loopback names on the port we bound are accepted. Defeats DNS rebinding. */
 export function isLocalHost(host: string | undefined, port: number): boolean {
@@ -59,13 +34,24 @@ export function isLocalHost(host: string | undefined, port: number): boolean {
 }
 
 export function isValidReviewId(id: string): boolean {
-  return ID_RE.test(id);
+  return isReviewFileId(id);
 }
 
 export function newReviewId(now = new Date()): string {
   const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "");
   return `ask-${stamp}-${randomBytes(3).toString("hex")}`;
 }
+
+/** A doc takes no new review past this many, or once its reviews folder holds this much. */
+export const MAX_REVIEWS = 2000;
+export const MAX_REVIEWS_BYTES = 50 * 1024 * 1024;
+/** Questions one client may send to /ask in a minute. */
+export const ASK_PER_MINUTE = 30;
+
+/** Names and replies are shown to other people: control and text-direction characters are taken out (a new line and a tab stay in a reply). */
+const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+export const plainName = (v: string) => v.replace(UNSEEN, "").replace(/[\t\n\r]+/g, " ").trim();
+export const plainText = (v: string) => v.replace(UNSEEN, "").trim();
 
 type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -98,6 +84,7 @@ export function validateRequest(
   }
   const reader = str(o, "reader", 64, true);
   if (!reader.ok) return reader;
+  if (!plainName(reader.value)) return { ok: false, error: "reader is required" };
   const text = str(o, "text", 2000, false);
   if (!text.ok) return text;
   const a = o.anchor;
@@ -136,7 +123,7 @@ export function validateRequest(
     value: {
       kind: o.kind,
       lens: o.lens,
-      reader: reader.value.trim(),
+      reader: plainName(reader.value),
       text: text.value,
       anchor: {
         recordId: ao.recordId,
@@ -150,8 +137,6 @@ export function validateRequest(
     },
   };
 }
-
-export const MAX_REPLIES = 200;
 
 export function validatePatch(
   body: unknown,
@@ -176,7 +161,8 @@ export function validatePatch(
     if (!text.ok) return text;
     const by = str(o, "by", 64, false);
     if (!by.ok) return by;
-    out.reply = { by: by.value.trim() || "author", text: text.value.trim() };
+    if (!plainText(text.value)) return { ok: false, error: "reply is required" };
+    out.reply = { by: plainName(by.value) || "author", text: plainText(text.value) };
   }
   if (out.status === undefined && out.outdated === undefined && out.reply === undefined) {
     return { ok: false, error: "nothing to update" };
@@ -255,7 +241,7 @@ async function atomicWriteJson(path: string, value: unknown): Promise<void> {
 
 export interface ServeOptions {
   file: string;
-  /** Model access. Omit to read ANTHROPIC_API_KEY; null means no key, so /ask answers 503. */
+  /** Model access. Omit to read ANTHROPIC_API_KEY; null means no key: /ask saves the question as an open ask and answers nothing. */
   answerer?: Answerer | null;
   /** Defaults to DOCTO_MODEL, then Sonnet. */
   model?: string;
@@ -265,12 +251,16 @@ export interface ServeOptions {
   instruct?: boolean;
   /** Test seam for the claude binary. */
   instructRunner?: Runner;
+  /** Where a failed answer is written. Defaults to stderr. */
+  log?: (line: string) => void;
+  /** Test seam for the caps: see MAX_REVIEWS, MAX_REVIEWS_BYTES, ASK_PER_MINUTE. */
+  limits?: { maxReviews?: number; maxBytes?: number; askPerMinute?: number };
 }
 
 /** Builds the server without listening. Tests listen on port 0. */
 export function createLdocServer(opts: ServeOptions): Server {
-  const reviewsDir = join(dirname(opts.file), "reviews");
-  const docName = basename(opts.file);
+  const reviewsDir = reviewsDirOf(opts.file);
+  const docName = docIdOf(opts.file);
   const answerer = opts.answerer === undefined ? answererFromEnv() : opts.answerer;
   const model = opts.model ?? (envVar("MODEL")?.trim() || DEFAULT_MODEL);
 
@@ -295,12 +285,50 @@ export function createLdocServer(opts: ServeOptions): Server {
       kind: "research",
       status: "queued",
       review: review.id,
+      doc: docName,
       created: review.created,
       question: { text: review.text, quote: review.anchor.quote, recordId: review.anchor.recordId, asked: review.kind },
       missing: review.reply?.note ?? "",
     };
     await atomicWriteJson(join(jobsDir, `${id}.json`), job);
     return id;
+  }
+
+  const log = opts.log ?? ((line: string) => void process.stderr.write(`${line}\n`));
+  const maxReviews = opts.limits?.maxReviews ?? MAX_REVIEWS;
+  const maxBytes = opts.limits?.maxBytes ?? MAX_REVIEWS_BYTES;
+  const askPerMinute = opts.limits?.askPerMinute ?? ASK_PER_MINUTE;
+
+  /** Refuses a new review when this doc already has too many, or the folder is too big: a page left open in a loop cannot fill the disk. */
+  function checkRoom(): void {
+    if (loadReviewsCached(opts.file).mine.length >= maxReviews) throw new HttpError(507, `this doc already has ${maxReviews} reviews; resolve and clear some out of reviews/ before adding more`);
+    if (reviewsFolderSize(opts.file).bytes >= maxBytes) throw new HttpError(507, "the reviews folder is full; clear some out before adding more");
+  }
+
+  /** When each client last asked: at most askPerMinute questions in any minute. */
+  const asked = new Map<string, number[]>();
+  function checkRate(req: IncomingMessage): void {
+    const who = req.socket.remoteAddress ?? "?";
+    const now = Date.now();
+    const recent = (asked.get(who) ?? []).filter((t) => now - t < 60_000);
+    if (recent.length >= askPerMinute) {
+      asked.set(who, recent);
+      throw new HttpError(429, `too many questions: ${askPerMinute} a minute at most, wait a moment`);
+    }
+    recent.push(now);
+    asked.set(who, recent);
+    if (asked.size > 1000) for (const [k, v] of asked) if (v.every((t) => now - t >= 60_000)) asked.delete(k);
+  }
+
+  /** A short code for why an answer did not arrive. The detail goes to the log, never into the review or to a reader. */
+  function failCode(e: unknown, stage: "answer" | "job" | "save"): string {
+    if (stage === "job") return "job-not-queued";
+    if (stage === "save") return "not-saved";
+    const m = e instanceof Error ? `${e.name} ${e.message}` : String(e);
+    const status = (e as { status?: unknown } | null)?.status;
+    if (/timed? ?out|ETIMEDOUT|abort/i.test(m)) return "timeout";
+    if (typeof status === "number" && status >= 400 && status < 600) return `provider-${status}`;
+    return "failed";
   }
 
   const authorToken = opts.author ? randomBytes(16).toString("hex") : null;
@@ -372,44 +400,29 @@ export function createLdocServer(opts: ServeOptions): Server {
   }
 
   /**
-   * What GET /reviews gives the page. A comment on a record that has since been hidden keeps its thread, but not
-   * the words it quoted from the record nor the name of the part it pointed at: those are the hidden record's content.
-   * If the doc cannot be read, every anchor is treated that way.
+   * What GET /reviews gives the page: this doc's reviews and no other doc's. A comment on a record that has since been
+   * hidden keeps its thread, but not the words it quoted from the record nor the name of the part it pointed at: those
+   * are the hidden record's content. If the doc cannot be read, every anchor is treated that way.
+   * Reviews with no doc field in a folder of several docs go to the author only, marked unassigned.
    */
-  async function reviewsForPage(): Promise<Review[]> {
-    const all = await listReviews();
+  async function reviewsForPage(): Promise<{ reviews: Review[]; answerer: boolean; others: number; unassigned: number; unreadable: number }> {
+    const set = loadReviewsCached(opts.file);
     let shown: Set<string> | null = null;
     try {
       shown = new Set((await loadDoc()).records.filter((r) => r.visibility !== "hidden").map((r) => r.id));
     } catch {
       shown = null;
     }
-    return all.map((r) => {
-      if (!r.anchor || shown?.has(r.anchor.recordId)) return r;
+    const all = authorToken ? [...set.mine, ...set.unassigned.map((r) => ({ ...r, unassigned: true }))] : set.mine;
+    const reviews = all.map((one) => {
+      // Why an answer failed is the author's business.
+      const { answerError: _a, ...rest } = one;
+      const r: Review = authorToken ? one : rest;
+      if (shown?.has(r.anchor.recordId)) return r;
       const { element: _element, ...anchor } = r.anchor;
       return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } };
     });
-  }
-
-  async function listReviews(): Promise<Review[]> {
-    let names: string[];
-    try {
-      names = await readdir(reviewsDir);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw e;
-    }
-    const out: Review[] = [];
-    for (const n of names) {
-      if (!n.endsWith(".json") || !ID_RE.test(n.slice(0, -5))) continue;
-      try {
-        const r = JSON.parse(await readFile(join(reviewsDir, n), "utf8")) as Review;
-        if (r && typeof r.id === "string" && r.id === n.slice(0, -5)) out.push(r);
-      } catch {
-        // A damaged file is skipped, not fatal.
-      }
-    }
-    return out.sort((a, b) => (a.created === b.created ? a.id.localeCompare(b.id) : a.created.localeCompare(b.created)));
+    return { reviews, answerer: Boolean(answerer), others: [...set.others.values()].reduce((a, b) => a + b, 0), unassigned: set.unassigned.length, unreadable: set.unreadable.length };
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, port: number): Promise<void> {
@@ -423,7 +436,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (path === "/" || path === "/index.html") {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       const doc = await loadDoc();
-      const assets = { figures: loadFigures(doc, opts.file) };
+      const assets = { figures: loadFigures(doc, opts.file), docId: docName };
       const html = authorToken ? renderDoc(doc, { token: authorToken, instruct: instructOn, base: sha(await readFile(opts.file, "utf8")) }, assets) : renderDoc(doc, undefined, assets);
       send(res, 200, html, "text/html; charset=utf-8");
       return;
@@ -447,13 +460,26 @@ export function createLdocServer(opts: ServeOptions): Server {
 
     if (path === "/reviews") {
       if (method === "GET") {
-        send(res, 200, { reviews: await reviewsForPage() });
+        send(res, 200, await reviewsForPage());
         return;
       }
       if (method === "POST") {
         const doc = await loadDoc();
-        const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)), elementKeys(doc));
+        const body = await readBody(req);
+        const checked = validateRequest(body, new Set(doc.records.map((r) => r.id)), elementKeys(doc));
         if (!checked.ok) throw new HttpError(400, checked.error);
+        // A comment the page kept while the server was away comes with the id it had there. If that one is already
+        // saved (it arrived, the answer was lost), it is returned as it is and nothing is written.
+        const given = (body as { clientId?: unknown } | null)?.clientId;
+        const clientId = typeof given === "string" && /^[a-z0-9-]{1,64}$/.test(given) ? given : undefined;
+        if (clientId) {
+          const have = loadReviews(opts.file).mine.find((r) => r.clientId === clientId);
+          if (have) {
+            send(res, 200, have);
+            return;
+          }
+        }
+        checkRoom();
         const id = newReviewId();
         const review: Review = {
           id,
@@ -461,6 +487,7 @@ export function createLdocServer(opts: ServeOptions): Server {
           created: new Date().toISOString(),
           ...checked.value,
           status: "pending",
+          ...(clientId ? { clientId } : {}),
         };
         await mkdir(reviewsDir, { recursive: true });
         const target = join(reviewsDir, `${id}.json`);
@@ -477,29 +504,48 @@ export function createLdocServer(opts: ServeOptions): Server {
       const doc = await loadDoc();
       const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)), elementKeys(doc));
       if (!checked.ok) throw new HttpError(400, checked.error);
+      checkRate(req);
+      checkRoom();
       const instant = (INSTANT_KINDS as readonly string[]).includes(checked.value.kind);
-      if (instant && !answerer) {
-        throw new HttpError(503, `No API key. Set ANTHROPIC_API_KEY and restart ${CMD} serve to get answers.`);
-      }
       const id = newReviewId();
-      const review: Review = { id, doc: docName, created: new Date().toISOString(), ...checked.value, status: "pending" };
+      let review: Review = { id, doc: docName, created: new Date().toISOString(), ...checked.value, status: "pending" };
+      if (existsSync(join(reviewsDir, `${id}.json`))) throw new HttpError(409, "id collision, try again");
+      // The question is saved before anything else, as an open ask: a missing or failing answerer never loses it.
+      writeReview(opts.file, review);
+      // What became of the answer. Told to the page, not written to the file.
+      let answer: "answered" | "none" | "failed" | "saved" = instant ? "none" : "saved";
       if (instant && answerer) {
+        let stage: "answer" | "job" | "save" = "answer";
         try {
-          review.reply = await runAsk(
+          const reply = await runAsk(
             { answerer, doc, model, onUsage: (usage, attempt, used) => logCost(id, usage, attempt, used) },
             { kind: review.kind, lens: review.lens, text: review.text, anchor: review.anchor },
           );
+          stage = "job";
+          if (reply.outcome === "not_covered") reply.job = await queueJob({ ...review, reply });
+          stage = "save";
+          // The answer took a while: the ask may have been replied to or resolved meanwhile. It is read again from
+          // disk and the answer added to what is there now, so that change is kept.
+          const done = updateReview(opts.file, id, (current) => ({ ok: true, review: { ...current, reply } }));
+          if (!done.ok) throw new Error(done.error);
+          review = done.review;
+          answer = "answered";
         } catch (e) {
-          // Only our own short messages go out. Provider detail and stack traces do not.
-          throw new HttpError(502, e instanceof AnswerServiceError ? e.message : "The answer service failed.");
+          // Provider detail stays in the log. The ask is already on disk for the author, with a short code for why.
+          answer = "failed";
+          const code = failCode(e, stage);
+          log(`ask ${id}: the answer did not arrive (${code}): ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300)}`);
+          try {
+            const marked = updateReview(opts.file, id, (current) => ({ ok: true, review: { ...current, answerError: code } }));
+            if (marked.ok) review = marked.review;
+          } catch (e2) {
+            log(`ask ${id}: could not record the failure: ${(e2 as Error).message}`);
+          }
         }
-        if (review.reply.outcome === "not_covered") review.reply.job = await queueJob(review);
       }
-      await mkdir(reviewsDir, { recursive: true });
-      const target = join(reviewsDir, `${id}.json`);
-      if (existsSync(target)) throw new HttpError(409, "id collision, try again");
-      await atomicWriteJson(target, review);
-      send(res, 201, review);
+      // What the reader gets back is what is on disk, less the failure code.
+      const { answerError: _code, ...shown } = review;
+      send(res, 201, { ...(authorToken ? review : shown), answer });
       return;
     }
 
@@ -507,30 +553,18 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (m) {
       const id = m[1] as string;
       if (method !== "PATCH") throw new HttpError(405, "method not allowed");
-      if (!isValidReviewId(id)) throw new HttpError(400, "invalid review id");
+      if (!isReviewFileId(id)) throw new HttpError(400, "invalid review id");
       const patch = validatePatch(await readBody(req));
       if (!patch.ok) throw new HttpError(400, patch.error);
-      const target = join(reviewsDir, `${id}.json`);
-      let current: Review;
+      // Only this doc's reviews can be changed from its page; an unassigned one only by the author.
+      let next: ReturnType<typeof updateReview>;
       try {
-        current = JSON.parse(await readFile(target, "utf8")) as Review;
+        next = updateReview(opts.file, id, (current) => patchReview(current, patch.value), authorToken ? "author" : "reader");
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new HttpError(404, "no such review");
-        throw e;
+        throw new HttpError(503, (e as Error).message);
       }
-      if (patch.value.status === "approved" && !current.reply?.records.some((r) => r.status !== "error")) {
-        throw new HttpError(409, "nothing to approve");
-      }
-      const { reply: newReply, ...fields } = patch.value;
-      if (newReply && (current.replies?.length ?? 0) >= MAX_REPLIES) throw new HttpError(409, "too many replies");
-      const updated: Review = { ...current, ...fields };
-      if (newReply) updated.replies = [...(current.replies ?? []), { ts: new Date().toISOString(), ...newReply }];
-      if (updated.reply && (patch.value.status === "approved" || patch.value.status === "pending")) {
-        const to = patch.value.status === "approved" ? "approved" : "pending";
-        updated.reply = { ...updated.reply, records: restatus(updated.reply.records, to) };
-      }
-      await atomicWriteJson(target, updated);
-      send(res, 200, updated);
+      if (!next.ok) throw new HttpError(next.missing ? 404 : 409, next.error);
+      send(res, 200, next.review);
       return;
     }
 

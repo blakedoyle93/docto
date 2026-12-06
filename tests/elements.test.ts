@@ -13,7 +13,8 @@ import { startServer, validateRequest, type Review } from "../src/server.js";
 import { orphanedAnchors } from "../src/lint.js";
 import { buildRequest } from "../src/ask-core.js";
 import type { Doc as LDoc, FigureLoad } from "../src/records.js";
-import { Doc, El, h, parseHtml } from "./fake-dom.js";
+import { Doc, El, FakeStorage, h, parseHtml } from "./fake-dom.js";
+import { STORAGE_PREFIX } from "../src/brand.js";
 
 const SRC = `---
 title: Elements
@@ -473,6 +474,8 @@ async function page(opts: { reviews?: Review[]; up?: boolean; doc?: LDoc } = {})
     matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener: () => {}, innerWidth: 1440, innerHeight: 900,
     getSelection: () => ({ rangeCount: 0, isCollapsed: true, removeAllRanges() {} }), NodeFilter: { SHOW_TEXT: 4 },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
+    // A reader who has already given their name: the name step has its own tests (ask-author.test.ts).
+    localStorage: new FakeStorage({ [`${STORAGE_PREFIX}-name`]: "blake" }),
   };
   const names = Object.keys(env);
   const api = new Function(...names, `${askScript()}\nreturn {probe,applyAsks,elFind,elHide,hide,getElAt:()=>elAt,getCur:()=>cur,getAsks:()=>asks};`)(...names.map((k) => env[k])) as {
@@ -682,7 +685,7 @@ describe("100 element comments on a 500-record doc", () => {
   // 100 comments on 34 charts, three bars each (the last has one).
   const reviews = Array.from({ length: 100 }, (_, i) => review(`ask-20261206T00${String(i).padStart(4, "0")}-aaaa`, `ch${Math.floor(i / 3)}`, ["a", "b", "c"][i % 3]!));
 
-  it("reads the page once per commented record, and finishes reading before it writes the first card", async () => {
+  it("reads the page once per commented record, and finishes reading before it writes the first card", { timeout: 60_000 }, async () => {
     const d = load(BIG);
     expect(d.records).toHaveLength(500);
     const p = await page({ doc: d, reviews: [] });
@@ -693,13 +696,30 @@ describe("100 element comments on a 500-record doc", () => {
     const real = { rects: proto.getClientRects!, insert: proto.insertBefore!, qsa: proto.querySelectorAll! };
     proto.getClientRects = function (this: El, ...a: unknown[]) { log.push("read"); return real.rects.apply(this, a); };
     proto.insertBefore = function (this: El, ...a: unknown[]) { if ((a[0] as El).classList?.contains("query")) log.push("write"); return real.insert.apply(this, a); };
-    proto.querySelectorAll = function (this: El, ...a: unknown[]) { if (a[0] === "[data-el]" && this !== p.main) scans++; return real.qsa.apply(this, a); };
-    let ms = 0;
+    // Every lookup the pass makes, of any kind: tree searches (querySelectorAll, and querySelector through it), id
+    // lookups, walks up the tree, and passes over the list of asks itself. That is the work that grows with the page.
+    const count = { searches: 0, byId: 0, closest: 0, listScans: 0, listVisited: 0 };
+    proto.querySelectorAll = function (this: El, ...a: unknown[]) { count.searches++; if (a[0] === "[data-el]" && this !== p.main) scans++; return real.qsa.apply(this, a); };
+    const realClosest = proto.closest!;
+    proto.closest = function (this: El, ...a: unknown[]) { count.closest++; return realClosest.apply(this, a); };
+    const docProto = Object.getPrototypeOf(p.document) as Record<string, (...a: unknown[]) => unknown>;
+    const realById = docProto.getElementById!;
+    docProto.getElementById = function (this: unknown, ...a: unknown[]) { count.byId++; return realById.apply(this, a); };
+    // The list of asks: every method that walks it is counted with the number of asks it walks.
+    const list = p.getAsks() as unknown as Record<string, unknown> & unknown[];
+    const WALKS = ["find", "findIndex", "filter", "some", "every", "forEach", "map", "indexOf", "includes", "reduce", "slice", "concat", "sort", "flatMap", "findLast", "entries", "values", "keys"] as const;
+    for (const m of WALKS) {
+      const fn = (Array.prototype as unknown as Record<string, (...a: unknown[]) => unknown>)[m]!;
+      Object.defineProperty(list, m, { configurable: true, value(this: unknown[], ...a: unknown[]) { count.listScans++; count.listVisited += this.length; return fn.apply(this, a); } });
+    }
+    Object.defineProperty(list, Symbol.iterator, { configurable: true, value(this: unknown[]) { count.listScans++; count.listVisited += this.length; return Array.prototype[Symbol.iterator].call(this); } });
     try {
-      const t0 = performance.now();
       p.applyAsks();
-      ms = performance.now() - t0;
-    } finally { Object.assign(proto, { getClientRects: real.rects, insertBefore: real.insert, querySelectorAll: real.qsa }); }
+    } finally {
+      Object.assign(proto, { getClientRects: real.rects, insertBefore: real.insert, querySelectorAll: real.qsa, closest: realClosest });
+      docProto.getElementById = realById;
+      for (const m of [...WALKS, Symbol.iterator]) delete (list as unknown as Record<string | symbol, unknown>)[m];
+    }
     expect(p.main.querySelectorAll(".query")).toHaveLength(100);
     expect(p.main.querySelectorAll(".el-n")).toHaveLength(100);
     expect(p.rec("ch0").querySelectorAll(".el-n").map((b) => b.textContent)).toEqual(["1", "1", "1"]);
@@ -709,8 +729,15 @@ describe("100 element comments on a 500-record doc", () => {
     // The parts of a record are listed once for all its comments (34 records), plus once a drawing for its tab stop:
     // not once a comment for the card, again for the list and again for the badge.
     expect(scans).toBeLessThanOrEqual(34 + 100);
-    // Generous: the fake DOM is far slower than a browser. A pass that is quadratic in comments blows through this.
-    expect(ms).toBeLessThan(4000);
+    // Counted, not timed (a clock fails under load). Every kind of lookup has its own budget, each a small fixed
+    // number per comment; a pass that is quadratic in comments (each of the 100 looking at the other 100, by a tree
+    // search, an id lookup, a walk up the tree or a pass over the list of asks) makes 10,000 or more of that kind.
+    // Today: 639 tree searches, 1036 walks up, 4 id lookups, and the list of 100 asks is walked twice (200 visits).
+    expect(count.searches).toBeLessThan(1500);
+    expect(count.closest).toBeLessThan(2500);
+    expect(count.byId).toBeLessThan(200);
+    expect(count.listVisited).toBeLessThan(2000);
+    expect(count.listScans).toBeLessThan(20);
   });
 });
 
@@ -885,12 +912,12 @@ describe("commenting on an element", () => {
     expect(p.main.querySelectorAll(".query, .el-n")).toHaveLength(0);
     expect(p.document.getElementById("ask-msg")!.textContent).toContain("anchor.element is not an element of that record");
   });
-  it("with no server the dot explains instead of opening a form that cannot save", async () => {
+  it("with no server the dot still opens the comment box: the comment is kept on the page", async () => {
     const p = await page({ up: false });
-    await p.part("ch", "27 Oct").fire("pointerover");
-    await p.dot.fire("click");
-    expect(p.pop.hidden).toBe(false);
-    expect(p.document.getElementById("ask-more")!.hidden).toBe(true);
-    expect(p.document.getElementById("ask-msg")!.textContent).toContain("server is not running");
+    await p.comment(p.part("ch", "27 Oct"), "Kept here");
+    expect(p.sent.filter((x) => x.method !== "GET")).toEqual([]);
+    expect(p.rec("ch").querySelector(".query")!.getAttribute("data-state")).toBe("local");
+    expect(p.rec("ch").querySelector(".query .qtext")!.textContent).toBe("Kept here");
   });
+
 });

@@ -16,6 +16,12 @@ export const TITLE_SUFFIX = ` · ${NAME}`;
 /** `<meta>` names the author page carries, and the request header it sends the token back in. */
 export const META_AUTHOR = `${CMD}-author`;
 export const META_BASE = `${CMD}-base`;
+/** `<meta>` that tells a page which doc it is (the doc id, see reviews.ts): what its comments are filed under. */
+export const META_DOC = `${CMD}-doc`;
+/** `<meta>` with the key a page keeps its own unsent comments and drafts under: the doc id plus a hash of id and title. */
+export const META_DOC_KEY = `${CMD}-doc-key`;
+/** `<meta>` with the doc title, carried in a comments export so the author can see what it was written on. */
+export const META_DOC_TITLE = `${CMD}-doc-title`;
 export const AUTHOR_HEADER = `x-${CMD}-author`;
 /** Element ids for the data blocks a built page carries. */
 export const FIGS_ID = `${CMD}-figs`;
