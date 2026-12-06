@@ -2,8 +2,9 @@
 // ("a-x" repeated 64,000 times on one line took 11 s in drawDiagram and 52 s in build). The diagram, flow, sequence
 // and timeline parsers now refuse a source over 30,000 characters or a line over 500 before reading it, and read a
 // line without backtracking. Every parser is fed generated pathological text up to the doc limit; the bound is
-// processor time, not wall-clock.
+// counted pattern work (tests/work-count.ts), not a clock.
 import { describe, it, expect } from "vitest";
+import { regexWork } from "./work-count.js";
 import { drawDiagram } from "../src/diagram.js";
 import { parseFlow } from "../src/flow.js";
 import { parseSequence } from "../src/sequence.js";
@@ -14,16 +15,13 @@ import { renderDoc } from "../src/render.js";
 import { SOURCE_LIMITS, sourceProblem } from "../src/source-limits.js";
 import { LIMITS } from "../src/limits.js";
 
-// Processor time of this thread where the runtime can tell it apart (other test files run beside this one).
-const usage = (since?: NodeJS.CpuUsage): NodeJS.CpuUsage => ((process as unknown as { threadCpuUsage?: (s?: NodeJS.CpuUsage) => NodeJS.CpuUsage }).threadCpuUsage ?? process.cpuUsage)(since);
 
 /** Processor milliseconds used by fn. */
-function cpu(fn: () => void): number {
-  const c0 = usage();
-  fn();
-  const u = usage(c0);
-  return (u.user + u.system) / 1000;
-}
+/** Characters handed to patterns while fn runs (tests/work-count.ts): counted, so the same on any machine. */
+const cpu = (fn: () => void): number => regexWork(fn)[1].chars;
+// Wave E 8: these tests read processor time (300 ms, 3 s and 400 ms allowed). They count now.
+/** Under the limits a parser reads at most 30,000 characters in lines of 500. The most any parser's patterns read of such a source is 7.5 million characters (measured: a sequence, drawn); a quadratic pattern reads 450 million. */
+const PARSE_BUDGET = SOURCE_LIMITS.chars * 700;
 
 const PARSERS: [string, string, (src: string) => unknown][] = [
   ["drawDiagram (sequence)", "sequenceDiagram\n  A->>B: hi\n", drawDiagram],
@@ -69,7 +67,8 @@ describe("the reviewer's repro: a-x repeated on one sequenceDiagram line", () =>
     it(`${n} repeats: drawDiagram, then parse, check and render of a doc that holds it`, () => {
       const src = `sequenceDiagram\n  A->>B: hi\n  ${"a-x".repeat(n)}\n`;
       let d: ReturnType<typeof drawDiagram> | undefined;
-      expect(cpu(() => { d = drawDiagram(src); })).toBeLessThan(300);
+      // Refused on its length: no pattern is run on it at all, whatever its size.
+      expect(cpu(() => { d = drawDiagram(src); })).toBe(0);
       expect(d!.kind).toBe("source");
       const md = `---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n\n:::diagram{id=d1 section=a audience=po depth=summary caption="c" status=approved}\n\`\`\`mermaid\n${src}\`\`\`\n:::\n`;
       const ms = cpu(() => {
@@ -78,13 +77,14 @@ describe("the reviewer's repro: a-x repeated on one sequenceDiagram line", () =>
         expect(lintDoc(doc).filter((w) => w.rule === "diagram-needs-mermaid")).toHaveLength(1);
         expect(renderDoc(doc, undefined, { standalone: true })).toContain("This diagram needs Mermaid");
       });
-      // 52 s before. The page itself takes about 0.2 s of processor time to render.
-      expect(ms).toBeLessThan(3000);
+      // 52 s before.
+      // The patterns of parse, check and render read each character of the doc about 35 times, at every size.
+      expect(ms / md.length).toBeLessThan(100);
     });
   }
 });
 
-describe("fuzz: generated pathological sources, processor time per parser", () => {
+describe("fuzz: generated pathological sources, pattern work per parser", () => {
   /** Text of about `size` characters made of one piece, on one line or on lines of `width`. */
   const make = (piece: string, size: number, width: number) => {
     const reps = Math.max(1, Math.floor(size / piece.length));
@@ -114,11 +114,11 @@ describe("fuzz: generated pathological sources, processor time per parser", () =
       }
       // Under the limits a parser reads at most 30,000 characters in lines of 500: a few milliseconds. The quadratic
       // pattern took 11,000 on its worst input.
-      expect(worst, `slowest: ${worstAt}`).toBeLessThan(400);
+      expect(worst, `most work: ${worstAt}`).toBeLessThan(PARSE_BUDGET);
     }, 120000);
   }
 
-  it("mixed pieces on one line, seeded: no input under the limits is slow", () => {
+  it("mixed pieces on one line, seeded: no input under the limits is more work than the budget", () => {
     let seed = 12345;
     const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
     let worst = 0;
@@ -127,7 +127,7 @@ describe("fuzz: generated pathological sources, processor time per parser", () =
       const body = lines.join("\n");
       for (const [, head, parse] of PARSERS) worst = Math.max(worst, cpu(() => { parse(head + body); }));
     }
-    expect(worst).toBeLessThan(400);
+    expect(worst).toBeLessThan(PARSE_BUDGET);
   }, 120000);
 });
 

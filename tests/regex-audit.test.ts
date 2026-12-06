@@ -2,8 +2,13 @@
 // every "<https:" (1.8 MB of "<https://a.b/" kept check busy past 60 s), and the same class of pattern sat in the
 // record graph ("](#"), the reader's fenced-code stripper (a lazy match with a back-reference) and the decision
 // title (underscore runs). Each function that reads a body with patterns is fed pathological text here, without the
-// markdown parser in the way, and bounded in processor time.
+// markdown parser in the way, and bounded in the work its patterns do (counted, tests/work-count.ts).
 import { describe, it, expect } from "vitest";
+import { regexWork } from "./work-count.js";
+// Wave E 8: these tests read processor time (3 s and 1.5 s allowed). They count now. A linear pattern reads each
+// character of the text a fixed number of times: the most any function here needs is 83 (measured). A pattern that
+// starts again from every opener reads about 150,000 for each character of a 300,000-character text.
+const BUDGET = 250;
 import { parseDoc } from "../src/parse.js";
 import { lintDoc } from "../src/lint.js";
 import { plainText, wordCount, teaserHtml } from "../src/reader.js";
@@ -15,17 +20,9 @@ import { withoutFences } from "../src/fences.js";
 import { markdownProblem } from "../src/limits.js";
 import type { Doc } from "../src/records.js";
 
-// Processor time of this thread where the runtime can tell it apart (other test files run beside this one).
-const usage = (since?: NodeJS.CpuUsage): NodeJS.CpuUsage => ((process as unknown as { threadCpuUsage?: (s?: NodeJS.CpuUsage) => NodeJS.CpuUsage }).threadCpuUsage ?? process.cpuUsage)(since);
 
-function cpu(fn: () => void): number {
-  const c0 = usage();
-  fn();
-  const u = usage(c0);
-  return (u.user + u.system) / 1000;
-}
-/** The best of two runs: other tests in this process add to the count, a slow pattern is slow both times. */
-const best = (fn: () => void) => { const a = cpu(fn); return a < 400 ? a : Math.min(a, cpu(fn)); };
+/** Characters handed to patterns while fn runs (tests/work-count.ts): counted, so the same on any machine. */
+const work = (fn: () => void): number => regexWork(fn)[1].chars;
 
 const H = "---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n\n";
 /** A small parsed doc whose first record's body is then replaced: the functions under test see the text, the parser never does. */
@@ -48,11 +45,12 @@ const make = (p: string) => p.repeat(Math.floor(SIZE / p.length));
 
 describe("the reviewer's repros: 1.8 MB bodies through check", () => {
   for (const piece of ["<https://a.b/", "<https://a.b|", "](#", "a_", "`", "~"]) {
-    it(`${JSON.stringify(piece)} repeated to 1,800,000 characters: lintDoc in bounded processor time`, () => {
+    it(`${JSON.stringify(piece)} repeated to 1,800,000 characters: lintDoc reads each character a bounded number of times`, () => {
       const doc = docWith(piece.repeat(Math.floor(1_800_000 / piece.length)));
       let warnings = 0;
       // 60 s and more before. Linear work over 1.8 MB is a few hundred milliseconds.
-      expect(best(() => { warnings = lintDoc(doc).length; })).toBeLessThan(3000);
+      const chars = work(() => { warnings = lintDoc(doc).length; });
+      expect(chars / 1_800_000).toBeLessThan(BUDGET);
       expect(warnings).toBeGreaterThanOrEqual(0);
     }, 60000);
   }
@@ -75,11 +73,11 @@ describe("fuzz: every function that reads a body with patterns, 300,000 characte
       let at = "";
       for (const piece of PIECES) {
         const text = make(piece);
-        const ms = best(() => fn(text));
+        const ms = work(() => fn(text)) / text.length;
         if (ms > worst) { worst = ms; at = JSON.stringify(piece); }
       }
       // A linear pass over 300,000 characters is tens of milliseconds. A quadratic one is most of a minute.
-      expect(worst, `slowest piece: ${at}`).toBeLessThan(1500);
+      expect(worst, `most work: ${at}`).toBeLessThan(BUDGET);
     }, 300000);
   }
 });

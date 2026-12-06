@@ -8,13 +8,12 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
-import { markdownToHtml } from "../src/markdown.js";
+import { markdownToHtml, mdWork } from "../src/markdown.js";
+import { regexWork } from "./work-count.js";
 import { renderDoc } from "../src/render.js";
 import { lintDoc } from "../src/lint.js";
 import { LIMITS, markdownProblem, withBudget } from "../src/limits.js";
 
-// Processor time of this thread where the runtime can tell it apart (other test files run beside this one).
-const usage = (since?: NodeJS.CpuUsage): NodeJS.CpuUsage => ((process as unknown as { threadCpuUsage?: (s?: NodeJS.CpuUsage) => NodeJS.CpuUsage }).threadCpuUsage ?? process.cpuUsage)(since);
 
 const HEAD = "---\ntitle: misc\ncreated: 2026-12-01\nsections:\n  - id: a\n    title: A\n---\n\n";
 const rec = (body: string) => `${HEAD}:::claim{id=c1 section=a audience=po,eng,vis depth=summary status=approved}\n${body}\n:::\n`;
@@ -42,20 +41,20 @@ const REPROS: [string, string, RegExp][] = [
   ["60,000 brackets spread over 100 paragraphs", rec(Array.from({ length: 100 }, () => "[".repeat(600)).join("\n\n")), /\[ in the doc/],
 ];
 
-describe("pathological markdown is refused by count, quickly", () => {
+describe("pathological markdown is refused by count, before the parser is given any of it", () => {
   for (const [name, src, message] of REPROS) {
     it(name, () => {
-      const t0 = performance.now();
+      const runs = mdWork.runs;
       const { doc, errors } = parseDoc(src, "d.md");
-      const ms = performance.now() - t0;
       expect(errors).toHaveLength(1);
       expect(errors[0]!.message).toMatch(message);
       expect(errors[0]!.message).toMatch(/limit/);
       expect(errors[0]!.line).toBeGreaterThan(0);
       // Refused before the markdown parser runs: nothing was parsed.
       expect(doc.records).toEqual([]);
-      // The check is one pass over the text. Two seconds is the acceptance bound; a hang would be a minute.
-      expect(ms).toBeLessThan(2000);
+      // Counted, not timed (wave E 8; this read a clock and allowed two seconds): the markdown parser, where the
+      // minutes went, was given nothing. The check that refused it is one pass ("the limit check is one pass", below).
+      expect(mdWork.runs - runs).toBe(0);
     });
   }
 
@@ -126,20 +125,20 @@ describe("ordinary docs, large ones included, are untouched by the limits", () =
 
   it("text just under the bracket limits goes through parse, check and render quickly (our own link patterns were quadratic on an unclosed [)", () => {
     for (const body of [Array.from({ length: 6 }, () => "[".repeat(5400)).join("\n\n"), "[a](b".repeat(5900), "![a](".repeat(5900)]) {
-      // Processor time, not wall-clock, and the best of three: a busy machine stretches the clock, and other tests
-      // in this process add to the count, but neither makes the fastest run slow.
-      let best = Infinity;
-      for (let i = 0; i < 3 && best > 1000; i++) {
-        const c0 = usage();
-        const { doc, errors } = parseDoc(rec(body + " ".repeat(i)), "d.md");
+      // Counted, not timed (wave E 8; this was processor time under two seconds). The parser is given the body once,
+      // whatever draws it afterwards, and the patterns that read it are handed a bounded number of characters: about
+      // 180 for each character of the body now. A pattern that starts again from every bracket is handed about
+      // 15,000 for each.
+      const before = { ...mdWork };
+      const [, work] = regexWork(() => {
+        const { doc, errors } = parseDoc(rec(body), "d.md");
         expect(errors).toEqual([]);
         lintDoc(doc);
         expect(renderDoc(doc)).toContain('id="rec-c1"');
-        const used = usage(c0);
-        best = Math.min(best, (used.user + used.system) / 1000);
-      }
-      // Before the patterns were bounded the first body cost over 4 s of processor time; it costs about 0.4 s now.
-      expect(best).toBeLessThan(2000);
+      });
+      expect(mdWork.runs - before.runs).toBe(1);
+      expect(mdWork.chars - before.chars).toBeLessThanOrEqual(body.length + 1);
+      expect(work.chars / body.length, `${work.calls} pattern runs`).toBeLessThan(500);
     }
   });
 
@@ -151,9 +150,10 @@ describe("ordinary docs, large ones included, are untouched by the limits", () =
 describe("markdownToHtml on its own never hangs or throws", () => {
   it("text over a limit comes back as escaped plain text", () => {
     for (const md of [runs(600), list(200), `${"> ".repeat(5000)}x`, "[a](b".repeat(8000), `<script>alert(1)</script>${"[".repeat(8000)}`]) {
-      const t0 = performance.now();
+      const runs = mdWork.runs;
       const html = markdownToHtml(md);
-      expect(performance.now() - t0).toBeLessThan(2000);
+      // Counted, not timed (wave E 8): the parser was not run on it.
+      expect(mdWork.runs - runs).toBe(0);
       expect(html.startsWith('<pre class="md-raw">')).toBe(true);
       expect(html).not.toMatch(/<script|<a |<img/);
     }

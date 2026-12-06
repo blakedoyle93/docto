@@ -118,7 +118,11 @@ function rawText(md: string): Converted {
   return { html: `<pre class="md-raw">${shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`, refused: [] };
 }
 
+/** Work the markdown parser was given, counted: how many texts and how many characters. Tests budget on it instead of on a clock. */
+export const mdWork = { runs: 0, chars: 0 };
+
 function run(md: string): Converted {
+  mdWork.runs++; mdWork.chars += md.length;
   const file = processor.processSync(md);
   const refused = (file.data as { refused?: string[] }).refused ?? [];
   return { html: String(file), refused };

@@ -12,13 +12,12 @@ import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { lintDoc } from "../src/lint.js";
 import { renderDoc } from "../src/render.js";
-import { markdownToHtml, refusedLinks } from "../src/markdown.js";
+import { markdownToHtml, mdWork, refusedLinks } from "../src/markdown.js";
+import { countedReads } from "./work-count.js";
 import { BudgetError, LIMITS, budgetLeft, markdownProblem, withBudget } from "../src/limits.js";
 import { docPass } from "../src/pass.js";
 import { ENV_PREFIX } from "../src/brand.js";
 
-// Processor time of this thread where the runtime can tell it apart (other test files run beside this one).
-const usage = (since?: NodeJS.CpuUsage): NodeJS.CpuUsage => ((process as unknown as { threadCpuUsage?: (s?: NodeJS.CpuUsage) => NodeJS.CpuUsage }).threadCpuUsage ?? process.cpuUsage)(since);
 
 const H = "---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n\n";
 const rec = (id: string, body: string) => `:::claim{id=${id} section=a audience=po depth=detail status=approved}\n${body}\n:::\n\n`;
@@ -29,12 +28,6 @@ const list = (n: number) => Array.from({ length: n }, (_, i) => `${" ".repeat(i 
 const nestEm = (n: number) => `${Array.from({ length: n }, (_, i) => `${i % 2 ? "_" : "*"}a `).join("")}x${Array.from({ length: n }, (_, i) => ` a${(n - 1 - i) % 2 ? "_" : "*"}`).join("")}`;
 const cli = join(__dirname, "..", "dist", "cli.js");
 
-function cpu<T>(fn: () => T): [T, number] {
-  const c0 = usage();
-  const v = fn();
-  const u = usage(c0);
-  return [v, (u.user + u.system) / 1000];
-}
 
 const REPROS: [string, string, RegExp][] = [
   ["g-trick-quote5000: a 5,000-deep quote behind the fence trick", H + rec("c1", trick(`${">".repeat(5000)} x`)), /c1: .*nested 5,000 levels deep.*limit is 32|time budget/],
@@ -54,13 +47,16 @@ const REPROS: [string, string, RegExp][] = [
 describe("the bypasses are closed: each repro is one parse error, never a crash", () => {
   for (const [name, src, message] of REPROS) {
     it(name, () => {
-      const [res, ms] = cpu(() => parseDoc(src, "d.md"));
+      const before = { ...mdWork };
+      const res = parseDoc(src, "d.md");
       expect(res.errors.map((e) => e.message.slice(0, 200))).toHaveLength(1);
       expect(res.errors[0]!.message).toMatch(message);
       expect(res.errors[0]!.line).toBeGreaterThan(0);
       expect(res.doc.records).toEqual([]);
-      // Processor time. The short budget is 3 s of wall-clock; the counts take milliseconds.
-      expect(ms).toBeLessThan(LIMITS.tightBudgetMs + 2500);
+      // Counted, not timed (wave E 8; this was processor time against the short budget plus 2.5 s). The parser is
+      // given a text at most once: what reaches it is never more than the source holds, and never the source twice.
+      expect(mdWork.runs - before.runs).toBeLessThanOrEqual(1);
+      expect(mdWork.chars - before.chars).toBeLessThanOrEqual(src.length);
     }, 30000);
   }
 
@@ -139,17 +135,20 @@ describe("no walk of the tree can overflow the stack", () => {
 });
 
 describe("a large ordinary doc draws in time proportional to its size", () => {
-  it("claims with evidence and links: four times the records is about four times the work, not sixteen", () => {
+  it("claims with evidence and links: four times the records is four times the reads, not sixteen", () => {
     // Drawing scanned every record once per record in three places (connections, confidence, the depth switch):
     // 9,000 records took 8.5 s, most of the command's deadline. The ratio is what is tested, so a busy machine does not matter.
     // Each doc's text is its own (the salt), so no run is helped by text another run already converted.
     let salt = 0;
     const make = (n: number) => { salt++; return parseDoc(H + Array.from({ length: n }, (_, i) => `${rec(`c${i}`, `Claim ${i} of run ${salt}, see [the next](#c${(i + 1) % n}).`)}:::evidence{id=e${i} section=a for=c${i} audience=po}\nSeen ${i} in run ${salt}.\n:::\n\n`).join(""), "d.md").doc; };
-    const time = (n: number) => Math.min(...[0, 1].map(() => { const doc = make(n); expect(doc.records).toHaveLength(2 * n); return cpu(() => renderDoc(doc, undefined, { standalone: true }))[1]; }));
-    time(200); // warm up
-    const a = time(1000);
-    const b = time(4000);
-    expect(b / a, `1,000 claims: ${Math.round(a)} ms, 4,000 claims: ${Math.round(b)} ms`).toBeLessThan(9);
+    // Counted, not timed (wave E 8; this was a ratio of two processor times). Every read of a record from the doc's
+    // list is counted while the page is drawn: a scan of every record once per record reads the list n times over.
+    const reads = (n: number) => { const doc = make(n); expect(doc.records).toHaveLength(2 * n); const c = countedReads(doc.records); doc.records = c.items; renderDoc(doc, undefined, { standalone: true }); return c.reads() / (2 * n); };
+    const a = reads(1000);
+    const b = reads(4000);
+    // The same number of reads for each record at either size (33 now), where the old drawing read thousands.
+    expect(b, `reads of a record: ${a} at 1,000 claims, ${b} at 4,000`).toBeLessThanOrEqual(a * 1.05);
+    expect(b).toBeLessThan(80);
   }, 120000);
 });
 
