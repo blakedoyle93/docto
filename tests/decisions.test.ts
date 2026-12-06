@@ -268,6 +268,36 @@ Second.
   });
 });
 
+describe("set: decision and conflict keys are refused on other record types", () => {
+  const src = `${FM}\n:::claim{id=c1 section=s}\nx\n:::\n\n:::claim{id=c2 section=s}\ny\n:::\n\n:::decision{id=d1 section=s}\nz\n:::\n\n:::conflict{id=x1 section=s between="c1,c2"}\nThey disagree.\n:::\n`;
+  const set = (id: string, key: string, value: string) => runOp(src, "a.md", "set", { id, key, value });
+  it("refuses every decision key on a claim and on a conflict, valid value or not", () => {
+    const cases: [string, string][] = [["state", "banana"], ["state", "made"], ["supersedes", "d1"], ["decided_by", "Tess"], ["date", "2026-12-05"], ["source", "slack"], ["url", "https://acme.slack.com/x"]];
+    for (const id of ["c1", "x1"]) {
+      for (const [key, value] of cases) {
+        const r = set(id, key, value);
+        expect(r.ok, `${id} ${key}`).toBe(false);
+        if (!r.ok) expect(r.errors.join()).toMatch(new RegExp(`cannot set "${key}" on ${id}: it is a (claim|conflict), and ${key} belongs to a decision`));
+      }
+    }
+  });
+  it("refuses between on anything but a conflict", () => {
+    for (const id of ["c1", "d1"]) {
+      const r = set(id, "between", "c1,c2");
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.errors.join()).toMatch(/between belongs to a conflict/);
+    }
+    expect(set("x1", "between", "c2,c1").ok).toBe(true);
+  });
+  it("still sets them on a decision, and still validates the value", () => {
+    const ok = set("d1", "state", "rejected");
+    expect(ok.ok && parseDoc(ok.source, "a.md").doc.records.find((r) => r.id === "d1")?.decision?.state).toBe("rejected");
+    expect(set("d1", "date", "2026-12-05").ok).toBe(true);
+    expect(set("d1", "state", "banana").ok).toBe(false);
+    expect(set("c1", "depth", "summary").ok).toBe(true);
+  });
+});
+
 describe("add-decision with trail fields", () => {
   const base = `${FM}\n:::decision{id=d0 section=s date=2026-12-01 source=meeting}\nOld.\n:::\n\n:::claim{id=c1 section=s}\nx\n:::\n`;
   const add = (args: Record<string, string>) => runOp(base, "a.md", "add-decision", { section: "s", text: "We do Y.", ...args });

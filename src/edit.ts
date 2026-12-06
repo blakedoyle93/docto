@@ -260,7 +260,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   return { ok: true, source: next, id, at };
 }
 
-export interface LogDecision { text: string; by: string; date?: string; source?: string; url?: string; supersedes?: string; section?: string; id?: string; state?: string; raw?: boolean }
+export interface LogDecision { text: string; by: string; date?: string; source?: string; url?: string; supersedes?: string; section?: string; id?: string; state?: string; raw?: boolean; /** The clock, for tests. */ now?: Date }
 
 /**
  * The quick-log: a decision taken after the doc was written. Date defaults to today, state to made, source to the
@@ -282,7 +282,7 @@ export function logDecision(src: string, file: string, o: LogDecision): EditResu
   if (!section) return fail("the doc has no sections, add one first (supdoc add section)");
   const opt = <T extends object>(x: T) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as T;
   return addText("decision", src, file, opt({
-    section, text: o.text, id: o.id, by: o.by, date: o.date ?? today(), state: o.state ?? "made",
+    section, text: o.text, id: o.id, by: o.by, date: o.date ?? today(o.now instanceof Date ? o.now : undefined), state: o.state ?? "made",
     source: o.source ?? (o.url === undefined ? "verbal" : undefined), url: o.url, supersedes: o.supersedes, raw: o.raw,
   }));
 }
@@ -626,6 +626,8 @@ export function moveRecord(src: string, file: string, o: MoveRecord): EditResult
 }
 
 const SETTABLE = ["audience", "depth", "visibility", "status", "section", "caption", "lens", "refs", "date", "decided_by", "state", "source", "url", "supersedes", "between"];
+/** Keys that only mean something on one record type. Anywhere else they are refused, not silently stored. */
+const TYPE_KEYS: Record<string, "decision" | "conflict"> = { date: "decision", decided_by: "decision", state: "decision", source: "decision", url: "decision", supersedes: "decision", between: "conflict" };
 
 /** Set one attribute on a record's opening line. The parser validates the value. */
 export function setAttr(src: string, file: string, o: { id: string; key: string; value: string }): EditResult {
@@ -636,6 +638,8 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const rec = loaded.doc.records.find((r) => r.id === o.id);
   if (!rec) return fail(`no record "${o.id}"`);
+  const only = TYPE_KEYS[o.key];
+  if (only && rec.type !== only) return fail(`cannot set "${o.key}" on ${o.id}: it is a ${rec.type}, and ${o.key} belongs to a ${only}`);
   const nl = eol(src);
   const lines = src.split(/\r?\n/);
   const first = lines[rec.line - 1] as string;

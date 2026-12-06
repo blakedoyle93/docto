@@ -7,6 +7,9 @@ import { dirname, join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { OPS, logDecision, runOp, setAttr } from "../src/edit.js";
 import { today, decisionModel } from "../src/decisions.js";
+
+// A fixed clock: no test here depends on the day it runs.
+const NOW = new Date(2031, 2, 4, 23, 59);
 import { SYSTEM } from "../src/instruct.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,11 +34,13 @@ const rec = (src: string, id: string) => parseDoc(src, "a.md").doc.records.find(
 
 describe("logDecision (the quick-log)", () => {
   it("defaults the date to today, the source to verbal, the state to made and the section to decisions", () => {
-    const r = logDecision(DOC, "a.md", { text: "Pilot starts Monday.", by: "Tess" });
+    const r = logDecision(DOC, "a.md", { text: "Pilot starts Monday.", by: "Tess", now: NOW });
     if (!r.ok) throw new Error(r.errors.join());
     const d = rec(r.source, r.id);
     expect(d?.section).toBe("decisions");
-    expect(d?.decision).toEqual({ date: today(), by: "Tess", state: "made", source: "verbal" });
+    expect(today(NOW)).toBe("2031-03-04");
+    expect(today(new Date(2031, 0, 1, 0, 0))).toBe("2031-01-01");
+    expect(d?.decision).toEqual({ date: "2031-03-04", by: "Tess", state: "made", source: "verbal" });
     expect(d?.status).toBe("pending");
   });
   it("reads the source kind off the link and lands next to the decision it supersedes", () => {
@@ -127,7 +132,9 @@ describe("cli only: a doc with a superseded decision and a conflict", () => {
     expect(dry).toMatch(/dry run/);
     expect(readFileSync(f, "utf8")).toBe(before);
     expect(sd("log", f, "--text", "Renew the hold by fifteen minutes, see [the bank claim](#c-bank).", "--by", "Priya Rao", "--date", "2026-12-05", "--url", "https://acme.slack.com/archives/C04/p1", "--supersedes", "d-ten")).toMatch(/Logged decision-decisions-1 .*2026-12-05, slack/);
-    expect(sd("log", f, "--text", "Pilot starts Monday.", "--by", "Tess")).toContain(today());
+    const pinned = spawnSync("node", [cli, "log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--dry-run"], { encoding: "utf8", env: { ...process.env, SUPDOC_NOW: "2031-03-04T12:00:00" } });
+    expect(pinned.stdout).toContain("date=2031-03-04");
+    expect(sd("log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--date", "2026-12-06")).toContain("decision-decisions-2");
     expect(run("log", f, "--text", "x").stderr).toMatch(/needs --by/);
     expect(run("log", f, "--by", "B").stderr).toMatch(/needs --text/);
     expect(run("log", f, "--text", "x", "--by", "<script>").status).toBe(1);

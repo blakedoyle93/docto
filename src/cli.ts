@@ -503,7 +503,10 @@ function log(args: string[]): number {
   const source = readSource(file);
   if (source === null) return 1;
   const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-  const res = logDecision(source, file, opt({ text, by: f.by, date: f.date, source: f.source, url: f.url, supersedes: f.supersedes, section: f.section, id: f.id, state: f.state, ...(raw ? { raw: true } : {}) }));
+  // SUPDOC_NOW pins the clock (an ISO time), so "defaults to today" can be tested.
+  const pinned = process.env.SUPDOC_NOW ? new Date(process.env.SUPDOC_NOW) : undefined;
+  const now = pinned && !Number.isNaN(pinned.getTime()) ? pinned : undefined;
+  const res = logDecision(source, file, opt({ now, text, by: f.by, date: f.date, source: f.source, url: f.url, supersedes: f.supersedes, section: f.section, id: f.id, state: f.state, ...(raw ? { raw: true } : {}) }));
   if (!res.ok) {
     for (const e of res.errors) process.stderr.write(`${e}\n`);
     return 1;
