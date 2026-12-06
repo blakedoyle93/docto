@@ -679,7 +679,7 @@ function emptySections(src: string): { at: number; nl: string } | null {
 const SECTION_SPEC = /^([A-Za-z][\w-]*):(.*)$/;
 
 /** A new doc: frontmatter only. With no sections it holds `sections: []`, which `check` accepts and `add section` fills. */
-export function newDoc(o: { title: string; sections: string[] }): EditResult {
+export function newDoc(o: { title: string; sections: string[]; /** The clock, for tests. */ now?: Date }): EditResult {
   const title = o.title.trim();
   if (!title) return fail("--title is empty");
   if (/[\r\n\u2028\u2029]/.test(title)) return fail("--title has a newline");
@@ -693,7 +693,8 @@ export function newDoc(o: { title: string; sections: string[] }): EditResult {
     if (secs.some((s) => s.id === m[1])) return fail(`section "${m[1]}" is given twice`);
     secs.push({ id: m[1] as string, title: t });
   }
-  const lines = ["---", `title: ${yamlText(title)}`];
+  // created: is what "since this doc" in the decision trail counts from.
+  const lines = ["---", `title: ${yamlText(title)}`, `created: ${today(o.now)}`];
   if (secs.length) {
     lines.push("sections:");
     for (const s of secs) lines.push(`  - id: ${s.id}`, `    title: ${yamlText(s.title)}`);

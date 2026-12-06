@@ -16,7 +16,7 @@ const HELP = `loupe: store research as typed records, read it through audience l
 Usage:
   loupe check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs), list open comments and research jobs. --strict fails on warnings
   loupe graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges}. Kinds: ref (body link to #id), evidence, link (flow node), source (chart), cite (answer cites=). Read-only
-  loupe new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc. Refuses to overwrite an existing file. Fill it with add section and add claim ...
+  loupe new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
   loupe build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
   loupe serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
   Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). Every new record is status=pending.
@@ -397,7 +397,7 @@ function create(args: string[]): number {
     process.stderr.write("usage: loupe new <file.md> --title T [--section id:Title ...] [--dry-run]\n");
     return 1;
   }
-  const res = newDoc({ title, sections });
+  const res = newDoc({ title, sections, ...(envVar("NOW") ? { now: new Date(envVar("NOW") as string) } : {}) });
   if (!res.ok) {
     for (const e of res.errors) process.stderr.write(`${e}\n`);
     return 1;

@@ -104,3 +104,26 @@ describe("--supersedes also marks the older decision superseded, in the same wri
     expect(readFileSync(g, "utf8")).toBe(two);
   });
 });
+
+describe("loupe new stamps created: today", () => {
+  it("writes created from the clock, so 'since this doc' works from the first decision", async () => {
+    const { newDoc } = await import("../src/edit.js");
+    const r = newDoc({ title: "Seat holds", sections: ["a:A"], now: new Date("2026-12-04T12:00:00Z") });
+    if (!r.ok) throw new Error(r.errors.join("|"));
+    expect(r.source).toBe("---\ntitle: Seat holds\ncreated: 2026-12-04\nsections:\n  - id: a\n    title: A\n---\n");
+    expect(parseDoc(r.source, "d.md").doc.created).toBe("2026-12-04");
+    const live = newDoc({ title: "T", sections: [] });
+    expect(live.ok && /\ncreated: \d{4}-\d{2}-\d{2}\n/.test(live.source)).toBe(true);
+  });
+
+  it("the CLI takes the clock from LOUPE_NOW, shows the line in a dry run, and check --strict passes", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "loupe-new-")), "d.md");
+    const dry = run(["new", f, "--title", "Seat holds", "--section", "a:A", "--dry-run"], { LOUPE_NOW: "2026-12-04T10:00:00Z" });
+    expect(dry.status, dry.stderr).toBe(0);
+    expect(dry.stdout).toContain("created: 2026-12-04");
+    expect(run(["new", f, "--title", "Seat holds", "--section", "a:A"], { LOUPE_NOW: "2026-12-04T10:00:00Z" }).status).toBe(0);
+    expect(parseDoc(readFileSync(f, "utf8"), f).doc.created).toBe("2026-12-04");
+    expect(run(["check", f, "--strict"]).status).toBe(0);
+    expect(help()).toMatch(/loupe new <file\.md>[^\n]*created: today/);
+  });
+});
