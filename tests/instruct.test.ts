@@ -102,6 +102,16 @@ describe("POST /author/instruct", () => {
     expect(readFileSync(counter, "utf8").trim()).toBe("2");
   });
 
+  it("add-flow: a valid flow gives a diff, a dangling link is refused, the doc is untouched", async () => {
+    const ok = await ask("draw the flow", JSON.stringify({ op: "add-flow", args: { section: "a", caption: "Read path", source: "flowchart LR\\nA[Client] --> B[Cache]\\nlink B c1", after: "c1" } }));
+    expect(ok.status).toBe(200);
+    expect(ok.json().diff).toMatch(/\+:::flow\{id=flow-a-1 /);
+    expect(ok.json().diff).toMatch(/\+link B c1/);
+    const bad = await ask("draw the flow", JSON.stringify({ op: "add-flow", args: { section: "a", caption: "x", source: "flowchart LR\\nA-->B\\nlink B nope" } }));
+    expect(bad.status).toBe(422);
+    expect(readFileSync(file, "utf8")).toBe(DOC);
+  });
+
   it("first=1 puts a new block at the top of its section, not the end", async () => {
     const r = await ask("top summary", JSON.stringify({ op: "add-summary", args: { section: "a", lens: "po", text: "Lead.", first: "1" } }));
     expect(r.status).toBe(200);

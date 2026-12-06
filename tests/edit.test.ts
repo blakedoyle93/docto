@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseDoc } from "../src/parse.js";
-import { MOCK_TEMPLATES, runOp, addChart, addDiagram, addMock, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
+import { MOCK_TEMPLATES, runOp, addChart, addDiagram, addFlow, addMock, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -252,11 +252,59 @@ describe("addDiagram and addMock", () => {
   });
 });
 
+describe("addFlow", () => {
+  const src = "flowchart LR\\n  A[Client] -->|GET| B[Cache]\\n  B --> C[Store]\\n  link C c-store";
+  it("adds a flow record, pending, that parses with the link", () => {
+    const r = okSrc(addFlow(example, "d.md", { section: "design", caption: "Read path", source: src, after: "c-store" }));
+    const rec = parseDoc(r.source, "d.md").doc.records.find((x) => x.id === r.id);
+    expect(rec?.type).toBe("flow");
+    expect(rec?.status).toBe("pending");
+    expect(rec?.flow?.links).toEqual({ C: "c-store" });
+    expect(r.id).toMatch(/^flow-design-/);
+  });
+  it("rejects a bad flow with a line number, a link to no record, and does not write", () => {
+    const bad = addFlow(example, "d.md", { section: "design", caption: "x", source: "flowchart LR\\nA --> B\\nclick A foo" });
+    expect(bad.ok === false && bad.errors[0]).toMatch(/^flow: line 3/);
+    const dangling = addFlow(example, "d.md", { section: "design", caption: "x", source: "flowchart LR\\nA --> B\\nlink A nope" });
+    expect(dangling.ok === false && dangling.errors.join("\n")).toMatch(/link "nope" is not a record/);
+    expect(addFlow(example, "d.md", { section: "design", caption: "x", source: "```\\nflowchart LR" }).ok).toBe(false);
+  });
+  it("runOp add-flow works, needs its args, and accepts first", () => {
+    const first = runOp(example, "d.md", "add-flow", { section: "design", caption: "Top", source: "flowchart LR\\nA-->B", first: "1" });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const ids = parseDoc(first.source, "d.md").doc.records.filter((r) => r.section === "design").map((r) => r.id);
+    expect(ids[0]).toBe(first.id);
+    const missing = runOp(example, "d.md", "add-flow", { section: "design", caption: "x" });
+    expect(missing.ok === false && missing.errors[0]).toMatch(/add-flow needs source/);
+  });
+  it("cli: --dry-run prints a diff, --source-file works, a bad flow exits 1 and leaves the file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "supdoc-flow-"));
+    const f = join(dir, "d.md");
+    copyFileSync(join(root, "examples", "supdoc-research.md"), f);
+    const before = readFileSync(f, "utf8");
+    const run = (...a: string[]) => spawnSync("node", [cli, "add", "flow", f, ...a], { encoding: "utf8" });
+    const dry = run("--section", "design", "--caption", "C", "--source", "flowchart LR\\nA-->B", "--dry-run");
+    expect(dry.status).toBe(0);
+    expect(dry.stdout).toMatch(/\+:::flow\{id=flow-design-1 /);
+    expect(readFileSync(f, "utf8")).toBe(before);
+    writeFileSync(join(dir, "f.txt"), "flowchart TD\n  X --> Y\n");
+    expect(run("--section", "design", "--caption", "C", "--source-file", join(dir, "f.txt"), "--id", "my-flow").status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+    expect(readFileSync(f, "utf8")).toContain(":::flow{id=my-flow ");
+    const after = readFileSync(f, "utf8");
+    const bad = run("--section", "design", "--caption", "C", "--source", "flowchart LR\\nA-->B\\nclick A x");
+    expect(bad.status).toBe(1);
+    expect(readFileSync(f, "utf8")).toBe(after);
+    expect(run("--section", "design", "--source", "flowchart LR\\nA-->B").status).toBe(1);
+  });
+});
+
 describe("skill matches the cli", () => {
   it("every command the skill names is in --help", () => {
     const skill = readFileSync(join(root, ".claude", "skills", "supdoc", "SKILL.md"), "utf8");
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
-    const named = [...skill.matchAll(/`((?:add|move|set)(?: (?:chart|diagram|mock|summary|section))?)[ `:]/g)].map((m) => m[1] as string);
+    const named = [...skill.matchAll(/`((?:add|move|set)(?: (?:chart|diagram|flow|mock|summary|section))?)[ `:]/g)].map((m) => m[1] as string);
     expect(named.length).toBeGreaterThan(5);
     for (const n of new Set(named)) expect(help, n).toContain(`supdoc ${n}`);
   });

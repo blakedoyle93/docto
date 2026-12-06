@@ -136,7 +136,7 @@ function auBuild(rec){
   panel.append(controls,mv);
   // add after
   if(top){
-    const kinds=["chart","diagram","mock","summary"];
+    const kinds=["chart","diagram","flow","mock","summary"];
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
     const fields=auEl("div",{class:"au-row"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
@@ -152,6 +152,10 @@ function auBuild(rec){
         const c=auField("Caption","input"),s=auField("Mermaid source","textarea","flowchart LR\\n  A --> B");
         fields.append(c.wrap,s.wrap);
         build=()=>({op:"add-diagram",args:{section,after:id,caption:c.i.value,source:s.i.value}});
+      }else if(kind==="flow"){
+        const c=auField("Caption","input"),s=auField("Flow source","textarea","flowchart LR\\n  A[Client] --> B[Server]\\n  link B record-id");
+        fields.append(c.wrap,s.wrap);
+        build=()=>({op:"add-flow",args:{section,after:id,caption:c.i.value,source:s.i.value}});
       }else if(kind==="mock"){
         const c=auField("Caption","input"),t=auSelect(Object.keys(AU_TPL),Object.keys(AU_TPL)[0],"Template",()=>{});
         fields.append(c.wrap,t);

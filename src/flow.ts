@@ -24,7 +24,8 @@ export const MAX_FLOW_NODES = 60;
 export const MAX_FLOW_EDGES = 120;
 const MAX_LABEL = 80;
 
-const ID = /^[A-Za-z_][\w-]*/;
+// A hyphen belongs to an id unless it starts an edge operator, so A-->B and a-b both work.
+const ID = /^[A-Za-z_](?:\w|-(?![-.>]))*/;
 const EDGE_OPS: [string, FlowEdgeStyle][] = [
   ["-.->", "dotted"],
   ["-->", "solid"],

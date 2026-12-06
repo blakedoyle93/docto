@@ -2,6 +2,7 @@
 // re-parsed before it is returned, so a result that would fail `supdoc check` is never produced.
 import { validateDiagram } from "./answer.js";
 import { parseDoc } from "./parse.js";
+import { parseFlow } from "./flow.js";
 import { AUDIENCES, DEPTHS, type Audience, type DocRecord } from "./records.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number } | { ok: false; errors: string[] };
@@ -125,6 +126,25 @@ export function addDiagram(src: string, file: string, o: AddDiagram): EditResult
   const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "summary"], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::diagram{${a.text}}`, "```mermaid", ...mermaid.split("\n"), "```", ":::"], id);
+}
+
+export interface AddFlow { section: string; after?: string; id?: string; caption: string; source: string; depth?: string }
+
+/** A standalone flow record: one ```flow fence in the src/flow.ts subset. `\n` in source means a newline. */
+export function addFlow(src: string, file: string, o: AddFlow): EditResult {
+  const text = o.source.replace(/\\n/g, "\n").trim();
+  if (text.includes("```")) return fail("flow: source must not contain code fences");
+  if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
+  const res = parseFlow(text);
+  if (!res.ok) return fail(...res.errors.map((e) => `flow: line ${e.line}: ${e.message}`));
+  const { doc } = load(src, file);
+  const taken = new Set(doc.records.map((r) => r.id));
+  for (const t of Object.values(res.flow.links)) if (!taken.has(t)) return fail(`flow: link "${t}" is not a record in this doc`);
+  const id = o.id ?? freeId("flow", o.section, taken);
+  if (!ID.test(id)) return fail(`bad id "${id}"`);
+  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
+  if ("error" in a) return fail(a.error);
+  return insertBlock(src, file, o.section, o.after, [`:::flow{${a.text}}`, "```flow", ...text.split("\n"), "```", ":::"], id);
 }
 
 /** Built-in mock bodies. `login` is the worked example from research 10. */
@@ -342,7 +362,7 @@ export function previewChange(before: string, after: string): string {
   return out.join("\n");
 }
 
-export const OPS = ["add-chart", "add-diagram", "add-mock", "add-summary", "add-section", "move-record", "move-section", "set"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-mock", "add-summary", "add-section", "move-record", "move-section", "set"] as const;
 export type Op = (typeof OPS)[number];
 
 /** Run one edit by name. Args are plain strings (from JSON), checked here; booleans are "1". */
@@ -364,6 +384,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
   const required: Record<Op, string[]> = {
     "add-chart": ["section", "x", "y", "unit", "caption", "csv"],
     "add-diagram": ["section", "caption", "source"],
+    "add-flow": ["section", "caption", "source"],
     "add-mock": ["section", "caption", "start", "body"],
     "add-summary": ["section", "lens", "text"],
     "add-section": ["id", "title"],
@@ -378,6 +399,8 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
       return addChart(src, file, opt({ section: a.section as string, after: a.after, id: a.id, kind: a.kind, x: a.x as string, y: a.y as string, unit: a.unit as string, caption: a.caption as string, csv: a.csv as string, source: a.source, depth: a.depth, audience: a.audience }));
     case "add-diagram":
       return addDiagram(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, source: a.source as string, depth: a.depth }));
+    case "add-flow":
+      return addFlow(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, source: a.source as string, depth: a.depth }));
     case "add-mock":
       return addMock(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, start: a.start as string, body: a.body as string, depth: a.depth }));
     case "add-summary":

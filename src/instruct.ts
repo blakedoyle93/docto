@@ -20,12 +20,14 @@ const SYSTEM = `You edit a structured research document by choosing edit operati
 All args values are strings. Ops and args (required first, optional after "|"):
 - add-chart: section, x, y, unit, caption, csv (header row then rows, rows separated by the two characters \\n) | after, kind (bar|line), depth, audience
 - add-diagram: section, caption, source (Mermaid) | after, depth
+- add-flow: section, caption, source (our flow subset, see below) | after, depth
 - add-mock: section, caption, start, body | after, depth
 - add-summary: section, lens (po|eng|visual), text | after, depth
 - add-section: id, title | after
 - move-record: id | before, after, section
 - move-section: id | before, after, first, last
 - set: id, key (depth|status|audience), value
+Flow source: first line "flowchart LR" (or TD), then lines like A[Box] -->|label| B{Decision}. Shapes: [box], (round), {diamond}, ([pill]). Optional "subgraph Title" ... "end" groups, and "link NODE record-id" opens a record from a node (the record id must be in the outline). Rows are separated by the two characters \\n. Use add-flow for backend or data flows, add-diagram for anything else.
 To put a new add-* block at the top of its section, send "first": "1" and no "after". "after" and "before" are record ids from the outline, "section" is a section id. Use only ids that appear in the outline. Invented numbers are not allowed: only chart values that the document itself states. Leave out optional args you do not need, never send empty strings. If the instruction cannot be done with these ops, reply {"error": "short reason"}.`;
 
 function outline(source: string, file: string): string | null {

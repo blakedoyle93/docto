@@ -64,4 +64,12 @@ describe("parseFlow", () => {
     const body = Array.from({ length: 61 }, (_, i) => `N${i} --> N${i + 1}`).join("\n");
     expect(errs(`flowchart LR\n${body}`).join("|")).toMatch(/62 nodes, the limit is 60/);
   });
+
+  it("reads edges written without spaces and keeps hyphens inside ids", () => {
+    const r = parseFlow("flowchart LR\nA-->B\nB-.->c-d\nc-d==>E\nE---F");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.flow.nodes.map((n) => n.id)).toEqual(["A", "B", "c-d", "E", "F"]);
+    expect(r.flow.edges.map((e) => e.style)).toEqual(["solid", "dotted", "thick", "open"]);
+  });
 });
