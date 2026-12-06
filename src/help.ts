@@ -250,9 +250,9 @@ export const COMMANDS: CommandDoc[] = [
   {
     name: "delete-section", group: "Sections", summary: "remove a section",
     usage: ["delete-section <file.md> <section-id> [--move-to SECTION] [--dry-run]"],
-    flags: [["--move-to SECTION", "Move the section's records (and comments on it) to that section first"], DRY],
+    flags: [["--move-to SECTION", "File the section's records under that section first (their comments follow them)"], DRY],
     examples: ["delete-section holds.md scratch", "delete-section holds.md audit --move-to research"],
-    exit: ["0  removed (undo puts it back)", "1  refused: the section still has records (give --move-to, or delete or move them), it is the last section, or there is no such section"],
+    exit: ["0  removed (undo puts it back)", "1  refused: the section still has records (give --move-to, or delete or move them), or there is no such section"],
   },
   {
     name: "check", group: "Check and read", summary: "validate the doc, count pending and approved records, lint, list open comments",

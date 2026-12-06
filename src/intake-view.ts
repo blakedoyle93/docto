@@ -1,6 +1,6 @@
 // HTML and CSS for the intake records: problem (quote card), impact (stat tile), options (table), figure (image).
 // Everything an author typed is escaped here: these bodies are never run through markdown.
-import { slackHtml } from "./slack.js";
+import { slackQuoteHtml } from "./slack.js";
 import { safeUrl } from "./url-policy.js";
 import { type DecisionState, type DocRecord, type FigureLoad, type ProblemSource } from "./records.js";
 
@@ -27,7 +27,7 @@ export function problemHtml(r: DocRecord): string {
   const p = r.problem;
   if (!p) return "";
   // The quote is the customer's words, usually pasted: Slack links and emphasis are shown as such, nothing else is markup.
-  const paras = p.quote.split(/\n{2,}/).map((t) => `<p>${slackHtml(t).replace(/\n/g, "<br>")}</p>`).join("");
+  const paras = slackQuoteHtml(p.quote);
   const kind = `<span class="src-k">${PROBLEM_SOURCE_LABELS[p.source]}</span>`;
   const chip = p.url
     ? `<a class="src-chip pq-src" href="${esc(safeUrl(p.url) ?? "#")}" target="_blank" rel="noopener noreferrer">${kind}<span class="src-l">${esc(linkLabel(p.url))}</span></a>`
@@ -143,6 +143,8 @@ export const INTAKE_CSS = `
 .pq blockquote{margin:0;font:italic 400 var(--t4)/1.42 var(--serif);text-wrap:pretty}
 .pq blockquote p{margin:0}.pq blockquote p+p{margin-top:.55em}
 .pq blockquote strong{font-weight:700;font-style:normal}.pq blockquote em{font-style:normal}
+.pq blockquote code{font:400 .82em/1.3 ui-monospace,Menlo,monospace;font-style:normal;padding:1px 5px;border:1px solid var(--hair);border-radius:4px;overflow-wrap:anywhere}
+.pq blockquote .pq-q{margin:.45em 0;padding-left:12px;border-left:3px solid var(--hair);font-size:.9em}
 .rbody .pq-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:14px 0 0;color:var(--graphite);font:500 var(--t2)/1.3 var(--sans)}
 .pq-foot b{color:var(--ink);font-weight:700}
 .pq-src{background:var(--paper)}

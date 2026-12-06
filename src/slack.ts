@@ -56,3 +56,41 @@ export function slackHtml(text: string): string {
     .map((p) => (p.kind === "text" ? emphasis(esc(p.text)) : `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.label)}</a>`))
     .join("");
 }
+
+/** One line of the customer's words: `code` spans as inline code (nothing inside one is read as a link or emphasis; no space just inside the marks), the rest as slackHtml. */
+function quoteLine(line: string): string {
+  let out = "";
+  let at = 0;
+  for (const m of line.matchAll(/`(?=[^\s`])([^`\n]{1,300}?)(?<=\S)`/g)) {
+    out += slackHtml(line.slice(at, m.index)) + `<code>${esc(m[1] as string)}</code>`;
+    at = (m.index as number) + m[0].length;
+  }
+  return out + slackHtml(line.slice(at));
+}
+
+/** A line Slack wrote as a quote: `> text`, or `&gt; text` as its API gives it. Group 1 is the text. */
+const QUOTED = /^(?:>|&gt;) ?(.*)$/;
+
+/**
+ * The customer's words as block HTML, for the problem card only: paragraphs at blank lines, line breaks kept, runs of
+ * `>` lines as a quote inside the quote, backtick spans as code. An emoji code (:sob:) is left as the text it is.
+ * The record's text in the file is never changed: this is how it is shown.
+ */
+export function slackQuoteHtml(text: string): string {
+  const out: string[] = [];
+  for (const para of text.split(/\n{2,}/)) {
+    let run: string[] = [];
+    let quoted = false;
+    const flush = () => {
+      if (run.length) out.push(quoted ? `<blockquote class="pq-q">${run.join("<br>")}</blockquote>` : `<p>${run.join("<br>")}</p>`);
+      run = [];
+    };
+    for (const line of para.split("\n")) {
+      const m = QUOTED.exec(line);
+      if ((m !== null) !== quoted) { flush(); quoted = m !== null; }
+      run.push(quoteLine(m ? (m[1] as string) : line));
+    }
+    flush();
+  }
+  return out.join("");
+}
