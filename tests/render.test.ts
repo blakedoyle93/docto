@@ -280,18 +280,18 @@ describe("status badge", () => {
   const author = renderDoc(pdoc, { token: "tok", base: "b" });
   it("puts a badge inside the record summary for pending and draft, none for approved", () => {
     const html = renderLens(pdoc, "po");
-    expect(html).toMatch(/<details[^>]*data-record-id="p1"[\s\S]*?<summary>[\s\S]*?<span class="status status-pending">pending<\/span>[\s\S]*?<\/summary>/);
-    expect(html).toContain('<span class="status status-draft">draft</span>');
+    expect(html).toMatch(/<details[^>]*data-record-id="p1"[\s\S]*?<summary>[\s\S]*?<span class="status status-pending">Pending review<\/span>[\s\S]*?<\/summary>/);
+    expect(html).toContain('<span class="status status-draft">Draft</span>');
     expect(html).not.toContain("status-approved");
   });
-  it("hides only pending in the reader view, and shows it when the page has the author token", () => {
+  it("shows pending to the reader and to the author alike", () => {
     expect(plain).toContain('<html lang="en">');
     expect(plain).not.toContain("tok");
     expect(author).toContain('<html lang="en" data-author>');
     expect(author).toContain('content="tok"');
-    expect(cssDecls(plain, ".rec>summary .status-pending")).toContain("display:none");
-    expect(cssDecls(plain, ".rec>summary .status")).not.toContain("display:none");
-    expect(cssDecls(plain, "[data-author] .rec>summary .status-pending")).toContain("display:inline-flex");
+    expect(cssDecls(plain, ".rec>summary .status-pending")).toBe("");
+    expect(cssDecls(plain, ".rec>summary .status")).toContain("display:inline-flex");
+    expect(cssDecls(author, ".rec>summary .status")).toContain("display:inline-flex");
   });
 });
 

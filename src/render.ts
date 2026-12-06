@@ -23,7 +23,7 @@ import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewStateHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { BODIES_ID, FIGS_ID, META_AUTHOR, META_BASE, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
@@ -192,6 +192,9 @@ function conflictHtml(r: DocRecord, ctx: LensCtx): string {
   return `<div class="conflict">${side(a)}<span class="cf-vs" aria-label="versus">vs</span>${side(b)}</div>`;
 }
 
+// Review state is shown to every reader: a record that is not approved carries a dashed badge and a hollow, dashed type tab (see .status in CSS).
+const STATUS_LABELS = { pending: "Pending review", draft: "Draft", approved: "" } as const;
+
 /** `par` is the record this one is nested under (evidence under what it supports); `sec` the section it is drawn in. */
 function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: DocRecord, sec: string = r.section): string {
   const { byParent, graph, lens } = ctx;
@@ -248,7 +251,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const nested = children.length
     ? `<button type="button" class="ev-chip" aria-expanded="false" hidden>${children.length} evidence</button><div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx, r, sec)).join("")}</div>`
     : "";
-  const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
+  // Review state is information for every reader: a record nobody has approved says so.
+  const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`;
   const hash = recordHash(r);
   return (
     `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
@@ -461,10 +465,8 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .rid{overflow-wrap:anywhere}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 .status{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
-/* Review state belongs to the author: the reader view never shows it, author mode shows a small badge on the record. */
-.rec>summary .status{display:inline-flex;align-items:center;padding:2px 6px;border:1px solid var(--graphite);border-radius:var(--r);font-size:11px}
-.rec>summary .status-pending{display:none}
-[data-author] .rec>summary .status-pending{display:inline-flex}
+.rec>summary .status{display:inline-flex;align-items:center;padding:2px 6px;border:1px dashed var(--ink);border-radius:var(--r);color:var(--ink);font-size:11px;white-space:nowrap}
+.rec:not([data-status="approved"])>summary .chip{background:transparent;color:var(--ink);outline:1.5px dashed var(--k);outline-offset:-1.5px}
 .status-flagged,.status-error,.status-rejected{color:var(--red)}
 .rtitle{flex:1 1 100%;order:3;font-weight:600;line-height:1.35;min-width:0}
 .rec:not([open])>summary .rtitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
@@ -631,6 +633,28 @@ main.addEventListener("click",(e)=>{
 });
 `;
 
+/** What a depth level does to one section, and the whole-doc switch's pressed state. Needs DEPTH_STATE_JS and the reader script's readerDepth; shared by the page and the tests. */
+export const APPLY_DEPTH_JS = `
+function syncDoc(){
+  const set=new Set();
+  main.querySelectorAll(".doc-section").forEach(s=>{if(s.querySelector(".depth"))set.add(levelOf(s));});
+  const one=set.size===1?[...set][0]:null;
+  main.querySelectorAll(".doc-depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===one));});
+}
+function applyDepth(sec){
+  const lv=levelOf(sec);
+  const sw=!!sec.querySelector(".depth");
+  sec.querySelectorAll(".rec").forEach(r=>{r.hidden=recHidden(sw,r.dataset.depth,lv);});
+  readerDepth(sec,lv,sw);
+  // Evidence folded behind its "N evidence" chip is one click away, so it is not counted as hidden.
+  const hid=[...sec.querySelectorAll(".rec")].filter(r=>r.hidden&&!r.hasAttribute("data-evh")).length;
+  sec.querySelectorAll(".depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===lv));});
+  const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
+  sec.querySelectorAll(".tiles").forEach(t=>{t.hidden=[...t.children].every(r=>r.hidden);});
+  sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")].every(r=>r.hidden);
+}
+`;
+
 export const JUMP_JS = `function jumpState(jump,count){jump.classList.toggle("nosec",!count);jump.open=false;}
 // Where the menu goes: hung from the button's right edge, moved sideways to stay inside the viewport (the header
 // wraps between 700 and 860 wide and the button is then at the left), and no taller than the space under the button.
@@ -730,25 +754,7 @@ jumpList.addEventListener("click",(e)=>{
 });
 ${STORE_JS}${DEPTH_JS}${READ_JS}
 ${DEPTH_STATE_JS}
-function syncDoc(){
-  const set=new Set();
-  main.querySelectorAll(".doc-section").forEach(s=>{if(s.querySelector(".depth"))set.add(levelOf(s));});
-  const one=set.size===1?[...set][0]:null;
-  main.querySelectorAll(".doc-depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===one));});
-}
-function applyDepth(sec){
-  const lv=levelOf(sec);
-  const sw=!!sec.querySelector(".depth");
-  sec.querySelectorAll(".rec").forEach(r=>{r.hidden=recHidden(sw,r.dataset.depth,lv);});
-  readerDepth(sec,lv,sw);
-  // Evidence folded behind its "N evidence" chip is one click away, so it is not counted as hidden.
-  const hid=[...sec.querySelectorAll(".rec")].filter(r=>r.hidden&&!r.hasAttribute("data-evh")).length;
-  sec.querySelectorAll(".depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===lv));});
-  const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
-  sec.querySelectorAll(".tiles").forEach(t=>{t.hidden=[...t.children].every(r=>r.hidden);});
-  sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")].every(r=>r.hidden);
-}
-${FIGURE_JS}function applyLens(){
+${APPLY_DEPTH_JS}${FIGURE_JS}function applyLens(){
   const lens=lensFromHash();
   // The lens swap replaces every drawing: end the walks playing on the old ones, and let go of the part the comment dot was on.
   if(typeof playbackReset==="function")playbackReset();
@@ -759,6 +765,7 @@ ${FIGURE_JS}function applyLens(){
   main.dataset.lens=lens;
   document.getElementById("slug-lens").textContent=LABELS[lens]+" pull";
   main.querySelectorAll(".doc-section").forEach(applyDepth);
+  pendSync();
   readSync();
   syncDoc();
   buildJump();
@@ -833,7 +840,7 @@ ${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIA
     `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>
 <p class="title-m">${escapeHtml(doc.title)}</p>
-${docMetaHtml(doc, model, contraButtonHtml(doc))}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+${docMetaHtml(doc, model, reviewStateHtml(doc) + contraButtonHtml(doc))}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <main id="doc" data-lens="${first}"${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>

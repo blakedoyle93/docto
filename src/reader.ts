@@ -187,6 +187,25 @@ export function confidenceHtml(c: Confidence): string {
   );
 }
 
+/** Records a reader can meet (not hidden), and how many of them nobody has approved yet. */
+export function reviewCounts(doc: Doc): { total: number; pending: number } {
+  const live = doc.records.filter((r) => r.visibility !== "hidden");
+  return { total: live.length, pending: live.filter((r) => r.status !== "approved").length };
+}
+
+/**
+ * Header: "129 of 129 pending review" and one button that leaves only the approved records on the page.
+ * Empty when every record is approved. The count is the doc's, the same in every lens.
+ */
+export function reviewStateHtml(doc: Doc): string {
+  const c = reviewCounts(doc);
+  if (!c.pending) return "";
+  return (
+    `<span class="pend" id="pend"><span class="pend-n" title="Records the author has not approved yet. They are drawn with a dashed tab.">${c.pending} of ${c.total} pending review</span>` +
+    `<button type="button" class="pend-btn" id="pend-btn" aria-pressed="false">Show only approved</button></span>`
+  );
+}
+
 const CONFLICT_LABELS: Record<ConflictState, string> = { open: "Open", explained: "Explained", resolved: "Resolved" };
 const typeLabel = (t: RecordType) => t[0]!.toUpperCase() + t.slice(1);
 
@@ -276,6 +295,11 @@ export const READER_CSS = `
 @media print{.contra,.contra-btn,.ev-more,.ev-chip[aria-expanded="true"],.sec-more[aria-expanded="true"]{display:none!important}.evidence>.rec>.rbody>.body{max-height:none!important}
 .ev-chip:not([hidden]),.sec-more:not([hidden]){display:block;min-height:0;padding:0;border:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
 .ev-chip::before,.sec-more::before,.ev-chip::after,.sec-more::after{content:none}}
+.pend{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.pend-n{display:inline-flex;align-items:center;min-height:28px;padding:3px 10px;border:1px dashed var(--ink);border-radius:var(--r);color:var(--ink);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;font-variant-numeric:lining-nums;white-space:nowrap}
+.pend-btn{min-height:44px;padding:0 4px;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer;white-space:nowrap}
+.pend-btn[aria-pressed="true"]{color:var(--ink)}
+@media print{.pend-btn{display:none}}
 .conf{position:relative;display:inline-flex;flex:none;width:28px;height:28px;color:var(--ink);order:1;margin-left:auto}
 .conf svg{width:28px;height:28px}
 .conf .ring-v{stroke:var(--k-claim)}
@@ -323,12 +347,14 @@ export const READER_CSS = `
  * What a section shows at a level, shared by the page script and the tests. Plain JS, no DOM; needs DEPTH_JS before it.
  * recs: {id, depth, type, vis, tz, par, evOpen} in page order (par: id of the record this one is nested under, or "";
  * evOpen: the reader opened this record's evidence count). moreOpen: the reader opened the section's "N more" count.
+ * only: the "Show only approved" filter is on (pend on a rec: it is not approved).
  * Each result: hidden, teased, more (waits behind the section count), chip (shows an evidence count), behind (evidence behind that count).
  */
 export const READ_JS = `
 const PARA_T={claim:1,goal:1,term:1,answer:1,summary:1,evidence:1};
-function secPlan(recs,sw,level,moreOpen){
-  const out=recs.map(r=>({hidden:recHidden(sw,r.depth,level),teased:false,more:false,chip:false,behind:false}));
+function secPlan(recs,sw,level,moreOpen,only){
+  // only: the reader asked for approved records alone, so one that is not approved (r.pend) is off the page, and so is what hangs under it.
+  const out=recs.map(r=>({hidden:recHidden(sw,r.depth,level)||(!!only&&!!r.pend),teased:false,more:false,chip:false,behind:false,pend:!!only&&!!r.pend}));
   const ix={};recs.forEach((r,i)=>{ix[r.id]=i;});
   const par=(i)=>recs[i].par&&own(ix,recs[i].par)?ix[recs[i].par]:-1;
   // Summary: each section shows its lead in full, once. The other text records wait behind one "N more" count at the
@@ -344,7 +370,7 @@ function secPlan(recs,sw,level,moreOpen){
   // Summary: evidence is a count on the record it supports. Opening the count shows all of it, whatever its depth.
   if(level==="summary")recs.forEach((r,i)=>{
     const p=par(i);
-    if(p<0||r.type!=="evidence"||out[p].hidden)return;
+    if(p<0||r.type!=="evidence"||out[p].hidden||out[i].pend)return;
     out[p].chip=true;
     out[i].behind=!recs[p].evOpen;
     out[i].hidden=out[i].behind;
@@ -377,9 +403,23 @@ function readLine(c,short){
 
 /** Page script. Uses main, levelOf and raised from DEPTH_STATE_JS and the functions of DEPTH_JS and READ_JS. */
 export const READER_SCRIPT = `
+// "Show only approved": kept on main for this visit, so it survives a lens change and is never stored.
+function approvedOnly(){return main.getAttribute("data-approved-only")==="1";}
+// The lede sits above the sections: it follows the same rule.
+function pendSync(){const on=approvedOnly();main.querySelectorAll(".lens-summary > .rec").forEach(r=>{r.hidden=on&&r.getAttribute("data-status")!=="approved";});}
+const pendBtn=document.getElementById("pend-btn");
+if(pendBtn)pendBtn.addEventListener("click",()=>{
+  const on=!approvedOnly();
+  if(on)main.setAttribute("data-approved-only","1");else main.removeAttribute("data-approved-only");
+  pendBtn.setAttribute("aria-pressed",String(on));pendBtn.textContent=on?"Show pending too":"Show only approved";
+  main.querySelectorAll(".doc-section").forEach(applyDepth);
+  pendSync();
+  syncDoc();buildJump();graphDepth();readSync();
+  say(on?"Showing approved records only":"Showing pending records too");
+});
 function recInfo(el){
   const a=(k)=>el.getAttribute(k);
-  return {id:a("data-record-id"),depth:a("data-depth"),type:a("data-type"),vis:a("data-vis")==="1",tz:a("data-tz")==="1",par:a("data-par")||"",evOpen:a("data-evo")==="1"};
+  return {id:a("data-record-id"),depth:a("data-depth"),type:a("data-type"),vis:a("data-vis")==="1",tz:a("data-tz")==="1",par:a("data-par")||"",evOpen:a("data-evo")==="1",pend:a("data-status")!=="approved"};
 }
 function ownBtn(el,sel){const b=el.querySelector(sel);return b&&b.closest(".rec")===el?b:null;}
 // What the reader opened by hand is kept on the element only: a lens change or a reload starts folded again.
@@ -396,7 +436,8 @@ function teaserSet(el,on){
 function readerDepth(sec,lv,sw){
   const els=[...sec.querySelectorAll(".rec")];
   const moreOpen=sec.getAttribute("data-more")==="1";
-  const plan=secPlan(els.map(recInfo),sw,lv,moreOpen);
+  const only=approvedOnly();
+  const plan=secPlan(els.map(recInfo),sw,lv,moreOpen,only);
   sec.setAttribute("data-level",lv);
   const nMore=plan.filter(p=>p.more).length,mb=kid(sec,"sec-more");
   if(mb){mb.hidden=!nMore;mb.setAttribute("aria-expanded",String(moreOpen));mb.textContent=nMore+" more "+(nMore===1?"record":"records");}
@@ -410,6 +451,8 @@ function readerDepth(sec,lv,sw){
       const open=el.getAttribute("data-evo")==="1";
       chip.hidden=!p.chip;chip.setAttribute("aria-expanded",String(open));
       const box=kid(chip.parentElement,"evidence");
+      // The count is of the evidence the chip opens: with the approved-only filter on, the approved ones.
+      if(box){const n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length;chip.textContent=n+" evidence";}
       if(box){if(p.chip)box.setAttribute("data-chip",open?"0":"1");else box.removeAttribute("data-chip");}
     }
     teaserSet(el,p.teased);

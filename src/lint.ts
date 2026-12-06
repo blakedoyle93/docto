@@ -7,7 +7,7 @@ import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc";
   message: string;
 }
 
@@ -30,6 +30,12 @@ function bareText(body: string): string {
     .replace(/`[^`]*`/g, " ")
     .replace(/\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/<https?:[^>]*>/g, " ");
+}
+
+/** Review state of every record in the file, hidden ones included: this is the author's count. */
+export function reviewTally(doc: Doc): { total: number; approved: number; /** Not approved: pending or draft. */ pending: number; draft: number } {
+  const approved = doc.records.filter((r) => r.status === "approved").length;
+  return { total: doc.records.length, approved, pending: doc.records.length - approved, draft: doc.records.filter((r) => r.status === "draft").length };
 }
 
 /** Author lint: advisory warnings, never parse errors. */
@@ -96,6 +102,11 @@ export function lintDoc(doc: Doc): LintWarning[] {
         out.push({ line: r.line, rule: "proposal-stale", message: `${r.id}: still proposed, and dated ${d.date}, before the doc was shared (${doc.shared}): make it, reject it or re-date it` });
       }
     }
+  }
+  // A doc that says it is decided, built or shipped while records in it are still unreviewed is claiming more than it has.
+  const rv = reviewTally(doc);
+  if (rv.pending && (doc.status === "decided" || doc.status === "built" || doc.status === "shipped")) {
+    out.push({ line: 1, rule: "pending-in-finished-doc", message: `the doc is marked ${doc.status} and ${rv.pending} of ${rv.total} records are still pending review: approve them (${CMD} set <file> --all-pending status=approved) or set the doc back (${CMD} set-doc <file> status=researching)` });
   }
   const problems = doc.records.filter((r) => r.type === "problem");
   for (const p of problems.slice(1)) {
