@@ -511,7 +511,7 @@ export const READER_SCRIPT = `
 // "Show only approved": kept on main for this visit, so it survives a lens change and is never stored.
 function approvedOnly(){return main.getAttribute("data-approved-only")==="1";}
 // The lede sits above the sections: it follows the same rule.
-function pendSync(){const on=approvedOnly();main.querySelectorAll(".lens-summary > .rec").forEach(r=>{r.hidden=on&&r.getAttribute("data-status")!=="approved";});}
+function pendSync(){const on=approvedOnly();main.querySelectorAll(".lens-summary > .rec").forEach(r=>{setHid(r,on&&r.getAttribute("data-status")!=="approved");});}
 const pendBtn=document.getElementById("pend-btn");
 function setApprovedOnly(on){
   if(on)main.setAttribute("data-approved-only","1");else main.removeAttribute("data-approved-only");
@@ -533,13 +533,13 @@ function ownBtn(el,sel){const b=el.querySelector(sel);return b&&b.closest(".rec"
 // What the reader opened by hand is kept on the element only: a lens change or a reload starts folded again.
 function teaserSet(el,on){
   const b=ownBtn(el,".tz-btn");if(!b)return;
-  if(!on){el.removeAttribute("data-tzc");return;}
+  if(!on){setAttr(el,"data-tzc",null);return;}
   const open=el.getAttribute("data-tzo")==="1";
-  el.setAttribute("data-tzc",open?"0":"1");
-  b.setAttribute("aria-expanded",String(open));
+  setAttr(el,"data-tzc",open?"0":"1");
+  setAttr(b,"aria-expanded",String(open));
   const label=open?"Hide text":"Show "+b.getAttribute("data-n")+" words";
-  b.setAttribute("aria-label",label);
-  const n=b.querySelector(".tz-n");if(n)n.textContent=label;
+  setAttr(b,"aria-label",label);
+  const n=b.querySelector(".tz-n");if(n)setText(n,label);
 }
 function readerDepth(sec,lv,sw){
   const els=[...sec.querySelectorAll(".rec")];
@@ -555,29 +555,29 @@ function readerDepth(sec,lv,sw){
   const stub=kid(sec,"dec-stub");
   if(stub){
     const ds=els.filter((el,i)=>plan[i].stub),n=ds.length;
-    stub.hidden=!n;stub.setAttribute("aria-expanded",String(decOpen));
+    setHid(stub,!n);setAttr(stub,"aria-expanded",String(decOpen));
     const latest=ds.map(el=>el.getAttribute("data-ddate")||"").sort().pop()||"";
-    stub.textContent=decOpen?"Hide "+(n===1?"the decision":"the "+n+" decisions"):n+(n===1?" decision":" decisions")+", "+(latest?"latest "+dayText(latest):"none dated")+". Show";
+    setText(stub,decOpen?"Hide "+(n===1?"the decision":"the "+n+" decisions"):n+(n===1?" decision":" decisions")+", "+(latest?"latest "+dayText(latest):"none dated")+". Show");
   }
-  sec.setAttribute("data-level",lv);
+  setAttr(sec,"data-level",lv);
   const nMore=plan.filter(p=>p.more).length,mb=kid(sec,"sec-more");
-  if(mb){mb.hidden=!nMore;mb.setAttribute("aria-expanded",String(moreOpen));mb.textContent=nMore+" more "+(nMore===1?"record":"records");}
+  if(mb){setHid(mb,!nMore);setAttr(mb,"aria-expanded",String(moreOpen));setText(mb,nMore+" more "+(nMore===1?"record":"records"));}
   els.forEach((el,i)=>{
     const p=plan[i];
-    el.hidden=p.hidden;
+    setHid(el,p.hidden);
     // Behind a count, one click away: the "N hidden" note does not count these.
-    if(p.behind||(p.more&&p.hidden)||(p.stub&&p.hidden))el.setAttribute("data-evh",p.behind?"ev":p.stub?"dec":"more");else el.removeAttribute("data-evh");
+    setAttr(el,"data-evh",p.behind||(p.more&&p.hidden)||(p.stub&&p.hidden)?(p.behind?"ev":p.stub?"dec":"more"):null);
     const chip=ownBtn(el,".ev-chip");
     if(chip){
       const open=el.getAttribute("data-evo")==="1";
-      chip.hidden=!p.chip;chip.setAttribute("aria-expanded",String(open));
+      setHid(chip,!p.chip);setAttr(chip,"aria-expanded",String(open));
       const box=kid(chip.parentElement,"evidence");
       // The count is of the evidence the chip opens: with the approved-only filter on, the approved ones.
-      if(box){const n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length;chip.textContent=n+" evidence";}
-      if(box){if(p.chip)box.setAttribute("data-chip",open?"0":"1");else box.removeAttribute("data-chip");}
+      if(box){const n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length;setText(chip,n+" evidence");}
+      if(box)setAttr(box,"data-chip",p.chip?(open?"0":"1"):null);
     }
     teaserSet(el,p.teased);
-    if(p.lead&&!p.hidden)el.setAttribute("data-lead","1");else el.removeAttribute("data-lead");
+    setAttr(el,"data-lead",p.lead&&!p.hidden?"1":null);
   });
   capLater();
 }
@@ -593,8 +593,8 @@ function capSync(root){
     return {b:b,open:el.getAttribute("data-uncap")==="1",over:!!body&&(body.scrollHeight||0)>(body.clientHeight||0)+2};
   });
   for(const c of cut){
-    c.b.hidden=!c.open&&!c.over;
-    c.b.setAttribute("aria-expanded",String(c.open));c.b.textContent=c.open?"Show less":"Show all";
+    setHid(c.b,!c.open&&!c.over);
+    setAttr(c.b,"aria-expanded",String(c.open));setText(c.b,c.open?"Show less":"Show all");
   }
 }
 // One pass a frame for the whole page, however many sections asked. With no frame clock (tests) it runs at once.

@@ -103,7 +103,8 @@ describe("ticket refs: view", () => {
     expect(h).not.toContain("<script>alert");
     const html = renderDoc(d);
     expect(html).not.toMatch(/fetch\([^)]*linear|XMLHttpRequest/);
-    expect([...html.matchAll(/linear\.app/g)].length).toBe(4);
+    // The link is in the page once: the record is drawn the same in every lens, so the other two name the first one's copy (it was four copies).
+    expect([...html.matchAll(/linear\.app/g)].length).toBe(1);
   });
 });
 

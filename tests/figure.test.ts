@@ -1,4 +1,5 @@
 // The `figure` record: a raster image next to the doc, read at build time, embedded as a data URI. Path and bytes are untrusted.
+import { wholePage } from "./whole-page.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 
@@ -386,7 +387,12 @@ describe("figure: one copy per page, and limits per doc", () => {
     }
     expect(html.length).toBeLessThan(6.2 * 1024 * 1024);
     // Every lens still names the figure it shows, for the script that fills the image in.
-    expect([...html.matchAll(/<figure class="fig" data-fig="fa">/g)].length).toBe(4);
+    // fa is drawn the same in every lens: it is in the page once and the other lenses name that copy (wave E 5; it was four).
+    expect([...html.matchAll(/<figure class="fig" data-fig="fa">/g)].length).toBe(1);
+    // The page still shows both images in the Engineer lens: fa copied from the first lens, fb filled from the store.
+    const p = wholePage(d, { assets: { figures }, hash: "#lens=eng" });
+    const shown = p.main.querySelectorAll(".fig img").map((i) => [i.closest("[data-fig]")!.getAttribute("data-fig"), i.getAttribute("src")]);
+    expect(shown.map(([id, src]) => [id, src === (figures.get(id as string) as { dataUri: string }).dataUri])).toEqual([["fa", true], ["fb", true]]);
     expect(html).toContain('<div id="docto-figs" hidden><span data-fig="fb">');
     expect(html).toContain("fillFigs()");
   });

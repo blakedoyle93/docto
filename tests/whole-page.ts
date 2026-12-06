@@ -1,7 +1,8 @@
 // The whole built page in the fake DOM: the body renderDoc wrote, and the page's own script, exactly the text the
 // file carries, run as written. No part of the viewer is a stand-in here; only the browser is (history, storage, layout).
 import { parseDoc } from "../src/parse.js";
-import { renderDoc, type RenderAssets } from "../src/render.js";
+import { renderDoc, renderLens, type RenderAssets } from "../src/render.js";
+import { AUDIENCES } from "../src/records.js";
 import type { Doc as RecDoc } from "../src/records.js";
 import { Doc, El, FakeStorage, parseHtml } from "./fake-dom.js";
 
@@ -12,6 +13,12 @@ export interface WholeOpts {
   storage?: unknown;
   width?: number;
   assets?: RenderAssets;
+  /**
+   * The page as it was laid out before wave E 5: every lens written in full in its own template, the first one too.
+   * The same script runs on it (a template that arrives full is used as it is), so a test can set what a reader sees
+   * now beside what a reader saw then.
+   */
+  legacy?: boolean;
   /** prefers-reduced-motion. Default true: the fake has no animation clock. */
   reducedMotion?: boolean;
 }
@@ -64,6 +71,13 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
   // Outermost first: a template's children (inner templates too) move into its content, as the browser parses them.
   const tpl = (e: El) => { for (const c of [...e.children]) { if (c.tag === "template") tpl(c.content as El); else tpl(c); } };
   tpl(document.body);
+  if (o.legacy) for (const l of AUDIENCES) {
+    const t = document.getElementById(`lens-${l}`) as El;
+    const full = new El("#fragment");
+    full.append(...parseHtml(renderLens(doc, l, { ...o.assets, figureRefs: true })).kids);
+    tpl(full);
+    t.tplContent = full;
+  }
   const main = document.getElementById("doc") as El;
   const storage = (o.storage ?? new FakeStorage()) as FakeStorage;
   const winOn = new Map<string, Listener[]>();
@@ -71,6 +85,7 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
   const location = { hash: o.hash ?? "", protocol: "file:", reload() {} };
   const history = new FakeHistory(location, fire);
   const timers: (() => void)[] = [];
+  const frames: (() => void)[] = [];
   const width = o.width ?? 1440;
   const errors: unknown[] = [];
   const env: Record<string, unknown> = {
@@ -78,7 +93,9 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
     location, history, localStorage: storage, sessionStorage: new FakeStorage(),
     matchMedia: (q: string) => ({ matches: /prefers-reduced-motion/.test(q) ? o.reducedMotion !== false : /max-width:\s*699px/.test(q) ? width < 700 : /min-width:\s*1280px/.test(q) ? width >= 1280 : false, addEventListener() {} }),
     addEventListener: (type: string, fn: Listener) => { winOn.set(type, [...(winOn.get(type) ?? []), fn]); },
-    innerWidth: width, innerHeight: 900, visualViewport: undefined, requestAnimationFrame: undefined,
+    innerWidth: width, innerHeight: 900, visualViewport: undefined,
+    // One frame: everything asked for since the last flush runs once, as a browser's next frame would.
+    requestAnimationFrame: (fn: () => void) => { frames.push(fn); return frames.length; },
     getSelection: () => ({ rangeCount: 0, isCollapsed: true, removeAllRanges() {} }), NodeFilter: { SHOW_TEXT: 4 },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
     fetch: async () => { throw new TypeError("Failed to fetch"); },
@@ -88,12 +105,12 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
     Blob: class {}, URL: globalThis.URL, Element: El,
   };
   const names = Object.keys(env);
-  const api = new Function(...names, `${script}\nreturn {levelOf,readNow,navParse,navBuild,applyDepth};`)(...names.map((k) => env[k])) as {
-    levelOf: (sec: El) => string; readNow: () => void; navParse: (h: string) => Record<string, unknown>; navBuild: (s: Record<string, unknown>) => string; applyDepth: (sec: El) => void;
+  const api = new Function(...names, `${script}\nreturn {levelOf,readNow,navParse,navBuild,applyDepth,showLens};`)(...names.map((k) => env[k])) as {
+    showLens: (lens: string) => void; levelOf: (sec: El) => string; readNow: () => void; navParse: (h: string) => Record<string, unknown>; navBuild: (s: Record<string, unknown>) => string; applyDepth: (sec: El) => void;
   };
   const up = (e: El): boolean => (e === main ? true : e.hidden ? false : e.parent ? up(e.parent) : true);
   const rec = (id: string) => main.querySelectorAll("[data-record-id]").find((e) => e.getAttribute("data-record-id") === id) ?? null;
-  const flush = () => { for (const t of timers.splice(0)) t(); };
+  const flush = () => { for (const f of frames.splice(0)) f(); for (const t of timers.splice(0)) t(); for (const f of frames.splice(0)) f(); };
   /** What a reader can see: the text of main, leaving out everything hidden and everything inside a closed record. */
   const seen = (e: El): string => {
     if (e.hidden || e.tag === "template" || e.tag === "style") return "";
@@ -101,7 +118,7 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
     return e.kids.map((k) => (k instanceof El ? (closed && k.tag !== "summary" ? "" : seen(k)) : k.textContent)).join("");
   };
   return {
-    document, main, storage, location, history, api, errors, flush, fire, rec,
+    document, main, storage, location, history, api, errors, flush, fire, rec, html,
     lens: () => main.getAttribute("data-lens"),
     shown: () => main.querySelectorAll(".rec").filter(up).map((e) => e.getAttribute("data-record-id") as string),
     visible: (id: string) => { const r = rec(id); return !!r && up(r); },

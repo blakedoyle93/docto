@@ -119,7 +119,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
+interface LensCtx { /** The lenses already written, first lens first: the records each holds in full. A record that comes out the same here is written as a reference to the first of them that has it. */ base?: LensBase[] | undefined; /** Filled as records are drawn: the ones this lens writes in full, id to compare key. */ drawn: Map<string, string>; /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -180,8 +180,18 @@ function diagramHtml(r: DocRecord): string {
   );
 }
 
+/** A record another lens draws exactly as the first lens does: the page keeps one copy and this names it (showLens in the page script puts it back). */
+/** The records one lens holds in full in the page, by id, as the key two lenses are compared by. */
+export interface LensBase { lens: Audience; keys: Map<string, string> }
+
+/** `from` is the lens whose copy is meant. `mv` is the one thing a lens may still say differently about a shared record: where its listing puts it (the author's Move buttons read it). */
+export const sameRef = (id: string, mv: number, from: Audience = AUDIENCES[0]!): string => `<i hidden data-same="${escapeHtml(id)}" data-from="${from}" data-mv="${mv}"></i>`;
+
+/** What one record comes out as: `full` is its HTML; `thin` is the same with every record the first lens already holds written as a reference; `key` is `full` without the listing group, which is what two lenses are compared by. */
+interface Drawn { full: string; thin: string; key: string }
+
 /** `par` is the record this one is nested under (evidence under what it supports); `sec` the section it is drawn in. */
-function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: DocRecord, sec: string = r.section): string {
+function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: DocRecord, sec: string = r.section): Drawn {
   const { byParent, graph, lens } = ctx;
   // The one summary at the top of a lens is the doc's lede: it is never folded.
   const teased = isTeased(r, ctx.visSecs.has(sec)) && !ctx.lede.has(r.id);
@@ -230,20 +240,32 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   // Author toolbar: the confidence the author wrote, if any.
   const cf = r.type === "claim" ? r.confidence : r.impact?.confidence;
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
-  const nested = children.length
-    ? `<button type="button" class="ev-chip" aria-expanded="false" hidden>${children.length} evidence</button><div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx, r, sec)).join("")}</div>`
+  const kids = children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx, r, sec));
+  const nested = (pick: (d: Drawn) => string) => kids.length
+    ? `<button type="button" class="ev-chip" aria-expanded="false" hidden>${kids.length} evidence</button><div class="evidence">${kids.map(pick).join("")}</div>`
     : "";
   // Review state is information for every reader: a record nobody has approved says so.
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`;
   const hash = recordHash(r);
-  return (
-    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
+  const head =
+    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${MV}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${dstate === "proposed" ? "Proposed" : TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>${conf}` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
-    `<div class="rbody">${body}${refsHtml(r)}${connectionsHtml(graph, r.id)}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
-  );
+    `<div class="rbody">${body}${refsHtml(r)}${connectionsHtml(graph, r.id)}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>`;
+  const mv = par ? 1 : (ctx.groups.get(r.id) ?? 1);
+  const put = (h: string) => h.replace(MV, String(mv));
+  const key = `${head}${nested((d) => d.key)}</div></details>`;
+  const full = `${put(head)}${nested((d) => d.full)}</div></details>`;
+  // The same bytes as in a lens already written, listing group aside: one copy in the page is enough.
+  const held = ctx.base?.find((b) => b.keys.get(r.id) === key);
+  if (held) return { full, key, thin: sameRef(r.id, mv, held.lens) };
+  ctx.drawn.set(r.id, key);
+  return { full, key, thin: ctx.base ? `${put(head)}${nested((d) => d.thin)}</div></details>` : full };
 }
+
+/** Stands for the listing group while a record is compared across lenses. Control characters never reach the page from a doc (escapeHtml output and attribute values hold none), so it cannot collide. */
+const MV = "\u0000mv\u0000";
 
 function levelButtons(): string {
   return (["summary", "detail", "all"] as const)
@@ -269,6 +291,16 @@ function tileRows(records: DocRecord[], render: (r: DocRecord) => string): strin
 
 /** HTML for one lens. Excluded and hidden records are absent from the output. */
 export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): string {
+  return drawLens(doc, lens, assets).html;
+}
+
+/**
+ * One lens, drawn. With `base` (the lenses already written, each with the records it holds in full: an earlier call's
+ * `drawn`) every record that comes out byte for byte as one of them has it is written as a reference (sameRef)
+ * instead of again: `html` is then the lens's own markup around those references, and the page script rebuilds the
+ * lens from both. `drawn` is what this lens itself writes in full.
+ */
+export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?: LensBase[]): { html: string; drawn: Map<string, string> } {
   const { visible, ids, byParent, top, lede, rest } = lensTop(doc, lens);
   const shown = new Set(visible);
   const graph = filterGraph(buildGraph(doc), { lens });
@@ -276,8 +308,8 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
   // Where the page pins a record or groups it, for the author's Move buttons (order.ts).
   const groups = new Map<string, number>();
   for (const id of lede) groups.set(id, 0);
-  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, figureRefs: assets?.figureRefs };
-  const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
+  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, figureRefs: assets?.figureRefs, base, drawn: new Map() };
+  const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx).thin;
 
   const summaries = top.filter((r) => lede.has(r.id));
 
@@ -309,7 +341,7 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
   }
   if (anySwitch) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
   if (!parts.length) parts.push(`<p class="empty">Nothing in this lens.</p>`);
-  return parts.join("\n");
+  return { html: parts.join("\n"), drawn: ctx.drawn };
 }
 
 // Design: DESIGN.md and docs/design/options/a2.html (marked-up proof with type tabs).
@@ -564,6 +596,10 @@ function depthLevel(levels,dflt,id){
   return validLevel(dflt)?dflt:DEFAULT_LEVEL;
 }
 function recHidden(hasSwitch,depth,level){return hasSwitch&&own(RANK,depth)&&RANK[depth]>MAXR[level];}
+// Writes that are skipped when nothing changes: a depth or filter click then touches only what it moves, however long the doc is.
+function setHid(el,v){if(el.hidden!==v)el.hidden=v;}
+function setAttr(el,k,v){if(v===null){if(el.hasAttribute(k))el.removeAttribute(k);}else if(el.getAttribute(k)!==v)el.setAttribute(k,v);}
+function setText(el,t){if(el.textContent!==t)el.textContent=t;}
 `;
 
 /**
@@ -588,10 +624,47 @@ function navDepth(){return Object.keys(levels).some(k=>validLevel(levels[k]))?nu
 function depthFromLink(lv){if(!validLevel(lv))return;dropRaised();for(const k of Object.keys(levels))delete levels[k];docLevel=lv;}
 function depthRefresh(){main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();readSync();}
 function navSync(){if(typeof navWrite==="function")navWrite(false);}
+// The first lens is written once, in main. Its template arrives empty and is filled here, from main as it was written,
+// before anything on the page changes: that copy is what the first lens is redrawn from, and what the other lenses
+// take the records they share with it from (a template names such a record instead of repeating it).
+const LENS0=main.getAttribute("data-lens")||LENSES[0];
+const lensBase=document.getElementById("lens-"+LENS0);
+let lensFresh=false;const heldIx={};
+if(lensBase&&lensBase.content&&!lensBase.content.firstChild){
+  for(const n of [...main.childNodes]){if(n.nodeType===1&&n.id==="${FIGS_ID}")continue;lensBase.content.appendChild(n.cloneNode(true));}
+  lensFresh=true;
+}
+// The copy of a record that lens "from" holds in full.
+function heldRec(from,id){
+  if(!LENSES.includes(from))return null;
+  if(!own(heldIx,from)){
+    const ix=new Map(),t=document.getElementById("lens-"+from);
+    if(t&&t.content)t.content.querySelectorAll("[data-record-id]").forEach(r=>{ix.set(r.getAttribute("data-record-id"),r);});
+    heldIx[from]=ix;
+  }
+  return heldIx[from].get(id)||null;
+}
 function showLens(lens){
   const t=document.getElementById("lens-"+lens);
   dropRaised();
-  main.replaceChildren(t.content.cloneNode(true));
+  // At load main already holds the first lens, untouched: nothing to redraw.
+  if(lensFresh&&lens===LENS0){lensFresh=false;return;}
+  lensFresh=false;
+  const f=t.content.cloneNode(true);
+  // A copy taken from a later lens may itself name records an earlier one holds: go round until none is left
+  // (a record nests two deep at most; the count is a stop, not a limit anyone meets).
+  for(let round=0;round<6;round++){
+    const refs=[...f.querySelectorAll("[data-same]")];
+    if(!refs.length)break;
+    refs.forEach(p=>{
+      const r=heldRec(p.getAttribute("data-from"),p.getAttribute("data-same"));
+      if(!r){p.remove();return;}
+      const c=r.cloneNode(true);
+      c.setAttribute("data-mv",p.getAttribute("data-mv")||"1");
+      p.replaceWith(c);
+    });
+  }
+  main.replaceChildren(f);
 }
 main.addEventListener("click",(e)=>{
   const d=e.target.closest(".doc-depth button");
@@ -614,20 +687,20 @@ function syncDoc(){
   const set=new Set();
   main.querySelectorAll(".doc-section").forEach(s=>{if(s.querySelector(".depth"))set.add(levelOf(s));});
   const one=set.size===1?[...set][0]:null;
-  main.querySelectorAll(".doc-depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===one));});
+  main.querySelectorAll(".doc-depth button").forEach(b=>{setAttr(b,"aria-pressed",String(b.dataset.level===one));});
 }
 function applyDepth(sec){
   const lv=levelOf(sec);
   const sw=!!sec.querySelector(".depth");
-  sec.querySelectorAll(".rec").forEach(r=>{r.hidden=recHidden(sw,r.dataset.depth,lv);});
+  // readerDepth works out what the level hides (secPlan) and writes only the records whose state changes.
   readerDepth(sec,lv,sw);
   // Evidence folded behind its "N evidence" chip is one click away, so it is not counted as hidden.
   // Nor is a record the reader's own "Show only approved" took out: the note is about the detail level.
   const only=main.getAttribute("data-approved-only")==="1";
   const hid=[...sec.querySelectorAll(".rec")].filter(r=>r.hidden&&!r.hasAttribute("data-evh")&&!(only&&r.dataset.status!=="approved")).length;
-  sec.querySelectorAll(".depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===lv));});
-  const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
-  sec.querySelectorAll(".tiles").forEach(t=>{t.hidden=[...t.children].every(r=>r.hidden);});
+  sec.querySelectorAll(".depth button").forEach(b=>{setAttr(b,"aria-pressed",String(b.dataset.level===lv));});
+  const n=sec.querySelector(".depth-note");if(n)setText(n,hid?hid+" hidden":"");
+  sec.querySelectorAll(".tiles").forEach(t=>{setHid(t,[...t.children].every(r=>r.hidden));});
   // A section whose decisions are all folded behind the "N decisions" line still shows that line: decisions never vanish with the depth.
   const stub=[...sec.children].find(c=>c.classList.contains("dec-stub"));
   // With the filter on, a section that holds nothing approved says so instead of going blank or missing.
@@ -635,8 +708,8 @@ function applyDepth(sec){
   const pend=tops.filter(r=>r.dataset.status!=="approved").length;
   const none=only&&tops.length>0&&pend===tops.length;
   const empty=[...sec.children].find(c=>c.classList.contains("sec-empty"));
-  if(empty){empty.hidden=!none;empty.textContent=none?"Nothing approved in this section yet ("+pend+" pending review).":"";}
-  sec.hidden=!none&&sw&&tops.every(r=>r.hidden)&&!(stub&&!stub.hidden);
+  if(empty){setHid(empty,!none);setText(empty,none?"Nothing approved in this section yet ("+pend+" pending review).":"");}
+  setHid(sec,!none&&sw&&tops.every(r=>r.hidden)&&!(stub&&!stub.hidden));
 }
 `;
 
@@ -720,10 +793,16 @@ const jump=document.getElementById("jump");
 
 const jumpList=document.getElementById("jump-list");
 ${JUMP_JS}
+let jumpSig=null;
 function buildJump(){
+  // The list is rebuilt only when what it would say has changed: a depth click that hides no section leaves it alone.
+  const secs=[...main.querySelectorAll(".doc-section")];
+  const sig=secs.map((s,i)=>(s.hidden?"-":"+")+i+":"+s.querySelector("h2").textContent).join("\\n")+"|"+(document.getElementById("trail")?1:0);
+  if(sig===jumpSig&&jumpList.children.length&&secs.every((s,i)=>s.id==="sec-"+i))return;
+  jumpSig=sig;
   jumpList.replaceChildren();
-  main.querySelectorAll(".doc-section").forEach((s,i)=>{
-    s.id="sec-"+i;if(s.hidden)return;
+  secs.forEach((s,i)=>{
+    if(s.id!=="sec-"+i)s.id="sec-"+i;if(s.hidden)return;
     const li=document.createElement("li"),a=document.createElement("a");
     a.href="#sec-"+i;a.textContent=s.querySelector("h2").textContent;
     li.appendChild(a);jumpList.appendChild(li);
@@ -816,6 +895,16 @@ function fileOnly(script: string): string {
   return script.split('location.protocol==="http:"').join("false").split('location.protocol!=="http:"').join("true");
 }
 
+/**
+ * The page script without what only a person reading the source needs: whole-line comments and leading indentation.
+ * Line breaks stay, so no two statements are ever joined, and nothing inside a line is touched. (The script holds no
+ * template literal, so a line is never the inside of a string.) About a fifth of the script's bytes.
+ */
+export function tidyScript(js: string): string {
+  if (js.includes("`")) return js;
+  return js.split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("//")).join("\n");
+}
+
 export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean; undo?: string }, assets?: RenderAssets): string {
   const first = AUDIENCES[0]!;
   const radios = AUDIENCES.map(
@@ -825,8 +914,17 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
   const options = AUDIENCES.map((l) => `<option value="${l}"${l === first ? " selected" : ""}>${LENS_LABELS[l]}</option>`).join("");
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
-  const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l, { ...assets, figureRefs: true })}</template>`).join("\n");
-  const script = (assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + NAV_SCRIPT + (author ? authorScript(author.instruct) : "")));
+  // The first lens is in the page once, in <main>: its template is empty and the page script fills it from <main>
+  // before anything changes. Each other lens is written as its own markup around references to the records it shares
+  // with the first (it was: every lens in full, the first one twice, so a record was in the page four times).
+  const held: LensBase[] = [{ lens: first, keys: drawLens(doc, first, { ...assets, figureRefs: true }).drawn }];
+  const templates = AUDIENCES.map((l) => {
+    if (l === first) return `<template id="lens-${l}"></template>`;
+    const d = drawLens(doc, l, { ...assets, figureRefs: true }, held);
+    held.push({ lens: l, keys: d.drawn });
+    return `<template id="lens-${l}">${d.html}</template>`;
+  }).join("\n");
+  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + NAV_SCRIPT + (author ? authorScript(author.instruct) : ""))));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
   const frames = [...new Set(doc.records.filter((r) => r.mock && r.visibility !== "hidden").map((r) => frameScript(r.mock!)))];
   return `<!doctype html>

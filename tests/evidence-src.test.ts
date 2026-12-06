@@ -55,8 +55,9 @@ describe("the source line on evidence", () => {
     expect(srcOf(parseHtml(renderLens(d, "po")), "e-eng")).toBeNull();
     expect(srcOf(parseHtml(renderLens(d, "eng")), "e-eng")!.querySelector(".ev-src-t")!.textContent).toBe("Ops runbook");
     const page = parseHtml(renderDoc(d));
-    // The first lens in main, and one copy in the template of each lens that carries it (PO and Engineer).
-    expect(page.querySelectorAll('[data-record-id="e-path"] > .rbody > .ev-src code').map((e) => e.textContent)).toEqual(Array(3).fill("src/inventory/lock.ts:88-104"));
+    // Once, in main: the Engineer lens draws it the same way and names that copy instead of repeating it (wave E 5).
+    expect(page.querySelectorAll('[data-record-id="e-path"] > .rbody > .ev-src code').map((e) => e.textContent)).toEqual(["src/inventory/lock.ts:88-104"]);
+    expect(renderDoc(d).split('data-same="e-path"').length - 1).toBe(1);
   });
   it("only an https link is linked: other schemes, credentials and markup are shown as text", () => {
     for (const bad of ["javascript:alert(1)", "http://example.com/x", "https://user:pw@example.com/", "data:text/html,x", "<img src=x onerror=alert(1)>", "//example.com/x"]) {

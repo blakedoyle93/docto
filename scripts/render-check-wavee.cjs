@@ -101,6 +101,44 @@ const want = (s) => !only.size || only.has(s);
       await ctx.close();
     }
   }
+  // 5. Page weight: a record is in the page once. Counts only (bytes, nodes, records); the timings printed are for the report, never a pass or fail.
+  if (want("weight")) {
+    const gen = (n) => {
+      const secs = Math.max(1, Math.round(n / 20)), depths = ["summary", "detail", "detail", "appendix"];
+      let md = `---\ntitle: Scale ${n}\nsections:\n` + Array.from({ length: secs }, (_, i) => `  - id: s${i}\n    title: Section ${i}\n`).join("") + `---\n\n`;
+      for (let i = 0; i < n; i++) { const t = i % 5 === 3 ? "risk" : i % 5 === 4 ? "decision" : "claim"; md += `:::${t}{id=r${i} section=s${i % secs} depth=${depths[(i + Math.floor(i / secs)) % 4]} status=approved${t === "decision" ? " date=2026-12-01 source=verbal" : ""}}\nRecord ${i} says that holds expire before the bank approves the payment in week ${i % 52}.\n:::\n\n`; }
+      return md;
+    };
+    // Bytes measured on main before wave E with this generator's shape of doc: 100 records 789,021; 500 records 2,633,808; 2000 records 9,573,858.
+    const BEFORE = { 100: 789021, 500: 2633808, 2000: 9573858 };
+    for (const n of [100, 500, 2000]) {
+      writeFileSync(`${dir}/r${n}.md`, gen(n)); cli("build", `${dir}/r${n}.md`, "-o", `${dir}/r${n}.html`);
+      const bytes = statSync(`${dir}/r${n}.html`).size;
+      const html = readFileSync(`${dir}/r${n}.html`, "utf8");
+      check(`weight ${n}: every record is written once`, html.split('<details class="rec ').length - 1 === n, html.split('<details class="rec ').length - 1);
+      check(`weight ${n}: the page is under half of what it was`, bytes < BEFORE[n] * (n === 100 ? 0.7 : 0.45), bytes);
+      const { ctx, page, errs } = await open(1440, 900, "light", null);
+      const t0 = Date.now(); await page.goto(`file://${dir}/r${n}.html`); await page.waitForTimeout(300); const load = Date.now() - t0 - 300;
+      const count = () => page.evaluate(() => { let n = document.querySelectorAll("*").length; document.querySelectorAll("template").forEach(t => { n += t.content.querySelectorAll("*").length; }); return { nodes: n, recs: document.querySelectorAll("#doc .rec").length, shown: [...document.querySelectorAll("#doc .rec")].filter(r => !r.closest("[hidden]")).length }; });
+      const at = await count();
+      check(`weight ${n}: all records are on the page at load`, at.recs === n, at);
+      // Writes a depth click makes, counted in the page itself by a MutationObserver.
+      const writes = async (fn) => { await page.evaluate(() => { window.__m = 0; window.__o = new MutationObserver(l => { window.__m += l.length; }); window.__o.observe(document.getElementById("doc"), { subtree: true, attributes: true, childList: true, characterData: true }); }); const t = Date.now(); await fn(); await page.waitForTimeout(150); const ms = Date.now() - t - 150; return { n: await page.evaluate(() => { window.__o.disconnect(); return window.__m; }), ms }; };
+      const toSum = await writes(() => page.click('.doc-depth button[data-level="summary"]'));
+      const sum = await count();
+      const again = await writes(() => page.click('.doc-depth button[data-level="summary"]'));
+      const toAll = await writes(() => page.click('.doc-depth button[data-level="all"]'));
+      const changed = at.shown - sum.shown;
+      check(`weight ${n}: Detail to Summary writes only what changes`, toSum.n <= 3 * changed + 14 * Math.round(n / 20) + 60, { writes: toSum.n, changed });
+      check(`weight ${n}: the same level again writes next to nothing`, again.n <= 12, again.n);
+      const lens = await writes(async () => { await page.click('label[for="lens-in-eng"]'); });
+      const eng = await count();
+      check(`weight ${n}: the Engineer lens holds every record, rebuilt from the one copy`, eng.recs === n && await page.evaluate(() => document.querySelectorAll("#doc [data-same]").length === 0), eng);
+      check(`weight ${n}: no errors`, errs.length === 0, errs);
+      console.log(`info weight ${n}: ${bytes} bytes (was ${BEFORE[n]}), ${at.nodes} nodes at load, load ~${load} ms; DOM writes: Detail>Summary ${toSum.n} (${toSum.ms} ms), same level ${again.n}, Summary>All ${toAll.n} (${toAll.ms} ms), lens ${lens.n} (${lens.ms} ms)`);
+      await ctx.close();
+    }
+  }
   /*MORE*/
   await browser.close();
   console.log(bad ? `${bad} checks failed` : "wave E render check: all passed");

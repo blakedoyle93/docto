@@ -118,12 +118,18 @@ export class El {
   readonly tag: string;
   constructor(tag: string) { this.tag = tag.toLowerCase(); }
 
+  /**
+   * DOM writes made since a test last set this to 0: every attribute set or removed (hidden and open too), every text
+   * or class change, every node put in or taken out. A budget on this number is how a test says "touches only what
+   * changed" without a clock.
+   */
+  static writes = 0;
   /** Like the browser, hidden and open are attributes too, so [hidden] and [open] selectors see them. */
   get hidden(): boolean { return "hidden" in this.attrs; }
-  set hidden(v: boolean) { if (v) this.attrs.hidden = ""; else delete this.attrs.hidden; }
+  set hidden(v: boolean) { El.writes++; if (v) this.attrs.hidden = ""; else delete this.attrs.hidden; }
   get open(): boolean { return "open" in this.attrs; }
-  set open(v: boolean) { if (v) this.attrs.open = ""; else delete this.attrs.open; }
-  removeAttribute(k: string): void { delete this.attrs[k]; }
+  set open(v: boolean) { El.writes++; if (v) this.attrs.open = ""; else delete this.attrs.open; }
+  removeAttribute(k: string): void { El.writes++; delete this.attrs[k]; }
   hasAttribute(k: string): boolean { return k in this.attrs; }
   get parentElement(): El | null { return this.parent; }
   get parentNode(): El | null { return this.parent; }
@@ -144,16 +150,20 @@ export class El {
   /** The element that last took focus, as document.activeElement would say. */
   static active: El | null = null;
   focus(_o?: unknown): void { this.focused++; El.active = this; }
+  /** Like the browser's: an image's src property is its attribute. */
+  get src(): string { return this.attrs.src ?? ""; }
+  set src(v: string) { El.writes++; this.attrs.src = String(v); }
   /** Like the browser's: the href property is the attribute. */
   get href(): string { return this.attrs.href ?? ""; }
   set href(v: string) { this.attrs.href = String(v); }
   get id(): string { return this.attrs.id ?? ""; }
   set id(v: string) { this.attrs.id = v; }
   get className(): string { return this.attrs.class ?? ""; }
-  set className(v: string) { this.attrs.class = v; }
+  set className(v: string) { El.writes++; this.attrs.class = v; }
   get classList() {
     const get = () => this.className.split(/\s+/).filter(Boolean);
-    const put = (l: string[]) => { this.className = l.join(" "); };
+    // Like the browser's: a class list that ends up as it was is not a write.
+    const put = (l: string[]) => { const v = l.join(" "); if (v !== this.className) this.className = v; };
     return {
       contains: (k: string) => get().includes(k),
       add: (k: string) => { if (!get().includes(k)) put([...get(), k]); },
@@ -188,7 +198,7 @@ export class El {
   get firstChild(): El | Txt | null { return this.kids[0] ?? null; }
   get children(): El[] { return this.kids.filter((k): k is El => k instanceof El); }
   get textContent(): string { return this.kids.map((k) => k.textContent).join(""); }
-  set textContent(v: string) { this.kids = []; if (v !== "") this.append(v); }
+  set textContent(v: string) { El.writes++; this.kids = []; if (v !== "") this.append(v); }
 
   /** Like the browser: a select only takes a value one of its options has, otherwise it ends up empty. */
   get value(): string {
@@ -204,13 +214,14 @@ export class El {
     else this.val = String(v);
   }
 
-  setAttribute(k: string, v: string): void { this.attrs[k] = String(v); }
+  setAttribute(k: string, v: string): void { El.writes++; this.attrs[k] = String(v); }
   getAttribute(k: string): string | null { return k in this.attrs ? (this.attrs[k] as string) : null; }
   append(...xs: (El | Txt | string)[]): void {
     for (const x of xs) {
       // A fragment gives up its children, as a DocumentFragment does.
       if (x instanceof El && x.tag === "#fragment") { this.append(...[...x.kids]); continue; }
       const n = typeof x === "string" ? new Txt(x) : x;
+      El.writes++;
       if (n.parent) n.parent.kids = n.parent.kids.filter((k) => k !== n);
       n.parent = this;
       this.kids.push(n);
@@ -242,8 +253,8 @@ export class El {
   gone = false;
   getClientRects() { return this.gone ? [] : [this.box]; }
   style: Record<string, unknown> = { setProperty(k: string, v: string) { (this as Record<string, unknown>)[k] = v; } };
-  replaceChildren(...xs: (El | Txt | string)[]): void { this.kids = []; this.append(...xs); }
-  remove(): void { if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; }
+  replaceChildren(...xs: (El | Txt | string)[]): void { El.writes++; this.kids = []; this.append(...xs); }
+  remove(): void { El.writes++; if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; }
   all(): El[] {
     const out: El[] = [];
     const walk = (e: El) => { for (const k of e.kids) if (k instanceof El) { out.push(k); walk(k); } };
