@@ -227,6 +227,57 @@ function exportText(){
     return {kind:a.kind,lens:a.lens,reader:a.reader,created:a.created,text:a.text,anchor:an};
   })},null,2);
 }
+// Text typed and not yet sent, kept across a reload the page itself asks for (the author's "Reload page" after a
+// stale edit) or the reader makes by accident: stashed in this tab's session storage under the doc id, put back once.
+const DRAFT_KEY="${STORAGE_PREFIX}-draft:"+(DOC_ID||document.title);
+let draftDone=false;
+function stashDraft(extra){
+  if(draftDone)return;
+  const d=Object.assign({},extra||{});
+  if(cur&&(popState==="more"||popState==="who")&&moreText.value.trim()){
+    d.composer={text:moreText.value,mode:moreMode,recordId:cur.recordId,recordHash:cur.recordHash,quote:cur.quote,prefix:cur.prefix,suffix:cur.suffix,element:cur.element||""};
+  }
+  const replies=[];
+  main.querySelectorAll(".reply-form").forEach(f=>{
+    const ta=f.querySelector("textarea"),q=f.closest(".query");
+    if(ta&&q&&ta.value.trim())replies.push({id:q.id.slice(2),text:ta.value});
+  });
+  if(replies.length)d.replies=replies;
+  if(!Object.keys(d).length)return;
+  try{sessionStorage.setItem(DRAFT_KEY,JSON.stringify(d));draftDone=true;}catch(e){}
+}
+function restoreDraft(){
+  let d=null;
+  try{const v=sessionStorage.getItem(DRAFT_KEY);if(v){sessionStorage.removeItem(DRAFT_KEY);d=JSON.parse(v);}}catch(e){}
+  if(!d||typeof d!=="object")return;
+  let back=0;
+  const c=d.composer;
+  if(c&&typeof c.text==="string"&&typeof c.recordId==="string"){
+    const rec=findRec(c.recordId);
+    const at=rec?(c.element&&typeof elFind==="function"&&elFind(rec,c.element))||rec.querySelector(".ask-rec")||rec:null;
+    if(at){
+      const s=(v)=>typeof v==="string"?v:"";
+      cur={recordId:c.recordId,recordHash:s(c.recordHash),quote:s(c.quote),prefix:s(c.prefix),suffix:s(c.suffix),scope:scopeOf(s(c.quote)),back:at,rect:()=>at.getBoundingClientRect()};
+      if(c.element&&at.getAttribute("data-el")===c.element){cur.element=c.element;cur.elementLabel=elLabel(at);}
+      // Shown without the on-screen test: the record may be below the fold right after a reload.
+      popState="more";pop.hidden=false;
+      showMore(c.mode==="comment"?"comment":"ask");
+      moreText.value=c.text;moreForm.querySelector(".go").disabled=!c.text.trim();
+      back++;
+    }
+  }
+  (Array.isArray(d.replies)?d.replies:[]).forEach(r=>{
+    const card=r&&typeof r.id==="string"?document.getElementById("q-"+r.id):null,btn=card?card.querySelector(".q-reply"):null;
+    if(!btn||typeof r.text!=="string")return;
+    openReply(r.id,btn);
+    const f=card.querySelector(".reply-form"),ta=f.querySelector("textarea");
+    ta.value=r.text;
+    const go=f.querySelector(".go");go.disabled=!(r.text.trim()&&(me()||false));
+    back++;
+  });
+  if(d.author&&typeof auRestore==="function")back+=auRestore(d.author)||0;
+  if(back)say("What you had typed before the reload is back. Nothing was sent.");
+}
 let hasAnswerer=null;
 // What the folder holds that is not shown: files that could not be read, reviews with no doc. Said to the author only.
 let revNotes={unreadable:0,unassigned:0};
@@ -522,7 +573,7 @@ async function patch(id,body){
   return data;
 }
 async function probe(){
-  if(location.protocol!=="http:"){serverUp=false;asks=localLoad();applyAsks();return;}
+  if(location.protocol!=="http:"){serverUp=false;asks=localLoad();applyAsks();restoreDraft();return;}
   try{
     const r=await fetch("/reviews");
     if(!r.ok)throw new Error("status "+r.status);
@@ -535,6 +586,7 @@ async function probe(){
   }catch(e){serverUp=false;if(!asks.length)asks=localLoad();}
   // Drawing is not the server's business: a failure here is not "the server is down".
   applyAsks();
+  restoreDraft();
 }
 
 /* Marks, cards, jump list */
@@ -974,6 +1026,8 @@ document.addEventListener("pointerdown",(e)=>{
   asksClose(false);
 });
 addEventListener("resize",asksPlace);
+// A reload by accident keeps a half-written comment or reply too.
+addEventListener("pagehide",()=>stashDraft());
 `;
 
 export function askScript(): string {

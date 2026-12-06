@@ -3,6 +3,8 @@
 import { parseDoc } from "../src/parse.js";
 import { renderDoc, renderLens } from "../src/render.js";
 import { askHtml, askScript } from "../src/ask-client.js";
+import { authorScript } from "../src/author-client.js";
+import { STORE_JS } from "../src/store-client.js";
 import { STORAGE_PREFIX } from "../src/brand.js";
 import type { Review } from "../src/reviews.js";
 import { Doc, El, FakeStorage, h, parseHtml } from "./fake-dom.js";
@@ -23,6 +25,9 @@ export interface PageOpts {
   height?: number;
   now?: number;
   docId?: string;
+  /** Run the author's edit script too (author mode), with or without the instruct box. */
+  edit?: boolean;
+  instruct?: boolean;
 }
 
 export async function askPage(o: PageOpts) {
@@ -30,13 +35,17 @@ export async function askPage(o: PageOpts) {
   if (errors.length) throw new Error(errors.map((e) => e.message).join("; "));
   const document = new Doc();
   if (o.author) document.documentElement.setAttribute("data-author", "");
-  const full = renderDoc(doc, undefined, o.docId ? { docId: o.docId } as never : undefined);
+  const full = renderDoc(doc, o.edit ? { token: "tok", base: "base0", instruct: !!o.instruct } : undefined, o.docId ? { docId: o.docId } : undefined);
+  if (o.edit) document.documentElement.setAttribute("data-author", "");
   const header = /<header class="bar">[\s\S]*?<\/header>/.exec(full)![0];
   const metas = [...full.matchAll(/<meta name="[^"]+" content="[^"]*">/g)].map((m) => m[0]).join("");
   document.head.append(...parseHtml(metas).kids);
   const main = h("main", { id: "doc", "data-lens": "po" });
   main.append(...parseHtml(renderLens(doc, "po")).kids);
   document.body.append(...parseHtml(header).kids, main, ...parseHtml(askHtml()).kids);
+  // The record bodies the author's text editor starts from, as the page carries them.
+  const bodies = /<script type="application\/json" id="([\w-]+)">([\s\S]*?)<\/script>/.exec(full);
+  if (bodies) document.body.append(h("script", { type: "application/json", id: bodies[1] as string }, bodies[2] as string));
   const local = o.local ?? new FakeStorage(o.name === "" ? {} : { [`${STORAGE_PREFIX}-name`]: o.name ?? "Mara" });
   const session = o.session ?? new FakeStorage();
   const sent: { url: string; method: string; body: any }[] = [];
@@ -82,8 +91,8 @@ export async function askPage(o: PageOpts) {
     URL: { createObjectURL: (b: { parts: string[] }) => { blobs.push(b.parts.join("")); return `blob:${blobs.length - 1}`; }, revokeObjectURL() {} },
   };
   const names = Object.keys(env);
-  const api = new Function(...names, `${askScript()}\nreturn {probe,applyAsks,hide,getCur:()=>cur,getAsks:()=>asks,position,restoreDraft:typeof restoreDraft==="function"?restoreDraft:null,stashDraft:typeof stashDraft==="function"?stashDraft:null};`)(...names.map((k) => env[k])) as {
-    probe: () => Promise<void>; applyAsks: () => void; hide: () => void; getCur: () => Record<string, unknown> | null; getAsks: () => Review[]; position: () => void; restoreDraft: null | (() => void); stashDraft: null | (() => void);
+  const api = new Function(...names, `${askScript()}\n${o.edit ? `${STORE_JS}${authorScript(!!o.instruct)}\nauthorWire();` : ""}\nreturn {probe,applyAsks,hide,getCur:()=>cur,getAsks:()=>asks,position,restoreDraft,stashDraft};`)(...names.map((k) => env[k])) as {
+    probe: () => Promise<void>; applyAsks: () => void; hide: () => void; getCur: () => Record<string, unknown> | null; getAsks: () => Review[]; position: () => void; restoreDraft: () => void; stashDraft: (extra?: unknown) => void;
   };
   await api.probe();
   const $ = (id: string) => document.getElementById(id) as El;
