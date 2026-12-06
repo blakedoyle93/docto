@@ -1,0 +1,331 @@
+// Per-command help: `docto <command> --help` and `docto help <command>`. One entry per command (what it is for, its
+// usage lines, flags, examples, exit codes). The flags `add` takes per record type live here too, so the help and the
+// command read one table; the keys `set` takes come from edit.ts (settableHelp), the table set itself refuses from.
+import { CMD } from "./brand.js";
+import { TEXT_TYPES, settableHelp } from "./edit.js";
+
+const COMMON = ["section", "after", "id"];
+/** add <kind>: the value flags it takes. (--first and --dry-run are switches every kind but section takes.) */
+export const ADD_FLAGS: Record<string, string[]> = {
+  chart: [...COMMON, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "annotations"],
+  summary: [...COMMON, "lens", "text", "text-file", "depth"],
+  ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...COMMON, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
+  conflict: [...COMMON, "between", "text", "text-file", "depth", "audience"],
+  problem: [...COMMON, "text", "text-file", "source", "url", "from", "date", "ask", "depth", "audience"],
+  impact: [...COMMON, "who", "count", "of", "unit", "source", "confidence", "text", "text-file", "depth", "audience"],
+  options: [...COMMON, "criteria", "option", "chosen", "caption", "depth", "audience"],
+  figure: [...COMMON, "file", "src", "alt", "caption", "hotspot", "depth", "audience"],
+  diagram: [...COMMON, "caption", "source", "source-file", "depth"],
+  flow: [...COMMON, "caption", "source", "source-file", "depth"],
+  sequence: [...COMMON, "caption", "source", "source-file", "depth"],
+  timeline: [...COMMON, "caption", "source", "source-file", "depth"],
+  mock: [...COMMON, "caption", "template", "body-file", "start", "depth"],
+  section: ["id", "title", "after"],
+};
+
+/** add <kind>: the flags it cannot do without. */
+export const ADD_REQUIRED: Record<string, string[]> = {
+  ...Object.fromEntries(TEXT_TYPES.map((t) => [t, t === "evidence" ? ["for"] : ["section"]])),
+  chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], conflict: ["between"], problem: ["section", "source"],
+  impact: ["section", "who", "count", "unit"], options: ["section", "criteria", "option"], figure: ["section", "alt"], section: ["id", "title"],
+  diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"],
+};
+
+const ADD_SUMMARY: Record<string, string> = {
+  claim: "a statement the doc makes (back it with evidence)",
+  evidence: "what backs a claim or a decision, and where it comes from",
+  decision: "a decision, with who took it, when and where",
+  risk: "something that could go wrong",
+  term: "a word the reader needs explained",
+  goal: "what the work is meant to achieve",
+  summary: "the lead of a section for one lens (po, eng or vis)",
+  conflict: "two records that disagree",
+  problem: "the customer's own words that start the doc",
+  impact: "who is affected and how many, as a stat tile",
+  options: "2 to 4 options compared on the same criteria",
+  figure: "a screenshot or photo with numbered hotspots",
+  chart: "a bar, line or dot chart from csv",
+  diagram: "a Mermaid flowchart or sequence diagram",
+  flow: "a flow of boxes and arrows the reader can play step by step",
+  sequence: "who calls whom over time",
+  timeline: "dated events in order",
+  mock: "a clickable screen mock",
+  section: "a new section in the doc's frontmatter",
+};
+
+/** What a flag means. A kind's own wording wins (kind:flag), else the shared one. */
+const FLAG_WORDS: Record<string, string> = {
+  section: "S   The section id the record goes in",
+  "evidence:section": "S   Section (default: the section of the record it is for)",
+  "conflict:section": "S   Section (default: the section of the first record named in --between)",
+  after: "ID   Put it straight after this record (default: last in the section)",
+  "section:after": "SECTION   Put it after this section (default: last)",
+  id: "ID   Name the record yourself (letters, digits, _ or -, starting with a letter; refused if in use)",
+  "section:id": "ID   The section's id, as records name it in section=",
+  title: "T   The section's title, as readers see it",
+  text: "T   The text (\\n is read as a newline)",
+  "text-file": "F   The text from a file, taken as written. Give --text or --text-file",
+  "impact:text": "NOTE   A note under the number",
+  depth: "D   summary, detail or appendix (default detail)",
+  "summary:depth": "D   summary, detail or appendix (default summary: it is the lead)",
+  audience: "A   Which lenses show it: po, eng, vis, comma separated (default all three)",
+  for: "ID   The claim or decision this supports",
+  src: "SOURCE   Where it comes from: an https link, a path in the repo (src/a.ts:42) or plain words",
+  "figure:src": "PATH   An image already under the doc's folder (assets/name.png). Give --file or --src",
+  evidence: '"source|text"   Also write an evidence record for the claim in the same edit',
+  date: "YYYY-MM-DD   When",
+  by: "NAME   Who decided",
+  state: "S   proposed, made, superseded or rejected (default made)",
+  source: "KIND   Where it was decided: slack, ticket, notion, verbal, meeting or email",
+  "problem:source": "KIND   Where the words come from: slack, email, meeting, ticket, call or other",
+  "impact:source": "TEXT   Where the number comes from (check warns without one)",
+  "chart:source": "ID   The record the numbers come from",
+  "diagram:source": 'TEXT   The Mermaid source ("flowchart LR\\nA-->B"). Give --source or --source-file',
+  "flow:source": 'TEXT   The flow ("flowchart LR\\nA[Box] -->|label| B{Choice}\\nlink B record-id"). Give --source or --source-file',
+  "sequence:source": 'TEXT   The sequence ("participants A, B\\nA->>B: label"). Give --source or --source-file',
+  "timeline:source": 'TEXT   The events ("2026-01-15 | label | text"). Give --source or --source-file',
+  "source-file": "F   The source from a file, taken as written",
+  url: "URL   An https link to it",
+  supersedes: "ID   The decision this one replaces (takes effect once this one is made and approved)",
+  between: "ID-A,ID-B   The two records that disagree",
+  from: "NAME   Who said it",
+  ask: "QUESTION   A follow-up question still to answer (repeat the flag)",
+  who: "WHO   Who is affected",
+  count: "N   How many",
+  of: "N   Out of how many",
+  unit: "U   The unit of the number",
+  confidence: "1-5   How sure the number is: 1 a guess, 5 counted",
+  criteria: '"effort | risk | undo"   The criteria every option is compared on',
+  option: '"A | Title | value | value"   One option: key, title, one value per criterion (repeat the flag, 2 to 4 times)',
+  chosen: "KEY   The winning option's key",
+  caption: "C   The caption under it",
+  file: "IMAGE   An image to copy into assets/ next to the doc (png, jpg, webp or gif, at most 2 MB)",
+  alt: "TEXT   What the image shows, for a reader who cannot see it",
+  hotspot: '"x,y,label"   A numbered dot, x and y in percent of the image (repeat the flag, at most 12)',
+  kind: "K   bar, line or dot (default bar)",
+  x: "COL   The csv column on the x axis",
+  y: "COL   The csv column on the y axis",
+  csv: '"a,b\\nx,1"   The data. Give --csv or --csv-file',
+  "csv-file": "F   The data from a csv file",
+  compare: "COL   A second series in the same unit, drawn as dashed outlines",
+  "compare-label": "L   Its name in the legend",
+  overlay: "COL   A second series on its own scale, drawn as a line",
+  "overlay-label": "L   Its name in the legend",
+  "overlay-unit": "U   Its unit",
+  annotations: '"x-label | text"   Up to 6 numbered notes, each on one row (\\n between notes)',
+  lens: "L   po, eng or vis",
+  template: "NAME   A ready-made mock: login",
+  "body-file": "F   The mock's screens and flow, from a file (with --start)",
+  start: "SCREEN   The screen the mock opens on",
+};
+
+const ADD_EXAMPLES: Record<string, string[]> = {
+  claim: ['add claim doc.md --section impact --text "Holds expire early under load." --evidence "docs/bench.md|4 of 10 holds were lost"'],
+  evidence: ['add evidence doc.md --for claim-impact-ab3f --text "A second run lost 5 of 10." --src docs/bench.md'],
+  decision: ['add decision doc.md --section decide --text "Extend the hold to 15 minutes." --by Dana --date 2026-12-01 --source meeting'],
+  risk: ['add risk doc.md --section decide --text "Longer holds lower the sell-through on busy nights."'],
+  term: ['add term doc.md --section problem --text "Hold: seats kept for one buyer while they pay."'],
+  goal: ['add goal doc.md --section problem --text "No buyer loses seats they were paying for." --first'],
+  summary: ['add summary doc.md --section problem --lens po --text "Buyers lose their seats while paying."'],
+  conflict: ['add conflict doc.md --between claim-a,claim-b --text "The bench says 4 of 10, support says it never happens."'],
+  problem: ['add problem doc.md --section problem --source slack --from "Sam, support" --text "Three buyers lost their seats at checkout today."'],
+  impact: ['add impact doc.md --section impact --who "Buyers at checkout" --count 212 --of 5400 --unit "orders a week" --source "orders db, week 48"'],
+  options: ['add options doc.md --section options --criteria "effort | risk" --option "A | Longer hold | 1 day | low" --option "B | Queue | 2 weeks | medium" --chosen A'],
+  figure: ['add figure doc.md --section problem --file ~/Desktop/checkout.png --alt "The checkout page with the timer at zero" --hotspot "62,18,The timer"'],
+  chart: ['add chart doc.md --section impact --x week --y lost --unit orders --caption "Lost holds a week" --csv "week,lost\\n46,180\\n47,201\\n48,212"'],
+  diagram: ['add diagram doc.md --section research --caption "Checkout" --source "flowchart LR\\nA[Cart]-->B[Pay]"'],
+  flow: ['add flow doc.md --section research --caption "What happens to a hold" --source "flowchart LR\\nA[Buyer picks seats] -->|holds them for 10 min| B{Paid in time?}\\nB -->|yes| C[Order]\\nB -->|no| D[Seats released]"'],
+  sequence: ['add sequence doc.md --section research --caption "Paying" --source "participants Buyer, Shop, Bank\\nBuyer->>Shop: pay\\nShop->>Bank: charge\\nBank-->>Shop: ok"'],
+  timeline: ['add timeline doc.md --section research --caption "So far" --source "2026-11-03 | First report | Sam in support\\n2026-12-01 | Decision"'],
+  mock: ["add mock doc.md --section mock --caption \"Sign in\" --template login"],
+  section: ['add section doc.md --id risks --title "Risks" --after options'],
+};
+
+export const GROUPS = ["Start", "Write", "Sections", "Check and read", "Comments", "Help"] as const;
+export interface CommandDoc {
+  name: string;
+  group: (typeof GROUPS)[number];
+  /** One line, no full stop: what the command is for. */
+  summary: string;
+  usage: string[];
+  flags?: [string, string][];
+  examples: string[];
+  /** Exit codes, when they differ from "0 done, 1 refused". */
+  exit?: string[];
+  /** More lines, after the exit codes. */
+  notes?: () => string[];
+}
+
+const DRY: [string, string] = ["--dry-run", "Print the change as a diff and write nothing"];
+const EXIT = ["0  done (or, with --dry-run, the change was shown)", "1  refused or failed: the reason is on stderr and the file is left as it was"];
+
+export const COMMANDS: CommandDoc[] = [
+  {
+    name: "new", group: "Start", summary: "create a doc",
+    usage: ["new <file.md> --title T [--section id:Title ...] [--dry-run]", "new <file.md> --title T --template problem [--dry-run]", "new <file.md> --title T --guided [--port N] [--instruct]"],
+    flags: [["--title T", "The doc's title (required)"], ["--section id:Title", "A section, in order (repeat the flag). More can be added later with add section"], ["--template problem", "Start from a customer problem: four sections and five placeholder records to replace"], ["--guided", "Create the eight-section skeleton and open the guided steps in the browser (author mode). No AI"], ["--port N", "With --guided: the port to serve on (default 4747)"], ["--instruct", "With --guided: also offer \"Draft with my AI\", which runs your own signed-in claude and says the cost first"], DRY],
+    examples: ['new holds.md --title "Seat holds expire early" --section problem:Problem --section impact:Impact --section decide:Decide', 'new holds.md --title "Seat holds expire early" --template problem', 'new holds.md --title "Seat holds expire early" --guided'],
+    exit: ["0  the doc was created (with --guided: and is being served until you stop it)", "1  refused: the file exists, the title is missing, or the flags do not go together. Nothing is overwritten"],
+  },
+  {
+    name: "serve", group: "Start", summary: "open the doc in the browser, with comments, and editing in author mode",
+    usage: ["serve <file.md> [--port N] [--author [--instruct]]"],
+    flags: [["--port N", "The port on 127.0.0.1 (default 4747; 0 picks a free one)"], ["--author", "Let the page edit the file: Edit, Add, Delete, Move, Approve and Undo on every record. Loopback only, token-gated"], ["--instruct", "With --author: a box that turns a typed instruction into a reviewable edit, using your own signed-in claude -p"]],
+    examples: ["serve holds.md", "serve holds.md --author", "serve holds.md --author --port 5000"],
+    exit: ["0  serving (the command keeps running: stop it with Ctrl-C)", "1  the doc has errors, the port is taken, or the file cannot be read"],
+  },
+  {
+    name: "build", group: "Start", summary: "write the doc as one self-contained HTML file",
+    usage: ["build <file.md> [-o out.html]"],
+    flags: [["-o PATH", "Where to write the page (default out/<name>.html). Never a markdown file, never the doc itself"]],
+    examples: ["build holds.md", "build holds.md -o ~/Desktop/holds.html"],
+    exit: ["0  the page was written", "1  the doc has errors (they are listed) or the page cannot be written there: nothing is built"],
+  },
+  {
+    name: "add", group: "Write", summary: "add a record or a section",
+    usage: ["add <type> <file.md> --section S ... [--after ID | --first] [--id ID] [--dry-run]"],
+    examples: ['add claim doc.md --section impact --text "Holds expire early under load."', "add impact --help"],
+    notes: () => ["Record types (each has its own help: add <type> --help):", ...Object.keys(ADD_FLAGS).map((k) => `  ${k.padEnd(9)} ${ADD_SUMMARY[k]}`), "", "A new record is status=pending until you approve it (set --help)."],
+  },
+  {
+    name: "log", group: "Write", summary: "quick-log a decision taken after the doc was written",
+    usage: ["log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state proposed|made|rejected] [--source KIND] [--url URL] [--supersedes ID] [--section S] [--id ID] [--dry-run]"],
+    flags: [["--text T | --text-file F", "What was decided (required)"], ["--by NAME", "Who decided (required)"], ["--date YYYY-MM-DD", "When (default today)"], ["--state S", "proposed, made or rejected (default made)"], ["--source KIND", "slack, ticket, notion, verbal, meeting or email (default: the link's kind, else verbal)"], ["--url URL", "An https link to where it was decided"], ["--supersedes ID", "The decision this one replaces"], ["--section S", "Section (default: the superseded decision's, else decisions)"], ["--id ID", "Name the record yourself"], DRY],
+    examples: ['log holds.md --text "Hold is 15 minutes from January." --by Dana --source slack --url https://example.slack.com/archives/C1/p1'],
+  },
+  {
+    name: "set", group: "Write", summary: "change fields of records that are already in the doc",
+    usage: ["set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]", "set <file.md> --id a,b,c key=value ...", "set <file.md> --all-pending status=approved", "set <file.md> <id> text=\"New text\" | --text-file F [--keep-status]"],
+    flags: [["--id a,b,c", "The record ids by flag instead of by position"], ["--all-pending", "Every record that is still status=pending (the author's \"approve all\")"], ["--keep-status", "Keep an approval although the record's content changes"], ["--text-file F", "text= from a file, taken as written (also --source-file, --csv-file, --body-file, --rows-file, --hotspots-file, --annotations-file)"], DRY],
+    examples: ["set holds.md --all-pending status=approved", "set holds.md claim-impact-ab3f status=approved", "set holds.md claim-impact-ab3f depth=summary audience=po,eng", 'set holds.md i-orders count=230 source="orders db, week 49"', "set holds.md d-hold date=2026-12-01"],
+    notes: () => ["Approving: a new record is pending. Readers see it marked \"Pending review\" and it counts for nothing in a confidence ring.", "Changing what an approved record says puts it back to pending, unless --keep-status is given. key= with no value takes an optional field off.", "", "Keys, by record type:", ...settableHelp().map((l) => `  ${l}`)],
+  },
+  {
+    name: "edit", group: "Write", summary: "open one record's text in $EDITOR and write it back through the same checks as set",
+    usage: ["edit <file.md> <record-id> [--keep-status] [--dry-run]"],
+    flags: [["--keep-status", "Keep an approval although the text changes"], DRY],
+    examples: ["edit holds.md claim-impact-ab3f"],
+    notes: () => ["Set your editor first, for example: export EDITOR=nano"],
+    exit: ["0  written, or nothing was changed", "1  $EDITOR is not set, the editor failed, or the text did not pass: it is kept in a temporary file the message names"],
+  },
+  {
+    name: "move", group: "Write", summary: "move a record, or reorder sections",
+    usage: ["move <file.md> <record-id> (--after ID | --before ID | --section S [--first | --last] | --first | --last) [--dry-run]", "move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]"],
+    flags: [["--after ID / --before ID", "Next to that record; the moved record takes its section"], ["--section S", "Into that section (last, or with --first, first)"], ["--first / --last", "First or last in its own section"], DRY],
+    examples: ["move holds.md claim-impact-ab3f --section problem --first", "move section holds.md decide --after impact"],
+  },
+  {
+    name: "rename-id", group: "Write", summary: "give a record another id and repoint everything that names it",
+    usage: ["rename-id <file.md> <old-id> <new-id> [--line N] [--dry-run]"],
+    flags: [["--line N", "Rename only the record that opens on line N: the fix for an id used twice (check prints the command)"], DRY],
+    examples: ["rename-id holds.md claim-impact-1 claim-holds-expire", "rename-id holds.md claim-impact-1 claim-impact-2 --line 19"],
+  },
+  {
+    name: "delete", group: "Write", summary: "remove one record",
+    usage: ["delete <file.md> <record-id> [--dry-run]"],
+    flags: [DRY],
+    examples: ["delete holds.md risk-decide-1 --dry-run", "delete holds.md risk-decide-1"],
+    exit: ["0  deleted (undo puts it back)", "1  refused: other records or comments are attached to it (they are listed), or there is no such record."],
+  },
+  {
+    name: "set-doc", group: "Write", summary: "set the doc's own title, status and dates",
+    usage: ['set-doc <file.md> [title="New title"] [status=researching|decided|built|shipped|archived] [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]'],
+    flags: [DRY],
+    examples: ["set-doc holds.md status=decided shared=2026-12-07"],
+  },
+  {
+    name: "undo", group: "Write", summary: "put the doc back as it was before the last change",
+    usage: ["undo <file.md> [--list] [--dry-run] [--force]"],
+    flags: [["--list", "Show the kept versions (the last 5 changes)"], ["--force", "Restore even though the file was changed by something else since; the replaced file is kept beside the copies"], DRY],
+    examples: ["undo holds.md --list", "undo holds.md"],
+    exit: ["0  restored (or listed, or the dry run was shown)", "1  nothing is kept, or the file was changed outside the command since (see --force)"],
+  },
+  {
+    name: "check", group: "Check and read", summary: "validate the doc, count pending and approved records, lint, list open comments",
+    usage: ["check <file.md> [--strict]"],
+    flags: [["--strict", "Warnings fail too"]],
+    examples: ["check holds.md", "check holds.md --strict"],
+    exit: ["0  the doc parses (warnings are printed)", "1  the doc has errors, or with --strict, warnings"],
+    notes: () => [`An id used twice (two branches merged) is an error that names both lines and prints the ${CMD} rename-id command that fixes it.`, "Git conflict markers are an error with their line numbers: run git mergetool."],
+  },
+  {
+    name: "graph", group: "Check and read", summary: "print how records relate",
+    usage: ["graph <file.md> [--json]"],
+    flags: [["--json", "{nodes, edges, edge_kinds}, each node with status, confidence and decision state"]],
+    examples: ["graph holds.md", "graph holds.md --json"],
+    exit: ["0  printed", "1  the doc has errors"],
+  },
+  {
+    name: "reviews", group: "Comments", summary: "list, answer, resolve and import readers' comments",
+    usage: ["reviews list <file.md> [--all]", "reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]", "reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]", "reviews import <file.md> <export.json> [--dry-run] [--force]", "reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]"],
+    examples: ["reviews list holds.md", 'reviews reply holds.md a1b2c3 --text "Fixed in the impact section." --by Dana'],
+  },
+  {
+    name: "help", group: "Help", summary: "show the help for one command",
+    usage: ["help [<command> [<record type>]]"],
+    examples: ["help set", "help add impact"],
+    exit: ["0  printed", "1  there is no such command"],
+  },
+];
+
+const table = (rows: [string, string][]) => {
+  const w = Math.min(34, Math.max(...rows.map(([a]) => a.length)));
+  return rows.map(([a, b]) => `  ${a.padEnd(w)}   ${b}`);
+};
+
+/** The top of `docto --help`: every command in its group, one line each. */
+export function overview(): string {
+  const out = [`${CMD}: store research as typed records, read it through audience lenses`, ""];
+  for (const g of GROUPS) {
+    if (!COMMANDS.some((c) => c.group === g)) continue;
+    out.push(`${g}:`, ...table(COMMANDS.filter((c) => c.group === g).map((c) => [`${CMD} ${c.name}`, c.summary])), "");
+  }
+  out.push(`  ${CMD} <command> --help   That command's usage, flags, examples and exit codes`, `  ${CMD} --version`, "");
+  return `${out.join("\n")}\n`;
+}
+
+function addKindHelp(kind: string, reference: string): string {
+  const flags = ADD_FLAGS[kind] as string[];
+  const required = ADD_REQUIRED[kind] as string[];
+  const rows: [string, string][] = flags.map((f) => {
+    const words = FLAG_WORDS[`${kind}:${f}`] ?? FLAG_WORDS[f] ?? "VALUE";
+    const cut = words.indexOf("   ");
+    return [`--${f} ${words.slice(0, cut)}`, `${words.slice(cut + 3)}${required.includes(f) ? " (required)" : ""}`];
+  });
+  if (kind !== "section") rows.push(["--first", "Put it first in its section (not with --after)"]);
+  rows.push(DRY);
+  const need = required.map((f) => `--${f} ${(FLAG_WORDS[`${kind}:${f}`] ?? FLAG_WORDS[f] ?? "V").split("   ")[0]}`).join(" ");
+  // The reference's own lines on this type: `docto add claim|decision|... <file.md>` and what is indented under them.
+  const ref: string[] = [];
+  let on = false;
+  for (const l of reference.split("\n")) {
+    const m = new RegExp(`^  ${CMD} add ([a-z|]+) `).exec(l);
+    if (m) on = (m[1] as string).split("|").includes(kind);
+    else if (!/^ {6,}\S/.test(l)) on = false;
+    if (on) ref.push(`  ${l.trim()}`);
+  }
+  return [
+    `${CMD} add ${kind}: ${ADD_SUMMARY[kind]}`, "",
+    "Usage:", `  ${CMD} add ${kind} <file.md> ${need} [flags]`, "",
+    "Flags:", ...table(rows), "",
+    "Examples:", ...(ADD_EXAMPLES[kind] ?? []).map((e) => `  ${CMD} ${e}`), "",
+    "Exit codes:", ...EXIT.map((e) => `  ${e}`), `  The new record's id is printed (Added <id> ...). It is status=pending until approved: ${CMD} set --help`,
+    ...(ref.length ? ["", "Reference:", ...ref] : []),
+    "",
+  ].join("\n");
+}
+
+/** The help for one command (for `add`, of one record type when `rest` starts with it), or null when there is none. */
+export function commandHelp(name: string, rest: string[], reference: string): string | null {
+  const c = COMMANDS.find((x) => x.name === name);
+  if (!c) return null;
+  if (name === "add" && rest[0] !== undefined && !rest[0].startsWith("-")) return ADD_FLAGS[rest[0]] ? addKindHelp(rest[0], reference) : null;
+  const out = [`${CMD} ${c.name}: ${c.summary}`, "", "Usage:", ...c.usage.map((u) => `  ${CMD} ${u}`), ""];
+  if (c.flags?.length) out.push("Flags:", ...table(c.flags), "");
+  out.push("Examples:", ...c.examples.map((e) => `  ${CMD} ${e}`), "", "Exit codes:", ...(c.exit ?? EXIT).map((e) => `  ${e}`));
+  const notes = c.notes?.() ?? [];
+  if (notes.length) out.push("", ...notes);
+  if (name === "reviews") out.push("", "Reference:", ...reference.split("\n").filter((l) => l.startsWith(`  ${CMD} reviews `)).map((l) => `  ${l.trim()}`));
+  out.push("");
+  return out.join("\n");
+}

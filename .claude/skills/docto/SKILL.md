@@ -11,7 +11,7 @@ You never edit the markdown by hand. Every change goes through `npm run docto --
 ## Loop
 1. Find the doc (an `.md` with `:::type{...}` blocks). Run `npm run docto -- check <file>` first. If it has errors, stop and report them.
 2. Read the doc's section ids (frontmatter `sections:`) and record ids near the target. Never invent an id for `--after` or `--source`.
-3. Run `npm run docto -- --help` and use only the commands and flags listed there.
+3. Run `npm run docto -- <command> --help` (for `add`: `add <type> --help`; `set --help` lists the keys each record type takes) and use only the flags listed there. `npm run docto -- --help` lists every command in groups.
 4. Run the command with `--dry-run`. Show Blake the diff in the reply.
 5. After Blake says apply, run it again without `--dry-run`, then run `npm run docto -- check <file> --strict` and report the result.
 

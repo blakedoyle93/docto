@@ -21,9 +21,9 @@ import { BIND_HOST, startServer } from "./server.js";
 import { TEMPLATES, guidedDoc, templateDoc } from "./guide.js";
 
 import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js";
-const HELP = `${CMD}: store research as typed records, read it through audience lenses
-
-Usage:
+import { ADD_FLAGS, ADD_REQUIRED, COMMANDS, commandHelp, overview } from "./help.js";
+/** The full reference. --help prints the grouped overview (help.ts) and then this; one command's own help is <command> --help. */
+const HELP = `Reference, every command and flag:
   ${CMD} check <file.md> [--strict]   Validate (git conflict markers, inside a code fence too, are an error with their line numbers: run git mergetool; an id used twice names both lines and prints the rename-id command that fixes it), count pending and approved records (a warning when a doc marked decided, built or shipped still has pending ones), lint (claims without evidence, bare refs, comments whose chart bar, flow box or other anchored element is gone), list open comments and research jobs. --strict fails on warnings
   ${CMD} graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges, edge_kinds}. Edge kinds: ref (body link to #id), evidence, link (flow or sequence node, option row), source (chart), cite (answer cites=), conflict (between=), supersedes. Each JSON node has id, type, title, section, audience, depth and status (approved, pending, draft); a summary its lens; a decision state (superseded only once an approved decision replaces it), date and decided_by; evidence src; a claim confidence {computed, author_set, approved_evidence, pending_evidence, sourced_evidence, open_conflicts} counted over every lens, plus by_lens (the same counts for each lens that shows the claim: the ring a reader of that lens sees) and unsupported_in (the lenses where author_set is above that lens's computed; check warns confidence-unsupported for the same lenses). Read-only
   ${CMD} new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
@@ -318,23 +318,7 @@ function flags(args: string[], allowed: string[], bools: string[] = [], multi: s
 
 function add(args: string[]): number {
   const kind = args[0];
-  const common = ["section", "after", "id"];
-  const allowed: Record<string, string[]> = {
-    chart: [...common, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "annotations"],
-    summary: [...common, "lens", "text", "text-file", "depth"],
-    ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...common, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
-    conflict: [...common, "between", "text", "text-file", "depth", "audience"],
-    problem: [...common, "text", "text-file", "source", "url", "from", "date", "ask", "depth", "audience"],
-    impact: [...common, "who", "count", "of", "unit", "source", "confidence", "text", "text-file", "depth", "audience"],
-    options: [...common, "criteria", "option", "chosen", "caption", "depth", "audience"],
-    figure: [...common, "file", "src", "alt", "caption", "hotspot", "depth", "audience"],
-    diagram: [...common, "caption", "source", "source-file", "depth"],
-    flow: [...common, "caption", "source", "source-file", "depth"],
-    sequence: [...common, "caption", "source", "source-file", "depth"],
-    timeline: [...common, "caption", "source", "source-file", "depth"],
-    mock: [...common, "caption", "template", "body-file", "start", "depth"],
-    section: ["id", "title", "after"],
-  };
+  const allowed = ADD_FLAGS;
   if (!kind || !allowed[kind]) {
     process.stderr.write(`${CMD} add needs one of: ${Object.keys(allowed).join(", ")}\n`);
     return 1;
@@ -363,7 +347,7 @@ function add(args: string[]): number {
     process.stderr.write("give --text or --text-file, not both\n");
     return 1;
   }
-  const required = isText ? (kind === "evidence" ? ["for"] : ["section"]) : { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], conflict: ["between"], problem: ["section", "source"], impact: ["section", "who", "count", "unit"], options: ["section", "criteria", "option"], figure: ["section", "alt"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "conflict" | "problem" | "impact" | "options" | "figure" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
+  const required = ADD_REQUIRED[kind] as string[];
   if (p.f.first) p.f.after = FIRST;
   const missing = need(...required);
   if (missing.length) {
@@ -1151,8 +1135,22 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
-if (arg === undefined || arg === "--help" || arg === "-h") {
-  process.stdout.write(HELP);
+// <command> --help, <command> -h, help <command>: that command's own page. Nothing is read or written.
+const rest = process.argv.slice(3);
+const known = arg !== undefined && COMMANDS.some((c) => c.name === arg);
+const asksHelp = known && arg !== "help" && (rest.includes("--help") || rest[0] === "-h" || rest[1] === "-h");
+if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && rest.length === 0)) {
+  process.stdout.write(overview() + HELP);
+} else if (asksHelp || arg === "help") {
+  const words = rest.filter((a) => a !== "--help" && a !== "-h");
+  const name = arg === "help" ? (words[0] ?? "help") : arg;
+  const more = arg === "help" ? words.slice(1) : words;
+  const page = commandHelp(name, more, HELP);
+  if (page !== null) process.stdout.write(page);
+  else {
+    process.stderr.write(COMMANDS.some((c) => c.name === name) ? `${CMD} ${name} has no record type "${more[0]}". Types: ${Object.keys(ADD_FLAGS).join(", ")}\n` : `${CMD} has no command "${name}". Commands: ${COMMANDS.map((c) => c.name).join(", ")}\n`);
+    process.exitCode = 1;
+  }
 } else if (arg === "--version" || arg === "-v") {
   process.stdout.write("0.0.1\n");
 } else if (arg === "check") {
@@ -1191,6 +1189,6 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   });
 } else {
 
-  process.stderr.write(`Unknown command: ${arg}\n\n${HELP}`);
+  process.stderr.write(`Unknown command: ${arg}\n\n${overview()}`);
   process.exitCode = 1;
 }
