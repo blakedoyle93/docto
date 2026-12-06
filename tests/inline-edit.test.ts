@@ -73,7 +73,8 @@ describe("Edit: a record's text, in place", () => {
     expect(e.defaultPrevented).toBe(true);
     expect(editor(p, "c-plain")).toBeNull();
     expect(p.rec("c-plain").classList.contains("au-editing")).toBe(false);
-    expect(p.document.activeElement).toBe(foot(p, "c-plain", "au-ed"));
+    // The Edit link is not drawn in the author view; focus goes back to the record's handle.
+    expect(p.document.activeElement).toBe(p.rec("c-plain").querySelector(":scope > summary .au-handle"));
     const b = await edit(p, "c-plain");
     await b.cancel.fire("click");
     expect(editor(p, "c-plain")).toBeNull();
@@ -110,7 +111,8 @@ describe("Edit: a record's text, in place", () => {
     expect(ask().hidden).toBe(false);
     await drop.fire("click");
     expect(editor(p, "c-plain")).toBeNull();
-    expect(p.document.activeElement).toBe(foot(p, "c-plain", "au-ed"));
+    // The Edit link is not drawn in the author view; focus goes back to the record's handle.
+    expect(p.document.activeElement).toBe(p.rec("c-plain").querySelector(":scope > summary .au-handle"));
     const again = await edit(p, "c-plain");
     expect(again.ta.value).toBe("A seat hold lasts ten minutes.");
     expect(edits(p)).toEqual([]);

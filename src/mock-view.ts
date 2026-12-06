@@ -8,8 +8,8 @@ import { FLOW_CSS, FLOW_SCRIPT, flowListHtml, flowSvg } from "./flow-view.js";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const FRAME_CSS = `
-:root{color-scheme:light;--paper:#f2f6f3;--ink:#16202e;--soft:#4b5563;--blue:#1d4ed8;--hair:#16202e47}
-html[data-theme="dark"]{color-scheme:dark;--paper:#1c2420;--ink:#dfe8e0;--soft:#a3b0a8;--blue:#8fb4ff;--hair:#dfe8e04d}
+:root{color-scheme:light;--paper:#F7F4F7;--ink:#1D2B53;--soft:#55597A;--blue:#B0245F;--hair:#1D2B5347}
+html[data-theme="dark"]{color-scheme:dark;--paper:#131A33;--ink:#F1EDF2;--soft:#A9AEC9;--blue:#FF8DB6;--hair:#F1EDF24D}
 *{box-sizing:border-box}
 body{margin:0;padding:16px;background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
 h1{font-size:22px;margin:0 0 12px}h2{font-size:18px}h3,h4{font-size:16px}
@@ -145,7 +145,7 @@ export const MOCK_CSS = FLOW_CSS + `
 .mock-flat{display:grid;gap:12px;margin:0 0 8px}
 .mock-flat-screen{margin:0;break-inside:avoid}
 .mock-flat-screen figcaption{font:600 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;margin:0 0 4px}
-.mock-flat-shadow{max-width:390px;border:1px solid #16202e47}
+.mock-flat-shadow{max-width:390px;border:1px solid #1D2B5347}
 }
 .mock-bar{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;font:600 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase}
 .mock-badge{padding:3px 6px;border:1px solid var(--hair);color:var(--graphite)}

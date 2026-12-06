@@ -89,9 +89,9 @@ const chip = (attr: string, value: string, label: string, count: number) =>
   `<button type="button" class="fchip" data-${attr}="${value}" aria-pressed="false">${label} <span class="fn">${n(count)}</span></button>`;
 
 export const LIBRARY_CSS = `
-:root{--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;
+:root{--t1:13px;--t2:15px;--t3:18px;--t4:21px;--t5:30px;
 --serif:"STIX Two Text","Times New Roman",serif;--sans:"Archivo Narrow","Arial Narrow",sans-serif;
---r:2px;--round:999px;--pad:20px}
+--r:4px;--round:999px;--pad:20px}
 :root,[data-theme="light"]{${LIGHT_PALETTE}}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_PALETTE}}}
 [data-theme="dark"]{${DARK_PALETTE}}

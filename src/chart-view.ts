@@ -162,7 +162,7 @@ if(typeof addEventListener==="function"){addEventListener("beforeprint",()=>char
 `;
 
 export const CHART_CSS = `
-.chart{--ch-main:var(--k-diagram);--ch-cmp:var(--graphite);--ch-ov:var(--k-answer);--ch-note:var(--amber)}
+.chart{--ch-main:var(--c1);--ch-cmp:var(--graphite);--ch-ov:var(--c2);--ch-note:var(--c3)}
 .ch-key{list-style:none;display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 12px;padding:0;font:600 var(--t1)/1.4 var(--sans);color:var(--graphite)}
 .ch-key li{display:inline-flex;align-items:center;gap:7px}
 .ch-k{display:inline-block;width:14px;height:12px;box-sizing:border-box;border-radius:3px 3px 0 0}

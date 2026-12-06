@@ -33,6 +33,13 @@ describe("every kind of record has a colour in the graph", () => {
   const resolve = (t: Map<string, string>, v: string): Lch => {
     const ref = /^var\((--[a-z0-9-]+)\)$/.exec(v);
     if (ref) { const next = t.get(ref[1]!); if (!next) throw new Error(`no ${ref[1]}`); return resolve(t, next); }
+    const hx = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(v);
+    if (hx) {
+      const c = [0, 2, 4].map((i) => parseInt(hx[1]!.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+      const l = Math.cbrt(0.4122214708 * c[0]! + 0.5363325363 * c[1]! + 0.0514459929 * c[2]!), m2 = Math.cbrt(0.2119034982 * c[0]! + 0.6806995451 * c[1]! + 0.1073969566 * c[2]!), s2 = Math.cbrt(0.0883024619 * c[0]! + 0.2817188376 * c[1]! + 0.6299787005 * c[2]!);
+      const L = 0.2104542553 * l + 0.793617785 * m2 - 0.0040720468 * s2, a = 1.9779984951 * l - 2.428592205 * m2 + 0.4505937099 * s2, b = 0.0259040371 * l + 0.7827717662 * m2 - 0.808675766 * s2;
+      return [L, Math.hypot(a, b), ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360];
+    }
     const m = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(v);
     if (!m) throw new Error(`not a plain oklch colour: ${v}`);
     return [Number(m[1]), Number(m[2]), Number(m[3])];

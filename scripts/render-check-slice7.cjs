@@ -109,6 +109,33 @@ const review = (n, kind, text) => ({ id: `ask-20261206T19360${n}-aaaaa${n}`, doc
     if (errs.length) bad("comments", w, "page errors", errs.join(" | "));
     await page.context().close();
   }
+  // Direction A: the same doc WITH comments, reader (built file) and author (served), light and dark, 390 and 1440 (look-a-<view>-<theme>-<w>.png).
+  // The author view also opens the first handle's menu (look-a-author-menu-<theme>-<w>.png) and checks hover moves no box.
+  const aServer = await (await import(root + "/dist/server.js")).startServer({ file: path.join(dir, "d.md"), port: port++, answerer: null, author: true });
+  const aPort = aServer.address().port;
+  for (const theme of ["light", "dark"]) for (const w of [390, 1440]) for (const view of ["reader", "author"]) {
+    const page = await (await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: theme, reducedMotion: "reduce" })).newPage();
+    const errs = []; page.on("pageerror", (e) => errs.push(String(e)));
+    await page.goto(view === "reader" ? "file://" + path.join(dir, "out.html") : `http://127.0.0.1:${aPort}/`);
+    await page.evaluate((t) => { localStorage.clear(); }, theme); await page.reload(); await page.waitForTimeout(500);
+    await page.screenshot({ path: `${outDir}/look-a-${view}-${theme}-${w}.png`, fullPage: true });
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) bad("look-a", view, theme, w, "sideways scroll");
+    if (view === "author") {
+      const snap = () => page.evaluate(() => [...document.querySelectorAll(".rec")].flatMap((r) => [r, ...r.querySelectorAll(":scope > summary, :scope > summary *")].flatMap((e) => { const b = e.getBoundingClientRect(); return [b.x + scrollX, b.y + scrollY, b.width, b.height]; })));
+      // Warm up first (the page lays out off-screen records lazily), so rest and hover are measured on the same layout.
+      await page.locator(".rec .rbody").last().scrollIntoViewIfNeeded(); await page.locator(".rec .rbody").first().scrollIntoViewIfNeeded(); await page.mouse.move(0, 0); await page.waitForTimeout(250);
+      const rest = await snap();
+      await page.locator(".rec .rbody").first().hover(); await page.waitForTimeout(250);
+      const hov = await snap();
+      if (rest.length !== hov.length || rest.some((v, i) => Math.abs(v - hov[i]) > 0.5)) bad("look-a", theme, w, "hover moved a box", JSON.stringify(rest.map((v, i) => [i, v, hov[i]]).filter(([, v, h]) => Math.abs(v - h) > 0.5).slice(0, 4)));
+      await page.locator(".rec .au-handle").first().click(); await page.waitForTimeout(250);
+      await page.screenshot({ path: `${outDir}/look-a-author-menu-${theme}-${w}.png` });
+      if (!(await page.locator(".rec .au-menu").first().isVisible())) bad("look-a", theme, w, "handle did not open the menu");
+    }
+    if (errs.length) bad("look-a", view, theme, w, "page errors", errs.join(" | "));
+    await page.context().close();
+  }
+  aServer.close();
   await browser.close();
   console.log(failed ? `${failed} failure(s)` : "slice 7 render check: ok");
   process.exit(failed ? 1 : 0);

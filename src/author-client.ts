@@ -15,6 +15,34 @@ export const SET_MENU: Record<string, string[]> = Object.fromEntries(RECORD_TYPE
 export const AUTHOR_CSS = `
 .au-btn{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .au-btn:hover{color:var(--ink)}
+/* Calm author record (direction A): at rest the label row only; one 44px handle in a slot that is always reserved, so hover and
+   focus change opacity and nothing else. The actions live in a popover over the page. */
+html[data-author] .rec .rid,html[data-author] .rec .pulls{display:none}
+html[data-author] .rec>summary{padding-right:44px}
+html[data-author] .rec>summary::after{display:none}
+html[data-author] .rec-foot>.appr,html[data-author] .rec-foot>.au-btn,html[data-author] .rec-foot>.au-lnk,html[data-author] .rec-foot>.ask-rec{display:none}
+html[data-author] .rec>.rbody>.conns{display:none}
+html[data-author] .rec.conns-on>.rbody>.conns{display:block}
+.au-handle{position:absolute;top:-8px;right:-8px;z-index:1;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;background:none;border:0;border-radius:var(--r);color:var(--graphite);font:700 20px/1 var(--sans);cursor:pointer;opacity:0;transition:opacity 120ms var(--ease)}
+.rec:hover>summary .au-handle,.rec:focus-within>summary .au-handle,.au-handle[aria-expanded="true"],.au-handle:focus-visible{opacity:1}
+@media (hover:none){.au-handle{opacity:.6}}
+.au-handle:hover{background:var(--hair-soft);color:var(--ink)}
+.au-handle[aria-expanded="true"]{background:var(--hair);color:var(--ink)}
+.au-menu{position:absolute;right:-8px;top:36px;z-index:6;width:240px;max-width:calc(100vw - 16px);padding:8px;background:var(--surface);border:1px solid var(--hair);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.2 var(--sans);animation:au-in 140ms var(--ease)}
+@keyframes au-in{from{opacity:0;transform:translateY(4px)}}
+.au-menu .au-mi{display:flex;width:100%;min-height:44px;align-items:center;justify-content:space-between;gap:8px;padding:0 12px;background:none;border:0;border-radius:var(--r);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.au-menu .au-mi:hover{background:var(--hair-soft)}
+.au-menu .au-mi[aria-expanded="true"],.au-menu .au-mi:active{background:var(--hair)}
+.au-menu .au-mi[aria-disabled="true"]{opacity:.35;cursor:default}
+.au-menu .au-mi small{color:var(--graphite);font-size:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.au-menu .au-primary{background:var(--ink);color:var(--paper)}
+.au-menu .au-primary:hover{background:var(--ink)}
+.au-menu .au-danger{color:var(--accent)}
+.au-menu .au-mh{margin:0;padding:4px 12px 8px;color:var(--graphite);font-size:var(--t1);line-height:1.3;overflow-wrap:anywhere}
+.au-menu hr{border:0;border-top:1px solid var(--hair-soft);margin:4px 0}
+@media (min-width:1000px){html[data-author] .rec>summary>.au-handle{position:static;grid-column:3;grid-row:1;justify-self:start;margin:-8px 0}}
+@media (max-width:699px){.au-menu{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-width:none;max-height:70vh;overflow-y:auto}}
+@media print{.au-handle,.au-menu{display:none!important}}
 .rec-foot{flex-wrap:wrap;column-gap:8px}
 .au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
 .au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
@@ -78,6 +106,9 @@ function auEl(tag,attrs,...kids){
   for(const c of kids)if(c)e.append(c);
   return e;
 }
+// The one open record menu, and the one place a click outside closes it.
+let auCloseOpen=null;
+document.addEventListener("click",(e)=>{if(auCloseOpen&&!(e.target&&e.target.closest&&e.target.closest(".au-menu,.au-handle")))auCloseOpen(false);});
 function auSelect(opts,cur,label,onchange){
   const s=auEl("select");
   for(const o of opts){const op=auEl("option",{value:o,text:o});if(o===cur)op.selected=true;s.append(op);}
@@ -299,6 +330,7 @@ function auBuild(rec){
   apply.disabled=true;actions.append(apply,cancel);actions.hidden=true;
   let pending=null,busy=false;
   const clear=()=>{pending=null;apply.disabled=true;actions.hidden=true;result.replaceChildren();};
+  panel.auPropose=(op,args)=>propose(op,args);
   panel.auNote=(t)=>{result.replaceChildren(auEl("p",{class:"au-note",text:t}));};
   // An approved record goes back to pending when what it says changes. The author can say the approval stands.
   const keep=auEl("input",{type:"checkbox","data-au":"keep"});
@@ -792,6 +824,84 @@ function auBar(){
   bar.append(guide,fresh,add);
   return bar;
 }
+// One handle per record and its menu. The menu's items press the record's own (hidden) controls, so every action is the
+// one it always was: a dry run first, then Apply.
+function auHandle(rec,foot,more,rm,ed){
+  const id=rec.dataset.recordId,sum=rec.querySelector(":scope > summary");
+  if(!sum)return;
+  const h=auEl("button",{type:"button",class:"au-handle","aria-label":"Actions for "+id,"aria-haspopup":"menu","aria-expanded":"false",text:"\u22EF"});
+  const menu=auEl("div",{class:"au-menu",role:"menu","aria-label":"Actions for "+id});
+  menu.hidden=true;
+  // The controls the menu stands in for are not drawn: focus that would go to one goes to the handle.
+  for(const x of [more,rm,ed])if(x)x.focus=()=>h.focus();
+  const closeMenu=(back)=>{
+    if(menu.hidden)return;
+    menu.hidden=true;h.setAttribute("aria-expanded","false");
+    if(auCloseOpen===closeMenu)auCloseOpen=null;
+    if(back)h.focus();
+  };
+  const item=(label,fn,o)=>{
+    o=o||{};
+    const b=auEl("button",{type:"button",role:"menuitem",class:"au-mi"+(o.cls?" "+o.cls:"")},label);
+    if(o.small)b.append(auEl("small",{text:o.small}));
+    b.addEventListener("click",()=>{closeMenu(false);fn();});
+    menu.append(b);
+    return b;
+  };
+  const shown=()=>{if(!rec.hasAttribute("open"))rec.setAttribute("open","");};
+  const panelOf=()=>{shown();if(more.getAttribute("aria-expanded")!=="true")more.click();return rec.querySelector(":scope > .rbody > .au-panel[data-au-rec]");};
+  const appr=foot.querySelector(".appr");
+  if(appr&&appr.textContent)menu.append(auEl("p",{class:"au-mh",text:appr.textContent}));
+  if(rec.dataset.status!=="approved")item("Approve",()=>{
+    const p=panelOf();if(!p)return;
+    const st=[...p.querySelectorAll("select")].find(x=>[...x.querySelectorAll("option")].some(o=>o.value==="approved"));
+    if(st)st.value="approved";
+    Promise.resolve(p.auPropose("set",{id:id,key:"status",value:"approved"})).then(()=>{const g=p.querySelector(".au-go");if(g&&!g.disabled)g.focus();});
+  },{cls:"au-primary"});
+  if(ed)item("Edit",()=>ed.click());
+  const mv=(label)=>item(label,()=>{
+    const p=panelOf();if(!p)return;
+    const b=[...p.querySelectorAll("button")].find(x=>x.textContent===label);
+    if(b&&!b.disabled)b.click();
+  });
+  mv("Move up");mv("Move down");
+  item("Set depth and audience",()=>{const p=panelOf();const s=p&&p.querySelector("select");if(s)s.focus();},{small:(rec.dataset.depth||"")+" \u00B7 "+(rec.dataset.audience||"").split(",").join(", ")});
+  const conns=rec.querySelector(":scope > .rbody > .conns");
+  if(conns)item("Connections",()=>{shown();rec.classList.add("conns-on");conns.setAttribute("open","");const sm=conns.querySelector("summary");if(sm)sm.focus();},{small:String(conns.querySelectorAll("li").length)});
+  const ask=foot.querySelector(".ask-rec");
+  if(ask)item("Ask",()=>{if(typeof openRecordAsk==="function")openRecordAsk(rec,h);else ask.click();});
+  menu.append(auEl("hr"));
+  item("Delete",()=>rm.click(),{cls:"au-danger"});
+  const items=()=>[...menu.querySelectorAll('[role="menuitem"]')];
+  const place=()=>{
+    menu.style.left="";menu.style.top="";
+    if(typeof matchMedia==="function"&&matchMedia("(max-width:699px)").matches)return;
+    const hr=h.getBoundingClientRect(),rr=rec.getBoundingClientRect();
+    if(!hr||!rr||!hr.height)return;
+    const left=hr.left-rr.left;
+    menu.style.left=Math.max(0,Math.min(left,rr.width-menu.offsetWidth))+"px";menu.style.right="auto";
+    const down=hr.bottom-rr.top-4,mh=menu.offsetHeight;
+    menu.style.top=((innerHeight-hr.bottom<mh+8&&hr.top>mh+8)?hr.top-rr.top-mh+4:down)+"px";
+  };
+  h.addEventListener("click",()=>{
+    if(!menu.hidden){closeMenu(true);return;}
+    if(auCloseOpen)auCloseOpen(false);
+    menu.hidden=false;h.setAttribute("aria-expanded","true");
+    place();auCloseOpen=closeMenu;
+    const first=items()[0];if(first)first.focus();
+  });
+  const keys=(e)=>{
+    if(menu.hidden)return;
+    if(e.key==="Escape"){if(e.preventDefault)e.preventDefault();closeMenu(true);return;}
+    if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+      const all=items(),i=all.indexOf(document.activeElement),n=e.key==="ArrowDown"?(i+1)%all.length:(i<=0?all.length-1:i-1);
+      if(e.preventDefault)e.preventDefault();
+      if(all[n])all[n].focus();
+    }
+  };
+  menu.addEventListener("keydown",keys);h.addEventListener("keydown",keys);
+  sum.append(h);rec.append(menu);
+}
 function authorWire(){
   if(!AU_TOKEN)return;
   const undone=document.querySelector('meta[name="${META_UNDO}"]');
@@ -836,6 +946,7 @@ function authorWire(){
       return boxDel.auGo();
     });
     foot.append(rm);
+    auHandle(rec,foot,btn,rm,foot.querySelector(".au-ed"));
   });
   // A record picker at the end of every section.
   main.querySelectorAll(".doc-section").forEach(sec=>{
