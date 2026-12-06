@@ -61,9 +61,13 @@ const root = process.cwd();
     check(`toolbar ${w} ${scheme}: Tab moves focus into the toolbar`, !!first, first);
     const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2; });
     check(`toolbar ${w} ${scheme}: the focused action has a visible ring`, ring);
+    for (let i = 0; i < 6; i++) await page.keyboard.press("Tab");
+    check(`toolbar ${w} ${scheme}: Tab goes round inside the toolbar and does not close it`, !!(await inPop()) && !(await page.evaluate(() => document.getElementById("ask-pop").hidden)));
     await page.keyboard.press("ArrowRight");
     const second = await inPop();
-    check(`toolbar ${w} ${scheme}: arrow keys move between actions`, second && second !== first, [first, second]);
+    await page.keyboard.press("ArrowRight");
+    const third = await inPop();
+    check(`toolbar ${w} ${scheme}: arrow keys move between actions`, second && third && second !== third, [first, second, third]);
     await page.keyboard.press("Escape"); await page.waitForTimeout(100);
     check(`toolbar ${w} ${scheme}: Escape closes it`, await page.evaluate(() => document.getElementById("ask-pop").hidden));
     check(`toolbar ${w} ${scheme}: no horizontal scroll, no errors`, !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) && !errs.length, errs);
@@ -123,6 +127,12 @@ const root = process.cwd();
     else check(`asks ${w} ${scheme}: on the right side, under the header`, panel.box[2] === panel.vw && panel.box[0] > panel.vw / 2 && panel.box[1] >= panel.barBottom - 1, panel);
     check(`asks ${w} ${scheme}: rows show who, when, where, what and status; the list scrolls`, panel.row && panel.row.by === "Priya" && !!panel.row.when && !!panel.row.status && !!panel.row.quote && /auto|scroll/.test(panel.scroll), panel);
     await shot(page, `asks-${w}-${scheme}`);
+    // Right-to-left: the panel is on the other side (it is laid out with logical properties).
+    await page.evaluate(() => { document.documentElement.dir = "rtl"; }); await page.waitForTimeout(100);
+    const rtl = await page.evaluate(() => { const b = document.getElementById("asks-panel").getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), document.documentElement.clientWidth]; });
+    if (w === 1440) check(`asks ${w} ${scheme}: in a right-to-left page the panel is on the left`, rtl[0] === 0 && rtl[1] < rtl[2] / 2, rtl);
+    else check(`asks ${w} ${scheme}: in a right-to-left page the sheet is still full width`, rtl[0] === 0 && rtl[1] === rtl[2], rtl);
+    await page.evaluate(() => { document.documentElement.dir = "ltr"; });
     await page.keyboard.press("Escape"); await page.waitForTimeout(150);
     check(`asks ${w} ${scheme}: Escape closes it and focus goes back to the button`, await page.evaluate(() => document.getElementById("asks-panel").hidden && document.activeElement.id === "asks-btn"));
     check(`asks ${w} ${scheme}: no horizontal scroll, no errors`, !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) && !errs.length, errs);
@@ -130,7 +140,7 @@ const root = process.cwd();
   }
 
   // 3. The Jump to menu, at the widths where the header wraps.
-  for (const w of [390, 700, 760, 860, 1100, 1440]) for (const h of [800, 420]) {
+  for (const w of [390, 700, 760, 860, 1100, 1440]) for (const h of [800, 420, 180]) {
     const { ctx, page, errs } = await open(w, h, "light", "http://127.0.0.1:4796/");
     await page.locator("#jump > summary").click(); await page.waitForTimeout(200);
     const j = await page.evaluate(() => { const p = document.querySelector(".jump-pop"), b = p.getBoundingClientRect(); return { box: [b.left, b.top, b.right, b.bottom].map(Math.round), vw: document.documentElement.clientWidth, vh: innerHeight, links: p.querySelectorAll("a").length, scrolls: p.scrollHeight > p.clientHeight, oy: getComputedStyle(p).overflowY }; });

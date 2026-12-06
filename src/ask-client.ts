@@ -17,8 +17,8 @@ export function askHtml(): string {
     list.map((k) => `<button type="button" data-slot="${escapeHtml(k.id)}">${escapeHtml(k.label)}</button>`).join("\n");
   const live = rest.filter((k) => !k.stub);
   const stubs = rest.filter((k) => k.stub);
-  return `<div class="pop" id="ask-pop" role="dialog" aria-label="Ask about this text" hidden>
-<div class="slots" role="toolbar" aria-label="Ask about this text">
+  return `<div class="pop" id="ask-pop" role="group" aria-label="Ask about this text" hidden>
+<div class="slots" role="toolbar" aria-label="Actions" aria-orientation="horizontal">
 ${pill}
 <button type="button" data-slot="more" aria-keyshortcuts="m">More</button>
 </div>
@@ -145,15 +145,15 @@ mark[data-ask]{cursor:pointer}
 /* The asks list: a panel of its own under the header, at the right; a sheet from the bottom on a phone. Never inside the header. */
 .asks-btn{white-space:nowrap}
 .asks-btn[aria-expanded="true"]{background:var(--ink);color:var(--paper)}
-.asks-panel{position:fixed;z-index:15;top:var(--ap-top,65px);right:0;bottom:0;width:min(400px,100vw);display:flex;flex-direction:column;background:var(--paper);border-left:1px solid var(--ink);box-shadow:var(--shadow);font:500 var(--t2)/1.4 var(--sans);overflow-wrap:anywhere}
+.asks-panel{position:fixed;z-index:15;top:var(--ap-top,65px);inset-inline-end:0;bottom:0;width:min(400px,100vw);display:flex;flex-direction:column;background:var(--paper);border-inline-start:1px solid var(--ink);box-shadow:var(--shadow);font:500 var(--t2)/1.4 var(--sans);overflow-wrap:anywhere}
 .asks-panel:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
-.ap-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 16px;border-bottom:1px solid var(--hair)}
+.ap-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px;padding-inline-start:16px;border-bottom:1px solid var(--hair)}
 .ap-head h2{margin:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
 .ap-close{min-height:44px;min-width:44px;padding:0 10px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .ap-filter{flex:none;display:flex;gap:0;padding:8px 16px;border-bottom:1px solid var(--hair)}
 .ap-filter button{flex:1;min-height:44px;padding:0 8px;background:transparent;color:var(--ink);border:1px solid var(--ink);font:700 var(--t1)/1 var(--sans);letter-spacing:.03em;white-space:nowrap;cursor:pointer}
-.ap-filter button+button{border-left:0}
-.ap-filter button:first-child{border-radius:var(--r) 0 0 var(--r)}.ap-filter button:last-child{border-radius:0 var(--r) var(--r) 0}
+.ap-filter button+button{border-inline-start:0}
+.ap-filter button:first-child{border-start-start-radius:var(--r);border-end-start-radius:var(--r)}.ap-filter button:last-child{border-start-end-radius:var(--r);border-end-end-radius:var(--r)}
 .ap-filter button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
 .ap-empty{margin:0;padding:16px;color:var(--graphite)}
 .ap-export{flex:none;display:grid;gap:8px;padding:10px 16px;border-bottom:1px solid var(--hair);background:var(--amber-soft)}
@@ -164,7 +164,7 @@ mark[data-ask]{cursor:pointer}
 .ap-export textarea{width:100%;box-sizing:border-box;resize:vertical;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t1)/1.4 ui-monospace,Menlo,monospace}
 .ap-export-how{font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
 .ap-export-how code{font:600 1em ui-monospace,Menlo,monospace;color:var(--ink)}
-.ap-note{flex:none;margin:0;padding:8px 16px;border-bottom:1px solid var(--hair);border-left:3px solid var(--red);font:500 var(--t1)/1.4 var(--sans);color:var(--ink)}
+.ap-note{flex:none;margin:0;padding:8px 16px;border-bottom:1px solid var(--hair);border-inline-start:3px solid var(--red);font:500 var(--t1)/1.4 var(--sans);color:var(--ink)}
 #asks-list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 #asks-list li{display:block;border-bottom:1px solid var(--hair)}
 #asks-list .ai{display:grid;gap:4px;min-height:44px;padding:10px 16px;color:var(--ink);text-decoration:none}
@@ -183,7 +183,7 @@ mark[data-ask]{cursor:pointer}
 .ai-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .off .key{border-color:var(--graphite);color:var(--graphite)}
 @media (max-width:699px){
-.asks-panel{top:auto;left:0;width:auto;max-height:70vh;border-left:0;border-top:1px solid var(--ink);border-radius:12px 12px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+.asks-panel{top:auto;inset-inline:0;width:auto;max-height:70vh;border-inline-start:0;border-top:1px solid var(--ink);border-radius:12px 12px 0 0;padding-bottom:env(safe-area-inset-bottom)}
 }
 @media print{.asks-panel,.asks-btn{display:none!important}}
 `;
@@ -405,7 +405,7 @@ function renderSlots(){
     if(b.disabled){b.setAttribute("aria-describedby","ask-hint");b.title="Questions need ${CMD} serve";}else{b.removeAttribute("aria-describedby");b.removeAttribute("title");}
   });
   slotStop(slotButtons()[0]||null);
-  pop.querySelectorAll(".stubs button,.go,textarea").forEach(b=>{b.disabled=false;});
+  pop.querySelectorAll(".stubs button,.go,textarea,.ask-as button,#ask-retry").forEach(b=>{b.disabled=false;});
   moreForm.querySelector(".go").disabled=!moreText.value.trim();
 }
 function showMsg(text,retry){
@@ -565,7 +565,7 @@ function saveLocal(slot,text){
   const c=cur;if(!c)return;
   const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||""});
   if(req.kind!=="comment"){showPop();return;}
-  const a=cleanAsk(Object.assign({id:"local-"+Date.now().toString(36)+"-"+(localSeq++),local:true,doc:DOC_ID,created:new Date().toISOString(),status:"pending"},req));
+  const a=cleanAsk(Object.assign({id:"local-"+Date.now().toString(36)+"-"+(localSeq++)+"-"+Math.random().toString(36).slice(2,8),local:true,doc:DOC_ID,created:new Date().toISOString(),status:"pending"},req));
   asks.push(a);localSave();
   hideBack();
   const sel=getSelection();if(sel)sel.removeAllRanges();
@@ -595,6 +595,32 @@ async function probe(){
   // Drawing is not the server's business: a failure here is not "the server is down".
   applyAsks();
   restoreDraft();
+  if(serverUp===true)syncLocal();
+}
+// The server is back: comments that were kept on the page while it was away are sent now, one at a time. Each goes
+// with the id it had here, so one that did arrive before (the answer was lost, not the comment) is not saved twice.
+let syncing=false;
+async function syncLocal(){
+  if(syncing)return;
+  const mine=asks.filter(a=>a.local&&a.status!=="discarded");
+  if(!mine.length)return;
+  syncing=true;
+  let sent=0;
+  try{
+    for(const a of mine){
+      const an=Object.assign({},a.anchor);
+      const r=await fetch("/reviews",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind:a.kind,lens:a.lens,reader:a.reader,text:a.text,anchor:an,clientId:a.id})});
+      // Refused (the record is gone, say): it stays on the page, still exportable. Others are still tried.
+      if(!r.ok)continue;
+      const data=cleanAsk(await r.json().catch(()=>null));
+      if(!data)continue;
+      const i=asks.indexOf(a);
+      if(i>=0)asks[i]=data;
+      sent++;localSave();
+    }
+  }catch(e){}
+  syncing=false;
+  if(sent){applyAsks();say(sent+(sent===1?" comment kept on this page was sent":" comments kept on this page were sent"));}
 }
 
 /* Marks, cards, jump list */
@@ -950,7 +976,6 @@ function pickSlot(slot,text){
 slotsEl.addEventListener("keydown",(e)=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const all=slotButtons(),at=all.indexOf(e.target.closest("button")),k=e.key;
-  if(k==="Tab"){e.preventDefault();hideBack();return;}
   if(k==="ArrowRight"||k==="ArrowDown"||k==="ArrowLeft"||k==="ArrowUp"||k==="Home"||k==="End"){
     if(!all.length)return;
     e.preventDefault();
@@ -963,19 +988,36 @@ slotsEl.addEventListener("keydown",(e)=>{
   const btn=slot?slotsEl.querySelector('[data-slot="'+slot+'"]'):null;
   if(btn&&!btn.disabled){e.preventDefault();pickSlot(slot,"");}
 });
+// What Tab can reach in the popup right now: its controls that are shown and enabled, in order.
+function popStops(){
+  const shown=(n)=>{for(let x=n;x&&x!==pop;x=x.parentElement)if(x.hidden)return false;return true;};
+  return [...pop.querySelectorAll("button,input,textarea")].filter(b=>!b.disabled&&shown(b));
+}
+// Tab and Shift+Tab stay in the popup and go round its controls (the actions, "Check again", a form's fields).
+// It is left with Escape, which puts focus back where it came from; Tab never closes it and never drops focus.
+pop.addEventListener("keydown",(e)=>{
+  if(e.key!=="Tab"||e.ctrlKey||e.metaKey||e.altKey)return;
+  const all=popStops();if(!all.length)return;
+  e.preventDefault();
+  const at=all.indexOf(e.target.closest("button,input,textarea"));
+  const to=all[at<0?0:(at+(e.shiftKey?all.length-1:1))%all.length];
+  if(slotsEl.contains(to))slotStop(to);
+  to.focus();
+});
 document.addEventListener("keydown",(e)=>{
   if(e.key==="Escape"&&!pop.hidden){hideBack();return;}
   if(e.key==="Escape"&&!asksPanel.hidden){asksClose(true);return;}
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=e.target;
-  // The toolbar is showing (a selection, say) and focus is still in the page: Tab goes into it, once.
-  if(e.key==="Tab"&&!e.shiftKey&&!pop.hidden&&popState==="idle"&&!pop.contains(t)){
+  const inField=t.closest&&t.closest("input,textarea,select,[contenteditable]");
+  if(inField||(t.closest&&t.closest(".pop")))return;
+  // The toolbar is showing (a selection, say) and focus is still in the page, not in something being typed into:
+  // Tab goes into the toolbar, once.
+  if(e.key==="Tab"&&!e.shiftKey&&!pop.hidden&&popState==="idle"){
     if(cur&&t&&t!==document.body&&main.contains(t))cur.back=t;
     if(focusSlots())e.preventDefault();
     return;
   }
-  const inField=t.closest&&t.closest("input,textarea,select,[contenteditable]");
-  if(inField||(t.closest&&t.closest(".pop")))return;
   if(e.key==="a"&&t.matches&&t.matches(".rec > summary")){e.preventDefault();openRecordAsk(t.parentElement,t);}
 });
 main.addEventListener("click",(e)=>{
@@ -1038,6 +1080,13 @@ document.addEventListener("pointerdown",(e)=>{
 addEventListener("resize",asksPlace);
 // A reload by accident keeps a half-written comment or reply too.
 addEventListener("pagehide",()=>stashDraft());
+// Back from the back/forward cache: the page is as it was left, text and all. The stash made on the way out has done
+// its job and goes, and the next time the page is left it is stashed afresh.
+addEventListener("pageshow",(e)=>{
+  if(!e||!e.persisted)return;
+  draftDone=false;
+  try{sessionStorage.removeItem(DRAFT_KEY);}catch(err){}
+});
 `;
 
 export function askScript(): string {

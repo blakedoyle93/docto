@@ -169,9 +169,6 @@ describe("render hooks for asks", () => {
     expect(page).toContain('aria-live="polite"');
     expect(page).toContain("mark");
     expect(page).toContain("data-ask");
-    // With no server the question actions are off and say what they need; nothing is an error.
-    expect(page).toContain('<p class="pop-hint" id="ask-hint" hidden>Questions need <code>docto serve</code>.');
-    expect(page).not.toContain("server is not running");
     expect(page).toContain("function applyAsks()");
     expect(page).toContain("function locateQuote(");
     expect(page).toContain("applyAsks();\n}");

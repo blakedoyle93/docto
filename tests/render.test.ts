@@ -460,14 +460,98 @@ describe("the Jump to menu stays on screen (P2: off-screen at 700 to 860 wide)",
     expect(place({ left: 1300, right: 1390, bottom: 50 }, 300, 1440, 900)).toMatchObject({ left: -210, width: 300 });
   });
   it("is never taller than the space under the button, so a long list scrolls instead of running off the bottom", () => {
-    expect(place({ left: 16, right: 106, bottom: 100 }, 300, 760, 500).maxHeight).toBe(500 - 106 - 8);
-    expect(place({ left: 16, right: 106, bottom: 480 }, 300, 760, 500).maxHeight).toBe(120);
+    expect(place({ left: 16, right: 106, bottom: 100 }, 300, 760, 500)).toMatchObject({ maxHeight: 500 - 106 - 8, shift: 0 });
   });
-  it("the page places the menu when it opens and on resize, lets it scroll, and Escape closes it", () => {
-    const html = renderDoc(parseDoc(`---\ntitle: T\nsections: []\n---\n:::claim{id=c1 section=x}\nA\n:::\n`, "a.md").doc);
-    expect(html).toContain('jump.addEventListener("toggle",jumpFit)');
-    expect(html).toContain('addEventListener("resize",jumpFit)');
-    expect(html).toMatch(/\.jump-pop\{[^}]*overflow-y:auto/);
+  it("with less than 120px under the button it is 120 tall and moved up to end at the bottom edge, when the viewport has 120", () => {
+    const p = place({ left: 16, right: 106, bottom: 480 }, 300, 760, 500) as { maxHeight: number; shift: number };
+    expect(p.maxHeight).toBe(120);
+    // Its top is shift px above the usual place, its bottom 8px above the viewport's.
+    expect(480 + 6 - p.shift + p.maxHeight).toBe(500 - 8);
+  });
+  it("in a viewport shorter than 120px it takes what there is and never more", () => {
+    const p = place({ left: 16, right: 106, bottom: 40 }, 300, 760, 90) as { maxHeight: number; shift: number };
+    expect(p.maxHeight).toBe(90 - 16);
+    expect(40 + 6 - p.shift).toBeGreaterThanOrEqual(8);
+    expect(40 + 6 - p.shift + p.maxHeight).toBeLessThanOrEqual(90 - 8);
+  });
+
+  // The wiring, run for real against a fake page: what the menu's style is after each thing that can move it.
+  function wired(o: { vv?: { width: number; height: number; offsetLeft: number; offsetTop: number }; width?: number; height?: number } = {}) {
+    const on = new Map<string, (() => void)[]>();
+    const vvOn = new Map<string, (() => void)[]>();
+    const style: Record<string, string> = {};
+    const pop = { style, offsetWidth: 300 };
+    const summary = { focused: 0, focus() { this.focused++; } };
+    const own = new Map<string, ((e: unknown) => void)[]>();
+    const jump = {
+      open: false, box: { left: 16, right: 106, bottom: 100 },
+      querySelector: (s: string) => (s === ".jump-pop" ? pop : s === "summary" ? summary : null),
+      getBoundingClientRect() { return this.box; },
+      addEventListener: (t: string, fn: (e: unknown) => void) => { own.set(t, [...(own.get(t) ?? []), fn]); },
+    };
+    const vv = o.vv ? { ...o.vv, addEventListener: (t: string, fn: () => void) => { vvOn.set(t, [...(vvOn.get(t) ?? []), fn]); } } : undefined;
+    const env = { document: { documentElement: { clientWidth: o.width ?? 760 } }, innerHeight: o.height ?? 800, visualViewport: vv, addEventListener: (t: string, fn: () => void) => { on.set(t, [...(on.get(t) ?? []), fn]); } };
+    new Function(...Object.keys(env), JUMP_JS + "\njumpWire(jump);".replace("jump)", "arguments[" + Object.keys(env).length + "])"))(...Object.values(env), jump);
+    const fire = (m: Map<string, ((e: never) => void)[]>, t: string, e: unknown = {}) => { for (const fn of m.get(t) ?? []) fn(e as never); };
+    return { jump, pop, style, summary, vv, win: (t: string) => fire(on as never, t), view: (t: string) => fire(vvOn as never, t), self: (t: string, e?: unknown) => fire(own as never, t, e), listens: (t: string) => (on.get(t) ?? []).length };
+  }
+  it("the menu is placed when it opens: at 760 wide with the button at the left it starts inside the viewport", () => {
+    const w = wired();
+    w.self("toggle");
+    expect(w.style.left).toBeUndefined();
+    w.jump.open = true;
+    w.self("toggle");
+    expect(w.style).toMatchObject({ right: "auto", left: "-8px", width: "300px", maxHeight: `${800 - 106 - 8}px`, top: "calc(100% + 6px)" });
+    expect(16 + parseFloat(w.style.left!)).toBeGreaterThanOrEqual(8);
+  });
+  it("it is placed again on resize and on scroll, and not at all while closed", () => {
+    const w = wired();
+    w.jump.open = true;
+    w.self("toggle");
+    w.jump.box = { left: 400, right: 490, bottom: 60 };
+    w.win("resize");
+    expect(w.style.left).toBe("-210px");
+    w.jump.box = { left: 16, right: 106, bottom: 700 };
+    w.win("scroll");
+    expect(w.style.left).toBe("-8px");
+    expect(w.style.maxHeight).toBe("120px");
+    expect(w.style.top).toBe(`calc(100% + ${6 - (120 - (800 - 706 - 8))}px)`);
+    w.jump.open = false;
+    w.jump.box = { left: 400, right: 490, bottom: 60 };
+    w.win("resize");
+    expect(w.style.left).toBe("-8px");
+  });
+  it("on a zoomed-in phone it is measured against the part of the page that can be seen (the visual viewport)", () => {
+    const w = wired({ vv: { width: 380, height: 400, offsetLeft: 200, offsetTop: 50 }, width: 760 });
+    w.jump.box = { left: 520, right: 610, bottom: 150 };
+    w.jump.open = true;
+    w.self("toggle");
+    // The visible part runs from x=200 to x=580: the menu must sit inside it, 8px clear.
+    const x = 520 + parseFloat(w.style.left!);
+    expect(x).toBeGreaterThanOrEqual(200 + 8);
+    expect(x + parseFloat(w.style.width!)).toBeLessThanOrEqual(580 - 8);
+    expect(parseFloat(w.style.maxHeight!)).toBe(400 - (150 - 50 + 6) - 8);
+    w.vv!.offsetLeft = 0;
+    w.view("scroll");
+    expect(520 + parseFloat(w.style.left!) + 300).toBeLessThanOrEqual(380 - 8);
+    w.vv!.width = 760;
+    w.view("resize");
+    expect(w.style.left).toBe("-210px");
+  });
+  it("Escape closes it and puts focus back on its button; other keys and a closed menu are left alone", () => {
+    const w = wired();
+    const ev = (key: string) => ({ key, stopped: 0, stopPropagation() { this.stopped++; } });
+    const closed = ev("Escape");
+    w.self("keydown", closed);
+    expect(closed.stopped).toBe(0);
+    w.jump.open = true;
+    w.self("keydown", ev("a"));
+    expect(w.jump.open).toBe(true);
+    const e = ev("Escape");
+    w.self("keydown", e);
+    expect(w.jump.open).toBe(false);
+    expect(e.stopped).toBe(1);
+    expect(w.summary.focused).toBe(1);
   });
 });
 

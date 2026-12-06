@@ -129,6 +129,57 @@ describe("409 then Reload page keeps what was typed (E2 m2)", () => {
   });
 });
 
+describe("leaving and coming back (should-fix 9)", () => {
+  const reader = (session: FakeStorage) => askPage({ src: DOC("one.md"), docId: "one.md", session, handler: () => ({ status: 200, json: { reviews: [] } }) });
+  it("the page stashes on pagehide through the window listener it registered", async () => {
+    const session = new FakeStorage();
+    const p = await reader(session);
+    expect(p.win.has("pagehide")).toBe(true);
+    expect(p.win.has("pageshow")).toBe(true);
+    await p.openAsk("c-window");
+    await p.slot("comment").fire("click");
+    await p.type(p.$("ask-text"), "First words");
+    p.win.fire("pagehide");
+    expect(JSON.parse(session.get(KEY)!).composer.text).toBe("First words");
+  });
+  it("back from the back/forward cache the stash is cleared and the next leave stashes what is typed then, not the old words", async () => {
+    const session = new FakeStorage();
+    const p = await reader(session);
+    await p.openAsk("c-window");
+    await p.slot("comment").fire("click");
+    await p.type(p.$("ask-text"), "First words");
+    p.win.fire("pagehide");
+    // Back: the same page, text still in the box. The stash has done its job.
+    p.win.fire("pageshow", { persisted: true });
+    expect(session.get(KEY)).toBeUndefined();
+    expect(p.$("ask-text").value).toBe("First words");
+    await p.type(p.$("ask-text"), "First words, and more");
+    p.win.fire("pagehide");
+    expect(JSON.parse(session.get(KEY)!).composer.text).toBe("First words, and more");
+    // And once nothing is typed any more, leaving leaves no stash behind to surprise a later visit.
+    p.win.fire("pageshow", { persisted: true });
+    await p.press(p.$("ask-more"), "submit");
+    p.win.fire("pagehide");
+    expect(session.get(KEY)).toBeUndefined();
+  });
+  it("an ordinary first show (not from the cache) changes nothing", async () => {
+    const session = new FakeStorage();
+    const p = await reader(session);
+    await p.openAsk("c-window");
+    await p.slot("comment").fire("click");
+    await p.type(p.$("ask-text"), "Words");
+    p.win.fire("pagehide");
+    p.win.fire("pageshow", { persisted: false });
+    expect(session.get(KEY)).toBeDefined();
+  });
+  it("a stash is used once: the reload that reads it removes it", async () => {
+    const session = new FakeStorage({ [KEY]: JSON.stringify({ composer: { text: "Kept", mode: "comment", recordId: "c-window" } }) });
+    const p = await reader(session);
+    expect(p.$("ask-text").value).toBe("Kept");
+    expect(session.get(KEY)).toBeUndefined();
+  });
+});
+
 describe("a reader's accidental reload", () => {
   it("leaving the page stashes a half-written comment; nothing is stashed when nothing is typed", async () => {
     const session = new FakeStorage();

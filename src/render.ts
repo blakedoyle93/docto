@@ -633,12 +633,40 @@ export const JUMP_JS = `function jumpState(jump,count){jump.classList.toggle("no
 // Where the menu goes: hung from the button's right edge, moved sideways to stay inside the viewport (the header
 // wraps between 700 and 860 wide and the button is then at the left), and no taller than the space under the button.
 // a is the button's box, pw the menu's width; left is measured from the button's left edge.
+// When less than 120px is left under the button the menu is still 120 tall if the viewport has that much, moved up
+// by "shift" so it ends at the bottom edge; in a viewport shorter than that it takes what there is.
 function jumpPlace(a,pw,vw,vh){
-  const pad=8,w=Math.min(pw,vw-2*pad);
+  const pad=8,w=Math.max(0,Math.min(pw,vw-2*pad));
   let x=a.right-w;
   if(x+w>vw-pad)x=vw-pad-w;
   if(x<pad)x=pad;
-  return {left:x-a.left,width:w,maxHeight:Math.max(120,vh-(a.bottom+6)-pad)};
+  const under=vh-(a.bottom+6)-pad,min=Math.max(0,Math.min(120,vh-2*pad));
+  const h=Math.max(under,min);
+  return {left:x-a.left,width:w,maxHeight:h,shift:Math.max(0,h-under)};
+}
+// Places the menu whenever it opens and whenever what it is measured against moves: a resize, a scroll, a pinch zoom
+// (the visual viewport, where there is one, is the part of the page the reader can see). Escape closes it.
+function jumpWire(jump){
+  const pop=jump.querySelector(".jump-pop");
+  function fit(){
+    if(!jump.open||!pop)return;
+    pop.style.width="";
+    const vv=typeof visualViewport==="object"&&visualViewport?visualViewport:null;
+    const r=jump.getBoundingClientRect(),ox=vv?vv.offsetLeft:0,oy=vv?vv.offsetTop:0;
+    const p=jumpPlace({left:r.left-ox,right:r.right-ox,bottom:r.bottom-oy},pop.offsetWidth,vv?vv.width:document.documentElement.clientWidth,vv?vv.height:innerHeight);
+    pop.style.right="auto";pop.style.left=p.left+"px";pop.style.width=p.width+"px";pop.style.maxHeight=p.maxHeight+"px";
+    pop.style.top="calc(100% + "+(6-p.shift)+"px)";
+  }
+  jump.addEventListener("toggle",fit);
+  addEventListener("resize",fit);
+  addEventListener("scroll",fit,{passive:true});
+  if(typeof visualViewport==="object"&&visualViewport){visualViewport.addEventListener("resize",fit);visualViewport.addEventListener("scroll",fit);}
+  jump.addEventListener("keydown",(e)=>{
+    if(e.key!=="Escape"||!jump.open)return;
+    e.stopPropagation();jump.open=false;
+    const s=jump.querySelector("summary");if(s)s.focus();
+  });
+  return fit;
 }`;
 const SCRIPT = `
 const LENSES=${JSON.stringify(AUDIENCES)};
@@ -690,20 +718,7 @@ function buildJump(){
   // With no sections the list is empty, but the menu still holds the theme button at 390, so only the list goes.
   jumpState(jump,jumpList.children.length);
 }
-const jumpPop=jump.querySelector(".jump-pop");
-function jumpFit(){
-  if(!jump.open||!jumpPop)return;
-  jumpPop.style.width="";
-  const p=jumpPlace(jump.getBoundingClientRect(),jumpPop.offsetWidth,document.documentElement.clientWidth,innerHeight);
-  jumpPop.style.right="auto";jumpPop.style.left=p.left+"px";jumpPop.style.width=p.width+"px";jumpPop.style.maxHeight=p.maxHeight+"px";
-}
-jump.addEventListener("toggle",jumpFit);
-addEventListener("resize",jumpFit);
-jump.addEventListener("keydown",(e)=>{
-  if(e.key!=="Escape"||!jump.open)return;
-  e.stopPropagation();jump.open=false;
-  const s=jump.querySelector("summary");if(s)s.focus();
-});
+jumpWire(jump);
 jumpList.addEventListener("click",(e)=>{
   const a=e.target.closest("a");if(!a)return;
   e.preventDefault();

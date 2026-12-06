@@ -169,6 +169,54 @@ describe("comments in the built file", () => {
   });
 });
 
+describe("a served page that lost its server (nit: resend when it is back)", () => {
+  it("a comment written while the server was away is kept on the page, then sent when the server answers again, once", async () => {
+    const dir = folder(["one.md"]);
+    const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+    servers.push(server);
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const local = new FakeStorage({ [`${STORAGE_PREFIX}-name`]: "Priya" });
+    let up = true;
+    const sent: { url: string; method: string; body: any }[] = [];
+    const gate = async (url: string, method: string, body: unknown) => {
+      if (!up) throw new Error("down");
+      sent.push({ url, method, body });
+      const r = await fetch(base + url, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: r.status, json: await r.json() };
+    };
+    const open = () => askPage({ src: DOC("one.md"), docId: "one.md", local, handler: gate as never });
+    const p = await open();
+    up = false;
+    await p.compose("c-window", "Written while it was away");
+    const card = p.rec("c-window").querySelector(".query")!;
+    expect(card.getAttribute("data-state")).toBe("local");
+    const files = () => (existsSync(join(dir, "reviews")) ? readdirSync(join(dir, "reviews")).filter((n) => n.endsWith(".json")) : []);
+    expect(files()).toEqual([]);
+    // The server is back and the page is opened again.
+    up = true;
+    const again = await open();
+    await again.idle();
+    expect(files()).toHaveLength(1);
+    const saved = JSON.parse(readFileSync(join(dir, "reviews", files()[0]!), "utf8"));
+    expect(saved).toMatchObject({ doc: "one.md", reader: "Priya", text: "Written while it was away", status: "pending" });
+    expect(saved.clientId).toMatch(/^local-[a-z0-9-]+$/);
+    const now = again.rec("c-window").querySelectorAll(".query");
+    expect(now).toHaveLength(1);
+    expect(now[0]!.getAttribute("data-state")).toBe("open");
+    expect(again.$("asks-export").hidden).toBe(true);
+    again.flush();
+    expect(again.$("live").textContent).toContain("1 comment kept on this page was sent");
+    // Nothing is left to send, and sending the same one again (the answer was lost, not the comment) saves nothing new.
+    const third = await open();
+    await third.idle();
+    expect(third.rec("c-window").querySelectorAll(".query")).toHaveLength(1);
+    const dup = await fetch(`${base}/reviews`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "comment", lens: "po", reader: "Priya", text: "Written while it was away", anchor: saved.anchor, clientId: saved.clientId }) });
+    expect(dup.status).toBe(200);
+    expect((await dup.json()).id).toBe(saved.id);
+    expect(files()).toHaveLength(1);
+  });
+});
+
 describe("docto reviews import", () => {
   async function exported(dir: string) {
     const p = await built({ name: "Priya" });

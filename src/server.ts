@@ -465,8 +465,20 @@ export function createLdocServer(opts: ServeOptions): Server {
       }
       if (method === "POST") {
         const doc = await loadDoc();
-        const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)), elementKeys(doc));
+        const body = await readBody(req);
+        const checked = validateRequest(body, new Set(doc.records.map((r) => r.id)), elementKeys(doc));
         if (!checked.ok) throw new HttpError(400, checked.error);
+        // A comment the page kept while the server was away comes with the id it had there. If that one is already
+        // saved (it arrived, the answer was lost), it is returned as it is and nothing is written.
+        const given = (body as { clientId?: unknown } | null)?.clientId;
+        const clientId = typeof given === "string" && /^[a-z0-9-]{1,64}$/.test(given) ? given : undefined;
+        if (clientId) {
+          const have = loadReviews(opts.file).mine.find((r) => r.clientId === clientId);
+          if (have) {
+            send(res, 200, have);
+            return;
+          }
+        }
         checkRoom();
         const id = newReviewId();
         const review: Review = {
@@ -475,6 +487,7 @@ export function createLdocServer(opts: ServeOptions): Server {
           created: new Date().toISOString(),
           ...checked.value,
           status: "pending",
+          ...(clientId ? { clientId } : {}),
         };
         await mkdir(reviewsDir, { recursive: true });
         const target = join(reviewsDir, `${id}.json`);

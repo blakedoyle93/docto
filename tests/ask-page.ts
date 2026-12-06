@@ -78,9 +78,12 @@ export async function askPage(o: PageOpts) {
   const downloads = { get list() { return El.clicked.filter((a) => a.tag === "a" && a.hasAttribute("download")).map((a) => ({ name: a.getAttribute("download") as string, text: blobs[Number(String((a as unknown as { href: string }).href).slice(5))] as string })); } };
   const clipboard: string[] = [];
   const reloads: number[] = [];
+  /** Listeners the page put on the window (resize, pagehide, pageshow), so a test can fire them. */
+  const winOn = new Map<string, ((e: unknown) => void)[]>();
+  const win = { fire(type: string, ev: Record<string, unknown> = {}) { for (const fn of winOn.get(type) ?? []) fn({ type, ...ev }); }, has: (type: string) => (winOn.get(type) ?? []).length > 0 };
   const env: Record<string, unknown> = {
     document, main, fetch, location: { protocol: o.protocol ?? "http:", reload: () => { reloads.push(1); } },
-    matchMedia: (q: string) => ({ matches: /max-width:\s*699px/.test(q) ? view.innerWidth < 700 : false, addEventListener() {} }), addEventListener: () => {},
+    matchMedia: (q: string) => ({ matches: /max-width:\s*699px/.test(q) ? view.innerWidth < 700 : false, addEventListener() {} }), addEventListener: (type: string, fn: (e: unknown) => void) => { winOn.set(type, [...(winOn.get(type) ?? []), fn]); },
     innerWidth: view.innerWidth, innerHeight: view.innerHeight,
     getSelection: () => ({ rangeCount: 0, isCollapsed: true, removeAllRanges() {} }), NodeFilter: { SHOW_TEXT: 4 },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
@@ -115,5 +118,5 @@ export async function askPage(o: PageOpts) {
   /** What a reader can see: the page's text, leaving out everything under a hidden element. */
   const seen = (e: El): string => (e.hidden ? "" : e.kids.map((k) => (k instanceof El ? seen(k) : k.textContent)).join(""));
   const text = () => seen(document.body);
-  return { document, main, pop, $, rec, slot, openAsk, press, idle, type, compose, flush, text, sent, timers, local, session, view, get downloads() { return downloads.list; }, clipboard, reloads, ...api };
+  return { document, main, pop, $, rec, slot, openAsk, press, idle, type, compose, flush, text, sent, timers, local, session, view, win, get downloads() { return downloads.list; }, clipboard, reloads, ...api };
 }

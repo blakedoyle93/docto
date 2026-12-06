@@ -22,6 +22,8 @@ export interface Review {
   reply?: Reply;
   /** Set when an answer was tried and did not arrive: a short code (timeout, provider, job-not-queued, failed). For the author only. */
   answerError?: string;
+  /** The id a page gave a comment it kept while the server was away: sending it again with the same id saves nothing new. */
+  clientId?: string;
   /** Set on a review brought in with `reviews import`: a hash of what was imported, so the same export is not added twice. */
   imported?: string;
   /** Only on the copy the server sends an author: this review has no doc field and the folder holds several docs. */
@@ -115,7 +117,7 @@ export function readReview(raw: unknown, id: string): Review | string {
   if (!isObj(raw.anchor)) return "no anchor";
   if (typeof raw.anchor.recordId !== "string" || !raw.anchor.recordId) return "the anchor names no record";
   const text = (o: Record<string, unknown>, k: string, where = ""): string | null => (o[k] === undefined || typeof o[k] === "string" ? null : `${where}${k} is not text`);
-  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported", "answerError"]) {
+  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported", "answerError", "clientId"]) {
     const bad = text(raw, k);
     if (bad) return bad;
   }

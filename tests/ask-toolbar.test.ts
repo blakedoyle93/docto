@@ -123,13 +123,84 @@ describe("keyboard (E2 M5)", () => {
     expect(p.pop.hidden).toBe(true);
     expect(p.document.activeElement).toBe(btn);
   });
-  it("Tab from the toolbar closes it and hands focus back, so focus is never lost at the end of the page", async () => {
+  it("Tab and Shift+Tab go round the toolbar's actions and never close it; only Escape does", async () => {
     const p = await page();
     const btn = await p.openAsk("c-window");
-    const e = await key(p.slot("clarify"), "Tab");
-    expect(e.defaultPrevented).toBe(true);
+    const order = ["clarify", "visualise", "evidence", "comment", "more"];
+    expect(p.document.activeElement).toBe(p.slot("clarify"));
+    for (let i = 1; i <= order.length; i++) {
+      const e = await key(p.document.activeElement as El, "Tab");
+      expect(e.defaultPrevented).toBe(true);
+      expect(p.pop.hidden).toBe(false);
+      // From the last action Tab comes round to the first: focus never leaves for the end of the page.
+      expect(p.document.activeElement).toBe(p.slot(order[i % order.length]!));
+    }
+    await key(p.slot("clarify"), "Tab", { shiftKey: true });
+    expect(p.document.activeElement).toBe(p.slot("more"));
+    await key(p.slot("more"), "Tab", { shiftKey: true });
+    expect(p.document.activeElement).toBe(p.slot("comment"));
+    // The action Tab landed on is the toolbar's one tab stop, so the arrow keys carry on from it.
+    expect(order.map((s) => p.slot(s).getAttribute("tabindex"))).toEqual(["-1", "-1", "-1", "0", "-1"]);
+    expect(p.pop.hidden).toBe(false);
+    await key(p.slot("comment"), "Escape");
     expect(p.pop.hidden).toBe(true);
     expect(p.document.activeElement).toBe(btn);
+  });
+  it("in the comment box Tab goes from the text to its buttons and back round, still inside the popup", async () => {
+    const p = await page();
+    await p.openAsk("c-window");
+    await p.slot("comment").fire("click");
+    await p.type(p.$("ask-text"), "Why ten?");
+    const seen: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      await key(p.document.activeElement as El, "Tab");
+      const a = p.document.activeElement as El;
+      expect(p.pop.contains(a)).toBe(true);
+      seen.push(a.id || a.textContent);
+      if (a === p.$("ask-text")) break;
+    }
+    // Send first, then the other kinds, then round to the name's Change and back to the text: every control, once.
+    expect(seen[0]).toBe("Comment");
+    expect(seen.slice(-2)).toEqual(["Change", "ask-text"]);
+    expect(new Set(seen).size).toBe(seen.length);
+    // The toolbar's actions are not showing, so Tab does not land on them.
+    expect(seen).not.toContain("Explain");
+    await key(p.$("ask-text"), "Tab", { shiftKey: true });
+    expect((p.document.activeElement as El).textContent).toBe("Change");
+    expect(p.pop.hidden).toBe(false);
+  });
+  it("when the server stops answering, 'Check again' can be reached with Tab and pressed", async () => {
+    let up = true;
+    const p = await askPage({ src: DOC("T"), name: "Mara", handler: (_u, method) => { if (!up) throw new Error("down"); return method === "GET" ? { status: 200, json: { reviews: [], answerer: false } } : { status: 201, json: {} }; } });
+    (p.rec("c-window").querySelector(".ask-rec") as El).box = rect(10, 300, 44, 44);
+    await p.openAsk("c-window");
+    up = false;
+    await p.slot("more").fire("click");
+    await p.type(p.$("ask-text"), "Why ten?");
+    await p.press(p.$("ask-more"), "submit");
+    const retry = p.$("ask-retry");
+    expect(retry.hidden).toBe(false);
+    expect(retry.disabled).toBe(false);
+    const stops: El[] = [];
+    for (let i = 0; i < 6; i++) { await key(p.document.activeElement === p.document.body ? p.$("ask-text") : (p.document.activeElement as El), "Tab"); stops.push(p.document.activeElement as El); }
+    expect(stops).toContain(retry);
+    // "Change" (the name) works again after the failed save.
+    expect(p.$("ask-as").querySelector("button")!.disabled).toBe(false);
+    up = true;
+    await p.press(retry);
+    expect(p.pop.hidden).toBe(false);
+    expect(p.$("ask-msg").hidden).toBe(true);
+  });
+  it("Tab is left alone while something on the page is being typed into, toolbar showing or not", async () => {
+    const p = await askPage({ src: DOC("T"), name: "Mara", handler: (_u, method) => ({ status: method === "GET" ? 200 : 201, json: method === "GET" ? { reviews: [{ id: "ask-20261206T100001-aaaa01", doc: "doc.md", created: "2026-12-06T10:00:00.000Z", reader: "Mara", lens: "po", kind: "comment", text: "Why?", status: "pending", anchor: { recordId: "c-window", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" } }] } : {} }) });
+    await p.rec("c-window").querySelector(".q-reply")!.fire("click");
+    const ta = p.rec("c-window").querySelector(".reply-form textarea") as El;
+    (p.rec("c-window").querySelector(".ask-rec") as El).box = rect(10, 300, 44, 44);
+    await p.openAsk("c-window");
+    ta.focus();
+    const e = await key(ta, "Tab");
+    expect(e.defaultPrevented).toBe(false);
+    expect(p.document.activeElement).toBe(ta);
   });
   it("with the toolbar showing for a selection, Tab from the page goes into it and Escape comes back", async () => {
     const p = await page();
@@ -144,10 +215,12 @@ describe("keyboard (E2 M5)", () => {
     await key(p.slot("clarify"), "Escape");
     expect(p.document.activeElement).toBe(summary);
   });
-  it("every action has a name a screen reader can say, and the popup is a labelled dialog", async () => {
+  it("every action has a name a screen reader can say, and the popup is a labelled group, not a dialog", async () => {
     const p = await page();
     await p.openAsk("c-window");
-    expect(p.pop.getAttribute("role")).toBe("dialog");
+    // It is not modal and takes no focus of its own: a group holding a toolbar, each with its own name.
+    expect(p.pop.getAttribute("role")).toBe("group");
+    expect(p.pop.getAttribute("aria-label")).not.toBe(p.pop.querySelector(".slots")!.getAttribute("aria-label"));
     expect(p.pop.getAttribute("aria-label")).toBeTruthy();
     expect(p.pop.querySelector(".slots")!.getAttribute("role")).toBe("toolbar");
     const names = p.pop.querySelector(".slots")!.querySelectorAll("button").map((b) => b.getAttribute("aria-label"));
