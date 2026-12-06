@@ -1,0 +1,77 @@
+// Record graph: how the records in a doc relate. Pure, derived from parsed records only (no network, no model).
+import { DEPTHS, recordTitle, type Audience, type Depth, type Doc, type DocRecord, type RecordType } from "./records.js";
+
+export const EDGE_KINDS = ["ref", "evidence", "link", "source", "cite"] as const;
+export type EdgeKind = (typeof EDGE_KINDS)[number];
+
+export interface GraphNode {
+  id: string;
+  type: RecordType;
+  title: string;
+  section: string;
+  audience: Audience[];
+  depth: Depth;
+  /** Summary records only: the lens they are written for. */
+  lens?: Audience;
+}
+/** `from` is the record that carries the link, `to` is the record it points at. */
+export interface GraphEdge { from: string; to: string; kind: EdgeKind }
+export interface RecordGraph { nodes: GraphNode[]; edges: GraphEdge[] }
+
+const BODY_LINK = /\]\(#([^)\s]+)\)/g;
+
+/** Ids a record points at, by kind. Unknown ids are dropped by the caller. */
+function targets(r: DocRecord): [EdgeKind, string][] {
+  const out: [EdgeKind, string][] = [];
+  // ref: a markdown link to another record, [text](#record-id), outside code.
+  const prose = r.body.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ");
+  for (const m of prose.matchAll(BODY_LINK)) out.push(["ref", m[1] as string]);
+  if (r.type === "evidence" && r.for) out.push(["evidence", r.for]);
+  if (r.flow) for (const t of Object.values(r.flow.links)) out.push(["link", t]);
+  if (r.chart?.source) out.push(["source", r.chart.source]);
+  if (r.type === "answer" && r.extra.cites) for (const t of r.extra.cites.split(/[\s,]+/).filter(Boolean)) out.push(["cite", t]);
+  return out;
+}
+
+export function buildGraph(doc: Doc): RecordGraph {
+  const live = doc.records.filter((r) => r.visibility !== "hidden");
+  const index = new Map(live.map((r, i) => [r.id, i]));
+  const nodes: GraphNode[] = live.map((r) => ({
+    id: r.id,
+    type: r.type,
+    title: recordTitle(r),
+    section: r.section,
+    audience: [...r.audience],
+    depth: r.depth,
+    ...(r.lens ? { lens: r.lens } : {}),
+  }));
+  const seen = new Set<string>();
+  const edges: GraphEdge[] = [];
+  for (const r of live) {
+    for (const [kind, to] of targets(r)) {
+      if (to === r.id || !index.has(to)) continue;
+      const key = `${r.id}\0${to}\0${kind}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push({ from: r.id, to, kind });
+    }
+  }
+  const rank = (e: GraphEdge) => [index.get(e.from) as number, index.get(e.to) as number, EDGE_KINDS.indexOf(e.kind)];
+  edges.sort((a, b) => {
+    const x = rank(a), y = rank(b);
+    return x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!;
+  });
+  return { nodes, edges };
+}
+
+export interface GraphFilter { lens?: Audience; maxDepth?: Depth }
+
+/** Same rule as the viewer: in the lens, other lenses' summaries dropped, depth capped. Edges need both ends. */
+export function filterGraph(g: RecordGraph, f: GraphFilter): RecordGraph {
+  const cap = f.maxDepth ? DEPTHS.indexOf(f.maxDepth) : DEPTHS.length;
+  const nodes = g.nodes.filter(
+    (n) => (!f.lens || (n.audience.includes(f.lens) && (n.type !== "summary" || n.lens === f.lens))) && DEPTHS.indexOf(n.depth) <= cap,
+  );
+  const ids = new Set(nodes.map((n) => n.id));
+  return { nodes, edges: g.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) };
+}

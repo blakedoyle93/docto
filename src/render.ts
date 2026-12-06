@@ -2,7 +2,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
-import { AUDIENCES, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { AUDIENCES, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
@@ -68,18 +68,6 @@ const processor = unified().use(remarkParse).use(safeMarkdown).use(remarkRehype)
 
 export function markdownToHtml(md: string): string {
   return String(processor.processSync(md));
-}
-
-function firstLine(md: string): string {
-  const line = md.split("\n").find((l) => l.trim() !== "") ?? "";
-  const plain = line.replace(/^[#>\-*\s]+/, "").replace(/[*_`]/g, "").trim();
-  return plain.length > 110 ? `${plain.slice(0, 107)}...` : plain;
-}
-
-function title(r: DocRecord): string {
-  if (r.label) return r.label;
-  if ((r.type === "diagram" || r.type === "flow" || r.type === "chart" || r.type === "mock") && r.caption) return r.caption;
-  return firstLine(r.body) || r.id;
 }
 
 function isOpen(r: DocRecord): boolean {
