@@ -25,8 +25,8 @@ describe("claude-cli answerer", () => {
     const bad: Runner = async () => JSON.stringify({ is_error: true, result: "secret" });
     await expect(createClaudeCliAnswerer("claude", bad).answer(input)).rejects.toBeInstanceOf(AnswerServiceError);
   });
-  it("is selected only by SUPDOC_PROVIDER=claude-cli", () => {
-    expect(answererFromEnv({ SUPDOC_PROVIDER: "claude-cli" })).not.toBeNull();
+  it("is selected only by LOUPE_PROVIDER=claude-cli", () => {
+    expect(answererFromEnv({ LOUPE_PROVIDER: "claude-cli" })).not.toBeNull();
     expect(answererFromEnv({})).toBeNull();
   });
 });

@@ -132,7 +132,7 @@ describe("cli only: a doc with a superseded decision and a conflict", () => {
     expect(dry).toMatch(/dry run/);
     expect(readFileSync(f, "utf8")).toBe(before);
     expect(sd("log", f, "--text", "Renew the hold by fifteen minutes, see [the bank claim](#c-bank).", "--by", "Priya Rao", "--date", "2026-12-05", "--url", "https://acme.slack.com/archives/C04/p1", "--supersedes", "d-ten")).toMatch(/Logged decision-decisions-1 .*2026-12-05, slack/);
-    const pinned = spawnSync("node", [cli, "log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--dry-run"], { encoding: "utf8", env: { ...process.env, SUPDOC_NOW: "2031-03-04T12:00:00" } });
+    const pinned = spawnSync("node", [cli, "log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--dry-run"], { encoding: "utf8", env: { ...process.env, LOUPE_NOW: "2031-03-04T12:00:00" } });
     expect(pinned.stdout).toContain("date=2031-03-04");
     expect(sd("log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--date", "2026-12-06")).toContain("decision-decisions-2");
     expect(run("log", f, "--text", "x").stderr).toMatch(/needs --by/);

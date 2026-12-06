@@ -61,7 +61,7 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "supdoc-instruct-"));
   file = join(dir, "d.md");
   writeFileSync(file, DOC);
-  process.env.SUPDOC_CLAUDE_BIN = resolve("tests/fixtures/fake-claude.sh");
+  process.env.LOUPE_CLAUDE_BIN = resolve("tests/fixtures/fake-claude.sh");
   on = await startServer({ file, port: 0, answerer: null, author: true, instruct: true });
   author = await startServer({ file, port: 0, answerer: null, author: true });
   plain = await startServer({ file, port: 0, answerer: null });
@@ -70,7 +70,7 @@ afterAll(() => {
   on.close();
   author.close();
   plain.close();
-  delete process.env.SUPDOC_CLAUDE_BIN;
+  delete process.env.LOUPE_CLAUDE_BIN;
 });
 
 describe("POST /author/instruct", () => {

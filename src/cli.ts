@@ -4,6 +4,7 @@ import { basename, dirname, extname, join } from "node:path";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { buildGraph } from "./graph.js";
+import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
 import { renderDoc } from "./render.js";
@@ -503,8 +504,8 @@ function log(args: string[]): number {
   const source = readSource(file);
   if (source === null) return 1;
   const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-  // SUPDOC_NOW pins the clock (an ISO time), so "defaults to today" can be tested.
-  const pinned = process.env.SUPDOC_NOW ? new Date(process.env.SUPDOC_NOW) : undefined;
+  // LOUPE_NOW pins the clock (an ISO time), so "defaults to today" can be tested.
+  const pinned = envVar("NOW") ? new Date(envVar("NOW") as string) : undefined;
   const now = pinned && !Number.isNaN(pinned.getTime()) ? pinned : undefined;
   const res = logDecision(source, file, opt({ now, text, by: f.by, date: f.date, source: f.source, url: f.url, supersedes: f.supersedes, section: f.section, id: f.id, state: f.state, ...(raw ? { raw: true } : {}) }));
   if (!res.ok) {

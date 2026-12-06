@@ -1,5 +1,5 @@
 // Answerer that spawns the official `claude -p` binary the user is already signed in to.
-// We never read, copy or send subscription credentials: the binary does its own auth. Opt-in only (SUPDOC_PROVIDER=claude-cli).
+// We never read, copy or send subscription credentials: the binary does its own auth. Opt-in only (LOUPE_PROVIDER=claude-cli).
 import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

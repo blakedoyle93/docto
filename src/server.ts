@@ -10,6 +10,7 @@ import type { Runner } from "./claude-cli.js";
 import { renderDoc } from "./render.js";
 import { DEFAULT_MODEL, estimateUsd, restatus, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
 import { AnswerServiceError, answererFromEnv } from "./anthropic.js";
+import { envVar } from "./env.js";
 
 export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
@@ -237,7 +238,7 @@ export interface ServeOptions {
   file: string;
   /** Model access. Omit to read ANTHROPIC_API_KEY; null means no key, so /ask answers 503. */
   answerer?: Answerer | null;
-  /** Defaults to SUPDOC_MODEL, then Sonnet. */
+  /** Defaults to LOUPE_MODEL, then Sonnet. */
   model?: string;
   /** Allow the viewer to edit the doc file (POST /author/edit). Off by default. */
   author?: boolean;
@@ -252,7 +253,7 @@ export function createLdocServer(opts: ServeOptions): Server {
   const reviewsDir = join(dirname(opts.file), "reviews");
   const docName = basename(opts.file);
   const answerer = opts.answerer === undefined ? answererFromEnv() : opts.answerer;
-  const model = opts.model ?? (process.env.SUPDOC_MODEL?.trim() || DEFAULT_MODEL);
+  const model = opts.model ?? (envVar("MODEL")?.trim() || DEFAULT_MODEL);
 
   /** One JSON line per model call. A logging failure must not lose an answer already paid for. */
   async function logCost(reviewId: string, usage: Usage, attempt: number, used: string): Promise<void> {
@@ -309,7 +310,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (typeof body.base === "string" && body.base !== sha(source)) {
         return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
       }
-      const r = await planInstruct(body.text, source, opts.file, process.env.SUPDOC_CLAUDE_BIN?.trim() || "claude", opts.instructRunner);
+      const r = await planInstruct(body.text, source, opts.file, envVar("CLAUDE_BIN")?.trim() || "claude", opts.instructRunner);
       if (!r.ok) return { status: r.status, body: { ok: false, errors: r.errors } };
       return { status: 200, body: { ok: true, ops: r.ops, diff: r.diff, base: sha(source) } };
     } finally {

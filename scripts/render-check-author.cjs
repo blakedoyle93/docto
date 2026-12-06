@@ -10,7 +10,7 @@ const root = process.cwd();
   copyFileSync(root + "/examples/supdoc-research.md", file);
   const plain = await startServer({ file, port: 4797, answerer: null });
   const server = await startServer({ file, port: 4798, answerer: null, author: true });
-  process.env.SUPDOC_CLAUDE_BIN = root + "/tests/fixtures/fake-claude.sh";
+  process.env.LOUPE_CLAUDE_BIN = root + "/tests/fixtures/fake-claude.sh";
   const ins = await startServer({ file, port: 4799, answerer: null, author: true, instruct: true });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
