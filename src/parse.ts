@@ -264,22 +264,31 @@ export function nextFreeId(id: string, taken: ReadonlySet<string>): string {
 }
 
 /**
- * Git conflict markers at the start of a line, outside code fences: <<<<<<< and >>>>>>> always, ======= only inside
- * an open conflict (alone it is a heading underline). One entry per marker line.
+ * Git conflict markers: a line that starts <<<<<<<, a later line of =======, and a later line that starts >>>>>>>,
+ * in that order, anywhere in the file (inside a code fence or a fenced flow source too: that is where a merge leaves
+ * them). Only the whole triple counts. Alone, ======= is a heading underline and >>>>>>> is a quote seven deep.
+ * One entry per marker line of each conflict found.
  */
 export function conflictMarkers(source: string): { line: number; message: string }[] {
-  if (!source.includes("<<<<<<<") && !source.includes(">>>>>>>")) return [];
+  if (!source.includes("<<<<<<<") || !source.includes(">>>>>>>") || !source.includes("=======")) return [];
   const lines = source.split(/\r?\n/);
-  const { inside } = fenceMap(lines);
   const out: { line: number; message: string }[] = [];
   const fix = "the file holds both sides of an unfinished merge. Run git mergetool (or edit the file and keep one side, removing the marker lines), then check again";
   let open = 0;
+  let sep = 0;
   for (let i = 0; i < lines.length; i++) {
-    if (inside[i]) continue;
     const l = lines[i] as string;
-    if (/^<{7}(?: |$)/.test(l)) { open = i + 1; out.push({ line: i + 1, message: `git conflict marker "<<<<<<<" on line ${i + 1}: ${fix}` }); }
-    else if (open && /^={7}[ \t]*$/.test(l)) out.push({ line: i + 1, message: `git conflict marker "=======" on line ${i + 1} (the conflict opened on line ${open}): ${fix}` });
-    else if (/^>{7}(?: |$)/.test(l)) { out.push({ line: i + 1, message: `git conflict marker ">>>>>>>" on line ${i + 1}${open ? ` (the conflict opened on line ${open})` : ""}: ${fix}` }); open = 0; }
+    if (/^<{7}(?: |$)/.test(l)) { open = i + 1; sep = 0; }
+    else if (open && !sep && /^={7}[ \t]*$/.test(l)) sep = i + 1;
+    else if (open && sep && /^>{7}(?: |$)/.test(l)) {
+      out.push(
+        { line: open, message: `git conflict marker "<<<<<<<" on line ${open}: ${fix}` },
+        { line: sep, message: `git conflict marker "=======" on line ${sep} (the conflict opened on line ${open}): ${fix}` },
+        { line: i + 1, message: `git conflict marker ">>>>>>>" on line ${i + 1} (the conflict opened on line ${open}): ${fix}` },
+      );
+      open = 0;
+      sep = 0;
+    }
   }
   return out;
 }

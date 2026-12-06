@@ -87,11 +87,28 @@ describe("git conflict markers", () => {
     expect(errors[1]!.message).toContain('"=======" on line 13 (the conflict opened on line 11)');
     expect(errors[2]!.message).toContain('">>>>>>>" on line 15');
   });
-  it("a heading underline and markers quoted in a code fence are not a conflict", () => {
-    expect(conflictMarkers("Title\n=======\n\ntext")).toEqual([]);
+  it("review 4: a conflict inside a fenced source is flagged too (a flow, a sequence, any fence)", () => {
+    const flow = `${FM}:::flow{id=f1 section=a caption="F"}\n\`\`\`flow\nflowchart LR\n<<<<<<< HEAD\nA[Cart] --> B[Pay]\n=======\nA[Cart] --> C[Hold]\n>>>>>>> feature/holds\n\`\`\`\n:::\n`;
+    const { errors } = parseDoc(flow, "d.md");
+    expect(errors.map((e) => e.line)).toEqual([13, 15, 17]);
+    for (const e of errors) expect(e.message).toContain("git mergetool");
     const quoted = `${FM}:::claim{id=c1 section=a}\nHow a conflict looks:\n\n\`\`\`\n<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other\n\`\`\`\n:::\n`;
-    expect(parseDoc(quoted, "d.md").errors).toEqual([]);
+    expect(parseDoc(quoted, "d.md").errors.map((e) => e.line)).toEqual([14, 16, 18]);
+    // diff3 style, with the common ancestor in the middle.
+    expect(conflictMarkers("<<<<<<< ours\na\n||||||| base\nb\n=======\nc\n>>>>>>> theirs").map((c) => c.line)).toEqual([1, 5, 7]);
+  });
+  it("review 4: only the whole triple, in order, is a conflict: a lone marker never errors", () => {
+    expect(conflictMarkers("Title\n=======\n\ntext")).toEqual([]);
+    // Seven levels of quote.
+    expect(conflictMarkers(">>>>>>> a deep quote\n\ntext")).toEqual([]);
+    expect(conflictMarkers("<<<<<<< not closed\n=======\nno end")).toEqual([]);
+    expect(conflictMarkers("=======\n>>>>>>> end without a start")).toEqual([]);
+    expect(conflictMarkers(">>>>>>> x\n=======\n<<<<<<< wrong order")).toEqual([]);
     expect(conflictMarkers("a\n<<<<<<<< eight\n=======\n>>>>>>>x")).toEqual([]);
+    const quote = `${FM}:::claim{id=c1 section=a}\nTitle\n=======\n\n>>>>>>> quoted seven deep\n:::\n`;
+    expect(parseDoc(quote, "d.md").errors.filter((e) => /conflict/.test(e.message))).toEqual([]);
+    // Two conflicts, and a stray opener between them that never closes.
+    expect(conflictMarkers("<<<<<<< a\n=======\n>>>>>>> b\n<<<<<<< stray\ntext\n<<<<<<< c\n=======\n>>>>>>> d").map((c) => c.line)).toEqual([1, 2, 3, 6, 7, 8]);
   });
   it("at the terminal: check exits 1 with file:line, and an edit refuses to write over it", () => {
     const dir = tmp("docto-conflict-");
