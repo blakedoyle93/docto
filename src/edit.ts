@@ -164,6 +164,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     if (!o.for) return fail("add-evidence needs for (the claim id)");
     const target = doc.records.find((r) => r.id === o.for);
     if (!target) return fail(`--for: no record "${o.for}"`);
+    if (target.type !== "claim") return fail(`--for: "${o.for}" is a ${target.type}, evidence must support a claim`);
     section ??= target.section;
     after ??= target.id;
   }
@@ -172,7 +173,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   if (o.evidence !== undefined) {
     const i = o.evidence.indexOf("|");
     const es = i < 0 ? "" : o.evidence.slice(0, i).trim();
-    const et = i < 0 ? "" : (o.raw ? o.evidence : o.evidence.replace(/\\n/g, "\n")).slice(i + 1).trim();
+    const et = i < 0 ? "" : o.evidence.slice(i + 1).replace(/\\n/g, "\n").replace(/\r\n/g, "\n").trim();
     if (!es || !et) return fail('--evidence must be "source|text", both parts non-empty');
     const eb = unsafeText(et);
     if (eb) return fail(`--evidence: ${eb}`);
@@ -207,13 +208,13 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   // The re-parse already passed; also prove the text stayed inside its own record.
   const after2 = load(next, file);
   const rec = after2.doc.records.find((r) => r.id === id);
-  if (after2.doc.records.length !== doc.records.length + added || !rec || rec.type !== type || rec.body !== text) {
+  if (after2.doc.records.length !== doc.records.length + added || !rec || rec.type !== type || rec.body.replace(/\r\n/g, "\n") !== text) {
     return fail("the text would not stay inside its record (check for stray ::: or code fences), nothing written");
   }
   if (type === "evidence" && o.src !== undefined && rec.extra.src !== o.src) return fail("the src would not stay inside its attribute, nothing written");
   if (pair) {
     const ev = after2.doc.records.find((r) => r.type === "evidence" && r.for === id);
-    if (!ev || ev.body !== pair.text || ev.extra.src !== pair.src) return fail("the evidence would not stay inside its record, nothing written");
+    if (!ev || ev.body.replace(/\r\n/g, "\n") !== pair.text || ev.extra.src !== pair.src) return fail("the evidence would not stay inside its record, nothing written");
   }
   return { ok: true, source: next, id, at };
 }
@@ -564,6 +565,7 @@ export function previewChange(before: string, after: string): string {
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
 export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-section", "move-record", "move-section", "set"] as const;
 export type Op = (typeof OPS)[number];
+const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
 
 /** Run one edit by name. Args are plain strings (from JSON), checked here; booleans are "1". */
@@ -577,7 +579,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
   }
   // For add-* ops, `first` (anything but "false") puts the new block at the top of its section. move-section keeps its own `first`.
   if (op.startsWith("add-") && op !== "add-section" && a.first !== undefined) {
-    if (String(a.first) !== "false" && a.after === undefined) a.after = FIRST;
+    if (flag(a.first) && a.after === undefined) a.after = FIRST;
     delete a.first;
   }
   const need = (...ks: string[]) => ks.filter((k) => !a[k]);
@@ -604,7 +606,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
   const missing = need(...required[op as Op]);
   if (missing.length) return fail(`${op} needs ${missing.join(", ")}`);
   if (isTextOp(op)) {
-    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, src: a.src, evidence: a.evidence, raw: a.raw ? true : undefined }));
+    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, src: a.src, evidence: a.evidence, raw: flag(a.raw) ? true : undefined }));
   }
   switch (op as Op) {
     case "add-chart":
@@ -620,7 +622,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     case "add-mock":
       return addMock(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, start: a.start as string, body: a.body as string, depth: a.depth }));
     case "add-summary":
-      return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens as string, text: a.text as string, depth: a.depth, raw: a.raw ? true : undefined }));
+      return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens as string, text: a.text as string, depth: a.depth, raw: flag(a.raw) ? true : undefined }));
     case "add-claim": case "add-evidence": case "add-decision": case "add-risk": case "add-term": case "add-goal":
       return fail(`${op} is handled above`);
     case "add-section":
@@ -628,7 +630,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     case "move-record":
       return moveRecord(src, file, opt({ id: a.id as string, before: a.before, after: a.after, section: a.section }));
     case "move-section":
-      return moveSection(src, file, opt({ id: a.id as string, before: a.before, after: a.after, first: a.first ? true : undefined, last: a.last ? true : undefined }));
+      return moveSection(src, file, opt({ id: a.id as string, before: a.before, after: a.after, first: flag(a.first) ? true : undefined, last: flag(a.last) ? true : undefined }));
     case "set":
       return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string });
   }
