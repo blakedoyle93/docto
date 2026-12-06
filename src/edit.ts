@@ -50,6 +50,22 @@ function load(src: string, file: string) {
 /** Sentinel for `after`: put the block before the first record of the section. runOp sets it from the `first` arg. */
 export const FIRST = "@first";
 
+/**
+ * The last word on every insert, whatever the op: the edit added exactly one record, the one it was asked for, of the
+ * type it was asked for, and every record that was there is still there in the same order. A body that closes its own
+ * block and opens another (a stray ::: followed by :::decision{...}) fails here even if a guard upstream missed it.
+ */
+function oneRecordAdded(before: { records: DocRecord[] }, after: { records: DocRecord[] }, newId: string, block: string[]): string | null {
+  const type = /^:::([a-z]+)/.exec(block[0] ?? "")?.[1];
+  const rec = after.records.find((r) => r.id === newId);
+  const rest = after.records.filter((r) => r.id !== newId);
+  const same = rest.length === before.records.length && rest.every((r, i) => r.id === before.records[i]?.id && r.type === before.records[i]?.type && r.status === before.records[i]?.status);
+  if (!rec || rec.type !== type || after.records.length !== before.records.length + 1 || !same) {
+    return "the text would not stay inside its record (check for stray ::: or code fences), nothing written";
+  }
+  return null;
+}
+
 function insertBlock(src: string, file: string, section: string, after: string | undefined, block: string[], newId: string): EditResult {
   const { doc, errors } = load(src, file);
   if (errors.length) return fail("fix these first:", ...errors);
@@ -65,6 +81,8 @@ function insertBlock(src: string, file: string, section: string, after: string |
     const next = lines.join(nl) + nl;
     const check = load(next, file);
     if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+    const escaped = oneRecordAdded(doc, check.doc, newId, block);
+    if (escaped) return fail(escaped);
     return { ok: true, source: next, id: newId, at: at + 1 };
   }
   if (after === FIRST) after = undefined;
@@ -83,6 +101,8 @@ function insertBlock(src: string, file: string, section: string, after: string |
   const next = lines.join(nl) + nl;
   const check = load(next, file);
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+  const escaped = oneRecordAdded(doc, check.doc, newId, block);
+  if (escaped) return fail(escaped);
   return { ok: true, source: next, id: newId, at: at + 2 };
 }
 
@@ -107,7 +127,7 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   ]);
   if ("error" in a) return fail(a.error);
   const csv = o.csv.replace(/\\n/g, "\n").trim();
-  if (csv.includes("```")) return fail("csv must not contain code fences");
+  if (csv.includes("```") || /^\s*::/m.test(csv)) return fail("csv must not contain code fences or a line starting with ::");
   const notes = (o.annotations ?? "").replace(/\\n/g, "\n").trim();
   if (notes.includes("```") || /^:::/m.test(notes)) return fail("annotations must not contain code fences or :::");
   return insertBlock(src, file, o.section, o.after, [`:::chart{${a.text}}`, "```csv", ...csv.split("\n"), "```", ...(notes ? ["```annotations", ...notes.split("\n"), "```"] : []), ":::"], id);
@@ -556,7 +576,7 @@ export interface AddDiagram { section: string; after?: string; id?: string; capt
 
 export function addDiagram(src: string, file: string, o: AddDiagram): EditResult {
   const mermaid = o.source.replace(/\\n/g, "\n").trim();
-  const bad = validateDiagram(mermaid);
+  const bad = validateDiagram(mermaid) ?? (/^\s*::/m.test(mermaid) ? "source must not have a line starting with ::" : null);
   if (bad) return fail(`diagram: ${bad}`);
   const { doc } = load(src, file);
   const id = o.id ?? freeId("diagram", o.section, new Set(doc.records.map((r) => r.id)));
@@ -571,7 +591,7 @@ export interface AddFlow { section: string; after?: string; id?: string; caption
 /** A standalone flow record: one ```flow fence in the src/flow.ts subset. `\n` in source means a newline. */
 export function addFlow(src: string, file: string, o: AddFlow): EditResult {
   const text = o.source.replace(/\\n/g, "\n").trim();
-  if (text.includes("```")) return fail("flow: source must not contain code fences");
+  if (text.includes("```") || /^\s*::/m.test(text)) return fail("flow: source must not contain code fences or a line starting with ::");
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
   const res = parseFlow(text);
   if (!res.ok) return fail(...res.errors.map((e) => `flow: line ${e.line}: ${e.message}`));
@@ -590,7 +610,7 @@ export interface AddSequence { section: string; after?: string; id?: string; cap
 /** A standalone sequence record: one ```sequence fence in the src/sequence.ts subset. `\n` in source means a newline. */
 export function addSequence(src: string, file: string, o: AddSequence): EditResult {
   const text = o.source.replace(/\\n/g, "\n").trim();
-  if (text.includes("```")) return fail("sequence: source must not contain code fences");
+  if (text.includes("```") || /^\s*::/m.test(text)) return fail("sequence: source must not contain code fences or a line starting with ::");
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
   const res = parseSequence(text);
   if (!res.ok) return fail(...res.errors.map((e) => `sequence: line ${e.line}: ${e.message}`));
@@ -609,7 +629,7 @@ export interface AddTimeline { section: string; after?: string; id?: string; cap
 /** A standalone timeline record: one ```timeline fence of `date | label | text` rows. `\n` in source means a newline. */
 export function addTimeline(src: string, file: string, o: AddTimeline): EditResult {
   const text = o.source.replace(/\\n/g, "\n").trim();
-  if (text.includes("```")) return fail("timeline: source must not contain code fences");
+  if (text.includes("```") || /^\s*::/m.test(text)) return fail("timeline: source must not contain code fences or a line starting with ::");
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
   const res = parseTimeline(text);
   if (!res.ok) return fail(...res.errors.map((e) => `timeline: line ${e.line}: ${e.message}`));
@@ -659,7 +679,10 @@ export function addMock(src: string, file: string, o: AddMock): EditResult {
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["start", o.start], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
-  return insertBlock(src, file, o.section, o.after, [`:::mock{${a.text}}`, ...o.body.trim().split("\n"), ":::"], id);
+  const body = o.body.replace(/\r\n/g, "\n").trim();
+  const bad = unsafeText(body);
+  if (bad) return fail(`body: ${bad.replace(/^text /, "")}`);
+  return insertBlock(src, file, o.section, o.after, [`:::mock{${a.text}}`, ...body.split("\n"), ":::"], id);
 }
 
 export interface AddSection { id: string; title: string; after?: string }
