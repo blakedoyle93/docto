@@ -15,7 +15,19 @@ function shapeEl(n: PlacedNode): string {
 /** A DOM-safe id fragment: several flows share a page, so each SVG needs its own marker id. */
 const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
 
-export function flowSvg(flow: Flow, title: string, uid = ""): string {
+/** Optional per-node and per-edge decoration: the record graph reuses this drawing and only adds classes and tooltips. */
+export interface FlowDecor {
+  /** node id -> extra class names */
+  nodeClass?: Record<string, string>;
+  /** node id -> tooltip text */
+  nodeTitle?: Record<string, string>;
+  /** same order as flow.edges */
+  edgeClass?: string[];
+  /** Size the viewing box to the whole drawing (up to 560px) instead of the flow default of 80% of it, up to 380px. */
+  fill?: boolean;
+}
+
+export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = {}): string {
   const arrow = `fl-arrow-${safeId(uid)}`;
   const L = layoutFlow(flow);
   const parentOf = new Map(flow.groups.map((g) => [g.id, g.parent]));
@@ -34,9 +46,9 @@ export function flowSvg(flow: Flow, title: string, uid = ""): string {
     .join("");
   const groupOf = new Map(flow.nodes.map((n) => [n.id, n.group]));
   const edges = L.edges
-    .map((e) => {
+    .map((e, i) => {
       const lab = e.label ? `<text class="fl-elabel" x="${e.lx}" y="${e.ly - 5}" text-anchor="middle">${esc(e.label)}</text>` : "";
-      return `<g class="fl-edge fl-${e.style}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"><path d="${e.d}" marker-end="url(#${esc(arrow)})"/>${lab}</g>`;
+      return `<g class="fl-edge fl-${e.style}${decor.edgeClass?.[i] ? " " + esc(decor.edgeClass[i] as string) : ""}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"><path d="${e.d}" marker-end="url(#${esc(arrow)})"/>${lab}</g>`;
     })
     .join("");
   const nodes = L.nodes
@@ -45,11 +57,11 @@ export function flowSvg(flow: Flow, title: string, uid = ""): string {
       const cy = n.y + n.h / 2 - ((lines.length - 1) * 9);
       const text = lines.map((l, i) => `<tspan x="${n.x + n.w / 2}" y="${cy + i * 18 + 5}">${esc(l.length > 28 ? l.slice(0, 27) + "…" : l)}</tspan>`).join("");
       const jump = n.link ? ` role="button" tabindex="0" data-jump="${esc(n.link)}" aria-label="${esc(n.label)}, open record ${esc(n.link)}"` : "";
-      return `<g class="fl-node${n.link ? " fl-link" : ""}" data-id="${esc(n.id)}" data-above="${esc(chain(groupOf.get(n.id)))}"${jump}>${shapeEl(n)}<text text-anchor="middle">${text}</text></g>`;
+      return `<g class="fl-node${n.link ? " fl-link" : ""}${decor.nodeClass?.[n.id] ? " " + esc(decor.nodeClass[n.id] as string) : ""}" data-id="${esc(n.id)}" data-above="${esc(chain(groupOf.get(n.id)))}"${jump}>${decor.nodeTitle?.[n.id] ? `<title>${esc(decor.nodeTitle[n.id] as string)}</title>` : ""}${shapeEl(n)}<text text-anchor="middle">${text}</text></g>`;
     })
     .join("");
   return (
-    `<div class="fl" data-w="${L.width}" data-h="${L.height}">` +
+    `<div class="fl" data-w="${L.width}" data-h="${L.height}"${decor.fill ? ' data-fill="1"' : ""}>` +
     `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>` +
     `<svg class="fl-svg" viewBox="0 0 ${L.width} ${L.height}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>` +
@@ -165,7 +177,7 @@ function wireFlows(root){
     svg.addEventListener("click",e=>{if(pinned&&!e.target.closest(".fl-node")){pinned=null;hl(null);}});
     // Pan and zoom need a measured width; a flow inside a closed record has none yet, so wait until it is shown.
     const init=()=>{
-      const cw=svg.getBoundingClientRect().width,boxH=Math.min(380,Math.max(180,Math.ceil(H*0.8)+8)),ar=boxH/cw;
+      const cw=svg.getBoundingClientRect().width,boxH=fl.dataset.fill?Math.min(560,Math.max(180,H+8)):Math.min(380,Math.max(180,Math.ceil(H*0.8)+8)),ar=boxH/cw;
       svg.style.height=boxH+"px";
       // Whole graph in the box (Fit); below MIN px per unit the text stops being legible, so hold that scale and let the reader pan.
       const MIN=0.6;

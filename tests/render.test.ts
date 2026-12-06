@@ -221,3 +221,40 @@ describe("chart render", () => {
     expect(bad.errors.map((e) => e.message).join()).toMatch(/link "c"1" is not a record/);
   });
 });
+
+describe("record graph panel", () => {
+  const hdr = `---\ntitle: T\nsections:\n  - {id: a, title: A}\n---\n`;
+  const rec = (type: string, id: string, attrs = "", body = "Text.") => `:::${type}{id=${id} section=a${attrs ? " " + attrs : ""}}\n${body}\n:::\n\n`;
+  const few = hdr + rec("claim", "c1") + rec("evidence", "e1", "for=c1") + rec("evidence", "e2", "for=c1");
+  const many = few + rec("evidence", "e3", "for=c1 audience=eng", "Eng only.") + rec("risk", "r1", "", "Linked: [c](#c1).");
+
+  it("stays out of the page under 4 edges, and the connections list still shows", () => {
+    const html = renderLens(parseDoc(few, "a.md").doc, "po");
+    expect(html).not.toContain("graph-panel");
+    expect(html).toContain("Connections (2)");
+  });
+
+  it("draws the shared flow svg with typed nodes and a list per record, no scripts needed", () => {
+    const { doc, errors } = parseDoc(many, "a.md");
+    expect(errors).toEqual([]);
+    const eng = renderLens(doc, "eng");
+    expect(eng).toContain('<details class="graph-panel"');
+    expect(eng).toContain("5 records, 4 links");
+    expect(eng).toContain("fl-node fl-link gk-claim");
+    expect(eng).toContain('data-jump="c1"');
+    expect(eng).toContain("Supported by");
+    expect(eng).toContain('id="rec-c1"');
+    expect(eng).toContain('href="#rec-e1"');
+    const po = renderLens(doc, "po");
+    expect(po).toContain("Connections (3)");
+    expect(po).not.toContain('data-id="e3"');
+    expect(po).not.toContain("graph-panel");
+  });
+
+  it("is wired into the page script for depth filtering and print", () => {
+    const html = renderDoc(parseDoc(many, "a.md").doc);
+    expect(html).toContain("function graphDepth");
+    expect(html).toContain("beforeprint");
+    expect(html).toContain(".graph-panel");
+  });
+});

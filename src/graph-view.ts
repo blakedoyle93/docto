@@ -1,0 +1,136 @@
+// Record graph view: the shared dagre SVG from flow-view, fed by buildGraph. Build-time layout, no extra dependency.
+import type { Flow, FlowEdgeStyle, FlowShape } from "./flow.js";
+import { flowSvg } from "./flow-view.js";
+import { EDGE_KINDS, type EdgeKind, type RecordGraph } from "./graph.js";
+import { RECORD_TYPES, type RecordType } from "./records.js";
+
+/** Fewer links than this and the graph says nothing the records do not, so the panel stays out of the page. */
+export const MIN_GRAPH_EDGES = 4;
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const EDGE_STYLE: Record<EdgeKind, FlowEdgeStyle> = { evidence: "solid", link: "solid", source: "solid", cite: "dotted", ref: "dotted" };
+const TYPE_LABEL = (t: RecordType) => t[0]!.toUpperCase() + t.slice(1);
+
+/** Words for one edge seen from the record that carries it (out) or the one it points at (in). */
+const PHRASE: Record<EdgeKind, { out: string; in: string }> = {
+  evidence: { out: "Supports", in: "Supported by" },
+  link: { out: "Links to", in: "Linked from" },
+  source: { out: "Draws from", in: "Source for" },
+  cite: { out: "Cites", in: "Cited by" },
+  ref: { out: "Mentions", in: "Mentioned by" },
+};
+
+/** Shape is a second cue beside colour (the muted dark tokens, and claim vs drawn records, sit close in hue). */
+const SHAPE: Partial<Record<RecordType, FlowShape>> = { evidence: "round", diagram: "pill", flow: "pill", chart: "pill", mock: "pill" };
+const shapeOf = (t: RecordType): FlowShape => SHAPE[t] ?? "box";
+
+/** The graph as a Flow, so layout and drawing are the flow code. Isolated records are left out. */
+function toFlow(g: RecordGraph): Flow {
+  const used = new Set(g.edges.flatMap((e) => [e.from, e.to]));
+  const nodes = g.nodes.filter((n) => used.has(n.id));
+  return {
+    dir: "LR",
+    nodes: nodes.map((n, i) => ({ id: n.id, label: n.id, shape: shapeOf(n.type), line: i + 1 })),
+    edges: g.edges.map((e, i) => ({ from: e.from, to: e.to, style: EDGE_STYLE[e.kind], line: i + 1 })),
+    groups: [],
+    links: Object.fromEntries(nodes.map((n) => [n.id, n.id])),
+  };
+}
+
+/** The collapsible panel for one lens. Empty when the graph has fewer than MIN_GRAPH_EDGES links. */
+export function graphPanelHtml(g: RecordGraph, lens: string): string {
+  if (g.edges.length < MIN_GRAPH_EDGES) return "";
+  const flow = toFlow(g);
+  const byId = new Map(g.nodes.map((n) => [n.id, n]));
+  const nodeClass = Object.fromEntries(flow.nodes.map((n) => [n.id, `gk-${byId.get(n.id)!.type}`]));
+  const nodeTitle = Object.fromEntries(flow.nodes.map((n) => [n.id, `${TYPE_LABEL(byId.get(n.id)!.type)}: ${byId.get(n.id)!.title}`]));
+  const edgeClass = g.edges.map((e) => `ge-${e.kind}`);
+  const svg = flowSvg(flow, `Record graph: ${flow.nodes.length} records, ${g.edges.length} links`, `graph-${lens}`, { nodeClass, nodeTitle, edgeClass, fill: true });
+  const types = RECORD_TYPES.filter((t) => flow.nodes.some((n) => byId.get(n.id)!.type === t));
+  const kinds = EDGE_KINDS.filter((k) => g.edges.some((e) => e.kind === k));
+  const legend =
+    `<ul class="gp-legend" aria-label="Legend">` +
+    types.map((t) => `<li class="gk-${t} gs-${shapeOf(t)}"><span class="gp-sw" aria-hidden="true"></span>${TYPE_LABEL(t)}</li>`).join("") +
+    `</ul>` +
+    `<p class="gp-note">Arrows run from the record that carries the link to the record it points at: ${kinds.map((k) => PHRASE[k].out.toLowerCase()).join(", ")}. Dotted arrows are looser (cites, mentions). Select a record to jump to it.</p>`;
+  return (
+    `<details class="graph-panel" data-graph="${esc(lens)}"><summary><span class="gp-t">Record graph</span>` +
+    `<span class="gp-n">${flow.nodes.length} records, ${g.edges.length} links</span></summary>` +
+    `<div class="gp-body">${svg}${legend}<p class="gp-hidden" aria-live="polite"></p></div></details>`
+  );
+}
+
+/** Per-record list of what it connects to. Plain details and links, so it works without JS. */
+export function connectionsHtml(g: RecordGraph, id: string): string {
+  const byId = new Map(g.nodes.map((n) => [n.id, n]));
+  const rows: string[] = [];
+  const row = (kind: EdgeKind, dir: "out" | "in", other: string) => {
+    const n = byId.get(other);
+    if (!n) return;
+    rows.push(
+      `<li><span class="cn-k">${PHRASE[kind][dir]}</span> <a href="#rec-${esc(other)}" data-jump="${esc(other)}"><span class="cn-id">${esc(other)}</span> ${esc(n.title)}</a></li>`,
+    );
+  };
+  for (const e of g.edges) if (e.from === id) row(e.kind, "out", e.to);
+  for (const e of g.edges) if (e.to === id) row(e.kind, "in", e.from);
+  if (!rows.length) return "";
+  return `<details class="conns"><summary>Connections (${rows.length})</summary><ul>${rows.join("")}</ul></details>`;
+}
+
+const KCOLOR = ["claim", "evidence", "decision", "risk", "term", "goal", "answer", "summary"].map((t) => `.gk-${t}{--k:var(--k-${t})}`).join("");
+
+export const GRAPH_CSS = `
+${KCOLOR}.gk-diagram,.gk-flow,.gk-chart,.gk-mock{--k:var(--k-diagram)}
+.graph-panel{margin:8px 0 4px;border-top:1px solid var(--hair);padding-top:4px}
+.graph-panel>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;min-height:44px;padding:6px 0;cursor:pointer;list-style:none;font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em}
+.graph-panel>summary::-webkit-details-marker{display:none}
+.graph-panel>summary::before{content:"+";width:20px;color:var(--graphite)}
+.graph-panel[open]>summary::before{content:"\\2212"}
+.gp-n{color:var(--graphite);font-weight:500}
+.gp-body{padding:4px 0 12px}
+.graph-panel .fl-node rect,.graph-panel .fl-node polygon{stroke:var(--k);stroke-width:2;fill:color-mix(in oklch,var(--k) 18%,var(--paper))}
+.graph-panel .fl-node text{font-weight:600;font-size:12px}
+.graph-panel .fl-link:focus-visible rect{stroke:var(--blue);stroke-width:3}
+.graph-panel .fl-edge path{stroke-width:1.25}
+.graph-panel .fl-svg{color:var(--graphite)}
+.fl .dgone{display:none}
+.gp-legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font:500 var(--t2)/1.3 var(--sans)}
+.gp-legend li{display:flex;align-items:center;gap:6px}
+.gs-round .gp-sw{border-radius:4px}.gs-pill .gp-sw{border-radius:99px}
+.gp-sw{width:12px;height:12px;border:2px solid var(--k);background:color-mix(in oklch,var(--k) 18%,var(--paper))}
+.gp-note,.gp-hidden{margin:6px 0 0;max-width:62ch;color:var(--graphite);font:500 var(--t2)/1.45 var(--sans)}
+.gp-hidden:empty{display:none}
+.conns{margin-top:10px}
+.conns>summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em}
+.conns ul{display:grid;gap:2px;margin:0 0 6px}
+.conns li{font:500 var(--t2)/1.4 var(--sans)}
+.conns li{padding:4px 0}
+.conns a{color:var(--blue)}
+.cn-k{color:var(--graphite);text-transform:uppercase;letter-spacing:.06em;font-size:.85em;margin-right:4px}
+.cn-id{font-weight:700;white-space:nowrap;overflow-wrap:normal}
+@media print{.graph-panel .fl{max-width:560px}.graph-panel .fl-svg{height:auto!important}.conns:not([open])>ul{display:none}}
+`;
+
+/** Parent-side: nodes and edges of records the depth switch has hidden are taken out of the drawing. */
+export const GRAPH_SCRIPT = `
+function graphDepth(){
+  main.querySelectorAll(".graph-panel").forEach(p=>{
+    const gone=new Set();
+    p.querySelectorAll(".fl-node").forEach(n=>{const r=findRec(n.dataset.id);const g=!r||!!r.closest("[hidden]");n.classList.toggle("dgone",g);if(g)gone.add(n.dataset.id);});
+    p.querySelectorAll(".fl-edge").forEach(x=>x.classList.toggle("dgone",gone.has(x.dataset.from)||gone.has(x.dataset.to)));
+    const note=p.querySelector(".gp-hidden");if(note)note.textContent=gone.size?gone.size+" hidden by the detail level":"";
+  });
+}
+main.addEventListener("click",(e)=>{
+  // A link to a record, in the Connections list or written in a record body, flashes it instead of changing the hash (the hash picks the lens).
+  const a=e.target.closest(".conns a[data-jump],.body a[href^='#']");if(!a)return;
+  const id=a.dataset.jump||decodeURIComponent(a.getAttribute("href").slice(1));
+  if(!findRec(id))return;
+  e.preventDefault();flashRecord(id,a);
+});
+// A closed panel does not print, so open it for the print pass and put it back after.
+let gpOpened=[];
+addEventListener("beforeprint",()=>{gpOpened=[...document.querySelectorAll(".graph-panel:not([open])")];gpOpened.forEach(p=>{p.open=true;});});
+addEventListener("afterprint",()=>{gpOpened.forEach(p=>{p.open=false;});gpOpened=[];});
+`;
