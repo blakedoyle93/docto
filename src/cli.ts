@@ -18,6 +18,7 @@ import { docPass } from "./pass.js";
 import { formatError } from "./records.js";
 import { renderDoc } from "./render.js";
 import { BIND_HOST, startServer } from "./server.js";
+import { TEMPLATES, guidedDoc, templateDoc } from "./guide.js";
 
 import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js";
 const HELP = `${CMD}: store research as typed records, read it through audience lenses
@@ -26,8 +27,10 @@ Usage:
   ${CMD} check <file.md> [--strict]   Validate (git conflict markers, inside a code fence too, are an error with their line numbers: run git mergetool; an id used twice names both lines and prints the rename-id command that fixes it), count pending and approved records (a warning when a doc marked decided, built or shipped still has pending ones), lint (claims without evidence, bare refs, comments whose chart bar, flow box or other anchored element is gone), list open comments and research jobs. --strict fails on warnings
   ${CMD} graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges, edge_kinds}. Edge kinds: ref (body link to #id), evidence, link (flow or sequence node, option row), source (chart), cite (answer cites=), conflict (between=), supersedes. Each JSON node has id, type, title, section, audience, depth and status (approved, pending, draft); a summary its lens; a decision state (superseded only once an approved decision replaces it), date and decided_by; evidence src; a claim confidence {computed, author_set, approved_evidence, pending_evidence, sourced_evidence, open_conflicts} counted over every lens, plus by_lens (the same counts for each lens that shows the claim: the ring a reader of that lens sees) and unsupported_in (the lenses where author_set is above that lens's computed; check warns confidence-unsupported for the same lenses). Read-only
   ${CMD} new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
+  ${CMD} new <file.md> --title T --template problem [--dry-run]   A doc that starts from a customer problem: sections Problem, Impact, Options and Decide, with a placeholder problem, impact, options table, risk and proposed decision, all status=pending. Replace their text with set, edit, or Edit in author mode
+  ${CMD} new <file.md> --title T --guided [--port N] [--instruct] [--dry-run]   Create the eight-section skeleton (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) and serve it in author mode on the guided steps: the address it prints ends ?guide=1. Each step asks 3 to 5 questions and says what good looks like; an answer becomes a pending record under an id of its own, so coming back to a step edits that record. A step is previewed as one diff and applied in one write (a stale file is refused and what you typed stays in the tab). Pasted text is saved as the problem's excerpt or as evidence; a dropped file gives only its name, as a path next to the doc, and is never uploaded. The meter counts steps that have a pending or approved record, not how good they are. No AI: "Draft with my AI" is on the page only with --instruct, says about how many tokens of your signed-in claude CLI it uses before it runs, and its draft is a diff you apply
   ${CMD} build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
-  ${CMD} serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
+  ${CMD} serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only): Edit on a record changes its text in place (Save, Cancel, Esc; a change to an approved record, to one with evidence or to a drawing's source is shown as a diff first; an approved record goes back to pending unless Keep approved is ticked), Delete (refused while other records depend on it, and it lists them), "Add to <section>" picks a record type and its fields, "Undo last change" puts the kept copy back, More holds depth, status, audience, move and every other field, and the author bar opens the guided steps (see new --guided), a new doc, or a record for any section. Every write names the version of the file it was planned against. --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
   Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). The viewer opens a doc at Detail: every record but the appendix, each one open. Summary is one click (one lead a section), and so is All, which adds the appendix and opens visibility=collapsed records too (collapsed means a closed title row at Summary and Detail, not at All). Leaving All closes those again. The reader's choice is kept per doc. At Summary a section's lead is cut to five lines with "Show all".
   ${CMD} add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
       [--compare COL --compare-label L]   A second series from the same csv, in the same unit, drawn as dashed outlines behind the first.
@@ -524,21 +527,29 @@ function add(args: string[]): number {
   return 0;
 }
 
-function create(args: string[]): number {
+function create(args: string[]): number | Promise<number> {
   const sections: string[] = [];
   let title: string | undefined;
   let file: string | undefined;
   let dry = false;
+  let template: string | undefined;
+  let guided = false;
+  // --guided goes on to serve the new doc: these are handed to serve as given.
+  const serveArgs: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (a === "--dry-run") dry = true;
-    else if (a === "--title" || a === "--section") {
+    else if (a === "--guided") guided = true;
+    else if (a === "--instruct") serveArgs.push(a);
+    else if (a === "--title" || a === "--section" || a === "--template" || a === "--port") {
       const v = args[++i];
       if (v === undefined) {
         process.stderr.write(`${a} needs a value\n`);
         return 1;
       }
       if (a === "--title") title = v;
+      else if (a === "--template") template = v;
+      else if (a === "--port") serveArgs.push(a, v);
       else sections.push(v);
     } else if (a.startsWith("--")) {
       process.stderr.write(`unknown flag ${a}\n`);
@@ -550,10 +561,23 @@ function create(args: string[]): number {
     }
   }
   if (!file || !title) {
-    process.stderr.write(`usage: ${CMD} new <file.md> --title T [--section id:Title ...] [--dry-run]\n`);
+    process.stderr.write(`usage: ${CMD} new <file.md> --title T [--section id:Title ... | --template ${TEMPLATES.join("|")} | --guided [--port N] [--instruct]] [--dry-run]\n`);
     return 1;
   }
-  const res = newDoc({ title, sections, ...(envVar("NOW") ? { now: new Date(envVar("NOW") as string) } : {}) });
+  if ((template !== undefined || guided) && sections.length) {
+    process.stderr.write(`--section cannot be combined with ${guided ? "--guided" : "--template"}: ${guided ? "the guided skeleton" : "a template"} brings its own sections\n`);
+    return 1;
+  }
+  if (template !== undefined && guided) {
+    process.stderr.write("--template and --guided are two ways to start: give one\n");
+    return 1;
+  }
+  if (serveArgs.length && !guided) {
+    process.stderr.write(`${serveArgs[0]} only applies with --guided\n`);
+    return 1;
+  }
+  const now = envVar("NOW") ? { now: new Date(envVar("NOW") as string) } : {};
+  const res = guided ? guidedDoc({ title, ...now }) : template !== undefined ? templateDoc(template, { title, ...now }) : newDoc({ title, sections, ...now });
   if (!res.ok) {
     for (const e of res.errors) process.stderr.write(`${e}\n`);
     return 1;
@@ -568,7 +592,11 @@ function create(args: string[]): number {
     process.stderr.write((e as NodeJS.ErrnoException).code === "EEXIST" ? `${file} already exists, not overwriting\n` : `Cannot write ${file}: ${(e as Error).message}\n`);
     return 1;
   }
-  process.stdout.write(`Created ${file} with ${sections.length} section${sections.length === 1 ? "" : "s"}\n`);
+  const made = parseDoc(res.source, file).doc;
+  const n = made.sections.length;
+  process.stdout.write(`Created ${file} with ${n} section${n === 1 ? "" : "s"}${made.records.length ? ` and ${made.records.length} placeholder records, all pending: replace their text (${CMD} set, ${CMD} edit, or Edit in ${CMD} serve --author)` : ""}\n`);
+  // The interview: author mode on the new doc, opened on its first step. Nothing costs tokens unless --instruct was given and the author presses the button.
+  if (guided) return serve([file, "--author", ...serveArgs], true);
   return 0;
 }
 
@@ -1031,7 +1059,7 @@ function graph(args: string[]): number {
 
 const arg = process.argv[2];
 
-async function serve(args: string[]): Promise<number> {
+async function serve(args: string[], guide = false): Promise<number> {
   let file: string | undefined;
   let port = 4747;
   let author = false;
@@ -1074,7 +1102,7 @@ async function serve(args: string[]): Promise<number> {
     const server = await startServer({ file, port, author, instruct });
     const addr = server.address();
     const bound = typeof addr === "object" && addr ? addr.port : port;
-    process.stdout.write(`Serving ${file} at http://${BIND_HOST}:${bound}/ (reviews in ${join(dirname(file), "reviews")})${author ? ` AUTHOR MODE: the viewer can edit this file${instruct ? "; instruct box runs your own claude -p" : ""}` : ""}\n`);
+    process.stdout.write(`Serving ${file} at http://${BIND_HOST}:${bound}/${guide ? "?guide=1" : ""} (reviews in ${join(dirname(file), "reviews")})${author ? ` AUTHOR MODE: the viewer can edit this file${instruct ? "; instruct box runs your own claude -p" : ""}` : ""}\n`);
   } catch (e) {
     process.stderr.write(`Cannot start server: ${(e as Error).message}\n`);
     return 1;
@@ -1108,7 +1136,9 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
 } else if (arg === "add") {
   process.exitCode = add(process.argv.slice(3));
 } else if (arg === "new") {
-  process.exitCode = create(process.argv.slice(3));
+  Promise.resolve(create(process.argv.slice(3))).then((code) => {
+    if (code !== 0) process.exitCode = code;
+  });
 } else if (arg === "move") {
   process.exitCode = move(process.argv.slice(3));
 } else if (arg === "log") {

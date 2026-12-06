@@ -88,6 +88,12 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display
 .gd-prev-body .doc-section{margin:0;padding:0;border:0}
 .gd-prev-body .rbody{padding-left:0!important;display:block!important;max-width:65ch!important}
 .gd-prev-body .rec-foot,.gd-prev-body .conns,.gd-prev-body .depth{display:none!important}
+.gd-prev-body .rec>summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding-right:0}
+.gd-prev-body .rec>summary::after{display:none}
+.gd-prev-body .slug{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px;padding-top:0}
+.gd-prev-body .chip{width:auto}
+.gd-prev-body .rtitle{flex:1 1 100%;order:3}
+.gd-prev-body .pulls{display:none}
 .gd-gap{display:grid;gap:2px;margin:8px 0 0;padding:10px 12px;border:1px dashed var(--amber);border-radius:var(--r);background:repeating-linear-gradient(135deg,var(--amber-soft) 0 12px,transparent 12px 24px)}
 .gd-gap b{font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--amber)}
 @media (min-width:900px){
