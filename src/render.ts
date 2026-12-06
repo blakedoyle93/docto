@@ -8,6 +8,8 @@ import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
 import { AUTHOR_CSS, authorScript } from "./author-client.js";
 import { currentValues } from "./edit.js";
+import { VISUAL_TYPES, isVisual, lensTop, recordsForLens, sectionOrder } from "./order.js";
+export { VISUAL_TYPES, recordsForLens };
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
 import { STORE_JS } from "./store-client.js";
 import { MOCK_CSS, MOCK_SCRIPT, frameScript, mockHtml } from "./mock-view.js";
@@ -61,9 +63,6 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
-/** Record types that are drawings. The Visual lens opens them and lists them first. */
-export const VISUAL_TYPES: readonly RecordType[] = ["problem", "impact", "options", "figure", "chart", "flow", "diagram", "mock", "sequence", "timeline"];
-const isVisual = (r: DocRecord) => VISUAL_TYPES.includes(r.type);
 /** Cards that are the point of the record: open in every lens unless the author collapsed them. */
 const CARD_TYPES: readonly RecordType[] = ["problem", "impact", "options", "figure"];
 
@@ -118,7 +117,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
+interface LensCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -236,18 +235,11 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`;
   const hash = recordHash(r);
   return (
-    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${dstate === "proposed" ? "Proposed" : TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>${conf}` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
     `<div class="rbody">${body}${refsHtml(r)}${connectionsHtml(graph, r.id)}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
-  );
-}
-
-/** Records visible in a lens: not hidden, audience includes the lens, other lenses' summaries dropped. */
-export function recordsForLens(doc: Doc, lens: Audience): DocRecord[] {
-  return doc.records.filter(
-    (r) => r.visibility !== "hidden" && r.audience.includes(lens) && (r.type !== "summary" || r.lens === lens),
   );
 }
 
@@ -275,27 +267,17 @@ function tileRows(records: DocRecord[], render: (r: DocRecord) => string): strin
 
 /** HTML for one lens. Excluded and hidden records are absent from the output. */
 export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): string {
-  const visible = recordsForLens(doc, lens);
+  const { visible, ids, byParent, top, lede, rest } = lensTop(doc, lens);
   const shown = new Set(visible);
-  const ids = new Set(visible.map((r) => r.id));
-  const byParent = new Map<string, DocRecord[]>();
-  const top: DocRecord[] = [];
-  for (const r of visible) {
-    if (r.type === "evidence" && r.for && ids.has(r.for)) {
-      byParent.set(r.for, [...(byParent.get(r.for) ?? []), r]);
-    } else top.push(r);
-  }
   const graph = filterGraph(buildGraph(doc), { lens });
   const visSecs = new Set(top.filter(isTeaserVisual).map((r) => r.section));
-  // The first summary is the doc's lede and sits above the sections: never folded, and not any section's lead.
-  // Every further summary leads its own section: stacked at the top they pushed the first heading thousands of
-  // pixels down and every section then said it all again.
-  const lede = new Set(top.filter((r) => r.type === "summary").slice(0, 1).map((r) => r.id));
-  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, figures: assets?.figures, figureRefs: assets?.figureRefs };
+  // Where the page pins a record or groups it, for the author's Move buttons (order.ts).
+  const groups = new Map<string, number>();
+  for (const id of lede) groups.set(id, 0);
+  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, figureRefs: assets?.figureRefs };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => lede.has(r.id));
-  const rest = top.filter((r) => !lede.has(r.id));
 
   const parts: string[] = [];
   if (summaries.length) parts.push(`<section class="lens-summary" aria-label="Summary">${summaries.map(render).join("")}</section>`);
@@ -310,13 +292,10 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
   for (const s of sections) {
     const inSec = rest.filter((r) => r.section === s.id);
     if (!inSec.length) continue;
-    // The lead (first depth=summary record) first, then file order.
-    const lead = inSec.find((r) => r.depth === "summary");
-    const leadFirst = lead ? [lead, ...inSec.filter((r) => r !== lead)] : inSec;
-    // A section's own summary goes straight under its heading.
-    const inOrder = [...leadFirst.filter((r) => r.type === "summary"), ...leadFirst.filter((r) => r.type !== "summary")];
-    // Visual lens: drawings first, expanded, then the rest in the same order.
-    const ordered = lens === "vis" ? [...inOrder.filter(isVisual), ...inOrder.filter((r) => !isVisual(r))] : inOrder;
+    // The lead first, a section's own summary under its heading, drawings first in the Visual lens: see order.ts.
+    const listed = sectionOrder(inSec, lens);
+    for (const x of listed) groups.set(x.r.id, x.group);
+    const ordered = listed.map((x) => x.r);
     const depths = new Set(doc.records.filter((r) => r.section === s.id && shown.has(r)).map((r) => r.depth));
     if (depths.size > 1) anySwitch = true;
     const sw = depths.size > 1 ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">${levelButtons()}<span class="depth-note" aria-live="polite"></span></div>` : "";

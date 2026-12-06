@@ -58,7 +58,8 @@ Usage:
   ${CMD} add timeline <file.md> --section S --caption C (--source "2026-01-15 | label | text\\n2026-03 | label" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
   ${CMD} add mock <file.md> --section S --caption C (--template login | --body-file F --start SCREEN) [--after ID] [--id ID] [--dry-run]
   ${CMD} add section <file.md> --id ID --title T [--after SECTION] [--dry-run]
-  ${CMD} move <file.md> <record-id> (--after ID | --before ID | --section S) [--dry-run]
+  ${CMD} move <file.md> <record-id> (--after ID | --before ID | --section S [--first | --last] | --first | --last) [--dry-run]
+                           Cut the record and paste it there. It takes the section it lands in: --after or --before a record of another section rewrites section= in the same edit (the output says "section a -> b"). --section S alone puts it last in S, and works on a section with no records yet; --first and --last without --section stay in its own section. Evidence written straight under the record moves with it, and its other evidence in the old section is re-homed. Links to the record (for=, between=, a flow's link, #id in text) are by id, so they hold. A section that does not exist is refused with the list of sections. An approval is kept: placement is not content
   ${CMD} move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
   ${CMD} set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
   ${CMD} set <file.md> --id a,b,c key=value ...   Same, ids by flag
@@ -575,7 +576,11 @@ function finishEdit(file: string, source: string, res: EditResult, dry: boolean)
   if (dry) {
     const diff = previewChange(source, res.source).split("\n");
     const shown = diff.length > 40 ? [...diff.slice(0, 40), `... ${diff.length - 40} more changed lines (a long move shifts everything between the two places)`] : diff;
-    process.stdout.write(`${shown.join("\n")}\n${notes}dry run: ${file} not written\n`);
+    process.stdout.write(res.source === source ? `${notes}dry run: no change, ${file} already reads that way\n` : `${shown.join("\n")}\n${notes}dry run: ${file} not written\n`);
+    return 0;
+  }
+  if (res.source === source) {
+    process.stdout.write(`${notes}No change: ${file} left as it was\n`);
     return 0;
   }
   writeFileSync(file, res.source);
@@ -610,7 +615,7 @@ function move(args: string[]): number {
   const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
   const res = isSection
     ? moveSection(source, file, opt({ id, before: p.f.before, after: p.f.after, first: p.f.first ? true : undefined, last: p.f.last ? true : undefined }))
-    : moveRecord(source, file, opt({ id, before: p.f.before, after: p.f.after, section: p.f.section }));
+    : moveRecord(source, file, opt({ id, before: p.f.before, after: p.f.after, section: p.f.section, first: p.f.first ? true : undefined, last: p.f.last ? true : undefined }));
   return finishEdit(file, source, res, p.dry);
 }
 

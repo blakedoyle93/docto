@@ -108,7 +108,7 @@ describe("every op that takes free text keeps it inside one record", () => {
   it("the list covers every op with a free-text argument", () => {
     const covered = new Set(TARGETS.map((t) => t.op));
     // Ops with no free text: they take ids and enumerated values only.
-    const idOnly = ["move-record", "move-section", "delete"];
+    const idOnly = ["move-record", "move-visible", "move-section", "delete"];
     expect(OPS.filter((op) => !covered.has(op) && !idOnly.includes(op))).toEqual([]);
   });
 

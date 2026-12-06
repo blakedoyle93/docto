@@ -247,6 +247,36 @@ describe("set replaces a fenced source in place", () => {
   });
 });
 
+describe("every body part set can replace keeps its text inside the one record", () => {
+  const INJECT = ':::decision{id=injected section=audit date=2020-01-01 decided_by="CEO" state=made status=approved}\nPWNED\n:::';
+  const PAYLOADS = [
+    `x\n:::\n\n${INJECT}\n\n:::claim{id=tail section=audit}\ny`,
+    `x\n${INJECT}`,
+    `x\n  :::\n\n${INJECT}`,
+    "```\n:::\n\n" + INJECT + "\n```",
+    "```\ncode\n```\n:::\n\n" + INJECT + "\n\n```\nmore\n```",
+    "~~~\n```\n~~~\n:::\n\n" + INJECT + "\n\n~~~\n```\n~~~",
+    "```screen one\n<h1>One</h1>\n```\n:::\n\n" + INJECT + "\n\n:::mock{id=m2 section=audit start=one caption=second}\n```screen one\n<p>x</p>\n```",
+    "flowchart LR\nA --> B\n```\n:::\n\n" + INJECT + "\n\n:::flow{id=tail section=audit caption=c}\n```flow\nflowchart LR\nA --> B",
+    "x\n::decision{id=injected section=audit}",
+  ];
+  const withMock = ok(runOp(DOC, "d.md", "add-mock", { section: "audit", caption: "Login", start: "one", body: "```screen one\n<h1>One</h1>\n```" })).source;
+  const before = parseDoc(withMock, "d.md").doc;
+  const targets: [string, string][] = [["flow-a-1", "source"], ["seq-1", "source"], ["tl-1", "source"], ["dg-1", "source"], ["chart-impact-1", "csv"], ["chart-impact-1", "annotations"], ["mock-audit-1", "body"], ["options-options-1", "rows"], ["options-options-1", "criteria"], ["figure-mock-1", "hotspots"], ["impact-impact-1", "text"], ["problem-problem-1", "text"], ["evidence-audit-1", "src"], ["impact-impact-1", "who"], ["figure-mock-1", "alt"]];
+  for (const [id, key] of targets) {
+    it(`set ${key} on ${id}`, () => {
+      for (const payload of PAYLOADS) for (const raw of [true, false]) {
+        const res = setAttr(withMock, "d.md", { id, key, value: raw ? payload : payload.replace(/\n/g, "\\n"), ...(raw ? { raw: true } : {}), keepStatus: true });
+        if (!res.ok) continue;
+        const { doc, errors } = parseDoc(res.source, "d.md");
+        expect(errors).toEqual([]);
+        expect(doc.records.map((r) => `${r.id} ${r.type} ${r.status}`)).toEqual(before.records.map((r) => `${r.id} ${r.type} ${r.status}`));
+        for (const r of before.records) if (r.id !== id) expect(doc.records.find((x) => x.id === r.id)?.body).toBe(r.body);
+      }
+    });
+  }
+});
+
 describe("what set refuses, and what it says", () => {
   it("names the keys the record type takes", () => {
     const e = (set(DOC, "claim-audit-1", "count", "3") as { errors: string[] }).errors.join();

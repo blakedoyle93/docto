@@ -11,6 +11,7 @@ import { badName, decisionModel, detectSource, isDate, sourceUrl, today } from "
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
 import { fenceMap } from "./fences.js";
+import { visibleSiblings, type Shown } from "./order.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
 
@@ -876,55 +877,162 @@ export function moveSection(src: string, file: string, o: MoveSection): EditResu
   return { ok: true, source: next, id: o.id, at: (starts[0] as number) + 1 };
 }
 
-export interface MoveRecord { id: string; before?: string; after?: string; section?: string }
+export interface MoveRecord { id: string; before?: string; after?: string; section?: string; first?: boolean; last?: boolean }
 
-/** Cut a record block by line..endLine and paste it elsewhere; optionally re-home it with section=. */
+const sectionList = (doc: { sections: { id: string; title: string }[] }) => doc.sections.map((s) => (s.title && s.title !== s.id ? `${s.id} (${s.title})` : s.id)).join(", ") || "(none)";
+
+/** The record and the evidence written straight under it: one block in the file, moved as one. */
+function familyEnd(records: DocRecord[], rec: DocRecord): DocRecord {
+  let last = rec;
+  if (rec.type === "evidence") return last;
+  for (let i = records.indexOf(rec) + 1; i < records.length; i++) {
+    const r = records[i] as DocRecord;
+    if (r.type !== "evidence" || r.for !== rec.id) break;
+    last = r;
+  }
+  return last;
+}
+
+/**
+ * Move a record: cut its block and paste it before or after another record, or first or last in a section. The record
+ * takes the section it lands in (section= is rewritten in the same edit), so the file and the page agree. Evidence
+ * written straight under the record travels with it; its other evidence in the old section is re-homed too.
+ * Nothing but placement changes: an approval stays.
+ */
 export function moveRecord(src: string, file: string, o: MoveRecord): EditResult {
-  if (o.before !== undefined && o.after !== undefined) return fail("give --before or --after, not both");
+  const places = [o.before !== undefined, o.after !== undefined, !!o.first, !!o.last].filter(Boolean).length;
+  if (places > 1) return fail("give one of --before, --after, --first, --last");
+  if (places === 0 && o.section === undefined) return fail("give --after, --before, --section, --first or --last");
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const { doc } = loaded;
   const rec = doc.records.find((r) => r.id === o.id);
   if (!rec) return fail(`no record "${o.id}"`);
+  if (o.section !== undefined && !doc.sections.some((s) => s.id === o.section)) return fail(`no section "${o.section}". Sections: ${sectionList(doc)}`);
+  const end = familyEnd(doc.records, rec);
+  const from = doc.records.indexOf(rec);
+  const family = doc.records.slice(from, doc.records.indexOf(end) + 1);
+  const others = doc.records.filter((r) => !family.includes(r));
   const anchorId = o.before ?? o.after;
   let anchor: DocRecord | undefined;
+  let before = o.before !== undefined;
+  let section: string;
   if (anchorId !== undefined) {
     if (anchorId === o.id) return fail("cannot move a record relative to itself");
     anchor = doc.records.find((r) => r.id === anchorId);
     if (!anchor) return fail(`no record "${anchorId}"`);
-  } else if (o.section !== undefined) {
-    if (!doc.sections.some((s) => s.id === o.section)) return fail(`section "${o.section}" is not declared in frontmatter`);
-    const inSec = doc.records.filter((r) => r.section === o.section && r.id !== o.id);
-    anchor = inSec[inSec.length - 1];
-    if (!anchor) return fail(`section "${o.section}" has no other records to place after, use --after`);
-  } else return fail("give --after, --before or --section");
+    if (family.includes(anchor)) return fail(`cannot move ${o.id} relative to ${anchorId}: that is its own evidence, which moves with it`);
+    section = anchor.section;
+    if (o.section !== undefined && o.section !== section) return fail(`${anchorId} is in section "${section}", not "${o.section}": leave --section out (the record takes the section it lands in), or name a record of "${o.section}"`);
+  } else {
+    section = o.section ?? rec.section;
+    const inSec = others.filter((r) => r.section === section);
+    if (inSec.length) {
+      before = !!o.first;
+      anchor = before ? inSec[0] : inSec[inSec.length - 1];
+    } else {
+      // An empty section: the block goes where that section's records would sit, after the nearest earlier section that has any.
+      const order = doc.sections.map((s) => s.id);
+      const at = order.indexOf(section);
+      const earlier = [...others].reverse().find((r) => order.indexOf(r.section) >= 0 && order.indexOf(r.section) < at);
+      const later = others.find((r) => order.indexOf(r.section) > at);
+      anchor = earlier ?? later;
+      before = !earlier;
+    }
+  }
   const nl = eol(src);
   const lines = src.split(/\r?\n/);
   if (lines[lines.length - 1] === "") lines.pop();
   const s0 = rec.line - 1;
-  const e0 = rec.endLine - 1;
+  const e0 = end.endLine - 1;
   const block = lines.slice(s0, e0 + 1);
-  if (o.section !== undefined) {
-    const first = block[0] as string;
-    const m = /(\bsection=)("[^"]*"|[^\s}]+)/.exec(first);
-    if (!m) return fail(`cannot find section= on the opening line of ${o.id}`);
-    block[0] = first.replace(m[0], `${m[1]}${attr("x", o.section)?.slice(2) ?? ""}`);
+  const rehome = (line: string): string | null => {
+    const m = /(\bsection=)("[^"]*"|[^\s}]+)/.exec(line);
+    if (!m) return null;
+    return line.replace(m[0], `${m[1]}${attr("x", section)?.slice(2) ?? ""}`);
+  };
+  const moved = section !== rec.section;
+  if (moved) {
+    for (const r of family) {
+      if (r !== rec && r.section !== rec.section) continue;
+      const i = r.line - 1 - s0;
+      const next = rehome(block[i] as string);
+      if (next === null) return fail(`cannot find section= on the opening line of ${r.id}`);
+      block[i] = next;
+    }
+    // Evidence for it written elsewhere in the old section is drawn under it wherever it goes: it takes the new section too.
+    if (rec.type !== "evidence") for (const r of others) {
+      if (r.type !== "evidence" || r.for !== rec.id || r.section !== rec.section) continue;
+      const next = rehome(lines[r.line - 1] as string);
+      if (next === null) return fail(`cannot find section= on the opening line of ${r.id}`);
+      lines[r.line - 1] = next;
+    }
   }
-  // Remove the block plus one neighbouring blank line.
-  let cutStart = s0;
-  let cutEnd = e0;
-  if (lines[e0 + 1] === "") cutEnd = e0 + 1;
-  else if (s0 > 0 && lines[s0 - 1] === "") cutStart = s0 - 1;
-  const removed = cutEnd - cutStart + 1;
-  lines.splice(cutStart, removed);
-  const shift = (n: number) => (n > e0 ? n - removed : n);
-  const a = anchor as DocRecord;
-  if (o.before !== undefined) lines.splice(shift(a.line - 1), 0, ...block, "");
-  else lines.splice(shift(a.endLine - 1) + 1, 0, "", ...block);
+  if (anchor) {
+    // Remove the block plus one neighbouring blank line.
+    let cutStart = s0;
+    let cutEnd = e0;
+    if (lines[e0 + 1] === "") cutEnd = e0 + 1;
+    else if (s0 > 0 && lines[s0 - 1] === "") cutStart = s0 - 1;
+    const removed = cutEnd - cutStart + 1;
+    lines.splice(cutStart, removed);
+    const shift = (n: number) => (n > e0 ? n - removed : n);
+    // After a record means after the evidence written under it, unless this is evidence for that same record.
+    const tail = rec.type === "evidence" && rec.for === anchor.id ? anchor : familyEnd(doc.records, anchor);
+    if (before) lines.splice(shift(anchor.line - 1), 0, ...block, "");
+    else lines.splice(shift(tail.endLine - 1) + 1, 0, "", ...block);
+  } else lines.splice(s0, block.length, ...block);
   const next = lines.join(nl) + nl;
+  if (next === src || next === `${src}${nl}`) return { ok: true, source: src, id: o.id, at: rec.line, notes: [`${o.id} is already there: nothing moved`] };
   const check = load(next, file);
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
-  return { ok: true, source: next, id: o.id, at: 0 };
+  // A move changes where records are, never what they are.
+  const key = (r: DocRecord) => `${r.id}\0${r.type}\0${r.status}\0${r.body}`;
+  if (check.doc.records.length !== doc.records.length || [...check.doc.records].map(key).sort().join("\n") !== [...doc.records].map(key).sort().join("\n")) return fail("the move would change a record, nothing written");
+  const at = check.doc.records.find((r) => r.id === o.id)?.line ?? 0;
+  const follow = moved ? doc.records.filter((r) => r !== rec && r.type === "evidence" && r.for === rec.id && r.section === rec.section).map((r) => r.id) : [];
+  return { ok: true, source: next, id: o.id, at, ...(moved ? { notes: [`${o.id}: section ${rec.section} -> ${section}${follow.length ? ` (with its evidence ${follow.join(", ")})` : ""}`] } : {}) };
+}
+
+/**
+ * The author's Move up / Move down: move a record past the one shown above or below it in a lens (`over`, or the
+ * nearest one when not given). The page does not list records in file order (order.ts), so the edit is accepted only
+ * when the list the lens then shows is the one asked for; otherwise it says why the record cannot move there.
+ */
+export function moveVisible(src: string, file: string, o: { id: string; dir: string; lens: string; over?: string }): EditResult {
+  if (o.dir !== "up" && o.dir !== "down") return fail('dir must be "up" or "down"');
+  if (!(AUDIENCES as readonly string[]).includes(o.lens)) return fail(`lens must be one of ${AUDIENCES.join(", ")}`);
+  const lens = o.lens as Audience;
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  if (!loaded.doc.records.some((r) => r.id === o.id)) return fail(`no record "${o.id}"`);
+  const list = visibleSiblings(loaded.doc, lens, o.id);
+  if (!list) return fail(`${o.id} is not shown in the ${lens} lens`);
+  const ids = list.map((x) => x.r.id);
+  const i = ids.indexOf(o.id);
+  const me = list[i] as Shown;
+  const up = o.dir === "up";
+  if (me.group === 0) return fail(`${o.id} cannot be moved ${o.dir} here: ${me.pin ?? "the page pins it"}. Change its depth (or type) first`);
+  const j = o.over === undefined ? (up ? i - 1 : i + 1) : ids.indexOf(o.over);
+  if (o.over !== undefined && (j < 0 || (up ? j >= i : j <= i))) return fail(`${o.over} is not ${up ? "above" : "below"} ${o.id} in this list`);
+  if (j < 0 || j >= list.length) return fail(`${o.id} is already ${up ? "first" : "last"} in this list`);
+  const crossed = up ? list.slice(j, i) : list.slice(i + 1, j + 1);
+  const wall = (up ? [...crossed].reverse() : crossed).find((x) => x.group !== me.group);
+  if (wall) return fail(wall.group === 0 ? `${o.id} cannot move ${up ? "above" : "below"} ${wall.r.id}: ${wall.pin ?? "the page pins it"}` : `${o.id} cannot move ${up ? "above" : "below"} ${wall.r.id}: in the Visual lens drawings are listed before text`);
+  const want = [...ids];
+  want.splice(i, 1);
+  want.splice(j, 0, o.id);
+  const target = ids[j] as string;
+  const shows = (res: EditResult) => res.ok && (visibleSiblings(load(res.source, file).doc, lens, o.id)?.map((x) => x.r.id) ?? []).join("\n") === want.join("\n");
+  const res = moveRecord(src, file, up ? { id: o.id, before: target } : { id: o.id, after: target });
+  if (shows(res)) return res;
+  // The same swap, made by moving the neighbour instead: for when moving this record would put it ahead of the section's lead.
+  if (crossed.length === 1) {
+    const other = moveRecord(src, file, up ? { id: target, after: o.id } : { id: target, before: o.id });
+    if (shows(other) && other.ok) return { ...other, id: o.id };
+  }
+  if (!res.ok) return res;
+  return fail(`moving ${o.id} ${o.dir} in the file would not show it ${o.dir} on the page (the page lists a section's summary and its first depth=summary record first). Change its depth, or place it with move --before / --after`);
 }
 
 const COMMON_KEYS = ["audience", "depth", "visibility", "status", "section", "refs", "ticket-status"] as const;
@@ -1279,7 +1387,7 @@ export function previewChange(before: string, after: string): string {
 }
 
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-options", "add-figure", "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc", "delete"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-options", "add-figure", "add-conflict", "log-decision", "add-section", "move-record", "move-visible", "move-section", "set", "set-doc", "delete"] as const;
 export type Op = (typeof OPS)[number];
 const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
@@ -1322,6 +1430,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     "log-decision": ["text", "by"],
     "add-section": ["id", "title"],
     "move-record": ["id"],
+    "move-visible": ["id", "dir", "lens"],
     "move-section": ["id"],
     set: ["id", "key", "value"],
     delete: ["id"],
@@ -1364,7 +1473,9 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     case "add-section":
       return addSection(src, file, opt({ id: a.id as string, title: a.title as string, after: a.after }));
     case "move-record":
-      return moveRecord(src, file, opt({ id: a.id as string, before: a.before, after: a.after, section: a.section }));
+      return moveRecord(src, file, opt({ id: a.id as string, before: a.before, after: a.after, section: a.section, first: flag(a.first) ? true : undefined, last: flag(a.last) ? true : undefined }));
+    case "move-visible":
+      return moveVisible(src, file, opt({ id: a.id as string, dir: a.dir as string, lens: a.lens as string, over: a.over }));
     case "move-section":
       return moveSection(src, file, opt({ id: a.id as string, before: a.before, after: a.after, first: flag(a.first) ? true : undefined, last: flag(a.last) ? true : undefined }));
     case "set-doc":

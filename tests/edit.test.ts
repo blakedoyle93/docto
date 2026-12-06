@@ -158,10 +158,11 @@ describe("moveRecord", () => {
     const orderBefore = recs.map((r) => r.id);
     const m = okSrc(moveRecord(example, "d.md", { id: a, after: last }));
     const ids = parseDoc(m.source, "d.md").doc.records.map((r) => r.id);
-    expect(ids[ids.length - 1]).toBe(a);
+    // The record lands after the last one; evidence written straight under it travels with it.
+    expect(ids.indexOf(a)).toBeGreaterThan(ids.indexOf(last));
     expect(ids.length).toBe(orderBefore.length);
-    const prev = orderBefore[orderBefore.indexOf(a) - 1];
-    const back = okSrc(moveRecord(m.source, "d.md", prev ? { id: a, after: prev } : { id: a, before: orderBefore[1] as string }));
+    // Back in front of the record of its own section that followed it (a record takes the section it lands in).
+    const back = okSrc(moveRecord(m.source, "d.md", { id: a, before: costs[2] as string }));
     expect(back.source).toBe(example);
   });
   it("moves before an anchor", () => {
