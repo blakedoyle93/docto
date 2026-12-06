@@ -58,7 +58,7 @@ const inView = (id) => { const el = document.querySelector('#doc [data-record-id
         if (!want.test(l.text)) bad(tag, w, scheme, "read line wording:", JSON.stringify(l.text));
         if (l.h > l.lh * 1.5 + 30 || l.over) bad(tag, w, scheme, "read line wraps or is cut", JSON.stringify(l));
         const [shown, total, min] = (l.text.match(/\d+/g) || []).map(Number);
-        const dom = await page.evaluate(() => ({ total: document.querySelectorAll("#doc .rec").length, shown: [...document.querySelectorAll("#doc .rec")].filter(r => !r.closest("[hidden]")).length }));
+        const dom = await page.evaluate(() => ({ total: document.querySelectorAll("#doc .rec").length, shown: [...document.querySelectorAll("#doc .rec")].filter(r => { if (r.closest("[hidden]")) return false; for (let p = r.parentElement.closest("details"); p; p = p.parentElement.closest("details")) if (!p.open) return false; return true; }).length }));
         if (shown !== dom.shown || total !== dom.total) bad(tag, w, scheme, "read line says", shown, "of", total, "the page has", dom.shown, "of", dom.total);
         mins[lv] = min;
         const s = await page.evaluate(() => ({

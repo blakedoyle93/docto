@@ -332,18 +332,27 @@ function readerDepth(sec,lv,sw){
     }
     teaserSet(el,p.teased);
   });
-  capSync(sec);
+  capLater();
 }
 // A tall evidence card is capped by the stylesheet at Summary and Detail. The "Show all" button appears only where text is cut.
 function kid(el,cls){return el?[...el.children].find(c=>c.classList.contains(cls))||null:null;}
+// Every measurement is read before anything is written, so the page is laid out once however many cards there are.
 function capSync(root){
-  root.querySelectorAll(".ev-more").forEach(b=>{
+  const cut=[...root.querySelectorAll(".ev-more")].map(b=>{
     const el=b.closest(".rec"),body=kid(kid(el,"rbody"),"body");
-    const open=el.getAttribute("data-uncap")==="1";
-    b.hidden=!open&&!(body&&(body.scrollHeight||0)>(body.clientHeight||0)+2);
-    b.setAttribute("aria-expanded",String(open));b.textContent=open?"Show less":"Show all";
+    return {b:b,open:el.getAttribute("data-uncap")==="1",over:!!body&&(body.scrollHeight||0)>(body.clientHeight||0)+2};
   });
+  for(const c of cut){
+    c.b.hidden=!c.open&&!c.over;
+    c.b.setAttribute("aria-expanded",String(c.open));c.b.textContent=c.open?"Show less":"Show all";
+  }
 }
+// One pass a frame for the whole page, however many sections asked. With no frame clock (tests) it runs at once.
+const frame=(fn)=>{if(typeof requestAnimationFrame==="function")requestAnimationFrame(fn);else fn();};
+let capQ=false;
+function capLater(){if(capQ)return;capQ=true;frame(()=>{capQ=false;capSync(main);});}
+if(typeof addEventListener==="function")addEventListener("resize",capLater);
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(capLater);
 main.addEventListener("click",(e)=>{
   const m=e.target.closest(".ev-more");
   if(m){const el=m.closest(".rec");if(el.getAttribute("data-uncap")==="1")el.removeAttribute("data-uncap");else el.setAttribute("data-uncap","1");capSync(el);return;}
@@ -435,12 +444,31 @@ if(contra&&contraBtn){
   });
   document.addEventListener("keydown",(e)=>{if(e.key==="Escape"&&!contra.hidden)setContra(false,true);});
 }
+// On screen: not hidden, and not inside a record or panel the reader has closed (its text is not there to read).
+function onScreen(el,seen){
+  if(el.hidden)return false;
+  const p=el.parentElement;
+  if(!p||p===main||el===main)return true;
+  if(seen.has(p))return seen.get(p);
+  const ok=!(p.matches("details")&&!p.open)&&onScreen(p,seen);
+  seen.set(p,ok);return ok;
+}
 function readItems(){
-  return [...main.querySelectorAll(".rec")].map(el=>({shown:!el.closest("[hidden]"),open:!!el.open,teased:el.getAttribute("data-tzc")==="1",type:el.getAttribute("data-type"),
+  const seen=new Map();
+  return [...main.querySelectorAll(".rec")].map(el=>({shown:onScreen(el,seen),open:!!el.open,teased:el.getAttribute("data-tzc")==="1",type:el.getAttribute("data-type"),
     w:Number(el.getAttribute("data-w"))||0,tw:Number(el.getAttribute("data-tw"))||0,zw:Number(el.getAttribute("data-zw"))||0}));
 }
 const readEl=document.getElementById("readline");
-function readSync(){
+// The line is announced only once the reader has done something: the first fill at load is not news.
+if(readEl){
+  const live=()=>{readEl.setAttribute("aria-live","polite");};
+  document.addEventListener("pointerdown",live);document.addEventListener("keydown",live);
+}
+// Many things change the count in one turn (a depth click redraws every section, a lens opens dozens of records):
+// they all ask, and the line is worked out once, on the next frame.
+let readQ=false;
+function readSync(){if(readQ)return;readQ=true;frame(()=>{readQ=false;readNow();});}
+function readNow(){
   if(!readEl)return;
   const c=readCount(readItems());
   const span=(cls,short)=>{const s=document.createElement("span");s.className=cls;s.textContent=readLine(c,short);return s;};
@@ -461,5 +489,9 @@ main.addEventListener("click",(e)=>{
   el.setAttribute("data-tzo","1");teaserSet(el,true);
 });
 // Opening or closing a record changes what is on screen. toggle does not bubble, so it is caught on the way down.
-main.addEventListener("toggle",(e)=>{readSync();if(e.target&&e.target.closest)capSync(e.target);},true);
+// Only records matter: the graph panel, Connections and list views toggle too and change nothing the line counts.
+main.addEventListener("toggle",(e)=>{
+  const t=e.target;if(!t||!t.classList||!t.classList.contains("rec"))return;
+  readSync();capLater();
+},true);
 `;

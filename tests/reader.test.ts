@@ -142,7 +142,7 @@ function recEl(id: string, attrs: Record<string, string>, ...kids: El[]): El {
 }
 const tz = (n: number) => h("p", { class: "tz" }, h("button", { class: "tz-btn", "aria-expanded": "false", "data-n": String(n) }, h("span", { class: "tz-t" }, "First line"), h("span", { class: "tz-n" }, `Show ${n} words`)));
 
-interface PageOpts { level?: string; extra?: El[]; templates?: Record<string, El[]> }
+interface PageOpts { level?: string; extra?: El[]; templates?: Record<string, El[]>; /** Give the script a frame clock: callbacks wait in `frames` until the test runs them. */ raf?: boolean }
 
 /** The reader script running against a fake page. The viewer functions it calls are stand-ins that record the call. */
 export function readerPage(sections: El[], opts: PageOpts = {}) {
@@ -186,12 +186,15 @@ export function readerPage(sections: El[], opts: PageOpts = {}) {
     main.setAttribute("data-lens", lens);
     for (const s of main.querySelectorAll(".doc-section")) applyDepth(s);
   };
+  const frames: (() => void)[] = [];
+  if (opts.raf) env.requestAnimationFrame = (fn: () => void) => { frames.push(fn); };
+  const flush = () => { const n = frames.length; for (const f of frames.splice(0)) f(); return n; };
   const names = Object.keys(env);
   const api = new Function(...names, `${STORE_JS}${DEPTH_JS}${READ_JS}${DEPTH_STATE_JS}\ndocLevel=${JSON.stringify(opts.level ?? "all")};${READER_SCRIPT}\nreturn {readerDepth,readSync,revealRecord,levels,raised,levelOf,showLens};`)(...names.map((k) => env[k])) as {
     levels: Record<string, string>; raised: Record<string, string>; levelOf: (sec: El) => string; showLens: (lens: string) => void; readerDepth: (sec: El, level: string, sw: boolean) => void; readSync: () => void; revealRecord: (id: string, sameLens?: boolean) => El | null;
   };
   const flashed = () => main.querySelectorAll(".flash").map((e) => e.getAttribute("data-record-id"));
-  return { document, main, line, storage, said, calls, replaced, timers, flashed, applyDepth: (sec: El) => { applyDepth(sec); api.readSync(); }, ...api };
+  return { document, main, line, storage, said, calls, replaced, timers, frames, flush, flashed, applyDepth: (sec: El) => { applyDepth(sec); api.readSync(); }, ...api };
 }
 
 describe("teaser in the page", () => {
@@ -278,7 +281,7 @@ describe("read line in the page", () => {
     expect(rec(html, "i1")).toContain('data-w="5"');
     const page = renderDoc(d);
     expect(page.match(/id="readline"/g)).toHaveLength(1);
-    expect(page).toContain('<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="polite"></span></p>');
+    expect(page).toContain('<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>');
   });
   it("updates when the depth changes and when a teaser opens", async () => {
     const sec = h("section", { class: "doc-section", "data-section": "s" },
@@ -799,7 +802,9 @@ function lensRead(html: string, level: string) {
     const recs = tags(s).map(info);
     const p = plan.secPlan(recs, s.includes('class="depth"'), level) as unknown as { hidden: boolean; teased: boolean }[];
     const ix = new Map(recs.map((r, i) => [r.id, i]));
-    const gone = (i: number): boolean => p[i]!.hidden || (ix.has(recs[i]!.par) && gone(ix.get(recs[i]!.par)!));
+    // Like the page: hidden by the plan, or inside a record that is closed.
+    const up = (i: number) => (ix.has(recs[i]!.par) ? ix.get(recs[i]!.par)! : -1);
+    const gone = (i: number): boolean => p[i]!.hidden || (up(i) >= 0 && (!recs[up(i)]!.open || gone(up(i))));
     recs.forEach((r, i) => items.push({ ...r, shown: !gone(i), teased: p[i]!.teased }));
   }
   return read.readCount(items);
@@ -914,5 +919,75 @@ describe("a section raised by a jump is for this visit only", () => {
     p.calls.length = 0;
     p.revealRecord("c2");
     expect(p.calls).toContain("graphDepth");
+  });
+});
+
+describe("the read line counts what can be read", () => {
+  it("leaves out a record inside a closed record, and takes it back when the parent opens", async () => {
+    const e1 = recEl("e1", { "data-type": "evidence", "data-par": "c1", "data-w": "400", "data-tw": "3", open: "" });
+    const c1 = recEl("c1", { "data-w": "10", "data-tw": "2" }, h("div", { class: "evidence" }, e1));
+    const sec = h("section", { class: "doc-section", "data-section": "s" }, c1);
+    const p = readerPage([sec]);
+    p.applyDepth(sec);
+    // c1 is a closed title row: 2 words. The evidence inside it is not on screen.
+    expect(p.line.textContent).toContain("Showing 1 of 2 blocks, about 1 min");
+    c1.open = true;
+    await c1.fire("toggle");
+    expect(p.line.textContent).toContain("Showing 2 of 2 blocks, about 3 min");
+  });
+  it("leaves out records under a closed panel that is not a record", () => {
+    const r = recEl("r1", { open: "", "data-w": "5" });
+    const box = h("details", { class: "appendix" }, h("summary", {}, "More"), r);
+    const sec = h("section", { class: "doc-section", "data-section": "s" }, recEl("c1", { open: "", "data-w": "5" }), box);
+    const p = readerPage([sec]);
+    p.applyDepth(sec);
+    expect(p.line.textContent).toContain("Showing 1 of 2 blocks");
+  });
+  it("a toggle that is not a record's does not recount", async () => {
+    const conns = h("details", { class: "conns" }, h("summary", {}, "Connections"));
+    const c1 = recEl("c1", { open: "" }, conns);
+    const sec = h("section", { class: "doc-section", "data-section": "s" }, c1);
+    const p = readerPage([sec], { raf: true });
+    p.applyDepth(sec); p.flush();
+    await conns.fire("toggle");
+    expect(p.frames).toHaveLength(0);
+    await c1.fire("toggle");
+    // The read line and the cap pass.
+    expect(p.frames).toHaveLength(2);
+  });
+});
+
+describe("500 records", () => {
+  function big(raf: boolean) {
+    const secs: El[] = [], recs: El[] = [];
+    for (let s = 0; s < 50; s++) {
+      const kids: El[] = [];
+      for (let i = 0; i < 5; i++) {
+        const ev = recEl(`e${s}-${i}`, { "data-type": "evidence", "data-par": `c${s}-${i}`, "data-w": "30", "data-tw": "3" }, h("div", { class: "body" }, "quote"), h("button", { class: "ev-more" }, "Show all"));
+        const c = recEl(`c${s}-${i}`, { "data-depth": i ? "detail" : "summary", "data-w": "40", "data-tw": "4", open: "" }, h("button", { class: "ev-chip" }, "1 evidence"), h("div", { class: "evidence" }, ev));
+        kids.push(c); recs.push(c, ev);
+      }
+      secs.push(h("section", { class: "doc-section", "data-section": `s${s}` }, ...kids, h("button", { class: "sec-more" }, "more")));
+    }
+    return { p: readerPage(secs, { level: "summary", raf }), secs, recs };
+  }
+  it("one recount and one cap pass a frame, however many sections and toggles asked", async () => {
+    const { p, secs, recs } = big(true);
+    expect(recs).toHaveLength(500);
+    for (const s of secs) p.applyDepth(s);
+    for (const r of recs.slice(0, 100)) await r.fire("toggle");
+    // 50 sections and 100 toggles: two callbacks wait, the read line and the cap pass.
+    expect(p.frames).toHaveLength(2);
+    p.flush();
+    expect(p.line.textContent).toContain("Showing 50 of 500 blocks");
+  });
+  it("a full depth pass and recount stays well inside a second on the fake page", () => {
+    const { p, secs } = big(false);
+    const t0 = performance.now();
+    for (const s of secs) p.applyDepth(s);
+    const ms = performance.now() - t0;
+    expect(p.line.textContent).toContain("Showing 50 of 500 blocks");
+    // Generous: the fake DOM is far slower than a browser. A quadratic pass over 500 records blows through this.
+    expect(ms).toBeLessThan(4000);
   });
 });

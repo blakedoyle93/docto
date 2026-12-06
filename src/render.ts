@@ -801,7 +801,7 @@ ${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIA
     `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>
 <p class="title-m">${escapeHtml(doc.title)}</p>
-${docMetaHtml(doc, model, contraButtonHtml(doc))}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="polite"></span></p>
+${docMetaHtml(doc, model, contraButtonHtml(doc))}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <main id="doc" data-lens="${first}"${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>
