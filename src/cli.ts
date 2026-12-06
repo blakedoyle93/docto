@@ -3,14 +3,14 @@ import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, openS
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
 import { decisionModel, staleSuperseded } from "./decisions.js";
 import { claimConfidenceByLens } from "./reader.js";
 import { CMD, TITLE_SUFFIX } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
-import { REVIEWS_HELP, reviewsCmd } from "./reviews-cli.js";
+import { REVIEWS_HELP, reviewRenames, reviewsCmd, writeAll } from "./reviews-cli.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
 import { docPass } from "./pass.js";
@@ -69,6 +69,7 @@ Usage:
                            text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). A chart, diagram, flow, sequence, timeline or mock takes source=, csv= or body= instead (above)
                            Keys set takes, by record type (a refusal prints the list for that record):
 ${settableHelp().map((l) => `                             ${l}`).join("\n")}
+  ${CMD} rename-id <file.md> <old-id> <new-id> [--line N] [--dry-run]   Give a record another id and repoint all that names it: evidence for=, supersedes=, between=, cites=, a chart's source=, link lines in flows and sequences, an option row's decision=, a mock's data-sends, [text](#id) links, and the reviews and research jobs anchored to it. All of it or nothing; refused if the new id is in use. --line N renames only the record that opens on line N (and evidence straight under it): the fix for an id used twice, which check prints ready to run.
   ${CMD} delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
   ${CMD} set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
@@ -567,15 +568,15 @@ function create(args: string[]): number {
   return 0;
 }
 
-function finishEdit(file: string, source: string, res: EditResult, dry: boolean): number {
+function finishEdit(file: string, source: string, res: EditResult, dry: boolean, preview: (before: string, after: string) => string = previewChange): number {
   if (!res.ok) {
     for (const e of res.errors) process.stderr.write(`${e}\n`);
     return 1;
   }
   const notes = (res.notes ?? []).map((n) => `${n}\n`).join("");
   if (dry) {
-    const diff = previewChange(source, res.source).split("\n");
-    const shown = diff.length > 40 ? [...diff.slice(0, 40), `... ${diff.length - 40} more changed lines (a long move shifts everything between the two places)`] : diff;
+    const diff = preview(source, res.source).split("\n");
+    const shown = diff.length > 40 && preview === previewChange ? [...diff.slice(0, 40), `... ${diff.length - 40} more changed lines (a long move shifts everything between the two places)`] : diff;
     process.stdout.write(res.source === source ? `${notes}dry run: no change, ${file} already reads that way\n` : `${shown.join("\n")}\n${notes}dry run: ${file} not written\n`);
     return 0;
   }
@@ -633,6 +634,44 @@ function del(args: string[]): number {
   const source = readSource(file);
   if (source === null) return 1;
   return finishEdit(file, source, deleteRecord(source, file, { id, attached: reviewItemsFor(file, id) }), p.dry);
+}
+
+/** rename-id: the record, every link to it in the file, and the reviews and research jobs anchored to it. All of it or none of it. */
+function renameIdCmd(args: string[]): number {
+  const p = flags(args, ["line"]);
+  if (typeof p === "string") {
+    process.stderr.write(`${p}\n`);
+    return 1;
+  }
+  const [file, from, to] = p.pos;
+  const line = p.f.line === undefined ? undefined : Number(p.f.line);
+  if (!file || !from || !to || p.pos.length !== 3 || (line !== undefined && (!Number.isInteger(line) || line < 1))) {
+    process.stderr.write(`usage: ${CMD} rename-id <file.md> <old-id> <new-id> [--line N] [--dry-run]\n  --line N renames only the record that opens on line N: for an id used twice (check prints the command)\n`);
+    return 1;
+  }
+  const source = readSource(file);
+  if (source === null) return 1;
+  const res = renameId(source, file, { from, to, ...(line !== undefined ? { line } : {}) });
+  // With --line the other record keeps the id, and the reviews stay with it.
+  const reviews = res.ok && line === undefined ? reviewRenames(file, from, to) : [];
+  if (!res.ok || p.dry) {
+    if (res.ok) for (const r of reviews) process.stdout.write(`would repoint ${r.what} to ${to}\n`);
+    return finishEdit(file, source, res, p.dry, previewLines);
+  }
+  const failed = writeAll(reviews);
+  if (failed !== null) {
+    process.stderr.write(`rename failed and was undone, ${file} not written: ${failed}\n`);
+    return 1;
+  }
+  try {
+    const code = finishEdit(file, source, res, false);
+    if (reviews.length) process.stdout.write(`Repointed ${reviews.length} review item${reviews.length === 1 ? "" : "s"} to ${to}\n`);
+    return code;
+  } catch (e) {
+    writeAll(reviews.map((r) => ({ path: r.path, before: r.after, after: r.before })));
+    process.stderr.write(`rename failed and was undone: ${(e as Error).message}\n`);
+    return 1;
+  }
 }
 
 /** set: a body part read from a file, taken as written. Flag name -> the key it sets. */
@@ -1002,6 +1041,8 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = editCmd(process.argv.slice(3));
 } else if (arg === "reviews") {
   process.exitCode = reviewsCmd(process.argv.slice(3));
+} else if (arg === "rename-id") {
+  process.exitCode = renameIdCmd(process.argv.slice(3));
 } else if (arg === "delete") {
   process.exitCode = del(process.argv.slice(3));
 } else if (arg === "build") {

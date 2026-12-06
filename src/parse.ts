@@ -1,3 +1,4 @@
+import { CMD } from "./brand.js";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkDirective from "remark-directive";
@@ -250,6 +251,39 @@ function unmask(node: MdNode): void {
   node.children?.forEach(unmask);
 }
 
+/** The id after the highest numbered one with the same stem: c-2 -> c-3 when c-3 is free, never an id in `taken`. */
+export function nextFreeId(id: string, taken: ReadonlySet<string>): string {
+  const m = /^(.*?)-(\d{1,9})$/.exec(id);
+  const stem = m ? (m[1] as string) : id;
+  let max = m ? Number(m[2]) : 1;
+  for (const t of taken) {
+    const k = /^(.*)-(\d{1,9})$/.exec(t);
+    if (k && k[1] === stem) max = Math.max(max, Number(k[2]));
+  }
+  for (let n = max + 1; ; n++) if (!taken.has(`${stem}-${n}`)) return `${stem}-${n}`;
+}
+
+/**
+ * Git conflict markers at the start of a line, outside code fences: <<<<<<< and >>>>>>> always, ======= only inside
+ * an open conflict (alone it is a heading underline). One entry per marker line.
+ */
+export function conflictMarkers(source: string): { line: number; message: string }[] {
+  if (!source.includes("<<<<<<<") && !source.includes(">>>>>>>")) return [];
+  const lines = source.split(/\r?\n/);
+  const { inside } = fenceMap(lines);
+  const out: { line: number; message: string }[] = [];
+  const fix = "the file holds both sides of an unfinished merge. Run git mergetool (or edit the file and keep one side, removing the marker lines), then check again";
+  let open = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (inside[i]) continue;
+    const l = lines[i] as string;
+    if (/^<{7}(?: |$)/.test(l)) { open = i + 1; out.push({ line: i + 1, message: `git conflict marker "<<<<<<<" on line ${i + 1}: ${fix}` }); }
+    else if (open && /^={7}[ \t]*$/.test(l)) out.push({ line: i + 1, message: `git conflict marker "=======" on line ${i + 1} (the conflict opened on line ${open}): ${fix}` });
+    else if (/^>{7}(?: |$)/.test(l)) { out.push({ line: i + 1, message: `git conflict marker ">>>>>>>" on line ${i + 1}${open ? ` (the conflict opened on line ${open})` : ""}: ${fix}` }); open = 0; }
+  }
+  return out;
+}
+
 const NOTHING = (file: string, line: number, message: string): ParseResult => ({ doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line, message }] });
 
 /**
@@ -287,6 +321,9 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       ? "this file uses CR line endings (old Mac style): save it with LF or CRLF line endings"
       : null;
   if (notText) return { doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line: 1, message: notText }] };
+  // Both sides of an unfinished merge are not a doc: say so before anything else reads them as records.
+  const conflicts = conflictMarkers(source);
+  if (conflicts.length) return { doc: { title: "Untitled", sections: [], records: [] }, errors: conflicts.map((c) => ({ file, line: c.line, message: c.message })) };
   // Shapes the markdown parser cannot get through in reasonable time are refused before it sees them.
   const tooMuch = markdownProblem(source);
   if (tooMuch) return { doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line: tooMuch.line, message: tooMuch.message }] };
@@ -362,6 +399,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
   if (masked !== body) unmask(tree);
 
   const records: DocRecord[] = [];
+  const dups: { id: string; line: number; first: number }[] = [];
   const seen = new Map<string, number>();
 
   for (const node of tree.children ?? []) {
@@ -392,7 +430,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     }
     const firstSeen = seen.get(id);
     if (firstSeen !== undefined) {
-      err(line, `duplicate id "${id}" (first used on line ${firstSeen})`);
+      dups.push({ id, line, first: firstSeen });
       continue;
     }
     seen.set(id, line);
@@ -782,6 +820,13 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     sections = order.map((id) => ({ id, title: id }));
   }
 
+  // Both places are named, with the command that gives the second its own id (one no record here uses).
+  const takenIds = new Set(seen.keys());
+  for (const d of dups) {
+    const free = nextFreeId(d.id, takenIds);
+    takenIds.add(free);
+    err(d.line, `duplicate id "${d.id}": line ${d.first} and line ${d.line} both use it. Give the second its own id: ${CMD} rename-id ${file} ${d.id} ${free} --line ${d.line}`);
+  }
   errors.sort((a, b) => a.line - b.line);
   const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...docDates, ...(docWarnings.length ? { warnings: docWarnings } : {}) };
   return { doc, errors };

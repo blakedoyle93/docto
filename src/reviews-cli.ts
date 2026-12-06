@@ -8,7 +8,7 @@ import { CMD } from "./brand.js";
 import { ASK_KINDS } from "./ask-core.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
-import { docIdOf, findReview, isDocId, isReviewFileId, loadReviews, patchReview, readReview, reviewsDirOf, updateReview, writeReview, type Review } from "./reviews.js";
+import { docIdOf, findReview, isDocId, isReviewFileId, loadJobs, loadReviews, patchReview, readReview, reviewsDirOf, updateReview, writeReview, type Review } from "./reviews.js";
 import { newReviewId, validateRequest } from "./server.js";
 import { elementKeys } from "./elements.js";
 import { recordHash } from "./render.js";
@@ -217,6 +217,55 @@ function atomicWrite(target: string, text: string): void {
 }
 
 /** Re-files reviews under this doc: those of a doc id whose file is gone (a rename), or those with no doc field. */
+/**
+ * What rename-id changes in reviews/: every review of this doc anchored to the record, and every research job of
+ * this doc asked about it, with the record id changed and the rest of the file as it was on disk.
+ */
+export function reviewRenames(file: string, from: string, to: string): { path: string; before: string; after: string; what: string }[] {
+  const dir = reviewsDirOf(file);
+  const set = loadReviews(file);
+  const mine = new Set(set.mine.map((r) => r.id));
+  const out: { path: string; before: string; after: string; what: string }[] = [];
+  const each = (d: string, fn: (name: string, raw: Record<string, unknown>) => Record<string, unknown> | null, what: string) => {
+    for (const n of existsSync(d) ? readdirSync(d).sort() : []) {
+      if (!n.endsWith(".json")) continue;
+      try {
+        const before = readFileSync(join(d, n), "utf8");
+        const raw = JSON.parse(before) as Record<string, unknown>;
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+        const next = fn(n.slice(0, -5), raw);
+        if (next) out.push({ path: join(d, n), before, after: `${JSON.stringify(next, null, 2)}\n`, what: `${what} ${clean(n.slice(0, -5), 60)}` });
+      } catch {
+        // Not a file this version can read: left as it is.
+      }
+    }
+  };
+  each(dir, (id, raw) => {
+    if (!isReviewFileId(id) || !mine.has(id)) return null;
+    const a = raw.anchor as Record<string, unknown> | undefined;
+    return a && typeof a === "object" && a.recordId === from ? { ...raw, anchor: { ...a, recordId: to } } : null;
+  }, "review");
+  const jobs = new Set(loadJobs(file, set).filter((j) => j.recordId === from).map((j) => j.id));
+  each(join(dir, "jobs"), (name, raw) => {
+    const q = raw.question as Record<string, unknown> | undefined;
+    if (!jobs.has(String(raw.id ?? name)) || !q || typeof q !== "object" || q.recordId !== from) return null;
+    return { ...raw, question: { ...q, recordId: to } };
+  }, "research job");
+  return out;
+}
+
+/** Write a set of files, or none: if one write fails, those already written are put back. Returns the error, or null. */
+export function writeAll(files: { path: string; before: string; after: string }[]): string | null {
+  const done: { path: string; before: string }[] = [];
+  try {
+    for (const f of files) { atomicWrite(f.path, f.after); done.push(f); }
+    return null;
+  } catch (e) {
+    for (const d of done) { try { atomicWrite(d.path, d.before); } catch { err(`could not put back ${d.path}`); } }
+    return (e as Error).message;
+  }
+}
+
 function adopt(args: string[]): number {
   const p = parse(args, ["from"], ["dry-run"]);
   if (typeof p === "string") return err(p), 1;

@@ -1,7 +1,7 @@
 // Deterministic doc edits: insert records, add sections. Pure text in, text out; every edit is
 // re-parsed before it is returned, so a result that would fail `docto check` is never produced.
 import { validateDiagram } from "./answer.js";
-import { parseDoc } from "./parse.js";
+import { nextFreeId, parseDoc } from "./parse.js";
 import { targets } from "./graph.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
@@ -10,7 +10,7 @@ import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOUR
 import { badName, decisionModel, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
-import { fenceMap } from "./fences.js";
+import { DIRECTIVE_CLOSE, fenceMap } from "./fences.js";
 import { visibleSiblings, type Shown } from "./order.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
@@ -38,11 +38,13 @@ function attrs(pairs: [string, string | undefined][]): { text: string } | { erro
   return { text: out.join(" ") };
 }
 
+/**
+ * A new id: one past the highest number in use for this prefix and section. A gap left by a deleted record is not
+ * filled, so an id that a review, a link in another branch or a reader's bookmark still names is not handed out again.
+ */
 function freeId(prefix: string, section: string, taken: Set<string>): string {
-  for (let n = 1; ; n++) {
-    const id = `${prefix}-${section}-${n}`;
-    if (!taken.has(id)) return id;
-  }
+  const stem = `${prefix}-${section}`;
+  return taken.has(`${stem}-1`) || [...taken].some((t) => t.startsWith(`${stem}-`) && /^\d{1,9}$/.test(t.slice(stem.length + 1))) ? nextFreeId(`${stem}-1`, taken) : `${stem}-1`;
 }
 
 function load(src: string, file: string) {
@@ -1301,6 +1303,116 @@ const LINK_WORDS: Record<string, string> = {
  * an option row, a flow or sequence node, a chart source, a citation, a link in text): the caller is told which.
  * There is no force: delete or repoint the dependents first.
  */
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Attributes on an opening line that hold record ids (comma-separated where there are several). */
+const ID_ATTRS = ["for", "supersedes", "between", "cites"];
+
+/** One opening line with `id=` or an id-holding attribute changed from one id to another. Quoted and bare values both. */
+function renameInOpening(line: string, from: string, to: string, o: { own: boolean; chart: boolean }): string {
+  const brace = line.indexOf("{");
+  if (brace < 0) return line;
+  const keys = [...(o.own ? ["id"] : []), ...ID_ATTRS, ...(o.chart ? ["source"] : [])];
+  const re = new RegExp(`(^|[\\s{])(${keys.join("|")})=(?:"([^"]*)"|([^\\s}"]*))`, "g");
+  return line.slice(0, brace) + line.slice(brace).replace(re, (m, pre: string, key: string, q: string | undefined, bare: string | undefined) => {
+    const v = q ?? bare ?? "";
+    if (key === "id" && !o.own) return m;
+    const next = v.split(",").map((x) => (x.trim() === from ? x.replace(from, to) : x)).join(",");
+    return next === v ? m : `${pre}${key}=${q !== undefined ? `"${next}"` : next}`;
+  });
+}
+
+/**
+ * Give a record another id and repoint everything in the file that names it: evidence `for=`, `supersedes=`,
+ * `between=`, `cites=`, a chart's `source=`, `link` lines in flows and sequences, an option row's `decision=`, a
+ * mock's data-sends, and [text](#id) links in bodies. The links after are the links before with the one id changed,
+ * or nothing is written. With `line`, only the block that opens on that line is renamed (and the evidence written
+ * straight under it): the way out of a duplicate id, where the other record keeps the id and everything that names it.
+ */
+export function renameId(src: string, file: string, o: { from: string; to: string; line?: number }): EditResult {
+  if (!ID.test(o.to)) return fail(`"${o.to}" is not an id: letters, digits, _ or -, starting with a letter`);
+  if (o.from === o.to) return fail(`${o.from} already has that id`);
+  const nl = eol(src);
+  const lines = src.split(/\r?\n/);
+  const { inside } = fenceMap(lines);
+  const opening = (l: string) => /^ {0,3}:{3,}[A-Za-z]+(?:\[[^\]]*\])?\{/.test(l);
+  const idOf = (l: string) => /[\s{]id=(?:"([^"]*)"|([^\s}"]*))/.exec(l.slice(l.indexOf("{")));
+  const allIds = new Set<string>();
+  lines.forEach((l, i) => { if (!inside[i] && opening(l)) { const m = idOf(l); if (m) allIds.add((m[1] ?? m[2]) as string); } });
+  if (allIds.has(o.to)) return fail(`cannot rename ${o.from} to ${o.to}: a record already has the id ${o.to}`);
+
+  if (o.line !== undefined) {
+    const at = o.line - 1;
+    const l = lines[at];
+    const own = l !== undefined && !inside[at] && opening(l) ? idOf(l) : null;
+    if (!own || (own[1] ?? own[2]) !== o.from) {
+      const where = lines.flatMap((x, i) => (!inside[i] && opening(x) && ((idOf(x)?.[1] ?? idOf(x)?.[2]) === o.from) ? [i + 1] : []));
+      return fail(`line ${o.line} does not open a record with id ${o.from}${where.length ? ` (${o.from} opens on line ${where.join(" and line ")})` : ""}`);
+    }
+    const before = parseDoc(src, file).errors.map((e) => e.message);
+    lines[at] = renameInOpening(l as string, o.from, o.to, { own: true, chart: false });
+    // Evidence written straight under the renamed block goes with it.
+    const carried: string[] = [];
+    let seenClose = false;
+    for (let i = at + 1; i < lines.length; i++) {
+      const x = lines[i] as string;
+      if (inside[i]) continue;
+      if (!seenClose) { if (DIRECTIVE_CLOSE.test(x)) seenClose = true; continue; }
+      if (x.trim() === "") continue;
+      if (!opening(x) || !/^ {0,3}:{3,}evidence\b/.test(x)) break;
+      const next = renameInOpening(x, o.from, o.to, { own: false, chart: false });
+      if (next === x) break;
+      lines[i] = next;
+      carried.push(((idOf(x)?.[1] ?? idOf(x)?.[2]) as string) ?? "evidence");
+      seenClose = false;
+    }
+    const next = lines.join(nl);
+    const after = parseDoc(next, file);
+    const fresh = after.errors.filter((e) => !before.some((b) => b.replace(/line \d+/g, "") === e.message.replace(/line \d+/g, "")));
+    if (fresh.length) return fail("the rename would break the doc, nothing written:", ...fresh.map((e) => `${e.file}:${e.line}: ${e.message}`));
+    if (after.errors.some((e) => e.message.startsWith(`duplicate id "${o.from}"`))) return fail(`${o.from} would still be used twice, nothing written`);
+    return { ok: true, source: next, id: o.to, at: o.line, notes: [`${o.from} on line ${o.line} is now ${o.to}${carried.length ? ` (with its evidence ${carried.join(", ")})` : ""}. Links that name ${o.from} still point at the other record`, ...(after.errors.length ? [`${after.errors.length} other error${after.errors.length === 1 ? "" : "s"} left: run check`] : [])] };
+  }
+
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first (for an id used twice, add --line N to rename the block that opens on line N):", ...loaded.errors);
+  const { doc } = loaded;
+  const rec = doc.records.find((r) => r.id === o.from);
+  if (!rec) return fail(`no record "${o.from}"`);
+  const F = escRe(o.from);
+  const linkLine = new RegExp(`^(\\s*link\\s+\\S+\\s+)${F}(\\s*)$`);
+  const decisionCell = new RegExp(`(\\|\\s*decision=)${F}(\\s*)$`);
+  const sends = new RegExp(`(data-sends\\s*=\\s*["'])${F}(["'])`, "g");
+  const bodyLink = new RegExp(`\\]\\(#${F}\\)`, "g");
+  let changed = 0;
+  for (const r of doc.records) {
+    const own = r.id === o.from;
+    if (!own && !targets(r).some(([, t]) => t === o.from)) continue;
+    const open = r.line - 1;
+    const first = renameInOpening(lines[open] as string, o.from, o.to, { own, chart: r.type === "chart" });
+    if (first !== lines[open]) { lines[open] = first; changed++; }
+    for (let i = open + 1; i < r.endLine - 1; i++) {
+      const x = lines[i] as string;
+      let y = x;
+      if (inside[i]) {
+        if (r.type === "flow" || r.type === "sequence") y = y.replace(linkLine, `$1${o.to}$2`);
+        if (r.type === "mock") y = y.replace(sends, `$1${o.to}$2`);
+      } else {
+        if (r.type === "options") y = y.replace(decisionCell, `$1${o.to}$2`);
+        y = y.replace(bodyLink, `](#${o.to})`);
+      }
+      if (y !== x) { lines[i] = y; changed++; }
+    }
+  }
+  const next = lines.join(nl);
+  const after = load(next, file);
+  if (after.errors.length) return fail("the rename would break the doc, nothing written:", ...after.errors);
+  const re = (id: string) => (id === o.from ? o.to : id);
+  const shape = (d: { records: DocRecord[] }, map: (id: string) => string) => d.records.map((r) => `${map(r.id)} ${r.type} ${r.section} ${r.status} ${targets(r).map(([k, t]) => `${k}>${map(t)}`).sort().join(",")}`).join("\n");
+  if (shape(doc, re) !== shape(after.doc, (id) => id)) return fail(`renaming ${o.from} would change what links to what, nothing written (a link to it is written in a way this command does not rewrite: change it by hand)`);
+  const refs = changed - 1;
+  return { ok: true, source: next, id: o.to, at: rec.line, notes: [`${o.from} is now ${o.to}${refs > 0 ? `: ${refs} line${refs === 1 ? "" : "s"} that named it now name${refs === 1 ? "s" : ""} ${o.to}` : ""}`] };
+}
+
 export function deleteRecord(src: string, file: string, o: { id: string; /** Review items anchored to the record (comments, research jobs), read by the caller. */ attached?: string[] }): EditResult {
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
@@ -1383,6 +1495,16 @@ export function previewChange(before: string, after: string): string {
   for (let k = Math.max(0, i - 2); k < i; k++) out.push(` ${b[k]}`);
   for (let k = i; k < ea; k++) out.push(`-${a[k]}`);
   for (let k = i; k < eb; k++) out.push(`+${b[k]}`);
+  return out.join("\n");
+}
+
+/** For an edit that changes lines where they stand (rename-id): each changed line with its number, old then new. */
+export function previewLines(before: string, after: string): string {
+  const a = before.split(/\r?\n/);
+  const b = after.split(/\r?\n/);
+  if (a.length !== b.length) return previewChange(before, after);
+  const out: string[] = [];
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) out.push(`@@ line ${i + 1} @@`, `-${a[i]}`, `+${b[i]}`);
   return out.join("\n");
 }
 

@@ -57,7 +57,7 @@ p95 was 180 ms.
     const { errors } = parseDoc(src, "a.md");
     expect(errors).toHaveLength(1);
     expect(errors[0]!.line).toBe(5);
-    expect(errors[0]!.message).toContain('duplicate id "c1" (first used on line 1)');
+    expect(errors[0]!.message).toContain('duplicate id "c1": line 1 and line 5 both use it');
   });
 
   it("rejects unknown record types and missing ids", () => {
