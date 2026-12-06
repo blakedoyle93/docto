@@ -93,6 +93,12 @@ describe("sequence labels take ordinary engineering text", () => {
     const t = parseTimeline("2026-01 | p95 > 2s | retries < 3 && List<String>");
     expect(t.ok && t.timeline.rows[0]).toMatchObject({ label: "p95 > 2s", text: "retries < 3 && List<String>" });
   });
+  it("review nit: a quoted flow label can hold a quote, written \\\"", () => {
+    const f = parseFlow('flowchart LR\nA["say \\"hi\\" to [B]"] --> B["a \\\\ b"]\nB --> C["plain"]');
+    expect(f.ok && f.flow.nodes.map((n) => n.label)).toEqual(['say "hi" to [B]', "a \\ b", "plain"]);
+    const open = parseFlow('flowchart LR\nA["never closed \\"] --> B');
+    expect(!open.ok && open.errors.map((e) => e.message)).toEqual(["unbalanced quote"]);
+  });
   it("at the terminal: add sequence with the strings P1 was refused", () => {
     const dir = tmp("docto-labels-");
     const f = join(dir, "d.md");

@@ -274,7 +274,7 @@ function auBuild(rec){
   const setKeys=AU_KEYS[rec.dataset.type]||[];
   if(setKeys.length){
     const vals=AU_VALS[id]||{};
-    const ks=auEl("select",{"data-au":"set-key"});
+    const ks=auEl("select",{"data-au":"set-key","aria-label":"Set a field"});
     ks.append(auEl("option",{value:"",text:"Choose a field..."}));
     for(const k of setKeys)ks.append(auEl("option",{value:k,text:k}));
     const holder=auEl("div",{class:"au-wide","data-au":"set-field"});holder.hidden=true;

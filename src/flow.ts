@@ -63,9 +63,11 @@ function readNode(s: string, at: number): NodeTok {
     i += sh.open.length;
     let label: string;
     if (s[i] === '"') {
-      const q = s.indexOf('"', i + 1);
-      if (q < 0) return fail("unbalanced quote");
-      label = s.slice(i + 1, q);
+      // A quoted label ends at the next quote that is not written \" (which is a quote in the label).
+      let q = i + 1;
+      while (q < s.length && s[q] !== '"') q += s[q] === "\\" && q + 1 < s.length ? 2 : 1;
+      if (q >= s.length) return fail("unbalanced quote");
+      label = s.slice(i + 1, q).replace(/\\(["\\])/g, "$1");
       i = q + 1;
       if (!s.startsWith(sh.close, i)) return fail(`expected "${sh.close}" after the quoted label`);
     } else {

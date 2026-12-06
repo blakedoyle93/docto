@@ -106,7 +106,7 @@ Inventory->>Inventory: hold expires
     const i = before.indexOf("risk-risks-3");
     const want = [...before]; want.splice(i, 1); want.splice(i - 1, 0, "risk-risks-3");
     check("move: the page shows the record one place up, nothing else moved", JSON.stringify(after) === JSON.stringify(want));
-    check("move: an undo copy is kept beside the doc", existsSync(join(dir, ".docto", "undo", "doc.md")) && readFileSync(join(dir, ".docto", "undo", "doc.md"), "utf8") === DOC);
+    check("move: an undo copy is kept beside the doc", existsSync(join(dir, ".docto", "undo", "doc.md", "0.md")) && readFileSync(join(dir, ".docto", "undo", "doc.md", "0.md"), "utf8") === DOC);
 
     // 3. Undo: offered after the change, previewed, then applied.
     const undo = page.locator(".au-undo");
