@@ -67,7 +67,6 @@ export class El {
   kids: (El | Txt)[] = [];
   attrs: Record<string, string> = {};
   listeners: Record<string, Handler[]> = {};
-  hidden = false;
   disabled = false;
   selected = false;
   placeholder = "";
@@ -76,6 +75,14 @@ export class El {
   readonly tag: string;
   constructor(tag: string) { this.tag = tag.toLowerCase(); }
 
+  /** Like the browser, hidden and open are attributes too, so [hidden] and [open] selectors see them. */
+  get hidden(): boolean { return "hidden" in this.attrs; }
+  set hidden(v: boolean) { if (v) this.attrs.hidden = ""; else delete this.attrs.hidden; }
+  get open(): boolean { return "open" in this.attrs; }
+  set open(v: boolean) { if (v) this.attrs.open = ""; else delete this.attrs.open; }
+  removeAttribute(k: string): void { delete this.attrs[k]; }
+  focused = 0;
+  focus(): void { this.focused++; }
   get id(): string { return this.attrs.id ?? ""; }
   set id(v: string) { this.attrs.id = v; }
   get className(): string { return this.attrs.class ?? ""; }

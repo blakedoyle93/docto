@@ -20,6 +20,7 @@ import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, TEASER_VISUALS, isTeased, teaserBodyId, teaserHtml } from "./reader.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -190,7 +191,7 @@ function chartHtml(r: DocRecord): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
+interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 export interface RenderAssets { figures?: Map<string, FigureLoad>; /** Name each image but leave its bytes out: the page holds them once, elsewhere. */ figureRefs?: boolean }
@@ -209,8 +210,10 @@ function conflictHtml(r: DocRecord, ctx: LensCtx): string {
   return `<div class="conflict">${side(a)}<span class="cf-vs" aria-label="versus">vs</span>${side(b)}</div>`;
 }
 
-function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx): string {
+/** `par` is the record this one is nested under (evidence under what it supports); `sec` the section it is drawn in. */
+function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: DocRecord, sec: string = r.section): string {
   const { byParent, graph, lens } = ctx;
+  const teased = isTeased(r, ctx.visSecs.has(sec));
   let body = "";
   if (r.type === "diagram") {
     body =
@@ -244,16 +247,16 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx): string
   } else if (r.type === "decision") {
     body = `${decisionMetaHtml(ctx.decisions, r)}<div class="body">${markdownToHtml(r.body)}</div>`;
   } else {
-    body = `<div class="body">${markdownToHtml(r.body)}</div>`;
+    body = teased ? `${teaserHtml(r)}<div class="body" id="${escapeHtml(teaserBodyId(r.id))}">${markdownToHtml(r.body)}</div>` : `<div class="body">${markdownToHtml(r.body)}</div>`;
   }
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
   const nested = children.length
-    ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx)).join("")}</div>`
+    ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx, r, sec)).join("")}</div>`
     : "";
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
   const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").update(r.sequenceSource ?? "").update(r.timelineSource ?? "").digest("hex").slice(0, 8);
   return (
-    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${TEASER_VISUALS.includes(r.type) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""} data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
@@ -302,7 +305,8 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
     } else top.push(r);
   }
   const graph = filterGraph(buildGraph(doc), { lens });
-  const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc), figures: assets?.figures, figureRefs: assets?.figureRefs };
+  const visSecs = new Set(top.filter((r) => TEASER_VISUALS.includes(r.type)).map((r) => r.section));
+  const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc), visSecs, figures: assets?.figures, figureRefs: assets?.figureRefs };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => r.type === "summary");
@@ -647,7 +651,7 @@ jumpList.addEventListener("click",(e)=>{
   document.getElementById(a.getAttribute("href").slice(1))?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
   jump.open=false;
 });
-${STORE_JS}${DEPTH_JS}
+${STORE_JS}${DEPTH_JS}${READ_JS}
 const DKEY="loupe-depth:"+document.title.replace(/ · loupe$/,""),DKEY_ALL=DKEY+"|all";
 let levels=parseLevels(lsGet(DKEY));
 let docLevel=null;
@@ -670,6 +674,7 @@ function applyDepth(sec){
   const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
   sec.querySelectorAll(".tiles").forEach(t=>{t.hidden=[...t.children].every(r=>r.hidden);});
   sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")].every(r=>r.hidden);
+  readerDepth(sec,lv,sw);
 }
 main.addEventListener("click",(e)=>{
   const d=e.target.closest(".doc-depth button");
@@ -755,7 +760,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${READER_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">loupe</span></span><h1>${escapeHtml(doc.title)}</h1>` +
@@ -770,7 +775,7 @@ ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 ${trail}${whyHtml(doc, model, markdownToHtml)}
 ${templates}
 ${askHtml()}
-${author ? bodiesJson(doc) : ""}<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
+${author ? bodiesJson(doc) : ""}<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
 </body>
 </html>
 `;
