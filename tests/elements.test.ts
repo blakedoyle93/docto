@@ -244,6 +244,24 @@ describe("orphaned anchors (loupe check)", () => {
   });
 });
 
+describe("examples/fixtures/problem-doc-reviews", () => {
+  it("every fixture comment is one the server would accept for examples/problem-doc.md, and is not orphaned", () => {
+    const file = join(process.cwd(), "examples", "problem-doc.md");
+    const { doc, errors } = parseDoc(readFileSync(file, "utf8"), file);
+    expect(errors).toEqual([]);
+    const dir = join(process.cwd(), "examples", "fixtures", "problem-doc-reviews");
+    const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) {
+      const r = JSON.parse(readFileSync(join(dir, f), "utf8")) as Review;
+      expect(f).toBe(`${r.id}.json`);
+      const c = validateRequest({ kind: r.kind, lens: r.lens, reader: r.reader, text: r.text, anchor: r.anchor }, new Set(doc.records.map((x) => x.id)), elementKeys(doc));
+      expect(c).toMatchObject({ ok: true });
+      expect(r.anchor.element).toBeTruthy();
+    }
+  });
+});
+
 /** The reader page for SRC with the ask and element scripts running. `reviews`: what the server already holds. */
 async function page(opts: { reviews?: Review[]; up?: boolean; doc?: LDoc } = {}) {
   const d = opts.doc ?? load();

@@ -15,7 +15,7 @@ function shapeEl(n: PlacedNode): string {
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`;
 }
 
-/** A flow is never drawn smaller than this: below it a 13px label is under 10px and the reader pans instead. */
+/** In a narrow frame (a phone) a flow is never drawn smaller than this: below it a 13px label is under 10px, so the reader pans instead. A wide frame still fits the whole drawing, down to 0.6. */
 export const FLOW_MIN_SCALE = 0.8;
 
 /** One 16 x 16 line drawing per kind. Fixed strings: nothing from the doc is ever written into them. */
@@ -75,7 +75,7 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
       keyed.add(key);
       // A commentable arrow is a tab stop with a name, and a wide invisible stroke to point at.
       const el = ref ? `${elAttrs(ref, { at: { x: e.lx, y: e.ly + 12 } })} role="button" aria-label="${esc(`${label.get(e.from)} to ${label.get(e.to)}${e.label ? `: ${e.label}` : ""}`)}"` : "";
-      return `<g class="fl-edge fl-${e.style}${decor.edgeClass?.[i] ? " " + esc(decor.edgeClass[i] as string) : ""}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"${el}>${ref ? `<path class="fl-ehit" d="${e.d}"/>` : ""}<path d="${e.d}" marker-end="url(#${esc(arrow)})"/>${lab}</g>`;
+      return `<g class="fl-edge fl-${e.style}${decor.edgeClass?.[i] ? " " + esc(decor.edgeClass[i] as string) : ""}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"${el}><path d="${e.d}" marker-end="url(#${esc(arrow)})"/>${ref ? `<path class="fl-ehit" d="${e.d}"/>` : ""}${lab}</g>`;
     })
     .join("");
   const nodes = L.nodes
@@ -233,7 +233,7 @@ function wireFlows(root){
     svg.addEventListener("click",e=>{if(pinned&&!e.target.closest(".fl-node")){pinned=null;hl(null);}});
     // Pan and zoom need a measured width; a flow inside a closed record has none yet, so wait until it is shown.
     const init=()=>{
-      const cw=svg.getBoundingClientRect().width,MIN=+fl.dataset.min||${FLOW_MIN_SCALE},g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
+      const cw=svg.getBoundingClientRect().width,MIN=+fl.dataset.min||(cw<600?${FLOW_MIN_SCALE}:0.6),g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
       svg.style.height=boxH+"px";
       // Whole graph in the box (Fit); the start view is the fitted scale, or the legible floor with the reader panning.
       // Fit shows the whole drawing in the box, capped at the same 1.2x as the start view so a small drawing is not blown up.

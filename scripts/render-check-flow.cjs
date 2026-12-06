@@ -52,12 +52,14 @@ const root = process.cwd();
     await page.screenshot({ path: `${out}flow-${w}-${scheme}-1-start.png` });
     // At 390 the readable start view is a window onto the graph, so fit first to reach every node.
     await fl.locator('[data-z="fit"]').click();
-    // neighbour highlight: click pins, click again clears
+    // path highlight: click pins, click again clears. A flow record lights the whole path through the box
+    // (everything upstream and downstream of it, slice 3b), not only its neighbours.
     await fl.locator('.fl-node[data-id="M"]').click();
     const onIds = await fl.locator(".fl-node.on").evaluateAll(ns => ns.map(n => n.dataset.id));
-    check("click pins neighbour highlight " + JSON.stringify(onIds), (await fl.evaluate(e => e.classList.contains("hl"))) && onIds.length === 3);
+    const allNodes = await fl.locator(".fl-node").count();
+    check("click pins the path through the box " + JSON.stringify(onIds), (await fl.evaluate(e => e.classList.contains("hl"))) && onIds.includes("M") && onIds.length >= 3 && onIds.length < allNodes);
     await page.mouse.move(0, 0);
-    check("pin survives pointer leaving", (await fl.locator(".fl-node.on").count()) === 3);
+    check("pin survives pointer leaving", (await fl.locator(".fl-node.on").count()) === onIds.length);
     await page.screenshot({ path: `${out}flow-${w}-${scheme}-2-highlight.png` });
     await fl.locator('.fl-node[data-id="M"]').click();
     check("second click clears", !(await fl.evaluate(e => e.classList.contains("hl"))));

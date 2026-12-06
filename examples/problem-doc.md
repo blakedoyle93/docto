@@ -24,6 +24,25 @@ Third time this month: a buyer paid for four seats, got the confirmation email, 
 A seat hold lasts 10 minutes. A bank's extra approval step can take up to 15. When approval lands after the hold ends, the payment succeeds and the seats are already back on sale.
 :::
 
+:::flow{id=f-checkout section=problem audience=po,eng,vis depth=summary caption="One checkout where the bank is slow: press Play to walk it" status=approved}
+```flow
+flowchart LR
+  B[Buyer] -->|picks 4 seats| C[Checkout]
+  C -->|holds them for 10 min| I[Seat inventory]
+  C -->|asks to pay| P[Paywell]
+  P -->|asks the bank to approve| K[Buyer's bank]
+  P -->|approved, up to 15 min later| C
+  C -->|tries to confirm| R{Hold still alive?}
+  R -->|no: already resold| I
+  B kind=person
+  C kind=service
+  I kind=database
+  P kind=external
+  K kind=external
+  link C c-window
+```
+:::
+
 :::evidence{id=e-window-guide section=problem audience=po,eng,vis depth=detail for=c-window src="Paywell SCA timing guide" status=approved}
 The guide tells integrators to treat a strong customer authentication challenge as open for up to fifteen minutes: the buyer may have to find their phone, open the banking app, wait for a push notification and approve it there, and some banks retry the prompt twice before giving up. Our hold timer was set years before that step existed and was never revisited.
 :::
@@ -45,6 +64,23 @@ HOLD_TTL_SECONDS=600. The payment provider's guide gives 15 minutes as the longe
 
 :::impact{id=i-refunds section=impact audience=po,eng,vis depth=summary who="Refunded by hand" count=18460 unit=GBP source="Support estimate from refund tickets" confidence=2 status=approved}
 Excludes comped tickets.
+:::
+
+:::chart{id=ch-weeks section=impact audience=po,eng,vis depth=summary kind=bar x=week y=orders unit="paid orders without seats" compare=tickets compare-label="Refund tickets that week" source=i-orders caption="Paid orders that lost their seats, per week" status=approved}
+```csv
+week,orders,tickets
+7 Oct,14,2
+14 Oct,16,2
+21 Oct,15,2
+28 Oct,19,3
+4 Nov,33,4
+11 Nov,38,4
+18 Nov,41,5
+25 Nov,38,4
+```
+```annotations
+4 Nov | Winter season goes on sale: most of it is reserved seating
+```
 :::
 
 :::claim{id=c-support section=impact audience=po,eng,vis depth=detail status=approved}

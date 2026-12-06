@@ -1,0 +1,19 @@
+{
+  "id": "ask-20261206T090000-e1a001",
+  "doc": "problem-doc.md",
+  "created": "2026-12-06T09:00:00.000Z",
+  "kind": "comment",
+  "lens": "po",
+  "reader": "jonas",
+  "text": "Is the jump here only the on-sale, or did the bank change something the same week?",
+  "anchor": {
+    "recordId": "ch-weeks",
+    "quote": "",
+    "prefix": "",
+    "suffix": "",
+    "scope": "record",
+    "recordHash": "",
+    "element": "4 Nov"
+  },
+  "status": "pending"
+}

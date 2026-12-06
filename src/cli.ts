@@ -14,7 +14,7 @@ import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js"
 const HELP = `loupe: store research as typed records, read it through audience lenses
 
 Usage:
-  loupe check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs), list open comments and research jobs. --strict fails on warnings
+  loupe check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs, comments whose chart bar, flow box or other anchored element is gone), list open comments and research jobs. --strict fails on warnings
   loupe graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges}. Kinds: ref (body link to #id), evidence, link (flow node), source (chart), cite (answer cites=). Read-only
   loupe new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
   loupe build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
@@ -45,6 +45,7 @@ Usage:
                            A screenshot or photo: png, jpg, webp or gif, at most 2 MB, never svg. --file copies the image to assets/<content hash>.<ext> next to the doc; --src names one already there. build embeds it in the page. Hotspots are numbered dots, x and y in percent of the image, at most 12. The path may not leave the doc's directory. check warns on missing alt text or a file that is missing, too big or not an image
   loupe add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
   loupe add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
+                           The reader gets Play, Pause and Step under the drawing, captions taken from the edge labels: label the arrows. A line "NODE kind=person" (or service, database, queue, external) draws a small icon in that box.
   loupe add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
   loupe add timeline <file.md> --section S --caption C (--source "2026-01-15 | label | text\\n2026-03 | label" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
   loupe add mock <file.md> --section S --caption C (--template login | --body-file F --start SCREEN) [--after ID] [--id ID] [--dry-run]

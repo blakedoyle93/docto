@@ -89,7 +89,7 @@ describe("flow: softer boxes and arrows that can be read", () => {
     expect(n[1]).toBe(L.nodes[0]!.y + L.nodes[0]!.h / 2);
     expect("below" in L.edges[0]!).toBe(false);
   });
-  it("a flow is never drawn below 0.8 of its size, so 13px labels stay above 10px on a phone", () => {
+  it("on a phone a flow is never drawn below 0.8 of its size, so 13px labels stay above 10px", () => {
     const g = fitBox(900, 200, 350, 380, FLOW_MIN_SCALE);
     expect(g.s).toBe(0.8);
     expect(13 * g.s).toBeGreaterThan(10);

@@ -160,7 +160,7 @@ export const CHART_CSS = `
 .chp-l-ov{stroke:var(--ch-ov);stroke-width:1.5}
 .chp-col{position:relative;min-width:0;outline-offset:2px}
 .chp-col[data-el]{cursor:default}
-.chp-col:hover,.chp-col:focus-visible{background:color-mix(in oklch,var(--ch-note) 9%,transparent)}
+.chp-col:hover,.chp-col:focus{background:color-mix(in oklch,var(--ch-note) 9%,transparent)}
 .chp-bar,.chp-cmp{position:absolute;bottom:0;left:50%;transform:translateX(-50%);box-sizing:border-box;border-radius:5px 5px 0 0;min-height:2px}
 .chp-bar{width:min(58%,44px);background:var(--ch-main)}
 .chp-stem{position:absolute;bottom:0;left:50%;width:2px;margin-left:-1px;background:var(--hair)}
@@ -181,7 +181,7 @@ export const CHART_CSS = `
 .chp-tip>*{display:block}.chp-tip b{font-weight:700}
 .chp-tip-note{margin-top:4px;padding-top:4px;border-top:1px solid color-mix(in oklch,var(--paper) 30%,transparent)}
 .chp-lt>.chp-tip{left:0;transform:none}.chp-rt>.chp-tip{left:auto;right:0;transform:none}
-.chp-col:hover>.chp-tip,.chp-col:focus-visible>.chp-tip{display:block}
+.chp-col:hover>.chp-tip,.chp-col:focus>.chp-tip{display:block}
 .chp-x{grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));padding-top:7px;font:500 11px/1.25 var(--sans);color:var(--graphite)}
 .chp-x span{min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 1px}
 .chp-x-some span{text-align:left;border-left:1px solid var(--hair);padding-left:4px}

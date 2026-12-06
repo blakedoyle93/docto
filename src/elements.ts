@@ -84,7 +84,7 @@ export function elAttrs(e: ElementRef | undefined, opts: { at?: { x: number; y: 
 
 export const ELEMENTS_CSS = `
 .el-dot{position:fixed;z-index:8;left:var(--ex,0);top:var(--ey,0);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--amber);color:var(--paper);cursor:pointer;box-shadow:var(--shadow)}
-.el-dot::before{content:"";position:absolute;inset:-8px}
+.el-dot::before{content:"";position:absolute;inset:-4px}
 .el-dot svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 .el-dot:hover,.el-dot:focus-visible{background:var(--ink)}
 [data-el]{scroll-margin:120px}
@@ -100,7 +100,8 @@ export const ELEMENTS_CSS = `
 .fl-edge[data-el]:focus-visible path:not(.fl-ehit){stroke:var(--blue);stroke-width:3}
 .fl-node[data-el]:focus-visible>rect,.fl-node[data-el]:focus-visible>polygon{stroke:var(--blue);stroke-width:3}
 .el-n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border:2px solid var(--paper);border-radius:var(--round);background:var(--amber);color:var(--paper);font:700 12px/1 var(--sans);font-variant-numeric:lining-nums;cursor:pointer}
-button.el-n{position:absolute;right:-6px;top:-10px;z-index:1}
+button.el-n{position:absolute;right:-6px;top:-10px;z-index:1;border-radius:11px 11px 11px 3px}
+.chp-col[data-el]>button.el-n{top:auto;bottom:5px;right:50%;transform:translateX(50%);z-index:4}
 button.el-n::before{content:"";position:absolute;inset:-11px}
 .fig-img>button.el-n{right:auto;top:auto;transform:translate(6px,-28px)}
 .opts th>button.el-n{position:static;margin:0 0 0 8px;vertical-align:middle}
@@ -150,13 +151,13 @@ function elLabel(t){return t.getAttribute("data-el-label")||t.getAttribute("data
 function elPlace(){
   if(!elAt||elDot.hidden)return;
   const r=elAt.getBoundingClientRect(),w=typeof innerWidth==="number"?innerWidth:1e4,h=typeof innerHeight==="number"?innerHeight:1e4;
-  // Top right corner of the element, kept on the page. A chart column has its value, note flag and tooltip
+  // Just outside the top right corner of the element, so it never covers what a click on the element is aimed at; kept on the page. A chart column has its value, note flag and tooltip
   // up there, so its dot sits at the foot; a chart row has its value at the right end, so the dot sits past it.
   // Scrolled out of view: the dot would only hang at the edge of the page.
   if(r.bottom<0||r.top>h){elHide();return;}
   const col=elAt.classList.contains("chp-col"),row=elAt.classList.contains("ch-row");
-  elDot.style.setProperty("--ex",Math.max(4,Math.min(w-32,row?r.right+4:r.right-14))+"px");
-  elDot.style.setProperty("--ey",Math.max(4,Math.min(h-32,col?r.bottom-10:row?r.top+r.height/2-14:r.top-14))+"px");
+  elDot.style.setProperty("--ex",Math.max(4,Math.min(w-32,row?r.right+4:r.right-6))+"px");
+  elDot.style.setProperty("--ey",Math.max(4,Math.min(h-32,col?r.bottom+2:row?r.top+r.height/2-14:r.top-22))+"px");
 }
 function elShow(t){
   clearTimeout(elTimer);
