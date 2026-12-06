@@ -1,6 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { parseFlow } from "../src/flow.js";
 import { layoutFlow } from "../src/flow-layout.js";
+import { fitBox } from "../src/flow-view.js";
+
+describe("fitBox", () => {
+  it("sizes the frame to a wide one-row flow, with no blank band", () => {
+    const g = fitBox(1800, 90, 880, 380, 0.6);
+    expect(g.boxH).toBe(96);
+    expect(g.boxH).toBeLessThan(180);
+  });
+  it("shows an 8-lane sequence to its bottom, within the cap", () => {
+    const g = fitBox(1456, 620, 880, 900, 0.85);
+    expect(g.s).toBe(0.85);
+    expect(g.boxH).toBeGreaterThanOrEqual(Math.ceil(620 * 0.85));
+    expect(g.boxH).toBeLessThanOrEqual(900);
+  });
+  it("caps a tall drawing at the max and fills the box when it fits", () => {
+    expect(fitBox(500, 2000, 800, 380, 0.6).boxH).toBe(380);
+    const g = fitBox(400, 300, 800, 380, 0.6);
+    expect(g.vh).toBeCloseTo(g.boxH / g.s);
+  });
+});
 
 const lay = (src: string) => {
   const r = parseFlow(src);

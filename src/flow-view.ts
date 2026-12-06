@@ -23,7 +23,7 @@ export interface FlowDecor {
   nodeTitle?: Record<string, string>;
   /** same order as flow.edges */
   edgeClass?: string[];
-  /** Size the viewing box to the whole drawing (up to 560px) instead of the flow default of 80% of it, up to 380px. */
+  /** Allow a taller viewing box (up to 720px) than the flow default of 380px. */
   fill?: boolean;
 }
 
@@ -61,12 +61,25 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
     })
     .join("");
   return (
-    `<div class="fl" data-w="${L.width}" data-h="${L.height}"${decor.fill ? ' data-fill="1"' : ""}>` +
+    `<div class="fl" data-w="${L.width}" data-h="${L.height}"${decor.fill ? ' data-fill="1" data-maxh="720"' : ""}>` +
     `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>` +
     `<svg class="fl-svg" viewBox="0 0 ${L.width} ${L.height}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>` +
     `${groups}${edges}${nodes}</svg></div>`
   );
+}
+
+/** Frame geometry for a drawing of W x H units in a box cw px wide. The scale is the largest that fits both the width and
+ * the height cap, held at `min` px per unit (below that text stops being legible and the reader pans). The box is as tall
+ * as the scaled drawing (plus a little air), clamped to [minH, maxH], so a one-row flow has no blank band and a tall
+ * sequence is not cropped. Written without closures or types beyond annotations so it can be inlined into the page script. */
+export function fitBox(W: number, H: number, cw: number, maxH: number, min: number, minH = 96): { s: number; boxH: number; vw: number; vh: number; x: number } {
+  const fitS = Math.min(cw / W, maxH / H);
+  const s = Math.max(fitS, min);
+  const boxH = Math.min(maxH, Math.max(minH, Math.ceil(H * s) + 12));
+  const vw = cw / s;
+  const vh = boxH / s;
+  return { s, boxH, vw, vh, x: vw > W ? (W - vw) / 2 : 0 };
 }
 
 export const FLOW_CSS = `
@@ -122,6 +135,7 @@ export function flowRecordHtml(flow: Flow, caption: string, id = ""): string {
 
 /** Parent-side wiring; call wireFlows(root) after content is placed. Uses flashRecord from the ask script. */
 export const FLOW_SCRIPT = `
+${fitBox.toString()}
 function wireFlows(root){
   root.querySelectorAll(".fl:not([data-wired])").forEach(fl=>{
     fl.dataset.wired="1";
@@ -177,12 +191,11 @@ function wireFlows(root){
     svg.addEventListener("click",e=>{if(pinned&&!e.target.closest(".fl-node")){pinned=null;hl(null);}});
     // Pan and zoom need a measured width; a flow inside a closed record has none yet, so wait until it is shown.
     const init=()=>{
-      const cw=svg.getBoundingClientRect().width,boxH=fl.dataset.fill?Math.min(560,Math.max(180,H+8)):Math.min(MAXH,Math.max(180,Math.ceil(H*0.8)+8)),ar=boxH/cw;
+      const cw=svg.getBoundingClientRect().width,MIN=+fl.dataset.min||0.6,g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
       svg.style.height=boxH+"px";
-      // Whole graph in the box (Fit); below MIN px per unit the text stops being legible, so hold that scale and let the reader pan.
-      const MIN=+fl.dataset.min||0.6;
+      // Whole graph in the box (Fit); the start view is the fitted scale, or the legible floor with the reader panning.
       const fit=()=>{const k=Math.max(W/cw,H/boxH);const w=cw*k;return {x:(W-w)/2,y:0,w:w,h:boxH*k};};
-      const start=()=>{const f=fit();if(cw/f.w>=MIN)return f;const w=cw/MIN;return {x:0,y:0,w:w,h:w*ar};};
+      const start=()=>({x:g.x,y:0,w:g.vw,h:g.vh});
       let vb=start();
       const apply=()=>svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);
       const zoom=(k)=>{const cx=vb.x+vb.w/2,cy=vb.y+vb.h/2;vb.w=Math.min(W*4,Math.max(W/6,vb.w*k));vb.h=vb.w*ar;vb.x=cx-vb.w/2;vb.y=cy-vb.h/2;apply();};
