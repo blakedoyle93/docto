@@ -4,6 +4,7 @@ import type { Sequence } from "./sequence.js";
 import type { Timeline } from "./timeline.js";
 
 export const RECORD_TYPES = [
+  "problem",
   "claim",
   "evidence",
   "decision",
@@ -54,6 +55,24 @@ export interface DecisionMeta {
   url?: string;
   /** Id of the decision this one replaces. */
   supersedes?: string;
+}
+
+/** Problem only: where the customer's words came from. */
+export const PROBLEM_SOURCES = ["slack", "email", "meeting", "ticket", "call", "other"] as const;
+export type ProblemSource = (typeof PROBLEM_SOURCES)[number];
+
+export interface ProblemData {
+  source: ProblemSource;
+  /** https link to the thread, mail, ticket or recording. */
+  url?: string;
+  /** Who said it: plain text, no markup. */
+  from?: string;
+  /** YYYY-MM-DD. */
+  date?: string;
+  /** The customer's words, as written. Shown as text, never as markdown. */
+  quote: string;
+  /** Follow-up questions (`- [ ] text` lines in the body). */
+  questions: { text: string; done: boolean }[];
 }
 
 /** Doc lifecycle, frontmatter `status:`. */
@@ -123,6 +142,8 @@ export interface DocRecord {
   decision?: DecisionMeta;
   /** Conflict only: the two records it sets against each other. */
   between?: [string, string];
+  /** Problem only: the quote, its source and the follow-up questions. */
+  problem?: ProblemData;
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];
   /** Any other attributes, kept as written. */
@@ -188,5 +209,6 @@ function firstLine(md: string): string {
 export function recordTitle(r: DocRecord): string {
   if (r.label) return r.label;
   if ((r.type === "diagram" || r.type === "flow" || r.type === "sequence" || r.type === "timeline" || r.type === "chart" || r.type === "mock") && r.caption) return r.caption;
+  if (r.type === "problem" && r.problem) return firstLine(r.problem.quote) || r.id;
   return firstLine(r.body) || r.id;
 }

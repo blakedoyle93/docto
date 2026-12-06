@@ -5,8 +5,9 @@ import { parseDoc } from "./parse.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
-import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, SOURCE_KINDS, type Audience, type DocRecord } from "./records.js";
+import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord } from "./records.js";
 import { badName, detectSource, isDate, sourceUrl, today } from "./decisions.js";
+import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseProblem } from "./intake.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number } | { ok: false; errors: string[] };
 
@@ -320,6 +321,61 @@ export function addConflict(src: string, file: string, o: AddConflict): EditResu
   const after = load(res.source, file);
   const rec = after.doc.records.find((r) => r.id === id);
   if (after.doc.records.length !== doc.records.length + 1 || !rec || rec.type !== "conflict" || rec.body.replace(/\r\n/g, "\n") !== text || rec.between?.join(",") !== ids.join(",")) {
+    return fail("the text would not stay inside its record (check for stray ::: or code fences), nothing written");
+  }
+  return res;
+}
+
+/** Shared checks for the intake records: depth, audience, id. Returns an error message or null. */
+function commonBad(o: { depth?: string; audience?: string }): string | null {
+  if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return `--depth must be one of ${DEPTHS.join(", ")}`;
+  if (o.audience !== undefined && o.audience.split(",").some((p) => !(AUDIENCES as readonly string[]).includes(p))) return `--audience must be ${AUDIENCES.join(", ")}, comma separated`;
+  return null;
+}
+
+/** Text typed by the author, as lines: `\n` is a newline unless the text came from a file. */
+const typed = (s: string, raw?: boolean) => (raw ? s.replace(/\r\n/g, "\n") : s.replace(/\\n/g, "\n")).trim();
+
+export interface AddProblem {
+  section: string; text: string; source: string; url?: string; from?: string; date?: string;
+  /** Follow-up questions, one per line. */
+  questions?: string;
+  after?: string; id?: string; depth?: string; audience?: string; raw?: boolean;
+}
+
+/**
+ * The customer's words that start the doc. Lands first in its section unless `after` says otherwise, at depth=summary
+ * (it is the lead). The quote is kept as written and shown as text, never as markdown.
+ */
+export function addProblem(src: string, file: string, o: AddProblem): EditResult {
+  const cb = commonBad(o);
+  if (cb) return fail(cb);
+  if (!(PROBLEM_SOURCES as readonly string[]).includes(o.source)) return fail(`--source must be one of ${PROBLEM_SOURCES.join(", ")}`);
+  const text = typed(o.text, o.raw).replace(/\n{3,}/g, "\n\n");
+  if (!text) return fail("--text is empty");
+  const bad = unsafeText(text);
+  if (bad) return fail(bad);
+  const questions = (o.questions === undefined ? [] : typed(o.questions, o.raw).split("\n")).map((q) => q.trim()).filter(Boolean);
+  if (questions.length > PROBLEM_QUESTIONS_MAX) return fail(`${questions.length} follow-up questions, the limit is ${PROBLEM_QUESTIONS_MAX}`);
+  for (const q of questions) if (q.length > QUESTION_MAX) return fail(`a follow-up question is over ${QUESTION_MAX} characters`);
+  const body = questions.length ? `${text}\n\n${questions.map((q) => `- [ ] ${q}`).join("\n")}` : text;
+  const pre = parseProblem(Object.fromEntries(Object.entries({ source: o.source, url: o.url, from: o.from, date: o.date }).filter(([, v]) => v !== undefined)) as Record<string, string>, body);
+  if (pre.errors.length || !pre.data) return fail(...pre.errors.map((e) => e.message.replace(/^(url|from|date) /, "--$1 ")));
+  if (pre.data.quote !== text) return fail("a line of the text reads as a follow-up question (- [ ] ...), pass those as questions instead");
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const { doc } = loaded;
+  const taken = new Set(doc.records.map((r) => r.id));
+  const id = o.id ?? freeId("problem", o.section, taken);
+  if (!ID.test(id)) return fail(`bad id "${id}"`);
+  if (taken.has(id)) return fail(`id "${id}" is already used`);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "summary"], ["source", o.source], ["url", pre.data.url], ["from", o.from], ["date", o.date], ["status", "pending"]]);
+  if ("error" in a) return fail(a.error);
+  const res = insertBlock(src, file, o.section, o.after ?? FIRST, [`:::problem{${a.text}}`, ...body.split("\n"), ":::"], id);
+  if (!res.ok) return res;
+  const back = load(res.source, file).doc;
+  const rec = back.records.find((r) => r.id === id);
+  if (back.records.length !== doc.records.length + 1 || !rec || rec.type !== "problem" || JSON.stringify(rec.problem) !== JSON.stringify(pre.data) || Object.keys(rec.extra).length) {
     return fail("the text would not stay inside its record (check for stray ::: or code fences), nothing written");
   }
   return res;
@@ -711,7 +767,7 @@ export function previewChange(before: string, after: string): string {
 }
 
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
 export type Op = (typeof OPS)[number];
 const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
@@ -747,6 +803,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     "add-term": ["section", "text"],
     "add-goal": ["section", "text"],
     "add-conflict": ["between", "text"],
+    "add-problem": ["section", "text", "source"],
     "log-decision": ["text", "by"],
     "add-section": ["id", "title"],
     "move-record": ["id"],
@@ -776,6 +833,8 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
       return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens as string, text: a.text as string, depth: a.depth, raw: flag(a.raw) ? true : undefined }));
     case "add-claim": case "add-evidence": case "add-decision": case "add-risk": case "add-term": case "add-goal":
       return fail(`${op} is handled above`);
+    case "add-problem":
+      return addProblem(src, file, opt({ section: a.section as string, text: a.text as string, source: a.source as string, url: a.url, from: a.from, date: a.date, questions: a.questions, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "add-conflict":
       return addConflict(src, file, opt({ between: a.between as string, text: a.text as string, section: a.section, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "log-decision":

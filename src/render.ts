@@ -18,6 +18,7 @@ import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-vi
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
+import { INTAKE_CSS, problemHtml } from "./intake-view.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -25,6 +26,7 @@ export const LENS_LABELS: Record<Audience, string> = { po: "PO", eng: "Engineer"
 const LENS_SHORT: Record<Audience, string> = { po: "PO", eng: "Eng", vis: "Vis" };
 
 const TYPE_LABELS: Record<RecordType, string> = {
+  problem: "Problem",
   claim: "Claim",
   evidence: "Evidence",
   decision: "Decision",
@@ -82,12 +84,14 @@ export function markdownToHtml(md: string): string {
 }
 
 /** Record types that are drawings. The Visual lens opens them and lists them first. */
-export const VISUAL_TYPES: readonly RecordType[] = ["chart", "flow", "diagram", "mock", "sequence", "timeline"];
+export const VISUAL_TYPES: readonly RecordType[] = ["problem", "chart", "flow", "diagram", "mock", "sequence", "timeline"];
 const isVisual = (r: DocRecord) => VISUAL_TYPES.includes(r.type);
+/** Cards that are the point of the record: open in every lens unless the author collapsed them. */
+const CARD_TYPES: readonly RecordType[] = ["problem"];
 
 function isOpen(r: DocRecord, lens: Audience): boolean {
   if (r.visibility === "collapsed") return false;
-  return r.depth === "summary" || (lens === "vis" && isVisual(r));
+  return r.depth === "summary" || CARD_TYPES.includes(r.type) || (lens === "vis" && isVisual(r));
 }
 
 /** Pull register: which lenses carry the record. Filled box is in, open box is out. */
@@ -193,6 +197,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx): string
     body = chartHtml(r);
   } else if (r.type === "mock" && r.mock) {
     body = mockHtml(r, lens);
+  } else if (r.type === "problem" && r.problem) {
+    body = problemHtml(r);
   } else if (r.type === "conflict" && r.between) {
     body = `${conflictHtml(r, ctx)}<div class="body">${markdownToHtml(r.body)}</div>`;
   } else if (r.type === "decision") {
@@ -390,7 +396,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .chip{display:inline-block;min-width:84px;padding:5px 8px 4px;border-radius:var(--r);background:var(--k);color:var(--paper);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;text-align:left;white-space:nowrap}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
-[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}
+[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--amber)}
 .rid{overflow-wrap:anywhere}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 .status{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
@@ -488,7 +494,7 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 }
 /* Wide screens: Connections moves to the right gutter beside the text. Drawn records keep their full width. */
 @media (min-width:1280px){
-main>.doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="chart"]):not([data-type="diagram"])>.rbody,.lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,65ch) 220px;column-gap:32px;max-width:none;align-content:start}
+main>.doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"])>.rbody,.lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,65ch) 220px;column-gap:32px;max-width:none;align-content:start}
 .rec>.rbody>*{grid-column:1}
 .rec>.rbody>.conns{grid-column:2;grid-row:1/span 4;align-self:start;margin-top:0}
 .rec>.rbody>.conns>summary{min-height:28px;font-size:var(--t1)}
@@ -667,7 +673,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
+${CSS}${INTAKE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">loupe</span></span><h1>${escapeHtml(doc.title)}</h1>` +

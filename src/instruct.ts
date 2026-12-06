@@ -30,6 +30,7 @@ All args values are strings. Ops and args (required first, optional after "|"):
 - add-decision: section, text | after, depth, audience, date (YYYY-MM-DD), by (who decided, plain text), state (proposed|made|superseded|rejected), source (slack|ticket|notion|verbal|meeting|email), url (https link, needs source), supersedes (id of the decision it replaces)
 - log-decision: text, by | date, source, url, supersedes, section (a decision taken after the doc was written; date defaults to today, source to verbal, section to the superseded decision's)
 - add-conflict: between ("id-a,id-b", the two records that disagree), text | section, after, depth
+- add-problem: section, text (the customer's own words, at most 1200 characters, never reworded), source (slack|email|meeting|ticket|call|other) | url (https link), from (who said it, plain text), date (YYYY-MM-DD), questions (follow-up questions still to ask, one per row), depth, audience (lands first in its section; at most one per document)
 - add-risk: section, text | after, depth, audience
 - add-term: section, text | after, depth, audience
 - add-goal: section, text | after, depth, audience

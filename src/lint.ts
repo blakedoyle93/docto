@@ -5,7 +5,7 @@ import { supersedersOf } from "./decisions.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one";
   message: string;
 }
 
@@ -79,6 +79,10 @@ export function lintDoc(doc: Doc): LintWarning[] {
         message: `${r.id}: "${m[1]}" is plain text, move it to refs="..." or make it a markdown link`,
       });
     }
+  }
+  const problems = doc.records.filter((r) => r.type === "problem");
+  for (const p of problems.slice(1)) {
+    out.push({ line: p.line, rule: "problem-more-than-one", message: `${p.id}: a doc starts from one problem and ${problems[0]!.id} is already it; fold this one in, or give it its own doc` });
   }
   for (const [target, by] of supersedersOf(doc)) {
     if (by.length < 2) continue;

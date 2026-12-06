@@ -1,6 +1,6 @@
 ---
 name: loupe
-description: Create and edit a loupe markdown doc from plain instructions (new doc; log a decision; add a claim, evidence, decision, conflict, risk, term, goal, chart, diagram, flow, sequence, timeline, mock, summary or section; move or re-tag records). Use only when typed as /loupe.
+description: Create and edit a loupe markdown doc from plain instructions (new doc; log a decision; add a problem, claim, evidence, decision, conflict, risk, term, goal, chart, diagram, flow, sequence, timeline, mock, summary or section; move or re-tag records). Use only when typed as /loupe.
 disable-model-invocation: true
 ---
 
@@ -29,6 +29,7 @@ You never edit the markdown by hand. Every change goes through `npm run loupe --
 - `log <file> --text T --by NAME [--date D] [--source KIND] [--url U] [--supersedes ID] [--section S]`: the quick-log for a decision taken after the doc was written (Slack, a ticket, Notion, said out loud). Date defaults to today, source to the link's kind or `verbal`. With `--supersedes` the older decision is struck through in the viewer and points at the new one. To mark what a decision changes, link the claim in the text as `[words](#claim-id)`: that claim gets a "Changed" chip.
 - `add conflict <file> --between ID-A,ID-B --text T`: two records that disagree. Use it instead of a risk when two sources contradict each other. `check` lists open conflicts.
 - `set-doc <file> status=researching|decided|built|shipped|archived [created=D] [shared=D]`: the doc's lifecycle. Set `shared=` on the day the doc goes out, so later decisions count as "since this doc".
+- `add problem <file> --section S --text T --source slack|email|meeting|ticket|call|other [--url U] [--from NAME] [--date D] [--ask Q ...]`: the customer's words that start the doc, kept exactly as they were said (paste them, never reword, at most 1200 characters). `--ask` adds a follow-up question still to answer (who is affected, how many, what happens today); repeat it. One per doc, first in its section. The name, date and link must come from Blake or the source.
 - `add summary`: one per section and lens, `--lens po|eng|vis` with `--text` or `--text-file`.
 - `add section`: `--id --title [--after]`.
 - `move <file> <record-id> (--after|--before|--section)` and `move section <file> <id> (--first|--last|--before|--after)`.

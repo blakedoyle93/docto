@@ -1,6 +1,6 @@
 // Author mode viewer UI (5b). Only emitted by renderDoc when the server passes an author token, so a
 // normal build or serve has no toolbar code, markup or meta. Every change is a dry run first, then Apply.
-import { AUDIENCES, DECISION_STATES, DEPTHS, SOURCE_KINDS, STATUSES } from "./records.js";
+import { AUDIENCES, DECISION_STATES, DEPTHS, PROBLEM_SOURCES, SOURCE_KINDS, STATUSES } from "./records.js";
 import { MOCK_TEMPLATES } from "./edit.js";
 import { DETECT_JS } from "./decisions.js";
 
@@ -49,7 +49,7 @@ export const AUTHOR_CSS = `
 export function authorScript(instruct = false): string {
   return `
 const AU_INSTRUCT=${instruct ? "true" : "false"};
-const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_STATUS=${JSON.stringify(STATUSES)},AU_TPL=${JSON.stringify(MOCK_TEMPLATES)},AU_SOURCE=${JSON.stringify(SOURCE_KINDS)},AU_DSTATE=${JSON.stringify(DECISION_STATES)};
+const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_STATUS=${JSON.stringify(STATUSES)},AU_TPL=${JSON.stringify(MOCK_TEMPLATES)},AU_SOURCE=${JSON.stringify(SOURCE_KINDS)},AU_DSTATE=${JSON.stringify(DECISION_STATES)},AU_PSOURCE=${JSON.stringify(PROBLEM_SOURCES)};
 const AU_TOKEN=document.querySelector('meta[name="loupe-author"]')?.content;
 let AU_BASE=document.querySelector('meta[name="loupe-base"]')?.content;
 function auEl(tag,attrs,...kids){
@@ -151,7 +151,7 @@ function auBuild(rec){
   panel.append(controls,mv);
   // add after
   if(top){
-    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict"];
+    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem"];
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
     const fields=auEl("div",{class:"au-row"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
@@ -189,6 +189,11 @@ function auBuild(rec){
         const st=auEl("select");for(const k of AU_DSTATE){const o=auEl("option",{value:k,text:k});if(k==="made")o.selected=true;st.append(o);}
         fields.append(t.wrap,by.wrap,auEl("label",{},"Date",dt),auEl("label",{},"State",st),auEl("label",{},"Source",sr),ur.wrap,su.wrap);
         build=()=>{const args={section,after:id,text:t.i.value,state:st.value};if(by.i.value)args.by=by.i.value;if(dt.value)args.date=dt.value;if(sr.value)args.source=sr.value;if(ur.i.value.trim())args.url=ur.i.value.trim();if(su.i.value.trim())args.supersedes=su.i.value.trim();return {op:"add-decision",args};};
+      }else if(kind==="problem"){
+        const t=auField("The customer's words (as said, up to 1200 characters)","textarea"),sr=auSelect(AU_PSOURCE,AU_PSOURCE[0],"Where it came from",()=>{}),ur=auField("Link","input","https://..."),fr=auField("Who said it","input"),dt=auEl("input",{type:"date"}),qs=auField("Follow-up questions, one per line","textarea","who is affected\\nhow many");
+        fields.append(t.wrap,sr,ur.wrap,fr.wrap,auEl("label",{},"Date",dt),qs.wrap);
+        // A problem leads its section, so it is not placed after this record. raw: the text is sent as typed.
+        build=()=>{const args={section,text:t.i.value,source:sr.querySelector("select").value,raw:"1"};if(ur.i.value.trim())args.url=ur.i.value.trim();if(fr.i.value.trim())args.from=fr.i.value.trim();if(dt.value)args.date=dt.value;if(qs.i.value.trim())args.questions=qs.i.value;return {op:"add-problem",args};};
       }else if(kind==="conflict"){
         const b=auField("Against (record id)","input","c-other"),t=auField("What disagrees","textarea");
         fields.append(b.wrap,t.wrap);

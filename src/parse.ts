@@ -22,6 +22,7 @@ import {
 import { DECISION_STATES, DOC_STATUSES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocWarning } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 import { externalSends, parseMock } from "./mock.js";
+import { parseProblem, type IntakeError } from "./intake.js";
 
 /** Attributes only a decision reads. */
 /** YYYY-MM-DD, optionally followed by a time and zone. Group 1 is the date. */
@@ -353,6 +354,15 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       }
       record.decision = d;
       for (const k of DECISION_ATTRS) delete record.extra[k];
+    }
+    // Body errors carry the line they are on; attribute errors the opening line.
+    const bodyLine = bodyKids[0]?.position?.start.line ?? line + 1;
+    const intake = (list: IntakeError[]) => { for (const e of list) err(e.at === null ? line : bodyLine + e.at, `${id}: ${e.message}`); };
+    if (type === "problem") {
+      const res = parseProblem(attrs, text);
+      intake(res.errors);
+      if (res.data) record.problem = res.data;
+      for (const k of ["source", "url", "from", "date"]) delete record.extra[k];
     }
     if (type === "conflict") {
       const parts = (attrs.between ?? "").split(",").map((s) => s.trim()).filter(Boolean);
