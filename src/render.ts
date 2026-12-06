@@ -297,13 +297,18 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
   return drawLens(doc, lens, assets).html;
 }
 
+/** One section of one lens, as the page draws it: what the guided preview shows. Empty when the lens has nothing there. */
+export function renderSection(doc: Doc, lens: Audience, section: string, assets?: RenderAssets): string {
+  return drawLens(doc, lens, assets, undefined, section).html;
+}
+
 /**
  * One lens, drawn. With `base` (the lenses already written, each with the records it holds in full: an earlier call's
  * `drawn`) every record that comes out byte for byte as one of them has it is written as a reference (sameRef)
  * instead of again: `html` is then the lens's own markup around those references, and the page script rebuilds the
  * lens from both. `drawn` is what this lens itself writes in full.
  */
-export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?: LensBase[]): { html: string; drawn: Map<string, string> } {
+export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?: LensBase[], /** Draw this one section and nothing around it (the guided preview). */ only?: string): { html: string; drawn: Map<string, string> } {
   const { visible, ids, byParent, top, lede, rest } = lensTop(doc, lens);
   const shown = new Set(visible);
   const graph = filterGraph(buildGraph(doc), { lens });
@@ -317,9 +322,10 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
   const summaries = top.filter((r) => lede.has(r.id));
 
   const parts: string[] = [];
-  if (summaries.length) parts.push(`<section class="lens-summary" aria-label="Summary">${summaries.map(render).join("")}</section>`);
+  const ledes = only === undefined ? summaries : summaries.filter((r) => r.section === only);
+  if (ledes.length) parts.push(`<section class="lens-summary" aria-label="Summary">${ledes.map(render).join("")}</section>`);
 
-  const panel = graphPanelHtml(graph, lens);
+  const panel = only === undefined ? graphPanelHtml(graph, lens) : "";
   if (panel) parts.push(panel);
 
   const known = new Set(doc.sections.map((s) => s.id));
@@ -328,7 +334,7 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
   let anySwitch = false;
   for (const s of sections) {
     const inSec = rest.filter((r) => r.section === s.id);
-    if (!inSec.length) continue;
+    if (!inSec.length || (only !== undefined && s.id !== only)) continue;
     // The lead first, a section's own summary under its heading, drawings first in the Visual lens: see order.ts.
     const listed = sectionOrder(inSec, lens);
     for (const x of listed) groups.set(x.r.id, x.group);
@@ -342,6 +348,7 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
       `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div><p class="sec-empty" hidden></p>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
     );
   }
+  if (only !== undefined) return { html: parts.join("\n"), drawn: ctx.drawn };
   if (anySwitch) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
   if (!parts.length) parts.push(`<p class="empty">Nothing in this lens.</p>`);
   return { html: parts.join("\n"), drawn: ctx.drawn };

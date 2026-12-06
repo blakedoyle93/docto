@@ -9,6 +9,7 @@ import { runBinary, type Runner } from "./claude-cli.js";
 import { parseDoc } from "./parse.js";
 import { reviewItemsFor } from "./lint.js";
 import { CMD } from "./brand.js";
+import type { Doc } from "./records.js";
 
 export const INSTRUCT_TIMEOUT_MS = 60_000;
 export const MAX_INSTRUCTION_CHARS = 1_000;
@@ -51,9 +52,8 @@ Sequence source: first line "participants A, B, C" (2 to 8 names: letters, digit
 Timeline source: one row per line "YYYY-MM-DD | label | optional text" (also YYYY-MM or YYYY), at most 30 rows, label 80 characters or fewer, no angle brackets. Rows are separated by the two characters \\n. Use add-timeline for dated milestones. Only use dates the document states.
 To put a new add-* block at the top of its section, send "first": "1" and no "after". "after" and "before" are record ids from the outline, "section" is a section id. Use only ids that appear in the outline. Text args (text, evidence) are plain prose, rows separated by the two characters \\n, never a line starting with ::: and no code fences. Claims and evidence must state only what the document or the instruction says. New records default to depth=detail. A decision's date, name and link must come from the instruction or the document, never invented. Invented numbers are not allowed: only chart values that the document itself states. Leave out optional args you do not need, never send empty strings. If the instruction cannot be done with these ops, reply {"error": "short reason"}.`;
 
-function outline(source: string, file: string): string | null {
-  const { doc, errors } = parseDoc(source, file);
-  if (errors.length) return null;
+/** What the model is shown of a doc: its sections and one line a record. Never a file path. */
+export function outlineOf(doc: Doc): string {
   const lines = ["Sections:", ...doc.sections.map((s) => `- ${s.id}: ${s.title}`), "", "Records (id | type | section | depth | status | start of text):"];
   for (const r of doc.records) {
     const text = (r.caption ?? r.body ?? "").replace(/\s+/g, " ").slice(0, 140);
@@ -62,16 +62,29 @@ function outline(source: string, file: string): string | null {
   return lines.join("\n");
 }
 
+function outline(source: string, file: string): string | null {
+  const { doc, errors } = parseDoc(source, file);
+  return errors.length ? null : outlineOf(doc);
+}
+
+/** Roughly what one call sends, in tokens (four characters a token): the fixed prompt, the outline and the text. For the cost line a page shows before any call. */
+export function estimateTokens(doc: Doc, textChars = 0): number {
+  return Math.ceil((SYSTEM.length + outlineOf(doc).length + textChars) / 4 / 100) * 100;
+}
+
 /** Pulls the first JSON value out of the reply, tolerating a code fence the model should not have added. */
 function parseReply(text: string): unknown {
   const t = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   return JSON.parse(t);
 }
 
-export async function planInstruct(instruction: string, source: string, file: string, bin: string, run: Runner = runBinary): Promise<InstructResult> {
+export async function planInstruct(instruction: string, source: string, file: string, bin: string, run: Runner = runBinary, limits: { /** Longest instruction taken. */ chars?: number; /** Most ops the model may return. */ ops?: number } = {}): Promise<InstructResult> {
+  const maxChars = limits.chars ?? MAX_INSTRUCTION_CHARS;
+  const maxOps = limits.ops ?? MAX_OPS;
+  const system = maxOps === MAX_OPS ? SYSTEM : SYSTEM.replace(`at most ${MAX_OPS} such objects`, `at most ${maxOps} such objects`);
   const text = instruction.trim();
   if (!text) return { ok: false, status: 400, errors: ["type an instruction first"] };
-  if (text.length > MAX_INSTRUCTION_CHARS) return { ok: false, status: 400, errors: [`instruction is over ${MAX_INSTRUCTION_CHARS} characters`] };
+  if (text.length > maxChars) return { ok: false, status: 400, errors: [`instruction is over ${maxChars} characters`] };
   const ol = outline(source, file);
   if (ol === null) return { ok: false, status: 422, errors: [`the doc has parse errors, fix them first (${CMD} check)`] };
   const prompt = `${ol}\n\nInstruction:\n${text}`;
@@ -84,7 +97,7 @@ export async function planInstruct(instruction: string, source: string, file: st
     const cwd = await mkdtemp(join(tmpdir(), `${CMD}-instruct-`));
     let reply: string;
     try {
-      const out = await run(bin, ["-p", "--output-format", "json", "--system-prompt", SYSTEM, "--tools", "", "--strict-mcp-config", "--no-session-persistence"], prompt, cwd, INSTRUCT_TIMEOUT_MS);
+      const out = await run(bin, ["-p", "--output-format", "json", "--system-prompt", system, "--tools", "", "--strict-mcp-config", "--no-session-persistence"], prompt, cwd, INSTRUCT_TIMEOUT_MS);
       let data: { result?: unknown; is_error?: boolean } | null = null;
       try {
         data = JSON.parse(out);
@@ -110,7 +123,7 @@ export async function planInstruct(instruction: string, source: string, file: st
     return { ok: false, status: 422, errors: [`The model declined: ${(parsed as { error: string }).error}`] };
   }
   const list = Array.isArray(parsed) ? parsed : [parsed];
-  if (list.length === 0 || list.length > MAX_OPS) return { ok: false, status: 422, errors: [`The model returned ${list.length} ops, the limit is ${MAX_OPS}.`] };
+  if (list.length === 0 || list.length > maxOps) return { ok: false, status: 422, errors: [`The model returned ${list.length} ops, the limit is ${maxOps}.`] };
 
   const ops: PlannedOp[] = [];
   for (const item of list) {
