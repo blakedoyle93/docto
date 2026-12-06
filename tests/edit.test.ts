@@ -309,7 +309,7 @@ describe("addFlow", () => {
 
 describe("skill matches the cli", () => {
   it("every command the skill names is in --help", () => {
-    const skill = readFileSync(join(root, ".claude", "skills", "supdoc", "SKILL.md"), "utf8");
+    const skill = readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8");
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
     const named = [...skill.matchAll(/`((?:add|move|set-doc|set|graph|new|log)(?: (?:chart|diagram|flow|sequence|timeline|mock|summary|section|claim|evidence|decision|conflict|risk|term|goal))?)[ `:]/g)].map((m) => m[1] as string);
     expect(named.length).toBeGreaterThan(5);

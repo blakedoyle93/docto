@@ -1,9 +1,9 @@
-// Dogfood render check for docs/supdoc/authoring.md. Run: npm run build && node scripts/render-check-dogfood.cjs
+// Dogfood render check for docs/loupe/authoring.md. Run: npm run build && node scripts/render-check-dogfood.cjs
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
 const root = process.cwd();
 (async () => {
   const { startServer } = await import(root + "/dist/server.js");
-  const server = await startServer({ file: root + "/docs/supdoc/authoring.md", port: 4797, answerer: null });
+  const server = await startServer({ file: root + "/docs/loupe/authoring.md", port: 4797, answerer: null });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
   for (const [w, h] of [[390, 844], [1440, 900]]) for (const scheme of ["light", "dark"]) {

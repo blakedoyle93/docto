@@ -1,5 +1,5 @@
 ---
-title: SupDoc tool
+title: loupe tool
 status: built
 created: 2026-12-05
 sections:
