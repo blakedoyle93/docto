@@ -72,7 +72,7 @@ function flatHtml(m: MockData): string {
 
 function traceHtml(r: DocRecord, t: MockTrace): string {
   const f = t.flow;
-  return `<template data-trace="${esc(t.id)}">${flowSvg(f, "What happens: " + t.id)}${flowListHtml(f)}</template>`;
+  return `<template data-trace="${esc(t.id)}">${flowSvg(f, "What happens: " + t.id, "trace-" + t.id)}${flowListHtml(f)}</template>`;
 }
 
 export function mockHtml(r: DocRecord): string {

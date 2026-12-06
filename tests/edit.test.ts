@@ -1,6 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -9,6 +9,13 @@ import { MOCK_TEMPLATES, runOp, addChart, addDiagram, addFlow, addMock, addSecti
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
+
+// CLI tests run dist/cli.js. `npm test` runs tsc first; this guard covers a bare `npx vitest` so it never tests stale dist.
+beforeAll(() => {
+  const src = join(root, "src");
+  const newest = Math.max(...readdirSync(src).filter((f) => f.endsWith(".ts")).map((f) => statSync(join(src, f)).mtimeMs));
+  if (!existsSync(cli) || statSync(cli).mtimeMs < newest) spawnSync("npx", ["tsc"], { cwd: root, encoding: "utf8" });
+}, 120000);
 const example = readFileSync(join(root, "examples", "supdoc-research.md"), "utf8");
 const chart = { section: "costs", x: "item", y: "usd", unit: "USD", caption: "Cost by item", csv: "item,usd\\nModel,4\\nHosting,0" };
 

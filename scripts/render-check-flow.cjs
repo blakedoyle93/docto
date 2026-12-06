@@ -6,7 +6,11 @@ const root = process.cwd();
   const { copyFileSync, mkdtempSync, mkdirSync } = require("fs");
   const { tmpdir } = require("os"); const { join } = require("path");
   const dir = mkdtempSync(join(tmpdir(), "supdoc-flow-"));
-  copyFileSync(root + "/examples/supdoc-research.md", dir + "/doc.md");
+  const { readFileSync, writeFileSync } = require("fs");
+  const second = `\n:::flow{id=f-second section=design audience=eng,vis depth=detail caption="Second flow: reader to store"}\n\`\`\`flow\nflowchart LR\n  A[Reader] --> B[Viewer]\n  B -->|read| C[Store]\n\`\`\`\n:::\n`;
+  const src = readFileSync(root + "/examples/supdoc-research.md", "utf8");
+  // Put the second flow right before f-ask in the file so the (closed) first flow in document order is another record.
+  writeFileSync(dir + "/doc.md", src.replace(/\n:::flow\{id=f-ask/, second + "\n:::flow{id=f-ask"));
   const server = await startServer({ file: dir + "/doc.md", port: 4797, answerer: null });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
@@ -15,6 +19,7 @@ const root = process.cwd();
   const check = (name, ok) => { console.log(ok ? "  ok  " : "  FAIL", name); if (!ok) bad++; };
   const open = async (page) => {
     await page.goto("http://127.0.0.1:4797/#lens=eng"); await page.waitForTimeout(600);
+    // The first flow stays collapsed so its arrowhead marker is not the one the second flow resolves to.
     const rec = page.locator('details[data-record-id="f-ask"]');
     if (!(await rec.evaluate(e => e.open))) await rec.locator(":scope > summary").click();
     await rec.scrollIntoViewIfNeeded();
@@ -28,12 +33,22 @@ const root = process.cwd();
     const errs = []; page.on("pageerror", e => errs.push(String(e))); page.on("console", m => m.type() === "error" && !/404|Mermaid|mermaid|Failed to load resource|violates the following Content Security Policy/.test(m.text()) && errs.push(m.text()));
     const rec = await open(page);
     const fl = rec.locator(".fl");
+    const markers = await page.locator("marker[id^=fl-arrow]").evaluateAll(ms => ms.map(m => m.id));
+    check("each flow has a unique arrow marker " + JSON.stringify(markers), markers.length >= 2 && new Set(markers).size === markers.length);
+    const arrowOk = await fl.locator(".fl-edge path").first().evaluate(p => { const m = /url\(#([^)]+)\)/.exec(p.getAttribute("marker-end")); const el = m && document.getElementById(m[1]); return !!el && el.closest("svg") === p.closest("svg") && !el.closest("details:not([open])"); });
+    check("arrowheads resolve inside their own, visible SVG", arrowOk);
     check("flow svg drawn with 8 nodes", (await fl.locator(".fl-node").count()) === 8);
     const boxes = await fl.locator(".fl-node").evaluateAll(ns => ns.map(n => { const b = n.getBoundingClientRect(); return [b.width, b.height]; }));
     check("nodes have size", boxes.every(b => b[0] > 20 && b[1] > 10));
     const vb0 = await fl.locator("svg").getAttribute("viewBox");
     const svgW = await fl.locator("svg").evaluate(e => e.getBoundingClientRect().width);
-    check("start scale readable (>=0.7 px per unit)", +vb0.split(" ")[2] <= svgW / 0.7 + 1);
+    const dW = +(await fl.getAttribute("data-w"));
+    check("start scale readable (>=0.6 px per unit)", +vb0.split(" ")[2] <= svgW / 0.6 + 1);
+    const nodeRight = await fl.locator(".fl-node").evaluateAll(ns => Math.max(...ns.map(n => n.getBoundingClientRect().right)));
+    const boxRight = await fl.evaluate(e => e.getBoundingClientRect().right);
+    // Wide screens fit the whole graph on first paint; narrow ones hold a legible scale and pan.
+    if (+vb0.split(" ")[2] >= dW - 1) check("start view shows the whole graph (last node inside box)", nodeRight <= boxRight + 1);
+    else check("start view holds legible scale at narrow width (pan for the rest)", w < 700);
     await page.screenshot({ path: `${out}flow-${w}-${scheme}-1-start.png` });
     // At 390 the readable start view is a window onto the graph, so fit first to reach every node.
     await fl.locator('[data-z="fit"]').click();

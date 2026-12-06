@@ -12,7 +12,11 @@ function shapeEl(n: PlacedNode): string {
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`;
 }
 
-export function flowSvg(flow: Flow, title: string): string {
+/** A DOM-safe id fragment: several flows share a page, so each SVG needs its own marker id. */
+const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
+
+export function flowSvg(flow: Flow, title: string, uid = ""): string {
+  const arrow = `fl-arrow-${safeId(uid)}`;
   const L = layoutFlow(flow);
   const parentOf = new Map(flow.groups.map((g) => [g.id, g.parent]));
   /** Group ids from the innermost outward, space separated. */
@@ -25,14 +29,14 @@ export function flowSvg(flow: Flow, title: string): string {
     .map((g) => {
       const above = chain(parentOf.get(g.id));
       return `<g class="fl-group" data-gid="${esc(g.id)}" data-above="${esc(above)}" data-h="${g.h}"><rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="4"/>` +
-        `<g class="fl-gtoggle" role="button" tabindex="0" aria-expanded="true" aria-label="Group ${esc(g.title)}, collapse"><rect class="fl-ghit" x="${g.x}" y="${g.y}" width="${g.w}" height="22"/><text x="${g.x + 8}" y="${g.y + 15}"><tspan class="fl-caret">▾</tspan> ${esc(g.title)}</text></g></g>`;
+        `<g class="fl-gtoggle" role="button" tabindex="0" aria-expanded="true" aria-label="Group ${esc(g.title)}, collapse" data-title="${esc(g.title)}"><rect class="fl-ghit" x="${g.x}" y="${g.y}" width="${g.w}" height="22"/><text x="${g.x + 8}" y="${g.y + 15}"><tspan class="fl-caret">▾</tspan> ${esc(g.title)}</text></g></g>`;
     })
     .join("");
   const groupOf = new Map(flow.nodes.map((n) => [n.id, n.group]));
   const edges = L.edges
     .map((e) => {
       const lab = e.label ? `<text class="fl-elabel" x="${e.lx}" y="${e.ly - 5}" text-anchor="middle">${esc(e.label)}</text>` : "";
-      return `<g class="fl-edge fl-${e.style}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"><path d="${e.d}" marker-end="url(#fl-arrow)"/>${lab}</g>`;
+      return `<g class="fl-edge fl-${e.style}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"><path d="${e.d}" marker-end="url(#${esc(arrow)})"/>${lab}</g>`;
     })
     .join("");
   const nodes = L.nodes
@@ -48,7 +52,7 @@ export function flowSvg(flow: Flow, title: string): string {
     `<div class="fl" data-w="${L.width}" data-h="${L.height}">` +
     `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>` +
     `<svg class="fl-svg" viewBox="0 0 ${L.width} ${L.height}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
-    `<defs><marker id="fl-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>` +
+    `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>` +
     `${groups}${edges}${nodes}</svg></div>`
   );
 }
@@ -100,8 +104,8 @@ export function flowListHtml(f: Flow): string {
 }
 
 /** A standalone flow record body: drawing, list view, caption. */
-export function flowRecordHtml(flow: Flow, caption: string): string {
-  return `<figure class="flowrec">${flowSvg(flow, caption)}${flowListHtml(flow)}<figcaption>${esc(caption)}</figcaption></figure>`;
+export function flowRecordHtml(flow: Flow, caption: string, id = ""): string {
+  return `<figure class="flowrec">${flowSvg(flow, caption, id)}${flowListHtml(flow)}<figcaption>${esc(caption)}</figcaption></figure>`;
 }
 
 /** Parent-side wiring; call wireFlows(root) after content is placed. Uses flashRecord from the ask script. */
@@ -147,7 +151,7 @@ function wireFlows(root){
         const col=collapsed.has(g.dataset.gid),r=g.querySelector(":scope > rect"),t=g.querySelector(".fl-gtoggle");
         r.setAttribute("height",col?22:g.dataset.h);
         t.setAttribute("aria-expanded",col?"false":"true");
-        t.setAttribute("aria-label",t.getAttribute("aria-label").replace(col?"collapse":"expand",col?"expand":"collapse"));
+        t.setAttribute("aria-label","Group "+(t.dataset.title||"")+(col?", expand":", collapse"));
         t.querySelector(".fl-caret").textContent=col?"▸":"▾";
       });
       if(pinned&&hiddenNode.has(pinned)){pinned=null;hl(null);}
@@ -163,13 +167,16 @@ function wireFlows(root){
     const init=()=>{
       const cw=svg.getBoundingClientRect().width,boxH=Math.min(380,Math.max(180,Math.ceil(H*0.8)+8)),ar=boxH/cw;
       svg.style.height=boxH+"px";
-      const start=()=>{const w=Math.min(W,cw/0.75);return {x:0,y:0,w:w,h:w*ar};};
+      // Whole graph in the box (Fit); below MIN px per unit the text stops being legible, so hold that scale and let the reader pan.
+      const MIN=0.6;
+      const fit=()=>{const k=Math.max(W/cw,H/boxH);const w=cw*k;return {x:(W-w)/2,y:0,w:w,h:boxH*k};};
+      const start=()=>{const f=fit();if(cw/f.w>=MIN)return f;const w=cw/MIN;return {x:0,y:0,w:w,h:w*ar};};
       let vb=start();
       const apply=()=>svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);
       const zoom=(k)=>{const cx=vb.x+vb.w/2,cy=vb.y+vb.h/2;vb.w=Math.min(W*4,Math.max(W/6,vb.w*k));vb.h=vb.w*ar;vb.x=cx-vb.w/2;vb.y=cy-vb.h/2;apply();};
       apply();
       fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
-        if(z.dataset.z==="fit"){const k=Math.max(W/cw,H/boxH);vb={x:0,y:0,w:cw*k,h:boxH*k};apply();}else zoom(z.dataset.z==="in"?0.8:1.25);});
+        if(z.dataset.z==="fit"){vb=fit();apply();}else zoom(z.dataset.z==="in"?0.8:1.25);});
       let drag=null;
       svg.addEventListener("pointerdown",e=>{if(e.target.closest(".fl-node,.fl-gtoggle"))return;drag={x:e.clientX,y:e.clientY};svg.classList.add("drag");svg.setPointerCapture(e.pointerId);});
       svg.addEventListener("pointermove",e=>{if(!drag)return;const k=vb.w/svg.getBoundingClientRect().width;vb.x-=(e.clientX-drag.x)*k;vb.y-=(e.clientY-drag.y)*k;drag={x:e.clientX,y:e.clientY};apply();});

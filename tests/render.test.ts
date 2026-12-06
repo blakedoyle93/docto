@@ -190,4 +190,34 @@ describe("chart render", () => {
     expect(html).toContain("List view");
     expect(html).not.toMatch(/mermaid/i);
   });
+
+  it("gives each flow SVG its own arrow marker so url(#...) never resolves to another flow", () => {
+    const f = (id: string) => `:::flow{id=${id} section=a caption="C"}\n\`\`\`flow\nflowchart LR\n  A --> B\n\`\`\`\n:::\n`;
+    const src = `---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n${f("f1")}\n${f("f2")}`;
+    const { doc, errors } = parseDoc(src, "f.md");
+    expect(errors).toEqual([]);
+    const html = renderLens(doc, "eng");
+    const ids = [...html.matchAll(/<marker id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids.length).toBe(2);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(html).toContain(`marker-end="url(#${id})"`);
+    expect(html).not.toContain("url(#fl-arrow)");
+  });
+
+  it("escapes hostile labels in flow nodes, edges and group titles, and rejects a link id with a quote", () => {
+    const body = (extra: string) => `---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n:::claim{id=c1 section=a}\nHi.\n:::\n\n:::flow{id=f1 section=a caption="Read"}\n\`\`\`flow\nflowchart LR\n  subgraph g [Svc "G" & co]\n    A[Tom & "Jerry"] -->|a "b" & c| B[Cache]\n  end\n${extra}\`\`\`\n:::\n`;
+    const { doc, errors } = parseDoc(body("  link B c1\n"), "f.md");
+    expect(errors).toEqual([]);
+    const html = renderLens(doc, "eng");
+    expect(html).toContain("Tom &amp; &quot;Jerry&quot;");
+    expect(html).toContain("a &quot;b&quot; &amp; c");
+    expect(html).toContain("Svc &quot;G&quot; &amp; co");
+    expect(html).toContain('aria-label="Group Svc &quot;G&quot; &amp; co, collapse"');
+    // every attribute value in the SVG is well formed: no raw quote inside a quoted value
+    const svg = /<svg[\s\S]*?<\/svg>/.exec(html)?.[0] ?? "";
+    expect(svg).not.toMatch(/\w="[^"<>]*"[^\s>\/"][^>]*>/);
+    expect(svg).not.toContain('Tom & "');
+    const bad = parseDoc(body('  link B c"1\n'), "f.md");
+    expect(bad.errors.map((e) => e.message).join()).toMatch(/link "c"1" is not a record/);
+  });
 });

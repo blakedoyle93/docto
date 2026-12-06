@@ -162,7 +162,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], byParent: Map<string,
       `<pre class="diagram-src" data-mermaid>${escapeHtml(r.mermaid ?? "")}</pre>` +
       `<figcaption>${escapeHtml(r.caption ?? "")}</figcaption></figure>`;
   } else if (r.type === "flow" && r.flow) {
-    body = flowRecordHtml(r.flow, r.caption ?? "");
+    body = flowRecordHtml(r.flow, r.caption ?? "", r.id);
   } else if (r.type === "chart" && r.chart) {
     body = chartHtml(r);
   } else if (r.type === "mock" && r.mock) {
