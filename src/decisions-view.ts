@@ -3,6 +3,7 @@
 import { recordTitle, type DecisionState, type Doc, type DocRecord, type DocStatus, type SourceKind } from "./records.js";
 import { decisionTitle, shortDate, type DecisionModel, type TrailItem } from "./decisions.js";
 import { evidenceSourceLine } from "./reader.js";
+import { CMD } from "./brand.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -42,6 +43,13 @@ export function sourceChip(r: DocRecord): string {
   if (!d.url) return `<span class="src-chip src-${d.source}">${inner}</span>`;
   return `<a class="src-chip src-${d.source}" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${inner}<span class="src-l">${esc(linkLabel(d.url))}</span></a>`;
 }
+
+/** What kind of entry this is, before anything else: a proposal is not a decision, and must not read as one. */
+export const decisionKind = (state: DecisionState) => (state === "proposed" ? "Proposed" : "Decision");
+const kindChip = (s: DecisionState) => `<span class="tr-k${s === "proposed" ? " tr-k-proposed" : ""}">${decisionKind(s)}</span>`;
+
+/** A decision's title without a date typed at its start ("2026-11-30 HEIC uploads..."): the list it is for says they have no date. */
+const undatedTitle = (r: DocRecord) => decisionTitle(r).replace(/^\d{4}-\d{2}-\d{2}[\s:,.;\u2013\u2014-]*/, "") || decisionTitle(r);
 
 const stateChip = (s: DecisionState) => `<span class="dstate dstate-${s}">${STATE_LABELS[s]}</span>`;
 
@@ -94,27 +102,37 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   const base = m.baseline ? (m.baselineKind === "shared" ? "Doc shared" : "Doc created") : "";
   const rows: string[] = [];
   let baseDone = !base;
-  const baseRow = () => `<li class="tr tr-base">${dateCell(m.baseline as string)}<div class="tr-b"><p class="tr-t">${base}</p><p class="tr-meta">Everything below was decided after this.</p></div></li>`;
+  // Rows under the marker: every dated entry after the baseline. Proposals sit there too, and are not counted as decisions.
+  const below = m.dated.filter((t) => m.after(t.r.decision?.date as string)).length;
+  const proposedBelow = m.dated.filter((t) => m.after(t.r.decision?.date as string) && t.state === "proposed").length;
+  const how = m.baselineKind === "shared" ? "shared" : "created";
+  const baseNote = !below ? "Nothing is dated after this yet." : proposedBelow ? `Everything below is dated after this: ${below - proposedBelow} decided, ${proposedBelow} still proposed.` : "Everything below was decided after this.";
+  const baseRow = () => `<li class="tr tr-base">${dateCell(m.baseline as string)}<div class="tr-b"><p class="tr-t">${base}</p><p class="tr-meta">${baseNote}</p></div></li>`;
   for (const t of m.dated) {
     const date = t.r.decision?.date as string;
     if (!baseDone && m.after(date)) { rows.push(baseRow()); baseDone = true; }
     const ev = evidenceOf(doc, t.r.id).length;
     rows.push(
       `<li class="tr${m.baseline && !m.after(date) ? " tr-before" : " tr-since"}" id="trail:${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}>` +
-        `${dateCell(date)}<div class="tr-b">${replacesLine(t, "trail")}${titleLine(t, "trail")}` +
+        `${dateCell(date)}<div class="tr-b">${kindChip(t.state)}${replacesLine(t, "trail")}${titleLine(t, "trail")}` +
         `<p class="tr-meta">${who(t)}${sourceChip(t.r)}${stateChip(t.state)}${pendingChip(t)}${ev ? `<span class="tr-ev">${ev} evidence</span>` : ""}` +
         `<a class="tr-open" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">Open record</a></p></div></li>`,
     );
   }
   if (!baseDone) rows.push(baseRow());
+  // One count, and it is of the rows the reader is about to see: "11 of 16 entries are after the doc was shared (5 decided, 6 proposed)".
   const count = m.dated.length
-    ? `<span class="trail-n">${n ? `${n} since ${shortDate(m.baseline as string, true)}, ` : ""}${m.dated.length} dated in all</span>`
+    ? `<span class="trail-n">${m.baseline ? `${below} of ${m.dated.length} ${m.dated.length === 1 ? "entry is" : "entries are"} after the doc was ${how}${proposedBelow ? ` (${below - proposedBelow} decided, ${proposedBelow} proposed)` : ""}` : `${m.dated.length} dated ${m.dated.length === 1 ? "entry" : "entries"}`}</span>`
     : "";
-  const undated = m.undated.length
-    ? `<p class="trail-undated">${m.undated.length} ${m.undated.length === 1 ? "decision has" : "decisions have"} no date and ${m.undated.length === 1 ? "is" : "are"} not on the trail: ` +
-      m.undated.map((t) => `<a href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${esc(decisionTitle(t.r))}</a>`).join("; ") + `</p>`
+  const nu = m.undated.length;
+  const undated = nu
+    ? `<div class="trail-undated"><p>${m.dated.length ? `${nu} more ${nu === 1 ? "decision has" : "decisions have"} no date, so ${nu === 1 ? "it is" : "they are"} not on the trail.` : `${nu === 1 ? "The one decision here has" : `None of the ${nu} decisions here has`} a date yet, so there is no trail to draw.`}` +
+      `${author ? ` <span class="tu-hint">Date one to put it on the trail: ${CMD} set &lt;file&gt; &lt;id&gt; date=YYYY-MM-DD</span>` : ""}</p>` +
+      `<details class="tu"><summary>Show the ${nu} undated</summary><ul>` +
+      m.undated.map((t) => `<li>${t.state === "proposed" ? `<span class="tu-k">Proposed</span>` : ""}<a href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${esc(undatedTitle(t.r))}</a></li>`).join("") +
+      `</ul></details></div>`
     : "";
-  const list = m.dated.length ? `<ol class="trail">${rows.join("")}</ol>` : `<p class="empty">No dated decisions yet.</p>`;
+  const list = m.dated.length ? `<ol class="trail">${rows.join("")}</ol>` : nu ? "" : `<p class="empty">No dated decisions yet.</p>`;
   const opts = JSON.stringify(m.items.map((t) => ({ id: t.r.id, title: decisionTitle(t.r).slice(0, 70), date: t.r.decision?.date ?? "" })));
   return (
     `<section class="trail-sec" id="trail" aria-labelledby="trail-h"${author ? ` data-decisions="${esc(opts)}"` : ""}>` +
@@ -136,7 +154,7 @@ export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string
       : "";
     return (
       `<li class="why-i" id="why:${esc(t.r.id)}" data-state="${t.state}">` +
-      `<p class="why-top">${d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : `<span>No date</span>`}${stateChip(t.state)}${pendingChip(t)}` +
+      `<p class="why-top">${d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : `<span>No date</span>`}${kindChip(t.state)}${stateChip(t.state)}${pendingChip(t)}` +
       `<span class="why-in">${esc(secTitle.get(t.r.section) ?? t.r.section)}</span></p>` +
       `${replacesLine(t, "why")}${t.replacedBy ? `<p class="tr-was">Replaced by ${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "why")}</p>` : ""}` +
       `${t.r.label ? `<h3 class="tr-t">${esc(t.r.label)}</h3>` : ""}` +
@@ -165,8 +183,11 @@ export function docMetaHtml(doc: Doc, m: DecisionModel, /** More header buttons,
   if (n) {
     const latest = m.since[n - 1]?.r.decision?.date as string;
     const ch = m.changing ? ` ${m.changing} of them ${m.changing === 1 ? "changes" : "change"} what the doc says.` : "";
+    // The trail under this link also lists what is only proposed: say how many, so the count here and the list agree.
+    const props = m.dated.filter((t) => m.after(t.r.decision?.date as string) && t.state === "proposed" && !t.since).length;
+    const pr = props ? ` ${props} more ${props === 1 ? "is" : "are"} still proposed.` : "";
     strip =
-      `<a class="dstrip" id="dstrip" href="#trail" data-goto="trail">${icon("flag")}<span class="ds-t"><b>${n} decision${n === 1 ? "" : "s"} since this doc.</b> Latest ${shortDate(latest)}.${ch}</span>` +
+      `<a class="dstrip" id="dstrip" href="#trail" data-goto="trail">${icon("flag")}<span class="ds-t"><b>${n} decision${n === 1 ? "" : "s"} since this doc.</b> Latest ${shortDate(latest)}.${ch}${pr}</span>` +
       `<span class="go">See the trail ↓</span></a>`;
   }
   if (!row.length && !strip) return "";
@@ -256,7 +277,17 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .tr-would{color:var(--graphite)}
 .tr-ev{white-space:nowrap}
 .tr-open{position:relative;color:var(--blue);font-weight:700;white-space:nowrap}
-.trail-undated{max-width:65ch;margin:4px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
+.trail-undated{max-width:65ch;margin:10px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
+.trail-undated p{margin:0}
+.tu-hint{display:block;color:var(--ink)}
+.tu>summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em}
+.tu ul{display:grid;gap:6px;margin:0 0 8px;padding-left:14px;border-left:1px solid var(--hair)}
+.tu li{color:var(--ink)}
+.tu a{color:var(--ink)}
+.tu-k,.tr-k{display:inline-block;margin-right:8px;color:var(--graphite);font:700 var(--t1)/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.tr-b>.tr-k{display:block;margin:2px 0 0}
+.tr-k-proposed,.tu-k{padding:0 6px;border:1px dashed var(--ink);border-radius:var(--r);color:var(--ink)}
+.tr-b>.tr-k-proposed{display:inline-block;margin-bottom:3px}
 .tr.flash .tr-b,.why-i.flash{background:var(--blue-tint);transition:background-color .6s}
 .chg{position:relative;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--amber);border-radius:var(--round);color:var(--amber);font:700 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
 .chg:hover{background:var(--amber-soft)}

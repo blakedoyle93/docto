@@ -380,6 +380,9 @@ export const READER_CSS = `
 .sec-more::after,.ev-chip::after{content:"";position:absolute;inset:-7px 0}
 .ev-chip:hover{background:color-mix(in oklch,var(--k-evidence) 12%,var(--paper))}
 .sec-more{margin-top:10px;border-color:var(--graphite);color:var(--ink)}
+.dec-stub{display:flex;align-items:center;width:fit-content;min-height:44px;margin-top:4px;padding:0;border:0;border-bottom:1px dashed var(--k-decision);background:none;color:var(--ink);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;text-align:left;cursor:pointer}
+.dec-stub:hover{border-bottom-style:solid}
+@media print{.dec-stub[aria-expanded="true"]{display:none!important}}
 .sec-more:hover{border-color:var(--ink);background:color-mix(in oklch,var(--ink) 6%,var(--paper))}
 .rbody>.ev-chip{margin-top:6px}
 .evidence[data-chip="1"]{display:none}
@@ -397,12 +400,13 @@ export const READER_CSS = `
  * What a section shows at a level, shared by the page script and the tests. Plain JS, no DOM; needs DEPTH_JS before it.
  * recs: {id, depth, type, vis, tz, par, evOpen} in page order (par: id of the record this one is nested under, or "";
  * evOpen: the reader opened this record's evidence count). moreOpen: the reader opened the section's "N more" count.
+ * decOpen: the reader opened the section's "N decisions" line (stub on a result: the decision waits behind that line).
  * only: the "Show only approved" filter is on (pend on a rec: it is not approved).
  * Each result: hidden, teased, more (waits behind the section count), chip (shows an evidence count), behind (evidence behind that count).
  */
 export const READ_JS = `
 const PARA_T={claim:1,goal:1,term:1,answer:1,summary:1,evidence:1};
-function secPlan(recs,sw,level,moreOpen,only){
+function secPlan(recs,sw,level,moreOpen,only,decOpen){
   // only: the reader asked for approved records alone, so one that is not approved (r.pend) is off the page, and so is what hangs under it.
   const out=recs.map(r=>({hidden:recHidden(sw,r.depth,level)||(!!only&&!!r.pend),teased:false,more:false,chip:false,behind:false,pend:!!only&&!!r.pend}));
   const ix={};recs.forEach((r,i)=>{ix[r.id]=i;});
@@ -425,6 +429,10 @@ function secPlan(recs,sw,level,moreOpen,only){
     out[i].behind=!recs[p].evOpen;
     out[i].hidden=out[i].behind;
   });
+  // A section never loses every decision to the depth switch. When the level hides all of them they wait behind one
+  // line, "N decisions, latest <date>. Show" (stub), and decOpen (the reader opened it) puts them back.
+  const decs=[];recs.forEach((r,i)=>{if(r.type==="decision"&&par(i)<0&&!out[i].pend)decs.push(i);});
+  if(decs.length&&decs.every(i=>out[i].hidden))decs.forEach(i=>{out[i].stub=true;out[i].hidden=!decOpen;});
   const gone=(i)=>out[i].hidden||(par(i)>=0&&gone(par(i)));
   // Text folds only behind a visual that is on screen at this level.
   const vis=recs.some((r,i)=>r.vis&&!gone(i));
@@ -487,7 +495,15 @@ function readerDepth(sec,lv,sw){
   const els=[...sec.querySelectorAll(".rec")];
   const moreOpen=sec.getAttribute("data-more")==="1";
   const only=approvedOnly();
-  const plan=secPlan(els.map(recInfo),sw,lv,moreOpen,only);
+  const decOpen=sec.getAttribute("data-deco")==="1";
+  const plan=secPlan(els.map(recInfo),sw,lv,moreOpen,only,decOpen);
+  const stub=kid(sec,"dec-stub");
+  if(stub){
+    const ds=els.filter((el,i)=>plan[i].stub),n=ds.length;
+    stub.hidden=!n;stub.setAttribute("aria-expanded",String(decOpen));
+    const latest=ds.map(el=>el.getAttribute("data-ddate")||"").sort().pop()||"";
+    stub.textContent=decOpen?"Hide "+(n===1?"the decision":"the "+n+" decisions"):n+(n===1?" decision":" decisions")+", "+(latest?"latest "+dayText(latest):"none dated")+". Show";
+  }
   sec.setAttribute("data-level",lv);
   const nMore=plan.filter(p=>p.more).length,mb=kid(sec,"sec-more");
   if(mb){mb.hidden=!nMore;mb.setAttribute("aria-expanded",String(moreOpen));mb.textContent=nMore+" more "+(nMore===1?"record":"records");}
@@ -495,7 +511,7 @@ function readerDepth(sec,lv,sw){
     const p=plan[i];
     el.hidden=p.hidden;
     // Behind a count, one click away: the "N hidden" note does not count these.
-    if(p.behind||(p.more&&p.hidden))el.setAttribute("data-evh",p.behind?"ev":"more");else el.removeAttribute("data-evh");
+    if(p.behind||(p.more&&p.hidden)||(p.stub&&p.hidden))el.setAttribute("data-evh",p.behind?"ev":p.stub?"dec":"more");else el.removeAttribute("data-evh");
     const chip=ownBtn(el,".ev-chip");
     if(chip){
       const open=el.getAttribute("data-evo")==="1";
@@ -510,6 +526,9 @@ function readerDepth(sec,lv,sw){
   capLater();
 }
 // A tall evidence card is capped by the stylesheet at Summary and Detail. The "Show all" button appears only where text is cut.
+const MONTHS_S=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+// "2026-12-05" as "5 Dec 2026", the way the trail writes a date.
+function dayText(iso){const m=/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(iso);return m?Number(m[3])+" "+MONTHS_S[Number(m[2])-1]+" "+m[1]:iso;}
 function kid(el,cls){return el?[...el.children].find(c=>c.classList.contains(cls))||null:null;}
 // Every measurement is read before anything is written, so the page is laid out once however many cards there are.
 function capSync(root){
@@ -531,6 +550,8 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(capLater);
 main.addEventListener("click",(e)=>{
   const m=e.target.closest(".ev-more");
   if(m){const el=m.closest(".rec");if(el.getAttribute("data-uncap")==="1")el.removeAttribute("data-uncap");else el.setAttribute("data-uncap","1");capSync(el);return;}
+  const ds=e.target.closest(".dec-stub");
+  if(ds){const sec=ds.closest(".doc-section");if(sec.getAttribute("data-deco")==="1")sec.removeAttribute("data-deco");else sec.setAttribute("data-deco","1");applyDepth(sec);syncDoc();buildJump();graphDepth();readSync();return;}
   const sm=e.target.closest(".sec-more");
   if(sm){const sec=sm.closest(".doc-section");if(sec.getAttribute("data-more")==="1")sec.removeAttribute("data-more");else sec.setAttribute("data-more","1");applyDepth(sec);graphDepth();readSync();return;}
   const c=e.target.closest(".ev-chip");if(!c)return;
@@ -563,7 +584,7 @@ function revealRecord(id,sameLens){
     for(const r of chain){
       const how=r.getAttribute("data-evh");if(!how)continue;
       const up=r.parentElement?r.parentElement.closest(".rec"):null;
-      if(how==="more")sec.setAttribute("data-more","1");else if(up)up.setAttribute("data-evo","1");
+      if(how==="more")sec.setAttribute("data-more","1");else if(how==="dec")sec.setAttribute("data-deco","1");else if(up)up.setAttribute("data-evo","1");
       applyDepth(sec);moved=true;
     }
   }

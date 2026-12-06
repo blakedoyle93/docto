@@ -255,8 +255,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`;
   const hash = recordHash(r);
   return (
-    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
-    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
+    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
+    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${dstate === "proposed" ? "Proposed" : TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>${conf}` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
     `<div class="rbody">${body}${refsHtml(r)}${connectionsHtml(graph, r.id)}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
@@ -341,7 +341,7 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
     const nConf = inSec.filter((r) => r.type === "conflict").length;
     const conf = nConf ? `<span class="sec-conf" title="Records in this section that disagree">${nConf} conflict${nConf === 1 ? "" : "s"}</span>` : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div>${tileRows(ordered, render)}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
     );
   }
   if (anySwitch) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
@@ -466,6 +466,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 .status{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
 .rec>summary .status{display:inline-flex;align-items:center;padding:2px 6px;border:1px dashed var(--ink);border-radius:var(--r);color:var(--ink);font-size:11px;white-space:nowrap}
+.chip-proposed{background:transparent;color:var(--ink);outline:1.5px solid var(--k);outline-offset:-1.5px}
 .rec:not([data-status="approved"])>summary .chip{background:transparent;color:var(--ink);outline:1.5px dashed var(--k);outline-offset:-1.5px}
 .status-flagged,.status-error,.status-rejected{color:var(--red)}
 .rtitle{flex:1 1 100%;order:3;font-weight:600;line-height:1.35;min-width:0}
@@ -651,7 +652,9 @@ function applyDepth(sec){
   sec.querySelectorAll(".depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===lv));});
   const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
   sec.querySelectorAll(".tiles").forEach(t=>{t.hidden=[...t.children].every(r=>r.hidden);});
-  sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")].every(r=>r.hidden);
+  // A section whose decisions are all folded behind the "N decisions" line still shows that line: decisions never vanish with the depth.
+  const stub=[...sec.children].find(c=>c.classList.contains("dec-stub"));
+  sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")].every(r=>r.hidden)&&!(stub&&!stub.hidden);
 }
 `;
 

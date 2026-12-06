@@ -80,7 +80,7 @@ describe("the strip under the title", () => {
     const body = html.slice(html.indexOf("<body>"), html.indexOf("<script"));
     expect(body).not.toMatch(/since this doc|class="dstrip"|id="dstrip"|class="chg"|tr-base/i);
     expect(html).toContain('id="why-btn"');
-    expect(html).toMatch(/<span class="trail-n">3 dated in all<\/span>/);
+    expect(html).toMatch(/<span class="trail-n">3 dated entries<\/span>/);
     expect(html).toMatch(/data-state="superseded"/);
   });
   it("a decision dated on the shared day counts, sits below the Doc shared marker and marks what it replaces", () => {
@@ -134,7 +134,7 @@ describe("the dated trail", () => {
   it("escapes text typed into a decision and lists undated ones apart", () => {
     expect(trail).not.toContain("<img");
     expect(trail).toContain("&lt;img src=x onerror=alert(1)&gt;");
-    expect(trail).toMatch(/1 decision has no date and is not on the trail: <a href="#rec-d-d" data-jump="d-d">No date yet<\/a>/);
+    expect(trail).toMatch(/<p>1 more decision has no date, so it is not on the trail\.<\/p><details class="tu"><summary>Show the 1 undated<\/summary><ul><li><a href="#rec-d-d" data-jump="d-d">No date yet<\/a><\/li><\/ul><\/details>/);
     expect(html).not.toMatch(/<img src=x/);
   });
   it("is the same whichever lens is showing, even for a decision written for one lens", () => {
