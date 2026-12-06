@@ -1,5 +1,9 @@
 // Ticket refs: a Linear, Jira or GitHub issue named in refs, shown as a chip with a status the author sets. Never fetched.
 import { describe, expect, it } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -72,7 +76,10 @@ describe("ticket refs: parse", () => {
     expect(errs('refs="github:a/b#1" ticket-status=Done')).toEqual(["8: c1: ticket-status needs a ticket in refs (ticket:provider:ID@https://...)"]);
     expect(errs("ticket-status=Done")).toEqual(["8: c1: ticket-status needs a ticket in refs (ticket:provider:ID@https://...)"]);
     expect(errs(`refs="${LIN} ${JIRA}" ticket-status=Done`)).toEqual(["8: c1: ticket-status names no ticket and there are 2: write ENG-412=..., PAY-77=..."]);
-    expect(errs(`refs="${LIN}" ticket-status="OPS-1=Done"`)).toEqual(['8: c1: ticket-status names "OPS-1", which is not a ticket in refs (ENG-412)']);
+    expect(errs(`refs="${LIN} ${JIRA}" ticket-status="OPS-1=Done"`)).toEqual(['8: c1: ticket-status names "OPS-1", which is not a ticket in refs (ENG-412, PAY-77)']);
+    // With one ticket, a status that happens to hold = or a comma is just the status.
+    for (const st of ["OPS-1=Done", "a=b", "Blocked, waiting on QA=yes"]) expect(doc(`refs="${LIN}" ticket-status="${st}"`).doc.records[0]!.refs![0]!.status, st).toBe(st);
+    expect(doc(`refs="${LIN}" ticket-status="ENG-412=Done"`).doc.records[0]!.refs![0]!.status).toBe("Done");
     expect(errs(`refs="${LIN}" ticket-status="${"s".repeat(41)}"`)).toEqual(["8: c1: ticket-status is over 40 characters"]);
     expect(errs(`refs="${LIN}" ticket-status="Do‮ne"`)).toEqual(["8: c1: ticket-status must not hold control or direction characters"]);
   });
@@ -129,13 +136,13 @@ describe("ticket refs: set", () => {
   it("loupe set <id> ticket-status=... from the CLI, with a dry run", () => {
     const f = join(mkdtempSync(join(tmpdir(), "loupe-ticket-")), "d.md");
     writeFileSync(f, src);
-    const dry = spawnSync("node", [cli, "set", f, "c1", "ticket-status=In progress", "--dry-run"], { encoding: "utf8" });
+    const dry = spawnSync("node", [cli, "set", f, "c1", "ticket-status=In progress", "--dry-run"], { encoding: "utf8", timeout: 15000 });
     expect(dry.status, dry.stderr).toBe(0);
     expect(dry.stdout).toContain('ticket-status="In progress"');
     expect(readFileSync(f, "utf8")).toBe(src);
-    expect(spawnSync("node", [cli, "set", f, "c1", "ticket-status=ENG-412=Done"], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "set", f, "c1", "ticket-status=ENG-412=Done"], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
     expect(parseDoc(readFileSync(f, "utf8"), f).doc.records[0]!.refs![0]!.status).toBe("Done");
-    expect(spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
   });
 });
 
@@ -143,7 +150,7 @@ describe("ticket refs: instruct, help and skill", () => {
   it("are described where an author or a model would look", () => {
     expect(SYSTEM).toContain("ticket:provider:ID@https://");
     expect(SYSTEM).toContain("ticket-status");
-    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
+    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
     expect(help).toContain("ticket:linear:ENG-412@https://linear.app/");
     expect(help).toContain("ticket-status");
     const skill = readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8");

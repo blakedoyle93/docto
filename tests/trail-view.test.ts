@@ -1,4 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -212,7 +216,7 @@ describe("quick-log form", () => {
 });
 
 describe("examples", () => {
-  const strict = (f: string) => spawnSync("node", [join(root, "dist", "cli.js"), "check", join(root, "examples", f), "--strict"], { encoding: "utf8" });
+  const strict = (f: string) => spawnSync("node", [join(root, "dist", "cli.js"), "check", join(root, "examples", f), "--strict"], { encoding: "utf8", timeout: 15000 });
   it("examples/decision-trail.md passes check --strict and shows every part of the trail", () => {
     const r = strict("decision-trail.md");
     expect(r.stdout).toMatch(/Conflicts: 1 open/);

@@ -1,4 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -78,13 +82,13 @@ describe("readInbox and loupe check", () => {
   });
   it("check prints the inbox and exits 0; --strict fails only on warnings", () => {
     const dir = setup();
-    const ok = spawnSync("node", [cli, "check", join(dir, "doc.md"), "--strict"]);
+    const ok = spawnSync("node", [cli, "check", join(dir, "doc.md"), "--strict"], { timeout: 15000 });
     expect(ok.status).toBe(0);
     expect(ok.stdout.toString()).toContain("Inbox: 2 open");
     writeFileSync(join(dir, "w.md"), `:::claim{id=c1 section=s}\nx\n:::\n`);
-    const lax = spawnSync("node", [cli, "check", join(dir, "w.md")]);
+    const lax = spawnSync("node", [cli, "check", join(dir, "w.md")], { timeout: 15000 });
     expect(lax.status).toBe(0);
     expect(lax.stdout.toString()).toContain("warning: c1");
-    expect(spawnSync("node", [cli, "check", join(dir, "w.md"), "--strict"]).status).toBe(1);
+    expect(spawnSync("node", [cli, "check", join(dir, "w.md"), "--strict"], { timeout: 15000 }).status).toBe(1);
   });
 });

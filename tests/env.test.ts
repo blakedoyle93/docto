@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +36,7 @@ describe("environment variables through the CLI", () => {
     const f = join(mkdtempSync(join(tmpdir(), "loupe-env-")), "d.md");
     copyFileSync(join(root, "examples", "decision-trail.md"), f);
     const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^LOUPE_/.test(k)));
-    return spawnSync("node", [join(root, "dist", "cli.js"), "log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--dry-run"], { encoding: "utf8", env: { ...clean, ...env } });
+    return spawnSync("node", [join(root, "dist", "cli.js"), "log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--dry-run"], { encoding: "utf8", timeout: 15000, env: { ...clean, ...env } });
   };
 
   it("LOUPE_NOW pins the date and prints nothing on stderr", () => {

@@ -1,4 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -152,7 +156,7 @@ describe("cli: add conflict and check", () => {
     const dir = mkdtempSync(join(tmpdir(), "loupe-conf-"));
     const f = join(dir, "d.md");
     writeFileSync(f, DOC.replace(/:::claim(\[Fixed fee\])?\{id=(c-\w) /g, ':::claim$1{id=$2 refs="github:a/b#1" '));
-    const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8" });
+    const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });
     const before = readFileSync(f, "utf8");
     const dry = run("add", "conflict", f, "--between", "c-a,c-b", "--text", "Fixed fee vs tiers.", "--dry-run");
     expect(dry.status).toBe(0);

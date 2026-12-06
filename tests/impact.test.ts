@@ -1,5 +1,9 @@
 // The `impact` record: who is affected, how many, out of how many, where the number comes from, how sure we are.
 import { describe, expect, it } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -109,12 +113,12 @@ describe("impact: add", () => {
     const f = join(mkdtempSync(join(tmpdir(), "loupe-impact-")), "d.md");
     writeFileSync(f, base);
     const args = ["add", "impact", f, "--section", "impact", "--who", "Organisers hit at least once", "--count", "37", "--of", "412", "--unit", "organisers", "--source", "Q-12 orders export", "--confidence", "4"];
-    const dry = spawnSync("node", [cli, ...args, "--dry-run"], { encoding: "utf8" });
+    const dry = spawnSync("node", [cli, ...args, "--dry-run"], { encoding: "utf8", timeout: 15000 });
     expect(dry.stdout).toContain("+:::impact{id=impact-impact-1 ");
     expect(readFileSync(f, "utf8")).toBe(base);
-    expect(spawnSync("node", [cli, ...args], { encoding: "utf8" }).status).toBe(0);
-    expect(spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8" }).status).toBe(0);
-    const over = spawnSync("node", [cli, "add", "impact", f, "--section", "impact", "--who", "X", "--count", "9", "--of", "3", "--unit", "u"], { encoding: "utf8" });
+    expect(spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
+    const over = spawnSync("node", [cli, "add", "impact", f, "--section", "impact", "--who", "X", "--count", "9", "--of", "3", "--unit", "u"], { encoding: "utf8", timeout: 15000 });
     expect(over.status).toBe(1);
     expect(over.stderr).toContain("count 9 is more than of 3");
   });
@@ -171,7 +175,7 @@ describe("impact: view", () => {
 describe("impact: instruct, help, skill and author menu", () => {
   it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
     expect(SYSTEM).toContain("- add-impact:");
-    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout).toContain("loupe add impact <file.md>");
+    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("loupe add impact <file.md>");
     expect(readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8")).toContain("`add impact <file>");
     expect(authorScript()).toContain('op:"add-impact"');
   });

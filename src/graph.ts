@@ -60,7 +60,8 @@ export function bodyRefs(body: string): string[] {
 export function targets(r: DocRecord): [EdgeKind, string][] {
   const out: [EdgeKind, string][] = [];
   // ref: a markdown link to another record, [text](#record-id), outside code.
-  for (const m of proseOf(r.body).matchAll(BODY_LINK)) out.push(["ref", m[1] as string]);
+  // Problem, impact, options and figure bodies are shown as plain text, so a link written there goes nowhere.
+  if (!r.problem && !r.impact && !r.options && !r.figure) for (const m of proseOf(r.body).matchAll(BODY_LINK)) out.push(["ref", m[1] as string]);
   if (r.type === "evidence" && r.for) out.push(["evidence", r.for]);
   if (r.flow) for (const t of Object.values(r.flow.links)) out.push(["link", t]);
   if (r.sequence) for (const t of Object.values(r.sequence.links)) out.push(["link", t]);

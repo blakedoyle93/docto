@@ -1,4 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -45,10 +49,10 @@ describe("examples/loupe-research.md", () => {
   });
 
   it("loupe check passes on the example and fails on a broken file", () => {
-    const ok = spawnSync("node", [join(root, "dist", "cli.js"), "check", example]);
+    const ok = spawnSync("node", [join(root, "dist", "cli.js"), "check", example], { timeout: 15000 });
     expect(ok.status).toBe(0);
     expect(ok.stdout.toString()).toMatch(/^OK: \d+ records/);
-    const bad = spawnSync("node", [join(root, "dist", "cli.js"), "check", join(root, "package.json")]);
+    const bad = spawnSync("node", [join(root, "dist", "cli.js"), "check", join(root, "package.json")], { timeout: 15000 });
     expect(bad.status).toBe(1);
   });
 });
@@ -59,7 +63,7 @@ describe("examples/problem-doc.md", () => {
 
   it("parses clean and passes check --strict, image included", () => {
     expect(errors.map(formatError)).toEqual([]);
-    const r = spawnSync("node", [join(root, "dist", "cli.js"), "check", file, "--strict"], { encoding: "utf8" });
+    const r = spawnSync("node", [join(root, "dist", "cli.js"), "check", file, "--strict"], { encoding: "utf8", timeout: 15000 });
     expect(r.status, r.stdout).toBe(0);
     expect(r.stdout).not.toContain("warning");
   });

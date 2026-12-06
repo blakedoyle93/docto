@@ -82,6 +82,14 @@ export function lintDoc(doc: Doc): LintWarning[] {
       });
     }
   }
+  if (doc.shared) {
+    for (const r of doc.records) {
+      const d = r.decision;
+      if (r.type === "decision" && d?.state === "proposed" && d.date && d.date < doc.shared) {
+        out.push({ line: r.line, rule: "proposal-stale", message: `${r.id}: still proposed, and dated ${d.date}, before the doc was shared (${doc.shared}): make it, reject it or re-date it` });
+      }
+    }
+  }
   const problems = doc.records.filter((r) => r.type === "problem");
   for (const p of problems.slice(1)) {
     out.push({ line: p.line, rule: "problem-more-than-one", message: `${p.id}: a doc starts from one problem and ${problems[0]!.id} is already it; fold this one in, or give it its own doc` });

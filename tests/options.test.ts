@@ -1,5 +1,9 @@
 // The `options` record: 2 to 4 options on shared criteria, one marked chosen, rows that open their decision.
 import { describe, expect, it } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -127,14 +131,14 @@ describe("options: add", () => {
     writeFileSync(f, HEAD + ":::decision{id=dec-b section=options state=proposed}\nRenew the hold.\n:::\n");
     const before = readFileSync(f, "utf8");
     const args = ["add", "options", f, "--section", "options", "--criteria", "effort | risk | undo", "--option", "A | Make every hold 20 minutes | 1 day | Low | Easy", "--option", "B | Renew the hold | 4 days | Medium | Easy | decision=dec-b", "--chosen", "B", "--caption", "Two ways"];
-    const dry = spawnSync("node", [cli, ...args, "--dry-run"], { encoding: "utf8" });
+    const dry = spawnSync("node", [cli, ...args, "--dry-run"], { encoding: "utf8", timeout: 15000 });
     expect(dry.status, dry.stderr).toBe(0);
     expect(dry.stdout).toContain("+:::options{id=options-options-1 ");
     expect(readFileSync(f, "utf8")).toBe(before);
-    expect(spawnSync("node", [cli, ...args], { encoding: "utf8" }).status).toBe(0);
-    const strict = spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8" });
+    expect(spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
+    const strict = spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8", timeout: 15000 });
     expect(strict.status, strict.stdout).toBe(0);
-    const one = spawnSync("node", [cli, "add", "options", f, "--section", "options", "--criteria", "effort", "--option", "A | One | 1"], { encoding: "utf8" });
+    const one = spawnSync("node", [cli, "add", "options", f, "--section", "options", "--criteria", "effort", "--option", "A | One | 1"], { encoding: "utf8", timeout: 15000 });
     expect(one.status).toBe(1);
     expect(one.stderr).toContain("2 to 4 rows");
   });
@@ -180,7 +184,7 @@ describe("options: view", () => {
 describe("options: instruct, help, skill and author menu", () => {
   it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
     expect(SYSTEM).toContain("- add-options:");
-    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout).toContain("loupe add options <file.md>");
+    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("loupe add options <file.md>");
     expect(readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8")).toContain("`add options <file>");
     expect(authorScript()).toContain('op:"add-options"');
   });

@@ -344,7 +344,7 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       const tids = tickets.map((t) => t.id as string);
       if (tickets.length === 0) tbad("needs a ticket in refs (ticket:provider:ID@https://...)");
       else if (HIDDEN.test(tstatus)) tbad("must not hold control or direction characters");
-      else if (!tstatus.includes("=")) {
+      else if (!tstatus.split(",").map((s) => s.trim()).filter(Boolean).every((s) => (tickets.length > 1 ? s.includes("=") : tids.some((t) => s.startsWith(`${t}=`))))) {
         if (tstatus.length > 40) tbad("is over 40 characters");
         else if (tickets.length > 1) tbad(`names no ticket and there are ${tickets.length}: write ${tids.map((t) => `${t}=...`).join(", ")}`);
         else (tickets[0] as Ref).status = tstatus.trim();

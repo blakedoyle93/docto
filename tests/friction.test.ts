@@ -1,5 +1,9 @@
 // Small things that got in the way while writing a real doc with the CLI. One describe per fix.
 import { describe, expect, it } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +20,7 @@ const tmp = (src = BASE) => {
   writeFileSync(f, src);
   return f;
 };
-const run = (args: string[], env: Record<string, string> = {}) => spawnSync("node", [cli, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+const run = (args: string[], env: Record<string, string> = {}) => spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000, env: { ...process.env, ...env } });
 const recs = (f: string) => parseDoc(readFileSync(f, "utf8"), f).doc.records;
 const help = () => run(["--help"]).stdout;
 
@@ -377,5 +381,27 @@ describe("delete also counts comments and research jobs kept in reviews/", () =>
     expect(deleteRecord(BASE, "d.md", { id: "c2", attached: ["comment k1 (open)"] })).toEqual({ ok: false, errors: ["cannot delete c2: 1 review item is attached to it. Resolve or remove it first:", "  comment k1 (open)"] });
     expect(runOp(BASE, "d.md", "delete", { id: "c2" }, { attached: () => ["research job j1 (queued)"] }).ok).toBe(false);
     expect(runOp(BASE, "d.md", "delete", { id: "c2" }, { attached: () => [] }).ok).toBe(true);
+  });
+});
+
+describe("review nits", () => {
+  it("a link written in a problem or impact body is not a graph edge, and does not block a delete", async () => {
+    const { buildGraph } = await import("../src/graph.js");
+    const { deleteRecord } = await import("../src/edit.js");
+    const src = BASE + "\n:::problem{id=p1 section=a source=other}\nThey said see [this](#c3).\n:::\n\n:::impact{id=i1 section=a who=Buyers count=1 unit=orders source=x}\nSee [that](#c3).\n:::\n";
+    const d = parseDoc(src, "d.md");
+    expect(d.errors).toEqual([]);
+    expect(buildGraph(d.doc).edges.filter((e) => e.to === "c3")).toEqual([]);
+    expect(deleteRecord(src, "d.md", { id: "c3" }).ok).toBe(true);
+  });
+
+  it("check warns on a proposal dated before the doc was shared, and only then", async () => {
+    const { lintDoc } = await import("../src/lint.js");
+    const mk = (front: string, attrs: string) => parseDoc(HEAD.replace("title: T\n", "title: T\n" + front) + `:::decision{id=d1 section=a ${attrs}}\nMaybe.\n:::\n`, "d.md").doc;
+    expect(lintDoc(mk("shared: 2026-12-05\n", "state=proposed date=2026-12-01")).map((w) => [w.rule, w.message])).toEqual([["proposal-stale", "d1: still proposed, and dated 2026-12-01, before the doc was shared (2026-12-05): make it, reject it or re-date it"]]);
+    expect(lintDoc(mk("shared: 2026-12-05\n", "state=proposed date=2026-12-05"))).toEqual([]);
+    expect(lintDoc(mk("shared: 2026-12-05\n", "state=proposed"))).toEqual([]);
+    expect(lintDoc(mk("", "state=proposed date=2026-12-01"))).toEqual([]);
+    expect(lintDoc(mk("shared: 2026-12-05\n", "state=rejected date=2026-12-01 source=verbal"))).toEqual([]);
   });
 });

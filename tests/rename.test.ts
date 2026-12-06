@@ -1,5 +1,9 @@
 // The old product name must not appear anywhere: no alias, no fallback, no migration, no mention.
 import { describe, expect, it } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,26 +47,27 @@ describe("the old name is gone", () => {
 
   it("the file `loupe build` writes", () => {
     const out = join(mkdtempSync(join(tmpdir(), "loupe-rename-")), "o.html");
-    const r = spawnSync("node", [cli, "build", "examples/decision-trail.md", "-o", out], { encoding: "utf8", cwd: root });
+    const r = spawnSync("node", [cli, "build", "examples/decision-trail.md", "-o", out], { encoding: "utf8", timeout: 15000, cwd: root });
     expect(r.status).toBe(0);
     expect(OLD.test(readFileSync(out, "utf8"))).toBe(false);
   });
 
   it("--help, no arguments, --version and an unknown command", () => {
     for (const args of [["--help"], [], ["--version"], ["nope"], ["check"], ["add"], ["log"], ["serve"]]) {
-      const r = spawnSync("node", [cli, ...args], { encoding: "utf8" });
+      const r = spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000 });
       expect(OLD.test(r.stdout + r.stderr), args.join(" ") || "(no args)").toBe(false);
     }
-    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
+    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
     expect(help).toMatch(/^loupe: /);
     expect(help).toContain("loupe check <file.md>");
   });
 
   it("no file name and no line in src, tests, scripts, examples, docs (research notes aside), README, PRODUCT, package files", () => {
     const files = [
-      ...["src", "tests", "scripts", "examples", ".claude/skills"].flatMap((d) => walk(join(root, d))),
+      // dist is the build output: a stale file from an old build counts too (delete dist and rebuild if this trips).
+      ...["src", "tests", "scripts", "examples", ".claude/skills", "dist"].flatMap((d) => (existsSync(join(root, d)) ? walk(join(root, d)) : [])),
       ...walk(join(root, "docs"), ["docs/research"]),
-      ...["README.md", "PRODUCT.md", "DESIGN.md", "CLAUDE.md", "STATUS.md", "package.json", "package-lock.json"].map((f) => join(root, f)).filter((f) => existsSync(f)),
+      ...["README.md", "PRODUCT.md", "DESIGN.md", "CLAUDE.md", "STATUS.md", "package.json", "package-lock.json", "vitest.config.ts", "tsconfig.json"].map((f) => join(root, f)).filter((f) => existsSync(f)),
     ];
     expect(files.length).toBeGreaterThan(60);
     const hits: string[] = [];

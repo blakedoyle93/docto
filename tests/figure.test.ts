@@ -1,5 +1,9 @@
 // The `figure` record: a raster image next to the doc, read at build time, embedded as a data URI. Path and bytes are untrusted.
 import { beforeEach, describe, expect, it } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -173,11 +177,11 @@ describe("figure: lint", () => {
       [17, "figure-file", "f3: out.png resolves outside the doc's directory"],
       [20, "figure-file", "f4: gone.png was not found next to the doc"],
     ]);
-    const check = spawnSync("node", [cli, "check", s.file], { encoding: "utf8" });
+    const check = spawnSync("node", [cli, "check", s.file], { encoding: "utf8", timeout: 15000 });
     expect(check.status).toBe(0);
     expect(check.stdout).toContain("warning: f0: figure has no alt text");
     expect(check.stdout).toContain("warning: f1: big.png is 2,097,227 bytes");
-    expect(spawnSync("node", [cli, "check", s.file, "--strict"], { encoding: "utf8" }).status).toBe(1);
+    expect(spawnSync("node", [cli, "check", s.file, "--strict"], { encoding: "utf8", timeout: 15000 }).status).toBe(1);
   });
 });
 
@@ -223,7 +227,7 @@ describe("figure: view", () => {
   it("loupe build embeds the image and writes one file", () => {
     writeFileSync(s.file, src);
     const out = join(s.top, "o.html");
-    const r = spawnSync("node", [cli, "build", s.file, "-o", out], { encoding: "utf8" });
+    const r = spawnSync("node", [cli, "build", s.file, "-o", out], { encoding: "utf8", timeout: 15000 });
     expect(r.status, r.stderr).toBe(0);
     expect(readFileSync(out, "utf8")).toContain(`<img src="data:image/png;base64,${PNG.toString("base64")}"`);
   });
@@ -274,7 +278,7 @@ describe("figure: add", () => {
 describe("figure: loupe add figure --file", () => {
   let s: ReturnType<typeof sandbox>;
   const base = HEAD + ':::claim{id=c1 section=s refs="github:a/b#1"}\nA claim.\n:::\n';
-  const run = (...args: string[]) => spawnSync("node", [cli, "add", "figure", s.file, ...args], { encoding: "utf8" });
+  const run = (...args: string[]) => spawnSync("node", [cli, "add", "figure", s.file, ...args], { encoding: "utf8", timeout: 15000 });
   beforeEach(() => { s = sandbox(); writeFileSync(s.file, base); });
 
   it("copies the image under assets/ with a content-hash name and writes the record", () => {
@@ -291,7 +295,7 @@ describe("figure: loupe add figure --file", () => {
     expect(rec.figure!.src).toMatch(/^assets\/[0-9a-f]{16}\.png$/);
     expect(rec.figure!.hotspots).toHaveLength(2);
     expect(readFileSync(join(s.dir, rec.figure!.src)).equals(tinyPng(2, 2, [1, 2, 3]))).toBe(true);
-    expect(spawnSync("node", [cli, "check", s.file, "--strict"], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "check", s.file, "--strict"], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
     // The same image again reuses the same file.
     expect(run("--file", from, "--section", "s", "--alt", "Again").status).toBe(0);
     expect(readdirSync(join(s.dir, "assets")).length).toBe(2);
@@ -333,9 +337,9 @@ describe("figure: loupe add figure --file", () => {
     writeFileSync(t.file, base);
     const outside = join(t.top, "outside");
     mkdirSync(outside);
-    spawnSync("rm", ["-rf", join(t.dir, "assets")]);
+    spawnSync("rm", ["-rf", join(t.dir, "assets")], { timeout: 15000 });
     symlinkSync(outside, join(t.dir, "assets"));
-    const r = spawnSync("node", [cli, "add", "figure", t.file, "--file", ok, "--section", "s", "--alt", "A"], { encoding: "utf8" });
+    const r = spawnSync("node", [cli, "add", "figure", t.file, "--file", ok, "--section", "s", "--alt", "A"], { encoding: "utf8", timeout: 15000 });
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/assets .*outside the doc's directory/);
     expect(readdirSync(outside)).toEqual([]);
@@ -357,7 +361,7 @@ describe("figure: loupe add figure --file", () => {
 describe("figure: instruct, help, skill and author menu", () => {
   it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
     expect(SYSTEM).toContain("- add-figure:");
-    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout).toContain("loupe add figure <file.md>");
+    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("loupe add figure <file.md>");
     expect(readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8")).toContain("`add figure <file>");
     expect(authorScript()).toContain('op:"add-figure"');
   });

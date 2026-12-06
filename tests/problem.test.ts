@@ -1,5 +1,9 @@
 // The `problem` record: the customer's own words, where they came from, and the follow-up questions still open.
 import { describe, expect, it } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -127,17 +131,17 @@ describe("problem: add", () => {
     const f = join(mkdtempSync(join(tmpdir(), "loupe-problem-")), "d.md");
     writeFileSync(f, base);
     const args = ["add", "problem", f, "--section", "problem", "--text", "Forty people paid.\\nSeats were gone.", "--source", "slack", "--url", "https://acme.slack.com/archives/C1/p2", "--from", "Odile Marsh", "--date", "2026-11-28", "--ask", "who is affected", "--ask", "how many"];
-    const dry = spawnSync("node", [cli, ...args, "--dry-run"], { encoding: "utf8" });
+    const dry = spawnSync("node", [cli, ...args, "--dry-run"], { encoding: "utf8", timeout: 15000 });
     expect(dry.status).toBe(0);
     expect(dry.stdout).toContain("+:::problem{id=problem-problem-1 ");
     expect(readFileSync(f, "utf8")).toBe(base);
-    const r = spawnSync("node", [cli, ...args], { encoding: "utf8" });
+    const r = spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000 });
     expect(r.status, r.stderr).toBe(0);
     const p = parseDoc(readFileSync(f, "utf8"), f).doc.records[0]!.problem!;
     expect(p.quote).toBe("Forty people paid.\nSeats were gone.");
     expect(p.questions.map((q) => q.text)).toEqual(["who is affected", "how many"]);
-    expect(spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8" }).status).toBe(0);
-    const miss = spawnSync("node", [cli, "add", "problem", f, "--section", "problem", "--text", "x"], { encoding: "utf8" });
+    expect(spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
+    const miss = spawnSync("node", [cli, "add", "problem", f, "--section", "problem", "--text", "x"], { encoding: "utf8", timeout: 15000 });
     expect(miss.status).toBe(1);
     expect(miss.stderr).toContain("--source");
   });
@@ -180,7 +184,7 @@ describe("problem: view", () => {
 describe("problem: instruct, help, skill and author menu", () => {
   it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
     expect(SYSTEM).toContain("- add-problem:");
-    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
+    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
     expect(help).toContain("loupe add problem <file.md>");
     expect(readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8")).toContain("`add problem <file>");
     const js = authorScript();

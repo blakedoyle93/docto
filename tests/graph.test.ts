@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -99,7 +103,7 @@ describe("filterGraph", () => {
 
 describe("loupe graph", () => {
   const cli = join(process.cwd(), "dist", "cli.js");
-  const run = (...a: string[]) => spawnSync("node", [cli, "graph", ...a], { encoding: "utf8" });
+  const run = (...a: string[]) => spawnSync("node", [cli, "graph", ...a], { encoding: "utf8", timeout: 15000 });
   const file = "examples/loupe-research.md";
   it("prints one edge per line, same as buildGraph", () => {
     const r = run(file);

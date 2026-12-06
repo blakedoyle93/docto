@@ -1,4 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -66,11 +70,11 @@ describe("doc lifecycle in frontmatter", () => {
   it("check prints the warning with the file line and still exits 0; --strict fails", () => {
     const f = join(mkdtempSync(join(tmpdir(), "loupe-fm-")), "a.md");
     writeFileSync(f, doc("status: done\n"));
-    const r = spawnSync("node", [cli, "check", f], { encoding: "utf8" });
+    const r = spawnSync("node", [cli, "check", f], { encoding: "utf8", timeout: 15000 });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`${f}:3: warning: frontmatter status "done" ignored`);
-    expect(spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8" }).status).toBe(1);
-    expect(spawnSync("node", [cli, "build", f], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8", timeout: 15000 }).status).toBe(1);
+    expect(spawnSync("node", [cli, "build", f], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
   });
 });
 
@@ -149,7 +153,7 @@ describe("cli: set-doc", () => {
     const dir = mkdtempSync(join(tmpdir(), "loupe-life-"));
     const f = join(dir, "d.md");
     writeFileSync(f, doc(""));
-    const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8" });
+    const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });
     const dry = run("set-doc", f, "status=decided", "--dry-run");
     expect(dry.status).toBe(0);
     expect(dry.stdout).toMatch(/\+status: decided/);

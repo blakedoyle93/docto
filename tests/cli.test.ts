@@ -1,4 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -19,7 +23,7 @@ describe("loupe cli", () => {
   });
 
   it("exits non-zero on an unknown command", () => {
-    const r = spawnSync("node", [cli, "nope"]);
+    const r = spawnSync("node", [cli, "nope"], { timeout: 15000 });
     expect(r.status).toBe(1);
     expect(r.stderr.toString()).toContain("Unknown command: nope");
   });

@@ -1,4 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -113,7 +117,7 @@ describe("cli only: a doc with a superseded decision and a conflict", () => {
   it("new, add, log, add conflict, set-doc, check --strict, build", () => {
     const dir = mkdtempSync(join(tmpdir(), "loupe-trail-"));
     const f = join(dir, "doc.md");
-    const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8" });
+    const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });
     const sd = (...a: string[]) => {
       const r = run(...a);
       if (r.status !== 0) throw new Error(`loupe ${a.join(" ")}: ${r.stderr}`);
@@ -132,7 +136,7 @@ describe("cli only: a doc with a superseded decision and a conflict", () => {
     expect(dry).toMatch(/dry run/);
     expect(readFileSync(f, "utf8")).toBe(before);
     expect(sd("log", f, "--text", "Renew the hold by fifteen minutes, see [the bank claim](#c-bank).", "--by", "Priya Rao", "--date", "2026-12-05", "--url", "https://acme.slack.com/archives/C04/p1", "--supersedes", "d-ten")).toMatch(/Logged decision-decisions-1 .*2026-12-05, slack/);
-    const pinned = spawnSync("node", [cli, "log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--dry-run"], { encoding: "utf8", env: { ...process.env, LOUPE_NOW: "2031-03-04T12:00:00" } });
+    const pinned = spawnSync("node", [cli, "log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--dry-run"], { encoding: "utf8", timeout: 15000, env: { ...process.env, LOUPE_NOW: "2031-03-04T12:00:00" } });
     expect(pinned.stdout).toContain("date=2031-03-04");
     expect(sd("log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--date", "2026-12-06")).toContain("decision-decisions-2");
     expect(run("log", f, "--text", "x").stderr).toMatch(/needs --by/);

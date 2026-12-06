@@ -1,4 +1,8 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { vi } from "vitest";
+
+// This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
+vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +18,7 @@ const cli = join(root, "dist", "cli.js");
 beforeAll(() => {
   const src = join(root, "src");
   const newest = Math.max(...readdirSync(src).filter((f) => f.endsWith(".ts")).map((f) => statSync(join(src, f)).mtimeMs));
-  if (!existsSync(cli) || statSync(cli).mtimeMs < newest) spawnSync("npx", ["tsc"], { cwd: root, encoding: "utf8" });
+  if (!existsSync(cli) || statSync(cli).mtimeMs < newest) spawnSync("npx", ["tsc"], { cwd: root, encoding: "utf8", timeout: 15000 });
 }, 120000);
 const example = readFileSync(join(root, "examples", "loupe-research.md"), "utf8");
 const chart = { section: "costs", x: "item", y: "usd", unit: "USD", caption: "Cost by item", csv: "item,usd\\nModel,4\\nHosting,0" };
@@ -97,7 +101,7 @@ describe("loupe add (cli)", () => {
     copyFileSync(join(root, "examples", "loupe-research.md"), join(dir, "d.md"));
     return join(dir, "d.md");
   };
-  const run = (...a: string[]) => spawnSync("node", [cli, "add", ...a], { encoding: "utf8" });
+  const run = (...a: string[]) => spawnSync("node", [cli, "add", ...a], { encoding: "utf8", timeout: 15000 });
   const base = ["chart", "FILE", "--section", "costs", "--x", "item", "--y", "usd", "--unit", "USD", "--caption", "Cost", "--csv", "item,usd\\nA,1"];
   const withFile = (f: string, extra: string[] = [], args = base) => [...args.map((a) => (a === "FILE" ? f : a)), ...extra];
 
@@ -112,7 +116,7 @@ describe("loupe add (cli)", () => {
     const real = run(...withFile(f));
     expect(real.status).toBe(0);
     expect(readFileSync(f, "utf8")).not.toBe(before);
-    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
   });
   it("a failing edit exits 1 and leaves the file byte-identical", () => {
     const f = setup();
@@ -126,15 +130,15 @@ describe("loupe add (cli)", () => {
     const f = setup();
     const before = readFileSync(f, "utf8");
     const id = parseDoc(before, f).doc.records.find((r) => r.depth === "detail")!.id;
-    expect(spawnSync("node", [cli, "set", f, id, "depth=bogus"], { encoding: "utf8" }).status).toBe(1);
+    expect(spawnSync("node", [cli, "set", f, id, "depth=bogus"], { encoding: "utf8", timeout: 15000 }).status).toBe(1);
     expect(readFileSync(f, "utf8")).toBe(before);
-    const dry = spawnSync("node", [cli, "set", f, id, "depth=summary", "status=draft", "--dry-run"], { encoding: "utf8" });
+    const dry = spawnSync("node", [cli, "set", f, id, "depth=summary", "status=draft", "--dry-run"], { encoding: "utf8", timeout: 15000 });
     expect(dry.status).toBe(0);
     expect(dry.stdout).toMatch(/^@@ line \d+, -1 \+1 @@/);
     expect(readFileSync(f, "utf8")).toBe(before);
-    expect(spawnSync("node", [cli, "set", f, id, "depth=summary", "status=draft"], { encoding: "utf8" }).status).toBe(0);
-    expect(spawnSync("node", [cli, "move", "section", f, "risks", "--first"], { encoding: "utf8" }).status).toBe(0);
-    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "set", f, id, "depth=summary", "status=draft"], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
+    expect(spawnSync("node", [cli, "move", "section", f, "risks", "--first"], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
   });
   it("reports missing and unknown flags", () => {
     const f = setup();
@@ -290,14 +294,14 @@ describe("addFlow", () => {
     const f = join(dir, "d.md");
     copyFileSync(join(root, "examples", "loupe-research.md"), f);
     const before = readFileSync(f, "utf8");
-    const run = (...a: string[]) => spawnSync("node", [cli, "add", "flow", f, ...a], { encoding: "utf8" });
+    const run = (...a: string[]) => spawnSync("node", [cli, "add", "flow", f, ...a], { encoding: "utf8", timeout: 15000 });
     const dry = run("--section", "design", "--caption", "C", "--source", "flowchart LR\\nA-->B", "--dry-run");
     expect(dry.status).toBe(0);
     expect(dry.stdout).toMatch(/\+:::flow\{id=flow-design-1 /);
     expect(readFileSync(f, "utf8")).toBe(before);
     writeFileSync(join(dir, "f.txt"), "flowchart TD\n  X --> Y\n");
     expect(run("--section", "design", "--caption", "C", "--source-file", join(dir, "f.txt"), "--id", "my-flow").status).toBe(0);
-    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
     expect(readFileSync(f, "utf8")).toContain(":::flow{id=my-flow ");
     const after = readFileSync(f, "utf8");
     const bad = run("--section", "design", "--caption", "C", "--source", "flowchart LR\\nA-->B\\nclick A x");
@@ -310,7 +314,7 @@ describe("addFlow", () => {
 describe("skill matches the cli", () => {
   it("every command the skill names is in --help", () => {
     const skill = readFileSync(join(root, ".claude", "skills", "loupe", "SKILL.md"), "utf8");
-    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
+    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
     const named = [...skill.matchAll(/`((?:add|move|set-doc|set|graph|new|log|delete)(?: (?:chart|diagram|flow|sequence|timeline|mock|summary|section|claim|evidence|decision|conflict|risk|term|goal|problem|impact|options|figure))?)[ `:]/g)].map((m) => m[1] as string);
     expect(named.length).toBeGreaterThan(5);
     for (const n of ["log", "set-doc", "add conflict"]) expect(named, n).toContain(n);
@@ -406,7 +410,7 @@ describe("cli add sequence and timeline", () => {
   it("dry-run prints a diff and writes nothing, a real run passes check, a bad source exits 1", () => {
     const { dir, f } = setup();
     const before = readFileSync(f, "utf8");
-    const run = (kind: string, ...a: string[]) => spawnSync("node", [cli, "add", kind, f, ...a], { encoding: "utf8" });
+    const run = (kind: string, ...a: string[]) => spawnSync("node", [cli, "add", kind, f, ...a], { encoding: "utf8", timeout: 15000 });
     const dry = run("sequence", "--section", "design", "--caption", "C", "--source", "participants A, B\\nA->>B: x", "--dry-run");
     expect(dry.status).toBe(0);
     expect(dry.stdout).toMatch(/\+:::sequence\{id=sequence-design-1 /);
@@ -414,7 +418,7 @@ describe("cli add sequence and timeline", () => {
     writeFileSync(join(dir, "t.txt"), "2026-01 | Start\n2026-02 | Next | more\n");
     expect(run("timeline", "--section", "decisions", "--caption", "C", "--source-file", join(dir, "t.txt"), "--id", "my-tl").status).toBe(0);
     expect(readFileSync(f, "utf8")).toContain(":::timeline{id=my-tl ");
-    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
     const after = readFileSync(f, "utf8");
     const bad = run("sequence", "--section", "design", "--caption", "C", "--source", "participants A, B\\nA->>B: <b>");
     expect(bad.status).toBe(1);
@@ -563,7 +567,7 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
     const f = join(dir, "d.md");
     copyFileSync(join(root, "examples", "loupe-research.md"), f);
     const before = readFileSync(f, "utf8");
-    const run = (...a: string[]) => spawnSync("node", [cli, "add", ...a], { encoding: "utf8" });
+    const run = (...a: string[]) => spawnSync("node", [cli, "add", ...a], { encoding: "utf8", timeout: 15000 });
     const dry = run("claim", f, "--section", "costs", "--text", "Cheap.", "--dry-run");
     expect(dry.status).toBe(0);
     expect(dry.stdout).toMatch(/\+:::claim\{id=claim-costs-1 /);
@@ -578,7 +582,7 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
     expect(run("claim", f, "--section", "costs", "--text", "x", "--first", "--after", "from-file").status).toBe(1);
     expect(run("claim", f, "--section", "costs", "--text", "x", "--text-file", join(dir, "t.txt")).status).toBe(1);
     expect(run("risk", f, "--section", "costs").status).toBe(1);
-    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
   });
 });
 
@@ -612,11 +616,11 @@ describe("newDoc and loupe new", () => {
   it("cli: creates the file, check passes, refuses to overwrite, dry-run writes nothing", () => {
     const dir = mkdtempSync(join(tmpdir(), "loupe-new-"));
     const f = join(dir, "n.md");
-    const run = (...a: string[]) => spawnSync("node", [cli, "new", ...a], { encoding: "utf8" });
+    const run = (...a: string[]) => spawnSync("node", [cli, "new", ...a], { encoding: "utf8", timeout: 15000 });
     expect(run(f, "--title", "T", "--section", "a:A", "--section", "b:B", "--dry-run").status).toBe(0);
     expect(existsSync(f)).toBe(false);
     expect(run(f, "--title", "T", "--section", "a:A", "--section", "b:B").status).toBe(0);
-    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
     const before = readFileSync(f, "utf8");
     const again = run(f, "--title", "Other", "--section", "z:Z");
     expect(again.status).toBe(1);
@@ -643,7 +647,7 @@ describe("depth defaults and batch set", () => {
     expect(depthOf("add-chart", { x: "item", y: "usd", unit: "USD", caption: "c", csv: "item,usd\\nA,1", depth: "summary" })).toBe("summary");
   });
   it("--help says what the default depth is", () => {
-    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
+    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
     expect(help).toMatch(/depth=detail/);
   });
   const setup = () => {
@@ -651,7 +655,7 @@ describe("depth defaults and batch set", () => {
     copyFileSync(join(root, "examples", "loupe-research.md"), f);
     return f;
   };
-  const set = (...a: string[]) => spawnSync("node", [cli, "set", ...a], { encoding: "utf8" });
+  const set = (...a: string[]) => spawnSync("node", [cli, "set", ...a], { encoding: "utf8", timeout: 15000 });
   it("set takes several ids (--id a,b,c or a comma list) and several key=value pairs in one call", () => {
     const f = setup();
     const recs = parseDoc(readFileSync(f, "utf8"), f).doc.records;
@@ -681,7 +685,7 @@ describe("depth defaults and batch set", () => {
   });
   it("set --all-pending status=approved approves every pending record and only those", () => {
     const f = setup();
-    for (const t of ["one", "two"]) expect(spawnSync("node", [cli, "add", "claim", f, "--section", "costs", "--text", t], { encoding: "utf8" }).status).toBe(0);
+    for (const t of ["one", "two"]) expect(spawnSync("node", [cli, "add", "claim", f, "--section", "costs", "--text", t], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
     const pendingBefore = parseDoc(readFileSync(f, "utf8"), f).doc.records.filter((r) => r.status === "pending").map((r) => r.id);
     expect(pendingBefore.length).toBeGreaterThanOrEqual(2);
     const draftId = parseDoc(readFileSync(f, "utf8"), f).doc.records.find((r) => r.status === "approved")!.id;
@@ -708,7 +712,7 @@ describe("authoring end to end with only CLI commands", () => {
     const dir = mkdtempSync(join(tmpdir(), "loupe-e2e-"));
     const f = join(dir, "doc.md");
     const sd = (...a: string[]) => {
-      const r = spawnSync("node", [cli, ...a], { encoding: "utf8" });
+      const r = spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });
       if (r.status !== 0) throw new Error(`loupe ${a.join(" ")}: ${r.stderr}`);
       return r.stdout;
     };
@@ -741,7 +745,7 @@ describe("partial failures leave the file byte-identical", () => {
     copyFileSync(join(root, "examples", "loupe-research.md"), f);
     return f;
   };
-  const sd = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8" });
+  const sd = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });
   it("set with a bad id as the last of several ids writes nothing", () => {
     const f = setup();
     const before = readFileSync(f, "utf8");
