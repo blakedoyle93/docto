@@ -184,7 +184,7 @@ describe("Why we chose this", () => {
     const a = /<li class="why-i" id="why:d-a"[\s\S]*?<\/li><li|<li class="why-i" id="why:d-a"[\s\S]*$/.exec(why)![0];
     expect(a).toContain('data-state="superseded"');
     expect(a).toMatch(/Replaced by <a href="#why:d-b" data-goto="why:d-b">/);
-    expect(a).toMatch(/<span class="why-ev-k">Evidence<\/span><span class="why-ev-s">options table<\/span>Smallest change\./);
+    expect(a).toMatch(/<span class="why-ev-k">Evidence<\/span>Smallest change\.<p class="ev-src"><span class="ev-src-k">Source<\/span><span class="ev-src-t">options table<\/span><\/p>/);
     expect(why).toMatch(/<a href="#c1">the claim<\/a>/);
     expect(why).not.toContain("<img");
   });

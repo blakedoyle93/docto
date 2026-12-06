@@ -349,7 +349,7 @@ describe("confidence ring", () => {
     const three = [claim(), ev("e1"), ev("e2"), ev("e3"), other];
     const c = conf([...three, x("x1", "e2")].join("\n\n"));
     expect(c).toEqual({ level: 4, evidence: 3, pending: 0, sourced: 3, disputed: 1, override: false });
-    expect(confidenceLabel(c)).toBe("Confidence 4 of 5: 3 approved evidence in the doc, 1 disputed");
+    expect(confidenceLabel(c)).toBe("Confidence 4 of 5: 3 approved evidence in the doc (3 name a source), 1 disputed");
     // A conflict that is not approved yet takes nothing off, and one naming pending evidence does not either.
     expect(conf([...three, x("x1", "e2").replace("between=", "status=pending between=")].join("\n\n"))).toMatchObject({ level: 5, disputed: 0 });
     expect(conf([...three, ev("e9", "src=x status=pending"), x("x1", "e9")].join("\n\n"))).toMatchObject({ level: 5, disputed: 0, pending: 1 });
@@ -365,7 +365,7 @@ describe("confidence ring", () => {
   it("the author can set it, and the tooltip says so", () => {
     const c = conf([claim(" confidence=2"), ev("e1"), ev("e2")].join("\n\n"));
     expect(c).toMatchObject({ level: 2, override: true });
-    expect(confidenceLabel(c)).toBe("Confidence 2 of 5: set by the author (2 approved evidence in the doc)");
+    expect(confidenceLabel(c)).toBe("Confidence 2 of 5: set by the author (2 approved evidence in the doc (2 name a source))");
     expect(conf(claim(' confidence=""'))).toMatchObject({ level: 0, override: false });
   });
   it("a bad confidence on a claim is a parse error", () => {
@@ -379,7 +379,7 @@ describe("confidence ring", () => {
     const d = doc([claim(), ev("e1"), ":::risk{id=r1 section=s}\nA risk.\n:::", ':::impact{id=i1 section=s who=Buyers count=4 unit=orders confidence=2}\n:::'].join("\n\n"));
     const html = renderLens(d, "po");
     expect(html.match(/class="conf"/g)).toHaveLength(1);
-    expect(html).toMatch(/data-record-id="c1"[^>]*><summary><span class="slug">.*?<\/span><span class="conf" role="img" aria-label="Confidence 3 of 5: 1 approved evidence in the doc" title="Confidence 3 of 5: 1 approved evidence in the doc" data-level="3">/);
+    expect(html).toMatch(/data-record-id="c1"[^>]*><summary><span class="slug">.*?<\/span><span class="conf" role="img" aria-label="Confidence 3 of 5: 1 approved evidence in the doc \(1 names a source\)" title="Confidence 3 of 5: 1 approved evidence in the doc \(1 names a source\)" data-level="3">/);
     expect(html).toContain('stroke-dasharray="60 100"');
     expect(html).toContain('aria-label="Confidence 2 of 5"');
     expect(rec(html, "i1")).toContain('data-cf="2"');

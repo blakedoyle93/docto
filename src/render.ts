@@ -23,7 +23,7 @@ import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { BODIES_ID, FIGS_ID, META_AUTHOR, META_BASE, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
@@ -238,6 +238,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     body = teased ? `${teaserHtml(r)}<div class="body" id="${escapeHtml(teaserBodyId(r.id))}">${markdownToHtml(r.body)}</div>` : `<div class="body">${markdownToHtml(r.body)}</div>`;
     // Nested evidence: a tall card is capped at Summary and Detail, and this opens it.
     if (par) body += `<button type="button" class="ev-more" aria-expanded="false" hidden>Show all</button>`;
+    // Where the evidence comes from: outside the capped text, so it is never cut off or folded away.
+    if (r.type === "evidence") body += evidenceSourceLine(r);
   }
   const conf = r.type === "claim" ? confidenceHtml(claimConfidence(ctx.doc, r)) : "";
   // Author toolbar: the confidence the author wrote, if any.

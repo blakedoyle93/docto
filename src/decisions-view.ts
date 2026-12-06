@@ -2,6 +2,7 @@
 // and the chips a decision puts on itself and on the records it changes. Build-time HTML, all text escaped.
 import { recordTitle, type DecisionState, type Doc, type DocRecord, type DocStatus, type SourceKind } from "./records.js";
 import { decisionTitle, shortDate, type DecisionModel, type TrailItem } from "./decisions.js";
+import { evidenceSourceLine } from "./reader.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -127,7 +128,7 @@ export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string
     const d = t.r.decision;
     const ev = evidenceOf(doc, t.r.id);
     const evList = ev.length
-      ? `<ul class="why-ev">${ev.map((e) => `<li><span class="why-ev-k">Evidence</span>${e.extra.src ? `<span class="why-ev-s">${esc(e.extra.src)}</span>` : ""}${esc(recordTitle(e))}</li>`).join("")}</ul>`
+      ? `<ul class="why-ev">${ev.map((e) => `<li><span class="why-ev-k">Evidence</span>${esc(recordTitle(e))}${evidenceSourceLine(e)}</li>`).join("")}</ul>`
       : "";
     return (
       `<li class="why-i" id="why:${esc(t.r.id)}" data-state="${t.state}">` +

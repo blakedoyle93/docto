@@ -1,6 +1,7 @@
 // Reader view (slice 3a): what makes a doc a five-minute read. Build-time HTML, a little page script, no model, no network.
 // Visual-first teaser: long text in a section that has a visual folds to one line behind it at Summary and Detail.
 import { recordTitle, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { sourceUrl } from "./decisions.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -83,6 +84,38 @@ export function teaserHtml(r: DocRecord): string {
   );
 }
 
+/** Where an evidence record says it comes from: src=, else source=. */
+export function evidenceSource(r: DocRecord): string {
+  return r.extra.src || r.extra.source || "";
+}
+
+/** A repo path, with or without a line or a line range: src/inventory/lock.ts:88-104, lock.ts:12, docs/PLAN.md. */
+const REPO_PATH = /^(?:[\w.@~+-]+\/)+[\w.@~+-]+(?::\d+(?:-\d+)?)?$|^[\w.@~+-]+\.[A-Za-z]\w{0,7}(?::\d+(?:-\d+)?)?$/;
+
+/**
+ * The source line under an evidence record. An https link (the same rule a decision's url= passes, sourceUrl) is a
+ * link that opens in a new tab; a repo path is code text; anything else is the author's words as plain text.
+ * Nothing else is ever linked: another scheme, a link with a password in it or markup is shown as written.
+ */
+export function evidenceSourceHtml(src: string): string {
+  const key = `<span class="ev-src-k">Source</span>`;
+  const url = /^https:\/\//i.test(src) ? sourceUrl(src) : null;
+  if (url && "href" in url) {
+    const u = new URL(url.href);
+    const text = `${u.hostname.replace(/^www\./, "")}${u.pathname === "/" ? "" : u.pathname}`;
+    return `<p class="ev-src">${key}<a class="ev-src-l" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(text.length > 60 ? `${text.slice(0, 59)}\u2026` : text)}</a></p>`;
+  }
+  if (REPO_PATH.test(src)) return `<p class="ev-src">${key}<code class="ev-src-p">${esc(src)}</code></p>`;
+  return `<p class="ev-src">${key}<span class="ev-src-t">${esc(src)}</span></p>`;
+}
+
+/** The line for one evidence record: its source, or a plain statement that it gives none (refs count as a source and are drawn as links beside it). */
+export function evidenceSourceLine(r: DocRecord): string {
+  const src = evidenceSource(r);
+  if (src) return evidenceSourceHtml(src);
+  return r.refs?.length ? "" : `<p class="ev-src ev-src-none">No source given</p>`;
+}
+
 /**
  * The one rule for what the ring and the Contradictions list count: a record that is approved and not hidden.
  * A pending or draft record is the author's work in progress; it must not move a ring or raise a contradiction until it is approved.
@@ -136,7 +169,7 @@ export function claimConfidence(doc: Doc, claim: DocRecord): Confidence {
  */
 export function confidenceLabel(c: Confidence): string {
   const facts = [
-    c.evidence ? `${c.evidence} approved evidence in the doc` : "no approved evidence yet",
+    c.evidence ? `${c.evidence} approved evidence in the doc (${c.sourced ? `${c.sourced} ${c.sourced === 1 ? "names" : "name"} a source` : "none names a source"})` : "no approved evidence yet",
     ...(c.disputed ? [`${c.disputed} disputed`] : []),
     ...(c.pending ? [`${c.pending} not approved yet`] : []),
   ].join(", ");
@@ -251,6 +284,12 @@ export const READER_CSS = `
 .conf[data-level="0"] .conf-n{color:var(--graphite)}
 @media (min-width:1000px){.rec>summary>.conf{grid-column:3;grid-row:1;justify-self:start;margin:1px 0 0}.rec>summary>.conf~.pulls{padding-left:44px}}
 @media print{.conf{print-color-adjust:exact}}
+.ev-src{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:8px 0 0;max-width:65ch;color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
+.ev-src-k{flex:none;color:var(--graphite);font:700 var(--t1)/1.45 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.ev-src-l{color:var(--blue);min-width:0}
+.ev-src-p{min-width:0;font:500 13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-style:normal}
+.ev-src-t{min-width:0}
+.ev-src-none{color:var(--graphite);font-style:italic}
 .tz{display:none}
 .rec[data-tzc]>.rbody>.tz{display:block;margin:0}
 .rec[data-tzc="1"]>.rbody>.body{display:none}
