@@ -146,7 +146,7 @@ const overlaps = () => {
     console.log(w, scheme);
     const ctx = await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: scheme, reducedMotion: "reduce" });
     const page = await ctx.newPage();
-    const errs = []; page.on("pageerror", (e) => errs.push(String(e))); page.on("console", (m) => m.type() === "error" && !/404|Mermaid|mermaid|Failed to load resource|Content Security Policy/.test(m.text()) && errs.push(m.text()));
+    const errs = []; page.on("pageerror", (e) => errs.push(String(e))); page.on("console", (m) => m.type() === "error" && !/404|Failed to load resource: the server responded/.test(m.text()) && errs.push(m.text()));
     const end = `${w}-${scheme}.png`;
     const open = async (lens) => { await page.goto(`http://127.0.0.1:${port}/#lens=${lens}`); await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForTimeout(400); };
     const level = async (lv) => { await page.locator(`.doc-depth button[data-level=${lv}]`).click(); await page.waitForTimeout(150); };
