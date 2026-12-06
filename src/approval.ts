@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { CMD } from "./brand.js";
 import { NAME_BAD, isDate } from "./decisions.js";
 import type { Doc, DocRecord } from "./records.js";
+import { fenceMap } from "./fences.js";
 
 export const APPROVED_BY = "approved_by";
 export const APPROVED_ON = "approved_on";
@@ -33,10 +34,31 @@ export function approver(by: string | undefined, env: Record<string, string | un
 
 /** "Approved by Dana on 2026-12-07" for an approved record that says who; "" for every other record. */
 export function approvalLine(r: Pick<DocRecord, "status" | "extra">): string {
+  if (r.status !== "approved") return "";
   const by = r.extra?.[APPROVED_BY];
-  if (r.status !== "approved" || !by) return "";
   const on = r.extra?.[APPROVED_ON];
-  return `Approved by ${by}${on && isDate(on) ? ` on ${on}` : ""}`;
+  const day = on && isDate(on) ? ` on ${on}` : "";
+  // A copy made with --no-approvers keeps the day and not the name.
+  return by ? `Approved by ${by}${day}` : day ? `Approved${day}` : "";
+}
+
+/** What share and library say about the names in the copies they write. `where`: "the shared page" or "the library's pages". */
+export const approversNote = (where: string): string => `Approval stamps (approved by NAME on DAY, the name taken from --by, git user.name or $USER) are included in ${where}.`;
+export const NO_APPROVERS_NOTE = "Approval stamps in the shared page give the day only: the names were left out (--no-approvers).";
+/** True when a doc's source has an approver's name on some record. */
+export const hasApprovers = (doc: Pick<Doc, "records">): boolean => doc.records.some((r) => r.status === "approved" && !!r.extra?.[APPROVED_BY]);
+
+/**
+ * The source with approved_by taken off every record's opening line (approved_on stays): what share and library
+ * draw from under --no-approvers. Only the copy: the file is not written. A line inside a code fence is text and stays.
+ */
+export function withoutApprovers(source: string): string {
+  if (!source.includes(`${APPROVED_BY}=`)) return source;
+  const nl = source.includes("\r\n") ? "\r\n" : "\n";
+  const lines = source.split(/\r?\n/);
+  const { inside } = fenceMap(lines);
+  const re = new RegExp(`\\s${APPROVED_BY}=("[^"]*"|[^\\s}]+)`, "g");
+  return lines.map((l, i) => (!inside[i] && /^\s*:{3,}[\w-]+\{.*\}\s*$/.test(l) ? l.replace(re, "") : l)).join(nl);
 }
 
 /** What an author is told while nothing in the doc is approved yet; "" once one record is, or when there are none. */

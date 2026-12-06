@@ -1,4 +1,5 @@
 // The `library` and `share` commands. cli.ts only routes to these.
+import { approversNote } from "./approval.js";
 import { basename, extname, join } from "node:path";
 import { BIND_HOST } from "./server.js";
 import { CMD } from "./brand.js";
@@ -8,7 +9,7 @@ import { startLibraryServer } from "./library-server.js";
 export const LIBRARY_HELP = `  ${CMD} library <folder> [-o <out-folder>] [--stale-days N] [--strict]   Build every doc under the folder (markdown with ${CMD}'s frontmatter and ::: records; not node_modules, not folders or files starting with a dot, never through a link, never a file over the doc size limit, at most ${LIBRARY_MAX_DOCS.toLocaleString("en-US")} docs) to <out>/<name>.html, each with the same pass and deadline as build, and write <out>/index.html (default out/library/): one self-contained page of cards (title, status, dates, section, record and pending counts, latest decision, open conflicts, owner: and tags: from frontmatter) with search over titles, decisions and text (start of a word; title ranks over decision over claim over the rest), status chips, a Decisions view across all docs linking to each record (<name>.html#r=<id>), Needs attention (pending records in a decided, built or shipped doc; open conflicts; a researching or decided doc unchanged for N days, default ${STALE_DAYS}), and sort. Keys: / search, arrows through results, Enter opens. A doc that does not parse is listed with its error and the rest are built (exit 1); the whole build has a time budget as well, and docs it does not reach are listed the same way. Each built doc gets a small Library link. A page is named after its path alone, so its name does not change when other docs are added; a rebuild removes the pages of docs that are gone (only pages a library build wrote) and lists them. Only replaces pages it wrote
   ${CMD} library --serve <folder> [--port N]   The same library on 127.0.0.1 (a free port unless --port), read-only: GET only, no author mode, no comments or asks read or written. A doc is rebuilt when its file changes
   ${CMD} library --check <folder> [--strict]   Across docs: every doc that does not parse (with a plain line when a decision supersedes one in another doc), two docs with one file name or one title, and a link to another doc's record (plan.md#r=id) that is not there. Ends "Library: N docs, E with errors, W warnings". Exit 1 on errors, and with --strict on warnings and when the library is not whole (stopped at the doc cap, a folder more than 40 levels down, docs not built for lack of time: each printed as "Not the whole library: ..."). --strict on a plain build fails the same way when the library is not whole
-  ${CMD} share <file.md> [-o <folder>]   Write a folder holding one doc for a static host or a shared drive (default out/share/<name>/): index.html (the built page), reviews-export.json and README.txt. The export holds only comments and asks on records that are in the page (never one on a hidden record), only the approved parts of an answer, names without email addresses, and nothing discarded; the last line says how many ("2 comments, 1 ask (answers approved only), 0 dropped"). Paths on your machine (/Users/..., /home/..., ~/..., $HOME/..., /Volumes/..., C:\\..., network shares; spaces included) are replaced in the copy, each with a warning naming its line and exactly what was replaced; the source is not changed. Only writes into a new or empty folder, or one it made. Nothing is uploaded: there is no sign-in and no hosting, you copy the folder where your team can read it
+  ${CMD} share <file.md> [-o <folder>] [--no-approvers]   Approval stamps (approved by NAME on DAY) are part of the page: the command says so, and --no-approvers leaves the names out of the copy (the day stays; the source is not changed). library takes --no-approvers too. Write a folder holding one doc for a static host or a shared drive (default out/share/<name>/): index.html (the built page), reviews-export.json and README.txt. The export holds only comments and asks on records that are in the page (never one on a hidden record), only the approved parts of an answer, names without email addresses, and nothing discarded; the last line says how many ("2 comments, 1 ask (answers approved only), 0 dropped"). Paths on your machine (/Users/..., /home/..., ~/..., $HOME/..., /Volumes/..., C:\\..., network shares; spaces included) are replaced in the copy, each with a warning naming its line and exactly what was replaced; the source is not changed. Only writes into a new or empty folder, or one it made. Nothing is uploaded: there is no sign-in and no hosting, you copy the folder where your team can read it
 `;
 
 const err = (line: string) => process.stderr.write(`${line}\n`);
@@ -29,6 +30,7 @@ export async function libraryCmd(args: string[]): Promise<number> {
   let out: string | undefined;
   let serve = false;
   let check = false;
+  let noApprovers = false;
   let strict = false;
   let port = 0;
   let staleDays = STALE_DAYS;
@@ -38,6 +40,7 @@ export async function libraryCmd(args: string[]): Promise<number> {
       out = args[++i];
       if (!out) return err("-o needs a folder"), 1;
     } else if (a === "--serve") serve = true;
+    else if (a === "--no-approvers") noApprovers = true;
     else if (a === "--check") check = true;
     else if (a === "--strict") strict = true;
     else if (a === "--port" || a === "-p") {
@@ -51,6 +54,7 @@ export async function libraryCmd(args: string[]): Promise<number> {
     else return err(`${CMD} library needs exactly one folder (got ${folder} and ${a})`), 1;
   }
   if (!folder) return err(`${CMD} library needs a folder`), 1;
+  if (noApprovers && check) return err("--no-approvers goes with a build or with --serve: --check writes nothing"), 1;
   if (serve && check) return err("--serve and --check are two commands: give one"), 1;
   if (strict && serve) return err("--strict goes with a build or with --check, not with --serve"), 1;
   if ((serve || check) && out !== undefined) return err(`-o goes with ${CMD} library <folder> alone: --serve and --check write nothing`), 1;
@@ -69,7 +73,7 @@ export async function libraryCmd(args: string[]): Promise<number> {
 
   if (serve) {
     try {
-      const server = await startLibraryServer({ root: folder, port, staleDays });
+      const server = await startLibraryServer({ root: folder, port, staleDays, ...(noApprovers ? { noApprovers } : {}) });
       const addr = server.address();
       const bound = typeof addr === "object" && addr ? addr.port : port;
       say(`Serving the library of ${folder} at http://${BIND_HOST}:${bound}/ (read-only: no editing, no comments; a doc is rebuilt when its file changes)`);
@@ -81,7 +85,7 @@ export async function libraryCmd(args: string[]): Promise<number> {
 
   const target = out ?? join("out", "library");
   const res = writeLibrary(folder, target, {
-    now: new Date(), staleDays,
+    now: new Date(), staleDays, ...(noApprovers ? { noApprovers } : {}),
     progress: (done, of) => { if (of >= 200 && done % 100 === 0) err(`built ${done} of ${of}`); },
   });
   if (!res.ok) return err(res.error), 1;
@@ -94,6 +98,7 @@ export async function libraryCmd(args: string[]): Promise<number> {
   }
   for (const w of res.written) say(`Wrote ${w}`);
   for (const r of res.removed) say(`Removed ${r} (its doc is no longer in the library)`);
+  if (res.lib.approvers) say(`${approversNote("the library's pages")} Leave the names out with --no-approvers`);
   say(`Library: ${plural(res.lib.entries.length, "doc")}, ${bad} with errors${bad ? " (listed in the library with the error, not built)" : ""}. Open ${join(target, "index.html")}`);
   return bad > 0 || (strict && gaps > 0) ? 1 : 0;
 }
@@ -101,21 +106,24 @@ export async function libraryCmd(args: string[]): Promise<number> {
 export function shareCmd(args: string[]): number {
   let file: string | undefined;
   let out: string | undefined;
+  let noApprovers = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (a === "-o" || a === "--out") {
       out = args[++i];
       if (!out) return err("-o needs a folder"), 1;
-    } else if (a.startsWith("-") && a.length > 1) return err(`unknown flag ${a}`), 1;
+    } else if (a === "--no-approvers") noApprovers = true;
+    else if (a.startsWith("-") && a.length > 1) return err(`unknown flag ${a}`), 1;
     else if (file === undefined) file = a;
     else return err(`${CMD} share needs exactly one file (got ${file} and ${a})`), 1;
   }
   if (!file) return err(`${CMD} share needs a file`), 1;
   const target = out ?? join("out", "share", basename(file, extname(file)) || "doc");
-  const res = shareDoc(file, target);
+  const res = shareDoc(file, target, noApprovers ? { noApprovers } : {});
   if (!res.ok) return err(res.error), 1;
   for (const w of res.warnings) err(w);
   for (const w of res.written) say(`Wrote ${w}`);
+  if (res.approvers) say(`${approversNote("the shared page")} Leave the names out with --no-approvers`);
   say(`Shared "${res.title.replace(/\s+/g, " ").slice(0, 80)}" into ${target}: ${res.summary}. Nothing was uploaded: copy the folder to where your team reads docs`);
   return 0;
 }

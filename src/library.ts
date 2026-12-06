@@ -1,6 +1,7 @@
 // The library: every doc under one folder, built with the same pass a single build runs, plus what a card and the
 // search need to know about each. Also the library-level check and the per-doc share folder.
 // Nothing here talks to a network, and nothing is written outside the folder the caller names.
+import { NO_APPROVERS_NOTE, approversNote, hasApprovers, withoutApprovers } from "./approval.js";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -172,6 +173,8 @@ export interface Library {
   unreached: number;
   /** Markdown files that are not docs. */
   other: number;
+  /** Some page built in this run shows who approved a record (a name from --by, git user.name or $USER). */
+  approvers?: boolean;
   /** The day the library was built, on this machine's clock: what "no change for N days" counts from. */
   built: string;
   staleDays: number;
@@ -428,6 +431,8 @@ export function findDocs(root: string, opts: { maxDocs?: number; cache?: LibCach
 
 export interface CollectOpts {
   now: Date;
+  /** --no-approvers: the pages are drawn without the names on approval stamps (the day stays). */
+  noApprovers?: boolean | undefined;
   staleDays?: number;
   maxDocs?: number;
   /** Called with each page as it is built: the caller writes or keeps it. The library itself holds no page. */
@@ -511,8 +516,8 @@ function unreached(f: FoundFile, ms: number): DocFacts {
 }
 
 /** One doc through the one pass (parse, check, draw) under the command's deadline, as a library page. */
-export function passFile(abs: string, source: string): DocPass {
-  return docPass(source, abs, { assets: (d) => ({ figures: loadFigures(d, abs), docId: docIdOf(abs), library: true }) });
+export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined } = {}): DocPass {
+  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => ({ figures: loadFigures(d, abs), docId: docIdOf(abs), library: true }) });
 }
 
 /**
@@ -528,6 +533,7 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
   const allowed = opts.totalBudgetMs ?? libraryBudget(found.docs.length);
   const started = clock();
   let late = 0;
+  let named = false;
   const git = found.docs.length ? (opts.git ?? gitDays)(root) : null;
   for (const f of found.docs) {
     const hit = opts.cache?.get(f.abs);
@@ -537,7 +543,8 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
     else if (!facts) {
       let source: string;
       try { source = readFileSync(f.abs, "utf8"); } catch { skipped.push({ rel: f.rel, reason: "cannot be read" }); continue; }
-      const pass = passFile(f.abs, source);
+      const pass = passFile(f.abs, source, { noApprovers: opts.noApprovers });
+      if (!opts.noApprovers && pass.html !== null && hasApprovers(pass.doc)) named = true;
       facts = factsOf(f, source, pass);
       html = pass.html;
       opts.cache?.set(f.abs, { mtimeMs: f.mtimeMs, size: f.size, isDoc: true, facts });
@@ -547,7 +554,7 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
     entries.push(entry);
     if (html !== null) opts.onPage?.(entry, html);
   }
-  return { entries, skipped, capped: found.capped, maxDocs: found.maxDocs, unreached: late, other: found.other, built: today(opts.now), staleDays };
+  return { entries, skipped, capped: found.capped, maxDocs: found.maxDocs, unreached: late, other: found.other, built: today(opts.now), staleDays, ...(named ? { approvers: true } : {}) };
 }
 
 /**
@@ -754,7 +761,7 @@ const pathSwap = (found: string, became: string): string => `"${clip(oneLine(fou
 export const SHARE_FILES = ["index.html", "reviews-export.json", "README.txt"] as const;
 const README_MARK = `This folder was written by ${CMD} share.`;
 
-function readmeText(title: string, docId: string, summary: string, day: string): string {
+function readmeText(title: string, docId: string, summary: string, day: string, approvers = ""): string {
   return `${README_MARK}
 
 Doc: ${oneLine(title)}
@@ -765,7 +772,7 @@ What is here
   index.html           The doc, as one self-contained page. It loads nothing from the network.
   reviews-export.json  What readers have said so far, as a read-only copy: ${summary}.
   README.txt           This file.
-
+${approvers ? `\nWho approved\n  ${approvers}\n` : ""}
 What reviews-export.json holds, exactly
   Comments and asks that are open, approved or resolved, on records that are in index.html.
   Of an answer to an ask: only the parts the author approved.
@@ -830,7 +837,7 @@ export function shareRefusal(out: string): string | null {
 }
 
 export interface ShareCounts { comments: number; asks: number; dropped: number }
-export type ShareResult = { ok: true; written: string[]; warnings: string[]; title: string; reviews: number; counts: ShareCounts; /** "2 comments, 1 ask (answers approved only), 0 dropped". */ summary: string } | { ok: false; error: string };
+export type ShareResult = { ok: true; written: string[]; warnings: string[]; /** The page shows who approved records. */ approvers: boolean; title: string; reviews: number; counts: ShareCounts; /** "2 comments, 1 ask (answers approved only), 0 dropped". */ summary: string } | { ok: false; error: string };
 
 const EMAIL = /<?[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,24}>?/g;
 /** A name as the shared copy carries it: what the person wrote, without any email address. */
@@ -869,12 +876,12 @@ export const shareSummary = (c: ShareCounts): string => `${plural(c.comments, "c
  * author's machine are taken out of the copy (never out of the source) and each one is a warning. Nothing is written
  * unless the doc parses and the folder is free or ours.
  */
-export function shareDoc(file: string, out: string, opts: { now?: Date } = {}): ShareResult {
+export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no-approvers: leave the names on approval stamps out of the copy. */ noApprovers?: boolean } = {}): ShareResult {
   let source: string;
   try { source = readFileSync(file, "utf8"); } catch (e) { return { ok: false, error: `Cannot read ${file}: ${(e as Error).message}` }; }
   const scrubbed = scrubLocalPaths(source);
   const docId = docIdOf(file);
-  const draw = (text: string) => docPass(text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId }) });
+  const draw = (text: string) => docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId }) });
   let pass = draw(scrubbed.text);
   if (pass.errors.length > 0 && scrubbed.lines.length > 0) {
     // Either the doc is broken anyway (say so with its own errors), or taking a path out broke it (then nothing is shared).
@@ -894,7 +901,7 @@ export function shareDoc(file: string, out: string, opts: { now?: Date } = {}): 
   const files: Record<(typeof SHARE_FILES)[number], string> = {
     "index.html": pass.html,
     "reviews-export.json": `${JSON.stringify({ format: EXPORT_FORMAT, version: 1, doc: docId, title: pass.doc.title, exported: now.toISOString(), shared: true, reviews }, null, 2)}\n`,
-    "README.txt": readmeText(pass.doc.title, docId, summary, today(now)),
+    "README.txt": readmeText(pass.doc.title, docId, summary, today(now), opts.noApprovers ? NO_APPROVERS_NOTE : hasApprovers(pass.doc) ? `${approversNote("the shared page")} Share again with --no-approvers to leave the names out.` : ""),
   };
   try { mkdirSync(out, { recursive: true }); } catch (e) { return { ok: false, error: writeProblem(out, e) }; }
   const written: string[] = [];
@@ -902,7 +909,7 @@ export function shareDoc(file: string, out: string, opts: { now?: Date } = {}): 
     const target = join(out, name);
     try { writeFileSync(target, files[name]); written.push(target); } catch (e) { return { ok: false, error: writeProblem(target, e) }; }
   }
-  return { ok: true, written, warnings: [...new Set(warnings)], title: pass.doc.title, reviews: reviews.length, counts: picked.counts, summary };
+  return { ok: true, written, warnings: [...new Set(warnings)], approvers: !opts.noApprovers && hasApprovers(pass.doc), title: pass.doc.title, reviews: reviews.length, counts: picked.counts, summary };
 }
 
 /** Does this path exist as a folder? */

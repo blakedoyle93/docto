@@ -16,6 +16,8 @@ export interface LibraryServeOptions {
   /** Today, for Needs attention. A test hands in a fixed day. */
   now?: () => Date;
   staleDays?: number;
+  /** --no-approvers: pages are served without the names on approval stamps. */
+  noApprovers?: boolean;
 }
 
 /** Built pages kept between requests: the most recently read few, each good for one version of its file. */
@@ -54,7 +56,7 @@ export function createLibraryServer(opts: LibraryServeOptions): Server {
     if (Date.now() - gitAt > 5000) { gitSeen = gitDays(root); gitAt = Date.now(); }
     return gitSeen;
   };
-  const library = (): Library => collectLibrary(opts.root, { now: opts.now?.() ?? new Date(), staleDays: opts.staleDays ?? STALE_DAYS, cache, git });
+  const library = (): Library => collectLibrary(opts.root, { now: opts.now?.() ?? new Date(), staleDays: opts.staleDays ?? STALE_DAYS, cache, git, noApprovers: opts.noApprovers });
   const failed = (rel: string, errors: { line: number; message: string }[]) => `${rel} could not be built:\n${errors.map((e) => `${rel}:${e.line}: ${e.message}`).join("\n")}\n`;
 
   function handle(req: IncomingMessage, res: ServerResponse, port: number): void {
@@ -78,7 +80,7 @@ export function createLibraryServer(opts: LibraryServeOptions): Server {
       keep(abs, kept);
       return send(res, 200, kept.html, HTML, head);
     }
-    const pass = passFile(abs, readFileSync(abs, "utf8"));
+    const pass = passFile(abs, readFileSync(abs, "utf8"), { noApprovers: opts.noApprovers });
     if (pass.html === null) return send(res, 404, failed(entry.rel, pass.errors), TEXT, head);
     keep(abs, { mtimeMs: st.mtimeMs, size: st.size, html: pass.html });
     return send(res, 200, pass.html, HTML, head);

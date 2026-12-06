@@ -85,6 +85,8 @@ docto share docs/plan.md             # one doc as a folder: out/share/plan/
 
 The library page lists every doc as a card and searches all of them: titles, decisions, who decided, and the text of every record. Filter by status, switch to Decisions to see every decision across all docs by date, and use Needs attention for docs that say they are decided but still hold pending records, have an open conflict, or are still `researching` or `decided` and have not changed in 90 days (`--stale-days N` to change that). The Updated day on a card is the doc's own `updated:` date when its frontmatter has one. Without one it is the newest of `shared:`, `created:`, the newest decision date and the file's last git commit; the file's modified time is used only for a change that is not committed yet, or when there is nothing else (a copy or a fresh checkout makes every file look new). Hover the Updated day to see which one it is. Keys: `/` to search, arrow keys through the results, Enter to open. Add `owner:` and `tags: [a, b]` to a doc's frontmatter and the card shows them.
 
+**Names in shared copies.** Approval stamps (approved by NAME on DAY, the name taken from `--by`, git `user.name` or `$USER`) are included in the shared page and in library pages; both commands say so when they write one. `docto share plan.md --no-approvers` and `docto library docs/ --no-approvers` leave the names out of the copy and keep the day. The source doc is not changed.
+
 **What this is not.** There is no sign-in and no hosting. Doctopus never uploads anything and runs no service. The library is a folder of self-contained HTML files; who can read it is decided by where you put it.
 
 How a team shares:
