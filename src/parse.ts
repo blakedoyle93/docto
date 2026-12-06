@@ -32,6 +32,7 @@ export const DECISION_ATTRS = ["date", "decided_by", "state", "source", "url", "
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
+import { fenceMap } from "./fences.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
 // type packages that are not installed directly.
@@ -223,10 +224,43 @@ export function parseRef(tok: string): Ref | string {
   return { kind, target, href: u.href };
 }
 
+/** Stands in for a colon on a ::: line inside a code fence while the markdown is parsed. Same length, so every offset holds. */
+const MASK = "\uE000";
+const MASKED_LINE = new RegExp(`^( {0,3})${MASK}{3,}([ \\t]*\\r?)$`);
+
+/**
+ * remark-directive closes a record at any ::: line, even inside a fenced code block. Those lines are masked before
+ * the parse, so a code sample, a log or a quoted record can hold :::. Bodies are cut from the unmasked text.
+ */
+function maskFencedColons(body: string): string {
+  if (!body.includes(":::")) return body;
+  const lines = body.split("\n");
+  const { closers } = fenceMap(lines);
+  if (!closers.length) return body;
+  for (const i of closers) lines[i] = (lines[i] as string).replace(/:/g, MASK);
+  return lines.join("\n");
+}
+
+/** Put the colons back in the code blocks of a parsed tree. */
+function unmask(node: MdNode): void {
+  if (node.type === "code" && node.value?.includes(MASK)) {
+    node.value = node.value.split("\n").map((l) => (MASKED_LINE.test(l) ? l.replace(new RegExp(MASK, "g"), ":") : l)).join("\n");
+  }
+  node.children?.forEach(unmask);
+}
+
 export function parseDoc(source: string, file = "doc.md"): ParseResult {
   const errors: ParseError[] = [];
   const err = (line: number, message: string) => errors.push({ file, line, message });
   let figureCount = 0;
+  // A byte-order mark (Notepad, some exports) is not content. Edits leave it where it is.
+  if (source.charCodeAt(0) === 0xfeff) source = source.slice(1);
+  const notText = source.includes("\u0000")
+    ? "this file is not UTF-8 text (it holds NUL bytes, as a UTF-16 export does): save it as UTF-8"
+    : source.includes("\r") && !source.includes("\n")
+      ? "this file uses CR line endings (old Mac style): save it with LF or CRLF line endings"
+      : null;
+  if (notText) return { doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line: 1, message: notText }] };
 
   const { yaml, body } = splitFrontmatter(source);
 
@@ -280,7 +314,9 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
     }
   }
 
-  const tree = unified().use(remarkParse).use(remarkDirective).parse(body) as unknown as MdNode;
+  const masked = maskFencedColons(body);
+  const tree = unified().use(remarkParse).use(remarkDirective).parse(masked) as unknown as MdNode;
+  if (masked !== body) unmask(tree);
 
   const records: DocRecord[] = [];
   const seen = new Map<string, number>();

@@ -10,10 +10,13 @@ import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOUR
 import { badName, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
+import { fenceMap } from "./fences.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number } | { ok: false; errors: string[] };
 
 const ID = /^[A-Za-z][\w-]*$/;
+/** The first line of a doc with frontmatter, with or without a byte-order mark before it. */
+const isFrontmatterOpen = (line: string | undefined) => line === "---" || line === "\uFEFF---";
 const eol = (src: string) => (src.includes("\r\n") ? "\r\n" : "\n");
 const fail = (...errors: string[]): EditResult => ({ ok: false, errors });
 
@@ -150,11 +153,15 @@ export function addSummary(src: string, file: string, o: AddSummary): EditResult
   return insertBlock(src, file, o.section, o.after, [`:::summary{${a.text}}`, ...text.split("\n"), ":::"], id);
 }
 
-/** A body line that starts with `::` would close or open a directive. Fence balance is checked by the caller's re-parse. */
+/**
+ * A body line that starts with `::` would close or open a record block, unless it sits inside a code fence, where the
+ * parser reads it as content (fences.ts: both sides use the same scanner). The caller's re-parse has the last word.
+ */
 function unsafeText(text: string): string | null {
-  if (text.split("\n").some((l) => /^\s*::/.test(l))) return "text must not have a line starting with :: (it would close or open a record block)";
-  const fences = text.split("\n").filter((l) => /^\s{0,3}(```|~~~)/.test(l)).length;
-  if (fences % 2 === 1) return "text has an unclosed code fence";
+  const lines = text.split("\n");
+  const { inside, open } = fenceMap(lines);
+  if (open) return "text has an unclosed code fence";
+  if (lines.some((l, i) => !inside[i] && /^\s*::/.test(l))) return "text must not have a line starting with :: outside a code fence (it would close or open a record block)";
   return null;
 }
 
@@ -693,7 +700,7 @@ interface SecRange { lines: string[]; nl: string; starts: number[]; listEnd: num
 function sectionRange(src: string): SecRange | string {
   const nl = eol(src);
   const lines = src.split(/\r?\n/);
-  if (lines[0] !== "---") return "doc has no frontmatter, so no sections list";
+  if (!isFrontmatterOpen(lines[0])) return "doc has no frontmatter, so no sections list";
   const end = lines.indexOf("---", 1);
   const head = lines.findIndex((l, i) => i > 0 && i < end && /^sections:\s*$/.test(l));
   if (head < 0) return 'frontmatter has no block-style "sections:" list (flow style is not supported)';
@@ -718,7 +725,7 @@ function yamlText(s: string): string {
 /** `sections: []` or a bare `sections:` with no entries below it: the list a new doc starts with. */
 function emptySections(src: string): { at: number; nl: string } | null {
   const lines = src.split(/\r?\n/);
-  if (lines[0] !== "---") return null;
+  if (!isFrontmatterOpen(lines[0])) return null;
   const end = lines.indexOf("---", 1);
   const at = lines.findIndex((l, i) => i > 0 && i < end && /^sections:\s*(\[\s*\])?\s*$/.test(l));
   if (at < 0) return null;
@@ -996,7 +1003,7 @@ export function setDoc(src: string, file: string, o: { key: string; value: strin
   if (before.errors.length) return fail("fix these first:", ...before.errors);
   const nl = eol(src);
   const lines = src.split(/\r?\n/);
-  if (lines[0] !== "---") return fail("doc has no frontmatter");
+  if (!isFrontmatterOpen(lines[0])) return fail("doc has no frontmatter");
   const end = lines.indexOf("---", 1);
   if (end < 0) return fail("doc has no frontmatter");
   const at = lines.findIndex((l, i) => i > 0 && i < end && new RegExp(`^${o.key}:(\\s|$)`).test(l));
