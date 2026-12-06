@@ -5,7 +5,7 @@ const root = process.cwd();
   const { startServer } = await import(root + "/dist/server.js");
   const { copyFileSync, mkdtempSync, readFileSync } = require("fs");
   const { tmpdir } = require("os"); const { join } = require("path");
-  const dir = mkdtempSync(join(tmpdir(), "supdoc-author-"));
+  const dir = mkdtempSync(join(tmpdir(), "loupe-author-"));
   const file = dir + "/doc.md";
   copyFileSync(root + "/examples/supdoc-research.md", file);
   const plain = await startServer({ file, port: 4797, answerer: null });

@@ -175,3 +175,18 @@ export class Doc {
   querySelectorAll(sel: string): El[] { return this.root.querySelectorAll(sel); }
   addEventListener(type: string, fn: Handler): void { this.root.addEventListener(type, fn); }
 }
+
+/** localStorage stand-in. `reads` and `writes` record every key touched, so a test can show a key was read once. */
+export class FakeStorage {
+  reads: string[] = [];
+  writes: string[] = [];
+  private m: Map<string, string>;
+  constructor(init: Record<string, string> = {}) { this.m = new Map(Object.entries(init)); }
+  getItem(k: string): string | null { this.reads.push(k); return this.m.get(k) ?? null; }
+  setItem(k: string, v: string): void { this.writes.push(k); this.m.set(k, String(v)); }
+  removeItem(k: string): void { this.m.delete(k); }
+  clear(): void { this.m.clear(); }
+  /** Read without recording. */
+  get(k: string): string | undefined { return this.m.get(k); }
+  keys(): string[] { return [...this.m.keys()]; }
+}

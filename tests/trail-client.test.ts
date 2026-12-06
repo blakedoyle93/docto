@@ -2,7 +2,10 @@
 import { describe, it, expect } from "vitest";
 import { TRAIL_SCRIPT } from "../src/decisions-view.js";
 import { authorScript } from "../src/author-client.js";
-import { Doc, El, h } from "./fake-dom.js";
+import { parseDoc } from "../src/parse.js";
+import { renderDoc } from "../src/render.js";
+import { STORE_JS } from "../src/store-client.js";
+import { Doc, El, FakeStorage, h } from "./fake-dom.js";
 
 function trailPage(hash = "#lens=eng", reduced = false) {
   const document = new Doc();
@@ -152,17 +155,17 @@ describe("trailGo", () => {
 
 interface Sent { op: string; args: Record<string, string>; dry: boolean; base?: string }
 
-function authorPage(reply: (s: Sent) => { status?: number; body: Record<string, unknown> } = () => ({ body: { ok: true, diff: "+:::decision{id=x}\n-old" } })) {
+function authorPage(reply: (s: Sent) => { status?: number; body: Record<string, unknown> } = () => ({ body: { ok: true, diff: "+:::decision{id=x}\n-old" } }), stored: Record<string, string> = { "loupe-who": "Tess" }) {
   const document = new Doc();
-  document.head.append(h("meta", { name: "supdoc-author", content: "tok" }), h("meta", { name: "supdoc-base", content: "base1" }));
+  document.head.append(h("meta", { name: "loupe-author", content: "tok" }), h("meta", { name: "loupe-base", content: "base1" }));
   const decisions = [{ id: "d-a", title: "Hold ten", date: "2026-12-03" }, { id: "d-x", title: "<img src=x onerror=alert(1)>" }];
   const trail = h("section", { id: "trail", "data-decisions": JSON.stringify(decisions) });
   const main = h("main", { id: "doc" });
   document.body.append(main, trail);
   const sent: Sent[] = [];
   const headers: Record<string, string>[] = [];
-  const store = new Map<string, string>([["supdoc-who", "Tess"]]);
-  const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
+  const store = new FakeStorage(stored);
+  const localStorage = store;
   let reloads = 0;
   const location = { reload: () => { reloads++; } };
   const fetch = async (_url: string, init: { body: string; headers: Record<string, string> }) => {
@@ -173,7 +176,7 @@ function authorPage(reply: (s: Sent) => { status?: number; body: Record<string, 
     const status = r.status ?? 200;
     return { ok: status < 400, status, json: async () => r.body };
   };
-  const api = new Function("document", "localStorage", "location", "fetch", "main", `${authorScript()}\nreturn {auQuickLog,authorWire};`)(
+  const api = new Function("document", "localStorage", "location", "fetch", "main", `${STORE_JS}${authorScript()}\nreturn {auQuickLog,authorWire};`)(
     document, localStorage, location, fetch, main,
   ) as { auQuickLog: (t: El) => El; authorWire: () => void };
   api.authorWire();
@@ -188,6 +191,61 @@ function authorPage(reply: (s: Sent) => { status?: number; body: Record<string, 
   const submit = () => form.fire("submit");
   return { api, document, trail, form, what, link, who, when, kind, sup, det, button, type, pick, submit, sent, headers, store, reloads: () => reloads };
 }
+
+describe("localStorage keys: loupe-*, with the old supdoc-* keys read once and migrated", () => {
+  const lsGet = (store: FakeStorage) => new Function("localStorage", `${STORE_JS}\nreturn lsGet;`)(store) as (k: string) => string | null;
+
+  it("the remembered name under the old supdoc-who key fills the quick-log, then lives under loupe-who", () => {
+    const p = authorPage(undefined, { "supdoc-who": "Tess" });
+    expect(p.who.value).toBe("Tess");
+    expect(p.store.get("loupe-who")).toBe("Tess");
+    expect(p.store.keys()).toEqual(["loupe-who"]);
+    expect(p.store.reads.filter((k) => k === "supdoc-who")).toHaveLength(1);
+  });
+
+  it("a second page load reads only the new key", () => {
+    const store = new FakeStorage({ "supdoc-who": "Tess" });
+    expect(lsGet(store)("loupe-who")).toBe("Tess");
+    store.reads = [];
+    expect(lsGet(store)("loupe-who")).toBe("Tess");
+    expect(store.reads).toEqual(["loupe-who"]);
+  });
+
+  it("the new key wins and the old one is left alone when both exist", () => {
+    const p = authorPage(undefined, { "loupe-who": "Priya", "supdoc-who": "Tess" });
+    expect(p.who.value).toBe("Priya");
+    expect(p.store.reads).not.toContain("supdoc-who");
+    expect(p.store.get("supdoc-who")).toBe("Tess");
+  });
+
+  it("migrates the per-doc depth keys, including the whole-doc one", () => {
+    const store = new FakeStorage({ "supdoc-depth:My doc": '{"s1":"all"}', "supdoc-depth:My doc|all": "detail", "supdoc-depth:Other": "{}" });
+    const get = lsGet(store);
+    expect(get("loupe-depth:My doc")).toBe('{"s1":"all"}');
+    expect(get("loupe-depth:My doc|all")).toBe("detail");
+    expect(store.keys().sort()).toEqual(["loupe-depth:My doc", "loupe-depth:My doc|all", "supdoc-depth:Other"]);
+  });
+
+  it("returns null with nothing stored, never touches unrelated keys, and survives a storage that throws", () => {
+    const store = new FakeStorage({ "supdoc-other": "x" });
+    expect(lsGet(store)("loupe-who")).toBeNull();
+    expect(lsGet(store)("theme")).toBeNull();
+    expect(store.reads).toEqual(["loupe-who", "supdoc-who", "theme"]);
+    expect(store.writes).toEqual([]);
+    const broken = { getItem: () => { throw new Error("denied"); } } as unknown as FakeStorage;
+    expect(lsGet(broken)("loupe-who")).toBeNull();
+  });
+
+  it("the built page reads depth through the migrating helper, defined once", () => {
+    const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n", "x.md").doc, { token: "t", base: "b" });
+    expect(html.match(/function lsGet\(/g)).toHaveLength(1);
+    expect(html).toContain('const DKEY="loupe-depth:"+document.title');
+    expect(html).toContain("parseLevels(lsGet(DKEY))");
+    expect(html).toContain('lsGet("loupe-who")');
+    expect(html).toContain('<meta name="loupe-author" content="t"><meta name="loupe-base" content="b">');
+    expect(html).not.toMatch(/localStorage\.getItem\("supdoc|meta name="supdoc|x-supdoc/);
+  });
+});
 
 describe("auQuickLog", () => {
   it("is wired into the trail once, with the name remembered and the decisions to supersede as plain text", () => {
@@ -212,7 +270,7 @@ describe("auQuickLog", () => {
     p.when.value = "2026-12-06";
     await p.submit();
     expect(p.sent).toEqual([{ op: "log-decision", args: { text: "Pilot starts Monday.", by: "Tess", date: "2026-12-06" }, dry: true, base: "base1" }]);
-    expect(p.headers[0]).toMatchObject({ "x-supdoc-author": "tok" });
+    expect(p.headers[0]).toMatchObject({ "x-loupe-author": "tok" });
   });
   it("a known link sets the kind and sends it with the url", async () => {
     const p = authorPage();
@@ -283,7 +341,7 @@ describe("auQuickLog", () => {
     await apply.fire("click");
     expect(p.sent.map((s) => s.dry)).toEqual([true, false]);
     expect(p.sent[1]?.args).toEqual(p.sent[0]?.args);
-    expect(p.store.get("supdoc-who")).toBe("Priya Rao");
+    expect(p.store.get("loupe-who")).toBe("Priya Rao");
     expect(p.reloads()).toBe(1);
   });
   it("Cancel drops the preview, and Apply then does nothing", async () => {

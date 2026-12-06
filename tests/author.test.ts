@@ -58,7 +58,7 @@ const port = (s: Server) => (s.address() as { port: number }).port;
 const meta = (html: string, name: string) => new RegExp(`<meta name="${name}" content="([^"]+)">`).exec(html)?.[1] as string;
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), "supdoc-author-"));
+  dir = mkdtempSync(join(tmpdir(), "loupe-author-"));
   file = join(dir, "d.md");
   writeFileSync(file, DOC);
   on = await startServer({ file, port: 0, answerer: null, author: true });
@@ -73,62 +73,69 @@ afterAll(() => {
 
 describe("POST /author/edit", () => {
   it("is 404 without --author, and the page carries no token", async () => {
-    const r = await call(offPort, "POST", "/author/edit", { op: "set", args: {} }, { "x-supdoc-author": "x" });
+    const r = await call(offPort, "POST", "/author/edit", { op: "set", args: {} }, { "x-loupe-author": "x" });
     expect(r.status).toBe(404);
-    expect((await call(offPort, "GET", "/")).text).not.toMatch(/supdoc-author/);
+    expect((await call(offPort, "GET", "/")).text).not.toMatch(/loupe-author/);
   });
 
   it("rejects a missing or wrong token and does not write", async () => {
     const body = { op: "set", args: { id: "c1", key: "depth", value: "detail" } };
     expect((await call(onPort, "POST", "/author/edit", body)).status).toBe(403);
-    expect((await call(onPort, "POST", "/author/edit", body, { "x-supdoc-author": "nope" })).status).toBe(403);
+    expect((await call(onPort, "POST", "/author/edit", body, { "x-loupe-author": "nope" })).status).toBe(403);
+  });
+
+  it("accepts only x-loupe-author: a right token under the old x-supdoc-author header is refused", async () => {
+    const token = meta((await call(onPort, "GET", "/")).text, "loupe-author");
+    const body = { op: "set", args: { id: "c1", key: "depth", value: "detail" }, dry: true };
+    expect((await call(onPort, "POST", "/author/edit", body, { "x-supdoc-author": token })).status).toBe(403);
+    expect((await call(onPort, "POST", "/author/edit", body, { "x-loupe-author": token })).status).toBe(200);
     expect(readFileSync(file, "utf8")).toBe(DOC);
   });
 
   it("rejects a foreign origin even with the token", async () => {
-    const token = meta((await call(onPort, "GET", "/")).text, "supdoc-author");
-    const r = await call(onPort, "POST", "/author/edit", { op: "set", args: {} }, { "x-supdoc-author": token, origin: "http://evil.test" });
+    const token = meta((await call(onPort, "GET", "/")).text, "loupe-author");
+    const r = await call(onPort, "POST", "/author/edit", { op: "set", args: {} }, { "x-loupe-author": token, origin: "http://evil.test" });
     expect(r.status).toBe(403);
   });
 
   it("dry run returns a diff and writes nothing; apply writes and returns a new base", async () => {
     const html = (await call(onPort, "GET", "/")).text;
-    const token = meta(html, "supdoc-author");
-    const base = meta(html, "supdoc-base");
+    const token = meta(html, "loupe-author");
+    const base = meta(html, "loupe-base");
     const body = { op: "set", args: { id: "c2", key: "depth", value: "summary" }, base };
-    const dry = await call(onPort, "POST", "/author/edit", { ...body, dry: true }, { "x-supdoc-author": token });
+    const dry = await call(onPort, "POST", "/author/edit", { ...body, dry: true }, { "x-loupe-author": token });
     expect(dry.status).toBe(200);
     expect(dry.json()).toMatchObject({ ok: true, written: false });
     expect(dry.json().diff).toMatch(/^@@ line \d+, -1 \+1 @@/);
     expect(readFileSync(file, "utf8")).toBe(DOC);
-    const real = await call(onPort, "POST", "/author/edit", body, { "x-supdoc-author": token });
+    const real = await call(onPort, "POST", "/author/edit", body, { "x-loupe-author": token });
     expect(real.json()).toMatchObject({ ok: true, written: true });
     expect(parseDoc(readFileSync(file, "utf8"), file).doc.records.find((r) => r.id === "c2")?.depth).toBe("summary");
     // the old base is now stale
-    const stale = await call(onPort, "POST", "/author/edit", body, { "x-supdoc-author": token });
+    const stale = await call(onPort, "POST", "/author/edit", body, { "x-loupe-author": token });
     expect(stale.status).toBe(409);
     writeFileSync(file, DOC);
   });
 
   it("returns 422 with the parser's errors for a bad edit and leaves the file alone", async () => {
-    const token = meta((await call(onPort, "GET", "/")).text, "supdoc-author");
-    const r = await call(onPort, "POST", "/author/edit", { op: "set", args: { id: "c1", key: "depth", value: "bogus" } }, { "x-supdoc-author": token });
+    const token = meta((await call(onPort, "GET", "/")).text, "loupe-author");
+    const r = await call(onPort, "POST", "/author/edit", { op: "set", args: { id: "c1", key: "depth", value: "bogus" } }, { "x-loupe-author": token });
     expect(r.status).toBe(422);
     expect(r.json().errors.join("\n")).toMatch(/invalid depth "bogus"/);
     expect(readFileSync(file, "utf8")).toBe(DOC);
   });
 
   it("rejects unknown ops and non-string args", async () => {
-    const token = meta((await call(onPort, "GET", "/")).text, "supdoc-author");
-    const h = { "x-supdoc-author": token };
+    const token = meta((await call(onPort, "GET", "/")).text, "loupe-author");
+    const h = { "x-loupe-author": token };
     expect((await call(onPort, "POST", "/author/edit", { op: "rm-rf", args: {} }, h)).status).toBe(422);
     expect((await call(onPort, "POST", "/author/edit", { op: "set", args: { id: 1 } }, h)).status).toBe(422);
     expect((await call(onPort, "POST", "/author/edit", { args: {} }, h)).status).toBe(400);
   });
 
   it("serialises concurrent edits: both land", async () => {
-    const token = meta((await call(onPort, "GET", "/")).text, "supdoc-author");
-    const h = { "x-supdoc-author": token };
+    const token = meta((await call(onPort, "GET", "/")).text, "loupe-author");
+    const h = { "x-loupe-author": token };
     const [a, b] = await Promise.all([
       call(onPort, "POST", "/author/edit", { op: "add-section", args: { id: "x1", title: "X1" } }, h),
       call(onPort, "POST", "/author/edit", { op: "add-section", args: { id: "x2", title: "X2" } }, h),
@@ -154,7 +161,7 @@ describe("runOp", () => {
 describe("viewer author UI", () => {
   it("is absent without --author and present with it", async () => {
     const offHtml = (await call(offPort, "GET", "/")).text;
-    expect(offHtml).not.toMatch(/function authorWire|au-panel|supdoc-base/);
+    expect(offHtml).not.toMatch(/function authorWire|au-panel|loupe-base/);
     const onHtml = (await call(onPort, "GET", "/")).text;
     expect(onHtml).toMatch(/function authorWire/);
     expect(onHtml).toMatch(/\.au-panel\{/);

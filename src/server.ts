@@ -290,7 +290,7 @@ export function createLdocServer(opts: ServeOptions): Server {
 
   /** One edit at a time, so two clicks cannot interleave a read-modify-write. */
   function checkAuthorToken(req: IncomingMessage): void {
-    const a = Buffer.from(String(req.headers["x-supdoc-author"] ?? ""));
+    const a = Buffer.from(String(req.headers["x-loupe-author"] ?? ""));
     const b = Buffer.from(authorToken as string);
     if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(403, "missing or wrong author token");
   }

@@ -52,7 +52,7 @@ async function ask(text: string, reply: string | undefined, extra: Record<string
   process.env.FAKE_REPLY = reply;
   Object.assign(process.env, extra);
   const html = (await call(port(on), "GET", "/")).text;
-  const r = await call(port(on), "POST", "/author/instruct", { text, base: meta(html, "supdoc-base") }, { "x-supdoc-author": meta(html, "supdoc-author") });
+  const r = await call(port(on), "POST", "/author/instruct", { text, base: meta(html, "loupe-base") }, { "x-loupe-author": meta(html, "loupe-author") });
   for (const k of Object.keys(extra)) delete process.env[k];
   return r;
 }
@@ -193,8 +193,8 @@ describe("POST /author/instruct", () => {
     process.env.FAKE_REPLY = JSON.stringify({ op: "set", args: { id: "c1", key: "depth", value: "detail" } });
     process.env.FAKE_SLEEP = "1";
     const html = (await call(port(on), "GET", "/")).text;
-    const h = { "x-supdoc-author": meta(html, "supdoc-author") };
-    const body = { text: "x", base: meta(html, "supdoc-base") };
+    const h = { "x-loupe-author": meta(html, "loupe-author") };
+    const body = { text: "x", base: meta(html, "loupe-base") };
     const first = call(port(on), "POST", "/author/instruct", body, h);
     await new Promise((r) => setTimeout(r, 300));
     const second = await call(port(on), "POST", "/author/instruct", body, h);
@@ -207,13 +207,13 @@ describe("POST /author/instruct", () => {
     const html = (await call(port(on), "GET", "/")).text;
     expect((await call(port(on), "POST", "/author/instruct", { text: "x" })).status).toBe(403);
     process.env.FAKE_REPLY = "{}";
-    const stale = await call(port(on), "POST", "/author/instruct", { text: "x", base: "0".repeat(40) }, { "x-supdoc-author": meta(html, "supdoc-author") });
+    const stale = await call(port(on), "POST", "/author/instruct", { text: "x", base: "0".repeat(40) }, { "x-loupe-author": meta(html, "loupe-author") });
     expect(stale.status).toBe(409);
   });
 
   it("has no route without --instruct, even with --author or neither", async () => {
     const aHtml = (await call(port(author), "GET", "/")).text;
-    const r = await call(port(author), "POST", "/author/instruct", { text: "x" }, { "x-supdoc-author": meta(aHtml, "supdoc-author") });
+    const r = await call(port(author), "POST", "/author/instruct", { text: "x" }, { "x-loupe-author": meta(aHtml, "loupe-author") });
     expect(r.status).toBe(404);
     expect((await call(port(plain), "POST", "/author/instruct", { text: "x" })).status).toBe(404);
   });
