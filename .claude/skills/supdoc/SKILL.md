@@ -1,6 +1,6 @@
 ---
 name: supdoc
-description: Create and edit a SupDoc markdown doc from plain instructions (new doc; add a claim, evidence, decision, risk, term, goal, chart, diagram, flow, sequence, timeline, mock, summary or section; move or re-tag records). Use only when typed as /supdoc.
+description: Create and edit a SupDoc markdown doc from plain instructions (new doc; log a decision; add a claim, evidence, decision, conflict, risk, term, goal, chart, diagram, flow, sequence, timeline, mock, summary or section; move or re-tag records). Use only when typed as /supdoc.
 disable-model-invocation: true
 ---
 
@@ -25,12 +25,16 @@ You never edit the markdown by hand. Every change goes through `npm run supdoc -
 - `new <file> --title T --section id:Title [--section ...]`: create a valid doc. Refuses to overwrite. Then `add section` for more.
 - `add claim|decision|risk|term|goal`: `--section S --text T` (or `--text-file F`, taken as written, use it for anything with several lines). Ids are generated. State only what the doc, the sources or Blake said. Optional `--depth --audience --after ID|--first --id`.
 - `add claim ... --evidence "source|text"`: writes the claim and its evidence record in one edit. `add evidence <file> --for CLAIM --text T [--src SOURCE]` adds more evidence later. Every claim needs evidence (`check` warns).
+- `add decision`: also takes `--date YYYY-MM-DD --by NAME --state proposed|made|superseded|rejected --source slack|ticket|notion|verbal|meeting|email --url https://... --supersedes DECISION-ID`. Every decision needs a date and a source (`check` warns). The date, name and link must come from Blake or the sources, never invented. `add evidence --for` accepts a decision id too.
+- `log <file> --text T --by NAME [--date D] [--source KIND] [--url U] [--supersedes ID] [--section S]`: the quick-log for a decision taken after the doc was written (Slack, a ticket, Notion, said out loud). Date defaults to today, source to the link's kind or `verbal`. With `--supersedes` the older decision is struck through in the viewer and points at the new one. To mark what a decision changes, link the claim in the text as `[words](#claim-id)`: that claim gets a "Changed" chip.
+- `add conflict <file> --between ID-A,ID-B --text T`: two records that disagree. Use it instead of a risk when two sources contradict each other. `check` lists open conflicts.
+- `set-doc <file> status=researching|decided|built|shipped|archived [created=D] [shared=D]`: the doc's lifecycle. Set `shared=` on the day the doc goes out, so later decisions count as "since this doc".
 - `add summary`: one per section and lens, `--lens po|eng|vis` with `--text` or `--text-file`.
 - `add section`: `--id --title [--after]`.
 - `move <file> <record-id> (--after|--before|--section)` and `move section <file> <id> (--first|--last|--before|--after)`.
 - `graph <file> [--json]`: read-only. Prints how records relate, one `from --kind--> to` line per edge (kinds `ref evidence link source cite`). Use it to see why a claim stands or what a change touches before you `set` or `move`. Needs no dry-run.
 - Audience default: every record shows in all lenses, except evidence, which defaults to `po,eng` (not `vis`). Say `audience=vis` on evidence that belongs in the Visual lens.
-- `set <file> <id>[,<id>...] key=value [key=value ...]` (or `--id a,b,c`): keys `audience depth visibility status section caption lens refs`. One call can change many records and many keys.
+- `set <file> <id>[,<id>...] key=value [key=value ...]` (or `--id a,b,c`): keys `audience depth visibility status section caption lens refs`, plus `date decided_by state source url supersedes` on a decision. One call can change many records and many keys.
 - `set <file> --all-pending status=approved`: approves every pending record. Only run it after Blake says so.
 
 ## Rules

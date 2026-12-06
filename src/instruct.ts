@@ -27,18 +27,21 @@ All args values are strings. Ops and args (required first, optional after "|"):
 - add-summary: section, lens (po|eng|visual), text | after, depth
 - add-claim: section, text | after, depth, audience, evidence ("source|text", also writes an evidence record for the claim)
 - add-evidence: for (claim id from the outline), text | src, section, after, depth, audience
-- add-decision: section, text | after, depth, audience
+- add-decision: section, text | after, depth, audience, date (YYYY-MM-DD), by (who decided, plain text), state (proposed|made|superseded|rejected), source (slack|ticket|notion|verbal|meeting|email), url (https link, needs source), supersedes (id of the decision it replaces)
+- log-decision: text, by | date, source, url, supersedes, section (a decision taken after the doc was written; date defaults to today, source to verbal, section to the superseded decision's)
+- add-conflict: between ("id-a,id-b", the two records that disagree), text | section, after, depth
 - add-risk: section, text | after, depth, audience
 - add-term: section, text | after, depth, audience
 - add-goal: section, text | after, depth, audience
 - add-section: id, title | after
 - move-record: id | before, after, section
 - move-section: id | before, after, first, last
-- set: id, key (depth|status|audience), value
+- set: id, key (depth|status|audience; on a decision also date|decided_by|state|source|url|supersedes), value
+- set-doc: key (status|created|shared), value (status is researching|decided|built|shipped|archived, the others YYYY-MM-DD)
 Flow source: first line "flowchart LR" (or TD), then lines like A[Box] -->|label| B{Decision}. Shapes: [box], (round), {diamond}, ([pill]). Optional "subgraph Title" ... "end" groups, and "link NODE record-id" opens a record from a node (the record id must be in the outline). Rows are separated by the two characters \\n. Use add-flow for backend or data flows, add-diagram for anything else.
 Sequence source: first line "participants A, B, C" (2 to 8 names: letters, digits, _ or -), then lines "A->>B: label", "B-->>A: reply", "Note over A,B: text" and optional "link A record-id" (record id from the outline). Labels are 80 characters or fewer, no angle brackets, at most 40 messages. Rows are separated by the two characters \\n. Use add-sequence for who-calls-whom over time.
 Timeline source: one row per line "YYYY-MM-DD | label | optional text" (also YYYY-MM or YYYY), at most 30 rows, label 80 characters or fewer, no angle brackets. Rows are separated by the two characters \\n. Use add-timeline for dated milestones. Only use dates the document states.
-To put a new add-* block at the top of its section, send "first": "1" and no "after". "after" and "before" are record ids from the outline, "section" is a section id. Use only ids that appear in the outline. Text args (text, evidence) are plain prose, rows separated by the two characters \\n, never a line starting with ::: and no code fences. Claims and evidence must state only what the document or the instruction says. New records default to depth=detail. Invented numbers are not allowed: only chart values that the document itself states. Leave out optional args you do not need, never send empty strings. If the instruction cannot be done with these ops, reply {"error": "short reason"}.`;
+To put a new add-* block at the top of its section, send "first": "1" and no "after". "after" and "before" are record ids from the outline, "section" is a section id. Use only ids that appear in the outline. Text args (text, evidence) are plain prose, rows separated by the two characters \\n, never a line starting with ::: and no code fences. Claims and evidence must state only what the document or the instruction says. New records default to depth=detail. A decision's date, name and link must come from the instruction or the document, never invented. Invented numbers are not allowed: only chart values that the document itself states. Leave out optional args you do not need, never send empty strings. If the instruction cannot be done with these ops, reply {"error": "short reason"}.`;
 
 function outline(source: string, file: string): string | null {
   const { doc, errors } = parseDoc(source, file);

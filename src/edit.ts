@@ -6,7 +6,7 @@ import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, SOURCE_KINDS, type Audience, type DocRecord } from "./records.js";
-import { badName, detectSource, isDate, sourceUrl } from "./decisions.js";
+import { badName, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number } | { ok: false; errors: string[] };
 
@@ -258,6 +258,33 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     if (!ev || ev.body.replace(/\r\n/g, "\n") !== pair.text || ev.extra.src !== pair.src) return fail("the evidence would not stay inside its record, nothing written");
   }
   return { ok: true, source: next, id, at };
+}
+
+export interface LogDecision { text: string; by: string; date?: string; source?: string; url?: string; supersedes?: string; section?: string; id?: string; state?: string; raw?: boolean }
+
+/**
+ * The quick-log: a decision taken after the doc was written. Date defaults to today, state to made, source to the
+ * link's kind or verbal. Section: the one given, else the superseded decision's, else a section with id "decisions",
+ * else the last decision's, else the last section.
+ */
+export function logDecision(src: string, file: string, o: LogDecision): EditResult {
+  if (!o.by) return fail("log needs --by (who decided)");
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const { doc } = loaded;
+  const decisions = doc.records.filter((r) => r.type === "decision");
+  const section =
+    o.section ??
+    (o.supersedes !== undefined ? doc.records.find((r) => r.id === o.supersedes)?.section : undefined) ??
+    doc.sections.find((s) => s.id === "decisions")?.id ??
+    decisions[decisions.length - 1]?.section ??
+    doc.sections[doc.sections.length - 1]?.id;
+  if (!section) return fail("the doc has no sections, add one first (supdoc add section)");
+  const opt = <T extends object>(x: T) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as T;
+  return addText("decision", src, file, opt({
+    section, text: o.text, id: o.id, by: o.by, date: o.date ?? today(), state: o.state ?? "made",
+    source: o.source ?? (o.url === undefined ? "verbal" : undefined), url: o.url, supersedes: o.supersedes, raw: o.raw,
+  }));
 }
 
 export interface AddConflict { between: string; text: string; section?: string; after?: string; id?: string; depth?: string; audience?: string; raw?: boolean }
@@ -595,7 +622,7 @@ export function moveRecord(src: string, file: string, o: MoveRecord): EditResult
   return { ok: true, source: next, id: o.id, at: 0 };
 }
 
-const SETTABLE = ["audience", "depth", "visibility", "status", "section", "caption", "lens", "refs"];
+const SETTABLE = ["audience", "depth", "visibility", "status", "section", "caption", "lens", "refs", "date", "decided_by", "state", "source", "url", "supersedes", "between"];
 
 /** Set one attribute on a record's opening line. The parser validates the value. */
 export function setAttr(src: string, file: string, o: { id: string; key: string; value: string }): EditResult {
@@ -674,7 +701,7 @@ export function previewChange(before: string, after: string): string {
 }
 
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-conflict", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
 export type Op = (typeof OPS)[number];
 const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
@@ -710,6 +737,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     "add-term": ["section", "text"],
     "add-goal": ["section", "text"],
     "add-conflict": ["between", "text"],
+    "log-decision": ["text", "by"],
     "add-section": ["id", "title"],
     "move-record": ["id"],
     "move-section": ["id"],
@@ -740,6 +768,8 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
       return fail(`${op} is handled above`);
     case "add-conflict":
       return addConflict(src, file, opt({ between: a.between as string, text: a.text as string, section: a.section, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
+    case "log-decision":
+      return logDecision(src, file, opt({ text: a.text as string, by: a.by as string, date: a.date, source: a.source, url: a.url, supersedes: a.supersedes, section: a.section, id: a.id, state: a.state, raw: flag(a.raw) ? true : undefined }));
     case "add-section":
       return addSection(src, file, opt({ id: a.id as string, title: a.title as string, after: a.after }));
     case "move-record":

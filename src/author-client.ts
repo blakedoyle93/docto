@@ -1,6 +1,6 @@
 // Author mode viewer UI (5b). Only emitted by renderDoc when the server passes an author token, so a
 // normal build or serve has no toolbar code, markup or meta. Every change is a dry run first, then Apply.
-import { AUDIENCES, DEPTHS, STATUSES } from "./records.js";
+import { AUDIENCES, DECISION_STATES, DEPTHS, SOURCE_KINDS, STATUSES } from "./records.js";
 import { MOCK_TEMPLATES } from "./edit.js";
 
 export const AUTHOR_CSS = `
@@ -10,7 +10,7 @@ export const AUTHOR_CSS = `
 .au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
 .au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
 .au-panel label,.au-panel .au-lbl{display:grid;gap:4px;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
-.au-panel select,.au-panel input[type=text],.au-panel textarea{min-height:44px;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans);text-transform:none;letter-spacing:0;max-width:100%}
+.au-panel select,.au-panel input[type=text],.au-panel input[type=date],.au-panel textarea{min-height:44px;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans);text-transform:none;letter-spacing:0;max-width:100%}
 .au-panel textarea{width:100%;min-height:88px;resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:var(--t1)}
 .au-panel .au-wide{flex:1 1 100%}
 .au-checks{display:flex;gap:4px 12px;flex-wrap:wrap}
@@ -34,7 +34,7 @@ export const AUTHOR_CSS = `
 export function authorScript(instruct = false): string {
   return `
 const AU_INSTRUCT=${instruct ? "true" : "false"};
-const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_STATUS=${JSON.stringify(STATUSES)},AU_TPL=${JSON.stringify(MOCK_TEMPLATES)};
+const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_STATUS=${JSON.stringify(STATUSES)},AU_TPL=${JSON.stringify(MOCK_TEMPLATES)},AU_SOURCE=${JSON.stringify(SOURCE_KINDS)},AU_DSTATE=${JSON.stringify(DECISION_STATES)};
 const AU_TOKEN=document.querySelector('meta[name="supdoc-author"]')?.content;
 let AU_BASE=document.querySelector('meta[name="supdoc-base"]')?.content;
 function auEl(tag,attrs,...kids){
@@ -136,7 +136,7 @@ function auBuild(rec){
   panel.append(controls,mv);
   // add after
   if(top){
-    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal"];
+    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict"];
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
     const fields=auEl("div",{class:"au-row"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
@@ -168,6 +168,16 @@ function auBuild(rec){
         const c=auField("Caption","input"),t=auSelect(Object.keys(AU_TPL),Object.keys(AU_TPL)[0],"Template",()=>{});
         fields.append(c.wrap,t);
         build=()=>{const tpl=AU_TPL[t.querySelector("select").value];return {op:"add-mock",args:{section,after:id,caption:c.i.value,start:tpl.start,body:tpl.body}};};
+      }else if(kind==="decision"){
+        const t=auField("What was decided","textarea"),by=auField("Who decided","input"),dt=auEl("input",{type:"date"}),sr=auEl("select"),ur=auField("Link","input","https://..."),su=auField("Supersedes (decision id)","input");
+        sr.append(auEl("option",{value:"",text:"(none)"}));for(const k of AU_SOURCE)sr.append(auEl("option",{value:k,text:k}));
+        const st=auEl("select");for(const k of AU_DSTATE){const o=auEl("option",{value:k,text:k});if(k==="made")o.selected=true;st.append(o);}
+        fields.append(t.wrap,by.wrap,auEl("label",{},"Date",dt),auEl("label",{},"State",st),auEl("label",{},"Source",sr),ur.wrap,su.wrap);
+        build=()=>{const args={section,after:id,text:t.i.value,state:st.value};if(by.i.value)args.by=by.i.value;if(dt.value)args.date=dt.value;if(sr.value)args.source=sr.value;if(ur.i.value.trim())args.url=ur.i.value.trim();if(su.i.value.trim())args.supersedes=su.i.value.trim();return {op:"add-decision",args};};
+      }else if(kind==="conflict"){
+        const b=auField("Against (record id)","input","c-other"),t=auField("What disagrees","textarea");
+        fields.append(b.wrap,t.wrap);
+        build=()=>({op:"add-conflict",args:{section,after:id,between:id+","+b.i.value.trim(),text:t.i.value}});
       }else if(kind==="claim"||kind==="evidence"||kind==="decision"||kind==="risk"||kind==="term"||kind==="goal"){
         const t=auField("Text","textarea"),sr=kind==="evidence"?auField("Source","input","docs/file.md#heading"):null;
         fields.append(t.wrap);if(sr)fields.append(sr.wrap);

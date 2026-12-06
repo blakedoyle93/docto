@@ -311,8 +311,9 @@ describe("skill matches the cli", () => {
   it("every command the skill names is in --help", () => {
     const skill = readFileSync(join(root, ".claude", "skills", "supdoc", "SKILL.md"), "utf8");
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
-    const named = [...skill.matchAll(/`((?:add|move|set|graph|new)(?: (?:chart|diagram|flow|sequence|timeline|mock|summary|section|claim|evidence|decision|risk|term|goal))?)[ `:]/g)].map((m) => m[1] as string);
+    const named = [...skill.matchAll(/`((?:add|move|set-doc|set|graph|new|log)(?: (?:chart|diagram|flow|sequence|timeline|mock|summary|section|claim|evidence|decision|conflict|risk|term|goal))?)[ `:]/g)].map((m) => m[1] as string);
     expect(named.length).toBeGreaterThan(5);
+    for (const n of ["log", "set-doc", "add conflict"]) expect(named, n).toContain(n);
     for (const n of new Set(named)) expect(help, n).toContain(`supdoc ${n}`);
   });
 });

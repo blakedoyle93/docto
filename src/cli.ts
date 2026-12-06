@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { parseDoc } from "./parse.js";
@@ -25,6 +25,8 @@ Usage:
   supdoc add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
   supdoc add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
                            A dated, sourced decision for the trail. state defaults to made. --supersedes strikes the older decision through in the viewer. check warns on a decision with no date or no source
+  supdoc log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
+                           Quick-log a decision taken after the doc was written (a Slack thread, a ticket, a Notion page, said out loud). Date defaults to today, source to the link's kind or verbal, section to the superseded decision's or "decisions"
   supdoc add evidence <file.md> --for CLAIM-OR-DECISION (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
   supdoc add conflict <file.md> --between ID-A,ID-B (--text T | --text-file F) [--section S] [--after ID | --first] [--id ID] [--dry-run]
                            Two records that disagree, shown as a two-sided card and counted in the section header. Section defaults to ID-A's. check lists open conflicts
@@ -41,7 +43,7 @@ Usage:
   supdoc set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
   supdoc set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
-                           Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs. Same safety as add
+                           Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between. Same safety as add
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
   supdoc --help            Show this help
   supdoc --version         Show version
@@ -466,6 +468,56 @@ function set(args: string[]): number {
   return finishEdit(file, original, res, p.dry);
 }
 
+function log(args: string[]): number {
+  const p = flags(args, ["text", "text-file", "by", "date", "source", "url", "supersedes", "section", "id", "state"]);
+  if (typeof p === "string") {
+    process.stderr.write(`${p}\n`);
+    return 1;
+  }
+  const file = p.pos[0];
+  if (!file || p.pos.length > 1) {
+    process.stderr.write("usage: supdoc log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--source KIND] [--url URL] [--supersedes ID] [--section S] [--dry-run]\n");
+    return 1;
+  }
+  const f = p.f as Record<string, string | undefined>;
+  if (f.text && f["text-file"]) {
+    process.stderr.write("give --text or --text-file, not both\n");
+    return 1;
+  }
+  let text = f.text;
+  let raw = false;
+  if (f["text-file"]) {
+    const t = readSource(f["text-file"]);
+    if (t === null) return 1;
+    text = t;
+    raw = true;
+  }
+  if (!text) {
+    process.stderr.write("supdoc log needs --text or --text-file\n");
+    return 1;
+  }
+  if (!f.by) {
+    process.stderr.write("supdoc log needs --by (who decided)\n");
+    return 1;
+  }
+  const source = readSource(file);
+  if (source === null) return 1;
+  const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+  const res = logDecision(source, file, opt({ text, by: f.by, date: f.date, source: f.source, url: f.url, supersedes: f.supersedes, section: f.section, id: f.id, state: f.state, ...(raw ? { raw: true } : {}) }));
+  if (!res.ok) {
+    for (const e of res.errors) process.stderr.write(`${e}\n`);
+    return 1;
+  }
+  if (p.dry) {
+    process.stdout.write(`${previewChange(source, res.source)}\ndry run: ${file} not written (would log ${res.id})\n`);
+    return 0;
+  }
+  writeFileSync(file, res.source);
+  const d = parseDoc(res.source, file).doc.records.find((r) => r.id === res.id)?.decision;
+  process.stdout.write(`Logged ${res.id} in ${file} (${d?.date}, ${d?.source}${d?.supersedes ? `, supersedes ${d.supersedes}` : ""})\n`);
+  return 0;
+}
+
 function setDocCmd(args: string[]): number {
   const p = flags(args, []);
   if (typeof p === "string") {
@@ -587,6 +639,8 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = create(process.argv.slice(3));
 } else if (arg === "move") {
   process.exitCode = move(process.argv.slice(3));
+} else if (arg === "log") {
+  process.exitCode = log(process.argv.slice(3));
 } else if (arg === "set-doc") {
   process.exitCode = setDocCmd(process.argv.slice(3));
 } else if (arg === "set") {
