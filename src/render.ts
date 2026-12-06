@@ -390,7 +390,7 @@ button,input{font:inherit;color:inherit}
 .jump{position:relative}
 .jump summary{list-style:none}
 .jump summary::-webkit-details-marker{display:none}
-.jump-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:6;width:min(300px,calc(100vw - 2*var(--pad)));background:var(--paper);box-shadow:var(--shadow);border-radius:var(--r);padding:6px 0}
+.jump-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:6;width:min(300px,calc(100vw - 2*var(--pad)));background:var(--paper);box-shadow:var(--shadow);border-radius:var(--r);padding:6px 0;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain}
 .theme-m{display:none}
 .jump.nosec #jump-list{display:none}
 .jump.nosec{display:none}
@@ -615,7 +615,17 @@ main.addEventListener("click",(e)=>{
 });
 `;
 
-export const JUMP_JS = `function jumpState(jump,count){jump.classList.toggle("nosec",!count);jump.open=false;}`;
+export const JUMP_JS = `function jumpState(jump,count){jump.classList.toggle("nosec",!count);jump.open=false;}
+// Where the menu goes: hung from the button's right edge, moved sideways to stay inside the viewport (the header
+// wraps between 700 and 860 wide and the button is then at the left), and no taller than the space under the button.
+// a is the button's box, pw the menu's width; left is measured from the button's left edge.
+function jumpPlace(a,pw,vw,vh){
+  const pad=8,w=Math.min(pw,vw-2*pad);
+  let x=a.right-w;
+  if(x+w>vw-pad)x=vw-pad-w;
+  if(x<pad)x=pad;
+  return {left:x-a.left,width:w,maxHeight:Math.max(120,vh-(a.bottom+6)-pad)};
+}`;
 const SCRIPT = `
 const LENSES=${JSON.stringify(AUDIENCES)};
 const LABELS=${JSON.stringify(LENS_LABELS)};
@@ -666,6 +676,20 @@ function buildJump(){
   // With no sections the list is empty, but the menu still holds the theme button at 390, so only the list goes.
   jumpState(jump,jumpList.children.length);
 }
+const jumpPop=jump.querySelector(".jump-pop");
+function jumpFit(){
+  if(!jump.open||!jumpPop)return;
+  jumpPop.style.width="";
+  const p=jumpPlace(jump.getBoundingClientRect(),jumpPop.offsetWidth,document.documentElement.clientWidth,innerHeight);
+  jumpPop.style.right="auto";jumpPop.style.left=p.left+"px";jumpPop.style.width=p.width+"px";jumpPop.style.maxHeight=p.maxHeight+"px";
+}
+jump.addEventListener("toggle",jumpFit);
+addEventListener("resize",jumpFit);
+jump.addEventListener("keydown",(e)=>{
+  if(e.key!=="Escape"||!jump.open)return;
+  e.stopPropagation();jump.open=false;
+  const s=jump.querySelector("summary");if(s)s.focus();
+});
 jumpList.addEventListener("click",(e)=>{
   const a=e.target.closest("a");if(!a)return;
   e.preventDefault();

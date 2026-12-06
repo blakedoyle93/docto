@@ -440,6 +440,37 @@ describe("wide diagram scroll cue", () => {
   });
 });
 
+describe("the Jump to menu stays on screen (P2: off-screen at 700 to 860 wide)", () => {
+  const place = new Function(JUMP_JS + "\nreturn jumpPlace;")() as (a: { left: number; right: number; bottom: number }, pw: number, vw: number, vh: number) => { left: number; width: number; maxHeight: number };
+  // Between 700 and 860 the header wraps and the button sits at the left of its own row: a menu hung from the
+  // button's right edge then starts left of the viewport.
+  for (const vw of [700, 760, 860, 1100, 1440, 390, 320]) {
+    it(`at ${vw} wide the menu is inside the viewport wherever the button is`, () => {
+      for (const left of [0, 16, 40, vw / 2, vw - 110, vw - 90]) {
+        const a = { left, right: left + 90, bottom: 100 };
+        const p = place(a, 300, vw, 800);
+        const x = a.left + p.left;
+        expect(x, `button at ${left}`).toBeGreaterThanOrEqual(8);
+        expect(x + p.width, `button at ${left}`).toBeLessThanOrEqual(vw - 8);
+        expect(p.width).toBeLessThanOrEqual(300);
+      }
+    });
+  }
+  it("hangs from the button's right edge when there is room, as before", () => {
+    expect(place({ left: 1300, right: 1390, bottom: 50 }, 300, 1440, 900)).toMatchObject({ left: -210, width: 300 });
+  });
+  it("is never taller than the space under the button, so a long list scrolls instead of running off the bottom", () => {
+    expect(place({ left: 16, right: 106, bottom: 100 }, 300, 760, 500).maxHeight).toBe(500 - 106 - 8);
+    expect(place({ left: 16, right: 106, bottom: 480 }, 300, 760, 500).maxHeight).toBe(120);
+  });
+  it("the page places the menu when it opens and on resize, lets it scroll, and Escape closes it", () => {
+    const html = renderDoc(parseDoc(`---\ntitle: T\nsections: []\n---\n:::claim{id=c1 section=x}\nA\n:::\n`, "a.md").doc);
+    expect(html).toContain('jump.addEventListener("toggle",jumpFit)');
+    expect(html).toContain('addEventListener("resize",jumpFit)');
+    expect(html).toMatch(/\.jump-pop\{[^}]*overflow-y:auto/);
+  });
+});
+
 describe("menu with no sections", () => {
   const jump = () => {
     const set = new Set<string>();

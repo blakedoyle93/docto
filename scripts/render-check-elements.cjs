@@ -36,6 +36,8 @@ const bad = (...a) => { failed++; console.log("FAIL", ...a); };
   for (const w of widths) for (const scheme of ["light", "dark"]) {
     seed();
     const ctx = await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: scheme });
+    // A reader gives a name once before the first comment; here it is already remembered.
+    await ctx.addInitScript(() => { try { localStorage.setItem("docto-name", "Mara"); } catch (e) {} });
     const page = await ctx.newPage();
     const errs = [];
     page.on("pageerror", (e) => errs.push(String(e)));

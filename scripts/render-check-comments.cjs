@@ -14,6 +14,8 @@ const root = process.cwd();
   for (const [w, h] of [[390, 844], [1440, 900]]) for (const scheme of ["light", "dark"]) {
     rmSync(dir + "/reviews", { recursive: true, force: true });
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme });
+    // A reader gives a name once before the first comment; here it is already remembered.
+    await ctx.addInitScript(() => { try { localStorage.setItem("docto-name", "Mara"); } catch (e) {} });
     const page = await ctx.newPage();
     const errs = []; page.on("pageerror", e => errs.push(String(e))); page.on("console", m => m.type() === "error" && !/404/.test(m.text()) && errs.push(m.text()));
     await page.goto("http://127.0.0.1:4792/"); await page.waitForTimeout(500);
