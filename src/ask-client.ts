@@ -28,7 +28,7 @@ ${pill}
 <textarea id="ask-text" rows="3" maxlength="2000"></textarea>
 <button class="go" type="submit" disabled>Ask</button>
 ${live.length ? `<div class="stubs">\n${more(live)}\n</div>` : ""}
-${stubs.length ? `<p class="stubs-h">Queued, no answer yet</p>\n<div class="stubs">\n${more(stubs)}\n</div>` : ""}
+${stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div class="stubs">\n${more(stubs)}\n</div>` : ""}
 </form>
 <div class="msg" id="ask-msg" role="alert" hidden><p></p><button type="button" id="ask-retry">Check again</button></div>
 </div>
@@ -111,6 +111,7 @@ mark[data-ask]{cursor:pointer}
 const ASK_CLIENT = String.raw`
 const READER="blake";
 const KIND_LABEL={};ASK_KINDS.forEach(k=>{KIND_LABEL[k.id]=k.label;});KIND_LABEL.simplify="Explain";
+let hasAnswerer=null;
 let asks=[],serverUp=location.protocol==="http:"?null:false,busy=false,cur=null,popState="hidden",selTimer=0;
 const discardedNote=new Set();
 const pop=document.getElementById("ask-pop"),slotsEl=pop.querySelector(".slots"),moreForm=document.getElementById("ask-more");
@@ -258,18 +259,22 @@ async function save(slot,text){
     const data=await r.json().catch(()=>({}));
     if(!r.ok){const er=new Error(data.error||("Server said "+r.status));er.server=true;throw er;}
     serverUp=true;
+    // The server saved the ask before it tried to answer. answer says what became of the answer; it is not part of the ask.
+    const ans=data.answer;delete data.answer;
+    if(ans==="none")hasAnswerer=false;
+    if(ans==="failed")data.unanswered="failed";
     asks.push(data);
     hideBack();
     const sel=getSelection();if(sel)sel.removeAllRanges();
     applyAsks();
     const card=document.getElementById("q-"+data.id);
     if(card)card.focus();
-    say((data.reply?"Answered: ":"Saved: ")+(KIND_LABEL[data.kind]||data.kind));
+    say(ans==="none"||ans==="failed"?waitNote(data):(data.reply?"Answered: ":"Saved: ")+(KIND_LABEL[data.kind]||data.kind));
   }catch(err){
     popState=before==="more"?"more":"idle";
     renderSlots();
     if(!err.server){serverUp=false;showMsg("Not saved. The ${NAME} server is not running. Start it with: ${CMD} serve <file.md>",true);}
-    else showMsg((instant?"No answer: ":"Not saved: ")+err.message,false);
+    else showMsg("Not saved: "+err.message,false);
   }finally{busy=false;}
 }
 async function patch(id,body){
@@ -283,7 +288,8 @@ async function probe(){
   try{
     const r=await fetch("/reviews");
     if(!r.ok)throw new Error("status "+r.status);
-    asks=(await r.json()).reviews||[];serverUp=true;applyAsks();
+    const data=await r.json();
+    asks=data.reviews||[];hasAnswerer=typeof data.answerer==="boolean"?data.answerer:null;serverUp=true;applyAsks();
   }catch(e){serverUp=false;}
 }
 
@@ -309,6 +315,13 @@ function replyState(a){
   if(r.outcome==="error"||(r.records.length&&r.records.every(x=>x.status==="error")))return "error";
   if(r.records.some(x=>x.status==="flagged"||x.status==="error"))return "flagged";
   return "pending";
+}
+// What a saved ask with no answer says. A reader is never told about keys or settings: the author will see the ask.
+function waitNote(a){
+  const instant=ASK_KINDS.some(k=>k.id===a.kind&&!k.stub);
+  if(a.unanswered==="failed")return "Saved. The answer did not arrive; the author will see it";
+  if(instant&&hasAnswerer===false)return "Saved. No answerer is set up; the author will see it";
+  return instant?"Saved. No answer yet; the author will see it":"Saved. The author will see it";
 }
 const STATE_LABEL={open:"Open",resolved:"Resolved",pending:"Pending",approved:"Approved",flagged:"Flagged",error:"Error",outdated:"Outdated"};
 function replyBlock(a){
@@ -422,7 +435,7 @@ function buildCard(a,n,outdated){
     a.replies.forEach(r=>{const p=el("p","qreply");p.append(el("strong","",r.by+": "),r.text);th.append(p);});
     q.append(th);
   }
-  if(!isComment||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):"Saved. Queued, no answer yet."));
+  if(!isComment||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):waitNote(a)));
   const act=el("div","q-act");
   if(isComment){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);

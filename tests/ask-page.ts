@@ -1,0 +1,105 @@
+// The reader page with the real ask script running in the fake DOM: the renderer's own header, records and popup markup.
+// `fetch` goes to a real server when `base` is given, to `handler` otherwise, and fails like a dead server with neither.
+import { parseDoc } from "../src/parse.js";
+import { renderDoc, renderLens } from "../src/render.js";
+import { askHtml, askScript } from "../src/ask-client.js";
+import { STORAGE_PREFIX } from "../src/brand.js";
+import type { Review } from "../src/reviews.js";
+import { Doc, El, FakeStorage, h, parseHtml } from "./fake-dom.js";
+
+export interface PageOpts {
+  src: string;
+  /** http://127.0.0.1:port of a server started by the test. */
+  base?: string;
+  handler?: (url: string, method: string, body: any) => { status: number; json: unknown } | Promise<{ status: number; json: unknown }>;
+  /** "file:" for a built page opened from disk. */
+  protocol?: string;
+  author?: boolean;
+  /** The reader's remembered name. Pass "" for a first visit. */
+  name?: string;
+  local?: FakeStorage;
+  session?: FakeStorage;
+  width?: number;
+  height?: number;
+  now?: number;
+  docId?: string;
+}
+
+export async function askPage(o: PageOpts) {
+  const { doc, errors } = parseDoc(o.src, "doc.md");
+  if (errors.length) throw new Error(errors.map((e) => e.message).join("; "));
+  const document = new Doc();
+  if (o.author) document.documentElement.setAttribute("data-author", "");
+  const full = renderDoc(doc, undefined, o.docId ? { docId: o.docId } as never : undefined);
+  const header = /<header class="bar">[\s\S]*?<\/header>/.exec(full)![0];
+  const metas = [...full.matchAll(/<meta name="[^"]+" content="[^"]*">/g)].map((m) => m[0]).join("");
+  document.head.append(...parseHtml(metas).kids);
+  const main = h("main", { id: "doc", "data-lens": "po" });
+  main.append(...parseHtml(renderLens(doc, "po")).kids);
+  document.body.append(...parseHtml(header).kids, main, ...parseHtml(askHtml()).kids);
+  const local = o.local ?? new FakeStorage(o.name === "" ? {} : { [`${STORAGE_PREFIX}-name`]: o.name ?? "Mara" });
+  const session = o.session ?? new FakeStorage();
+  const sent: { url: string; method: string; body: any }[] = [];
+  let pending = 0;
+  const fetch = async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(init.body) : undefined;
+    sent.push({ url, method, body });
+    pending++;
+    try {
+      if (o.base) {
+        const r = await globalThis.fetch(o.base + url, init as RequestInit);
+        const json = await r.json().catch(() => ({}));
+        return { ok: r.ok, status: r.status, json: async () => json };
+      }
+      if (!o.handler) throw new TypeError("Failed to fetch");
+      const r = await o.handler(url, method, body);
+      return { ok: r.status < 300, status: r.status, json: async () => r.json };
+    } finally { pending--; }
+  };
+  /** Resolves once no request is in flight and the page has had a turn to act on the answers. */
+  const idle = async () => {
+    for (let quiet = 0; quiet < 3;) { await new Promise((r) => globalThis.setTimeout(r, 1)); quiet = pending === 0 ? quiet + 1 : 0; }
+  };
+  const timers: (() => void)[] = [];
+  const view = { innerWidth: o.width ?? 1440, innerHeight: o.height ?? 900 };
+  const downloads: { name: string; text: string }[] = [];
+  const clipboard: string[] = [];
+  const reloads: number[] = [];
+  const env: Record<string, unknown> = {
+    document, main, fetch, location: { protocol: o.protocol ?? "http:", reload: () => { reloads.push(1); } },
+    matchMedia: (q: string) => ({ matches: /max-width:\s*699px/.test(q) ? view.innerWidth < 700 : false, addEventListener() {} }), addEventListener: () => {},
+    innerWidth: view.innerWidth, innerHeight: view.innerHeight,
+    getSelection: () => ({ rangeCount: 0, isCollapsed: true, removeAllRanges() {} }), NodeFilter: { SHOW_TEXT: 4 },
+    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
+    localStorage: local, sessionStorage: session,
+    Date: o.now === undefined ? Date : class extends Date { constructor(...a: unknown[]) { if (a.length) super(...(a as [number])); else super(o.now as number); } static override now() { return o.now as number; } },
+    navigator: { clipboard: { writeText: async (t: string) => { clipboard.push(t); } } },
+    Blob: class { constructor(public parts: string[], public opts?: unknown) {} },
+    URL: { createObjectURL: (b: { parts: string[] }) => { downloads.push({ name: "", text: b.parts.join("") }); return "blob:x"; }, revokeObjectURL() {} },
+  };
+  const names = Object.keys(env);
+  const api = new Function(...names, `${askScript()}\nreturn {probe,applyAsks,hide,getCur:()=>cur,getAsks:()=>asks,position,restoreDraft:typeof restoreDraft==="function"?restoreDraft:null,stashDraft:typeof stashDraft==="function"?stashDraft:null};`)(...names.map((k) => env[k])) as {
+    probe: () => Promise<void>; applyAsks: () => void; hide: () => void; getCur: () => Record<string, unknown> | null; getAsks: () => Review[]; position: () => void; restoreDraft: null | (() => void); stashDraft: null | (() => void);
+  };
+  await api.probe();
+  const $ = (id: string) => document.getElementById(id) as El;
+  const rec = (id: string) => main.querySelectorAll("[data-record-id]").find((e) => e.getAttribute("data-record-id") === id) as El;
+  const pop = $("ask-pop");
+  const slot = (id: string) => pop.querySelectorAll("button").find((b) => b.getAttribute("data-slot") === id) as El;
+  /** Press the record's Ask button, as a reader would. */
+  const openAsk = async (id: string) => { const b = rec(id).querySelector(".ask-rec") as El; await b.fire("click"); return b; };
+  /** Fire an event and wait for the requests it starts to come back. */
+  const press = async (el: El, type = "click", init: Record<string, unknown> = {}) => { const e = await el.fire(type, init); await idle(); return e; };
+  const type = async (el: El, text: string) => { el.value = text; await el.fire("input"); };
+  /** Ask > Comment (or More), write, send. */
+  const compose = async (id: string, text: string, how: "comment" | "more" = "comment") => {
+    await openAsk(id);
+    await slot(how).fire("click");
+    await type($("ask-text"), text);
+    await press($("ask-more"), "submit");
+  };
+  const flush = () => { for (const t of timers.splice(0)) t(); };
+  const text = () => document.body.textContent;
+  return { document, main, pop, $, rec, slot, openAsk, press, idle, type, compose, flush, text, sent, timers, local, session, view, downloads, clipboard, reloads, ...api };
+}

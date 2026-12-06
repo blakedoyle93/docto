@@ -112,7 +112,9 @@ export class El {
   /** A template's content: set by the test, read by scripts as `template.content`. */
   tplContent?: El;
   focused = 0;
-  focus(): void { this.focused++; }
+  /** The element that last took focus, as document.activeElement would say. */
+  static active: El | null = null;
+  focus(_o?: unknown): void { this.focused++; El.active = this; }
   get id(): string { return this.attrs.id ?? ""; }
   set id(v: string) { this.attrs.id = v; }
   get className(): string { return this.attrs.class ?? ""; }
@@ -238,7 +240,9 @@ export class Doc {
   root = new El("#document");
   head = new El("head");
   body = new El("body");
-  constructor() { this.root.append(this.head, this.body); }
+  documentElement = new El("html");
+  constructor() { this.root.append(this.head, this.body); El.active = null; }
+  get activeElement(): El | null { return El.active && this.root.contains(El.active) ? El.active : this.body; }
   createElement(tag: string): El { return new El(tag); }
   createElementNS(_ns: string, tag: string): El { return new El(tag); }
   /** Text nodes under a root, in order: all the ask script uses a TreeWalker for. */

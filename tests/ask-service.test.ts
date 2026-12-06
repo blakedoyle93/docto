@@ -229,20 +229,25 @@ describe("POST /ask: diagrams, citations, registry", () => {
 });
 
 describe("POST /ask: failures", () => {
-  it("503 with a clear message and nothing saved when there is no key", async () => {
+  it("with no key the question is saved as an open ask (201, answer: none), and the reply says nothing about keys", async () => {
     await boot(null);
     const r = await call("POST", "/ask", ask("clarify", "c-store", ""));
-    expect(r.status).toBe(503);
-    expect(r.json().error).toContain("ANTHROPIC_API_KEY");
-    expect(existsSync(join(dir, "reviews"))).toBe(false);
+    expect(r.status).toBe(201);
+    expect(r.json()).toMatchObject({ kind: "clarify", status: "pending", answer: "none" });
+    expect(JSON.stringify(r.json())).not.toMatch(/ANTHROPIC|API key/);
+    const files = readdirSync(join(dir, "reviews")).filter((n) => n.endsWith(".json"));
+    expect(files).toEqual([`${r.json().id}.json`]);
+    expect(JSON.parse(readFileSync(join(dir, "reviews", files[0]!), "utf8")).answer).toBeUndefined();
   });
 
-  it("502 with a generic message when the model call throws, nothing saved", async () => {
+  it("when the model call throws the question is still saved (201, answer: failed), with no provider detail", async () => {
     await boot(stub(new Error("secret provider detail sk-ant-123")));
     const r = await call("POST", "/ask", ask("clarify", "c-store", ""));
-    expect(r.status).toBe(502);
+    expect(r.status).toBe(201);
+    expect(r.json().answer).toBe("failed");
+    expect(r.json().reply).toBeUndefined();
     expect(JSON.stringify(r.json())).not.toContain("sk-ant");
-    expect(existsSync(join(dir, "reviews"))).toBe(false);
+    expect(readdirSync(join(dir, "reviews")).filter((n) => n.endsWith(".json"))).toHaveLength(1);
   });
 
   it("validates the body like /reviews", async () => {

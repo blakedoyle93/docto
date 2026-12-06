@@ -11,10 +11,10 @@ import { loadFigures } from "./figure.js";
 import { reviewItemsFor } from "./lint.js";
 import { renderDoc } from "./render.js";
 import { DEFAULT_MODEL, estimateUsd, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
-import { AnswerServiceError, answererFromEnv } from "./anthropic.js";
+import { answererFromEnv } from "./anthropic.js";
 import { envVar } from "./env.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
-import { AUTHOR_HEADER, CMD } from "./brand.js";
+import { AUTHOR_HEADER } from "./brand.js";
 import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, patchReview, reviewsDirOf, writeReview, type Review } from "./reviews.js";
 
 export { MAX_REPLIES, REVIEW_STATUSES, type Review };
@@ -228,7 +228,7 @@ async function atomicWriteJson(path: string, value: unknown): Promise<void> {
 
 export interface ServeOptions {
   file: string;
-  /** Model access. Omit to read ANTHROPIC_API_KEY; null means no key, so /ask answers 503. */
+  /** Model access. Omit to read ANTHROPIC_API_KEY; null means no key: /ask saves the question as an open ask and answers nothing. */
   answerer?: Answerer | null;
   /** Defaults to DOCTO_MODEL, then Sonnet. */
   model?: string;
@@ -351,7 +351,7 @@ export function createLdocServer(opts: ServeOptions): Server {
    * are the hidden record's content. If the doc cannot be read, every anchor is treated that way.
    * Reviews with no doc field in a folder of several docs go to the author only, marked unassigned.
    */
-  async function reviewsForPage(): Promise<{ reviews: Review[]; others: number; unassigned: number; unreadable: number }> {
+  async function reviewsForPage(): Promise<{ reviews: Review[]; answerer: boolean; others: number; unassigned: number; unreadable: number }> {
     const set = loadReviews(opts.file);
     let shown: Set<string> | null = null;
     try {
@@ -365,7 +365,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       const { element: _element, ...anchor } = r.anchor;
       return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } };
     });
-    return { reviews, others: [...set.others.values()].reduce((a, b) => a + b, 0), unassigned: set.unassigned.length, unreadable: set.unreadable.length };
+    return { reviews, answerer: Boolean(answerer), others: [...set.others.values()].reduce((a, b) => a + b, 0), unassigned: set.unassigned.length, unreadable: set.unreadable.length };
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, port: number): Promise<void> {
@@ -434,28 +434,28 @@ export function createLdocServer(opts: ServeOptions): Server {
       const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)), elementKeys(doc));
       if (!checked.ok) throw new HttpError(400, checked.error);
       const instant = (INSTANT_KINDS as readonly string[]).includes(checked.value.kind);
-      if (instant && !answerer) {
-        throw new HttpError(503, `No API key. Set ANTHROPIC_API_KEY and restart ${CMD} serve to get answers.`);
-      }
       const id = newReviewId();
       const review: Review = { id, doc: docName, created: new Date().toISOString(), ...checked.value, status: "pending" };
+      if (existsSync(join(reviewsDir, `${id}.json`))) throw new HttpError(409, "id collision, try again");
+      // The question is saved before anything else, as an open ask: a missing or failing answerer never loses it.
+      writeReview(opts.file, review);
+      // What became of the answer. Told to the page, not written to the file.
+      let answer: "answered" | "none" | "failed" | "saved" = instant ? "none" : "saved";
       if (instant && answerer) {
         try {
           review.reply = await runAsk(
             { answerer, doc, model, onUsage: (usage, attempt, used) => logCost(id, usage, attempt, used) },
             { kind: review.kind, lens: review.lens, text: review.text, anchor: review.anchor },
           );
-        } catch (e) {
-          // Only our own short messages go out. Provider detail and stack traces do not.
-          throw new HttpError(502, e instanceof AnswerServiceError ? e.message : "The answer service failed.");
+          if (review.reply.outcome === "not_covered") review.reply.job = await queueJob(review);
+          writeReview(opts.file, review);
+          answer = "answered";
+        } catch {
+          // Provider detail and stack traces stay here. The ask is already on disk for the author.
+          answer = "failed";
         }
-        if (review.reply.outcome === "not_covered") review.reply.job = await queueJob(review);
       }
-      await mkdir(reviewsDir, { recursive: true });
-      const target = join(reviewsDir, `${id}.json`);
-      if (existsSync(target)) throw new HttpError(409, "id collision, try again");
-      await atomicWriteJson(target, review);
-      send(res, 201, review);
+      send(res, 201, { ...review, answer });
       return;
     }
 
