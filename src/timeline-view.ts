@@ -1,6 +1,7 @@
 // Timeline viewer: a vertical list, plain HTML and CSS, no script needed to read it. Row text is in the DOM but
 // hidden at depth detail and appendix (a button opens it); at depth summary it shows. Print shows everything.
 import type { Timeline } from "./timeline.js";
+import type { ElementRef } from "./elements.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -13,7 +14,7 @@ export function formatDate(d: string): string {
   return day === undefined ? `${mon} ${y}` : `${+day} ${mon} ${y}`;
 }
 
-export function timelineRecordHtml(t: Timeline, caption: string, depth: string, id = ""): string {
+export function timelineRecordHtml(t: Timeline, caption: string, depth: string, id = "", elAttr: (key: string) => string = () => ""): string {
   const open = depth === "summary";
   const rows = t.rows
     .map((r, i) => {
@@ -23,7 +24,7 @@ export function timelineRecordHtml(t: Timeline, caption: string, depth: string, 
           ? `<p class="tl-text" id="${tid}">${esc(r.text)}</p>`
           : `<button type="button" class="tl-toggle" aria-expanded="false" aria-controls="${tid}">Details</button><p class="tl-text" id="${tid}" hidden>${esc(r.text)}</p>`
         : "";
-      return `<li class="tl-row"><time class="tl-date" datetime="${esc(r.date)}">${esc(formatDate(r.date))}</time><div class="tl-main"><b class="tl-label">${esc(r.label)}</b>${more}</div></li>`;
+      return `<li class="tl-row"${elAttr(String(i))}><time class="tl-date" datetime="${esc(r.date)}">${esc(formatDate(r.date))}</time><div class="tl-main"><b class="tl-label">${esc(r.label)}</b>${more}</div></li>`;
     })
     .join("");
   return `<figure class="tlrec"><ol class="tl" aria-label="${esc(caption)}">${rows}</ol><figcaption>${esc(caption)}</figcaption></figure>`;

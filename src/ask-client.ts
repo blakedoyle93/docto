@@ -1,5 +1,6 @@
 import { ASK_KINDS, coreSource } from "./ask-core.js";
 import { escapeHtml } from "./render.js";
+import { ELEMENTS_SCRIPT } from "./elements.js";
 
 /** Markup for the popup and live region, built from the ask kind registry. The "n asks" list is added in the bar. */
 export function askHtml(): string {
@@ -21,6 +22,7 @@ ${pill}
 <button type="button" data-slot="more" aria-keyshortcuts="m">More</button>
 </div>
 <form class="more" id="ask-more" hidden>
+<p class="ask-chip" id="ask-chip" hidden></p>
 <label for="ask-text" id="ask-label">Ask something else</label>
 <textarea id="ask-text" rows="3" maxlength="2000"></textarea>
 <button class="go" type="submit" disabled>Ask</button>
@@ -111,6 +113,7 @@ const KIND_LABEL={};ASK_KINDS.forEach(k=>{KIND_LABEL[k.id]=k.label;});KIND_LABEL
 let asks=[],serverUp=location.protocol==="http:"?null:false,busy=false,cur=null,popState="hidden",selTimer=0;
 const discardedNote=new Set();
 const pop=document.getElementById("ask-pop"),slotsEl=pop.querySelector(".slots"),moreForm=document.getElementById("ask-more");
+const askChip=document.getElementById("ask-chip");
 const moreText=document.getElementById("ask-text"),msgEl=document.getElementById("ask-msg"),live=document.getElementById("live");
 const asksBox=document.createElement("details");
 asksBox.className="jump";asksBox.id="asks";asksBox.hidden=true;
@@ -161,6 +164,7 @@ function hide(){
   pop.hidden=true;popState="hidden";cur=null;
   moreForm.hidden=true;slotsEl.hidden=false;showMsg("");
   moreText.value="";moreMode="ask";
+  askChip.hidden=true;askChip.textContent="";
 }
 function position(){
   if(pop.hidden||!cur)return;
@@ -191,6 +195,8 @@ function showMore(mode){
   document.getElementById("ask-label").textContent=moreMode==="comment"?"Your comment":"Ask something else";
   moreForm.querySelector(".go").textContent=moreMode==="comment"?"Comment":"Ask";
   popState="more";
+  // An element comment says what it is about: the chip is the anchor.
+  askChip.hidden=!(cur&&cur.element);askChip.textContent=cur&&cur.element?cur.elementLabel||cur.element:"";
   slotsEl.hidden=true;showMsg("");
   moreForm.hidden=false;renderSlots();
   position();
@@ -237,7 +243,7 @@ async function save(slot,text){
   popState="saving";
   pop.querySelectorAll("button,textarea").forEach(b=>{b.disabled=true;});
   const picked=slotsEl.querySelector('[data-slot="'+slot+'"]');
-  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:READER});
+  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:READER,element:c.element||""});
   const instant=ASK_KINDS.some(k=>k.id===req.kind&&!k.stub);
   if(picked)picked.textContent=instant?"Asking":"Saving";
   try{
@@ -388,9 +394,20 @@ function buildCard(a,n,outdated){
   const key=el("a","key","Q"+n);key.href="#m-"+a.id;key.dataset.cardKey=a.id;
   head.append(key,el("span","",label),el("span","status status-"+state,STATE_LABEL[state]));
   q.append(head);
-  const quote=el("button","qquote",a.anchor.quote||"Whole record");
-  quote.type="button";quote.dataset.cardKey=a.id;
-  q.append(quote);
+  if(a.anchor.element){
+    // Anchored to a part of a drawing: the chip goes to it. Its words come from the page, never from the saved comment.
+    const t=elFind(findRec(a.anchor.recordId),a.anchor.element);
+    if(t){
+      const chip=el("button","q-el",elLabel(t));chip.type="button";chip.title="Show this in the drawing";
+      chip.setAttribute("data-rec",a.anchor.recordId);chip.setAttribute("data-key",a.anchor.element);q.append(chip);
+    }else{
+      const gone=el("p","q-el q-el-gone");gone.append(el("span","q-el-k",a.anchor.element),"Element no longer exists");q.append(gone);
+    }
+  }else{
+    const quote=el("button","qquote",a.anchor.quote||"Whole record");
+    quote.type="button";quote.setAttribute("data-card-key",a.id);
+    q.append(quote);
+  }
   if(a.text)q.append(el("p","qtext",a.text));
   if(a.reply)q.append(replyBlock(a));
   if(a.replies&&a.replies.length){
@@ -425,7 +442,8 @@ function applyAsks(){
     let outdated=false;
     if(rec){
       const d=domainOf(rec);
-      outdated=isOutdated(d.text,a.anchor,rec.dataset.hash||"");
+      // A comment on an element stands while the element does: a new number in the chart does not make it stale.
+      outdated=a.anchor.element?false:isOutdated(d.text,a.anchor,rec.dataset.hash||"");
       if(!outdated&&a.anchor.quote){
         const loc=locateQuote(d.text,a.anchor.quote,a.anchor.prefix,a.anchor.suffix);
         const marks=loc?wrapRange(d,loc.start,loc.end,a.id):[];
@@ -453,7 +471,8 @@ function applyAsks(){
   asksList.replaceChildren();
   items.forEach(it=>{
     const li=el("li");
-    const snip=it.a.anchor.quote||"Whole record";
+    const at=it.a.anchor.element?elFind(findRec(it.a.anchor.recordId),it.a.anchor.element):null;
+    const snip=it.a.anchor.element?(at?elLabel(at):it.a.anchor.element+" (element no longer exists)"):it.a.anchor.quote||"Whole record";
     const text=(KIND_LABEL[it.a.kind]||it.a.kind)+": "+(snip.length>60?snip.slice(0,57)+"...":snip)+(it.outdated?" (outdated)":"");
     if(it.inLens){
       const link=el("a");link.href="#q-"+it.a.id;link.dataset.jumpAsk=it.a.id;
@@ -466,6 +485,7 @@ function applyAsks(){
   asksSummary.textContent=items.length+(items.length===1?" ask":" asks");
   asksBox.hidden=!items.length;
   if(!items.length)asksBox.open=false;
+  elBadges(live_);
 }
 function focusAsk(id){
   const card=document.getElementById("q-"+id);
@@ -566,5 +586,5 @@ asksList.addEventListener("click",(e)=>{
 `;
 
 export function askScript(): string {
-  return `${coreSource()}\n${ASK_CLIENT}`;
+  return `${coreSource()}\n${ASK_CLIENT}\n${ELEMENTS_SCRIPT}`;
 }

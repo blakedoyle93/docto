@@ -13,6 +13,7 @@ import { renderDoc } from "./render.js";
 import { DEFAULT_MODEL, estimateUsd, restatus, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
 import { AnswerServiceError, answererFromEnv } from "./anthropic.js";
 import { envVar } from "./env.js";
+import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 
 export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
@@ -45,6 +46,8 @@ export interface Review {
     suffix: string;
     scope: string;
     recordHash: string;
+    /** Key of the element of the record the comment is about (see elements.ts). Absent on a text or whole-record ask. */
+    element?: string;
   };
 }
 
@@ -78,6 +81,8 @@ function str(o: Record<string, unknown>, key: string, max: number, required: boo
 export function validateRequest(
   body: unknown,
   knownRecordIds?: ReadonlySet<string>,
+  /** record id -> the element keys that record really has. With it, an anchor.element that names no element is refused. */
+  knownElements?: ReadonlyMap<string, ReadonlySet<string>>,
 ): Checked<Pick<Review, "kind" | "anchor" | "text" | "lens" | "reader">> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, error: "body must be a JSON object" };
@@ -115,6 +120,16 @@ export function validateRequest(
   if (typeof scope !== "string" || !(SCOPES as readonly string[]).includes(scope)) {
     return { ok: false, error: `anchor.scope must be one of ${SCOPES.join(", ")}` };
   }
+  // Optional element anchor. The key is checked for shape first (short, visible, no markup), then against the record's
+  // real elements: a key is never stored unless the doc has that element right now.
+  let element: string | undefined;
+  if (ao.element !== undefined && ao.element !== "") {
+    if (typeof ao.element !== "string") return { ok: false, error: "anchor.element must be a string" };
+    if (ao.element.length > MAX_ELEMENT_KEY) return { ok: false, error: `anchor.element is longer than ${MAX_ELEMENT_KEY} characters` };
+    if (!validElementKey(ao.element)) return { ok: false, error: "anchor.element must be plain text with no markup or control characters" };
+    if (knownElements && !knownElements.get(ao.recordId)?.has(ao.element)) return { ok: false, error: "anchor.element is not an element of that record" };
+    element = ao.element;
+  }
   return {
     ok: true,
     value: {
@@ -129,6 +144,7 @@ export function validateRequest(
         suffix: suffix.value,
         scope,
         recordHash: recordHash.value,
+        ...(element !== undefined ? { element } : {}),
       },
     },
   };
@@ -415,7 +431,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       }
       if (method === "POST") {
         const doc = await loadDoc();
-        const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)));
+        const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)), elementKeys(doc));
         if (!checked.ok) throw new HttpError(400, checked.error);
         const id = newReviewId();
         const review: Review = {
@@ -438,7 +454,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (path === "/ask") {
       if (method !== "POST") throw new HttpError(405, "method not allowed");
       const doc = await loadDoc();
-      const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)));
+      const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)), elementKeys(doc));
       if (!checked.ok) throw new HttpError(400, checked.error);
       const instant = (INSTANT_KINDS as readonly string[]).includes(checked.value.kind);
       if (instant && !answerer) {

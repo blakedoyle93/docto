@@ -3,6 +3,7 @@
 import type { Flow } from "./flow.js";
 import { layoutFlow, type PlacedNode } from "./flow-layout.js";
 import { flowPath, flowSteps, playbackHtml } from "./playback.js";
+import { elAttrs, type ElementRef } from "./elements.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -26,6 +27,8 @@ export interface FlowDecor {
   edgeClass?: string[];
   /** Allow a taller viewing box (up to 720px) than the flow default of 380px. */
   fill?: boolean;
+  /** Element key -> chip text (see elements.ts). With it, boxes and arrows can be commented on. A flow record passes it; the record graph and a mock trace do not. */
+  elements?: Map<string, ElementRef>;
 }
 
 export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = {}): string {
@@ -46,10 +49,18 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
     })
     .join("");
   const groupOf = new Map(flow.nodes.map((n) => [n.id, n.group]));
+  const label = new Map(flow.nodes.map((n) => [n.id, n.label.replace(/\s*\n\s*/g, " ")]));
+  // Two arrows between the same boxes share a key: the first one carries it.
+  const keyed = new Set<string>();
   const edges = L.edges
     .map((e, i) => {
       const lab = e.label ? `<text class="fl-elabel" x="${e.lx}" y="${e.ly - 5}" text-anchor="middle">${esc(e.label)}</text>` : "";
-      return `<g class="fl-edge fl-${e.style}${decor.edgeClass?.[i] ? " " + esc(decor.edgeClass[i] as string) : ""}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"><path d="${e.d}" marker-end="url(#${esc(arrow)})"/>${lab}</g>`;
+      const key = `${e.from}>${e.to}`;
+      const ref = keyed.has(key) ? undefined : decor.elements?.get(key);
+      keyed.add(key);
+      // A commentable arrow is a tab stop with a name, and a wide invisible stroke to point at.
+      const el = ref ? `${elAttrs(ref, { at: { x: e.lx, y: e.ly + 12 } })} role="button" aria-label="${esc(`${label.get(e.from)} to ${label.get(e.to)}${e.label ? `: ${e.label}` : ""}`)}"` : "";
+      return `<g class="fl-edge fl-${e.style}${decor.edgeClass?.[i] ? " " + esc(decor.edgeClass[i] as string) : ""}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"${el}>${ref ? `<path class="fl-ehit" d="${e.d}"/>` : ""}<path d="${e.d}" marker-end="url(#${esc(arrow)})"/>${lab}</g>`;
     })
     .join("");
   const nodes = L.nodes
@@ -57,8 +68,12 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
       const lines = n.label.split("\n");
       const cy = n.y + n.h / 2 - ((lines.length - 1) * 9);
       const text = lines.map((l, i) => `<tspan x="${n.x + n.w / 2}" y="${cy + i * 18 + 5}">${esc(l.length > 28 ? l.slice(0, 27) + "…" : l)}</tspan>`).join("");
-      const jump = n.link ? ` role="button" tabindex="0" data-jump="${esc(n.link)}" aria-label="${esc(n.label.replace(/\n/g, ", "))}, open record ${esc(n.link)}"` : "";
-      return `<g class="fl-node${n.link ? " fl-link" : ""}${decor.nodeClass?.[n.id] ? " " + esc(decor.nodeClass[n.id] as string) : ""}" data-id="${esc(n.id)}" data-above="${esc(chain(groupOf.get(n.id)))}"${jump}>${decor.nodeTitle?.[n.id] ? `<title>${esc(decor.nodeTitle[n.id] as string)}</title>` : ""}${shapeEl(n)}<text text-anchor="middle">${text}</text></g>`;
+      const ref = decor.elements?.get(n.id);
+      const jump = n.link
+        ? ` role="button" tabindex="0" data-jump="${esc(n.link)}" aria-label="${esc(n.label.replace(/\n/g, ", "))}, open record ${esc(n.link)}"`
+        : ref ? ` role="button" aria-label="${esc(n.label.replace(/\n/g, ", "))}"` : "";
+      const el = elAttrs(ref, { at: { x: n.x + n.w - 4, y: n.y + 4 }, tab: !n.link });
+      return `<g class="fl-node${n.link ? " fl-link" : ""}${decor.nodeClass?.[n.id] ? " " + esc(decor.nodeClass[n.id] as string) : ""}" data-id="${esc(n.id)}" data-above="${esc(chain(groupOf.get(n.id)))}"${jump}${el}>${decor.nodeTitle?.[n.id] ? `<title>${esc(decor.nodeTitle[n.id] as string)}</title>` : ""}${shapeEl(n)}<text text-anchor="middle">${text}</text></g>`;
     })
     .join("");
   return (
@@ -116,22 +131,24 @@ export const FLOW_CSS = `
 .fl.hl .fl-edge.on{color:var(--ink)}`;
 
 /** The accessible alternative: every edge as a sentence-like row, link nodes as buttons. */
-export function flowListHtml(f: Flow): string {
+export function flowListHtml(f: Flow, elements?: Map<string, ElementRef>): string {
   const label = (id: string) => {
     const n = f.nodes.find((x) => x.id === id);
     const rec = f.links[id];
     const text = esc(n?.label ?? id);
     return rec ? `<button type="button" class="hop-link" data-jump="${esc(rec)}">${text}</button>` : `<b>${text}</b>`;
   };
+  const keyed = new Set<string>();
+  const el = (key: string) => { if (keyed.has(key)) return ""; keyed.add(key); return elAttrs(elements?.get(key)); };
   const hops = f.edges
-    .map((e) => `<li>${label(e.from)} <span class="hop-arrow" aria-hidden="true">${e.style === "dotted" ? "⇢" : "→"}</span> ${label(e.to)}${e.label ? ` <span class="hop-label">${esc(e.label)}</span>` : ""}</li>`)
+    .map((e) => `<li${el(`${e.from}>${e.to}`)}>${label(e.from)} <span class="hop-arrow" aria-hidden="true">${e.style === "dotted" ? "⇢" : "→"}</span> ${label(e.to)}${e.label ? ` <span class="hop-label">${esc(e.label)}</span>` : ""}</li>`)
     .join("");
   return `<details class="hops-alt"><summary>List view</summary><ol class="hops">${hops}</ol></details>`;
 }
 
 /** A standalone flow record body: drawing, list view, caption. */
-export function flowRecordHtml(flow: Flow, caption: string, id = ""): string {
-  return `<figure class="flowrec">${flowSvg(flow, caption, id)}${playbackHtml(flowSteps(flow), "flow", caption)}${flowListHtml(flow)}<figcaption>${esc(caption)}</figcaption></figure>`;
+export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: Map<string, ElementRef>): string {
+  return `<figure class="flowrec">${flowSvg(flow, caption, id, elements ? { elements } : {})}${playbackHtml(flowSteps(flow), "flow", caption)}${flowListHtml(flow, elements)}<figcaption>${esc(caption)}</figcaption></figure>`;
 }
 
 /** Parent-side wiring; call wireFlows(root) after content is placed. Uses flashRecord from the ask script. */

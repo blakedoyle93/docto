@@ -3,6 +3,7 @@
 // message highlight and the participant jump link.
 import type { Sequence, SeqStep } from "./sequence.js";
 import { playbackHtml, sequenceSteps } from "./playback.js";
+import { elAttrs, type ElementRef } from "./elements.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
@@ -36,7 +37,7 @@ export function wrapText(text: string, max: number): string[] {
 const tspans = (lines: string[], x: number, y0: number) =>
   lines.map((l, i) => `<tspan class="sq-l" x="${x}" y="${y0 + i * LINE_H}">${esc(l)}</tspan>`).join("");
 
-export function sequenceSvg(seq: Sequence, title: string, uid = ""): string {
+export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: Map<string, ElementRef>): string {
   const arrow = `sq-arrow-${safeId(uid)}`;
   const n = seq.participants.length;
   const W = PAD * 2 + n * COL;
@@ -55,7 +56,7 @@ export function sequenceSvg(seq: Sequence, title: string, uid = ""): string {
       const mid = (x1 + x2) / 2;
       const aria = `${s.from} to ${s.to}: ${s.label}`;
       body.push(
-        `<g class="sq-msg${s.dashed ? " sq-dashed" : ""}" data-i="${i}" data-from="${esc(s.from)}" data-to="${esc(s.to)}" role="button" tabindex="0" aria-pressed="false" aria-label="${esc(aria)}">` +
+        `<g class="sq-msg${s.dashed ? " sq-dashed" : ""}" data-i="${i}" data-from="${esc(s.from)}" data-to="${esc(s.to)}" role="button" tabindex="0" aria-pressed="false" aria-label="${esc(aria)}"${elAttrs(elements?.get(String(i)), { at: { x: Math.max(x1, x2) - 12, y: y + 9 }, tab: false })}>` +
           `<rect class="sq-hit" x="${Math.min(x1, x2) - 4}" y="${y - 2}" width="${span + 8}" height="${h}"/>` +
           `<text class="sq-label" text-anchor="middle">${tspans(lines, mid, y + 11)}</text>` +
           `<line x1="${x1}" y1="${ay}" x2="${x2}" y2="${ay}" marker-end="url(#${esc(arrow)})"/></g>`,
@@ -127,23 +128,25 @@ export const SEQ_CSS = `
 @media print{.sq.hl .sq-msg:not(.on),.sq.hl .sq-note,.sq.hl .sq-part:not(.on){opacity:1}}`;
 
 /** The accessible alternative: every step in order, participant names with a record link as buttons. */
-export function sequenceListHtml(seq: Sequence): string {
+export function sequenceListHtml(seq: Sequence, elements?: Map<string, ElementRef>): string {
   const who = (p: string) => {
     const rec = seq.links[p];
     return rec ? `<button type="button" class="hop-link" data-jump="${esc(rec)}">${esc(p)}</button>` : `<b>${esc(p)}</b>`;
   };
+  // Under 480px the list is the view, so its message rows are commentable too, under the same keys as the drawing.
+  let m = 0;
   const rows = seq.steps
     .map((s) =>
       s.kind === "msg"
-        ? `<li>${who(s.from)} <span class="hop-arrow" aria-hidden="true">${s.dashed ? "⇢" : "→"}</span> ${who(s.to)} <span class="hop-label">${esc(s.label)}</span></li>`
+        ? `<li${elAttrs(elements?.get(String(m++)))}>${who(s.from)} <span class="hop-arrow" aria-hidden="true">${s.dashed ? "⇢" : "→"}</span> ${who(s.to)} <span class="hop-label">${esc(s.label)}</span></li>`
         : `<li class="hop-note">Note over ${s.over.map(who).join(", ")}: ${esc(s.text)}</li>`,
     )
     .join("");
   return `<details class="hops-alt"><summary>List view</summary><ol class="hops">${rows}</ol></details>`;
 }
 
-export function sequenceRecordHtml(seq: Sequence, caption: string, id = ""): string {
-  return `<figure class="seqrec" data-narrow-list>${sequenceSvg(seq, caption, id)}${playbackHtml(sequenceSteps(seq), "sequence", caption)}${sequenceListHtml(seq)}<figcaption>${esc(caption)}</figcaption></figure>`;
+export function sequenceRecordHtml(seq: Sequence, caption: string, id = "", elements?: Map<string, ElementRef>): string {
+  return `<figure class="seqrec" data-narrow-list>${sequenceSvg(seq, caption, id, elements)}${playbackHtml(sequenceSteps(seq), "sequence", caption)}${sequenceListHtml(seq, elements)}<figcaption>${esc(caption)}</figcaption></figure>`;
 }
 
 /** Call wireSequences(root) after content is placed. Pan, zoom and print come from wireFlows. Uses flashRecord. */

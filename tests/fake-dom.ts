@@ -11,18 +11,25 @@ export interface FakeEvent {
   metaKey?: boolean;
   ctrlKey?: boolean;
   shiftKey?: boolean;
+  altKey?: boolean;
+  key?: string;
+  /** Stops the event at the element whose handler called it: nothing further up hears it. */
+  stopPropagation: () => void;
 }
 
 export class Txt {
   parent: El | null = null;
   constructor(public textContent: string) {}
+  get nodeType(): number { return 3; }
+  get nodeValue(): string { return this.textContent; }
+  get parentElement(): El | null { return this.parent; }
 }
 
-interface Compound { tag?: string; id?: string; classes: string[]; attrs: { name: string; op?: string; value?: string }[]; nots: Compound[]; /** Reached from the compound before it with ">". */ child?: boolean }
+interface Compound { tag?: string; id?: string; classes: string[]; attrs: { name: string; op?: string; value?: string }[]; nots: Compound[]; /** `:scope`: only the element the query was made on. */ scope?: boolean; /** Reached from the compound before it with ">". */ child?: boolean }
 
 function parseCompound(s: string): Compound {
   const c: Compound = { classes: [], attrs: [], nots: [] };
-  const re = /^([a-zA-Z][\w-]*)|#([\w:-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)["']?([^"'\]]*)["']?)?\]|:not\(([^()]+)\)/;
+  const re = /^([a-zA-Z][\w-]*)|#([\w:-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)["']?([^"'\]]*)["']?)?\]|:not\(([^()]+)\)|(:scope)/;
   let rest = s;
   while (rest) {
     const m = re.exec(rest);
@@ -32,12 +39,14 @@ function parseCompound(s: string): Compound {
     else if (m[3]) c.classes.push(m[3]);
     else if (m[4]) c.attrs.push({ name: m[4], ...(m[5] ? { op: m[5], value: m[6] ?? "" } : {}) });
     else if (m[7]) c.nots.push(parseCompound(m[7]));
+    else if (m[8]) c.scope = true;
     rest = rest.slice(m[0].length);
   }
   return c;
 }
 
-function matchCompound(el: El, c: Compound): boolean {
+function matchCompound(el: El, c: Compound, scope?: El): boolean {
+  if (c.scope && el !== scope) return false;
   if (c.tag && el.tag !== c.tag) return false;
   if (c.id && el.id !== c.id) return false;
   if (!c.classes.every((k) => el.classList.contains(k))) return false;
@@ -50,7 +59,7 @@ function matchCompound(el: El, c: Compound): boolean {
   });
 }
 
-function matches(el: El, selector: string): boolean {
+function matches(el: El, selector: string, scope?: El): boolean {
   return selector.split(",").some((one) => {
     const parts: Compound[] = [];
     let child = false;
@@ -59,12 +68,12 @@ function matches(el: El, selector: string): boolean {
       parts.push({ ...parseCompound(tok), child });
       child = false;
     }
-    if (!matchCompound(el, parts[parts.length - 1] as Compound)) return false;
+    if (!matchCompound(el, parts[parts.length - 1] as Compound, scope)) return false;
     let up = el.parent;
     for (let i = parts.length - 2; i >= 0; i--) {
       // parts[i + 1].child: this compound must be the direct parent of the one just matched.
-      if ((parts[i + 1] as Compound).child) { if (!up || !matchCompound(up, parts[i] as Compound)) return false; }
-      else while (up && !matchCompound(up, parts[i] as Compound)) up = up.parent;
+      if ((parts[i + 1] as Compound).child) { if (!up || !matchCompound(up, parts[i] as Compound, scope)) return false; }
+      else while (up && !matchCompound(up, parts[i] as Compound, scope)) up = up.parent;
       if (!up) return false;
       up = up.parent;
     }
@@ -122,13 +131,20 @@ export class El {
       },
     };
   }
+  /** Like the browser's: reading and writing dataset.fooBar reads and writes the data-foo-bar attribute. */
   get dataset(): Record<string, string> {
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(this.attrs)) {
       if (k.startsWith("data-")) out[k.slice(5).replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase())] = v;
     }
-    return out;
+    const attr = (k: string) => `data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+    return new Proxy(out, {
+      set: (_t, k, v) => { this.attrs[attr(String(k))] = String(v); return true; },
+      deleteProperty: (_t, k) => { delete this.attrs[attr(String(k))]; return true; },
+    });
   }
+  get tagName(): string { return this.tag.toUpperCase(); }
+  get nextElementSibling(): El | null { const s = this.parent?.children ?? []; return s[s.indexOf(this) + 1] ?? null; }
   get offsetWidth(): number { return 0; }
   get content(): El | string | undefined { return this.tplContent ?? this.attrs.content; }
   get firstChild(): El | Txt | null { return this.kids[0] ?? null; }
@@ -187,7 +203,7 @@ export class El {
   remove(): void { if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; }
   all(): El[] { return this.children.flatMap((c) => [c, ...c.all()]); }
   matches(sel: string): boolean { return matches(this, sel); }
-  querySelectorAll(sel: string): El[] { return this.all().filter((e) => matches(e, sel)); }
+  querySelectorAll(sel: string): El[] { return this.all().filter((e) => matches(e, sel, this)); }
   querySelector(sel: string): El | null { return this.querySelectorAll(sel)[0] ?? null; }
   closest(sel: string): El | null {
     for (let e: El | null = this; e; e = e.parent) if (matches(e, sel)) return e;
@@ -197,8 +213,9 @@ export class El {
   addEventListener(type: string, fn: Handler): void { (this.listeners[type] ??= []).push(fn); }
   /** Fire an event here and let it bubble. Resolves when every (possibly async) handler has finished. */
   async fire(type: string, init: Partial<FakeEvent> = {}): Promise<FakeEvent> {
-    const e: FakeEvent = { type, target: this, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; }, ...init };
-    for (let at: El | null = this; at; at = at.parent) {
+    let stopped = false;
+    const e: FakeEvent = { type, target: this, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; }, stopPropagation() { stopped = true; }, ...init };
+    for (let at: El | null = this; at && !stopped; at = at.parent) {
       for (const fn of at.listeners[type] ?? []) await fn(e);
     }
     return e;
@@ -221,6 +238,14 @@ export class Doc {
   constructor() { this.root.append(this.head, this.body); }
   createElement(tag: string): El { return new El(tag); }
   createElementNS(_ns: string, tag: string): El { return new El(tag); }
+  /** Text nodes under a root, in order: all the ask script uses a TreeWalker for. */
+  createTreeWalker(root: El, _what?: number) {
+    const out: Txt[] = [];
+    const walk = (e: El) => { for (const k of e.kids) { if (k instanceof El) walk(k); else out.push(k); } };
+    walk(root);
+    let i = 0;
+    return { nextNode: () => out[i++] ?? null };
+  }
   getElementById(id: string): El | null { return this.root.all().find((e) => e.id === id) ?? null; }
   querySelector(sel: string): El | null { return this.root.querySelector(sel); }
   querySelectorAll(sel: string): El[] { return this.root.querySelectorAll(sel); }

@@ -50,7 +50,7 @@ export function ringHtml(n: number): string {
 }
 
 /** One stat tile: who, the big number with "of N" and the unit, a share bar when there is a total, the source and the ring. */
-export function impactHtml(r: DocRecord): string {
+export function impactHtml(r: DocRecord, elAttr: (key: string) => string = () => ""): string {
   const m = r.impact;
   if (!m) return "";
   const of = m.of !== undefined ? `<span class="tile-of">of ${num(m.of)}</span>` : "";
@@ -60,7 +60,7 @@ export function impactHtml(r: DocRecord): string {
   const ring = m.confidence !== undefined ? ringHtml(m.confidence) : "";
   const note = r.body ? `<p class="tile-note">${esc(r.body)}</p>` : "";
   return (
-    `<div class="tile"><p class="tile-w">${esc(m.who)}</p>` +
+    `<div class="tile"${elAttr("tile")}><p class="tile-w">${esc(m.who)}</p>` +
     `<p class="tile-v"><b class="tile-n">${num(m.count)}</b>${of}<span class="tile-u">${esc(m.unit)}</span></p>` +
     (bar ? `<p class="tile-share">${bar}</p>` : "") +
     note +
@@ -75,7 +75,7 @@ const OPTION_STATE: Record<DecisionState, string> = { proposed: "Proposed", made
  * Options on shared criteria. The chosen row is highlighted and says Proposed until its decision is made, then Chosen.
  * A row with a decision opens it; `look` gives that decision's state and whether it is in this lens.
  */
-export function optionsHtml(r: DocRecord, look: (id: string) => { state: DecisionState; shown: boolean } | undefined): string {
+export function optionsHtml(r: DocRecord, look: (id: string) => { state: DecisionState; shown: boolean } | undefined, elAttr: (key: string) => string = () => ""): string {
   const o = r.options;
   if (!o) return "";
   const head = `<th scope="col">Option</th>${o.criteria.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}`;
@@ -89,7 +89,7 @@ export function optionsHtml(r: DocRecord, look: (id: string) => { state: Decisio
     if (on) chip = `<span class="opt-chip opt-chosen">${d ? OPTION_STATE[d.state] : "Chosen"}</span>`;
     else if (d && (d.state === "rejected" || d.state === "superseded")) chip = `<span class="opt-chip">${OPTION_STATE[d.state]}</span>`;
     return (
-      `<tr class="opt${on ? " opt-on" : ""}" data-opt="${esc(row.key)}">` +
+      `<tr class="opt${on ? " opt-on" : ""}" data-opt="${esc(row.key)}"${elAttr(row.key)}>` +
       `<th scope="row"><span class="opt-h"><span class="opt-k">${esc(row.key)}</span>${title}</span>${chip}</th>` +
       row.values.map((v, i) => `<td data-h="${esc(o.criteria[i] ?? "")}">${v ? esc(v) : "\u2014"}</td>`).join("") +
       `</tr>`
@@ -102,7 +102,7 @@ export function optionsHtml(r: DocRecord, look: (id: string) => { state: Decisio
  * A figure: the image as a data URI with numbered dots over it and the labels listed under it.
  * An image that failed any check is never embedded or linked: the reader gets the alt text and the reason.
  */
-export function figureHtml(r: DocRecord, load: FigureLoad | undefined, refOnly = false): string {
+export function figureHtml(r: DocRecord, load: FigureLoad | undefined, refOnly = false, elAttr: (key: string) => string = () => ""): string {
   const f = r.figure;
   if (!f) return "";
   const cap = r.caption ? `<figcaption>${esc(r.caption)}</figcaption>` : "";
@@ -111,7 +111,7 @@ export function figureHtml(r: DocRecord, load: FigureLoad | undefined, refOnly =
     return `<figure class="fig"><div class="fig-missing" role="img" aria-label="${esc(f.alt ?? "Image")}"><b>Image not shown</b>${why}</div>${cap}</figure>`;
   }
   const id = esc(r.id);
-  const dots = f.hotspots.map((h, i) => `<button type="button" class="hs" style="left:${h.x}%;top:${h.y}%" aria-expanded="false" aria-controls="hs-${id}-${i + 1}" aria-label="Point ${i + 1}: ${esc(h.label)}">${i + 1}</button>`).join("");
+  const dots = f.hotspots.map((h, i) => `<button type="button" class="hs" style="left:${h.x}%;top:${h.y}%" aria-expanded="false" aria-controls="hs-${id}-${i + 1}" aria-label="Point ${i + 1}: ${esc(h.label)}"${elAttr(String(i + 1))}>${i + 1}</button>`).join("");
   const list = f.hotspots.length ? `<ol class="hs-list">${f.hotspots.map((h, i) => `<li id="hs-${id}-${i + 1}" data-hs="${i + 1}">${esc(h.label)}</li>`).join("")}</ol>` : "";
   const img = refOnly ? `<img alt="${esc(f.alt ?? "")}" decoding="async">` : `<img src="${load.dataUri}" alt="${esc(f.alt ?? "")}" decoding="async">`;
   return `<figure class="fig" data-fig="${id}"><div class="fig-img">${img}${dots}</div>${cap}${list}</figure>`;

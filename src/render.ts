@@ -17,6 +17,7 @@ import { flowRecordHtml } from "./flow-view.js";
 import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-view.js";
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
 import { PLAYBACK_CSS, PLAYBACK_SCRIPT } from "./playback.js";
+import { ELEMENTS_CSS, elAttrs, elementMap } from "./elements.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
@@ -155,7 +156,7 @@ function fmtNum(n: number): string {
   return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
-function chartHtml(r: DocRecord): string {
+function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => ""): string {
   const c = r.chart!;
   const fmt = (v: number) => `${fmtNum(v)} ${c.unit}`;
   const max = Math.max(...c.rows.map((x) => x.value), 0) || 1;
@@ -173,22 +174,22 @@ function chartHtml(r: DocRecord): string {
     plot =
       `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line class="ch-axis" x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}"/>` +
       `<polyline class="ch-line" points="${pts}"/>` +
-      c.rows.map((x, i) => `<circle class="ch-pt" cx="${px(i).toFixed(1)}" cy="${py(x.value).toFixed(1)}" r="4"><title>${escapeHtml(`${x.label}: ${fmt(x.value)}`)}</title></circle>`).join("") +
+      c.rows.map((x, i) => `<circle class="ch-pt" cx="${px(i).toFixed(1)}" cy="${py(x.value).toFixed(1)}" r="4"${elAttr(x.label)}><title>${escapeHtml(`${x.label}: ${fmt(x.value)}`)}</title></circle>`).join("") +
       `</svg><ol class="ch-legend">${c.rows.map((x) => `<li><span>${escapeHtml(x.label)}</span> <b>${escapeHtml(fmt(x.value))}</b></li>`).join("")}</ol>`;
   } else {
     plot =
-      `<div class="ch-rows" aria-hidden="true">` +
+      `<div class="ch-rows">` +
       c.rows
         .map(
           (x) =>
-            `<div class="ch-row"><span class="ch-label">${escapeHtml(x.label)}</span>` +
+            `<div class="ch-row"${elAttr(x.label)}><span class="ch-label">${escapeHtml(x.label)}</span>` +
             `<span class="ch-track"><span class="${c.kind === "bar" ? "ch-bar" : "ch-dot"}" style="${c.kind === "bar" ? "width" : "left"}:${pct(x.value)}%"></span></span>` +
             `<span class="ch-val">${escapeHtml(fmt(x.value))}</span></div>`,
         )
         .join("") +
       `</div>`;
   }
-  return `<figure class="chart" role="img" aria-label="${escapeHtml(alt)}">${plot}<figcaption>${escapeHtml(r.caption ?? "")}${c.source ? ` <span class="ch-src">Source: ${escapeHtml(c.source)}</span>` : ""}</figcaption></figure>`;
+  return `<figure class="chart" role="group" aria-label="${escapeHtml(alt)}">${plot}<figcaption>${escapeHtml(r.caption ?? "")}${c.source ? ` <span class="ch-src">Source: ${escapeHtml(c.source)}</span>` : ""}</figcaption></figure>`;
 }
 
 /** What a record needs to know about the rest of the lens. */
@@ -217,6 +218,11 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   // The one summary at the top of a lens is the doc's lede: it is never folded.
   const teased = isTeased(r, ctx.visSecs.has(sec)) && !ctx.lede.has(r.id);
   let body = "";
+  // The parts of a drawn record a comment can point at. The same keys are worked out by the server when it checks one.
+  const els = elementMap(r);
+  const used = new Set<string>();
+  // HTML parts: a key goes on the first element that has it (two chart rows can share a label).
+  const elAttr = (key: string) => { if (used.has(key)) return ""; used.add(key); return elAttrs(els.get(key)); };
   if (r.type === "diagram") {
     body =
       `<figure class="diagram" role="img" aria-label="${escapeHtml(r.caption ?? "")}">` +
@@ -224,24 +230,24 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
       `<pre class="diagram-src" data-mermaid>${escapeHtml(r.mermaid ?? "")}</pre>` +
       `<figcaption>${escapeHtml(r.caption ?? "")}</figcaption></figure>`;
   } else if (r.type === "flow" && r.flow) {
-    body = flowRecordHtml(r.flow, r.caption ?? "", r.id);
+    body = flowRecordHtml(r.flow, r.caption ?? "", r.id, els);
   } else if (r.type === "sequence" && r.sequence) {
-    body = sequenceRecordHtml(r.sequence, r.caption ?? "", r.id);
+    body = sequenceRecordHtml(r.sequence, r.caption ?? "", r.id, els);
   } else if (r.type === "timeline" && r.timeline) {
-    body = timelineRecordHtml(r.timeline, r.caption ?? "", r.depth, r.id);
+    body = timelineRecordHtml(r.timeline, r.caption ?? "", r.depth, r.id, elAttr);
   } else if (r.type === "chart" && r.chart) {
-    body = chartHtml(r);
+    body = chartHtml(r, elAttr);
   } else if (r.type === "mock" && r.mock) {
     body = mockHtml(r, lens);
   } else if (r.type === "figure" && r.figure) {
-    body = figureHtml(r, ctx.figures?.get(r.id), !!ctx.figureRefs);
+    body = figureHtml(r, ctx.figures?.get(r.id), !!ctx.figureRefs, (key) => elAttrs(els.get(key), { tab: false }));
   } else if (r.type === "options" && r.options) {
     body = optionsHtml(r, (id) => {
       const t = ctx.decisions.items.find((x) => x.r.id === id);
       return t ? { state: t.state, shown: ctx.ids.has(id) } : undefined;
-    });
+    }, elAttr);
   } else if (r.type === "impact" && r.impact) {
-    body = impactHtml(r);
+    body = impactHtml(r, elAttr);
   } else if (r.type === "problem" && r.problem) {
     body = problemHtml(r);
   } else if (r.type === "conflict" && r.between) {
@@ -795,7 +801,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${READER_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${READER_CSS}${ASK_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">loupe</span></span><h1>${escapeHtml(doc.title)}</h1>` +

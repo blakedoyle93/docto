@@ -150,11 +150,11 @@ describe("options: view", () => {
       const h = renderLens(doc('chosen=B caption="Three ways"').doc, lens);
       expect(h).toMatch(/<details class="rec record type-options" id="rec-o1"[^>]* open>/);
       expect(h).toContain('<th scope="col">Option</th><th scope="col">effort</th><th scope="col">risk</th><th scope="col">undo</th>');
-      expect(h).toContain('<tr class="opt opt-on" data-opt="B">');
+      expect(h).toMatch(/<tr class="opt opt-on" data-opt="B" data-el="B" data-el-label="Option · B: [^"]+" tabindex="0" aria-keyshortcuts="c">/);
       expect(h).toContain('<a class="opt-t" href="#rec-dec-b" data-jump="dec-b">Renew the hold when approval starts</a>');
       expect(h).toContain('<span class="opt-chip opt-chosen">Proposed</span>');
       expect(h).toContain('<td data-h="effort">4 days</td>');
-      expect(h).toContain('<tr class="opt" data-opt="A">');
+      expect(h).toContain('<tr class="opt" data-opt="A" data-el="A"');
       expect(h).toContain('<span class="opt-chip">Rejected</span>');
       expect(h).toContain('<span class="opt-t">Capture after seats are confirmed</span>');
     }

@@ -1,0 +1,239 @@
+// Element anchors: the parts of a drawn record a comment can point at (a chart bar, a flow box or arrow, a sequence
+// message, a timeline row, an options row, a figure hotspot, an impact tile). An anchor is (record id, element key).
+// Keys are worked out from the record alone, the same way at render time and when the server checks a comment, so a
+// key the page sends either names a real element or is refused. Pure, plus the page script and its styles.
+import type { Doc, DocRecord } from "./records.js";
+import { formatDate } from "./timeline-view.js";
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+export const MAX_ELEMENT_KEY = 120;
+const MAX_LABEL = 90;
+// Control and direction characters never belong in a key: they hide what it says.
+const HIDDEN = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]");
+
+/** A key is short, visible text that cannot open a tag (an arrow key is "a>b", so ">" alone is allowed). A chart label that is not is not commentable. */
+export function validElementKey(k: unknown): k is string {
+  return typeof k === "string" && k.length > 0 && k.length <= MAX_ELEMENT_KEY && k === k.trim() && !k.includes("<") && !HIDDEN.test(k);
+}
+
+export interface ElementRef {
+  key: string;
+  /** What the chip says: "Bar · 27 Oct: 31 orders". Plain text. */
+  label: string;
+}
+
+const clip = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); const c = [...t]; return c.length > MAX_LABEL ? `${c.slice(0, MAX_LABEL - 1).join("")}…` : t; };
+const num = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+/**
+ * Every element of a record a comment can anchor to, in drawing order. Deterministic:
+ * chart: the x label of each row; flow: a node id, and "a>b" for an edge; sequence: the message index;
+ * timeline: the row index (rows are sorted by date); options: the row key; figure: the hotspot number; impact: "tile".
+ * Where two elements would share a key (two chart rows with one label, two arrows between the same boxes) the first has it.
+ */
+export function elementsOf(r: DocRecord): ElementRef[] {
+  const out: ElementRef[] = [];
+  const seen = new Set<string>();
+  const add = (key: string, label: string) => {
+    if (!validElementKey(key) || seen.has(key)) return;
+    seen.add(key);
+    out.push({ key, label: clip(label) });
+  };
+  if (r.chart) {
+    const kind = r.chart.kind === "bar" ? "Bar" : "Point";
+    for (const row of r.chart.rows) add(row.label, `${kind} · ${row.label}: ${num(row.value)} ${r.chart.unit}`);
+  } else if (r.flow) {
+    const name = new Map(r.flow.nodes.map((n) => [n.id, n.label.replace(/\s*\n\s*/g, " ")]));
+    for (const n of r.flow.nodes) add(n.id, `Box · ${name.get(n.id)}`);
+    for (const e of r.flow.edges) add(`${e.from}>${e.to}`, `Arrow · ${name.get(e.from)} → ${name.get(e.to)}${e.label ? `: ${e.label}` : ""}`);
+  } else if (r.sequence) {
+    let i = 0;
+    for (const s of r.sequence.steps) if (s.kind === "msg") add(String(i++), `Message · ${s.from} → ${s.to}: ${s.label}`);
+  } else if (r.timeline) {
+    r.timeline.rows.forEach((row, i) => add(String(i), `Moment · ${formatDate(row.date)}: ${row.label}`));
+  } else if (r.options) {
+    for (const row of r.options.rows) add(row.key, `Option · ${row.key}: ${row.title}`);
+  } else if (r.figure) {
+    r.figure.hotspots.forEach((h, i) => add(String(i + 1), `Spot ${i + 1} · ${h.label}`));
+  } else if (r.impact) {
+    add("tile", `Tile · ${r.impact.who}`);
+  }
+  return out;
+}
+
+/** key -> element, for a view that marks up its own parts. */
+export function elementMap(r: DocRecord): Map<string, ElementRef> {
+  return new Map(elementsOf(r).map((e) => [e.key, e]));
+}
+
+/** record id -> its element keys. Hidden records have none: a comment must not be able to probe for them. */
+export function elementKeys(doc: Doc): Map<string, Set<string>> {
+  return new Map(doc.records.filter((r) => r.visibility !== "hidden").map((r) => [r.id, new Set(elementsOf(r).map((e) => e.key))]));
+}
+
+/**
+ * The attributes that make a part of a drawing commentable: its key, its chip text, a tab stop.
+ * `at` is where the count badge goes inside an SVG (drawing units); HTML elements place theirs with CSS.
+ * Empty when the element has no valid key.
+ */
+export function elAttrs(e: ElementRef | undefined, opts: { at?: { x: number; y: number }; tab?: boolean } = {}): string {
+  if (!e) return "";
+  return ` data-el="${esc(e.key)}" data-el-label="${esc(e.label)}"${opts.tab === false ? "" : ' tabindex="0"'} aria-keyshortcuts="c"${opts.at ? ` data-bx="${opts.at.x}" data-by="${opts.at.y}"` : ""}`;
+}
+
+export const ELEMENTS_CSS = `
+.el-dot{position:fixed;z-index:8;left:var(--ex,0);top:var(--ey,0);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--amber);color:var(--paper);cursor:pointer;box-shadow:var(--shadow)}
+.el-dot::before{content:"";position:absolute;inset:-8px}
+.el-dot svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.el-dot:hover,.el-dot:focus-visible{background:var(--ink)}
+[data-el]{scroll-margin:120px}
+.ch-row[data-el],.chp-col[data-el],.tl-row[data-el],.tile[data-el],.hops li[data-el]{position:relative}
+.hops li[data-el]>button.el-n{position:static;margin-left:8px;vertical-align:middle}
+.ch-row[data-el]:hover,.ch-row[data-el]:focus-visible,.tl-row[data-el]:hover,.opts tr[data-el]:hover>*{background-color:color-mix(in oklch,var(--amber) 10%,transparent)}
+.opts tr[data-el]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.fl-edge[data-el],.fl-node[data-el]{cursor:pointer}
+.fl-ehit{fill:none;stroke:transparent!important;stroke-width:16!important;marker-end:none;pointer-events:stroke}
+.fl-edge[data-el]:focus-visible,.fl-node[data-el]:focus-visible{outline:none}
+.fl-edge[data-el]:focus-visible path:not(.fl-ehit){stroke:var(--blue);stroke-width:3}
+.fl-node[data-el]:focus-visible>rect,.fl-node[data-el]:focus-visible>polygon{stroke:var(--blue);stroke-width:3}
+.el-n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border:2px solid var(--paper);border-radius:var(--round);background:var(--amber);color:var(--paper);font:700 12px/1 var(--sans);font-variant-numeric:lining-nums;cursor:pointer}
+button.el-n{position:absolute;right:-6px;top:-10px;z-index:1}
+button.el-n::before{content:"";position:absolute;inset:-11px}
+.fig-img>button.el-n{right:auto;top:auto;transform:translate(6px,-28px)}
+.opts th>button.el-n{position:static;margin:0 0 0 8px;vertical-align:middle}
+.el-n.done{background:var(--graphite)}
+g.el-n{cursor:pointer}
+g.el-n circle{fill:var(--amber);stroke:var(--paper);stroke-width:2}
+g.el-n.done circle{fill:var(--graphite)}
+g.el-n text{fill:var(--paper);font:700 11px var(--sans);pointer-events:none}
+g.el-n:focus-visible{outline:none}g.el-n:focus-visible circle{stroke:var(--blue);stroke-width:3}
+.el-flash{animation:el-flash 1.6s var(--ease)}
+@keyframes el-flash{0%,60%{outline:3px solid var(--amber);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:3px}}
+svg .el-flash{outline:none;animation:none}
+svg .el-flash>rect,svg .el-flash>polygon,svg .el-flash>path:not(.fl-ehit),svg .el-flash>line,svg .el-flash>circle{stroke:var(--amber)!important;stroke-width:4!important}
+@media (prefers-reduced-motion:reduce){.el-flash{outline:3px solid var(--amber);outline-offset:3px}}
+.ask-chip,.q-el{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin:0 0 8px;padding:3px 10px;border:1px solid var(--amber);border-radius:var(--round);background:var(--amber-soft);color:var(--ink);font:600 var(--t1)/1.3 var(--sans);letter-spacing:.02em;text-align:left;text-transform:none}
+.pop .ask-chip{background:var(--paper)}
+.query .q-el{margin:6px 0 0;cursor:pointer}
+.query button.q-el{min-height:32px}
+.query button.q-el:hover{border-color:var(--ink)}
+.query .q-el-gone{border-style:dashed;border-color:var(--red);background:none;color:var(--red);cursor:default}
+.q-el-k{color:var(--graphite);text-decoration:line-through}
+@media print{.el-dot,.el-n{display:none!important}}
+`;
+
+/**
+ * Page script. Runs inside the ask script's scope: uses main, el, recOf, findRec, focusAsk, say, reducedMotion,
+ * showPop, showMore and the ask state (cur, serverUp). Defines elFind, elLabel, openElementComment, flashElement, elBadges.
+ */
+export const ELEMENTS_SCRIPT = `
+const SVGNS="http://www.w3.org/2000/svg";
+const elDot=el("button","el-dot");elDot.type="button";elDot.hidden=true;
+elDot.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8h-6l-3 2.5V11h-2z"/></svg>';
+document.body.append(elDot);
+let elAt=null,elTimer=0;
+function elOwn(t){return t&&t.closest?t.closest("[data-el]"):null;}
+// A drawing and its list view carry the same keys. elAll: every element of the record with the key.
+// elFind: the one on screen (under 480px a sequence shows its list, not its drawing), else the first.
+function elAll(rec,key){
+  if(!rec)return [];
+  return [...rec.querySelectorAll("[data-el]")].filter(x=>x.getAttribute("data-el")===key&&recOf(x)===rec);
+}
+function elFind(rec,key){
+  const all=elAll(rec,key);
+  return all.find(x=>typeof x.getClientRects!=="function"||x.getClientRects().length>0)||all[0]||null;
+}
+function elLabel(t){return t.getAttribute("data-el-label")||t.getAttribute("data-el")||"";}
+function elPlace(){
+  if(!elAt||elDot.hidden)return;
+  const r=elAt.getBoundingClientRect(),w=typeof innerWidth==="number"?innerWidth:1e4,h=typeof innerHeight==="number"?innerHeight:1e4;
+  // Top right corner of the element, kept on the page.
+  elDot.style.setProperty("--ex",Math.max(4,Math.min(w-32,r.right-14))+"px");
+  elDot.style.setProperty("--ey",Math.max(4,Math.min(h-32,r.top-14))+"px");
+}
+function elShow(t){
+  clearTimeout(elTimer);
+  if(!recOf(t))return;
+  elAt=t;elDot.hidden=false;
+  elDot.setAttribute("aria-label","Comment on "+elLabel(t));elDot.title="Comment on this";
+  elPlace();
+}
+function elHide(){clearTimeout(elTimer);elAt=null;elDot.hidden=true;}
+// Leaving the element starts a short wait, so the pointer can cross the gap to the dot.
+function elLeave(){clearTimeout(elTimer);elTimer=setTimeout(elHide,700);}
+main.addEventListener("pointerover",(e)=>{const t=elOwn(e.target);if(t)elShow(t);else if(elAt)elLeave();});
+main.addEventListener("pointerleave",()=>{if(elAt)elLeave();});
+main.addEventListener("focusin",(e)=>{const t=elOwn(e.target);if(t&&t===e.target)elShow(t);});
+main.addEventListener("focusout",(e)=>{if(elAt&&elOwn(e.target)===elAt)elLeave();});
+elDot.addEventListener("pointerenter",()=>clearTimeout(elTimer));
+elDot.addEventListener("pointerleave",elLeave);
+if(typeof addEventListener==="function"){addEventListener("scroll",elPlace,{passive:true});addEventListener("resize",elPlace);}
+function openElementComment(t){
+  const rec=recOf(t);if(!rec)return;
+  cur={recordId:rec.getAttribute("data-record-id"),recordHash:rec.getAttribute("data-hash")||"",quote:"",prefix:"",suffix:"",scope:"record",
+    element:t.getAttribute("data-el"),elementLabel:elLabel(t),rect:()=>t.getBoundingClientRect()};
+  showPop();
+  if(serverUp!==false)showMore("comment");
+}
+elDot.addEventListener("click",()=>{const t=elAt;if(!t)return;elHide();openElementComment(t);});
+// The keyboard way in: c on a focused element. Enter and Space keep what they already do there (open a link, pin, toggle).
+main.addEventListener("keydown",(e)=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const t=e.target;
+  if(e.key==="c"&&t&&t.hasAttribute&&t.hasAttribute("data-el")){e.preventDefault();e.stopPropagation();elHide();openElementComment(t);return;}
+  if((e.key==="Enter"||e.key===" ")&&t&&t.classList&&t.classList.contains("el-n")&&t.tagName.toLowerCase()==="g"){e.preventDefault();focusAsk(t.getAttribute("data-el-thread"));}
+});
+main.addEventListener("click",(e)=>{
+  const n=e.target.closest&&e.target.closest(".el-n");
+  if(n){e.preventDefault();e.stopPropagation();focusAsk(n.getAttribute("data-el-thread"));return;}
+  const g=e.target.closest&&e.target.closest("button.q-el");
+  if(g){e.preventDefault();e.stopPropagation();flashElement(g.getAttribute("data-rec"),g.getAttribute("data-key"),g);}
+},true);
+// The chip on a thread: scroll to the element and flash it. The record is revealed first, as for any jump.
+function flashElement(recId,key,btn){
+  const rec=typeof revealRecord==="function"?revealRecord(recId):findRec(recId);
+  const t=elFind(rec,key);
+  if(!t){say("That element no longer exists");return null;}
+  let p=t.closest("details");
+  while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
+  const fl=t.closest(".fl");
+  if(fl&&typeof fl.__reveal==="function")fl.__reveal(t);
+  t.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
+  t.classList.remove("el-flash");void t.getBoundingClientRect();t.classList.add("el-flash");
+  setTimeout(()=>t.classList.remove("el-flash"),1800);
+  say("Showing "+elLabel(t));
+  return t;
+}
+// A count badge on every element that has a thread. list: the asks on the page, discarded ones left out.
+function elBadges(list){
+  main.querySelectorAll(".el-n").forEach(x=>x.remove());
+  const groups=new Map();
+  list.forEach(a=>{
+    const key=a.anchor&&a.anchor.element;if(!key)return;
+    elAll(findRec(a.anchor.recordId),key).forEach(t=>{
+      const g=groups.get(t)||{ids:[],open:0};
+      g.ids.push(a.id);if(a.status!=="resolved")g.open++;
+      groups.set(t,g);
+    });
+  });
+  groups.forEach((g,t)=>{
+    const n=g.ids.length,name=n+(n===1?" comment on ":" comments on ")+elLabel(t);
+    if(t.hasAttribute("data-bx")){
+      const b=document.createElementNS(SVGNS,"g"),c=document.createElementNS(SVGNS,"circle"),x=document.createElementNS(SVGNS,"text");
+      b.setAttribute("class","el-n"+(g.open?"":" done"));b.setAttribute("role","button");b.setAttribute("tabindex","0");
+      b.setAttribute("aria-label",name);b.setAttribute("data-el-thread",g.ids[0]);
+      c.setAttribute("cx",t.getAttribute("data-bx"));c.setAttribute("cy",t.getAttribute("data-by"));c.setAttribute("r","10");
+      x.setAttribute("x",t.getAttribute("data-bx"));x.setAttribute("y",String(Number(t.getAttribute("data-by"))+4));x.setAttribute("text-anchor","middle");
+      x.textContent=String(n);b.append(c,x);t.append(b);
+      return;
+    }
+    const b=el("button","el-n"+(g.open?"":" done"),String(n));b.type="button";
+    b.setAttribute("aria-label",name);b.setAttribute("data-el-thread",g.ids[0]);
+    // A button cannot sit inside a table row or another button: it goes in the row's heading cell, or beside the hotspot.
+    if(t.matches("tr")){const th=t.querySelector("th");(th||t).append(b);}
+    else if(t.matches("button")){b.style.left=t.style.left;b.style.top=t.style.top;t.after(b);}
+    else t.append(b);
+  });
+}
+`;

@@ -2,10 +2,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
+import { elementKeys } from "./elements.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor";
   message: string;
 }
 
@@ -123,6 +124,35 @@ export function reviewItemsFor(file: string, recordId: string): string[] {
   };
   each(dir, (r) => { if (r && r.kind === "comment" && r.anchor?.recordId === recordId) out.push(`comment ${String(r.id).slice(0, 60)} (${String(r.status ?? "open").slice(0, 20)})`); });
   each(join(dir, "jobs"), (j) => { if (j && j.question?.recordId === recordId) out.push(`research job ${String(j.id).slice(0, 60)} (${String(j.status ?? "queued").slice(0, 20)})`); });
+  return out;
+}
+
+/**
+ * Comments in reviews/ anchored to an element the doc no longer has: the chart row was renamed, the flow box removed,
+ * or the whole record deleted. The thread is still listed in the viewer; this tells the author to re-anchor or resolve it.
+ * Resolved and discarded threads are left alone. Text from the review file is cut short and stripped of control characters.
+ */
+export function orphanedAnchors(file: string, doc: Doc): LintWarning[] {
+  const dir = join(dirname(file), "reviews");
+  if (!existsSync(dir)) return [];
+  const keys = elementKeys(doc);
+  const lines = new Map(doc.records.map((r) => [r.id, r.line]));
+  const clean = (v: unknown, max: number) => String(v ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").slice(0, max);
+  const out: LintWarning[] = [];
+  for (const n of readdirSync(dir).sort()) {
+    if (!n.endsWith(".json")) continue;
+    let r: any;
+    try {
+      r = JSON.parse(readFileSync(join(dir, n), "utf8"));
+    } catch {
+      continue;
+    }
+    const el = r?.anchor?.element;
+    if (typeof el !== "string" || !el || r.status === "resolved" || r.status === "discarded") continue;
+    const rec = clean(r.anchor?.recordId, 100);
+    if (keys.get(rec)?.has(el)) continue;
+    out.push({ line: lines.get(rec) ?? 1, rule: "comment-orphaned-anchor", message: `${rec || "(no record)"}: comment ${clean(r.id, 60)} points at "${clean(el, 60)}", which no longer exists; resolve the comment or re-anchor it` });
+  }
   return out;
 }
 

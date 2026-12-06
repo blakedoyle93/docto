@@ -16,6 +16,8 @@ export interface Anchor {
   suffix: string;
   scope: "term" | "passage" | "record";
   recordHash: string;
+  /** Key of the element of the record the ask points at (a chart bar, a flow box). Absent on a text or whole-record ask. */
+  element?: string;
 }
 export interface AskRequest {
   kind: string;
@@ -188,18 +190,14 @@ export function buildRequest(p: {
   text: string;
   lens: string;
   reader: string;
+  element?: string;
 }): AskRequest {
   const scope = scopeOf(p.quote);
+  const anchor: Anchor = { recordId: p.recordId, quote: p.quote, prefix: p.prefix, suffix: p.suffix, scope, recordHash: p.recordHash };
+  if (p.element) anchor.element = p.element;
   return {
     kind: kindFor(p.slot, scope),
-    anchor: {
-      recordId: p.recordId,
-      quote: p.quote,
-      prefix: p.prefix,
-      suffix: p.suffix,
-      scope,
-      recordHash: p.recordHash,
-    },
+    anchor,
     text: p.text,
     lens: p.lens,
     reader: p.reader,
