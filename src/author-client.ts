@@ -115,7 +115,7 @@ let auCloseOpen=null;
 // A page that is drawn again (a lens change) takes the open menu and its scrim with it: let the page scroll again.
 let auOpenPop=null;
 const auDrop=()=>{if(auCloseOpen)auCloseOpen(false);};
-addEventListener("hashchange",auDrop);addEventListener("popstate",auDrop);
+if(typeof addEventListener==="function"){addEventListener("hashchange",auDrop);addEventListener("popstate",auDrop);}
 if(typeof MutationObserver==="function"&&typeof main!=="undefined")new MutationObserver(()=>{if(auOpenPop&&!auOpenPop.isConnected)auDrop();}).observe(main,{childList:true,subtree:true});
 document.addEventListener("click",(e)=>{if(auCloseOpen&&!(e.target&&e.target.closest&&e.target.closest(".au-menu,.au-handle")))auCloseOpen(false);});
 function auSelect(opts,cur,label,onchange){
