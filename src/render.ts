@@ -163,7 +163,8 @@ interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<
 function conflictHtml(r: DocRecord, ctx: LensCtx): string {
   const side = (id: string) => {
     const t = ctx.doc.records.find((x) => x.id === id);
-    if (!t) return "";
+    // A hidden record is absent from the output: no id, no title, whatever the parser let through.
+    if (!t || t.visibility === "hidden") return `<div class="cf-side cf-out"><span class="cf-note">Not shown</span></div>`;
     const head = `<span class="cf-k">${TYPE_LABELS[t.type]} <span class="cf-id">${escapeHtml(t.id)}</span></span>`;
     if (!ctx.ids.has(id)) return `<div class="cf-side cf-out" data-type="${t.type}">${head}<span class="cf-t">${escapeHtml(title(t))}</span><span class="cf-note">Not in this lens</span></div>`;
     return `<div class="cf-side" data-type="${t.type}">${head}<a class="cf-t" href="#rec-${escapeHtml(id)}" data-jump="${escapeHtml(id)}">${escapeHtml(title(t))}</a></div>`;

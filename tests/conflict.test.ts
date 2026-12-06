@@ -61,6 +61,35 @@ describe("conflict record", () => {
   });
 });
 
+describe("a conflict never leaks a hidden record", () => {
+  const SECRET = "Unannounced layoffs figure";
+  const src = `${DOC}\n:::claim[${SECRET}]{id=c-secret section=s visibility=hidden}\nSecret body text.\n:::\n\n:::conflict{id=x1 section=s between="c-a,c-secret"}\nThey disagree.\n:::\n`;
+  it("naming a hidden record is a parse error with the line", () => {
+    expect(errs(src)).toEqual([`a.md:26: x1: conflict "between" names hidden record "c-secret" (a hidden record is never shown, so it cannot be one side of a card)`]);
+  });
+  it("even if rendered anyway, the hidden title, id and body are in no part of the page", () => {
+    const { doc } = parseDoc(src, "a.md");
+    const html = renderDoc(doc);
+    const main = /<main[\s\S]*?<\/main>/.exec(html)?.[0] ?? "";
+    const templates = [...html.matchAll(/<template id="lens-(\w+)">([\s\S]*?)<\/template>/g)];
+    expect(templates.map((t) => t[1])).toEqual(["po", "eng", "vis"]);
+    expect(main).toContain('class="conflict"');
+    for (const part of [main, ...templates.map((t) => t[2] as string), html]) {
+      expect(part).not.toContain(SECRET);
+      expect(part).not.toContain("c-secret");
+      expect(part).not.toContain("Secret body text");
+    }
+    expect(main).toMatch(/<div class="cf-side cf-out"><span class="cf-note">Not shown<\/span><\/div>/);
+    for (const lens of ["po", "eng", "vis"] as const) expect(renderLens(doc, lens)).not.toContain(SECRET);
+  });
+  it("add-conflict refuses a hidden side", () => {
+    const hidden = `${DOC}\n:::claim{id=c-secret section=s visibility=hidden}\nx\n:::\n`;
+    const r = addConflict(hidden, "a.md", { between: "c-a,c-secret", text: "x" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join()).toMatch(/is hidden/);
+  });
+});
+
 describe("add-conflict", () => {
   it("writes a pending conflict in the first record's section", () => {
     const r = addConflict(DOC, "a.md", { between: "c-a,c-b", text: "Fee model: fixed vs tiers." });

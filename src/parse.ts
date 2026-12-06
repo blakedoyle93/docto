@@ -458,6 +458,8 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
     }
     for (const t of r.between ?? []) {
       if (!ids.has(t)) err(r.line, `${r.id}: conflict "between" points at unknown id "${t}"`);
+      // A hidden record is never rendered, so a card must not be able to name it.
+      else if (records.find((x) => x.id === t)?.visibility === "hidden") err(r.line, `${r.id}: conflict "between" names hidden record "${t}" (a hidden record is never shown, so it cannot be one side of a card)`);
     }
     if (r.for !== undefined && !ids.has(r.for)) {
       err(r.line, `${r.id}: "for" points at unknown id "${r.for}"`);

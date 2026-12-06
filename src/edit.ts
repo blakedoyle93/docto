@@ -304,7 +304,10 @@ export function addConflict(src: string, file: string, o: AddConflict): EditResu
   if (ids.length !== 2 || ids.some((x) => !x)) return fail("--between needs two record ids, comma separated (a,b)");
   if (ids[0] === ids[1]) return fail("--between names the same record twice");
   const sides = ids.map((x) => doc.records.find((r) => r.id === x));
-  for (const [i, s] of sides.entries()) if (!s) return fail(`--between: no record "${ids[i]}"`);
+  for (const [i, s] of sides.entries()) {
+    if (!s) return fail(`--between: no record "${ids[i]}"`);
+    if (s.visibility === "hidden") return fail(`--between: "${ids[i]}" is hidden, a hidden record cannot be one side of a conflict`);
+  }
   const section = o.section ?? (sides[0] as DocRecord).section;
   const taken = new Set(doc.records.map((r) => r.id));
   const id = o.id ?? freeId("conflict", section, taken);
