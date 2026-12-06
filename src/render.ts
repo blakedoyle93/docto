@@ -405,7 +405,11 @@ button,input{font:inherit;color:inherit}
 @media (min-width:700px){.brand{padding-right:24px;border-right:1px solid var(--hair)}}
 .mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}
 .wm{font:600 var(--t4)/1 var(--serif);letter-spacing:-.01em}
-.bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;flex:1 1 12rem}
+.bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;flex:1 1 12rem;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+/* A title the header cuts to two lines is shown in full under it (titleFit marks the body). */
+body.title-cut .title-m{display:block;max-width:1180px;margin:0 auto;padding:10px var(--pad) 0;font-size:var(--t4);font-weight:600;line-height:1.2}
+.title-m{overflow-wrap:anywhere}
+@media print{.bar h1{-webkit-line-clamp:unset;overflow:visible}}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
 .btn:hover{background:var(--ink);color:var(--paper)}
 .lens .opts{display:flex;border:1px solid var(--ink);border-radius:var(--r)}
@@ -823,6 +827,13 @@ function isDark(){return root.dataset.theme?root.dataset.theme==="dark":dark.mat
 const jump=document.getElementById("jump");
 
 const jumpList=document.getElementById("jump-list");
+// The header shows two lines of the title at most. While it cuts the title, the body is marked and the full title shows under the header.
+function titleFit(){
+  const h=document.querySelector(".bar h1");if(!h)return;
+  if(h.scrollHeight>h.clientHeight+1)document.body.classList.add("title-cut");else document.body.classList.remove("title-cut");
+}
+titleFit();addEventListener("resize",titleFit);
+if(document.fonts&&document.fonts.ready&&typeof document.fonts.ready.then==="function")document.fonts.ready.then(titleFit);
 ${JUMP_JS}
 let jumpSig=null;
 function buildJump(){
@@ -974,7 +985,7 @@ ${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${REA
 </head>
 <body>
 ${SKIP_HTML}
-<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span></span><h1>${escapeHtml(doc.title)}</h1>` +
+<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span></span><h1 title="${escapeHtml(doc.title)}">${escapeHtml(doc.title)}</h1>` +
     `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>` +
     `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop" role="navigation" aria-label="Sections"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>

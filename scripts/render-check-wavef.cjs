@@ -94,7 +94,47 @@ const want = (s) => !only.size || only.has(s);
     }
   }
 
-  /*TITLE*/
+  // 2. A long title (RETEST N8): 200 unbroken characters made the sticky header 390 of 450 px at 200% zoom.
+  if (want("title")) {
+    const LONG = "A".repeat(200), WORDS = "Seat holds expire before the buyer has finished paying when the bank asks for a second approval step and takes its time";
+    const made = {};
+    for (const [key, title] of [["long", LONG], ["words", WORDS], ["short", "Seat holds"]]) {
+      cli("new", `t-${key}.md`, "--title", title, "--section", "a:Alpha");
+      cli("add", "claim", `t-${key}.md`, "--section", "a", "--text", "A hold lasts ten minutes. ".repeat(30));
+      cli("build", `t-${key}.md`, "-o", `t-${key}.html`);
+      made[key] = [`file://${dir}/t-${key}.html`, title];
+    }
+    // 720x450 is a 1440x900 window at 200% zoom (the report's repro). 320 is the narrowest width the page is laid out for.
+    for (const [w, h] of [[720, 450], [1440, 900], [390, 844], [320, 640]]) for (const scheme of ["light", "dark"]) for (const key of ["long", "words", "short"]) {
+      const tag = `title ${key} ${w}x${h} ${scheme}`;
+      const [url, title] = made[key];
+      const { ctx, page, errs } = await open(w, h, scheme, url);
+      const m = await page.evaluate(() => {
+        const bar = document.querySelector(".bar").getBoundingClientRect(), h1 = document.querySelector(".bar h1"), tm = document.querySelector(".title-m");
+        const shown = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+        const hb = h1.getBoundingClientRect(), tb = tm.getBoundingClientRect();
+        return { barH: bar.height, vh: innerHeight, vw: innerWidth, pageW: document.documentElement.scrollWidth, h1: shown(h1), h1H: hb.height, lineH: parseFloat(getComputedStyle(h1).lineHeight), cut: h1.scrollHeight > h1.clientHeight + 1, tip: h1.getAttribute("title"), body: shown(tm), bodyText: tm.textContent, bodyR: tb.right, marked: document.body.classList.contains("title-cut"), sticky: getComputedStyle(document.querySelector(".bar")).position };
+      });
+      check(`${tag}: the page does not scroll sideways`, m.pageW <= m.vw, m.pageW);
+      check(`${tag}: the sticky header is at most a third of the window (and under 140px)`, m.barH <= Math.max(m.vh / 3, 70) && m.barH <= 140, { barH: m.barH, vh: m.vh });
+      check(`${tag}: the header keeps the whole title as its tooltip`, m.tip === title, m.tip);
+      if (m.h1) check(`${tag}: the header heading is two lines at most`, m.h1H <= m.lineH * 2 + 2, { h: m.h1H, line: m.lineH });
+      // Wherever the header does not show the whole title, the body does.
+      const whole = m.h1 && !m.cut;
+      check(`${tag}: the whole title is readable: in the header, or under it`, whole ? !m.body && !m.marked : m.body && m.bodyText === title && m.bodyR <= m.vw + 0.5, { h1: m.h1, cut: m.cut, body: m.body, marked: m.marked, bodyR: m.bodyR });
+      if (key === "short" && w >= 700) check(`${tag}: a short title is not repeated under the header`, !m.body && !m.cut, m);
+      // Scrolled: the header still leaves the text readable under it.
+      await page.evaluate(() => scrollTo(0, 400)); await page.waitForTimeout(150);
+      const left = await page.evaluate(() => innerHeight - document.querySelector(".bar").getBoundingClientRect().bottom);
+      check(`${tag}: scrolled, at least half the window is left for the text`, left >= m.vh / 2, left);
+      if (key === "long") await shot(page, `title-${w}x${h}-${scheme}`);
+      await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(100);
+      if (key === "long" && w === 320) await shot(page, `title-320-${scheme}`);
+      check(`${tag}: no page errors`, errs.length === 0, errs);
+      await ctx.close();
+    }
+  }
+
   /*APPROVAL*/
   await browser.close();
   console.log(bad ? `${bad} FAILED` : "wave F render check OK");
