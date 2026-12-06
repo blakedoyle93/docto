@@ -54,7 +54,11 @@ describe("logDecision (the quick-log)", () => {
     expect(d?.section).toBe("design");
     expect(d?.decision).toEqual({ date: "2026-12-05", by: "Priya Rao", state: "made", source: "slack", url: "https://acme.slack.com/archives/C1/p2", supersedes: "d0" });
     const m = decisionModel(parseDoc(r.source, "a.md").doc);
-    expect(m.items.find((t) => t.r.id === "d0")?.state).toBe("superseded");
+    // Logged decisions are pending review: d0 stands until the new one is approved.
+    expect(m.items.find((t) => t.r.id === "d0")?.state).toBe("made");
+    const ok = setAttr(r.source, "a.md", { id: r.id, key: "status", value: "approved" });
+    if (!ok.ok) throw new Error(ok.errors.join());
+    expect(decisionModel(parseDoc(ok.source, "a.md").doc).items.find((t) => t.r.id === "d0")?.state).toBe("superseded");
   });
   it("falls back to the last decision's section, then the last section", () => {
     const noDec = DOC.replace("  - id: decisions\n    title: Decisions\n", "");

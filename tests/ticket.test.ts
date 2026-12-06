@@ -111,16 +111,16 @@ describe("ticket refs: set", () => {
   const src = claim(`refs="${LIN}"`);
 
   it("set ticket-status writes it, replaces it, and the parser has the last word", () => {
-    const a = setAttr(src, "d.md", { id: "c1", key: "ticket-status", value: "In progress" });
+    const a = setAttr(src, "d.md", { id: "c1", key: "ticket-status", value: "In progress", keepStatus: true });
     if (!a.ok) throw new Error(a.errors.join("|"));
     expect(a.source).toContain('ticket-status="In progress"}');
-    const b = setAttr(a.source, "d.md", { id: "c1", key: "ticket-status", value: "Done" });
+    const b = setAttr(a.source, "d.md", { id: "c1", key: "ticket-status", value: "Done", keepStatus: true });
     if (!b.ok) throw new Error(b.errors.join("|"));
     expect(b.source).toContain(`refs="${LIN}" ticket-status=Done}`);
     expect(b.source).not.toContain("In progress");
     expect(parseDoc(b.source, "d.md").doc.records[0]!.refs![0]!.status).toBe("Done");
     expect(runOp(src, "d.md", "set", { id: "c1", key: "ticket-status", value: "Blocked" }).ok).toBe(true);
-    const none = setAttr(claim('refs="github:a/b#1"'), "d.md", { id: "c1", key: "ticket-status", value: "Done" });
+    const none = setAttr(claim('refs="github:a/b#1"'), "d.md", { id: "c1", key: "ticket-status", value: "Done", keepStatus: true });
     expect(none.ok).toBe(false);
     if (!none.ok) expect(none.errors.join(" ")).toContain("ticket-status needs a ticket in refs");
     for (const v of ['x" onclick="y', "a\nb", "s".repeat(41)]) expect(setAttr(src, "d.md", { id: "c1", key: "ticket-status", value: v }).ok, v).toBe(false);

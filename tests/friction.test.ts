@@ -58,7 +58,7 @@ describe("log --state, add conflict --after/--section, and --between naming the 
   });
 });
 
-describe("--supersedes also marks the older decision superseded, in the same write", () => {
+describe("--supersedes marks the older decision superseded in the same write as the approval of the new one", () => {
   const DEC = BASE + "\n:::decision{id=d-old section=b date=2026-12-01 decided_by=\"Mara Okafor\" source=meeting}\nHolds last ten minutes.\n:::\n";
   const state = (f: string, id: string) => recs(f).find((r) => r.id === id)!.decision!.state;
 
@@ -67,23 +67,31 @@ describe("--supersedes also marks the older decision superseded, in the same wri
     const args = ["log", f, "--text", "Holds last twenty minutes.", "--by", "Mara Okafor", "--date", "2026-12-03", "--supersedes", "d-old", "--id", "d-new"];
     const dry = run([...args, "--dry-run"]);
     expect(dry.status, dry.stderr).toBe(0);
-    expect(dry.stdout).toMatch(/\+:::decision\{id=d-old [^\n]*state=superseded/);
+    // The new decision is pending review: it strikes nothing yet, in the dry run or the write.
+    expect(dry.stdout).not.toMatch(/state=superseded/);
     expect(dry.stdout).toMatch(/\+:::decision\{id=d-new [^\n]*supersedes=d-old/);
     expect(readFileSync(f, "utf8")).toBe(DEC);
     expect(run(args).status).toBe(0);
+    expect([state(f, "d-old"), state(f, "d-new")]).toEqual(["made", "made"]);
+    const approve = run(["set", f, "d-new", "status=approved", "--dry-run"]);
+    expect(approve.stdout).toMatch(/\+:::decision\{id=d-old [^\n]*state=superseded/);
+    expect(run(["set", f, "d-new", "status=approved"]).status).toBe(0);
     expect([state(f, "d-old"), state(f, "d-new")]).toEqual(["superseded", "made"]);
     expect(readFileSync(f, "utf8")).toContain(':::decision{id=d-old section=b date=2026-12-01 decided_by="Mara Okafor" source=meeting state=superseded}');
     expect(run(["check", f, "--strict"]).status).toBe(0);
   });
 
   it("add decision --supersedes and the log-decision op do the same", async () => {
-    const { addText, runOp } = await import("../src/edit.js");
+    const { addText, runOp, setAttr } = await import("../src/edit.js");
+    const approve = (src: string, id: string) => { const r = setAttr(src, "d.md", { id, key: "status", value: "approved" }); if (!r.ok) throw new Error(r.errors.join("|")); return r.source; };
     const a = addText("decision", DEC, "d.md", { section: "b", text: "Twenty.", date: "2026-12-03", by: "Mara", source: "verbal", supersedes: "d-old", id: "d-new" });
     if (!a.ok) throw new Error(a.errors.join("|"));
-    expect(parseDoc(a.source, "d.md").doc.records.find((r) => r.id === "d-old")!.decision!.state).toBe("superseded");
+    expect(parseDoc(a.source, "d.md").doc.records.find((r) => r.id === "d-old")!.decision!.state).toBe("made");
+    expect(parseDoc(approve(a.source, "d-new"), "d.md").doc.records.find((r) => r.id === "d-old")!.decision!.state).toBe("superseded");
     const b = runOp(DEC, "d.md", "log-decision", { text: "Twenty.", by: "Mara", supersedes: "d-old" });
     if (!b.ok) throw new Error(b.errors.join("|"));
-    expect(b.source).toContain("source=meeting state=superseded}");
+    expect(b.source).not.toContain("state=superseded");
+    expect(approve(b.source, b.id)).toContain("source=meeting state=superseded}");
   });
 
   it("a proposed decision does not strike the older one; making it later does", () => {
@@ -91,16 +99,18 @@ describe("--supersedes also marks the older decision superseded, in the same wri
     expect(run(["log", f, "--text", "Maybe twenty.", "--by", "Mara", "--state", "proposed", "--supersedes", "d-old", "--id", "d-new"]).status).toBe(0);
     expect(state(f, "d-old")).toBe("made");
     expect(run(["set", f, "d-new", "state=made"]).status).toBe(0);
+    expect(state(f, "d-old")).toBe("made");
+    expect(run(["set", f, "d-new", "status=approved"]).status).toBe(0);
     expect(state(f, "d-old")).toBe("superseded");
   });
 
   it("set supersedes= marks the older one too, and a bad target writes nothing", () => {
     const two = DEC + "\n:::decision{id=d-new section=b date=2026-12-03 decided_by=Mara source=verbal}\nTwenty.\n:::\n";
     const f = tmp(two);
-    const dry = run(["set", f, "d-new", "supersedes=d-old", "--dry-run"]);
+    const dry = run(["set", f, "d-new", "supersedes=d-old", "--keep-status", "--dry-run"]);
     expect(dry.stdout).toMatch(/\+:::decision\{id=d-old [^\n]*state=superseded/);
     expect(readFileSync(f, "utf8")).toBe(two);
-    expect(run(["set", f, "d-new", "supersedes=d-old"]).status).toBe(0);
+    expect(run(["set", f, "d-new", "supersedes=d-old", "--keep-status"]).status).toBe(0);
     expect([state(f, "d-old"), state(f, "d-new")]).toEqual(["superseded", "made"]);
     const g = tmp(two);
     expect(run(["set", g, "d-new", "supersedes=c1"]).status).toBe(1);
@@ -151,7 +161,7 @@ describe("a flow may link its nodes to records in any section", () => {
 describe("set text= replaces a record's body", () => {
   it("rewrites the body only, shows it in a dry run, and reads back exactly", async () => {
     const { setAttr, runOp, OPS } = await import("../src/edit.js");
-    const r = setAttr(BASE, "d.md", { id: "c2", key: "text", value: "Two, rewritten.\\n\\nSecond paragraph." });
+    const r = setAttr(BASE, "d.md", { id: "c2", key: "text", value: "Two, rewritten.\\n\\nSecond paragraph.", keepStatus: true });
     if (!r.ok) throw new Error(r.errors.join("|"));
     expect(r.source).toBe(BASE.replace("Two.", "Two, rewritten.\n\nSecond paragraph."));
     expect(parseDoc(r.source, "d.md").doc.records.map((x) => x.body)).toEqual(["One.", "Two, rewritten.\n\nSecond paragraph.", "Three."]);
@@ -308,8 +318,10 @@ describe("superseded is derived: an older made decision is superseded exactly wh
     const f = tmp(next);
     const strict = run(["check", f, "--strict"]);
     expect(strict.status, strict.stdout).toBe(0);
-    // Making the proposal later strikes a, and only a.
-    expect(states(must(setAttr(next, "d.md", { id: "p", key: "state", value: "made" })))).toEqual({ a: "superseded", p: "superseded", c: "made" });
+    // Making the proposal later strikes a, and only a. c is still pending review, so p itself stands until c is approved.
+    const made = must(setAttr(next, "d.md", { id: "p", key: "state", value: "made", keepStatus: true }));
+    expect(states(made)).toEqual({ a: "superseded", p: "made", c: "made" });
+    expect(states(must(setAttr(made, "d.md", { id: "c", key: "status", value: "approved" })))).toEqual({ a: "superseded", p: "superseded", c: "made" });
   });
 
   it("a rejected older decision is never touched", async () => {
@@ -322,8 +334,8 @@ describe("superseded is derived: an older made decision is superseded exactly wh
   it("set gives the same file in either order", async () => {
     const { setAttr } = await edit();
     const src = BASE + "\n" + D("a") + "\n" + D("b", " state=proposed");
-    const one = must(setAttr(must(setAttr(src, "d.md", { id: "b", key: "supersedes", value: "a" })), "d.md", { id: "b", key: "state", value: "made" }));
-    const two = must(setAttr(must(setAttr(src, "d.md", { id: "b", key: "state", value: "made" })), "d.md", { id: "b", key: "supersedes", value: "a" }));
+    const one = must(setAttr(must(setAttr(src, "d.md", { id: "b", key: "supersedes", value: "a", keepStatus: true })), "d.md", { id: "b", key: "state", value: "made", keepStatus: true }));
+    const two = must(setAttr(must(setAttr(src, "d.md", { id: "b", key: "state", value: "made", keepStatus: true })), "d.md", { id: "b", key: "supersedes", value: "a", keepStatus: true }));
     expect(states(one)).toEqual({ a: "superseded", b: "made" });
     expect(states(two)).toEqual(states(one));
   });
@@ -332,9 +344,9 @@ describe("superseded is derived: an older made decision is superseded exactly wh
     const { setAttr, deleteRecord } = await edit();
     const src = BASE + "\n" + D("a", " state=superseded") + "\n" + D("x") + "\n" + D("b", " supersedes=a");
     expect(states(must(deleteRecord(src, "d.md", { id: "b" })))).toEqual({ a: "made", x: "made" });
-    expect(states(must(setAttr(src, "d.md", { id: "b", key: "supersedes", value: "x" })))).toEqual({ a: "made", x: "superseded", b: "made" });
-    expect(states(must(setAttr(src, "d.md", { id: "b", key: "state", value: "rejected" })))).toEqual({ a: "made", x: "made", b: "rejected" });
-    expect(states(must(setAttr(src, "d.md", { id: "b", key: "state", value: "proposed" })))).toEqual({ a: "made", x: "made", b: "proposed" });
+    expect(states(must(setAttr(src, "d.md", { id: "b", key: "supersedes", value: "x", keepStatus: true })))).toEqual({ a: "made", x: "superseded", b: "made" });
+    expect(states(must(setAttr(src, "d.md", { id: "b", key: "state", value: "rejected", keepStatus: true })))).toEqual({ a: "made", x: "made", b: "rejected" });
+    expect(states(must(setAttr(src, "d.md", { id: "b", key: "state", value: "proposed", keepStatus: true })))).toEqual({ a: "made", x: "made", b: "proposed" });
   });
 
   it("a chain stays struck when its newest link goes, and a hand-set superseded with no link is left alone", async () => {

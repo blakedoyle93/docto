@@ -98,8 +98,10 @@ export interface TrailItem {
   state: DecisionState;
   /** The decision that replaced this one. */
   replacedBy?: DocRecord;
-  /** The decision this one replaces. */
+  /** The decision this one replaces, or would replace once it takes effect. */
   replaces?: DocRecord;
+  /** This decision's supersedes= has taken effect: it is made and approved, and it is the one that struck `replaces`. */
+  replacing?: boolean;
   /** Dated after the doc's baseline. */
   since: boolean;
 }
@@ -127,8 +129,12 @@ export interface DecisionModel {
   changed: Map<string, Changed>;
 }
 
-/** Decisions that may strike another one through: made or superseded themselves, never proposed or rejected. */
-const canSupersede = (r: DocRecord) => r.decision?.state !== "rejected" && r.decision?.state !== "proposed";
+/**
+ * Decisions that may strike another one through: made (or superseded themselves) AND approved. Never proposed or
+ * rejected, and never one still pending review: state=made alone is not enough, the same rule pending evidence and
+ * pending conflicts follow. Once it is approved it takes effect.
+ */
+export const canSupersede = (r: DocRecord) => r.status === "approved" && r.decision?.state !== "rejected" && r.decision?.state !== "proposed";
 
 /** For each superseded id, every live decision that names it, in file order. More than one is a lint warning. */
 export function supersedersOf(doc: Doc): Map<string, DocRecord[]> {
@@ -170,7 +176,7 @@ export function decisionModel(doc: Doc): DecisionModel {
     const d = r.decision?.date;
     const since = !!d && after(d) && (baselineKind !== "shared" || raw !== "proposed");
     const sup = r.decision?.supersedes;
-    return { r, state: by ? "superseded" : raw, since, ...(by ? { replacedBy: by } : {}), ...(sup && byId.has(sup) ? { replaces: byId.get(sup) as DocRecord } : {}) };
+    return { r, state: by ? "superseded" : raw, since, ...(by ? { replacedBy: by } : {}), ...(sup && byId.has(sup) ? { replaces: byId.get(sup) as DocRecord, replacing: replacedBy.get(sup) === r } : {}) };
   });
   const idx = new Map(items.map((t, i) => [t, i]));
   const dateOf = (t: TrailItem) => t.r.decision?.date ?? "";

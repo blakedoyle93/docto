@@ -32,7 +32,7 @@ Usage:
                            Ids are generated (claim-S-1). status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
   ${CMD} add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
   ${CMD} add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
-                           A dated, sourced decision for the trail. state defaults to made. --supersedes strikes the older decision through in the viewer and writes state=superseded on it in the same edit (set supersedes= does too; a proposed or rejected decision supersedes nothing). check warns on a decision with no date or no source, except a proposed one (it is still an option)
+                           A dated, sourced decision for the trail. state defaults to made. --supersedes names the decision this one replaces. It takes effect once the new decision is made AND approved (status=approved): then the older one is struck through in the viewer and state=superseded is written on it in the same edit. Until then the viewer says "Would replace, once approved" (a proposed, rejected or pending decision supersedes nothing). check warns on a decision with no date or no source, except a proposed one (it is still an option)
   ${CMD} log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state proposed|made|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
                            Quick-log a decision taken after the doc was written (a Slack thread, a ticket, a Notion page, said out loud). Date defaults to today, source to the link's kind or verbal, section to the superseded decision's or "decisions"
   ${CMD} add evidence <file.md> --for CLAIM-OR-DECISION (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
@@ -57,7 +57,8 @@ Usage:
   ${CMD} move section <file.md> <section-id> (--before S | --after S | --first | --last) [--dry-run]
   ${CMD} set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]
   ${CMD} set <file.md> --id a,b,c key=value ...   Same, ids by flag
-  ${CMD} set <file.md> <id> text="New body" | --text-file F [--dry-run]   text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). Not for chart, diagram, flow, sequence, timeline or mock
+  ${CMD} set <file.md> <id> text="New body" | --text-file F [--keep-status] [--dry-run]   An approval is of what the record said: changing an approved record's text, or any attribute other than status, audience, depth, visibility, section and lens, puts it back to status=pending in the same edit and says so (in the dry run too). --keep-status keeps the approval
+                           text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). Not for chart, diagram, flow, sequence, timeline or mock
   ${CMD} delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
   ${CMD} set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
@@ -459,13 +460,15 @@ function finishEdit(file: string, source: string, res: EditResult, dry: boolean)
     for (const e of res.errors) process.stderr.write(`${e}\n`);
     return 1;
   }
+  const notes = (res.notes ?? []).map((n) => `${n}\n`).join("");
   if (dry) {
     const diff = previewChange(source, res.source).split("\n");
     const shown = diff.length > 40 ? [...diff.slice(0, 40), `... ${diff.length - 40} more changed lines (a long move shifts everything between the two places)`] : diff;
-    process.stdout.write(`${shown.join("\n")}\ndry run: ${file} not written\n`);
+    process.stdout.write(`${shown.join("\n")}\n${notes}dry run: ${file} not written\n`);
     return 0;
   }
   writeFileSync(file, res.source);
+  process.stdout.write(notes);
   process.stdout.write(`Updated ${file} (${res.id})\n`);
   return 0;
 }
@@ -517,7 +520,8 @@ function del(args: string[]): number {
 }
 
 function set(args: string[]): number {
-  const p = flags(args, ["id", "text-file"], ["all-pending"]);
+  const p = flags(args, ["id", "text-file"], ["all-pending", "keep-status"]);
+  const keepStatus = p !== null && typeof p !== "string" && p.f["keep-status"] === "1";
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
     return 1;
@@ -580,16 +584,24 @@ function set(args: string[]): number {
     return 1;
   }
   let res: EditResult = { ok: true, source, id: ids[0] as string, at: 0 };
+  const notes: string[] = [];
   for (const id of ids) {
     for (const [key, value] of pairs) {
-      res = setAttr(source, file, { id, key, value, ...(key === "text" && rawText ? { raw: true } : {}) });
+      res = setAttr(source, file, { id, key, value, ...(key === "text" && rawText ? { raw: true } : {}), ...(keepStatus ? { keepStatus: true } : {}) });
       if (!res.ok) {
         process.stderr.write(`${id}: `);
         break;
       }
       source = res.source;
+      notes.push(...(res.notes ?? []));
     }
     if (!res.ok) break;
+  }
+  // A later key=value in the same command can approve it again (text=... status=approved): only say what is still true.
+  if (res.ok) {
+    const now = parseDoc(res.source, file).doc.records;
+    const still = [...new Set(notes)].filter((n) => now.find((r) => n.startsWith(`${r.id}: `))?.status === "pending");
+    res = { ok: true, source: res.source, id: res.id, at: res.at, ...(still.length ? { notes: still } : {}) };
   }
   if (res.ok && allPending && !p.dry) process.stdout.write(`Set ${pairs.map(([k, v]) => `${k}=${v}`).join(" ")} on ${ids.length} pending record${ids.length === 1 ? "" : "s"}\n`);
   return finishEdit(file, original, res, p.dry);
@@ -644,7 +656,7 @@ function log(args: string[]): number {
   }
   writeFileSync(file, res.source);
   const d = parseDoc(res.source, file).doc.records.find((r) => r.id === res.id)?.decision;
-  process.stdout.write(`Logged ${res.id} in ${file} (${d?.date}, ${d?.source}${d?.supersedes ? `, supersedes ${d.supersedes}` : ""})\n`);
+  process.stdout.write(`Logged ${res.id} in ${file} (${d?.date}, ${d?.source}${d?.supersedes ? `, will supersede ${d.supersedes} once it is approved: ${CMD} set ${file} ${res.id} status=approved` : ""})\n`);
   return 0;
 }
 

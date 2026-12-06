@@ -390,9 +390,9 @@ describe("confidence ring", () => {
   });
   it("set writes confidence on a claim or an impact, and refuses it elsewhere", () => {
     const src = `---\ntitle: T\n---\n\n${claim()}\n\n:::risk{id=r1 section=s}\nA risk.\n:::\n\n:::impact{id=i1 section=s who=Buyers count=4 unit=orders}\n:::\n`;
-    const a = setAttr(src, "t.md", { id: "c1", key: "confidence", value: "4" });
+    const a = setAttr(src, "t.md", { id: "c1", key: "confidence", value: "4", keepStatus: true });
     expect(a.ok && a.source).toContain(":::claim{id=c1 section=s confidence=4}");
-    const back = a.ok ? setAttr(a.source, "t.md", { id: "c1", key: "confidence", value: "" }) : a;
+    const back = a.ok ? setAttr(a.source, "t.md", { id: "c1", key: "confidence", value: "", keepStatus: true }) : a;
     expect(back.ok && parseDoc(back.source, "t.md").doc.records[0]!.confidence).toBeUndefined();
     // The attribute is gone, not left as confidence="".
     expect(back.ok && back.source).toContain(":::claim{id=c1 section=s}");

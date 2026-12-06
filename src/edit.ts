@@ -11,7 +11,7 @@ import { badName, detectSource, isDate, sourceUrl, today } from "./decisions.js"
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
 
-export type EditResult = { ok: true; source: string; id: string; at: number } | { ok: false; errors: string[] };
+export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
 
 const ID = /^[A-Za-z][\w-]*$/;
 const eol = (src: string) => (src.includes("\r\n") ? "\r\n" : "\n");
@@ -190,12 +190,13 @@ function decisionAttrs(o: AddText, doc: { records: DocRecord[] }): [string, stri
  */
 function syncSuperseded(before: string, res: EditResult, file: string): EditResult {
   if (!res.ok) return res;
-  // Ids named by a decision that was really taken (made, or made and later superseded itself). A proposal or a rejection strikes nothing.
+  // Ids named by a decision that was really taken (made, or made and later superseded itself) and approved. A proposal or a rejection strikes nothing.
   const struck = (src: string) => {
     const out = new Set<string>();
     for (const r of load(src, file).doc.records) {
       const d = r.decision;
-      if (r.type === "decision" && d?.supersedes && (d.state === "made" || d.state === "superseded")) out.add(d.supersedes);
+      // And approved: a decision still pending review strikes nothing, the same rule pending evidence follows.
+      if (r.type === "decision" && r.status === "approved" && d?.supersedes && (d.state === "made" || d.state === "superseded")) out.add(d.supersedes);
     }
     return out;
   };
@@ -213,6 +214,23 @@ function syncSuperseded(before: string, res: EditResult, file: string): EditResu
     source = m.source;
   }
   return { ...res, source };
+}
+
+/** Attributes that only place a record (which lens, how deep, where): changing one does not change what was approved. */
+const PLACEMENT_KEYS = ["audience", "depth", "visibility", "section", "lens"];
+
+/**
+ * An approval is of what the record said when it was approved. When an edit changes an approved record's text or any
+ * attribute that carries content, the record goes back to status=pending in the same edit, and the result says so.
+ * `keep`: the author passed --keep-status. Changing status itself, or only where a record is placed, takes nothing back.
+ */
+function dropApproval(before: string, res: EditResult, file: string, o: { id: string; what: string; keep?: boolean | undefined }): EditResult {
+  if (!res.ok || o.keep || res.source === before) return res;
+  const was = load(before, file).doc.records.find((r) => r.id === o.id);
+  if (!was || was.status !== "approved") return res;
+  const back = setAttr(res.source, file, { id: o.id, key: "status", value: "pending" });
+  if (!back.ok) return back;
+  return { ...res, source: back.source, notes: [...(res.notes ?? []), `${o.id}: was approved, now status=pending (its ${o.what} changed after approval). Approve it again once checked, or pass --keep-status to keep the approval`] };
 }
 
 /** claim, evidence, decision, risk, term, goal: one text record, defaults depth=detail, status=pending. */
@@ -858,8 +876,8 @@ const SETTABLE = ["audience", "depth", "visibility", "status", "section", "capti
 const TYPE_KEYS: Record<string, readonly RecordType[]> = { date: ["decision"], decided_by: ["decision"], state: ["decision"], source: ["decision"], url: ["decision"], supersedes: ["decision"], between: ["conflict"], resolved: ["conflict"], note: ["conflict"], confidence: ["claim", "impact"] };
 
 /** Set one attribute on a record's opening line. The parser validates the value. */
-export function setAttr(src: string, file: string, o: { id: string; key: string; value: string; /** text only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states. */ noSync?: boolean }): EditResult {
-  if (o.key === "text") return setText(src, file, { id: o.id, text: o.value, ...(o.raw ? { raw: true } : {}) });
+export function setAttr(src: string, file: string, o: { id: string; key: string; value: string; /** text only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean }): EditResult {
+  if (o.key === "text") return setText(src, file, { id: o.id, text: o.value, ...(o.raw ? { raw: true } : {}), ...(o.keepStatus ? { keepStatus: true } : {}) });
   if (!SETTABLE.includes(o.key)) return fail(`cannot set "${o.key}" (use ${SETTABLE.join(", ")}, text)`);
   const a = attr(o.key, o.value);
   if (a === null) return fail("quotes and newlines are not allowed in a value");
@@ -885,7 +903,10 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   const check = load(next, file);
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
   const done: EditResult = { ok: true, source: next, id: o.id, at: rec.line };
-  return !o.noSync && rec.type === "decision" && (o.key === "supersedes" || o.key === "state") ? syncSuperseded(src, done, file) : done;
+  if (o.noSync) return done;
+  // A decision's approval decides whether it strikes the one it supersedes, so status is synced like state.
+  const synced = rec.type === "decision" && (o.key === "supersedes" || o.key === "state" || o.key === "status") ? syncSuperseded(src, done, file) : done;
+  return o.key === "status" || PLACEMENT_KEYS.includes(o.key) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
 }
 
 /** Records whose body is one fenced source. Their text is not prose, so set text= leaves them alone. */
@@ -894,7 +915,7 @@ const FENCED_TYPES = ["chart", "diagram", "flow", "sequence", "timeline", "mock"
 const BODY_OPTIONAL = ["impact", "figure"];
 
 /** Replace a record's body. The opening line and every other record stay as they are; the parser has the last word. */
-export function setText(src: string, file: string, o: { id: string; text: string; raw?: boolean }): EditResult {
+export function setText(src: string, file: string, o: { id: string; text: string; raw?: boolean; keepStatus?: boolean }): EditResult {
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const rec = loaded.doc.records.find((r) => r.id === o.id);
@@ -916,7 +937,7 @@ export function setText(src: string, file: string, o: { id: string; text: string
   if (!back || back.type !== rec.type || !sameOthers || (!structured && back.body.replace(/\r\n/g, "\n") !== text)) {
     return fail("the text would not stay inside its record (check for stray ::: or code fences), nothing written");
   }
-  return { ok: true, source: next, id: o.id, at: rec.line };
+  return dropApproval(src, { ok: true, source: next, id: o.id, at: rec.line }, file, { id: o.id, what: "text", keep: o.keepStatus });
 }
 
 const LINK_WORDS: Record<string, string> = {
@@ -1106,7 +1127,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     case "set-doc":
       return setDoc(src, file, { key: a.key as string, value: a.value ?? "" });
     case "set":
-      return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string, ...(flag(a.raw) ? { raw: true } : {}) });
+      return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string, ...(flag(a.raw) ? { raw: true } : {}), ...(flag(a["keep-status"]) ? { keepStatus: true } : {}) });
     case "delete":
       return deleteRecord(src, file, { id: a.id as string, ...(ctx.attached ? { attached: ctx.attached(a.id as string) } : {}) });
   }

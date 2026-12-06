@@ -380,7 +380,8 @@ export function createLdocServer(opts: ServeOptions): Server {
       }
       const res = runOp(source, opts.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(opts.file, id) });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
-      const diff = previewChange(source, res.source);
+      // What the edit did beyond what was asked (an approval taken back) is said under the diff, before anything is written.
+      const diff = previewChange(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
       if (body.dry === true) return { status: 200, body: { ok: true, id: res.id, diff, written: false, base: sha(source) } };
       const tmp = `${opts.file}.${randomBytes(4).toString("hex")}.tmp`;
       await writeFile(tmp, res.source, { flag: "wx" });
