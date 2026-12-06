@@ -58,7 +58,7 @@ Pilot with Fernhill and two other volunteer organisers.
 Three organisers volunteered.
 :::
 
-:::decision{id=d-option-b section=options audience=po,eng,vis depth=summary date=2026-12-03 decided_by="Mara Okafor" source=meeting status=approved}
+:::decision{id=d-option-b section=options audience=po,eng,vis depth=summary date=2026-12-02 decided_by="Mara Okafor" source=meeting status=approved}
 Renew the hold by 10 minutes when bank approval starts (option B).
 :::
 

@@ -119,7 +119,7 @@ describe("cli only: a doc with a superseded decision and a conflict", () => {
     sd("add", "claim", f, "--section", "problem", "--id", "c-ten", "--text", "Holds last ten minutes.", "--evidence", "config|HOLD_TTL=600");
     sd("add", "claim", f, "--section", "problem", "--id", "c-bank", "--text", "Bank approval can take fifteen minutes.", "--evidence", "Paywell guide|up to 15 minutes");
     sd("add", "conflict", f, "--between", "c-ten,c-bank", "--text", "The hold is shorter than the approval window.");
-    sd("add", "decision", f, "--section", "decisions", "--id", "d-ten", "--text", "Renew the hold by ten minutes.", "--date", "2026-12-04", "--by", "Mara Okafor", "--source", "meeting");
+    sd("add", "decision", f, "--section", "decisions", "--id", "d-ten", "--text", "Renew the hold by ten minutes.", "--date", "2026-12-03", "--by", "Mara Okafor", "--source", "meeting");
     sd("add", "evidence", f, "--for", "d-ten", "--text", "Option B in the doc.", "--src", "this doc");
     const before = readFileSync(f, "utf8");
     const dry = sd("log", f, "--text", "Renew the hold by fifteen minutes, see [the bank claim](#c-bank).", "--by", "Priya Rao", "--date", "2026-12-05", "--url", "https://acme.slack.com/archives/C04/p1", "--supersedes", "d-ten", "--dry-run");

@@ -1,10 +1,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Doc } from "./records.js";
+import { supersedersOf } from "./decisions.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice";
   message: string;
 }
 
@@ -78,6 +79,11 @@ export function lintDoc(doc: Doc): LintWarning[] {
         message: `${r.id}: "${m[1]}" is plain text, move it to refs="..." or make it a markdown link`,
       });
     }
+  }
+  for (const [target, by] of supersedersOf(doc)) {
+    if (by.length < 2) continue;
+    const last = by[by.length - 1]!;
+    out.push({ line: last.line, rule: "decision-superseded-twice", message: `${by.map((r) => r.id).join(" and ")} both supersede ${target}; the later-dated one wins in the view, chain them (the newer supersedes the older) to say which stands` });
   }
   return out.sort((a, b) => a.line - b.line);
 }

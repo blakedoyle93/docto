@@ -55,10 +55,11 @@ function who(t: TrailItem): string {
   return `<span class="tr-who"><span class="av" aria-hidden="true">${esc(initials(by))}</span>${esc(by)} ${STATE_VERB[t.state]}</span>`;
 }
 
+// Ids are "trail:<record id>" and "why:<record id>": the colon keeps them clear of the fixed ids (trail-h, why-btn).
 /** Link to a decision: its trail row when it is dated, else the record. */
 function decLink(target: DocRecord, text: string, prefix: "trail" | "why"): string {
-  if (prefix === "why") return `<a href="#why-${esc(target.id)}" data-goto="why-${esc(target.id)}">${text}</a>`;
-  if (target.decision?.date) return `<a href="#trail-${esc(target.id)}" data-goto="trail-${esc(target.id)}">${text}</a>`;
+  if (prefix === "why") return `<a href="#why:${esc(target.id)}" data-goto="why:${esc(target.id)}">${text}</a>`;
+  if (target.decision?.date) return `<a href="#trail:${esc(target.id)}" data-goto="trail:${esc(target.id)}">${text}</a>`;
   return `<a href="#rec-${esc(target.id)}" data-jump="${esc(target.id)}">${text}</a>`;
 }
 
@@ -85,16 +86,16 @@ function evidenceOf(doc: Doc, id: string): DocRecord[] {
 export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   if (!m.items.length && !author) return "";
   const n = m.since.length;
-  const base = m.baseline && m.baselineKind !== "first" ? `${m.baselineKind === "shared" ? "Doc shared" : "Doc created"}` : "";
+  const base = m.baseline ? (m.baselineKind === "shared" ? "Doc shared" : "Doc created") : "";
   const rows: string[] = [];
   let baseDone = !base;
   const baseRow = () => `<li class="tr tr-base">${dateCell(m.baseline as string)}<div class="tr-b"><p class="tr-t">${base}</p><p class="tr-meta">Everything below was decided after this.</p></div></li>`;
   for (const t of m.dated) {
     const date = t.r.decision?.date as string;
-    if (!baseDone && date > (m.baseline as string)) { rows.push(baseRow()); baseDone = true; }
+    if (!baseDone && m.after(date)) { rows.push(baseRow()); baseDone = true; }
     const ev = evidenceOf(doc, t.r.id).length;
     rows.push(
-      `<li class="tr${m.baseline && date <= m.baseline ? " tr-before" : " tr-since"}" id="trail-${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}>` +
+      `<li class="tr${m.baseline && !m.after(date) ? " tr-before" : " tr-since"}" id="trail:${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}>` +
         `${dateCell(date)}<div class="tr-b">${replacesLine(t, "trail")}${titleLine(t, "trail")}` +
         `<p class="tr-meta">${who(t)}${sourceChip(t.r)}${stateChip(t.state)}${ev ? `<span class="tr-ev">${ev} evidence</span>` : ""}` +
         `<a class="tr-open" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">Open record</a></p></div></li>`,
@@ -102,7 +103,7 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   }
   if (!baseDone) rows.push(baseRow());
   const count = m.dated.length
-    ? `<span class="trail-n">${n ? `${n} since ${m.baselineKind === "first" ? "the first decision" : shortDate(m.baseline as string, true)}, ` : ""}${m.dated.length} dated in all</span>`
+    ? `<span class="trail-n">${n ? `${n} since ${shortDate(m.baseline as string, true)}, ` : ""}${m.dated.length} dated in all</span>`
     : "";
   const undated = m.undated.length
     ? `<p class="trail-undated">${m.undated.length} ${m.undated.length === 1 ? "decision has" : "decisions have"} no date and ${m.undated.length === 1 ? "is" : "are"} not on the trail: ` +
@@ -129,7 +130,7 @@ export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string
       ? `<ul class="why-ev">${ev.map((e) => `<li><span class="why-ev-k">Evidence</span>${e.extra.src ? `<span class="why-ev-s">${esc(e.extra.src)}</span>` : ""}${esc(recordTitle(e))}</li>`).join("")}</ul>`
       : "";
     return (
-      `<li class="why-i" id="why-${esc(t.r.id)}" data-state="${t.state}">` +
+      `<li class="why-i" id="why:${esc(t.r.id)}" data-state="${t.state}">` +
       `<p class="why-top">${d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : `<span>No date</span>`}${stateChip(t.state)}` +
       `<span class="why-in">${esc(secTitle.get(t.r.section) ?? t.r.section)}</span></p>` +
       `${replacesLine(t, "why")}${t.replacedBy ? `<p class="tr-was">Replaced by ${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "why")}</p>` : ""}` +
@@ -170,7 +171,7 @@ export function docMetaHtml(doc: Doc, m: DecisionModel): string {
 export function changedChip(m: DecisionModel, id: string): string {
   const c = m.changed.get(id);
   if (!c) return "";
-  return `<a class="chg" href="#trail-${esc(c.by)}" data-goto="trail-${esc(c.by)}" title="A later decision changed this. Open it on the trail.">Changed ${shortDate(c.date)}</a>`;
+  return `<a class="chg" href="#trail:${esc(c.by)}" data-goto="trail:${esc(c.by)}" title="A later decision changed this. Open it on the trail.">Changed ${shortDate(c.date)}</a>`;
 }
 
 /** Meta row at the top of a decision record: date, who, source, state, and what replaced it. */

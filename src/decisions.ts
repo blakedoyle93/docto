@@ -114,38 +114,61 @@ export interface DecisionModel {
   undated: TrailItem[];
   /** Newest first, undated last. */
   newest: TrailItem[];
+  /** Empty unless the doc says when it was created or shared. */
   since: TrailItem[];
   /** How many of `since` replace an earlier decision or point at another record. */
   changing: number;
+  /** Frontmatter `shared:`, else `created:`. A doc with neither has no "since this doc". */
   baseline?: string;
-  baselineKind?: "shared" | "created" | "first";
+  baselineKind?: "shared" | "created";
+  /** Is a decision with this date after the baseline? See decisionModel for the same-day rule. */
+  after: (date: string) => boolean;
   /** Record id to the latest decision since the doc that supersedes or references it. */
   changed: Map<string, Changed>;
 }
 
+/** Decisions that may strike another one through: made or superseded themselves, never proposed or rejected. */
+const canSupersede = (r: DocRecord) => r.decision?.state !== "rejected" && r.decision?.state !== "proposed";
+
+/** For each superseded id, every live decision that names it, in file order. More than one is a lint warning. */
+export function supersedersOf(doc: Doc): Map<string, DocRecord[]> {
+  const out = new Map<string, DocRecord[]>();
+  for (const r of doc.records) {
+    const s = r.decision?.supersedes;
+    if (r.type !== "decision" || r.visibility === "hidden" || !s || !canSupersede(r)) continue;
+    out.set(s, [...(out.get(s) ?? []), r]);
+  }
+  return out;
+}
+
 /**
- * The trail. Baseline is frontmatter `shared:` (then every non-proposed decision dated after it counts),
- * else `created:`, else the date of the earliest decision (then every decision dated after it counts).
+ * The trail. "Since this doc" needs the doc to say when it was written: frontmatter `shared:`, else `created:`.
+ * Same-day rule: a decision dated ON the shared date was taken after the doc went out (it counts, and sorts below
+ * the "Doc shared" marker); a decision dated on the created date is part of the doc itself (it does not count).
+ * With `shared:` a proposed decision never counts. Without either date there is a trail but no "since".
+ * When two decisions supersede the same one, the later-dated wins (undated loses, a tie goes to the later in the file).
+ * A rejected decision stays rejected even if something supersedes it.
  */
 export function decisionModel(doc: Doc): DecisionModel {
   const decs = doc.records.filter((r) => r.type === "decision" && r.visibility !== "hidden");
   const byId = new Map(decs.map((r) => [r.id, r]));
   const replacedBy = new Map<string, DocRecord>();
-  for (const r of decs) {
-    const s = r.decision?.supersedes;
-    if (s && byId.has(s) && r.decision?.state !== "rejected" && r.decision?.state !== "proposed") replacedBy.set(s, r);
+  for (const [target, by] of supersedersOf(doc)) {
+    if (!byId.has(target)) continue;
+    let win = by[0] as DocRecord;
+    for (const r of by) if ((r.decision?.date ?? "") >= (win.decision?.date ?? "")) win = r;
+    replacedBy.set(target, win);
   }
-  const dates = decs.map((r) => r.decision?.date).filter((d): d is string => !!d).sort();
   let baseline: string | undefined;
   let baselineKind: DecisionModel["baselineKind"];
   if (doc.shared) { baseline = doc.shared; baselineKind = "shared"; }
   else if (doc.created) { baseline = doc.created; baselineKind = "created"; }
-  else if (dates.length) { baseline = dates[0]; baselineKind = "first"; }
+  const after = (date: string) => !!baseline && (baselineKind === "shared" ? date >= baseline : date > baseline);
   const items: TrailItem[] = decs.map((r) => {
-    const by = replacedBy.get(r.id);
     const raw = r.decision?.state ?? "made";
+    const by = raw === "rejected" ? undefined : replacedBy.get(r.id);
     const d = r.decision?.date;
-    const since = !!d && !!baseline && d > baseline && (baselineKind !== "shared" || raw !== "proposed");
+    const since = !!d && after(d) && (baselineKind !== "shared" || raw !== "proposed");
     const sup = r.decision?.supersedes;
     return { r, state: by ? "superseded" : raw, since, ...(by ? { replacedBy: by } : {}), ...(sup && byId.has(sup) ? { replaces: byId.get(sup) as DocRecord } : {}) };
   });
@@ -158,12 +181,13 @@ export function decisionModel(doc: Doc): DecisionModel {
   const changed = new Map<string, Changed>();
   let changing = 0;
   for (const t of since) {
-    if (t.state === "proposed" || t.state === "rejected") continue;
+    if (t.state === "proposed" || t.state === "rejected" || !canSupersede(t.r)) continue;
     const targets = new Set<string>(bodyRefs(t.r.body).filter((id) => ids.has(id) && id !== t.r.id));
-    if (t.replaces) targets.add(t.replaces.id);
+    // Only the winning superseder marks the older decision as changed.
+    if (t.replaces && replacedBy.get(t.replaces.id) === t.r && items.find((x) => x.r === t.replaces)?.state === "superseded") targets.add(t.replaces.id);
     if (targets.size) changing++;
     // `since` is oldest first, so the latest decision wins.
     for (const id of targets) changed.set(id, { date: dateOf(t), by: t.r.id });
   }
-  return { items, dated, undated, newest: [...dated].reverse().concat(undated), since, changing, changed, ...(baseline ? { baseline } : {}), ...(baselineKind ? { baselineKind } : {}) };
+  return { items, dated, undated, newest: [...dated].reverse().concat(undated), since, changing, changed, after, ...(baseline ? { baseline } : {}), ...(baselineKind ? { baselineKind } : {}) };
 }

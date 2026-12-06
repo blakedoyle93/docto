@@ -191,24 +191,70 @@ Undated.
     expect(a?.replacedBy?.id).toBe("d-b");
     expect(m.items.find((t) => t.r.id === "d-b")?.replaces?.id).toBe("d-a");
   });
-  it("counts decisions after the first decision when the doc has no dates of its own", () => {
+  it("has a trail but no 'since this doc' when the doc does not say when it was created or shared", () => {
     const m = decisionModel(doc("", BODY).doc);
-    expect(m.baseline).toBe("2026-12-04");
-    expect(m.baselineKind).toBe("first");
-    expect(m.since.map((t) => t.r.id)).toEqual(["d-b", "d-c"]);
-    expect(m.changing).toBe(1);
+    expect(m.baseline).toBeUndefined();
+    expect(m.baselineKind).toBeUndefined();
+    expect(m.since).toEqual([]);
+    expect(m.changed.size).toBe(0);
+    expect(m.dated).toHaveLength(3);
+    expect(m.items.find((t) => t.r.id === "d-a")?.state).toBe("superseded");
   });
-  it("uses created:, and with shared: counts only non-proposed decisions after it", () => {
+  it("uses created:, and with shared: counts only non-proposed decisions", () => {
     const c = decisionModel(doc("created: 2026-12-01\n", BODY).doc);
     expect(c.baselineKind).toBe("created");
     expect(c.since.map((t) => t.r.id)).toEqual(["d-a", "d-b", "d-c"]);
-    const s = decisionModel(doc("created: 2026-12-01\nshared: 2026-12-04\n", BODY).doc);
+    const s = decisionModel(doc("created: 2026-12-01\nshared: 2026-12-05\n", BODY).doc);
     expect(s.baselineKind).toBe("shared");
     expect(s.since.map((t) => t.r.id)).toEqual(["d-b"]);
   });
+  it("same-day ties: on the shared date counts as since, on the created date does not", () => {
+    const shared = decisionModel(doc("shared: 2026-12-05\n", BODY).doc);
+    expect(shared.after("2026-12-05")).toBe(true);
+    expect(shared.after("2026-12-04")).toBe(false);
+    expect(shared.since.map((t) => t.r.id)).toEqual(["d-b"]);
+    expect(shared.changed.get("d-a")).toEqual({ date: "2026-12-05", by: "d-b" });
+    const created = decisionModel(doc("created: 2026-12-05\n", BODY).doc);
+    expect(created.after("2026-12-05")).toBe(false);
+    expect(created.since.map((t) => t.r.id)).toEqual(["d-c"]);
+    expect(created.changed.size).toBe(0);
+  });
   it("lists what a later decision changed: the superseded decision and any record it links", () => {
-    const m = decisionModel(doc("", BODY).doc);
+    const m = decisionModel(doc("created: 2026-12-01\n", BODY).doc);
     expect([...m.changed]).toEqual([["c1", { date: "2026-12-05", by: "d-b" }], ["d-a", { date: "2026-12-05", by: "d-b" }]]);
+  });
+  it("two decisions superseding the same one: the later-dated wins, and lint warns", () => {
+    const two = (first: string, second: string) => doc("created: 2026-12-01\n", `
+:::decision{id=old section=s date=2026-12-02 source=verbal}
+Old.
+:::
+
+:::decision{id=n1 section=s ${first} source=verbal supersedes=old}
+First.
+:::
+
+:::decision{id=n2 section=s ${second} source=verbal supersedes=old}
+Second.
+:::
+`).doc;
+    const by = (d: ReturnType<typeof two>) => decisionModel(d).items.find((t) => t.r.id === "old")?.replacedBy?.id;
+    expect(by(two("date=2026-12-06", "date=2026-12-04"))).toBe("n1");
+    expect(by(two("date=2026-12-04", "date=2026-12-06"))).toBe("n2");
+    expect(by(two("date=2026-12-04", "date=2026-12-04"))).toBe("n2");
+    expect(by(two("date=2026-12-04", ""))).toBe("n1");
+    const d = two("date=2026-12-06", "date=2026-12-04");
+    expect(decisionModel(d).changed.get("old")).toEqual({ date: "2026-12-06", by: "n1" });
+    const w = lintDoc(d).filter((x) => x.rule === "decision-superseded-twice");
+    expect(w).toHaveLength(1);
+    expect(w[0]?.message).toMatch(/^n1 and n2 both supersede old/);
+    expect(lintDoc(two("date=2026-12-06", "date=2026-12-04 state=rejected")).filter((x) => x.rule === "decision-superseded-twice")).toEqual([]);
+  });
+  it("a rejected decision stays rejected even when something supersedes it", () => {
+    const m = decisionModel(doc("created: 2026-12-01\n", BODY.replace("date=2026-12-04 source=meeting", "date=2026-12-04 source=meeting state=rejected")).doc);
+    const a = m.items.find((t) => t.r.id === "d-a");
+    expect(a?.state).toBe("rejected");
+    expect(a?.replacedBy).toBeUndefined();
+    expect(m.changed.has("d-a")).toBe(false);
   });
   it("a proposed or rejected decision does not supersede anything in the view", () => {
     const { doc: d } = doc("", BODY.replace("source=slack supersedes=d-a", "source=slack supersedes=d-a state=rejected"));
