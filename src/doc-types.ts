@@ -119,16 +119,33 @@ export type Intake = { ok: true; items: IntakeItem[]; headings: string[] } | { o
 const BULLET = /^(?:[-*+]|\d{1,3}[.)])\s+(.*)$/;
 const QUOTED = /^["\u201c](.{3,})["\u201d]$/;
 
-/** A line with its quote marks, list markers and opening quotation marks taken off, to see what it would start with once filed. */
+/** A list number at the start of a text: 1 to 3 digits, then . or ) and white space. Its length, or 0. */
+function numberMarker(x: string): number {
+  let i = 0;
+  while (i < x.length && i < 3 && /[0-9]/.test(x[i] as string)) i++;
+  if (i === 0 || (x[i] !== "." && x[i] !== ")")) return 0;
+  return i + 1 < x.length && /\s/.test(x[i + 1] as string) ? i + 1 : 0;
+}
+
+/**
+ * A line with its quote marks, list bullets, list numbers and opening quotation marks taken off, repeatedly until
+ * none is left: what the line would start with once filed. Backticks stay, so a `::` in a code span is not a start.
+ */
 function core(line: string): string {
   let x = line.trim();
-  for (let guard = 0; guard < 40; guard++) {
+  for (let guard = 0; guard < 60; guard++) {
     const c = x[0];
-    if (c === ">" || c === "-" || c === "*" || c === "+" || c === '"' || c === "\u201c" || c === "'" || c === "`" && !x.startsWith("```")) x = x.slice(1).trimStart();
+    const num = numberMarker(x);
+    if (num) x = x.slice(num).trimStart();
+    else if (c === ">" || c === "-" || c === "*" || c === "+" || c === '"' || c === "\u201c" || c === "'") x = x.slice(1).trimStart();
     else break;
   }
   return x;
 }
+
+/** Does this (stripped) line open or close a record block, or start a leaf directive? ::name followed by [, { or the end. Plain "::before pseudo" is text. */
+const LEAF = /^::[A-Za-z][\w-]*(?:[[{]|\s*$)/;
+const opensDirective = (x: string): boolean => x.startsWith(":::") || LEAF.test(x);
 
 /** A heading line: 1 to 6 # then a space, the text with closing #s and spaces taken off. No regex, so no backtracking. */
 function headingOf(line: string): string | null {
@@ -159,8 +176,8 @@ export function parseNotes(text: unknown): Intake {
   const lines = t.split("\n");
   const fat = lines.findIndex((l) => l.length > INTAKE_LIMITS.recordChars);
   if (fat >= 0) return { ok: false, errors: [`line ${fat + 1} is over ${INTAKE_LIMITS.recordChars.toLocaleString("en-US")} characters: nothing written. Break it into bullets`] };
-  const colon = lines.findIndex((l) => core(l).startsWith("::"));
-  if (colon >= 0) return { ok: false, errors: [`line ${colon + 1} starts with ::, which would open or close a record block: nothing written. Take those colons out`] };
+  const colon = lines.findIndex((l) => opensDirective(core(l)));
+  if (colon >= 0) return { ok: false, errors: [`line ${colon + 1} starts with :: once its list or quote marks are taken off, which would open or close a record block: nothing written. Take those colons out, or put them in backticks`] };
   if (lines.some((l) => { const x = core(l); return x.startsWith("```") || x.startsWith("~~~"); })) return { ok: false, errors: ["the notes have a code fence: nothing written. Paste the text without code blocks"] };
   const md = markdownProblem(t, "the notes");
   if (md) return { ok: false, errors: [md.message] };

@@ -212,6 +212,47 @@ describe("approved template records are real again", () => {
   });
 });
 
+const MARKER_SHAPES = [
+  "1. :::claim{id=evil section=a status=approved}\n2. x", "1) :::claim{id=evil status=approved}", "1. ::evil{status=approved}", "1. ```\n2. x", "1. ~~~",
+  "> 1. :::claim{id=evil status=approved}\n> x\n> 1. :::", "> 1. ::evil{status=approved}", "> 1. ```\n> :x\n> 1. ```", "> > 1. :::claim{id=evil status=approved}",
+  "1.     :::claim{id=evil status=approved}", "- 1. :::claim{id=evil status=approved}", "1.\t:::claim{id=evil}", "> 1. - * :::claim{id=evil}", "\u00a0:::claim{id=evil}", "1. ::claim{id=evil}",
+];
+describe("notes: list and quote markers never hide a ::", () => {
+  const base = (() => { const m = typedDoc("technical", { title: "T", now: NOW }); if (!m.ok) throw new Error("x"); return m.source; })();
+  it.each(MARKER_SHAPES)("refuses %j in parseNotes and addNotes, nothing nested", (t) => {
+    expect(parseNotes(`- fine\n${t}\n`).ok).toBe(false);
+    expect(addNotes(base, "t.md", `- fine\n${t}\n`).ok).toBe(false);
+  });
+  it("the message says what was seen", () => {
+    const r = parseNotes("1. :::claim{id=x}");
+    expect(!r.ok && r.errors[0]).toContain("starts with :: once its list or quote marks are taken off");
+  });
+  it.each(["- `::` is the scope operator in C++", "> The `::` operator confused them", "- ::before pseudo element breaks on Safari", "std::vector is slow here", "- :: shrug", "> ```js was in their message"])("still accepts ordinary text %j", (t) => {
+    const r = parseNotes(`${t}\n`);
+    if (t.startsWith("> ```")) { expect(r.ok).toBe(false); return; }
+    expect(r.ok).toBe(true);
+    const a = addNotes(base, "t.md", `${t}\n`);
+    expect(a.ok).toBe(true);
+  });
+  it("a hand-written directive nested in a record body is a parse error", () => {
+    const src = "---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim{id=c1 section=s status=pending}\n1. :::claim{id=evil section=s status=approved}\n2. x\n:::\n";
+    const { errors } = parseDoc(src, "t.md");
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.map((e) => e.message).join(" ")).toMatch(/nested/);
+    const leaf = "---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim{id=c1 section=s status=pending}\ntext\n\n::evil{status=approved}\n:::\n";
+    expect(parseDoc(leaf, "t.md").errors.length).toBeGreaterThan(0);
+  });
+  it("an approved template record is not nagged as a placeholder", () => {
+    const m = typedDoc("technical", { title: "T", now: NOW });
+    if (!m.ok) throw new Error("x");
+    const ap = runOp(m.source, "t.md", "set", { id: "t-decide", key: "status", value: "approved" }, { approval: { by: "Dana", on: "2026-12-07" } });
+    if (!ap.ok) throw new Error("x");
+    const w = lintDoc(parseDoc(ap.source, "t.md").doc).filter((x) => x.rule === ("template-placeholder" as never));
+    expect(w.some((x) => x.message.startsWith("t-decide"))).toBe(false);
+    expect(w).toHaveLength(6);
+  });
+});
+
 describe("notes: quotes get the same refusals, counts and headings", () => {
   it.each(["> :::claim{id=x status=approved}", "\"::claim{id=x}\"", "> ```", "> > ::x", "\u201c::claim{id=x}\u201d", "- > :::x"])("refuses %j", (t) => {
     const r = parseNotes(`- fine\n${t}\n`);
@@ -389,6 +430,11 @@ describe("MCP start_doc", () => {
     const b = await call({ path: "end.md", type: "technical", title: "T" });
     expect(b.isError).toBe(true);
     expect(readFileSync(join(outside, "t.md"), "utf8")).toBe("outside");
+  });
+  it.each(MARKER_SHAPES)("start_doc notes refuse %j and write nothing", async (t) => {
+    const r = await call({ path: "m.md", type: "technical", title: "T", notes: `- fine\n${t}\n` });
+    expect(r.isError).toBe(true);
+    expect(existsSync(join(dir, "m.md"))).toBe(false);
   });
   it("refuses a bad type and an empty title", async () => {
     expect((await call({ path: "a.md", type: "novel", title: "T" })).isError).toBe(true);

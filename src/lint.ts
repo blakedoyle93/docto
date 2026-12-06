@@ -1,5 +1,5 @@
 import { danglingRefs } from "./graph.js";
-import type { Doc } from "./records.js";
+import { isPlaceholder, type Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
 import { CMD } from "./brand.js";
@@ -69,7 +69,7 @@ export function lintDoc(doc: Doc): LintWarning[] {
       const d = drawDiagram(r.mermaid);
       if (d.kind === "source") out.push({ line: r.line, rule: "diagram-needs-mermaid", message: `${r.id}: this diagram needs Mermaid, which the page does not load, so readers see its source (${d.why}). Write it as a flowchart or a sequenceDiagram the page can draw, or as a flow or sequence record` });
     }
-    if (r.extra?.template !== undefined) out.push({ line: r.line, rule: "template-placeholder", message: `${r.id}: template text, not yet written: replace it, or delete the record, before sharing` });
+    if (isPlaceholder(r)) out.push({ line: r.line, rule: "template-placeholder", message: `${r.id}: template text, not yet written: replace it, or delete the record, before sharing` });
     if (r.type === "claim" && !supported.has(r.id) && !r.refs?.length && r.extra?.notes === undefined) {
       out.push({ line: r.line, rule: "claim-no-evidence", message: `${r.id}: claim has no evidence record and no refs` });
     }
