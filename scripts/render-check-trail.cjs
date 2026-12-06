@@ -1,5 +1,5 @@
 // Decision trail render check. Run: npm run build && node scripts/render-check-trail.cjs [outDir] [widths,..]
-// For examples/decision-trail.md and examples/loupe-research.md, at each width, light and dark, PO and Engineer:
+// For examples/decision-trail.md and examples/doctopus-research.md, at each width, light and dark, PO and Engineer:
 // trail-<doc>-<lens>-top-<w>-<scheme>.png (status chip and strip), -trail- (the dated trail), -why- (Why we chose this),
 // plus trail-author-<w>-<scheme>.png (quick-log with a dry-run diff). Prints layout facts and fails on any cropped text.
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
@@ -9,14 +9,14 @@ const path = require("node:path");
 const root = process.cwd();
 const outDir = process.argv[2] || "/tmp/sd-shots";
 const widths = (process.argv[3] || "390,1440").split(",").map(Number);
-const docs = [["trail", "/examples/decision-trail.md"], ["research", "/examples/loupe-research.md"]];
+const docs = [["trail", "/examples/decision-trail.md"], ["research", "/examples/doctopus-research.md"]];
 let failed = 0;
 const bad = (...a) => { failed++; console.log("FAIL", ...a); };
 (async () => {
   fs.mkdirSync(outDir, { recursive: true });
   const { startServer } = await import(root + "/dist/server.js");
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
-  let port = 4830;
+  let port = Number(process.env.DOCTO_CHECK_PORT) || 4830; // DOCTO_CHECK_PORT moves the range when another server holds it
   // Anything inside the trail, strip or why view that is wider than its box, or pokes out of the page.
   const cropped = (sel) => (s => {
     const out = [];
@@ -96,7 +96,7 @@ const bad = (...a) => { failed++; console.log("FAIL", ...a); };
     server.close(); port++;
   }
   // Author mode: quick-log on a throwaway copy. Paste a link, see the kind detected, dry-run diff, Apply, file changed.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "loupe-trail-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "docto-trail-"));
   const copy = path.join(dir, "doc.md");
   for (const w of widths) for (const scheme of ["light", "dark"]) {
     fs.copyFileSync(root + "/examples/decision-trail.md", copy);

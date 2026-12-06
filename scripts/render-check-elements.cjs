@@ -12,14 +12,14 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const root = process.cwd();
-const outDir = process.argv[2] || path.join(os.tmpdir(), "loupe-elements-shots");
+const outDir = process.argv[2] || path.join(os.tmpdir(), "docto-elements-shots");
 const widths = (process.argv[3] || "390,1440").split(",").map(Number);
 let failed = 0;
 const bad = (...a) => { failed++; console.log("FAIL", ...a); };
 
 (async () => {
   fs.mkdirSync(outDir, { recursive: true });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "loupe-el-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "docto-el-"));
   fs.copyFileSync(root + "/examples/problem-doc.md", dir + "/problem-doc.md");
   fs.cpSync(root + "/examples/assets", dir + "/assets", { recursive: true });
   const fixtures = root + "/examples/fixtures/problem-doc-reviews";

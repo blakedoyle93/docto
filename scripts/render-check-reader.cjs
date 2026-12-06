@@ -131,7 +131,7 @@ const inView = (id) => { const el = document.querySelector('#doc [data-record-id
     if (!(await page.evaluate(() => document.getElementById("contra").hidden && document.activeElement.id === "contra-btn"))) bad("contra", w, scheme, "Escape did not close the panel and return focus");
     const wasHidden = await page.evaluate(inView, "c-support");
     await btn.click(); await page.locator("#contra .cx-go").first().click(); await page.waitForTimeout(350);
-    const jump = await page.evaluate(() => ({ closed: document.getElementById("contra").hidden, flashed: [...document.querySelectorAll("#doc .rec.flash")].map(r => r.dataset.recordId), lens: document.getElementById("doc").dataset.lens, saved: localStorage.getItem("loupe-depth:" + document.title.replace(/ · loupe$/, "")) }));
+    const jump = await page.evaluate(() => ({ closed: document.getElementById("contra").hidden, flashed: [...document.querySelectorAll("#doc .rec.flash")].map(r => r.dataset.recordId), lens: document.getElementById("doc").dataset.lens, saved: localStorage.getItem("docto-depth:" + document.title.replace(/ · Doctopus$/, "")) }));
     const a = await page.evaluate(inView, "c-support"), b = await page.evaluate(inView, "i-orders");
     if (wasHidden === "in") bad("jump", w, scheme, "c-support was already on screen at Summary, the check proves nothing");
     if (!jump.closed || jump.flashed.join() !== "i-orders,c-support" || a !== "in") bad("jump", w, scheme, "row did not reveal both sides", JSON.stringify(jump), a, b);

@@ -5,11 +5,11 @@ const root = process.cwd();
   const { startServer } = await import(root + "/dist/server.js");
   const { mkdtempSync, mkdirSync, readFileSync, writeFileSync } = require("fs");
   const { tmpdir } = require("os"); const { join } = require("path");
-  const dir = mkdtempSync(join(tmpdir(), "loupe-seq-"));
+  const dir = mkdtempSync(join(tmpdir(), "docto-seq-"));
   // A stress sequence (8 participants, long labels, a note over two lanes) goes in front of c-lens.
   const long = "Validate the signed token against the key set and refuse any stale session now";
   const stress = `\n:::sequence{id=s-stress section=design audience=eng,vis depth=detail caption="Stress: 8 lanes, long labels"}\n\`\`\`sequence\nparticipants Browser, Edge, Gateway, Auth, Cache, Orders, Billing, Ledger\nBrowser->>Edge: ${long}\nEdge->>Gateway: forward\nGateway->>Auth: ${long}\nAuth-->>Gateway: ok\nGateway->>Orders: create order\nNote over Orders,Billing: Orders waits for Billing to confirm "hold" & release\nOrders->>Billing: hold funds\nBilling->>Ledger: write a pending entry\nLedger-->>Billing: id\nBilling-->>Orders: held\nOrders->>Cache: warm\nOrders-->>Gateway: 201\nGateway-->>Edge: 201\nEdge-->>Browser: ${long}\nlink Ledger c-visibility\n\`\`\`\n:::\n`;
-  const src = readFileSync(root + "/examples/loupe-research.md", "utf8");
+  const src = readFileSync(root + "/examples/doctopus-research.md", "utf8");
   writeFileSync(dir + "/doc.md", src.replace(/\n:::claim\{id=c-lens /, stress + "\n:::claim{id=c-lens "));
   const server = await startServer({ file: dir + "/doc.md", port: 4798, answerer: null });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });

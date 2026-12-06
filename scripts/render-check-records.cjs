@@ -93,7 +93,7 @@ const BOXES = "#doc .pq,#doc .tiles,#doc .opts-wrap,#doc .fig,#doc .refs";
   server.close(); port++;
 
   // Author mode on a throwaway copy: edit a record's text and delete one, each as a dry run with a diff, then Apply.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "loupe-records-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "docto-records-"));
   fs.cpSync(root + "/examples/assets", path.join(dir, "assets"), { recursive: true });
   const copy = path.join(dir, "doc.md");
   for (const w of widths) {

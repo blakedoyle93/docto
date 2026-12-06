@@ -1,4 +1,4 @@
-// Render check for the loupe mark (Folio) and wordmark. Run: npm run build && node scripts/render-check-logo.cjs
+// Render check for the Doctopus mark and wordmark. Run: npm run build && node scripts/render-check-logo.cjs
 // Writes logo-<w>-<scheme>.png (the viewer bar at 390 and 1440) and logo-marks-<scheme>.png
 // (favicon at 16px and 4x, header mark at 32px and 4x, on the viewer's own paper colour).
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
@@ -8,8 +8,8 @@ const root = process.cwd();
   const { LOGO_DARK_CSS, DARK_OUTLINE } = await import(root + "/dist/logo.js");
   const { copyFileSync, mkdtempSync } = require("fs");
   const { tmpdir } = require("os"); const { join } = require("path");
-  const dir = mkdtempSync(join(tmpdir(), "loupe-logo-"));
-  copyFileSync(root + "/examples/loupe-research.md", dir + "/doc.md");
+  const dir = mkdtempSync(join(tmpdir(), "docto-logo-"));
+  copyFileSync(root + "/examples/doctopus-research.md", dir + "/doc.md");
   const server = await startServer({ file: dir + "/doc.md", port: 4797, answerer: null });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   let bad = 0;
@@ -24,9 +24,9 @@ const root = process.cwd();
       return {
         mark: !!svg && box.width === 32 && box.height === 32 && Number.isInteger(box.x) && Number.isInteger(box.y),
         crisp: !!svg && svg.getAttribute("shape-rendering") === "crispEdges" && svg.getAttribute("viewBox") === "0 0 32 32",
-        wordmark: !!wm && wm.textContent === "loupe" && wb.width > 0 && wb.right <= innerWidth,
+        wordmark: !!wm && wm.textContent === "doctopus" && wb.width > 0 && wb.right <= innerWidth,
         favicon: !!icon && icon.href.startsWith("data:image/svg+xml,") && decodeURIComponent(icon.href).includes('viewBox="0 0 16 16"'),
-        title: document.title.endsWith(" · loupe"),
+        title: document.title.endsWith(" · Doctopus"),
         hscroll: document.documentElement.scrollWidth > innerWidth,
         fo: getComputedStyle(svg.querySelector(".fo")).fill,
         icon: icon ? icon.href : "", svg: svg ? svg.outerHTML : "", paper: getComputedStyle(document.body).backgroundColor, ink: getComputedStyle(document.body).color,

@@ -5,7 +5,7 @@ const root = process.cwd();
   const { startServer } = await import(root + "/dist/server.js");
   const { writeFileSync, mkdtempSync } = require("fs");
   const { tmpdir } = require("os"); const { join } = require("path");
-  const dir = mkdtempSync(join(tmpdir(), "loupe-refs-"));
+  const dir = mkdtempSync(join(tmpdir(), "docto-refs-"));
   writeFileSync(dir + "/doc.md", `---
 title: Refs check
 sections:
