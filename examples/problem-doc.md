@@ -24,6 +24,10 @@ Third time this month: a buyer paid for four seats, got the confirmation email, 
 A seat hold lasts 10 minutes. A bank's extra approval step can take up to 15. When approval lands after the hold ends, the payment succeeds and the seats are already back on sale.
 :::
 
+:::evidence{id=e-window-guide section=problem audience=po,eng,vis depth=detail for=c-window src="Paywell SCA timing guide" status=approved}
+The guide tells integrators to treat a strong customer authentication challenge as open for up to fifteen minutes: the buyer may have to find their phone, open the banking app, wait for a push notification and approve it there, and some banks retry the prompt twice before giving up. Our hold timer was set years before that step existed and was never revisited.
+:::
+
 :::evidence{id=evidence-problem-1 section=problem audience=po,eng,vis depth=summary for=c-window src="checkout config" status=approved}
 HOLD_TTL_SECONDS=600. The payment provider's guide gives 15 minutes as the longest approval wait.
 :::
@@ -41,6 +45,18 @@ HOLD_TTL_SECONDS=600. The payment provider's guide gives 15 minutes as the longe
 
 :::impact{id=i-refunds section=impact audience=po,eng,vis depth=summary who="Refunded by hand" count=18460 unit=GBP source="Support estimate from refund tickets" confidence=2 status=approved}
 Excludes comped tickets.
+:::
+
+:::claim{id=c-support section=impact audience=po,eng,vis depth=detail status=approved}
+Support believed about three paid orders a week lost their seats.
+:::
+
+:::evidence{id=evidence-impact-1 section=impact audience=po,eng,vis depth=detail for=c-support src="Refund tickets, Oct and Nov" status=approved}
+26 tickets in 8 weeks mention a paid order with no seats.
+:::
+
+:::conflict{id=x-count section=impact audience=po,eng,vis depth=detail between=c-support,i-orders status=approved resolved=explained note="Both are right: only about one buyer in nine writes in, the rest just get a refund at the door."}
+Support counted about three a week from tickets. The orders export shows 27 a week.
 :::
 
 :::options{id=o-fix section=options audience=po,eng,vis depth=summary chosen=B caption="Three ways to stop a paid order losing its seats" status=approved}

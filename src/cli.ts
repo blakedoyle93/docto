@@ -31,7 +31,7 @@ Usage:
                            Quick-log a decision taken after the doc was written (a Slack thread, a ticket, a Notion page, said out loud). Date defaults to today, source to the link's kind or verbal, section to the superseded decision's or "decisions"
   loupe add evidence <file.md> --for CLAIM-OR-DECISION (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
   loupe add conflict <file.md> --between ID-A,ID-B (--text T | --text-file F) [--section S] [--after ID | --first] [--id ID] [--dry-run]
-                           Two records that disagree, shown as a two-sided card and counted in the section header. Section defaults to ID-A's. check lists open conflicts
+                           Two records that disagree, shown as a two-sided card, counted in the section header and listed in the viewer's Contradictions panel. Section defaults to ID-A's. check lists conflicts. Once it is settled: set resolved=explained|resolved and note="how" on it (an open conflict lowers the confidence ring of the claim it names)
   loupe add problem <file.md> --section S (--text T | --text-file F) --source slack|email|meeting|ticket|call|other [--url https://...] [--from NAME] [--date YYYY-MM-DD] [--ask QUESTION ...] [--after ID] [--id ID] [--dry-run]
                            The customer's words that start the doc (up to 1200 characters), shown as a quote card with a source chip. --ask adds a follow-up question to the open checklist (repeat it). Lands first in its section at depth=summary. One per doc (check warns on a second)
   loupe add impact <file.md> --section S --who WHO --count N [--of N] --unit U [--source TEXT] [--confidence 1-5] [--text NOTE] [--after ID | --first] [--id ID] [--dry-run]
@@ -55,7 +55,9 @@ Usage:
   loupe set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
   loupe set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
-                           Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs, ticket-status; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between. Same safety as add
+                           Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs, ticket-status; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between, resolved (open, explained, resolved) and note (up to 280 characters); on a claim or an impact confidence (1 to 5). Same safety as add
+                           A claim's confidence ring is derived: no evidence 0, evidence with no source 1, else 2 plus the approved evidence that names a source (src=, source= or refs), at most 5, minus 1 for each open conflict. confidence=N on the claim overrides it, confidence= with no value takes the override back
+                           Reader view: at Summary each section shows its lead and the rest waits behind "N more" and "N evidence" counts; at Summary and Detail a claim, evidence or section summary over 220 characters folds to one line when its section has a visual. The line under the title says how many blocks are on screen and how long they take to read (200 words a minute, 15 seconds a drawing)
                            refs takes github:owner/repo#N, notion:URL, slack:URL and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets)
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
   loupe --help            Show this help
@@ -87,8 +89,10 @@ function check(args: string[]): number {
   for (const w of warnings) process.stdout.write(`${file}:${w.line}: warning: ${w.message}\n`);
   const conflicts = doc.records.filter((r) => r.type === "conflict" && r.between);
   if (conflicts.length > 0) {
-    process.stdout.write(`Conflicts: ${conflicts.length} open\n`);
-    for (const c of conflicts) process.stdout.write(`  ${c.id}: ${c.between?.join(" vs ")}: ${c.body.replace(/\s+/g, " ").slice(0, 80)}\n`);
+    const open = conflicts.filter((c) => (c.conflict?.state ?? "open") === "open").length;
+    const settled = conflicts.length - open;
+    process.stdout.write(`Conflicts: ${open} open${settled ? `, ${settled} explained or resolved` : ""}\n`);
+    for (const c of conflicts) process.stdout.write(`  ${c.id}: ${c.between?.join(" vs ")}: ${c.body.replace(/\s+/g, " ").slice(0, 80)}${c.conflict && c.conflict.state !== "open" ? ` [${c.conflict.state}]` : ""}\n`);
   }
   const inbox = readInbox(file);
   if (inbox.length > 0) {

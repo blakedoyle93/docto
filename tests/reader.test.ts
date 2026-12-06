@@ -830,3 +830,20 @@ describe("PO Summary is a five-minute read", () => {
     expect(sum.total).toBe(8 * 9);
   });
 });
+
+describe("a teased record opened by its title row", () => {
+  it("shows its text at once, and one opened by script keeps the teaser", async () => {
+    const summary = h("summary", {}, "Evidence");
+    const btn = h("button", { class: "tz-btn", "aria-expanded": "false", "data-n": "63" }, h("span", { class: "tz-n" }, "Show 63 words"));
+    const rec = h("details", { class: "rec", "data-record-id": "e1", "data-type": "evidence", "data-depth": "detail", "data-tz": "1", "data-w": "63", "data-tw": "2", "data-zw": "8" }, summary, h("div", { class: "rbody" }, h("p", { class: "tz" }, btn)));
+    const fig = h("details", { class: "rec", "data-record-id": "f1", "data-type": "figure", "data-depth": "detail", "data-vis": "1", "data-w": "5", "data-tw": "2", open: "" });
+    const sec = h("section", { class: "doc-section", "data-section": "s" }, fig, rec);
+    const p = readerPage([sec], { level: "detail" });
+    p.applyDepth(sec);
+    expect(rec.getAttribute("data-tzc")).toBe("1");
+    await summary.fire("click");
+    expect(rec.getAttribute("data-tzc")).toBe("0");
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(p.storage.writes).toEqual([]);
+  });
+});

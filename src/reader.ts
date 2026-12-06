@@ -220,7 +220,7 @@ export const READER_CSS = `
 .tz-btn[aria-expanded="true"]{min-height:32px;padding:2px 0;border-bottom:0;justify-content:flex-end}
 .tz-btn[aria-expanded="true"] .tz-t{display:none}
 .rec[data-tzc="0"]>.rbody>.body{margin-top:0}
-.sec-more,.ev-chip{position:relative;display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:4px 12px 4px 10px;border:1px solid var(--k-evidence);border-radius:var(--round);background:none;color:var(--k-evidence);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;cursor:pointer}
+.sec-more,.ev-chip{position:relative;display:inline-flex;width:fit-content;justify-self:start;align-self:flex-start;align-items:center;gap:7px;min-height:30px;padding:4px 12px 4px 10px;border:1px solid var(--k-evidence);border-radius:var(--round);background:none;color:var(--k-evidence);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;cursor:pointer}
 .sec-more::before,.ev-chip::before{content:"+";font-size:var(--t2);line-height:1}
 .sec-more[aria-expanded="true"]::before,.ev-chip[aria-expanded="true"]::before{content:"\\2212"}
 .sec-more::after,.ev-chip::after{content:"";position:absolute;inset:-7px 0}
@@ -449,6 +449,13 @@ main.addEventListener("click",(e)=>{
   const el=b.closest(".rec");
   if(el.getAttribute("data-tzo")==="1")el.removeAttribute("data-tzo");else el.setAttribute("data-tzo","1");
   teaserSet(el,true);readSync();
+});
+// A reader who opens a closed record by its title row asked for the text: no teaser inside it, one click is enough.
+main.addEventListener("click",(e)=>{
+  const s=e.target.closest("summary");if(!s)return;
+  const el=s.parentElement;
+  if(!el||!el.classList.contains("rec")||el.open||el.getAttribute("data-tzc")!=="1")return;
+  el.setAttribute("data-tzo","1");teaserSet(el,true);
 });
 // Opening or closing a record changes what is on screen. toggle does not bubble, so it is caught on the way down.
 main.addEventListener("toggle",(e)=>{readSync();if(e.target&&e.target.closest)capSync(e.target);},true);
