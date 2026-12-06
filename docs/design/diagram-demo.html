@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SupDoc: diagram and chart playground</title>
+<title>loupe: diagram and chart playground</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
 <style>
@@ -132,7 +132,7 @@ td.s{font-weight:700;white-space:nowrap}
 <div class="wrap">
 <header class="top">
   <h1>Diagram and chart playground</h1>
-  <p class="note">Everything here is drawn by one small in-page SVG engine, no Mermaid. It shows what the SupDoc diagram engine (research 08) could do once built. Click, hover, drag and step through each tab. Numbers are illustrative, not measured.</p>
+  <p class="note">Everything here is drawn by one small in-page SVG engine, no Mermaid. It shows what the loupe diagram engine (research 08) could do once built. Click, hover, drag and step through each tab. Numbers are illustrative, not measured.</p>
 </header>
 
 <div class="bar" role="toolbar">
@@ -224,13 +224,13 @@ function pick(side,d){side.show(d);if(askMode)side.query(d)}
 var FLOW={
  nodes:[
   {id:"reader",x:20,y:40,t:"Reader",s:"highlights text",type:"goal",rec:"g-reader",title:"Reader highlights text",text:"A reader selects a passage in any lens. The popup offers: simpler, show a diagram, show the evidence, or free text.",simple:"You select text, then pick what you need.",link:"https://developer.mozilla.org/en-US/docs/Web/API/Selection",linkLabel:"Selection API"},
-  {id:"serve",x:250,y:40,t:"supdoc serve",s:"127.0.0.1 only",type:"decision",rec:"d-serve",title:"Local server, one writer",text:"A minimal local server captures asks to reviews/*.json. It rejects non-local Host headers. Package 4 adds POST /ask.",simple:"A tiny server on your laptop that saves what you asked.",link:"https://nodejs.org/api/http.html",linkLabel:"Node http"},
+  {id:"serve",x:250,y:40,t:"loupe serve",s:"127.0.0.1 only",type:"decision",rec:"d-serve",title:"Local server, one writer",text:"A minimal local server captures asks to reviews/*.json. It rejects non-local Host headers. Package 4 adds POST /ask.",simple:"A tiny server on your laptop that saves what you asked.",link:"https://nodejs.org/api/http.html",linkLabel:"Node http"},
   {id:"ctx",x:480,y:40,t:"Context builder",s:"permitted records only",type:"claim",rec:"c-ctx",title:"Only permitted records go to the model",text:"The builder includes the records the reader's lens may see, then the selected quote. Hidden records never leave the file.",simple:"The model only sees what that reader is allowed to see."},
   {id:"api",x:710,y:40,t:"Claude API",s:"prompt cache on",type:"evidence",rec:"e-cache",title:"Prompt caching keeps asks cheap",text:"The doc is the cached prefix. Each ask only pays for the new quote and the answer.",simple:"The doc is stored once, so repeat questions cost cents.",link:"https://platform.claude.com/docs/en/build-with-claude/prompt-caching",linkLabel:"Caching docs"},
   {id:"val",x:710,y:210,t:"Validator",s:"records + syntax",type:"risk",rec:"r-bad",title:"Bad output must never reach the doc",text:"Answers are parsed as records. Diagram text is validated before render. Failures are shown as an error, not hidden.",simple:"Checks the answer is well formed before showing it."},
   {id:"pend",x:480,y:210,t:"Pending record",s:"pencil, not yet ink",type:"answer",rec:"a-pend",title:"Answers start as pencil",text:"Every answer is a record with status pending. It renders as a margin query in pencil until approved.",simple:"Answers are drafts until you approve them."},
   {id:"appr",x:250,y:210,t:"Approve",s:"reader or owner",type:"decision",rec:"d-appr",title:"One click makes it ink",text:"Approval flips status to approved. The record keeps its citations to the records it came from.",simple:"You click approve and it becomes part of the doc."},
-  {id:"doc",x:20,y:210,t:"SupDoc",s:"records file",type:"summary",rec:"s-doc",title:"The doc grows from questions",text:"Approved answers join the doc and show in the lenses they apply to. Not-covered asks become queued research jobs.",simple:"The doc gets better every time someone asks."}
+  {id:"doc",x:20,y:210,t:"loupe",s:"records file",type:"summary",rec:"s-doc",title:"The doc grows from questions",text:"Approved answers join the doc and show in the lenses they apply to. Not-covered asks become queued research jobs.",simple:"The doc gets better every time someone asks."}
  ],
  edges:[["reader","serve","ask"],["serve","ctx","build"],["ctx","api","send"],["api","val","reply"],["val","pend","ok"],["pend","appr","review"],["appr","doc","merge"]]
 };
@@ -275,7 +275,7 @@ function buildFlow(){
   }
   svg.addEventListener("click",function(ev){if(ev.target===svg){svg.classList.remove("fade");for(var k in nodeEls)nodeEls[k].classList.remove("sel");S.empty("Click a part of the diagram.")}});
   S=makeSide();
-  var src="flow LR\n  reader[Reader highlights] -->|ask| serve[supdoc serve]\n  serve -->|build| ctx[Context builder]\n  ctx -->|send| api[Claude API]\n  api -->|reply| val[Validator]\n  val -->|ok| pend[Pending record]\n  pend -->|review| appr[Approve] -->|merge| doc[(SupDoc)]\n  click api \"https://platform.claude.com/docs/en/build-with-claude/prompt-caching\"\n  class pend pencil";
+  var src="flow LR\n  reader[Reader highlights] -->|ask| serve[loupe serve]\n  serve -->|build| ctx[Context builder]\n  ctx -->|send| api[Claude API]\n  api -->|reply| val[Validator]\n  val -->|ok| pend[Pending record]\n  pend -->|review| appr[Approve] -->|merge| doc[(loupe)]\n  click api \"https://platform.claude.com/docs/en/build-with-claude/prompt-caching\"\n  class pend pencil";
   return mkPanel("Flow diagram","Click a node: its record opens below, neighbours stay lit, the rest dim. Nodes can carry an external link. Dashed borders mean proposed, not yet approved.",svg,S,src,"Eight nodes, hand-placed here; the real engine would lay them out with dagre.");
 }
 
@@ -357,7 +357,7 @@ function buildLine(){
 
 /* ---------- 4. SEQUENCE ---------- */
 function buildSeq(){
-  var actors=[{n:"Reader",x:110},{n:"Viewer",x:330},{n:"supdoc serve",x:560},{n:"Claude API",x:790}];
+  var actors=[{n:"Reader",x:110},{n:"Viewer",x:330},{n:"loupe serve",x:560},{n:"Claude API",x:790}];
   var msgs=[
    {f:0,t:1,l:"select text",d:"The Selection API reports the range. The viewer anchors it to a record id and character offsets.",ty:"goal"},
    {f:1,t:1,l:"show popup",d:"A popup appears next to the selection with four presets and a free text box.",ty:"claim"},

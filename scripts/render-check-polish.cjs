@@ -1,11 +1,11 @@
 // Reader polish render check. Run: npm run build && node scripts/render-check-polish.cjs [outDir] [lens,..] [widths,..]
-// Writes polish-<doc>-<lens>-<level>-<w>-<scheme>.png for authoring.md and supdoc-research.md. Also prints layout facts.
+// Writes polish-<doc>-<lens>-<level>-<w>-<scheme>.png for authoring.md and loupe-research.md. Also prints layout facts.
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
 const root = process.cwd();
 const outDir = process.argv[2] || "/tmp/sd-shots";
 const lenses = (process.argv[3] || "po,eng,vis").split(",");
 const widths = (process.argv[4] || "390,1440").split(",").map(Number);
-const docs = [["authoring", "/docs/loupe/authoring.md"], ["research", "/examples/supdoc-research.md"]];
+const docs = [["authoring", "/docs/loupe/authoring.md"], ["research", "/examples/loupe-research.md"]];
 (async () => {
   require("node:fs").mkdirSync(outDir, { recursive: true });
   const { startServer } = await import(root + "/dist/server.js");

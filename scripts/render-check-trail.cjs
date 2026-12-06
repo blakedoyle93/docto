@@ -1,5 +1,5 @@
 // Decision trail render check. Run: npm run build && node scripts/render-check-trail.cjs [outDir] [widths,..]
-// For examples/decision-trail.md and examples/supdoc-research.md, at each width, light and dark, PO and Engineer:
+// For examples/decision-trail.md and examples/loupe-research.md, at each width, light and dark, PO and Engineer:
 // trail-<doc>-<lens>-top-<w>-<scheme>.png (status chip and strip), -trail- (the dated trail), -why- (Why we chose this),
 // plus trail-author-<w>-<scheme>.png (quick-log with a dry-run diff). Prints layout facts and fails on any cropped text.
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
@@ -9,7 +9,7 @@ const path = require("node:path");
 const root = process.cwd();
 const outDir = process.argv[2] || "/tmp/sd-shots";
 const widths = (process.argv[3] || "390,1440").split(",").map(Number);
-const docs = [["trail", "/examples/decision-trail.md"], ["research", "/examples/supdoc-research.md"]];
+const docs = [["trail", "/examples/decision-trail.md"], ["research", "/examples/loupe-research.md"]];
 let failed = 0;
 const bad = (...a) => { failed++; console.log("FAIL", ...a); };
 (async () => {

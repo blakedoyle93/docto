@@ -6,7 +6,7 @@ const root = process.cwd();
   const { copyFileSync, mkdtempSync, mkdirSync } = require("fs");
   const { tmpdir } = require("os"); const { join } = require("path");
   const dir = mkdtempSync(join(tmpdir(), "loupe-graph-"));
-  copyFileSync(root + "/examples/supdoc-research.md", dir + "/doc.md");
+  copyFileSync(root + "/examples/loupe-research.md", dir + "/doc.md");
   const server = await startServer({ file: dir + "/doc.md", port: 4798, answerer: null });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
@@ -60,7 +60,7 @@ const root = process.cwd();
     check("record has a Connections list", (await conns.count()) === 1);
     await rec.locator(":scope > summary").click().catch(() => {});
     if (!(await rec.evaluate(e => e.open))) await rec.evaluate(e => { e.open = true; });
-    await conns.locator("summary").click();
+    if (!(await conns.evaluate(e => e.open))) await conns.locator(":scope > summary").click();
     check("connections list has items", (await conns.locator("li").count()) >= 1);
     await page.screenshot({ path: `${out}graph-${w}-${scheme}-3-connections.png` });
     await conns.locator("a").first().click(); await page.waitForTimeout(300);
@@ -99,7 +99,8 @@ const root = process.cwd();
     const conns = page.locator(".rec .conns").first();
     check("no-JS: connections list in the HTML", (await conns.locator("li").count()) >= 1);
     check("no-JS: links point at record anchors", (await conns.locator("a").first().getAttribute("href")).startsWith("#rec-"));
-    check("no-JS: graph panel is plain details with a drawing", (await page.locator(".graph-panel .fl-svg").count()) === 1);
+    // The first lens (PO) of the example has too few links for a panel, so read the Engineer lens markup as served.
+    check("no-JS: graph panel is plain details with a drawing", (await page.evaluate(() => document.getElementById("lens-eng").content.querySelectorAll("details.graph-panel .fl-svg").length)) === 1);
     await ctx.close();
   }
   // print: panel opens, whole drawing static

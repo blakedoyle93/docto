@@ -24,13 +24,9 @@ describe("loupe cli", () => {
     expect(r.stderr.toString()).toContain("Unknown command: nope");
   });
 
-  it("keeps supdoc as a deprecated alias: one notice on stderr, same output", () => {
-    const r = spawnSync("node", [join(root, "dist", "supdoc.js"), "--version"], { encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe("0.0.1");
-    expect(r.stderr).toBe("supdoc is deprecated: the command is now loupe. Run loupe instead.\n");
+  it("has one command name and no alias", () => {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-    expect(pkg.bin).toEqual({ loupe: "dist/cli.js", supdoc: "dist/supdoc.js" });
+    expect(pkg.bin).toEqual({ loupe: "dist/cli.js" });
     expect(pkg.name).toBe("@loupe-docs/loupe");
     expect(pkg.private).toBe(true);
   });

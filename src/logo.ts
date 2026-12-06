@@ -62,32 +62,78 @@ export const FOLIO_16 = [
   "................",
 ] as const;
 
-/** One rect per run of same-coloured pixels in a row. Whole-pixel coordinates and crispEdges: no smoothing at any scale. */
-function gridSvg(grid: readonly string[], size?: number): string {
+/** Index of the outline colour (dark blue). */
+const OUTLINE = "1";
+/** On a dark page the dark-blue outline sinks into the paper, so it is drawn in the palette's lavender instead. */
+export const DARK_OUTLINE = PICO8[13];
+
+/**
+ * The outline: every dark-blue pixel that touches the outside of the figure, plus the dark-blue pixels joined to
+ * one (so thick corners, arms and feet stay whole). Dark-blue pixels inside the art (eyes, mouth, pupil) are not in it.
+ * Keys are "x,y".
+ */
+export function outlinePixels(grid: readonly string[]): Set<string> {
   const n = grid.length;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= n || y >= n ? "." : (grid[y] as string)[x]);
+  const around = (x: number, y: number) => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => [x + dx, y + dy] as const)).filter(([a, b]) => a !== x || b !== y);
+  const out = new Set<string>();
+  const todo: (readonly [number, number])[] = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    if (at(x, y) === OUTLINE && around(x, y).some(([a, b]) => at(a, b) === ".")) { out.add(`${x},${y}`); todo.push([x, y]); }
+  }
+  while (todo.length) {
+    const [x, y] = todo.pop() as readonly [number, number];
+    for (const [a, b] of around(x, y)) {
+      const k = `${a},${b}`;
+      if (at(a, b) === OUTLINE && !out.has(k)) { out.add(k); todo.push([a, b]); }
+    }
+  }
+  return out;
+}
+
+/** Page CSS: lighten the outline in the dark theme only (system dark unless the page is forced light, or forced dark). */
+export const LOGO_DARK_CSS = `@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mark .fo{fill:${DARK_OUTLINE}}}
+[data-theme="dark"] .mark .fo{fill:${DARK_OUTLINE}}
+`;
+/** The same rule for an SVG that stands alone (favicon, README image): it follows the system scheme. */
+const OWN_DARK_STYLE = `<style>@media (prefers-color-scheme:dark){.fo{fill:${DARK_OUTLINE}}}</style>`;
+
+/**
+ * One rect per run of same-coloured pixels in a row. Whole-pixel coordinates and crispEdges: no smoothing at any scale.
+ * Outline runs carry class "fo" so a dark theme can lighten them; `own` embeds that rule in the SVG itself.
+ */
+function gridSvg(grid: readonly string[], size?: number, own = false): string {
+  const n = grid.length;
+  const outline = outlinePixels(grid);
   const rects: string[] = [];
   grid.forEach((row, y) => {
     let x = 0;
     while (x < row.length) {
       const c = row[x] as string;
+      const fo = outline.has(`${x},${y}`);
       let x2 = x;
-      while (x2 < row.length && row[x2] === c) x2++;
-      if (c !== ".") rects.push(`<rect x="${x}" y="${y}" width="${x2 - x}" height="1" fill="${PICO8[parseInt(c, 16)]}"/>`);
+      while (x2 < row.length && row[x2] === c && outline.has(`${x2},${y}`) === fo) x2++;
+      if (c !== ".") rects.push(`<rect${fo ? ' class="fo"' : ""} x="${x}" y="${y}" width="${x2 - x}" height="1" fill="${PICO8[parseInt(c, 16)]}"/>`);
       x = x2;
     }
   });
   const wh = size ? ` width="${size}" height="${size}"` : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}"${wh} shape-rendering="crispEdges">${rects.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}"${wh} shape-rendering="crispEdges">${own ? OWN_DARK_STYLE : ""}${rects.join("")}</svg>`;
 }
 
-/** SVG markup for the 32px Folio. `size` adds width/height (omit for CSS-sized inline use). */
+/** SVG markup for the 32px Folio, for inline use in a page that has LOGO_DARK_CSS. `size` adds width/height. */
 export function logoSvg(size?: number): string {
   return gridSvg(FOLIO_32, size);
 }
 
-/** SVG markup for the hand-drawn 16px Folio, used as the favicon. */
+/** The 32px Folio as a file of its own (README image): carries its own dark rule. */
+export function logoFile(size?: number): string {
+  return gridSvg(FOLIO_32, size, true);
+}
+
+/** SVG markup for the hand-drawn 16px Folio, used as the favicon. Carries its own dark rule. */
 export function faviconSvg(size?: number): string {
-  return gridSvg(FOLIO_16, size);
+  return gridSvg(FOLIO_16, size, true);
 }
 
 /** `<link rel=icon>` with the 16px mark inlined as a data URI, so the built file stays one HTML file. */

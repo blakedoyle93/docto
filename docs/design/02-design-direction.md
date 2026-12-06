@@ -35,7 +35,7 @@ Must not look like: a right-hand chat panel, chat bubbles, sparkle icons, purple
 **Anchor capture [P shape, I detail].** Record = closest `[data-record-id]` to the selection start (nested evidence wins over its parent). A selection crossing records is clamped to the first. Quote = selected text, whitespace collapsed, max 280 characters, plus 32 characters of `prefix` and `suffix` to disambiguate repeats. `scope` = `term` (1 to 3 words), `passage` or `record`. `recordHash` comes from a `data-hash` written at build, so drift is detectable.
 
 ```json
-{"id":"ask-20261205T203011-x7","doc":"examples/supdoc-research.md","created":"2026-12-05T20:30:11Z",
+{"id":"ask-20261205T203011-x7","doc":"examples/loupe-research.md","created":"2026-12-05T20:30:11Z",
  "reader":"blake","lens":"po","kind":"simplify","text":"","status":"queued",
  "anchor":{"recordId":"c12","quote":"p95 stays under 200 ms","prefix":"cache first, so ","suffix":".","scope":"passage","recordHash":"9f2c"}}
 ```

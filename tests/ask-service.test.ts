@@ -17,7 +17,7 @@ import {
 import { createAnthropicAnswerer } from "../src/anthropic.js";
 import { parseDoc } from "../src/parse.js";
 
-const EXAMPLE = new URL("../examples/supdoc-research.md", import.meta.url).pathname;
+const EXAMPLE = new URL("../examples/loupe-research.md", import.meta.url).pathname;
 const USAGE = { input: 100, cacheRead: 5000, cacheWrite: 0, output: 200 };
 const FLOW = "flowchart LR\n  A[Reader] --> B[Viewer]\n  B --> C[Store]";
 

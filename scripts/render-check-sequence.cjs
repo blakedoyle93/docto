@@ -9,7 +9,7 @@ const root = process.cwd();
   // A stress sequence (8 participants, long labels, a note over two lanes) goes in front of c-lens.
   const long = "Validate the signed token against the key set and refuse any stale session now";
   const stress = `\n:::sequence{id=s-stress section=design audience=eng,vis depth=detail caption="Stress: 8 lanes, long labels"}\n\`\`\`sequence\nparticipants Browser, Edge, Gateway, Auth, Cache, Orders, Billing, Ledger\nBrowser->>Edge: ${long}\nEdge->>Gateway: forward\nGateway->>Auth: ${long}\nAuth-->>Gateway: ok\nGateway->>Orders: create order\nNote over Orders,Billing: Orders waits for Billing to confirm "hold" & release\nOrders->>Billing: hold funds\nBilling->>Ledger: write a pending entry\nLedger-->>Billing: id\nBilling-->>Orders: held\nOrders->>Cache: warm\nOrders-->>Gateway: 201\nGateway-->>Edge: 201\nEdge-->>Browser: ${long}\nlink Ledger c-visibility\n\`\`\`\n:::\n`;
-  const src = readFileSync(root + "/examples/supdoc-research.md", "utf8");
+  const src = readFileSync(root + "/examples/loupe-research.md", "utf8");
   writeFileSync(dir + "/doc.md", src.replace(/\n:::claim\{id=c-lens /, stress + "\n:::claim{id=c-lens "));
   const server = await startServer({ file: dir + "/doc.md", port: 4798, answerer: null });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
@@ -43,49 +43,56 @@ const root = process.cwd();
     const arrowOk = await sq.locator(".sq-msg line").first().evaluate(p => { const m = /url\(#([^)]+)\)/.exec(p.getAttribute("marker-end")); const el = m && document.getElementById(m[1]); return !!el && el.closest("svg") === p.closest("svg"); });
     check("arrowheads resolve inside their own SVG", arrowOk);
     check("6 messages, 4 participants, 1 note", (await sq.locator(".sq-msg").count()) === 6 && (await sq.locator(".sq-part").count()) === 4 && (await sq.locator(".sq-note").count()) === 1);
-    const vb0 = await sq.locator("svg").getAttribute("viewBox");
-    const svgW = await sq.locator("svg").evaluate(e => e.getBoundingClientRect().width);
-    const dW = +(await sq.getAttribute("data-w"));
-    check("start scale readable (>=0.85 px per unit)", +vb0.split(" ")[2] <= svgW / 0.85 + 1);
-    if (+vb0.split(" ")[2] >= dW - 1) {
-      const right = await sq.locator(".sq-part").evaluateAll(ns => Math.max(...ns.map(n => n.getBoundingClientRect().right)));
-      check("start view shows every lane", right <= (await sq.evaluate(e => e.getBoundingClientRect().right)) + 1);
-    } else check("narrow start holds legible scale (pan for the rest)", w < 700);
-    await page.screenshot({ path: `${out}sequence-${w}-${scheme}-1-start.png` });
-    await sq.locator('[data-z="fit"]').click();
-    await sq.locator(".sq-msg").nth(1).click();
-    check("click pins message highlight", (await sq.evaluate(e => e.classList.contains("hl"))) && (await sq.locator(".sq-msg.on").count()) === 1 && (await sq.locator(".sq-part.on").count()) === 2);
-    check("pressed state set", (await sq.locator(".sq-msg.on").getAttribute("aria-pressed")) === "true");
-    await page.mouse.move(0, 0);
-    check("pin survives pointer leaving", (await sq.locator(".sq-msg.on").count()) === 1);
-    await page.screenshot({ path: `${out}sequence-${w}-${scheme}-2-highlight.png` });
-    await sq.locator(".sq-msg").nth(1).click();
-    check("second click clears", !(await sq.evaluate(e => e.classList.contains("hl"))));
-    await sq.locator(".sq-msg").nth(2).focus(); await page.keyboard.press("Enter");
-    check("Enter on a message pins it", (await sq.locator(".sq-msg.on").count()) === 1);
-    await page.keyboard.press("Enter");
-    const vbFit = await sq.locator("svg").getAttribute("viewBox");
-    await sq.locator('[data-z="in"]').click();
-    check("zoom in changes viewBox", (await sq.locator("svg").getAttribute("viewBox")) !== vbFit);
-    await sq.locator('[data-z="fit"]').click();
-    check("fit shows whole drawing", +(await sq.locator("svg").getAttribute("viewBox")).split(" ")[2] >= dW - 1);
-    await page.screenshot({ path: `${out}sequence-${w}-${scheme}-3-fit.png` });
-    await sq.locator('.sq-part[data-jump="c-visibility"]').focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(300);
-    check("linked participant Enter flashes record", (await page.locator('.rec.flash[data-record-id="c-visibility"]').count()) === 1);
-    await rec.locator(".hops-alt summary").click();
+    // Under 480px the record shows its step list instead of the drawing (data-narrow-list), so the drawing checks do not apply.
+    const drawn = await sq.isVisible();
+    if (!drawn) check("narrow: the step list is open in place of the drawing", w < 480 && (await rec.locator(".hops li").count()) === 7 && await rec.locator(".hops li").first().isVisible());
+    if (drawn) {
+      const vb0 = await sq.locator("svg").getAttribute("viewBox");
+      const svgW = await sq.locator("svg").evaluate(e => e.getBoundingClientRect().width);
+      const dW = +(await sq.getAttribute("data-w"));
+      check("start scale readable (>=0.85 px per unit)", +vb0.split(" ")[2] <= svgW / 0.85 + 1);
+      if (+vb0.split(" ")[2] >= dW - 1) {
+        const right = await sq.locator(".sq-part").evaluateAll(ns => Math.max(...ns.map(n => n.getBoundingClientRect().right)));
+        check("start view shows every lane", right <= (await sq.evaluate(e => e.getBoundingClientRect().right)) + 1);
+      } else check("narrow start holds legible scale (pan for the rest)", w < 700);
+      await page.screenshot({ path: `${out}sequence-${w}-${scheme}-1-start.png` });
+      await sq.locator('[data-z="fit"]').click();
+      await sq.locator(".sq-msg").nth(1).click();
+      check("click pins message highlight", (await sq.evaluate(e => e.classList.contains("hl"))) && (await sq.locator(".sq-msg.on").count()) === 1 && (await sq.locator(".sq-part.on").count()) === 2);
+      check("pressed state set", (await sq.locator(".sq-msg.on").getAttribute("aria-pressed")) === "true");
+      await page.mouse.move(0, 0);
+      check("pin survives pointer leaving", (await sq.locator(".sq-msg.on").count()) === 1);
+      await page.screenshot({ path: `${out}sequence-${w}-${scheme}-2-highlight.png` });
+      await sq.locator(".sq-msg").nth(1).click();
+      check("second click clears", !(await sq.evaluate(e => e.classList.contains("hl"))));
+      await sq.locator(".sq-msg").nth(2).focus(); await page.keyboard.press("Enter");
+      check("Enter on a message pins it", (await sq.locator(".sq-msg.on").count()) === 1);
+      await page.keyboard.press("Enter");
+      const vbFit = await sq.locator("svg").getAttribute("viewBox");
+      await sq.locator('[data-z="in"]').click();
+      check("zoom in changes viewBox", (await sq.locator("svg").getAttribute("viewBox")) !== vbFit);
+      await sq.locator('[data-z="fit"]').click();
+      check("fit shows whole drawing", +(await sq.locator("svg").getAttribute("viewBox")).split(" ")[2] >= dW - 1);
+      await page.screenshot({ path: `${out}sequence-${w}-${scheme}-3-fit.png` });
+      await sq.locator('.sq-part[data-jump="c-visibility"]').focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(300);
+      check("linked participant Enter flashes record", (await page.locator('.rec.flash[data-record-id="c-visibility"]').count()) === 1);
+    }
+    if (drawn) await rec.locator(".hops-alt summary").click();
     check("list view lists 7 steps", (await rec.locator(".hops li").count()) === 7);
     await rec.locator(".hops .hop-link").first().click(); await page.waitForTimeout(300);
     check("list view link button flashes record", (await page.locator(".rec.flash").count()) >= 1);
     await rec.screenshot({ path: `${out}sequence-${w}-${scheme}-4-record.png` });
     // stress record: nothing is cut off by its own lane label wrapping
     const st = page.locator('details[data-record-id="s-stress"] .sq');
-    await st.scrollIntoViewIfNeeded();
-    await st.locator('[data-z="fit"]').click();
-    const overflow = await st.locator("svg").evaluate(s => { const vb = s.viewBox.baseVal; return [...s.querySelectorAll(".sq-label tspan,.sq-note tspan")].filter(t => { const b = t.getBBox(); return b.x < -1 || b.x + b.width > vb.width + 1; }).length; });
-    check("stress: no label text outside the drawing", overflow === 0);
-    const clip = await st.locator("svg").evaluate(s => { const a = s.getBoundingClientRect(); return [...s.querySelectorAll(".sq-label")].filter(t => { const b = t.getBoundingClientRect(); return b.left < a.left - 1 || b.right > a.right + 1; }).length; });
-    check("stress: no label clipped by the box at Fit", clip === 0);
-    await page.screenshot({ path: `${out}sequence-${w}-${scheme}-5-stress-fit.png` });
+    if (drawn) {
+      await st.scrollIntoViewIfNeeded();
+      await st.locator('[data-z="fit"]').click();
+      const overflow = await st.locator("svg").evaluate(s => { const vb = s.viewBox.baseVal; return [...s.querySelectorAll(".sq-label tspan,.sq-note tspan")].filter(t => { const b = t.getBBox(); return b.x < -1 || b.x + b.width > vb.width + 1; }).length; });
+      check("stress: no label text outside the drawing", overflow === 0);
+      const clip = await st.locator("svg").evaluate(s => { const a = s.getBoundingClientRect(); return [...s.querySelectorAll(".sq-label")].filter(t => { const b = t.getBoundingClientRect(); return b.left < a.left - 1 || b.right > a.right + 1; }).length; });
+      check("stress: no label clipped by the box at Fit", clip === 0);
+      await page.screenshot({ path: `${out}sequence-${w}-${scheme}-5-stress-fit.png` });
+    }
 
     // ---- timeline
     const tl = await openRec(page, "tl-build");

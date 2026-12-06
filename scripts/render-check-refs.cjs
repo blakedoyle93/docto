@@ -26,7 +26,7 @@ Reads hit the cache first, so p95 stays under 200 ms.
     const errs = []; page.on("pageerror", e => errs.push(String(e))); page.on("console", m => m.type() === "error" && !/404/.test(m.text()) && errs.push(m.text()));
     await page.goto("http://127.0.0.1:4793/"); await page.waitForTimeout(500);
     const rec = page.locator("details.rec").first();
-    if (!(await rec.evaluate(e => e.open))) await rec.locator("summary").click();
+    if (!(await rec.evaluate(e => e.open))) await rec.locator(":scope > summary").click();
     await page.waitForTimeout(300);
     const n = await page.locator("a.ref").count();
     const hscroll = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);

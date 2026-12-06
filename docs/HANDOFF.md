@@ -3,7 +3,7 @@
 ## Goal
 Typed-record docs (claim, evidence, decision, risk, term, diagram, chart...), lenses as presets, readers highlight text and ask AI; "not covered" asks become queued research jobs. Personal MVP first, company-wide later. Plan: `docs/PLAN.md` (has a Decision log). Product: `PRODUCT.md`. Visual spec: `DESIGN.md`.
 
-## Done (repo /Users/blakedoyle/repos/supdoc, NOT pushed, no remote)
+## Done (this repo, NOT pushed, no remote)
 - `main` at `e56c254`: pkgs 0 to 3 merged, 70 vitest tests. A2 viewer (`0ccfe30`, nested-evidence fix `c2559ae`), `DESIGN.md`, diagram playground (`docs/design/diagram-demo.html`, artifact https://claude.ai/artifact/W3G1dMt5aKvfpu2ZhPNEYD), pkg 3 highlight popup plus `loupe serve` (127.0.0.1, `/reviews` only), browser-verified at 390 and 1440 (`docs/render-check/ask-*.png`).
 - Lens gate PASSED by Blake: lenses are presets, not walls. Extensibility rule: ask kinds, record types, lens presets are registries; server saves unknown kinds and lenses.
 - Diagram research 08 pick: in-house SVG engine with dagre, lazy Mermaid for class/ER/state, new `chart` record type with csv body. Unbuilt (est. 11 to 15 days).

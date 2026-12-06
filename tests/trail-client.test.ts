@@ -192,58 +192,37 @@ function authorPage(reply: (s: Sent) => { status?: number; body: Record<string, 
   return { api, document, trail, form, what, link, who, when, kind, sup, det, button, type, pick, submit, sent, headers, store, reloads: () => reloads };
 }
 
-describe("localStorage keys: loupe-*, with the old supdoc-* keys read once and migrated", () => {
+describe("localStorage keys: loupe-* only", () => {
   const lsGet = (store: FakeStorage) => new Function("localStorage", `${STORE_JS}\nreturn lsGet;`)(store) as (k: string) => string | null;
 
-  it("the remembered name under the old supdoc-who key fills the quick-log, then lives under loupe-who", () => {
-    const p = authorPage(undefined, { "supdoc-who": "Tess" });
-    expect(p.who.value).toBe("Tess");
-    expect(p.store.get("loupe-who")).toBe("Tess");
-    expect(p.store.keys()).toEqual(["loupe-who"]);
-    expect(p.store.reads.filter((k) => k === "supdoc-who")).toHaveLength(1);
-  });
-
-  it("a second page load reads only the new key", () => {
-    const store = new FakeStorage({ "supdoc-who": "Tess" });
-    expect(lsGet(store)("loupe-who")).toBe("Tess");
-    store.reads = [];
-    expect(lsGet(store)("loupe-who")).toBe("Tess");
-    expect(store.reads).toEqual(["loupe-who"]);
-  });
-
-  it("the new key wins and the old one is left alone when both exist", () => {
-    const p = authorPage(undefined, { "loupe-who": "Priya", "supdoc-who": "Tess" });
+  it("the remembered name under loupe-who fills the quick-log", () => {
+    const p = authorPage(undefined, { "loupe-who": "Priya" });
     expect(p.who.value).toBe("Priya");
-    expect(p.store.reads).not.toContain("supdoc-who");
-    expect(p.store.get("supdoc-who")).toBe("Tess");
+    expect(p.store.writes).toEqual([]);
   });
 
-  it("migrates the per-doc depth keys, including the whole-doc one", () => {
-    const store = new FakeStorage({ "supdoc-depth:My doc": '{"s1":"all"}', "supdoc-depth:My doc|all": "detail", "supdoc-depth:Other": "{}" });
-    const get = lsGet(store);
-    expect(get("loupe-depth:My doc")).toBe('{"s1":"all"}');
-    expect(get("loupe-depth:My doc|all")).toBe("detail");
-    expect(store.keys().sort()).toEqual(["loupe-depth:My doc", "loupe-depth:My doc|all", "supdoc-depth:Other"]);
-  });
-
-  it("returns null with nothing stored, never touches unrelated keys, and survives a storage that throws", () => {
-    const store = new FakeStorage({ "supdoc-other": "x" });
+  it("reads exactly the key asked for: no other prefix, no copy, no removal", () => {
+    const store = new FakeStorage({ "other-who": "Tess", "other-depth:My doc": "{}" });
     expect(lsGet(store)("loupe-who")).toBeNull();
-    expect(lsGet(store)("theme")).toBeNull();
-    expect(store.reads).toEqual(["loupe-who", "supdoc-who", "theme"]);
+    expect(lsGet(store)("loupe-depth:My doc")).toBeNull();
+    expect(store.reads).toEqual(["loupe-who", "loupe-depth:My doc"]);
     expect(store.writes).toEqual([]);
+    expect(store.keys().sort()).toEqual(["other-depth:My doc", "other-who"]);
+  });
+
+  it("survives a storage that throws", () => {
     const broken = { getItem: () => { throw new Error("denied"); } } as unknown as FakeStorage;
     expect(lsGet(broken)("loupe-who")).toBeNull();
   });
 
-  it("the built page reads depth through the migrating helper, defined once", () => {
+  it("the built page reads depth through the helper, defined once", () => {
     const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n", "x.md").doc, { token: "t", base: "b" });
     expect(html.match(/function lsGet\(/g)).toHaveLength(1);
     expect(html).toContain('const DKEY="loupe-depth:"+document.title.replace(/ · loupe$/,"")');
     expect(html).toContain("parseLevels(lsGet(DKEY))");
     expect(html).toContain('lsGet("loupe-who")');
     expect(html).toContain('<meta name="loupe-author" content="t"><meta name="loupe-base" content="b">');
-    expect(html).not.toMatch(/localStorage\.getItem\("supdoc|meta name="supdoc|x-supdoc/);
+    expect(html).not.toContain("removeItem(old)");
   });
 });
 

@@ -102,7 +102,7 @@ Research 11 read the record type and found only a start line stored.
 :::
 
 :::risk{id=r-drift section=state audience=eng depth=appendix}
-Research 08 and 10 still said ldoc and living-doc after the CLI was named supdoc (it is loupe now). Fixed in a later docs pass.
+Research 08 and 10 still said ldoc and living-doc after the CLI got its own name. Fixed in a later docs pass.
 :::
 
 :::claim{id=c-compare section=routes audience=po,eng depth=summary}

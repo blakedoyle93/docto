@@ -28,7 +28,7 @@ Local files in git, viewer opened from disk or `loupe serve` on 127.0.0.1. Answe
 - Undecided: company-wide rollout, multi-author, minimal `loupe serve` in package 3.
 
 ## Evidence on Hand
-`examples/supdoc-research.md`, research 01 to 08, `docs/PLAN.md`, `docs/design/02-design-direction.md`. No real users beyond Blake.
+`examples/loupe-research.md`, research 01 to 08, `docs/PLAN.md`, `docs/design/02-design-direction.md`. No real users beyond Blake.
 
 ## Product Principles
 - Evidence stays attached to every claim.

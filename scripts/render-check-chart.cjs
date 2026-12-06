@@ -18,7 +18,7 @@ const root = process.cwd();
     const page = await ctx.newPage();
     const errs = []; page.on("pageerror", e => errs.push(String(e))); page.on("console", m => m.type() === "error" && !/404/.test(m.text()) && errs.push(m.text()));
     await page.goto("http://127.0.0.1:4795/"); await page.waitForTimeout(500);
-    for (const d of await page.locator("details.rec").all()) if (!(await d.evaluate(e => e.open))) await d.locator("summary").click();
+    for (const d of await page.locator("details.rec").all()) if (!(await d.evaluate(e => e.open))) await d.locator(":scope > summary").click();
     await page.waitForTimeout(300);
     const figs = await page.locator("figure.chart").count();
     const hscroll = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);

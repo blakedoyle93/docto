@@ -5,8 +5,7 @@
   "type": "module",
   "description": "Store a feature's research as typed records, render it through audience lenses.",
   "bin": {
-    "loupe": "dist/cli.js",
-    "supdoc": "dist/supdoc.js"
+    "loupe": "dist/cli.js"
   },
   "scripts": {
     "build": "tsc",

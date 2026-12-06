@@ -84,10 +84,10 @@ describe("POST /author/edit", () => {
     expect((await call(onPort, "POST", "/author/edit", body, { "x-loupe-author": "nope" })).status).toBe(403);
   });
 
-  it("accepts only x-loupe-author: a right token under the old x-supdoc-author header is refused", async () => {
+  it("accepts only x-loupe-author: a right token under any other header name is refused", async () => {
     const token = meta((await call(onPort, "GET", "/")).text, "loupe-author");
     const body = { op: "set", args: { id: "c1", key: "depth", value: "detail" }, dry: true };
-    expect((await call(onPort, "POST", "/author/edit", body, { "x-supdoc-author": token })).status).toBe(403);
+    expect((await call(onPort, "POST", "/author/edit", body, { "x-author": token })).status).toBe(403);
     expect((await call(onPort, "POST", "/author/edit", body, { "x-loupe-author": token })).status).toBe(200);
     expect(readFileSync(file, "utf8")).toBe(DOC);
   });

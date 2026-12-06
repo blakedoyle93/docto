@@ -213,6 +213,8 @@ function wireFlows(root){
       const pm=matchMedia("print");
       pm.addEventListener("change",e=>toPrint(e.matches));
       addEventListener("beforeprint",()=>toPrint(true));addEventListener("afterprint",()=>toPrint(false));
+      // A drawing first shown by the print styles (a sequence hidden under 480px) starts in its print form.
+      if(pm.matches)toPrint(true);
     };
     if(svg.getBoundingClientRect().width)init();
     else{const ro=new ResizeObserver(()=>{if(svg.getBoundingClientRect().width){ro.disconnect();init();}});ro.observe(svg);}

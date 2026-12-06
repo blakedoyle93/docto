@@ -8,7 +8,7 @@ export const DIAGRAM_SCROLL_CSS = `
 .diagram.more-l.more-r .diagram-out{-webkit-mask-image:linear-gradient(to right,transparent,#000 36px,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,transparent,#000 36px,#000 calc(100% - 36px),transparent)}
 .diagram-hint{display:none;margin:4px 0 0;color:var(--graphite);font:600 var(--t1)/1.3 var(--sans);letter-spacing:.04em}
 .diagram.more-r .diagram-hint{display:block}
-@media print{.diagram-out{overflow:visible;-webkit-mask-image:none;mask-image:none}.diagram-hint{display:none!important}}
+@media print{.diagram-out{overflow:visible;-webkit-mask-image:none;mask-image:none}.diagram-out svg{width:100%!important;min-width:0!important;max-width:100%!important}.diagram-hint{display:none!important}}
 `;
 
 /** Page script: defines diagramScroll(fig) (sets the classes) and wires it to scroll and resize. */

@@ -8,7 +8,7 @@ const root = process.cwd();
   const dir = mkdtempSync(join(tmpdir(), "loupe-flow-"));
   const { readFileSync, writeFileSync } = require("fs");
   const second = `\n:::flow{id=f-second section=design audience=eng,vis depth=detail caption="Second flow: reader to store"}\n\`\`\`flow\nflowchart LR\n  A[Reader] --> B[Viewer]\n  B -->|read| C[Store]\n\`\`\`\n:::\n`;
-  const src = readFileSync(root + "/examples/supdoc-research.md", "utf8");
+  const src = readFileSync(root + "/examples/loupe-research.md", "utf8");
   // Put the second flow right before f-ask in the file so the (closed) first flow in document order is another record.
   writeFileSync(dir + "/doc.md", src.replace(/\n:::flow\{id=f-ask/, second + "\n:::flow{id=f-ask"));
   const server = await startServer({ file: dir + "/doc.md", port: 4797, answerer: null });

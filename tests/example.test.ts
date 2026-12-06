@@ -7,9 +7,9 @@ import { parseDoc } from "../src/parse.js";
 import { formatError } from "../src/records.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const example = join(root, "examples", "supdoc-research.md");
+const example = join(root, "examples", "loupe-research.md");
 
-describe("examples/supdoc-research.md", () => {
+describe("examples/loupe-research.md", () => {
   const { doc, errors } = parseDoc(readFileSync(example, "utf8"), example);
 
   it("parses with no errors", () => {

@@ -6,7 +6,7 @@ const root = process.cwd();
   const { copyFileSync, mkdirSync, rmSync, mkdtempSync } = require("fs");
   const { tmpdir } = require("os"); const { join } = require("path");
   const dir = mkdtempSync(join(tmpdir(), "loupe-cc-"));
-  copyFileSync(root + "/examples/supdoc-research.md", dir + "/doc.md");
+  copyFileSync(root + "/examples/loupe-research.md", dir + "/doc.md");
   const server = await startServer({ file: dir + "/doc.md", port: 4792, answerer: null });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";

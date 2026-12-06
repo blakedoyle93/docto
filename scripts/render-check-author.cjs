@@ -7,7 +7,7 @@ const root = process.cwd();
   const { tmpdir } = require("os"); const { join } = require("path");
   const dir = mkdtempSync(join(tmpdir(), "loupe-author-"));
   const file = dir + "/doc.md";
-  copyFileSync(root + "/examples/supdoc-research.md", file);
+  copyFileSync(root + "/examples/loupe-research.md", file);
   const plain = await startServer({ file, port: 4797, answerer: null });
   const server = await startServer({ file, port: 4798, answerer: null, author: true });
   process.env.LOUPE_CLAUDE_BIN = root + "/tests/fixtures/fake-claude.sh";
