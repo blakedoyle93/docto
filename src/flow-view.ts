@@ -56,7 +56,7 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
       const lines = n.label.split("\n");
       const cy = n.y + n.h / 2 - ((lines.length - 1) * 9);
       const text = lines.map((l, i) => `<tspan x="${n.x + n.w / 2}" y="${cy + i * 18 + 5}">${esc(l.length > 28 ? l.slice(0, 27) + "…" : l)}</tspan>`).join("");
-      const jump = n.link ? ` role="button" tabindex="0" data-jump="${esc(n.link)}" aria-label="${esc(n.label)}, open record ${esc(n.link)}"` : "";
+      const jump = n.link ? ` role="button" tabindex="0" data-jump="${esc(n.link)}" aria-label="${esc(n.label.replace(/\n/g, ", "))}, open record ${esc(n.link)}"` : "";
       return `<g class="fl-node${n.link ? " fl-link" : ""}${decor.nodeClass?.[n.id] ? " " + esc(decor.nodeClass[n.id] as string) : ""}" data-id="${esc(n.id)}" data-above="${esc(chain(groupOf.get(n.id)))}"${jump}>${decor.nodeTitle?.[n.id] ? `<title>${esc(decor.nodeTitle[n.id] as string)}</title>` : ""}${shapeEl(n)}<text text-anchor="middle">${text}</text></g>`;
     })
     .join("");
@@ -70,12 +70,12 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
 }
 
 /** Frame geometry for a drawing of W x H units in a box cw px wide. The scale is the largest that fits both the width and
- * the height cap, held at `min` px per unit (below that text stops being legible and the reader pans). The box is as tall
+ * the height cap (never past `maxScale`, so a small drawing is not blown up), held at `min` px per unit (below that text stops being legible and the reader pans). The box is as tall
  * as the scaled drawing (plus a little air), clamped to [minH, maxH], so a one-row flow has no blank band and a tall
  * sequence is not cropped. Written without closures or types beyond annotations so it can be inlined into the page script. */
-export function fitBox(W: number, H: number, cw: number, maxH: number, min: number, minH = 96): { s: number; boxH: number; vw: number; vh: number; x: number } {
+export function fitBox(W: number, H: number, cw: number, maxH: number, min: number, minH = 96, maxScale = 1.2): { s: number; boxH: number; vw: number; vh: number; x: number } {
   const fitS = Math.min(cw / W, maxH / H);
-  const s = Math.max(fitS, min);
+  const s = Math.max(Math.min(fitS, maxScale), min);
   const boxH = Math.min(maxH, Math.max(minH, Math.ceil(H * s) + 12));
   const vw = cw / s;
   const vh = boxH / s;

@@ -15,6 +15,11 @@ describe("fitBox", () => {
     expect(g.boxH).toBeGreaterThanOrEqual(Math.ceil(620 * 0.85));
     expect(g.boxH).toBeLessThanOrEqual(900);
   });
+  it("does not blow a small drawing up past 1.2x", () => {
+    const g = fitBox(300, 120, 1000, 380, 0.6);
+    expect(g.s).toBe(1.2);
+    expect(g.boxH).toBe(Math.ceil(120 * 1.2) + 12);
+  });
   it("caps a tall drawing at the max and fills the box when it fits", () => {
     expect(fitBox(500, 2000, 800, 380, 0.6).boxH).toBe(380);
     const g = fitBox(400, 300, 800, 380, 0.6);

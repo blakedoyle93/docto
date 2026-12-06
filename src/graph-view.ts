@@ -25,14 +25,54 @@ const PHRASE: Record<EdgeKind, { out: string; in: string }> = {
 const SHAPE: Partial<Record<RecordType, FlowShape>> = { evidence: "round", diagram: "pill", flow: "pill", sequence: "pill", timeline: "pill", chart: "pill", mock: "pill" };
 const shapeOf = (t: RecordType): FlowShape => SHAPE[t] ?? "box";
 
-/** The graph as a Flow, so layout and drawing are the flow code. Isolated records are left out. */
+/** A short node title: markdown marks dropped, whole words, at most two lines of LINE chars (the last cut with an ellipsis). */
+const LINE = 24;
+export function shortTitle(raw: string): string {
+  const words = raw.replace(/[`*_#>\[\]]|\(#[^)]*\)/g, "").split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let cur = "";
+  let i = 0;
+  for (; i < words.length && lines.length < 2; i++) {
+    let w = words[i] as string;
+    if (w.length > LINE) w = w.slice(0, LINE - 1) + "…";
+    if (!cur) cur = w;
+    else if ((cur + " " + w).length <= LINE) cur += " " + w;
+    else if (lines.length === 0) { lines.push(cur); cur = w; }
+    else break;
+  }
+  if (cur) lines.push(cur);
+  if (i < words.length && !lines[lines.length - 1]!.endsWith("…")) {
+    const last = lines[lines.length - 1] as string;
+    lines[lines.length - 1] = (last.length > LINE - 1 ? last.slice(0, LINE - 1).trimEnd() : last) + "…";
+  }
+  return lines.join("\n");
+}
+
+/** Evidence that only supports a claim is not drawn: its claim carries a count instead. Returns the edges left to draw and the counts. */
+export function collapseEvidence(g: RecordGraph): { edges: RecordGraph["edges"]; counts: Map<string, number> } {
+  const type = new Map(g.nodes.map((n) => [n.id, n.type]));
+  const plain = new Set(g.nodes.filter((n) => n.type === "evidence" && g.edges.every((e) => (e.from !== n.id && e.to !== n.id) || (e.kind === "evidence" && e.from === n.id))).map((n) => n.id));
+  const counts = new Map<string, number>();
+  const edges = g.edges.filter((e) => {
+    if (e.kind === "evidence" && plain.has(e.from) && type.get(e.to) !== "evidence") { counts.set(e.to, (counts.get(e.to) ?? 0) + 1); return false; }
+    return true;
+  });
+  return { edges, counts };
+}
+
+/** The graph as a Flow, so layout and drawing are the flow code. Isolated records and plain evidence are left out; evidence shows as a count under its claim. */
 function toFlow(g: RecordGraph): Flow {
-  const used = new Set(g.edges.flatMap((e) => [e.from, e.to]));
+  const { edges, counts } = collapseEvidence(g);
+  const used = new Set(edges.flatMap((e) => [e.from, e.to]));
   const nodes = g.nodes.filter((n) => used.has(n.id));
   return {
     dir: "LR",
-    nodes: nodes.map((n, i) => ({ id: n.id, label: n.id, shape: shapeOf(n.type), line: i + 1 })),
-    edges: g.edges.map((e, i) => ({ from: e.from, to: e.to, style: EDGE_STYLE[e.kind], line: i + 1 })),
+    nodes: nodes.map((n, i) => {
+      const c = counts.get(n.id);
+      const t = shortTitle(n.title) || n.id;
+      return { id: n.id, label: c ? `${t}\n${c} evidence` : t, shape: shapeOf(n.type), line: i + 1 };
+    }),
+    edges: edges.map((e, i) => ({ from: e.from, to: e.to, style: EDGE_STYLE[e.kind], line: i + 1 })),
     groups: [],
     links: Object.fromEntries(nodes.map((n) => [n.id, n.id])),
   };
@@ -42,11 +82,13 @@ function toFlow(g: RecordGraph): Flow {
 export function graphPanelHtml(g: RecordGraph, lens: string): string {
   if (g.edges.length < MIN_GRAPH_EDGES) return "";
   const flow = toFlow(g);
+  if (!flow.edges.length) return "";
+  const nRecords = new Set(g.edges.flatMap((e) => [e.from, e.to])).size;
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
   const nodeClass = Object.fromEntries(flow.nodes.map((n) => [n.id, `gk-${byId.get(n.id)!.type}`]));
   const nodeTitle = Object.fromEntries(flow.nodes.map((n) => [n.id, `${TYPE_LABEL(byId.get(n.id)!.type)}: ${byId.get(n.id)!.title}`]));
   const edgeClass = g.edges.map((e) => `ge-${e.kind}`);
-  const svg = flowSvg(flow, `Record graph: ${flow.nodes.length} records, ${g.edges.length} links`, `graph-${lens}`, { nodeClass, nodeTitle, edgeClass, fill: true });
+  const svg = flowSvg(flow, `Record graph: ${nRecords} records, ${g.edges.length} links`, `graph-${lens}`, { nodeClass, nodeTitle, edgeClass, fill: true });
   const types = RECORD_TYPES.filter((t) => flow.nodes.some((n) => byId.get(n.id)!.type === t));
   const kinds = EDGE_KINDS.filter((k) => g.edges.some((e) => e.kind === k));
   const legend =
@@ -56,7 +98,7 @@ export function graphPanelHtml(g: RecordGraph, lens: string): string {
     `<p class="gp-note">Arrows run from the record that carries the link to the record it points at: ${kinds.map((k) => PHRASE[k].out.toLowerCase()).join(", ")}. Dotted arrows are looser (cites, mentions). Select a record to jump to it.</p>`;
   return (
     `<details class="graph-panel" data-graph="${esc(lens)}"><summary><span class="gp-t">Record graph</span>` +
-    `<span class="gp-n">${flow.nodes.length} records, ${g.edges.length} links</span></summary>` +
+    `<span class="gp-n">${nRecords} records, ${g.edges.length} links</span></summary>` +
     `<div class="gp-body">${svg}${legend}<p class="gp-hidden" aria-live="polite"></p></div></details>`
   );
 }

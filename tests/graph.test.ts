@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { buildGraph, filterGraph, proseOf } from "../src/graph.js";
 import { renderDoc } from "../src/render.js";
-import { GRAPH_SCRIPT } from "../src/graph-view.js";
+import { GRAPH_SCRIPT, collapseEvidence, graphPanelHtml, shortTitle } from "../src/graph-view.js";
 
 const g = (src: string) => {
   const r = parseDoc(src, "a.md");
@@ -222,5 +222,35 @@ describe("graph click handler and depth filter", () => {
     h.graphDepth();
     expect(toggles).toEqual({ na: false, nb: true, nc: true, eab: true, eac: true });
     expect(note.textContent).toBe("2 hidden by the detail level");
+  });
+});
+
+describe("record graph drawing", () => {
+  const hdr = `---\ntitle: T\nsections:\n  - {id: s, title: S}\n---\n`;
+  const build = (src: string) => buildGraph(parseDoc(hdr + src, "a.md").doc);
+
+  it("titles nodes with short words, not ids", () => {
+    expect(shortTitle("Lenses may not help real reading, so a gate runs before any AI work is built")).toBe("Lenses may not help real\nreading, so a gate runs…");
+    expect(shortTitle("Short one")).toBe("Short one");
+    expect(shortTitle("See [the risk](#r1) and `code`")).toBe("See the risk and code");
+  });
+
+  it("collapses evidence that only supports a claim into a count, keeps evidence with other links", () => {
+    const g = build(rec("claim", "c1") + rec("evidence", "e1", "for=c1") + rec("evidence", "e2", "for=c1") + rec("evidence", "e3", "for=c1", "See [r](#r1).") + rec("risk", "r1") + rec("claim", "c2", "", "[r](#r1)"));
+    const { edges, counts } = collapseEvidence(g);
+    expect(counts.get("c1")).toBe(2);
+    expect(edges.map((e) => `${e.from}>${e.to}`).sort()).toEqual(["c2>r1", "e3>c1", "e3>r1"]);
+  });
+
+  it("draws titles and an evidence badge, and hides the panel when only evidence links remain", () => {
+    const only = build(rec("claim", "c1") + ["e1", "e2", "e3", "e4"].map((e) => rec("evidence", e, "for=c1")).join(""));
+    expect(only.edges.length).toBe(4);
+    expect(graphPanelHtml(only, "eng")).toBe("");
+    const g = build(rec("claim", "c1", "", "Cheap to run [r](#r1).") + ["e1", "e2", "e3"].map((e) => rec("evidence", e, "for=c1")).join("") + rec("risk", "r1", "", "Risky bit"));
+    const html = graphPanelHtml(g, "eng");
+    expect(html).toContain("Cheap to run");
+    expect(html).toContain("3 evidence");
+    expect(html).toContain("5 records, 4 links");
+    expect(html).not.toContain(">e1<");
   });
 });
