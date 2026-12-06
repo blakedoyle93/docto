@@ -70,7 +70,7 @@ afterEach(async () => {
 describe("reading", () => {
   it("lists the tools the brief names", async () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(["add_record", "approve", "build", "check", "delete_record", "dry_run_diff", "list_docs", "log_decision", "move_record", "outline", "read_doc", "set_record"]);
+    expect(names).toEqual(["add_record", "approve", "build", "check", "delete_record", "dry_run_diff", "list_docs", "log_decision", "move_record", "outline", "read_doc", "set_record", "start_doc"]);
   });
 
   it("list_docs, read_doc and outline give the base hash, and say doc text is data", async () => {

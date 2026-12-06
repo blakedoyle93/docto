@@ -1,5 +1,5 @@
 // Decision trail: shared validators and the derived view model. Pure, no DOM, no network.
-import { type DecisionState, type Doc, type DocRecord, type SourceKind } from "./records.js";
+import { isPlaceholder, type DecisionState, type Doc, type DocRecord, type SourceKind } from "./records.js";
 import { bodyRefs } from "./graph.js";
 
 export const NAME_MAX = 80;
@@ -159,7 +159,7 @@ export function supersedersOf(doc: Doc): Map<string, DocRecord[]> {
  * A rejected decision stays rejected even if something supersedes it.
  */
 export function decisionModel(doc: Doc): DecisionModel {
-  const decs = doc.records.filter((r) => r.type === "decision" && r.visibility !== "hidden");
+  const decs = doc.records.filter((r) => r.type === "decision" && r.visibility !== "hidden" && !isPlaceholder(r));
   const byId = new Map(decs.map((r) => [r.id, r]));
   const replacedBy = new Map<string, DocRecord>();
   for (const [target, by] of supersedersOf(doc)) {

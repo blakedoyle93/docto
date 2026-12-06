@@ -1,5 +1,5 @@
 import { danglingRefs } from "./graph.js";
-import type { Doc } from "./records.js";
+import { isPlaceholder, type Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
 import { CMD } from "./brand.js";
@@ -12,7 +12,7 @@ import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence";
   message: string;
 }
 
@@ -58,6 +58,8 @@ export function lintDoc(doc: Doc): LintWarning[] {
     out.push({ line: d.line, rule: "link-dead", message: `${d.from}: the link to #${d.to.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "").slice(0, 80)} goes nowhere: no record has that id` });
   }
   const supported = new Set(doc.records.filter((r) => r.type === "evidence" && r.for).map((r) => r.for));
+  const bare = doc.records.filter((r) => r.type === "claim" && r.extra?.notes !== undefined && !supported.has(r.id) && !r.refs?.length);
+  if (bare.length) out.push({ line: (bare[0] as { line: number }).line, rule: "notes-no-evidence", message: `${bare.length} claim${bare.length === 1 ? "" : "s"} came from pasted notes and ${bare.length === 1 ? "has" : "have"} no evidence yet (first: ${(bare[0] as { id: string }).id}): add evidence or a src to each before approving` });
   for (const r of doc.records) {
     // The page shows such a link as plain text (url-policy.ts): say so here, where the author can fix it.
     if (r.body && /[\]<]/.test(r.body) && !FENCED.includes(r.type)) {
@@ -67,7 +69,8 @@ export function lintDoc(doc: Doc): LintWarning[] {
       const d = drawDiagram(r.mermaid);
       if (d.kind === "source") out.push({ line: r.line, rule: "diagram-needs-mermaid", message: `${r.id}: this diagram needs Mermaid, which the page does not load, so readers see its source (${d.why}). Write it as a flowchart or a sequenceDiagram the page can draw, or as a flow or sequence record` });
     }
-    if (r.type === "claim" && !supported.has(r.id) && !r.refs?.length) {
+    if (isPlaceholder(r)) out.push({ line: r.line, rule: "template-placeholder", message: `${r.id}: template text, not yet written: replace it, or delete the record, before sharing` });
+    if (r.type === "claim" && !supported.has(r.id) && !r.refs?.length && r.extra?.notes === undefined) {
       out.push({ line: r.line, rule: "claim-no-evidence", message: `${r.id}: claim has no evidence record and no refs` });
     }
     if (r.type === "decision" && r.decision?.state !== "proposed") {

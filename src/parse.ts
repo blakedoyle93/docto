@@ -476,6 +476,16 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       // The node's position can include the surrounding [ ] of :::name[label].
       label = raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1).trim() : raw;
     }
+    // A record does not hold records: a block or leaf directive inside the text is a line that started with :: (a list
+    // number or quote mark in front does not stop it). Refused here, so no edit or hand edit can leave one.
+    const stack = [...bodyKids];
+    let nested: MdNode | undefined;
+    while (stack.length && !nested) {
+      const k = stack.pop() as MdNode;
+      if (k.type === "containerDirective" || k.type === "leafDirective") nested = k;
+      else if (k.children) stack.push(...k.children);
+    }
+    if (nested) err(nested.position?.start.line ?? line, `${id}: a record block is nested inside this record's text (a line starting :: opens one): put the colons in backticks or take them out`);
     const first = bodyKids[0]?.position?.start.offset;
     const last = bodyKids[bodyKids.length - 1]?.position?.end.offset;
     const text = first !== undefined && last !== undefined ? body.slice(first, last).trim() : "";
