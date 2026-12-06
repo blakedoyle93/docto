@@ -35,6 +35,7 @@ export const AUTHOR_CSS = `
 .au-err{margin:0;padding:8px;border:1px solid var(--red);border-radius:var(--r);color:var(--red)}
 .au-err ul{list-style:disc;padding-left:20px}
 .au-note{margin:0;color:var(--graphite);font-size:var(--t1)}
+.au-why{margin:0;flex:1 1 100%;color:var(--graphite);font:400 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0}
 .au-ins{margin:0 0 16px}
 .au-ins h2{margin:0;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
 .au-ins textarea{font-family:var(--sans);font-size:var(--t2)}
@@ -230,15 +231,42 @@ function auBuild(rec){
     checks.append(auEl("label",{},cb,a));
   }
   controls.append(auEl("div",{class:"au-lbl"},"Audience",checks));
-  // move up/down among siblings in this lens
-  const sibs=rec.parentElement?[...rec.parentElement.children].filter(c=>c.classList&&c.classList.contains("rec")):[];
-  const ix=sibs.indexOf(rec);
+  // Move up / down among the records as this lens lists them. The page pins some records first and (in the Visual
+  // lens) lists drawings before text, so the neighbours come from the page, not the file, and the server checks that
+  // the file move it makes shows as that move here (move-visible). Where no move is possible the button says why.
+  const box=rec.parentElement&&rec.parentElement.classList.contains("tiles")?rec.parentElement.parentElement:rec.parentElement;
+  const sibs=[];
+  if(box)for(const c of [...box.children]){
+    if(!c.classList)continue;
+    if(c.classList.contains("rec"))sibs.push(c);
+    else if(c.classList.contains("tiles"))for(const t of [...c.children])if(t.classList&&t.classList.contains("rec"))sibs.push(t);
+  }
+  const ix=sibs.indexOf(rec),grp=rec.dataset.mv||"1";
+  const near=(step)=>{for(let k=ix+step;k>=0&&k<sibs.length;k+=step){if(!sibs[k].hidden)return sibs[k];}return null;};
+  const why=(step)=>{
+    if(ix<0)return "This record is not in a list that can be reordered.";
+    if(grp==="0")return "The page pins this record at the top of its section (a summary, or the section's first depth=summary record). Change its depth to move it.";
+    const n=near(step);
+    if(!n)return step<0?"Already first in this list.":"Already last in this list.";
+    for(let k=ix+step;k!==sibs.indexOf(n)+step;k+=step){
+      const g=sibs[k].dataset.mv||"1";
+      if(g==="0")return "The record "+(step<0?"above":"below")+" is pinned at the top of its section.";
+      if(g!==grp)return "This lens lists drawings before text: a record stays in its own group.";
+    }
+    return "";
+  };
   const mv=auEl("div",{class:"au-row"});
   const up=auEl("button",{type:"button",class:"au-do",text:"Move up"}),dn=auEl("button",{type:"button",class:"au-do",text:"Move down"});
-  up.disabled=ix<=0;dn.disabled=ix<0||ix>=sibs.length-1;
-  up.addEventListener("click",()=>propose("move-record",{id,before:sibs[ix-1].dataset.recordId}));
-  dn.addEventListener("click",()=>propose("move-record",{id,after:sibs[ix+1].dataset.recordId}));
-  mv.append(up,dn);
+  const mvWhy=auEl("p",{class:"au-why","data-au":"mv-why"});
+  const wu=why(-1),wd=why(1);
+  up.disabled=!!wu;dn.disabled=!!wd;
+  if(wu)up.setAttribute("title",wu);if(wd)dn.setAttribute("title",wd);
+  mvWhy.textContent=wu&&wd?(wu===wd?wu:"Up: "+wu+" Down: "+wd):wu?"Up: "+wu:wd?"Down: "+wd:"";
+  mvWhy.hidden=!mvWhy.textContent;
+  const lensNow=()=>(typeof main!=="undefined"&&main.getAttribute("data-lens"))||"po";
+  up.addEventListener("click",()=>{const n=near(-1);if(n)propose("move-visible",{id,dir:"up",lens:lensNow(),over:n.dataset.recordId});});
+  dn.addEventListener("click",()=>{const n=near(1);if(n)propose("move-visible",{id,dir:"down",lens:lensNow(),over:n.dataset.recordId});});
+  mv.append(up,dn,mvWhy);
   panel.append(controls,mv);
   // Set a field: every field the record's type takes (the list set itself checks against), as a dry run first.
   const setKeys=AU_KEYS[rec.dataset.type]||[];
