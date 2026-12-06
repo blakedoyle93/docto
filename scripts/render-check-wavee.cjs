@@ -139,6 +139,76 @@ const want = (s) => !only.size || only.has(s);
       await ctx.close();
     }
   }
+  // 2. Flows and sequences on a phone (P2 M5): the drawing opens whole or with its first box whole and a hint, labels at 11px or more, controls in reach.
+  if (want("flow")) {
+    for (const [name, rec] of [["problem-doc", "f-checkout"], ["doctopus-research", "f-ask"]]) {
+      const url = build(name);
+      for (const [w, h] of [[390, 844], [320, 640]]) for (const scheme of ["light", "dark"]) {
+        const tag = `flow ${name} ${w} ${scheme}`;
+        const { ctx, page, errs } = await open(w, h, scheme, `${url}#lens=po&depth=all&r=${rec}`, { hasTouch: true });
+        await page.waitForTimeout(500);
+        const m = await page.evaluate((id) => {
+          const r = [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id), fl = r.querySelector(".flowrec > .fl"), svg = fl.querySelector("svg");
+          const sb = svg.getBoundingClientRect();
+          const texts = [...svg.querySelectorAll("text")].filter(t => t.getBoundingClientRect().width > 0);
+          // The size a label is on the glass: its font size times how much the drawing is scaled.
+          const k = sb.width / svg.viewBox.baseVal.width;
+          const px = texts.map(t => parseFloat(getComputedStyle(t).fontSize) * k);
+          const inside = (e) => { const b = e.getBoundingClientRect(); return b.left >= sb.left - 1 && b.right <= sb.right + 1 && b.top >= sb.top - 1 && b.bottom <= sb.bottom + 1; };
+          const nodes = [...svg.querySelectorAll(".fl-node")];
+          const hint = fl.querySelector(".fl-hint");
+          const ctl = [...r.querySelectorAll(".pb-bar > button, .fl-tools button")].map(b => { const q = b.getBoundingClientRect(); return { l: q.left, r: q.right, w: q.width, h: q.height }; });
+          return { W: +fl.dataset.w, phone: fl.classList.contains("fl-phone"), k, minPx: Math.min(...px), first: inside(nodes[0]), whole: nodes.every(inside), hint: !hint.hidden, hintH: hint.getBoundingClientRect().height, ctl, vw: innerWidth, scrollW: document.documentElement.scrollWidth, drawings: r.querySelectorAll(".flowrec > .fl").length, svgH: sb.height, touch: getComputedStyle(svg).touchAction };
+        }, rec);
+        check(`${tag}: the phone drawing is the one in the frame`, m.phone && m.drawings === 1, m);
+        check(`${tag}: labels are 11px or more on the glass`, m.minPx >= 10.95, m.minPx);
+        check(`${tag}: the first box is whole`, m.first, m);
+        check(`${tag}: every box is in view, or the frame says how to see the rest`, m.whole ? !m.hint : m.hint && m.hintH > 10, { whole: m.whole, hint: m.hint });
+        if (w === 390) check(`${tag}: at 390 nothing needs moving`, m.whole && !m.hint, m);
+        check(`${tag}: controls are in reach: on screen, 44px`, m.ctl.every(c => c.l >= 0 && c.r <= m.vw && c.w >= 44 && c.h >= 44), m.ctl);
+        check(`${tag}: the page does not scroll sideways`, m.scrollW <= m.vw, m.scrollW);
+        check(`${tag}: a finger moving down the page is not caught by the drawing`, m.touch === "pan-y", m.touch);
+        // Playback from the phone drawing: Next lights a part of it, and the part is in view.
+        await page.evaluate((id) => { const r = [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id); r.querySelector(".pb-next").click(); r.querySelector(".pb-next").click(); }, rec);
+        await page.waitForTimeout(350);
+        const now = await page.evaluate((id) => { const r = [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id), svg = r.querySelector(".fl svg"), sb = svg.getBoundingClientRect(); return [...svg.querySelectorAll(".pb-now")].map(e => { const b = e.getBoundingClientRect(); return b.left >= sb.left - 1 && b.right <= sb.right + 1 && b.top >= sb.top - 1 && b.bottom <= sb.bottom + 1; }); }, rec);
+        check(`${tag}: the step being played is lit and in view`, now.length > 0 && now.every(Boolean), now);
+        // Two fingers moving apart zoom in (the drawing's own view gets narrower).
+        if (scheme === "light") {
+          const box = await page.evaluate((id) => { const r = [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id), svg = r.querySelector(".fl svg"); svg.scrollIntoView({ block: "center" }); const b = svg.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, vb: svg.viewBox.baseVal.width }; }, rec);
+          const cdp = await ctx.newCDPSession(page);
+          const pts = (d) => [{ x: box.x - d, y: box.y, id: 1 }, { x: box.x + d, y: box.y, id: 2 }];
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pts(20) });
+          for (const d of [30, 45, 60]) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pts(d) });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          await page.waitForTimeout(150);
+          const vb2 = await page.evaluate((id) => [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id).querySelector(".fl svg").viewBox.baseVal.width, rec);
+          check(`${tag}: a pinch zooms the drawing`, vb2 < box.vb * 0.8, { before: box.vb, after: vb2 });
+          await page.evaluate((id) => [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id).querySelector('.fl-tools [data-z="fit"]').click(), rec);
+        }
+        await page.evaluate((id) => [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === id).querySelector(".flowrec").scrollIntoView({ block: "start" }), rec);
+        await page.evaluate(() => scrollBy(0, -70));
+        await page.waitForTimeout(200);
+        await shot(page, name === "problem-doc" ? `flow-${w}-${scheme}` : `flow-ask-${w}-${scheme}`);
+        check(`${tag}: no errors`, errs.length === 0, errs);
+        await ctx.close();
+      }
+    }
+    // A sequence under 480px: the list is the view, and its playback controls are in reach.
+    const url = build("doctopus-research");
+    for (const [w, h] of [[390, 844], [320, 640]]) {
+      const { ctx, page, errs } = await open(w, h, "light", `${url}#lens=eng&depth=all&r=d-sequence`);
+      await page.waitForTimeout(400);
+      const m = await page.evaluate(() => { const r = [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === "d-sequence"); if (!r) return null; const fig = r.querySelector(".seqrec"); const vis = (e) => !!e && e.getBoundingClientRect().height > 0; const rows = [...fig.querySelectorAll(".hops li")]; return { drawing: vis(fig.querySelector(".sq")), rows: rows.filter(vis).length, font: Math.min(...rows.map(x => parseFloat(getComputedStyle(x).fontSize))), ctl: [...fig.querySelectorAll(".pb-bar > button")].map(b => { const q = b.getBoundingClientRect(); return q.left >= 0 && q.right <= innerWidth && q.width >= 44 && q.height >= 44; }), scrollW: document.documentElement.scrollWidth, vw: innerWidth }; });
+      check(`sequence ${w}: the steps are a list a phone can read, the drawing is put away`, m && !m.drawing && m.rows > 3 && m.font >= 11, m);
+      check(`sequence ${w}: playback controls are in reach`, m && m.ctl.length >= 3 && m.ctl.every(Boolean), m);
+      check(`sequence ${w}: the page does not scroll sideways`, m && m.scrollW <= m.vw, m);
+      await page.evaluate(() => { [...document.querySelectorAll("#doc .rec")].find(x => x.dataset.recordId === "d-sequence").scrollIntoView({ block: "start" }); scrollBy(0, -70); });
+      await shot(page, `seq-${w}-light`);
+      check(`sequence ${w}: no errors`, errs.length === 0, errs);
+      await ctx.close();
+    }
+  }
   /*MORE*/
   await browser.close();
   console.log(bad ? `${bad} checks failed` : "wave E render check: all passed");

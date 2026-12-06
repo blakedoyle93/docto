@@ -257,7 +257,9 @@ export class El {
   remove(): void { El.writes++; if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; }
   all(): El[] {
     const out: El[] = [];
-    const walk = (e: El) => { for (const k of e.kids) if (k instanceof El) { out.push(k); walk(k); } };
+    // As in a browser, what a template holds is not in the tree (it is reached through .content). The page's own lens
+    // stores (templates with an id) stay walkable until a harness moves them aside: many tests read them in place.
+    const walk = (e: El) => { for (const k of e.kids) if (k instanceof El) { out.push(k); if (!(k.tag === "template" && !k.attrs.id)) walk(k); } };
     walk(this);
     return out;
   }

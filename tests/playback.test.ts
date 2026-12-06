@@ -147,7 +147,7 @@ describe("playback markup", () => {
   it("sits under the drawing, names itself and carries the steps as data", () => {
     const root = parseHtml(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"));
     const fig = root.querySelector(".flowrec") as El;
-    expect(fig.children.map((c) => c.className.split(" ")[0])).toEqual(["fl", "pb", "hops-alt", ""]);
+    expect(fig.children.map((c) => c.className.split(" ")[0])).toEqual(["fl", "fl-alt", "pb", "hops-alt", ""]); // fl-alt: the drawing a phone gets (wave E 2), in a template
     const pb = fig.querySelector(".pb") as El;
     expect(pb.getAttribute("role")).toBe("group");
     expect(pb.getAttribute("tabindex")).toBe("0");

@@ -78,7 +78,8 @@ describe("sequence labels take ordinary engineering text", () => {
       expect(errors).toEqual([]);
       return scanHtml(renderDoc(doc, undefined, { standalone: true }));
     };
-    const plain = page(["one", "two", "three", "four", "five", "six", "seven"]);
+    // Plain labels of the same lengths: a flow's width decides whether it carries a second drawing for a phone.
+    const plain = page(hostile.map((h) => "w".repeat(h.length)));
     const bad = page(hostile);
     const count = (tags: ReturnType<typeof scanHtml>) => { const m = new Map<string, number>(); for (const t of tags) if (t.tag !== "tspan") m.set(t.tag, (m.get(t.tag) ?? 0) + 1); return [...m].sort(); }; // a longer label wraps onto more lines (tspan), nothing else may differ
     expect(count(bad)).toEqual(count(plain));

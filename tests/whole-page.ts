@@ -91,7 +91,7 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
   const env: Record<string, unknown> = {
     document: Object.assign(Object.create(document) as Doc, { title: /<title>([^<]*)<\/title>/.exec(html)![1], fonts: undefined }),
     location, history, localStorage: storage, sessionStorage: new FakeStorage(),
-    matchMedia: (q: string) => ({ matches: /prefers-reduced-motion/.test(q) ? o.reducedMotion !== false : /max-width:\s*699px/.test(q) ? width < 700 : /min-width:\s*1280px/.test(q) ? width >= 1280 : false, addEventListener() {} }),
+    matchMedia: (q: string) => ({ matches: /prefers-reduced-motion/.test(q) ? o.reducedMotion !== false : /max-width:\s*(\d+)px/.test(q) ? width <= +(/max-width:\s*(\d+)px/.exec(q) as RegExpExecArray)[1]! : /min-width:\s*1280px/.test(q) ? width >= 1280 : false, addEventListener() {} }),
     addEventListener: (type: string, fn: Listener) => { winOn.set(type, [...(winOn.get(type) ?? []), fn]); },
     innerWidth: width, innerHeight: 900, visualViewport: undefined,
     // One frame: everything asked for since the last flush runs once, as a browser's next frame would.

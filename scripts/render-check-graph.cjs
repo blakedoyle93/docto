@@ -64,7 +64,8 @@ const root = process.cwd();
     check("connections list has items", (await conns.locator("li").count()) >= 1);
     await page.screenshot({ path: `${out}graph-${w}-${scheme}-3-connections.png` });
     await conns.locator("a").first().click(); await page.waitForTimeout(300);
-    check("connection link keeps the lens", page.url().endsWith("#lens=eng"));
+    // Since wave E 1 the address also carries the level and the record the link went to.
+    check("connection link keeps the lens", /#lens=eng&depth=\w+&r=[\w-]+$/.test(page.url()));
     check("connection link flashes its record", (await page.locator(".rec.flash").count()) >= 1);
     // depth filter: Summary hides detail records and their graph nodes
     await panel.scrollIntoViewIfNeeded();

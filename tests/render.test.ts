@@ -186,7 +186,9 @@ describe("chart render", () => {
     const html = renderLens(doc, "eng");
     expect(html).toContain('class="flowrec"');
     expect(html).toContain('<svg class="fl-svg"');
-    expect((html.match(/class="fl-node/g) ?? []).length).toBe(3);
+    // Three boxes in the drawing, and three again in the drawing a phone gets (kept in a template until then).
+    expect((html.split('<template class="fl-alt">')[0]!.match(/class="fl-node/g) ?? []).length).toBe(3);
+    expect((html.match(/class="fl-node/g) ?? []).length).toBe(6);
     expect(html).toContain('data-jump="c1"');
     expect(html).toContain('class="fl-gtoggle"');
     expect(html).toContain("List view");

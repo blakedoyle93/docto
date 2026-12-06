@@ -29,16 +29,20 @@ const size = (label: string, shape: FlowShape): { w: number; h: number } => {
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-export function layoutFlow(flow: Flow): FlowLayout {
+/**
+ * `tight` is the phone drawing: arrow labels take no room between boxes (they sit on their arrows, over a halo, and are
+ * kept inside the drawing's width), and ranks stand a little further apart to leave the labels a line each.
+ */
+export function layoutFlow(flow: Flow, tight = false): FlowLayout {
   const g = new dagre.graphlib.Graph({ compound: true, multigraph: true });
-  g.setGraph({ rankdir: RANKDIR[flow.dir], nodesep: 28, ranksep: 48, marginx: MARGIN, marginy: MARGIN });
+  g.setGraph({ rankdir: RANKDIR[flow.dir], nodesep: tight ? 14 : 28, ...(tight ? { edgesep: 6 } : {}), ranksep: tight ? 60 : 48, marginx: MARGIN, marginy: MARGIN });
   g.setDefaultEdgeLabel(() => ({}));
   for (const gr of flow.groups) g.setNode(gr.id, { label: gr.title });
   const icon = (n: { shape: FlowShape; kind?: FlowKind }) => (n.kind && n.shape !== "diamond" ? ICON_W : 0);
   for (const n of flow.nodes) { const { w, h } = size(n.label, n.shape); g.setNode(n.id, { width: w + icon(n), height: h, label: n.label }); };
   for (const gr of flow.groups) if (gr.parent) g.setParent(gr.id, gr.parent);
   for (const n of flow.nodes) if (n.group) g.setParent(n.id, n.group);
-  flow.edges.forEach((e, i) => g.setEdge(e.from, e.to, { label: e.label ?? "", width: e.label ? e.label.length * 6.5 + 8 : 0, height: e.label ? 16 : 0 }, `e${i}`));
+  flow.edges.forEach((e, i) => g.setEdge(e.from, e.to, { label: e.label ?? "", width: e.label && !tight ? e.label.length * 6.5 + 8 : 0, height: e.label ? 16 : 0 }, `e${i}`));
   dagre.layout(g);
 
   // Compound layouts reposition children after edges are routed, so edge.points can be stale.
@@ -76,5 +80,8 @@ export function layoutFlow(flow: Flow): FlowLayout {
     return { id: gr.id, title: gr.title, x: r1(p.x - p.width / 2), y: r1(p.y - p.height / 2), w: p.width, h: p.height };
   });
   const gr = g.graph();
-  return { width: Math.ceil(gr.width ?? 0), height: Math.ceil(gr.height ?? 0), nodes, edges, groups };
+  const width = Math.ceil(gr.width ?? 0);
+  // A label wider than its arrow's place would run off the side: it slides along to stay inside.
+  if (tight) for (const e of edges) if (e.label) { const half = Math.min(width / 2, (e.label.length * 6.5) / 2 + 4); e.lx = r1(Math.max(half, Math.min(width - half, e.lx))); }
+  return { width, height: Math.ceil(gr.height ?? 0), nodes, edges, groups };
 }
