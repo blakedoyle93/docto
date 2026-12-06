@@ -96,10 +96,10 @@ describe("renderLens", () => {
     expect(po.match(/data-record-id="e1"/g)).toHaveLength(1);
   });
 
-  it("opens summary depth, closes detail and collapsed records", () => {
+  it("writes every record open, at any depth, except one its author collapsed", () => {
     const po = renderLens(doc, "po");
     expect(po).toMatch(/data-record-id="s-po"[^>]* open>/);
-    expect(po).not.toMatch(/data-record-id="c1"[^>]* open>/);
+    expect(po).toMatch(/data-record-id="c1"[^>]* open>/);
     expect(po).not.toMatch(/data-record-id="r1"[^>]* open>/);
   });
 
@@ -160,7 +160,7 @@ describe("depth switch", () => {
     const html = renderLens(parseDoc(src, "a.md").doc, "po");
     expect(html.match(/class="depth"/g)).toHaveLength(1);
     expect(html).toContain('data-level="summary"');
-    expect(html).toContain('data-level="all" aria-pressed="true"');
+    expect(html).toContain('data-level="detail" aria-pressed="true"');
   });
 });
 
@@ -321,11 +321,11 @@ describe("visual lens", () => {
     expect(vd.records.find((r) => r.id === "ev1")!.audience).toEqual(["po", "eng"]);
     expect(vd.records.find((r) => r.id === "ev2")!.audience).toEqual(["vis"]);
   });
-  it("lists drawings first and open, even at detail depth", () => {
+  it("lists drawings first and open, even at detail depth (in every lens: a record is closed only by its author)", () => {
     const html = renderLens(vd, "vis");
     expect(html.indexOf('data-record-id="ch"')).toBeLessThan(html.indexOf('data-record-id="t1"'));
     expect(html).toMatch(/data-record-id="ch"[^>]*data-depth="detail"[^>]*data-hash="[0-9a-f]+" open>/);
-    expect(renderLens(vd, "po")).not.toMatch(/data-record-id="ch"[^>]*open>/);
+    expect(renderLens(vd, "po")).toMatch(/data-record-id="ch"[^>]*open>/);
   });
   it("hides a section when every record in it is hidden by the depth level", async () => {
     const { honestPage, parse } = await import("./honest-page.js");
@@ -384,10 +384,10 @@ describe("depth levels store", () => {
   });
   it("ignores inherited and invalid values: toString is not a level", () => {
     const l = api.parseLevels('{"x":"toString","y":"constructor","z":"summary"}');
-    expect(api.depthLevel(l, null, "x")).toBe("all");
-    expect(api.depthLevel(l, null, "y")).toBe("all");
+    expect(api.depthLevel(l, null, "x")).toBe("detail");
+    expect(api.depthLevel(l, null, "y")).toBe("detail");
     expect(api.depthLevel(l, null, "z")).toBe("summary");
-    expect(api.depthLevel({}, "toString", "toString")).toBe("all");
+    expect(api.depthLevel({}, "toString", "toString")).toBe("detail");
     expect(api.depthLevel({}, "detail", "toString")).toBe("detail");
   });
   it("reads the doc default from its own key, and the old star shape only when no section is called *", () => {

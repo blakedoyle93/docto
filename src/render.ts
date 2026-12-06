@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
 import { AUTHOR_CSS, authorScript } from "./author-client.js";
 import { currentValues } from "./edit.js";
-import { VISUAL_TYPES, isVisual, lensTop, recordsForLens, sectionOrder } from "./order.js";
+import { VISUAL_TYPES, lensTop, recordsForLens, sectionOrder } from "./order.js";
 export { VISUAL_TYPES, recordsForLens };
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
 import { STORE_JS } from "./store-client.js";
@@ -63,14 +63,15 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
-/** Cards that are the point of the record: open in every lens unless the author collapsed them. */
-const CARD_TYPES: readonly RecordType[] = ["problem", "impact", "options", "figure"];
-
-function isOpen(r: DocRecord, lens: Audience): boolean {
+/**
+ * A record is written open unless its author collapsed it: the detail level decides what is on the page, not whether
+ * a reader has to click each title row. (It was: only depth=summary records open, so a doc of plain \`add\` commands,
+ * all depth=detail, read as a list of closed rows at every level but All.)
+ */
+function isOpen(r: DocRecord): boolean {
   // A tile has no closed form.
   if (r.type === "impact") return true;
-  if (r.visibility === "collapsed") return false;
-  return r.depth === "summary" || CARD_TYPES.includes(r.type) || (lens === "vis" && isVisual(r));
+  return r.visibility !== "collapsed";
 }
 
 /** Pull register: which lenses carry the record. Filled box is in, open box is out. */
@@ -235,7 +236,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`;
   const hash = recordHash(r);
   return (
-    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${dstate === "proposed" ? "Proposed" : TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>${conf}` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
@@ -245,7 +246,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
 
 function levelButtons(): string {
   return (["summary", "detail", "all"] as const)
-    .map((l) => `<button type="button" data-level="${l}" aria-pressed="${l === "all"}">${l === "all" ? "All" : l[0]!.toUpperCase() + l.slice(1)}</button>`)
+    .map((l) => `<button type="button" data-level="${l}" aria-pressed="${l === DEFAULT_LEVEL}">${l === "all" ? "All" : l[0]!.toUpperCase() + l.slice(1)}</button>`)
     .join("");
 }
 
@@ -539,8 +540,12 @@ html{scroll-behavior:auto}
 }
 `;
 
+/** The level a doc opens at when the reader has chosen none: everything but the appendix, long text folded behind its drawing. Summary and All are one click away. */
+export const DEFAULT_LEVEL = "detail";
+
 /** Depth switch logic, shared by the page script and the tests. Plain JS, no DOM. */
 export const DEPTH_JS = `
+const DEFAULT_LEVEL="${DEFAULT_LEVEL}";
 const RANK={summary:0,detail:1,appendix:2},MAXR={summary:0,detail:1,all:2};
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const validLevel=(v)=>typeof v==="string"&&own(MAXR,v);
@@ -555,7 +560,7 @@ function depthDefault(levels,stored,ids){
 }
 function depthLevel(levels,dflt,id){
   if(own(levels,id)&&validLevel(levels[id]))return levels[id];
-  return validLevel(dflt)?dflt:"all";
+  return validLevel(dflt)?dflt:DEFAULT_LEVEL;
 }
 function recHidden(hasSwitch,depth,level){return hasSwitch&&own(RANK,depth)&&RANK[depth]>MAXR[level];}
 `;

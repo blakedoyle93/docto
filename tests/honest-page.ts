@@ -26,8 +26,8 @@ export interface HonestPage {
   api: { readCount: (items: unknown[]) => { shown: number; total: number; words: number; visuals: number; minutes: number }; readItems: () => unknown[]; levelOf: (sec: El) => string };
 }
 
-/** The built page of a doc, with its script running. Starts in the PO lens at the level given (default All, as the page does). */
-export function honestPage(doc: RecDoc, opts: { level?: string } = {}): HonestPage {
+/** The built page of a doc, with its script running. Starts in the PO lens at the level given (All unless told; `level: null` is the page's own default). */
+export function honestPage(doc: RecDoc, opts: { /** null: the level the page itself opens at. */ level?: string | null; /** The browser's storage: a FakeStorage, or anything that stands in for one (one that throws, say). */ storage?: unknown } = {}): HonestPage {
   const html = renderDoc(doc);
   const body = parseHtml(/<body>([\s\S]*)<\/body>/.exec(html)![1]!.replace(/<script[\s\S]*?<\/script>/g, ""));
   const document = new Doc();
@@ -38,7 +38,7 @@ export function honestPage(doc: RecDoc, opts: { level?: string } = {}): HonestPa
     t.tplContent = content;
   }
   const main = document.getElementById("doc") as El;
-  const storage = new FakeStorage();
+  const storage = (opts.storage ?? new FakeStorage()) as FakeStorage;
   const said: string[] = [];
   const findRec = (id: string) => main.querySelector(`[data-record-id="${id.replace(/["\\]/g, "")}"]`);
   const env: Record<string, unknown> = {
@@ -50,7 +50,7 @@ export function honestPage(doc: RecDoc, opts: { level?: string } = {}): HonestPa
     matchMedia: () => ({ matches: false }),
   };
   const names = Object.keys(env);
-  const api = new Function(...names, `${STORE_JS}${DEPTH_JS}${READ_JS}${DEPTH_STATE_JS}\ndocLevel=${JSON.stringify(opts.level ?? "all")};${APPLY_DEPTH_JS}${READER_SCRIPT}${GRAPH_SCRIPT}
+  const api = new Function(...names, `${STORE_JS}${DEPTH_JS}${READ_JS}${DEPTH_STATE_JS}\n${opts.level === null ? "" : `docLevel=${JSON.stringify(opts.level ?? "all")};`}${APPLY_DEPTH_JS}${READER_SCRIPT}${GRAPH_SCRIPT}
     let curLens="po";function lensFromHash(){return curLens;}
     ${APPLY_LENS_JS}
     function setLens(l){curLens=l;applyLens();}

@@ -38,9 +38,9 @@ describe("a doc built with plain add commands reads open at All", () => {
     expect(closed(p)).toEqual([]);
     expect(p.rec("chart-audit-1")!.open && p.rec("flow-audit-1")!.open && p.rec("sequence-audit-1")!.open).toBe(true);
   });
-  it("as rendered, before any script runs, every one of them is a closed title row: All is what opens them", () => {
+  it("as rendered, before any script runs, none of them is a closed title row either (wave E 6: it was all 10)", () => {
     const html = parseHtml(renderLens(doc, "po"));
-    expect(html.querySelectorAll(".rec").filter((r) => !r.open)).toHaveLength(10);
+    expect(html.querySelectorAll(".rec").filter((r) => !r.open)).toHaveLength(0);
   });
   it("check --strict has nothing to say about the defaults (no flow-too-big, no depth warning)", () => {
     const out = spawnSync("node", [cli, "check", f], { encoding: "utf8" }).stdout;
@@ -60,10 +60,10 @@ describe("All opens every record", () => {
     expect(closed(p)).toEqual([]);
     expect(p.shown()).toEqual(["c1", "e1", "c2", "r1", "d1", "ch"]);
   });
-  it("leaving All puts the title rows back, and coming back opens them again", async () => {
+  it("leaving All closes the record its author collapsed again, and coming back opens it", async () => {
     const p = honestPage(parse(body));
     await p.level("detail");
-    expect(closed(p).sort()).toEqual(["c2", "ch", "d1", "e1"]);
+    expect(closed(p).sort()).toEqual(["d1"]);
     await p.level("all");
     expect(closed(p)).toEqual([]);
   });

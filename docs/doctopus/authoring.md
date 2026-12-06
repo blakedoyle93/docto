@@ -138,7 +138,7 @@ Summary first, detail on demand: the lead record of each section gets depth=summ
 :::
 
 :::evidence{id=e-lead section=ordering for=c-lead kind=code src="src/render.ts:216-223; docs/PLAN.md per-section detail switch"}
-The Summary, Detail and All switch is built from the depths present in a section, default All.
+The Summary, Detail and All switch is built from the depths present in a section, default Detail.
 :::
 
 :::claim{id=c-lens section=ordering audience=po,eng depth=detail}
