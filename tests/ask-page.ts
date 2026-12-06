@@ -55,12 +55,12 @@ export async function askPage(o: PageOpts) {
   for (const data of full.matchAll(/<script type="application\/json" id="([\w-]+)">([\s\S]*?)<\/script>/g)) document.body.append(h("script", { type: "application/json", id: data[1] as string }, data[2] as string));
   const local = o.local ?? new FakeStorage(o.name === "" ? {} : { [`${STORAGE_PREFIX}-name`]: o.name ?? "Mara" });
   const session = o.session ?? new FakeStorage();
-  const sent: { url: string; method: string; body: any }[] = [];
+  const sent: { url: string; method: string; body: any; headers: Record<string, string> }[] = [];
   let pending = 0;
   const fetch = async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(init.body) : undefined;
-    sent.push({ url, method, body });
+    sent.push({ url, method, body, headers: init?.headers ?? {} });
     pending++;
     try {
       if (o.base) {

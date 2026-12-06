@@ -2,7 +2,7 @@
 // as one edit under one base check, the opt-in AI draft route and the New doc route.
 import { describe, it, expect, afterAll } from "vitest";
 import { request, type Server } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../src/server.js";
@@ -46,12 +46,13 @@ async function served(opts: { instruct?: boolean; reply?: () => string; author?:
   if (!made.ok) throw new Error(made.errors.join("; "));
   writeFileSync(file, opts.source ?? made.source);
   const calls: string[] = [];
-  const s = await startServer({ file, port: 0, answerer: null, author: opts.author ?? true, instruct: !!opts.instruct, instructRunner: async (_bin, _args, stdin) => { calls.push(stdin); return JSON.stringify({ result: (opts.reply ?? (() => "{}"))() }); } });
+  const logs: string[] = [];
+  const s = await startServer({ file, port: 0, answerer: null, log: (l) => void logs.push(l), author: opts.author ?? true, instruct: !!opts.instruct, instructRunner: async (_bin, _args, stdin) => { calls.push(stdin); return JSON.stringify({ result: (opts.reply ?? (() => "{}"))() }); } });
   servers.push(s);
   const p = port(s);
   const html = (await call(p, "GET", "/")).text;
   const h = { "x-docto-author": meta(html, "docto-author") };
-  return { dir, file, p, h, html, base: () => meta(html, "docto-base"), calls, read: () => readFileSync(file, "utf8") };
+  return { dir, file, p, h, html, base: () => meta(html, "docto-base"), calls, logs, read: () => readFileSync(file, "utf8") };
 }
 const STEP = [
   { op: "add-impact", args: { section: "impact", id: "g-impact", who: "VAT checkouts paid with fewer seats", count: "60", of: "214", unit: "checkouts", source: "impact_q3.sql" } },
@@ -353,6 +354,8 @@ describe("POST /author/new", () => {
     const r = await call(s.p, "POST", "/author/new", { title: "Holds expire early", name: "holds.md", base: s.base() }, s.h);
     expect(r.status).toBe(201);
     expect(r.json()).toMatchObject({ ok: true, name: "holds.md", url: "/?guide=1" });
+    // The terminal says which file is served now.
+    expect(s.logs.filter((l) => l.startsWith(`Now serving ${join(s.dir, "holds.md")}`))).toHaveLength(1);
     const made = parse(readFileSync(join(s.dir, "holds.md"), "utf8"));
     expect(made.title).toBe("Holds expire early");
     expect(made.sections.map((x) => x.id)).toEqual(GUIDE_STEPS.map((x) => x.id));
@@ -363,6 +366,31 @@ describe("POST /author/new", () => {
     expect((await call(s.p, "POST", "/author/batch", { ops: STEP, base: meta(page, "docto-base") }, s.h)).status).toBe(200);
     expect(parse(readFileSync(join(s.dir, "holds.md"), "utf8")).records).toHaveLength(3);
     expect(parse(s.read()).records).toHaveLength(0);
+  });
+  it("after the switch, a page still open on the old doc cannot read or write comments: every reviews call names its doc", async () => {
+    const one = runBatch((guidedDoc({ title: "Seats", now: NOW }) as { source: string }).source, "d.md", STEP);
+    if (!one.ok) throw new Error("x");
+    const s = await served({ source: one.source });
+    const comment = { kind: "comment", lens: "po", reader: "Mara", text: "Is this right?", anchor: { recordId: "g-impact-who" } };
+    const old = { "x-docto-doc": "d.md" };
+    const first = await call(s.p, "POST", "/reviews", comment, old);
+    expect(first.text).toContain('"doc":"d.md"');
+    expect(first.status).toBe(201);
+    expect((await call(s.p, "POST", "/author/new", { title: "Holds expire early", name: "holds.md", base: s.base() }, s.h)).status).toBe(201);
+    const before = readdirSync(join(s.dir, "reviews"));
+    for (const [method, path, body] of [["GET", "/reviews", undefined], ["POST", "/reviews", comment], ["POST", "/ask", comment], ["PATCH", `/reviews/${first.json().id}`, { status: "resolved" }]] as const) {
+      const r = await call(s.p, method, path, body, old);
+      expect([method, path, r.status]).toEqual([method, path, 409]);
+      expect(r.json().error).toContain("this page shows d.md, the server now serves holds.md");
+    }
+    expect(readdirSync(join(s.dir, "reviews"))).toEqual(before);
+    // The new doc's own page is served as before, and its comment is filed under the new doc.
+    const page = (await call(s.p, "GET", "/")).text;
+    expect((await call(s.p, "POST", "/author/batch", { ops: STEP, base: meta(page, "docto-base") }, s.h)).status).toBe(200);
+    const mine = await call(s.p, "POST", "/reviews", comment, { "x-docto-doc": "holds.md" });
+    expect(mine.status).toBe(201);
+    expect(mine.json().doc).toBe("holds.md");
+    expect((await call(s.p, "GET", "/reviews", undefined, { "x-docto-doc": "holds.md" })).json().reviews).toHaveLength(1);
   });
   it("never overwrites, never leaves the doc's folder, and needs the token and a base", async () => {
     const s = await served();

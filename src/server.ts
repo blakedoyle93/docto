@@ -17,7 +17,7 @@ import { DEFAULT_MODEL, estimateUsd, runAsk, type Answerer, type Reply, type Usa
 import { answererFromEnv } from "./anthropic.js";
 import { envVar } from "./env.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
-import { AUTHOR_HEADER } from "./brand.js";
+import { AUTHOR_HEADER, DOC_HEADER } from "./brand.js";
 import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, writeReview, type Review } from "./reviews.js";
 
 export { MAX_REPLIES, REVIEW_STATUSES, type Review };
@@ -266,6 +266,18 @@ export function createLdocServer(opts: ServeOptions): Server {
   const cur = { file: opts.file };
   const reviewsDir = () => reviewsDirOf(cur.file);
   const docName = () => docIdOf(cur.file);
+  /** A page names the doc it shows. After New doc switched what is served, a page still open on the old doc is told so: its comments are not read into, or filed under, the wrong doc. */
+  const checkDoc = (req: IncomingMessage): void => {
+    const h = req.headers[DOC_HEADER];
+    if (typeof h !== "string" || !h) return;
+    let named = h;
+    try {
+      named = decodeURIComponent(h);
+    } catch {
+      /* compared as sent */
+    }
+    if (named !== docName()) throw new HttpError(409, `this page shows ${named.replace(/[^\x20-\x7e]/g, "?").slice(0, 80)}, the server now serves ${docName()}: reload the page`);
+  };
   const answerer = opts.answerer === undefined ? answererFromEnv() : opts.answerer;
   const model = opts.model ?? (envVar("MODEL")?.trim() || DEFAULT_MODEL);
 
@@ -476,6 +488,7 @@ export function createLdocServer(opts: ServeOptions): Server {
         return { status: 500, body: { ok: false, errors: [`could not write ${name}`] } };
       }
       cur.file = target;
+      log(`Now serving ${target} (New doc in the browser). A page still open on the doc served before is refused; start the server on that file to go back to it.`);
       return { status: 201, body: { ok: true, name, url: "/?guide=1" } };
     };
     const next = editChain.then(run, run);
@@ -609,6 +622,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     }
 
     if (path === "/reviews") {
+      checkDoc(req);
       if (method === "GET") {
         send(res, 200, await reviewsForPage());
         return;
@@ -651,6 +665,7 @@ export function createLdocServer(opts: ServeOptions): Server {
 
     if (path === "/ask") {
       if (method !== "POST") throw new HttpError(405, "method not allowed");
+      checkDoc(req);
       const doc = await loadDoc();
       const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)), elementKeys(doc));
       if (!checked.ok) throw new HttpError(400, checked.error);
@@ -703,6 +718,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (m) {
       const id = m[1] as string;
       if (method !== "PATCH") throw new HttpError(405, "method not allowed");
+      checkDoc(req);
       if (!isReviewFileId(id)) throw new HttpError(400, "invalid review id");
       const patch = validatePatch(await readBody(req));
       if (!patch.ok) throw new HttpError(400, patch.error);

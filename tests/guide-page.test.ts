@@ -12,6 +12,8 @@ afterAll(closeAll);
 describe("the interview", () => {
   it("opens from ?guide=1 on the first step: eight steps, the step's questions, what good looks like", async () => {
     const p = await openPage(await serveDoc());
+    // Every reviews call the page makes names the doc the page shows.
+    expect(p.sent.filter((x) => x.url === "/reviews").map((x) => x.headers["x-docto-doc"])).toEqual(["d.md"]);
     expect(p.document.documentElement.hasAttribute("data-guide")).toBe(true);
     expect(p.guide().querySelector("nav")!.getAttribute("aria-label")).toBe("Steps");
     expect(p.steps().map((b) => b.querySelector(".gd-sn")!.textContent)).toEqual(["Problem", "Impact", "Audit", "Research", "Options", "Mock", "Decide", "Share"]);
