@@ -548,6 +548,37 @@ describe("share: a folder for one doc", () => {
     expect(readFileSync(file, "utf8")).toBe(docSource({ title: "Plan", body }));
   });
 
+  it("exports only what a reader of the shared page could already see: no hidden record's text, no unapproved answer, no email address", () => {
+    const root = tempDir("share");
+    const body = claim("c1", "Visible claim.") + `:::claim{id=secret section=s audience=po,eng,vis depth=summary visibility=hidden status=approved}\nThe acquisition price is 4 million.\n:::\n\n`;
+    const file = put(root, "plan.md", docSource({ title: "Plan", body }));
+    const rv = (id: string, o: Record<string, unknown>) => put(root, `reviews/${id}.json`, JSON.stringify({ id, doc: "plan.md", created: "2026-12-01T10:00:00.000Z", reader: "Grace", lens: "po", kind: "comment", text: "t", status: "pending", anchor: { recordId: "c1", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" }, ...o }));
+    rv("ask-20261201T100000-aaaa11", { reader: "Grace Hopper <grace@example.com>", text: "A plain comment", replies: [{ ts: "2026-12-02T10:00:00.000Z", by: "ada@example.com", text: "Thanks" }] });
+    rv("ask-20261201T100001-bbbb22", { text: "About the hidden one", anchor: { recordId: "secret", quote: "The acquisition price is 4 million.", prefix: "", suffix: "", scope: "passage", recordHash: "" } });
+    rv("ask-20261201T100002-cccc33", { kind: "clarify", text: "What does this mean?", answerError: "provider", clientId: "local-1", reply: { outcome: "answered", model: "m", attempts: 1, records: [{ type: "answer", body: "Unapproved guess", cites: [], status: "pending" }, { type: "answer", body: "Approved answer", cites: ["c1"], status: "approved" }, { type: "answer", body: "Flagged guess", cites: [], status: "flagged" }] } });
+    rv("ask-20261201T100003-dddd44", { kind: "evidence", text: "Any proof?", reply: { outcome: "answered", model: "m", attempts: 1, records: [{ type: "answer", body: "Only a pending guess", cites: [], status: "pending" }] } });
+    rv("ask-20261201T100004-eeee55", { text: "Thrown away", status: "discarded" });
+    rv("ask-20261201T100005-ffff66", { text: "On a record that is gone", anchor: { recordId: "nope", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" } });
+    const out = join(tempDir("shared"), "plan");
+    const res = shareDoc(file, out);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const json = readFileSync(join(out, "reviews-export.json"), "utf8");
+    for (const leak of ["acquisition", "4 million", "example.com", "Unapproved guess", "Flagged guess", "Only a pending guess", "provider", "local-1", "Thrown away", "record that is gone", "hidden one"]) expect(json.includes(leak), leak).toBe(false);
+    const exp = JSON.parse(json) as { reviews: { id: string; reader: string; replies?: { by: string }[]; reply?: { records: { body: string }[] }; answerError?: string }[] };
+    expect(exp.reviews.map((r) => r.id.slice(-6))).toEqual(["aaaa11", "cccc33", "dddd44"]);
+    expect(exp.reviews[0]!.reader).toBe("Grace Hopper");
+    expect(exp.reviews[0]!.replies![0]!.by).toBe("(name withheld)");
+    expect(exp.reviews[1]!.reply!.records.map((x) => x.body)).toEqual(["Approved answer"]);
+    expect(exp.reviews[2]!.reply).toBeUndefined();
+    expect(res.counts).toEqual({ comments: 1, asks: 2, dropped: 3 });
+    expect(res.summary).toBe("1 comment, 2 asks (answers approved only), 3 dropped");
+    const readme = readFileSync(join(out, "README.txt"), "utf8");
+    expect(readme).toContain("1 comment, 2 asks (answers approved only), 3 dropped");
+    expect(readme).toMatch(/hidden/);
+    expect(readFileSync(join(out, "index.html"), "utf8").includes("acquisition")).toBe(false);
+  });
+
   it("finds a local path wherever it sits and leaves ordinary text alone", () => {
     const s = (t: string) => scrubLocalPaths(t).text;
     expect(s("at /Users/ada/a b.txt")).toBe("at [local-path]/a b.txt");

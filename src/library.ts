@@ -14,7 +14,7 @@ import { renderLibrary } from "./library-view.js";
 import { isBuiltPage } from "./page-marker.js";
 import { docPass, type DocPass } from "./pass.js";
 import { plainInline, type DecisionState, type Doc, type DocRecord, type DocStatus } from "./records.js";
-import { docIdOf, loadReviews } from "./reviews.js";
+import { docIdOf, loadReviews, type Review } from "./reviews.js";
 import { EXPORT_FORMAT } from "./reviews-cli.js";
 
 export const LIBRARY_MAX_DOCS = 2000;
@@ -524,7 +524,7 @@ export function scrubLocalPaths(text: string): { text: string; lines: number[]; 
 export const SHARE_FILES = ["index.html", "reviews-export.json", "README.txt"] as const;
 const README_MARK = `This folder was written by ${CMD} share.`;
 
-function readmeText(title: string, docId: string, reviews: number, day: string): string {
+function readmeText(title: string, docId: string, summary: string, day: string): string {
   return `${README_MARK}
 
 Doc: ${oneLine(title)}
@@ -533,8 +533,15 @@ Shared: ${day}
 
 What is here
   index.html           The doc, as one self-contained page. It loads nothing from the network.
-  reviews-export.json  The ${plural(reviews, "comment")} left on the doc so far, as a read-only copy.
+  reviews-export.json  What readers have said so far, as a read-only copy: ${summary}.
   README.txt           This file.
+
+What reviews-export.json holds, exactly
+  Comments and asks that are open, approved or resolved, on records that are in index.html.
+  Of an answer to an ask: only the parts the author approved.
+  Left out ("dropped"): anything on a hidden record or on a record the doc no longer has, and anything discarded.
+  Never included: email addresses (a name stays, without its address), pending or flagged answers,
+  and the reason an answer failed.
 
 To read it
   Open index.html in a browser. That is all: there is no server and nothing to install.
@@ -592,7 +599,40 @@ export function shareRefusal(out: string): string | null {
   return null;
 }
 
-export type ShareResult = { ok: true; written: string[]; warnings: string[]; title: string; reviews: number } | { ok: false; error: string };
+export interface ShareCounts { comments: number; asks: number; dropped: number }
+export type ShareResult = { ok: true; written: string[]; warnings: string[]; title: string; reviews: number; counts: ShareCounts; /** "2 comments, 1 ask (answers approved only), 0 dropped". */ summary: string } | { ok: false; error: string };
+
+const EMAIL = /<?[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,24}>?/g;
+/** A name as the shared copy carries it: what the person wrote, without any email address. */
+const nameOnly = (v: unknown): string => (typeof v === "string" ? oneLine(v.replace(EMAIL, " ")) : "") || "(name withheld)";
+
+/**
+ * The reviews a shared copy may carry: what a reader of the shared page could already see, and nothing else.
+ * Kept: open, approved and resolved comments and asks on a record that is in the built page. Of an ask's answer only
+ * the records the author approved. Left out (and counted as dropped): a review on a hidden record or on one the doc
+ * no longer has (its quote is that record's text), and a discarded one. Never exported: an email address (the name
+ * stays), why an answer failed, pending or flagged answers, and the ids a browser or an import gave a review.
+ */
+export function shareableReviews(doc: Doc, reviews: Review[]): { reviews: Record<string, unknown>[]; counts: ShareCounts } {
+  const shown = new Set(doc.records.filter((r) => r.visibility !== "hidden").map((r) => r.id));
+  const out: Record<string, unknown>[] = [];
+  const counts: ShareCounts = { comments: 0, asks: 0, dropped: 0 };
+  for (const r of reviews) {
+    if (!shown.has(r.anchor.recordId) || r.status === "discarded") { counts.dropped++; continue; }
+    const approved = (r.reply?.records ?? []).filter((x) => x.status === "approved").map((x) => ({ type: x.type, body: x.body, cites: x.cites.filter((id) => shown.has(id)), status: x.status, ...(x.source !== undefined ? { source: x.source } : {}) }));
+    out.push({
+      id: r.id, doc: r.doc, created: r.created, reader: nameOnly(r.reader), lens: r.lens, kind: r.kind, text: r.text, status: r.status,
+      ...(r.outdated ? { outdated: true } : {}),
+      ...(r.replies?.length ? { replies: r.replies.map((x) => ({ ts: x.ts, by: nameOnly(x.by), text: x.text })) } : {}),
+      ...(approved.length ? { reply: { outcome: "answered", records: approved } } : {}),
+      anchor: { recordId: r.anchor.recordId, quote: r.anchor.quote, prefix: r.anchor.prefix, suffix: r.anchor.suffix, scope: r.anchor.scope, recordHash: r.anchor.recordHash, ...(r.anchor.element !== undefined ? { element: r.anchor.element } : {}) },
+    });
+    if (r.kind === "comment") counts.comments++; else counts.asks++;
+  }
+  return { reviews: out, counts };
+}
+
+export const shareSummary = (c: ShareCounts): string => `${plural(c.comments, "comment")}, ${plural(c.asks, "ask")} (answers approved only), ${n(c.dropped)} dropped`;
 
 /**
  * A static copy of one doc in a folder: the page, its reviews as a read-only export, and a readme. Paths on the
@@ -617,13 +657,14 @@ export function shareDoc(file: string, out: string, opts: { now?: Date } = {}): 
   if (refused) return { ok: false, error: refused };
   const warnings = scrubbed.lines.map((line, i) => `${file}:${line}: warning: local path taken out of the shared copy: ${clip(scrubbed.found[i] as string, 80)}`);
   for (const w of pass.warnings) if (w.rule === "local-path-in-src") warnings.push(`${file}:${w.line}: warning: ${w.message}`);
-  const set = loadReviews(file);
-  const reviews = set.mine.map((r) => scrubDeep(r, () => warnings.push(`review ${r.id}: warning: local path taken out of the shared copy of this comment`)));
+  const picked = shareableReviews(pass.doc, loadReviews(file).mine);
+  const reviews = picked.reviews.map((r) => scrubDeep(r, () => warnings.push(`review ${String(r.id)}: warning: local path taken out of the shared copy of this comment`)));
+  const summary = shareSummary(picked.counts);
   const now = opts.now ?? new Date();
   const files: Record<(typeof SHARE_FILES)[number], string> = {
     "index.html": pass.html,
     "reviews-export.json": `${JSON.stringify({ format: EXPORT_FORMAT, version: 1, doc: docId, title: pass.doc.title, exported: now.toISOString(), shared: true, reviews }, null, 2)}\n`,
-    "README.txt": readmeText(pass.doc.title, docId, reviews.length, today(now)),
+    "README.txt": readmeText(pass.doc.title, docId, summary, today(now)),
   };
   try { mkdirSync(out, { recursive: true }); } catch (e) { return { ok: false, error: writeProblem(out, e) }; }
   const written: string[] = [];
@@ -631,7 +672,7 @@ export function shareDoc(file: string, out: string, opts: { now?: Date } = {}): 
     const target = join(out, name);
     try { writeFileSync(target, files[name]); written.push(target); } catch (e) { return { ok: false, error: writeProblem(target, e) }; }
   }
-  return { ok: true, written, warnings: [...new Set(warnings)], title: pass.doc.title, reviews: reviews.length };
+  return { ok: true, written, warnings: [...new Set(warnings)], title: pass.doc.title, reviews: reviews.length, counts: picked.counts, summary };
 }
 
 /** Does this path exist as a folder? */

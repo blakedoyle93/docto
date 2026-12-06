@@ -44,7 +44,7 @@ How a team shares:
 
 - **A git repository and a static host.** Keep the `.md` docs in a repo. Run `docto library docs/ -o site/` (by hand or in CI) and publish `site/` with whatever internal static hosting you already have. Access is your host's access.
 - **A shared folder.** Run `docto library docs/ -o /path/to/shared/library/` and tell people to open `index.html`. It works straight from the disk: no server.
-- **One doc.** `docto share plan.md` writes `index.html`, `reviews-export.json` (the comments so far, a read-only copy) and `README.txt`. Paths on your own machine (`/Users/...`, `~/...`) are taken out of the copy and each one is reported.
+- **One doc.** `docto share plan.md` writes `index.html`, `reviews-export.json` and `README.txt`. The export holds comments and asks on records that are in the page, the approved parts of answers only, and names without email addresses; anything on a hidden record, anything discarded and every pending answer is left out, and the command says how many (`2 comments, 1 ask (answers approved only), 0 dropped`). Paths on your own machine (`/Users/...`, `~/...`) are taken out of the copy and each one is reported.
 
 Comments do not sync between readers. A reader comments in the built page and exports them; the author takes them in with `docto reviews import`. `library --serve` shows no comments: open one doc with `docto serve <file.md>` for that.
 
