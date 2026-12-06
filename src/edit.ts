@@ -918,7 +918,7 @@ const LINK_WORDS: Record<string, string> = {
  * an option row, a flow or sequence node, a chart source, a citation, a link in text): the caller is told which.
  * There is no force: delete or repoint the dependents first.
  */
-export function deleteRecord(src: string, file: string, o: { id: string }): EditResult {
+export function deleteRecord(src: string, file: string, o: { id: string; /** Review items anchored to the record (comments, research jobs), read by the caller. */ attached?: string[] }): EditResult {
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const { doc } = loaded;
@@ -933,6 +933,8 @@ export function deleteRecord(src: string, file: string, o: { id: string }): Edit
     deps.push(`  ${r.id} (${words.join(", ")})`);
   }
   if (deps.length) return fail(`cannot delete ${o.id}: ${deps.length} record${deps.length === 1 ? " links" : "s link"} to it. Delete or repoint ${deps.length === 1 ? "it" : "them"} first:`, ...deps);
+  const att = o.attached ?? [];
+  if (att.length) return fail(`cannot delete ${o.id}: ${att.length} review item${att.length === 1 ? " is" : "s are"} attached to it. Resolve or remove ${att.length === 1 ? "it" : "them"} first:`, ...att.map((a) => `  ${a}`));
   const nl = eol(src);
   const lines = src.split(/\r?\n/);
   let from = rec.line - 1;
@@ -1008,7 +1010,7 @@ const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].i
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
 
 /** Run one edit by name. Args are plain strings (from JSON), checked here; booleans are "1". */
-export function runOp(src: string, file: string, op: string, args: unknown): EditResult {
+export function runOp(src: string, file: string, op: string, args: unknown, ctx: { /** Review items anchored to a record, for delete. */ attached?: (id: string) => string[] } = {}): EditResult {
   if (!(OPS as readonly string[]).includes(op)) return fail(`unknown op "${op}" (use ${OPS.join(", ")})`);
   if (typeof args !== "object" || args === null || Array.isArray(args)) return fail("args must be an object");
   const a: Record<string, string> = {};
@@ -1095,6 +1097,6 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     case "set":
       return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string, ...(flag(a.raw) ? { raw: true } : {}) });
     case "delete":
-      return deleteRecord(src, file, { id: a.id as string });
+      return deleteRecord(src, file, { id: a.id as string, ...(ctx.attached ? { attached: ctx.attached(a.id as string) } : {}) });
   }
 }

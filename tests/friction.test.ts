@@ -340,3 +340,42 @@ describe("superseded is derived: an older made decision is superseded exactly wh
     expect(states(must(setAttr(chain, "d.md", { id: "c", key: "depth", value: "summary" })))).toEqual({ a: "superseded", b: "superseded", c: "made", lone: "superseded" });
   });
 });
+
+describe("markdown images are not loaded: they render as a link, and check says so", () => {
+  it("![alt](https://...) becomes a link with the alt text, never an img", async () => {
+    const { renderDoc } = await import("../src/render.js");
+    const { lintDoc } = await import("../src/lint.js");
+    const src = HEAD + ':::claim{id=c1 section=a refs="github:a/b#1"}\nSee ![the chart](https://example.com/chart.png) and ![](https://example.com/b.png) and \`![code](x.png)\`.\n:::\n';
+    const d = parseDoc(src, "d.md").doc;
+    const html = renderDoc(d);
+    expect(html).not.toMatch(/<img[^>]*example\.com/);
+    expect(html).toContain('<a href="https://example.com/chart.png">the chart</a>');
+    expect(html).toContain('<a href="https://example.com/b.png">https://example.com/b.png</a>');
+    expect(lintDoc(d).map((w) => [w.line, w.rule])).toEqual([[10, "markdown-image-blocked"]]);
+    expect(lintDoc(d)[0]!.message).toBe("c1: a markdown image is not loaded by the page and shows as a link; add the picture with loupe add figure");
+    expect(lintDoc(parseDoc(BASE, "d.md").doc)).toEqual([]);
+  });
+});
+
+describe("delete also counts comments and research jobs kept in reviews/", () => {
+  it("refuses while any review item is anchored to the record, open or closed, and lists them", async () => {
+    const { mkdirSync } = await import("node:fs");
+    const f = tmp();
+    const rv = join(dirname(f), "reviews");
+    mkdirSync(join(rv, "jobs"), { recursive: true });
+    writeFileSync(join(rv, "k1.json"), JSON.stringify({ kind: "comment", id: "k1", status: "open", anchor: { recordId: "c2" }, text: "Is this right?" }));
+    writeFileSync(join(rv, "k2.json"), JSON.stringify({ kind: "comment", id: "k2", status: "resolved", anchor: { recordId: "c2" }, text: "Old." }));
+    writeFileSync(join(rv, "k3.json"), JSON.stringify({ kind: "comment", id: "k3", status: "open", anchor: { recordId: "c1" }, text: "Other." }));
+    writeFileSync(join(rv, "jobs", "j1.json"), JSON.stringify({ id: "j1", status: "queued", question: { recordId: "c2", text: "Why?" } }));
+    writeFileSync(join(rv, "broken.json"), "{not json");
+    const r = run(["delete", f, "c2"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe("cannot delete c2: 3 review items are attached to it. Resolve or remove them first:\n  comment k1 (open)\n  comment k2 (resolved)\n  research job j1 (queued)\n");
+    expect(readFileSync(f, "utf8")).toBe(BASE);
+    expect(run(["delete", f, "c3"]).status).toBe(0);
+    const { deleteRecord, runOp } = await import("../src/edit.js");
+    expect(deleteRecord(BASE, "d.md", { id: "c2", attached: ["comment k1 (open)"] })).toEqual({ ok: false, errors: ["cannot delete c2: 1 review item is attached to it. Resolve or remove it first:", "  comment k1 (open)"] });
+    expect(runOp(BASE, "d.md", "delete", { id: "c2" }, { attached: () => ["research job j1 (queued)"] }).ok).toBe(false);
+    expect(runOp(BASE, "d.md", "delete", { id: "c2" }, { attached: () => [] }).ok).toBe(true);
+  });
+});

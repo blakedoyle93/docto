@@ -8,6 +8,7 @@ import { previewChange, runOp } from "./edit.js";
 import { planInstruct } from "./instruct.js";
 import type { Runner } from "./claude-cli.js";
 import { loadFigures } from "./figure.js";
+import { reviewItemsFor } from "./lint.js";
 import { renderDoc } from "./render.js";
 import { DEFAULT_MODEL, estimateUsd, restatus, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
 import { AnswerServiceError, answererFromEnv } from "./anthropic.js";
@@ -323,12 +324,16 @@ export function createLdocServer(opts: ServeOptions): Server {
     checkAuthorToken(req);
     const body = (await readBody(req)) as { op?: unknown; args?: unknown; dry?: unknown; base?: unknown };
     if (typeof body !== "object" || body === null || typeof body.op !== "string") throw new HttpError(400, "body needs an op");
+    // An edit that removes or rewrites text must say which version of the file it was planned against.
+    const a = (typeof body.args === "object" && body.args !== null ? body.args : {}) as Record<string, unknown>;
+    const destructive = body.op === "delete" || body.op === "move-section" || (body.op === "set" && a.key === "text");
+    if (destructive && typeof body.base !== "string") throw new HttpError(400, `${body.op} needs base (the hash of the file this change was planned against)`);
     const run = async () => {
       const source = await readFile(opts.file, "utf8");
       if (typeof body.base === "string" && body.base !== sha(source)) {
         return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
       }
-      const res = runOp(source, opts.file, body.op as string, body.args);
+      const res = runOp(source, opts.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(opts.file, id) });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
       const diff = previewChange(source, res.source);
       if (body.dry === true) return { status: 200, body: { ok: true, id: res.id, diff, written: false, base: sha(source) } };

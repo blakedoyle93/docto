@@ -174,3 +174,34 @@ describe("viewer author UI", () => {
     expect(onHtml).toMatch(/op:"add-"\+kind/);
   });
 });
+
+describe("POST /author/edit: a destructive op needs the base it was planned against", () => {
+  it("delete, set text and move-section are refused without base, even as a dry run; with a stale base they are a conflict", async () => {
+    writeFileSync(file, DOC);
+    const html = (await call(onPort, "GET", "/")).text;
+    const token = meta(html, "loupe-author");
+    const base = meta(html, "loupe-base");
+    const h = { "x-loupe-author": token };
+    const ops = [
+      { op: "delete", args: { id: "c2" } },
+      { op: "set", args: { id: "c2", key: "text", value: "Rewritten." } },
+      { op: "move-section", args: { id: "a", last: "1" } },
+    ];
+    for (const o of ops) {
+      for (const dry of [true, false]) {
+        const r = await call(onPort, "POST", "/author/edit", { ...o, dry }, h);
+        expect(r.status, o.op).toBe(400);
+        expect(r.text, o.op).toContain("needs base");
+      }
+      expect((await call(onPort, "POST", "/author/edit", { ...o, base: 12 }, h)).status, o.op).toBe(400);
+      expect((await call(onPort, "POST", "/author/edit", { ...o, base: "0".repeat(64) }, h)).status, o.op).toBe(409);
+    }
+    expect(readFileSync(file, "utf8")).toBe(DOC);
+    // A plain attribute change still works without one, as before.
+    expect((await call(onPort, "POST", "/author/edit", { op: "set", args: { id: "c2", key: "depth", value: "summary" }, dry: true }, h)).status).toBe(200);
+    const ok = await call(onPort, "POST", "/author/edit", { op: "set", args: { id: "c2", key: "text", value: "Rewritten." }, base }, h);
+    expect(ok.status).toBe(200);
+    expect(readFileSync(file, "utf8")).toContain("Rewritten.");
+    writeFileSync(file, DOC);
+  });
+});

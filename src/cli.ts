@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
-import { lintDoc, readInbox } from "./lint.js";
+import { lintDoc, readInbox, reviewItemsFor } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
@@ -477,7 +477,7 @@ function del(args: string[]): number {
   }
   const source = readSource(file);
   if (source === null) return 1;
-  return finishEdit(file, source, deleteRecord(source, file, { id }), p.dry);
+  return finishEdit(file, source, deleteRecord(source, file, { id, attached: reviewItemsFor(file, id) }), p.dry);
 }
 
 function set(args: string[]): number {

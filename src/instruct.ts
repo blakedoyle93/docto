@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { OPS, previewChange, runOp } from "./edit.js";
 import { runBinary, type Runner } from "./claude-cli.js";
 import { parseDoc } from "./parse.js";
+import { reviewItemsFor } from "./lint.js";
 
 export const INSTRUCT_TIMEOUT_MS = 60_000;
 export const MAX_INSTRUCTION_CHARS = 1_000;
@@ -123,7 +124,7 @@ export async function planInstruct(instruction: string, source: string, file: st
   // Dry run the whole chain in memory; the first failure stops it and nothing is written.
   let cur = source;
   for (const [i, o] of ops.entries()) {
-    const res = runOp(cur, file, o.op, o.args);
+    const res = runOp(cur, file, o.op, o.args, { attached: (id) => reviewItemsFor(file, id) });
     if (!res.ok) return { ok: false, status: 422, errors: [`Step ${i + 1} (${o.op}) would not apply:`, ...res.errors] };
     cur = res.source;
   }

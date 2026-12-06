@@ -5,7 +5,7 @@ import { supersedersOf } from "./decisions.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale";
   message: string;
 }
 
@@ -69,6 +69,9 @@ export function lintDoc(doc: Doc): LintWarning[] {
         seen.add(row.date);
       }
     }
+    if (!r.problem && !r.impact && !r.options && !r.figure && /!\[[^\]]*\]\([^)]+\)/.test(r.body.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, ""))) {
+      out.push({ line: r.line, rule: "markdown-image-blocked", message: `${r.id}: a markdown image is not loaded by the page and shows as a link; add the picture with loupe add figure` });
+    }
     const text = bareText(r.body);
     const m = BARE_GH.exec(text) ?? BARE_URL.exec(text);
     if (m) {
@@ -92,6 +95,26 @@ export function lintDoc(doc: Doc): LintWarning[] {
 }
 
 /** Open author work from the reviews dir next to the doc: queued research jobs, unanswered comments. */
+/** Every comment and research job in reviews/ anchored to one record, whatever its status: what a delete would orphan. */
+export function reviewItemsFor(file: string, recordId: string): string[] {
+  const dir = join(dirname(file), "reviews");
+  const out: string[] = [];
+  const each = (d: string, f: (j: any) => void) => {
+    if (!existsSync(d)) return;
+    for (const n of readdirSync(d).sort()) {
+      if (!n.endsWith(".json")) continue;
+      try {
+        f(JSON.parse(readFileSync(join(d, n), "utf8")));
+      } catch {
+        // An unreadable file is no one's dependent.
+      }
+    }
+  };
+  each(dir, (r) => { if (r && r.kind === "comment" && r.anchor?.recordId === recordId) out.push(`comment ${String(r.id).slice(0, 60)} (${String(r.status ?? "open").slice(0, 20)})`); });
+  each(join(dir, "jobs"), (j) => { if (j && j.question?.recordId === recordId) out.push(`research job ${String(j.id).slice(0, 60)} (${String(j.status ?? "queued").slice(0, 20)})`); });
+  return out;
+}
+
 export function readInbox(file: string): InboxItem[] {
   const dir = join(dirname(file), "reviews");
   const items: InboxItem[] = [];

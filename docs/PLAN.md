@@ -76,6 +76,8 @@ A doc now starts from a customer problem. Five additions, all typed blocks with 
 
 Friction fixes from writing a real doc: `--supersedes` also writes `state=superseded` on the older decision; `loupe new` stamps `created:`; a flow may link into any section; `set <id> text=` replaces a body; `loupe delete <id>` refuses while other records link to the record and lists them (no force). Text edit and delete are in the author toolbar as dry runs.
 
+Markdown images: the page carries `img-src data:`, so `![alt](https://...)` in a record body is no longer loaded. It renders as a plain link with the alt text, and `check` warns (`markdown-image-blocked`). Pictures come in as `figure` records. Each figure's bytes are in the page once (the lens templates name it), a doc holds at most 12 figures and 8 MB of them, and a declared canvas over 8000 px a side or 40 megapixels is refused.
+
 Not built: hotspot labels open in the list under the image, not as a popover on the dot. Ticket status is one attribute, not per-ticket history. The author menu adds a figure by path only (no upload from the browser).
 
 ### `chart` record **[shipped 2026-12-06, diagram engine slice 1]**

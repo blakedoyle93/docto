@@ -62,10 +62,15 @@ interface Node {
   type: string;
   value?: string;
   url?: string;
+  alt?: string | null;
   children?: Node[];
 }
 
-/** Raw HTML in a record body is shown as literal text, never emitted. Unsafe link schemes are dropped. */
+/**
+ * Raw HTML in a record body is shown as literal text, never emitted. Unsafe link schemes are dropped.
+ * A markdown image becomes a plain link with its alt text: the page loads no outside image (CSP img-src data:),
+ * pictures come in as figure records.
+ */
 function safeMarkdown() {
   return (tree: Node) => {
     const walk = (n: Node) => {
@@ -74,6 +79,11 @@ function safeMarkdown() {
       }
       if ((n.type === "link" || n.type === "image") && n.url && /^\s*(javascript|data|vbscript):/i.test(n.url)) {
         n.url = "#";
+      }
+      if (n.type === "image") {
+        n.type = "link";
+        n.children = [{ type: "text", value: n.alt || n.url || "image" }];
+        delete n.alt;
       }
       n.children?.forEach(walk);
     };
