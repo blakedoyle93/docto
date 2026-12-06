@@ -1,0 +1,429 @@
+// The library page: one self-contained file listing every doc as a card, with search, filters, a Decisions view and a
+// Needs attention filter. Same rules as a built doc: one inline script named by hash in the page's policy, no
+// connection, no address taken from a doc's text. Every card and decision row is written here as escaped HTML, so the
+// list reads and prints with the script off; the script only hides, orders and writes text (textContent, never HTML).
+import { CMD, NAME, TITLE_SUFFIX, WORDMARK } from "./brand.js";
+import { shortDate } from "./decisions.js";
+import { fontCss } from "./fonts.js";
+import type { LibDecision, LibEntry, Library } from "./library.js";
+import { LIB_JS, buildSearchIndex } from "./library-search.js";
+import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
+import { DECISION_STATES, DOC_STATUSES } from "./records.js";
+import { DARK_PALETTE, LIGHT_PALETTE, contentPolicy, escapeHtml, tidyScript } from "./render.js";
+
+/** Element id of the search index block. */
+export const LIB_DATA_ID = `${CMD}-lib`;
+const TITLE_SHOWN = 200;
+
+const esc = escapeHtml;
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const n = (x: number) => x.toLocaleString("en-US");
+const plural = (count: number, one: string, many = `${one}s`) => `${n(count)} ${count === 1 ? one : many}`;
+const day = (iso: string) => shortDate(iso, true);
+
+/** A title as a card shows it: one line, cut at a word when it is very long. Never cuts a character in half. */
+function shownTitle(title: string): string {
+  const t = title.replace(/\s+/g, " ").trim() || "Untitled";
+  if (t.length <= TITLE_SHOWN) return t;
+  let end = TITLE_SHOWN;
+  const c = t.charCodeAt(end);
+  if (c >= 0xdc00 && c <= 0xdfff) end--;
+  const sp = t.lastIndexOf(" ", end);
+  return `${t.slice(0, sp > end / 2 ? sp : end)}\u2026`;
+}
+
+function decisionChip(d: LibDecision): string {
+  return `<span class="ds ds-${d.state}">${cap(d.state)}</span>${d.pending ? ` <span class="pend">Pending review</span>` : ""}`;
+}
+
+function cardHtml(e: LibEntry, i: number): string {
+  const sortTitle = esc(shownTitle(e.title).slice(0, 80).toLowerCase());
+  if (e.error) {
+    return `<li class="card card-err" data-i="${i}" data-status="none" data-so="${DOC_STATUSES.length}" data-attn="0" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
+      `<span class="card-t">${esc(e.rel)}</span>` +
+      `<p class="card-e"><span class="st st-err">Not built</span> ${esc(e.rel)}:${e.error.line}: ${esc(e.error.message.slice(0, 400))}${e.error.count > 1 ? ` (and ${n(e.error.count - 1)} more)` : ""}</p>` +
+      `<p class="card-s" hidden></p></li>`;
+  }
+  const status = e.status ?? "none";
+  const meta: string[] = [];
+  if (e.updated) meta.push(`Updated ${day(e.updated)}`);
+  if (e.created) meta.push(`Created ${day(e.created)}`);
+  if (e.shared) meta.push(`Shared ${day(e.shared)}`);
+  const counts = [plural(e.sections, "section"), plural(e.records, "record")];
+  const flags = `${e.pending ? `<span class="pend">${n(e.pending)} pending</span>` : ""}${e.conflicts ? `<span class="conf">${plural(e.conflicts, "open conflict")}</span>` : ""}`;
+  const l = e.latest;
+  return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
+    `<a class="card-t" href="${e.slug}.html">${esc(shownTitle(e.title))}</a>` +
+    `<p class="card-m"><span class="st st-${status}">${e.status ? cap(e.status) : "No status"}</span><span class="card-dt">${meta.map(esc).join(" · ")}</span></p>` +
+    `<p class="card-n"><span>${counts.join(" · ")}</span>${flags}</p>` +
+    (l ? `<p class="card-d"><span class="k">Latest decision</span> ${decisionChip(l)} <span class="card-dd">${l.date ? `${esc(day(l.date))} · ` : ""}<bdi>${esc(l.title)}</bdi></span></p>` : "") +
+    (e.owner || e.tags.length ? `<p class="card-o">${e.owner ? `<span class="own"><span class="k">Owner</span> <bdi>${esc(e.owner)}</bdi></span>` : ""}${e.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</p>` : "") +
+    (e.attention.length ? `<ul class="card-a">${e.attention.map((a) => `<li>${esc(a.text)}</li>`).join("")}</ul>` : "") +
+    `<p class="card-s" hidden></p></li>`;
+}
+
+interface DecRow { d: LibDecision; e: LibEntry; i: number }
+
+function decisionRow(r: DecRow): string {
+  const { d, e } = r;
+  return `<li class="dec" data-state="${d.state}" data-i="${r.i}">` +
+    `<span class="dec-d">${d.date ? esc(day(d.date)) : "No date"}</span>` +
+    `<span class="dec-s">${decisionChip(d)}</span>` +
+    `<a class="dec-t" href="${e.slug}.html#r=${encodeURIComponent(d.id)}">${esc(d.title)}</a>` +
+    `<span class="dec-w">${d.by ? `<span class="k">By</span> <bdi>${esc(d.by)}</bdi> · ` : ""}<span class="k">In</span> <bdi>${esc(shownTitle(e.title).slice(0, 80))}</bdi></span></li>`;
+}
+
+const chip = (attr: string, value: string, label: string, count: number) =>
+  `<button type="button" class="fchip" data-${attr}="${value}" aria-pressed="false">${label} <span class="fn">${n(count)}</span></button>`;
+
+export const LIBRARY_CSS = `
+:root{--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;
+--serif:"STIX Two Text","Times New Roman",serif;--sans:"Archivo Narrow","Arial Narrow",sans-serif;
+--r:2px;--round:999px;--pad:20px}
+:root,[data-theme="light"]{${LIGHT_PALETTE}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_PALETTE}}}
+[data-theme="dark"]{${DARK_PALETTE}}
+*,*::before,*::after{box-sizing:border-box}
+html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.5 var(--serif);overflow-wrap:anywhere}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+h1,h2,p{margin:0;padding:0}
+ul,ol{list-style:none;margin:0;padding:0}
+a{color:var(--blue);text-underline-offset:.2em;text-decoration-thickness:1px}
+button,input,select{font:inherit;color:inherit}
+bdi,.card-t,.dec-t,.tag,.card-s{unicode-bidi:isolate}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip{position:absolute;left:8px;top:-80px;z-index:20;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:2px solid var(--blue);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);text-decoration:none}
+.skip:focus{top:8px}
+.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--ink)}
+.bar-in{max-width:1180px;margin:0 auto;padding:10px var(--pad);display:flex;align-items:center;gap:8px 24px}
+.brand{display:flex;align-items:center;gap:8px;flex:none}
+.mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}
+.wm{font:600 var(--t4)/1 var(--serif);letter-spacing:-.01em}
+.bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;padding-left:24px;border-left:1px solid var(--hair)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.btn:hover{background:var(--ink);color:var(--paper)}
+main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 64px}
+.k{font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite);margin-right:6px}
+.lib-top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:16px}
+.lib-sum{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);margin-right:auto}
+.seg{display:inline-flex;border:1px solid var(--ink);border-radius:var(--r)}
+.seg button{min-height:44px;padding:0 16px;border:0;background:transparent;font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.seg button+button{border-left:1px solid var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.seg .fn{font-weight:500;opacity:.8}
+.lib-find{position:relative;margin-bottom:12px}
+.lib-find input{display:block;width:100%;min-height:52px;padding:0 56px 0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;font:400 var(--t3)/1.2 var(--serif)}
+.lib-find input::placeholder{color:var(--graphite);opacity:1}
+.lib-find kbd{position:absolute;right:12px;top:50%;transform:translateY(-50%);min-width:28px;padding:4px 8px;border:1px solid var(--hair);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);color:var(--graphite);text-align:center;pointer-events:none}
+.lib-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fchip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--hair);border-radius:var(--round);background:transparent;font:700 var(--t2)/1 var(--sans);letter-spacing:.02em;cursor:pointer}
+.fchip:hover{border-color:var(--ink)}
+.fchip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.fn{font-weight:500;font-variant-numeric:tabular-nums}
+.fchip-attn{border-color:var(--amber);background:var(--amber-soft)}
+.fchip-attn[aria-pressed="true"]{background:var(--amber);border-color:var(--amber);color:var(--paper)}
+.lib-sort{margin-left:auto;display:flex;align-items:center;gap:8px;font:500 var(--t2)/1 var(--sans);color:var(--graphite)}
+.lib-sort select{min-height:44px;padding:0 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans)}
+.lib-live{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);margin:12px 0}
+.lib-cap,.lib-part{font:500 var(--t2)/1.4 var(--sans);margin:0 0 12px;padding:10px 14px;border-left:3px solid var(--amber);background:var(--amber-soft)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px}
+.card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--hair);border-radius:var(--r)}
+.card:hover,.card:focus-within{border-color:var(--ink)}
+.card-t{font:600 var(--t4)/1.2 var(--serif);color:var(--ink);text-decoration:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+a.card-t:hover{text-decoration:underline;text-decoration-thickness:1px}
+.card-m,.card-n,.card-d,.card-o{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
+.card-d{color:var(--ink);align-items:baseline}
+.card-dd{flex:1 1 12rem;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.st,.ds{display:inline-block;padding:4px 8px 3px;border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;border:1.5px solid var(--ink);color:var(--ink)}
+.st-none{border-style:dashed;border-color:var(--graphite);color:var(--graphite)}
+.st-researching{border-color:var(--k-claim)}
+.st-decided{background:var(--k-decision);border-color:var(--k-decision);color:var(--paper)}
+.st-built{background:var(--k-claim);border-color:var(--k-claim);color:var(--paper)}
+.st-shipped{background:var(--k-evidence);border-color:var(--k-evidence);color:var(--paper)}
+.st-archived{border-style:dashed;border-color:var(--graphite);color:var(--graphite)}
+.st-err{background:var(--red);border-color:var(--red);color:var(--paper)}
+.ds-made{background:var(--ink);color:var(--paper)}
+.ds-proposed{border-style:dashed}
+.ds-superseded{border-color:var(--graphite);color:var(--graphite);text-decoration:line-through}
+.ds-rejected{border-color:var(--red);color:var(--red)}
+.pend{display:inline-block;padding:3px 8px 2px;border:1.5px dashed var(--amber);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
+.conf{display:inline-block;padding:3px 8px 2px;border:1.5px solid var(--k-conflict);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
+.tag{display:inline-block;max-width:100%;padding:3px 10px;border:1px solid var(--hair);border-radius:var(--round);font:500 var(--t1)/1.4 var(--sans);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.own{display:inline-flex;align-items:baseline;margin-right:4px}
+.card-a{margin-top:auto;padding:8px 12px;border-left:3px solid var(--amber);background:var(--amber-soft);font:500 var(--t2)/1.4 var(--sans)}
+.card-e{font:500 var(--t2)/1.5 var(--sans)}
+.card-err{border-style:dashed}
+.card-s{padding-top:8px;border-top:1px solid var(--hair);font:400 var(--t2)/1.5 var(--serif)}
+.card-s a{color:inherit;text-decoration:none}
+.card-s a:hover{text-decoration:underline;text-decoration-thickness:1px}
+mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;border-radius:1px}
+.decs{border-top:1px solid var(--ink)}
+.dec{display:grid;grid-template-columns:7.5rem 13rem minmax(0,1fr);gap:4px 16px;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--hair)}
+.dec-d{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);font-variant-numeric:tabular-nums}
+.dec-s{display:flex;flex-wrap:wrap;gap:6px}
+.dec-t{font:600 var(--t3)/1.35 var(--serif);color:var(--ink);text-decoration-color:var(--hair)}
+.dec-t:hover{text-decoration-color:var(--ink)}
+.dec-w{grid-column:3;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
+.lib-none,.lib-empty{padding:40px 20px;border:1px dashed var(--hair);border-radius:var(--r);text-align:center}
+.lib-none p,.lib-empty p{max-width:36rem;margin:0 auto 16px}
+.lib-empty h2{font:600 var(--t4)/1.2 var(--serif);margin-bottom:12px}
+.lib-empty code{font:500 var(--t2)/1.5 ui-monospace,Menlo,monospace;background:var(--blue-tint);padding:2px 6px;border-radius:var(--r)}
+.lib-skip{margin-top:32px;font:500 var(--t2)/1.5 var(--sans);color:var(--graphite)}
+.lib-skip summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.lib-skip li{padding:2px 0}
+.lib-foot{margin-top:32px;padding-top:12px;border-top:1px solid var(--hair);font:500 var(--t1)/1.5 var(--sans);color:var(--graphite)}
+@media (max-width:699px){
+.bar-in{padding:6px var(--pad)}
+.bar h1{padding-left:12px}
+.lib-sort{margin-left:0;width:100%}
+.lib-sort select{flex:1}
+.lib-find kbd{display:none}
+.lib-find input{padding-right:16px}
+.dec{grid-template-columns:minmax(0,1fr);gap:6px}
+.dec-w{grid-column:1}
+.seg{width:100%}.seg button{flex:1}
+}
+@media (forced-colors:active){.fchip[aria-pressed="true"],.seg button[aria-pressed="true"]{outline:2px solid CanvasText;outline-offset:-4px}mark{outline:1px solid Highlight}}
+@media print{
+:root,[data-theme]{${LIGHT_PALETTE}}
+.bar{position:static}
+#theme,.lib-find,.lib-ctl,.seg,.lib-none,.skip,.lib-skip{display:none!important}
+main{padding:12px 0;max-width:none}
+.cards{display:block}
+.card{break-inside:avoid;border:0;border-bottom:1px solid var(--hair);padding:10px 0;background:none}
+.card-t{font-size:var(--t3);-webkit-line-clamp:unset;display:block}
+.card-s{display:none!important}
+.dec{break-inside:avoid}
+a{color:inherit;text-decoration:none}
+}
+`;
+
+/** The page's script. Needs LIB_JS in scope. Holds no backtick, so tidyScript can trim it. */
+export const LIBRARY_SCRIPT = `
+const D=document,$=(id)=>D.getElementById(id);
+const root=D.documentElement,dark=matchMedia("(prefers-color-scheme:dark)");
+function isDark(){return root.dataset.theme?root.dataset.theme==="dark":dark.matches;}
+const themeBtn=$("theme");
+function syncTheme(){if(themeBtn)themeBtn.textContent=isDark()?"Light":"Dark";}
+if(themeBtn)themeBtn.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();});
+syncTheme();
+const q=$("lib-q");
+// A library with no docs has no controls and nothing to run.
+if(q){
+const IX=JSON.parse($("${LIB_DATA_ID}").textContent);
+const docsList=$("lib-docs"),decsList=$("lib-decs"),live=$("lib-live"),none=$("lib-none"),noneT=$("lib-none-t"),sortSel=$("lib-sort");
+const cards=[...docsList.querySelectorAll(".card")],decs=[...decsList.querySelectorAll(".dec")];
+const snips=cards.map(c=>c.querySelector(".card-s")),heads=cards.map(c=>c.querySelector(".card-t"));
+const KIND=["Title","Decision","Claim","Text"];
+const st={view:"docs",status:{},state:{},attn:false,sort:sortSel.value||"updated",q:""};
+const on=(set)=>Object.keys(set).filter(k=>set[k]);
+const plural=(n,one)=>n.toLocaleString("en-US")+" "+one+(n===1?"":"s");
+// Text only: a match is a <mark> element whose content is set as text, the rest are text nodes.
+function paint(el,parts){
+  el.replaceChildren();
+  for(const p of parts){
+    if(p[1]){const m=D.createElement("mark");m.textContent=p[0];el.append(m);}
+    else el.append(p[0]);
+  }
+}
+function order(list,items){
+  const now=[...list.children];
+  if(now.length===items.length&&now.every((c,i)=>c===items[i]))return;
+  for(const c of items)list.append(c);
+}
+const byTitle=(a,b)=>a.dataset.title<b.dataset.title?-1:a.dataset.title>b.dataset.title?1:(+a.dataset.i)-(+b.dataset.i);
+const SORTS={
+  title:byTitle,
+  updated:(a,b)=>a.dataset.updated>b.dataset.updated?-1:a.dataset.updated<b.dataset.updated?1:byTitle(a,b),
+  status:(a,b)=>(+a.dataset.so)-(+b.dataset.so)||byTitle(a,b)
+};
+function quoted(){return st.q.trim()?" \\u201c"+st.q.trim().slice(0,60)+"\\u201d":"";}
+function applyDocs(){
+  const hits=libSearch(IX,st.q);
+  const rank=hits?new Map(hits.map((h,i)=>[h.d,{at:i,p:h.p}])):null;
+  const sts=on(st.status);
+  let shown=0;
+  cards.forEach((c,j)=>{
+    const i=+c.dataset.i;
+    const ok=(!sts.length||sts.includes(c.dataset.status))&&(!st.attn||c.dataset.attn==="1")&&(!rank||rank.has(i));
+    if(c.hidden!==!ok)c.hidden=!ok;
+    const sn=snips[j];
+    if(ok&&rank){
+      const p=rank.get(i).p,href=heads[j].getAttribute("href");
+      sn.replaceChildren();
+      const k=D.createElement("span");k.className="k";k.textContent=KIND[IX.pk[p]]||"Text";
+      const body=href?D.createElement("a"):D.createElement("span");
+      if(href)body.setAttribute("href",IX.pa[p]?href+"#"+IX.pa[p]:href);
+      paint(body,libSnippet(IX.pt[p],st.q,180));
+      sn.append(k,body);
+      sn.hidden=false;
+    }else if(!sn.hidden){sn.hidden=true;sn.replaceChildren();}
+    if(ok)shown++;
+  });
+  const cmp=rank?(a,b)=>{const x=rank.get(+a.dataset.i),y=rank.get(+b.dataset.i);return (x?x.at:1e9)-(y?y.at:1e9)||byTitle(a,b);}:(SORTS[st.sort]||SORTS.updated);
+  order(docsList,[...cards].sort(cmp));
+  const filtered=sts.length||st.attn||rank;
+  live.textContent=filtered?shown.toLocaleString("en-US")+" of "+plural(cards.length,"doc")+(rank?" for"+quoted():""):plural(cards.length,"doc");
+  docsList.hidden=shown===0;
+  none.hidden=shown!==0;
+  if(shown===0)noneT.textContent="No docs match"+quoted()+(sts.length||st.attn?" with these filters":"")+".";
+}
+const decWords=[];
+function applyDecs(){
+  const toks=libTokens(st.q,8),sts=on(st.state);
+  let shown=0;
+  decs.forEach((r,j)=>{
+    let ok=!sts.length||sts.includes(r.dataset.state);
+    if(ok&&toks.length){
+      const w=decWords[j]||(decWords[j]=libTokens([...r.children].map(c=>c.textContent).join(" ")));
+      ok=toks.every(t=>w.some(x=>x.indexOf(t)===0));
+    }
+    if(r.hidden!==!ok)r.hidden=!ok;
+    if(ok)shown++;
+  });
+  live.textContent=sts.length||toks.length?shown.toLocaleString("en-US")+" of "+plural(decs.length,"decision")+(toks.length?" for"+quoted():""):plural(decs.length,"decision");
+  decsList.hidden=shown===0;
+  none.hidden=shown!==0;
+  if(shown===0)noneT.textContent=decs.length?"No decisions match"+quoted()+(sts.length?" with these filters":"")+".":"No doc in this library has a decision yet.";
+}
+function apply(){
+  const docs=st.view==="docs";
+  for(const b of D.querySelectorAll("button[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===st.view));
+  for(const e of D.querySelectorAll("[data-for]"))e.hidden=e.dataset.for!==st.view;
+  if(docs){decsList.hidden=true;applyDocs();}else{docsList.hidden=true;applyDecs();}
+}
+let tm=0;
+function setQ(v){tm=0;st.q=v;apply();}
+q.addEventListener("input",()=>{if(tm)clearTimeout(tm);tm=setTimeout(()=>setQ(q.value),140);});
+function settle(){if(tm){clearTimeout(tm);setQ(q.value);}}
+D.addEventListener("click",(e)=>{
+  const t=e.target&&e.target.closest?e.target.closest("button"):null;
+  if(!t)return;
+  if(t.dataset.view){st.view=t.dataset.view;apply();return;}
+  if(t.dataset.status){st.status[t.dataset.status]=!st.status[t.dataset.status];t.setAttribute("aria-pressed",String(!!st.status[t.dataset.status]));apply();return;}
+  if(t.dataset.state){st.state[t.dataset.state]=!st.state[t.dataset.state];t.setAttribute("aria-pressed",String(!!st.state[t.dataset.state]));apply();return;}
+  if(t.id==="lib-attn"){st.attn=!st.attn;t.setAttribute("aria-pressed",String(st.attn));apply();return;}
+  if(t.id==="lib-clear"){
+    q.value="";if(tm)clearTimeout(tm);tm=0;st.q="";st.status={};st.state={};st.attn=false;
+    for(const b of D.querySelectorAll(".fchip"))b.setAttribute("aria-pressed","false");
+    apply();q.focus();
+  }
+});
+sortSel.addEventListener("change",()=>{st.sort=sortSel.value;apply();});
+// The results a reader can walk with the arrow keys: the title of each card, or each decision, in the order shown.
+function results(){
+  const list=st.view==="docs"?docsList:decsList,sel=st.view==="docs"?"a.card-t":"a.dec-t";
+  const out=[];
+  for(const c of list.children){if(c.hidden)continue;const a=c.querySelector(sel);if(a)out.push(a);}
+  return out;
+}
+D.addEventListener("keydown",(e)=>{
+  const t=e.target,tag=t&&t.tagName;
+  const typing=tag==="INPUT"||tag==="SELECT"||tag==="TEXTAREA";
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key==="/"&&!typing){e.preventDefault();q.focus();if(q.select)q.select();return;}
+  if(e.key==="Escape"&&t===q&&q.value){e.preventDefault();q.value="";if(tm)clearTimeout(tm);setQ("");return;}
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+    if(tag==="SELECT")return;
+    if(t===q)settle();
+    const links=results(),at=links.indexOf(D.activeElement);
+    if(t!==q&&at<0)return;
+    e.preventDefault();
+    const to=e.key==="ArrowDown"?at+1:at-1;
+    if(to<0)q.focus();
+    else if(to<links.length){links[to].focus();if(links[to].scrollIntoView)links[to].scrollIntoView({block:"nearest"});}
+    return;
+  }
+  if(e.key==="Enter"&&t===q){
+    settle();
+    if(!st.q.trim())return;
+    const first=results()[0];
+    if(first){e.preventDefault();location.href=first.getAttribute("href");}
+  }
+});
+apply();
+}
+`;
+
+/** The index for the page: what search reads of each entry, in entry order. */
+function indexOf(lib: Library) {
+  return buildSearchIndex(lib.entries.map((e) => e.passages));
+}
+
+/** JSON for a data block: no "<", so nothing in it can end the script element or start a comment. */
+const dataBlock = (id: string, data: unknown) => `<script type="application/json" id="${id}">${JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")}</script>`;
+
+export function renderLibrary(lib: Library): string {
+  const entries = lib.entries;
+  const script = tidyScript(LIB_JS + LIBRARY_SCRIPT);
+  const head = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="${contentPolicy([script], true)}">
+<title>Library${TITLE_SUFFIX}</title>
+${faviconLink()}
+<style>
+${fontCss()}
+${LIBRARY_CSS}${LOGO_DARK_CSS}</style>
+</head>
+<body>
+<a class="skip" href="#lib">Skip to the docs</a>
+<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span></span><h1>Library</h1><button class="btn" id="theme" type="button">Dark</button></div></header>
+<main id="lib">
+`;
+  const skipped = lib.skipped.length
+    ? `<details class="lib-skip"><summary>${plural(lib.skipped.length, "file")} or ${lib.skipped.length === 1 ? "folder was" : "folders were"} skipped</summary><ul>${lib.skipped.slice(0, 200).map((s) => `<li><bdi>${esc(s.rel)}</bdi>: ${esc(s.reason)}</li>`).join("")}</ul></details>`
+    : "";
+  const foot = `<p class="lib-foot">Built ${esc(day(lib.built))} by ${NAME} from files on one machine. Nothing on this page is fetched or sent anywhere. Needs attention is counted as of that day: a doc still researching or decided with no change for ${n(lib.staleDays)} days, pending records in a doc marked decided, built or shipped, or an open conflict.</p>`;
+  const tail = `${skipped}\n${foot}\n</main>\n`;
+  if (entries.length === 0) {
+    return `${head}<div class="lib-empty" id="lib-empty"><h2>No docs here yet</h2><p>This folder holds no ${NAME} doc: a markdown file with the frontmatter and <code>:::</code> records ${CMD} writes.</p><p>Make the first one: <code>${CMD} new plan.md --title "Your feature"</code>, then build the library again.</p></div>
+${tail}<script type="module">${script}</script>
+</body>
+</html>
+`;
+  }
+  const index = indexOf(lib);
+  const byStatus = new Map<string, number>();
+  for (const e of entries) { const k = e.error ? "" : e.status ?? "none"; if (k) byStatus.set(k, (byStatus.get(k) ?? 0) + 1); }
+  const statusChips = [...DOC_STATUSES, "none" as const].filter((s) => byStatus.has(s)).map((s) => chip("status", s, s === "none" ? "No status" : cap(s), byStatus.get(s) as number)).join("");
+  const attn = entries.filter((e) => e.attention.length).length;
+  // Newest first across every doc; undated after the dated, in doc order.
+  const rows: DecRow[] = entries.flatMap((e, i) => (e.error ? [] : e.decisions.map((d) => ({ d, e, i }))));
+  const at = new Map(rows.map((r, i) => [r, i]));
+  rows.sort((a, b) => ((b.d.date ?? "") < (a.d.date ?? "") ? -1 : (b.d.date ?? "") > (a.d.date ?? "") ? 1 : (at.get(a) as number) - (at.get(b) as number)));
+  const byState = new Map<string, number>();
+  for (const r of rows) byState.set(r.d.state, (byState.get(r.d.state) ?? 0) + 1);
+  const stateChips = DECISION_STATES.filter((s) => byState.has(s)).map((s) => chip("state", s, cap(s), byState.get(s) as number)).join("");
+  // Cards are written newest change first: the order the page opens in, and the order it has with the script off.
+  const first = entries.map((e, i) => ({ e, i })).sort((a, b) => ((a.e.updated ?? "") > (b.e.updated ?? "") ? -1 : (a.e.updated ?? "") < (b.e.updated ?? "") ? 1 : shownTitle(a.e.title).toLowerCase() < shownTitle(b.e.title).toLowerCase() ? -1 : 1));
+  const failed = entries.filter((e) => e.error).length;
+  const notes =
+    (lib.capped ? `<p class="lib-cap" role="note">This library shows the first ${n(entries.length)} docs it found. The folder holds more: ${CMD} library stops at ${n(entries.length)}. Build a subfolder to see the rest.</p>\n` : "") +
+    (index.cut ? `<p class="lib-part" role="note">Search reads the title, decisions and first ${n(index.perDoc)} characters of each doc here: ${plural(index.cut, "doc is", "docs are")} longer than that, and a word further in is only found by opening the doc.</p>\n` : "");
+  return `${head}<div class="lib-top"><p class="lib-sum">${plural(entries.length, "doc")}${failed ? `, ${n(failed)} not built` : ""} · ${plural(rows.length, "decision")}</p>` +
+    `<div class="seg" role="group" aria-label="View"><button type="button" data-view="docs" aria-pressed="true">Docs <span class="fn">${n(entries.length)}</span></button><button type="button" data-view="decisions" aria-pressed="false">Decisions <span class="fn">${n(rows.length)}</span></button></div></div>
+${notes}<div class="lib-find" role="search"><label class="vh" for="lib-q">Search the library</label><input id="lib-q" type="search" placeholder="Search titles, decisions and text" autocomplete="off" spellcheck="false" aria-controls="lib-docs lib-decs"><kbd aria-hidden="true">/</kbd></div>
+<div class="lib-ctl" data-for="docs"><div class="chips" id="lib-status" role="group" aria-label="Status">${statusChips}</div>` +
+    (attn ? `<button type="button" class="fchip fchip-attn" id="lib-attn" aria-pressed="false">Needs attention <span class="fn">${n(attn)}</span></button>` : "") +
+    `<label class="lib-sort">Sort <select id="lib-sort"><option value="updated">Last changed</option><option value="title">Title</option><option value="status">Status</option></select></label></div>
+<div class="lib-ctl" data-for="decisions" hidden><div class="chips" id="lib-states" role="group" aria-label="Decision state">${stateChips}</div></div>
+<p class="lib-live" id="lib-live" role="status" aria-live="polite">${plural(entries.length, "doc")}</p>
+<ol class="cards" id="lib-docs">
+${first.map((x) => cardHtml(x.e, x.i)).join("\n")}
+</ol>
+<ol class="decs" id="lib-decs" hidden>
+${rows.map(decisionRow).join("\n")}
+</ol>
+<div class="lib-none" id="lib-none" hidden><p id="lib-none-t"></p><button type="button" class="btn" id="lib-clear">Clear search and filters</button></div>
+${tail}${dataBlock(LIB_DATA_ID, index)}
+<script type="module">${script}</script>
+</body>
+</html>
+`;
+}

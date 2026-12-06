@@ -1,0 +1,549 @@
+// Slice 6: the library. Scanning a folder, building every doc with the one pass, the index page and its search
+// index, what may be written where, the library-level check and the per-doc share folder.
+import { describe, it, expect } from "vitest";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { LIBRARY_MAX_DOCS, collectLibrary, libraryCheck, looksLikeDoc, outputRefusal, scrubLocalPaths, shareDoc, walkMarkdown, writeLibrary } from "../src/library.js";
+import { buildSearchIndex, libSearch, libSnippet, libTokens, type Passage } from "../src/library-search.js";
+import { renderLibrary } from "../src/library-view.js";
+import { LIMITS } from "../src/limits.js";
+import { parseDoc } from "../src/parse.js";
+import { renderDoc } from "../src/render.js";
+import { NAME } from "../src/brand.js";
+import { scanHtml } from "./html-scan.js";
+import { CLAIM, HOSTILE, NOW, claim, decision, docSource, put, tempDir } from "./library-fixtures.js";
+
+const collect = (root: string, extra: Record<string, unknown> = {}) => {
+  const pages = new Map<string, string>();
+  const lib = collectLibrary(root, { now: NOW, onPage: (e, html) => pages.set(e.slug, html), ...extra });
+  return { lib, pages };
+};
+const entry = (lib: ReturnType<typeof collect>["lib"], rel: string) => {
+  const e = lib.entries.find((x) => x.rel === rel);
+  if (!e) throw new Error(`no entry ${rel} in ${lib.entries.map((x) => x.rel).join(", ")}`);
+  return e;
+};
+
+describe("library: which files are docs", () => {
+  it("takes markdown with our frontmatter and records, in nested folders, and nothing else", () => {
+    const root = tempDir();
+    put(root, "a.md", docSource({ title: "Alpha" }));
+    put(root, "team/deep/b.md", docSource({ title: "Beta" }));
+    put(root, "README.md", "# Just a readme\n\nNo records here.\n");
+    put(root, "notes.md", "---\ntitle: Notes\n---\n\nFrontmatter but no records and no sections.\n");
+    put(root, "page.html", "<p>not markdown</p>");
+    const { lib } = collect(root);
+    expect(lib.entries.map((e) => e.rel)).toEqual(["a.md", "team/deep/b.md"]);
+    expect(lib.other).toBe(2);
+    expect(looksLikeDoc(docSource({ title: "x" }))).toBe(true);
+    expect(looksLikeDoc("\uFEFF" + docSource({ title: "x" }))).toBe(true);
+    expect(looksLikeDoc("# heading\n\n:::claim{id=a section=s}\nno frontmatter\n:::\n")).toBe(false);
+  });
+
+  it("skips node_modules, .git, hidden folders and hidden files", () => {
+    const root = tempDir();
+    put(root, "ok.md", docSource({ title: "Ok" }));
+    for (const rel of ["node_modules/pkg/doc.md", ".git/doc.md", ".hidden/doc.md", "sub/.secret.md", "sub/node_modules/x.md"]) put(root, rel, docSource({ title: rel }));
+    expect(collect(root).lib.entries.map((e) => e.rel)).toEqual(["ok.md"]);
+  });
+
+  it("never follows a link out of the folder, to a file or to a folder, and says it skipped them", () => {
+    const root = tempDir();
+    const outside = tempDir("outside");
+    put(outside, "secret.md", docSource({ title: "Outside secret" }));
+    put(outside, "dir/inner.md", docSource({ title: "Outside inner" }));
+    put(root, "ok.md", docSource({ title: "Ok" }));
+    symlinkSync(join(outside, "secret.md"), join(root, "link.md"));
+    symlinkSync(join(outside, "dir"), join(root, "linked-dir"));
+    const { lib, pages } = collect(root);
+    expect(lib.entries.map((e) => e.title)).toEqual(["Ok"]);
+    expect(lib.skipped.map((s) => s.rel).sort()).toEqual(["link.md", "linked-dir"]);
+    for (const s of lib.skipped) expect(s.reason).toMatch(/link/);
+    for (const html of pages.values()) expect(html.includes("Outside")).toBe(false);
+  });
+
+  it("a link that stays inside the folder is not read twice", () => {
+    const root = tempDir();
+    put(root, "real/a.md", docSource({ title: "Once" }));
+    symlinkSync(join(root, "real"), join(root, "again"));
+    expect(collect(root).lib.entries.map((e) => e.rel)).toEqual(["real/a.md"]);
+  });
+
+  it("skips a file over the doc size limit without reading it as a doc", () => {
+    const root = tempDir();
+    put(root, "ok.md", docSource({ title: "Ok" }));
+    put(root, "huge.md", docSource({ title: "Huge" }) + "x".repeat(LIMITS.docChars + 10));
+    const { lib } = collect(root);
+    expect(lib.entries.map((e) => e.rel)).toEqual(["ok.md"]);
+    expect(lib.skipped).toHaveLength(1);
+    expect(lib.skipped[0]!.rel).toBe("huge.md");
+    expect(lib.skipped[0]!.reason).toMatch(/limit/);
+  });
+
+  it("stops at the doc cap and says so", () => {
+    expect(LIBRARY_MAX_DOCS).toBe(2000);
+    const root = tempDir();
+    for (let i = 0; i < 6; i++) put(root, `d${i}.md`, docSource({ title: `Doc ${i}` }));
+    const { lib } = collect(root, { maxDocs: 4 });
+    expect(lib.entries).toHaveLength(4);
+    expect(lib.capped).toBe(true);
+    const html = renderLibrary(lib);
+    const note = /<p class="lib-cap"[^>]*>([^<]*)</.exec(html);
+    expect(note?.[1]).toMatch(/first 4 docs/);
+    expect(collect(root, { maxDocs: 6 }).lib.capped).toBe(false);
+  });
+
+  it("walks the tree once per folder, in name order", () => {
+    const root = tempDir();
+    for (const rel of ["b/2.md", "a/1.md", "c.md"]) put(root, rel, docSource({ title: rel }));
+    expect(walkMarkdown(root).files.map((f) => f.rel)).toEqual(["a/1.md", "b/2.md", "c.md"]);
+  });
+});
+
+describe("library: what a card knows about its doc", () => {
+  const root = tempDir();
+  put(root, "plan.md", docSource({
+    title: "Seat holds", status: "decided",
+    front: "created: 2026-10-01\nshared: 2026-10-05\nowner: Ada Lovelace\ntags: [checkout, payments, 42]\n",
+    body: claim("c1", "Holds expire early.") + claim("c2", "Banks are slow.", "status=pending") + claim("c3", "Third.", "status=pending")
+      + `:::conflict{id=x1 section=s audience=po,eng,vis depth=detail between=c1,c2 status=approved}\nThey disagree.\n:::\n\n`
+      + decision("d-old", "Keep the ten minute hold.", "status=approved date=2026-10-02 source=verbal decided_by=Grace")
+      + decision("d-new", "Renew the hold when approval starts.", "status=approved date=2026-11-20 source=slack decided_by=Ada supersedes=d-old")
+      + decision("d-maybe", "Maybe drop holds entirely.", "status=pending state=proposed"),
+  }), "2026-12-01");
+  put(root, "broken.md", docSource({ title: "Broken", body: `:::claim{id=c1 section=nowhere}\nBad section.\n:::\n` }));
+  put(root, "sub/plan.md", docSource({ title: "Other plan", status: "researching" }), "2026-06-01");
+  const { lib, pages } = collect(root);
+
+  it("title, status, dates, counts, pending, conflicts, owner and tags", () => {
+    const e = entry(lib, "plan.md");
+    expect(e).toMatchObject({ title: "Seat holds", status: "decided", created: "2026-10-01", shared: "2026-10-05", updated: "2026-12-01", sections: 2, records: 7, pending: 3, conflicts: 1, owner: "Ada Lovelace", tags: ["checkout", "payments", "42"] });
+  });
+
+  it("the latest decision with its date, title and state, and every decision for the Decisions view", () => {
+    const e = entry(lib, "plan.md");
+    expect(e.latest).toMatchObject({ id: "d-new", date: "2026-11-20", state: "made", by: "Ada", title: "Renew the hold when approval starts." });
+    const states = Object.fromEntries(e.decisions.map((d) => [d.id, d.state]));
+    expect(states).toEqual({ "d-old": "superseded", "d-new": "made", "d-maybe": "proposed" });
+    expect(e.decisions.find((d) => d.id === "d-maybe")!.pending).toBe(true);
+  });
+
+  it("a doc that does not parse is listed with its error and the rest are built", () => {
+    const e = entry(lib, "broken.md");
+    expect(e.error?.message).toMatch(/nowhere/);
+    expect(e.error?.line).toBeGreaterThan(0);
+    expect(pages.has(e.slug)).toBe(false);
+    expect([...pages.keys()].sort()).toEqual(["plan", "sub-plan"]);
+  });
+
+  it("slugs are flat, unique file names and never 'index'", () => {
+    const r = tempDir();
+    for (const rel of ["index.md", "a/b.md", "a-b.md", "A B!.md", "\u00FCn\u00EFcode/\u65E5\u672C.md"]) put(r, rel, docSource({ title: rel }));
+    const slugs = collect(r).lib.entries.map((e) => e.slug);
+    expect(new Set(slugs).size).toBe(slugs.length);
+    for (const s of slugs) { expect(s).toMatch(/^[a-z0-9][a-z0-9-]*$/); expect(s).not.toBe("index"); }
+  });
+
+  it("needs attention: pending in a decided doc, open conflicts, and no change for N days on a doc still in flight", () => {
+    expect(entry(lib, "plan.md").attention.map((a) => a.kind).sort()).toEqual(["conflicts", "pending"]);
+    const stale = entry(lib, "sub/plan.md").attention;
+    expect(stale.map((a) => a.kind)).toEqual(["stale"]);
+    expect(stale[0]!.text).toMatch(/189 days/);
+    const r = tempDir();
+    put(r, "shipped.md", docSource({ title: "Shipped long ago", status: "shipped" }), "2025-01-01");
+    put(r, "fresh.md", docSource({ title: "Fresh", status: "researching" }), "2026-12-01");
+    put(r, "edge.md", docSource({ title: "Edge", status: "researching" }), "2026-09-08");
+    const l = collect(r, { staleDays: 90 }).lib;
+    expect(entry(l, "shipped.md").attention).toEqual([]);
+    expect(entry(l, "fresh.md").attention).toEqual([]);
+    expect(entry(l, "edge.md").attention.map((a) => a.kind)).toEqual(["stale"]);
+    expect(entry(collect(r, { staleDays: 91 }).lib, "edge.md").attention).toEqual([]);
+  });
+
+  it("a built doc carries a Library link only in a library build", () => {
+    const linksTo = (html: string) => scanHtml(html).filter((t) => t.tag === "a" && t.attrs.href === "index.html");
+    expect(linksTo(pages.get("plan")!)).toHaveLength(1);
+    const single = renderDoc(parseDoc(docSource({ title: "Single" }), "s.md").doc, undefined, { standalone: true });
+    expect(linksTo(single)).toHaveLength(0);
+  });
+});
+
+describe("library: the index page", () => {
+  const root = tempDir();
+  put(root, "a.md", docSource({ title: "Alpha", status: "decided", body: CLAIM + decision("d1", "Ship the cache.") }), "2026-12-01");
+  put(root, "b.md", docSource({ title: "Beta" }), "2026-12-02");
+  const { lib } = collect(root);
+  const html = renderLibrary(lib);
+  const tags = scanHtml(html);
+
+  it("is one file a build would call its own, with the script named by hash and no connection allowed", () => {
+    expect(html.startsWith('<!doctype html>\n<html lang="en">')).toBe(true);
+    expect(/<title>([^<]*)<\/title>/.exec(html)![1]).toBe(`Library · ${NAME}`);
+    const csp = tags.find((t) => t.tag === "meta" && t.attrs["http-equiv"] === "Content-Security-Policy")!.attrs.content!;
+    const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)![1]!;
+    expect(csp).toContain(`script-src 'sha256-${createHash("sha256").update(script, "utf8").digest("base64")}'`);
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("connect-src 'none'");
+    expect(csp).not.toContain("unsafe-eval");
+  });
+
+  it("asks the network for nothing: every address is a doc of this library or a place in the page", () => {
+    const slugs = new Set(lib.entries.map((e) => `${e.slug}.html`));
+    for (const t of tags) {
+      for (const k of ["src", "srcset", "action", "poster", "data"]) if (t.tag !== "html") expect(t.attrs[k] === undefined || t.attrs[k]!.startsWith("data:"), `${t.tag} ${k}`).toBe(true);
+      if (t.attrs.href !== undefined) {
+        const h = t.attrs.href;
+        expect(h.startsWith("data:") || h.startsWith("#") || slugs.has(h.split("#")[0]!), h).toBe(true);
+      }
+    }
+    expect(tags.filter((t) => t.tag === "script")).toHaveLength(2);
+    expect(tags.filter((t) => t.tag === "link").every((t) => t.attrs.rel === "icon")).toBe(true);
+  });
+
+  it("links a decision into its doc at the record, in the page's address form", () => {
+    const dec = tags.find((t) => t.tag === "a" && t.attrs.href === "a.html#r=d1");
+    expect(dec).toBeTruthy();
+  });
+
+  it("with no docs it says how to make one, and offers no controls that would do nothing", () => {
+    const empty = renderLibrary(collect(tempDir()).lib);
+    const t = scanHtml(empty);
+    expect(t.find((x) => x.attrs.id === "lib-empty")).toBeTruthy();
+    expect(t.find((x) => x.attrs.id === "lib-q")).toBeUndefined();
+    expect(t.filter((x) => x.tag === "li")).toHaveLength(0);
+  });
+});
+
+describe("library: search index", () => {
+  const P = (kind: Passage["kind"], text: string, at = ""): Passage => ({ kind, at, text });
+
+  it("words are lowercased, accents folded, and split on anything that is not a letter or digit", () => {
+    expect(libTokens("Caf\u00E9-Na\u00EFve  HOLD_TTL 2026!")).toEqual(["cafe", "naive", "hold", "ttl", "2026"]);
+    expect(libTokens("")).toEqual([]);
+  });
+
+  it("matches the start of a word, and every word asked for must be in the doc", () => {
+    const ix = buildSearchIndex([[P(0, "Seat holds"), P(2, "Payment approval is slow")], [P(0, "Refund policy"), P(2, "Seats are refunded")]]);
+    expect(libSearch(ix, "pay")!.map((h) => h.d)).toEqual([0]);
+    expect(libSearch(ix, "seat")!.map((h) => h.d)).toEqual([0, 1]);
+    expect(libSearch(ix, "eat")!).toEqual([]);
+    expect(libSearch(ix, "seat refund")!.map((h) => h.d)).toEqual([1]);
+    expect(libSearch(ix, "seat zebra")!).toEqual([]);
+    expect(libSearch(ix, "   ")).toBeNull();
+  });
+
+  it("ranks a title above a decision above a claim above other text", () => {
+    const ix = buildSearchIndex([[P(0, "Other"), P(3, "cache in passing")], [P(0, "Claimed"), P(2, "cache claim")], [P(0, "Decided"), P(1, "cache decision")], [P(0, "Cache")]]);
+    expect(libSearch(ix, "cache")!.map((h) => h.d)).toEqual([3, 2, 1, 0]);
+  });
+
+  it("points a hit at the passage that matched best, with where it is in the doc", () => {
+    const ix = buildSearchIndex([[P(0, "Holds"), P(3, "the bank is slow", "r=e1"), P(1, "Tell the bank first", "r=d1")]]);
+    const hit = libSearch(ix, "bank")![0]!;
+    expect(ix.pa[hit.p]).toBe("r=d1");
+    expect(ix.pt[hit.p]).toBe("Tell the bank first");
+  });
+
+  it("a snippet is the passage around the match, the matched letters marked, never more than asked", () => {
+    const long = `${"lead in words ".repeat(30)}the payment approval window ${"and trailing words ".repeat(30)}`;
+    const parts = libSnippet(long, "appro", 120);
+    expect(parts.filter((p) => p[1]).map((p) => p[0])).toEqual(["appro"]);
+    const text = parts.map((p) => p[0]).join("");
+    expect(text.length).toBeLessThanOrEqual(122);
+    expect(text.startsWith("\u2026")).toBe(true);
+    expect(text.endsWith("\u2026")).toBe(true);
+    expect(libSnippet("Caf\u00E9 culture", "cafe").filter((p) => p[1]).map((p) => p[0])).toEqual(["Caf\u00E9"]);
+    expect(libSnippet("no match here", "zebra").some((p) => p[1])).toBe(false);
+  });
+
+  it("a snippet never cuts an emoji in half", () => {
+    const text = "\u{1F419}".repeat(200) + " octopus";
+    for (const max of [20, 21, 33]) {
+      for (const [t] of libSnippet(text, "zzz", max)) expect(t.isWellFormed()).toBe(true);
+      for (const [t] of libSnippet(text, "octo", max)) expect(t.isWellFormed()).toBe(true);
+    }
+  });
+
+  it("is built once for 2,000 docs and answers from the term list, not by reading every passage", () => {
+    const words = ["hold", "seat", "bank", "refund", "queue", "cache", "ticket", "organiser", "payment", "window"];
+    const docs = Array.from({ length: 2000 }, (_, i) => [P(0, `Doc ${i} about ${words[i % 10]}`), P(1, `We decided on ${words[(i + 3) % 10]} in week ${i % 52}`, `r=d${i}`), P(2, `Unique${i} claim about ${words[(i + 5) % 10]}`, `r=c${i}`)]);
+    const ix = buildSearchIndex(docs);
+    expect(ix.n).toBe(2000);
+    expect(ix.pt).toHaveLength(6000);
+    expect([...ix.terms]).toEqual([...ix.terms].sort());
+    expect(libSearch(ix, "unique1999")!.map((h) => h.d)).toEqual([1999]);
+    const hits = libSearch(ix, "cache")!;
+    expect(hits).toHaveLength(600);
+    expect(hits[0]!.d % 10).toBe(5);
+    // The same index after a round trip through the page's JSON block.
+    const again = JSON.parse(JSON.stringify(ix));
+    expect(libSearch(again, "week 7 seat")!.length).toBe(libSearch(ix, "week 7 seat")!.length);
+  });
+
+  it("keeps to a text budget: the first passages of each doc are kept whole, the rest are cut and counted", () => {
+    const docs = Array.from({ length: 10 }, () => [P(0, "Title words"), P(1, "decision ".repeat(50)), P(2, "tailword ".repeat(500))]);
+    const ix = buildSearchIndex(docs, { perDoc: 600 });
+    expect(ix.cut).toBe(10);
+    expect(ix.pt.reduce((a, t) => a + t.length, 0)).toBeLessThanOrEqual(6000);
+    expect(libSearch(ix, "title")!).toHaveLength(10);
+    expect(libSearch(ix, "decision")!).toHaveLength(10);
+    expect(buildSearchIndex(docs).cut).toBe(0);
+  });
+});
+
+describe("library: hostile text stays text", () => {
+  const root = tempDir();
+  const longTitle = "L".repeat(10_000);
+  put(root, "evil.md", docSource({
+    title: `${HOSTILE.script} ${HOSTILE.quotes}`, status: "decided",
+    front: `owner: ${JSON.stringify(HOSTILE.script)}\ntags: [${JSON.stringify(HOSTILE.script)}, ${JSON.stringify(HOSTILE.rtl)}, ${JSON.stringify(HOSTILE.emoji)}]\n`,
+    body: claim("c1", `${HOSTILE.script} ${HOSTILE.rtl} ${HOSTILE.emoji}`) + decision("d1", `${HOSTILE.quotes} ${HOSTILE.script}`, `status=approved date=2026-11-01 source=verbal decided_by=Eve`),
+  }));
+  put(root, "long.md", docSource({ title: longTitle }));
+  put(root, "rtl.md", docSource({ title: `${HOSTILE.rtl} ${HOSTILE.emoji}` }));
+  const { lib } = collect(root);
+  const html = renderLibrary(lib);
+  const tags = scanHtml(html);
+
+  it("no tag, attribute or address in the page comes from a doc's text", () => {
+    expect(tags.filter((t) => t.tag === "script")).toHaveLength(2);
+    expect(tags.filter((t) => t.tag === "img" || t.tag === "iframe" || t.tag === "object" || t.tag === "b")).toHaveLength(0);
+    for (const t of tags) for (const k of Object.keys(t.attrs)) expect(k.startsWith("on"), `${t.tag} ${k}`).toBe(false);
+  });
+
+  it("the data block cannot end its own script element", () => {
+    const block = /<script type="application\/json" id="[\w-]+">([\s\S]*?)<\/script>/.exec(html)![1]!;
+    expect(block.includes("<")).toBe(false);
+    const data = JSON.parse(block) as { pt: string[] };
+    expect(data.pt.some((t) => t.includes("<script>window.pwned=1</script>"))).toBe(true);
+  });
+
+  it("a 10,000 character title is shown cut, and the page stays small", () => {
+    const e = lib.entries.find((x) => x.rel === "long.md")!;
+    expect(e.title).toHaveLength(10_000);
+    const shown = [...html.matchAll(/L{100,}/g)].map((m) => m[0].length);
+    expect(Math.max(...shown)).toBeLessThanOrEqual(400);
+  });
+});
+
+describe("library: page weight", () => {
+  it("200 docs the size of the examples make an index page under 5 MB", () => {
+    const sources = ["decision-trail.md", "doctopus-research.md", "problem-doc.md"].map((f) => readFileSync(`examples/${f}`, "utf8"));
+    const root = tempDir("weight");
+    for (let i = 0; i < 6; i++) put(root, `doc-${i}.md`, sources[i % 3]!);
+    const { lib } = collect(root);
+    expect(lib.entries.every((e) => !e.error)).toBe(true);
+    // The other 194 are the same six entries again: the page is drawn from entries, so its weight is what 200 files give.
+    const many = { ...lib, entries: Array.from({ length: 200 }, (_, i) => ({ ...lib.entries[i % 6]!, slug: `doc-${i}`, rel: `doc-${i}.md` })) };
+    const html = renderLibrary(many);
+    const bytes = Buffer.byteLength(html);
+    expect(bytes).toBeLessThan(5 * 1024 * 1024);
+    expect(scanHtml(html).filter((t) => t.tag === "li" && t.attrs.class?.split(" ").includes("card"))).toHaveLength(200);
+  });
+});
+
+describe("library: what may be written", () => {
+  it("writes the index and one page per doc into the out folder, and lists them", () => {
+    const root = tempDir();
+    put(root, "a.md", docSource({ title: "Alpha" }));
+    put(root, "sub/b.md", docSource({ title: "Beta" }));
+    const out = join(tempDir("out"), "site");
+    const res = writeLibrary(root, out, { now: NOW });
+    expect(res.ok).toBe(true);
+    expect(readdirSync(out).sort()).toEqual(["a.html", "index.html", "sub-b.html"]);
+    if (res.ok) expect(res.written.map((w) => w.slice(out.length + 1)).sort()).toEqual(["a.html", "index.html", "sub-b.html"]);
+    // A second run replaces its own pages.
+    expect(writeLibrary(root, out, { now: NOW }).ok).toBe(true);
+  });
+
+  it("refuses the whole build when a file it would write is someone else's, and writes nothing", () => {
+    const root = tempDir();
+    put(root, "a.md", docSource({ title: "Alpha" }));
+    put(root, "b.md", docSource({ title: "Beta" }));
+    const out = tempDir("out");
+    writeFileSync(join(out, "b.html"), "<html><body>My own page</body></html>");
+    const res = writeLibrary(root, out, { now: NOW });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toMatch(/b\.html/);
+    expect(readdirSync(out)).toEqual(["b.html"]);
+    expect(readFileSync(join(out, "b.html"), "utf8")).toBe("<html><body>My own page</body></html>");
+  });
+
+  it("refuses to write through a link, onto a file used as the folder, or over a foreign index", () => {
+    const out = tempDir("out");
+    const elsewhere = tempDir("elsewhere");
+    writeFileSync(join(elsewhere, "target.html"), "");
+    symlinkSync(join(elsewhere, "target.html"), join(out, "a.html"));
+    expect(outputRefusal(out, ["a.html", "index.html"])).toMatch(/link/);
+    const file = join(tempDir("f"), "not-a-folder");
+    writeFileSync(file, "x");
+    expect(outputRefusal(file, ["index.html"])).toMatch(/not a folder/);
+    const out2 = tempDir("out2");
+    writeFileSync(join(out2, "index.html"), "<h1>Company intranet</h1>");
+    expect(outputRefusal(out2, ["index.html"])).toMatch(/index\.html/);
+    expect(outputRefusal(join(out2, "fresh"), ["index.html"])).toBeNull();
+  });
+
+  it("never writes a source doc's folder full of pages when the out folder is the library itself: pages only, docs untouched", () => {
+    const root = tempDir();
+    const src = docSource({ title: "Alpha" });
+    put(root, "a.md", src);
+    expect(writeLibrary(root, root, { now: NOW }).ok).toBe(true);
+    expect(readFileSync(join(root, "a.md"), "utf8")).toBe(src);
+    expect(readdirSync(root).sort()).toEqual(["a.html", "a.md", "index.html"]);
+  });
+});
+
+describe("library --check", () => {
+  it("a clean library has no errors and no warnings", () => {
+    const root = tempDir();
+    put(root, "a.md", docSource({ title: "Alpha" }));
+    put(root, "b.md", docSource({ title: "Beta" }));
+    expect(libraryCheck(collect(root).lib)).toEqual({ errors: [], warnings: [] });
+  });
+
+  it("two docs with one file name, and two with one title, are named together", () => {
+    const root = tempDir();
+    put(root, "x/plan.md", docSource({ title: "Plan A" }));
+    put(root, "y/plan.md", docSource({ title: "Plan B" }));
+    put(root, "one.md", docSource({ title: "Same title" }));
+    put(root, "two.md", docSource({ title: "same  TITLE" }));
+    const { warnings, errors } = libraryCheck(collect(root).lib);
+    expect(errors).toEqual([]);
+    expect(warnings).toHaveLength(2);
+    expect(warnings.find((w) => w.includes("x/plan.md") && w.includes("y/plan.md"))).toMatch(/file name/);
+    expect(warnings.find((w) => w.includes("one.md") && w.includes("two.md"))).toMatch(/title/);
+  });
+
+  it("a decision that supersedes a decision of another doc is explained, not just 'unknown id'", () => {
+    const root = tempDir();
+    put(root, "old.md", docSource({ title: "Old", body: decision("d-hold", "Keep the hold.") }));
+    put(root, "new.md", docSource({ title: "New", body: decision("d-renew", "Renew it.", "status=approved date=2026-11-02 source=verbal supersedes=d-hold") }));
+    put(root, "lost.md", docSource({ title: "Lost", body: decision("d-x", "Replace it.", "status=approved date=2026-11-02 source=verbal supersedes=d-nowhere") }));
+    const { errors } = libraryCheck(collect(root).lib);
+    const cross = errors.filter((e) => e.includes("old.md"));
+    expect(cross).toHaveLength(1);
+    expect(cross[0]).toMatch(/^new\.md:\d+: /);
+    expect(cross[0]).toContain("d-hold");
+    expect(errors.some((e) => e.startsWith("lost.md:") && e.includes("d-nowhere"))).toBe(true);
+    expect(errors.some((e) => e.startsWith("lost.md:") && e.includes("another doc"))).toBe(false);
+  });
+
+  it("a link to a record of another doc is checked: the doc must be in the library and hold that record", () => {
+    const root = tempDir();
+    put(root, "a.md", docSource({ title: "A", body: claim("c1", "See b.md#r=c9 and b.md#r=nope and gone.md#r=c1, and sub/c.md#lens=eng&r=c1.") }));
+    put(root, "b.md", docSource({ title: "B", body: claim("c9", "Target.") }));
+    put(root, "sub/c.md", docSource({ title: "C", body: claim("c1", "Back to ../a.md#r=c1 and b.html#r=c9 and b.html#r=zip.") }));
+    const { warnings } = libraryCheck(collect(root).lib);
+    expect(warnings).toHaveLength(3);
+    expect(warnings.find((w) => w.startsWith("a.md:") && w.includes("nope"))).toMatch(/no record/);
+    expect(warnings.find((w) => w.startsWith("a.md:") && w.includes("gone.md"))).toMatch(/not in this library/);
+    expect(warnings.find((w) => w.startsWith("sub/c.md:") && w.includes("zip"))).toMatch(/no record/);
+  });
+});
+
+describe("share: a folder for one doc", () => {
+  const review = (id: string, doc: string, text: string) => JSON.stringify({ id, doc, created: "2026-12-01T10:00:00.000Z", reader: "Grace", lens: "po", kind: "comment", text, status: "pending", anchor: { recordId: "c1", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" } });
+  function setup() {
+    const root = tempDir("share");
+    const file = put(root, "plan.md", docSource({ title: "Plan" }));
+    put(root, "other.md", docSource({ title: "Other" }));
+    put(root, "reviews/ask-20261201T100000-aaaa11.json", review("ask-20261201T100000-aaaa11", "plan.md", "Is 200 ms the p95 or the mean?"));
+    put(root, "reviews/ask-20261201T100001-bbbb22.json", review("ask-20261201T100001-bbbb22", "other.md", "Not this doc's."));
+    return { root, file, out: join(tempDir("shared"), "plan") };
+  }
+
+  it("writes the page, the doc's own reviews and a readme, and says exactly which files", () => {
+    const { file, out } = setup();
+    const res = shareDoc(file, out);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(readdirSync(out).sort()).toEqual(["README.txt", "index.html", "reviews-export.json"]);
+    expect(res.written.map((w) => w.slice(out.length + 1)).sort()).toEqual(["README.txt", "index.html", "reviews-export.json"]);
+    const exp = JSON.parse(readFileSync(join(out, "reviews-export.json"), "utf8"));
+    expect(exp).toMatchObject({ format: "docto-reviews", version: 1, doc: "plan.md", title: "Plan" });
+    expect(exp.reviews.map((r: { text: string }) => r.text)).toEqual(["Is 200 ms the p95 or the mean?"]);
+    const readme = readFileSync(join(out, "README.txt"), "utf8");
+    expect(readme).toMatch(/index\.html/);
+    expect(readme).toMatch(/nothing is uploaded/i);
+    // The shared page is a single-doc build: no Library link, no connection allowed.
+    const page = readFileSync(join(out, "index.html"), "utf8");
+    expect(scanHtml(page).filter((t) => t.tag === "a" && t.attrs.href === "index.html")).toHaveLength(0);
+    expect(page).toContain("connect-src 'none'");
+  });
+
+  it("shares again into its own folder, and refuses a folder that holds anything else", () => {
+    const { file, out } = setup();
+    expect(shareDoc(file, out).ok).toBe(true);
+    expect(shareDoc(file, out).ok).toBe(true);
+    const mine = tempDir("mine");
+    writeFileSync(join(mine, "holiday.jpg"), "not ours");
+    const res = shareDoc(file, mine);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toMatch(/not a folder .* made|not empty/i);
+    expect(readdirSync(mine)).toEqual(["holiday.jpg"]);
+    // Our readme beside a foreign index.html: the index is still someone's work.
+    const mixed = tempDir("mixed");
+    expect(shareDoc(file, mixed).ok).toBe(true);
+    writeFileSync(join(mixed, "index.html"), "<h1>Replaced by hand</h1>");
+    const again = shareDoc(file, mixed);
+    expect(again.ok).toBe(false);
+    expect(readFileSync(join(mixed, "index.html"), "utf8")).toBe("<h1>Replaced by hand</h1>");
+  });
+
+  it("a doc that does not parse is not shared and nothing is written", () => {
+    const root = tempDir("share");
+    const file = put(root, "bad.md", docSource({ title: "Bad", body: `:::claim{id=c1 section=nowhere}\nx\n:::\n` }));
+    const out = join(tempDir("shared"), "bad");
+    const res = shareDoc(file, out);
+    expect(res.ok).toBe(false);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("takes paths on the author's machine out of the page and the reviews, and warns with the line", () => {
+    const root = tempDir("share");
+    const body = `:::claim{id=c1 section=s audience=po,eng,vis depth=summary status=approved}\nThe export is at /Users/ada/Desktop/orders.csv and ~/notes/call.md, also C:\\Users\\ada\\dump.txt.\nA URL path like /api/holds and https://example.com/Users/guide stay.\n:::\n\n`
+      + `:::evidence{id=e1 section=s audience=po,eng,vis depth=summary for=c1 src="/Users/ada/work/holds.sql" status=approved}\nCounted.\n:::\n`;
+    const file = put(root, "plan.md", docSource({ title: "Plan", body }));
+    put(root, "reviews/ask-20261201T100000-aaaa11.json", JSON.stringify({ id: "ask-20261201T100000-aaaa11", doc: "plan.md", created: "2026-12-01T10:00:00.000Z", reader: "Grace", lens: "po", kind: "comment", text: "See /Users/grace/proof.png", status: "pending", anchor: { recordId: "c1", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" } }));
+    const out = join(tempDir("shared"), "plan");
+    const res = shareDoc(file, out);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const page = readFileSync(join(out, "index.html"), "utf8");
+    const json = readFileSync(join(out, "reviews-export.json"), "utf8");
+    for (const leaked of ["/Users/ada", "ada/Desktop", "~/notes", "C:\\Users", "/Users/grace", root]) {
+      expect(page.includes(leaked), leaked).toBe(false);
+      expect(json.includes(leaked), leaked).toBe(false);
+    }
+    expect(page).toContain("orders.csv");
+    expect(page).toContain("/api/holds");
+    expect(page).toContain("https://example.com/Users/guide");
+    expect(res.warnings.filter((w) => /plan\.md:\d+/.test(w)).length).toBeGreaterThanOrEqual(4);
+    expect(res.warnings.some((w) => w.includes("review"))).toBe(true);
+    // The source doc is not changed by sharing it.
+    expect(readFileSync(file, "utf8")).toBe(docSource({ title: "Plan", body }));
+  });
+
+  it("finds a local path wherever it sits and leaves ordinary text alone", () => {
+    const s = (t: string) => scrubLocalPaths(t).text;
+    expect(s("at /Users/ada/a b.txt")).toBe("at [local-path]/a b.txt");
+    expect(s("(~/x/y.md)")).toBe("([local-path]/y.md)");
+    expect(s("/Users/ada")).toBe("[local-path]");
+    expect(s("D:\\work\\plan.docx,")).toBe("[local-path]/plan.docx,");
+    expect(s("file:///Users/ada/x.png")).toBe("[local-path]/x.png");
+    for (const same of ["/api/users/42", "a ~ b", "https://github.com/Users/x", "ratio 1:/2", "~/", "C: drive", "and/or /usr/bin/env"]) expect(s(same)).toBe(same);
+    expect(scrubLocalPaths("one /Users/a/b\ntwo\nthree ~/c/d").lines).toEqual([1, 3]);
+  });
+});
+
+describe("library: an out folder inside the library is not read back as docs", () => {
+  it("built pages are html and are never scanned", () => {
+    const root = tempDir();
+    put(root, "a.md", docSource({ title: "Alpha" }));
+    mkdirSync(join(root, "out"));
+    expect(writeLibrary(root, join(root, "out"), { now: NOW }).ok).toBe(true);
+    expect(collect(root).lib.entries.map((e) => e.rel)).toEqual(["a.md"]);
+  });
+});

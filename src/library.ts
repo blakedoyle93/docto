@@ -1,0 +1,615 @@
+// The library: every doc under one folder, built with the same pass a single build runs, plus what a card and the
+// search need to know about each. Also the library-level check and the per-doc share folder.
+// Nothing here talks to a network, and nothing is written outside the folder the caller names.
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, extname, join, posix, sep } from "node:path";
+import { parse as parseYaml } from "yaml";
+import { CMD, NAME } from "./brand.js";
+import { decisionModel, decisionTitle } from "./decisions.js";
+import { loadFigures } from "./figure.js";
+import { LIMITS } from "./limits.js";
+import { reviewTally } from "./lint.js";
+import type { Passage } from "./library-search.js";
+import { renderLibrary } from "./library-view.js";
+import { isBuiltPage } from "./page-marker.js";
+import { docPass, type DocPass } from "./pass.js";
+import { plainInline, type DecisionState, type Doc, type DocRecord, type DocStatus } from "./records.js";
+import { docIdOf, loadReviews } from "./reviews.js";
+import { EXPORT_FORMAT } from "./reviews-cli.js";
+
+export const LIBRARY_MAX_DOCS = 2000;
+/** Days without a change after which a doc still being researched or decided is listed under Needs attention. */
+export const STALE_DAYS = 90;
+/** Folder entries one scan looks at before it stops: a library is thousands of files, not a whole disk. */
+export const WALK_MAX_ENTRIES = 200_000;
+const WALK_MAX_DEPTH = 40;
+const MARKDOWN = /\.(md|markdown)$/i;
+
+const n = (x: number) => x.toLocaleString("en-US");
+const plural = (count: number, one: string, many = `${one}s`) => `${n(count)} ${count === 1 ? one : many}`;
+
+export interface FoundFile { abs: string; rel: string; size: number; mtimeMs: number }
+export interface Skipped { rel: string; reason: string }
+export interface Walk { files: FoundFile[]; skipped: Skipped[]; /** The scan stopped at WALK_MAX_ENTRIES. */ cut: boolean }
+
+/**
+ * Every markdown file under root, in name order. Not entered: node_modules, and any folder or file whose name starts
+ * with a dot (.git, .docto). A link is never followed: one that leaves the folder is listed as skipped, one that stays
+ * inside points at something the walk reads at its own path. A file over the doc size limit is listed, not read.
+ */
+export function walkMarkdown(root: string): Walk {
+  const out: Walk = { files: [], skipped: [], cut: false };
+  let rootReal: string;
+  try { rootReal = realpathSync(root); } catch { return out; }
+  let seen = 0;
+  const visit = (relDir: string, depth: number): void => {
+    let names: import("node:fs").Dirent[];
+    try { names = readdirSync(join(rootReal, relDir), { withFileTypes: true }); } catch { return; }
+    names.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const d of names) {
+      if (out.cut) return;
+      if (++seen > WALK_MAX_ENTRIES) { out.cut = true; return; }
+      if (d.name.startsWith(".") || d.name === "node_modules") continue;
+      const rel = relDir ? posix.join(relDir, d.name) : d.name;
+      const abs = join(rootReal, rel);
+      if (d.isSymbolicLink()) {
+        let real: string;
+        let isDir = false;
+        try { real = realpathSync(abs); isDir = statSync(abs).isDirectory(); } catch { continue; }
+        const inside = real === rootReal || real.startsWith(rootReal + sep);
+        if (!inside && (isDir || MARKDOWN.test(d.name))) out.skipped.push({ rel, reason: "a link that leaves the folder: not followed" });
+        continue;
+      }
+      if (d.isDirectory()) { if (depth < WALK_MAX_DEPTH) visit(rel, depth + 1); continue; }
+      if (!d.isFile() || !MARKDOWN.test(d.name)) continue;
+      let st: import("node:fs").Stats;
+      try { st = statSync(abs); } catch { continue; }
+      if (st.size > LIMITS.docChars) { out.skipped.push({ rel, reason: `${n(st.size)} bytes, over the doc size limit of ${n(LIMITS.docChars)}: not read` }); continue; }
+      out.files.push({ abs, rel, size: st.size, mtimeMs: st.mtimeMs });
+    }
+  };
+  visit("", 0);
+  return out;
+}
+
+const FRONT = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const RECORD_OPENER = /^ {0,3}:{3,}[a-z]+[[{]/m;
+
+/** Is this markdown one of ours: frontmatter with a title or sections on the first line, and records or declared sections? */
+export function looksLikeDoc(source: string): boolean {
+  const m = FRONT.exec(source);
+  if (!m) return false;
+  const front = m[1] as string;
+  const sections = /^sections[ \t]*:/m.test(front);
+  if (!sections && !/^title[ \t]*:/m.test(front)) return false;
+  return sections || RECORD_OPENER.test(source.slice(m[0].length));
+}
+
+export interface LibDecision {
+  id: string;
+  title: string;
+  date?: string;
+  by?: string;
+  /** As the doc's own trail shows it: superseded once an approved decision replaces it. */
+  state: DecisionState;
+  /** Not approved yet: shown as "Pending review", as it is in the doc. */
+  pending: boolean;
+}
+
+export interface Attention { kind: "pending" | "conflicts" | "stale"; text: string }
+
+/** What one file gave: everything but its place in the library (slug) and what depends on today's date. */
+export interface DocFacts {
+  docId: string;
+  title: string;
+  status?: DocStatus;
+  created?: string;
+  shared?: string;
+  /** The day the file last changed (UTC). */
+  updated?: string;
+  sections: number;
+  records: number;
+  pending: number;
+  /** Open conflicts. */
+  conflicts: number;
+  /** Newest first, undated last. */
+  decisions: LibDecision[];
+  latest?: LibDecision;
+  owner?: string;
+  tags: string[];
+  /** The first error when the doc did not parse; then there is no page. */
+  error?: { line: number; message: string; count: number };
+  passages: Passage[];
+  // For the library check.
+  ids: string[];
+  decisionIds: string[];
+  errors: { line: number; message: string }[];
+  supersedes: { line: number; id: string; target: string }[];
+  links: { line: number; target: string; id: string }[];
+}
+
+export interface LibEntry extends DocFacts {
+  /** Path under the library folder, with forward slashes. */
+  rel: string;
+  /** The page is `<slug>.html`. */
+  slug: string;
+  attention: Attention[];
+}
+
+export interface Library {
+  entries: LibEntry[];
+  skipped: Skipped[];
+  /** More docs were found than the cap: only the first `entries.length` are here. */
+  capped: boolean;
+  /** Markdown files that are not docs. */
+  other: number;
+  /** The day the library was built (UTC): what "no change for N days" counts from. */
+  built: string;
+  staleDays: number;
+}
+
+const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max) : s);
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** Owner and tags from frontmatter. The parser has already accepted this YAML; anything odd here is just left out. */
+function frontExtras(source: string): { owner?: string; tags: string[] } {
+  const m = FRONT.exec(source);
+  if (!m) return { tags: [] };
+  let fm: unknown;
+  try { fm = parseYaml(m[1] as string); } catch { return { tags: [] }; }
+  if (!fm || typeof fm !== "object") return { tags: [] };
+  const o = fm as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? oneLine(String(v)) : "");
+  const owner = clip(text(o.owner) || text(o.by), 80);
+  const raw = Array.isArray(o.tags) ? o.tags : typeof o.tags === "string" ? o.tags.split(",") : [];
+  const tags: string[] = [];
+  for (const t of raw) {
+    const s = clip(text(t), 40);
+    if (s && !tags.includes(s)) tags.push(s);
+    if (tags.length >= 12) break;
+  }
+  return { ...(owner ? { owner } : {}), tags };
+}
+
+const DRAWN = new Set(["diagram", "flow", "sequence", "timeline", "chart", "mock", "figure"]);
+
+/** A body as the words a reader sees, on one line: list and quote marks, heading marks and code fences dropped. */
+function plainBody(md: string): string {
+  return oneLine(md.split("\n").filter((l) => !/^\s*(?:```|~~~)/.test(l)).map((l) => plainInline(l.replace(/^\s*(?:[#>]+\s*|[-*+]\s+|\d{1,9}[.)]\s+)+/, ""))).join(" "));
+}
+
+/** The words of one record that a search should find: its label and caption, what its type adds, and its text. */
+function recordText(r: DocRecord): string {
+  const parts: string[] = [];
+  if (r.label) parts.push(r.label);
+  if (r.caption) parts.push(r.caption);
+  if (r.figure?.alt) parts.push(r.figure.alt);
+  if (r.problem) parts.push(r.problem.quote, r.problem.from ?? "");
+  if (r.impact) parts.push(r.impact.who, r.impact.unit, r.impact.source ?? "");
+  if (r.options) for (const row of r.options.rows) parts.push(row.title, ...row.values);
+  if (!DRAWN.has(r.type)) parts.push(plainBody(r.body));
+  if (r.type === "evidence") parts.push(r.extra.src ?? r.extra.source ?? "");
+  return clip(oneLine(parts.filter(Boolean).join(" ")), 1200);
+}
+
+const enc = (id: string) => encodeURIComponent(id);
+
+/** What the search reads of a doc, most important first: a doc over its budget loses the end of this list. */
+function passagesOf(doc: Doc, extras: { owner?: string; tags: string[] }): Passage[] {
+  const shown = doc.records.filter((r) => r.visibility !== "hidden");
+  const out: Passage[] = [{ kind: 0, at: "", text: clip(oneLine(doc.title), 300) }];
+  for (const r of shown) if (r.type === "decision") out.push({ kind: 1, at: `r=${enc(r.id)}`, text: `${recordText(r)}${r.decision?.by ? ` Decided by ${r.decision.by}` : ""}` });
+  for (const s of doc.sections) out.push({ kind: 3, at: `s=${enc(s.id)}`, text: clip(oneLine(s.title), 200) });
+  if (extras.tags.length) out.push({ kind: 3, at: "", text: `Tags: ${extras.tags.join(", ")}` });
+  if (extras.owner) out.push({ kind: 3, at: "", text: `Owner: ${extras.owner}` });
+  for (const r of shown) if (r.type === "claim") out.push({ kind: 2, at: `r=${enc(r.id)}`, text: recordText(r) });
+  for (const r of shown) if (r.type !== "claim" && r.type !== "decision") out.push({ kind: 3, at: `r=${enc(r.id)}`, text: recordText(r) });
+  return out.filter((p) => p.text !== "");
+}
+
+const ATTR = (name: string) => new RegExp(`[\\s{]${name}=(?:"([^"]{0,200})"|([^\\s}"]{1,200}))`);
+const ID_ATTR = ATTR("id");
+const SUPERSEDES_ATTR = ATTR("supersedes");
+/** `plan.md#r=d1`, `../a/plan.md#lens=eng&r=d1`, `plan.html#r=d1`: a place in another doc, written in text. */
+const CROSS_LINK = /([A-Za-z0-9_./-]{1,200}\.(?:md|markdown|html))#(?:[a-z]{1,10}=[A-Za-z0-9_.:%-]{0,120}&){0,6}r=([A-Za-z0-9_.:%-]{1,120})/g;
+
+/** What the library check reads straight from the text: supersedes= as written (the parser drops one it cannot resolve) and links to other docs. */
+function sourceFacts(source: string): Pick<DocFacts, "supersedes" | "links"> {
+  const supersedes: DocFacts["supersedes"] = [];
+  const links: DocFacts["links"] = [];
+  const lines = source.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    if (line.length > 4000) continue;
+    if (/^ {0,3}:{3,}decision[[{]/.test(line)) {
+      const s = SUPERSEDES_ATTR.exec(line);
+      const id = ID_ATTR.exec(line);
+      if (s && id) supersedes.push({ line: i + 1, id: id[1] ?? (id[2] as string), target: s[1] ?? (s[2] as string) });
+    }
+    if (line.includes("#") && links.length < 500) {
+      for (const m of line.matchAll(CROSS_LINK)) {
+        let id = (m[2] as string).replace(/[.:]+$/, "");
+        try { id = decodeURIComponent(id); } catch { /* kept as written */ }
+        if (id) links.push({ line: i + 1, target: m[1] as string, id });
+      }
+    }
+  }
+  return { supersedes, links };
+}
+
+/** The facts of one file from its pass. */
+export function factsOf(file: FoundFile, source: string, pass: DocPass): DocFacts {
+  const { doc, errors } = pass;
+  const ok = errors.length === 0;
+  const extras = ok ? frontExtras(source) : { tags: [] };
+  const model = decisionModel(doc);
+  const decisions: LibDecision[] = model.newest.map((t) => ({
+    id: t.r.id, title: decisionTitle(t.r), state: t.state, pending: t.r.status !== "approved",
+    ...(t.r.decision?.date ? { date: t.r.decision.date } : {}), ...(t.r.decision?.by ? { by: t.r.decision.by } : {}),
+  }));
+  const first = errors[0];
+  const where = file.rel;
+  return {
+    docId: basename(file.abs),
+    title: ok ? doc.title : where,
+    ...(doc.status ? { status: doc.status } : {}), ...(doc.created ? { created: doc.created } : {}), ...(doc.shared ? { shared: doc.shared } : {}),
+    updated: new Date(file.mtimeMs).toISOString().slice(0, 10),
+    sections: doc.sections.length,
+    records: doc.records.length,
+    pending: reviewTally(doc).pending,
+    conflicts: doc.records.filter((r) => r.type === "conflict" && r.between && (r.conflict?.state ?? "open") === "open").length,
+    decisions,
+    ...(decisions[0] ? { latest: decisions[0] } : {}),
+    ...(extras.owner ? { owner: extras.owner } : {}),
+    tags: extras.tags,
+    ...(first ? { error: { line: first.line, message: first.message, count: errors.length } } : {}),
+    passages: ok ? passagesOf(doc, extras) : [{ kind: 0, at: "", text: where }, { kind: 3, at: "", text: clip(oneLine(first?.message ?? ""), 400) }],
+    ids: doc.records.map((r) => r.id),
+    decisionIds: doc.records.filter((r) => r.type === "decision").map((r) => r.id),
+    errors: errors.slice(0, 50).map((e) => ({ line: e.line, message: e.message })),
+    ...sourceFacts(source),
+  };
+}
+
+const DAY = 86_400_000;
+const IN_FLIGHT: (DocStatus | undefined)[] = ["researching", "decided"];
+const SETTLED: (DocStatus | undefined)[] = ["decided", "built", "shipped"];
+
+/** Why a doc is under Needs attention on the day the library is built. */
+export function attentionOf(f: DocFacts, now: Date, staleDays: number): Attention[] {
+  if (f.error) return [];
+  const out: Attention[] = [];
+  if (SETTLED.includes(f.status) && f.pending > 0) out.push({ kind: "pending", text: `${plural(f.pending, "pending record")} in a ${f.status} doc` });
+  if (f.conflicts > 0) out.push({ kind: "conflicts", text: plural(f.conflicts, "open conflict") });
+  // Only a doc that says it is still being worked on can go stale: a shipped or archived doc is meant to sit still.
+  const last = f.updated ?? f.shared ?? f.created;
+  if (IN_FLIGHT.includes(f.status) && f.status && last) {
+    const days = Math.floor((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - Date.parse(`${last}T00:00:00Z`)) / DAY);
+    if (days >= staleDays) out.push({ kind: "stale", text: `No change for ${n(days)} days, still ${f.status}` });
+  }
+  return out;
+}
+
+/** A flat, unique page name for each doc path: letters, digits and dashes. Never "index": that is the library. */
+function slugger(): (rel: string) => string {
+  const used = new Set<string>(["index"]);
+  return (rel) => {
+    const base = rel.slice(0, rel.length - extname(rel).length).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/, "") || "doc";
+    let slug = base;
+    for (let i = 2; used.has(slug); i++) slug = `${base}-${i}`;
+    used.add(slug);
+    return slug;
+  };
+}
+
+export interface FoundDocs { docs: (FoundFile & { slug: string })[]; skipped: Skipped[]; capped: boolean; other: number }
+
+/** What a file gave last time it was read, kept by a server between requests. */
+export type LibCache = Map<string, { mtimeMs: number; size: number; isDoc: boolean; facts?: DocFacts }>;
+
+/** Which files under root are docs, and the page name each gets. Reads each changed file once to tell. */
+export function findDocs(root: string, opts: { maxDocs?: number; cache?: LibCache } = {}): FoundDocs {
+  const max = opts.maxDocs ?? LIBRARY_MAX_DOCS;
+  const walk = walkMarkdown(root);
+  const out: FoundDocs = { docs: [], skipped: [...walk.skipped], capped: false, other: 0 };
+  if (walk.cut) out.skipped.push({ rel: ".", reason: `the folder holds more than ${n(WALK_MAX_ENTRIES)} files and folders: the scan stopped there` });
+  const slug = slugger();
+  for (const f of walk.files) {
+    const hit = opts.cache?.get(f.abs);
+    let isDoc: boolean;
+    if (hit && hit.mtimeMs === f.mtimeMs && hit.size === f.size) isDoc = hit.isDoc;
+    else {
+      let source: string;
+      try { source = readFileSync(f.abs, "utf8"); } catch { out.skipped.push({ rel: f.rel, reason: "cannot be read" }); continue; }
+      isDoc = looksLikeDoc(source);
+      opts.cache?.set(f.abs, { mtimeMs: f.mtimeMs, size: f.size, isDoc });
+    }
+    if (!isDoc) { out.other++; continue; }
+    if (out.docs.length >= max) { out.capped = true; break; }
+    out.docs.push({ ...f, slug: slug(f.rel) });
+  }
+  return out;
+}
+
+export interface CollectOpts {
+  now: Date;
+  staleDays?: number;
+  maxDocs?: number;
+  /** Called with each page as it is built: the caller writes or keeps it. The library itself holds no page. */
+  onPage?: (entry: LibEntry, html: string) => void;
+  cache?: LibCache;
+  /** The docs to build, when the caller has already looked (findDocs). */
+  found?: FoundDocs;
+}
+
+/** One doc through the one pass (parse, check, draw) under the command's deadline, as a library page. */
+export function passFile(abs: string, source: string): DocPass {
+  return docPass(source, abs, { assets: (d) => ({ figures: loadFigures(d, abs), docId: docIdOf(abs), library: true }) });
+}
+
+/**
+ * The library of a folder. Each doc gets its own pass and its own deadline, exactly as `build` gives one doc; a doc
+ * that does not parse is an entry with its error and never stops the rest.
+ */
+export function collectLibrary(root: string, opts: CollectOpts): Library {
+  const staleDays = opts.staleDays ?? STALE_DAYS;
+  const found = opts.found ?? findDocs(root, { ...(opts.maxDocs !== undefined ? { maxDocs: opts.maxDocs } : {}), ...(opts.cache ? { cache: opts.cache } : {}) });
+  const entries: LibEntry[] = [];
+  const skipped = [...found.skipped];
+  for (const f of found.docs) {
+    const hit = opts.cache?.get(f.abs);
+    let facts = hit && hit.mtimeMs === f.mtimeMs && hit.size === f.size ? hit.facts : undefined;
+    let html: string | null = null;
+    if (!facts) {
+      let source: string;
+      try { source = readFileSync(f.abs, "utf8"); } catch { skipped.push({ rel: f.rel, reason: "cannot be read" }); continue; }
+      const pass = passFile(f.abs, source);
+      facts = factsOf(f, source, pass);
+      html = pass.html;
+      opts.cache?.set(f.abs, { mtimeMs: f.mtimeMs, size: f.size, isDoc: true, facts });
+    }
+    const entry: LibEntry = { ...facts, rel: f.rel, slug: f.slug, attention: attentionOf(facts, opts.now, staleDays) };
+    entries.push(entry);
+    if (html !== null) opts.onPage?.(entry, html);
+  }
+  return { entries, skipped, capped: found.capped, other: found.other, built: opts.now.toISOString().slice(0, 10), staleDays };
+}
+
+/**
+ * Why these files must not be written into `out`, or null. A library build creates files or replaces pages it wrote
+ * before; it never writes through a link and never over anyone else's file.
+ */
+export function outputRefusal(out: string, names: string[]): string | null {
+  let st: import("node:fs").Stats | null = null;
+  try { st = statSync(out); } catch { /* not there yet */ }
+  if (st && !st.isDirectory()) return `Not writing: ${out} is not a folder`;
+  if (!st) return null;
+  const foreign: string[] = [];
+  for (const name of names) {
+    const p = join(out, name);
+    let l: import("node:fs").Stats;
+    try { l = lstatSync(p); } catch { continue; }
+    if (l.isSymbolicLink()) return `Not writing: ${p} is a link. ${CMD} writes pages into real files only: remove the link or give another folder`;
+    if (!l.isFile()) return `Not writing: ${p} is not a regular file`;
+    if (l.size > 0 && !isBuiltPage(p)) foreign.push(name);
+  }
+  if (foreign.length === 0) return null;
+  const list = `${foreign.slice(0, 5).join(", ")}${foreign.length > 5 ? ` and ${foreign.length - 5} more` : ""}`;
+  return `Not writing: ${list} in ${out} ${foreign.length === 1 ? "is not a page" : "are not pages"} ${CMD} wrote. It only replaces its own pages: delete ${foreign.length === 1 ? "the file" : "them"} first, or give another folder with -o`;
+}
+
+const writeProblem = (path: string, e: unknown): string => {
+  const code = (e as NodeJS.ErrnoException).code;
+  const why = code === "EACCES" || code === "EPERM" ? "permission denied" : code === "EROFS" ? "read-only file system" : code === "ENOSPC" ? "the disk is full" : code === "ENOTDIR" || code === "EEXIST" ? "part of the path is a file, not a folder" : (e as Error).message;
+  return `Cannot write ${path}: ${why}`;
+};
+
+export type WriteResult = { ok: true; lib: Library; written: string[] } | { ok: false; error: string };
+
+/** Build the library of `root` into `out`: one page per doc and index.html. All of the checks run before the first write. */
+export function writeLibrary(root: string, out: string, opts: Omit<CollectOpts, "onPage" | "found" | "cache"> & { progress?: (done: number, of: number) => void }): WriteResult {
+  const found = findDocs(root, opts.maxDocs !== undefined ? { maxDocs: opts.maxDocs } : {});
+  const refused = outputRefusal(out, ["index.html", ...found.docs.map((d) => `${d.slug}.html`)]);
+  if (refused) return { ok: false, error: refused };
+  try { mkdirSync(out, { recursive: true }); } catch (e) { return { ok: false, error: writeProblem(out, e) }; }
+  const written: string[] = [];
+  let failed: string | null = null;
+  let done = 0;
+  const lib = collectLibrary(root, {
+    ...opts, found,
+    onPage: (entry, html) => {
+      opts.progress?.(++done, found.docs.length);
+      if (failed) return;
+      const target = join(out, `${entry.slug}.html`);
+      try { writeFileSync(target, html); written.push(target); } catch (e) { failed = writeProblem(target, e); }
+    },
+  });
+  if (failed) return { ok: false, error: failed };
+  const index = join(out, "index.html");
+  try { writeFileSync(index, renderLibrary(lib)); written.push(index); } catch (e) { return { ok: false, error: writeProblem(index, e) }; }
+  return { ok: true, lib, written };
+}
+
+/**
+ * What is wrong across the docs of a library, beyond what each doc's own check says. Errors: a doc that does not
+ * parse (each of its errors), with a plain explanation when the cause is a decision superseding one in another doc.
+ * Warnings: two docs with one file name or one title, and a link to a record of another doc that is not there.
+ */
+export function libraryCheck(lib: Library): { errors: string[]; warnings: string[] } {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const good = lib.entries.filter((e) => !e.error);
+  for (const e of lib.entries) for (const x of e.errors) errors.push(`${e.rel}:${x.line}: ${x.message}`);
+  for (const e of lib.entries) {
+    for (const s of e.supersedes) {
+      if (e.ids.includes(s.target)) continue;
+      const homes = lib.entries.filter((o) => o !== e && o.decisionIds.includes(s.target));
+      if (homes.length === 0) continue;
+      const home = homes[0] as LibEntry;
+      errors.push(`${e.rel}:${s.line}: ${s.id} supersedes "${s.target}", which is a decision in another doc (${homes.map((h) => h.rel).join(", ")}). A decision can only replace one in its own doc. Log the new decision where the old one lives (${CMD} log ${home.rel} --supersedes ${s.target} --text "..." --by NAME), or take supersedes= off and name the other doc in the text`);
+    }
+  }
+  const groups = (key: (e: LibEntry) => string) => {
+    const m = new Map<string, LibEntry[]>();
+    for (const e of good) { const k = key(e); if (k) m.set(k, [...(m.get(k) ?? []), e]); }
+    return [...m.values()].filter((g) => g.length > 1);
+  };
+  for (const g of groups((e) => e.docId.toLowerCase())) warnings.push(`${g.map((e) => e.rel).join(", ")}: ${g.length} docs share the file name ${g[0]!.docId}. A doc's id is its file name (comments exported from a built page are matched to a doc by it): give each doc its own name`);
+  for (const g of groups((e) => oneLine(e.title).toLowerCase())) warnings.push(`${g.map((e) => e.rel).join(", ")}: ${g.length} docs share the title "${clip(oneLine(g[0]!.title), 80)}". Readers cannot tell them apart in the library: change one (${CMD} set-doc <file.md> title="...")`);
+  const byRel = new Map(lib.entries.map((e) => [e.rel, e]));
+  const bySlug = new Map(lib.entries.map((e) => [`${e.slug}.html`, e]));
+  for (const e of good) {
+    for (const l of e.links) {
+      const target = /\.html$/i.test(l.target) ? bySlug.get(posix.basename(l.target)) : byRel.get(posix.normalize(posix.join(posix.dirname(e.rel), l.target)));
+      if (!target) warnings.push(`${e.rel}:${l.line}: the link ${l.target}#r=${l.id} names a doc that is not in this library`);
+      else if (!target.error && !target.ids.includes(l.id)) warnings.push(`${e.rel}:${l.line}: the link ${l.target}#r=${l.id} goes nowhere: ${target.rel} has no record "${l.id}"`);
+    }
+  }
+  return { errors, warnings };
+}
+
+// ---- share: a folder holding one doc, for a static host or a shared drive -------------------------------------------
+
+/**
+ * A path on one person's machine, wherever it sits in text: /Users/<name>/..., ~/..., a drive path (C:\... or C:/...)
+ * and file:// forms of them. Not a URL path (/api/users), and not a path inside an https address.
+ */
+const LOCAL_PATH = /(?<![\w/.:~\\-])(?:file:\/\/)?(?:\/Users\/|~\/|[A-Za-z]:[\\/](?!\/))[^\s"'`<>()[\]{}|,;]{1,400}/g;
+export const LOCAL_PATH_TOKEN = "[local-path]";
+
+/** The text with every local path replaced by a token and the file's own name, and the 1-based line of each one found. */
+export function scrubLocalPaths(text: string): { text: string; lines: number[]; found: string[] } {
+  const lines: number[] = [];
+  const found: string[] = [];
+  let line = 1;
+  let from = 0;
+  const out = text.replace(LOCAL_PATH, (m0: string, at: number) => {
+    const tail = /[.:!?]+$/.exec(m0)?.[0] ?? "";
+    const m = tail ? m0.slice(0, -tail.length) : m0;
+    for (let i = from; i < at; i++) if (text.charCodeAt(i) === 10) line++;
+    from = at;
+    lines.push(line);
+    found.push(m);
+    // What follows the home folder: a path that names only the person keeps nothing.
+    const rest = m.replace(/^(?:file:\/\/)?(?:\/Users\/[^\\/]*|~|[A-Za-z]:)[\\/]?/, "");
+    const base = rest.split(/[\\/]/).filter(Boolean).pop() ?? "";
+    return `${LOCAL_PATH_TOKEN}${base ? `/${base}` : ""}${tail}`;
+  });
+  return { text: out, lines, found };
+}
+
+export const SHARE_FILES = ["index.html", "reviews-export.json", "README.txt"] as const;
+const README_MARK = `This folder was written by ${CMD} share.`;
+
+function readmeText(title: string, docId: string, reviews: number, day: string): string {
+  return `${README_MARK}
+
+Doc: ${oneLine(title)}
+Source file: ${docId}
+Shared: ${day}
+
+What is here
+  index.html           The doc, as one self-contained page. It loads nothing from the network.
+  reviews-export.json  The ${plural(reviews, "comment")} left on the doc so far, as a read-only copy.
+  README.txt           This file.
+
+To read it
+  Open index.html in a browser. That is all: there is no server and nothing to install.
+
+To put it where a team can read it
+  Copy this folder as it is to any static host or shared folder: a shared drive, an internal web server,
+  a static site made from a git repository. It needs no build step and no database.
+  Who can read it is decided by where you put it. ${NAME} has no sign-in of its own.
+
+What ${NAME} does not do
+  Nothing is uploaded by ${NAME}. This folder was written to your disk and stays there until you copy it.
+  A reader's new comments stay in their browser until they export them; send the export back to the author,
+  who takes it in with: ${CMD} reviews import <file.md> <export.json>
+`;
+}
+
+function scrubDeep(v: unknown, hit: () => void): unknown {
+  if (typeof v === "string") {
+    const s = scrubLocalPaths(v);
+    if (s.lines.length) hit();
+    return s.text;
+  }
+  if (Array.isArray(v)) return v.map((x) => scrubDeep(x, hit));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubDeep(x, hit)]));
+  return v;
+}
+
+/** Is the file there one `share` wrote? Only such a file is ever replaced. */
+function ownShareFile(path: string, name: (typeof SHARE_FILES)[number]): boolean {
+  if (name === "index.html") return isBuiltPage(path);
+  let text: string;
+  try { if (statSync(path).size > 64 * 1024 * 1024) return false; text = readFileSync(path, "utf8"); } catch { return false; }
+  if (name === "README.txt") return text.startsWith(README_MARK);
+  try { return (JSON.parse(text) as { format?: unknown }).format === EXPORT_FORMAT; } catch { return false; }
+}
+
+/** Why `share` must not write into `out`, or null: it makes a new folder, fills an empty one, or refreshes one it made. */
+export function shareRefusal(out: string): string | null {
+  let st: import("node:fs").Stats | null = null;
+  try { st = statSync(out); } catch { /* not there yet */ }
+  if (!st) return null;
+  if (!st.isDirectory()) return `Not sharing: ${out} is not a folder`;
+  let names: string[];
+  try { names = readdirSync(out); } catch (e) { return `Not sharing: ${out} cannot be read (${(e as Error).message})`; }
+  if (names.length === 0) return null;
+  const made = names.includes("README.txt") && !lstatSync(join(out, "README.txt")).isSymbolicLink() && ownShareFile(join(out, "README.txt"), "README.txt");
+  if (!made) return `Not sharing: ${out} is not empty and is not a folder ${CMD} share made. Give -o a new folder, or an empty one`;
+  for (const name of SHARE_FILES) {
+    const p = join(out, name);
+    let l: import("node:fs").Stats;
+    try { l = lstatSync(p); } catch { continue; }
+    if (l.isSymbolicLink() || !l.isFile()) return `Not sharing: ${p} is not a regular file`;
+    if (l.size > 0 && !ownShareFile(p, name)) return `Not sharing: ${p} is not a file ${CMD} share wrote, and it only replaces its own. Delete it first, or give -o another folder`;
+  }
+  return null;
+}
+
+export type ShareResult = { ok: true; written: string[]; warnings: string[]; title: string; reviews: number } | { ok: false; error: string };
+
+/**
+ * A static copy of one doc in a folder: the page, its reviews as a read-only export, and a readme. Paths on the
+ * author's machine are taken out of the copy (never out of the source) and each one is a warning. Nothing is written
+ * unless the doc parses and the folder is free or ours.
+ */
+export function shareDoc(file: string, out: string, opts: { now?: Date } = {}): ShareResult {
+  let source: string;
+  try { source = readFileSync(file, "utf8"); } catch (e) { return { ok: false, error: `Cannot read ${file}: ${(e as Error).message}` }; }
+  const scrubbed = scrubLocalPaths(source);
+  const docId = docIdOf(file);
+  const draw = (text: string) => docPass(text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId }) });
+  let pass = draw(scrubbed.text);
+  if (pass.errors.length > 0 && scrubbed.lines.length > 0) {
+    // Either the doc is broken anyway (say so with its own errors), or taking a path out broke it (then nothing is shared).
+    const plain = draw(source);
+    if (plain.errors.length === 0) return { ok: false, error: `Not sharing: ${file} holds paths on this machine (line ${scrubbed.lines.join(", ")}) that could not be taken out without breaking the doc. Replace them with a path inside the repo, a link, or words, then share again` };
+    pass = plain;
+  }
+  if (pass.errors.length > 0 || pass.html === null) return { ok: false, error: `${pass.errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("\n")}\n${plural(pass.errors.length, "error")}, nothing shared` };
+  const refused = shareRefusal(out);
+  if (refused) return { ok: false, error: refused };
+  const warnings = scrubbed.lines.map((line, i) => `${file}:${line}: warning: local path taken out of the shared copy: ${clip(scrubbed.found[i] as string, 80)}`);
+  for (const w of pass.warnings) if (w.rule === "local-path-in-src") warnings.push(`${file}:${w.line}: warning: ${w.message}`);
+  const set = loadReviews(file);
+  const reviews = set.mine.map((r) => scrubDeep(r, () => warnings.push(`review ${r.id}: warning: local path taken out of the shared copy of this comment`)));
+  const now = opts.now ?? new Date();
+  const files: Record<(typeof SHARE_FILES)[number], string> = {
+    "index.html": pass.html,
+    "reviews-export.json": `${JSON.stringify({ format: EXPORT_FORMAT, version: 1, doc: docId, title: pass.doc.title, exported: now.toISOString(), shared: true, reviews }, null, 2)}\n`,
+    "README.txt": readmeText(pass.doc.title, docId, reviews.length, now.toISOString().slice(0, 10)),
+  };
+  try { mkdirSync(out, { recursive: true }); } catch (e) { return { ok: false, error: writeProblem(out, e) }; }
+  const written: string[] = [];
+  for (const name of SHARE_FILES) {
+    const target = join(out, name);
+    try { writeFileSync(target, files[name]); written.push(target); } catch (e) { return { ok: false, error: writeProblem(target, e) }; }
+  }
+  return { ok: true, written, warnings: [...new Set(warnings)], title: pass.doc.title, reviews: reviews.length };
+}
+
+/** Does this path exist as a folder? */
+export const isFolder = (p: string): boolean => { try { return statSync(p).isDirectory(); } catch { return false; } };

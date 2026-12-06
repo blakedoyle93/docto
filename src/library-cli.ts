@@ -1,0 +1,116 @@
+// The `library` and `share` commands. cli.ts only routes to these.
+import { basename, extname, join } from "node:path";
+import { BIND_HOST } from "./server.js";
+import { CMD } from "./brand.js";
+import { LIBRARY_MAX_DOCS, STALE_DAYS, collectLibrary, isFolder, libraryCheck, shareDoc, writeLibrary, type Library } from "./library.js";
+import { startLibraryServer } from "./library-server.js";
+
+export const LIBRARY_HELP = `  ${CMD} library <folder> [-o <out-folder>] [--stale-days N]   Build every doc under the folder (markdown with ${CMD}'s frontmatter and ::: records; not node_modules, not folders or files starting with a dot, never through a link, never a file over the doc size limit, at most ${LIBRARY_MAX_DOCS.toLocaleString("en-US")} docs) to <out>/<name>.html, each with the same pass and deadline as build, and write <out>/index.html (default out/library/): one self-contained page of cards (title, status, dates, section, record and pending counts, latest decision, open conflicts, owner: and tags: from frontmatter) with search over titles, decisions and text (start of a word; title ranks over decision over claim over the rest), status chips, a Decisions view across all docs linking to each record (<name>.html#r=<id>), Needs attention (pending records in a decided, built or shipped doc; open conflicts; a researching or decided doc unchanged for N days, default ${STALE_DAYS}), and sort. Keys: / search, arrows through results, Enter opens. A doc that does not parse is listed with its error and the rest are built (exit 1). Each built doc gets a small Library link. Only replaces pages it wrote
+  ${CMD} library --serve <folder> [--port N]   The same library on 127.0.0.1 (a free port unless --port), read-only: GET only, no author mode, no comments or asks read or written. A doc is rebuilt when its file changes
+  ${CMD} library --check <folder> [--strict]   Across docs: every doc that does not parse (with a plain line when a decision supersedes one in another doc), two docs with one file name or one title, and a link to another doc's record (plan.md#r=id) that is not there. Ends "Library: N docs, E with errors, W warnings". Exit 1 on errors, and on warnings with --strict
+  ${CMD} share <file.md> [-o <folder>]   Write a folder holding one doc for a static host or a shared drive (default out/share/<name>/): index.html (the built page), reviews-export.json (this doc's comments, a read-only copy) and README.txt. Paths on your machine (/Users/..., ~/..., C:\\...) are taken out of the copy, each with a warning naming its line; the source is not changed. Only writes into a new or empty folder, or one it made. Nothing is uploaded: there is no sign-in and no hosting, you copy the folder where your team can read it
+`;
+
+const err = (line: string) => process.stderr.write(`${line}\n`);
+const say = (line: string) => process.stdout.write(`${line}\n`);
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+
+function listed(lib: Library): void {
+  for (const s of lib.skipped) err(`skipped ${s.rel}: ${s.reason}`);
+  if (lib.capped) err(`Stopped at ${plural(lib.entries.length, "doc")}: the folder holds more, and ${CMD} library reads at most ${LIBRARY_MAX_DOCS.toLocaleString("en-US")}. Run it on a subfolder to cover the rest`);
+}
+
+export async function libraryCmd(args: string[]): Promise<number> {
+  let folder: string | undefined;
+  let out: string | undefined;
+  let serve = false;
+  let check = false;
+  let strict = false;
+  let port = 0;
+  let staleDays = STALE_DAYS;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "-o" || a === "--out") {
+      out = args[++i];
+      if (!out) return err("-o needs a folder"), 1;
+    } else if (a === "--serve") serve = true;
+    else if (a === "--check") check = true;
+    else if (a === "--strict") strict = true;
+    else if (a === "--port" || a === "-p") {
+      port = Number(args[++i]);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) return err("--port needs a number from 0 to 65535"), 1;
+    } else if (a === "--stale-days") {
+      staleDays = Number(args[++i]);
+      if (!Number.isInteger(staleDays) || staleDays < 1 || staleDays > 36500) return err("--stale-days needs a whole number of days, 1 or more"), 1;
+    } else if (a.startsWith("-") && a.length > 1) return err(`unknown flag ${a}`), 1;
+    else if (folder === undefined) folder = a;
+    else return err(`${CMD} library needs exactly one folder (got ${folder} and ${a})`), 1;
+  }
+  if (!folder) return err(`${CMD} library needs a folder`), 1;
+  if (serve && check) return err("--serve and --check are two commands: give one"), 1;
+  if (strict && !check) return err("--strict goes with --check"), 1;
+  if ((serve || check) && out !== undefined) return err(`-o goes with ${CMD} library <folder> alone: --serve and --check write nothing`), 1;
+  if (!isFolder(folder)) return err(`${folder} is not a folder. ${CMD} library reads every doc under a folder; for one doc use ${CMD} build`), 1;
+
+  if (check) {
+    const lib = collectLibrary(folder, { now: new Date(), staleDays });
+    listed(lib);
+    const { errors, warnings } = libraryCheck(lib);
+    for (const e of errors) err(e);
+    for (const w of warnings) say(`warning: ${w}`);
+    const bad = lib.entries.filter((e) => e.error).length;
+    say(`Library: ${plural(lib.entries.length, "doc")}, ${bad} with errors, ${plural(warnings.length, "warning")}`);
+    return errors.length > 0 || (strict && warnings.length > 0) ? 1 : 0;
+  }
+
+  if (serve) {
+    try {
+      const server = await startLibraryServer({ root: folder, port, staleDays });
+      const addr = server.address();
+      const bound = typeof addr === "object" && addr ? addr.port : port;
+      say(`Serving the library of ${folder} at http://${BIND_HOST}:${bound}/ (read-only: no editing, no comments; a doc is rebuilt when its file changes)`);
+      return 0;
+    } catch (e) {
+      return err(`Cannot start server: ${(e as Error).message}`), 1;
+    }
+  }
+
+  const target = out ?? join("out", "library");
+  const res = writeLibrary(folder, target, {
+    now: new Date(), staleDays,
+    progress: (done, of) => { if (of >= 200 && done % 100 === 0) err(`built ${done} of ${of}`); },
+  });
+  if (!res.ok) return err(res.error), 1;
+  listed(res.lib);
+  let bad = 0;
+  for (const e of res.lib.entries) {
+    if (!e.error) continue;
+    bad++;
+    for (const x of e.errors) err(`${e.rel}:${x.line}: ${x.message}`);
+  }
+  for (const w of res.written) say(`Wrote ${w}`);
+  say(`Library: ${plural(res.lib.entries.length, "doc")}, ${bad} with errors${bad ? " (listed in the library with the error, not built)" : ""}. Open ${join(target, "index.html")}`);
+  return bad > 0 ? 1 : 0;
+}
+
+export function shareCmd(args: string[]): number {
+  let file: string | undefined;
+  let out: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "-o" || a === "--out") {
+      out = args[++i];
+      if (!out) return err("-o needs a folder"), 1;
+    } else if (a.startsWith("-") && a.length > 1) return err(`unknown flag ${a}`), 1;
+    else if (file === undefined) file = a;
+    else return err(`${CMD} share needs exactly one file (got ${file} and ${a})`), 1;
+  }
+  if (!file) return err(`${CMD} share needs a file`), 1;
+  const target = out ?? join("out", "share", basename(file, extname(file)) || "doc");
+  const res = shareDoc(file, target);
+  if (!res.ok) return err(res.error), 1;
+  for (const w of res.warnings) err(w);
+  for (const w of res.written) say(`Wrote ${w}`);
+  say(`Shared "${res.title.replace(/\s+/g, " ").slice(0, 80)}" with ${plural(res.reviews, "comment")} into ${target}. Nothing was uploaded: copy the folder to where your team reads docs`);
+  return 0;
+}

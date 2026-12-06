@@ -20,6 +20,8 @@ import { renderDoc } from "./render.js";
 import { BIND_HOST, startServer } from "./server.js";
 
 import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js";
+import { isBuiltPage } from "./page-marker.js";
+import { LIBRARY_HELP, libraryCmd, shareCmd } from "./library-cli.js";
 const HELP = `${CMD}: store research as typed records, read it through audience lenses
 
 Usage:
@@ -83,7 +85,7 @@ ${settableHelp().map((l) => `                             ${l}`).join("\n")}
                            Phone: a left-to-right flow too wide to read at 390px is drawn top to bottom there. Paper: print gives the light palette, no controls, every record on the page opened, link addresses written out and page numbers
                            refs takes github:owner/repo#N, notion:URL, slack:URL and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets)
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
-${REVIEWS_HELP}  ${CMD} --help            Show this help
+${REVIEWS_HELP}${LIBRARY_HELP}  ${CMD} --help            Show this help
   ${CMD} --version         Show version
 `;
 
@@ -201,19 +203,6 @@ function outputProblem(file: string, target: string): string | null {
   if (b?.isFile() && b.size > 0 && !isBuiltPage(target)) return `Not building: -o ${target} already exists and is not a page this command wrote. build only replaces its own pages: delete the file first, or give another path`;
   if (b && !b.isFile() && !b.isDirectory()) return `Not building: -o ${target} is not a regular file`;
   return null;
-}
-
-/** Does the file start like a page build wrote: the doctype, then a title ending in the product's suffix? Reads the first 16 KB. */
-function isBuiltPage(path: string): boolean {
-  let head = "";
-  try {
-    const fd = openSync(path, "r");
-    try {
-      const buf = Buffer.alloc(16384);
-      head = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString("utf8");
-    } finally { closeSync(fd); }
-  } catch { return false; }
-  return head.startsWith("<!doctype html>\n<html lang=\"en\">") && head.includes(`${TITLE_SUFFIX}</title>`);
 }
 
 function build(args: string[]): number {
@@ -1129,6 +1118,12 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = del(process.argv.slice(3));
 } else if (arg === "build") {
   process.exitCode = build(process.argv.slice(3));
+} else if (arg === "library") {
+  libraryCmd(process.argv.slice(3)).then((code) => {
+    if (code !== 0) process.exitCode = code;
+  });
+} else if (arg === "share") {
+  process.exitCode = shareCmd(process.argv.slice(3));
 } else if (arg === "serve") {
   serve(process.argv.slice(3)).then((code) => {
     if (code !== 0) process.exitCode = code;
