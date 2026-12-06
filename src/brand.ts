@@ -30,3 +30,5 @@ export const FIGS_ID = `${CMD}-figs`;
 export const BODIES_ID = `${CMD}-bodies`;
 /** Author mode: each record's field values as `set` takes them, for the Set menu. */
 export const VALS_ID = `${CMD}-vals`;
+/** Author mode: what the guided steps need to know about the doc (its sections, which records there are). */
+export const GUIDE_ID = `${CMD}-guide`;

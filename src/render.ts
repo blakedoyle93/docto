@@ -29,7 +29,9 @@ import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
 import { A11Y_CSS, A11Y_SCRIPT, SKIP_HTML } from "./a11y.js";
-import { BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
+import { guideData } from "./guide.js";
+import { estimateTokens } from "./instruct.js";
+import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export { markdownToHtml };
 
@@ -881,13 +883,14 @@ function figureStore(doc: Doc, first: Audience, assets?: RenderAssets): string {
 const TEXT_FREE: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "mock"];
 
 /** Author mode only: each editable record's body as written, for the toolbar's text editor. Hidden records stay out of the page. */
-function bodiesJson(doc: Doc): string {
+function bodiesJson(doc: Doc, instruct = false): string {
   const out: Record<string, string> = {};
   for (const r of doc.records) if (r.visibility !== "hidden" && !TEXT_FREE.includes(r.type)) out[r.id] = r.body;
   const vals: Record<string, Record<string, string>> = {};
   for (const r of doc.records) if (r.visibility !== "hidden") vals[r.id] = currentValues(r);
   const block = (id: string, data: unknown) => `<script type="application/json" id="${id}">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>\n`;
-  return block(BODIES_ID, out) + block(VALS_ID, vals);
+  // The guided steps: what the doc has, and (only when the author's own AI is switched on) roughly what a draft would send.
+  return block(BODIES_ID, out) + block(VALS_ID, vals) + block(GUIDE_ID, guideData(doc, instruct ? estimateTokens(doc, 800) : 0));
 }
 
 /**
@@ -984,7 +987,7 @@ ${trail}${whyHtml(doc, model, markdownToHtml)}${contraPanelHtml(doc)}
 ${templates}
 ${askHtml()}
 ${navNoteHtml()}
-${author ? bodiesJson(doc) : ""}<script type="module">${script}</script>
+${author ? bodiesJson(doc, !!author.instruct) : ""}<script type="module">${script}</script>
 </body>
 </html>
 `;
