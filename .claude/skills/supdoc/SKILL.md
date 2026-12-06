@@ -1,0 +1,31 @@
+---
+name: supdoc
+description: Edit a SupDoc markdown doc from plain instructions (add a chart, diagram, mock, summary or section; move or re-tag records). Use only when typed as /supdoc.
+disable-model-invocation: true
+---
+
+# /supdoc: edit a SupDoc doc through the CLI
+
+You never edit the markdown by hand. Every change goes through `npm run supdoc -- <command>`, which parses the whole file before writing and refuses to write a broken doc.
+
+## Loop
+1. Find the doc (an `.md` with `:::type{...}` blocks). Run `npm run supdoc -- check <file>` first. If it has errors, stop and report them.
+2. Read the doc's section ids (frontmatter `sections:`) and record ids near the target. Never invent an id for `--after` or `--source`.
+3. Run `npm run supdoc -- --help` and use only the commands and flags listed there.
+4. Run the command with `--dry-run`. Show Blake the diff in the reply.
+5. After Blake says apply, run it again without `--dry-run`, then run `npm run supdoc -- check <file> --strict` and report the result.
+
+## Commands
+- `add chart`: needs `--section --x --y --unit --caption` and `--csv "a,b\nx,1"`. Numbers must come from a record in the doc, name it with `--source <record-id>`. Never make numbers up. If no record has them, say so and stop.
+- `add diagram`: Mermaid flowchart or sequenceDiagram in `--source` (`\n` for newlines). Start with `flowchart LR` or `flowchart TD`.
+- `add mock`: `--template login` for a login example, or `--body-file` with `screen` and `flow` fences plus `--start`. Screens are plain HTML with `<h1>`, buttons use `data-go="screen-id"` and `data-sends="trace-id"`. No scripts, forms, iframes, inline styles or remote URLs.
+- `add summary`: one per section and lens, `--lens po|eng|vis --text`.
+- `add section`: `--id --title [--after]`.
+- `move <file> <record-id> (--after|--before|--section)` and `move section <file> <id> (--first|--last|--before|--after)`.
+- `set <file> <record-id> key=value`: keys `audience depth visibility status section caption lens refs`.
+
+## Rules
+- New records land as `status=pending`. Say so, and that Blake approves by changing it to `approved` with `set <id> status=approved`.
+- "Summary first, detail on demand": the lead record gets `depth=summary`, the rest `depth=detail`.
+- One change per instruction. If an instruction needs two commands, show both dry-runs.
+- If a command exits non-zero, show its message and stop. Do not work around it by editing the file.
