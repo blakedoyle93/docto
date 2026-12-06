@@ -39,6 +39,10 @@ ${stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div class="stubs
 </form>
 <div class="msg" id="ask-msg" role="alert" hidden><p></p><button type="button" id="ask-retry">Check again</button></div>
 </div>
+<aside class="asks-panel" id="asks-panel" role="dialog" aria-label="Asks and comments" tabindex="-1" hidden>
+<div class="ap-head"><h2 id="asks-h">Asks and comments</h2><button type="button" class="ap-close">Close</button></div>
+<ol id="asks-list"></ol>
+</aside>
 <p class="vh" id="live" role="status" aria-live="polite"></p>`;
 }
 
@@ -121,9 +125,34 @@ mark[data-ask]{cursor:pointer}
 .q-act button:disabled{opacity:.55;cursor:default}
 .query-note{margin:6px 0 0 24px;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
 .jump li{display:block}
-.jump .key{margin:0 8px 0 0;flex:none}
-.jump .off{display:flex;align-items:center;min-height:44px;padding:4px 14px;font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
-.jump .off .key{border-color:var(--graphite);color:var(--graphite)}
+/* The asks list: a panel of its own under the header, at the right; a sheet from the bottom on a phone. Never inside the header. */
+.asks-btn{white-space:nowrap}
+.asks-btn[aria-expanded="true"]{background:var(--ink);color:var(--paper)}
+.asks-panel{position:fixed;z-index:15;top:var(--ap-top,65px);right:0;bottom:0;width:min(400px,100vw);display:flex;flex-direction:column;background:var(--paper);border-left:1px solid var(--ink);box-shadow:var(--shadow);font:500 var(--t2)/1.4 var(--sans);overflow-wrap:anywhere}
+.asks-panel:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.ap-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 16px;border-bottom:1px solid var(--hair)}
+.ap-head h2{margin:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
+.ap-close{min-height:44px;min-width:44px;padding:0 10px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+#asks-list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+#asks-list li{display:block;border-bottom:1px solid var(--hair)}
+#asks-list .ai{display:grid;gap:4px;min-height:44px;padding:10px 16px;color:var(--ink);text-decoration:none}
+#asks-list a.ai:hover{background:var(--blue-tint)}
+#asks-list a.ai:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+#asks-list .off{color:var(--graphite)}
+.ai-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
+.ai-top .key{margin:0;flex:none}
+.ai-top .ai-by{font-weight:700;color:var(--ink)}
+.ai-top .status{margin-left:auto}
+.ai-what{font-weight:700}
+.ai-chip{display:inline-block;max-width:100%;padding:1px 8px;border:1px solid var(--amber);border-radius:var(--round);background:var(--amber-soft);font:600 var(--t1)/1.4 var(--sans)}
+.ai-quote{font:italic 400 var(--t2)/1.4 var(--serif);color:var(--graphite)}
+.ai-quote::before{content:"\\201C"}.ai-quote::after{content:"\\201D"}
+.ai-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.off .key{border-color:var(--graphite);color:var(--graphite)}
+@media (max-width:699px){
+.asks-panel{top:auto;left:0;width:auto;max-height:70vh;border-left:0;border-top:1px solid var(--ink);border-radius:12px 12px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+}
+@media print{.asks-panel,.asks-btn{display:none!important}}
 `;
 
 // Client code. Uses main, jump and friends from the base viewer script, which is why it is inlined there.
@@ -152,12 +181,26 @@ const whoForm=document.getElementById("ask-who"),whoName=document.getElementById
 // What to do once the reader has given a name: send what they were sending, or go back to the composer.
 let whoThen=null;
 const moreText=document.getElementById("ask-text"),msgEl=document.getElementById("ask-msg"),live=document.getElementById("live");
-const asksBox=document.createElement("details");
-asksBox.className="jump";asksBox.id="asks";asksBox.hidden=true;
-const asksSummary=document.createElement("summary");asksSummary.className="btn";
-const asksList=document.createElement("ol");asksList.id="asks-list";
-asksBox.append(asksSummary,asksList);
-document.querySelector(".tools").insertBefore(asksBox,document.getElementById("theme"));
+// The header gets one button. The list it opens is a panel of its own, outside the header.
+const asksBtn=document.createElement("button");
+asksBtn.type="button";asksBtn.className="btn asks-btn";asksBtn.id="asks-btn";asksBtn.hidden=true;
+asksBtn.setAttribute("aria-expanded","false");asksBtn.setAttribute("aria-controls","asks-panel");
+const asksPanel=document.getElementById("asks-panel"),asksList=document.getElementById("asks-list");
+document.querySelector(".tools").insertBefore(asksBtn,document.getElementById("theme"));
+function asksPlace(){
+  const bar=document.querySelector(".bar");
+  if(bar)asksPanel.style.setProperty("--ap-top",Math.max(0,Math.round(bar.getBoundingClientRect().bottom))+"px");
+}
+function asksOpen(){
+  asksPlace();
+  asksPanel.hidden=false;asksBtn.setAttribute("aria-expanded","true");
+  asksPanel.focus({preventScroll:true});
+}
+function asksClose(back){
+  if(asksPanel.hidden)return;
+  asksPanel.hidden=true;asksBtn.setAttribute("aria-expanded","false");
+  if(back)asksBtn.focus({preventScroll:true});
+}
 const reducedMotion=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 const coarse=matchMedia("(pointer: coarse)");
 
@@ -493,10 +536,13 @@ function metaLine(by,iso){
   if(w){const t=el("time","q-when",w.abs+" · "+w.rel);t.setAttribute("datetime",iso);m.append(t);}
   return m;
 }
+function cardState(a,outdated){return outdated?"outdated":a.kind==="comment"?(a.status==="resolved"?"resolved":"open"):a.status==="resolved"?"resolved":replyState(a);}
+// Still waiting on someone: not resolved, not approved into the doc.
+function isOpen(a){return a.status!=="resolved"&&a.status!=="approved";}
 function buildCard(a,n,outdated){
   const label=KIND_LABEL[a.kind]||a.kind;
   const isComment=a.kind==="comment";
-  const state=outdated?"outdated":isComment?(a.status==="resolved"?"resolved":"open"):replyState(a);
+  const state=cardState(a,outdated);
   const q=el("aside","query");
   q.id="q-"+a.id;q.tabIndex=-1;q.dataset.state=state;
   q.setAttribute("aria-label","Query "+n+", "+label+", "+STATE_LABEL[state].toLowerCase()+", by "+(a.reader||"no name"));
@@ -582,23 +628,36 @@ function applyAsks(){
     body.insertBefore(p,body.querySelector(":scope > .rec-foot"));
   });
   asksList.replaceChildren();
+  let open=0;
   items.forEach(it=>{
-    const li=el("li");
-    const at=it.a.anchor.element&&it.inLens?elFor(it.a).shown:null;
+    const a=it.a,li=el("li");
+    const state=cardState(a,it.outdated);
+    if(isOpen(a))open++;
+    li.dataset.state=state;li.dataset.open=isOpen(a)?"1":"0";
+    const at=a.anchor.element&&it.inLens?elFor(a).shown:null;
     // Out of this lens the page cannot tell whether the element exists, so it says neither its key nor that it is gone.
-    const snip=it.a.anchor.element?(at?elLabel(at):it.inLens?it.a.anchor.element+(it.outdated?"":" (element no longer exists)"):"Part of a drawing"):it.a.anchor.quote||"Whole record";
-    const text=(KIND_LABEL[it.a.kind]||it.a.kind)+": "+(snip.length>60?snip.slice(0,57)+"...":snip)+(it.outdated?" (outdated)":"");
-    if(it.inLens){
-      const link=el("a");link.href="#q-"+it.a.id;link.dataset.jumpAsk=it.a.id;
-      link.append(el("span","key","Q"+it.n),text);li.append(link);
-    }else{
-      const s=el("span","off");s.append(el("span","key","Q"+it.n),text+" (Not in this lens)");li.append(s);
-    }
+    const snip=a.anchor.element?(at?elLabel(at):it.inLens?a.anchor.element+(it.outdated?"":" (element no longer exists)"):"Part of a drawing"):a.anchor.quote||"Whole record";
+    const row=el(it.inLens?"a":"span","ai"+(it.inLens?"":" off"));
+    if(it.inLens){row.href="#q-"+a.id;row.dataset.jumpAsk=a.id;}
+    const top=el("span","ai-top");
+    top.append(el("span","key","Q"+it.n),el("span","ai-by",a.reader||"No name"));
+    const w=fmtWhen(a.created||"",Date.now());
+    if(w){const t=el("time","",w.abs+" · "+w.rel);t.setAttribute("datetime",a.created);top.append(t);}
+    top.append(el("span","status status-"+state,STATE_LABEL[state]));
+    // What it is about: the kind, then the part of the drawing as a chip or the quoted words.
+    const what=el("span","ai-what",(KIND_LABEL[a.kind]||a.kind)+": ");
+    what.append(el("span",a.anchor.element?"ai-chip":a.anchor.quote?"ai-quote":"ai-whole",snip.length>60?snip.slice(0,57)+"...":snip));
+    if(it.outdated)what.append(" (outdated)");
+    if(!it.inLens)what.append(" (Not in this lens)");
+    row.append(top,what);
+    if(a.text)row.append(el("span","ai-text",a.text));
+    li.append(row);
     asksList.append(li);
   });
-  asksSummary.textContent=items.length+(items.length===1?" ask":" asks");
-  asksBox.hidden=!items.length;
-  if(!items.length)asksBox.open=false;
+  asksBtn.textContent=open?open+(open===1?" ask":" asks"):"Asks";
+  asksBtn.setAttribute("aria-label",(open?open+" open "+(open===1?"ask or comment":"asks and comments"):"Asks and comments, none open")+", show the list");
+  asksBtn.hidden=!items.length;
+  if(!items.length)asksClose(false);
   elBadges(live_);
   elCache=null;
   elRove();
@@ -693,6 +752,7 @@ slotsEl.addEventListener("keydown",(e)=>{
 });
 document.addEventListener("keydown",(e)=>{
   if(e.key==="Escape"&&!pop.hidden){hideBack();return;}
+  if(e.key==="Escape"&&!asksPanel.hidden){asksClose(true);return;}
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=e.target;
   // The toolbar is showing (a selection, say) and focus is still in the page: Tab goes into it, once.
@@ -730,8 +790,16 @@ main.addEventListener("click",(e)=>{
 });
 asksList.addEventListener("click",(e)=>{
   const a=e.target.closest("a[data-jump-ask]");if(!a)return;
-  e.preventDefault();focusAsk(a.dataset.jumpAsk);asksBox.open=false;
+  e.preventDefault();asksClose(false);focusAsk(a.dataset.jumpAsk);
 });
+asksBtn.addEventListener("click",()=>{if(asksPanel.hidden)asksOpen();else asksClose(true);});
+asksPanel.querySelector(".ap-close").addEventListener("click",()=>asksClose(true));
+asksPanel.addEventListener("keydown",(e)=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();asksClose(true);}});
+document.addEventListener("pointerdown",(e)=>{
+  if(asksPanel.hidden||asksPanel.contains(e.target)||(e.target.closest&&e.target.closest("#asks-btn")))return;
+  asksClose(false);
+});
+addEventListener("resize",asksPlace);
 `;
 
 export function askScript(): string {

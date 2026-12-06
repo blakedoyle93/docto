@@ -23,6 +23,14 @@ export class Txt {
   get nodeType(): number { return 3; }
   get nodeValue(): string { return this.textContent; }
   get parentElement(): El | null { return this.parent; }
+  get parentNode(): El | null { return this.parent; }
+  /** Like the browser's: this node keeps the text before `at`, a new sibling right after it takes the rest. */
+  splitText(at: number): Txt {
+    const rest = new Txt(this.textContent.slice(at));
+    this.textContent = this.textContent.slice(0, at);
+    if (this.parent) { rest.parent = this.parent; this.parent.kids.splice(this.parent.kids.indexOf(this) + 1, 0, rest); }
+    return rest;
+  }
 }
 
 interface Compound { tag?: string; id?: string; classes: string[]; attrs: { name: string; op?: string; value?: string }[]; nots: Compound[]; /** `:scope`: only the element the query was made on. */ scope?: boolean; /** Reached from the compound before it with ">". */ child?: boolean }
@@ -102,6 +110,7 @@ export class El {
   removeAttribute(k: string): void { delete this.attrs[k]; }
   hasAttribute(k: string): boolean { return k in this.attrs; }
   get parentElement(): El | null { return this.parent; }
+  get parentNode(): El | null { return this.parent; }
   /** Deep copy, listeners left behind, like the browser. */
   cloneNode(_deep?: boolean): El {
     const c = new El(this.tag);
