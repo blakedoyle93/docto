@@ -56,7 +56,14 @@ export function shortTitle(raw: string): string {
 /** Evidence that only supports a claim is not drawn: its claim carries a count instead. Returns the edges left to draw and the counts. */
 export function collapseEvidence(g: RecordGraph): { edges: RecordGraph["edges"]; counts: Map<string, number> } {
   const type = new Map(g.nodes.map((n) => [n.id, n.type]));
-  const plain = new Set(g.nodes.filter((n) => n.type === "evidence" && g.edges.every((e) => (e.from !== n.id && e.to !== n.id) || (e.kind === "evidence" && e.from === n.id))).map((n) => n.id));
+  // Plain evidence: every link it has is its own "evidence for". One pass over the links marks the rest (asking
+  // every link about every evidence record was quadratic).
+  const linked = new Set<string>();
+  for (const e of g.edges) {
+    if (e.kind !== "evidence") linked.add(e.from);
+    if (e.to !== e.from || e.kind !== "evidence") linked.add(e.to);
+  }
+  const plain = new Set(g.nodes.filter((n) => n.type === "evidence" && !linked.has(n.id)).map((n) => n.id));
   const counts = new Map<string, number>();
   const edges = g.edges.filter((e) => {
     if (e.kind === "evidence" && plain.has(e.from) && type.get(e.to) !== "evidence") { counts.set(e.to, (counts.get(e.to) ?? 0) + 1); return false; }
@@ -111,8 +118,25 @@ export function graphPanelHtml(g: RecordGraph, lens: string): string {
 }
 
 /** Per-record list of what it connects to. Plain details and links, so it works without JS. */
+type GraphIndex = { byId: Map<string, RecordGraph["nodes"][number]>; out: Map<string, RecordGraph["edges"]>; in: Map<string, RecordGraph["edges"]> };
+const INDEX = new WeakMap<RecordGraph, GraphIndex>();
+
+/** The graph by record, built once: this is asked for every record of every lens, and scanning all nodes and edges each time was quadratic. */
+function indexOf(g: RecordGraph): GraphIndex {
+  let ix = INDEX.get(g);
+  if (ix) return ix;
+  ix = { byId: new Map(g.nodes.map((n) => [n.id, n])), out: new Map(), in: new Map() };
+  for (const e of g.edges) {
+    (ix.out.get(e.from) ?? ix.out.set(e.from, []).get(e.from)!).push(e);
+    (ix.in.get(e.to) ?? ix.in.set(e.to, []).get(e.to)!).push(e);
+  }
+  INDEX.set(g, ix);
+  return ix;
+}
+
 export function connectionsHtml(g: RecordGraph, id: string): string {
-  const byId = new Map(g.nodes.map((n) => [n.id, n]));
+  const ix = indexOf(g);
+  const { byId } = ix;
   const rows: string[] = [];
   const row = (kind: EdgeKind, dir: "out" | "in", other: string) => {
     const n = byId.get(other);
@@ -121,8 +145,8 @@ export function connectionsHtml(g: RecordGraph, id: string): string {
       `<li><span class="cn-k">${PHRASE[kind][dir]}</span> <a href="#rec-${esc(other)}" data-jump="${esc(other)}"><span class="cn-id">${esc(other)}</span> ${esc(n.title)}</a></li>`,
     );
   };
-  for (const e of g.edges) if (e.from === id) row(e.kind, "out", e.to);
-  for (const e of g.edges) if (e.to === id) row(e.kind, "in", e.from);
+  for (const e of ix.out.get(id) ?? []) row(e.kind, "out", e.to);
+  for (const e of ix.in.get(id) ?? []) row(e.kind, "in", e.from);
   if (!rows.length) return "";
   return `<details class="conns"><summary>Connections (${rows.length})</summary><ul>${rows.join("")}</ul></details>`;
 }

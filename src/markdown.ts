@@ -107,7 +107,8 @@ export interface Converted {
 
 /** A page draws each record once per lens, and check reads the same text: it is converted once. */
 const cache = new Map<string, Converted>();
-const CACHE_MAX = 4000;
+/** More bodies than the largest doc the limits allow is likely to hold: a page asks for each one four times (three lenses and check). */
+const CACHE_MAX = 20_000;
 
 const RAW_MAX = 20_000;
 

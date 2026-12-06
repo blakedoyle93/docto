@@ -21,7 +21,7 @@ import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { BODIES_ID, FIGS_ID, META_AUTHOR, META_BASE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export { markdownToHtml };
@@ -117,7 +117,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
+interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 export interface RenderAssets {
@@ -201,7 +201,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     // Nested evidence: a tall card is capped at Summary and Detail, and this opens it.
     if (par) body += `<button type="button" class="ev-more" aria-expanded="false" hidden>Show all</button>`;
   }
-  const conf = r.type === "claim" ? confidenceHtml(claimConfidence(ctx.doc, r)) : "";
+  const conf = r.type === "claim" ? confidenceHtml(claimConfidence(ctx.doc, r, ctx.confidence)) : "";
   // Author toolbar: the confidence the author wrote, if any.
   const cf = r.type === "claim" ? r.confidence : r.impact?.confidence;
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
@@ -251,6 +251,7 @@ function tileRows(records: DocRecord[], render: (r: DocRecord) => string): strin
 /** HTML for one lens. Excluded and hidden records are absent from the output. */
 export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): string {
   const visible = recordsForLens(doc, lens);
+  const shown = new Set(visible);
   const ids = new Set(visible.map((r) => r.id));
   const byParent = new Map<string, DocRecord[]>();
   const top: DocRecord[] = [];
@@ -265,7 +266,7 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
   // Every further summary leads its own section: stacked at the top they pushed the first heading thousands of
   // pixels down and every section then said it all again.
   const lede = new Set(top.filter((r) => r.type === "summary").slice(0, 1).map((r) => r.id));
-  const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc), visSecs, lede, figures: assets?.figures, figureRefs: assets?.figureRefs };
+  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, figures: assets?.figures, figureRefs: assets?.figureRefs };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => lede.has(r.id));
@@ -291,7 +292,7 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
     const inOrder = [...leadFirst.filter((r) => r.type === "summary"), ...leadFirst.filter((r) => r.type !== "summary")];
     // Visual lens: drawings first, expanded, then the rest in the same order.
     const ordered = lens === "vis" ? [...inOrder.filter(isVisual), ...inOrder.filter((r) => !isVisual(r))] : inOrder;
-    const depths = new Set(doc.records.filter((r) => r.section === s.id && recordsForLens(doc, lens).includes(r)).map((r) => r.depth));
+    const depths = new Set(doc.records.filter((r) => r.section === s.id && shown.has(r)).map((r) => r.depth));
     if (depths.size > 1) anySwitch = true;
     const sw = depths.size > 1 ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">${levelButtons()}<span class="depth-note" aria-live="polite"></span></div>` : "";
     const nConf = inSec.filter((r) => r.type === "conflict").length;

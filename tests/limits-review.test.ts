@@ -138,6 +138,21 @@ describe("no walk of the tree can overflow the stack", () => {
   }, 120000);
 });
 
+describe("a large ordinary doc draws in time proportional to its size", () => {
+  it("claims with evidence and links: four times the records is about four times the work, not sixteen", () => {
+    // Drawing scanned every record once per record in three places (connections, confidence, the depth switch):
+    // 9,000 records took 8.5 s, most of the command's deadline. The ratio is what is tested, so a busy machine does not matter.
+    // Each doc's text is its own (the salt), so no run is helped by text another run already converted.
+    let salt = 0;
+    const make = (n: number) => { salt++; return parseDoc(H + Array.from({ length: n }, (_, i) => `${rec(`c${i}`, `Claim ${i} of run ${salt}, see [the next](#c${(i + 1) % n}).`)}:::evidence{id=e${i} section=a for=c${i} audience=po}\nSeen ${i} in run ${salt}.\n:::\n\n`).join(""), "d.md").doc; };
+    const time = (n: number) => Math.min(...[0, 1].map(() => { const doc = make(n); expect(doc.records).toHaveLength(2 * n); return cpu(() => renderDoc(doc, undefined, { standalone: true }))[1]; }));
+    time(200); // warm up
+    const a = time(1000);
+    const b = time(4000);
+    expect(b / a, `1,000 claims: ${Math.round(a)} ms, 4,000 claims: ${Math.round(b)} ms`).toBeLessThan(9);
+  }, 120000);
+});
+
 describe("one deadline for the whole command", () => {
   it("withBudget inside withBudget shares the outer deadline; budgetLeft says what remains", () => {
     expect(budgetLeft()).toBe(Infinity);

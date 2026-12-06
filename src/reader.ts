@@ -118,12 +118,25 @@ export interface Confidence {
  * Hidden records are left out throughout: the ring must not leak that they exist.
  * The ring is the same in every lens: it counts the doc's evidence, where the "N evidence" chip counts what this lens shows.
  */
-export function claimConfidence(doc: Doc, claim: DocRecord): Confidence {
-  const forClaim = doc.records.filter((r) => r.type === "evidence" && r.for === claim.id && r.visibility !== "hidden");
+/** A doc's evidence by claim and its open conflicts, read once for a whole page instead of once per claim. */
+export interface ConfidenceIndex { evidence: Map<string, DocRecord[]>; open: DocRecord[] }
+
+export function confidenceIndex(doc: Doc): ConfidenceIndex {
+  const evidence = new Map<string, DocRecord[]>();
+  const open: DocRecord[] = [];
+  for (const r of doc.records) {
+    if (r.type === "evidence" && r.for !== undefined && r.visibility !== "hidden") (evidence.get(r.for) ?? evidence.set(r.for, []).get(r.for)!).push(r);
+    else if (r.type === "conflict" && counted(r) && (r.conflict?.state ?? "open") === "open") open.push(r);
+  }
+  return { evidence, open };
+}
+
+export function claimConfidence(doc: Doc, claim: DocRecord, index: ConfidenceIndex = confidenceIndex(doc)): Confidence {
+  const forClaim = index.evidence.get(claim.id) ?? [];
   const ev = forClaim.filter(counted);
   const sourced = ev.filter((r) => !!r.extra.src || !!r.extra.source || !!r.refs?.length).length;
   const ids = new Set([claim.id, ...ev.map((r) => r.id)]);
-  const disputed = doc.records.filter((r) => r.type === "conflict" && counted(r) && (r.conflict?.state ?? "open") === "open" && r.between?.some((id) => ids.has(id))).length;
+  const disputed = index.open.filter((r) => r.between?.some((id) => ids.has(id))).length;
   const base = { evidence: ev.length, pending: forClaim.length - ev.length, sourced, disputed };
   if (claim.confidence !== undefined) return { level: claim.confidence, ...base, override: true };
   if (!ev.length) return { level: 0, ...base, override: false };
