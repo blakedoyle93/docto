@@ -1,0 +1,172 @@
+// Sequence viewer: static SVG lanes built at render time (no CDN, no layout library), plus a small client script.
+// Pan, zoom, fit and print reuse the flow wiring (the container carries the same `.fl` hooks); this file adds
+// message highlight and the participant jump link.
+import type { Sequence, SeqStep } from "./sequence.js";
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
+
+const COL = 180;
+const PAD = 16;
+const HEAD_Y = 8;
+const HEAD_H = 34;
+const LINE_H = 15;
+const CHAR_W = 6.6;
+
+/** Greedy word wrap to a character budget; a word longer than the budget is split. */
+export function wrapText(text: string, max: number): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    let w = word;
+    while (w.length > max) {
+      if (cur) { out.push(cur); cur = ""; }
+      out.push(w.slice(0, max));
+      w = w.slice(max);
+    }
+    if (!cur) cur = w;
+    else if ((cur + " " + w).length <= max) cur += " " + w;
+    else { out.push(cur); cur = w; }
+  }
+  if (cur) out.push(cur);
+  return out.length ? out : [""];
+}
+
+const tspans = (lines: string[], x: number, y0: number) =>
+  lines.map((l, i) => `<tspan class="sq-l" x="${x}" y="${y0 + i * LINE_H}">${esc(l)}</tspan>`).join("");
+
+export function sequenceSvg(seq: Sequence, title: string, uid = ""): string {
+  const arrow = `sq-arrow-${safeId(uid)}`;
+  const n = seq.participants.length;
+  const W = PAD * 2 + n * COL;
+  const cx = (p: string) => PAD + seq.participants.indexOf(p) * COL + COL / 2;
+  let y = HEAD_Y + HEAD_H + 14;
+  const body: string[] = [];
+  let i = 0;
+  for (const s of seq.steps as SeqStep[]) {
+    if (s.kind === "msg") {
+      const x1 = cx(s.from);
+      const x2 = cx(s.to);
+      const span = Math.abs(x2 - x1);
+      const lines = wrapText(s.label, Math.max(8, Math.floor((span - 24) / CHAR_W)));
+      const h = lines.length * LINE_H + 22;
+      const ay = y + lines.length * LINE_H + 8;
+      const mid = (x1 + x2) / 2;
+      const aria = `${s.from} to ${s.to}: ${s.label}`;
+      body.push(
+        `<g class="sq-msg${s.dashed ? " sq-dashed" : ""}" data-i="${i}" data-from="${esc(s.from)}" data-to="${esc(s.to)}" role="button" tabindex="0" aria-pressed="false" aria-label="${esc(aria)}">` +
+          `<rect class="sq-hit" x="${Math.min(x1, x2) - 4}" y="${y - 2}" width="${span + 8}" height="${h}"/>` +
+          `<text class="sq-label" text-anchor="middle">${tspans(lines, mid, y + 11)}</text>` +
+          `<line x1="${x1}" y1="${ay}" x2="${x2}" y2="${ay}" marker-end="url(#${esc(arrow)})"/></g>`,
+      );
+      y += h;
+    } else {
+      const a = cx(s.over[0] as string);
+      const b = cx(s.over[s.over.length - 1] as string);
+      const half = (COL - 30) / 2;
+      const x = a - half;
+      const w = b - a + half * 2;
+      const lines = wrapText(s.text, Math.max(8, Math.floor((w - 16) / CHAR_W)));
+      const h = lines.length * LINE_H + 12;
+      body.push(
+        `<g class="sq-note"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2"/>` +
+          `<text text-anchor="middle">${tspans(lines, x + w / 2, y + 17)}</text></g>`,
+      );
+      y += h + 10;
+    }
+    if (s.kind === "msg") i++;
+  }
+  const H = y + 8;
+  const lanes = seq.participants
+    .map((p) => `<line class="sq-life" x1="${cx(p)}" y1="${HEAD_Y + HEAD_H}" x2="${cx(p)}" y2="${H}"/>`)
+    .join("");
+  const heads = seq.participants
+    .map((p) => {
+      const rec = seq.links[p];
+      const jump = rec ? ` role="button" tabindex="0" data-jump="${esc(rec)}" aria-label="${esc(p)}, open record ${esc(rec)}"` : "";
+      return (
+        `<g class="sq-part${rec ? " sq-link" : ""}" data-id="${esc(p)}"${jump}>` +
+        `<rect x="${cx(p) - (COL - 24) / 2}" y="${HEAD_Y}" width="${COL - 24}" height="${HEAD_H}" rx="2"/>` +
+        `<text x="${cx(p)}" y="${HEAD_Y + 22}" text-anchor="middle">${esc(p)}</text></g>`
+      );
+    })
+    .join("");
+  return (
+    `<div class="fl sq" data-w="${W}" data-h="${H}" data-maxh="560">` +
+    `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>` +
+    `<svg class="fl-svg sq-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
+    `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>` +
+    `${lanes}${body.join("")}${heads}</svg></div>`
+  );
+}
+
+export const SEQ_CSS = `
+.sq-life{stroke:var(--hair);stroke-width:1.5;stroke-dasharray:4 4}
+.sq-part rect{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}
+.sq-part text{fill:var(--ink);font:600 13px var(--sans);pointer-events:none}
+.sq-link rect{stroke:var(--blue)}.sq-link{cursor:pointer}
+.sq-link:focus-visible rect{stroke-width:3}.sq-part:focus-visible{outline:none}
+.sq-msg{cursor:pointer;color:var(--graphite)}
+.sq-msg line{stroke:currentColor;stroke-width:1.5}
+.sq-dashed line{stroke-dasharray:5 4}
+.sq-hit{fill:transparent;stroke:none}
+.sq-label{fill:var(--ink);font:500 12px var(--sans);pointer-events:none}
+.sq-msg:focus-visible{outline:none}.sq-msg:focus-visible .sq-hit{stroke:var(--blue);stroke-width:2}
+.sq-note rect{fill:var(--paper);stroke:var(--hair);stroke-dasharray:4 3}
+.sq-note text{fill:var(--graphite);font:italic 500 12px var(--sans)}
+.sq.hl .sq-msg:not(.on),.sq.hl .sq-note{opacity:.25}
+.sq.hl .sq-part:not(.on){opacity:.45}
+.sq.hl .sq-msg.on{color:var(--ink)}.sq.hl .sq-msg.on line{stroke-width:2.5}
+.seqrec{margin:0;max-width:880px}
+.rec[data-type="sequence"]>.rbody{max-width:none}
+.seqrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
+.hops li.hop-note{color:var(--graphite);font-style:italic}
+@media print{.sq.hl .sq-msg:not(.on),.sq.hl .sq-note,.sq.hl .sq-part:not(.on){opacity:1}}`;
+
+/** The accessible alternative: every step in order, participant names with a record link as buttons. */
+export function sequenceListHtml(seq: Sequence): string {
+  const who = (p: string) => {
+    const rec = seq.links[p];
+    return rec ? `<button type="button" class="hop-link" data-jump="${esc(rec)}">${esc(p)}</button>` : `<b>${esc(p)}</b>`;
+  };
+  const rows = seq.steps
+    .map((s) =>
+      s.kind === "msg"
+        ? `<li>${who(s.from)} <span class="hop-arrow" aria-hidden="true">${s.dashed ? "⇢" : "→"}</span> ${who(s.to)} <span class="hop-label">${esc(s.label)}</span></li>`
+        : `<li class="hop-note">Note over ${s.over.map(who).join(", ")}: ${esc(s.text)}</li>`,
+    )
+    .join("");
+  return `<details class="hops-alt"><summary>List view</summary><ol class="hops">${rows}</ol></details>`;
+}
+
+export function sequenceRecordHtml(seq: Sequence, caption: string, id = ""): string {
+  return `<figure class="seqrec">${sequenceSvg(seq, caption, id)}${sequenceListHtml(seq)}<figcaption>${esc(caption)}</figcaption></figure>`;
+}
+
+/** Call wireSequences(root) after content is placed. Pan, zoom and print come from wireFlows. Uses flashRecord. */
+export const SEQ_SCRIPT = `
+function wireSequences(root){
+  root.querySelectorAll(".seqrec:not([data-wired])").forEach(fig=>{
+    fig.dataset.wired="1";
+    const sq=fig.querySelector(".sq"),msgs=[...sq.querySelectorAll(".sq-msg")],parts=[...sq.querySelectorAll(".sq-part")];
+    fig.querySelectorAll(".hop-link[data-jump]").forEach(b=>b.addEventListener("click",()=>flashRecord(b.dataset.jump,b)));
+    let pinned=null;
+    const hl=(m)=>{
+      msgs.forEach(x=>{x.classList.toggle("on",x===m);x.setAttribute("aria-pressed",String(x===m));});
+      parts.forEach(p=>p.classList.toggle("on",!!m&&(p.dataset.id===m.dataset.from||p.dataset.id===m.dataset.to)));
+      sq.classList.toggle("hl",!!m);
+    };
+    msgs.forEach(m=>{
+      const flip=()=>{pinned=pinned===m?null:m;hl(pinned);};
+      m.addEventListener("click",flip);
+      m.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flip();}});
+    });
+    parts.forEach(p=>{
+      if(!p.dataset.jump)return;
+      p.addEventListener("click",()=>flashRecord(p.dataset.jump,p));
+      p.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flashRecord(p.dataset.jump,p);}});
+    });
+    sq.querySelector("svg").addEventListener("click",e=>{if(pinned&&!e.target.closest(".sq-msg")){pinned=null;hl(null);}});
+  });
+}
+`;

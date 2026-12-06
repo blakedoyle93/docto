@@ -21,6 +21,7 @@ import {
 } from "./records.js";
 import { externalSends, parseMock } from "./mock.js";
 import { parseFlow } from "./flow.js";
+import { parseSequence } from "./sequence.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
 // type packages that are not installed directly.
@@ -305,6 +306,21 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       }
     }
 
+    if (type === "sequence") {
+      const code = bodyKids.find((c) => c.type === "code" && c.lang === "sequence");
+      if (!attrs.caption) err(line, `${id}: sequence needs a "caption" (used as alt text)`);
+      else record.caption = attrs.caption;
+      if (!code || !code.value) err(line, `${id}: sequence needs a fenced \`\`\`sequence block`);
+      else {
+        const res = parseSequence(code.value);
+        const base = code.position?.start.line ?? line;
+        if (res.ok) {
+          record.sequence = res.seq;
+          record.sequenceSource = code.value;
+        } else for (const e of res.errors) err(base + e.line, `${id}: ${e.message}`);
+      }
+    }
+
     if (type === "chart") {
       const code = bodyKids.find((c) => c.type === "code" && c.lang === "csv");
       if (!code || !code.value) err(line, `${id}: chart needs a fenced \`\`\`csv block`);
@@ -345,6 +361,11 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
     }
     if (r.flow) {
       for (const t of Object.values(r.flow.links)) {
+        if (!ids.has(t)) err(r.line, `${r.id}: link "${t}" is not a record in this doc`);
+      }
+    }
+    if (r.sequence) {
+      for (const t of Object.values(r.sequence.links)) {
         if (!ids.has(t)) err(r.line, `${r.id}: link "${t}" is not a record in this doc`);
       }
     }

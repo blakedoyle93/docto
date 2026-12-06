@@ -1,5 +1,6 @@
 import type { MockData } from "./mock.js";
 import type { Flow } from "./flow.js";
+import type { Sequence } from "./sequence.js";
 
 export const RECORD_TYPES = [
   "claim",
@@ -10,6 +11,7 @@ export const RECORD_TYPES = [
   "goal",
   "diagram",
   "flow",
+  "sequence",
   "chart",
   "mock",
   "summary",
@@ -74,11 +76,14 @@ export interface DocRecord {
   /** Flow only: parsed model and the source of the fenced block. */
   flow?: Flow;
   flowSource?: string;
+  /** Sequence only: parsed model and the source of the fenced block. */
+  sequence?: Sequence;
+  sequenceSource?: string;
   /** Chart only: validated data from the fenced csv block. */
   chart?: ChartData;
   /** Mock only: screens and press-traces. */
   mock?: MockData;
-  /** Diagram, flow, chart and mock: caption, used as alt text. */
+  /** Diagram, flow, sequence, chart and mock: caption, used as alt text. */
   caption?: string;
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];

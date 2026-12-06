@@ -113,7 +113,7 @@ export const FLOW_SCRIPT = `
 function wireFlows(root){
   root.querySelectorAll(".fl:not([data-wired])").forEach(fl=>{
     fl.dataset.wired="1";
-    const svg=fl.querySelector("svg"),W=+fl.dataset.w,H=+fl.dataset.h;
+    const svg=fl.querySelector("svg"),W=+fl.dataset.w,H=+fl.dataset.h,MAXH=+fl.dataset.maxh||380;
     const nodes=[...fl.querySelectorAll(".fl-node")],edges=[...fl.querySelectorAll(".fl-edge")],groups=[...fl.querySelectorAll(".fl-group")];
     let pinned=null;
     // In a flow record the list view sits beside the drawing; a mock trace panel delegates its own clicks.
@@ -165,7 +165,7 @@ function wireFlows(root){
     svg.addEventListener("click",e=>{if(pinned&&!e.target.closest(".fl-node")){pinned=null;hl(null);}});
     // Pan and zoom need a measured width; a flow inside a closed record has none yet, so wait until it is shown.
     const init=()=>{
-      const cw=svg.getBoundingClientRect().width,boxH=Math.min(380,Math.max(180,Math.ceil(H*0.8)+8)),ar=boxH/cw;
+      const cw=svg.getBoundingClientRect().width,boxH=Math.min(MAXH,Math.max(180,Math.ceil(H*0.8)+8)),ar=boxH/cw;
       svg.style.height=boxH+"px";
       // Whole graph in the box (Fit); below MIN px per unit the text stops being legible, so hold that scale and let the reader pan.
       const MIN=0.6;
@@ -178,7 +178,7 @@ function wireFlows(root){
       fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
         if(z.dataset.z==="fit"){vb=fit();apply();}else zoom(z.dataset.z==="in"?0.8:1.25);});
       let drag=null;
-      svg.addEventListener("pointerdown",e=>{if(e.target.closest(".fl-node,.fl-gtoggle"))return;drag={x:e.clientX,y:e.clientY};svg.classList.add("drag");svg.setPointerCapture(e.pointerId);});
+      svg.addEventListener("pointerdown",e=>{if(e.target.closest(".fl-node,.fl-gtoggle,.sq-msg,.sq-link"))return;drag={x:e.clientX,y:e.clientY};svg.classList.add("drag");svg.setPointerCapture(e.pointerId);});
       svg.addEventListener("pointermove",e=>{if(!drag)return;const k=vb.w/svg.getBoundingClientRect().width;vb.x-=(e.clientX-drag.x)*k;vb.y-=(e.clientY-drag.y)*k;drag={x:e.clientX,y:e.clientY};apply();});
       const end=()=>{drag=null;svg.classList.remove("drag");};
       svg.addEventListener("pointerup",end);svg.addEventListener("pointercancel",end);
