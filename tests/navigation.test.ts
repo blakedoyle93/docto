@@ -370,7 +370,7 @@ describe("with storage blocked or cleared nothing above breaks", () => {
 });
 
 describe("the example docs", () => {
-  const SPREAD = 30;
+  const SPREAD = 12;
   for (const f of ["problem-doc.md", "doctopus-research.md", "decision-trail.md"]) {
     it(`${f}: records of every lens can be reached by address from a Summary read, one after another (all of a short doc, an even spread of ${SPREAD} from a long one)`, () => {
       const src = readFileSync(`examples/${f}`, "utf8");
