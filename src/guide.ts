@@ -170,6 +170,63 @@ export function draftInstruction(step: GuideStep, notes: string, doc: Doc): stri
   return lines.join("\n");
 }
 
+/** Args a drafted answer may not carry: each would reach past "one new pending answer in this step". */
+const DRAFT_DENIED = ["status", "keep-status", "visibility", "supersedes", "after", "before", "for", "raw", "first", "last"];
+const slotOp = (s: GuideSlot): string => `add-${s.kind}`;
+
+/**
+ * What the author's AI may send back for one step, and nothing else: an add of one of the step's own answers, under
+ * that answer's id, in the step's section, pending; and the one add-section the step needs when the doc lacks it. The
+ * notes are pasted text (a customer's words), so the reply is treated as hostile. Returns the reason, or null.
+ */
+export function draftGuard(step: GuideStep, doc: Doc, ops: readonly BatchOp[]): string | null {
+  const hasSection = doc.sections.some((s) => s.id === step.id);
+  const seen = new Set<string>();
+  let sections = 0;
+  for (const [i, o] of ops.entries()) {
+    const n = `Edit ${i + 1} (${o.op})`;
+    const args = o.args ?? {};
+    if (o.op === "add-section") {
+      if (hasSection || args.id !== step.id || ++sections > 1 || i !== 0) return `${n}: add-section is only taken first, once, for the missing section ${step.id}; rejected`;
+      continue;
+    }
+    if (!o.op.startsWith("add-")) return `${n}: a draft may only add this step's answers, "${o.op}" is rejected`;
+    const id = args.id;
+    if (typeof id !== "string" || !id) return `${n}: an answer needs the id of one of this step's questions`;
+    const slot = step.slots.find((s) => s.id === id);
+    if (!slot) return `${n}: id ${id.slice(0, 80)} is not one of the ${step.name} step's answers (${step.slots.map((s) => s.id).join(", ")})`;
+    if (o.op !== slotOp(slot)) return `${n}: ${id} must be written with ${slotOp(slot)}, not ${o.op}`;
+    if (args.section !== step.id) return `${n}: section must be ${step.id}`;
+    const bad = DRAFT_DENIED.find((k) => k in args);
+    if (bad) return `${n}: a drafted answer may not set ${bad}`;
+    if (slot.kind === "decision" && args.state !== undefined && args.state !== "proposed") return `${n}: a drafted decision is a proposal, state must be proposed`;
+    if (seen.has(id)) return `${n}: ${id} is sent twice`;
+    seen.add(id);
+  }
+  return null;
+}
+
+/**
+ * The same rule checked on the result: after the draft's ops the doc must be the old doc plus new pending records
+ * under the step's ids in the step's section. Anything else (a record changed or gone, a title changed) is refused.
+ */
+// A record as text, without the line numbers a new section above it would shift.
+const same = (r: unknown): string => JSON.stringify(r, (k, v) => (/line$/i.test(k) ? undefined : v));
+export function draftOutcome(step: GuideStep, before: Doc, after: Doc): string | null {
+  if (after.title !== before.title || after.status !== before.status) return "the draft would change the doc itself, rejected";
+  const now = new Map(after.records.map((r) => [r.id, r]));
+  for (const r of before.records) if (same(now.get(r.id)) !== same(r)) return `the draft would change or remove ${r.id}, rejected`;
+  const old = new Set(before.records.map((r) => r.id));
+  for (const r of after.records) {
+    if (old.has(r.id)) continue;
+    if (!step.slots.some((s) => s.id === r.id) || r.section !== step.id) return `the draft would add ${r.id} outside the ${step.name} step, rejected`;
+    if (r.status !== "pending" || r.visibility === "hidden") return `the draft would add ${r.id} as ${r.status}, not pending and visible; rejected`;
+  }
+  const secs = after.sections.filter((s) => !before.sections.some((b) => b.id === s.id));
+  if (after.sections.length - secs.length !== before.sections.length || secs.some((s) => s.id !== step.id)) return "the draft would change the doc's sections, rejected";
+  return null;
+}
+
 /** What the page is told so it can run the interview: the steps, the doc's sections, and which records there are. */
 export function guideData(doc: Doc, aiTokens = 0): { steps: readonly GuideStep[]; sections: { id: string; title: string }[]; recs: { id: string; type: string; section: string; status: string; for?: string }[]; ai: number } {
   return {

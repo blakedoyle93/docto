@@ -78,7 +78,7 @@ function parseReply(text: string): unknown {
   return JSON.parse(t);
 }
 
-export async function planInstruct(instruction: string, source: string, file: string, bin: string, run: Runner = runBinary, limits: { /** Longest instruction taken. */ chars?: number; /** Most ops the model may return. */ ops?: number } = {}): Promise<InstructResult> {
+export async function planInstruct(instruction: string, source: string, file: string, bin: string, run: Runner = runBinary, limits: { /** Longest instruction taken. */ chars?: number; /** Most ops the model may return. */ ops?: number; /** A narrower rule for what the model may send: the reason it is refused, or null. Run before anything is tried. */ check?: (ops: PlannedOp[]) => string | null } = {}): Promise<InstructResult> {
   const maxChars = limits.chars ?? MAX_INSTRUCTION_CHARS;
   const maxOps = limits.ops ?? MAX_OPS;
   const system = maxOps === MAX_OPS ? SYSTEM : SYSTEM.replace(`at most ${MAX_OPS} such objects`, `at most ${maxOps} such objects`);
@@ -135,6 +135,9 @@ export async function planInstruct(instruction: string, source: string, file: st
     if (o.args && typeof o.args === "object") for (const [k, v] of Object.entries(o.args as Record<string, unknown>)) if (v !== "" && v !== null && v !== undefined) args[k] = v as string;
     ops.push({ op: o.op, args });
   }
+
+  const refused = limits.check?.(ops);
+  if (refused) return { ok: false, status: 422, errors: [`The model's reply was not taken: ${refused}`] };
 
   // Dry run the whole chain in memory; the first failure stops it and nothing is written.
   let cur = source;

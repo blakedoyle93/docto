@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
 import { BODY_KEYS, previewChange, runOp } from "./edit.js";
 import { planInstruct } from "./instruct.js";
-import { MAX_BATCH, MAX_NOTES_CHARS, draftInstruction, guideStep, guidedDoc, runBatch, type BatchOp } from "./guide.js";
+import { MAX_BATCH, MAX_NOTES_CHARS, draftGuard, draftInstruction, draftOutcome, guideStep, guidedDoc, runBatch, type BatchOp } from "./guide.js";
 import { AUDIENCES, type Audience } from "./records.js";
 import type { Runner } from "./claude-cli.js";
 import { loadFigures } from "./figure.js";
@@ -434,8 +434,13 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (body.base !== sha(source)) return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
       const { doc, errors } = parseDoc(source, cur.file);
       if (errors.length) return { status: 422, body: { ok: false, errors: ["the doc has parse errors, fix them first"] } };
-      const r = await planInstruct(draftInstruction(step, notes, doc), source, cur.file, envVar("CLAUDE_BIN")?.trim() || "claude", opts.instructRunner, { chars: MAX_NOTES_CHARS + 2000, ops: step.slots.length + 1 });
+      const r = await planInstruct(draftInstruction(step, notes, doc), source, cur.file, envVar("CLAUDE_BIN")?.trim() || "claude", opts.instructRunner, { chars: MAX_NOTES_CHARS + 2000, ops: step.slots.length + 1, check: (ops) => draftGuard(step, doc, ops) });
       if (!r.ok) return { status: r.status, body: { ok: false, errors: r.errors } };
+      // The rule again, on what the ops would leave: the old doc plus this step's new pending answers, nothing else.
+      const tried = runBatch(source, cur.file, r.ops, { attached: (id) => reviewItemsFor(cur.file, id) });
+      const after = tried.ok ? parseDoc(tried.source, cur.file) : null;
+      const wrong = !tried.ok || !after || after.errors.length ? "the draft would not apply" : draftOutcome(step, doc, after.doc);
+      if (wrong) return { status: 422, body: { ok: false, errors: [`The model's reply was not taken: ${wrong}`] } };
       return { status: 200, body: { ok: true, ops: r.ops, diff: r.diff, notes: r.notes, base: sha(source) } };
     } finally {
       instructBusy = false;
