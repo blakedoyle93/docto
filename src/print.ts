@@ -1,0 +1,64 @@
+// Paper. The printed doc is the doc: the problem first, every record the reader has on screen opened in full, no
+// controls, the light palette whatever the screen is set to, link addresses written out, page numbers.
+// (User testing P2 M9, E2 M8 and m1.)
+
+/**
+ * Last in the stylesheet, so it wins on order. `light` is the light palette's declarations (render.ts owns them):
+ * print takes them back from the dark theme, however the dark theme was chosen.
+ */
+export function printCss(light: string): string {
+  return `
+@page{margin:16mm 14mm 18mm;@bottom-right{content:counter(page) " / " counter(pages);font:500 9pt "Arial Narrow",Arial,sans-serif;color:#444}}
+@media print{
+:root:root,:root:root[data-theme]{${light};--paper:#fff;--shadow:none}
+html,body{background:#fff!important}
+body{font-size:11pt}
+.bar{position:static!important;border-bottom:1px solid var(--ink)}
+.bar .lens,.bar .lens-sel,.bar .tools,.title-m,.doc-meta button,.depth,.doc-depth,.sec-more,.rec-foot,.ask-rec,.q-acts,.q-act,.graph-panel,.slugline .rl,.skip,.toast,.say,.tr-open,.hop-link::after{display:none!important}
+.rec>summary::after{display:none!important}
+.rec>summary{cursor:default;padding-right:0!important}
+.hops-alt:not([open]),.ch-data:not([open]),.conns:not([open]){display:none!important}
+.hops-alt>summary,.conns>summary{list-style:none;pointer-events:none}
+*{position-try:none}
+.sec-head,.doc-section>.sec-head{position:static!important;break-after:avoid}
+h1,h2,h3,summary{break-after:avoid}
+.rec:not(:has(.rec)),.rec>summary,.tr,.why-i,figure,table,tr,.opt-card,.hs,.imp-tile,blockquote,li{break-inside:avoid}
+.rec>summary+.rbody>.body>p:first-child{break-before:avoid}
+.rbody .body,.body,.tr-t{max-height:none!important;-webkit-line-clamp:none!important;line-clamp:none!important;overflow:visible!important;display:block}
+.chip,.pend,.dstate,.src-chip,.conf,.tr-k{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.pend,.dstate{border:1px solid currentColor}
+.chart,.chart *,.fig *,.tl *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.ch-data tbody th,.ch-data thead th:first-child{white-space:nowrap}
+#doc a[href^="http"]::after,.trail-sec a[href^="http"]::after,.why-sec a[href^="http"]::after{content:" (" attr(href) ")";font:500 .82em/1.3 var(--sans);color:var(--graphite);word-break:break-all;overflow-wrap:anywhere;text-decoration:none}
+#doc a[href^="http"],.trail-sec a[href^="http"]{color:var(--ink);text-decoration:underline}
+a.src-chip,a.ref-ticket{display:inline-block!important;max-width:100%;height:auto;border-radius:6px;white-space:normal}
+a.src-chip>*,a.ref-ticket>*{display:inline;vertical-align:baseline;margin-right:6px;white-space:normal;overflow:visible;max-width:none}
+a.src-chip>svg{display:none}
+a.src-chip::after,a.ref-ticket::after{display:block;position:static!important;inset:auto!important}
+.src-l{overflow:visible!important;text-overflow:clip!important;white-space:normal!important}
+}
+`;
+}
+
+/**
+ * Page script. Before printing, every record the reader has on the page is opened, so nothing prints as a title with
+ * a "+"; afterwards the ones this opened are closed again. Needs `main`.
+ */
+export const PRINT_SCRIPT = `
+let printOpened=null;
+function printOn(){
+  if(printOpened)return;
+  printOpened=[];
+  main.querySelectorAll("details.rec").forEach(d=>{
+    if(d.open||d.closest("[hidden]"))return;
+    d.open=true;printOpened.push(d);
+  });
+}
+function printOff(){
+  if(!printOpened)return;
+  printOpened.forEach(d=>{d.open=false;});
+  printOpened=null;
+}
+addEventListener("beforeprint",printOn);addEventListener("afterprint",printOff);
+try{const pm=matchMedia("print");if(pm&&pm.addEventListener)pm.addEventListener("change",e=>{if(e.matches)printOn();else printOff();});}catch(e){}
+`;

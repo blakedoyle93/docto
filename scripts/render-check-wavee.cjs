@@ -209,6 +209,65 @@ const want = (s) => !only.size || only.has(s);
       await ctx.close();
     }
   }
+  // 3. Print (P2 M9, E2 M8, m1): light palette from dark, no controls, records opened, link addresses, page numbers.
+  if (want("print")) {
+    const png = (pdf, name) => { const to = KEEP.has(name) ? `${out}wavee-${name}.png` : scratch ? `${scratch}/wavee-${name}.png` : ""; if (to) execFileSync("sips", ["-s", "format", "png", "-Z", "1400", pdf, "--out", to], { stdio: "ignore" }); };
+    for (const name of ["problem-doc", "doctopus-research", "decision-trail"]) {
+      const url = build(name);
+      // Dark three ways: the system setting, the page's own Dark button, and (control) light.
+      for (const how of ["system-dark", "button-dark", "light"]) {
+        const tag = `print ${name} ${how}`;
+        const { ctx, page, errs } = await open(1440, 900, how === "system-dark" ? "dark" : "light", url);
+        if (how === "button-dark") { await page.click("#theme"); await page.waitForTimeout(100); }
+        const screenInk = await page.evaluate(() => getComputedStyle(document.body).color);
+        const shutBefore = await page.evaluate(() => [...document.querySelectorAll("#doc details.rec")].filter(r => !r.open && !r.closest("[hidden]")).length);
+        await page.emulateMedia({ media: "print" });
+        await page.waitForTimeout(300);
+        const m = await page.evaluate(() => {
+          const cs = (e, p) => getComputedStyle(e, p);
+          const shown = (e) => e.getClientRects().length > 0 && cs(e).visibility !== "hidden";
+          const controls = [".bar .lens", ".lens-sel", ".bar .tools", ".depth", ".doc-depth", ".pb", ".fl-tools", ".fl-hint", ".rec-foot", ".graph-panel", ".sec-more", ".contra-btn", ".why-btn", ".asks-btn", ".nav-note", ".tl-toggle", "#theme", ".tr-open"];
+          const still = controls.filter(sel => [...document.querySelectorAll(sel)].some(shown));
+          const stuck = [...document.querySelectorAll("body *")].filter(e => shown(e) && /sticky|fixed/.test(cs(e).position)).map(e => e.className).slice(0, 5);
+          const shut = [...document.querySelectorAll("#doc details.rec")].filter(r => !r.open && !r.closest("[hidden]")).length;
+          const cut = [...document.querySelectorAll("#doc .rec > .rbody > .body")].filter(b => shown(b) && b.scrollHeight > b.clientHeight + 2 && cs(b).overflowY !== "visible").length;
+          const a = [...document.querySelectorAll('#doc a[href^="http"]')].find(shown);
+          const leaf = [...document.querySelectorAll("#doc .rec")].find(r => shown(r) && !r.querySelector(".rec"));
+          const h2 = document.querySelector("#doc .sec-head");
+          const chips = [...document.querySelectorAll("#doc .pend, #doc .dstate, .trail-sec .dstate")].filter(shown);
+          const bg = cs(document.body).backgroundColor, ink = cs(document.body).color;
+          const lum = (c) => { const n = (c.match(/[\d.]+/g) || []).map(Number); return c.startsWith("oklch") ? n[0] : (n[0] + n[1] + n[2]) / 765; };
+          return { still, stuck, shut, cut, after: a ? cs(a, "::after").content : null, href: a ? a.getAttribute("href") : null, leafBreak: leaf ? cs(leaf).breakInside : null, headBreak: h2 ? cs(h2).breakAfter : null, chips: chips.length, chipBorder: chips[0] ? cs(chips[0]).borderTopStyle : null, bgLum: lum(bg), inkLum: lum(ink), ink, bg, flows: [...document.querySelectorAll("#doc .fl svg")].filter(shown).map(s => s.getAttribute("viewBox").startsWith("0 0 ")) };
+        });
+        check(`${tag}: no screen control prints`, m.still.length === 0, m.still);
+        check(`${tag}: nothing is sticky or fixed on paper`, m.stuck.length === 0, m.stuck);
+        check(`${tag}: every record on the page is open`, m.shut === 0, m.shut);
+        check(`${tag}: no record text is cut off`, m.cut === 0, m.cut);
+        check(`${tag}: paper is light: dark ink on white`, m.bgLum > 0.95 && m.inkLum < 0.4, { bg: m.bg, ink: m.ink });
+        if (how !== "light") check(`${tag}: (the screen was dark)`, /oklch\(0\.9|rgb\(2[0-9]{2}/.test(screenInk), screenInk);
+        if (m.href) check(`${tag}: a link's address is written after it`, String(m.after).includes(m.href), m.after);
+        check(`${tag}: a record is not split across pages, a heading stays with what follows`, m.leafBreak === "avoid" && m.headBreak === "avoid", m);
+        if (name !== "doctopus-research") check(`${tag}: decision and pending chips print, with an outline`, m.chips > 0 && m.chipBorder === "solid", m);
+        check(`${tag}: drawings print whole`, m.flows.every(Boolean), m.flows);
+        const pdf = await page.pdf({ format: "A4" });
+        const pages = (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) || []).length;
+        check(`${tag}: prints`, pages >= 2 && pages < 40, pages);
+        if (name === "problem-doc" && how !== "button-dark") {
+          const [n, shotName] = how === "system-dark" ? ["1", "print-a4-p1-from-dark"] : ["2", "print-a4-p2-light"];
+          await page.pdf({ path: `${dir}/p.pdf`, format: "A4", pageRanges: n }); png(`${dir}/p.pdf`, shotName);
+          await page.pdf({ path: `${dir}/q.pdf`, format: "A4", pageRanges: "4" }); png(`${dir}/q.pdf`, `print-a4-p4-${how}`);
+        }
+        // Back on screen everything is as it was.
+        await page.emulateMedia({ media: "screen" });
+        await page.waitForTimeout(200);
+        const back = await page.evaluate(() => ({ shut: [...document.querySelectorAll("#doc details.rec")].filter(r => !r.open && !r.closest("[hidden]")).length, ink: getComputedStyle(document.body).color }));
+        check(`${tag}: after printing the page is as it was`, back.shut === shutBefore && back.ink === screenInk, { back, shutBefore, screenInk });
+        check(`${tag}: no errors`, errs.length === 0, errs);
+        console.log(`info ${tag}: ${pages} A4 pages`);
+        await ctx.close();
+      }
+    }
+  }
   /*MORE*/
   await browser.close();
   console.log(bad ? `${bad} checks failed` : "wave E render check: all passed");

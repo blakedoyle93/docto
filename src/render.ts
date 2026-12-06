@@ -26,6 +26,7 @@ import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml,
 import type { FigureLoad, Ref } from "./records.js";
 import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewStateHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
+import { PRINT_SCRIPT, printCss } from "./print.js";
 import { BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export { markdownToHtml };
@@ -345,17 +346,20 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
 }
 
 // Design: DESIGN.md and docs/design/options/a2.html (marked-up proof with type tabs).
-const CSS = `
-:root{--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;--t6:40px;
---serif:"STIX Two Text","Times New Roman",serif;--sans:"Archivo Narrow","Arial Narrow",sans-serif;
---r:2px;--round:999px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px}
-:root,[data-theme="light"]{color-scheme:light;
+/** The light palette. Also what paper gets, whatever the screen is set to (print.ts). */
+export const LIGHT_PALETTE = `color-scheme:light;
 --paper:oklch(0.948 0.014 158);--ink:oklch(0.23 0.035 262);--graphite:oklch(0.44 0.015 262);
 --blue:oklch(0.46 0.17 262);--blue-tint:oklch(0.46 0.17 262 / .16);--red:oklch(0.49 0.19 24);
 --hair:oklch(0.23 0.035 262 / .28);--shadow:0 10px 28px -8px oklch(0.23 0.035 262 / .38);
 --k-summary:var(--ink);--k-claim:oklch(0.45 0.085 205);--k-evidence:oklch(0.45 0.1 150);--k-goal:oklch(0.45 0.09 112);
 --k-decision:oklch(0.45 0.09 66);--k-risk:var(--red);--k-term:oklch(0.45 0.13 305);--k-diagram:oklch(0.45 0.06 236);
---k-answer:oklch(0.45 0.11 345);--k-conflict:oklch(0.5 0.15 45);--amber:oklch(0.5 0.12 70);--amber-soft:oklch(0.5 0.12 70 / .12)}
+--k-answer:oklch(0.45 0.11 345);--k-conflict:oklch(0.5 0.15 45);--amber:oklch(0.5 0.12 70);--amber-soft:oklch(0.5 0.12 70 / .12)`;
+
+const CSS = `
+:root{--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;--t6:40px;
+--serif:"STIX Two Text","Times New Roman",serif;--sans:"Archivo Narrow","Arial Narrow",sans-serif;
+--r:2px;--round:999px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px}
+:root,[data-theme="light"]{${LIGHT_PALETTE}}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
 --paper:oklch(0.205 0.018 170);--ink:oklch(0.9 0.02 150);--graphite:oklch(0.72 0.015 170);
 --blue:oklch(0.78 0.11 250);--blue-tint:oklch(0.78 0.11 250 / .2);--red:oklch(0.74 0.15 28);
@@ -924,7 +928,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
     held.push({ lens: l, keys: d.drawn });
     return `<template id="lens-${l}">${d.html}</template>`;
   }).join("\n");
-  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + NAV_SCRIPT + (author ? authorScript(author.instruct) : ""))));
+  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + NAV_SCRIPT + PRINT_SCRIPT + (author ? authorScript(author.instruct) : ""))));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
   const frames = [...new Set(doc.records.filter((r) => r.mock && r.visibility !== "hidden").map((r) => frameScript(r.mock!)))];
   return `<!doctype html>
@@ -937,7 +941,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${author ? AUTHOR_CSS : ""}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span></span><h1>${escapeHtml(doc.title)}</h1>` +
