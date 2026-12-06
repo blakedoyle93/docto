@@ -247,6 +247,31 @@ const SUPERSEDES_ATTR = ATTR("supersedes");
 /** `plan.md#r=d1`, `../a/plan.md#lens=eng&r=d1`, `plan.html#r=d1`: a place in another doc, written in text. */
 const CROSS_LINK = /([A-Za-z0-9_./-]{1,200}\.(?:md|markdown|html))#(?:[a-z]{1,10}=[A-Za-z0-9_.:%-]{0,120}&){0,6}r=([A-Za-z0-9_.:%-]{1,120})/g;
 
+/** A line with its inline code (a run of backticks to the next run of the same length) blanked. One pass over the runs: no pattern that can back up. */
+function withoutInlineCode(line: string): string {
+  if (!line.includes("`")) return line;
+  const runs: { at: number; len: number }[] = [];
+  for (let i = 0; i < line.length; i++) {
+    if (line.charCodeAt(i) !== 96) continue;
+    const at = i;
+    while (line.charCodeAt(i + 1) === 96) i++;
+    runs.push({ at, len: i - at + 1 });
+  }
+  let out = "";
+  let done = 0;
+  for (let k = 0; k < runs.length; k++) {
+    const open = runs[k] as { at: number; len: number };
+    let c = k + 1;
+    while (c < runs.length && (runs[c] as { len: number }).len !== open.len) c++;
+    if (c >= runs.length) continue;
+    const close = runs[c] as { at: number; len: number };
+    out += `${line.slice(done, open.at)} `;
+    done = close.at + close.len;
+    k = c;
+  }
+  return out + line.slice(done);
+}
+
 /** What the library check reads straight from the text: supersedes= as written (the parser drops one it cannot resolve) and links to other docs. */
 function sourceFacts(source: string): Pick<DocFacts, "supersedes" | "links"> {
   const supersedes: DocFacts["supersedes"] = [];
@@ -264,7 +289,7 @@ function sourceFacts(source: string): Pick<DocFacts, "supersedes" | "links"> {
     }
     if (mark) { fence = mark; continue; }
     // What is written as code is an example, and a web address is somewhere else: neither is a link into this library.
-    const line = raw.replace(/(`+)[^`]*?\1/g, " ").replace(/\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>)\]]*/g, " ");
+    const line = withoutInlineCode(raw).replace(/(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,30}:\/\/[^\s<>)\]]*/g, " ");
     if (/^ {0,3}:{3,}decision[[{]/.test(line)) {
       const s = SUPERSEDES_ATTR.exec(line);
       const id = ID_ATTR.exec(line);
