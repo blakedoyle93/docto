@@ -57,7 +57,7 @@ const root = process.cwd();
     await fl.locator('.fl-node[data-id="M"]').click();
     const onIds = await fl.locator(".fl-node.on").evaluateAll(ns => ns.map(n => n.dataset.id));
     const allNodes = await fl.locator(".fl-node").count();
-    check("click pins the path through the box " + JSON.stringify(onIds), (await fl.evaluate(e => e.classList.contains("hl"))) && onIds.includes("M") && onIds.length >= 3 && onIds.length < allNodes);
+    check("click pins the path through the box " + JSON.stringify(onIds), (await fl.evaluate(e => e.classList.contains("hl"))) && [...onIds].sort().join() === "C,M,P,Q,R,S,V" && onIds.length < allNodes);
     await page.mouse.move(0, 0);
     check("pin survives pointer leaving", (await fl.locator(".fl-node.on").count()) === onIds.length);
     await page.screenshot({ path: `${out}flow-${w}-${scheme}-2-highlight.png` });

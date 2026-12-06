@@ -198,6 +198,9 @@ export class El {
   /** Set by a test that needs a box: getBoundingClientRect returns it. */
   box = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
   getBoundingClientRect() { return this.box; }
+  /** Laid out unless a test says otherwise (`gone`): one rect, as a browser gives for a box on screen. */
+  gone = false;
+  getClientRects() { return this.gone ? [] : [this.box]; }
   style: Record<string, unknown> = { setProperty(k: string, v: string) { (this as Record<string, unknown>)[k] = v; } };
   replaceChildren(...xs: (El | Txt | string)[]): void { this.kids = []; this.append(...xs); }
   remove(): void { if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; }

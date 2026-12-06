@@ -18,7 +18,7 @@ import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-vi
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
 import { PLAYBACK_CSS, PLAYBACK_SCRIPT } from "./playback.js";
 import { ELEMENTS_CSS, elAttrs, elementMap } from "./elements.js";
-import { CHART_CSS, chartHtml } from "./chart-view.js";
+import { CHART_CSS, CHART_SCRIPT, chartHtml } from "./chart-view.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
@@ -694,6 +694,9 @@ function applyDepth(sec){
 }
 ${FIGURE_JS}function applyLens(){
   const lens=lensFromHash();
+  // The lens swap replaces every drawing: end the walks playing on the old ones, and let go of the part the comment dot was on.
+  if(typeof playbackReset==="function")playbackReset();
+  if(typeof elHide==="function")elHide();
   showLens(lens);fillFigs();
   document.querySelectorAll(".lens input").forEach(i=>{i.checked=i.value===lens;});
   document.getElementById("lens-sel").value=lens;
@@ -781,7 +784,7 @@ ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 ${trail}${whyHtml(doc, model, markdownToHtml)}${contraPanelHtml(doc)}
 ${templates}
 ${askHtml()}
-${author ? bodiesJson(doc) : ""}<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
+${author ? bodiesJson(doc) : ""}<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
 </body>
 </html>
 `;

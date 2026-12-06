@@ -16,7 +16,7 @@ const seq = (src: string): Sequence => { const r = parseSequence(src); if (!r.ok
 const CHECKOUT = "flowchart LR\nB[Buyer] -->|picks seats| C[Checkout]\nC -->|holds seats| I[Inventory]\nC --> P[Paywell]\nP -->|asks the bank| K[Bank]\nK -->|approves late| P\nP --> O[Orders]";
 const CALLS = "participants Buyer, Checkout, Bank\nBuyer->>Checkout: Pay\nNote over Checkout,Bank: up to 15 minutes\nCheckout->>Bank: Approve?\nBank-->>Checkout: Approved";
 
-interface Page { root: El; fl: El; pb: El; timers: (() => void)[]; cleared: number; reveals: El[]; wire: () => void }
+interface Page { root: El; fl: El; pb: El; timers: (() => void)[]; cleared: number; reveals: El[]; wire: () => void; reset: () => void }
 
 /** A flow or sequence record in a fake page with the real wiring. `still`: the reader asked for no motion. */
 function page(html: string, still = false): Page {
@@ -29,7 +29,8 @@ function page(html: string, still = false): Page {
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout: () => { p.cleared++; timers.length = 0; },
   };
   const names = Object.keys(env);
-  const api = new Function(...names, `${FLOW_SCRIPT}${SEQ_SCRIPT}${PLAYBACK_SCRIPT}\nreturn {wireFlows,wireSequences,wirePlayback};`)(...names.map((k) => env[k])) as Record<string, (r: El) => void>;
+  const api = new Function(...names, `${FLOW_SCRIPT}${SEQ_SCRIPT}${PLAYBACK_SCRIPT}\nreturn {wireFlows,wireSequences,wirePlayback,playbackReset};`)(...names.map((k) => env[k])) as Record<string, (r: El) => void>;
+  p.reset = () => (api.playbackReset as unknown as () => void)();
   p.wire = () => { api.wireFlows!(root); api.wireSequences!(root); api.wirePlayback!(root); };
   p.wire();
   p.fl = root.querySelector(".fl") as El;
@@ -44,6 +45,52 @@ const seen = (p: Page) => ids(p.fl.querySelectorAll(".pb-seen"));
 const cap = (p: Page) => `${p.pb.querySelector(".pb-k")!.textContent} | ${p.pb.querySelector(".pb-t")!.textContent}`;
 const key = (p: Page, k: string, target: El = p.pb) => target.fire("keydown", { key: k } as never);
 
+describe("playback: what is read out, and what a lens switch stops", () => {
+  const said = (p: Page) => p.pb.querySelector(".pb-say")!.textContent;
+  it("only the hidden line is live, and it holds the caption alone", async () => {
+    const p = page(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"));
+    expect(p.pb.querySelectorAll("[aria-live]").map((e) => e.getAttribute("class"))).toEqual(["pb-say"]);
+    expect(p.pb.querySelector(".pb-cap")!.getAttribute("aria-live")).toBeNull();
+    expect(said(p)).toBe("");
+    await (p.pb.querySelector(".pb-next") as El).fire("click");
+    expect(said(p)).toBe("Start at Buyer");
+    await key(p, "ArrowRight");
+    expect(said(p)).toBe("Buyer → Checkout: picks seats");
+    expect(said(p)).not.toMatch(/Step|of/);
+    await key(p, "Escape");
+    expect(said(p)).toBe("");
+  });
+  it("a walk that plays itself is not read out step by step", async () => {
+    const p = page(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"));
+    await (p.pb.querySelector(".pb-play") as El).fire("click");
+    p.timers.shift()!();
+    p.timers.shift()!();
+    expect(p.pb.querySelector(".pb-k")!.textContent).toBe("Step 3 of 7");
+    expect(said(p)).toBe("");
+    // The reader takes over: now it is.
+    await (p.pb.querySelector(".pb-prev") as El).fire("click");
+    expect(said(p)).toBe("Buyer → Checkout: picks seats");
+  });
+  it("under reduced motion Play is a manual step, so it is read out", async () => {
+    const p = page(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"), true);
+    await key(p, " ");
+    expect(said(p)).toBe("Start at Buyer");
+  });
+  it("playbackReset stops every walk that is playing: no timer is left to fire on a drawing that is gone", async () => {
+    const p = page(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"));
+    const play = p.pb.querySelector(".pb-play") as El;
+    await play.fire("click");
+    expect(p.timers).toHaveLength(1);
+    expect(play.getAttribute("aria-pressed")).toBe("true");
+    p.reset();
+    expect(p.timers).toHaveLength(0);
+    expect(play.getAttribute("aria-pressed")).toBe("false");
+    // The new lens wires its own drawings; a second reset has nothing old to stop and does no harm.
+    p.reset();
+    expect(p.timers).toHaveLength(0);
+  });
+});
+
 describe("flowSteps", () => {
   it("starts at the first node and walks every edge breadth first, each once", () => {
     const steps = flowSteps(flow(CHECKOUT));
@@ -55,7 +102,17 @@ describe("flowSteps", () => {
   });
   it("a loop ends, and a part the first node never reaches gets its own start", () => {
     const steps = flowSteps(flow("flowchart TD\nA --> B\nB --> A\nX[Cron] --> B"));
-    expect(steps.map((s) => s.c)).toEqual(["Start at A", "A → B", "B → A", "Also starts at Cron", "Cron → B"]);
+    // Cron is the only box nothing leads into, so the walk starts there and follows the arrows round the loop.
+    expect(steps.map((s) => s.c)).toEqual(["Start at Cron", "Cron → B", "B → A", "A → B"]);
+  });
+  it("starts where nothing leads in, whatever order the source names the boxes in", () => {
+    const steps = flowSteps(flow("flowchart LR\nB --> C\nA --> B\nC --> B"));
+    expect(steps.map((s) => s.c)).toEqual(["Start at A", "A → B", "B → C", "C → B"]);
+    // Two such boxes: in the order written. A pure loop has none: the first box written.
+    expect(flowSteps(flow("flowchart LR\nM --> Z\nY --> Z\nX --> Z")).filter((s) => s.e === undefined).map((s) => s.n)).toEqual(["M", "Y", "X"]);
+    expect(flowSteps(flow("flowchart LR\nP --> Q\nQ --> P"))[0]!.c).toBe("Start at P");
+    // A box that only points at itself is still a start.
+    expect(flowSteps(flow("flowchart LR\nS --> S\nS --> T"))[0]!.c).toBe("Start at S");
     expect(new Set(steps.map((s) => s.e).filter((e) => e !== undefined)).size).toBe(3);
   });
   it("the largest flow the parser allows still yields one step an edge plus the starts", () => {

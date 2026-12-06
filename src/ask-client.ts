@@ -396,7 +396,7 @@ function buildCard(a,n,outdated){
   q.append(head);
   if(a.anchor.element){
     // Anchored to a part of a drawing: the chip goes to it. Its words come from the page, never from the saved comment.
-    const at=elFor(a),t=elOnScreen(at.els);
+    const at=elFor(a),t=at.shown;
     if(t){
       const chip=el("button","q-el",elLabel(t));chip.type="button";chip.title="Show this in the drawing";
       chip.setAttribute("data-rec",a.anchor.recordId);chip.setAttribute("data-key",t.getAttribute("data-el"));q.append(chip);
@@ -433,6 +433,8 @@ function applyAsks(){
   main.querySelectorAll("mark[data-ask]").forEach(m=>m.replaceWith(...m.childNodes));
   main.normalize();
   const live_=asks.filter(a=>a.status!=="discarded");
+  // Everything read from the page about element comments is read here, before the first card is written.
+  elPlan(live_);
   const numbers=new Map();
   live_.forEach((a,i)=>numbers.set(a.id,i+1));
   const items=[];
@@ -472,7 +474,7 @@ function applyAsks(){
   asksList.replaceChildren();
   items.forEach(it=>{
     const li=el("li");
-    const at=it.a.anchor.element&&it.inLens?elOnScreen(elFor(it.a).els):null;
+    const at=it.a.anchor.element&&it.inLens?elFor(it.a).shown:null;
     // Out of this lens the page cannot tell whether the element exists, so it says neither its key nor that it is gone.
     const snip=it.a.anchor.element?(at?elLabel(at):it.inLens?it.a.anchor.element+(it.outdated?"":" (element no longer exists)"):"Part of a drawing"):it.a.anchor.quote||"Whole record";
     const text=(KIND_LABEL[it.a.kind]||it.a.kind)+": "+(snip.length>60?snip.slice(0,57)+"...":snip)+(it.outdated?" (outdated)":"");
@@ -488,6 +490,8 @@ function applyAsks(){
   asksBox.hidden=!items.length;
   if(!items.length)asksBox.open=false;
   elBadges(live_);
+  elCache=null;
+  elRove();
 }
 function focusAsk(id){
   const card=document.getElementById("q-"+id);

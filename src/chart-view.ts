@@ -102,7 +102,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
       rows
         .map(
           (x) =>
-            `<div class="ch-row" title="${esc(said(x, " · "))}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}</span>` +
+            `<div class="ch-row" role="group" aria-label="${esc(said(x, " · "))}" title="${esc(said(x, " · "))}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}</span>` +
             `<span class="ch-track">` +
             (x.compare === undefined ? "" : `<span class="ch-cmp" style="width:${pct(x.compare)}%"></span>`) +
             `<span class="${c.kind === "bar" ? "ch-bar" : "ch-dot"}" style="${c.kind === "bar" ? "width" : "left"}:${pct(x.value)}%"></span>` +
@@ -136,6 +136,16 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
     `</tbody></table></div></details>`;
   return `<figure class="chart" role="group" aria-label="${esc(alt)}">${key}${plot}${notes}${table}<figcaption>${esc(r.caption ?? "")}${c.source ? ` <span class="ch-src">Source: ${esc(c.source)}</span>` : ""}</figcaption></figure>`;
 }
+
+/** Paper has no hover and no details to open: every chart prints its data table, and closes it again after. */
+export const CHART_SCRIPT = `
+let chartOpened=[];
+function chartPrint(on){
+  if(on){chartOpened=[...document.querySelectorAll("details.ch-data:not([open])")];chartOpened.forEach(d=>{d.open=true;});}
+  else{chartOpened.forEach(d=>{d.open=false;});chartOpened=[];}
+}
+if(typeof addEventListener==="function"){addEventListener("beforeprint",()=>chartPrint(true));addEventListener("afterprint",()=>chartPrint(false));}
+`;
 
 export const CHART_CSS = `
 .chart{--ch-main:var(--k-diagram);--ch-cmp:var(--graphite);--ch-ov:var(--k-answer);--ch-note:var(--amber)}

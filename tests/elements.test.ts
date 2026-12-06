@@ -475,8 +475,8 @@ async function page(opts: { reviews?: Review[]; up?: boolean; doc?: LDoc } = {})
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
   };
   const names = Object.keys(env);
-  const api = new Function(...names, `${askScript()}\nreturn {probe,applyAsks,elFind,getCur:()=>cur,getAsks:()=>asks};`)(...names.map((k) => env[k])) as {
-    probe: () => Promise<void>; applyAsks: () => void; elFind: (rec: El | null, key: string) => El | null; getCur: () => Record<string, unknown> | null; getAsks: () => Review[];
+  const api = new Function(...names, `${askScript()}\nreturn {probe,applyAsks,elFind,elHide,hide,getElAt:()=>elAt,getCur:()=>cur,getAsks:()=>asks};`)(...names.map((k) => env[k])) as {
+    probe: () => Promise<void>; applyAsks: () => void; elHide: () => void; hide: () => void; getElAt: () => El | null; elFind: (rec: El | null, key: string) => El | null; getCur: () => Record<string, unknown> | null; getAsks: () => Review[];
   };
   await api.probe();
   const rec = (id: string) => main.querySelectorAll("[data-record-id]").find((e) => e.getAttribute("data-record-id") === id) as El;
@@ -508,8 +508,8 @@ describe("element markup", () => {
     expect(keysIn("fg")).toEqual(["Hold timer", "Pay button"]);
     expect(keysIn("im")).toEqual(["tile"]);
     expect(keysIn("cl")).toEqual([]);
-    // Reachable by keyboard: a tab stop of its own, or already a button or a link node.
-    for (const e of p.main.querySelectorAll("[data-el]")) expect(e.getAttribute("tabindex") === "0" || e.tag === "button").toBe(true);
+    // Reachable by keyboard: every part can take focus (a tab stop, or reached with the arrow keys from one).
+    for (const e of p.main.querySelectorAll("[data-el]")) expect(["0", "-1"]).toContain(e.getAttribute("tabindex"));
     // The page marks up exactly the keys the server will accept.
     const keys = elementKeys(load());
     for (const e of p.main.querySelectorAll("[data-el]")) expect(keys.get(e.closest("[data-record-id]")!.getAttribute("data-record-id")!)!.has(e.getAttribute("data-el")!)).toBe(true);
@@ -523,6 +523,127 @@ describe("element markup", () => {
     // A sequence's list rows are keyed like its messages; the note row is not an element.
     expect(p.rec("sq").querySelectorAll(".hops li").map((e) => e.getAttribute("data-el"))).toEqual(["Buyer > Bank: Approve?", null, "Bank > Buyer: Approved"]);
     expect(p.rec("ch").querySelectorAll(".ch-row, .chp-col")).toHaveLength(4);
+  });
+});
+
+describe("keyboard: one tab stop a drawing, arrows inside it", () => {
+  const stops = (rec: El, within: string) => rec.querySelectorAll(`${within} [data-el]`).filter((e) => e.getAttribute("tabindex") === "0").map((e) => e.getAttribute("data-el"));
+  it("each drawing has exactly one tab stop, its first part", async () => {
+    const p = await page();
+    expect(stops(p.rec("ch"), ".chp-plot")).toEqual(["20 Oct"]);
+    expect(stops(p.rec("fl"), ".fl-svg")).toHaveLength(1);
+    expect(stops(p.rec("fl"), ".hops")).toEqual(["B>C"]);
+    expect(stops(p.rec("tl"), ".tl")).toEqual(["2026-12-01 Paid"]);
+    expect(stops(p.rec("op"), ".opts")).toEqual(["A"]);
+    expect(stops(p.rec("fg"), ".fig-img")).toEqual(["Hold timer"]);
+    // A drawing and its list view are two stops, not one shared.
+    expect(p.rec("sq").querySelectorAll("[data-el]").filter((e) => e.getAttribute("tabindex") === "0")).toHaveLength(2);
+  });
+  it("the arrow keys, Home and End move focus and the tab stop from part to part, and stop at the ends", async () => {
+    const p = await page();
+    const bars = p.rec("ch").querySelectorAll(".chp-plot [data-el]");
+    const press = async (el: El, key: string) => el.fire("keydown", { key } as never);
+    const e = await press(bars[0]!, "ArrowRight");
+    expect(e.defaultPrevented).toBe(true);
+    expect(bars[1]!.focused).toBe(1);
+    expect(stops(p.rec("ch"), ".chp-plot")).toEqual(["27 Oct"]);
+    await press(bars[1]!, "ArrowDown");
+    expect(bars[2]!.focused).toBe(1);
+    await press(bars[2]!, "ArrowRight");
+    expect(bars[2]!.focused).toBe(1);
+    await press(bars[2]!, "Home");
+    expect(bars[0]!.focused).toBe(1);
+    await press(bars[0]!, "ArrowLeft");
+    expect(bars[0]!.focused).toBe(1);
+    await press(bars[0]!, "End");
+    expect(stops(p.rec("ch"), ".chp-plot")).toEqual(["3 Nov, late"]);
+    // Never out of the drawing into another one.
+    expect(p.rec("tl").querySelectorAll("[data-el]").every((r) => r.focused === 0)).toBe(true);
+    // With a modifier the key is the browser's.
+    const alt = await bars[2]!.fire("keydown", { key: "ArrowLeft", altKey: true } as never);
+    expect(alt.defaultPrevented).toBe(false);
+  });
+  it("a part that is not laid out is skipped, and c still opens the composer on the part reached", async () => {
+    const p = await page();
+    const rows = p.rec("tl").querySelectorAll(".tl [data-el]");
+    await rows[0]!.fire("keydown", { key: "ArrowDown" } as never);
+    expect(rows[1]!.focused).toBe(1);
+    await rows[1]!.fire("keydown", { key: "c" } as never);
+    expect(p.document.getElementById("ask-chip")!.textContent).toBe("Moment · 2 Dec 2026: Refunded");
+    const bars = p.rec("ch").querySelectorAll(".chp-plot [data-el]");
+    bars[1]!.gone = true;
+    await bars[0]!.fire("keydown", { key: "ArrowRight" } as never);
+    expect(bars[1]!.focused).toBe(0);
+    expect(bars[2]!.focused).toBe(1);
+  });
+  it("the stop the reader left in a drawing survives the cards being redrawn", async () => {
+    const p = await page();
+    const bars = p.rec("ch").querySelectorAll(".chp-plot [data-el]");
+    await bars[0]!.fire("keydown", { key: "ArrowRight" } as never);
+    await p.comment(bars[1]!, "Why?");
+    expect(stops(p.rec("ch"), ".chp-plot")).toEqual(["27 Oct"]);
+  });
+  it("chart rows are named groups", () => {
+    const csv = "week,n\n" + Array.from({ length: 14 }, (_, i) => `w${i},${i + 1}`).join("\n");
+    const d = load(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::chart{id=ch section=s depth=summary kind=bar x=week y=n unit=orders caption=c status=approved}\n\`\`\`csv\n${csv}\n\`\`\`\n:::\n`);
+    const rows = parseHtml(renderLens(d, "po")).querySelectorAll(".ch-row");
+    expect(rows).toHaveLength(14);
+    expect(rows[3]!.getAttribute("role")).toBe("group");
+    expect(rows[3]!.getAttribute("aria-label")).toBe("w3: 4 orders");
+  });
+});
+
+describe("the comment dot lets go of its element", () => {
+  it("elHide, which a lens switch calls, hides the dot and drops the element it was on", async () => {
+    const p = await page();
+    const bar = p.part("ch", "27 Oct");
+    await bar.fire("pointerover");
+    expect(p.getElAt()).toBe(bar);
+    p.elHide();
+    expect(p.getElAt()).toBeNull();
+    expect(p.dot.hidden).toBe(true);
+    // A click on the dot after that opens nothing: there is no element behind it.
+    await p.dot.fire("click");
+    expect(p.pop.hidden).toBe(true);
+  });
+});
+
+describe("100 element comments on a 500-record doc", () => {
+  const charts = Array.from({ length: 100 }, (_, i) => `:::chart{id=ch${i} section=s depth=summary kind=bar x=week y=n unit=orders caption="C${i}" status=approved}\n\`\`\`csv\nweek,n\na,1\nb,2\nc,3\nd,4\n\`\`\`\n:::\n`);
+  const claims = Array.from({ length: 400 }, (_, i) => `:::claim{id=c${i} section=s depth=summary status=approved}\nClaim ${i}.\n:::\n`);
+  const BIG = `---\ntitle: Big\nsections:\n  - id: s\n    title: S\n---\n\n${[...charts, ...claims].join("\n")}`;
+  // 100 comments on 34 charts, three bars each (the last has one).
+  const reviews = Array.from({ length: 100 }, (_, i) => review(`ask-20261206T00${String(i).padStart(4, "0")}-aaaa`, `ch${Math.floor(i / 3)}`, ["a", "b", "c"][i % 3]!));
+
+  it("reads the page once per commented record, and finishes reading before it writes the first card", async () => {
+    const d = load(BIG);
+    expect(d.records).toHaveLength(500);
+    const p = await page({ doc: d, reviews: [] });
+    p.getAsks().push(...reviews);
+    const log: string[] = [];
+    let scans = 0;
+    const proto = El.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
+    const real = { rects: proto.getClientRects!, insert: proto.insertBefore!, qsa: proto.querySelectorAll! };
+    proto.getClientRects = function (this: El, ...a: unknown[]) { log.push("read"); return real.rects.apply(this, a); };
+    proto.insertBefore = function (this: El, ...a: unknown[]) { if ((a[0] as El).classList?.contains("query")) log.push("write"); return real.insert.apply(this, a); };
+    proto.querySelectorAll = function (this: El, ...a: unknown[]) { if (a[0] === "[data-el]" && this !== p.main) scans++; return real.qsa.apply(this, a); };
+    let ms = 0;
+    try {
+      const t0 = performance.now();
+      p.applyAsks();
+      ms = performance.now() - t0;
+    } finally { Object.assign(proto, { getClientRects: real.rects, insertBefore: real.insert, querySelectorAll: real.qsa }); }
+    expect(p.main.querySelectorAll(".query")).toHaveLength(100);
+    expect(p.main.querySelectorAll(".el-n")).toHaveLength(100);
+    expect(p.rec("ch0").querySelectorAll(".el-n").map((b) => b.textContent)).toEqual(["1", "1", "1"]);
+    // Layout is asked for 100 times (once a comment), all of it before the first of the 100 cards goes in.
+    expect(log.filter((x) => x === "write")).toHaveLength(100);
+    expect(log.lastIndexOf("read")).toBeLessThan(log.indexOf("write"));
+    // The parts of a record are listed once for all its comments (34 records), plus once a drawing for its tab stop:
+    // not once a comment for the card, again for the list and again for the badge.
+    expect(scans).toBeLessThanOrEqual(34 + 100);
+    // Generous: the fake DOM is far slower than a browser. A pass that is quadratic in comments blows through this.
+    expect(ms).toBeLessThan(4000);
   });
 });
 

@@ -185,12 +185,35 @@ function elResolve(rec,key){
 function elAll(rec,key){return elResolve(rec,key).els;}
 // Where a saved comment points now. els is empty when its element is gone, and also when it was saved by position
 // and the record has changed since (stale): the position may now be another element, and a comment never moves.
+// While applyAsks runs, elPlan has already worked out where every comment points (one pass of reads, before any
+// card or badge is written), and elFor answers from that.
+let elCache=null;
+function elPlan(list){
+  const parts=new Map(),plan=new Map();
+  list.forEach(a=>{
+    if(!a.anchor||!a.anchor.element)return;
+    const rec=findRec(a.anchor.recordId);
+    if(!rec){plan.set(a.id,{rec:null,els:[],stale:false,shown:null});return;}
+    let all=parts.get(rec);
+    if(!all){all=[...rec.querySelectorAll("[data-el]")].filter(x=>recOf(x)===rec);parts.set(rec,all);}
+    const key=a.anchor.element;
+    let els=all.filter(x=>x.getAttribute("data-el")===key),legacy=false;
+    if(!els.length){els=all.filter(x=>x.getAttribute("data-el-i")===key);legacy=true;}
+    const stale=legacy&&els.length>0&&(rec.getAttribute("data-hash")||"")!==(a.anchor.recordHash||"");
+    plan.set(a.id,{rec:rec,els:stale?[]:els,stale:stale,shown:null});
+  });
+  // Which of a drawing and its list view is on screen needs layout: asked for all of them here, in one go.
+  plan.forEach(p=>{p.shown=elOnScreen(p.els);});
+  elCache=plan;
+}
 function elFor(a){
+  if(elCache&&elCache.has(a.id))return elCache.get(a.id);
   const rec=findRec(a.anchor.recordId);
   if(!rec)return {rec:null,els:[],stale:false};
   const r=elResolve(rec,a.anchor.element);
   const stale=r.legacy&&r.els.length>0&&(rec.getAttribute("data-hash")||"")!==(a.anchor.recordHash||"");
-  return {rec:rec,els:stale?[]:r.els,stale:stale};
+  const els=stale?[]:r.els;
+  return {rec:rec,els:els,stale:stale,shown:elOnScreen(els)};
 }
 function elOnScreen(els){return els.find(x=>typeof x.getClientRects!=="function"||x.getClientRects().length>0)||els[0]||null;}
 function elFind(rec,key){
@@ -220,7 +243,33 @@ function elHide(){clearTimeout(elTimer);elAt=null;elDot.hidden=true;}
 function elLeave(){clearTimeout(elTimer);elTimer=setTimeout(elHide,700);}
 main.addEventListener("pointerover",(e)=>{const t=elOwn(e.target);if(t)elShow(t);else if(elAt)elLeave();});
 main.addEventListener("pointerleave",()=>{if(elAt)elLeave();});
-main.addEventListener("focusin",(e)=>{const t=elOwn(e.target);if(t&&t===e.target)elShow(t);});
+main.addEventListener("focusin",(e)=>{const t=elOwn(e.target);if(t&&t===e.target){elShow(t);elStop(t);}});
+// One tab stop a drawing: Tab goes to the drawing, the arrow keys go from part to part inside it.
+const EL_GROUP=".fl-svg,.hops,.chp-plot,.ch-rows,.tl,.opts,.fig-img,.tiles";
+function elGroup(t){const g=t.closest(EL_GROUP)||recOf(t);return g?[...g.querySelectorAll("[data-el]")].filter(x=>(x.closest(EL_GROUP)||recOf(x))===g):[t];}
+function elStop(t){elGroup(t).forEach(x=>x.setAttribute("tabindex",x===t?"0":"-1"));}
+function elRove(){
+  const done=new Set();
+  main.querySelectorAll("[data-el]").forEach(t=>{
+    const g=t.closest(EL_GROUP)||recOf(t);
+    if(!g||done.has(g))return;
+    done.add(g);
+    // Keep the stop the reader left in this drawing, else the first part.
+    const all=elGroup(t),keep=all.find(x=>x.getAttribute("tabindex")==="0"&&x.getAttribute("data-rove")==="1")||all[0];
+    all.forEach(x=>{x.setAttribute("tabindex",x===keep?"0":"-1");x.setAttribute("data-rove","1");});
+  });
+}
+main.addEventListener("keydown",(e)=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+  const t=e.target,k=e.key;
+  if(!t||!t.hasAttribute||!t.hasAttribute("data-el"))return;
+  if(k!=="ArrowRight"&&k!=="ArrowDown"&&k!=="ArrowLeft"&&k!=="ArrowUp"&&k!=="Home"&&k!=="End")return;
+  const all=elGroup(t).filter(x=>x===t||typeof x.getClientRects!=="function"||x.getClientRects().length>0);
+  const at=all.indexOf(t);
+  const to=k==="Home"?0:k==="End"?all.length-1:Math.max(0,Math.min(all.length-1,at+(k==="ArrowRight"||k==="ArrowDown"?1:-1)));
+  e.preventDefault();e.stopPropagation();
+  if(all[to]&&all[to]!==t){elStop(all[to]);all[to].focus();}
+});
 main.addEventListener("focusout",(e)=>{if(elAt&&elOwn(e.target)===elAt)elLeave();});
 elDot.addEventListener("pointerenter",()=>clearTimeout(elTimer));
 elDot.addEventListener("pointerleave",elLeave);

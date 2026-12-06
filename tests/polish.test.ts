@@ -3,7 +3,10 @@ import { describe, it, expect } from "vitest";
 import { FLOW_KINDS, parseFlow, type Flow } from "../src/flow.js";
 import { layoutFlow } from "../src/flow-layout.js";
 import { flowSvg, FLOW_MIN_SCALE, fitBox } from "../src/flow-view.js";
-import { parseHtml } from "./fake-dom.js";
+import { parseHtml, Doc, h } from "./fake-dom.js";
+import { parseDoc } from "../src/parse.js";
+import { renderDoc } from "../src/render.js";
+import { CHART_SCRIPT } from "../src/chart-view.js";
 
 const flow = (src: string): Flow => {
   const r = parseFlow(src);
@@ -22,6 +25,12 @@ describe("flow: kind= hints", () => {
   });
   it("a flow without hints is unchanged: no kind field at all", () => {
     for (const n of flow("flowchart LR\nA --> B").nodes) expect("kind" in n).toBe(false);
+  });
+  it("a box whose label ends in kind=word is still a box", () => {
+    const f = flow("flowchart LR\nX[set kind=premium] --> B\nY(plan kind=free) --> B\nB kind=service");
+    expect(f.nodes.map((n) => [n.id, n.label, n.kind])).toEqual([["X", "set kind=premium", undefined], ["B", "B", "service"], ["Y", "plan kind=free", undefined]]);
+    // A line that is not a node id followed by kind= is read as any other statement, and fails as one.
+    expect(parseFlow("flowchart LR\nA --> B\n9lives kind=person").ok).toBe(false);
   });
   it("an unknown kind is no icon, not an error", () => {
     const f = flow("flowchart LR\nA --> B\nA kind=wizard\nB kind=<img/src=x>");
@@ -58,6 +67,36 @@ describe("flow: kind= hints", () => {
   it("a diamond keeps its corners: no icon in a decision", () => {
     const f = flow("flowchart LR\nA{Paid?} --> B\nA kind=service");
     expect(parseHtml(flowSvg(f, "t")).querySelectorAll(".fl-ico")).toHaveLength(0);
+  });
+});
+
+describe("print and lens switch", () => {
+  it("every chart's data table is opened for print and closed again after, the ones the reader opened left open", () => {
+    const document = new Doc();
+    const mine = h("details", { class: "ch-data", open: "" }), a = h("details", { class: "ch-data" }), b = h("details", { class: "ch-data" }), other = h("details", { class: "conns" });
+    document.body.append(mine, a, b, other);
+    for (const d of [mine, a, b, other]) Object.defineProperty(d, "open", { get() { return this.hasAttribute("open"); }, set(v: boolean) { if (v) this.setAttribute("open", ""); else this.removeAttribute("open"); } });
+    const on: Record<string, () => void> = {};
+    new Function("document", "addEventListener", CHART_SCRIPT)(document, (name: string, fn: () => void) => { on[name] = fn; });
+    on.beforeprint!();
+    expect([mine, a, b, other].map((d) => d.hasAttribute("open"))).toEqual([true, true, true, false]);
+    on.afterprint!();
+    expect([mine, a, b, other].map((d) => d.hasAttribute("open"))).toEqual([true, false, false, false]);
+  });
+  it("the real applyLens ends the old lens's walks and lets go of the comment dot's element before it swaps the drawings", () => {
+    const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim{id=c section=s}\nHi.\n:::\n", "a.md").doc);
+    const at = html.indexOf("function applyLens(){");
+    const src = html.slice(at, html.indexOf("\n}\n", at) + 2);
+    expect(src.length).toBeGreaterThan(200);
+    // Run the page's own applyLens with every name it uses standing for a recorder.
+    const calls: string[] = [];
+    const node = (): unknown => new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : k === "forEach" ? () => {} : node()), apply: () => node(), set: () => true });
+    const scope = new Proxy({}, {
+      has: (_t, k) => k !== "applyLens",
+      get: (_t, k) => (k === Symbol.unscopables ? undefined : typeof k === "string" && /^(playbackReset|elHide|showLens|wirePlayback|applyAsks)$/.test(k) ? () => { calls.push(k); } : node()),
+    });
+    new Function("scope", `with(scope){${src};applyLens();}`)(scope);
+    expect(calls).toEqual(["playbackReset", "elHide", "showLens", "wirePlayback", "applyAsks"]);
   });
 });
 

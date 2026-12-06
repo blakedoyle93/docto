@@ -82,6 +82,8 @@ function readNode(s: string, at: number): NodeTok {
 
 const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "group";
 
+const KIND_LINE = new RegExp(`^(${ID.source.slice(1)})\\s+kind=(\\S*)$`);
+
 export function parseFlow(src: string): FlowResult {
   const errors: FlowError[] = [];
   const nodes = new Map<string, FlowNode>();
@@ -133,7 +135,8 @@ export function parseFlow(src: string): FlowResult {
         linkLines[lk[1] as string] = n;
         continue;
       }
-      const kd = /^(\S+)\s+kind=(\S*)$/.exec(line);
+      // Only "ID kind=word": a box whose label ends in such a word, X[set kind=premium], is still a box.
+      const kd = KIND_LINE.exec(line);
       if (kd) {
         kinds[kd[1] as string] = kd[2] as string;
         kindLines[kd[1] as string] = n;

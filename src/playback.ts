@@ -25,7 +25,11 @@ export function flowSteps(flow: Flow): PlayStep[] {
   const steps: PlayStep[] = [];
   const seen = new Set<string>();
   const walked = new Set<number>();
-  for (const start of flow.nodes) {
+  // Start where nothing leads in (in the order written), so the walk follows the arrows even when the source
+  // names a later box first. A flow that is one loop has no such box: it starts at the first one written.
+  const fed = new Set(flow.edges.filter((e) => e.from !== e.to).map((e) => e.to));
+  const starts = [...flow.nodes.filter((n) => !fed.has(n.id)), ...flow.nodes.filter((n) => fed.has(n.id))];
+  for (const start of starts) {
     if (seen.has(start.id)) continue;
     seen.add(start.id);
     steps.push({ n: start.id, c: `${steps.length ? "Also starts at" : "Start at"} ${label.get(start.id)}` });
@@ -63,10 +67,10 @@ export function playbackHtml(steps: PlayStep[], kind: "flow" | "sequence", title
   const dots = steps.length <= MAX_DOTS ? `<span class="pb-dots">${steps.map((_s, i) => `<button type="button" class="pb-dot" data-i="${i}" tabindex="-1" aria-label="Step ${i + 1}"></button>`).join("")}</span>` : "";
   return (
     `<div class="pb" data-pb="${kind}" role="group" tabindex="0" aria-label="Step through: ${esc(title)}" aria-keyshortcuts="Space ArrowLeft ArrowRight" data-steps="${esc(JSON.stringify(steps))}">` +
-    `<p class="pb-cap" aria-live="polite"><span class="pb-k">${steps.length} steps</span><span class="pb-t">Play it, or step through with the arrows.${kind === "flow" ? " Point at a box to trace its path." : ""}</span></p>` +
+    `<p class="pb-cap"><span class="pb-k">${steps.length} steps</span><span class="pb-t">Play it, or step through with the arrows.${kind === "flow" ? " Point at a box to trace its path." : ""}</span></p>` +
     `<div class="pb-bar"><button type="button" class="pb-play" aria-pressed="false">Play</button>` +
     `<button type="button" class="pb-prev" aria-label="Previous step" disabled>‹</button>` +
-    `<button type="button" class="pb-next" aria-label="Next step">›</button>${dots}</div></div>`
+    `<button type="button" class="pb-next" aria-label="Next step">›</button>${dots}</div><span class="pb-say" aria-live="polite"></span></div>`
   );
 }
 
@@ -90,7 +94,8 @@ export function flowPath(pairs: [string, string][], id: string): { up: string[];
 }
 
 export const PLAYBACK_CSS = `
-.pb{margin-top:10px;display:grid;gap:10px}
+.pb{position:relative;margin-top:10px;display:grid;gap:10px}
+.pb-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .pb:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
 .rbody .pb-cap,.pb-cap{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:0;padding:10px 14px;min-height:44px;border-radius:8px;background:var(--blue-tint);color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
 .pb-k{flex:none;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);letter-spacing:.06em;text-transform:uppercase;font-variant-numeric:lining-nums tabular-nums}
@@ -124,6 +129,9 @@ export const PLAYBACK_CSS = `
 /** Call wirePlayback(root) after wireFlows and wireSequences. Uses reducedMotion from the ask script. */
 export const PLAYBACK_SCRIPT = `
 const PB_MS=1700;
+// Every running walk's stop. A lens switch replaces the drawings: playbackReset() ends the walks that were on them.
+let pbStops=[];
+function playbackReset(){const s=pbStops;pbStops=[];s.forEach(f=>f());}
 function wirePlayback(root){
   root.querySelectorAll(".pb").forEach(pb=>{
     if(pb.getAttribute("data-wired"))return;
@@ -166,8 +174,12 @@ function wirePlayback(root){
       const at=on?(isSeq?edges[s.m]:nodes.find(n=>n.getAttribute("data-id")===s.n)):null;
       if(at&&typeof fl.__reveal==="function")fl.__reveal(at);
     };
+    const say=pb.querySelector(".pb-say");
     const stop=()=>{clearTimeout(timer);timer=0;play.setAttribute("aria-pressed","false");play.textContent="Play";};
+    pbStops.push(stop);
     const go=(k)=>{i=Math.max(-1,Math.min(steps.length-1,k));draw();};
+    // Read out the caption, and only that, when the reader steps by hand. A walk that plays itself stays quiet.
+    const tell=()=>{if(say)say.textContent=i>=0?String(steps[i].c):"";};
     const tick=()=>{
       if(i>=steps.length-1){stop();return;}
       go(i+1);
@@ -176,7 +188,7 @@ function wirePlayback(root){
     };
     const toggle=()=>{
       if(timer){stop();return;}
-      if(reducedMotion()){go(i>=steps.length-1?0:i+1);return;}
+      if(reducedMotion()){go(i>=steps.length-1?0:i+1);tell();return;}
       if(i>=steps.length-1)i=-1;
       play.setAttribute("aria-pressed","true");play.textContent="Pause";
       go(i+1);
@@ -187,7 +199,8 @@ function wirePlayback(root){
       const t=e.target.closest("button");if(!t)return;
       if(t===play){toggle();return;}
       stop();
-      if(t===prev)go(i-1);else if(t===next)go(i+1);else if(t.classList.contains("pb-dot"))go(Number(t.getAttribute("data-i")));
+      if(t===prev)go(i-1);else if(t===next)go(i+1);else if(t.classList.contains("pb-dot"))go(Number(t.getAttribute("data-i")));else return;
+      tell();
     });
     pb.addEventListener("keydown",e=>{
       if(e.ctrlKey||e.metaKey||e.altKey)return;
@@ -197,6 +210,7 @@ function wirePlayback(root){
       if(k!=="ArrowRight"&&k!=="ArrowLeft"&&k!=="Home"&&k!=="End"&&k!=="Escape")return;
       e.preventDefault();stop();
       go(k==="ArrowRight"?i+1:k==="ArrowLeft"?i-1:k==="End"?steps.length-1:k==="Home"?0:-1);
+      tell();
     });
   });
 }
