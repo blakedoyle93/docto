@@ -40,11 +40,27 @@ function load(src: string, file: string) {
 }
 
 /** Insert a finished block into the file after record `after`, else at the end of `section`. */
+/** Sentinel for `after`: put the block before the first record of the section. runOp sets it from the `first` arg. */
+const FIRST = "@first";
+
 function insertBlock(src: string, file: string, section: string, after: string | undefined, block: string[], newId: string): EditResult {
   const { doc, errors } = load(src, file);
   if (errors.length) return fail("fix these first:", ...errors);
   if (!doc.sections.some((s) => s.id === section)) return fail(`section "${section}" is not declared in frontmatter`);
   let anchor: DocRecord | undefined;
+  const head = after === FIRST ? doc.records.find((r) => r.section === section) : undefined;
+  if (head) {
+    const nl = eol(src);
+    const lines = src.split(/\r?\n/);
+    if (lines[lines.length - 1] === "") lines.pop();
+    const at = head.line - 1;
+    lines.splice(at, 0, ...block, "");
+    const next = lines.join(nl) + nl;
+    const check = load(next, file);
+    if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+    return { ok: true, source: next, id: newId, at: at + 1 };
+  }
+  if (after === FIRST) after = undefined;
   if (after !== undefined) {
     anchor = doc.records.find((r) => r.id === after);
     if (!anchor) return fail(`--after: no record "${after}"`);
@@ -337,6 +353,11 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
   for (const [k, v] of Object.entries(args)) {
     if (typeof v !== "string") return fail(`args.${k} must be a string`);
     a[k] = v;
+  }
+  // For add-* ops, `first` (anything but "false") puts the new block at the top of its section. move-section keeps its own `first`.
+  if (op.startsWith("add-") && op !== "add-section" && a.first !== undefined) {
+    if (String(a.first) !== "false" && a.after === undefined) a.after = FIRST;
+    delete a.first;
   }
   const need = (...ks: string[]) => ks.filter((k) => !a[k]);
   const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;

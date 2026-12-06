@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseDoc } from "../src/parse.js";
-import { MOCK_TEMPLATES, addChart, addDiagram, addMock, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
+import { MOCK_TEMPLATES, runOp, addChart, addDiagram, addMock, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -259,5 +259,31 @@ describe("skill matches the cli", () => {
     const named = [...skill.matchAll(/`((?:add|move|set)(?: (?:chart|diagram|mock|summary|section))?)[ `:]/g)].map((m) => m[1] as string);
     expect(named.length).toBeGreaterThan(5);
     for (const n of new Set(named)) expect(help, n).toContain(`supdoc ${n}`);
+  });
+});
+
+describe("first: top of section", () => {
+  it("add-summary with first goes before the first record of the section and the file stays valid", () => {
+    const src = readFileSync("examples/supdoc-research.md", "utf8");
+    const { doc } = parseDoc(src, "x.md");
+    const sec = doc.sections[0].id;
+    const firstRec = doc.records.find((r) => r.section === sec)!;
+    const res = runOp(src, "x.md", "add-summary", { section: sec, lens: "po", text: "Lead.", first: "1" });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const after = parseDoc(res.source, "x.md");
+    expect(after.errors).toHaveLength(0);
+    const ids = after.doc.records.filter((r) => r.section === sec).map((r) => r.id);
+    expect(ids[0]).toBe(res.id);
+    expect(ids[1]).toBe(firstRec.id);
+  });
+  it("an explicit after wins over first, and move-section keeps its own first", () => {
+    const src = readFileSync("examples/supdoc-research.md", "utf8");
+    const { doc } = parseDoc(src, "x.md");
+    const r0 = doc.records[0];
+    const res = runOp(src, "x.md", "add-summary", { section: r0.section, lens: "po", text: "T.", after: r0.id, first: "1" });
+    expect(res.ok).toBe(true);
+    const mv = runOp(src, "x.md", "move-section", { id: doc.sections[1].id, first: "1" });
+    expect(mv.ok).toBe(true);
   });
 });

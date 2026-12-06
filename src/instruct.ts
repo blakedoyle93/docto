@@ -26,7 +26,7 @@ All args values are strings. Ops and args (required first, optional after "|"):
 - move-record: id | before, after, section
 - move-section: id | before, after, first, last
 - set: id, key (depth|status|audience), value
-"after" and "before" are record ids from the outline, "section" is a section id. Use only ids that appear in the outline. Invented numbers are not allowed: only chart values that the document itself states. Leave out optional args you do not need, never send empty strings. If the instruction cannot be done with these ops, reply {"error": "short reason"}.`;
+To put a new add-* block at the top of its section, send "first": "1" and no "after". "after" and "before" are record ids from the outline, "section" is a section id. Use only ids that appear in the outline. Invented numbers are not allowed: only chart values that the document itself states. Leave out optional args you do not need, never send empty strings. If the instruction cannot be done with these ops, reply {"error": "short reason"}.`;
 
 function outline(source: string, file: string): string | null {
   const { doc, errors } = parseDoc(source, file);
@@ -55,30 +55,33 @@ export async function planInstruct(instruction: string, source: string, file: st
   if (prompt.length > MAX_PROMPT_CHARS) return { ok: false, status: 413, errors: ["the doc outline is too large to send, shorten the instruction or the doc"] };
 
   // Empty cwd so the CLI does not read a repo CLAUDE.md; no tools, no MCP, no saved session. Doc text only, no file paths.
-  const cwd = await mkdtemp(join(tmpdir(), "supdoc-instruct-"));
-  let reply: string;
-  try {
-    const out = await run(bin, ["-p", "--output-format", "json", "--system-prompt", SYSTEM, "--tools", "", "--strict-mcp-config", "--no-session-persistence"], prompt, cwd, INSTRUCT_TIMEOUT_MS);
-    let data: { result?: unknown; is_error?: boolean } | null = null;
-    try {
-      data = JSON.parse(out);
-    } catch {
-      data = null;
-    }
-    if (!data || data.is_error || typeof data.result !== "string") return { ok: false, status: 502, errors: ["The claude CLI reply was not understood. Is it signed in? Run: claude"] };
-    reply = data.result;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { ok: false, status: 502, errors: ["The claude CLI was not found on PATH."] };
-    return { ok: false, status: 502, errors: ["The claude CLI failed or timed out (60s)."] };
-  } finally {
-    await rm(cwd, { recursive: true, force: true }).catch(() => {});
-  }
-
+  // The model sometimes answers in prose or truncates; retry once on unparseable JSON only (a CLI failure is not retried).
   let parsed: unknown;
-  try {
-    parsed = parseReply(reply);
-  } catch {
-    return { ok: false, status: 422, errors: ["The model did not return valid JSON, nothing changed. Try rephrasing."] };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const cwd = await mkdtemp(join(tmpdir(), "supdoc-instruct-"));
+    let reply: string;
+    try {
+      const out = await run(bin, ["-p", "--output-format", "json", "--system-prompt", SYSTEM, "--tools", "", "--strict-mcp-config", "--no-session-persistence"], prompt, cwd, INSTRUCT_TIMEOUT_MS);
+      let data: { result?: unknown; is_error?: boolean } | null = null;
+      try {
+        data = JSON.parse(out);
+      } catch {
+        data = null;
+      }
+      if (!data || data.is_error || typeof data.result !== "string") return { ok: false, status: 502, errors: ["The claude CLI reply was not understood. Is it signed in? Run: claude"] };
+      reply = data.result;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return { ok: false, status: 502, errors: ["The claude CLI was not found on PATH."] };
+      return { ok: false, status: 502, errors: ["The claude CLI failed or timed out (60s)."] };
+    } finally {
+      await rm(cwd, { recursive: true, force: true }).catch(() => {});
+    }
+    try {
+      parsed = parseReply(reply);
+      break;
+    } catch {
+      if (attempt === 1) return { ok: false, status: 422, errors: ["The model did not return valid JSON twice, nothing changed. Try rephrasing."] };
+    }
   }
   if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && typeof (parsed as { error?: unknown }).error === "string") {
     return { ok: false, status: 422, errors: [`The model declined: ${(parsed as { error: string }).error}`] };

@@ -88,6 +88,28 @@ describe("POST /author/instruct", () => {
     expect(r.json().diff).toMatch(/\+:::summary/);
   });
 
+  it("retries once when the first reply is not JSON, and counts the calls", async () => {
+    const counter = join(dir, "n.txt");
+    writeFileSync(counter, "0");
+    const good = JSON.stringify({ op: "set", args: { id: "c1", key: "depth", value: "detail" } });
+    const r = await ask("x", good, { FAKE_COUNTER: counter, FAKE_FIRST_REPLY: "Sure, here you go!" });
+    expect(r.status).toBe(200);
+    expect(readFileSync(counter, "utf8").trim()).toBe("2");
+    writeFileSync(counter, "0");
+    const bad = await ask("x", "still prose", { FAKE_COUNTER: counter, FAKE_FIRST_REPLY: "prose" });
+    expect(bad.status).toBe(422);
+    expect(bad.json().errors[0]).toMatch(/twice/);
+    expect(readFileSync(counter, "utf8").trim()).toBe("2");
+  });
+
+  it("first=1 puts a new block at the top of its section, not the end", async () => {
+    const r = await ask("top summary", JSON.stringify({ op: "add-summary", args: { section: "a", lens: "po", text: "Lead.", first: "1" } }));
+    expect(r.status).toBe(200);
+    const d: string = r.json().diff;
+    expect(d).toMatch(/\+:::summary/);
+    expect(d).toMatch(/^@@ line \d+, -0 \+\d+ @@\n ---\n \n\+:::summary/);
+  });
+
   it("accepts a list of up to 3 and chains the dry run", async () => {
     const ops = [
       { op: "add-section", args: { id: "z", title: "Zed" } },
