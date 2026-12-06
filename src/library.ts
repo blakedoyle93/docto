@@ -191,7 +191,8 @@ function recordText(r: DocRecord): string {
   if (r.options) for (const row of r.options.rows) parts.push(row.title, ...row.values);
   if (!DRAWN.has(r.type)) parts.push(plainBody(r.body));
   if (r.type === "evidence") parts.push(r.extra.src ?? r.extra.source ?? "");
-  return clip(oneLine(parts.filter(Boolean).join(" ")), 1200);
+  // Whole, however long: the one limit on what is searched is the doc's share of the index budget, which the page reports.
+  return oneLine(parts.filter(Boolean).join(" "));
 }
 
 const enc = (id: string) => encodeURIComponent(id);

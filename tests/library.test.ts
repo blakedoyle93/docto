@@ -630,3 +630,18 @@ describe("library: an out folder inside the library is not read back as docs", (
     expect(collect(root).lib.entries.map((e) => e.rel)).toEqual(["a.md"]);
   });
 });
+
+describe("library: a long record is searched to its end", () => {
+  it("finds a word that only appears as the last word of a 6,000 character record", () => {
+    const root = tempDir("long");
+    const long = `${Array.from({ length: 1000 }, (_, i) => `word${i}`).join(" ")} zyzzyva`;
+    put(root, "a.md", docSource({ title: "Long", body: claim("c1", long) }));
+    put(root, "b.md", docSource({ title: "Short", body: claim("c1", "Nothing much.") }));
+    const lib = collectLibrary(root, { now: NOW });
+    const ix = buildSearchIndex(lib.entries.map((e) => e.passages));
+    expect(ix.cut).toBe(0);
+    const hits = libSearch(ix, "zyzzyva")!;
+    expect(hits.map((h) => lib.entries[h.d]!.rel)).toEqual(["a.md"]);
+    expect(libSearch(ix, "word999 zyzzyva")!.length).toBe(1);
+  });
+});
