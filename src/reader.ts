@@ -1,7 +1,8 @@
 // Reader view (slice 3a): what makes a doc a five-minute read. Build-time HTML, a little page script, no model, no network.
 // Visual-first teaser: long text in a section that has a visual folds to one line behind it at Summary and Detail.
+import { withoutFences } from "./fences.js";
 import { recordTitle, type Audience, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
-import { sourceUrl } from "./decisions.js";
+import { URL_MAX, safeUrl } from "./url-policy.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -14,9 +15,8 @@ export const TEASER_VISUALS: readonly RecordType[] = ["chart", "diagram", "flow"
 
 /** Markdown as the words a reader sees: fenced code dropped, links and images reduced to their text, marks removed. Not HTML: escape it. */
 export function plainText(md: string): string {
-  return md
-    .replace(/^ {0,3}(`{3,}|~{3,})[\s\S]*?^ {0,3}\1[^\n]*$/gm, " ")
-    .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
+  return withoutFences(md)
+    .replace(/!?\[([^[\]]{0,500})\]\((?:[^()]|\([^()]{0,200}\)){0,2000}\)/g, "$1")
     .replace(/^[ \t]*(?:[#>]+|[-*+]|\d+[.)])[ \t]+/gm, "")
     .replace(/[*_`~]/g, "")
     .replace(/\s+/g, " ")
@@ -96,24 +96,24 @@ export function evidenceSource(r: DocRecord): string {
 const REPO_PATH = /^(?:[\w.@~+-]+\/)+[\w.@~+-]+(?::\d+(?:-\d+)?)?$|^[\w.@~+-]+\.[A-Za-z]\w{0,7}(?::\d+(?:-\d+)?)?$/;
 
 /**
- * The source line under an evidence record. An https link (the same rule a decision's url= passes, sourceUrl) is a
+ * The source line under an evidence record. An https link the central URL policy allows (safeUrl) is a
  * link that opens in a new tab; a repo path is code text; anything else is the author's words as plain text.
  * Nothing else is ever linked: another scheme, a link with a password in it or markup is shown as written.
  */
-/** An evidence src= may be a long link (a search, a signed dashboard URL). Past this it is shown as text, not linked. */
-export const EVIDENCE_URL_MAX = 4000;
+/** The longest src= that is still a link: the URL policy's own limit. Past it the source is shown as text. */
+export const EVIDENCE_URL_MAX = URL_MAX;
 /** A source that is a file on the author's own machine: an absolute path, ~/, a Windows drive or a file: link. Nobody else can open it. */
 export const localPathSrc = (src: string): boolean => /^(\/(?!\/)|~[\/\\]|[A-Za-z]:[\/\\]|\\\\|file:)/i.test(src.trim());
 
 export function evidenceSourceHtml(src: string): string {
   const key = `<span class="ev-src-k">Source</span>`;
-  // The same rule as a decision's url=, with room for a long link: the text is cut, the link is whole.
-  const url = /^https:\/\//i.test(src) ? sourceUrl(src, EVIDENCE_URL_MAX) : null;
-  if (url && "href" in url) {
-    const u = new URL(url.href);
+  // The central URL policy (url-policy.ts) decides, and evidence links only https: anything it refuses is shown as text.
+  const href = /^https:\/\//i.test(src) ? safeUrl(src) : null;
+  if (href) {
+    const u = new URL(href);
     // Host and path; a query or fragment is left out of the text and the ellipsis says something was.
     const text = `${u.hostname.replace(/^www\./, "")}${u.pathname === "/" ? "" : u.pathname}`;
-    return `<p class="ev-src">${key}<a class="ev-src-l" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(text.length > 60 ? `${text.slice(0, 59)}\u2026` : u.search || u.hash ? `${text}\u2026` : text)}</a></p>`;
+    return `<p class="ev-src">${key}<a class="ev-src-l" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text.length > 60 ? `${text.slice(0, 59)}\u2026` : u.search || u.hash ? `${text}\u2026` : text)}</a></p>`;
   }
   // A path on the author's machine is shown, as written, and flagged: the reader cannot open it.
   if (localPathSrc(src)) return `<p class="ev-src ev-src-local">${key}<span class="ev-src-t">${esc(src)}</span><span class="ev-src-flag">Local path, not openable</span></p>`;
@@ -180,21 +180,37 @@ export interface Confidence {
  * Records with visibility=hidden are left out throughout: the ring must not leak that they exist.
  * Without a lens (check, the graph command) every lens counts.
  */
-export function claimConfidence(doc: Doc, claim: DocRecord, lens?: Audience): Confidence {
-  const all = doc.records.filter((r) => r.type === "evidence" && r.for === claim.id && r.visibility !== "hidden");
+/** A doc's evidence by claim and its open conflicts, read once for a whole page instead of once per claim. */
+export interface ConfidenceIndex { evidence: Map<string, DocRecord[]>; open: DocRecord[]; /** Lenses that show at least one evidence record. */ lenses: Set<Audience>; /** The doc has an evidence record a reader can meet. */ any: boolean }
+
+export function confidenceIndex(doc: Doc): ConfidenceIndex {
+  const evidence = new Map<string, DocRecord[]>();
+  const open: DocRecord[] = [];
+  const lenses = new Set<Audience>();
+  let any = false;
+  for (const r of doc.records) {
+    if (r.type === "evidence" && r.visibility !== "hidden") { any = true; for (const l of r.audience) lenses.add(l); }
+    if (r.type === "evidence" && r.for !== undefined && r.visibility !== "hidden") (evidence.get(r.for) ?? evidence.set(r.for, []).get(r.for)!).push(r);
+    else if (r.type === "conflict" && counted(r) && (r.conflict?.state ?? "open") === "open") open.push(r);
+  }
+  return { evidence, open, lenses, any };
+}
+
+export function claimConfidence(doc: Doc, claim: DocRecord, lens?: Audience, index: ConfidenceIndex = confidenceIndex(doc)): Confidence {
+  const all = index.evidence.get(claim.id) ?? [];
   const forClaim = lens ? all.filter((r) => r.audience.includes(lens)) : all;
   const ev = forClaim.filter(counted);
   const sourced = ev.filter((r) => !!evidenceSource(r) || !!r.refs?.length).length;
   const ids = new Set([claim.id, ...ev.map((r) => r.id)]);
   // A dispute the lens does not show takes nothing off here: the reader could not open what lowered the ring.
-  const disputed = doc.records.filter((r) => r.type === "conflict" && counted(r) && (!lens || r.audience.includes(lens)) && (r.conflict?.state ?? "open") === "open" && r.between?.some((id) => ids.has(id))).length;
+  const disputed = index.open.filter((r) => (!lens || r.audience.includes(lens)) && r.between?.some((id) => ids.has(id))).length;
   const derived = ev.length ? Math.max(1, (sourced ? Math.min(5, 2 + sourced) : 1) - disputed) : 0;
   const override = claim.confidence !== undefined;
   return {
     level: override ? (claim.confidence as number) : derived, derived, evidence: ev.length, pending: forClaim.length - ev.length, sourced, disputed, override,
     elsewhere: all.filter(counted).length - ev.length,
     unsupported: override && (claim.confidence as number) > derived,
-    docHasEvidence: doc.records.some((r) => r.type === "evidence" && r.visibility !== "hidden" && (!lens || r.audience.includes(lens))),
+    docHasEvidence: lens ? index.lenses.has(lens) : index.any,
     ...(lens ? { lens } : {}),
   };
 }
@@ -206,8 +222,9 @@ export function claimConfidence(doc: Doc, claim: DocRecord, lens?: Audience): Co
  */
 export function claimConfidenceByLens(doc: Doc, claim: DocRecord): { doc: Confidence; lenses: Partial<Record<Audience, Confidence>>; unsupportedIn: Audience[] } {
   const lenses: Partial<Record<Audience, Confidence>> = {};
-  for (const l of claim.audience) lenses[l] = claimConfidence(doc, claim, l);
-  return { doc: claimConfidence(doc, claim), lenses, unsupportedIn: claim.audience.filter((l) => lenses[l]?.unsupported) };
+  const index = confidenceIndex(doc);
+  for (const l of claim.audience) lenses[l] = claimConfidence(doc, claim, l, index);
+  return { doc: claimConfidence(doc, claim, undefined, index), lenses, unsupportedIn: claim.audience.filter((l) => lenses[l]?.unsupported) };
 }
 
 /** The facts behind a ring, as words: what was counted and where. */

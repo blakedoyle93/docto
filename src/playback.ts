@@ -55,7 +55,7 @@ export function sequenceSteps(seq: Sequence): PlayStep[] {
   let m = 0;
   for (const s of seq.steps) {
     if (s.kind === "note") { note = note ? `${note} ${s.text}` : s.text; continue; }
-    steps.push({ m: m++, c: `${s.from} → ${s.to}: ${s.label}${note ? ` (${note})` : ""}` });
+    steps.push({ m: m++, c: `${seq.labels?.[s.from] ?? s.from} → ${seq.labels?.[s.to] ?? s.to}: ${s.label}${note ? ` (${note})` : ""}` });
     note = "";
   }
   return steps;

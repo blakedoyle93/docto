@@ -32,8 +32,8 @@ export function badName(s: string): string | null {
 }
 
 /** Source link: https only, no credentials, bounded. Returns the normalised href or an error. */
-export function sourceUrl(s: string, max = URL_MAX): { href: string } | { error: string } {
-  if (s.length > max) return { error: `is over ${max} characters` };
+export function sourceUrl(s: string): { href: string } | { error: string } {
+  if (s.length > URL_MAX) return { error: `is over ${URL_MAX} characters` };
   if (new RegExp("[\\s<>\"'`\\\\\\u0000-\\u001f\\u007f]").test(s)) return { error: "must not hold spaces, quotes, angle brackets or control characters" };
   let u: URL;
   try {
@@ -80,10 +80,10 @@ export function decisionTitle(r: DocRecord): string {
   const line = r.body.split("\n").find((l) => l.trim() !== "") ?? "";
   const plain = line
     .replace(/^[#>\-*\s]+/, "")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/!?\[([^[\]]{0,500})\]\([^)]{0,2000}\)/g, "$1")
     .replace(/[*`]/g, "")
     .replace(/(^|\s)_+(?=\S)/g, "$1")
-    .replace(/(\S)_+(?=$|[\s.,;:!?)])/g, "$1")
+    .replace(/([^\s_])_+(?=$|[\s.,;:!?)])/g, "$1")
     .trim();
   if (!plain) return r.id;
   if (plain.length <= TITLE_MAX) return plain;

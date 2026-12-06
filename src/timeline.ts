@@ -1,5 +1,6 @@
 // Timeline parser: rows of `YYYY-MM-DD | label | optional text` (also YYYY-MM and YYYY), sorted by date.
 // Pure: source text in, typed rows or line-numbered errors out. Drawing lives in timeline-view.ts.
+import { sourceProblem } from "./source-limits.js";
 
 export interface TimelineRow {
   /** As written: YYYY, YYYY-MM or YYYY-MM-DD. */
@@ -43,6 +44,8 @@ function dateError(d: string): string | null {
 export function parseTimeline(src: string): TimelineResult {
   const errors: TimelineError[] = [];
   const rows: TimelineRow[] = [];
+  const tooBig = sourceProblem(src);
+  if (tooBig) return { ok: false, errors: [tooBig] };
   const lines = src.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const n = i + 1;

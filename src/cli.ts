@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
 import { decisionModel, staleSuperseded } from "./decisions.js";
 import { claimConfidenceByLens } from "./reader.js";
-import { CMD } from "./brand.js";
+import { CMD, TITLE_SUFFIX } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
 import { REVIEWS_HELP, reviewsCmd } from "./reviews-cli.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
+import { docPass } from "./pass.js";
 import { formatError } from "./records.js";
 import { renderDoc } from "./render.js";
 import { BIND_HOST, startServer } from "./server.js";
@@ -88,7 +89,9 @@ function check(args: string[]): number {
     process.stderr.write(`Cannot read ${file}: ${(e as Error).message}\n`);
     return 1;
   }
-  const { doc, errors } = parseDoc(source, file);
+  // The same pass build runs (parse, check, draw) under the same deadline: a doc check accepts is a doc build writes.
+  const pass = docPass(source, file, { assets: (d) => ({ figures: loadFigures(d, file), docId: docIdOf(file) }) });
+  const { doc, errors } = pass;
   if (errors.length > 0) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
     process.stderr.write(`${errors.length} error${errors.length === 1 ? "" : "s"}\n`);
@@ -100,7 +103,7 @@ function check(args: string[]): number {
   const stale = staleSuperseded(decisionModel(doc));
   if (stale.length) process.stdout.write(`Note: ${stale.map((r) => r.id).join(", ")} ${stale.length === 1 ? "is" : "are"} written state=superseded but nothing approved supersedes ${stale.length === 1 ? "it" : "them"}, so ${stale.length === 1 ? "it is" : "they are"} shown as made. To make the file agree: ${CMD} set ${file} ${stale.map((r) => r.id).join(",")} state=made --keep-status\n`);
   const reviews = loadReviews(file);
-  const warnings = [...lintDoc(doc), ...lintFigures(doc, file), ...orphanedAnchors(file, doc, reviews)].sort((a, b) => a.line - b.line);
+  const warnings = [...pass.warnings, ...lintFigures(doc, file), ...orphanedAnchors(file, doc, reviews)].sort((a, b) => a.line - b.line);
   for (const w of warnings) process.stdout.write(`${file}:${w.line}: warning: ${w.message}\n`);
   const conflicts = doc.records.filter((r) => r.type === "conflict" && r.between);
   if (conflicts.length > 0) {
@@ -142,20 +145,87 @@ function check(args: string[]): number {
   return strict && warnings.length > 0 ? 1 : 0;
 }
 
+const MARKDOWN_EXT = /\.(md|markdown|mdx)$/i;
+
+/**
+ * Why build must not write to `target`, or null. build writes HTML: it never writes onto the source doc (by any
+ * spelling, link or hard link), onto any markdown file, into the source as if it were a folder, or onto a folder.
+ */
+function outputProblem(file: string, target: string): string | null {
+  const real = (p: string) => { try { return realpathSync(p); } catch { return null; } };
+  // Links resolved as far as the path exists: a file that is not there yet is still placed in its real folder.
+  const deep = (p: string) => {
+    const abs = resolve(p);
+    const whole = real(abs);
+    if (whole) return whole;
+    const parent = real(dirname(abs));
+    return parent ? join(parent, basename(abs)) : abs;
+  };
+  const stat = (p: string) => { try { return statSync(p); } catch { return null; } };
+  const from = deep(file);
+  const to = deep(target);
+  const a = stat(file);
+  const b = stat(target);
+  const sameFile = from === to || (!!a && !!b && a.ino !== 0 && a.ino === b.ino && a.dev === b.dev);
+  if (sameFile) return `Not building: -o ${target} would overwrite the source doc ${file}. Give -o an .html path`;
+  if (to.startsWith(from + sep)) return `Not building: ${file} is a file, not a folder, so -o ${target} cannot be inside it`;
+  if (b?.isDirectory()) return `Not building: -o ${target} is a folder, give a file path (for example ${join(target, `${basename(file, extname(file))}.html`)})`;
+  if (MARKDOWN_EXT.test(target) || MARKDOWN_EXT.test(to)) return `Not building: -o ${target} is a markdown file. build writes HTML and never writes over a doc: give -o an .html path`;
+  // A link is followed to where the write would land, even when nothing is there yet.
+  let end = resolve(target);
+  for (let hops = 0; hops < 40; hops++) {
+    let link: string;
+    try {
+      if (!lstatSync(end).isSymbolicLink()) break;
+      link = readlinkSync(end);
+    } catch { break; }
+    end = resolve(dirname(end), link);
+  }
+  if (end !== resolve(target)) {
+    if (MARKDOWN_EXT.test(end)) return `Not building: -o ${target} is a link to ${end}, which is a markdown file. build writes HTML and never writes over a doc`;
+    if (!existsSync(end)) return `Not building: -o ${target} is a link to a file that does not exist (${end}). Give -o the path of the page itself`;
+  }
+  // build creates a file, or replaces a page it wrote before. Anything else that is already there is someone's work.
+  if (b?.isFile() && b.size > 0 && !isBuiltPage(target)) return `Not building: -o ${target} already exists and is not a page this command wrote. build only replaces its own pages: delete the file first, or give another path`;
+  if (b && !b.isFile() && !b.isDirectory()) return `Not building: -o ${target} is not a regular file`;
+  return null;
+}
+
+/** Does the file start like a page build wrote: the doctype, then a title ending in the product's suffix? Reads the first 16 KB. */
+function isBuiltPage(path: string): boolean {
+  let head = "";
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const buf = Buffer.alloc(16384);
+      head = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString("utf8");
+    } finally { closeSync(fd); }
+  } catch { return false; }
+  return head.startsWith("<!doctype html>\n<html lang=\"en\">") && head.includes(`${TITLE_SUFFIX}</title>`);
+}
+
 function build(args: string[]): number {
   let file: string | undefined;
   let out: string | undefined;
   for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === "-o" || a === "--out") out = args[++i];
-    else if (file === undefined) file = a;
+    const a = args[i] as string;
+    if (a === "-o" || a === "--out") {
+      out = args[++i];
+      if (!out) {
+        process.stderr.write("-o needs a path\n");
+        return 1;
+      }
+    } else if (a.startsWith("-") && a.length > 1) {
+      process.stderr.write(`unknown flag ${a}\n`);
+      return 1;
+    } else if (file === undefined) file = a;
+    else {
+      process.stderr.write(`${CMD} build needs exactly one file (got ${file} and ${a})\n`);
+      return 1;
+    }
   }
   if (!file) {
     process.stderr.write(`${CMD} build needs a file\n`);
-    return 1;
-  }
-  if (args.includes("-o") && !out) {
-    process.stderr.write("-o needs a path\n");
     return 1;
   }
   let source: string;
@@ -165,17 +235,48 @@ function build(args: string[]): number {
     process.stderr.write(`Cannot read ${file}: ${(e as Error).message}\n`);
     return 1;
   }
-  const { doc, errors } = parseDoc(source, file);
-  if (errors.length > 0) {
+  // One pass, one deadline, the same as check (pass.ts).
+  let figures: ReturnType<typeof loadFigures> = new Map();
+  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file) }) });
+  const { errors } = pass;
+  if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
     process.stderr.write(`${errors.length} error${errors.length === 1 ? "" : "s"}, nothing built\n`);
     return 1;
   }
   const target = out ?? join("out", `${basename(file, extname(file))}.html`);
-  mkdirSync(dirname(target), { recursive: true });
-  const figures = loadFigures(doc, file);
+  const refused = outputProblem(file, target);
+  if (refused) {
+    process.stderr.write(`${refused}\n`);
+    return 1;
+  }
+  const folder = dirname(target);
+  const cannot = (why: string): number => {
+    process.stderr.write(`Cannot write ${target}: ${why}\n`);
+    return 1;
+  };
+  const reason = (e: unknown, denied: string): string => {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "EACCES" || code === "EPERM" || code === "EROFS") return `${denied} (${code === "EROFS" ? "read-only file system" : "permission denied"})`;
+    if (code === "ENOSPC") return "the disk is full";
+    return (e as Error).message;
+  };
+  // The first part of the folder path that is a file, if any: nothing can be made under it.
+  let up = folder;
+  while (up && up !== dirname(up) && !existsSync(up)) up = dirname(up);
+  if (existsSync(up) && !statSync(up).isDirectory()) return cannot(`${up} is a file, not a folder`);
+  try {
+    mkdirSync(folder, { recursive: true });
+  } catch (e) {
+    return cannot(reason(e, `the folder ${folder} cannot be created`));
+  }
   for (const [id, l] of figures) if (!l.ok) process.stderr.write(`warning: ${id}: ${l.error} (the image is left out)\n`);
-  writeFileSync(target, renderDoc(doc, undefined, { figures, docId: docIdOf(file) }));
+  const html = pass.html;
+  try {
+    writeFileSync(target, html);
+  } catch (e) {
+    return cannot(reason(e, existsSync(target) ? "the file is read-only" : `the folder ${folder} is read-only`));
+  }
   process.stdout.write(`Wrote ${target}\n`);
   return 0;
 }
@@ -785,6 +886,21 @@ async function serve(args: string[]): Promise<number> {
   }
   return 0;
 }
+
+// The reader of our output went away (check | head -1): that is not an error. Stop quietly.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", (e: NodeJS.ErrnoException) => {
+    if (e.code === "EPIPE") process.exit(0);
+    throw e;
+  });
+}
+
+// A file system error nothing above caught (a read-only doc, a full disk) is one line, not a stack trace.
+process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
+  if (e && typeof e.code === "string" && typeof e.syscall === "string") process.stderr.write(`Cannot ${e.syscall === "open" || e.syscall === "write" || e.syscall === "mkdir" ? "write" : e.syscall} ${e.path ?? "the file"}: ${e.message}\n`);
+  else process.stderr.write(`${e?.stack ?? String(e)}\n`);
+  process.exit(1);
+});
 
 if (arg === undefined || arg === "--help" || arg === "-h") {
   process.stdout.write(HELP);

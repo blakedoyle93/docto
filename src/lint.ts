@@ -3,12 +3,14 @@ import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
 import { CMD } from "./brand.js";
 import { claimConfidenceByLens, evidenceSource, localPathSrc, type Confidence } from "./reader.js";
+import { refusedLinks } from "./markdown.js";
+import { drawDiagram } from "./diagram.js";
 import { ASK_KINDS } from "./ask-core.js";
 import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src";
+  rule: "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src";
   message: string;
 }
 
@@ -29,8 +31,8 @@ function bareText(body: string): string {
   return body
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/`[^`]*`/g, " ")
-    .replace(/\[[^\]]*\]\([^)]*\)/g, " ")
-    .replace(/<https?:[^>]*>/g, " ");
+    .replace(/\[[^[\]]{0,500}\]\([^)]{0,2000}\)/g, " ")
+    .replace(/<https?:[^<>\s]{0,2000}>/g, " ");
 }
 
 /** Review state of every record in the file, hidden ones included: this is the author's count. */
@@ -42,10 +44,21 @@ export function reviewTally(doc: Doc): { total: number; approved: number; /** No
 /** Author lint: advisory warnings, never parse errors. */
 export const FLOW_SOFT_NODES = 12;
 
+/** Records whose body is a fenced source or a structured card, not markdown. */
+const FENCED: readonly string[] = ["chart", "diagram", "flow", "sequence", "timeline", "mock", "problem", "options", "figure"];
+
 export function lintDoc(doc: Doc): LintWarning[] {
   const out: LintWarning[] = (doc.warnings ?? []).map((w) => ({ line: w.line, rule: "frontmatter-bad-value" as const, message: w.message }));
   const supported = new Set(doc.records.filter((r) => r.type === "evidence" && r.for).map((r) => r.for));
   for (const r of doc.records) {
+    // The page shows such a link as plain text (url-policy.ts): say so here, where the author can fix it.
+    if (r.body && /[\]<]/.test(r.body) && !FENCED.includes(r.type)) {
+      for (const u of refusedLinks(r.body)) out.push({ line: r.line, rule: "link-refused", message: `${r.id}: the link to "${u.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 60)}" is shown as plain text: a link may be http, https, mailto or #record-id` });
+    }
+    if (r.type === "diagram" && r.mermaid) {
+      const d = drawDiagram(r.mermaid);
+      if (d.kind === "source") out.push({ line: r.line, rule: "diagram-needs-mermaid", message: `${r.id}: this diagram needs Mermaid, which the page does not load, so readers see its source (${d.why}). Write it as a flowchart or a sequenceDiagram the page can draw, or as a flow or sequence record` });
+    }
     if (r.type === "claim" && !supported.has(r.id) && !r.refs?.length) {
       out.push({ line: r.line, rule: "claim-no-evidence", message: `${r.id}: claim has no evidence record and no refs` });
     }
@@ -96,7 +109,7 @@ export function lintDoc(doc: Doc): LintWarning[] {
         seen.add(row.date);
       }
     }
-    if (!r.problem && !r.impact && !r.options && !r.figure && /!\[[^\]]*\]\([^)]+\)/.test(r.body.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, ""))) {
+    if (!r.problem && !r.impact && !r.options && !r.figure && /!\[[^[\]]{0,500}\]\([^)]{1,2000}\)/.test(r.body.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, ""))) {
       out.push({ line: r.line, rule: "markdown-image-blocked", message: `${r.id}: a markdown image is not loaded by the page and shows as a link; add the picture with ${CMD} add figure` });
     }
     const text = bareText(r.body);

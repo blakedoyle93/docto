@@ -1,7 +1,5 @@
-import { unified } from "unified";
-import remarkParse from "remark-parse";
-import remarkRehype from "remark-rehype";
-import rehypeStringify from "rehype-stringify";
+import { markdownToHtml } from "./markdown.js";
+import { safeUrl } from "./url-policy.js";
 import { AUDIENCES, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { decisionModel, type DecisionModel } from "./decisions.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
@@ -11,8 +9,8 @@ import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
 import { AUTHOR_CSS, authorScript } from "./author-client.js";
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
 import { STORE_JS } from "./store-client.js";
-import { DIAGRAM_SCROLL_CSS, DIAGRAM_SCROLL_JS } from "./diagram-scroll.js";
-import { MOCK_CSS, MOCK_SCRIPT, mockHtml } from "./mock-view.js";
+import { MOCK_CSS, MOCK_SCRIPT, frameScript, mockHtml } from "./mock-view.js";
+import { drawDiagram } from "./diagram.js";
 import { flowRecordHtml } from "./flow-view.js";
 import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-view.js";
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
@@ -23,10 +21,10 @@ import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewStateHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewStateHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { BODIES_ID, FIGS_ID, META_AUTHOR, META_BASE, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
-export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
+export { markdownToHtml };
 
 export const LENS_LABELS: Record<Audience, string> = { po: "PO", eng: "Engineer", vis: "Visual" };
 const LENS_SHORT: Record<Audience, string> = { po: "PO", eng: "Eng", vis: "Vis" };
@@ -62,46 +60,6 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
-// Loose node shape so we need no mdast type packages.
-interface Node {
-  type: string;
-  value?: string;
-  url?: string;
-  alt?: string | null;
-  children?: Node[];
-}
-
-/**
- * Raw HTML in a record body is shown as literal text, never emitted. Unsafe link schemes are dropped.
- * A markdown image becomes a plain link with its alt text: the page loads no outside image (CSP img-src data:),
- * pictures come in as figure records.
- */
-function safeMarkdown() {
-  return (tree: Node) => {
-    const walk = (n: Node) => {
-      if (n.type === "html") {
-        n.type = "text";
-      }
-      if ((n.type === "link" || n.type === "image") && n.url && /^\s*(javascript|data|vbscript):/i.test(n.url)) {
-        n.url = "#";
-      }
-      if (n.type === "image") {
-        n.type = "link";
-        n.children = [{ type: "text", value: n.alt || n.url || "image" }];
-        delete n.alt;
-      }
-      n.children?.forEach(walk);
-    };
-    walk(tree);
-  };
-}
-
-const processor = unified().use(remarkParse).use(safeMarkdown).use(remarkRehype).use(rehypeStringify);
-
-export function markdownToHtml(md: string): string {
-  return String(processor.processSync(md));
-}
-
 /** Record types that are drawings. The Visual lens opens them and lists them first. */
 export const VISUAL_TYPES: readonly RecordType[] = ["problem", "impact", "options", "figure", "chart", "flow", "diagram", "mock", "sequence", "timeline"];
 const isVisual = (r: DocRecord) => VISUAL_TYPES.includes(r.type);
@@ -131,7 +89,7 @@ const TICKET_LABELS: Record<string, string> = { linear: "Linear", jira: "Jira", 
 /** A ticket chip: provider, id, and the status the author set. A plain link; nothing is fetched. */
 function ticketHtml(f: Ref): string {
   return (
-    `<a class="ref ref-ticket" href="${escapeHtml(f.href)}" target="_blank" rel="noopener noreferrer">` +
+    `<a class="ref ref-ticket" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
     `<span class="ref-k">${TICKET_LABELS[f.provider ?? ""] ?? "Ticket"}</span><span class="tk-id">${escapeHtml(f.id ?? "")}</span>` +
     (f.status ? `<span class="tk-st">${escapeHtml(f.status)}</span>` : "") +
     `</a>`
@@ -146,7 +104,7 @@ function refsHtml(r: DocRecord): string {
       .map(
         (f) =>
           f.kind === "ticket" ? ticketHtml(f) :
-          `<a class="ref ref-${f.kind}" href="${escapeHtml(f.href)}" target="_blank" rel="noopener noreferrer">` +
+          `<a class="ref ref-${f.kind}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
           `<span class="ref-k">${REF_LABELS[f.kind]}</span> ${escapeHtml(f.target.replace(/^https:\/\/(www\.)?/, "").slice(0, 48))}</a>`,
       )
       .join("") +
@@ -159,7 +117,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
+interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -176,7 +134,15 @@ export function docKeyOf(docId: string, title: string): string {
   return `${docId}:${createHash("sha1").update(docId).update("\0").update(title).digest("hex").slice(0, 10)}`;
 }
 
-export interface RenderAssets { figures?: Map<string, FigureLoad>; /** Name each image but leave its bytes out: the page holds them once, elsewhere. */ figureRefs?: boolean; /** The doc id (reviews.ts docIdOf), written into the page so its comments are filed under the right doc. */ docId?: string }
+export interface RenderAssets {
+  figures?: Map<string, FigureLoad>;
+  /** Name each image but leave its bytes out: the page holds them once, elsewhere. */
+  figureRefs?: boolean;
+  /** The doc id (reviews.ts docIdOf), written into the page so its comments are filed under the right doc. */
+  docId?: string;
+  /** The page is a file written by `build`, with no server behind it: its policy allows no connection at all. */
+  standalone?: boolean;
+}
 
 /** Two-sided card: the records a conflict sets against each other. A side outside this lens is named, not linked. */
 function conflictHtml(r: DocRecord, ctx: LensCtx): string {
@@ -196,6 +162,21 @@ function conflictHtml(r: DocRecord, ctx: LensCtx): string {
 /** Text records that can be a section's lead at Summary (PARA_T in the page script), nested evidence aside. */
 const LEAD_TYPES: readonly RecordType[] = ["claim", "goal", "term", "answer", "summary"];
 const STATUS_LABELS = { pending: "Pending review", draft: "Draft", approved: "" } as const;
+/**
+ * A diagram record, drawn at build time (diagram.ts): a flowchart as a flow, a sequenceDiagram as a sequence. The page
+ * loads no Mermaid, so a source neither covers is shown as source with a note saying so.
+ */
+function diagramHtml(r: DocRecord): string {
+  const cap = r.caption ?? "";
+  const d = drawDiagram(r.mermaid ?? "");
+  // The figure keeps the diagram class: the ask script reads a diagram's caption through it.
+  if (d.kind === "flow") return flowRecordHtml(d.flow, cap, r.id).replace('<figure class="flowrec">', '<figure class="flowrec diagram">');
+  if (d.kind === "sequence") return sequenceRecordHtml(d.seq, cap, r.id).replace('<figure class="seqrec"', '<figure class="seqrec diagram"');
+  return (
+    `<figure class="diagram failed"><p class="diagram-err">This diagram needs Mermaid, which this page does not load. Its source is shown instead.</p>` +
+    `<pre class="diagram-src"><code>${escapeHtml(r.mermaid ?? "")}</code></pre><figcaption>${escapeHtml(cap)}</figcaption></figure>`
+  );
+}
 
 /** `par` is the record this one is nested under (evidence under what it supports); `sec` the section it is drawn in. */
 function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: DocRecord, sec: string = r.section): string {
@@ -209,11 +190,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   // HTML parts: a key goes on the first element that has it (two chart rows can share a label).
   const elAttr = (key: string) => { if (used.has(key)) return ""; used.add(key); return elAttrs(els.get(key)); };
   if (r.type === "diagram") {
-    body =
-      `<figure class="diagram" role="img" aria-label="${escapeHtml(r.caption ?? "")}">` +
-      `<div class="diagram-out"></div><p class="diagram-hint" aria-hidden="true">Scroll sideways for the rest \u2192</p>` +
-      `<pre class="diagram-src" data-mermaid>${escapeHtml(r.mermaid ?? "")}</pre>` +
-      `<figcaption>${escapeHtml(r.caption ?? "")}</figcaption></figure>`;
+    body = diagramHtml(r);
   } else if (r.type === "flow" && r.flow) {
     body = flowRecordHtml(r.flow, r.caption ?? "", r.id, els);
   } else if (r.type === "sequence" && r.sequence) {
@@ -247,7 +224,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     // Where the evidence comes from: outside the capped text, so it is never cut off or folded away.
     if (r.type === "evidence") body += evidenceSourceLine(r);
   }
-  const conf = r.type === "claim" ? confidenceHtml(claimConfidence(ctx.doc, r, lens)) : "";
+  const conf = r.type === "claim" ? confidenceHtml(claimConfidence(ctx.doc, r, lens, ctx.confidence)) : "";
   // Author toolbar: the confidence the author wrote, if any.
   const cf = r.type === "claim" ? r.confidence : r.impact?.confidence;
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
@@ -298,6 +275,7 @@ function tileRows(records: DocRecord[], render: (r: DocRecord) => string): strin
 /** HTML for one lens. Excluded and hidden records are absent from the output. */
 export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): string {
   const visible = recordsForLens(doc, lens);
+  const shown = new Set(visible);
   const ids = new Set(visible.map((r) => r.id));
   const byParent = new Map<string, DocRecord[]>();
   const top: DocRecord[] = [];
@@ -312,7 +290,7 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
   // Every further summary leads its own section: stacked at the top they pushed the first heading thousands of
   // pixels down and every section then said it all again.
   const lede = new Set(top.filter((r) => r.type === "summary").slice(0, 1).map((r) => r.id));
-  const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc), visSecs, lede, figures: assets?.figures, figureRefs: assets?.figureRefs };
+  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, figures: assets?.figures, figureRefs: assets?.figureRefs };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => lede.has(r.id));
@@ -338,7 +316,7 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
     const inOrder = [...leadFirst.filter((r) => r.type === "summary"), ...leadFirst.filter((r) => r.type !== "summary")];
     // Visual lens: drawings first, expanded, then the rest in the same order.
     const ordered = lens === "vis" ? [...inOrder.filter(isVisual), ...inOrder.filter((r) => !isVisual(r))] : inOrder;
-    const depths = new Set(doc.records.filter((r) => r.section === s.id && recordsForLens(doc, lens).includes(r)).map((r) => r.depth));
+    const depths = new Set(doc.records.filter((r) => r.section === s.id && shown.has(r)).map((r) => r.depth));
     if (depths.size > 1) anySwitch = true;
     const sw = depths.size > 1 ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">${levelButtons()}<span class="depth-note" aria-live="polite"></span></div>` : "";
     const nConf = inSec.filter((r) => r.type === "conflict").length;
@@ -540,12 +518,12 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
 .ch-legend{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px;font:500 var(--t2)/1.4 var(--sans)}
 @media (max-width:699px){.ch-row{grid-template-columns:minmax(0,1fr) 7.5em}.ch-label{grid-column:1/-1}.ch-track{grid-column:1}}
 .diagram{margin:0}
-.diagram-out svg{max-width:none!important;min-width:min(100%,720px);width:720px;height:auto}
-.diagram-src{display:none;white-space:pre-wrap;background:transparent;border:1px solid var(--hair);padding:.6rem;border-radius:var(--r);font:500 var(--t2)/1.4 var(--sans)}
-.diagram.failed .diagram-src{display:block}
+.rec[data-type="diagram"]>.rbody{max-width:none}
+.diagram-src{white-space:pre-wrap;background:transparent;border:1px solid var(--hair);padding:.6rem;border-radius:var(--r);font:500 var(--t2)/1.4 var(--sans);max-width:65ch}
 .diagram-err{color:var(--red);font:500 var(--t2)/1.4 var(--sans);margin:.4rem 0}
 figcaption{color:var(--graphite);font:500 var(--t2)/1.45 var(--sans);margin-top:12px;max-width:62ch}
 pre{overflow-x:auto;max-width:100%}
+.md-raw{white-space:pre-wrap}
 code{font:inherit;font-style:italic}
 pre code{font:500 var(--t2)/1.4 var(--sans);font-style:normal}
 table{display:block;overflow-x:auto;border-collapse:collapse;font:500 var(--t2)/1.4 var(--sans)}
@@ -726,7 +704,6 @@ export const APPLY_LENS_JS = `function applyLens(){
   syncDoc();
   buildJump();
   if(matchMedia("(min-width:1280px)").matches)main.querySelectorAll(".conns").forEach(d=>{d.open=true;});
-  renderDiagrams();
   wireMocks();
   wireFlows(main);
   wireSequences(main);
@@ -746,32 +723,6 @@ const root=document.documentElement;
 function lensFromHash(){const m=/lens=(\\w+)/.exec(location.hash);return m&&LENSES.includes(m[1])?m[1]:LENSES[0];}
 const dark=matchMedia("(prefers-color-scheme: dark)");
 function isDark(){return root.dataset.theme?root.dataset.theme==="dark":dark.matches;}
-let mermaid=null,mermaidFailed=false,seq=0;
-async function loadMermaid(){
-  if(mermaid||mermaidFailed)return mermaid;
-  try{mermaid=(await import(${JSON.stringify(MERMAID_URL)})).default;}catch(e){mermaidFailed=true;}
-  return mermaid;
-}
-${DIAGRAM_SCROLL_JS}
-async function renderDiagrams(){
-  const figs=[...main.querySelectorAll("figure.diagram")];
-  if(!figs.length)return;
-  const m=await loadMermaid();
-  for(const fig of figs){
-    const src=fig.querySelector("[data-mermaid]").textContent;
-    const out=fig.querySelector(".diagram-out");
-    fig.querySelector(".diagram-err")?.remove();
-    fig.classList.remove("failed");out.innerHTML="";
-    const fail=(msg)=>{fig.classList.add("failed");const p=document.createElement("p");p.className="diagram-err";p.textContent=msg;fig.insertBefore(p,fig.querySelector("[data-mermaid]"));};
-    if(!m){fail("Mermaid could not be loaded. Showing the source.");continue;}
-    try{
-      m.initialize({startOnLoad:false,securityLevel:"strict",theme:isDark()?"dark":"default"});
-      const r=await m.render("mmd"+(seq++),src);
-      out.innerHTML=r.svg;
-      wireDiagramScroll(fig);diagramScroll(fig);
-    }catch(e){fail("Diagram error: "+(e&&e.message?e.message:String(e)));}
-  }
-}
 const jump=document.getElementById("jump");
 
 const jumpList=document.getElementById("jump-list");
@@ -802,10 +753,10 @@ ${DEPTH_STATE_JS}
 ${APPLY_DEPTH_JS}${FIGURE_JS}${APPLY_LENS_JS}document.querySelectorAll(".lens input").forEach(i=>i.addEventListener("change",()=>{if(i.checked)location.hash="lens="+i.value;}));
 const themeBtns=document.querySelectorAll(".theme-btn");
 function syncTheme(){themeBtns.forEach(b=>{b.textContent=isDark()?"Light":"Dark";});}
-themeBtns.forEach(b=>b.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();renderDiagrams();mockTheme();}));
+themeBtns.forEach(b=>b.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();mockTheme();}));
 document.getElementById("lens-sel").addEventListener("change",(e)=>{location.hash="lens="+e.target.value;});
 addEventListener("hashchange",applyLens);
-dark.addEventListener("change",()=>{syncTheme();renderDiagrams();mockTheme();});
+dark.addEventListener("change",()=>{syncTheme();mockTheme();});
 /*ASK*//*AUTHOR*/
 syncTheme();
 applyLens();
@@ -830,6 +781,41 @@ function bodiesJson(doc: Doc): string {
   return `<script type="application/json" id="${BODIES_ID}">${JSON.stringify(out).replace(/</g, "\\u003c")}</script>\n`;
 }
 
+/**
+ * The page's Content-Security-Policy. Script: only the inline scripts the build wrote, each named by its sha256, so
+ * nothing a doc's text could add is ever run and no script is fetched. Connections: none for a built file; the page's
+ * own server for a served one (reviews, ask and author routes). Images: only the data: URIs the build embeds.
+ */
+export function contentPolicy(scripts: string[], standalone: boolean): string {
+  const hashes = scripts.map((s) => `'sha256-${createHash("sha256").update(s, "utf8").digest("base64")}'`);
+  return [
+    // Anything not named below is refused. The kinds the page never uses are named anyway.
+    "default-src 'none'",
+    `script-src ${hashes.join(" ")}`,
+    `connect-src ${standalone ? "'none'" : "'self'"}`,
+    "img-src data:",
+    "style-src 'self' 'unsafe-inline'",
+    // The embedded woff2 faces.
+    "font-src data:",
+    // A mock is an <iframe srcdoc>: it loads no address, so no frame address is allowed.
+    "frame-src 'none'",
+    "media-src 'none'",
+    "worker-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+}
+
+/**
+ * The page script for a file written by `build`. The script talks to its server (reviews, ask) only when the page
+ * came over http; a built page has no server even when a static web host serves it, and its policy allows no
+ * connection. So the built page's script is told the answer: it is always in file mode, and never tries.
+ */
+function fileOnly(script: string): string {
+  return script.split('location.protocol==="http:"').join("false").split('location.protocol!=="http:"').join("true");
+}
+
 export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean }, assets?: RenderAssets): string {
   const first = AUDIENCES[0]!;
   const radios = AUDIENCES.map(
@@ -840,17 +826,20 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
   const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l, { ...assets, figureRefs: true })}</template>`).join("\n");
+  const script = (assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : "")));
+  // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
+  const frames = [...new Set(doc.records.filter((r) => r.mock && r.visibility !== "hidden").map((r) => frameScript(r.mock!)))];
   return `<!doctype html>
 <html lang="en"${author ? " data-author" : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="img-src data:">
+<meta http-equiv="Content-Security-Policy" content="${contentPolicy([script, ...frames], !!assets?.standalone)}">
 <title>${escapeHtml(doc.title)}${TITLE_SUFFIX}</title>
 ${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span></span><h1>${escapeHtml(doc.title)}</h1>` +
@@ -865,7 +854,7 @@ ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 ${trail}${whyHtml(doc, model, markdownToHtml)}${contraPanelHtml(doc)}
 ${templates}
 ${askHtml()}
-${author ? bodiesJson(doc) : ""}<script type="module">${SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : ""))}</script>
+${author ? bodiesJson(doc) : ""}<script type="module">${script}</script>
 </body>
 </html>
 `;

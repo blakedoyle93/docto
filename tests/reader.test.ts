@@ -99,7 +99,7 @@ describe("teaser markup", () => {
     expect(rec(renderLens(d, "po"), "c1")).toMatch(/data-depth="summary"[^>]*data-hash="[0-9a-f]{8}" open>/);
     const page = renderDoc(d);
     expect(page).toContain('"docto-depth:"');
-    expect(page).toContain('content="img-src data:"');
+    expect(page).toMatch(/http-equiv="Content-Security-Policy" content="[^"]*; img-src data:; /);
   });
 });
 
@@ -483,7 +483,7 @@ describe("contradictions panel markup", () => {
     expect(page).toContain('<aside class="contra" id="contra" aria-labelledby="contra-h" tabindex="-1" hidden>');
     expect(page).toContain('<span class="cx-count">1 open of 2</span>');
     expect(page).not.toContain("Secret.");
-    expect(page).toContain('content="img-src data:"');
+    expect(page).toMatch(/http-equiv="Content-Security-Policy" content="[^"]*; img-src data:; /);
   });
   it("a row has both sides, the text, and a status chip", () => {
     const html = contraPanelHtml(doc(body));
@@ -1002,14 +1002,20 @@ describe("500 records", () => {
     p.flush();
     expect(p.line.textContent).toContain("Showing 50 of 500 blocks");
   });
-  it("a full depth pass and recount stays well inside a second on the fake page", () => {
+  it("a full depth pass and recount is linear: the page is searched a fixed number of times per section", () => {
     const { p, secs } = big(false);
-    const t0 = performance.now();
-    for (const s of secs) p.applyDepth(s);
-    const ms = performance.now() - t0;
+    // Counted, not timed: a wall-clock bound failed when the machine was busy. A quadratic pass (a whole-page search
+    // per record) would make thousands of searches here.
+    const proto = El.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
+    const real = proto.querySelectorAll!;
+    let searches = 0;
+    proto.querySelectorAll = function (this: El, ...a: unknown[]) { searches++; return real.apply(this, a); };
+    try {
+      for (const s of secs) p.applyDepth(s);
+    } finally { proto.querySelectorAll = real; }
     expect(p.line.textContent).toContain("Showing 50 of 500 blocks");
-    // Generous: the fake DOM is far slower than a browser. A quadratic pass over 500 records blows through this.
-    expect(ms).toBeLessThan(4000);
+    expect(searches).toBeGreaterThan(0);
+    expect(searches).toBeLessThanOrEqual(secs.length * 40); // 24 a section today; one search per record would be 500 a section
   });
 });
 

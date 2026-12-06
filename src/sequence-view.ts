@@ -42,6 +42,7 @@ export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: M
   const n = seq.participants.length;
   const W = PAD * 2 + n * COL;
   const cx = (p: string) => PAD + seq.participants.indexOf(p) * COL + COL / 2;
+  const nm = (p: string) => seq.labels?.[p] ?? p;
   let y = HEAD_Y + HEAD_H + 14;
   const body: string[] = [];
   let i = 0;
@@ -54,7 +55,7 @@ export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: M
       const h = lines.length * LINE_H + 22;
       const ay = y + lines.length * LINE_H + 8;
       const mid = (x1 + x2) / 2;
-      const aria = `${s.from} to ${s.to}: ${s.label}`;
+      const aria = `${nm(s.from)} to ${nm(s.to)}: ${s.label}`;
       body.push(
         `<g class="sq-msg${s.dashed ? " sq-dashed" : ""}" data-i="${i}" data-from="${esc(s.from)}" data-to="${esc(s.to)}" role="button" tabindex="0" aria-pressed="false" aria-label="${esc(aria)}"${elAttrs(elements?.get(String(i)), { at: { x: Math.max(x1, x2) - 12, y: y + 9 }, tab: false })}>` +
           `<rect class="sq-hit" x="${Math.min(x1, x2) - 4}" y="${y - 2}" width="${span + 8}" height="${h}"/>` +
@@ -85,11 +86,11 @@ export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: M
   const heads = seq.participants
     .map((p) => {
       const rec = seq.links[p];
-      const jump = rec ? ` role="button" tabindex="0" data-jump="${esc(rec)}" aria-label="${esc(p)}, open record ${esc(rec)}"` : "";
+      const jump = rec ? ` role="button" tabindex="0" data-jump="${esc(rec)}" aria-label="${esc(nm(p))}, open record ${esc(rec)}"` : "";
       return (
         `<g class="sq-part${rec ? " sq-link" : ""}" data-id="${esc(p)}"${jump}>` +
         `<rect x="${cx(p) - (COL - 24) / 2}" y="${HEAD_Y}" width="${COL - 24}" height="${HEAD_H}" rx="8"/>` +
-        `<text x="${cx(p)}" y="${HEAD_Y + 22}" text-anchor="middle">${esc(p)}</text></g>`
+        `<text x="${cx(p)}" y="${HEAD_Y + 22}" text-anchor="middle">${esc(nm(p))}</text></g>`
       );
     })
     .join("");
@@ -131,7 +132,8 @@ export const SEQ_CSS = `
 export function sequenceListHtml(seq: Sequence, elements?: Map<string, ElementRef>): string {
   const who = (p: string) => {
     const rec = seq.links[p];
-    return rec ? `<button type="button" class="hop-link" data-jump="${esc(rec)}">${esc(p)}</button>` : `<b>${esc(p)}</b>`;
+    const name = seq.labels?.[p] ?? p;
+    return rec ? `<button type="button" class="hop-link" data-jump="${esc(rec)}">${esc(name)}</button>` : `<b>${esc(name)}</b>`;
   };
   // Under 480px the list is the view, so its message rows are commentable too, under the same keys as the drawing.
   let m = 0;

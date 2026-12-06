@@ -1,0 +1,152 @@
+// Markdown to HTML for every record body, summary, evidence text and answer. One pipeline, one URL policy
+// (url-policy.ts): whatever the source wrote, the HTML this returns holds only the tags markdown makes, and a link
+// only where safeUrl allows the address.
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import remarkRehype from "remark-rehype";
+import rehypeStringify from "rehype-stringify";
+import { isExternal, safeUrl } from "./url-policy.js";
+import { LIMITS, markdownProblem, withBudget } from "./limits.js";
+import { hasSlackToken, slackParts } from "./slack.js";
+
+// Loose node shapes so we need no mdast or hast type packages.
+interface MdNode { type: string; value?: string; url?: string; alt?: string | null; identifier?: string; label?: string; referenceType?: string; children?: MdNode[] }
+interface HNode { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HNode[] }
+
+/**
+ * Raw HTML in a body is shown as literal text, never emitted. A markdown image becomes a link with its alt text:
+ * the page loads no outside image (CSP img-src data:), pictures come in as figure records.
+ */
+function literalHtmlAndImages() {
+  return (tree: MdNode) => {
+    const walk = (n: MdNode) => {
+      if (n.type === "html") n.type = "text";
+      if (n.type === "image") {
+        n.type = "link";
+        n.children = [{ type: "text", value: n.alt || n.url || "image" }];
+        delete n.alt;
+      }
+      if (n.type === "imageReference") {
+        n.type = "linkReference";
+        n.children = [{ type: "text", value: n.alt || n.label || "image" }];
+        delete n.alt;
+      }
+      n.children?.forEach(walk);
+      if (n.children && n.type !== "link" && n.type !== "linkReference") n.children = n.children.flatMap(slack);
+    };
+    walk(tree);
+  };
+}
+
+/**
+ * Text pasted from Slack (slack.ts): <https://x|label> becomes a link, <@U1> and <#C1|name> lose their brackets.
+ * The parser reads <https://x|label> as an autolink to "https://x|label" when the label has no space, and as text
+ * when it has one; both are handled. The link made here meets the URL policy like any other.
+ */
+function slack(n: MdNode): MdNode[] {
+  let text: string | undefined;
+  if (n.type === "text") text = n.value;
+  else if (n.type === "link" && n.url?.includes("|") && n.children?.length === 1 && n.children[0]?.type === "text" && n.children[0].value === n.url) text = `<${n.url}>`;
+  if (text === undefined || !hasSlackToken(text)) return [n];
+  return slackParts(text).map((p) => (p.kind === "text" ? { type: "text", value: p.text } : { type: "link", url: p.url, children: [{ type: "text", value: p.label }] }));
+}
+
+/** The tags markdown makes. Anything else is unwrapped to its text. */
+const TAGS = new Set(["p", "a", "em", "strong", "del", "code", "pre", "blockquote", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "br", "table", "thead", "tbody", "tr", "th", "td"]);
+/** Properties kept on a tag other than a link: the language class of a code block, the first number of a list. */
+const KEPT_PROPS = new Set(["className", "start"]);
+
+/**
+ * The URL policy, applied to the finished HTML tree: by now reference links are resolved against their definitions and
+ * autolinks are plain <a> elements, so one check covers every way markdown can write a link. A link whose address is
+ * refused is unwrapped: its text stays, as text.
+ */
+function urlPolicy() {
+ return (tree: HNode, file: { data: Record<string, unknown> }) => {
+  const refused: string[] = [];
+  const clean = (nodes: HNode[]): HNode[] => {
+    const out: HNode[] = [];
+    for (const n of nodes) {
+      if (n.type === "text") { out.push(n); continue; }
+      if (n.type !== "element") continue; // raw html, comments, doctypes: never emitted
+      const kids = clean(n.children ?? []);
+      const tag = n.tagName ?? "";
+      if (tag === "img") { out.push({ type: "text", value: String(n.properties?.alt ?? "") }); continue; }
+      if (!TAGS.has(tag)) { out.push(...kids); continue; }
+      if (tag === "a") {
+        const href = safeUrl(n.properties?.href);
+        if (href === null) {
+          // Remembered for check: the same run that draws the page says which links it did not draw.
+          const raw = n.properties?.href;
+          if (typeof raw === "string" && !refused.includes(raw)) refused.push(raw);
+          out.push(...kids);
+          continue;
+        }
+        const title = n.properties?.title;
+        out.push({ type: "element", tagName: "a", properties: { href, ...(typeof title === "string" ? { title } : {}), ...(isExternal(href) ? { rel: ["noopener", "noreferrer"] } : {}) }, children: kids });
+        continue;
+      }
+      const props: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(n.properties ?? {})) if (KEPT_PROPS.has(k)) props[k] = v;
+      out.push({ type: "element", tagName: tag, properties: props, children: kids });
+    }
+    return out;
+  };
+  tree.children = clean(tree.children ?? []);
+  file.data.refused = refused;
+ };
+}
+
+const processor = unified().use(remarkParse).use(literalHtmlAndImages).use(remarkRehype).use(urlPolicy).use(rehypeStringify);
+
+export interface Converted {
+  html: string;
+  /** Addresses the URL policy refused in this text (their links are shown as plain text), as the HTML step saw them. */
+  refused: string[];
+}
+
+/** A page draws each record once per lens, and check reads the same text: it is converted once. */
+const cache = new Map<string, Converted>();
+/** More bodies than the largest doc the limits allow is likely to hold: a page asks for each one four times (three lenses and check). */
+const CACHE_MAX = 20_000;
+
+const RAW_MAX = 20_000;
+
+/** Text the parser is not given (over a limit, or it failed): shown as it was written, escaped, never as markup. */
+function rawText(md: string): Converted {
+  const shown = md.length > RAW_MAX ? `${md.slice(0, RAW_MAX)}\n... (${(md.length - RAW_MAX).toLocaleString("en-US")} more characters)` : md;
+  return { html: `<pre class="md-raw">${shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`, refused: [] };
+}
+
+function run(md: string): Converted {
+  const file = processor.processSync(md);
+  const refused = (file.data as { refused?: string[] }).refused ?? [];
+  return { html: String(file), refused };
+}
+
+/**
+ * Markdown to HTML, and the links refused on the way. One run gives both, so what `check` reports and what the page
+ * shows cannot disagree. Never throws: text over a limit, or that the parser fails on, comes back as escaped text.
+ */
+export function convertMarkdown(md: string): Converted {
+  const hit = cache.get(md);
+  if (hit !== undefined) return hit;
+  let out: Converted;
+  if (markdownProblem(md, "the text")) out = rawText(md);
+  else {
+    try {
+      // A short body cannot run long; a long one gets the same time budget as a whole doc.
+      out = md.length < 5000 ? run(md) : withBudget(() => run(md), LIMITS.budgetMs);
+    } catch {
+      out = rawText(md);
+    }
+  }
+  if (cache.size >= CACHE_MAX) cache.clear();
+  cache.set(md, out);
+  return out;
+}
+
+export const markdownToHtml = (md: string): string => convertMarkdown(md).html;
+
+/** Link and image addresses in a body that the URL policy refuses (they are shown as plain text). For `check`. */
+export const refusedLinks = (md: string): string[] => convertMarkdown(md).refused;

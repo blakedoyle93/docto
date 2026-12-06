@@ -32,6 +32,8 @@ export const DECISION_ATTRS = ["date", "decided_by", "state", "source", "url", "
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
+import { fenceMap } from "./fences.js";
+import { BudgetError, LIMITS, markdownProblem, treeProblem, withBudget, type TreeNode } from "./limits.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
 // type packages that are not installed directly.
@@ -223,10 +225,71 @@ export function parseRef(tok: string): Ref | string {
   return { kind, target, href: u.href };
 }
 
-export function parseDoc(source: string, file = "doc.md"): ParseResult {
+/** Stands in for a colon on a ::: line inside a code fence while the markdown is parsed. Same length, so every offset holds. */
+const MASK = "\uE000";
+const MASKED_LINE = new RegExp(`^( {0,3})${MASK}{3,}([ \\t]*\\r?)$`);
+
+/**
+ * remark-directive closes a record at any ::: line, even inside a fenced code block. Those lines are masked before
+ * the parse, so a code sample, a log or a quoted record can hold :::. Bodies are cut from the unmasked text.
+ */
+function maskFencedColons(body: string): string {
+  if (!body.includes(":::")) return body;
+  const lines = body.split("\n");
+  const { closers } = fenceMap(lines);
+  if (!closers.length) return body;
+  for (const i of closers) lines[i] = (lines[i] as string).replace(/:/g, MASK);
+  return lines.join("\n");
+}
+
+/** Put the colons back in the code blocks of a parsed tree. */
+function unmask(node: MdNode): void {
+  if (node.type === "code" && node.value?.includes(MASK)) {
+    node.value = node.value.split("\n").map((l) => (MASKED_LINE.test(l) ? l.replace(new RegExp(MASK, "g"), ":") : l)).join("\n");
+  }
+  node.children?.forEach(unmask);
+}
+
+const NOTHING = (file: string, line: number, message: string): ParseResult => ({ doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line, message }] });
+
+/**
+ * Parse a doc. Never throws on any text: a stack overflow in the parser or in a walk of its tree (markup nested
+ * thousands deep) is reported as a parse error like any other.
+ */
+export function parseDoc(source: string, file = "doc.md", opts: { /** Milliseconds the markdown parse may take (limits.ts). */ budgetMs?: number } = {}): ParseResult {
+  try {
+    return readDoc(source, file, opts);
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+    return NOTHING(file, 1, "markup in this doc is nested too deeply to read (the parser ran out of stack): look for emphasis, links, lists or quotes inside each other hundreds of times");
+  }
+}
+
+function readDoc(source: string, file: string, opts: { budgetMs?: number }): ParseResult {
   const errors: ParseError[] = [];
   const err = (line: number, message: string) => errors.push({ file, line, message });
   let figureCount = 0;
+  // A byte-order mark (Notepad, some exports) is not content. Edits leave it where it is.
+  const hadBom = source.charCodeAt(0) === 0xfeff;
+  if (hadBom) source = source.slice(1);
+  if (source.charCodeAt(0) === 0xfeff) return NOTHING(file, 1, "the file starts with more than one byte order mark (BOM): save it as plain UTF-8, so that the frontmatter's --- is the very first thing in the file");
+  // Frontmatter that does not start on line 1 is not frontmatter, and the errors that follow say nothing useful.
+  const lead = /^(?:[ \t]*\r?\n)+(?=---[ \t]*\r?\n)/.exec(source);
+  if (lead) {
+    const blanks = lead[0].split("\n").length - 1;
+    return NOTHING(file, 1, hadBom
+      ? "the file starts with a byte order mark and then a blank line: the frontmatter's --- must be the first line. Remove the blank line (and save as plain UTF-8)"
+      : `the frontmatter's --- must be the first line of the file: remove the ${blanks === 1 ? "blank line" : `${blanks} blank lines`} above it`);
+  }
+  const notText = source.includes("\u0000")
+    ? "this file is not UTF-8 text (it holds NUL bytes, as a UTF-16 export does): save it as UTF-8"
+    : source.includes("\r") && !source.includes("\n")
+      ? "this file uses CR line endings (old Mac style): save it with LF or CRLF line endings"
+      : null;
+  if (notText) return { doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line: 1, message: notText }] };
+  // Shapes the markdown parser cannot get through in reasonable time are refused before it sees them.
+  const tooMuch = markdownProblem(source);
+  if (tooMuch) return { doc: { title: "Untitled", sections: [], records: [] }, errors: [{ file, line: tooMuch.line, message: tooMuch.message }] };
 
   const { yaml, body } = splitFrontmatter(source);
 
@@ -280,7 +343,23 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
     }
   }
 
-  const tree = unified().use(remarkParse).use(remarkDirective).parse(body) as unknown as MdNode;
+  const masked = maskFencedColons(body);
+  // Counted again with fenced code included. The line scanner and the parser can disagree about what is fenced, so
+  // text that is over a limit on this stricter count gets a short parse budget, and the tree is checked after.
+  const doubt = markdownProblem(source, "the doc", { fences: false });
+  const budgetMs = opts.budgetMs ?? (doubt ? LIMITS.tightBudgetMs : LIMITS.budgetMs);
+  let tree: MdNode;
+  try {
+    tree = withBudget(() => unified().use(remarkParse).use(remarkDirective).parse(masked) as unknown as MdNode, budgetMs);
+  } catch (e) {
+    if (!(e instanceof BudgetError)) throw e;
+    const cause = doubt ? ` Most likely line ${doubt.line}: ${doubt.message}` : " Something in it has a shape the parser cannot handle: look for long runs of repeated markup and put them in a fenced code block";
+    return NOTHING(file, doubt?.line ?? 1, `the markdown took longer than ${budgetMs.toLocaleString("en-US")} ms to parse and was stopped (time budget).${cause}`);
+  }
+  // The limits again, on the parser's own reading of the text.
+  const deep = treeProblem(tree as unknown as TreeNode);
+  if (deep) return NOTHING(file, deep.line, `${deep.record ? `${deep.record}: ` : ""}${deep.message}`);
+  if (masked !== body) unmask(tree);
 
   const records: DocRecord[] = [];
   const seen = new Map<string, number>();

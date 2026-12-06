@@ -46,7 +46,7 @@ export function honestPage(doc: RecDoc, opts: { level?: string } = {}): HonestPa
     setTimeout: () => 0, findRec, flashRecord: () => {}, LENSES: ["po", "eng", "vis"], LABELS: { po: "PO", eng: "Engineer", vis: "Visual" },
     history: { pushState: () => {}, replaceState: () => {} }, buildJump: () => {}, addEventListener: () => {},
     // Viewer parts the lens switch calls and these tests do not look at.
-    fillFigs: () => {}, renderDiagrams: () => {}, wireMocks: () => {}, wireFlows: () => {}, wireSequences: () => {}, wirePlayback: () => {}, trailSync: () => {}, hide: () => {}, applyAsks: () => {},
+    fillFigs: () => {}, wireMocks: () => {}, wireFlows: () => {}, wireSequences: () => {}, wirePlayback: () => {}, trailSync: () => {}, hide: () => {}, applyAsks: () => {},
     matchMedia: () => ({ matches: false }),
   };
   const names = Object.keys(env);
