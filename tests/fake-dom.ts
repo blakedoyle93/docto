@@ -36,10 +36,54 @@ export class Txt {
 
 interface Compound { tag?: string; id?: string; classes: string[]; attrs: { name: string; op?: string; value?: string }[]; nots: Compound[]; /** `:scope`: only the element the query was made on. */ scope?: boolean; /** Reached from the compound before it with ">". */ child?: boolean }
 
+/** A CSS string's escapes read back: \\a (hex, one optional space after) and \\" (the character itself). */
+function cssUnescape(v: string): string {
+  return v.replace(/\\([0-9a-fA-F]{1,6})[ \t\n\r\f]?|\\([\s\S])/g, (_m, hex: string | undefined, ch: string | undefined) => (hex ? String.fromCodePoint(parseInt(hex, 16) || 0xfffd) : (ch as string)));
+}
+
+/** CSS.escape as the CSSOM spec writes it, for the page scripts that build a selector from an id. */
+export function cssEscape(value: string): string {
+  const s = String(value);
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i), ch = s.charAt(i);
+    if (c === 0) out += "\ufffd";
+    else if ((c >= 1 && c <= 0x1f) || c === 0x7f || (c >= 48 && c <= 57 && (i === 0 || (i === 1 && s.charCodeAt(0) === 45)))) out += "\\" + c.toString(16) + " ";
+    else if (i === 0 && c === 45 && s.length === 1) out += "\\" + ch;
+    else if (c >= 0x80 || c === 45 || c === 95 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)) out += ch;
+    else out += "\\" + ch;
+  }
+  return out;
+}
+
+const checked = new Set<string>();
+/**
+ * What Chromium refuses, refused here too: a raw newline, carriage return or form feed inside a quoted string, and a
+ * string that never closes, are a SyntaxError from querySelector, closest and matches. A page script that builds a
+ * selector from an address or an id has to escape it (CSS.escape) or it throws in a real browser.
+ */
+function checkSelector(sel: string): void {
+  if (checked.has(sel)) return;
+  let quote = "";
+  for (let i = 0; i < sel.length; i++) {
+    const ch = sel[i] as string;
+    if (ch === "\\") { if (i + 1 >= sel.length && !quote) bad(sel); i++; continue; }
+    if (quote) { if (ch === quote) quote = ""; else if (ch === "\n" || ch === "\r" || ch === "\f") bad(sel); }
+    else if (ch === '"' || ch === "'") quote = ch;
+  }
+  if (quote) bad(sel);
+  if (checked.size < 5000) checked.add(sel);
+}
+function bad(sel: string): never {
+  const e = new Error(`Failed to execute 'querySelector' on 'Element': '${sel.slice(0, 80)}' is not a valid selector.`);
+  e.name = "SyntaxError";
+  throw e;
+}
+
 function parseCompound(s: string): Compound {
   const c: Compound = { classes: [], attrs: [], nots: [] };
   // A quoted attribute value may hold anything but its own quote (a record id from an address is not ours to choose).
-  const re = /^([a-zA-Z][\w-]*)|#([\w:-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)(?:"([^"]*)"|'([^']*)'|([^"'\]]*)))?\]|:not\(([^()]+)\)|(:scope)/;
+  const re = /^([a-zA-Z][\w-]*)|#([\w:-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|([^"'\]]*)))?\]|:not\(([^()]+)\)|(:scope)/;
   let rest = s;
   while (rest) {
     const m = re.exec(rest);
@@ -47,7 +91,7 @@ function parseCompound(s: string): Compound {
     if (m[1]) c.tag = m[1].toLowerCase();
     else if (m[2]) c.id = m[2];
     else if (m[3]) c.classes.push(m[3]);
-    else if (m[4]) c.attrs.push({ name: m[4], ...(m[5] ? { op: m[5], value: m[6] ?? m[7] ?? m[8] ?? "" } : {}) });
+    else if (m[4]) c.attrs.push({ name: m[4], ...(m[5] ? { op: m[5], value: cssUnescape(m[6] ?? m[7] ?? m[8] ?? "") } : {}) });
     else if (m[9]) c.nots.push(parseCompound(m[9]));
     else if (m[10]) c.scope = true;
     rest = rest.slice(m[0].length);
@@ -72,9 +116,11 @@ function matchCompound(el: El, c: Compound, scope?: El): boolean {
 /** Split on a separator that is outside quotes: a quoted attribute value keeps its commas and spaces. */
 function splitOutside(s: string, sep: RegExp): string[] {
   const out: string[] = [];
-  let cur = "", quote = "";
+  let cur = "", quote = "", esc = false;
   for (const ch of s) {
-    if (quote) { if (ch === quote) quote = ""; cur += ch; }
+    if (esc) { esc = false; cur += ch; }
+    else if (ch === "\\") { esc = true; cur += ch; }
+    else if (quote) { if (ch === quote) quote = ""; cur += ch; }
     else if (ch === '"' || ch === "'") { quote = ch; cur += ch; }
     else if (sep.test(ch)) { if (cur) out.push(cur); cur = ""; }
     else cur += ch;
@@ -84,6 +130,7 @@ function splitOutside(s: string, sep: RegExp): string[] {
 }
 
 function matches(el: El, selector: string, scope?: El): boolean {
+  checkSelector(selector);
   return splitOutside(selector, /,/).some((one) => {
     const parts: Compound[] = [];
     let child = false;
@@ -357,3 +404,6 @@ export class FakeStorage {
   get(k: string): string | undefined { return this.m.get(k); }
   keys(): string[] { return [...this.m.keys()]; }
 }
+
+// Every harness that runs a page script gets the browser's CSS.escape, whichever globals it hands the script.
+(globalThis as { CSS?: unknown }).CSS ??= { escape: cssEscape };

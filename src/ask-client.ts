@@ -358,7 +358,7 @@ const coarse=matchMedia("(pointer: coarse)");
 
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function recOf(node){const e=node&&node.nodeType===1?node:node&&node.parentElement;return e?e.closest("[data-record-id]"):null;}
-function findRec(id){return main.querySelector('[data-record-id="'+id.replace(/["\\]/g,"")+'"]');}
+function findRec(id){return main.querySelector('[data-record-id="'+CSS.escape(String(id))+'"]');}
 function domainNodes(rec){
   const out=[];
   rec.querySelectorAll(":scope > .rbody > .body, :scope > .rbody > figure.diagram > figcaption").forEach(r=>{
@@ -525,7 +525,7 @@ async function save(slot,text){
   const c=cur,before=popState;
   popState="saving";
   pop.querySelectorAll("button,textarea").forEach(b=>{b.disabled=true;});
-  const picked=slotsEl.querySelector('[data-slot="'+slot+'"]');
+  const picked=slotsEl.querySelector('[data-slot="'+CSS.escape(String(slot))+'"]');
   const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||""});
   const instant=ASK_KINDS.some(k=>k.id===req.kind&&!k.stub);
   if(picked)picked.textContent=instant?"Asking":"Saving";
@@ -918,7 +918,7 @@ function focusAsk(id,quiet){
   card.focus({preventScroll:true});
 }
 function focusMark(id){
-  const m=main.querySelector('mark[data-ask="'+id+'"]');
+  const m=main.querySelector('mark[data-ask="'+CSS.escape(String(id))+'"]');
   if(m)m.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
 }
 async function discard(id,btn){
@@ -997,7 +997,7 @@ slotsEl.addEventListener("keydown",(e)=>{
   if(popState!=="idle"||e.shiftKey)return;
   const hit=ASK_KINDS.find(x=>x.pill&&x.key===k);
   const slot=hit?hit.id:k==="m"?"more":"";
-  const btn=slot?slotsEl.querySelector('[data-slot="'+slot+'"]'):null;
+  const btn=slot?slotsEl.querySelector('[data-slot="'+CSS.escape(String(slot))+'"]'):null;
   if(btn&&!btn.disabled){e.preventDefault();pickSlot(slot,"");}
 });
 // What Tab can reach in the popup right now: its controls that are shown and enabled, in order.

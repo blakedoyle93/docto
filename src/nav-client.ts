@@ -163,7 +163,7 @@ function navApply(initial){
   if(!keep&&location.hash)navWrite(false);
   if(note)navTell(note);
 }
-function navOnHash(){if(location.hash===navSeen)return;navApply(false);}
+function navOnHash(){if(location.hash===navSeen)return;try{navApply(false);}catch(e){}}
 addEventListener("popstate",navOnHash);
 addEventListener("hashchange",navOnHash);
 `;

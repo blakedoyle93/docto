@@ -1,6 +1,6 @@
 // Render check for wave E: navigation and history, flows on a phone, print, the Jump to menu and forced colours,
 // page weight, Slack markup in a quote, and the keyboard path. Real Chrome, the built file and the served page.
-// Run: npm run build && node scripts/render-check-wavee.cjs [section ...]   (sections: nav flow print env weight slack a11y)
+// Run: npm run build && node scripts/render-check-wavee.cjs [section ...]   (sections: nav hostile flow print env weight slack a11y)
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
 const root = process.cwd();
 const only = new Set(process.argv.slice(2));
@@ -100,6 +100,35 @@ const want = (s) => !only.size || only.has(s);
       check(`${tag}: no errors`, errs.length === 0, errs);
       await ctx.close();
     }
+  }
+  // Review must-fix 1: the review's 43 hostile addresses in real Chrome, cold and typed into an open page. No page
+  // error, the page script runs to its end (the saved comment is read), nothing is built from the address.
+  if (want("hostile")) {
+    const { META_DOC_KEY } = await import(root + "/dist/brand.js");
+    const url = build("problem-doc");
+    const list = JSON.parse(readFileSync(root + "/tests/hostile-hashes.json", "utf8")).map((h) => h.replace("{big}", "x".repeat(200000)).replace("{many}", "r=a&".repeat(3000)));
+    check("hostile: 43 addresses", list.length === 43, list.length);
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const first = await ctx.newPage();
+    await first.goto(url);
+    const seed = await first.evaluate((n) => ({ key: document.querySelector('meta[name="' + n + '"]').content, rec: document.querySelector("main [data-record-id]").dataset.recordId }), META_DOC_KEY);
+    await first.close();
+    await ctx.addInitScript(([k, rec]) => { localStorage.setItem(k, JSON.stringify([{ id: "L1", kind: "comment", local: true, text: "Is this right?", reader: "Mara", created: "2026-12-06T10:00:00.000Z", status: "pending", lens: "po", anchor: { recordId: rec, quote: "", prefix: "", suffix: "", recordHash: "" } }])); }, [`${STORAGE_PREFIX}-local:${seed.key}`, seed.rec]);
+    const state = () => ({ asks: !!document.getElementById("q-L1"), made: document.querySelectorAll("main img[onerror], body > script:not([type])").length, recs: document.querySelectorAll("main .rec").length, lens: document.querySelector("main").dataset.lens });
+    for (const h of list) {
+      const tag = `hostile ${JSON.stringify(h.slice(0, 40))}`;
+      for (const live of [false, true]) {
+        const page = await ctx.newPage();
+        const errs = []; page.on("pageerror", (e) => errs.push(String(e).slice(0, 200)));
+        await page.goto(live ? url : url + h); await page.waitForTimeout(120);
+        if (live) { await page.evaluate((x) => { location.hash = x; }, h.slice(1)); await page.waitForTimeout(120); }
+        const st = await page.evaluate(state);
+        check(`${tag} ${live ? "live" : "cold"}: no page error`, errs.length === 0, errs);
+        check(`${tag} ${live ? "live" : "cold"}: comments read, records shown, nothing made`, st.asks && st.recs > 0 && st.made === 0 && ["po", "eng", "vis"].includes(st.lens), st);
+        await page.close();
+      }
+    }
+    await ctx.close();
   }
   // 5. Page weight: a record is in the page once. Counts only (bytes, nodes, records); the timings printed are for the report, never a pass or fail.
   if (want("weight")) {

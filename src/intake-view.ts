@@ -132,7 +132,7 @@ document.addEventListener("click",(e)=>{
   f.querySelectorAll(".hs-list li").forEach(x=>x.classList.remove("on"));
   if(was)return;
   b.setAttribute("aria-expanded","true");
-  const li=f.querySelector('.hs-list [data-hs="'+b.textContent+'"]');if(li)li.classList.add("on");
+  const li=f.querySelector('.hs-list [data-hs="'+CSS.escape(b.textContent)+'"]');if(li)li.classList.add("on");
 });
 `;
 

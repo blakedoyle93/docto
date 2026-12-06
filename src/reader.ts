@@ -618,7 +618,7 @@ main.addEventListener("click",(e)=>{
 // Reveal-on-jump. A link to a record the depth switch hides raises that section's level for this visit (in raised, never saved);
 // a record only another lens carries switches the lens. Returns the record, or null when no lens shows it.
 function lensWith(id){
-  const q='[data-record-id="'+id.replace(/["\\\\]/g,"")+'"]';
+  const q='[data-record-id="'+CSS.escape(String(id))+'"]';
   for(const l of LENSES){const t=document.getElementById("lens-"+l);if(t&&t.content&&t.content.querySelector(q))return l;}
   return null;
 }

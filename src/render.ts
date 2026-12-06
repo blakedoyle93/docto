@@ -841,7 +841,8 @@ document.getElementById("lens-sel").addEventListener("change",(e)=>{navLens(e.ta
 dark.addEventListener("change",()=>{syncTheme();mockTheme();});
 /*ASK*//*AUTHOR*/
 syncTheme();
-navApply(true);
+// Whatever an address does to the page, the rest of the script runs: the comments are read, the page is usable.
+try{navApply(true);}catch(e){}
 probe();
 `;
 

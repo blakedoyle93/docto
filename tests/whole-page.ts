@@ -4,7 +4,7 @@ import { parseDoc } from "../src/parse.js";
 import { renderDoc, renderLens, type RenderAssets } from "../src/render.js";
 import { AUDIENCES } from "../src/records.js";
 import type { Doc as RecDoc } from "../src/records.js";
-import { Doc, El, FakeStorage, parseHtml } from "./fake-dom.js";
+import { Doc, El, FakeStorage, cssEscape, parseHtml } from "./fake-dom.js";
 
 export interface WholeOpts {
   /** The address the page is opened at, "#lens=eng&r=c1". */
@@ -12,6 +12,8 @@ export interface WholeOpts {
   /** The browser's storage, or anything standing in for it (an object whose methods throw, for blocked cookies). */
   storage?: unknown;
   width?: number;
+  /** Last word on the page's globals before its script runs: a history that refuses, say. */
+  before?: (env: Record<string, unknown>) => void;
   assets?: RenderAssets;
   /**
    * The page as it was laid out before wave E 5: every lens written in full in its own template, the first one too.
@@ -100,10 +102,11 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
     fetch: async () => { throw new TypeError("Failed to fetch"); },
     navigator: { clipboard: { writeText: async () => {} } },
-    ResizeObserver: class { observe() {} disconnect() {} }, CSS: { escape: (s: string) => s.replace(/["\\]/g, "\\$&") },
+    ResizeObserver: class { observe() {} disconnect() {} }, CSS: { escape: cssEscape },
     scrollTo: () => {}, open: () => null, print: () => {}, postMessage: () => {},
     Blob: class {}, URL: globalThis.URL, Element: El,
   };
+  o.before?.(env);
   const names = Object.keys(env);
   const api = new Function(...names, `${script}\nreturn {levelOf,readNow,navParse,navBuild,applyDepth,showLens};`)(...names.map((k) => env[k])) as {
     showLens: (lens: string) => void; levelOf: (sec: El) => string; readNow: () => void; navParse: (h: string) => Record<string, unknown>; navBuild: (s: Record<string, unknown>) => string; applyDepth: (sec: El) => void;
