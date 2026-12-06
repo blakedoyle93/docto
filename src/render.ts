@@ -305,10 +305,23 @@ button,input{font:inherit;color:inherit}
 .jump{position:relative}
 .jump summary{list-style:none}
 .jump summary::-webkit-details-marker{display:none}
-.jump ol{position:absolute;right:0;top:calc(100% + 6px);z-index:6;width:min(300px,calc(100vw - 2*var(--pad)));background:var(--paper);box-shadow:var(--shadow);border-radius:var(--r);padding:6px 0}
+.jump-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:6;width:min(300px,calc(100vw - 2*var(--pad)));background:var(--paper);box-shadow:var(--shadow);border-radius:var(--r);padding:6px 0}
+.theme-m{display:none}
+.lens-sel,.title-m,.m-short{display:none}
 .jump a{display:flex;align-items:center;min-height:44px;padding:4px 14px;font:500 var(--t2)/1.3 var(--sans);color:var(--ink);text-decoration:none}
 .jump a:hover{background:var(--blue-tint)}
-@media (max-width:699px){.lens{width:100%}.lens .opts{flex:1}.lens label{flex:1;min-width:0}.lens legend{display:none}.tools{width:100%}.tools .btn{flex:1}.jump{flex:1}.jump summary{width:100%}.jump ol{left:0;right:auto}}
+@media (max-width:699px){
+.bar-in{flex-wrap:nowrap;gap:8px;padding:6px var(--pad)}
+.mark{margin-right:0}
+.bar h1,.lens,.tools>.theme-btn{display:none}
+.lens-sel{display:block;flex:1;min-width:0;min-height:44px;padding:0 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em}
+.tools{flex:none}
+.m-long{display:none}.m-short{display:inline}
+.jump-pop{left:auto;right:0;width:min(260px,calc(100vw - 2*var(--pad)))}
+.theme-m{display:flex;width:calc(100% - 28px);margin:6px 14px 8px}
+.title-m{display:block;margin:0;padding:10px var(--pad) 0;font-size:var(--t4);font-weight:600;line-height:1.2}
+.doc-section{scroll-margin-top:72px}
+}
 
 main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .slugline{max-width:1180px;margin:0 auto;font:500 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--graphite);padding:14px var(--pad) 12px}
@@ -363,6 +376,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .rbody>.body>p:first-child{margin-top:0}
 .rec[data-type="summary"] .rbody>.body{font-size:var(--t4);line-height:1.38}
 .rec[open]>summary .rtitle.auto{display:none}
+.rbody>.rec-foot{margin-top:-8px}
 .refs{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px}
 .ref{font:500 var(--t2)/1.4 var(--sans);color:var(--blue);text-decoration:underline;text-underline-offset:.2em}
 .ref-k{color:var(--graphite);text-transform:uppercase;letter-spacing:.06em;font-size:.85em}
@@ -531,6 +545,7 @@ function applyLens(){
   const t=document.getElementById("lens-"+lens);
   main.replaceChildren(t.content.cloneNode(true));
   document.querySelectorAll(".lens input").forEach(i=>{i.checked=i.value===lens;});
+  document.getElementById("lens-sel").value=lens;
   main.dataset.lens=lens;
   document.getElementById("slugline").textContent=LABELS[lens]+" pull \\u00b7 "+main.querySelectorAll(".rec").length+" records";
   main.querySelectorAll(".doc-section").forEach(applyDepth);
@@ -547,9 +562,10 @@ function applyLens(){
   applyAsks();
 }
 document.querySelectorAll(".lens input").forEach(i=>i.addEventListener("change",()=>{if(i.checked)location.hash="lens="+i.value;}));
-const themeBtn=document.getElementById("theme");
-function syncTheme(){themeBtn.textContent=isDark()?"Day proof":"Night proof";}
-themeBtn.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();renderDiagrams();mockTheme();});
+const themeBtns=document.querySelectorAll(".theme-btn");
+function syncTheme(){themeBtns.forEach(b=>{b.textContent=isDark()?"Light":"Dark";});}
+themeBtns.forEach(b=>b.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();renderDiagrams();mockTheme();}));
+document.getElementById("lens-sel").addEventListener("change",(e)=>{location.hash="lens="+e.target.value;});
 addEventListener("hashchange",applyLens);
 dark.addEventListener("change",()=>{syncTheme();renderDiagrams();mockTheme();});
 /*ASK*//*AUTHOR*/
@@ -564,6 +580,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
     (l) =>
       `<input type="radio" name="lens" id="lens-in-${l}" value="${l}"${l === first ? " checked" : ""}><label for="lens-in-${l}">${LENS_LABELS[l]}</label>`,
   ).join("");
+  const options = AUDIENCES.map((l) => `<option value="${l}"${l === first ? " selected" : ""}>${LENS_LABELS[l]}</option>`).join("");
   const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l)}</template>`).join("\n");
   return `<!doctype html>
 <html lang="en"${author ? " data-author" : ""}>
@@ -578,9 +595,10 @@ ${CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${author ? AUTHO
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="mark" role="img" aria-label="SupDoc">${logoSvg()}</span><h1>${escapeHtml(doc.title)}</h1>` +
-    `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset>` +
-    `<div class="tools"><details class="jump" id="jump"><summary class="btn">Jump to</summary><ol id="jump-list"></ol></details>` +
-    `<button class="btn" id="theme" type="button">Night proof</button></div></div></header>
+    `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>` +
+    `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
+    `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>
+<p class="title-m">${escapeHtml(doc.title)}</p>
 <p class="slugline" id="slugline"></p>
 <main id="doc" data-lens="${first}">
 ${renderLens(doc, first)}

@@ -20,14 +20,20 @@ Fix: `supdoc add claim|evidence|decision|risk|term --section S --text T [--for C
 Fix: `supdoc new <file> --title T --section id:Title` (and allow an empty `sections:`). Size: S.
 
 **3. Visual lens is wrong for a text-heavy doc.** At Summary depth it shows only evidence stubs (hand-written evidence defaults to all audiences, so the Visual lens "pulls" every evidence record), and the sections with nothing visual render as a heading, a depth switch and "3 hidden" with nothing under it. At All depth the flow, sequence, chart and timeline are shown as a collapsed title row behind a "+", so the Visual view contains no visuals until you open each one. See `dogfood-vis-summary-390-dark.png`, `dogfood-vis-all-1440-light.png`.
+
+> Fixed (feat/reader-polish): Visual lens opens drawings first and expanded, drops sections with nothing visible, evidence defaults out of vis.
 Fix: Visual lens should open visual record types by default, rank them first, and drop evidence and empty sections. Evidence should not default to `vis`. Size: M.
 
 **4. Lens and depth interplay hides the lead.** I set `depth=summary` on the lead claim of every section, as the skill says. In the Engineer lens the lead is not first in All view: shorter collapsed claims sort above the open lead (see `dogfood-eng-all-1440-light.png`, Recommendation: the lead claim is third, under two truncated one-liners). Order is not file order and nothing says why.
+
+> Fixed (feat/reader-polish): the lead is first, then file order, in every lens.
 Fix: keep file order inside a section, or sort summary first and say so. Size: S to M.
 
 ### Major (reader would not stay)
 
 **5. Layout wastes the page: a 250 px text column on a 1440 screen, 100 px gaps between records.** At 1440 the body copy sits in a narrow column with the right half empty; each record has about 100 px of blank above and below, so a 9-record PO summary is 3,850 px tall (4,200 at 390). Evidence records are indented again with tiny width, wrapping to 5 lines.
+
+> Fixed (feat/reader-polish): 65ch measure, halved record padding, Connections in the right gutter at 1280+.
 Fix: widen the measure to about 65 characters, halve record padding, use the right gutter for evidence and Connections. Size: M.
 
 **6. Record graph is unreadable for a doc like this.** 35 nodes, 22 links, but nearly all links are evidence to claim pairs, so the graph is a column of 2-node islands. Labels are record ids (`e-cheaper`, `c-nosetting`), not text. The panel clips at about 650 px and the layout is a tall strip 170 px wide with the rest empty (`dogfood-graph-eng-1440-light.png`). It is not useful at 390 either. The Visual lens, which most needs it, has no graph panel (fewer than 4 links).
@@ -37,6 +43,8 @@ Fix: label with a short title, collapse evidence into a count badge on its claim
 Fix: a fixed min text size with a vertical stack layout under 480 px for sequences (or auto rotate flows to top-down), and shrink canvas height to content. Size: M.
 
 **8. Every CLI-added record lands `pending`, and pending is loud and unattached.** Four visuals plus both summaries show a floating "PENDING" label in the gutter, detached from the record (see the PO summary at the top of `dogfood-po-summary-1440-light.png`). A reader sees a doc that looks unfinished. The doc is not mine to approve, so I left them.
+
+> Reader half fixed (feat/reader-polish): pending is a small badge on the record, shown only in author mode.
 Fix: hide `pending` from the reader view unless the author mode is on, or show it as a badge on the record. Plus `supdoc set <file> --all-pending status=approved` for the author. Size: S.
 
 ### Moderate
@@ -47,11 +55,17 @@ Fix: hide `pending` from the reader view unless the author mode is on, or show i
 
 **11. Truncated mid-sentence, with no way to see the rest without clicking.** Collapsed one-line records cut at about 90 characters ("... so there was no standalone flow record and "mak..."). In the Engineer lens most of a 41-record view is such stubs, each needing a click. Fix: cut at a sentence boundary, or show the first sentence whole. Size: S.
 
+> Fixed (feat/reader-polish): cut at a word boundary with an ellipsis, 2-line clamp at 1440.
+
 **12. Per-section depth switches do not carry a global choice.** To screenshot "Detail" I had to click the switch in each of 8 sections (24 buttons in the DOM). There is no doc-level Summary/Detail/All, which is what a PO reader wants first. Size: S (one extra control that sets all sections, still stored per section).
+
+> Fixed (feat/reader-polish): doc-level Summary/Detail/All at the top, stored under the supdoc-depth key.
 
 **13. `add chart/flow/sequence/timeline` default depth is inconsistent.** `add chart` defaults `depth=summary`, the others `detail`, so the chart became a second "lead" until I ran `set`. Fix: one default (detail), say so in `--help`. Size: S.
 
 **14. Sticky header takes about 150 px at 390.** Logo row, lens row and "Jump to / Night proof" row stack to roughly 18% of an 844 px screen, always on. The theme button also reads "Night proof" in light and "Day proof" in dark, which is odd copy. Fix: hide on scroll down, one row of icons. Size: S.
+
+> Fixed (feat/reader-polish): one-row header at 390 (logo, lens select, menu); theme button reads Dark / Light.
 
 **15. Hand edits needed for cross-references.** A `link` in a flow or sequence needs a record to exist first, so I had to write the hand records before the CLI visuals (order of work is forced). The "Connections" list helps but there is no `supdoc add link`/`set refs` equivalent for body links (`[text](#id)`), so no in-body cross-links were written. Size: S to M.
 
