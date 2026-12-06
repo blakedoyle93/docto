@@ -173,6 +173,21 @@ function decisionAttrs(o: AddText, doc: { records: DocRecord[] }): [string, stri
   return [["date", o.date], ["decided_by", o.by], ["state", o.state], ["source", source], ["url", url], ["supersedes", o.supersedes]];
 }
 
+/**
+ * A decision that supersedes another one also writes state=superseded on the older decision, in the same edit,
+ * so the file says what the viewer shows. A proposed or rejected decision supersedes nothing yet.
+ */
+function alsoSupersede(res: EditResult, file: string, id: string): EditResult {
+  if (!res.ok) return res;
+  const doc = load(res.source, file).doc;
+  const d = doc.records.find((r) => r.id === id)?.decision;
+  if (!d?.supersedes || d.state === "proposed" || d.state === "rejected") return res;
+  const older = doc.records.find((r) => r.id === d.supersedes);
+  if (!older || older.type !== "decision" || older.decision?.state === "superseded") return res;
+  const marked = setAttr(res.source, file, { id: older.id, key: "state", value: "superseded" });
+  return marked.ok ? { ...res, source: marked.source } : marked;
+}
+
 /** claim, evidence, decision, risk, term, goal: one text record, defaults depth=detail, status=pending. */
 export function addText(type: TextType, src: string, file: string, o: AddText): EditResult {
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
@@ -258,7 +273,8 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     const ev = after2.doc.records.find((r) => r.type === "evidence" && r.for === id);
     if (!ev || ev.body.replace(/\r\n/g, "\n") !== pair.text || ev.extra.src !== pair.src) return fail("the evidence would not stay inside its record, nothing written");
   }
-  return { ok: true, source: next, id, at };
+  const done: EditResult = { ok: true, source: next, id, at };
+  return type === "decision" ? alsoSupersede(done, file, id) : done;
 }
 
 export interface LogDecision { text: string; by: string; date?: string; source?: string; url?: string; supersedes?: string; section?: string; id?: string; state?: string; raw?: boolean; /** The clock, for tests. */ now?: Date }
@@ -837,7 +853,8 @@ export function setAttr(src: string, file: string, o: { id: string; key: string;
   const next = lines.join(nl);
   const check = load(next, file);
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
-  return { ok: true, source: next, id: o.id, at: rec.line };
+  const done: EditResult = { ok: true, source: next, id: o.id, at: rec.line };
+  return rec.type === "decision" && (o.key === "supersedes" || o.key === "state") ? alsoSupersede(done, file, o.id) : done;
 }
 
 export const DOC_KEYS = ["status", "created", "shared"] as const;

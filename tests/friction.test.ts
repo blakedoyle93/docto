@@ -53,3 +53,54 @@ describe("log --state, add conflict --after/--section, and --between naming the 
     expect(readFileSync(f, "utf8")).toBe(BASE);
   });
 });
+
+describe("--supersedes also marks the older decision superseded, in the same write", () => {
+  const DEC = BASE + "\n:::decision{id=d-old section=b date=2026-12-01 decided_by=\"Mara Okafor\" source=meeting}\nHolds last ten minutes.\n:::\n";
+  const state = (f: string, id: string) => recs(f).find((r) => r.id === id)!.decision!.state;
+
+  it("log --supersedes: one dry run shows both lines, one write changes both", () => {
+    const f = tmp(DEC);
+    const args = ["log", f, "--text", "Holds last twenty minutes.", "--by", "Mara Okafor", "--date", "2026-12-03", "--supersedes", "d-old", "--id", "d-new"];
+    const dry = run([...args, "--dry-run"]);
+    expect(dry.status, dry.stderr).toBe(0);
+    expect(dry.stdout).toMatch(/\+:::decision\{id=d-old [^\n]*state=superseded/);
+    expect(dry.stdout).toMatch(/\+:::decision\{id=d-new [^\n]*supersedes=d-old/);
+    expect(readFileSync(f, "utf8")).toBe(DEC);
+    expect(run(args).status).toBe(0);
+    expect([state(f, "d-old"), state(f, "d-new")]).toEqual(["superseded", "made"]);
+    expect(readFileSync(f, "utf8")).toContain(':::decision{id=d-old section=b date=2026-12-01 decided_by="Mara Okafor" source=meeting state=superseded}');
+    expect(run(["check", f, "--strict"]).status).toBe(0);
+  });
+
+  it("add decision --supersedes and the log-decision op do the same", async () => {
+    const { addText, runOp } = await import("../src/edit.js");
+    const a = addText("decision", DEC, "d.md", { section: "b", text: "Twenty.", date: "2026-12-03", by: "Mara", source: "verbal", supersedes: "d-old", id: "d-new" });
+    if (!a.ok) throw new Error(a.errors.join("|"));
+    expect(parseDoc(a.source, "d.md").doc.records.find((r) => r.id === "d-old")!.decision!.state).toBe("superseded");
+    const b = runOp(DEC, "d.md", "log-decision", { text: "Twenty.", by: "Mara", supersedes: "d-old" });
+    if (!b.ok) throw new Error(b.errors.join("|"));
+    expect(b.source).toContain("source=meeting state=superseded}");
+  });
+
+  it("a proposed decision does not strike the older one; making it later does", () => {
+    const f = tmp(DEC);
+    expect(run(["log", f, "--text", "Maybe twenty.", "--by", "Mara", "--state", "proposed", "--supersedes", "d-old", "--id", "d-new"]).status).toBe(0);
+    expect(state(f, "d-old")).toBe("made");
+    expect(run(["set", f, "d-new", "state=made"]).status).toBe(0);
+    expect(state(f, "d-old")).toBe("superseded");
+  });
+
+  it("set supersedes= marks the older one too, and a bad target writes nothing", () => {
+    const two = DEC + "\n:::decision{id=d-new section=b date=2026-12-03 decided_by=Mara source=verbal}\nTwenty.\n:::\n";
+    const f = tmp(two);
+    const dry = run(["set", f, "d-new", "supersedes=d-old", "--dry-run"]);
+    expect(dry.stdout).toMatch(/\+:::decision\{id=d-old [^\n]*state=superseded/);
+    expect(readFileSync(f, "utf8")).toBe(two);
+    expect(run(["set", f, "d-new", "supersedes=d-old"]).status).toBe(0);
+    expect([state(f, "d-old"), state(f, "d-new")]).toEqual(["superseded", "made"]);
+    const g = tmp(two);
+    expect(run(["set", g, "d-new", "supersedes=c1"]).status).toBe(1);
+    expect(run(["set", g, "d-new", "supersedes=d-new"]).status).toBe(1);
+    expect(readFileSync(g, "utf8")).toBe(two);
+  });
+});
