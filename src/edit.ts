@@ -352,6 +352,55 @@ function sectionRange(src: string): SecRange | string {
   return { lines, nl, starts, listEnd };
 }
 
+/** A YAML scalar that always reads back as the same string: plain only when it is plainly text. */
+function yamlText(s: string): string {
+  const plain = /^[A-Za-z][A-Za-z0-9 ,.()'/-]*$/.test(s) && !/\s$/.test(s) && !/^(true|false|yes|no|on|off|null|y|n)$/i.test(s);
+  return plain ? s : JSON.stringify(s);
+}
+
+/** `sections: []` or a bare `sections:` with no entries below it: the list a new doc starts with. */
+function emptySections(src: string): { at: number; nl: string } | null {
+  const lines = src.split(/\r?\n/);
+  if (lines[0] !== "---") return null;
+  const end = lines.indexOf("---", 1);
+  const at = lines.findIndex((l, i) => i > 0 && i < end && /^sections:\s*(\[\s*\])?\s*$/.test(l));
+  if (at < 0) return null;
+  if (/^\s+(- |\S)/.test(lines[at + 1] ?? "") && at + 1 < end) return null;
+  return { at, nl: eol(src) };
+}
+
+const SECTION_SPEC = /^([A-Za-z][\w-]*):(.*)$/;
+
+/** A new doc: frontmatter only. With no sections it holds `sections: []`, which `check` accepts and `add section` fills. */
+export function newDoc(o: { title: string; sections: string[] }): EditResult {
+  const title = o.title.trim();
+  if (!title) return fail("--title is empty");
+  if (/[\r\n\u2028\u2029]/.test(title)) return fail("--title has a newline");
+  const secs: { id: string; title: string }[] = [];
+  for (const spec of o.sections) {
+    const m = SECTION_SPEC.exec(spec);
+    if (!m) return fail(`--section "${spec}" must be id:Title (id starts with a letter, then letters, digits, _ or -)`);
+    const t = (m[2] as string).trim();
+    if (!t) return fail(`--section "${spec}" has an empty title`);
+    if (/[\r\n\u2028\u2029]/.test(t)) return fail(`--section "${m[1]}" title has a newline`);
+    if (secs.some((s) => s.id === m[1])) return fail(`section "${m[1]}" is given twice`);
+    secs.push({ id: m[1] as string, title: t });
+  }
+  const lines = ["---", `title: ${yamlText(title)}`];
+  if (secs.length) {
+    lines.push("sections:");
+    for (const s of secs) lines.push(`  - id: ${s.id}`, `    title: ${yamlText(s.title)}`);
+  } else lines.push("sections: []");
+  lines.push("---", "");
+  const source = lines.join("\n");
+  const { doc, errors } = load(source, "new.md");
+  if (errors.length) return fail("the new doc would not parse, nothing written:", ...errors);
+  if (doc.title !== title || doc.sections.length !== secs.length || doc.sections.some((s, i) => s.id !== secs[i]?.id || s.title !== secs[i]?.title)) {
+    return fail("the title or a section title would not read back unchanged, nothing written");
+  }
+  return { ok: true, source, id: secs[0]?.id ?? "", at: 1 };
+}
+
 /** Add an entry to the frontmatter `sections` list (block style only). Touches no other line. */
 export function addSection(src: string, file: string, o: AddSection): EditResult {
   if (!ID.test(o.id)) return fail(`bad section id "${o.id}"`);
@@ -359,6 +408,16 @@ export function addSection(src: string, file: string, o: AddSection): EditResult
   const before = load(src, file);
   if (before.errors.length) return fail("fix these first:", ...before.errors);
   if (before.doc.sections.some((s) => s.id === o.id)) return fail(`section "${o.id}" already exists`);
+  const empty = emptySections(src);
+  if (empty) {
+    if (o.after !== undefined) return fail(`--after: no section "${o.after}"`);
+    const lines = src.split(/\r?\n/);
+    lines.splice(empty.at, 1, "sections:", `  - id: ${o.id}`, `    title: ${yamlText(o.title)}`);
+    const next = lines.join(empty.nl);
+    const check = load(next, file);
+    if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+    return { ok: true, source: next, id: o.id, at: empty.at + 2 };
+  }
   const r = sectionRange(src);
   if (typeof r === "string") return fail(r);
   const { lines, nl, starts, listEnd } = r;
@@ -369,7 +428,7 @@ export function addSection(src: string, file: string, o: AddSection): EditResult
     at = starts[idx + 1] ?? listEnd;
   }
   const indent = /^(\s*)- /.exec(lines[starts[0] as number] as string)?.[1] ?? "  ";
-  const title = /[:#'"{}[\],&*!|>%@`]|^\s|\s$/.test(o.title) ? JSON.stringify(o.title) : o.title;
+  const title = yamlText(o.title);
   lines.splice(at, 0, `${indent}- id: ${o.id}`, `${indent}  title: ${title}`);
   const next = lines.join(nl);
   const check = load(next, file);

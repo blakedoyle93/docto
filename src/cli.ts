@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addText, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { parseDoc } from "./parse.js";
@@ -14,6 +14,7 @@ const HELP = `supdoc: SupDoc tool
 Usage:
   supdoc check <file.md> [--strict]   Validate, lint (claims without evidence, bare refs), list open comments and research jobs. --strict fails on warnings
   supdoc graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges}. Kinds: ref (body link to #id), evidence, link (flow node), source (chart), cite (answer cites=). Read-only
+  supdoc new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc. Refuses to overwrite an existing file. Fill it with add section and add claim ...
   supdoc build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
   supdoc serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only). --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
   supdoc add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
@@ -291,6 +292,54 @@ function add(args: string[]): number {
   return 0;
 }
 
+function create(args: string[]): number {
+  const sections: string[] = [];
+  let title: string | undefined;
+  let file: string | undefined;
+  let dry = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--dry-run") dry = true;
+    else if (a === "--title" || a === "--section") {
+      const v = args[++i];
+      if (v === undefined) {
+        process.stderr.write(`${a} needs a value\n`);
+        return 1;
+      }
+      if (a === "--title") title = v;
+      else sections.push(v);
+    } else if (a.startsWith("--")) {
+      process.stderr.write(`unknown flag ${a}\n`);
+      return 1;
+    } else if (file === undefined) file = a;
+    else {
+      process.stderr.write("supdoc new needs exactly one file\n");
+      return 1;
+    }
+  }
+  if (!file || !title) {
+    process.stderr.write("usage: supdoc new <file.md> --title T [--section id:Title ...] [--dry-run]\n");
+    return 1;
+  }
+  const res = newDoc({ title, sections });
+  if (!res.ok) {
+    for (const e of res.errors) process.stderr.write(`${e}\n`);
+    return 1;
+  }
+  if (dry) {
+    process.stdout.write(`${res.source}dry run: ${file} not written\n`);
+    return 0;
+  }
+  try {
+    writeFileSync(file, res.source, { flag: "wx" });
+  } catch (e) {
+    process.stderr.write((e as NodeJS.ErrnoException).code === "EEXIST" ? `${file} already exists, not overwriting\n` : `Cannot write ${file}: ${(e as Error).message}\n`);
+    return 1;
+  }
+  process.stdout.write(`Created ${file} with ${sections.length} section${sections.length === 1 ? "" : "s"}\n`);
+  return 0;
+}
+
 function finishEdit(file: string, source: string, res: EditResult, dry: boolean): number {
   if (!res.ok) {
     for (const e of res.errors) process.stderr.write(`${e}\n`);
@@ -454,6 +503,8 @@ if (arg === undefined || arg === "--help" || arg === "-h") {
   process.exitCode = graph(process.argv.slice(3));
 } else if (arg === "add") {
   process.exitCode = add(process.argv.slice(3));
+} else if (arg === "new") {
+  process.exitCode = create(process.argv.slice(3));
 } else if (arg === "move") {
   process.exitCode = move(process.argv.slice(3));
 } else if (arg === "set") {

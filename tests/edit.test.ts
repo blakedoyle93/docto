@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseDoc } from "../src/parse.js";
-import { MOCK_TEMPLATES, runOp, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
+import { MOCK_TEMPLATES, newDoc, runOp, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -550,5 +550,51 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
     expect(run("claim", f, "--section", "costs", "--text", "x", "--text-file", join(dir, "t.txt")).status).toBe(1);
     expect(run("risk", f, "--section", "costs").status).toBe(1);
     expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+  });
+});
+
+describe("newDoc and supdoc new", () => {
+  it("builds a valid doc with ordered sections, quoting hostile titles", () => {
+    const r = newDoc({ title: "Plan: Q1 #1 \"big\"", sections: ["intro:Introduction", "why:Why: the reason", "n:yes", "y:2026"] });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const { doc, errors } = parseDoc(r.source, "n.md");
+    expect(errors).toEqual([]);
+    expect(doc.title).toBe("Plan: Q1 #1 \"big\"");
+    expect(doc.sections).toEqual([{ id: "intro", title: "Introduction" }, { id: "why", title: "Why: the reason" }, { id: "n", title: "yes" }, { id: "y", title: "2026" }]);
+  });
+  it("refuses empty or hostile input", () => {
+    expect(newDoc({ title: "", sections: [] }).ok).toBe(false);
+    expect(newDoc({ title: "a\nb", sections: [] }).ok).toBe(false);
+    expect(newDoc({ title: "T", sections: ["nocolon"] }).ok).toBe(false);
+    expect(newDoc({ title: "T", sections: ["bad id:X"] }).ok).toBe(false);
+    expect(newDoc({ title: "T", sections: ["a:X", "a:Y"] }).ok).toBe(false);
+    expect(newDoc({ title: "T", sections: ["a:"] }).ok).toBe(false);
+    expect(newDoc({ title: "T", sections: ["a:X\n  - id: evil"] }).ok).toBe(false);
+  });
+  it("a doc with no sections is valid and the first add section works on it", () => {
+    const r = newDoc({ title: "Empty", sections: [] });
+    if (!r.ok) throw new Error("x");
+    expect(parseDoc(r.source, "n.md").errors).toEqual([]);
+    const s = addSection(r.source, "n.md", { id: "one", title: "One" });
+    expect(s.ok).toBe(true);
+    if (s.ok) expect(parseDoc(s.source, "n.md").doc.sections).toEqual([{ id: "one", title: "One" }]);
+  });
+  it("cli: creates the file, check passes, refuses to overwrite, dry-run writes nothing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "supdoc-new-"));
+    const f = join(dir, "n.md");
+    const run = (...a: string[]) => spawnSync("node", [cli, "new", ...a], { encoding: "utf8" });
+    expect(run(f, "--title", "T", "--section", "a:A", "--section", "b:B", "--dry-run").status).toBe(0);
+    expect(existsSync(f)).toBe(false);
+    expect(run(f, "--title", "T", "--section", "a:A", "--section", "b:B").status).toBe(0);
+    expect(spawnSync("node", [cli, "check", f], { encoding: "utf8" }).status).toBe(0);
+    const before = readFileSync(f, "utf8");
+    const again = run(f, "--title", "Other", "--section", "z:Z");
+    expect(again.status).toBe(1);
+    expect(again.stderr).toMatch(/already exists/);
+    expect(readFileSync(f, "utf8")).toBe(before);
+    expect(run(join(dir, "m.md")).status).toBe(1);
+    expect(run(join(dir, "m.md"), "--title", "T", "--section", "bad").status).toBe(1);
+    expect(existsSync(join(dir, "m.md"))).toBe(false);
   });
 });
