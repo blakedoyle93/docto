@@ -78,6 +78,6 @@ Concepts live outside the repo in the session scratchpad (A document-first, B gu
 3. **Reader view per A.** Visual first with the paragraph collapsed to a one-line teaser and word count, a live "showing N of M blocks, about X min" line, step-through playback on flows and sequences, annotated and comparison charts, element-level comments (bars, nodes, messages, rows), confidence ring and a Contradictions panel.
 4. **Guided authoring per B.** A browser "New doc" interview and an 8-step rail (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) with 3 to 5 guiding questions per step, "what good looks like", a source drop-zone, gaps shown as visible "Not yet researched" blocks, completeness meter, live preview, and an opt-in "draft with my AI" button showing cost first.
 5. **Inline editor.** Edit text in place, record picker, delete, undo.
-6. **Library and sharing.** Search across docs, filters by status and decision, internal hosted viewer and sign-in.
+6. **Library and sharing.** Search across docs, filters by status and decision, internal hosted viewer and sign-in. *(Built 2026-12-07 without the hosted viewer and sign-in: static files and a local read-only server. Why: docs/PLAN.md, "Library and sharing".)*
 
 Skipped for now: the Today / With option B scenario switch (needs a model of alternatives per figure).

@@ -141,7 +141,7 @@ const ADD_EXAMPLES: Record<string, string[]> = {
   section: ['add section doc.md --id risks --title "Risks" --after options'],
 };
 
-export const GROUPS = ["Start", "Write", "Sections", "Check and read", "Comments", "Help"] as const;
+export const GROUPS = ["Start", "Write", "Sections", "Check and read", "Comments", "Share", "Help"] as const;
 export interface CommandDoc {
   name: string;
   group: (typeof GROUPS)[number];
@@ -274,6 +274,20 @@ export const COMMANDS: CommandDoc[] = [
     name: "reviews", group: "Comments", summary: "list, answer, resolve and import readers' comments",
     usage: ["reviews list <file.md> [--all]", "reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]", "reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]", "reviews import <file.md> <export.json> [--dry-run] [--force]", "reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]"],
     examples: ["reviews list holds.md", 'reviews reply holds.md a1b2c3 --text "Fixed in the impact section." --by Dana'],
+  },
+  {
+    name: "library", group: "Share", summary: "build every doc under a folder, with one page that lists and searches them",
+    usage: ["library <folder> [-o <out-folder>] [--stale-days N] [--strict]", "library --serve <folder> [--port N]", "library --check <folder> [--strict]"],
+    flags: [["-o PATH", "Where to write the library (default out/library/)"], ["--serve", "Serve it on 127.0.0.1, read-only, rebuilt as files change"], ["--port N", "With --serve: the port (default a free one)"], ["--check", "Report problems across docs and build nothing"], ["--stale-days N", "After how many days without a change a doc is listed as needing attention"], ["--strict", "With a build or --check: exit 1 on any problem"]],
+    examples: ["library docs/", "library docs/ -o site/", "library --check docs/ --strict"],
+    exit: ["0  the library was built, or checked", "1  the folder cannot be read, the output cannot be written, or --strict found a problem"],
+  },
+  {
+    name: "share", group: "Share", summary: "write one doc as a folder to hand over: the page, its comments export and a README",
+    usage: ["share <file.md> [-o <folder>]"],
+    flags: [["-o PATH", "Where to write the folder (default out/share/<name>/)"]],
+    examples: ["share holds.md", "share holds.md -o ~/Desktop/holds"],
+    exit: ["0  the folder was written", "1  the doc has errors or the folder cannot be written"],
   },
   {
     name: "help", group: "Help", summary: "show the help for one command",

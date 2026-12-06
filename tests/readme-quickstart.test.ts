@@ -33,7 +33,7 @@ describe("the README quickstart, run as written", () => {
   it("has the steps a new author needs: new, add, approve, check, build", () => {
     expect(blocks.length).toBeGreaterThanOrEqual(3);
     const all = blocks.join("\n");
-    for (const step of [`${CMD} new `, `${CMD} add problem `, `${CMD} add claim `, `${CMD} add evidence `, `${CMD} add decision `, `${CMD} set holds.md --all-pending status=approved`, `${CMD} check holds.md --strict`, `${CMD} build holds.md`]) expect(all, step).toContain(step);
+    for (const step of [`${CMD} new `, `${CMD} add problem `, `${CMD} add claim `, `${CMD} add evidence `, `${CMD} add decision `, `${CMD} set holds.md --all-pending status=approved`, `${CMD} check holds.md --strict`, `${CMD} build holds.md`, `${CMD} library `, `${CMD} share holds.md`]) expect(all, step).toContain(step);
   });
 
   it("every marked block runs clean in an empty folder, and leaves an approved doc that checks and a built page", () => {
@@ -54,6 +54,10 @@ describe("the README quickstart, run as written", () => {
     expect(doc.records.map((r) => r.type).sort()).toEqual(["claim", "decision", "evidence", "evidence", "problem"]);
     for (const r of doc.records) expect([r.id, r.status, r.extra.approved_by], r.id).toEqual([r.id, "approved", "robin"]);
     expect(existsSync(join(dir, "out", "holds.html"))).toBe(true);
+    // The library and share one-liners, on the doc the quickstart made: approvals with their names do not trouble either.
+    expect(readFileSync(join(dir, "out", "library", "index.html"), "utf8")).toContain("Seat holds expire early");
+    for (const f of ["index.html", "reviews-export.json", "README.txt"]) expect(existsSync(join(dir, "out", "share", "holds", f)), f).toBe(true);
+    expect(readFileSync(join(dir, "out", "share", "holds", "index.html"), "utf8")).toContain("Approved by robin on ");
     // Before approving, the README's own build tells the author how; the README says what that line means.
     expect(said.join("\n")).toContain(`Everything here is pending review. Approve with \`${CMD} set holds.md --all-pending status=approved\``);
     expect(readme).toContain("Everything here is pending review");

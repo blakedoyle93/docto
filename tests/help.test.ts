@@ -32,7 +32,7 @@ describe("per-command help", () => {
 
   it("every command answers --help and `help <command>` with the same text: usage, examples, exit codes", () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-help-"));
-    expect(COMMANDS.map((c) => c.name)).toEqual(expect.arrayContaining(["new", "serve", "build", "check", "graph", "add", "log", "set", "edit", "move", "rename-id", "delete", "set-doc", "undo", "rename-section", "delete-section", "reviews", "help"]));
+    expect(COMMANDS.map((c) => c.name)).toEqual(expect.arrayContaining(["new", "serve", "build", "check", "graph", "add", "log", "set", "edit", "move", "rename-id", "delete", "set-doc", "undo", "rename-section", "delete-section", "reviews", "library", "share", "help"]));
     for (const c of COMMANDS) {
       const a = run(dir, c.name, "--help");
       const b = run(dir, "help", c.name);

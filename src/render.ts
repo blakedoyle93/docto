@@ -1,6 +1,6 @@
 import { markdownToHtml } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
-import { AUDIENCES, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { AUDIENCES, REVIEW_LABELS, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { decisionModel, type DecisionModel } from "./decisions.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
 import { fontCss } from "./fonts.js";
@@ -150,6 +150,8 @@ export interface RenderAssets {
   docId?: string;
   /** The page is a file written by `build`, with no server behind it: its policy allows no connection at all. */
   standalone?: boolean;
+  /** The page is one of a library (`library`): its header links back to the library's index.html. Never set by a single-doc build. */
+  library?: boolean;
 }
 
 /** Two-sided card: the records a conflict sets against each other. A side outside this lens is named, not linked. */
@@ -169,7 +171,7 @@ function conflictHtml(r: DocRecord, ctx: LensCtx): string {
 // Review state is shown to every reader: a record that is not approved carries a dashed badge and a hollow, dashed type tab (see .status in CSS).
 /** Text records that can be a section's lead at Summary (PARA_T in the page script), nested evidence aside. */
 const LEAD_TYPES: readonly RecordType[] = ["claim", "goal", "term", "answer", "summary"];
-const STATUS_LABELS = { pending: "Pending review", draft: "Draft", approved: "" } as const;
+const STATUS_LABELS = REVIEW_LABELS;
 /**
  * A diagram record, drawn at build time (diagram.ts): a flowchart as a flow, a sequenceDiagram as a sequence. The page
  * loads no Mermaid, so a source neither covers is shown as source with a note saying so.
@@ -369,25 +371,22 @@ export const LIGHT_PALETTE = `color-scheme:light;
 --k-decision:oklch(0.45 0.09 66);--k-risk:var(--red);--k-term:oklch(0.45 0.13 305);--k-diagram:oklch(0.45 0.06 236);
 --k-answer:oklch(0.45 0.11 345);--k-conflict:oklch(0.5 0.15 45);--amber:oklch(0.5 0.12 70);--amber-soft:oklch(0.5 0.12 70 / .12)`;
 
+/** The dark palette: the system setting unless the reader chose light, or the reader's own choice. The library page uses the same one. */
+export const DARK_PALETTE = `color-scheme:dark;
+--paper:oklch(0.205 0.018 170);--ink:oklch(0.9 0.02 150);--graphite:oklch(0.72 0.015 170);
+--blue:oklch(0.78 0.11 250);--blue-tint:oklch(0.78 0.11 250 / .2);--red:oklch(0.74 0.15 28);
+--hair:oklch(0.9 0.02 150 / .3);--shadow:0 10px 28px -8px oklch(0 0 0 / .7);
+--k-summary:var(--ink);--k-claim:oklch(0.66 0.037 205);--k-evidence:oklch(0.66 0.05 150);--k-goal:oklch(0.66 0.045 112);
+--k-decision:oklch(0.66 0.04 66);--k-risk:var(--red);--k-term:oklch(0.66 0.045 305);--k-diagram:oklch(0.66 0.025 236);
+--k-answer:oklch(0.66 0.045 345);--k-conflict:oklch(0.7 0.1 45);--amber:oklch(0.8 0.13 75);--amber-soft:oklch(0.8 0.13 75 / .13)`;
+
 const CSS = `
 :root{--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;--t6:40px;
 --serif:"STIX Two Text","Times New Roman",serif;--sans:"Archivo Narrow","Arial Narrow",sans-serif;
 --r:2px;--round:999px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px}
 :root,[data-theme="light"]{${LIGHT_PALETTE}}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
---paper:oklch(0.205 0.018 170);--ink:oklch(0.9 0.02 150);--graphite:oklch(0.72 0.015 170);
---blue:oklch(0.78 0.11 250);--blue-tint:oklch(0.78 0.11 250 / .2);--red:oklch(0.74 0.15 28);
---hair:oklch(0.9 0.02 150 / .3);--shadow:0 10px 28px -8px oklch(0 0 0 / .7);
---k-summary:var(--ink);--k-claim:oklch(0.66 0.037 205);--k-evidence:oklch(0.66 0.05 150);--k-goal:oklch(0.66 0.045 112);
---k-decision:oklch(0.66 0.04 66);--k-risk:var(--red);--k-term:oklch(0.66 0.045 305);--k-diagram:oklch(0.66 0.025 236);
---k-answer:oklch(0.66 0.045 345);--k-conflict:oklch(0.7 0.1 45);--amber:oklch(0.8 0.13 75);--amber-soft:oklch(0.8 0.13 75 / .13)}}
-[data-theme="dark"]{color-scheme:dark;
---paper:oklch(0.205 0.018 170);--ink:oklch(0.9 0.02 150);--graphite:oklch(0.72 0.015 170);
---blue:oklch(0.78 0.11 250);--blue-tint:oklch(0.78 0.11 250 / .2);--red:oklch(0.74 0.15 28);
---hair:oklch(0.9 0.02 150 / .3);--shadow:0 10px 28px -8px oklch(0 0 0 / .7);
---k-summary:var(--ink);--k-claim:oklch(0.66 0.037 205);--k-evidence:oklch(0.66 0.05 150);--k-goal:oklch(0.66 0.045 112);
---k-decision:oklch(0.66 0.04 66);--k-risk:var(--red);--k-term:oklch(0.66 0.045 305);--k-diagram:oklch(0.66 0.025 236);
---k-answer:oklch(0.66 0.045 345);--k-conflict:oklch(0.7 0.1 45);--amber:oklch(0.8 0.13 75);--amber-soft:oklch(0.8 0.13 75 / .13)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_PALETTE}}}
+[data-theme="dark"]{${DARK_PALETTE}}
 *,*::before,*::after{box-sizing:border-box}
 html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.5 var(--serif);font-variant-numeric:oldstyle-nums;overflow-wrap:anywhere}
@@ -953,6 +952,13 @@ export function tidyScript(js: string): string {
   return js.split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("//")).join("\n");
 }
 
+/** The way back to the library, in a library build only. The address is fixed by the build, never taken from a doc. */
+/** Also how a library build knows a page as its own. */
+export const LIBRARY_LINK = `<a class="lib-back" href="index.html">Library</a>`;
+const LIBRARY_LINK_CSS = `.lib-back{display:inline-flex;align-items:center;min-height:44px;margin-left:6px;padding:0 4px;font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;color:var(--blue)}
+@media print{.lib-back{display:none}}
+`;
+
 export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean; undo?: string }, assets?: RenderAssets): string {
   const first = AUDIENCES[0]!;
   const radios = AUDIENCES.map(
@@ -985,11 +991,11 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${author ? AUTHOR_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body>
 ${SKIP_HTML}
-<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span></span><h1 title="${escapeHtml(doc.title)}">${escapeHtml(doc.title)}</h1>` +
+<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span><h1 title="${escapeHtml(doc.title)}">${escapeHtml(doc.title)}</h1>` +
     `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>` +
     `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop" role="navigation" aria-label="Sections"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
     `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>
