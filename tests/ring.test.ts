@@ -26,7 +26,7 @@ describe("(a) the ring counts only the evidence this lens shows", () => {
     expect(r.querySelector(".ring-v")).toBeNull();
     expect(r.getAttribute("aria-label")).toBe("Confidence 0 of 5: no approved evidence in this lens, +1 hidden in this lens");
     expect(r.getAttribute("title")).toBe(r.getAttribute("aria-label"));
-    expect(note(po, "c1")!.textContent).toBe("No evidence in this lens");
+    expect(note(po, "c1")!.textContent).toBe("No evidence yet in this lens");
     // No chip, no evidence under the claim: ring and chip agree that nothing is here.
     expect(chip(po, "c1")).toBeNull();
     expect(po.querySelector('[data-record-id="e-eng"]')).toBeNull();
@@ -82,13 +82,36 @@ describe("(b) an author's number above the evidence is shown as the author's", (
     ]);
   });
   it("an override at or below what the evidence supports is a plain ring, and check is quiet", () => {
-    const d = parse([`:::claim{id=c1 section=s confidence=2}\nA.\n:::`, ev("e1", "src=a status=approved")].join("\n\n"));
+    const d = parse([`:::claim{id=c1 section=s confidence=2}\nA.\n:::`, ev("e1", "src=a status=approved audience=po,eng,vis")].join("\n\n"));
     const c = claimConfidence(d, d.records[0]!, "po");
     expect(c).toMatchObject({ level: 2, derived: 3, unsupported: false });
     const r = ring(parseHtml(renderLens(d, "po")), "c1")!;
     expect(r.classList.contains("conf-set")).toBe(false);
     expect(r.querySelector(".ring-v")).not.toBeNull();
     expect(lintDoc(d).filter((w) => w.rule === "confidence-unsupported")).toEqual([]);
+  });
+  it("check asks each lens that shows the claim, as the viewer does: evidence the Visual lens does not show backs nothing there", () => {
+    // Evidence defaults to the PO and Engineer lenses; the claim is in all three.
+    const d = parse([`:::claim{id=c1 section=s confidence=3}\nA.\n:::`, ev("e1", "src=a status=approved")].join("\n\n"));
+    const label = (l: "po" | "eng" | "vis") => ring(parseHtml(renderLens(d, l)), "c1")!.getAttribute("aria-label");
+    expect(label("po")).toBe("Confidence 3 of 5: set by the author (1 approved evidence in this lens (1 names a source))");
+    expect(label("vis")).toBe("Author-set 3 (no approved evidence on the page, +1 hidden in this lens)");
+    expect(lintDoc(d).filter((w) => w.rule === "confidence-unsupported").map((w) => w.message)).toEqual([
+      'c1: confidence=3 is set by hand, but in the vis lens it has no approved evidence (1 only another lens shows); the viewer shows "Author-set 3" with a dashed ring there. Add or approve evidence, give the evidence the claim\'s audience, or take the override off (confidence=)',
+    ]);
+    // The claim kept to the lenses its evidence is in: every ring a reader meets is backed, and check is quiet.
+    const kept = parse([`:::claim{id=c1 section=s confidence=3 audience=po,eng}\nA.\n:::`, ev("e1", "src=a status=approved")].join("\n\n"));
+    expect(lintDoc(kept).filter((w) => w.rule === "confidence-unsupported")).toEqual([]);
+  });
+  it("a dispute the lens does not show takes nothing off its ring", () => {
+    const d = parse([`:::claim{id=c1 section=s}\nA.\n:::`, ev("e1", "src=a status=approved"), `:::claim{id=c2 section=s}\nB.\n:::`, `:::conflict{id=x1 section=s between=c1,c2 audience=eng status=approved}\nThey disagree.\n:::`].join("\n\n"));
+    expect([claimConfidence(d, d.records[0]!, "po"), claimConfidence(d, d.records[0]!, "eng"), claimConfidence(d, d.records[0]!)].map((c) => [c.derived, c.disputed])).toEqual([[3, 0], [2, 1], [2, 1]]);
+  });
+  it("a lens that shows no evidence at all draws no empty rings, except on a claim whose evidence another lens holds", () => {
+    const vis = lens([CLAIM, ev("e1", "src=a status=approved"), `:::claim{id=c2 section=s}\nB.\n:::`].join("\n\n"), "vis");
+    expect(ring(vis, "c2")).toBeNull();
+    expect(ring(vis, "c1")!.getAttribute("aria-label")).toBe("Confidence 0 of 5: no approved evidence in this lens, +1 hidden in this lens");
+    expect(note(vis, "c1")!.textContent).toBe("No evidence yet in this lens");
   });
   it("pending evidence does not back an override: check warns and counts it", () => {
     const d = parse([`:::claim{id=c1 section=s confidence=4}\nA.\n:::`, ev("e1", "src=a status=pending")].join("\n\n"));
@@ -113,10 +136,10 @@ describe("(c) a doc with no evidence records draws no rings", () => {
 
 describe("(d) an empty ring says why in words on the page", () => {
   const other = `:::claim{id=c2 section=s}\nOther.\n:::\n\n${ev("e9", "src=a status=approved", "c2")}`;
-  it("no evidence: 'No evidence yet'", () => {
+  it("no evidence: 'No evidence yet in this lens'", () => {
     const po = lens([CLAIM, other].join("\n\n"), "po");
     expect(ring(po, "c1")!.getAttribute("data-level")).toBe("0");
-    expect(note(po, "c1")!.textContent).toBe("No evidence yet");
+    expect(note(po, "c1")!.textContent).toBe("No evidence yet in this lens");
     expect(note(po, "c2")).toBeNull();
   });
   it("evidence that nobody approved: 'Evidence pending review'", () => {
@@ -125,11 +148,17 @@ describe("(d) an empty ring says why in words on the page", () => {
     expect(ring(po, "c1")!.getAttribute("aria-label")).toBe("Confidence 0 of 5: no approved evidence in this lens, 1 pending review");
   });
   it("the words are on the page with the script running too, at every level", async () => {
-    const p = honestPage(parse([CLAIM, other].join("\n\n")));
+    // Three depths in the section, so the Summary / Detail / All switch is there and each state is walked.
+    const p = honestPage(parse([CLAIM.replace("section=s", "section=s depth=summary"), other, `:::claim{id=c4 section=s depth=detail}\nDetail.\n:::`, `:::claim{id=c5 section=s depth=appendix}\nAppendix.\n:::`].join("\n\n")));
+    expect(p.main.querySelector(".doc-depth")).not.toBeNull();
     for (const lv of ["summary", "detail", "all"] as const) {
-      if (p.main.querySelector(".doc-depth")) await p.level(lv);
-      expect(note(p.main, "c1")!.textContent, lv).toBe("No evidence yet");
+      await p.level(lv);
+      expect(p.shown(), lv).toContain("c1");
+      expect(note(p.main, "c1")!.textContent, lv).toBe("No evidence yet in this lens");
+      expect(ring(p.main, "c1")!.getAttribute("data-level"), lv).toBe("0");
     }
+    expect(p.shown()).toContain("c5");
+    expect(note(p.main, "c5")!.textContent).toBe("No evidence yet in this lens");
   });
 });
 

@@ -179,9 +179,9 @@ const overlaps = () => {
     check("free text is plain text", src["e-call"]?.text === "SourceSupport call with Harbour Arts, 2 Dec" && !src["e-call"].href && !src["e-call"].code);
     check("no source is said", src["e-none"]?.text === "No source given");
     const rings = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#doc .rec[data-type=claim]")].map((r) => [r.dataset.recordId, { label: r.querySelector(":scope > summary > .conf")?.getAttribute("title") ?? null, note: r.querySelector(":scope > summary > .conf-l")?.textContent ?? null, dashed: !!r.querySelector(":scope > summary > .conf-set") }])));
-    check("PO: evidence only the Engineer lens has gives an empty ring that says so", rings["c-eng"].label === "Confidence 0 of 5: no approved evidence in this lens, +1 hidden in this lens" && rings["c-eng"].note === "No evidence in this lens", JSON.stringify(rings["c-eng"]));
+    check("PO: evidence only the Engineer lens has gives an empty ring that says so", rings["c-eng"].label === "Confidence 0 of 5: no approved evidence in this lens, +1 hidden in this lens" && rings["c-eng"].note === "No evidence yet in this lens", JSON.stringify(rings["c-eng"]));
     check("an unsupported override is 'Author-set', dashed", rings["c-sure"].label === "Author-set 5 (no evidence on the page)" && rings["c-sure"].note === "Author-set" && rings["c-sure"].dashed, JSON.stringify(rings["c-sure"]));
-    check("an empty ring says 'No evidence yet'", rings["c-bare"].note === "No evidence yet");
+    check("an empty ring says 'No evidence yet'", rings["c-bare"].note === "No evidence yet in this lens");
     check("a ring with evidence counts sources and pending", rings["c-window"].label === "Confidence 4 of 5: 2 approved evidence in this lens (2 name a source), 2 pending review", rings["c-window"].label);
     await page.locator('#doc [data-record-id="c-window"]').evaluate((e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 110)); await page.waitForTimeout(100);
     await sane("evidence");

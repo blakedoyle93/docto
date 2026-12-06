@@ -141,7 +141,7 @@ export interface Confidence {
   pending: number;
   /** Of the approved, those saying where they come from. */
   sourced: number;
-  /** Conflicts that name the claim or one of its evidence records. */
+  /** Open conflicts, shown in this lens, that name the claim or one of its evidence records. */
   disputed: number;
   /** The author set the level with confidence=. */
   override: boolean;
@@ -149,7 +149,7 @@ export interface Confidence {
   elsewhere: number;
   /** The author's number is above what the evidence on the page supports. Drawn dashed, and check warns. */
   unsupported: boolean;
-  /** The doc has at least one evidence record a reader can meet. Without any, no ring is drawn: thirty empty rings say nothing. */
+  /** The lens (the doc, with no lens) has at least one evidence record a reader can meet. Without any, no ring is drawn: thirty empty rings say nothing. */
   docHasEvidence: boolean;
   /** The lens the count was made for. */
   lens?: Audience;
@@ -164,7 +164,7 @@ export interface Confidence {
  *    No approved evidence for the claim: 0, an empty ring labelled "No evidence yet".
  * 3. Evidence is sourced when it says where it comes from (src=, source= or refs=).
  *    No sourced evidence: 1. Otherwise 2 plus the number sourced, at most 5.
- * 4. Each open conflict record that names the claim or one of its evidence takes 1 off, never below 1.
+ * 4. Each open conflict record, shown in the lens, that names the claim or one of its evidence takes 1 off, never below 1.
  *    A conflict marked explained or resolved no longer counts against the claim.
  * 5. An author's `confidence=1..5` is what the ring shows, but it does not hide the rule: when it is above what the
  *    evidence supports the ring is dashed and reads "Author-set 5 (no evidence on the page)".
@@ -177,16 +177,28 @@ export function claimConfidence(doc: Doc, claim: DocRecord, lens?: Audience): Co
   const ev = forClaim.filter(counted);
   const sourced = ev.filter((r) => !!evidenceSource(r) || !!r.refs?.length).length;
   const ids = new Set([claim.id, ...ev.map((r) => r.id)]);
-  const disputed = doc.records.filter((r) => r.type === "conflict" && counted(r) && (r.conflict?.state ?? "open") === "open" && r.between?.some((id) => ids.has(id))).length;
+  // A dispute the lens does not show takes nothing off here: the reader could not open what lowered the ring.
+  const disputed = doc.records.filter((r) => r.type === "conflict" && counted(r) && (!lens || r.audience.includes(lens)) && (r.conflict?.state ?? "open") === "open" && r.between?.some((id) => ids.has(id))).length;
   const derived = ev.length ? Math.max(1, (sourced ? Math.min(5, 2 + sourced) : 1) - disputed) : 0;
   const override = claim.confidence !== undefined;
   return {
     level: override ? (claim.confidence as number) : derived, derived, evidence: ev.length, pending: forClaim.length - ev.length, sourced, disputed, override,
     elsewhere: all.filter(counted).length - ev.length,
     unsupported: override && (claim.confidence as number) > derived,
-    docHasEvidence: doc.records.some((r) => r.type === "evidence" && r.visibility !== "hidden"),
+    docHasEvidence: doc.records.some((r) => r.type === "evidence" && r.visibility !== "hidden" && (!lens || r.audience.includes(lens))),
     ...(lens ? { lens } : {}),
   };
+}
+
+/**
+ * What check and graph --json say about a claim: the ring of every lens that shows the claim, since those are the
+ * rings a reader meets, beside the doc-wide count. `unsupportedIn` lists the lenses where the author's number is
+ * above what that lens shows.
+ */
+export function claimConfidenceByLens(doc: Doc, claim: DocRecord): { doc: Confidence; lenses: Partial<Record<Audience, Confidence>>; unsupportedIn: Audience[] } {
+  const lenses: Partial<Record<Audience, Confidence>> = {};
+  for (const l of claim.audience) lenses[l] = claimConfidence(doc, claim, l);
+  return { doc: claimConfidence(doc, claim), lenses, unsupportedIn: claim.audience.filter((l) => lenses[l]?.unsupported) };
 }
 
 /** The facts behind a ring, as words: what was counted and where. */
@@ -218,8 +230,7 @@ export function confidenceNote(c: Confidence): string {
   if (c.unsupported) return "Author-set";
   if (c.level > 0) return "";
   if (c.pending) return "Evidence pending review";
-  if (c.elsewhere) return "No evidence in this lens";
-  return "No evidence yet";
+  return c.lens ? "No evidence yet in this lens" : "No evidence yet";
 }
 
 /**
@@ -227,7 +238,8 @@ export function confidenceNote(c: Confidence): string {
  * number is unsupported. Nothing at all for a claim in a doc that has no evidence records (and no author's number).
  */
 export function confidenceHtml(c: Confidence): string {
-  if (!c.override && !c.docHasEvidence) return "";
+  // No ring where the lens shows no evidence at all, unless this claim's evidence sits in another lens: that is worth saying.
+  if (!c.override && !c.docHasEvidence && !c.elsewhere) return "";
   const label = esc(confidenceLabel(c));
   const note = confidenceNote(c);
   return (

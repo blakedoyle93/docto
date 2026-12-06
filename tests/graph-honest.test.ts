@@ -103,7 +103,11 @@ describe("graph --json answers review questions", () => {
     expect(node("s1")).toMatchObject({ lens: "eng", depth: "summary" });
   });
   it("P3 M9: 'claims with no approved evidence', 'evidence with no source' and 'unsupported overrides' can be scripted", () => {
-    expect(node("c1").confidence).toEqual({ computed: 2, author_set: null, approved_evidence: 1, pending_evidence: 1, sourced_evidence: 1, open_conflicts: 1 });
+    const lensRing = { computed: 2, approved_evidence: 1, pending_evidence: 1, sourced_evidence: 1, open_conflicts: 1, hidden_in_this_lens: 0 };
+    // Doc-wide first, then the ring each lens that shows the claim draws: the Visual lens does not show the evidence.
+    expect(node("c1").confidence).toEqual({ computed: 2, author_set: null, approved_evidence: 1, pending_evidence: 1, sourced_evidence: 1, open_conflicts: 1, unsupported_in: [],
+      by_lens: { po: lensRing, eng: lensRing, vis: { computed: 0, approved_evidence: 0, pending_evidence: 0, sourced_evidence: 0, open_conflicts: 1, hidden_in_this_lens: 1 } } });
+    expect((node("c3").confidence as { unsupported_in: string[] }).unsupported_in).toEqual(["po", "eng", "vis"]);
     expect(node("c3").confidence).toMatchObject({ computed: 0, author_set: 5 });
     const claims = j.nodes.filter((n) => n.type === "claim") as { id: string; confidence: { approved_evidence: number } }[];
     expect(claims.filter((n) => n.confidence.approved_evidence === 0).map((n) => n.id)).toEqual(["c2", "c3"]);
