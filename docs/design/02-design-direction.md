@@ -1,4 +1,4 @@
-# loupe viewer: design direction and package 3 spec
+# Doctopus viewer: design direction and package 3 spec
 
 Date: 2026-12-05. Input: `01-reference-research.md`, `docs/PLAN.md`, `src/render.ts`, six light screenshots in `docs/render-check/`. No source edited.
 Tags: **[R]** from the research (pattern number). **[P]** from the plan. **[O]** observed in code or screenshots. **[I]** inferred here, not verified.
@@ -35,12 +35,12 @@ Must not look like: a right-hand chat panel, chat bubbles, sparkle icons, purple
 **Anchor capture [P shape, I detail].** Record = closest `[data-record-id]` to the selection start (nested evidence wins over its parent). A selection crossing records is clamped to the first. Quote = selected text, whitespace collapsed, max 280 characters, plus 32 characters of `prefix` and `suffix` to disambiguate repeats. `scope` = `term` (1 to 3 words), `passage` or `record`. `recordHash` comes from a `data-hash` written at build, so drift is detectable.
 
 ```json
-{"id":"ask-20261205T203011-x7","doc":"examples/loupe-research.md","created":"2026-12-05T20:30:11Z",
+{"id":"ask-20261205T203011-x7","doc":"examples/doctopus-research.md","created":"2026-12-05T20:30:11Z",
  "reader":"blake","lens":"po","kind":"simplify","text":"","status":"queued",
  "anchor":{"recordId":"c12","quote":"p95 stays under 200 ms","prefix":"cache first, so ","suffix":".","scope":"passage","recordHash":"9f2c"}}
 ```
 
-**Saving [I, changes the plan, needs Blake's yes].** A static file cannot write `reviews/*.json`. Package 3 pulls a minimal `loupe serve <file.md>` forward from package 4: `node:http`, bound to 127.0.0.1 (`--host` opt-in for the phone test), serving the page plus `GET/POST /reviews` and `PATCH /reviews/:id`. One file per ask. Asks go to a `localStorage` outbox first, then flush; under `file://` they stay there with a Download link. No `/ask`, no API key.
+**Saving [I, changes the plan, needs Blake's yes].** A static file cannot write `reviews/*.json`. Package 3 pulls a minimal `docto serve <file.md>` forward from package 4: `node:http`, bound to 127.0.0.1 (`--host` opt-in for the phone test), serving the page plus `GET/POST /reviews` and `PATCH /reviews/:id`. One file per ask. Asks go to a `localStorage` outbox first, then flush; under `file://` they stay there with a Download link. No `/ask`, no API key.
 
 **Saved state.** The quote is wrapped in `<mark data-ask>` (tappable; the CSS Highlight API was not checked). A request card is inserted under the anchor record. `applyLens` replaces `<main>` from a template **[O]**, so marks and cards are re-applied after every lens switch and on load. The sticky bar gains "n asks", opening a jump list **[R12]**, the only route to asks whose record is not in the current lens.
 
@@ -86,7 +86,7 @@ Approve in package 4 only sets the JSON status; writing the record into the mark
 
 ## 5. Package 3 vs package 4
 
-**Package 3 builds:** pill, bottom bar, More, per-record Ask, keyboard path, anchor capture, `<mark>` and re-apply after lens switch, the card in Queued, Outdated, Discarded and Save-failed, bar count and jump list, minimal `loupe serve` with `/reviews`, tokens 1 to 6.
+**Package 3 builds:** pill, bottom bar, More, per-record Ask, keyboard path, anchor capture, `<mark>` and re-apply after lens switch, the card in Queued, Outdated, Discarded and Save-failed, bar count and jump list, minimal `docto serve` with `/reviews`, tokens 1 to 6.
 **Deferred to package 4:** `/ask`, Loading, Answered, Flagged, Not covered, Error, Approved, citation chips and flash, streaming, research job stub handling, token 8. **After the gate:** token 7, section counts and expand all **[R10]**.
 
 **Tests (vitest, pure functions first):** quote located among repeats via prefix and suffix; scope from word count; Explain maps to `clarify` or `simplify`; cross-record selection clamps; request has anchor, kind, lens, reader (the plan's acceptance test); quote capped at 280; `POST /reviews` writes one valid file and rejects a path-escaping id; `PATCH` sets `discarded`; outdated detected on quote or hash mismatch; no card in a lens that lacks the record; server binds 127.0.0.1 by default; every built record has `data-hash`.

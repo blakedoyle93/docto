@@ -1,5 +1,5 @@
 ---
-title: loupe tool
+title: Doctopus tool
 status: built
 created: 2026-12-05
 sections:

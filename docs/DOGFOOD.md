@@ -1,23 +1,23 @@
-# loupe dogfood: friction log
+# Doctopus dogfood: friction log
 
-Date: 2026-12-06. Doc: `docs/loupe/authoring.md` (converted from `docs/research/11-authoring.md`, with facts from `10-mock-and-trace.md` and `docs/PLAN.md`). `loupe check --strict` passes: 53 records, 8 sections, 0 warnings.
+Date: 2026-12-06. Doc: `docs/doctopus/authoring.md` (converted from `docs/research/11-authoring.md`, with facts from `10-mock-and-trace.md` and `docs/PLAN.md`). `docto check --strict` passes: 53 records, 8 sections, 0 warnings.
 Screens: `docs/render-check/dogfood-*.png` (`dogfood-<lens>-<summary|detail|all>-<390|1440>-<light|dark>.png` full page, `dogfood-graph-*` the graph panel, `dogfood-rec-*` single records expanded). Rerun with `npm run build && node scripts/render-check-dogfood.cjs`. No console errors, no horizontal scroll at 390 or 1440; each page loaded in about 1 s.
 
 ## What was built, and by what
 - 6 of 53 records came from CLI commands: 2 summaries (po, eng), 1 flow, 1 sequence, 1 timeline, 1 chart. 7 sections came from `add section`. `set` ran 17 times (promote leads to `depth=summary`, push 7 records to `appendix`, fix audience), `move` twice.
 - 47 of 53 records (claim, evidence, decision, risk, term) were typed by hand. No command exists for them. This is the bulk of any real doc.
 - Not used: a `mock` (research 11 has no UI to mock; the CLI example would be a terminal, which `mock` cannot show). A chart was added, but see item 9: the doc has only three stated numbers.
-- Full command log: every `loupe` call (61 lines incl. checks) was recorded in the session scratchpad and is summarised above.
+- Full command log: every `docto` call (61 lines incl. checks) was recorded in the session scratchpad and is summarised above.
 
 ## Friction, ranked
 
 ### Blocker class (would stop a real author)
 
 **1. [DONE 2026-12-06, feat/author-gaps] No command for claim, evidence, decision, risk, term, goal; 47 of 53 records hand-typed.** The CLI covers the visual types and summaries only. The skill says "never edit by hand", which is impossible for the main content. Hand typing meant long attribute lines (`id section audience depth` on each) and a `check` round trip to find 11 claims missing evidence.
-Fix: `loupe add claim|evidence|decision|risk|term --section S --text T [--for CLAIM] [--src ...]`, ids auto-generated, `--evidence "src|text"` on `add claim` that writes both blocks. Size: M (one parser-checked op each, reuse `add-*` plumbing).
+Fix: `docto add claim|evidence|decision|risk|term --section S --text T [--for CLAIM] [--src ...]`, ids auto-generated, `--evidence "src|text"` on `add claim` that writes both blocks. Size: M (one parser-checked op each, reuse `add-*` plumbing).
 
 **2. [DONE 2026-12-06] Cannot create a doc, or its first section.** `check` on a file with only `title:` fails ("no block-style sections list"), and `add section` needs an existing file with one. I hand wrote the frontmatter with one section, then added seven via CLI.
-Fix: `loupe new <file> --title T --section id:Title` (and allow an empty `sections:`). Size: S.
+Fix: `docto new <file> --title T --section id:Title` (and allow an empty `sections:`). Size: S.
 
 **3. Visual lens is wrong for a text-heavy doc.** At Summary depth it shows only evidence stubs (hand-written evidence defaults to all audiences, so the Visual lens "pulls" every evidence record), and the sections with nothing visual render as a heading, a depth switch and "3 hidden" with nothing under it. At All depth the flow, sequence, chart and timeline are shown as a collapsed title row behind a "+", so the Visual view contains no visuals until you open each one. See `dogfood-vis-summary-390-dark.png`, `dogfood-vis-all-1440-light.png`.
 
@@ -45,7 +45,7 @@ Fix: a fixed min text size with a vertical stack layout under 480 px for sequenc
 **8. [BACKEND HALF DONE: `set --all-pending status=approved`; reader half fixed on feat/reader-polish] Every CLI-added record lands `pending`, and pending is loud and unattached.** Four visuals plus both summaries show a floating "PENDING" label in the gutter, detached from the record (see the PO summary at the top of `dogfood-po-summary-1440-light.png`). A reader sees a doc that looks unfinished. The doc is not mine to approve, so I left them.
 
 > Reader half fixed (feat/reader-polish): pending is a small badge on the record, shown only in author mode.
-Fix: hide `pending` from the reader view unless the author mode is on, or show it as a badge on the record. Plus `loupe set <file> --all-pending status=approved` for the author. Size: S.
+Fix: hide `pending` from the reader view unless the author mode is on, or show it as a badge on the record. Plus `docto set <file> --all-pending status=approved` for the author. Size: S.
 
 ### Moderate
 
@@ -59,7 +59,7 @@ Fix: hide `pending` from the reader view unless the author mode is on, or show i
 
 **12. Per-section depth switches do not carry a global choice.** To screenshot "Detail" I had to click the switch in each of 8 sections (24 buttons in the DOM). There is no doc-level Summary/Detail/All, which is what a PO reader wants first. Size: S (one extra control that sets all sections, still stored per section).
 
-> Fixed (feat/reader-polish): doc-level Summary/Detail/All at the top, stored under the loupe-depth key.
+> Fixed (feat/reader-polish): doc-level Summary/Detail/All at the top, stored under the docto-depth key.
 
 **13. `add chart/flow/sequence/timeline` default depth is inconsistent.** `add chart` defaults `depth=summary`, the others `detail`, so the chart became a second "lead" until I ran `set`. Fix: one default (detail), say so in `--help`. Size: S.
 **13. [DONE: chart and diagram now default to detail, `--help` says so] `add chart/flow/sequence/timeline` default depth is inconsistent.** `add chart` defaults `depth=summary`, the others `detail`, so the chart became a second "lead" until I ran `set`. Fix: one default (detail), say so in `--help`. Size: S.
@@ -68,13 +68,13 @@ Fix: hide `pending` from the reader view unless the author mode is on, or show i
 
 > Fixed (feat/reader-polish): one-row header at 390 (logo, lens select, menu); theme button reads Dark / Light.
 
-**15. Hand edits needed for cross-references.** A `link` in a flow or sequence needs a record to exist first, so I had to write the hand records before the CLI visuals (order of work is forced). The "Connections" list helps but there is no `loupe add link`/`set refs` equivalent for body links (`[text](#id)`), so no in-body cross-links were written. Size: S to M.
+**15. Hand edits needed for cross-references.** A `link` in a flow or sequence needs a record to exist first, so I had to write the hand records before the CLI visuals (order of work is forced). The "Connections" list helps but there is no `docto add link`/`set refs` equivalent for body links (`[text](#id)`), so no in-body cross-links were written. Size: S to M.
 
 ### Minor
 - [DONE: `set <id,id,...>`, `--id a,b,c`, several key=value] `set` with several `key=value` is supported, but each call rewrites and reprints, so a batch of 17 sets is 17 calls and 17 parses. A `--from-file` or a repeated `--id` form would shorten it. S.
 - [DONE: `--text-file` on every text add] `add summary` text with commas, quotes and `\n` needs shell escaping; `--text-file` would help like the other add commands. S.
 - Evidence `src=` is free text; the doc mixes paths, anchors, URLs and "src/parse.ts:182-187, 215-231, 331". No lint, no click-through. Typed `refs=` is only for github/notion/slack, so Mintlify, Quarto and Observable links had to go in `src`. S to M.
-- The agent worktree sandbox refused heredocs, so a doc written by an agent should expect a file-write tool, not `cat <<EOF`; not a loupe problem, noted for the skill.
+- The agent worktree sandbox refused heredocs, so a doc written by an agent should expect a file-write tool, not `cat <<EOF`; not a Doctopus problem, noted for the skill.
 
 ## Would I show this to a reader today?
 Not yet. The PO lens at Summary is the best view: nine short records with a lead per section, readable at 390 and 1440, dark and light both fine. It still needs items 3 to 5 fixed first (Visual lens, ordering, spacing), and the graph (6) hidden or fixed. Items 1 and 2 decide whether anyone but the author can build a doc at all; both are the next slice.

@@ -1,4 +1,4 @@
-# Design: loupe viewer
+# Design: Doctopus viewer
 
 Source of truth: `docs/design/options/a2.html` (marked-up proof plus colour-coded type tabs). Product intent: `PRODUCT.md`. Where this file and a2.html disagree, a2.html wins.
 
@@ -37,7 +37,7 @@ Solid block, 84px min, 12px bold uppercase sans, paper-coloured text. Never inte
 Light values are L .45, chroma .06 to .13.
 
 ## Components
-- **Viewer bar:** Folio mark and the lowercase `loupe` wordmark (serif, 22px, 600), doc title (hidden under 700px), lens switch (segmented radio, 44px targets, 76px min width), jump menu (`details`).
+- **Viewer bar:** Doctopus mark and the lowercase `doctopus` wordmark (serif, 22px, 600), doc title (hidden under 700px), lens switch (segmented radio, 44px targets, 76px min width), jump menu (`details`).
 - **Section:** `border-top` hairline, h3 at 32px regular, balanced.
 - **Record (`.rec`):** slug row (tab, id, path), body, notes. Record id and pull register show only on hover or focus-within (`hover:hover` devices).
 - **Pull register:** which lenses carry the record. Filled box is in, open box is out.

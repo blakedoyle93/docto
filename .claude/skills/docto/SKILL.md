@@ -1,25 +1,25 @@
 ---
-name: loupe
-description: Create and edit a loupe markdown doc from plain instructions (new doc; log a decision; add a problem, impact, options, figure, claim, evidence, decision, conflict, risk, term, goal, chart, diagram, flow, sequence, timeline, mock, summary or section; move or re-tag records). Use only when typed as /loupe.
+name: docto
+description: Create and edit a Doctopus markdown doc from plain instructions (new doc; log a decision; add a problem, impact, options, figure, claim, evidence, decision, conflict, risk, term, goal, chart, diagram, flow, sequence, timeline, mock, summary or section; move or re-tag records). Use only when typed as /docto.
 disable-model-invocation: true
 ---
 
-# /loupe: edit a loupe doc through the CLI
+# /docto: edit a Doctopus doc through the CLI
 
-You never edit the markdown by hand. Every change goes through `npm run loupe -- <command>`, which parses the whole file before writing and refuses to write a broken doc.
+You never edit the markdown by hand. Every change goes through `npm run docto -- <command>`, which parses the whole file before writing and refuses to write a broken doc.
 
 ## Loop
-1. Find the doc (an `.md` with `:::type{...}` blocks). Run `npm run loupe -- check <file>` first. If it has errors, stop and report them.
+1. Find the doc (an `.md` with `:::type{...}` blocks). Run `npm run docto -- check <file>` first. If it has errors, stop and report them.
 2. Read the doc's section ids (frontmatter `sections:`) and record ids near the target. Never invent an id for `--after` or `--source`.
-3. Run `npm run loupe -- --help` and use only the commands and flags listed there.
+3. Run `npm run docto -- --help` and use only the commands and flags listed there.
 4. Run the command with `--dry-run`. Show Blake the diff in the reply.
-5. After Blake says apply, run it again without `--dry-run`, then run `npm run loupe -- check <file> --strict` and report the result.
+5. After Blake says apply, run it again without `--dry-run`, then run `npm run docto -- check <file> --strict` and report the result.
 
 ## Commands
 - `add chart`: needs `--section --x --y --unit --caption` and `--csv "a,b\nx,1"`. Numbers must come from a record in the doc, name it with `--source <record-id>`. Never make numbers up. If no record has them, say so and stop. Optional: `--compare COL --compare-label "Last year"` draws a second column of the same csv (same unit) as dashed outlines behind the bars; `--overlay COL --overlay-label "Refund rate" --overlay-unit %` draws a second column on its own scale as a thin line; `--annotations "27 Oct | Bank mandate goes live\n10 Nov | On-sale week"` puts up to 6 numbered notes on rows (the x label must match a row exactly, text up to 120 characters, plain text). Use a note for the one thing the reader must not miss on the chart, not to repeat the caption.
 - `add diagram`: Mermaid flowchart or sequenceDiagram in `--source` (`\n` for newlines). Start with `flowchart LR` or `flowchart TD`.
-- `add flow`: a backend or data flow drawn by loupe itself (no CDN, click-through, collapsible groups). `--source` or `--source-file` holds `flowchart LR` then lines like `A[Box] -->|label| B{Decision}`, optional `subgraph Title` ... `end`, and `link NODE record-id` to open a record from a node (the record must exist). A line `NODE kind=person` (or `service`, `database`, `queue`, `external`) draws a small icon in that box; any other kind draws none. The reader gets Play, Pause and Step under every flow and sequence, and the caption of each step is the arrow's label, so label every arrow with what happens ("holds seats for 10 min"), not a noun. `\n` for newlines. Prefer it over `add diagram` for anything with steps and branches.
-- `add sequence`: who calls whom over time, drawn by loupe itself. `--source` or `--source-file` holds `participants A, B, C` (2 to 8) then lines `A->>B: label`, `B-->>A: reply`, `Note over A,B: text`, optional `link A record-id` (the record must exist). Labels are 80 characters or fewer, no angle brackets, at most 40 messages. `\n` for newlines. Every participant should send or receive something.
+- `add flow`: a backend or data flow drawn by Doctopus itself (no CDN, click-through, collapsible groups). `--source` or `--source-file` holds `flowchart LR` then lines like `A[Box] -->|label| B{Decision}`, optional `subgraph Title` ... `end`, and `link NODE record-id` to open a record from a node (the record must exist). A line `NODE kind=person` (or `service`, `database`, `queue`, `external`) draws a small icon in that box; any other kind draws none. The reader gets Play, Pause and Step under every flow and sequence, and the caption of each step is the arrow's label, so label every arrow with what happens ("holds seats for 10 min"), not a noun. `\n` for newlines. Prefer it over `add diagram` for anything with steps and branches.
+- `add sequence`: who calls whom over time, drawn by Doctopus itself. `--source` or `--source-file` holds `participants A, B, C` (2 to 8) then lines `A->>B: label`, `B-->>A: reply`, `Note over A,B: text`, optional `link A record-id` (the record must exist). Labels are 80 characters or fewer, no angle brackets, at most 40 messages. `\n` for newlines. Every participant should send or receive something.
 - `add timeline`: dated milestones. `--source` or `--source-file` holds one row per line, `2026-03-14 | label | optional text` (also `2026-03` or `2026`), at most 30 rows, no angle brackets. Rows sort by date. Use only dates the doc or the user states. Use distinct dates.
 - `add mock`: `--template login` for a login example, or `--body-file` with `screen` and `flow` fences plus `--start`. Screens are plain HTML with `<h1>`, buttons use `data-go="screen-id"` and `data-sends="trace-id"`. No scripts, forms, iframes, inline styles or remote URLs.
 - `new <file> --title T --section id:Title [--section ...]`: create a valid doc. Refuses to overwrite. Then `add section` for more.
@@ -40,7 +40,7 @@ You never edit the markdown by hand. Every change goes through `npm run loupe --
 - Audience default: every record shows in all lenses, except evidence, which defaults to `po,eng` (not `vis`). Say `audience=vis` on evidence that belongs in the Visual lens.
 - `set <file> <id>[,<id>...] key=value [key=value ...]` (or `--id a,b,c`): keys `audience depth visibility status section caption lens refs ticket-status`, plus `date decided_by state source url supersedes` on a decision, `between resolved note` on a conflict and `confidence` on a claim or an impact. One call can change many records and many keys.
 - Confidence ring: every claim shows a 0 to 5 ring derived from its evidence (no approved evidence 0; evidence with no source 1; otherwise 2 plus each approved evidence record that names a source with `--src`, at most 5; minus 1 for each open, approved conflict naming the claim or its evidence). Pending records count for nothing: a new record moves the ring only after Blake approves it, and a pending conflict is not in the Contradictions panel. To raise it, add sourced evidence. `set <file> <claim> confidence=N` overrides it only when Blake gives the number; `confidence=` with no value goes back to the derived ring.
-- Tickets: put one in `refs` as `ticket:linear:ENG-412@https://linear.app/...` (providers `linear`, `jira`, `github-issue`; https only), then `set <file> <id> ticket-status="In progress"`. The status is what Blake tells you; loupe never fetches it. It shows as a chip under the record.
+- Tickets: put one in `refs` as `ticket:linear:ENG-412@https://linear.app/...` (providers `linear`, `jira`, `github-issue`; https only), then `set <file> <id> ticket-status="In progress"`. The status is what Blake tells you; Doctopus never fetches it. It shows as a chip under the record.
 - `set <file> <id> text="New body"` (or `--text-file F`): replaces one record's body and nothing else. Use it to fix wording instead of adding a second record. Not for chart, diagram, flow, sequence, timeline or mock.
 - `delete <file> <id>`: removes one record. It refuses while other records link to it and lists them; delete or repoint those first. There is no force flag. Dry-run it and show Blake before deleting anything he did not ask to remove.
 - `set <file> --all-pending status=approved`: approves every pending record. Only run it after Blake says so.

@@ -1,5 +1,5 @@
 ---
-title: Authoring a loupe doc
+title: Authoring a Doctopus doc
 sections:
   - id: recommendation
     title: Recommendation
@@ -19,7 +19,7 @@ sections:
     title: Unknowns and not inspected
 ---
 
-<!-- Converted from docs/research/11-authoring.md and 10-mock-and-trace.md. Typed records (claim, evidence, decision, risk, term) are hand-written because the CLI has no add command for them; everything else was added through the loupe CLI. -->
+<!-- Converted from docs/research/11-authoring.md and 10-mock-and-trace.md. Typed records (claim, evidence, decision, risk, term) are hand-written because the CLI has no add command for them; everything else was added through the docto CLI. -->
 
 :::claim{id=c-rec section=recommendation audience=po,eng depth=summary}
 Authoring is a deterministic CLI (add, move, set) with a thin Claude Code skill on top. The CLI costs no tokens, validates every edit and shows a diff before writing. The skill only tells Claude which commands to run.
@@ -30,7 +30,7 @@ Research 11 compared five routes (skill only, CLI scaffolds, viewer author mode,
 :::
 
 :::summary{id=sum-po section=recommendation audience=po depth=summary lens=po status=pending}
-loupe docs are edited by a small command line tool that costs nothing to run and cannot write a broken file. Claude can drive it, but the author sees every change as a diff first and approves it.
+Doctopus docs are edited by a small command line tool that costs nothing to run and cannot write a broken file. Claude can drive it, but the author sees every change as a diff first and approves it.
 :::
 
 :::summary{id=sum-eng section=recommendation audience=eng depth=summary lens=eng status=pending}

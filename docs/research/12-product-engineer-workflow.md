@@ -1,5 +1,7 @@
 # 12 Product-engineer workflow: what SupDoc must do for a customer-problem doc
 
+Names: SupDoc, then loupe, now Doctopus (2026-12-06).
+
 Renamed from SupDoc to loupe on 2026-12-06.
 
 Date: 2026-12-06. Source: Blake's two dictated briefs. Tags: [verified] checked in the repo this session, [new] not built.
