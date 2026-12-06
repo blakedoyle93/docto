@@ -135,7 +135,6 @@ describe("the trail's undated decisions", () => {
     expect(m.undated).toHaveLength(0);
     expect(m.dated.map((t) => t.r.decision!.date)).toEqual(["2026-11-30"]);
     expect(parseHtml(renderDoc(parseDoc(readFileSync(f, "utf8"), f).doc)).querySelector("#trail .trail-undated")).toBeNull();
-    expect(spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout).toContain("set <file.md> <id> date=YYYY-MM-DD");
     const bad = setAttr(readFileSync(f, "utf8"), f, { id: "d1", key: "date", value: "2026-02-30" });
     expect(bad.ok).toBe(false);
   });

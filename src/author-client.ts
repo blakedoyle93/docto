@@ -18,6 +18,8 @@ export const AUTHOR_CSS = `
 .au-checks{display:flex;gap:4px 12px;flex-wrap:wrap}
 .au-checks label{display:inline-flex;grid-auto-flow:column;align-items:center;gap:6px;min-height:44px;font:400 var(--t2)/1 var(--sans);text-transform:none;letter-spacing:0;color:var(--ink)}
 .au-checks input{width:20px;height:20px;margin:0}
+.au-panel label.au-keep{display:inline-flex;flex-direction:row;align-items:center;gap:6px;min-height:44px;font:400 var(--t2)/1 var(--sans);text-transform:none;letter-spacing:0;color:var(--ink)}
+.au-keep input{width:20px;height:20px;margin:0}
 .au-panel button.au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .au-panel button.au-do:hover:not(:disabled){background:var(--ink);color:var(--paper)}
 .au-panel button.au-do:disabled{opacity:.4;cursor:default}

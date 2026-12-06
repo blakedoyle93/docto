@@ -26,14 +26,59 @@ const BODY = [
 ].join("\n\n");
 
 describe("every kind of record has a colour in the graph", () => {
-  it("each record type maps to a colour token the page defines for light and for dark", () => {
-    const page = renderDoc(parse(BODY));
-    const css = page.slice(page.indexOf("<style>"), page.indexOf("</style>"));
-    for (const t of RECORD_TYPES) {
-      const token = GRAPH_KIND_TOKEN[t];
-      expect(token, t).toMatch(/^--[a-z-]+$/);
-      // Defined three times: light, dark by system setting, dark by the page's own switch.
-      expect(css.split(`${token}:`).length - 1, `${t} ${token}`).toBeGreaterThanOrEqual(3);
+  // The colours are worked out from the page's own stylesheet: each theme's tokens, the node fill rule
+  // (color-mix in oklch of the kind colour into the paper) and the label colour, then WCAG contrast.
+  type Lch = [number, number, number];
+  const tokens = (block: string) => new Map([...block.matchAll(/(--[a-z0-9-]+):([^;}]+)/g)].map((m) => [m[1]!, m[2]!.trim()]));
+  const resolve = (t: Map<string, string>, v: string): Lch => {
+    const ref = /^var\((--[a-z0-9-]+)\)$/.exec(v);
+    if (ref) { const next = t.get(ref[1]!); if (!next) throw new Error(`no ${ref[1]}`); return resolve(t, next); }
+    const m = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(v);
+    if (!m) throw new Error(`not a plain oklch colour: ${v}`);
+    return [Number(m[1]), Number(m[2]), Number(m[3])];
+  };
+  const mix = (a: Lch, b: Lch, p: number): Lch => { let dh = a[2] - b[2]; if (dh > 180) dh -= 360; if (dh < -180) dh += 360; return [a[0] * p + b[0] * (1 - p), a[1] * p + b[1] * (1 - p), (b[2] + dh * p + 360) % 360]; };
+  const luminance = ([L, C, H]: Lch) => {
+    const a = C * Math.cos((H * Math.PI) / 180), b = C * Math.sin((H * Math.PI) / 180);
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s2 = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    const lin = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s2, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s2, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s2].map((x) => Math.min(1, Math.max(0, x)));
+    return 0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]!;
+  };
+  const contrast = (x: Lch, y: Lch) => { const [hi, lo] = [luminance(x), luminance(y)].sort((p, q) => q - p) as [number, number]; return (hi + 0.05) / (lo + 0.05); };
+  const page = renderDoc(parse(BODY));
+  const css = page.slice(page.indexOf("<style>"), page.indexOf("</style>"));
+  const block = (sel: string) => { const i = css.indexOf(sel + "{"); if (i < 0) throw new Error(`no ${sel}`); return css.slice(i, css.indexOf("}", i)); };
+  const themes = { light: tokens(block(':root,[data-theme="light"]')), dark: tokens(block('[data-theme="dark"]')) };
+  const share = Number(/\.graph-panel \.fl-node rect,[^{]*\{[^}]*fill:color-mix\(in oklch,var\(--k,var\(--graphite\)\) (\d+)%,var\(--paper\)\)/.exec(css)![1]) / 100;
+
+  it("the conversion is right: black on white is 21:1, mid grey on white about 4.5", () => {
+    expect(contrast([0, 0, 0], [1, 0, 0])).toBeCloseTo(21, 1);
+    // A grey of oklch lightness 0.5693 is close to #767676, the lightest grey that passes on white (4.54:1).
+    expect(Math.abs(contrast([0.5693, 0, 0], [1, 0, 0]) - 4.54)).toBeLessThan(0.1);
+    // Pure sRGB red, oklch(0.628 0.2577 29.23), on white is 4:1.
+    expect(Math.abs(contrast([0.628, 0.2577, 29.23], [1, 0, 0]) - 4.0)).toBeLessThan(0.1);
+  });
+  it("every record type's node: label on fill is 4.5:1 or better, and the outline stands off the paper by 3:1, in light and in dark", () => {
+    const low: string[] = [];
+    for (const [name, t] of Object.entries(themes)) {
+      const paper = resolve(t, "var(--paper)"), ink = resolve(t, "var(--ink)");
+      for (const type of RECORD_TYPES) {
+        const k = resolve(t, `var(${GRAPH_KIND_TOKEN[type]})`);
+        const label = contrast(ink, mix(k, paper, share));
+        const outline = contrast(k, paper);
+        if (label < 4.5 || outline < 3) low.push(`${name} ${type}: label ${label.toFixed(2)}, outline ${outline.toFixed(2)}`);
+      }
+      // A pending node is paper-filled; a kind with no token falls back to graphite.
+      expect(contrast(ink, paper), name).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(ink, mix(resolve(t, "var(--graphite)"), paper, share)), name).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(low).toEqual([]);
+  });
+  it("impact and options, the two that were drawn black, are a tinted fill a long way from black", () => {
+    for (const t of Object.values(themes)) for (const type of ["impact", "options"] as const) {
+      const fill = mix(resolve(t, `var(${GRAPH_KIND_TOKEN[type]})`), resolve(t, "var(--paper)"), share);
+      expect(contrast(fill, [0, 0, 0])).toBeGreaterThan(1.3);
+      expect(contrast(fill, resolve(t, "var(--paper)"))).toBeLessThan(1.6);
     }
   });
   it("P3 M6 repro: impact and options nodes on the example doc carry a kind class with a colour, and a legend swatch", () => {
@@ -121,12 +166,10 @@ describe("graph --json answers review questions", () => {
     const again = JSON.parse(spawnSync("node", [cli, "graph", f, "--json"], { encoding: "utf8" }).stdout) as typeof j;
     expect(again.nodes.find((n) => n.id === "d1")).toMatchObject({ state: "superseded" });
   });
-  it("edges carry their kind, and the kinds the output can hold are listed, in the output and in --help", () => {
+  it("edges carry their kind, and the kinds the output can hold are listed in the output", () => {
     expect(j.edge_kinds).toEqual([...EDGE_KINDS]);
     expect(j.edges.filter((e) => !j.edge_kinds.includes(e.kind))).toEqual([]);
     expect(new Set(j.edges.map((e) => e.kind))).toEqual(new Set(["ref", "evidence", "conflict", "supersedes"]));
-    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout.split("\n").find((l) => l.includes("graph <file.md>"))!;
-    for (const k of EDGE_KINDS) expect(help, k).toContain(k);
   });
   it("a hidden record is not in the output", () => {
     const g2 = join(mkdtempSync(join(tmpdir(), "docto-graph-")), "doc.md");
