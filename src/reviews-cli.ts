@@ -11,10 +11,11 @@ import { formatError } from "./records.js";
 import { docIdOf, findReview, isDocId, isReviewFileId, loadReviews, patchReview, readReview, reviewsDirOf, writeReview, type Review } from "./reviews.js";
 import { newReviewId, validateRequest } from "./server.js";
 import { elementKeys } from "./elements.js";
+import { recordHash } from "./render.js";
 
 export const REVIEWS_HELP = `  ${CMD} reviews list <file.md> [--all]   This doc's open comments and asks, one per line with its id (--all: resolved and discarded too). Reviews of other docs in the folder are never listed
   ${CMD} reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]   Mark a comment or ask resolved. --note adds a closing reply first (signed --by, default "author"). The id may be shortened to its ending when that is unique
-  ${CMD} reviews import <file.md> <export.json> [--dry-run]   Take in comments a reader wrote in the built HTML file (its asks list offers them as a block to copy or a JSON file). The export names its doc and must match this one; every comment is checked against the doc's records first, and none is written if one fails. Importing the same export twice adds nothing
+  ${CMD} reviews import <file.md> <export.json> [--dry-run] [--force]   Take in comments a reader wrote in the built HTML file (its asks list offers them as a block to copy or a JSON file). The export names its doc and must match this one; every comment is checked against the doc's records first, and none is written if one fails. Refused when no comment matches the doc as it is now (the records changed, or it is another doc of the same name); --force imports anyway, into this doc. Importing the same export twice adds nothing
   ${CMD} reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]   Re-attach reviews to this doc after it was renamed: --from names the old file name they are filed under (check prints it). With no --from, takes the reviews that have no doc field. Refuses a doc id whose file is still in the folder. Lists every review it moves; --dry-run writes nothing
   ${CMD} reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]   Add a reply to the thread; the reader sees it in the viewer. Replying takes it off the check inbox, resolving closes it
 `;
@@ -63,10 +64,11 @@ const MAX_IMPORT = 500;
 
 /** Comments a reader wrote in the built file and sent over: checked like the server checks a new comment, then written as open reviews of this doc. */
 function importCmd(args: string[]): number {
-  const p = parse(args, [], ["dry-run"]);
+  const p = parse(args, [], ["dry-run", "force"]);
   if (typeof p === "string") return err(p), 1;
   const [file, from] = p.pos;
-  if (!file || !from || p.pos.length !== 2) return err(`usage: ${CMD} reviews import <file.md> <export.json> [--dry-run]`), 1;
+  if (!file || !from || p.pos.length !== 2) return err(`usage: ${CMD} reviews import <file.md> <export.json> [--dry-run] [--force]`), 1;
+  const force = Boolean(p.f.force);
   const doc = loadDoc(file);
   if (!doc) return 1;
   let text: string;
@@ -81,11 +83,14 @@ function importCmd(args: string[]): number {
   } catch {
     return err(`${from} is not valid JSON`), 1;
   }
-  const d = data as { format?: unknown; version?: unknown; doc?: unknown; reviews?: unknown };
+  const d = data as { format?: unknown; version?: unknown; doc?: unknown; title?: unknown; reviews?: unknown };
   if (typeof data !== "object" || data === null || d.format !== EXPORT_FORMAT) return err(`${from} is not a ${CMD} reviews export (no "format": "${EXPORT_FORMAT}")`), 1;
   if (d.version !== 1) return err(`${from} is a version ${clean(String(d.version), 20)} export; this ${CMD} reads version 1`), 1;
   const me = docIdOf(file);
-  if (d.doc !== me) return err(`this export is for ${clean(String(d.doc ?? "(no doc)"), 80)}, not ${me}: import it into the doc it was written on`), 1;
+  const theirTitle = typeof d.title === "string" && d.title ? ` ("${clean(d.title, 80)}")` : "";
+  if (d.doc !== me && !force) {
+    return err(`this export is for ${clean(String(d.doc ?? "(no doc)"), 80)}${theirTitle}, not ${me} ("${clean(doc.title, 80)}"): import it into the doc it was written on. If this is that doc under a new name, --force imports it here`), 1;
+  }
   if (!Array.isArray(d.reviews) || d.reviews.length === 0) return err(`${from} holds no reviews`), 1;
   if (d.reviews.length > MAX_IMPORT) return err(`${from} holds ${d.reviews.length} reviews, more than ${MAX_IMPORT} in one import`), 1;
   const ids = new Set(doc.records.map((r) => r.id));
@@ -95,6 +100,8 @@ function importCmd(args: string[]): number {
   const errors: string[] = [];
   const fresh: Review[] = [];
   let dup = 0;
+  let matched = 0;
+  const hashes = new Map(doc.records.map((r) => [r.id, recordHash(r)]));
   const now = new Date();
   d.reviews.forEach((raw, i) => {
     const c = validateRequest(raw, ids, keys);
@@ -103,9 +110,13 @@ function importCmd(args: string[]): number {
       return;
     }
     const given = (raw as { created?: unknown }).created;
-    const created = typeof given === "string" && !Number.isNaN(Date.parse(given)) ? new Date(given).toISOString() : now.toISOString();
-    // What makes it the same comment if the export is imported again.
-    const imported = createHash("sha1").update(JSON.stringify([me, c.value.reader, created, c.value.kind, c.value.anchor, c.value.text])).digest("hex").slice(0, 16);
+    const valid = typeof given === "string" && !Number.isNaN(Date.parse(given));
+    // A date from the future (a wrong clock, or a made-up export) is brought back to now.
+    const created = valid && Date.parse(given as string) <= now.getTime() ? new Date(given as string).toISOString() : now.toISOString();
+    if (hashes.get(c.value.anchor.recordId) === c.value.anchor.recordHash) matched++;
+    // What makes it the same comment if the export is imported again: what the file says, never a value filled in
+    // here (a date defaulted to "now" would differ on every run). With no date in the file, its place in the file.
+    const imported = createHash("sha1").update(JSON.stringify([me, c.value.reader, typeof given === "string" ? given : `#${i}`, c.value.kind, c.value.anchor, c.value.text])).digest("hex").slice(0, 16);
     if (have.has(imported)) {
       dup++;
       return;
@@ -119,8 +130,13 @@ function importCmd(args: string[]): number {
     for (const e of errors) err(e);
     return err(`${errors.length} of ${d.reviews.length} reviews failed the check, nothing imported`), 1;
   }
+  const total = d.reviews.length;
+  if (matched === 0 && !force) {
+    return err(`none of the ${total} review${total === 1 ? "" : "s"} matches ${me} as it is now: every record they point at has changed since they were written, or this export${theirTitle} is from a different doc with the same file name. Nothing imported. --force imports them anyway; they will show as written on an earlier version`), 1;
+  }
+  const stale = total - matched;
   const say = (r: Review) => `${label(r.kind)} on ${clean(r.anchor.recordId, 60)}${r.anchor.element ? ` (${clean(r.anchor.element, 60)})` : ""} by ${clean(r.reader, 40)}: ${clean(r.text || r.anchor.quote, 80)}`;
-  const skipped = dup ? ` (${dup} already imported, skipped)` : "";
+  const skipped = `${dup ? ` (${dup} already imported, skipped)` : ""}${stale && fresh.length ? `; ${stale} of the ${total} ${stale === 1 ? "was" : "were"} written on an earlier version of ${stale === 1 ? "its" : "their"} record` : ""}`;
   if (p.f["dry-run"]) {
     for (const r of fresh) out(`would import: ${say(r)}`);
     return out(`dry run: ${fresh.length} review${fresh.length === 1 ? "" : "s"} for ${me}${skipped}, nothing written`), 0;

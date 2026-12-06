@@ -1,7 +1,7 @@
 import { ASK_KINDS, coreSource } from "./ask-core.js";
 import { escapeHtml } from "./render.js";
 import { ELEMENTS_SCRIPT } from "./elements.js";
-import { CMD, META_DOC, STORAGE_PREFIX } from "./brand.js";
+import { CMD, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX } from "./brand.js";
 
 /** Markup for the popup and live region, built from the ask kind registry. The "n asks" list is added in the bar. */
 export function askHtml(): string {
@@ -209,7 +209,12 @@ const KIND_LABEL={};ASK_KINDS.forEach(k=>{KIND_LABEL[k.id]=k.label;});KIND_LABEL
 const DOC_ID=(document.querySelector('meta[name="${META_DOC}"]')||{}).content||"";
 // With no server (the built file opened from disk) a comment is kept on the page: in memory, and in this browser's
 // storage so a reload keeps it. It leaves through the export in the asks panel.
-const LOCAL_KEY="${STORAGE_PREFIX}-local:"+DOC_ID;
+const metaOf=(n)=>{const m=document.querySelector('meta[name="'+n+'"]');return m?m.getAttribute("content")||"":"";};
+// The storage key for what this page keeps to itself: the doc id plus a hash of id and title, so two built files with
+// the same file name do not share comments or drafts.
+const DOC_KEY=metaOf("${META_DOC_KEY}")||DOC_ID||document.title;
+const DOC_TITLE=metaOf("${META_DOC_TITLE}");
+const LOCAL_KEY="${STORAGE_PREFIX}-local:"+DOC_KEY;
 let localSeq=0;
 function localLoad(){
   try{const v=JSON.parse(localStorage.getItem(LOCAL_KEY)||"[]");return Array.isArray(v)?v.map(cleanAsk).filter(a=>a&&a.local):[];}catch(e){return [];}
@@ -220,9 +225,11 @@ function localSave(){
     if(mine.length)localStorage.setItem(LOCAL_KEY,JSON.stringify(mine));else localStorage.removeItem(LOCAL_KEY);
   }catch(e){}
 }
+// A file name as a shell takes it: quoted when it holds anything but letters, digits, dot, dash and underscore.
+function shq(n){return /^[A-Za-z0-9._-]+$/.test(n)||n==="<doc.md>"?n:"'"+n.replace(/'/g,"'\\''")+"'";}
 function exportText(){
   const mine=asks.filter(a=>a.local&&a.status!=="discarded");
-  return JSON.stringify({format:"${CMD}-reviews",version:1,doc:DOC_ID,exported:new Date().toISOString(),reviews:mine.map(a=>{
+  return JSON.stringify({format:"${CMD}-reviews",version:1,doc:DOC_ID,title:DOC_TITLE,exported:new Date().toISOString(),reviews:mine.map(a=>{
     const an={recordId:a.anchor.recordId,quote:a.anchor.quote,prefix:a.anchor.prefix,suffix:a.anchor.suffix,scope:a.anchor.scope,recordHash:a.anchor.recordHash};
     if(a.anchor.element)an.element=a.anchor.element;
     return {kind:a.kind,lens:a.lens,reader:a.reader,created:a.created,text:a.text,anchor:an};
@@ -230,7 +237,7 @@ function exportText(){
 }
 // Text typed and not yet sent, kept across a reload the page itself asks for (the author's "Reload page" after a
 // stale edit) or the reader makes by accident: stashed in this tab's session storage under the doc id, put back once.
-const DRAFT_KEY="${STORAGE_PREFIX}-draft:"+(DOC_ID||document.title);
+const DRAFT_KEY="${STORAGE_PREFIX}-draft:"+DOC_KEY;
 let draftDone=false;
 function stashDraft(extra){
   if(draftDone)return;
@@ -854,7 +861,7 @@ function applyAsks(){
     document.getElementById("asks-export-say").textContent=mine.length+(mine.length===1?" comment is":" comments are")+" only on this page. Send "+(mine.length===1?"it":"them")+" to the author: copy the block or download the file.";
     document.getElementById("asks-export-text").value=exportText();
     const how=document.getElementById("asks-export-how");
-    how.replaceChildren("The author takes "+(mine.length===1?"it":"them")+" in with ",el("code","","${CMD} reviews import "+(DOC_ID||"<doc.md>")+" <file>"));
+    how.replaceChildren("The author takes "+(mine.length===1?"it":"them")+" in with ",el("code","","${CMD} reviews import "+shq(DOC_ID||"<doc.md>")+" <file>"));
   }
   asksBtn.hidden=!items.length&&!lines.length;
   if(asksBtn.hidden)asksClose(false);

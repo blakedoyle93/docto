@@ -2,11 +2,12 @@
 // What is typed and unsent is stashed in the tab's session storage under the doc id and put back after the reload.
 import { describe, it, expect } from "vitest";
 import { STORAGE_PREFIX } from "../src/brand.js";
+import { docKeyOf } from "../src/render.js";
 import { askPage } from "./ask-page.js";
 import { DOC, raw } from "./review-fixtures.js";
 import { El, FakeStorage } from "./fake-dom.js";
 
-const KEY = `${STORAGE_PREFIX}-draft:one.md`;
+const KEY = `${STORAGE_PREFIX}-draft:${docKeyOf("one.md", "one.md")}`;
 const STALE = { status: 409, json: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
 const REVIEW = raw("ask-20261206T100001-aaaa01");
 /** An author page whose every edit comes back 409: the file has changed under it. */
@@ -107,10 +108,10 @@ describe("409 then Reload page keeps what was typed (E2 m2)", () => {
     expect(again.main.querySelector(".au-ins textarea")!.value).toBe("put a chart of weekly orders after the window claim");
   });
   it("another doc's stash in the same tab is not this doc's", async () => {
-    const session = new FakeStorage({ [`${STORAGE_PREFIX}-draft:two.md`]: JSON.stringify({ author: { panels: [{ id: "c-window", text: "From the other doc" }] } }) });
+    const session = new FakeStorage({ [`${STORAGE_PREFIX}-draft:${docKeyOf("two.md", "two.md")}`]: JSON.stringify({ author: { panels: [{ id: "c-window", text: "From the other doc" }] } }) });
     const p = await author(session);
     expect(p.rec("c-window").querySelector(".au-panel")).toBeNull();
-    expect(session.get(`${STORAGE_PREFIX}-draft:two.md`)).toBeDefined();
+    expect(session.get(`${STORAGE_PREFIX}-draft:${docKeyOf("two.md", "two.md")}`)).toBeDefined();
   });
   it("with session storage blocked the reload still happens, and a junk stash is ignored", async () => {
     const blocked = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); }, removeItem() { throw new Error("blocked"); } } as unknown as FakeStorage;

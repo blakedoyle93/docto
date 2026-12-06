@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startServer } from "../src/server.js";
 import { parseDoc } from "../src/parse.js";
-import { renderDoc } from "../src/render.js";
+import { docKeyOf, renderDoc } from "../src/render.js";
 import { STORAGE_PREFIX } from "../src/brand.js";
 import { askPage } from "./ask-page.js";
 import { DOC, folder } from "./review-fixtures.js";
@@ -116,7 +116,7 @@ describe("comments in the built file", () => {
     expect(box.textContent).toContain("2 comments are only on this page");
     expect(box.textContent).toContain("docto reviews import one.md");
     const block = JSON.parse(p.$("asks-export-text").value);
-    expect(block).toMatchObject({ format: "docto-reviews", version: 1, doc: "one.md" });
+    expect(block).toMatchObject({ format: "docto-reviews", version: 1, doc: "one.md", title: "one.md" });
     expect(block.reviews.map((r: { text: string; reader: string; kind: string; anchor: { recordId: string } }) => [r.kind, r.reader, r.anchor.recordId, r.text])).toEqual([["comment", "Mara", "c-window", "Why ten minutes?"], ["comment", "Mara", "c-window", "Who chose it?"]]);
     expect(Date.parse(block.reviews[0].created)).not.toBeNaN();
     // Nothing of the page's own bookkeeping leaves with it.
@@ -127,6 +127,40 @@ describe("comments in the built file", () => {
     expect(p.downloads).toHaveLength(1);
     expect(JSON.parse(p.downloads[0]!.text)).toEqual(block);
     expect(p.downloads[0]!.name).toBe("one-comments.json");
+  });
+  it("two built files with the same file name do not share comments or drafts: the storage key carries the title", async () => {
+    // Both were built from a file called one.md, in different folders, and are opened from disk: one file:// storage.
+    expect(docKeyOf("one.md", "Seat holds")).not.toBe(docKeyOf("one.md", "Refunds"));
+    expect(docKeyOf("one.md", "Seat holds")).toMatch(/^one\.md:[0-9a-f]{10}$/);
+    const local = new FakeStorage({ [`${STORAGE_PREFIX}-name`]: "Priya" });
+    const session = new FakeStorage();
+    const open = (title: string) => askPage({ src: DOC(title), protocol: "file:", docId: "one.md", local, session });
+    const a = await open("Seat holds");
+    await a.compose("c-window", "About seat holds");
+    await a.openAsk("c-window");
+    await a.slot("comment").fire("click");
+    await a.type(a.$("ask-text"), "Half a thought on seat holds");
+    a.stashDraft();
+    const b = await open("Refunds");
+    expect(b.rec("c-window").querySelector(".query")).toBeNull();
+    expect(b.$("asks-btn").hidden).toBe(true);
+    expect(b.$("asks-export").hidden).toBe(true);
+    expect(b.pop.hidden).toBe(true);
+    await b.compose("c-window", "About refunds");
+    await b.$("asks-btn").fire("click");
+    const sent = JSON.parse(b.$("asks-export-text").value);
+    expect(sent.title).toBe("Refunds");
+    expect(sent.reviews.map((r: { text: string }) => r.text)).toEqual(["About refunds"]);
+    // The first doc still has its own, and its draft.
+    const again = await open("Seat holds");
+    expect(again.rec("c-window").querySelector(".qtext")!.textContent).toBe("About seat holds");
+    expect(again.$("ask-text").value).toBe("Half a thought on seat holds");
+  });
+  it("the import command in the hint quotes a file name a shell would split", async () => {
+    const p = await askPage({ src: DOC("T"), protocol: "file:", docId: "Q3 plan (it's final).md" });
+    await p.compose("c-window", "Hm");
+    await p.$("asks-btn").fire("click");
+    expect(p.$("asks-export-how").querySelector("code")!.textContent).toBe("docto reviews import 'Q3 plan (it'\\''s final).md' <file>");
   });
   it("with nothing written there is no export, and no asks button", async () => {
     const p = await built();
@@ -191,13 +225,59 @@ describe("docto reviews import", () => {
     expect(again.out).toContain("Imported 0 reviews for one.md (2 already imported, skipped)");
     expect(saved(dir)).toHaveLength(2);
   });
-  it("refuses an export made from another doc: the doc id must match", async () => {
+  it("refuses an export made from another doc: the doc id must match, unless --force says it is this doc renamed", async () => {
     const dir = folder();
     const file = await exported(dir);
     const r = run("reviews", "import", join(dir, "two.md"), file);
     expect(r.status).toBe(1);
-    expect(r.err).toContain("this export is for one.md, not two.md");
+    expect(r.err).toContain('this export is for one.md ("one.md"), not two.md ("two.md")');
+    expect(r.err).toContain("--force");
     expect(saved(dir)).toEqual([]);
+    const forced = run("reviews", "import", join(dir, "two.md"), file, "--force");
+    expect(forced.status).toBe(0);
+    expect(saved(dir).map((g) => g.doc)).toEqual(["two.md", "two.md"]);
+  });
+  it("refuses when no comment matches the doc as it is now: a different doc with the same file name", async () => {
+    const dir = folder();
+    const file = await exported(dir);
+    // Another one.md, elsewhere: same record ids, different words.
+    const elsewhere = folder(["one.md"]);
+    writeFileSync(join(elsewhere, "one.md"), DOC("Another doc").replace("ten minutes", "a whole hour").replace("27 Oct,31", "27 Oct,99"));
+    const r = run("reviews", "import", join(elsewhere, "one.md"), file);
+    expect(r.status).toBe(1);
+    expect(r.err).toContain('none of the 2 reviews matches one.md as it is now');
+    expect(r.err).toContain('this export ("one.md") is from a different doc with the same file name');
+    expect(r.err).toContain("--force");
+    expect(saved(elsewhere)).toEqual([]);
+    expect(run("reviews", "import", join(elsewhere, "one.md"), file, "--dry-run").status).toBe(1);
+    const forced = run("reviews", "import", join(elsewhere, "one.md"), file, "--force");
+    expect(forced.status).toBe(0);
+    expect(forced.out).toContain("Imported 2 reviews for one.md; 2 of the 2 were written on an earlier version of their record");
+    expect(saved(elsewhere)).toHaveLength(2);
+  });
+  it("imports when only some records changed, and says how many comments are on an earlier version", async () => {
+    const dir = folder();
+    const file = await exported(dir);
+    writeFileSync(join(dir, "one.md"), DOC("one.md").replace("ten minutes", "fifteen minutes"));
+    const r = run("reviews", "import", join(dir, "one.md"), file);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain("Imported 2 reviews for one.md; 1 of the 2 was written on an earlier version of its record");
+  });
+  it("an export with no dates, or dates from the future, still imports once only; a future date is brought back to now", async () => {
+    const dir = folder();
+    const file = await exported(dir);
+    const data = JSON.parse(readFileSync(file, "utf8"));
+    delete data.reviews[0].created;
+    data.reviews[1].created = "2999-01-01T00:00:00.000Z";
+    writeFileSync(file, JSON.stringify(data));
+    const one = join(dir, "one.md");
+    expect(run("reviews", "import", one, file).out).toContain("Imported 2 reviews");
+    await new Promise((r) => setTimeout(r, 1100));
+    const again = run("reviews", "import", one, file);
+    expect(again.out).toContain("Imported 0 reviews for one.md (2 already imported, skipped)");
+    const got = saved(dir);
+    expect(got).toHaveLength(2);
+    for (const g of got) expect(Date.parse(g.created)).toBeLessThanOrEqual(Date.now());
   });
   it("validates every review first and writes none if one is bad", async () => {
     const dir = folder();
@@ -225,7 +305,7 @@ describe("docto reviews import", () => {
     expect(run("reviews", "import", one, f("d.json", '{"format":"docto-reviews","version":1,"doc":"one.md","reviews":[]}')).err).toContain("holds no reviews");
     expect(run("reviews", "import", one, join(dir, "missing.json")).err).toContain("Cannot read");
     expect(run("reviews", "import", one).status).toBe(1);
-    expect(run("--help").out).toContain("docto reviews import <file.md> <export.json> [--dry-run]");
+    expect(run("--help").out).toContain("docto reviews import <file.md> <export.json> [--dry-run] [--force]");
     expect(saved(dir)).toEqual([]);
   });
 });
