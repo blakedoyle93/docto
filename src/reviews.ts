@@ -1,6 +1,6 @@
 // The reviews/ folder next to a doc: which doc a review belongs to, reading the folder without letting one bad file
 // hide the rest, and the changes the server and the CLI make to a review. Nothing here rewrites a file it only reads.
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { restatus, type Reply } from "./answer.js";
@@ -39,13 +39,42 @@ export interface Review {
 export const REVIEW_STATUSES = ["pending", "discarded", "approved", "resolved"] as const;
 export const MAX_REPLIES = 200;
 
+function namesIn(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+/** Two names that a case-insensitive disk would call the same file. */
+const fold = (s: string) => s.normalize("NFC").toLowerCase();
+function sameFile(a: string, b: string): boolean {
+  try {
+    const x = statSync(a), y = statSync(b);
+    return x.ino === y.ino && x.dev === y.dev;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The id of a doc, as written in a review's `doc` field: the file name of the markdown file ("problem-doc.md").
- * This is the one place it is defined. Reviews live in the reviews/ folder beside the doc, so the name is enough to
- * tell two docs in one folder apart. Renaming the doc file leaves its reviews under the old id: `check` says so.
+ * The id of a doc, as written in a review's `doc` field: the name of the markdown file as the folder lists it
+ * ("problem-doc.md"), not as it was typed. On a disk that ignores case, `ONE.md` typed for `one.md` is the same file
+ * and so the same id. This is the one place it is defined. Reviews live in the reviews/ folder beside the doc, so the
+ * name is enough to tell two docs in one folder apart. Renaming the doc file leaves its reviews under the old id:
+ * `check` says so and `reviews adopt` re-attaches them.
  */
 export function docIdOf(file: string): string {
-  return basename(file);
+  const base = basename(file);
+  const names = namesIn(dirname(file));
+  if (names.includes(base)) return base;
+  const hits = names.filter((n) => fold(n) === fold(base));
+  return hits.length === 1 && sameFile(file, join(dirname(file), hits[0] as string)) ? (hits[0] as string) : base;
+}
+
+/** A doc id is a plain file name: no path, no control characters. */
+export function isDocId(id: string): boolean {
+  return id.length > 0 && id.length <= 255 && id === basename(id) && id !== "." && id !== ".." && !/[\u0000-\u001f\u007f\\/]/.test(id);
 }
 
 export function reviewsDirOf(file: string): string {
@@ -65,6 +94,8 @@ export interface ReviewSet {
   unassigned: Review[];
   /** Other docs' reviews in the same folder, counted per doc id. Never shown, never touched. */
   others: Map<string, number>;
+  /** The ids in `others` that name no file in the folder: a doc that was renamed or removed. */
+  gone: string[];
   /** Files that are not a review this version can read, each with the reason. */
   unreadable: { name: string; reason: string }[];
 }
@@ -143,8 +174,9 @@ function docsIn(dir: string): string[] {
 export function loadReviews(file: string): ReviewSet {
   const dir = reviewsDirOf(file);
   const me = docIdOf(file);
-  const set: ReviewSet = { mine: [], unassigned: [], others: new Map(), unreadable: [] };
+  const set: ReviewSet = { mine: [], unassigned: [], others: new Map(), gone: [], unreadable: [] };
   if (!existsSync(dir)) return set;
+  const names = namesIn(dirname(file));
   let alone: boolean | null = null;
   for (const n of readdirSync(dir).sort()) {
     if (!n.endsWith(".json")) continue;
@@ -165,7 +197,8 @@ export function loadReviews(file: string): ReviewSet {
       set.unreadable.push({ name: n, reason: r });
       continue;
     }
-    if (r.doc === me) set.mine.push(r);
+    // A doc renamed only in case keeps its reviews: the old spelling is this doc's when it names no other file.
+    if (r.doc === me || (r.doc && fold(r.doc) === fold(me) && !names.includes(r.doc))) set.mine.push(r);
     else if (r.doc) set.others.set(r.doc, (set.others.get(r.doc) ?? 0) + 1);
     else {
       if (alone === null) alone = docsIn(dirname(file)).filter((d) => d !== me).length === 0;
@@ -175,6 +208,8 @@ export function loadReviews(file: string): ReviewSet {
   const order = (a: Review, b: Review) => (a.created === b.created ? a.id.localeCompare(b.id) : a.created.localeCompare(b.created));
   set.mine.sort(order);
   set.unassigned.sort(order);
+  const folded = new Set(names.map(fold));
+  set.gone = [...set.others.keys()].filter((d) => !folded.has(fold(d))).sort();
   return set;
 }
 

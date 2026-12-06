@@ -116,8 +116,14 @@ function check(args: string[]): number {
     const n = others.reduce((a, [, c]) => a + c, 0);
     process.stdout.write(`Reviews: ${plural(n, "review belongs", "reviews belong")} to other docs and ${n === 1 ? "is" : "are"} ignored here (${others.map(([d, c]) => `${d.replace(/[^\x20-\x7e]/g, "?").slice(0, 60)}: ${c}`).join(", ")}). This doc is ${docIdOf(file)}\n`);
   }
+  // A doc id with no file behind it: the doc was renamed or removed. Its reviews are not lost, and this is how they come back.
+  for (const d of reviews.gone) {
+    const n = reviews.others.get(d) ?? 0;
+    const safe = d.replace(/[^\x20-\x7e]/g, "?").slice(0, 60);
+    process.stdout.write(`Reviews: ${plural(n, "review is", "reviews are")} filed under ${safe}, and no file of that name is in this folder. If this doc was renamed from it, re-attach them: ${CMD} reviews adopt ${file} --from ${safe}\n`);
+  }
   if (reviews.unassigned.length > 0) {
-    process.stdout.write(`Reviews: ${plural(reviews.unassigned.length, "review has", "reviews have")} no doc field and this folder holds more than one doc, so ${reviews.unassigned.length === 1 ? "it is" : "they are"} unassigned: shown only to the author (serve --author), not counted here\n`);
+    process.stdout.write(`Reviews: ${plural(reviews.unassigned.length, "review has", "reviews have")} no doc field and this folder holds more than one doc, so ${reviews.unassigned.length === 1 ? "it is" : "they are"} unassigned: shown only to the author (serve --author), not counted here. To make them this doc's: ${CMD} reviews adopt ${file}\n`);
   }
   // A file in reviews/ that is not a review this version can read is skipped, and said to be: it never hides the others.
   if (reviews.unreadable.length > 0) {

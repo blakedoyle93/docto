@@ -1,18 +1,21 @@
 // `reviews` subcommands: what the author does to comments and asks from the terminal. Each one works on the reviews of
 // the doc it is given and no other doc's, through the same change function the server uses.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
 import { createHash } from "node:crypto";
 import { CMD } from "./brand.js";
 import { ASK_KINDS } from "./ask-core.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
-import { docIdOf, findReview, loadReviews, patchReview, writeReview, type Review } from "./reviews.js";
+import { docIdOf, findReview, isDocId, isReviewFileId, loadReviews, patchReview, readReview, reviewsDirOf, writeReview, type Review } from "./reviews.js";
 import { newReviewId, validateRequest } from "./server.js";
 import { elementKeys } from "./elements.js";
 
 export const REVIEWS_HELP = `  ${CMD} reviews list <file.md> [--all]   This doc's open comments and asks, one per line with its id (--all: resolved and discarded too). Reviews of other docs in the folder are never listed
   ${CMD} reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]   Mark a comment or ask resolved. --note adds a closing reply first (signed --by, default "author"). The id may be shortened to its ending when that is unique
   ${CMD} reviews import <file.md> <export.json> [--dry-run]   Take in comments a reader wrote in the built HTML file (its asks list offers them as a block to copy or a JSON file). The export names its doc and must match this one; every comment is checked against the doc's records first, and none is written if one fails. Importing the same export twice adds nothing
+  ${CMD} reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]   Re-attach reviews to this doc after it was renamed: --from names the old file name they are filed under (check prints it). With no --from, takes the reviews that have no doc field. Refuses a doc id whose file is still in the folder. Lists every review it moves; --dry-run writes nothing
   ${CMD} reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]   Add a reply to the thread; the reader sees it in the viewer. Replying takes it off the check inbox, resolving closes it
 `;
 
@@ -177,11 +180,107 @@ function change(verb: "resolve" | "reply", args: string[]): number {
   return 0;
 }
 
+function atomicWrite(target: string, text: string): void {
+  const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
+  writeFileSync(tmp, text, { flag: "wx" });
+  renameSync(tmp, target);
+}
+
+/** Re-files reviews under this doc: those of a doc id whose file is gone (a rename), or those with no doc field. */
+function adopt(args: string[]): number {
+  const p = parse(args, ["from"], ["dry-run"]);
+  if (typeof p === "string") return err(p), 1;
+  const file = p.pos[0];
+  if (!file || p.pos.length !== 1) return err(`usage: ${CMD} reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]`), 1;
+  const doc = loadDoc(file);
+  if (!doc) return 1;
+  const me = docIdOf(file);
+  const from = p.f.from;
+  const dir = reviewsDirOf(file);
+  const set = loadReviews(file);
+  if (from !== undefined) {
+    if (!isDocId(from)) return err(`${clean(from, 80)} is not a doc id: give the old file name, such as old-name.md`), 1;
+    if (from === me) return err(`the reviews filed under ${me} are already this doc's`), 1;
+    if (!set.others.has(from)) {
+      const ids = [...set.others.keys()].map((d) => clean(d, 60));
+      return err(`no reviews are filed under ${from}${ids.length ? ` (other doc ids here: ${ids.join(", ")})` : ""}`), 1;
+    }
+    if (!set.gone.includes(from)) return err(`${from} is still a doc in this folder; its reviews stay with it`), 1;
+  }
+  // Read the files themselves: what is rewritten is exactly what is on disk, with the doc field changed.
+  const moving: { path: string; before: string; review: Review; raw: Record<string, unknown> }[] = [];
+  for (const n of existsSync(dir) ? readdirSync(dir).sort() : []) {
+    if (!n.endsWith(".json") || !isReviewFileId(n.slice(0, -5))) continue;
+    let before: string, raw: Record<string, unknown>;
+    try {
+      before = readFileSync(join(dir, n), "utf8");
+      raw = JSON.parse(before) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const r = readReview(raw, n.slice(0, -5));
+    if (typeof r === "string") continue;
+    if (from === undefined ? !r.doc && set.unassigned.some((u) => u.id === r.id) : r.doc === from) moving.push({ path: join(dir, n), before, review: r, raw });
+  }
+  const source = from ?? "(no doc)";
+  if (moving.length === 0) return out(`Nothing to adopt: no reviews ${from === undefined ? "without a doc field are unassigned" : `are filed under ${from}`} for ${me}`), 0;
+  const ids = new Set(doc.records.map((r) => r.id));
+  const strangers = moving.filter((m) => !ids.has(m.review.anchor.recordId));
+  if (strangers.length === moving.length) {
+    return err(`none of the ${moving.length} review${moving.length === 1 ? "" : "s"} filed under ${source} points at a record of ${me}: this does not look like the same doc, nothing adopted`), 1;
+  }
+  const jobs: { path: string; before: string; raw: Record<string, unknown> }[] = [];
+  const jobsDir = join(dir, "jobs");
+  if (from !== undefined && existsSync(jobsDir)) {
+    for (const n of readdirSync(jobsDir).sort()) {
+      if (!n.endsWith(".json")) continue;
+      try {
+        const before = readFileSync(join(jobsDir, n), "utf8");
+        const raw = JSON.parse(before) as Record<string, unknown>;
+        if (raw && typeof raw === "object" && raw.doc === from) jobs.push({ path: join(jobsDir, n), before, raw });
+      } catch {
+        // Not a job this version can read: left as it is.
+      }
+    }
+  }
+  const say = (m: (typeof moving)[number]) => `${m.review.id}  ${label(m.review.kind)} on ${clean(m.review.anchor.recordId, 60)} by ${clean(m.review.reader, 40) || "no name"}: ${clean(m.review.text || m.review.anchor.quote, 80)}${ids.has(m.review.anchor.recordId) ? "" : ` (this doc has no record ${clean(m.review.anchor.recordId, 60)})`}`;
+  const count = `${moving.length} review${moving.length === 1 ? "" : "s"}${jobs.length ? ` and ${jobs.length} research job${jobs.length === 1 ? "" : "s"}` : ""}`;
+  if (p.f["dry-run"]) {
+    for (const m of moving) out(`would adopt: ${say(m)}`);
+    return out(`dry run: ${count} would move from ${source} to ${me}, nothing written`), 0;
+  }
+  // All or nothing: if a write fails, what was already written is put back as it was.
+  const done: { path: string; before: string }[] = [];
+  try {
+    for (const m of moving) {
+      atomicWrite(m.path, `${JSON.stringify({ ...m.raw, doc: me, ...(from !== undefined ? { adoptedFrom: from } : {}) }, null, 2)}\n`);
+      done.push(m);
+    }
+    for (const j of jobs) {
+      atomicWrite(j.path, `${JSON.stringify({ ...j.raw, doc: me }, null, 2)}\n`);
+      done.push(j);
+    }
+  } catch (e) {
+    for (const d of done) {
+      try {
+        atomicWrite(d.path, d.before);
+      } catch {
+        err(`could not put back ${d.path}`);
+      }
+    }
+    return err(`adopt failed and was undone: ${(e as Error).message}`), 1;
+  }
+  for (const m of moving) out(`  ${say(m)}`);
+  out(`Adopted ${count} from ${source} into ${me}${strangers.length ? ` (${strangers.length} point${strangers.length === 1 ? "s" : ""} at a record this doc does not have)` : ""}`);
+  return 0;
+}
+
 export function reviewsCmd(args: string[]): number {
   const sub = args[0];
   if (sub === "list") return list(args.slice(1));
   if (sub === "resolve" || sub === "reply") return change(sub, args.slice(1));
   if (sub === "import") return importCmd(args.slice(1));
-  err(`${CMD} reviews needs one of: list, resolve, reply, import\n${REVIEWS_HELP}`);
+  if (sub === "adopt") return adopt(args.slice(1));
+  err(`${CMD} reviews needs one of: list, resolve, reply, import, adopt\n${REVIEWS_HELP}`);
   return 1;
 }
