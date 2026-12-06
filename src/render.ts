@@ -330,6 +330,9 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .rid{overflow-wrap:anywhere}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 .status{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
+/* Review state belongs to the author: the reader view never shows it, author mode shows a small badge on the record. */
+.rec>summary .status{display:none}
+[data-author] .rec>summary .status{display:inline-flex;align-items:center;padding:2px 6px;border:1px solid var(--graphite);border-radius:var(--r);font-size:11px}
 .status-flagged,.status-error,.status-rejected{color:var(--red)}
 .rtitle{flex:1 1 100%;order:3;font-weight:600;line-height:1.35;min-width:0}
 .pulls{order:2;margin-left:auto;display:none;gap:10px;font:500 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
@@ -527,7 +530,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
   ).join("");
   const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l)}</template>`).join("\n");
   return `<!doctype html>
-<html lang="en">
+<html lang="en"${author ? " data-author" : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

@@ -258,3 +258,20 @@ describe("record graph panel", () => {
     expect(html).toContain(".graph-panel");
   });
 });
+
+describe("pending badge", () => {
+  const { doc: pdoc } = parseDoc(`:::claim{id=p1 section=s status=pending}\nPending claim.\n:::\n\n:::claim{id=p2 section=s status=approved}\nDone claim.\n:::\n`, "p.md");
+  it("attaches a small badge to the record, only for non-approved status", () => {
+    const html = renderLens(pdoc, "po");
+    expect(html).toContain('<span class="status status-pending">pending</span>');
+    expect(html).not.toContain("status-approved");
+  });
+  it("hides the badge unless author mode is on", () => {
+    const plain = renderDoc(pdoc);
+    expect(plain).toContain('<html lang="en">');
+    expect(plain).toContain(".status{display:none}");
+    const author = renderDoc(pdoc, { token: "tok", base: "b" });
+    expect(author).toMatch(/<html lang="en" data-author>/);
+    expect(author).toContain("[data-author] .rec>summary .status");
+  });
+});
