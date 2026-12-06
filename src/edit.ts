@@ -13,6 +13,7 @@ import { CMD, NAME } from "./brand.js";
 import { DIRECTIVE_CLOSE, fenceMap } from "./fences.js";
 import { refusedScheme } from "./url-policy.js";
 import { visibleSiblings, type Shown } from "./order.js";
+import { SRC_LONG, srcTooLong } from "./src-limit.js";
 import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
@@ -193,6 +194,8 @@ export function addSummary(src: string, file: string, o: AddSummary): EditResult
  * parser reads it as content (fences.ts: both sides use the same scanner). The caller's re-parse has the last word.
  */
 /** Why a src (where evidence comes from) may not be written, or null: the central URL policy's word on its scheme. */
+export { SRC_LONG };
+
 function badSrc(src: string | undefined): string | null {
   const scheme = src === undefined ? null : refusedScheme(src);
   return scheme ? `src: a ${scheme}: address is not allowed. Give an https link, a path in the repo (src/holds/ttl.ts:42) or plain words` : null;
@@ -432,7 +435,8 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     const ev = after2.doc.records.find((r) => r.type === "evidence" && r.for === id);
     if (!ev || ev.body.replace(/\r\n/g, "\n") !== pair.text || ev.extra.src !== pair.src) return fail("the evidence would not stay inside its record, nothing written");
   }
-  const done: EditResult = { ok: true, source: next, id, at };
+  const longSrc = [pair?.src, type === "evidence" ? o.src : undefined].find(srcTooLong);
+  const done: EditResult = { ok: true, source: next, id, at, ...(longSrc ? { notes: [`the evidence source is ${longSrc.length} characters: a source is a link, a path in the repo or a few words (${SRC_LONG} characters at most reads well). Put the rest in the evidence text`] } : {}) };
   return type === "decision" ? syncSuperseded(src, done, file) : done;
 }
 

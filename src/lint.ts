@@ -3,6 +3,7 @@ import type { Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
 import { CMD } from "./brand.js";
+import { srcTooLong } from "./src-limit.js";
 import { claimConfidenceByLens, evidenceSource, localPathSrc, type Confidence } from "./reader.js";
 import { refusedLinks } from "./markdown.js";
 import { drawDiagram } from "./diagram.js";
@@ -11,7 +12,7 @@ import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src";
   message: string;
 }
 
@@ -75,6 +76,7 @@ export function lintDoc(doc: Doc): LintWarning[] {
     }
     if (r.type === "evidence") {
       const src = evidenceSource(r);
+      if (srcTooLong(src)) out.push({ line: r.line, rule: "src-too-long", message: `${r.id}: src is ${src.length} characters: a source is a link, a path in the repo or a few words. Put the rest in the evidence text` });
       if (src && localPathSrc(src)) out.push({ line: r.line, rule: "local-path-in-src", message: `${r.id}: src is a path on one machine (${src.length > 60 ? `${src.slice(0, 59)}\u2026` : src}); readers see it flagged and cannot open it. Use a path inside the repo (src/file.ts:12), an https link, or say what it is in words` });
     }
     if (r.type === "claim" && r.confidence !== undefined) {

@@ -40,7 +40,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
   ${CMD} add claim|decision|risk|term|goal <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
                            Ids are generated. A claim's or evidence's id is taken from its text (claim-S-ab3f: a letter and three more characters), so two people adding different claims on two git branches never get the same id and the branches merge; the same text added twice is refused as a duplicate (give --id to add it anyway). Every other type is numbered (risk-S-1). --id ID names any new record yourself (refused if in use). Ids already in a doc are never rewritten. status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
-  ${CMD} add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit
+  ${CMD} add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit. A source over 200 characters that is not a link is written with a note, and check warns (src-too-long): keep it to a link, a path or a few words
   ${CMD} add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
                            A dated, sourced decision for the trail. state defaults to made. --supersedes names the decision this one replaces. It takes effect once the new decision is made AND approved (status=approved): then the older one is struck through in the viewer and state=superseded is written on it in the same edit. Until then the viewer says "Would replace, once approved" (a proposed, rejected or pending decision supersedes nothing). check warns on a decision with no date or no source, except a proposed one (it is still an option)
   ${CMD} log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state proposed|made|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
@@ -502,6 +502,7 @@ function add(args: string[]): number {
   }
   if (p.dry) {
     process.stdout.write(`${previewChange(source, res.source)}\n`);
+    for (const n of res.notes ?? []) process.stdout.write(`note: ${n}\n`);
     process.stdout.write(`dry run: ${file} not written (would add ${res.id})\n`);
     return 0;
   }
@@ -515,6 +516,7 @@ function add(args: string[]): number {
     return 1;
   }
   process.stdout.write(`Added ${res.id} to ${file} at line ${res.at}\n`);
+  for (const n of res.notes ?? []) process.stdout.write(`note: ${n}\n`);
   return 0;
 }
 
