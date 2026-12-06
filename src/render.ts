@@ -20,7 +20,7 @@ import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, TEASER_VISUALS, claimConfidence, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -262,7 +262,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
   const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").update(r.sequenceSource ?? "").update(r.timelineSource ?? "").digest("hex").slice(0, 8);
   return (
-    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${TEASER_VISUALS.includes(r.type) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>${conf}` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
@@ -311,11 +311,11 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
     } else top.push(r);
   }
   const graph = filterGraph(buildGraph(doc), { lens });
-  const visSecs = new Set(top.filter((r) => TEASER_VISUALS.includes(r.type)).map((r) => r.section));
-  // One summary is the doc's lede and sits above the sections. With more than one, each leads its own section:
-  // stacked at the top they pushed the first heading thousands of pixels down and every section then said it all again.
-  const allSummaries = top.filter((r) => r.type === "summary");
-  const lede = new Set(allSummaries.length === 1 ? allSummaries.map((r) => r.id) : []);
+  const visSecs = new Set(top.filter(isTeaserVisual).map((r) => r.section));
+  // The first summary is the doc's lede and sits above the sections: never folded, and not any section's lead.
+  // Every further summary leads its own section: stacked at the top they pushed the first heading thousands of
+  // pixels down and every section then said it all again.
+  const lede = new Set(top.filter((r) => r.type === "summary").slice(0, 1).map((r) => r.id));
   const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc), visSecs, lede, figures: assets?.figures, figureRefs: assets?.figureRefs };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 

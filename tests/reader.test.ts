@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { DEPTH_JS, DEPTH_STATE_JS, renderDoc, renderLens } from "../src/render.js";
-import { READ_JS, READER_SCRIPT, TEASER_MIN, claimConfidence, confidenceHtml, confidenceLabel, contraButtonHtml, contraPanelHtml, contradictions, plainText, wordCount } from "../src/reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, TEASER_MIN, clip, claimConfidence, confidenceHtml, confidenceLabel, contraButtonHtml, contraPanelHtml, contradictions, plainText, wordCount } from "../src/reader.js";
 import { setAttr } from "../src/edit.js";
 import { authorScript } from "../src/author-client.js";
 import { STORE_JS } from "../src/store-client.js";
@@ -41,7 +41,7 @@ describe("teaser markup", () => {
     expect(LONG.length).toBeGreaterThan(TEASER_MIN);
     expect(rec(html, "c1")).toContain('data-tz="1"');
     expect(rec(html, "ch")).toContain('data-vis="1"');
-    const m = /<p class="tz"><button type="button" class="tz-btn" aria-expanded="false" aria-controls="([^"]+)" data-n="(\d+)"><span class="tz-t">([^<]*)<\/span><span class="tz-n">Show (\d+) words<\/span><\/button><\/p><div class="body" id="([^"]+)">/.exec(html);
+    const m = /<p class="tz"><button type="button" class="tz-btn" aria-expanded="false" aria-controls="([^"]+)" data-n="(\d+)" aria-label="Show \d+ words" aria-describedby="tzt-[^"]+"><span class="tz-t" id="tzt-[^"]+">([^<]*)<\/span><span class="tz-n">Show (\d+) words<\/span><\/button><\/p><div class="body" id="([^"]+)">/.exec(html);
     expect(m).not.toBeNull();
     expect(m![1]).toBe(m![5]);
     expect(Number(m![2])).toBe(wordCount(LONG));
@@ -52,7 +52,7 @@ describe("teaser markup", () => {
   });
   it("evidence under the claim and a section summary are teased too; short text is not", () => {
     const d = doc(
-      `:::summary{id=s1 section=s lens=po audience=po}\n${LONG}\n:::\n\n:::summary{id=s2 section=t lens=po audience=po}\nShort.\n:::\n\n` +
+      `:::summary{id=s0 section=t lens=po audience=po}\nThe lede.\n:::\n\n:::summary{id=s1 section=s lens=po audience=po}\n${LONG}\n:::\n\n:::summary{id=s2 section=t lens=po audience=po}\nShort.\n:::\n\n` +
       `:::claim{id=c1 section=s}\nShort claim.\n:::\n\n:::evidence{id=e1 section=s for=c1 src=x}\n${LONG}\n:::\n\n${chart()}\n\n:::claim{id=c2 section=t}\nElsewhere.\n:::`);
     const html = renderLens(d, "po");
     expect(rec(html, "e1")).toContain('data-tz="1"');
@@ -83,7 +83,7 @@ describe("teaser markup", () => {
   it("hostile text is escaped in the teaser line", () => {
     const evil = `<img src=x onerror="alert(1)"> "quoted" & <script>alert(2)</script> [x](javascript:alert(3)) ${LONG}`;
     const html = renderLens(doc(`:::claim{id=c1 section=s}\n${evil}\n:::\n\n${chart()}`), "po");
-    const line = /<span class="tz-t">([^<]*)<\/span>/.exec(html)![1]!;
+    const line = /<span class="tz-t"[^>]*>([^<]*)<\/span>/.exec(html)![1]!;
     expect(line).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
     expect(html).not.toContain("<script>alert(2)");
     expect(html).not.toMatch(/<img[^>]*onerror/);
@@ -608,17 +608,24 @@ describe("Summary: one lead per section", () => {
     expect(html).toMatch(/<section class="lens-summary" aria-label="Summary"><details[^>]*data-record-id="s3"/);
     expect(html.indexOf('data-record-id="s3"')).toBeLessThan(html.indexOf('class="doc-section"'));
   });
-  it("more than one summary: each sits first under its own section heading, none stacked at the top", () => {
+  it("more than one summary: the first is the lede, each other sits first under its own section heading", () => {
     const html = renderLens(doc(two), "po");
-    expect(html).not.toContain("lens-summary");
+    expect(html.match(/class="lens-summary"/g)).toHaveLength(1);
+    expect(html).toMatch(/<section class="lens-summary" aria-label="Summary"><details[^>]*data-record-id="s1"/);
     const s = html.indexOf('data-section="s"'), t = html.indexOf('data-section="t"');
     const at = (id: string) => html.indexOf(`data-record-id="${id}"`);
-    expect(s).toBeLessThan(at("s1"));
-    expect(at("s1")).toBeLessThan(at("c1"));
+    // The lede is above the sections, so c1 is still its section's lead at Summary.
+    expect(at("s1")).toBeLessThan(s);
+    expect(s).toBeLessThan(at("c1"));
     expect(at("c1")).toBeLessThan(t);
     expect(t).toBeLessThan(at("s2"));
     expect(at("s2")).toBeLessThan(at("c2"));
     expect(html.match(/data-record-id="s1"/g)).toHaveLength(1);
+  });
+  it("with several long summaries the lede is not folded and the section summary is", () => {
+    const html = renderLens(doc(`:::summary{id=s1 section=s lens=po audience=po}\n${LONG}\n:::\n\n:::summary{id=s2 section=t lens=po audience=po}\n${LONG}\n:::\n\n${chart()}\n\n${chart("ch2").replace("section=s", "section=t")}`), "po");
+    expect(rec(html, "s1")).not.toContain("data-tz");
+    expect(rec(html, "s2")).toContain('data-tz="1"');
   });
   it("the lede is never folded behind a teaser, a section summary can be", () => {
     const one = renderLens(doc(`:::summary{id=s1 section=s lens=po audience=po}\n${LONG}\n:::\n\n${chart()}`), "po");
@@ -835,7 +842,8 @@ describe("PO Summary is a five-minute read", () => {
     expect(all.minutes).toBeGreaterThan(12);
     expect(sum.minutes).toBeLessThanOrEqual(5);
     // One lead a section; the claims wait behind each section's count.
-    expect(sum.shown).toBe(8);
+    // The first summary is the lede above the sections, so the first section leads with its first claim: 8 leads and the lede.
+    expect(sum.shown).toBe(9);
     expect(sum.total).toBe(8 * 9);
   });
 });
@@ -989,5 +997,52 @@ describe("500 records", () => {
     expect(p.line.textContent).toContain("Showing 50 of 500 blocks");
     // Generous: the fake DOM is far slower than a browser. A quadratic pass over 500 records blows through this.
     expect(ms).toBeLessThan(4000);
+  });
+});
+
+describe("what counts as long text and as a visual", () => {
+  it("measures the words a reader sees, not the markdown", () => {
+    const url = "https://example.com/" + "a".repeat(300);
+    const html = renderLens(doc(`:::claim{id=c1 section=s}\nShort claim with [a link](${url}).\n:::\n\n${chart()}`), "po");
+    expect(rec(html, "c1")).not.toContain("data-tz");
+    expect(html).not.toContain("tz-btn");
+  });
+  it("a body that is only code has no words to fold: no teaser, no 'Show 0 words'", () => {
+    const code = "```\n" + "x = 1\n".repeat(80) + "```";
+    const html = renderLens(doc(`:::claim{id=c1 section=s}\n${code}\n:::\n\n${chart()}`), "po");
+    expect(rec(html, "c1")).not.toContain("data-tz");
+    expect(html).not.toContain("Show 0 words");
+  });
+  it("cuts the teaser line between characters, never inside an emoji", () => {
+    const body = "😀".repeat(260);
+    const html = renderLens(doc(`:::claim{id=c1 section=s}\n${body}\n:::\n\n${chart()}`), "po");
+    const line = /<span class="tz-t"[^>]*>([^<]*)<\/span>/.exec(html)![1]!;
+    expect([...line]).toHaveLength(200);
+    expect(line).toBe("😀".repeat(200));
+    expect(clip("a😀b", 2)).toBe("a😀");
+  });
+  it("a collapsed visual is not on show, so text does not fold behind it", () => {
+    const shut = chart("ch1", " visibility=collapsed");
+    const html = renderLens(doc(`:::claim{id=c1 section=s}\n${LONG}\n:::\n\n${shut}`), "po");
+    expect(rec(html, "ch1")).not.toContain("data-vis");
+    expect(rec(html, "c1")).not.toContain("data-tz");
+  });
+  it("impact tiles and an options table count as visuals", () => {
+    const impact = ':::impact{id=i1 section=s who="Buyers" count=3 unit=orders source=export}\n:::';
+    const options = ":::options{id=o1 section=s caption=\"Two ways\"}\ncriteria: Effort\nA | One | 1 day\nB | Two | 2 days\n:::";
+    for (const v of [impact, options]) {
+      const html = renderLens(doc(`:::claim{id=c1 section=s}\n${LONG}\n:::\n\n${v}`), "po");
+      expect(rec(html, "c1"), v).toContain('data-tz="1"');
+    }
+  });
+  it("the teaser button has a short name and the text as its description", () => {
+    const html = renderLens(doc(`:::claim{id=c1 section=s}\n${LONG}\n:::\n\n${chart()}`), "po");
+    expect(html).toMatch(/class="tz-btn"[^>]* aria-label="Show \d+ words" aria-describedby="tzt-c1"><span class="tz-t" id="tzt-c1">/);
+  });
+  it("print keeps a closed count as plain text and drops an open one", () => {
+    const print = READER_CSS.slice(READER_CSS.indexOf("@media print{.contra"));
+    expect(print).toContain('.ev-chip[aria-expanded="true"],.sec-more[aria-expanded="true"]{display:none!important}');
+    expect(print).toContain(".ev-chip:not([hidden]),.sec-more:not([hidden]){display:block;");
+    expect(print).not.toMatch(/\.ev-chip,[^{]*\{display:none/);
   });
 });

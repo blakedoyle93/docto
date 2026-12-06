@@ -22,6 +22,16 @@ export function plainText(md: string): string {
     .trim();
 }
 
+/** The first n characters, never half of a surrogate pair (an emoji or a rare CJK character is one character here). */
+export function clip(s: string, n: number): string {
+  return [...s].slice(0, n).join("");
+}
+
+/** True when a record counts as a visual its section's text can fold behind. One the author collapsed is not on show, so it does not count. */
+export function isTeaserVisual(r: DocRecord): boolean {
+  return TEASER_VISUALS.includes(r.type) && r.visibility !== "collapsed";
+}
+
 /** Words in a record body as read. */
 export function wordCount(md: string): number {
   const t = plainText(md);
@@ -47,24 +57,29 @@ export function recordWords(r: DocRecord): number {
 
 /** Attributes the read line counts from: words when open, words of the title row when closed, words of the teaser line. */
 export function readAttrs(r: DocRecord, title: string, teased: boolean): string {
-  return ` data-w="${recordWords(r)}" data-tw="${words(title)}"${teased ? ` data-zw="${words(plainText(r.body).slice(0, 200))}"` : ""}`;
+  return ` data-w="${recordWords(r)}" data-tw="${words(title)}"${teased ? ` data-zw="${words(clip(plainText(r.body), 200))}"` : ""}`;
 }
 
-/** True when the record's text folds behind a visual. `visualInSection`: the section it is drawn in has a visual in this lens. */
+/**
+ * True when the record's text folds behind a visual. `visualInSection`: the section it is drawn in has a visual in this lens.
+ * The length is that of the words a reader sees (plainText), not of the markdown: a long link target or a code block does not make text long.
+ */
 export function isTeased(r: DocRecord, visualInSection: boolean): boolean {
-  return visualInSection && TEASER_TYPES.includes(r.type) && r.body.length > TEASER_MIN;
+  return visualInSection && TEASER_TYPES.includes(r.type) && [...plainText(r.body)].length > TEASER_MIN;
 }
 
 /** Id of a teased record's body, so the button can name what it opens. One lens is in the page at a time. */
 export const teaserBodyId = (id: string) => `tzb-${id}`;
+const teaserLineId = (id: string) => `tzt-${id}`;
 
 /** The one-line teaser: the start of the text and a button that says how much is folded. Hidden until the page script turns it on. */
 export function teaserHtml(r: DocRecord): string {
   const n = wordCount(r.body);
-  const line = plainText(r.body).slice(0, 200);
+  const line = clip(plainText(r.body), 200);
+  // The button's name is short ("Show 63 words"); the start of the text is its description, not read out as one long name.
   return (
-    `<p class="tz"><button type="button" class="tz-btn" aria-expanded="false" aria-controls="${esc(teaserBodyId(r.id))}" data-n="${n}">` +
-    `<span class="tz-t">${esc(line)}</span><span class="tz-n">Show ${n} words</span></button></p>`
+    `<p class="tz"><button type="button" class="tz-btn" aria-expanded="false" aria-controls="${esc(teaserBodyId(r.id))}" data-n="${n}" aria-label="Show ${n} words" aria-describedby="${esc(teaserLineId(r.id))}">` +
+    `<span class="tz-t" id="${esc(teaserLineId(r.id))}">${esc(line)}</span><span class="tz-n">Show ${n} words</span></button></p>`
   );
 }
 
@@ -201,7 +216,9 @@ export const READER_CSS = `
 .contra-btn{margin-left:0}
 .contra{top:auto;left:0;right:0;bottom:0;width:auto;max-height:78dvh;border-width:1px 0 0;border-radius:0;padding-bottom:24px}
 }
-@media print{.contra,.contra-btn,.ev-chip,.ev-more,.sec-more{display:none!important}.evidence>.rec>.rbody>.body{max-height:none!important}}
+@media print{.contra,.contra-btn,.ev-more,.ev-chip[aria-expanded="true"],.sec-more[aria-expanded="true"]{display:none!important}.evidence>.rec>.rbody>.body{max-height:none!important}
+.ev-chip:not([hidden]),.sec-more:not([hidden]){display:block;min-height:0;padding:0;border:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
+.ev-chip::before,.sec-more::before,.ev-chip::after,.sec-more::after{content:none}}
 .conf{position:relative;display:inline-flex;flex:none;width:28px;height:28px;color:var(--ink);order:1;margin-left:auto}
 .conf svg{width:28px;height:28px}
 .conf .ring-v{stroke:var(--k-claim)}
@@ -309,7 +326,9 @@ function teaserSet(el,on){
   const open=el.getAttribute("data-tzo")==="1";
   el.setAttribute("data-tzc",open?"0":"1");
   b.setAttribute("aria-expanded",String(open));
-  const n=b.querySelector(".tz-n");if(n)n.textContent=open?"Hide text":"Show "+b.getAttribute("data-n")+" words";
+  const label=open?"Hide text":"Show "+b.getAttribute("data-n")+" words";
+  b.setAttribute("aria-label",label);
+  const n=b.querySelector(".tz-n");if(n)n.textContent=label;
 }
 function readerDepth(sec,lv,sw){
   const els=[...sec.querySelectorAll(".rec")];
