@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { buildGraph, filterGraph } from "../src/graph.js";
 
@@ -73,5 +75,31 @@ describe("filterGraph", () => {
     const f = filterGraph(graph, { lens: "po", maxDepth: "detail" });
     expect(f.nodes.map((n) => n.id)).toEqual(["c1", "s1"]);
     expect(f.edges).toEqual([]);
+  });
+});
+
+describe("supdoc graph", () => {
+  const cli = join(process.cwd(), "dist", "cli.js");
+  const run = (...a: string[]) => spawnSync("node", [cli, "graph", ...a], { encoding: "utf8" });
+  const file = "examples/supdoc-research.md";
+  it("prints one edge per line, same as buildGraph", () => {
+    const r = run(file);
+    expect(r.status).toBe(0);
+    const { doc } = parseDoc(readFileSync(file, "utf8"), file);
+    const want = buildGraph(doc).edges.map((e) => `${e.from} --${e.kind}--> ${e.to}`);
+    expect(r.stdout.trimEnd().split("\n")).toEqual(want);
+    expect(want.length).toBeGreaterThan(3);
+  });
+  it("--json prints nodes and edges", () => {
+    const r = run(file, "--json");
+    expect(r.status).toBe(0);
+    const j = JSON.parse(r.stdout);
+    expect(Object.keys(j)).toEqual(["nodes", "edges"]);
+    expect(j.edges[0]).toHaveProperty("kind");
+  });
+  it("fails on a missing file, no file, and a broken doc", () => {
+    expect(run("nope.md").status).toBe(1);
+    expect(run().status).toBe(1);
+    expect(run("package.json").status).toBe(1);
   });
 });
