@@ -14,7 +14,7 @@ const root = process.cwd();
   const filled = runBatch(made.source, file, [
     { op: "add-problem", args: { section: "problem", id: "g-problem", source: "slack", url: "https://acme.slack.com/archives/C1/p170", from: "Odd Loaf bakery", text: "We picked 12 seats, typed our VAT ID, and the invoice says 1 seat. <@U123> had to add eleven people by hand." } },
     { op: "add-goal", args: { section: "problem", id: "g-problem-job", text: "Buy twelve seats for the team in one checkout." } },
-    { op: "add-impact", args: { section: "impact", id: "g-impact", who: "Paid for too few seats", count: "60", of: "214", unit: "checkouts", source: "impact_q3.sql" } },
+    { op: "add-impact", args: { section: "impact", id: "g-impact", who: "Paid orders that lost their seats at checkout", count: "60", of: "214", unit: "checkouts", source: "impact_q3.sql" } },
     { op: "add-claim", args: { section: "impact", id: "g-impact-who", text: "Almost all are EU teams of 8 to 30 people upgrading from Starter to Team, which is our most valuable upgrade path." } },
     { op: "add-evidence", args: { for: "g-impact-who", src: "exports/helpdesk.csv", text: "Helpdesk tag seat-mismatch: 38 tickets, median two days to resolve." } },
     { op: "add-claim", args: { section: "audit", id: "g-audit-where", text: "The cart service rebuilds the cart when the VAT ID changes and drops the seat count." } },
@@ -39,6 +39,36 @@ const root = process.cwd();
     await p.goto("http://127.0.0.1:4787/?guide=1"); await p.waitForTimeout(400);
     check("reader page: no guide, no bar, no Edit", (await p.locator("#guide, .au-bar, .au-ed, .au-rm, .au-add").count()) === 0);
     await p.context().close();
+  }
+  // The reader's impact tile: the status chip and the record id never sit on the label, at phone widths, with a mouse or without.
+  const apart = () => {
+    const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    const out = [];
+    for (const t of document.querySelectorAll("#doc .tiles > .rec")) {
+      const label = t.querySelector(".tile-w").getBoundingClientRect();
+      for (const e of t.querySelectorAll(":scope > summary .status, :scope > summary .rid")) {
+        const r = e.getBoundingClientRect();
+        if (r.width && getComputedStyle(e).visibility !== "hidden" && hit(r, label)) out.push(t.dataset.recordId + " " + e.className);
+      }
+    }
+    return { n: document.querySelectorAll("#doc .tiles > .rec > summary .status").length, out, hscroll: document.documentElement.scrollWidth > innerWidth };
+  };
+  for (const w of [390, 320]) for (const scheme of ["light", "dark"]) for (const touch of [true, false]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: 700 }, colorScheme: scheme, hasTouch: touch, isMobile: touch });
+    const p = await ctx.newPage();
+    await p.goto("http://127.0.0.1:4787/"); await p.locator("#doc .tiles").waitFor();
+    if (!touch) await p.locator("#doc .tiles > .rec").first().hover();
+    const f = await p.evaluate(apart);
+    check(`reader ${w} ${scheme} ${touch ? "touch" : "mouse over it"}: the Pending review chip is off the impact label ${JSON.stringify(f.out)}`, f.n === 1 && f.out.length === 0 && !f.hscroll);
+    if (w === 320 && scheme === "light" && touch) {
+      await p.emulateMedia({ forcedColors: "active" });
+      const g = await p.evaluate(apart);
+      check("reader 320 forced colors: chip off the label", g.out.length === 0);
+      await p.emulateMedia({ forcedColors: "none", media: "print" });
+      const h = await p.evaluate(apart);
+      check("reader 320 print: chip off the label", h.out.length === 0);
+    }
+    await ctx.close();
   }
   for (const [w, h] of [[1440, 900], [390, 844]]) {
     const scheme = w === 390 ? "dark" : "light";
