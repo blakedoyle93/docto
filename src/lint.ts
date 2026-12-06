@@ -5,7 +5,7 @@ import { supersedersOf } from "./decisions.js";
 
 export interface LintWarning {
   line: number;
-  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one";
+  rule: "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "flow-link-other-section" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source";
   message: string;
 }
 
@@ -42,6 +42,9 @@ export function lintDoc(doc: Doc): LintWarning[] {
     if (r.type === "decision") {
       if (!r.decision?.date) out.push({ line: r.line, rule: "decision-no-date", message: `${r.id}: decision has no date, add date=YYYY-MM-DD so it lands on the trail` });
       if (!r.decision?.source) out.push({ line: r.line, rule: "decision-no-source", message: `${r.id}: decision has no source, add source=slack|ticket|notion|verbal|meeting|email (and url= when there is a link)` });
+    }
+    if (r.type === "impact" && r.impact && !r.impact.source && !r.refs?.length) {
+      out.push({ line: r.line, rule: "impact-no-source", message: `${r.id}: impact has no source, say where the number comes from (source="...")` });
     }
     if (r.type === "chart" && !r.chart?.source && r.status !== "approved") {
       out.push({ line: r.line, rule: "chart-no-source", message: `${r.id}: chart has no source= and is not approved, cite where the numbers come from` });

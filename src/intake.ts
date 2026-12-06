@@ -1,5 +1,5 @@
 // Records a customer-problem doc starts from: problem, impact, options, figure. Pure validators, no DOM, no file access.
-import { PROBLEM_SOURCES, type ProblemData } from "./records.js";
+import { PROBLEM_SOURCES, type ImpactData, type ProblemData } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 
 /** An error in a record. `at` is the 0-based line inside the body, or null for the opening line (attributes). */
@@ -62,4 +62,54 @@ export function parseProblem(attrs: Record<string, string>, body: string): { dat
     },
     errors,
   };
+}
+
+// Control characters and the invisible direction marks that can reorder what a reader sees.
+const HIDDEN_CHARS = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]");
+
+/** Free text held in an attribute: not empty, bounded, nothing invisible. Returns an error message or null. */
+export function badText(s: string, max: number): string | null {
+  if (!s.trim()) return "is empty";
+  if (s.length > max) return `is over ${max} characters`;
+  if (HIDDEN_CHARS.test(s)) return "must not hold control or direction characters";
+  return null;
+}
+
+const WHOLE = /^\d{1,15}$/;
+export const IMPACT_NOTE_MAX = 280;
+
+export function parseImpact(attrs: Record<string, string>, body: string): { data?: ImpactData; errors: IntakeError[] } {
+  const errors: IntakeError[] = [];
+  const bad = (message: string) => errors.push({ at: null, message });
+  const text = (key: "who" | "unit" | "source", max: number, need?: string): string | undefined => {
+    const v = attrs[key];
+    if (v === undefined) {
+      if (need) bad(`impact needs ${key}="..." (${need})`);
+      return undefined;
+    }
+    const b = badText(v, max);
+    if (b) bad(`${key} ${b}`);
+    return v;
+  };
+  const who = text("who", 80, "who is affected");
+  let count: number | undefined;
+  if (attrs.count === undefined) bad("impact needs count=N");
+  else if (!WHOLE.test(attrs.count)) bad(`count "${attrs.count}" is not a whole number (0 or more, digits only)`);
+  else count = Number(attrs.count);
+  let of: number | undefined;
+  if (attrs.of !== undefined) {
+    if (!WHOLE.test(attrs.of) || Number(attrs.of) === 0) bad(`of "${attrs.of}" must be a whole number above 0`);
+    else of = Number(attrs.of);
+  }
+  const unit = text("unit", 40, "what is counted");
+  const source = text("source", 200);
+  let confidence: number | undefined;
+  if (attrs.confidence !== undefined) {
+    if (!/^[1-5]$/.test(attrs.confidence)) bad(`confidence "${attrs.confidence}" must be a whole number from 1 to 5`);
+    else confidence = Number(attrs.confidence);
+  }
+  if (count !== undefined && of !== undefined && count > of) bad(`count ${count} is more than of ${of}`);
+  if (body.length > IMPACT_NOTE_MAX) bad(`the note is ${body.length} characters, the limit is ${IMPACT_NOTE_MAX}`);
+  if (errors.length || who === undefined || unit === undefined || count === undefined) return { errors };
+  return { data: { who, count, ...(of !== undefined ? { of } : {}), unit, ...(source !== undefined ? { source } : {}), ...(confidence !== undefined ? { confidence } : {}) }, errors };
 }

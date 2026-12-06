@@ -18,7 +18,7 @@ import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-vi
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
-import { INTAKE_CSS, problemHtml } from "./intake-view.js";
+import { IMPACT_CSS, INTAKE_CSS, impactHtml, problemHtml } from "./intake-view.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -27,6 +27,7 @@ const LENS_SHORT: Record<Audience, string> = { po: "PO", eng: "Eng", vis: "Vis" 
 
 const TYPE_LABELS: Record<RecordType, string> = {
   problem: "Problem",
+  impact: "Impact",
   claim: "Claim",
   evidence: "Evidence",
   decision: "Decision",
@@ -84,12 +85,14 @@ export function markdownToHtml(md: string): string {
 }
 
 /** Record types that are drawings. The Visual lens opens them and lists them first. */
-export const VISUAL_TYPES: readonly RecordType[] = ["problem", "chart", "flow", "diagram", "mock", "sequence", "timeline"];
+export const VISUAL_TYPES: readonly RecordType[] = ["problem", "impact", "chart", "flow", "diagram", "mock", "sequence", "timeline"];
 const isVisual = (r: DocRecord) => VISUAL_TYPES.includes(r.type);
 /** Cards that are the point of the record: open in every lens unless the author collapsed them. */
-const CARD_TYPES: readonly RecordType[] = ["problem"];
+const CARD_TYPES: readonly RecordType[] = ["problem", "impact"];
 
 function isOpen(r: DocRecord, lens: Audience): boolean {
+  // A tile has no closed form.
+  if (r.type === "impact") return true;
   if (r.visibility === "collapsed") return false;
   return r.depth === "summary" || CARD_TYPES.includes(r.type) || (lens === "vis" && isVisual(r));
 }
@@ -197,6 +200,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx): string
     body = chartHtml(r);
   } else if (r.type === "mock" && r.mock) {
     body = mockHtml(r, lens);
+  } else if (r.type === "impact" && r.impact) {
+    body = impactHtml(r);
   } else if (r.type === "problem" && r.problem) {
     body = problemHtml(r);
   } else if (r.type === "conflict" && r.between) {
@@ -214,7 +219,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx): string
   const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").update(r.sequenceSource ?? "").update(r.timelineSource ?? "").digest("hex").slice(0, 8);
   return (
     `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${isOpen(r, lens) ? " open" : ""}>` +
-    `<summary><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
+    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}">${TYPE_LABELS[r.type]}</span>` +
     `<span class="rid">${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" ? "" : " auto"}">${escapeHtml(title(r))}</span>${pulls(r)}</summary>` +
     `<div class="rbody">${body}${refsHtml(r)}${connectionsHtml(graph, r.id)}<div class="rec-foot"><button class="ask-rec" type="button">Ask</button></div>${nested}</div></details>`
@@ -232,6 +237,22 @@ function levelButtons(): string {
   return (["summary", "detail", "all"] as const)
     .map((l) => `<button type="button" data-level="${l}" aria-pressed="${l === "all"}">${l === "all" ? "All" : l[0]!.toUpperCase() + l.slice(1)}</button>`)
     .join("");
+}
+
+/** Records in order, with each run of consecutive impact records wrapped as one row of tiles. */
+function tileRows(records: DocRecord[], render: (r: DocRecord) => string): string {
+  const out: string[] = [];
+  let row: string[] = [];
+  const flush = () => {
+    if (row.length) out.push(`<div class="tiles" role="group" aria-label="Impact">${row.join("")}</div>`);
+    row = [];
+  };
+  for (const r of records) {
+    if (r.type === "impact") row.push(render(r));
+    else { flush(); out.push(render(r)); }
+  }
+  flush();
+  return out.join("");
 }
 
 /** HTML for one lens. Excluded and hidden records are absent from the output. */
@@ -276,7 +297,7 @@ export function renderLens(doc: Doc, lens: Audience): string {
     const nConf = inSec.filter((r) => r.type === "conflict").length;
     const conf = nConf ? `<span class="sec-conf" title="Records in this section that disagree">${nConf} conflict${nConf === 1 ? "" : "s"}</span>` : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div>${ordered.map(render).join("")}</section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div>${tileRows(ordered, render)}</section>`,
     );
   }
   if (anySwitch) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
@@ -396,7 +417,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .chip{display:inline-block;min-width:84px;padding:5px 8px 4px;border-radius:var(--r);background:var(--k);color:var(--paper);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;text-align:left;white-space:nowrap}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
-[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--amber)}
+[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--amber)}[data-type="impact"]{--k:var(--k-claim)}
 .rid{overflow-wrap:anywhere}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
 .status{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
@@ -606,7 +627,8 @@ function applyDepth(sec){
   sec.querySelectorAll(".rec").forEach(r=>{const h=recHidden(sw,r.dataset.depth,lv);r.hidden=h;if(h)hid++;});
   sec.querySelectorAll(".depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===lv));});
   const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
-  sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec")].every(r=>r.hidden);
+  sec.querySelectorAll(".tiles").forEach(t=>{t.hidden=[...t.children].every(r=>r.hidden);});
+  sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")].every(r=>r.hidden);
 }
 main.addEventListener("click",(e)=>{
   const d=e.target.closest(".doc-depth button");
@@ -673,7 +695,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${LOGO_DARK_CSS}${DIAGRAM_SCROLL_CSS}${ASK_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="loupe-author" content="${author.token}"><meta name="loupe-base" content="${author.base}">` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">loupe</span></span><h1>${escapeHtml(doc.title)}</h1>` +

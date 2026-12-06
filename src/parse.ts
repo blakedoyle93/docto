@@ -22,7 +22,7 @@ import {
 import { DECISION_STATES, DOC_STATUSES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocWarning } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 import { externalSends, parseMock } from "./mock.js";
-import { parseProblem, type IntakeError } from "./intake.js";
+import { parseImpact, parseProblem, type IntakeError } from "./intake.js";
 
 /** Attributes only a decision reads. */
 /** YYYY-MM-DD, optionally followed by a time and zone. Group 1 is the date. */
@@ -363,6 +363,12 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
       intake(res.errors);
       if (res.data) record.problem = res.data;
       for (const k of ["source", "url", "from", "date"]) delete record.extra[k];
+    }
+    if (type === "impact") {
+      const res = parseImpact(attrs, text);
+      intake(res.errors);
+      if (res.data) record.impact = res.data;
+      for (const k of ["who", "count", "of", "unit", "source", "confidence"]) delete record.extra[k];
     }
     if (type === "conflict") {
       const parts = (attrs.between ?? "").split(",").map((s) => s.trim()).filter(Boolean);

@@ -5,6 +5,7 @@ import type { Timeline } from "./timeline.js";
 
 export const RECORD_TYPES = [
   "problem",
+  "impact",
   "claim",
   "evidence",
   "decision",
@@ -73,6 +74,21 @@ export interface ProblemData {
   quote: string;
   /** Follow-up questions (`- [ ] text` lines in the body). */
   questions: { text: string; done: boolean }[];
+}
+
+export interface ImpactData {
+  /** Who is affected, plain text. */
+  who: string;
+  /** How many. A whole number. */
+  count: number;
+  /** Out of how many. */
+  of?: number;
+  /** What is counted: orders, organisers, GBP. */
+  unit: string;
+  /** Where the number comes from, free text. */
+  source?: string;
+  /** How sure the author is, 1 (a guess) to 5 (counted). */
+  confidence?: number;
 }
 
 /** Doc lifecycle, frontmatter `status:`. */
@@ -144,6 +160,8 @@ export interface DocRecord {
   between?: [string, string];
   /** Problem only: the quote, its source and the follow-up questions. */
   problem?: ProblemData;
+  /** Impact only: the stat tile. */
+  impact?: ImpactData;
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];
   /** Any other attributes, kept as written. */
@@ -209,6 +227,7 @@ function firstLine(md: string): string {
 export function recordTitle(r: DocRecord): string {
   if (r.label) return r.label;
   if ((r.type === "diagram" || r.type === "flow" || r.type === "sequence" || r.type === "timeline" || r.type === "chart" || r.type === "mock") && r.caption) return r.caption;
+  if (r.type === "impact" && r.impact) return `${r.impact.who}: ${r.impact.count.toLocaleString("en-US")}${r.impact.of !== undefined ? ` of ${r.impact.of.toLocaleString("en-US")}` : ""} ${r.impact.unit}`;
   if (r.type === "problem" && r.problem) return firstLine(r.problem.quote) || r.id;
   return firstLine(r.body) || r.id;
 }

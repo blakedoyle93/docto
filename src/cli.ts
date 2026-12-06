@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addImpact, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, previewChange, setAttr, setDoc, type EditResult } from "./edit.js";
 import { lintDoc, readInbox } from "./lint.js";
 import { buildGraph } from "./graph.js";
 import { envVar } from "./env.js";
@@ -33,6 +33,8 @@ Usage:
                            Two records that disagree, shown as a two-sided card and counted in the section header. Section defaults to ID-A's. check lists open conflicts
   loupe add problem <file.md> --section S (--text T | --text-file F) --source slack|email|meeting|ticket|call|other [--url https://...] [--from NAME] [--date YYYY-MM-DD] [--ask QUESTION ...] [--after ID] [--id ID] [--dry-run]
                            The customer's words that start the doc (up to 1200 characters), shown as a quote card with a source chip. --ask adds a follow-up question to the open checklist (repeat it). Lands first in its section at depth=summary. One per doc (check warns on a second)
+  loupe add impact <file.md> --section S --who WHO --count N [--of N] --unit U [--source TEXT] [--confidence 1-5] [--text NOTE] [--after ID | --first] [--id ID] [--dry-run]
+                           Who is affected and how many, shown as a stat tile (big number, "of N", unit, source, confidence ring). Impacts next to each other share one row. count above of is an error. check warns on an impact with no source
   loupe add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
   loupe add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
   loupe add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
@@ -156,6 +158,7 @@ function add(args: string[]): number {
     ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...common, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
     conflict: [...common, "between", "text", "text-file", "depth", "audience"],
     problem: [...common, "text", "text-file", "source", "url", "from", "date", "ask", "depth", "audience"],
+    impact: [...common, "who", "count", "of", "unit", "source", "confidence", "text", "text-file", "depth", "audience"],
     diagram: [...common, "caption", "source", "source-file", "depth"],
     flow: [...common, "caption", "source", "source-file", "depth"],
     sequence: [...common, "caption", "source", "source-file", "depth"],
@@ -191,7 +194,7 @@ function add(args: string[]): number {
     process.stderr.write("give --text or --text-file, not both\n");
     return 1;
   }
-  const required = isText ? (kind === "evidence" ? ["for"] : ["section"]) : { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], conflict: ["between"], problem: ["section", "source"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "conflict" | "problem" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
+  const required = isText ? (kind === "evidence" ? ["for"] : ["section"]) : { chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], conflict: ["between"], problem: ["section", "source"], impact: ["section", "who", "count", "unit"], section: ["id", "title"], diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"] }[kind as "chart" | "summary" | "conflict" | "problem" | "impact" | "section" | "diagram" | "flow" | "sequence" | "timeline" | "mock"];
   if (p.f.first) p.f.after = FIRST;
   const missing = need(...required);
   if (missing.length) {
@@ -297,6 +300,8 @@ function add(args: string[]): number {
     res = addSummary(source, file, opt({ section: f.section as string, after: f.after, id: f.id, lens: f.lens as string, text: text as string, depth: f.depth, ...(rawText ? { raw: true } : {}) }));
   } else if (kind === "problem") {
     res = addProblem(source, file, opt({ section: f.section as string, text: text as string, source: f.source as string, url: f.url, from: f.from, date: f.date, questions: f.ask, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
+  } else if (kind === "impact") {
+    res = addImpact(source, file, opt({ section: f.section as string, who: f.who as string, count: f.count as string, of: f.of, unit: f.unit as string, source: f.source, confidence: f.confidence, text, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
   } else if (kind === "conflict") {
     res = addConflict(source, file, opt({ between: f.between as string, text: text as string, section: f.section, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
   } else if (isText) {

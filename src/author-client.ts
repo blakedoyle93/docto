@@ -151,7 +151,7 @@ function auBuild(rec){
   panel.append(controls,mv);
   // add after
   if(top){
-    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem"];
+    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem","impact"];
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
     const fields=auEl("div",{class:"au-row"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
@@ -194,6 +194,10 @@ function auBuild(rec){
         fields.append(t.wrap,sr,ur.wrap,fr.wrap,auEl("label",{},"Date",dt),qs.wrap);
         // A problem leads its section, so it is not placed after this record. raw: the text is sent as typed.
         build=()=>{const args={section,text:t.i.value,source:sr.querySelector("select").value,raw:"1"};if(ur.i.value.trim())args.url=ur.i.value.trim();if(fr.i.value.trim())args.from=fr.i.value.trim();if(dt.value)args.date=dt.value;if(qs.i.value.trim())args.questions=qs.i.value;return {op:"add-problem",args};};
+      }else if(kind==="impact"){
+        const w=auField("Who is affected","input","Organisers hit at least once"),c=auField("How many","input","37"),o=auField("Out of (optional)","input","412"),u=auField("Unit","input","organisers"),s=auField("Where the number comes from","input"),cf=auSelect(["","1","2","3","4","5"],"","Confidence 1 to 5",()=>{});
+        fields.append(w.wrap,c.wrap,o.wrap,u.wrap,s.wrap,cf);
+        build=()=>{const args={section,after:id,who:w.i.value.trim(),count:c.i.value.trim(),unit:u.i.value.trim()};if(o.i.value.trim())args.of=o.i.value.trim();if(s.i.value.trim())args.source=s.i.value.trim();const cv=cf.querySelector("select").value;if(cv)args.confidence=cv;return {op:"add-impact",args};};
       }else if(kind==="conflict"){
         const b=auField("Against (record id)","input","c-other"),t=auField("What disagrees","textarea");
         fields.append(b.wrap,t.wrap);

@@ -7,7 +7,7 @@ import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord } from "./records.js";
 import { badName, detectSource, isDate, sourceUrl, today } from "./decisions.js";
-import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseProblem } from "./intake.js";
+import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseImpact, parseProblem } from "./intake.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number } | { ok: false; errors: string[] };
 
@@ -377,6 +377,45 @@ export function addProblem(src: string, file: string, o: AddProblem): EditResult
   const rec = back.records.find((r) => r.id === id);
   if (back.records.length !== doc.records.length + 1 || !rec || rec.type !== "problem" || JSON.stringify(rec.problem) !== JSON.stringify(pre.data) || Object.keys(rec.extra).length) {
     return fail("the text would not stay inside its record (check for stray ::: or code fences), nothing written");
+  }
+  return res;
+}
+
+const defined = (o: Record<string, string | undefined>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Record<string, string>;
+
+export interface AddImpact {
+  section: string; who: string; count: string; of?: string; unit: string; source?: string; confidence?: string;
+  /** Optional short note under the number. */
+  text?: string;
+  after?: string; id?: string; depth?: string; audience?: string; raw?: boolean;
+}
+
+/** A stat tile: who is affected, how many (of how many), the unit, where the number comes from, how sure (1 to 5). */
+export function addImpact(src: string, file: string, o: AddImpact): EditResult {
+  const cb = commonBad(o);
+  if (cb) return fail(cb);
+  for (const k of ["who", "unit", "count"] as const) if (!o[k].trim()) return fail(`--${k} is empty`);
+  const text = o.text === undefined ? "" : typed(o.text, o.raw);
+  const bad = unsafeText(text);
+  if (bad) return fail(bad);
+  const given = defined({ who: o.who, count: o.count, of: o.of, unit: o.unit, source: o.source, confidence: o.confidence });
+  const pre = parseImpact(given, text);
+  if (pre.errors.length || !pre.data) return fail(...pre.errors.map((e) => e.message));
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const { doc } = loaded;
+  const taken = new Set(doc.records.map((r) => r.id));
+  const id = o.id ?? freeId("impact", o.section, taken);
+  if (!ID.test(id)) return fail(`bad id "${id}"`);
+  if (taken.has(id)) return fail(`id "${id}" is already used`);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["who", o.who], ["count", o.count], ["of", o.of], ["unit", o.unit], ["source", o.source], ["confidence", o.confidence], ["status", "pending"]]);
+  if ("error" in a) return fail(a.error);
+  const res = insertBlock(src, file, o.section, o.after, [`:::impact{${a.text}}`, ...(text ? text.split("\n") : []), ":::"], id);
+  if (!res.ok) return res;
+  const back = load(res.source, file).doc;
+  const rec = back.records.find((r) => r.id === id);
+  if (back.records.length !== doc.records.length + 1 || !rec || rec.type !== "impact" || JSON.stringify(rec.impact) !== JSON.stringify(pre.data) || rec.body.replace(/\r\n/g, "\n") !== text || Object.keys(rec.extra).length) {
+    return fail("a value would not stay inside its record (check for stray ::: or code fences), nothing written");
   }
   return res;
 }
@@ -767,7 +806,7 @@ export function previewChange(before: string, after: string): string {
 }
 
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-conflict", "log-decision", "add-section", "move-record", "move-section", "set", "set-doc"] as const;
 export type Op = (typeof OPS)[number];
 const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
@@ -804,6 +843,7 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
     "add-goal": ["section", "text"],
     "add-conflict": ["between", "text"],
     "add-problem": ["section", "text", "source"],
+    "add-impact": ["section", "who", "count", "unit"],
     "log-decision": ["text", "by"],
     "add-section": ["id", "title"],
     "move-record": ["id"],
@@ -835,6 +875,8 @@ export function runOp(src: string, file: string, op: string, args: unknown): Edi
       return fail(`${op} is handled above`);
     case "add-problem":
       return addProblem(src, file, opt({ section: a.section as string, text: a.text as string, source: a.source as string, url: a.url, from: a.from, date: a.date, questions: a.questions, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
+    case "add-impact":
+      return addImpact(src, file, opt({ section: a.section as string, who: a.who as string, count: a.count as string, of: a.of, unit: a.unit as string, source: a.source, confidence: a.confidence, text: a.text, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "add-conflict":
       return addConflict(src, file, opt({ between: a.between as string, text: a.text as string, section: a.section, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "log-decision":
