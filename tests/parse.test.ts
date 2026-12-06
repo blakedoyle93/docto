@@ -175,4 +175,42 @@ p95 was 180 ms.
       expect(chart(attrs, csv).errors.map((e) => e.message).join()).toContain(msg);
     });
   });
+
+  describe("flow record", () => {
+    const flow = (attrs: string, body: string) => `${FM}\n:::flow{id=f1 section=design ${attrs}}\n${body}\n:::\n`;
+    const fence = (src: string) => "```flow\n" + src + "\n```";
+
+    it("parses a flow fence into a model and keeps the caption", () => {
+      const { doc, errors } = parseDoc(flow('caption="Read path"', fence("flowchart LR\n  A[Client] -->|GET| B[Cache]\n  B --> C{Hit?}")), "a.md");
+      expect(errors.map(formatError)).toEqual([]);
+      const r = doc.records[0]!;
+      expect(r.type).toBe("flow");
+      expect(r.caption).toBe("Read path");
+      expect(r.flow!.nodes.map((n) => n.id)).toEqual(["A", "B", "C"]);
+      expect(r.flow!.edges).toHaveLength(2);
+    });
+
+    it("needs a caption and a fence", () => {
+      const msgs = parseDoc(flow("", "no code"), "a.md").errors.map((e) => e.message);
+      expect(msgs.some((m) => m.includes('flow needs a "caption"'))).toBe(true);
+      expect(msgs.some((m) => m.includes("flow needs a fenced"))).toBe(true);
+    });
+
+    it("reports flow syntax errors at the line in the file", () => {
+      const src = flow('caption="x"', fence("flowchart LR\n  A --> B\n  click A foo"));
+      const { errors } = parseDoc(src, "a.md");
+      expect(errors).toHaveLength(1);
+      const lines = src.split("\n");
+      expect(lines[errors[0]!.line - 1]).toBe("  click A foo");
+      expect(errors[0]!.message).toContain("not supported");
+    });
+
+    it("errors when a link points at no record, accepts one that exists", () => {
+      const body = fence("flowchart LR\n  A --> B\n  link A c1");
+      const bad = parseDoc(flow('caption="x"', body), "a.md").errors.map((e) => e.message);
+      expect(bad.some((m) => m.includes('link "c1" is not a record'))).toBe(true);
+      const ok = parseDoc(flow('caption="x"', body) + "\n:::claim{id=c1 section=design}\nHi.\n:::\n", "a.md");
+      expect(ok.errors).toEqual([]);
+    });
+  });
 });

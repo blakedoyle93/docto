@@ -23,6 +23,7 @@ const TYPE_LABELS: Record<RecordType, string> = {
   term: "Term",
   goal: "Goal",
   diagram: "Diagram",
+  flow: "Flow",
   chart: "Chart",
   mock: "Mock",
   summary: "Summary",
@@ -76,7 +77,7 @@ function firstLine(md: string): string {
 
 function title(r: DocRecord): string {
   if (r.label) return r.label;
-  if ((r.type === "diagram" || r.type === "chart" || r.type === "mock") && r.caption) return r.caption;
+  if ((r.type === "diagram" || r.type === "flow" || r.type === "chart" || r.type === "mock") && r.caption) return r.caption;
   return firstLine(r.body) || r.id;
 }
 
