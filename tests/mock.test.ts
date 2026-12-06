@@ -138,30 +138,34 @@ describe("mock record in a doc", () => {
   });
 
   describe("open the live mock link", () => {
+    // The page is in `lens`. applyLens and flashRecord are recorded in the order the real script calls them.
     const load = (hash: string) => {
-      const flashed: unknown[][] = [], listeners: (() => void)[] = [], timers: (() => void)[] = [];
+      const flashed: unknown[][] = [], listeners: (() => void)[] = [], timers: (() => void)[] = [], order: string[] = [];
       const loc = { hash };
-      const fn = new Function("main", "flashRecord", "location", "addEventListener", "setTimeout", "CSS", MOCK_SCRIPT + "\nreturn mockOpenClick;");
-      const click = fn({}, (...a: unknown[]) => flashed.push(a), loc, (name: string, cb: () => void) => { if (name === "hashchange") listeners.push(cb); }, (cb: () => void) => timers.push(cb), { escape: (x: string) => x }) as (a: unknown, e: unknown) => void;
-      return { click, flashed, listeners, timers, loc };
+      const main = { dataset: { lens: hash.replace("#lens=", "") } };
+      const fn = new Function("main", "flashRecord", "location", "addEventListener", "setTimeout", "CSS", "LENSES", "applyLens", MOCK_SCRIPT + "\nreturn mockOpenClick;");
+      const click = fn(main, (...a: unknown[]) => { order.push("flash"); flashed.push(a); }, loc, (name: string, cb: () => void) => { if (name === "hashchange") listeners.push(cb); }, (cb: () => void) => timers.push(cb), { escape: (x: string) => x },
+        ["po", "eng", "vis"], (l: string) => { order.push(`lens ${l}`); main.dataset.lens = l; }) as (a: unknown, e: unknown) => void;
+      return { click, flashed, listeners, timers, loc, order, main };
     };
     const a = { dataset: { openMock: "m1", openLens: "eng" } };
     const ev = (extra: Record<string, unknown> = {}) => ({ prevented: false, button: 0, preventDefault() { this.prevented = true; }, ...extra });
-    it("sets the hash, then flashes the record once the lens has changed", () => {
+    it("changes the lens, then flashes the record: one jump, and the address is written by flashRecord, not here", () => {
       const h = load("#lens=vis");
       const e = ev();
       h.click(a, e);
       expect(e.prevented).toBe(true);
-      expect(h.loc.hash).toBe("lens=eng");
-      expect(h.flashed).toEqual([]);
-      h.listeners[0]!();
-      h.timers[0]!();
+      expect(h.order).toEqual(["lens eng", "flash"]);
       expect(h.flashed).toEqual([["m1", null]]);
+      // No hash write and no wait for a hashchange: Back is one step (tests/navigation.test.ts walks it on the whole page).
+      expect(h.loc.hash).toBe("#lens=vis");
+      expect(h.listeners).toEqual([]);
     });
     it("flashes straight away when the lens is already the target, with no listener left behind", () => {
       const h = load("#lens=eng");
       h.click(a, ev());
       expect(h.flashed).toEqual([["m1", null]]);
+      expect(h.order).toEqual(["flash"]);
       expect(h.listeners).toEqual([]);
     });
     it("leaves modifier and middle clicks to the browser", () => {

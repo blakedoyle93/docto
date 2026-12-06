@@ -85,7 +85,7 @@ describe("print and lens switch", () => {
   });
   it("the real applyLens ends the old lens's walks and lets go of the comment dot's element before it swaps the drawings", () => {
     const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim{id=c section=s}\nHi.\n:::\n", "a.md").doc);
-    const at = html.indexOf("function applyLens(){");
+    const at = html.indexOf("function applyLens(to){");
     const src = html.slice(at, html.indexOf("\n}\n", at) + 2);
     expect(src.length).toBeGreaterThan(200);
     // Run the page's own applyLens with every name it uses standing for a recorder.

@@ -513,13 +513,16 @@ function approvedOnly(){return main.getAttribute("data-approved-only")==="1";}
 // The lede sits above the sections: it follows the same rule.
 function pendSync(){const on=approvedOnly();main.querySelectorAll(".lens-summary > .rec").forEach(r=>{r.hidden=on&&r.getAttribute("data-status")!=="approved";});}
 const pendBtn=document.getElementById("pend-btn");
-if(pendBtn)pendBtn.addEventListener("click",()=>{
-  const on=!approvedOnly();
+function setApprovedOnly(on){
   if(on)main.setAttribute("data-approved-only","1");else main.removeAttribute("data-approved-only");
-  pendBtn.setAttribute("aria-pressed",String(on));pendBtn.textContent=on?"Show pending too":"Show only approved";
+  if(pendBtn){pendBtn.setAttribute("aria-pressed",String(on));pendBtn.textContent=on?"Show pending too":"Show only approved";}
   main.querySelectorAll(".doc-section").forEach(applyDepth);
   pendSync();
   syncDoc();buildJump();graphDepth();readSync();
+}
+if(pendBtn)pendBtn.addEventListener("click",()=>{
+  const on=!approvedOnly();
+  setApprovedOnly(on);
   say(on?"Showing approved records only":"Showing pending records too");
 });
 function recInfo(el){
@@ -624,10 +627,17 @@ function revealRecord(id,sameLens){
   if(!rec){
     const l=sameLens?null:lensWith(id);
     if(!l)return null;
-    // pushState like the lens radios (which set the hash): Back returns to the lens the reader came from.
-    history.pushState(null,"","#lens="+l);applyLens();
+    // The lens changes here; the jump that asked for the record writes the address, lens and record in one history
+    // entry, so Back returns to the lens and the place the reader came from.
+    applyLens(l);
     say("Switched to the "+LABELS[l]+" pull to show this record");
     rec=findRec(id);if(!rec)return null;
+  }
+  // "Show only approved" took the record (or the one it hangs under) off the page: the filter gives way to the jump.
+  if(approvedOnly()){
+    let pend=false;
+    for(let r=rec;r;r=r.parentElement?r.parentElement.closest(".rec"):null)if(r.getAttribute("data-status")!=="approved")pend=true;
+    if(pend){setApprovedOnly(false);say("Showing pending records too, to show this one");rec=findRec(id);if(!rec)return null;}
   }
   const sec=rec.closest(".doc-section");
   let moved=false;
@@ -651,6 +661,8 @@ function revealRecord(id,sameLens){
   }
   if(moved)graphDepth();
   if(rec.hasAttribute("data-tzc")){rec.setAttribute("data-tzo","1");teaserSet(rec,true);}
+  // The reader asked for this record: its text is not cut to a few lines either.
+  if(ownBtn(rec,".ev-more")){rec.setAttribute("data-uncap","1");capLater();}
   readSync();
   return rec;
 }
@@ -669,7 +681,7 @@ function setContra(on,refocus){
 function showPair(a,b){
   let first=a?revealRecord(a):null,second=null;
   if(first)second=b?revealRecord(b,true):null;else first=b?revealRecord(b):null;
-  if(!first){say("Not in this lens");return;}
+  if(!first){if(typeof navTell==="function")navTell("That record is not in this doc");else say("Not in this lens");return;}
   // Revealing the second may have redrawn the section: the first is looked up again.
   first=findRec(first.getAttribute("data-record-id"))||first;
   for(const rec of [first,second]){
@@ -680,6 +692,7 @@ function showPair(a,b){
   }
   first.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
   const s=first.querySelector("summary");if(s)s.focus({preventScroll:true});
+  if(typeof navTarget==="function")navTarget("r",first.getAttribute("data-record-id"));
   if(!second)say("The other side is not in this pull");
 }
 if(contra&&contraBtn){

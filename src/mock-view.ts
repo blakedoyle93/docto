@@ -157,10 +157,10 @@ function mockTheme(){mockFrames.forEach((f,w)=>{try{w.postMessage({k:"theme",dar
 function mockOpenClick(a,e){
   if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
   e.preventDefault();
-  const id=a.dataset.openMock,h="lens="+a.dataset.openLens;
-  if(location.hash.slice(1)===h){flashRecord(id,null);return;}
-  addEventListener("hashchange",()=>setTimeout(()=>flashRecord(id,null),60),{once:true});
-  location.hash=h;
+  // The lens the mock is in, then the mock: one jump, one history entry (flashRecord writes it).
+  const id=a.dataset.openMock,l=a.dataset.openLens;
+  if(main.dataset.lens!==l&&LENSES.includes(l))applyLens(l);
+  flashRecord(id,null);
 }
 function wireMocks(){
   mockFrames.clear();

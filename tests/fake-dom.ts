@@ -24,6 +24,7 @@ export class Txt {
   get nodeValue(): string { return this.textContent; }
   get parentElement(): El | null { return this.parent; }
   get parentNode(): El | null { return this.parent; }
+  cloneNode(_deep?: boolean): Txt { return new Txt(this.textContent); }
   /** Like the browser's: this node keeps the text before `at`, a new sibling right after it takes the rest. */
   splitText(at: number): Txt {
     const rest = new Txt(this.textContent.slice(at));
@@ -37,7 +38,8 @@ interface Compound { tag?: string; id?: string; classes: string[]; attrs: { name
 
 function parseCompound(s: string): Compound {
   const c: Compound = { classes: [], attrs: [], nots: [] };
-  const re = /^([a-zA-Z][\w-]*)|#([\w:-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)["']?([^"'\]]*)["']?)?\]|:not\(([^()]+)\)|(:scope)/;
+  // A quoted attribute value may hold anything but its own quote (a record id from an address is not ours to choose).
+  const re = /^([a-zA-Z][\w-]*)|#([\w:-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)(?:"([^"]*)"|'([^']*)'|([^"'\]]*)))?\]|:not\(([^()]+)\)|(:scope)/;
   let rest = s;
   while (rest) {
     const m = re.exec(rest);
@@ -45,9 +47,9 @@ function parseCompound(s: string): Compound {
     if (m[1]) c.tag = m[1].toLowerCase();
     else if (m[2]) c.id = m[2];
     else if (m[3]) c.classes.push(m[3]);
-    else if (m[4]) c.attrs.push({ name: m[4], ...(m[5] ? { op: m[5], value: m[6] ?? "" } : {}) });
-    else if (m[7]) c.nots.push(parseCompound(m[7]));
-    else if (m[8]) c.scope = true;
+    else if (m[4]) c.attrs.push({ name: m[4], ...(m[5] ? { op: m[5], value: m[6] ?? m[7] ?? m[8] ?? "" } : {}) });
+    else if (m[9]) c.nots.push(parseCompound(m[9]));
+    else if (m[10]) c.scope = true;
     rest = rest.slice(m[0].length);
   }
   return c;
@@ -67,11 +69,25 @@ function matchCompound(el: El, c: Compound, scope?: El): boolean {
   });
 }
 
+/** Split on a separator that is outside quotes: a quoted attribute value keeps its commas and spaces. */
+function splitOutside(s: string, sep: RegExp): string[] {
+  const out: string[] = [];
+  let cur = "", quote = "";
+  for (const ch of s) {
+    if (quote) { if (ch === quote) quote = ""; cur += ch; }
+    else if (ch === '"' || ch === "'") { quote = ch; cur += ch; }
+    else if (sep.test(ch)) { if (cur) out.push(cur); cur = ""; }
+    else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
 function matches(el: El, selector: string, scope?: El): boolean {
-  return selector.split(",").some((one) => {
+  return splitOutside(selector, /,/).some((one) => {
     const parts: Compound[] = [];
     let child = false;
-    for (const tok of one.trim().split(/\s+/)) {
+    for (const tok of splitOutside(one.trim(), /\s/)) {
       if (tok === ">") { child = true; continue; }
       parts.push({ ...parseCompound(tok), child });
       child = false;
@@ -116,14 +132,21 @@ export class El {
     const c = new El(this.tag);
     c.attrs = { ...this.attrs };
     for (const k of this.kids) c.append(k instanceof El ? k.cloneNode(true) : k.textContent);
+    if (this.tplContent) c.tplContent = this.tplContent.cloneNode(true);
     return c;
   }
+  /** A shadow root is a plain element here: what the page appends to it can be read back. */
+  shadowRoot: El | null = null;
+  attachShadow(_o?: unknown): El { this.shadowRoot = new El("#fragment"); return this.shadowRoot; }
   /** A template's content: set by the test, read by scripts as `template.content`. */
   tplContent?: El;
   focused = 0;
   /** The element that last took focus, as document.activeElement would say. */
   static active: El | null = null;
   focus(_o?: unknown): void { this.focused++; El.active = this; }
+  /** Like the browser's: the href property is the attribute. */
+  get href(): string { return this.attrs.href ?? ""; }
+  set href(v: string) { this.attrs.href = String(v); }
   get id(): string { return this.attrs.id ?? ""; }
   set id(v: string) { this.attrs.id = v; }
   get className(): string { return this.attrs.class ?? ""; }
@@ -157,7 +180,11 @@ export class El {
   get tagName(): string { return this.tag.toUpperCase(); }
   get nextElementSibling(): El | null { const s = this.parent?.children ?? []; return s[s.indexOf(this) + 1] ?? null; }
   get offsetWidth(): number { return 0; }
-  get content(): El | string | undefined { return this.tplContent ?? this.attrs.content; }
+  /** A template's children live in its content, a fragment, as in the browser (made on first read when the test did not set one). */
+  get content(): El | string | undefined {
+    if (this.tag === "template" && !this.tplContent) { const c = new El("#fragment"); c.append(...this.kids); this.tplContent = c; }
+    return this.tplContent ?? this.attrs.content;
+  }
   get firstChild(): El | Txt | null { return this.kids[0] ?? null; }
   get children(): El[] { return this.kids.filter((k): k is El => k instanceof El); }
   get textContent(): string { return this.kids.map((k) => k.textContent).join(""); }
@@ -181,6 +208,8 @@ export class El {
   getAttribute(k: string): string | null { return k in this.attrs ? (this.attrs[k] as string) : null; }
   append(...xs: (El | Txt | string)[]): void {
     for (const x of xs) {
+      // A fragment gives up its children, as a DocumentFragment does.
+      if (x instanceof El && x.tag === "#fragment") { this.append(...[...x.kids]); continue; }
       const n = typeof x === "string" ? new Txt(x) : x;
       if (n.parent) n.parent.kids = n.parent.kids.filter((k) => k !== n);
       n.parent = this;
@@ -215,7 +244,12 @@ export class El {
   style: Record<string, unknown> = { setProperty(k: string, v: string) { (this as Record<string, unknown>)[k] = v; } };
   replaceChildren(...xs: (El | Txt | string)[]): void { this.kids = []; this.append(...xs); }
   remove(): void { if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; }
-  all(): El[] { return this.children.flatMap((c) => [c, ...c.all()]); }
+  all(): El[] {
+    const out: El[] = [];
+    const walk = (e: El) => { for (const k of e.kids) if (k instanceof El) { out.push(k); walk(k); } };
+    walk(this);
+    return out;
+  }
   matches(sel: string): boolean { return matches(this, sel); }
   querySelectorAll(sel: string): El[] { return this.all().filter((e) => matches(e, sel, this)); }
   querySelector(sel: string): El | null { return this.querySelectorAll(sel)[0] ?? null; }

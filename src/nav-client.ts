@@ -48,7 +48,7 @@ export const NAV_CSS = `
 `;
 
 /**
- * Page script. Needs NAV_JS, main, LENSES, LABELS, applyLens, revealRecord, findRec, flashOnly, kid, say, reducedMotion,
+ * Page script. Needs NAV_JS, main, LENSES, LABELS, applyLens, revealRecord, findRec, flashOnly, say, reducedMotion,
  * navDepth, depthFromLink and depthRefresh (DEPTH_STATE_JS) in scope; trailGo, trailSync, whyOn and focusAsk are used when the page has them.
  */
 export const NAV_SCRIPT = `
@@ -71,9 +71,10 @@ function navState(){
 // push: a jump adds a history entry; anything else (a depth click, a view toggle) rewrites the one the reader is on.
 function navWrite(push){
   const h=navBuild(navState());
-  if(h===location.hash){navSeen=h;return false;}
+  if(h===location.hash){navSeen=h;if(!push)try{history.replaceState({n:1},"",h);}catch(e){}return false;}
   navSeen=h;
-  try{if(push)history.pushState(null,"",h);else history.replaceState(null,"",h);}
+  // The entry is marked as written here: going back to it keeps the level the reader has now (navApply).
+  try{if(push)history.pushState({n:1},"",h);else history.replaceState({n:1},"",h);}
   catch(e){try{location.hash=h;}catch(_){}}
   return true;
 }
@@ -99,7 +100,7 @@ function navShow(id,instant){
   while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
   rec.open=true;
   rec.scrollIntoView({behavior:instant||reducedMotion()?"auto":"smooth",block:"center"});
-  const s=kid(rec,"summary");if(s)s.focus({preventScroll:true});
+  const s=[...rec.children].find(c=>c.tagName==="SUMMARY");if(s)s.focus({preventScroll:true});
   flashOnly(rec);
   return rec;
 }
@@ -133,11 +134,19 @@ function navApply(initial){
   let lens=st.lens&&LENSES.includes(st.lens)?st.lens:null;
   if(st.lens&&!lens)note="There is no \\""+String(st.lens).slice(0,40)+"\\" pull. Showing "+LABELS[LENSES[0]]+".";
   if(!lens)lens=LENSES[0];
-  const depthMoved=!!st.depth&&st.depth!==navDepth();
+  // A level in the address is taken at load and from an address the reader typed or was sent. Going Back to an entry
+  // this page wrote keeps the level the reader has since chosen: Back is about place, not about undoing a choice.
+  let mine=false;try{mine=!initial&&!!history.state&&history.state.n===1;}catch(e){}
+  const depthMoved=!mine&&!!st.depth&&st.depth!==navDepth();
   if(depthMoved)depthFromLink(st.depth);
   if(initial||lens!==main.dataset.lens)applyLens(lens);
   else{if(depthMoved)depthRefresh();if(typeof trailSync==="function")trailSync();}
   navT={r:st.r,s:st.s,t:st.t,a:st.a};
+  // A reload would put the scroll back where it was after this script has moved it to the target. For this load the
+  // page places itself; once loaded the browser's own restoring is back on, for Back and Forward.
+  if(initial&&(st.r||st.s||st.t||st.a)){
+    try{history.scrollRestoration="manual";addEventListener("load",()=>setTimeout(()=>{try{history.scrollRestoration="auto";}catch(e){}},0));}catch(e){}
+  }
   if(st.r){
     if(!navShow(st.r,initial)){note="That record is not in this doc";keep=true;}
   }else if(st.s){

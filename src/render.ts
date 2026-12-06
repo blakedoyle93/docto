@@ -25,6 +25,7 @@ import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./grap
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewStateHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export { markdownToHtml };
@@ -581,6 +582,12 @@ const raised={};
 function dropRaised(){const n=Object.keys(raised).length;for(const k of Object.keys(raised))delete raised[k];return n>0;}
 function levelOf(sec){const id=sec.dataset.section;return own(raised,id)&&validLevel(raised[id])?raised[id]:depthLevel(levels,docLevel,id);}
 function saveLevels(){try{localStorage.setItem(DKEY,JSON.stringify(levels));if(docLevel)localStorage.setItem(DKEY_ALL,docLevel);else localStorage.removeItem(DKEY_ALL);}catch(e){}}
+// The one level the whole doc is at, for the address: null when sections differ (an address carries one level).
+function navDepth(){return Object.keys(levels).some(k=>validLevel(levels[k]))?null:validLevel(docLevel)?docLevel:DEFAULT_LEVEL;}
+// A level that came with the address: used for this visit, stored only once the reader picks one.
+function depthFromLink(lv){if(!validLevel(lv))return;dropRaised();for(const k of Object.keys(levels))delete levels[k];docLevel=lv;}
+function depthRefresh(){main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();readSync();}
+function navSync(){if(typeof navWrite==="function")navWrite(false);}
 function showLens(lens){
   const t=document.getElementById("lens-"+lens);
   dropRaised();
@@ -590,14 +597,14 @@ main.addEventListener("click",(e)=>{
   const d=e.target.closest(".doc-depth button");
   if(d){
     dropRaised();for(const k of Object.keys(levels))delete levels[k];docLevel=d.dataset.level;saveLevels();
-    main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();readSync();return;
+    main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();readSync();navSync();return;
   }
   const b=e.target.closest(".depth button");if(!b)return;
   const sec=b.closest(".doc-section");
   const had=dropRaised();
   levels[sec.dataset.section]=b.dataset.level;saveLevels();
   if(had)main.querySelectorAll(".doc-section").forEach(applyDepth);else applyDepth(sec);
-  syncDoc();buildJump();graphDepth();readSync();
+  syncDoc();buildJump();graphDepth();readSync();navSync();
 });
 `;
 
@@ -673,8 +680,9 @@ function jumpWire(jump){
   return fit;
 }`;
 /** The page's lens switch: everything that must be redone when the lens changes. Exported so tests run this exact text. */
-export const APPLY_LENS_JS = `function applyLens(){
-  const lens=lensFromHash();
+export const APPLY_LENS_JS = `function applyLens(to){
+  // The lens asked for (a jump, the lens control, Back) or, with none, the one in the address.
+  const lens=typeof to==="string"&&LENSES.includes(to)?to:lensFromHash();
   // The lens swap replaces every drawing: end the walks playing on the old ones, and let go of the part the comment dot was on.
   if(typeof playbackReset==="function")playbackReset();
   if(typeof elHide==="function")elHide();
@@ -730,21 +738,25 @@ jumpList.addEventListener("click",(e)=>{
   const a=e.target.closest("a");if(!a)return;
   e.preventDefault();
   if(typeof setWhy==="function"&&whyOn())setWhy(false);
-  document.getElementById(a.getAttribute("href").slice(1))?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
   jump.open=false;
+  // The trail sits outside the lens; a section is named in the address by its own id, so the link still works after an edit moves it.
+  const el=document.getElementById(a.getAttribute("href").slice(1));
+  if(!el)return;
+  if(el.id==="trail"){trailGo("trail");return;}
+  const id=el.getAttribute("data-section");
+  if(navSection(id))navTarget("s",id);
 });
 ${STORE_JS}${DEPTH_JS}${READ_JS}
 ${DEPTH_STATE_JS}
-${APPLY_DEPTH_JS}${FIGURE_JS}${APPLY_LENS_JS}document.querySelectorAll(".lens input").forEach(i=>i.addEventListener("change",()=>{if(i.checked)location.hash="lens="+i.value;}));
+${APPLY_DEPTH_JS}${FIGURE_JS}${APPLY_LENS_JS}${NAV_JS}document.querySelectorAll(".lens input").forEach(i=>i.addEventListener("change",()=>{if(i.checked)navLens(i.value);}));
 const themeBtns=document.querySelectorAll(".theme-btn");
 function syncTheme(){themeBtns.forEach(b=>{b.textContent=isDark()?"Light":"Dark";});}
 themeBtns.forEach(b=>b.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();mockTheme();}));
-document.getElementById("lens-sel").addEventListener("change",(e)=>{location.hash="lens="+e.target.value;});
-addEventListener("hashchange",applyLens);
+document.getElementById("lens-sel").addEventListener("change",(e)=>{navLens(e.target.value);});
 dark.addEventListener("change",()=>{syncTheme();mockTheme();});
 /*ASK*//*AUTHOR*/
 syncTheme();
-applyLens();
+navApply(true);
 probe();
 `;
 
@@ -814,7 +826,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
   const templates = AUDIENCES.map((l) => `<template id="lens-${l}">${renderLens(doc, l, { ...assets, figureRefs: true })}</template>`).join("\n");
-  const script = (assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + (author ? authorScript(author.instruct) : "")));
+  const script = (assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + NAV_SCRIPT + (author ? authorScript(author.instruct) : "")));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
   const frames = [...new Set(doc.records.filter((r) => r.mock && r.visibility !== "hidden").map((r) => frameScript(r.mock!)))];
   return `<!doctype html>
@@ -827,7 +839,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${author ? AUTHOR_CSS : ""}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span></span><h1>${escapeHtml(doc.title)}</h1>` +
@@ -842,6 +854,7 @@ ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 ${trail}${whyHtml(doc, model, markdownToHtml)}${contraPanelHtml(doc)}
 ${templates}
 ${askHtml()}
+${navNoteHtml()}
 ${author ? bodiesJson(doc) : ""}<script type="module">${script}</script>
 </body>
 </html>

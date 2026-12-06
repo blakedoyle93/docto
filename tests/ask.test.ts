@@ -183,7 +183,7 @@ describe("render hooks for asks", () => {
 
   it("re-applies asks after every lens switch", () => {
     const page = renderDoc(doc);
-    const apply = page.slice(page.indexOf("function applyLens()"));
+    const apply = page.slice(page.indexOf("function applyLens(to)"));
     expect(apply.slice(0, apply.indexOf("\n}\n"))).toContain("applyAsks()");
   });
 });

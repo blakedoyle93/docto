@@ -357,6 +357,7 @@ function flashElement(recId,key,btn){
   t.classList.remove("el-flash");void t.getBoundingClientRect();t.classList.add("el-flash");
   setTimeout(()=>t.classList.remove("el-flash"),1800);
   say("Showing "+elLabel(t));
+  if(typeof navTarget==="function")navTarget("r",recId);
   return t;
 }
 // A count badge on every element that has a thread. list: the asks on the page, discarded ones left out.

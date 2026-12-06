@@ -162,7 +162,9 @@ export function readerPage(sections: El[], opts: PageOpts = {}) {
   const storage = new FakeStorage();
   const said: string[] = [];
   const calls: string[] = [];
+  /** Lenses revealRecord switched to, as "#lens=eng". */
   const replaced: string[] = [];
+  const wrote: string[] = [];
   const timers: (() => void)[] = [];
   const RANK: Record<string, number> = { summary: 0, detail: 1, appendix: 2 }, MAXR: Record<string, number> = { summary: 0, detail: 1, all: 2 };
   const findRec = (id: string) => main.querySelector(`[data-record-id="${id.replace(/["\\]/g, "")}"]`);
@@ -170,7 +172,8 @@ export function readerPage(sections: El[], opts: PageOpts = {}) {
     document: Object.assign(Object.create(document) as Doc, { title: "T · Doctopus" }), main, localStorage: storage, say: (t: string) => { said.push(t); }, reducedMotion: () => true,
     setTimeout: (fn: () => void) => { timers.push(fn); }, findRec,
     LENSES: ["po", "eng", "vis"], LABELS: { po: "PO", eng: "Engineer", vis: "Visual" },
-    history: { pushState: (_s: unknown, _t: string, url: string) => { replaced.push(url); } },
+    // revealRecord writes no history itself (the jump that called it does, once): a write here would show up in `wrote`.
+    history: { pushState: (_s: unknown, _t: string, url: string) => { wrote.push(url); }, replaceState: (_s: unknown, _t: string, url: string) => { wrote.push(url); } },
     syncDoc: () => { calls.push("syncDoc"); }, buildJump: () => { calls.push("buildJump"); }, graphDepth: () => { calls.push("graphDepth"); },
   };
   // Like the viewer's applyDepth: hide by depth, then let the reader script fold what is left.
@@ -180,8 +183,8 @@ export function readerPage(sections: El[], opts: PageOpts = {}) {
     api.readerDepth(sec, lv, true);
   };
   env.applyDepth = (sec: El) => { calls.push("applyDepth"); applyDepth(sec); };
-  env.applyLens = () => {
-    const lens = (replaced[replaced.length - 1] ?? "").replace("#lens=", "");
+  env.applyLens = (lens: string) => {
+    replaced.push(`#lens=${lens}`);
     // The real lens swap (it also drops what a jump raised), then depth as the viewer applies it.
     api.showLens(lens);
     main.setAttribute("data-lens", lens);
@@ -195,7 +198,7 @@ export function readerPage(sections: El[], opts: PageOpts = {}) {
     levels: Record<string, string>; raised: Record<string, string>; levelOf: (sec: El) => string; showLens: (lens: string) => void; readerDepth: (sec: El, level: string, sw: boolean) => void; readSync: () => void; revealRecord: (id: string, sameLens?: boolean) => El | null;
   };
   const flashed = () => main.querySelectorAll(".flash").map((e) => e.getAttribute("data-record-id"));
-  return { document, main, line, storage, said, calls, replaced, timers, frames, flush, flashed, applyDepth: (sec: El) => { applyDepth(sec); api.readSync(); }, ...api };
+  return { document, main, line, storage, said, calls, replaced, wrote, timers, frames, flush, flashed, applyDepth: (sec: El) => { applyDepth(sec); api.readSync(); }, ...api };
 }
 
 describe("teaser in the page", () => {
@@ -919,9 +922,10 @@ describe("a section raised by a jump is for this visit only", () => {
     const p = page();
     p.revealRecord("c2");
     expect(p.raised).toEqual({ s: "detail" });
-    // c9 is only in the Engineer lens: the jump switches lens, with pushState so Back works.
+    // c9 is only in the Engineer lens: the reveal switches lens and leaves the history to the jump (tests/navigation.test.ts).
     p.revealRecord("c9");
     expect(p.replaced).toEqual(["#lens=eng"]);
+    expect(p.wrote).toEqual([]);
     expect(p.raised).toEqual({});
     expect(p.levelOf(p.eng)).toBe("summary");
     expect(p.main.querySelector('[data-record-id="c2"]')!.hidden).toBe(true);

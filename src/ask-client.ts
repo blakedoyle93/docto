@@ -581,7 +581,7 @@ async function patch(id,body){
   return data;
 }
 async function probe(){
-  if(location.protocol!=="http:"){serverUp=false;asks=localLoad();applyAsks();restoreDraft();return;}
+  if(location.protocol!=="http:"){serverUp=false;asks=localLoad();applyAsks();restoreDraft();if(typeof navAsks==="function")navAsks();return;}
   try{
     const r=await fetch("/reviews");
     if(!r.ok)throw new Error("status "+r.status);
@@ -595,6 +595,8 @@ async function probe(){
   // Drawing is not the server's business: a failure here is not "the server is down".
   applyAsks();
   restoreDraft();
+  // An address that points at a comment waited for the comments to be on the page.
+  if(typeof navAsks==="function")navAsks();
   if(serverUp===true)syncLocal();
 }
 // The server is back: comments that were kept on the page while it was away are sent now, one at a time. Each goes
@@ -681,13 +683,22 @@ function replyBlock(a){
 function flashRecord(id,btn){
   // A record the depth or the lens hides is brought on screen first, so a hop link never does nothing.
   const rec=typeof revealRecord==="function"?revealRecord(id):findRec(id);
-  if(!rec){if(btn){btn.disabled=true;btn.title="Not in this lens";}say("Not in this lens");return;}
+  // No lens has it: the link goes nowhere, and says so on the page. Nothing scrolls.
+  if(!rec){
+    if(btn){btn.disabled=true;btn.title="Not in this doc";}
+    if(typeof navTell==="function")navTell("That record is not in this doc");else say("Not in this lens");
+    return;
+  }
   let p=rec.parentElement?rec.parentElement.closest("details"):null;
   while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
   rec.open=true;
   rec.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
+  // Focus follows the jump, so the next Tab starts from the record and a screen reader says where it landed.
+  const sm=[...rec.children].find(c=>c.tagName==="SUMMARY");if(sm)sm.focus({preventScroll:true});
   rec.classList.remove("flash");void rec.offsetWidth;rec.classList.add("flash");
   setTimeout(()=>rec.classList.remove("flash"),1800);
+  // Every jump is in the address and the history: Back returns to where the reader was.
+  if(typeof navTarget==="function")navTarget("r",id);
 }
 async function setStatus(id,status,btn){
   btn.disabled=true;
@@ -897,9 +908,10 @@ function applyAsks(){
   elCache=null;
   elRove();
 }
-function focusAsk(id){
+function focusAsk(id,quiet){
   const card=document.getElementById("q-"+id);
   if(!card)return;
+  if(!quiet&&typeof navTarget==="function")navTarget("a",id);
   let p=card.parentElement?card.parentElement.closest("details"):null;
   while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
   card.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});

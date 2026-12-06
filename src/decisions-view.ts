@@ -331,12 +331,13 @@ function setWhy(on,keepHash){
   whySec.hidden=!on;
   if(whyBtn){whyBtn.setAttribute("aria-pressed",String(on));whyBtn.firstChild.textContent=on?"Back to the doc":"Why we chose this";}
   // replaceState does not fire hashchange, so the lens is not rebuilt under the reader.
-  if(!keepHash)history.replaceState(null,"","#lens="+(main.dataset.lens||"po")+(on?"&view=why":""));
+  if(!keepHash){if(typeof navWrite==="function")navWrite(false);else history.replaceState(null,"","#lens="+(main.dataset.lens||"po")+(on?"&view=why":""));}
 }
 function trailSync(){setWhy(/(^|[#&])view=why(&|$)/.test(location.hash),true);}
-function trailGo(id){
+function trailGo(id,quiet){
   const el=document.getElementById(id);if(!el)return;
   if(whyOn()&&!el.closest("#why"))setWhy(false);
+  if(!quiet&&typeof navTarget==="function")navTarget("t",id);
   el.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:id==="trail"?"start":"center"});
   if(id==="trail")return;
   el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");
