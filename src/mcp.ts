@@ -3,7 +3,7 @@
 // the ::: guard, the URL policy and the parse limits. On top of that the folder is a wall (no traversal, no links, no
 // hard links), and an agent's write is never an approval: approving is its own tool.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync, writeSync } from "node:fs";
 import { basename, isAbsolute, join, posix } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -12,7 +12,7 @@ import { approver, gitUserName } from "./approval.js";
 import { CMD } from "./brand.js";
 import { today } from "./decisions.js";
 import { previewChange, previewDiff, runOp } from "./edit.js";
-import { DOC_TYPES, DOC_TYPE_INFO, addNotes, handToClaude, isDocType, typedDoc } from "./doc-types.js";
+import { DOC_TYPES, DOC_TYPE_INFO, addNotes, handToClaude, isDocType, newPathProblem, typedDoc } from "./doc-types.js";
 import { loadFigures } from "./figure.js";
 import { LIMITS } from "./limits.js";
 import { reviewItemsFor } from "./lint.js";
@@ -69,9 +69,11 @@ export function locate(rootReal: string, path: unknown): Located {
 }
 
 /**
- * Where a NEW doc may go: the same path rules as locate, the folder it sits in already inside the folder (no link along
- * it, never made here), and nothing at the end of the path. The write itself uses flag wx, so a file made in between is
- * not overwritten either.
+ * Where a NEW doc may go: the same path rules as locate plus the New doc name rules (plain ASCII names, no Windows device
+ * names, no out/ or reviews/ folder in any case), the folder it sits in already inside the folder (no link along it,
+ * never made here), and nothing at the end of the path. Call it right before the write: the write uses wx and
+ * O_NOFOLLOW, so a file or link made in between is not written through. A folder swapped for a link in that instant is
+ * not caught; the folder is the person's own workspace, and whoever can do that already owns it.
  */
 export function locateNew(rootReal: string, path: unknown): { ok: true; abs: string; rel: string } | { ok: false; error: string } {
   if (typeof path !== "string" || path === "" || path.length > 300) return { ok: false, error: "path must be where the new doc goes inside the folder, for example holds.md" };
@@ -79,7 +81,8 @@ export function locateNew(rootReal: string, path: unknown): { ok: true; abs: str
   const parts = path.split("/");
   if (parts.some((p) => p === "" || p === "." || p === ".." || p.startsWith("."))) return { ok: false, error: "path must stay inside the folder: no .., no empty parts, no dot folders" };
   if (!MARKDOWN.test(path)) return { ok: false, error: "path must be a markdown doc (.md)" };
-  if (parts[0] === "out" || parts[0] === "reviews") return { ok: false, error: `${parts[0]} is where ${CMD} writes its own files: pick another folder` };
+  const named = newPathProblem(parts);
+  if (named) return { ok: false, error: named };
   const rel = posix.join(...parts);
   const abs = join(rootReal, ...parts);
   const dir = join(rootReal, ...parts.slice(0, -1));
@@ -189,18 +192,23 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     inputSchema: { path, type: z.enum(DOC_TYPES), title: z.string().max(200), notes: z.string().max(60_000).optional() },
   }, ({ path: p, type, title, notes }) => {
     if (!isDocType(type)) return refuse(`type must be one of ${DOC_TYPES.join(", ")}`);
-    const where = locateNew(rootReal, p);
-    if (!where.ok) return refuse(where.error);
     let res = typedDoc(type, { title, now: new Date(`${day()}T12:00:00Z`) });
-    if (res.ok && notes !== undefined && notes.trim() !== "") res = addNotes(res.source, where.abs, notes);
+    if (res.ok && notes !== undefined && notes.trim() !== "") res = addNotes(res.source, p, notes);
     if (!res.ok) return refuse(...res.errors);
     if (res.source.length > LIMITS.docChars) return refuse("the new doc would be over the size limit: nothing written");
-    const after = parseDoc(res.source, where.abs);
+    const after = parseDoc(res.source, p);
     if (after.errors.length) return refuse("the new doc would have errors:", ...after.errors.map(formatError));
+    // The path is checked last, as close to the write as it can be.
+    const where = locateNew(rootReal, p);
+    if (!where.ok) return refuse(where.error);
+    let fd: number | undefined;
     try {
-      writeFileSync(where.abs, res.source, { flag: "wx" });
+      fd = openSync(where.abs, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o644);
+      writeSync(fd, res.source);
     } catch (e) {
       return refuse((e as NodeJS.ErrnoException).code === "EEXIST" ? `${where.rel} already exists: not overwriting` : `could not write ${where.rel}: ${(e as Error).message}`);
+    } finally {
+      if (fd !== undefined) closeSync(fd);
     }
     const next = readFileSync(where.abs, "utf8");
     return data({ ok: true, path: where.rel, type, records: after.doc.records.length, base: sha(next), status: "every record is pending and the template ones are marked: a write never approves", next: handToClaude(type, where.rel) });

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, mkdtempSync, rmSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -511,6 +511,15 @@ function add(args: string[]): number {
   return 0;
 }
 
+/** "and 5 placeholder records, all pending: replace ..., plus 3 from your notes". Notes records are not placeholders. */
+function counts(records: { extra?: Record<string, string> }[]): string {
+  const tpl = records.filter((r) => r.extra?.template !== undefined).length;
+  const notes = records.length - tpl;
+  if (!records.length) return "";
+  const fromNotes = notes ? `${tpl ? ", plus " : " and "}${notes} from your notes (all pending)` : "";
+  return `${tpl ? ` and ${tpl} placeholder records, all pending: replace their text (${CMD} set, ${CMD} edit, or Edit in ${CMD} serve --author)` : ""}${fromNotes}`;
+}
+
 function create(args: string[]): number | Promise<number> {
   const sections: string[] = [];
   let title: string | undefined;
@@ -609,18 +618,34 @@ function create(args: string[]): number | Promise<number> {
     return 1;
   }
   const hand = template !== undefined && isDocType(template) ? `\nHand to Claude: ${handToClaude(template, file)}\n` : "";
-  process.stdout.write(`Created ${file} with ${n} section${n === 1 ? "" : "s"}${made.records.length ? ` and ${made.records.length} placeholder records, all pending: replace their text (${CMD} set, ${CMD} edit, or Edit in ${CMD} serve --author)` : ""}\n${hand}`);
+  process.stdout.write(`Created ${file} with ${n} section${n === 1 ? "" : "s"}${counts(made.records)}\n${hand}`);
   return 0;
 }
 
-/** The pasted notes for `new --notes`: a file, or - for stdin. Read no further than the intake limit allows. */
+/** The pasted notes for `new --notes`: a file, or - for stdin. Never read past the intake limit, so a device that does not end cannot fill memory. */
 function readNotes(from: string): string | { error: string } {
+  const cap = INTAKE_LIMITS.chars * 4 + 1;
+  const over = { error: `the notes are over the limit of ${INTAKE_LIMITS.chars.toLocaleString("en-US")} characters: nothing written` };
+  let fd: number | undefined;
   try {
-    const buf = from === "-" ? readFileSync(0) : readFileSync(from);
-    if (buf.length > INTAKE_LIMITS.chars * 4) return { error: `the notes are over the limit of ${INTAKE_LIMITS.chars.toLocaleString("en-US")} characters: nothing written` };
-    return buf.toString("utf8");
+    fd = from === "-" ? 0 : openSync(from, "r");
+    if (fd !== 0 && fstatSync(fd).isFile() && fstatSync(fd).size > cap) return over;
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const buf = Buffer.alloc(Math.min(65_536, cap - total));
+      let n: number;
+      try { n = readSync(fd, buf, 0, buf.length, null); } catch (e) { if ((e as NodeJS.ErrnoException).code === "EOF") break; throw e; }
+      if (n === 0) break;
+      chunks.push(buf.subarray(0, n));
+      total += n;
+      if (total >= cap) return over;
+    }
+    return Buffer.concat(chunks).toString("utf8");
   } catch (e) {
     return { error: `Cannot read the notes (${from}): ${(e as Error).message}` };
+  } finally {
+    if (fd !== undefined && fd !== 0) closeSync(fd);
   }
 }
 

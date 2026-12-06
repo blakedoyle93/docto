@@ -1,4 +1,5 @@
 import { applyUndo, planUndo, writeWithUndo } from "./undo.js";
+import { DOC_NAME, WIN_RESERVED } from "./doc-types.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync, writeFileSync } from "node:fs";
@@ -466,9 +467,8 @@ export function createLdocServer(opts: ServeOptions): Server {
   }
 
   /** A file name for a new doc: one name, no folder, no leading dot, ending .md. It is made next to the doc being served. */
-  const NEW_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.md$/;
+  const NEW_NAME = DOC_NAME;
   /** Names Windows keeps for devices, whatever follows the first dot: a doc called CON.md cannot be opened there. */
-  const WIN_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
   const NEW_TITLE_MAX = 200;
   const NEW_PER_MINUTE = 10;
   const newTimes: number[] = [];

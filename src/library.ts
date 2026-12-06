@@ -233,7 +233,7 @@ const unreviewed = (r: DocRecord): { review?: "pending" | "draft" } => (r.status
 
 /** What the search reads of a doc, most important first: a doc over its budget loses the end of this list. */
 function passagesOf(doc: Doc, extras: { owner?: string; tags: string[] }): Passage[] {
-  const shown = doc.records.filter((r) => r.visibility !== "hidden");
+  const shown = doc.records.filter((r) => r.visibility !== "hidden" && r.extra?.template === undefined);
   const out: Passage[] = [{ kind: 0, at: "", text: clip(oneLine(doc.title), 300) }];
   for (const r of shown) if (r.type === "decision") out.push({ kind: 1, at: `r=${enc(r.id)}`, text: `${recordText(r)}${r.decision?.by ? ` Decided by ${r.decision.by}` : ""}`, ...unreviewed(r) });
   for (const s of doc.sections) out.push({ kind: 3, at: `s=${enc(s.id)}`, text: clip(oneLine(s.title), 200) });
@@ -322,7 +322,7 @@ export function factsOf(file: FoundFile, source: string, pass: DocPass): DocFact
   const first = errors[0];
   const where = file.rel;
   const fileDay = today(new Date(file.mtimeMs));
-  const shown = doc.records.filter((r) => r.visibility !== "hidden");
+  const shown = doc.records.filter((r) => r.visibility !== "hidden" && r.extra?.template === undefined);
   let dated: { day: string; from: UpdatedFrom } | undefined;
   if (extras.updated) dated = { day: extras.updated, from: "updated" };
   else for (const c of [{ day: doc.shared, from: "shared" }, { day: doc.created, from: "created" }, { day: decisions.map((d) => d.date ?? "").sort().pop(), from: "decision" }] as { day?: string; from: UpdatedFrom }[]) if (c.day && (!dated || c.day > dated.day)) dated = { day: c.day, from: c.from };

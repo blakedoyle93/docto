@@ -159,7 +159,7 @@ export function supersedersOf(doc: Doc): Map<string, DocRecord[]> {
  * A rejected decision stays rejected even if something supersedes it.
  */
 export function decisionModel(doc: Doc): DecisionModel {
-  const decs = doc.records.filter((r) => r.type === "decision" && r.visibility !== "hidden");
+  const decs = doc.records.filter((r) => r.type === "decision" && r.visibility !== "hidden" && r.extra?.template === undefined);
   const byId = new Map(decs.map((r) => [r.id, r]));
   const replacedBy = new Map<string, DocRecord>();
   for (const [target, by] of supersedersOf(doc)) {

@@ -4,6 +4,7 @@
 // the URL policy and the parse-before-write rule hold here as everywhere else.
 import { markTemplate, newDoc, type EditResult } from "./edit.js";
 import { runBatch, type BatchOp } from "./guide.js";
+import { CMD } from "./brand.js";
 import { LIMITS, markdownProblem } from "./limits.js";
 import { parseDoc } from "./parse.js";
 
@@ -63,6 +64,27 @@ export const DOC_TYPE_INFO: Record<DocType, DocTypeInfo> = {
   },
 };
 
+/** File and folder names a new doc may have (shared with the browser's New doc): plain ASCII, no folder in a name, no leading dot. */
+export const DOC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.md$/;
+export const FOLDER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
+/** Names Windows keeps for devices, whatever follows the first dot: a doc called CON.md cannot be opened there. */
+export const WIN_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+/** Folders the tool writes into itself. */
+const OWN_FOLDERS = ["out", "reviews"];
+
+/** Why a new doc's path (parts split on /) is refused, or null. Every part is checked, case folded. */
+export function newPathProblem(parts: string[]): string | null {
+  const last = parts.length - 1;
+  for (const [i, part] of parts.entries()) {
+    if (!(i === last ? DOC_NAME : FOLDER_NAME).test(part)) return `"${part.replace(/[^\x20-\x7e]/g, "?").slice(0, 40)}" is not a plain name: letters, digits, dot, dash and underscore only, starting with a letter or digit, no spaces`;
+    const stem = i === last ? part.replace(/\.md$/, "") : part;
+    if (stem.endsWith(".")) return `"${part}" ends with a dot, which Windows drops: pick another name`;
+    if (WIN_RESERVED.test(part)) return `${part.split(".")[0]} is a reserved name on Windows: pick another name`;
+    if (OWN_FOLDERS.includes(part.toLowerCase()) && i !== last) return `${part} is where ${CMD} writes its own files: pick another folder`;
+  }
+  return null;
+}
+
 export const isDocType = (t: unknown): t is DocType => typeof t === "string" && (DOC_TYPES as readonly string[]).includes(t);
 
 /** The picker's text: one line per type. */
@@ -94,14 +116,24 @@ export type IntakeKind = "problem" | "claim";
 export interface IntakeItem { kind: IntakeKind; text: string; /** Title of the heading it sits under, "" before the first. */ heading: string }
 export type Intake = { ok: true; items: IntakeItem[]; headings: string[] } | { ok: false; errors: string[] };
 
-const HEADING = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/;
-const BULLET = /^\s*(?:[-*+]|\d{1,3}[.)])\s+(.*)$/;
-const QUOTE = /^\s*>\s?(.*)$/;
-const QUOTED = /^\s*["“](.{3,})["”]\s*$/;
+const BULLET = /^(?:[-*+]|\d{1,3}[.)])\s+(.*)$/;
+const QUOTED = /^["\u201c](.{3,})["\u201d]$/;
+
+/** A heading line: 1 to 6 # then a space, the text with closing #s and spaces taken off. No regex, so no backtracking. */
+function headingOf(line: string): string | null {
+  let n = 0;
+  while (n < line.length && line[n] === "#") n++;
+  if (n < 1 || n > 6 || n >= line.length || (line[n] !== " " && line[n] !== "\t")) return null;
+  let end = line.length;
+  while (end > n && (line[end - 1] === "#" || line[end - 1] === " " || line[end - 1] === "\t")) end--;
+  const text = line.slice(n, end).trim();
+  return text || null;
+}
 
 /**
  * Notes to items by rules: a heading is a section, a bullet is a claim, a quoted line (">" or in quotation marks) is the
  * customer's words, any other paragraph is a claim. Pure. Refuses text over the limits or with a line starting `::`.
+ * Line length is capped before any pattern runs on a line.
  */
 export function parseNotes(text: unknown): Intake {
   if (typeof text !== "string") return { ok: false, errors: ["notes must be text"] };
@@ -109,9 +141,11 @@ export function parseNotes(text: unknown): Intake {
   if (!t) return { ok: false, errors: ["the notes are empty: nothing to file"] };
   if (t.length > INTAKE_LIMITS.chars) return { ok: false, errors: [`the notes are ${t.length.toLocaleString("en-US")} characters, over the limit of ${INTAKE_LIMITS.chars.toLocaleString("en-US")}: nothing written. Paste the part that matters`] };
   const lines = t.split("\n");
-  const colon = lines.findIndex((l) => /^\s*::/.test(l));
+  const fat = lines.findIndex((l) => l.length > INTAKE_LIMITS.recordChars);
+  if (fat >= 0) return { ok: false, errors: [`line ${fat + 1} is over ${INTAKE_LIMITS.recordChars.toLocaleString("en-US")} characters: nothing written. Break it into bullets`] };
+  const colon = lines.findIndex((l) => l.trimStart().startsWith("::"));
   if (colon >= 0) return { ok: false, errors: [`line ${colon + 1} starts with ::, which would open or close a record block: nothing written. Take those colons out`] };
-  if (/^\s*(```|~~~)/m.test(t)) return { ok: false, errors: ["the notes have a code fence: nothing written. Paste the text without code blocks"] };
+  if (lines.some((l) => { const x = l.trimStart(); return x.startsWith("```") || x.startsWith("~~~"); })) return { ok: false, errors: ["the notes have a code fence: nothing written. Paste the text without code blocks"] };
   const md = markdownProblem(t, "the notes");
   if (md) return { ok: false, errors: [md.message] };
 
@@ -128,16 +162,21 @@ export function parseNotes(text: unknown): Intake {
   };
   for (const raw of lines) {
     const line = raw.trim();
-    const h = HEADING.exec(raw);
-    const b = BULLET.exec(raw);
-    const q = QUOTE.exec(raw);
+    const h = headingOf(line);
+    if (h !== null) { flush(); heading = h; if (!headings.includes(heading)) headings.push(heading); continue; }
+    if (!line) { flush(); continue; }
+    if (line.startsWith(">")) {
+      if (para.length) flush();
+      const q = line.slice(1).trim();
+      if (q) quote.push(q);
+      continue;
+    }
     const qq = QUOTED.exec(line);
-    if (h) { flush(); heading = (h[1] as string).trim(); if (!headings.includes(heading)) headings.push(heading); }
-    else if (!line) flush();
-    else if (q) { if (para.length) flush(); if (q[1]?.trim()) quote.push((q[1] as string).trim()); }
-    else if (qq) { flush(); items.push({ kind: "problem", text: qq[1] as string, heading }); }
-    else if (b) { flush(); if (b[1]?.trim()) items.push({ kind: "claim", text: (b[1] as string).trim(), heading }); }
-    else { if (quote.length) flush(); para.push(line); }
+    if (qq) { flush(); items.push({ kind: "problem", text: qq[1] as string, heading }); continue; }
+    const b = BULLET.exec(line);
+    if (b) { flush(); if (b[1]?.trim()) items.push({ kind: "claim", text: (b[1] as string).trim(), heading }); continue; }
+    if (quote.length) flush();
+    para.push(line);
   }
   flush();
   if (!items.length) return { ok: false, errors: ["nothing in the notes could be filed (only headings or blank lines)"] };
@@ -162,45 +201,81 @@ const clip = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n - 1)}…` : 
 
 /**
  * File pasted notes into a doc: each heading becomes a new section after the existing ones (ids start n-, so they never
- * meet a template's), notes before any heading go in "Pasted notes". Every record is pending. All or nothing.
+ * meet a template's), notes before any heading go in "Pasted notes". Every record is pending, in source order, written
+ * as text in one go and parsed once. The customer's quoted lines are ONE record: the doc's problem when it has none,
+ * else a hidden background claim (a doc starts from one problem). Claims carry notes=1: the lint counts them in one
+ * line instead of flagging each for missing evidence. All or nothing.
  */
 export function addNotes(source: string, file: string, notes: unknown): EditResult {
   const parsed = parseNotes(notes);
   if (!parsed.ok) return { ok: false, errors: parsed.errors };
-  const taken = new Set(parseDoc(source, file).doc.sections.map((s) => s.id));
-  const recTaken = new Set(parseDoc(source, file).doc.records.map((r) => r.id));
+  const before = parseDoc(source, file);
+  if (before.errors.length) return { ok: false, errors: ["fix these first:", ...before.errors.map((e) => e.message)] };
+  const secTaken = new Set(before.doc.sections.map((s) => s.id));
+  const recTaken = new Set(before.doc.records.map((r) => r.id));
+  const hasProblem = before.doc.records.some((r) => r.type === "problem");
   const secOf = new Map<string, string>();
-  const ops: BatchOp[] = [];
+  const secOps: BatchOp[] = [];
   const sectionFor = (heading: string): string => {
     const key = heading || "\u0000";
     let id = secOf.get(key);
     if (!id) {
-      id = slug(heading || NOTES_SECTION, taken);
+      id = slug(heading || NOTES_SECTION, secTaken);
       secOf.set(key, id);
-      ops.push(op("add-section", { id, title: clip(heading || NOTES_SECTION, 120) }));
+      secOps.push(op("add-section", { id, title: clip(heading || NOTES_SECTION, 120) }));
     }
     return id;
   };
+  const freeId = (base: string): string => { let id = base; for (let i = 2; recTaken.has(id); i++) id = `${base}-${i}`; recTaken.add(id); return id; };
+  const blocks: string[] = [];
+  const want: { id: string; type: string; body: string }[] = [];
+  const quotes: { text: string; section: string }[] = [];
   let n = 0;
   for (const it of parsed.items) {
     const section = sectionFor(it.heading);
+    if (it.kind === "problem") { quotes.push({ text: it.text, section }); continue; }
     let id = `n-${++n}`;
     while (recTaken.has(id)) id = `n-${++n}`;
     recTaken.add(id);
-    ops.push(it.kind === "problem"
-      ? op("add-problem", { section, id, source: "other", text: it.text, raw: "1" })
-      : op("add-claim", { section, id, text: it.text, raw: "1" }));
+    blocks.push(`:::claim{id=${id} section=${section} audience=po,eng,vis depth=detail status=pending notes=1}\n${it.text}\n:::`);
+    want.push({ id, type: "claim", body: it.text });
   }
-  const res = runBatch(source, file, ops);
-  if (!res.ok) return { ok: false, errors: res.errors };
-  const back = parseDoc(res.source, file);
+  if (quotes.length) {
+    const section = (quotes[0] as { section: string }).section;
+    const joined = quotes.map((q) => q.text).join("\n\n");
+    const id = freeId("n-quotes");
+    if (!hasProblem) {
+      blocks.unshift(`:::problem{id=${id} section=${section} audience=po,eng,vis depth=summary source=other status=pending}\n${joined}\n:::`);
+      want.unshift({ id, type: "problem", body: "" });
+    } else {
+      const body = `Customer words from the pasted notes:\n\n${joined.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n")}`;
+      blocks.unshift(`:::claim{id=${id} section=${section} audience=po,eng,vis depth=detail visibility=hidden status=pending notes=1}\n${body}\n:::`);
+      want.unshift({ id, type: "claim", body: "" });
+    }
+  }
+  let cur = source;
+  if (secOps.length) {
+    const res = runBatch(source, file, secOps);
+    if (!res.ok) return { ok: false, errors: res.errors };
+    cur = res.source;
+  }
+  const next = `${cur.replace(/\s+$/, "")}\n\n${blocks.join("\n\n")}\n`;
+  if (next.length > LIMITS.docChars) return { ok: false, errors: ["the notes would make the doc too large, nothing written"] };
+  const back = parseDoc(next, file);
   if (back.errors.length) return { ok: false, errors: ["the notes would leave the doc with errors, nothing written:", ...back.errors.map((e) => e.message)] };
-  if (back.doc.records.some((r) => r.status !== "pending") || res.source.length > LIMITS.docChars) return { ok: false, errors: ["the notes would not stay pending or are too large, nothing written"] };
-  return { ok: true, source: res.source, id: "n-1", at: 1 };
+  const recs = back.doc.records;
+  const old = before.doc.records;
+  const added = recs.slice(old.length);
+  const intact = old.every((r, i) => recs[i]?.id === r.id && recs[i]?.status === r.status);
+  const ids = want.map((w) => w.id).sort().join();
+  const sameShape = added.length === want.length && added.map((r) => r.id).sort().join() === ids
+    && want.every((w) => { const r = added.find((x) => x.id === w.id); return !!r && r.type === w.type && (w.body === "" || r.body.trim() === w.body.trim()); });
+  if (!intact || !sameShape || added.some((r) => r.status !== "pending")) return { ok: false, errors: ["the text would not stay inside its records (check for stray ::: or code fences), nothing written"] };
+  return { ok: true, source: next, id: (want[0] as { id: string }).id, at: 1 };
 }
 
 /** The one instruction to hand to Claude for a doc of a type. */
 export function handToClaude(type: DocType | undefined, file: string): string {
   const t = type ? DOC_TYPE_INFO[type] : undefined;
-  return `Open ${file}${t ? ` (a ${t.name.toLowerCase()}: ${t.question})` : ""}. Replace the template placeholders and file the pasted notes with real content. Write only pending records, never approve, and give every claim evidence or a src.`;
+  return `Open ${file}${t ? ` (a ${t.name.toLowerCase()}: ${t.question})` : ""}. Replace the template placeholders and file the pasted notes with real content. Write only pending records, never approve, and give every claim evidence or a src. If you do not have the ${CMD} tools (list_docs, read_doc, add_record), the person starts them with: ${CMD} mcp <the folder that holds ${file}>.`;
 }

@@ -9,7 +9,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { DOC_TYPES, INTAKE_LIMITS, addNotes, parseNotes, typeMenu, typedDoc } from "../src/doc-types.js";
+import { DOC_TYPES, INTAKE_LIMITS, addNotes, handToClaude, parseNotes, typeMenu, typedDoc } from "../src/doc-types.js";
+import { decisionModel } from "../src/decisions.js";
+import { factsOf } from "../src/library.js";
 import { docPass } from "../src/pass.js";
 import { lintDoc } from "../src/lint.js";
 import { parseDoc } from "../src/parse.js";
@@ -69,10 +71,14 @@ describe("notes intake", () => {
     const { doc, errors } = parseDoc(r.source, "t.md");
     expect(errors).toEqual([]);
     const added = doc.records.filter((x) => x.id.startsWith("n-"));
-    expect(added.map((x) => x.type)).toEqual(["claim", "claim", "claim", "claim", "problem", "problem", "claim"]);
+    expect(added.map((x) => x.id)).toEqual(["n-quotes", "n-1", "n-2", "n-3", "n-4", "n-5"]);
+    expect(added.map((x) => x.type)).toEqual(["claim", "claim", "claim", "claim", "claim", "claim"]);
     expect(added.every((x) => x.status === "pending")).toBe(true);
     expect(doc.sections.map((s) => s.title).slice(-3)).toEqual(["Pasted notes", "Findings", "What they said"]);
-    expect(added.find((x) => x.type === "problem" && x.body.includes("lost my seats"))!.body).toContain("second line");
+    const q = added.find((x) => x.id === "n-quotes")!;
+    expect(q.visibility).toBe("hidden");
+    expect(q.body).toContain("second line");
+    expect(q.body).toContain("Quoted alone");
     expect(added.at(-1)!.body).toBe("plain paragraph continues here");
   });
   it("is deterministic", () => {
@@ -107,15 +113,52 @@ describe("notes intake", () => {
     const many = parseNotes(Array.from({ length: INTAKE_LIMITS.records + 1 }, (_, i) => `- claim ${i}`).join("\n"));
     expect(!many.ok && many.errors[0]).toContain("records");
     const long = parseNotes(`- ${"word ".repeat(INTAKE_LIMITS.recordChars)}`);
-    expect(!long.ok && long.errors[0]).toContain("break it into bullets");
+    expect(!long.ok && long.errors[0]).toMatch(/break it into bullets/i);
     const heads = parseNotes(Array.from({ length: INTAKE_LIMITS.sections + 1 }, (_, i) => `# H${i}\n- c`).join("\n"));
     expect(!heads.ok && heads.errors.join(" ")).toContain("headings");
   });
-  it("a notes set at the record limit files within a few seconds and parses", () => {
-    const t0 = Date.now();
-    const r = addNotes(BLANK, "t.md", Array.from({ length: INTAKE_LIMITS.records }, (_, i) => `- claim number ${i}`).join("\n"));
+  it("a notes set at the record limit files fast, and the time scales about linearly", () => {
+    const time = (n: number) => { const t0 = performance.now(); const r = addNotes(BLANK, "t.md", Array.from({ length: n }, (_, i) => `- claim number ${i}`).join("\n")); expect(r.ok).toBe(true); return performance.now() - t0; };
+    time(10);
+    const t75 = time(75);
+    const t150 = time(INTAKE_LIMITS.records);
+    expect(t150).toBeLessThan(3_000);
+    expect(t150 / Math.max(t75, 15)).toBeLessThan(3.5);
+  });
+  it("long runs of spaces and marks in any line shape cost nothing (no regex blow-up)", () => {
+    const shapes = ["# a" + " ".repeat(4000) + "b\n- c", "#" + " ".repeat(4000) + "\n- c", "> " + " ".repeat(4000) + "x\n- c", "- " + " ".repeat(4000) + "\n- c", "1." + " ".repeat(4000) + "x", "\"" + " ".repeat(4000) + "x\"", "# a" + " #".repeat(2000), "x" + "\t".repeat(4000) + "y"];
+    for (const t of shapes) {
+      const t0 = performance.now();
+      parseNotes(t);
+      expect(performance.now() - t0).toBeLessThan(500);
+    }
+    const t0 = performance.now();
+    const ok = parseNotes("# a" + " ".repeat(1500) + "b\n- c");
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(ok.ok).toBe(true);
+    const long = parseNotes("- " + "x".repeat(INTAKE_LIMITS.recordChars + 50));
+    expect(long.ok).toBe(false);
+  });
+  it("keeps source order inside a section, files quotes as one record, and does not trip the lints once per record", () => {
+    const r = addNotes(BLANK, "t.md", "# S\n- first\n- second\n- third\n> q1\n\n> q2\n\"q3 here\"\n");
     expect(r.ok).toBe(true);
-    expect(Date.now() - t0).toBeLessThan(15_000);
+    if (!r.ok) return;
+    const { doc } = parseDoc(r.source, "t.md");
+    const inS = doc.records.filter((x) => x.section === "n-s");
+    expect(inS.filter((x) => x.body.startsWith("first") || x.body.startsWith("second") || x.body.startsWith("third")).map((x) => x.body)).toEqual(["first", "second", "third"]);
+    expect(doc.records.filter((x) => x.id.startsWith("n-") && (x.body.includes("q1") || x.body.includes("q2") || x.body.includes("q3 here")))).toHaveLength(1);
+    const rules = lintDoc(doc).map((w) => w.rule as string);
+    expect(rules).not.toContain("problem-more-than-one");
+    expect(lintDoc(doc).filter((w) => w.rule === "claim-no-evidence" && w.message.startsWith("n-"))).toEqual([]);
+    expect(lintDoc(doc).filter((w) => w.message.includes("pasted notes")).length).toBeLessThanOrEqual(1);
+  });
+  it("on a doc with no problem, the quotes are the one problem record", () => {
+    const m = typedDoc("data-report", { title: "T", now: NOW });
+    if (!m.ok) throw new Error("x");
+    const stripped = m.source.replace(/:::problem[\s\S]*?\n:::\n\n/, "");
+    const r = addNotes(stripped, "t.md", "> one\n> two\n");
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(parseDoc(r.source, "t.md").doc.records.filter((x) => x.type === "problem")).toHaveLength(1);
   });
   it("markdown in notes does not make the doc fail to build", () => {
     const r = addNotes(BLANK, "t.md", "- see [x](javascript:alert(1))\n");
@@ -123,7 +166,51 @@ describe("notes intake", () => {
   });
 });
 
+describe("template placeholders do not leak", () => {
+  const src = () => { const m = typedDoc("technical", { title: "T", now: NOW }); if (!m.ok) throw new Error("x"); return m.source; };
+  it("lint warns once per template record", () => {
+    const { doc } = parseDoc(src(), "t.md");
+    const w = lintDoc(doc).filter((x) => x.rule === ("template-placeholder" as never));
+    expect(w).toHaveLength(doc.records.length);
+  });
+  it("docto check prints the warning and still exits 0; --strict exits non-zero", () => {
+    const f = join(tmp(), "t.md");
+    writeFileSync(f, src());
+    const r = run(["check", f]);
+    expect(r.status).toBe(0);
+    expect(r.stdout + r.stderr).toMatch(/template/i);
+    expect(run(["check", f, "--strict"]).status).not.toBe(0);
+  });
+  it("a template decision is not in the decision model, and the library counts no template records", () => {
+    const { doc } = parseDoc(src(), "t.md");
+    expect(decisionModel(doc).newest).toEqual([]);
+    const pass = docPass(src(), "t.md", {});
+    const facts = factsOf({ abs: "/x/t.md", rel: "t.md", size: 1, mtimeMs: 0 }, src(), pass);
+    expect(facts.decisions).toEqual([]);
+    expect(facts.records).toBe(0);
+    expect(facts.passages.map((p) => p.text).join(" ")).not.toContain("Replace this");
+  });
+});
+
 describe("docto new --template <type> / --notes / --pick", () => {
+  it("the placeholder count is only the template's, not the notes records", () => {
+    const f = join(tmp(), "c.md");
+    const r = run(["new", f, "--title", "T", "--template", "technical", "--notes", "-"], "- a\n- b\n- c\n");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("7 placeholder records");
+    expect(r.stdout).toContain("3 from your notes");
+  });
+  it("--notes from a device that never ends is refused fast, not read forever", () => {
+    const f = join(tmp(), "z.md");
+    const t0 = Date.now();
+    const r = run(["new", f, "--title", "T", "--notes", "/dev/zero"]);
+    expect(Date.now() - t0).toBeLessThan(10_000);
+    expect(r.status).toBe(1);
+    expect(existsSync(f)).toBe(false);
+  });
+  it("the hand-off line names the MCP setup", () => {
+    expect(handToClaude("technical", "a.md")).toContain("docto mcp");
+  });
   it("writes a type, checks clean, builds, and prints the line to hand to Claude", () => {
     for (const t of DOC_TYPES) {
       const f = join(tmp(), "d.md");
@@ -192,6 +279,7 @@ describe("MCP start_doc", () => {
     dir = tmp();
     outside = tmp();
     mkdirSync(join(dir, "sub"));
+    for (const d of ["Out", "Reviews", "sub/reviews", "sub/Out", "sub/com1"]) { try { mkdirSync(join(dir, d)); } catch { /* a case-insensitive disk has it already */ } }
     const server = createMcpServer(dir, { now: () => "2026-12-07" });
     const [a, b] = InMemoryTransport.createLinkedPair();
     client = new Client({ name: "t", version: "0" });
@@ -227,6 +315,11 @@ describe("MCP start_doc", () => {
     expect(r.isError).toBe(true);
     expect(r.text).toContain("never overwrites");
     expect(readFileSync(join(dir, "keep.md"), "utf8")).toBe("mine");
+  });
+  it.each(["Out/x.md", "OUT/x.md", "Reviews/x.md", "sub/reviews/x.md", "sub/Out/x.md", "a\u202eb.md", "a\u200bb.md", "a\u2066b.md", " .md", "x .md", "x..md", "CON.md", "nul.txt.md", "sub/com1.md", "sp ace.md", "\u00e9.md"])("refuses path %j", async (p) => {
+    const r = await call({ path: p, type: "technical", title: "T" });
+    expect(r.isError).toBe(true);
+    expect(existsSync(join(dir, p))).toBe(false);
   });
   it.each(["../x.md", "/etc/x.md", "sub/../../x.md", ".hidden/x.md", "nope/x.md", "x.txt", "out/x.md", "a\\b.md", ""])("refuses path %j", async (p) => {
     const r = await call({ path: p, type: "technical", title: "T" });
