@@ -311,7 +311,7 @@ describe("skill matches the cli", () => {
   it("every command the skill names is in --help", () => {
     const skill = readFileSync(join(root, ".claude", "skills", "supdoc", "SKILL.md"), "utf8");
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
-    const named = [...skill.matchAll(/`((?:add|move|set|graph)(?: (?:chart|diagram|flow|sequence|timeline|mock|summary|section))?)[ `:]/g)].map((m) => m[1] as string);
+    const named = [...skill.matchAll(/`((?:add|move|set|graph|new)(?: (?:chart|diagram|flow|sequence|timeline|mock|summary|section|claim|evidence|decision|risk|term|goal))?)[ `:]/g)].map((m) => m[1] as string);
     expect(named.length).toBeGreaterThan(5);
     for (const n of new Set(named)) expect(help, n).toContain(`supdoc ${n}`);
   });
@@ -671,5 +671,37 @@ describe("depth defaults and batch set", () => {
     expect(none.stdout).toMatch(/nothing pending/);
     expect(set(f, "--all-pending", "status=approved", "someid").status).toBe(1);
     expect(set(f, "--all-pending").status).toBe(1);
+  });
+});
+
+describe("authoring end to end with only CLI commands", () => {
+  it("builds a small doc from nothing: new, add section, add claim with evidence, decision, risk, term, goal, summary, batch set, check --strict, build", () => {
+    const dir = mkdtempSync(join(tmpdir(), "supdoc-e2e-"));
+    const f = join(dir, "doc.md");
+    const sd = (...a: string[]) => {
+      const r = spawnSync("node", [cli, ...a], { encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`supdoc ${a.join(" ")}: ${r.stderr}`);
+      return r.stdout;
+    };
+    writeFileSync(join(dir, "body.txt"), "Reads are cached for 60 s.\n\n- hit: return\n- miss: load\n");
+    sd("new", f, "--title", "Cache rollout", "--section", "rec:Recommendation");
+    sd("add", "section", f, "--id", "risks", "--title", "Risks");
+    sd("add", "claim", f, "--section", "rec", "--text", "Ship the cache behind a flag.", "--depth", "summary", "--id", "c-ship", "--evidence", "load test|p95 fell from 300 ms to 90 ms");
+    sd("add", "claim", f, "--section", "rec", "--text-file", join(dir, "body.txt"));
+    sd("add", "evidence", f, "--for", "claim-rec-1", "--text", "Config doc, section 2.", "--src", "docs/cache.md#ttl");
+    sd("add", "decision", f, "--section", "rec", "--text", "Use a 60 s TTL.");
+    sd("add", "term", f, "--section", "rec", "--text", "TTL: how long an entry lives.");
+    sd("add", "goal", f, "--section", "rec", "--text", "Cut p95 below 100 ms.", "--first");
+    sd("add", "risk", f, "--section", "risks", "--text", "Stale reads for up to 60 s.");
+    sd("add", "summary", f, "--section", "rec", "--lens", "po", "--text", "A cache makes reads fast.", "--first");
+    sd("set", f, "--all-pending", "status=approved");
+    const { doc, errors } = parseDoc(readFileSync(f, "utf8"), f);
+    expect(errors).toEqual([]);
+    expect(doc.records.map((r) => r.type).sort()).toEqual(["claim", "claim", "decision", "evidence", "evidence", "goal", "risk", "summary", "term"]);
+    expect(doc.records.every((r) => r.status === "approved")).toBe(true);
+    expect(doc.records.find((r) => r.id === "claim-rec-1")?.body).toContain("- miss: load");
+    expect(sd("check", f, "--strict")).toMatch(/OK: 9 records in 2 sections/);
+    sd("build", f, "-o", join(dir, "out.html"));
+    expect(readFileSync(join(dir, "out.html"), "utf8")).toContain("Cache rollout");
   });
 });

@@ -126,6 +126,13 @@ describe("POST /author/instruct", () => {
     expect(SYSTEM).toMatch(/add-sequence[\s\S]*add-timeline[\s\S]*Sequence source[\s\S]*Timeline source/);
   });
 
+  it("the prompt teaches the text ops, and a claim with evidence gives a diff", async () => {
+    for (const op of ["add-claim", "add-evidence", "add-decision", "add-risk", "add-term", "add-goal"]) expect(SYSTEM).toContain(`- ${op}:`);
+    const r = await ask("add a claim", JSON.stringify({ op: "add-claim", args: { section: "a", text: "It is cheap.", evidence: "price list|4 USD", after: "c1" } }));
+    expect(r.status).toBe(200);
+    expect(r.json().diff).toMatch(/\+:::claim[\s\S]*\+:::evidence/);
+  });
+
   it("first=1 puts a new block at the top of its section, not the end", async () => {
     const r = await ask("top summary", JSON.stringify({ op: "add-summary", args: { section: "a", lens: "po", text: "Lead.", first: "1" } }));
     expect(r.status).toBe(200);

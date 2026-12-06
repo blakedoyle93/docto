@@ -163,5 +163,7 @@ describe("viewer author UI", () => {
     expect(onHtml).toMatch(/kinds=\["chart","diagram","flow","sequence","timeline"/);
     expect(onHtml).toMatch(/op:"add-sequence"/);
     expect(onHtml).toMatch(/op:"add-timeline"/);
+    expect(onHtml).toMatch(/"summary","claim","evidence","decision","risk","term","goal"/);
+    expect(onHtml).toMatch(/op:"add-"\+kind/);
   });
 });
