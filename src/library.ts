@@ -2,6 +2,7 @@
 // search need to know about each. Also the library-level check and the per-doc share folder.
 // Nothing here talks to a network, and nothing is written outside the folder the caller names.
 import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { basename, extname, join, posix, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { CMD, ENV_PREFIX, NAME } from "./brand.js";
@@ -98,6 +99,7 @@ export interface LibDecision {
   pending: boolean;
 }
 
+export type UpdatedFrom = "updated" | "shared" | "created" | "decision" | "git" | "file";
 export interface Attention { kind: "pending" | "conflicts" | "stale"; text: string }
 
 /** What one file gave: everything but its place in the library (slug) and what depends on today's date. */
@@ -107,8 +109,18 @@ export interface DocFacts {
   status?: DocStatus;
   created?: string;
   shared?: string;
-  /** The day the file last changed, on this machine's clock. */
+  /**
+   * The day the doc last changed, and where that day came from. The doc's own `updated:` date wins. Without one it is
+   * the newest dated evidence: `shared:`, `created:`, the newest decision date, the last git commit of the file, and
+   * the file's time when git shows a change not yet committed. The file's time alone is the last resort: a copy or a
+   * fresh checkout makes every file look new.
+   */
   updated?: string;
+  updatedFrom?: UpdatedFrom;
+  /** The day the file was last written, on this machine's clock. */
+  fileDay?: string;
+  /** The newest day the doc itself states, and which of its dates that is. */
+  dated?: { day: string; from: UpdatedFrom };
   sections: number;
   records: number;
   pending: number;
@@ -136,6 +148,8 @@ export interface LibEntry extends DocFacts {
   /** The page is `<slug>.html`. */
   slug: string;
   attention: Attention[];
+  /** The file has a change git has not seen committed: its own time is then its updated day. */
+  dirty?: boolean;
 }
 
 export interface Library {
@@ -154,7 +168,7 @@ const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max) : s);
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** Owner and tags from frontmatter. The parser has already accepted this YAML; anything odd here is just left out. */
-function frontExtras(source: string): { owner?: string; tags: string[] } {
+function frontExtras(source: string): { owner?: string; tags: string[]; updated?: string } {
   const m = FRONT.exec(source);
   if (!m) return { tags: [] };
   let fm: unknown;
@@ -170,7 +184,10 @@ function frontExtras(source: string): { owner?: string; tags: string[] } {
     if (s && !tags.includes(s)) tags.push(s);
     if (tags.length >= 12) break;
   }
-  return { ...(owner ? { owner } : {}), tags };
+  // A real calendar day, written as YYYY-MM-DD: anything else is not a date and is not used.
+  const u = o.updated instanceof Date && !Number.isNaN(o.updated.getTime()) ? o.updated.toISOString().slice(0, 10) : text(o.updated);
+  const updated = /^\d{4}-\d{2}-\d{2}$/.test(u) && new Date(`${u}T00:00:00Z`).toISOString().slice(0, 10) === u ? u : "";
+  return { ...(owner ? { owner } : {}), tags, ...(updated ? { updated } : {}) };
 }
 
 const DRAWN = new Set(["diagram", "flow", "sequence", "timeline", "chart", "mock", "figure"]);
@@ -252,11 +269,16 @@ export function factsOf(file: FoundFile, source: string, pass: DocPass): DocFact
   }));
   const first = errors[0];
   const where = file.rel;
+  const fileDay = today(new Date(file.mtimeMs));
+  let dated: { day: string; from: UpdatedFrom } | undefined;
+  if (extras.updated) dated = { day: extras.updated, from: "updated" };
+  else for (const c of [{ day: doc.shared, from: "shared" }, { day: doc.created, from: "created" }, { day: decisions.map((d) => d.date ?? "").sort().pop(), from: "decision" }] as { day?: string; from: UpdatedFrom }[]) if (c.day && (!dated || c.day > dated.day)) dated = { day: c.day, from: c.from };
   return {
     docId: basename(file.abs),
     title: ok ? doc.title : where,
     ...(doc.status ? { status: doc.status } : {}), ...(doc.created ? { created: doc.created } : {}), ...(doc.shared ? { shared: doc.shared } : {}),
-    updated: today(new Date(file.mtimeMs)),
+    updated: fileDay, updatedFrom: "file", fileDay,
+    ...(dated ? { dated } : {}),
     sections: doc.sections.length,
     records: doc.records.length,
     pending: reviewTally(doc).pending,
@@ -348,6 +370,63 @@ export interface CollectOpts {
   totalBudgetMs?: number;
   /** The clock the total is measured on (a test hands in its own). */
   clock?: () => number;
+  /** The last commit day of each file under the folder, or null when there is no git (a test hands in its own). */
+  git?: (root: string) => GitDays | null;
+}
+
+export interface GitDays {
+  /** Path under the folder, with forward slashes, to the day of its last commit on this machine's clock. */
+  days: Map<string, string>;
+  /** Files with a change that is not committed, and files git does not track. */
+  dirty: Set<string>;
+}
+
+const GIT_QUIET = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=false"];
+const GIT_SPECS = ["--", "*.md", "*.markdown"];
+
+/**
+ * What git knows about the markdown files under a folder: three local commands for the whole folder, never one a
+ * file. Null when git is not installed, the folder is not in a repository, or git takes too long: then no day comes
+ * from git. Nothing here reaches the network, and nothing is written (no index refresh lock).
+ */
+export function gitDays(root: string): GitDays | null {
+  const run = (args: string[]): string | null => {
+    try {
+      return execFileSync("git", ["-C", root, ...GIT_QUIET, ...args], { encoding: "utf8", timeout: 15_000, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" } });
+    } catch { return null; }
+  };
+  const prefix = run(["rev-parse", "--show-prefix"]);
+  if (prefix === null) return null;
+  const log = run(["log", "--relative", "--name-only", "-z", "--no-renames", "--format=%x01%cI", ...GIT_SPECS]);
+  const status = run(["status", "--porcelain", "-z", "--untracked-files=all", ...GIT_SPECS]);
+  if (log === null || status === null) return null;
+  const days = new Map<string, string>();
+  // Newest commit first: the first time a file is named is its last commit.
+  for (const chunk of log.split("\u0001")) {
+    const [iso, ...names] = chunk.split("\0");
+    const at = Date.parse((iso ?? "").trim());
+    if (!Number.isFinite(at)) continue;
+    const day = today(new Date(at));
+    for (const raw of names) { const name = raw.replace(/^\n+/, ""); if (name && !days.has(name)) days.set(name, day); }
+  }
+  const dirty = new Set<string>();
+  const under = prefix.trim();
+  for (const row of status.split("\0")) {
+    // "XY path": a path is given from the top of the repository.
+    const path = row.slice(3);
+    if (row.length > 3 && path.startsWith(under)) dirty.add(path.slice(under.length));
+  }
+  return { days, dirty };
+}
+
+/** The day a doc last changed and where that came from (see DocFacts.updated). */
+function updatedOf(f: DocFacts, gitDay: string | undefined, dirty: boolean): { updated?: string; updatedFrom?: UpdatedFrom; dirty?: boolean } {
+  if (f.dated?.from === "updated") return { updated: f.dated.day, updatedFrom: "updated" };
+  let best = f.dated;
+  if (gitDay && (!best || gitDay > best.day)) best = { day: gitDay, from: "git" };
+  if (dirty && f.fileDay && (!best || f.fileDay > best.day)) return { updated: f.fileDay, updatedFrom: "file", dirty: true };
+  if (best) return { updated: best.day, updatedFrom: best.from };
+  return { ...(f.fileDay ? { updated: f.fileDay, updatedFrom: "file" as const } : {}) };
 }
 
 /** The time one library build may take in all: each doc also has its own deadline, and a folder of slow docs must still end. */
@@ -357,7 +436,7 @@ export const libraryBudget = (docs: number): number => commandBudget() * 30 + do
 function unreached(f: FoundFile, ms: number): DocFacts {
   const message = `not built: the library took longer than ${n(Math.round(ms / 1000))} s and was stopped before this doc (time budget). Build a subfolder, or allow longer with ${ENV_PREFIX}_BUDGET_MS=<milliseconds>`;
   return {
-    docId: basename(f.abs), title: f.rel, updated: today(new Date(f.mtimeMs)), sections: 0, records: 0, pending: 0, conflicts: 0, decisions: [], tags: [],
+    docId: basename(f.abs), title: f.rel, updated: today(new Date(f.mtimeMs)), updatedFrom: "file", fileDay: today(new Date(f.mtimeMs)), sections: 0, records: 0, pending: 0, conflicts: 0, decisions: [], tags: [],
     error: { line: 1, message, count: 1 }, passages: [{ kind: 0, at: "", text: f.rel }], ids: [], decisionIds: [], errors: [{ line: 1, message }], supersedes: [], links: [],
   };
 }
@@ -379,6 +458,7 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
   const clock = opts.clock ?? Date.now;
   const allowed = opts.totalBudgetMs ?? libraryBudget(found.docs.length);
   const started = clock();
+  const git = found.docs.length ? (opts.git ?? gitDays)(root) : null;
   for (const f of found.docs) {
     const hit = opts.cache?.get(f.abs);
     let facts = hit && hit.mtimeMs === f.mtimeMs && hit.size === f.size ? hit.facts : undefined;
@@ -392,7 +472,8 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
       html = pass.html;
       opts.cache?.set(f.abs, { mtimeMs: f.mtimeMs, size: f.size, isDoc: true, facts });
     }
-    const entry: LibEntry = { ...facts, rel: f.rel, slug: f.slug, attention: attentionOf(facts, opts.now, staleDays) };
+    const stamped = { ...facts, ...updatedOf(facts, git?.days.get(f.rel), git?.dirty.has(f.rel) ?? false) };
+    const entry: LibEntry = { ...stamped, rel: f.rel, slug: f.slug, attention: attentionOf(stamped, opts.now, staleDays) };
     entries.push(entry);
     if (html !== null) opts.onPage?.(entry, html);
   }

@@ -7,7 +7,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { STALE_DAYS, collectLibrary, passFile, type LibCache, type Library } from "./library.js";
+import { STALE_DAYS, collectLibrary, gitDays, passFile, type GitDays, type LibCache, type Library } from "./library.js";
 import { renderLibrary } from "./library-view.js";
 import { BIND_HOST, isLocalHost } from "./server.js";
 
@@ -47,7 +47,14 @@ export function createLibraryServer(opts: LibraryServeOptions): Server {
     while (pages.size > PAGES_KEPT) pages.delete(pages.keys().next().value as string);
   };
   /** The library as the folder is now: only files that changed since the last request are read and built again. */
-  const library = (): Library => collectLibrary(opts.root, { now: opts.now?.() ?? new Date(), staleDays: opts.staleDays ?? STALE_DAYS, cache });
+  // What git says is asked once for a burst of requests, not once a page.
+  let gitAt = -Infinity;
+  let gitSeen: GitDays | null = null;
+  const git = (root: string): GitDays | null => {
+    if (Date.now() - gitAt > 5000) { gitSeen = gitDays(root); gitAt = Date.now(); }
+    return gitSeen;
+  };
+  const library = (): Library => collectLibrary(opts.root, { now: opts.now?.() ?? new Date(), staleDays: opts.staleDays ?? STALE_DAYS, cache, git });
   const failed = (rel: string, errors: { line: number; message: string }[]) => `${rel} could not be built:\n${errors.map((e) => `${rel}:${e.line}: ${e.message}`).join("\n")}\n`;
 
   function handle(req: IncomingMessage, res: ServerResponse, port: number): void {

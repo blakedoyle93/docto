@@ -4,7 +4,9 @@ import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LIBRARY_MAX_DOCS, collectLibrary, libraryCheck, looksLikeDoc, outputRefusal, scrubLocalPaths, shareDoc, walkMarkdown, writeLibrary } from "../src/library.js";
+import { spawnSync } from "node:child_process";
+import { parseHtml } from "./fake-dom.js";
+import { LIBRARY_MAX_DOCS, collectLibrary, gitDays, libraryCheck, looksLikeDoc, outputRefusal, scrubLocalPaths, shareDoc, walkMarkdown, writeLibrary } from "../src/library.js";
 import { buildSearchIndex, libSearch, libSnippet, libTokens, type Passage } from "../src/library-search.js";
 import { renderLibrary } from "../src/library-view.js";
 import { LIMITS } from "../src/limits.js";
@@ -140,7 +142,7 @@ describe("library: what a card knows about its doc", () => {
 
   it("title, status, dates, counts, pending, conflicts, owner and tags", () => {
     const e = entry(lib, "plan.md");
-    expect(e).toMatchObject({ title: "Seat holds", status: "decided", created: "2026-10-01", shared: "2026-10-05", updated: "2026-12-01", sections: 2, records: 7, pending: 3, conflicts: 1, owner: "Ada Lovelace", tags: ["checkout", "payments", "42"] });
+    expect(e).toMatchObject({ title: "Seat holds", status: "decided", created: "2026-10-01", shared: "2026-10-05", updated: "2026-11-20", updatedFrom: "decision", fileDay: "2026-12-01", sections: 2, records: 7, pending: 3, conflicts: 1, owner: "Ada Lovelace", tags: ["checkout", "payments", "42"] });
   });
 
   it("the latest decision with its date, title and state, and every decision for the Decisions view", () => {
@@ -643,5 +645,73 @@ describe("library: a long record is searched to its end", () => {
     const hits = libSearch(ix, "zyzzyva")!;
     expect(hits.map((h) => lib.entries[h.d]!.rel)).toEqual(["a.md"]);
     expect(libSearch(ix, "word999 zyzzyva")!.length).toBe(1);
+  });
+});
+
+describe("library: where a doc's updated day comes from", () => {
+  const noGit = { git: () => null };
+  it("the doc's own updated: date wins over everything, and an in-flight doc goes stale by it however fresh the file is", () => {
+    const root = tempDir("upd");
+    put(root, "a.md", docSource({ title: "A", status: "researching", front: "updated: 2026-06-01\ncreated: 2026-01-05\n", body: CLAIM + decision("d1", "Go.") }), "2026-12-07");
+    const { lib } = collect(root, { git: () => ({ days: new Map([["a.md", "2026-12-06"]]), dirty: new Set<string>() }) });
+    const e = entry(lib, "a.md");
+    expect([e.updated, e.updatedFrom]).toEqual(["2026-06-01", "updated"]);
+    expect(e.attention.map((a) => a.kind)).toEqual(["stale"]);
+  });
+  it("without one, the newest dated evidence: the frontmatter dates, the newest decision and the last commit", () => {
+    const root = tempDir("upd");
+    put(root, "dec.md", docSource({ title: "Dec", front: "created: 2026-01-05\n", body: CLAIM + decision("d1", "Go.") }), "2026-12-07");
+    put(root, "shared.md", docSource({ title: "Shared", front: "created: 2026-01-05\nshared: 2026-11-20\n", body: CLAIM + decision("d1", "Go.") }), "2026-12-07");
+    put(root, "sub/git.md", docSource({ title: "Git", front: "created: 2026-01-05\n" }), "2026-12-07");
+    put(root, "dirty.md", docSource({ title: "Dirty", front: "created: 2026-01-05\n" }), "2026-12-03");
+    put(root, "plain.md", docSource({ title: "Plain" }), "2026-03-04");
+    const { lib } = collect(root, { git: () => ({ days: new Map([["sub/git.md", "2026-10-10"], ["dirty.md", "2026-02-02"]]), dirty: new Set(["dirty.md"]) }) });
+    const got = (rel: string) => { const e = entry(lib, rel); return [e.updated, e.updatedFrom]; };
+    expect(got("dec.md")).toEqual(["2026-11-01", "decision"]);
+    expect(got("shared.md")).toEqual(["2026-11-20", "shared"]);
+    expect(got("sub/git.md")).toEqual(["2026-10-10", "git"]);
+    // A change not yet committed is the newest thing known about the file.
+    expect(got("dirty.md")).toEqual(["2026-12-03", "file"]);
+    // Nothing dated and no commit: the file's own time is all there is.
+    expect(got("plain.md")).toEqual(["2026-03-04", "file"]);
+  });
+  it("a copied or freshly checked out file is not fresh: its file time is not used when the doc is dated", () => {
+    const root = tempDir("upd");
+    put(root, "a.md", docSource({ title: "A", status: "researching", front: "created: 2026-01-05\n" }), "2026-12-07");
+    const e = entry(collect(root, noGit).lib, "a.md");
+    expect([e.updated, e.updatedFrom]).toEqual(["2026-01-05", "created"]);
+    expect(e.attention.map((a) => a.kind)).toEqual(["stale"]);
+  });
+  it("the card says the day and, on hover, where it came from", () => {
+    const root = tempDir("upd");
+    put(root, "a.md", docSource({ title: "A", front: "updated: 2026-06-01\n" }));
+    put(root, "b.md", docSource({ title: "B" }), "2026-03-04");
+    const { lib } = collect(root, noGit);
+    const page = parseHtml(/<body[^>]*>([\s\S]*)<\/body>/.exec(renderLibrary(lib))![1]!.replace(/<script[\s\S]*?<\/script>/g, ""));
+    const tip = (title: string) => page.querySelectorAll(".card").find((c) => c.querySelector(".card-t")!.textContent === title)!.querySelector(".card-up")!;
+    expect(tip("A").textContent).toBe("Updated 1 Jun 2026");
+    expect(tip("A").getAttribute("title")).toBe("From the doc's updated: date");
+    expect(tip("B").getAttribute("title")).toBe("From the file's modified time (the doc has no dates and no commit)");
+  });
+  it.skipIf(spawnSync("git", ["--version"]).status !== 0)("reads the last commit day of each doc in one go, and marks an uncommitted change", () => {
+    const root = tempDir("git");
+    const git = (args: string[], env: Record<string, string> = {}) => {
+      const r = spawnSync("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { env: { ...process.env, ...env }, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(r.stderr);
+    };
+    git(["init", "-q"]);
+    put(root, "docs/a.md", docSource({ title: "A" }));
+    put(root, "docs/sub/b c.md", docSource({ title: "B" }));
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "one"], { GIT_COMMITTER_DATE: "2026-10-10T12:00:00" });
+    put(root, "docs/a.md", docSource({ title: "A2" }));
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "two"], { GIT_COMMITTER_DATE: "2026-11-11T12:00:00" });
+    put(root, "docs/sub/b c.md", docSource({ title: "B changed" }));
+    put(root, "docs/new.md", docSource({ title: "New" }));
+    const info = gitDays(join(root, "docs"))!;
+    expect([...info.days].sort()).toEqual([["a.md", "2026-11-11"], ["sub/b c.md", "2026-10-10"]]);
+    expect([...info.dirty].sort()).toEqual(["new.md", "sub/b c.md"]);
+    expect(gitDays(tempDir("nogit"))).toBeNull();
   });
 });

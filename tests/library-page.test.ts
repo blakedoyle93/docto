@@ -63,7 +63,7 @@ function library() {
 describe("library page: search", () => {
   it("opens with every doc, newest change first, and says how many", () => {
     const p = openPage(renderLibrary(library()));
-    expect(p.titles()).toEqual(["Approval flow", "Refund policy", "Seat holds", "Cache plan", "Old research"]);
+    expect(p.titles()).toEqual(["Approval flow", "Refund policy", "Cache plan", "Seat holds", "Old research"]);
     expect(p.live()).toMatch(/5 docs/);
   });
 
@@ -94,7 +94,7 @@ describe("library page: search", () => {
     const p = openPage(renderLibrary(library()));
     await p.search("seat");
     await p.search("");
-    expect(p.titles()).toEqual(["Approval flow", "Refund policy", "Seat holds", "Cache plan", "Old research"]);
+    expect(p.titles()).toEqual(["Approval flow", "Refund policy", "Cache plan", "Seat holds", "Old research"]);
     expect(p.cards().every((c) => p.snippet(c).hidden)).toBe(true);
   });
 

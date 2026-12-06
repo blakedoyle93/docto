@@ -5,7 +5,7 @@
 import { CMD, NAME, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 import { shortDate } from "./decisions.js";
 import { fontCss } from "./fonts.js";
-import type { LibDecision, LibEntry, Library } from "./library.js";
+import type { LibDecision, LibEntry, Library, UpdatedFrom } from "./library.js";
 import { LIB_JS, buildSearchIndex } from "./library-search.js";
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
 import { DECISION_STATES, DOC_STATUSES } from "./records.js";
@@ -32,6 +32,18 @@ function shownTitle(title: string): string {
   return `${t.slice(0, sp > end / 2 ? sp : end)}\u2026`;
 }
 
+/** Where a card's Updated day came from, for its tooltip. */
+export const UPDATED_FROM: Record<UpdatedFrom, string> = {
+  updated: "From the doc's updated: date",
+  shared: "From the doc's shared: date (its newest date)",
+  created: "From the doc's created: date (its newest date)",
+  decision: "From the doc's newest decision date",
+  git: "From the file's last git commit",
+  file: "From the file's modified time (the doc has no dates and no commit)",
+};
+const UPDATED_FROM_DIRTY = "From the file's modified time (it has a change that is not committed)";
+export const updatedFromText = (e: { updatedFrom?: UpdatedFrom; dated?: unknown; dirty?: boolean }): string => (e.updatedFrom === "file" && e.dirty ? UPDATED_FROM_DIRTY : e.updatedFrom ? UPDATED_FROM[e.updatedFrom] : "");
+
 function decisionChip(d: LibDecision): string {
   return `<span class="ds ds-${d.state}">${cap(d.state)}</span>${d.pending ? ` <span class="pend">Pending review</span>` : ""}`;
 }
@@ -46,15 +58,15 @@ function cardHtml(e: LibEntry, i: number): string {
   }
   const status = e.status ?? "none";
   const meta: string[] = [];
-  if (e.updated) meta.push(`Updated ${day(e.updated)}`);
-  if (e.created) meta.push(`Created ${day(e.created)}`);
-  if (e.shared) meta.push(`Shared ${day(e.shared)}`);
+  if (e.updated) meta.push(`<span class="card-up" title="${esc(updatedFromText(e))}">Updated ${esc(day(e.updated))}</span>`);
+  if (e.created) meta.push(esc(`Created ${day(e.created)}`));
+  if (e.shared) meta.push(esc(`Shared ${day(e.shared)}`));
   const counts = [plural(e.sections, "section"), plural(e.records, "record")];
   const flags = `${e.pending ? `<span class="pend">${n(e.pending)} pending</span>` : ""}${e.conflicts ? `<span class="conf">${plural(e.conflicts, "open conflict")}</span>` : ""}`;
   const l = e.latest;
   return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
     `<a class="card-t" href="${e.slug}.html">${esc(shownTitle(e.title))}</a>` +
-    `<p class="card-m"><span class="st st-${status}">${e.status ? cap(e.status) : "No status"}</span><span class="card-dt">${meta.map(esc).join(" · ")}</span></p>` +
+    `<p class="card-m"><span class="st st-${status}">${e.status ? cap(e.status) : "No status"}</span><span class="card-dt">${meta.join(" · ")}</span></p>` +
     `<p class="card-n"><span>${counts.join(" · ")}</span>${flags}</p>` +
     (l ? `<p class="card-d"><span class="k">Latest decision</span> ${decisionChip(l)} <span class="card-dd">${l.date ? `${esc(day(l.date))} · ` : ""}<bdi>${esc(l.title)}</bdi></span></p>` : "") +
     (e.owner || e.tags.length ? `<p class="card-o">${e.owner ? `<span class="own"><span class="k">Owner</span> <bdi>${esc(e.owner)}</bdi></span>` : ""}${e.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</p>` : "") +
