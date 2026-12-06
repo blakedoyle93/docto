@@ -295,3 +295,20 @@ describe("library page: a snippet says when what it quotes is not approved", () 
     expect(await label("quagga")).toBe("Decision · pending");
   });
 });
+
+describe("library page: with scripts off", () => {
+  it("the markup shows both lists, the Decisions one under its own heading; the script then shows one at a time", () => {
+    const root = tempDir("noscript");
+    put(root, "a.md", docSource({ title: "Alpha", body: CLAIM + decision("d1", "Go ahead.") }));
+    const html = renderLibrary(collectLibrary(root, { now: NOW }));
+    const plain = parseHtml(/<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1]!.replace(/<script[\s\S]*?<\/script>/g, ""));
+    expect(plain.querySelector("#lib-docs")!.hidden).toBe(false);
+    expect(plain.querySelector("#lib-decs")!.hidden).toBe(false);
+    const heading = plain.querySelector("#lib-decs-h")!;
+    expect([heading.textContent, heading.hidden]).toEqual(["Decisions", false]);
+    const p = openPage(html);
+    expect(p.document.querySelector("#lib-decs")!.hidden).toBe(true);
+    expect(p.document.querySelector("#lib-decs-h")!.hidden).toBe(true);
+    expect(p.document.querySelector("#lib-docs")!.hidden).toBe(false);
+  });
+});

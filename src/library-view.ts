@@ -173,6 +173,7 @@ a.card-t:hover{text-decoration:underline;text-decoration-thickness:1px}
 .card-s a:hover{text-decoration:underline;text-decoration-thickness:1px}
 mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;border-radius:1px}
 .decs{border-top:1px solid var(--ink)}
+.lib-ns{margin:28px 0 4px;font:600 var(--t4)/1.2 var(--serif);color:var(--ink)}
 .dec{display:grid;grid-template-columns:7rem 9.5rem minmax(0,1fr);gap:4px 16px;align-items:baseline;padding:2px 0;border-bottom:1px solid var(--hair)}
 .dec-d{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);font-variant-numeric:tabular-nums}
 .dec-s{display:flex;flex-wrap:wrap;gap:6px}
@@ -310,6 +311,7 @@ function apply(){
   for(const b of D.querySelectorAll("button[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===st.view));
   for(const e of D.querySelectorAll("[data-for]"))e.hidden=e.dataset.for!==st.view;
   if(docs){decsList.hidden=true;applyDocs();}else{docsList.hidden=true;applyDecs();}
+  $("lib-decs-h").hidden=true;
 }
 let tm=0;
 function setQ(v){tm=0;st.q=v;apply();}
@@ -417,7 +419,7 @@ ${tail}<script type="module">${script}</script>
   for (const r of rows) byState.set(r.d.state, (byState.get(r.d.state) ?? 0) + 1);
   const stateChips = DECISION_STATES.filter((s) => byState.has(s)).map((s) => chip("state", s, cap(s), byState.get(s) as number)).join("");
   // Cards are written newest change first: the order the page opens in, and the order it has with the script off.
-  const first = entries.map((e, i) => ({ e, i })).sort((a, b) => ((a.e.updated ?? "") > (b.e.updated ?? "") ? -1 : (a.e.updated ?? "") < (b.e.updated ?? "") ? 1 : shownTitle(a.e.title).toLowerCase() < shownTitle(b.e.title).toLowerCase() ? -1 : 1));
+  const first = entries.map((e, i) => ({ e, i })).sort((a, b) => ((a.e.updated ?? "") > (b.e.updated ?? "") ? -1 : (a.e.updated ?? "") < (b.e.updated ?? "") ? 1 : shownTitle(a.e.title).toLowerCase() < shownTitle(b.e.title).toLowerCase() ? -1 : shownTitle(a.e.title).toLowerCase() > shownTitle(b.e.title).toLowerCase() ? 1 : a.i - b.i));
   const failed = entries.filter((e) => e.error).length;
   const notes =
     (lib.unreached ? `<p class="lib-cap lib-partial" role="note">Partial library: ${n(lib.unreached)} of ${plural(entries.length, "doc")} were not built because the build ran out of time. They are listed below as Not built. Build a subfolder, or allow longer with ${ENV_PREFIX}_BUDGET_MS.</p>\n` : "") +
@@ -434,7 +436,8 @@ ${notes}<div class="lib-find" role="search"><label class="vh" for="lib-q">Search
 <ol class="cards" id="lib-docs">
 ${first.map((x) => cardHtml(x.e, x.i)).join("\n")}
 </ol>
-<ol class="decs" id="lib-decs" hidden>
+<h2 class="lib-ns" id="lib-decs-h">Decisions</h2>
+<ol class="decs" id="lib-decs">
 ${rows.map(decisionRow).join("\n")}
 </ol>
 <div class="lib-none" id="lib-none" hidden><p id="lib-none-t"></p><button type="button" class="btn" id="lib-clear">Clear search and filters</button></div>
