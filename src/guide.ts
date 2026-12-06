@@ -1,7 +1,7 @@
 // Guided authoring (research 12, slice 4): the eight steps of a customer-problem doc, the questions each one asks, and
 // the server side of the interview. Pure: text in, text out. Every answer becomes a record through the edit ops
 // (runOp), so the `:::` guard, the URL policy and the parse-before-write rule hold here as everywhere else.
-import { newDoc, runOp, type EditResult } from "./edit.js";
+import { TEMPLATE, markTemplate, newDoc, runOp, type EditResult } from "./edit.js";
 import type { Doc } from "./records.js";
 
 /** What a question's answer is written as. */
@@ -120,7 +120,14 @@ export function templateDoc(name: string, o: { title: string; now?: Date }): Edi
     { op: "add-decision", args: { section: "decide", id: "g-decide", state: "proposed", text: "Replace this with what you recommend." } },
   ]);
   if (!res.ok) return { ok: false, errors: res.errors };
-  return { ok: true, source: res.source, id: "g-problem", at: 1 };
+  // Each placeholder says in the file that it is template text: the meter and the page do not take it for an answer.
+  let cur = res.source;
+  for (const id of res.ids) {
+    const m = markTemplate(cur, "new.md", id);
+    if (!m.ok) return m;
+    cur = m.source;
+  }
+  return { ok: true, source: cur, id: "g-problem", at: 1 };
 }
 
 export interface BatchOp { op: string; args: Record<string, unknown> }
@@ -142,15 +149,16 @@ export function runBatch(source: string, file: string, ops: readonly BatchOp[], 
   return { ok: true, source: cur, ids, notes };
 }
 
-/** A record counts for the meter once someone has written it down for review: pending or approved, not a draft. */
+/** A record counts for the meter once someone has written it down for review: pending or approved, not a draft, and not template text nobody has replaced. */
 const COUNTED = ["pending", "approved"];
+export const isTemplate = (r: { extra?: Record<string, string> }): boolean => r.extra?.[TEMPLATE] !== undefined;
 
 /**
  * The completeness meter: how many steps have at least one pending or approved record in their section. It counts
  * records. It says nothing about whether they are right or enough, and the page says so next to the number.
  */
 export function completeness(doc: Doc): { done: number; total: number; steps: { id: string; records: number }[] } {
-  const steps = GUIDE_STEPS.map((s) => ({ id: s.id, records: doc.records.filter((r) => r.section === s.id && COUNTED.includes(r.status)).length }));
+  const steps = GUIDE_STEPS.map((s) => ({ id: s.id, records: doc.records.filter((r) => r.section === s.id && COUNTED.includes(r.status) && !isTemplate(r)).length }));
   return { done: steps.filter((s) => s.records > 0).length, total: steps.length, steps };
 }
 
@@ -228,11 +236,12 @@ export function draftOutcome(step: GuideStep, before: Doc, after: Doc): string |
 }
 
 /** What the page is told so it can run the interview: the steps, the doc's sections, and which records there are. */
-export function guideData(doc: Doc, aiTokens = 0): { steps: readonly GuideStep[]; sections: { id: string; title: string }[]; recs: { id: string; type: string; section: string; status: string; for?: string }[]; ai: number } {
+export function guideData(doc: Doc, aiTokens = 0): { steps: readonly GuideStep[]; sections: { id: string; title: string }[]; recs: { id: string; type: string; section: string; status: string; for?: string; template?: true }[]; meter: ReturnType<typeof completeness>; ai: number } {
   return {
     steps: GUIDE_STEPS,
     sections: doc.sections.map((s) => ({ id: s.id, title: s.title })),
-    recs: doc.records.filter((r) => r.visibility !== "hidden").map((r) => ({ id: r.id, type: r.type, section: r.section, status: r.status, ...(r.for ? { for: r.for } : {}) })),
+    recs: doc.records.filter((r) => r.visibility !== "hidden").map((r) => ({ id: r.id, type: r.type, section: r.section, status: r.status, ...(r.for ? { for: r.for } : {}), ...(isTemplate(r) ? { template: true as const } : {}) })),
+    meter: completeness(doc),
     ai: aiTokens,
   };
 }

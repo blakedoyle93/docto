@@ -3,9 +3,9 @@ import { describe, it, expect, afterAll } from "vitest";
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { listUndo } from "../src/undo.js";
-import { GUIDE_STEPS } from "../src/guide.js";
+import { GUIDE_STEPS, runBatch, templateDoc } from "../src/guide.js";
 import { FakeStorage } from "./fake-dom.js";
-import { closeAll, openPage, serveDoc } from "./guide-page.js";
+import { SKELETON, closeAll, openPage, serveDoc } from "./guide-page.js";
 
 afterAll(closeAll);
 
@@ -43,6 +43,30 @@ describe("the interview", () => {
     expect(p.chip("g-problem-job")).toBe("Typed, not applied");
     expect(gaps().map((g) => g.getAttribute("data-gap"))).toEqual(["g-problem", "g-problem-steps", "g-problem-cost"]);
     expect(p.steps()[0]!.querySelector(".gd-sc")!.textContent).toBe("0/4 · 3 gaps");
+  });
+  it("template text is not an answer: it reads as not yet written, counts as a gap and leaves the meter at zero", async () => {
+    const tpl = templateDoc("problem", { title: "Seats", now: new Date("2026-12-07T10:00:00Z") });
+    if (!tpl.ok) throw new Error("x");
+    const s = await serveDoc(tpl.source);
+    const p = await openPage(s);
+    expect(p.gd("meter").querySelector("b")!.textContent).toBe("0 of 8 steps have a record");
+    expect(p.gd("meter").querySelector("small")!.textContent).toContain("Template text does not count");
+    expect(p.chip("g-problem")).toBe("Template text, not yet written");
+    expect(p.q("g-problem").getAttribute("data-state")).toBe("template");
+    // The placeholder is shown as a hint, not as the author's words.
+    expect(p.field("g-problem").value).toBe("");
+    expect(p.field("g-problem").placeholder).toContain("Replace this with the customer's own words.");
+    expect(p.steps()[0]!.querySelector(".gd-sc")!.textContent).toBe("0/4 · 4 gaps");
+    expect(p.gd("gaps").querySelectorAll(".gd-gap").map((g) => g.querySelector("b")!.textContent)).toContain("Template text, not yet written");
+    // Writing it makes it an answer.
+    await p.fill(p.field("g-problem"), "We picked 12 seats and were charged for 1.");
+    expect(p.chip("g-problem")).toBe("Edited, not applied");
+    await p.press(p.gd("preview-btn"));
+    await p.press(p.gd("apply"));
+    expect(s.doc().records.find((r) => r.id === "g-problem")!.extra.template).toBeUndefined();
+    const again = await openPage(s);
+    expect(again.chip("g-problem")).toBe("Saved, pending review");
+    expect(again.gd("meter").querySelector("b")!.textContent).toBe("1 of 8 steps have a record");
   });
   it("the meter counts steps that have a record and says it does not measure quality", async () => {
     const s = await serveDoc();
@@ -219,7 +243,8 @@ describe("sources for a step", () => {
   });
   it("pasted text with a link or a path is saved as evidence for the answer it supports", async () => {
     const s = await serveDoc();
-    const p = await openPage(s);
+    const session = new FakeStorage();
+    const p = await openPage(s, { session });
     await p.steps()[1]!.fire("click");
     await p.press(p.gd("src-add"));
     expect(p.gd("src-note").textContent).toContain("Answer one of the questions above first");
@@ -234,9 +259,22 @@ describe("sources for a step", () => {
       ["claim", "", "", "Almost all are EU teams of 8 to 30 people.", "pending"],
       ["evidence", "g-impact-who", "exports/helpdesk.csv", "Helpdesk tag seat-mismatch: 38 tickets.", "pending"],
     ]);
-    const again = await openPage(s);
-    await again.press(again.steps()[1]!);
+    // The same tab after the reload: what was applied is no longer kept as typed, so applying again cannot add it twice.
+    const again = await openPage(s, { session });
     expect(again.gd("src-list").querySelectorAll("li").map((l) => l.getAttribute("data-src"))).toEqual(["saved"]);
+    expect(again.chip("g-impact-who")).toBe("Saved, pending review");
+    await again.press(again.gd("preview-btn"));
+    expect(again.gd("result").textContent).toContain("Nothing to apply");
+    expect(again.gd("apply").hidden).toBe(true);
+    expect(s.doc().records.filter((r) => r.type === "evidence")).toHaveLength(1);
+  });
+  it("the meter is the server's count: a draft record and text only typed here do not move it", async () => {
+    const made = runBatch(SKELETON, "d.md", [{ op: "add-claim", args: { section: "audit", id: "a1", text: "x" } }, { op: "set", args: { id: "a1", key: "status", value: "draft" } }]);
+    if (!made.ok) throw new Error("x");
+    const p = await openPage(await serveDoc(made.source));
+    expect(p.gd("meter").querySelector("b")!.textContent).toBe("0 of 8 steps have a record");
+    await p.fill(p.field("g-problem-job"), "Buy twelve seats.");
+    expect(p.gd("meter").querySelector("b")!.textContent).toBe("0 of 8 steps have a record");
   });
   it("a source whose address the URL policy refuses is not written, and the step's text stays", async () => {
     const s = await serveDoc();

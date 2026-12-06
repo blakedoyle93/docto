@@ -65,8 +65,8 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display
 .gd-q h4{font:700 var(--t3)/1.25 var(--sans)}
 .gd-chip{flex:none;padding:3px 8px;border-radius:999px;font:700 var(--t1)/1.2 var(--sans);background:var(--hair);color:var(--ink)}
 .gd-q[data-state="saved"] .gd-chip{background:color-mix(in oklch,var(--k-evidence) 18%,transparent);color:var(--k-evidence)}
-.gd-q[data-state="gap"] .gd-chip,.gd-q[data-state="typed"] .gd-chip,.gd-q[data-state="edited"] .gd-chip{background:var(--amber-soft);color:var(--amber)}
-.gd-q[data-state="gap"]{border:1px dashed var(--amber);background:repeating-linear-gradient(135deg,var(--amber-soft) 0 12px,transparent 12px 24px)}
+.gd-q[data-state="gap"] .gd-chip,.gd-q[data-state="template"] .gd-chip,.gd-q[data-state="typed"] .gd-chip,.gd-q[data-state="edited"] .gd-chip{background:var(--amber-soft);color:var(--amber)}
+.gd-q[data-state="gap"],.gd-q[data-state="template"]{border:1px dashed var(--amber);background:repeating-linear-gradient(135deg,var(--amber-soft) 0 12px,transparent 12px 24px)}
 .gd-hint{color:var(--graphite)}
 .gd label{display:grid;gap:4px;font:700 var(--t1)/1.2 var(--sans);letter-spacing:.04em;color:var(--graphite)}
 .gd input[type=text],.gd select,.gd textarea{width:100%;min-width:0;min-height:44px;padding:10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.45 var(--sans);letter-spacing:0}
@@ -111,7 +111,7 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display
 /** Page script. Runs inside the author script: needs auEl, auDiffNode, auReload, AU_TOKEN, AU_BASE, AU_BODIES, AU_VALS, AU_INSTRUCT, detectSource, main. */
 export function guideScript(): string {
   return `
-let GD={steps:[],sections:[],recs:[],ai:0};try{GD=Object.assign(GD,JSON.parse(document.getElementById("${GUIDE_ID}")?.textContent||"{}"));}catch(e){}
+let GD={steps:[],sections:[],recs:[],meter:{done:0,total:0,steps:[]},ai:0};try{GD=Object.assign(GD,JSON.parse(document.getElementById("${GUIDE_ID}")?.textContent||"{}"));}catch(e){}
 const GD_PSOURCE=${JSON.stringify(PROBLEM_SOURCES)};
 const GD_KEY="${STORAGE_PREFIX}-guide:"+(typeof DOC_KEY==="string"?DOC_KEY:document.title);
 const GD_FIELDS={impact:["who","count","of","unit","source"],options:["criteria","rows"],decision:["text","by"],problem:["text","source","url","from"]};
@@ -143,9 +143,11 @@ function gdCurrent(slot){
   if(slot.kind==="problem")return {text:b,source:v.source||"other",url:v.url||"",from:v.from||""};
   return {text:b};
 }
+// Template text (new --template) is nobody's answer yet: the form shows it as a hint and starts empty.
+const gdTpl=(slot)=>{const r=gdRec(slot.id);return !!(r&&r.template);};
 function gdVals(slot){
-  const cur=gdCurrent(slot)||{},d=gdState.drafts[slot.id]||{},out={};
-  for(const f of gdFields(slot))out[f]=typeof d[f]==="string"?d[f]:(cur[f]||"");
+  const cur=gdCurrent(slot)||{},d=gdState.drafts[slot.id]||{},out={},tpl=gdTpl(slot);
+  for(const f of gdFields(slot))out[f]=typeof d[f]==="string"?d[f]:(tpl&&!(slot.kind==="problem"&&f==="source")?"":(cur[f]||""));
   if(slot.kind==="problem"&&!out.source)out.source="other";
   return out;
 }
@@ -154,10 +156,12 @@ function gdVals(slot){
 function gdSlotState(slot){
   const cur=gdCurrent(slot),v=gdVals(slot);
   const fs=gdFields(slot).filter(f=>!(slot.kind==="problem"&&f==="source"&&!cur));
+  if(cur&&gdTpl(slot))return fs.some(f=>!(slot.kind==="problem"&&f==="source")&&gdT(v[f]))?"edited":"template";
   if(cur)return fs.some(f=>gdT(v[f])!==gdT(cur[f]))?"edited":"saved";
   return fs.some(f=>gdT(v[f]))?"typed":"gap";
 }
 // The edits one question's answer is: an add under the question's own id the first time, a set on that id after.
+const gdIsGap=(st)=>st==="gap"||st==="template";
 function gdSlotOps(step,slot){
   const cur=gdCurrent(slot),v=gdVals(slot),id=slot.id,section=step.id;
   if(!cur){
@@ -199,10 +203,10 @@ function gdStepOps(step){
   }
   return ops.concat(slots,srcs);
 }
-// Steps with at least one pending or approved record in their section. A count of records, never a score.
+// Steps with at least one written record, as the server counted them from the file (completeness in guide.ts): pending
+// or approved, not a draft, not template text, and never what is only typed here. A count of records, never a score.
 function gdMeter(){
-  const done=GD.steps.filter(st=>GD.recs.some(r=>r.section===st.id&&(r.status==="pending"||r.status==="approved"))).length;
-  return {done,total:GD.steps.length};
+  return {done:GD.meter.done,total:GD.meter.total||GD.steps.length};
 }
 // Pasted text and a link or path. A paste whose first line is a link gives the link.
 function gdReadPaste(text,link){
@@ -253,7 +257,7 @@ function gdRender(focus){
   exit.addEventListener("click",gdClose);
   const meter=auEl("div",{class:"gd-meter","data-gd":"meter"},prog,
     auEl("span",{},auEl("b",{text:m.done+" of "+m.total+" steps have a record"})),
-    auEl("small",{text:"Counts steps with at least one pending or approved record. It does not say whether they are right or enough."}));
+    auEl("small",{text:"Counts steps that have at least one record written for review (pending or approved). Template text does not count, nor does anything typed and not applied. It is a count of records, not of quality: It does not say whether they are right or enough."}));
   fresh.append(auEl("div",{class:"gd-top"},auEl("h2",{text:"Guided steps"}),meter,exit));
   // rail (a stepper on a phone): one button per step
   const ol=auEl("ol");
@@ -293,16 +297,16 @@ function gdRender(focus){
     for(const li of qs.children){
       const slot=step.slots.find(s=>s.id===li.dataset.slot),st=gdSlotState(slot),rec=gdRec(slot.id);
       li.setAttribute("data-state",st);
-      li.querySelector(".gd-chip").textContent=st==="saved"?(rec.status==="approved"?"Saved, approved":"Saved, pending review"):st==="edited"?"Edited, not applied":st==="typed"?"Typed, not applied":"Not yet researched";
+      li.querySelector(".gd-chip").textContent=st==="saved"?(rec.status==="approved"?"Saved, approved":"Saved, pending review"):st==="edited"?"Edited, not applied":st==="typed"?"Typed, not applied":st==="template"?"Template text, not yet written":"Not yet researched";
     }
     GD.steps.forEach((st,i)=>{
-      const b=ol.children[i].querySelector("button"),have=st.slots.filter(s=>gdRec(s.id)).length,gap=st.slots.filter(s=>gdSlotState(s)==="gap").length;
+      const b=ol.children[i].querySelector("button"),have=st.slots.filter(s=>gdRec(s.id)&&!gdTpl(s)).length,gap=st.slots.filter(s=>gdIsGap(gdSlotState(s))).length;
       b.setAttribute("data-done",have===st.slots.length?"1":"0");b.setAttribute("data-gaps",gap?"1":"0");
       const sc=b.querySelector(".gd-sc");sc.replaceChildren(have+"/"+st.slots.length);
       if(gap)sc.append(" · ",auEl("em",{text:gap+(gap===1?" gap":" gaps")}));
     });
     targets();
-    gaps.replaceChildren(...step.slots.filter(s=>gdSlotState(s)==="gap").map(s=>auEl("div",{class:"gd-gap","data-gap":s.id},auEl("b",{text:"Not yet researched"}),auEl("span",{text:s.q}))));
+    gaps.replaceChildren(...step.slots.filter(s=>gdIsGap(gdSlotState(s))).map(s=>auEl("div",{class:"gd-gap","data-gap":s.id},auEl("b",{text:gdSlotState(s)==="template"?"Template text, not yet written":"Not yet researched"}),auEl("span",{text:s.q}))));
   };
   // preview: the section as the server's renderer draws it after these edits. Dry run, base-checked, nothing written.
   const preview=async(show)=>{
@@ -339,6 +343,7 @@ function gdRender(focus){
       }else i=auEl("input",{type:"text"});
       i.setAttribute("data-f",f);
       if(GD_PH[f])i.placeholder=GD_PH[f];
+      if(gdTpl(slot)){const c=gdCurrent(slot)||{};if(c[f])i.placeholder=c[f];}
       if(i.tagName!=="SELECT")i.value=vals[f];
       const on=()=>{(gdState.drafts[slot.id]=gdState.drafts[slot.id]||{})[f]=i.value;gdSave();stale();marks();};
       i.addEventListener("input",on);
@@ -362,8 +367,8 @@ function gdRender(focus){
   const targets=()=>{
     const keep=sFor.value,out=[];
     for(const s of step.slots){
-      if(s.kind==="problem"&&!gdRec(s.id))out.push([s.id,"The customer's words (the problem itself)"]);
-      else if((s.kind==="claim"||s.kind==="decision")&&gdSlotState(s)!=="gap")out.push([s.id,"Evidence for: "+s.q]);
+      if(s.kind==="problem"&&(!gdRec(s.id)||gdTpl(s)))out.push([s.id,"The customer's words (the problem itself)"]);
+      else if((s.kind==="claim"||s.kind==="decision")&&!gdIsGap(gdSlotState(s)))out.push([s.id,"Evidence for: "+s.q]);
     }
     sFor.replaceChildren(...out.map(([v,t])=>auEl("option",{value:v,text:t})));
     if(keep)sFor.value=keep;
@@ -437,7 +442,7 @@ function gdRender(focus){
   }
   form.append(result);
   // back, forward, preview, apply. Moving between steps writes nothing and loses nothing.
-  const last=gdState.step===GD.steps.length-1,empty=step.slots.every(s=>gdSlotState(s)==="gap")&&!(gdState.sources[step.id]||[]).length;
+  const last=gdState.step===GD.steps.length-1,empty=step.slots.every(s=>gdIsGap(gdSlotState(s)))&&!(gdState.sources[step.id]||[]).length;
   const back=auEl("button",{type:"button",class:"au-do","data-gd":"back",text:"Back"});back.disabled=gdState.step===0;
   const next=auEl("button",{type:"button",class:"au-do","data-gd":"next",text:last?"Last step":empty?"Skip":"Next: "+GD.steps[gdState.step+1].name});next.disabled=last;
   const pv=auEl("button",{type:"button",class:"au-do","data-gd":"preview-btn",text:"Preview changes"});

@@ -9,7 +9,7 @@ import { startServer } from "../src/server.js";
 import { parseDoc } from "../src/parse.js";
 import { lintDoc } from "../src/lint.js";
 import { listUndo } from "../src/undo.js";
-import { GUIDE_STEPS, completeness, guidedDoc, runBatch, templateDoc } from "../src/guide.js";
+import { GUIDE_STEPS, completeness, guideData, guidedDoc, runBatch, templateDoc } from "../src/guide.js";
 
 const NOW = new Date("2026-12-07T10:00:00Z");
 const parse = (src: string) => {
@@ -118,6 +118,41 @@ describe("the completeness meter", () => {
     const approved = runBatch(draft.source, "t.md", [{ op: "set", args: { id: "a1", key: "status", value: "approved" } }]);
     if (!approved.ok) throw new Error(approved.errors.join("; "));
     expect(completeness(parse(approved.source)).done).toBe(2);
+  });
+});
+
+describe("template placeholders", () => {
+  const tpl = () => { const m = templateDoc("problem", { title: "Seats", now: NOW }); if (!m.ok) throw new Error("x"); return m.source; };
+  it("are marked template=1 in the file and do not count as a step done", () => {
+    const src = tpl();
+    expect(src.match(/ template=1/g)).toHaveLength(5);
+    expect(completeness(parse(src))).toMatchObject({ done: 0, total: 8 });
+    expect(guideData(parse(src)).recs.every((r) => r.template === true)).toBe(true);
+    expect(guideData(parse(src)).meter).toEqual(completeness(parse(src)));
+  });
+  it("lose the mark on the first content edit, and only then count", () => {
+    const text = runBatch(tpl(), "t.md", [{ op: "set", args: { id: "g-decide", key: "text", value: "Keep the seat count." } }]);
+    if (!text.ok) throw new Error(text.errors.join("; "));
+    expect(text.source).toMatch(/:::decision\{id=g-decide [^}]*\}/);
+    expect(text.source.match(/ template=1/g)).toHaveLength(4);
+    expect(parse(text.source).records.find((r) => r.id === "g-decide")!.extra.template).toBeUndefined();
+    expect(completeness(parse(text.source)).done).toBe(1);
+    // a field of an impact is content too
+    const field = runBatch(tpl(), "t.md", [{ op: "set", args: { id: "g-impact", key: "count", value: "60" } }]);
+    if (!field.ok) throw new Error(field.errors.join("; "));
+    expect(completeness(parse(field.source)).steps.find((x) => x.id === "impact")!.records).toBe(1);
+  });
+  it("keep the mark when only status or placement changes: approving a placeholder does not write it", () => {
+    const r = runBatch(tpl(), "t.md", [{ op: "set", args: { id: "g-decide", key: "status", value: "approved" } }, { op: "set", args: { id: "g-decide", key: "depth", value: "summary" } }]);
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    expect(r.source.match(/ template=1/g)).toHaveLength(5);
+    expect(completeness(parse(r.source)).done).toBe(0);
+  });
+  it("cannot be marked by hand through set", () => {
+    const made = guidedDoc({ title: "T", now: NOW });
+    if (!made.ok) throw new Error("x");
+    const r = runBatch(made.source, "t.md", [{ op: "add-claim", args: { section: "audit", id: "a1", text: "x" } }, { op: "set", args: { id: "a1", key: "template", value: "1" } }]);
+    expect(r.ok).toBe(false);
   });
 });
 
