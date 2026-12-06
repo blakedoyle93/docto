@@ -69,6 +69,8 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
   // Data blocks stay in the page (the script reads them); the page script itself is run below, not parsed.
   const data = [...bodyHtml.matchAll(/<script type="application\/json" id="([\w-]+)">([\s\S]*?)<\/script>/g)];
   document.body.append(...parseHtml(bodyHtml.replace(/<script[\s\S]*?<\/script>/g, "")).kids);
+  // The page's meta tags (the doc id and key a served or built page carries), where the script looks for them.
+  for (const m of html.matchAll(/<meta name="([^"]+)" content="([^"]*)">/g)) { const e = new El("meta"); e.setAttribute("name", m[1] as string); e.setAttribute("content", (m[2] as string).replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")); document.head.append(e); }
   for (const d of data) { const s = new El("script"); s.setAttribute("type", "application/json"); s.id = d[1] as string; s.append(d[2] as string); document.body.append(s); }
   // Outermost first: a template's children (inner templates too) move into its content, as the browser parses them.
   const tpl = (e: El) => { for (const c of [...e.children]) { if (c.tag === "template") tpl(c.content as El); else tpl(c); } };

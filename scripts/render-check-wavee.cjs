@@ -337,6 +337,33 @@ const want = (s) => !only.size || only.has(s);
       }
     }
   }
+  // Review nit: a flow's labels are at least 6pt on A4. The sheet is 182mm between its margins, 688 CSS px: the page
+  // is laid out at that width with the print media on, as the PDF is, and every label is measured on the paper.
+  if (want("print")) {
+    for (const name of ["problem-doc", "doctopus-research", "decision-trail"]) {
+      const { ctx, page, errs } = await open(688, 972, "light", build(name));
+      const flows = () => page.evaluate(() => [...document.querySelectorAll("#doc .fl")].filter(f => f.getClientRects().length).map(f => { const svg = f.querySelector("svg"), k = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width; const px = [...svg.querySelectorAll("text")].filter(t => t.getClientRects().length).map(t => parseFloat(getComputedStyle(t).fontSize) * k); return { w: +f.dataset.w, paper: f.classList.contains("fl-paper"), pt: Math.round(Math.min(...px) * 0.75 * 10) / 10, onPage: Math.round(svg.getBoundingClientRect().width) }; }));
+      const before = await flows();
+      await page.emulateMedia({ media: "print" });
+      await page.waitForTimeout(300);
+      const paper = await flows();
+      if (name !== "decision-trail") check(`print a4 ${name}: there are flows on paper`, paper.length > 0, paper);
+      check(`print a4 ${name}: every flow label is 6pt or more`, paper.every(f => f.pt >= 6), paper);
+      const heads = await page.evaluate(() => [...document.querySelectorAll("#doc .fl")].filter(f => f.getClientRects().length).map(f => [...f.querySelectorAll("[marker-end]")].every(p => { const m = document.getElementById(p.getAttribute("marker-end").slice(5, -1)); return !!m && m.getClientRects !== undefined && f.contains(m); })));
+      check(`print a4 ${name}: every arrow has its arrowhead in the drawing that prints`, heads.every(Boolean), heads);
+      check(`print a4 ${name}: no drawing is wider than the sheet`, paper.every(f => f.onPage <= 688), paper);
+      const pdf = await page.pdf({ format: "A4" });
+      check(`print a4 ${name}: prints`, pdf.length > 1000, pdf.length);
+      if (name === "problem-doc" && scratch) { await page.pdf({ path: `${dir}/f.pdf`, format: "A4" }); }
+      await page.emulateMedia({ media: "screen" });
+      await page.waitForTimeout(200);
+      const after = await flows();
+      check(`print a4 ${name}: back on screen the drawings are the ones that were there`, JSON.stringify(after.map(f => [f.w, f.paper])) === JSON.stringify(before.map(f => [f.w, f.paper])) && after.every(f => !f.paper), { before, after });
+      check(`print a4 ${name}: no errors`, errs.length === 0, errs);
+      console.log(`info print a4 ${name}: ${JSON.stringify(paper)}`);
+      await ctx.close();
+    }
+  }
   // 4. The Jump to menu from 700 to 860 wide (E2 M7), and forced colours (E2 M6, p8).
   if (want("env")) {
     const url = build("problem-doc");

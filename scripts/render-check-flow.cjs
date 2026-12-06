@@ -98,7 +98,9 @@ const root = process.cwd();
     const page = await ctx.newPage();
     const rec = await open(page);
     await page.emulateMedia({ media: "print" });
-    const fl = rec.locator(".fl");
+    await page.waitForTimeout(200);
+    // A flow too wide for the sheet prints its top-to-bottom drawing: the one on the paper is the one checked.
+    const fl = rec.locator(".fl:not(.fl-off-paper)");
     await fl.scrollIntoViewIfNeeded();
     check(`print ${w}: tools hidden`, await fl.locator(".fl-tools").isHidden());
     const r = await fl.locator("svg").evaluate(e => { const b = e.getBoundingClientRect(); const vb = e.viewBox.baseVal; return { w: b.width, h: b.height, vbw: vb.width, vbh: vb.height, ratio: (vb.width / vb.height) / (b.width / b.height) }; });

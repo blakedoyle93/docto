@@ -78,6 +78,13 @@ function navWrite(push){
   catch(e){try{location.hash=h;}catch(_){}}
   return true;
 }
+// After the reader's own change of level: a record the address named that the new level hides is no longer the
+// place, and an address that kept it would raise the section again when opened.
+function navTrim(){
+  if(!navT.r)return;
+  const rec=findRec(navT.r);
+  if(!rec||rec.closest("[hidden]"))navT.r=null;
+}
 function navTarget(k,v,push){
   navT={r:null,s:null,t:null,a:null};
   if(k)navT[k]=v;
@@ -119,7 +126,10 @@ function navTrailEl(id){
   const el=document.getElementById(id);
   return el&&(id==="trail"||(el.closest&&el.closest("#trail,#why")))?el:null;
 }
+// Set once the comments have been read: from then on an address that names a comment is answered at once.
+let navAsksIn=false;
 function navAsks(){
+  navAsksIn=true;
   if(!navAskWait)return;
   const id=navAskWait;navAskWait=null;
   if(typeof focusAsk==="function"&&document.getElementById("q-"+id))focusAsk(id,true);
@@ -157,7 +167,8 @@ function navApply(initial){
   if(st.a){
     if(typeof focusAsk==="function"&&document.getElementById("q-"+st.a))focusAsk(st.a,true);
     // Comments arrive after the page: the jump waits for them (navAsks).
-    else navAskWait=st.a;
+    // On an open page they are already here: a comment that is not among them is not coming, so say so now.
+    else{navAskWait=st.a;if(navAsksIn)navAsks();}
   }
   // An address that points at nothing is left as typed, so the reader can see and fix it. Any other is put in the one form.
   if(!keep&&location.hash)navWrite(false);

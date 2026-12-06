@@ -613,7 +613,13 @@ function setText(el,t){if(el.textContent!==t)el.textContent=t;}
  * Needs STORE_JS and DEPTH_JS before it, and main, applyDepth, syncDoc, buildJump, graphDepth and readSync in scope.
  */
 export const DEPTH_STATE_JS = `
-const DKEY="${STORAGE_PREFIX}-depth:"+document.title.replace(/${TITLE_SUFFIX}$/,""),DKEY_ALL=DKEY+"|all";
+// Kept under the doc's own key, the one its comments are filed under (the page's meta): two docs with one title do
+// not share a level. A page with no key (the renderer used alone) keeps it under the title, as every page once did.
+const DKEY_TITLE="${STORAGE_PREFIX}-depth:"+document.title.replace(/${TITLE_SUFFIX}$/,"");
+const DKEY_META=document.querySelector('meta[name="${META_DOC_KEY}"]');
+const DKEY=DKEY_META&&DKEY_META.getAttribute("content")?"${STORAGE_PREFIX}-depth:"+DKEY_META.getAttribute("content"):DKEY_TITLE,DKEY_ALL=DKEY+"|all";
+// Once: a level an earlier build kept under the title moves to the doc's key, and the title's key is removed.
+if(DKEY!==DKEY_TITLE){try{for(const s of ["","|all"]){const v=localStorage.getItem(DKEY_TITLE+s);if(v===null)continue;if(localStorage.getItem(DKEY+s)===null)localStorage.setItem(DKEY+s,v);localStorage.removeItem(DKEY_TITLE+s);}}catch(e){}}
 const levels=parseLevels(lsGet(DKEY));
 let docLevel=null;
 docLevel=lsGet(DKEY_ALL);
@@ -625,11 +631,21 @@ function dropRaised(){const n=Object.keys(raised).length;for(const k of Object.k
 function levelOf(sec){const id=sec.dataset.section;return own(raised,id)&&validLevel(raised[id])?raised[id]:depthLevel(levels,docLevel,id);}
 function saveLevels(){try{localStorage.setItem(DKEY,JSON.stringify(levels));if(docLevel)localStorage.setItem(DKEY_ALL,docLevel);else localStorage.removeItem(DKEY_ALL);}catch(e){}}
 // The one level the whole doc is at, for the address: null when sections differ (an address carries one level).
-function navDepth(){return Object.keys(levels).some(k=>validLevel(levels[k]))?null:validLevel(docLevel)?docLevel:DEFAULT_LEVEL;}
+// A section a jump raised for this visit counts. When every section is then at one level, that is the level (the
+// switch shows it pressed, and the address says the same). When they differ, the address keeps the reader's own level:
+// with the record it names, opening it again raises the same section and gives the same page.
+function navDepth(){
+  if(Object.keys(levels).some(k=>validLevel(levels[k])))return null;
+  const base=validLevel(docLevel)?docLevel:DEFAULT_LEVEL;
+  if(!Object.keys(raised).length)return base;
+  const set=new Set();
+  main.querySelectorAll(".doc-section").forEach(s=>{if(s.querySelector(".depth"))set.add(levelOf(s));});
+  return set.size===1?[...set][0]:base;
+}
 // A level that came with the address: used for this visit, stored only once the reader picks one.
 function depthFromLink(lv){if(!validLevel(lv))return;dropRaised();for(const k of Object.keys(levels))delete levels[k];docLevel=lv;}
 function depthRefresh(){main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();readSync();}
-function navSync(){if(typeof navWrite==="function")navWrite(false);}
+function navSync(){if(typeof navWrite==="function"){if(typeof navTrim==="function")navTrim();navWrite(false);}}
 // The first lens is written once, in main. Its template arrives empty and is filled here, from main as it was written,
 // before anything on the page changes: that copy is what the first lens is redrawn from, and what the other lenses
 // take the records they share with it from (a template names such a record instead of repeating it).

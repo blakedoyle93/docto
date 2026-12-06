@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { STORAGE_PREFIX } from "../src/brand.js";
 import { NAV_JS } from "../src/nav-client.js";
+import { docKeyOf } from "../src/render.js";
 import { FakeStorage, type El } from "./fake-dom.js";
 import { wholePage } from "./whole-page.js";
 
@@ -395,4 +396,63 @@ describe("the example docs", () => {
       expect(p.history.length).toBe(ids.length + 1);
     });
   }
+});
+
+// Review of wave E, the nits.
+describe("review of wave E: the level's key, an unknown comment, and a raised section", () => {
+  const one = (title: string) => `---\ntitle: ${title}\ncreated: 2026-11-01\nsections:\n  - id: a\n    title: Alpha\n---\n\n:::claim{id=c1 section=a depth=summary status=approved}\nLead.\n:::\n\n:::claim{id=c2 section=a depth=detail status=approved}\nDetail.\n:::\n\n:::claim{id=c3 section=a depth=appendix status=approved}\nAppendix.\n:::\n`;
+  const pressed = (p: Page) => p.main.querySelectorAll(".doc-depth button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.getAttribute("data-level"));
+  const P = STORAGE_PREFIX;
+  it("the level is kept under the doc's id, the one its comments use: two docs with one title do not share it", async () => {
+    const storage = new FakeStorage();
+    const a = wholePage(one("Same"), { storage, assets: { docId: "team/a.md" } });
+    await a.level("summary");
+    expect(storage.getItem(`${P}-depth:${docKeyOf("team/a.md", "Same")}|all`)).toBe("summary");
+    expect(pressed(wholePage(one("Same"), { storage, assets: { docId: "team/b.md" } }))).toEqual(["detail"]);
+    expect(pressed(wholePage(one("Same"), { storage, assets: { docId: "team/a.md" } }))).toEqual(["summary"]);
+    expect(storage.keys().filter((k) => k.startsWith(`${P}-depth:Same`))).toEqual([]);
+  });
+  it("a level an earlier build kept under the title is read once: moved to the doc's key, the old key removed", () => {
+    const storage = new FakeStorage({ [`${P}-depth:Same|all`]: "summary" });
+    const first = wholePage(one("Same"), { storage, assets: { docId: "team/a.md" } });
+    expect(pressed(first)).toEqual(["summary"]);
+    expect(storage.getItem(`${P}-depth:Same|all`)).toBeNull();
+    expect(storage.getItem(`${P}-depth:${docKeyOf("team/a.md", "Same")}|all`)).toBe("summary");
+    expect(pressed(wholePage(one("Same"), { storage, assets: { docId: "team/a.md" } }))).toEqual(["summary"]);
+    // The other doc of that title opens after the key is gone: it has nothing to take.
+    expect(pressed(wholePage(one("Same"), { storage, assets: { docId: "team/b.md" } }))).toEqual(["detail"]);
+    // A page with no doc id (the renderer used on its own) still keeps its level, under the title.
+    const bare = new FakeStorage({ [`${P}-depth:Same|all`]: "summary" });
+    expect(pressed(wholePage(one("Same"), { storage: bare }))).toEqual(["summary"]);
+    expect(bare.getItem(`${P}-depth:Same|all`)).toBe("summary");
+  });
+  it("#a=<a comment this doc does not have> typed into an open page says so, and the page stops waiting for it", async () => {
+    const KEY = `${P}-local:Nav · Doctopus`;
+    const ask = { id: "local-1", kind: "comment", local: true, text: "Is this right?", reader: "Mara", created: "2026-12-06T10:00:00.000Z", status: "pending", lens: "po", anchor: { recordId: "c3", quote: "", prefix: "", suffix: "", recordHash: "" } };
+    const p = open("", new FakeStorage({ [KEY]: JSON.stringify([ask]) }));
+    p.location.hash = "#a=nope"; p.fire("hashchange"); p.flush();
+    expect(p.note()).toBe("That comment is not in this doc");
+    await p.click(p.document.getElementById("nav-note")!.querySelector(".nn-x"));
+    expect(p.note()).toBe("");
+    // The comments are read again (Check again): nothing is still waiting to jump or to complain.
+    await p.click(p.document.getElementById("ask-retry"));
+    expect(p.note()).toBe("");
+    p.location.hash = "#a=local-1"; p.fire("hashchange"); p.flush();
+    expect([p.note(), p.active()?.id]).toEqual(["", "q-local-1"]);
+  });
+  it("a jump that raises one section of several: no level is pressed (they differ), and the address, opened again, gives the same page", () => {
+    const p = open("#depth=summary&r=c3");
+    expect(p.visible("c3")).toBe(true);
+    expect(pressed(p)).toEqual([]);
+    expect(p.location.hash).toBe("#lens=po&depth=summary&r=c3");
+    const again = open(p.location.hash);
+    expect([again.shown(), pressed(again)]).toEqual([p.shown(), []]);
+  });
+  it("a jump that raises the only section: the switch shows the level now in effect and the address says the same", async () => {
+    const p = wholePage(one("Solo"), { hash: "#depth=summary&r=c3" });
+    expect([pressed(p), p.location.hash, p.visible("c3")]).toEqual([["all"], "#lens=po&depth=all&r=c3", true]);
+    // The reader's own click still wins, and the address follows it.
+    await p.level("summary");
+    expect([pressed(p), p.location.hash, p.visible("c3")]).toEqual([["summary"], "#lens=po&depth=summary", false]);
+  });
 });

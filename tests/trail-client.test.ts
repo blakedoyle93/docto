@@ -218,7 +218,7 @@ describe("localStorage keys: docto-* only", () => {
   it("the built page reads depth through the helper, defined once", () => {
     const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n", "x.md").doc, { token: "t", base: "b" });
     expect(html.match(/function lsGet\(/g)).toHaveLength(1);
-    expect(html).toContain('const DKEY="docto-depth:"+document.title.replace(/ · Doctopus$/,"")');
+    expect(html).toContain('const DKEY_TITLE="docto-depth:"+document.title.replace(/ · Doctopus$/,"")');
     expect(html).toContain("parseLevels(lsGet(DKEY))");
     expect(html).toContain('lsGet("docto-who")');
     expect(html).toContain('<meta name="docto-author" content="t"><meta name="docto-base" content="b">');

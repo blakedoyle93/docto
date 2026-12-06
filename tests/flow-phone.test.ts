@@ -181,3 +181,44 @@ describe("pinch and pan on a phone (the real page script, synthetic pointers)", 
     expect([+b.w.toFixed(3), +(a.x - b.x).toFixed(3), +(a.y - b.y).toFixed(3)]).toEqual([+a.w.toFixed(3), +(10 * k).toFixed(3), +(20 * k).toFixed(3)]);
   });
 });
+
+// Review of wave E, nit: on A4 a wide flow's labels were under 6pt (5.1pt and 4.7pt in the examples). Where the flow
+// carries its top-to-bottom drawing, paper gets that one; the sizes on paper are measured in the render check.
+describe("a wide flow on paper (the real page script)", () => {
+  const src = readFileSync("examples/problem-doc.md", "utf8");
+  const frames = (p: ReturnType<typeof wholePage>) => (p.rec("f-checkout") as El).querySelector(".flowrec")!.children.filter((c) => c.classList.contains("fl")).map((c) => [num(c, "data-w") > 1000 ? "wide" : "narrow", c.classList.contains("fl-paper"), c.classList.contains("fl-off-paper")]);
+  it("printing puts the top-to-bottom drawing beside the wide one and takes the wide one off the paper; afterwards the page is as it was", () => {
+    const p = wholePage(src);
+    expect(frames(p)).toEqual([["wide", false, false]]);
+    p.fire("beforeprint");
+    expect(frames(p)).toEqual([["wide", false, true], ["narrow", true, false]]);
+    // The copy's arrows point at an arrowhead of its own (the wide drawing's is off the paper with it).
+    const [wide, paper] = (p.rec("f-checkout") as El).querySelector(".flowrec")!.children.filter((c) => c.classList.contains("fl")) as [El, El];
+    const head = (fl: El) => (fl.querySelector("marker") as El).getAttribute("id");
+    expect(head(paper)).not.toBe(head(wide));
+    expect([...new Set(paper.querySelectorAll("[marker-end]").map((e) => e.getAttribute("marker-end")))]).toEqual([`url(#${head(paper)})`]);
+    p.fire("beforeprint");
+    expect(frames(p).length).toBe(2);
+    p.fire("afterprint");
+    expect(frames(p)).toEqual([["wide", false, false]]);
+  });
+  it("a phone already shows the top-to-bottom drawing: printing changes nothing", () => {
+    const p = wholePage(src, { width: 390 });
+    const before = frames(p);
+    p.fire("beforeprint");
+    expect(frames(p)).toEqual(before);
+    expect(before).toEqual([["narrow", false, false]]);
+  });
+});
+
+describe("the top-to-bottom drawing is tight, so its arrows and their labels are drawn over the boxes", () => {
+  it("in every phone drawing each label comes after every box in the drawing order; the wide drawing keeps boxes on top", () => {
+    const order = (fl: El) => (fl.querySelector("svg") as El).children.filter((c) => /fl-(edge|node)/.test(c.getAttribute("class") || "")).map((c) => (c.classList.contains("fl-node") ? "n" : "e")).join("");
+    const withPhone = drawings.filter((d) => d.phone !== d.wide);
+    expect(withPhone.length).toBeGreaterThan(1);
+    for (const d of withPhone) {
+      expect(order(d.phone), d.id).toMatch(/^n+e+$/);
+      expect(order(d.wide), d.id).toMatch(/^e+n+$/);
+    }
+  });
+});

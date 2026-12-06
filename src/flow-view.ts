@@ -23,6 +23,11 @@ export const FLOW_PHONE_W = 348;
 /** The phone drawing sets its labels larger, so it may be drawn smaller and stay at 11px: 13.75 x 0.8. */
 export const FLOW_PHONE_MIN = 0.8;
 export const FLOW_PHONE_LABEL = 13.75;
+/**
+ * The widest drawing whose smallest label (12.5px) is still 6pt on A4. The sheet is 182mm between its margins and a
+ * flow's frame is 646px of that: 646 x 12.5 / 8 = 1009. A wider flow prints its top-to-bottom drawing instead.
+ */
+export const FLOW_PAPER_W = 1000;
 export { FLOW_HINT };
 
 /** One 16 x 16 line drawing per kind. Fixed strings: nothing from the doc is ever written into them. */
@@ -109,7 +114,9 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
     `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>${FLOW_HINT}` +
     `<svg class="fl-svg" viewBox="0 0 ${L.width} ${L.height}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>` +
-    `${groups}${edges}${nodes}</svg></div>`
+    // The top-to-bottom drawing is tight: an arrow's label can sit against a box. There the arrows are drawn last, so a
+    // label (it has a paper-coloured edge) is read over the box, not cut by it.
+    `${groups}${decor.phone ? nodes + edges : edges + nodes}</svg></div>`
   );
 }
 
@@ -160,7 +167,8 @@ export const FLOW_CSS = `
 .rec[data-type="flow"]>.rbody{max-width:none}
 .flowrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
 @media print{
-.fl-tools,.fl-hint{display:none!important}
+.fl-tools,.fl-hint,.fl-off-paper{display:none!important}
+.fl-paper{margin:0 auto}
 .fl{overflow:visible;break-inside:avoid}
 .fl-svg{height:auto!important;cursor:default}
 .fl.hl .fl-node:not(.on),.fl.hl .fl-edge:not(.on){opacity:1}
@@ -203,6 +211,36 @@ export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: 
 
 /** Parent-side wiring; call wireFlows(root) after content is placed. Uses flashRecord from the ask script. */
 export const FLOW_SCRIPT = `
+// Paper. A wide drawing scaled to the sheet would have labels too small to read (under 6pt): a flow that carries its
+// top-to-bottom drawing prints that one, unwired and whole, and the wide one is left off the paper. Undone afterwards.
+let flowPaper=null;
+function flowPrintOn(){
+  if(flowPaper)return;
+  flowPaper=[];
+  document.querySelectorAll(".flowrec").forEach(fig=>{
+    if(fig.closest("[hidden]"))return;
+    const kids=[...fig.children],fl=kids.find(c=>c.classList.contains("fl")),t=kids.find(c=>c.tagName==="TEMPLATE"&&c.classList.contains("fl-alt"));
+    const alt=t&&t.content?t.content.querySelector(".fl"):null;
+    if(!fl||!alt||fl.classList.contains("fl-phone")||!(+fl.dataset.w>${FLOW_PAPER_W}))return;
+    const c=alt.cloneNode(true);
+    // Both drawings name their arrowhead alike, and one that is not displayed gives none: the copy gets its own.
+    c.querySelectorAll("marker").forEach(m=>{
+      const was=m.getAttribute("id"),now=was+"-paper";m.setAttribute("id",now);
+      c.querySelectorAll("[marker-end]").forEach(p=>{if(p.getAttribute("marker-end")==="url(#"+was+")")p.setAttribute("marker-end","url(#"+now+")");});
+    });
+    c.classList.add("fl-paper");c.style.maxWidth=Math.round(+c.dataset.w*1.25)+"px";
+    fl.classList.add("fl-off-paper");fl.after(c);flowPaper.push([fl,c]);
+  });
+}
+function flowPrintOff(){
+  if(!flowPaper)return;
+  flowPaper.forEach(([fl,c])=>{c.remove();fl.classList.remove("fl-off-paper");});
+  flowPaper=null;
+}
+if(typeof addEventListener==="function"){
+  addEventListener("beforeprint",flowPrintOn);addEventListener("afterprint",flowPrintOff);
+  try{const pm=matchMedia("print");if(pm&&pm.addEventListener)pm.addEventListener("change",e=>{if(e.matches)flowPrintOn();else flowPrintOff();});}catch(e){}
+}
 ${fitBox.toString()}
 ${startX.toString()}
 ${flowPath.toString()}
