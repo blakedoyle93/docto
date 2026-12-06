@@ -275,3 +275,22 @@ describe("pending badge", () => {
     expect(author).toContain("[data-author] .rec>summary .status");
   });
 });
+
+describe("doc-level depth switch", () => {
+  const src = `:::claim{id=a section=s depth=summary}\nA\n:::\n\n:::claim{id=b section=s depth=detail}\nB\n:::\n\n:::claim{id=c section=t depth=detail}\nC\n:::\n`;
+  it("renders one switch at the top when any section has a depth switch", () => {
+    const html = renderLens(parseDoc(src, "a.md").doc, "po");
+    expect(html.match(/class="doc-depth"/g)).toHaveLength(1);
+    expect(html.indexOf('class="doc-depth"')).toBeLessThan(html.indexOf('class="doc-section"'));
+    expect(html).toContain('data-level="detail"');
+  });
+  it("is absent when no section has more than one depth", () => {
+    const one = `:::claim{id=a section=s depth=detail}\nA\n:::\n`;
+    expect(renderLens(parseDoc(one, "a.md").doc, "po")).not.toContain("doc-depth");
+  });
+  it("sets every section through the supdoc-depth store with a star default", () => {
+    const html = renderDoc(parseDoc(src, "a.md").doc);
+    expect(html).toContain('levels={"*":');
+    expect(html).toContain("function syncDoc");
+  });
+});

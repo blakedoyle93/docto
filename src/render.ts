@@ -189,6 +189,12 @@ export function recordsForLens(doc: Doc, lens: Audience): DocRecord[] {
   );
 }
 
+function levelButtons(): string {
+  return (["summary", "detail", "all"] as const)
+    .map((l) => `<button type="button" data-level="${l}" aria-pressed="${l === "all"}">${l === "all" ? "All" : l[0]!.toUpperCase() + l.slice(1)}</button>`)
+    .join("");
+}
+
 /** HTML for one lens. Excluded and hidden records are absent from the output. */
 export function renderLens(doc: Doc, lens: Audience): string {
   const visible = recordsForLens(doc, lens);
@@ -215,24 +221,20 @@ export function renderLens(doc: Doc, lens: Audience): string {
   const known = new Set(doc.sections.map((s) => s.id));
   const sections = [...doc.sections];
   for (const r of rest) if (!known.has(r.section)) { known.add(r.section); sections.push({ id: r.section, title: r.section }); }
+  let anySwitch = false;
   for (const s of sections) {
     const inSec = rest.filter((r) => r.section === s.id);
     if (!inSec.length) continue;
     // Records written for this lens first (primary audience), then shared ones; stable otherwise.
     const ordered = [...inSec.filter((r) => r.audience[0] === lens), ...inSec.filter((r) => r.audience[0] !== lens)];
     const depths = new Set(doc.records.filter((r) => r.section === s.id && recordsForLens(doc, lens).includes(r)).map((r) => r.depth));
-    const sw =
-      depths.size > 1
-        ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">` +
-          (["summary", "detail", "all"] as const)
-            .map((l) => `<button type="button" data-level="${l}" aria-pressed="${l === "all"}">${l === "all" ? "All" : l[0]!.toUpperCase() + l.slice(1)}</button>`)
-            .join("") +
-          `<span class="depth-note" aria-live="polite"></span></div>`
-        : "";
+    if (depths.size > 1) anySwitch = true;
+    const sw = depths.size > 1 ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">${levelButtons()}<span class="depth-note" aria-live="polite"></span></div>` : "";
     parts.push(
       `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${sw}</div>${ordered.map(render).join("")}</section>`,
     );
   }
+  if (anySwitch) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
   if (!parts.length) parts.push(`<p class="empty">Nothing in this lens.</p>`);
   return parts.join("\n");
 }
@@ -311,6 +313,11 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .depth button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .depth button:first-of-type{margin-left:0}
 .depth button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.doc-depth{display:flex;align-items:center;flex-wrap:wrap;gap:0;padding:8px 0 4px}
+.doc-depth .dd-l{margin-right:12px;color:var(--graphite);font:500 var(--t2)/44px var(--sans)}
+.doc-depth button{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.doc-depth .dd-l+button{margin-left:0}
+.doc-depth button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
 .depth-note{margin-left:12px;color:var(--graphite);font:500 var(--t2)/1 var(--sans)}
 .rec[hidden]{display:none}
 .doc-section>h2{font-size:var(--t5);font-weight:400;line-height:1.15;letter-spacing:-.01em;margin-bottom:10px;text-wrap:balance}
@@ -477,19 +484,35 @@ const RANK={summary:0,detail:1,appendix:2},MAXR={summary:0,detail:1,all:2};
 const DKEY="supdoc-depth:"+document.title;
 let levels={};
 try{levels=JSON.parse(localStorage.getItem(DKEY)||"{}")||{};}catch(e){levels={};}
+function levelOf(sec){
+  const v=levels[sec.dataset.section];if(MAXR[v]!==undefined)return v;
+  const d=levels["*"];return MAXR[d]!==undefined?d:"all";
+}
+function saveLevels(){try{localStorage.setItem(DKEY,JSON.stringify(levels));}catch(e){}}
+function syncDoc(){
+  const set=new Set();
+  main.querySelectorAll(".doc-section").forEach(s=>{if(s.querySelector(".depth"))set.add(levelOf(s));});
+  const one=set.size===1?[...set][0]:null;
+  main.querySelectorAll(".doc-depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===one));});
+}
 function applyDepth(sec){
-  const lv=MAXR[levels[sec.dataset.section]]===undefined?"all":levels[sec.dataset.section];
+  const lv=levelOf(sec);
+  const sw=!!sec.querySelector(".depth");
   let hid=0;
-  sec.querySelectorAll(".rec").forEach(r=>{const h=RANK[r.dataset.depth]>MAXR[lv];r.hidden=h;if(h)hid++;});
+  sec.querySelectorAll(".rec").forEach(r=>{const h=sw&&RANK[r.dataset.depth]>MAXR[lv];r.hidden=h;if(h)hid++;});
   sec.querySelectorAll(".depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===lv));});
   const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
 }
 main.addEventListener("click",(e)=>{
+  const d=e.target.closest(".doc-depth button");
+  if(d){
+    levels={"*":d.dataset.level};saveLevels();
+    main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();graphDepth();return;
+  }
   const b=e.target.closest(".depth button");if(!b)return;
   const sec=b.closest(".doc-section");
-  levels[sec.dataset.section]=b.dataset.level;
-  try{localStorage.setItem(DKEY,JSON.stringify(levels));}catch(e){}
-  applyDepth(sec);graphDepth();
+  levels[sec.dataset.section]=b.dataset.level;saveLevels();
+  applyDepth(sec);syncDoc();graphDepth();
 });
 function applyLens(){
   const lens=lensFromHash();
@@ -499,6 +522,7 @@ function applyLens(){
   main.dataset.lens=lens;
   document.getElementById("slugline").textContent=LABELS[lens]+" pull \\u00b7 "+main.querySelectorAll(".rec").length+" records";
   main.querySelectorAll(".doc-section").forEach(applyDepth);
+  syncDoc();
   buildJump();
   if(matchMedia("(min-width:1280px)").matches)main.querySelectorAll(".conns").forEach(d=>{d.open=true;});
   renderDiagrams();
