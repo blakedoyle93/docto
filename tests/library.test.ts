@@ -839,3 +839,37 @@ describe("library: a card counts what a reader of the doc can see, in the doc's 
     expect([b.records, b.pending, b.attention.map((x) => x.text)]).toEqual([2, 1, ["1 pending record in a decided doc"]]);
   });
 });
+
+describe("library: three guards the review asked to pin", () => {
+  it("a hidden record's words are not in the search index, the page data or the cards", () => {
+    const root = tempDir("hid");
+    const hidden = `:::claim{id=h1 section=s audience=po,eng,vis depth=summary visibility=hidden status=approved}\nThe wombat budget is secret.\n:::\n\n`
+      + `:::decision{id=dh section=d audience=po,eng,vis depth=summary visibility=hidden status=approved date=2026-11-01 source=verbal}\nBuy the wombat sanctuary.\n:::\n\n`;
+    put(root, "a.md", docSource({ title: "A", body: claim("c1", "Visible numbat words.") + hidden }));
+    const { lib } = collect(root);
+    const ix = buildSearchIndex(lib.entries.map((e) => e.passages));
+    expect(libSearch(ix, "numbat")!.length).toBe(1);
+    for (const q of ["wombat", "secret", "sanctuary"]) expect(libSearch(ix, q), q).toEqual([]);
+    expect(renderLibrary(lib).toLowerCase().includes("wombat")).toBe(false);
+    expect(entry(lib, "a.md").decisions).toEqual([]);
+  });
+  it("a decision that supersedes one in its own doc is not reported because another doc uses the same id", () => {
+    const root = tempDir("own");
+    const body = decision("d-old", "The old call.", "status=approved date=2026-10-01 source=verbal") + decision("d-new", "The new call.", "status=approved date=2026-11-01 source=verbal supersedes=d-old");
+    put(root, "a.md", docSource({ title: "A", body }));
+    put(root, "b.md", docSource({ title: "B", body: decision("d-old", "Another doc's own d-old.") }));
+    const { lib } = collect(root);
+    expect(libraryCheck(lib).errors).toEqual([]);
+    expect(entry(lib, "a.md").decisions.map((d) => [d.id, d.state])).toEqual([["d-new", "made"], ["d-old", "superseded"]]);
+  });
+  it("a doc that does not parse gives the Decisions view no rows, though decisions were read from it", () => {
+    const root = tempDir("bad");
+    put(root, "good.md", docSource({ title: "Good", body: decision("d1", "A good call.") }));
+    put(root, "broken.md", docSource({ title: "Broken", body: decision("d2", "A call in a broken doc.") + `:::claim{id=x section=nowhere audience=po depth=summary status=approved}\nx\n:::\n` }));
+    const { lib } = collect(root);
+    expect(entry(lib, "broken.md").error).toBeDefined();
+    const page = parseHtml(/<body[^>]*>([\s\S]*)<\/body>/.exec(renderLibrary(lib))![1]!.replace(/<script[\s\S]*?<\/script>/g, ""));
+    expect(page.querySelectorAll("#lib-decs .dec").map((li) => li.querySelector(".dec-t")!.textContent)).toEqual(["A good call."]);
+    expect(renderLibrary(lib).includes("A call in a broken doc.")).toBe(false);
+  });
+});
