@@ -1,6 +1,7 @@
 // Reader view (slice 3a): teaser, read line, confidence ring, contradictions, the Summary read.
 // The client scripts are executed against the fake DOM, not grepped.
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { DEPTH_JS, renderDoc, renderLens } from "../src/render.js";
 import { READ_JS, READER_SCRIPT, TEASER_MIN, claimConfidence, confidenceHtml, confidenceLabel, contraButtonHtml, contraPanelHtml, contradictions, plainText, wordCount } from "../src/reader.js";
@@ -587,5 +588,245 @@ describe("reveal on jump and the panel in the page", () => {
     await (p.panel.querySelectorAll(".cx-go")[2] as El).fire("click");
     expect(p.said).toEqual(["Not in this lens"]);
     expect(p.flashed()).toEqual([]);
+  });
+});
+
+describe("Summary: one lead per section", () => {
+  const two =
+    ":::summary{id=s1 section=s lens=po audience=po}\nSection one in short.\n:::\n\n:::summary{id=s2 section=t lens=po audience=po}\nSection two in short.\n:::\n\n" +
+    ":::summary{id=s3 section=s lens=eng audience=eng}\nFor engineers.\n:::\n\n" +
+    ":::claim{id=c1 section=s depth=summary}\nA claim.\n:::\n\n:::claim{id=c2 section=t}\nAnother.\n:::";
+  it("a lens with one summary keeps it above the sections as the lede", () => {
+    const html = renderLens(doc(two), "eng");
+    expect(html).toMatch(/<section class="lens-summary" aria-label="Summary"><details[^>]*data-record-id="s3"/);
+    expect(html.indexOf('data-record-id="s3"')).toBeLessThan(html.indexOf('class="doc-section"'));
+  });
+  it("more than one summary: each sits first under its own section heading, none stacked at the top", () => {
+    const html = renderLens(doc(two), "po");
+    expect(html).not.toContain("lens-summary");
+    const s = html.indexOf('data-section="s"'), t = html.indexOf('data-section="t"');
+    const at = (id: string) => html.indexOf(`data-record-id="${id}"`);
+    expect(s).toBeLessThan(at("s1"));
+    expect(at("s1")).toBeLessThan(at("c1"));
+    expect(at("c1")).toBeLessThan(t);
+    expect(t).toBeLessThan(at("s2"));
+    expect(at("s2")).toBeLessThan(at("c2"));
+    expect(html.match(/data-record-id="s1"/g)).toHaveLength(1);
+  });
+  it("the lede is never folded behind a teaser, a section summary can be", () => {
+    const one = renderLens(doc(`:::summary{id=s1 section=s lens=po audience=po}\n${LONG}\n:::\n\n${chart()}`), "po");
+    expect(rec(one, "s1")).not.toContain("data-tz");
+    expect(one).not.toContain("tz-btn");
+  });
+  it("evidence carries a count chip, and nested evidence a Show all button", () => {
+    const html = renderLens(doc(":::claim{id=c1 section=s}\nA.\n:::\n\n:::evidence{id=e1 section=s for=c1 src=x}\nOne.\n:::\n\n:::evidence{id=e2 section=s for=c1 src=y}\nTwo.\n:::"), "po");
+    expect(html).toContain('<button type="button" class="ev-chip" aria-expanded="false" hidden>2 evidence</button><div class="evidence"><details class="rec record type-evidence"');
+    expect(html.match(/class="ev-more"/g)).toHaveLength(2);
+    expect(rec(html, "e1")).toContain('data-par="c1"');
+  });
+});
+
+describe("secPlan: Summary", () => {
+  const recs = [
+    { id: "s1", depth: "summary", type: "summary", par: "" },
+    { id: "c1", depth: "summary", type: "claim", par: "" },
+    { id: "e1", depth: "summary", type: "evidence", par: "c1" },
+    { id: "e2", depth: "appendix", type: "evidence", par: "c1" },
+    { id: "r1", depth: "summary", type: "risk", par: "" },
+    { id: "d1", depth: "summary", type: "decision", par: "" },
+    { id: "x1", depth: "summary", type: "conflict", par: "" },
+    { id: "p1", depth: "summary", type: "problem", par: "" },
+    { id: "g1", depth: "summary", type: "goal", par: "" },
+    { id: "c2", depth: "detail", type: "claim", par: "" },
+    { id: "e3", depth: "summary", type: "evidence", par: "c2" },
+  ];
+  const ids = (p: Record<string, boolean>[], k: string) => recs.filter((_r, i) => p[i]![k]).map((r) => r.id);
+  it("shows the lead once and puts the other text records behind the section count", () => {
+    const p = plan.secPlan(recs, true, "summary") as unknown as Record<string, boolean>[];
+    expect(ids(p, "more")).toEqual(["c1", "g1"]);
+    // e2 is appendix, so the depth hides it as well.
+    expect(ids(p, "hidden")).toEqual(["c1", "e2", "g1", "c2"]);
+    const open = plan.secPlan(recs, true, "summary", true) as unknown as Record<string, boolean>[];
+    expect(ids(open, "more")).toEqual(["c1", "g1"]);
+    expect(ids(open, "hidden")).toEqual(["e1", "e2", "c2"]);
+  });
+  it("never puts a decision, risk, conflict or problem behind it", () => {
+    const rest = recs.filter((r) => r.type !== "summary");
+    const p = plan.secPlan(rest, true, "summary") as unknown as Record<string, boolean>[];
+    expect(rest.filter((_r, i) => p[i]!.more).map((r) => r.id)).toEqual(["g1"]);
+    expect(rest.filter((_r, i) => p[i]!.hidden).map((r) => r.id)).not.toEqual(expect.arrayContaining(["r1"]));
+    for (const id of ["r1", "d1", "x1", "p1"]) expect(p[rest.findIndex((r) => r.id === id)]!.hidden, id).toBe(false);
+  });
+  it("puts evidence behind a count on its claim, and opening the count shows all of it", () => {
+    const rest = recs.filter((r) => r.type !== "summary");
+    const at = (p: Record<string, boolean>[], k: string) => rest.filter((_r, i) => p[i]![k]).map((r) => r.id);
+    const p = plan.secPlan(rest, true, "summary") as unknown as Record<string, boolean>[];
+    expect(at(p, "chip")).toEqual(["c1"]);
+    expect(at(p, "behind")).toEqual(["e1", "e2"]);
+    // e3 is not marked itself: it sits inside c2, which the depth hides.
+    expect(at(p, "hidden")).toEqual(["e1", "e2", "g1", "c2"]);
+    const open = plan.secPlan(rest.map((r) => (r.id === "c1" ? { ...r, evOpen: true } : r)), true, "summary") as unknown as Record<string, boolean>[];
+    expect(at(open, "hidden")).toEqual(["g1", "c2"]);
+    expect(at(open, "behind")).toEqual([]);
+    expect(at(open, "chip")).toEqual(["c1"]);
+  });
+  it("Detail and All put nothing behind a count", () => {
+    for (const lv of ["detail", "all"]) {
+      const p = plan.secPlan(recs, true, lv) as unknown as Record<string, boolean>[];
+      expect(ids(p, "more"), lv).toEqual([]);
+      expect(ids(p, "chip"), lv).toEqual([]);
+      expect(ids(p, "behind"), lv).toEqual([]);
+    }
+    expect(ids(plan.secPlan(recs, true, "detail") as unknown as Record<string, boolean>[], "hidden")).toEqual(["e2"]);
+  });
+});
+
+describe("Summary in the page", () => {
+  function page() {
+    const showAll = () => h("button", { class: "ev-more", "aria-expanded": "false" }, "Show all");
+    const e1 = recEl("e1", { "data-type": "evidence", "data-depth": "detail", "data-par": "c1", "data-w": "50", "data-tw": "6", open: "" }, h("div", { class: "body" }, "quote"), showAll());
+    const chip = h("button", { class: "ev-chip", "aria-expanded": "false" }, "1 evidence");
+    chip.hidden = true;
+    const c1 = recEl("c1", { "data-depth": "summary", "data-w": "30", "data-tw": "8", open: "" }, h("div", { class: "body" }, "lead"), chip, h("div", { class: "evidence" }, e1));
+    const g1 = recEl("g1", { "data-depth": "summary", "data-type": "goal", "data-w": "40", "data-tw": "7", open: "" });
+    const g2 = recEl("g2", { "data-depth": "summary", "data-type": "goal", "data-w": "40", "data-tw": "7" });
+    const r1 = recEl("r1", { "data-depth": "summary", "data-type": "risk", "data-w": "20", "data-tw": "5", open: "" });
+    const more = h("button", { class: "sec-more", "aria-expanded": "false" }, "More in this section");
+    more.hidden = true;
+    const sec = h("section", { class: "doc-section", "data-section": "s" }, c1, g1, g2, r1, more);
+    const p = readerPage([sec], { level: "summary" });
+    p.applyDepth(sec);
+    return { ...p, sec, c1, e1, g1, g2, r1, chip, more };
+  }
+  it("shows the lead and the risk, and puts the other text records behind one count", () => {
+    const p = page();
+    expect(p.sec.getAttribute("data-level")).toBe("summary");
+    expect([p.c1.hidden, p.g1.hidden, p.g2.hidden, p.r1.hidden]).toEqual([false, true, true, false]);
+    expect(p.g1.getAttribute("data-evh")).toBe("more");
+    expect(p.more.hidden).toBe(false);
+    expect(p.more.textContent).toBe("2 more records");
+    expect(p.more.getAttribute("aria-expanded")).toBe("false");
+    // The lead and the risk: 50 words.
+    expect(p.line.textContent).toContain("Showing 2 of 5 blocks, about 1 min");
+  });
+  it("the count expands in place and back, and is not stored", async () => {
+    const p = page();
+    await p.more.fire("click");
+    expect([p.g1.hidden, p.g2.hidden]).toEqual([false, false]);
+    expect(p.g1.hasAttribute("data-evh")).toBe(false);
+    expect(p.more.getAttribute("aria-expanded")).toBe("true");
+    expect(p.more.hidden).toBe(false);
+    expect(p.line.textContent).toContain("Showing 4 of 5 blocks");
+    await p.more.fire("click");
+    expect([p.g1.hidden, p.g2.hidden]).toEqual([true, true]);
+    expect(p.storage.writes).toEqual([]);
+  });
+  it("Detail shows everything again and takes the counts away", () => {
+    const p = page();
+    p.levels.s = "detail";
+    p.applyDepth(p.sec);
+    expect([p.g1.hidden, p.g2.hidden, p.e1.hidden]).toEqual([false, false, false]);
+    expect(p.more.hidden).toBe(true);
+    expect(p.chip.hidden).toBe(true);
+    expect(p.g1.open).toBe(true);
+    expect(p.g2.open).toBe(false);
+  });
+  it("a jump to a record behind the section count opens the count, not the whole section", () => {
+    const p = page();
+    expect(p.revealRecord("g2")).toBe(p.g2);
+    expect(p.g2.hidden).toBe(false);
+    expect(p.levels).toEqual({});
+    expect(p.more.getAttribute("aria-expanded")).toBe("true");
+  });
+  it("the evidence chip expands in place, is a real toggle, and is not stored", async () => {
+    const p = page();
+    expect(p.chip.hidden).toBe(false);
+    expect(p.chip.getAttribute("aria-expanded")).toBe("false");
+    expect(p.e1.hidden).toBe(true);
+    expect(p.e1.getAttribute("data-evh")).toBe("ev");
+    expect((p.e1.parent as El).getAttribute("data-chip")).toBe("1");
+    await p.chip.fire("click");
+    expect(p.chip.getAttribute("aria-expanded")).toBe("true");
+    expect(p.e1.hidden).toBe(false);
+    expect(p.e1.hasAttribute("data-evh")).toBe(false);
+    expect(p.line.textContent).toContain("Showing 3 of 5 blocks");
+    await p.chip.fire("click");
+    expect(p.e1.hidden).toBe(true);
+    expect(p.storage.writes).toEqual([]);
+  });
+  it("a jump to evidence behind a chip opens the chip, not the whole section", () => {
+    const p = page();
+    expect(p.revealRecord("e1")).toBe(p.e1);
+    expect(p.e1.hidden).toBe(false);
+    expect(p.levels).toEqual({});
+    expect(p.chip.getAttribute("aria-expanded")).toBe("true");
+  });
+  it("Show all appears only on a card whose text is cut, and toggles", async () => {
+    const p = page();
+    await p.chip.fire("click");
+    const btn = p.e1.querySelector(".ev-more") as El;
+    expect(btn.hidden).toBe(true);
+    const body = p.e1.querySelector(".body") as El & { scrollHeight?: number; clientHeight?: number };
+    body.scrollHeight = 400; body.clientHeight = 120;
+    p.applyDepth(p.sec);
+    expect(btn.hidden).toBe(false);
+    await btn.fire("click");
+    expect(p.e1.getAttribute("data-uncap")).toBe("1");
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(btn.textContent).toBe("Show less");
+    expect(btn.hidden).toBe(false);
+    await btn.fire("click");
+    expect(p.e1.hasAttribute("data-uncap")).toBe(false);
+    expect(btn.textContent).toBe("Show all");
+  });
+});
+
+/** What a lens shows at one level, read off the rendered HTML and planned by the same code the page runs. */
+function lensRead(html: string, level: string) {
+  const attr = (tag: string, k: string) => new RegExp(` ${k}="([^"]*)"`).exec(tag)?.[1] ?? "";
+  const tags = (part: string) => [...part.matchAll(/<details class="rec [^>]*>/g)].map((m) => m[0]);
+  const info = (tag: string) => ({
+    id: attr(tag, "data-record-id"), depth: attr(tag, "data-depth"), type: attr(tag, "data-type"), vis: attr(tag, "data-vis") === "1", tz: attr(tag, "data-tz") === "1",
+    par: attr(tag, "data-par"), open: / open>$/.test(tag), w: Number(attr(tag, "data-w")), tw: Number(attr(tag, "data-tw")), zw: Number(attr(tag, "data-zw")),
+  });
+  const [head, ...secs] = html.split('<section class="doc-section"');
+  const items: Record<string, unknown>[] = tags(head ?? "").map((t) => ({ ...info(t), shown: true }));
+  for (const s of secs) {
+    const recs = tags(s).map(info);
+    const p = plan.secPlan(recs, s.includes('class="depth"'), level) as unknown as { hidden: boolean; teased: boolean }[];
+    const ix = new Map(recs.map((r, i) => [r.id, i]));
+    const gone = (i: number): boolean => p[i]!.hidden || (ix.has(recs[i]!.par) && gone(ix.get(recs[i]!.par)!));
+    recs.forEach((r, i) => items.push({ ...r, shown: !gone(i), teased: p[i]!.teased }));
+  }
+  return read.readCount(items);
+}
+
+describe("PO Summary is a five-minute read", () => {
+  for (const file of ["examples/loupe-research.md", "examples/problem-doc.md", "examples/decision-trail.md"]) {
+    it(`${file}: 5 minutes or less at PO and Summary, and less than at All`, () => {
+      const res = parseDoc(readFileSync(file, "utf8"), file);
+      expect(res.errors).toEqual([]);
+      const html = renderLens(res.doc, "po");
+      const sum = lensRead(html, "summary"), all = lensRead(html, "all");
+      expect(sum.minutes).toBeGreaterThan(0);
+      expect(sum.minutes).toBeLessThanOrEqual(5);
+      expect(sum.shown).toBeLessThan(all.shown);
+      expect(sum.words).toBeLessThan(all.words);
+      expect(all.total).toBe(sum.total);
+    });
+  }
+  it("a long doc with a summary per section and evidence on every claim still reads in 5 minutes at Summary", () => {
+    const secs = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    const front = `sections:\n${secs.map((s) => `  - id: ${s}\n    title: Section ${s}\n`).join("")}`;
+    const body = secs.map((s) =>
+      `:::summary{id=sum-${s} section=${s} lens=po audience=po depth=summary}\n${LONG}\n:::\n\n` +
+      [1, 2, 3, 4].map((n) => `:::claim{id=c-${s}${n} section=${s} depth=summary}\n${LONG}\n:::\n\n:::evidence{id=e-${s}${n} section=${s} for=c-${s}${n} src=x depth=summary}\n${LONG} ${LONG}\n:::`).join("\n\n")).join("\n\n");
+    const html = renderLens(doc(body, front), "po");
+    const sum = lensRead(html, "summary"), all = lensRead(html, "all");
+    expect(all.minutes).toBeGreaterThan(12);
+    expect(sum.minutes).toBeLessThanOrEqual(5);
+    // One lead a section; the claims wait behind each section's count.
+    expect(sum.shown).toBe(8);
+    expect(sum.total).toBe(8 * 9);
   });
 });

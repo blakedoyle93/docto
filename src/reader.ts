@@ -201,7 +201,7 @@ export const READER_CSS = `
 .contra-btn{margin-left:0}
 .contra{top:auto;left:0;right:0;bottom:0;width:auto;max-height:78dvh;border-width:1px 0 0;border-radius:0;padding-bottom:24px}
 }
-@media print{.contra,.contra-btn{display:none!important}}
+@media print{.contra,.contra-btn,.ev-chip,.ev-more,.sec-more{display:none!important}.evidence>.rec>.rbody>.body{max-height:none!important}}
 .conf{position:relative;display:inline-flex;flex:none;width:28px;height:28px;color:var(--ink);order:1;margin-left:auto}
 .conf svg{width:28px;height:28px}
 .conf .ring-v{stroke:var(--k-claim)}
@@ -220,6 +220,18 @@ export const READER_CSS = `
 .tz-btn[aria-expanded="true"]{min-height:32px;padding:2px 0;border-bottom:0;justify-content:flex-end}
 .tz-btn[aria-expanded="true"] .tz-t{display:none}
 .rec[data-tzc="0"]>.rbody>.body{margin-top:0}
+.sec-more,.ev-chip{position:relative;display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:4px 12px 4px 10px;border:1px solid var(--k-evidence);border-radius:var(--round);background:none;color:var(--k-evidence);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;cursor:pointer}
+.sec-more::before,.ev-chip::before{content:"+";font-size:var(--t2);line-height:1}
+.sec-more[aria-expanded="true"]::before,.ev-chip[aria-expanded="true"]::before{content:"\\2212"}
+.sec-more::after,.ev-chip::after{content:"";position:absolute;inset:-7px 0}
+.ev-chip:hover{background:color-mix(in oklch,var(--k-evidence) 12%,var(--paper))}
+.sec-more{margin-top:10px;border-color:var(--graphite);color:var(--ink)}
+.sec-more:hover{border-color:var(--ink);background:color-mix(in oklch,var(--ink) 6%,var(--paper))}
+.rbody>.ev-chip{margin-top:6px}
+.evidence[data-chip="1"]{display:none}
+.evidence[data-chip="0"]{margin-top:8px}
+.doc-section[data-level="summary"] .evidence>.rec[open]:not([data-uncap])>.rbody>.body,.doc-section[data-level="detail"] .evidence>.rec[open]:not([data-uncap])>.rbody>.body{max-height:7.5em;overflow:hidden}
+.ev-more{min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 .slugline{display:flex;gap:0 .55em;white-space:nowrap;overflow:hidden}
 .rl:not(:empty)::before{content:"\\00b7";margin-right:.55em}
 .rl-short{display:none}
@@ -229,13 +241,35 @@ export const READER_CSS = `
 
 /**
  * What a section shows at a level, shared by the page script and the tests. Plain JS, no DOM; needs DEPTH_JS before it.
- * recs: {id, depth, type, vis, tz, par} in page order (par: id of the record this one is nested under, or "").
+ * recs: {id, depth, type, vis, tz, par, evOpen} in page order (par: id of the record this one is nested under, or "";
+ * evOpen: the reader opened this record's evidence count). moreOpen: the reader opened the section's "N more" count.
+ * Each result: hidden, teased, more (waits behind the section count), chip (shows an evidence count), behind (evidence behind that count).
  */
 export const READ_JS = `
-function secPlan(recs,sw,level){
-  const out=recs.map(r=>({hidden:recHidden(sw,r.depth,level),teased:false}));
+const PARA_T={claim:1,goal:1,term:1,answer:1,summary:1,evidence:1};
+function secPlan(recs,sw,level,moreOpen){
+  const out=recs.map(r=>({hidden:recHidden(sw,r.depth,level),teased:false,more:false,chip:false,behind:false}));
   const ix={};recs.forEach((r,i)=>{ix[r.id]=i;});
-  const gone=(i)=>out[i].hidden||(!!recs[i].par&&own(ix,recs[i].par)&&gone(ix[recs[i].par]));
+  const par=(i)=>recs[i].par&&own(ix,recs[i].par)?ix[recs[i].par]:-1;
+  // Summary: each section shows its lead in full, once. The other text records wait behind one "N more" count at the
+  // foot of the section. A decision, risk, conflict, problem or drawing never goes behind it.
+  if(level==="summary"){
+    let lead=false;
+    recs.forEach((r,i)=>{
+      if(par(i)>=0||out[i].hidden||!own(PARA_T,r.type))return;
+      if(!lead){lead=true;return;}
+      out[i].more=true;out[i].hidden=!moreOpen;
+    });
+  }
+  // Summary: evidence is a count on the record it supports. Opening the count shows all of it, whatever its depth.
+  if(level==="summary")recs.forEach((r,i)=>{
+    const p=par(i);
+    if(p<0||r.type!=="evidence"||out[p].hidden)return;
+    out[p].chip=true;
+    out[i].behind=!recs[p].evOpen;
+    out[i].hidden=out[i].behind;
+  });
+  const gone=(i)=>out[i].hidden||(par(i)>=0&&gone(par(i)));
   // Text folds only behind a visual that is on screen at this level.
   const vis=recs.some((r,i)=>r.vis&&!gone(i));
   if(level!=="all"&&vis)recs.forEach((r,i)=>{out[i].teased=!!r.tz;});
@@ -265,7 +299,7 @@ function readLine(c,short){
 export const READER_SCRIPT = `
 function recInfo(el){
   const a=(k)=>el.getAttribute(k);
-  return {id:a("data-record-id"),depth:a("data-depth"),type:a("data-type"),vis:a("data-vis")==="1",tz:a("data-tz")==="1",par:a("data-par")||""};
+  return {id:a("data-record-id"),depth:a("data-depth"),type:a("data-type"),vis:a("data-vis")==="1",tz:a("data-tz")==="1",par:a("data-par")||"",evOpen:a("data-evo")==="1"};
 }
 function ownBtn(el,sel){const b=el.querySelector(sel);return b&&b.closest(".rec")===el?b:null;}
 // What the reader opened by hand is kept on the element only: a lens change or a reload starts folded again.
@@ -279,9 +313,47 @@ function teaserSet(el,on){
 }
 function readerDepth(sec,lv,sw){
   const els=[...sec.querySelectorAll(".rec")];
-  const plan=secPlan(els.map(recInfo),sw,lv);
-  els.forEach((el,i)=>{teaserSet(el,plan[i].teased);});
+  const moreOpen=sec.getAttribute("data-more")==="1";
+  const plan=secPlan(els.map(recInfo),sw,lv,moreOpen);
+  sec.setAttribute("data-level",lv);
+  const nMore=plan.filter(p=>p.more).length,mb=kid(sec,"sec-more");
+  if(mb){mb.hidden=!nMore;mb.setAttribute("aria-expanded",String(moreOpen));mb.textContent=nMore+" more "+(nMore===1?"record":"records");}
+  els.forEach((el,i)=>{
+    const p=plan[i];
+    el.hidden=p.hidden;
+    // Behind a count, one click away: the "N hidden" note does not count these.
+    if(p.behind||(p.more&&p.hidden))el.setAttribute("data-evh",p.behind?"ev":"more");else el.removeAttribute("data-evh");
+    const chip=ownBtn(el,".ev-chip");
+    if(chip){
+      const open=el.getAttribute("data-evo")==="1";
+      chip.hidden=!p.chip;chip.setAttribute("aria-expanded",String(open));
+      const box=kid(chip.parentElement,"evidence");
+      if(box){if(p.chip)box.setAttribute("data-chip",open?"0":"1");else box.removeAttribute("data-chip");}
+    }
+    teaserSet(el,p.teased);
+  });
+  capSync(sec);
 }
+// A tall evidence card is capped by the stylesheet at Summary and Detail. The "Show all" button appears only where text is cut.
+function kid(el,cls){return el?[...el.children].find(c=>c.classList.contains(cls))||null:null;}
+function capSync(root){
+  root.querySelectorAll(".ev-more").forEach(b=>{
+    const el=b.closest(".rec"),body=kid(kid(el,"rbody"),"body");
+    const open=el.getAttribute("data-uncap")==="1";
+    b.hidden=!open&&!(body&&(body.scrollHeight||0)>(body.clientHeight||0)+2);
+    b.setAttribute("aria-expanded",String(open));b.textContent=open?"Show less":"Show all";
+  });
+}
+main.addEventListener("click",(e)=>{
+  const m=e.target.closest(".ev-more");
+  if(m){const el=m.closest(".rec");if(el.getAttribute("data-uncap")==="1")el.removeAttribute("data-uncap");else el.setAttribute("data-uncap","1");capSync(el);return;}
+  const sm=e.target.closest(".sec-more");
+  if(sm){const sec=sm.closest(".doc-section");if(sec.getAttribute("data-more")==="1")sec.removeAttribute("data-more");else sec.setAttribute("data-more","1");applyDepth(sec);readSync();return;}
+  const c=e.target.closest(".ev-chip");if(!c)return;
+  const el=c.closest(".rec"),sec=el.closest(".doc-section");
+  if(el.getAttribute("data-evo")==="1")el.removeAttribute("data-evo");else el.setAttribute("data-evo","1");
+  if(sec){applyDepth(sec);readSync();}
+});
 // Reveal-on-jump. A link to a record the depth switch hides raises that section's level for this visit (not saved);
 // a record only another lens carries switches the lens. Returns the record, or null when no lens shows it.
 function lensWith(id){
@@ -299,6 +371,16 @@ function revealRecord(id,sameLens){
     rec=findRec(id);if(!rec)return null;
   }
   const sec=rec.closest(".doc-section");
+  // Behind a count ("N more" for the section, "N evidence" on a record): open that count, outermost first.
+  if(sec){
+    const chain=[];for(let r=rec;r;r=r.parentElement?r.parentElement.closest(".rec"):null)chain.unshift(r);
+    for(const r of chain){
+      const how=r.getAttribute("data-evh");if(!how)continue;
+      const up=r.parentElement?r.parentElement.closest(".rec"):null;
+      if(how==="more")sec.setAttribute("data-more","1");else if(up)up.setAttribute("data-evo","1");
+      applyDepth(sec);
+    }
+  }
   if(sec&&rec.closest("[hidden]")){
     let need=0;
     for(let r=rec;r;r=r.parentElement?r.parentElement.closest(".rec"):null){const d=r.getAttribute("data-depth");if(own(RANK,d)&&RANK[d]>need)need=RANK[d];}
@@ -369,5 +451,5 @@ main.addEventListener("click",(e)=>{
   teaserSet(el,true);readSync();
 });
 // Opening or closing a record changes what is on screen. toggle does not bubble, so it is caught on the way down.
-main.addEventListener("toggle",readSync,true);
+main.addEventListener("toggle",(e)=>{readSync();if(e.target&&e.target.closest)capSync(e.target);},true);
 `;

@@ -191,7 +191,7 @@ function chartHtml(r: DocRecord): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
+interface LensCtx { doc: Doc; lens: Audience; graph: RecordGraph; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 export interface RenderAssets { figures?: Map<string, FigureLoad>; /** Name each image but leave its bytes out: the page holds them once, elsewhere. */ figureRefs?: boolean }
@@ -213,7 +213,8 @@ function conflictHtml(r: DocRecord, ctx: LensCtx): string {
 /** `par` is the record this one is nested under (evidence under what it supports); `sec` the section it is drawn in. */
 function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: DocRecord, sec: string = r.section): string {
   const { byParent, graph, lens } = ctx;
-  const teased = isTeased(r, ctx.visSecs.has(sec));
+  // The one summary at the top of a lens is the doc's lede: it is never folded.
+  const teased = isTeased(r, ctx.visSecs.has(sec)) && !ctx.lede.has(r.id);
   let body = "";
   if (r.type === "diagram") {
     body =
@@ -248,13 +249,15 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     body = `${decisionMetaHtml(ctx.decisions, r)}<div class="body">${markdownToHtml(r.body)}</div>`;
   } else {
     body = teased ? `${teaserHtml(r)}<div class="body" id="${escapeHtml(teaserBodyId(r.id))}">${markdownToHtml(r.body)}</div>` : `<div class="body">${markdownToHtml(r.body)}</div>`;
+    // Nested evidence: a tall card is capped at Summary and Detail, and this opens it.
+    if (par) body += `<button type="button" class="ev-more" aria-expanded="false" hidden>Show all</button>`;
   }
   const conf = r.type === "claim" ? confidenceHtml(claimConfidence(ctx.doc, r)) : "";
   // Author toolbar: the confidence the author wrote, if any.
   const cf = r.type === "claim" ? r.confidence : r.impact?.confidence;
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
   const nested = children.length
-    ? `<div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx, r, sec)).join("")}</div>`
+    ? `<button type="button" class="ev-chip" aria-expanded="false" hidden>${children.length} evidence</button><div class="evidence">${children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx, r, sec)).join("")}</div>`
     : "";
   const status = r.status === "approved" ? "" : `<span class="status status-${r.status}">${r.status}</span>`;
   const hash = createHash("sha1").update(r.body).update("\0").update(r.mermaid ?? "").update("\0").update(r.caption ?? "").update("\0").update(JSON.stringify(r.chart ?? null)).update(JSON.stringify(r.mock ?? null)).update(r.flowSource ?? "").update(r.sequenceSource ?? "").update(r.timelineSource ?? "").digest("hex").slice(0, 8);
@@ -309,11 +312,15 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
   }
   const graph = filterGraph(buildGraph(doc), { lens });
   const visSecs = new Set(top.filter((r) => TEASER_VISUALS.includes(r.type)).map((r) => r.section));
-  const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc), visSecs, figures: assets?.figures, figureRefs: assets?.figureRefs };
+  // One summary is the doc's lede and sits above the sections. With more than one, each leads its own section:
+  // stacked at the top they pushed the first heading thousands of pixels down and every section then said it all again.
+  const allSummaries = top.filter((r) => r.type === "summary");
+  const lede = new Set(allSummaries.length === 1 ? allSummaries.map((r) => r.id) : []);
+  const ctx: LensCtx = { doc, lens, graph, byParent, ids, decisions: decisionModel(doc), visSecs, lede, figures: assets?.figures, figureRefs: assets?.figureRefs };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
-  const summaries = top.filter((r) => r.type === "summary");
-  const rest = top.filter((r) => r.type !== "summary");
+  const summaries = top.filter((r) => lede.has(r.id));
+  const rest = top.filter((r) => !lede.has(r.id));
 
   const parts: string[] = [];
   if (summaries.length) parts.push(`<section class="lens-summary" aria-label="Summary">${summaries.map(render).join("")}</section>`);
@@ -330,7 +337,9 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
     if (!inSec.length) continue;
     // The lead (first depth=summary record) first, then file order.
     const lead = inSec.find((r) => r.depth === "summary");
-    const inOrder = lead ? [lead, ...inSec.filter((r) => r !== lead)] : inSec;
+    const leadFirst = lead ? [lead, ...inSec.filter((r) => r !== lead)] : inSec;
+    // A section's own summary goes straight under its heading.
+    const inOrder = [...leadFirst.filter((r) => r.type === "summary"), ...leadFirst.filter((r) => r.type !== "summary")];
     // Visual lens: drawings first, expanded, then the rest in the same order.
     const ordered = lens === "vis" ? [...inOrder.filter(isVisual), ...inOrder.filter((r) => !isVisual(r))] : inOrder;
     const depths = new Set(doc.records.filter((r) => r.section === s.id && recordsForLens(doc, lens).includes(r)).map((r) => r.depth));
@@ -339,7 +348,7 @@ export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): str
     const nConf = inSec.filter((r) => r.type === "conflict").length;
     const conf = nConf ? `<span class="sec-conf" title="Records in this section that disagree">${nConf} conflict${nConf === 1 ? "" : "s"}</span>` : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div>${tileRows(ordered, render)}</section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div>${tileRows(ordered, render)}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
     );
   }
   if (anySwitch) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
@@ -481,6 +490,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .rbody p{margin:.6em 0 0}
 .rbody>.body>p:first-child{margin-top:0}
 .rec[data-type="summary"] .rbody>.body{font-size:var(--t4);line-height:1.38}
+.doc-section>.rec[data-type="summary"]>.rbody>.body{font-size:var(--t3);line-height:1.5}
 .rec[open]>summary .rtitle.auto{display:none}
 .rbody>.rec-foot{margin-top:-8px}
 .refs{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px}
@@ -671,13 +681,14 @@ function syncDoc(){
 function applyDepth(sec){
   const lv=levelOf(sec);
   const sw=!!sec.querySelector(".depth");
-  let hid=0;
-  sec.querySelectorAll(".rec").forEach(r=>{const h=recHidden(sw,r.dataset.depth,lv);r.hidden=h;if(h)hid++;});
+  sec.querySelectorAll(".rec").forEach(r=>{r.hidden=recHidden(sw,r.dataset.depth,lv);});
+  readerDepth(sec,lv,sw);
+  // Evidence folded behind its "N evidence" chip is one click away, so it is not counted as hidden.
+  const hid=[...sec.querySelectorAll(".rec")].filter(r=>r.hidden&&!r.hasAttribute("data-evh")).length;
   sec.querySelectorAll(".depth button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.level===lv));});
   const n=sec.querySelector(".depth-note");if(n)n.textContent=hid?hid+" hidden":"";
   sec.querySelectorAll(".tiles").forEach(t=>{t.hidden=[...t.children].every(r=>r.hidden);});
   sec.hidden=sw&&[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")].every(r=>r.hidden);
-  readerDepth(sec,lv,sw);
 }
 main.addEventListener("click",(e)=>{
   const d=e.target.closest(".doc-depth button");
