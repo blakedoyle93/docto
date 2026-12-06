@@ -809,7 +809,7 @@ export function moveRecord(src: string, file: string, o: MoveRecord): EditResult
   return { ok: true, source: next, id: o.id, at: 0 };
 }
 
-const SETTABLE = ["audience", "depth", "visibility", "status", "section", "caption", "lens", "refs", "date", "decided_by", "state", "source", "url", "supersedes", "between"];
+const SETTABLE = ["audience", "depth", "visibility", "status", "section", "caption", "lens", "refs", "ticket-status", "date", "decided_by", "state", "source", "url", "supersedes", "between"];
 /** Keys that only mean something on one record type. Anywhere else they are refused, not silently stored. */
 const TYPE_KEYS: Record<string, "decision" | "conflict"> = { date: "decision", decided_by: "decision", state: "decision", source: "decision", url: "decision", supersedes: "decision", between: "conflict" };
 

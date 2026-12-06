@@ -53,7 +53,8 @@ Usage:
   loupe set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
   loupe set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
-                           Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between. Same safety as add
+                           Reorder records and sections, or set audience, depth, visibility, status, section, caption, lens, refs, ticket-status; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between. Same safety as add
+                           refs takes github:owner/repo#N, notion:URL, slack:URL and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets)
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
   loupe --help            Show this help
   loupe --version         Show version

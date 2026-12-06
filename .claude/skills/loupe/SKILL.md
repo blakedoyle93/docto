@@ -38,7 +38,8 @@ You never edit the markdown by hand. Every change goes through `npm run loupe --
 - `move <file> <record-id> (--after|--before|--section)` and `move section <file> <id> (--first|--last|--before|--after)`.
 - `graph <file> [--json]`: read-only. Prints how records relate, one `from --kind--> to` line per edge (kinds `ref evidence link source cite`). Use it to see why a claim stands or what a change touches before you `set` or `move`. Needs no dry-run.
 - Audience default: every record shows in all lenses, except evidence, which defaults to `po,eng` (not `vis`). Say `audience=vis` on evidence that belongs in the Visual lens.
-- `set <file> <id>[,<id>...] key=value [key=value ...]` (or `--id a,b,c`): keys `audience depth visibility status section caption lens refs`, plus `date decided_by state source url supersedes` on a decision. One call can change many records and many keys.
+- `set <file> <id>[,<id>...] key=value [key=value ...]` (or `--id a,b,c`): keys `audience depth visibility status section caption lens refs ticket-status`, plus `date decided_by state source url supersedes` on a decision. One call can change many records and many keys.
+- Tickets: put one in `refs` as `ticket:linear:ENG-412@https://linear.app/...` (providers `linear`, `jira`, `github-issue`; https only), then `set <file> <id> ticket-status="In progress"`. The status is what Blake tells you; loupe never fetches it. It shows as a chip under the record.
 - `set <file> --all-pending status=approved`: approves every pending record. Only run it after Blake says so.
 
 ## Rules

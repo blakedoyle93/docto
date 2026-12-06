@@ -8,6 +8,7 @@ import {
   DEPTHS,
   RECORD_TYPES,
   REF_KINDS,
+  TICKET_PROVIDERS,
   STATUSES,
   VISIBILITIES,
   type Audience,
@@ -116,6 +117,8 @@ export function parseChart(csv: string, x: string, y: string): { label: string; 
 const GH_SLUG = /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:#(\d+)|@([0-9a-f]{7,40}))$/;
 
 /** Parse one `kind:target` ref token. Returns an error message string on failure. */
+const HIDDEN = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]");
+
 export function parseRef(tok: string): Ref | string {
   const i = tok.indexOf(":");
   const kind = i > 0 ? tok.slice(0, i) : "";
@@ -130,6 +133,24 @@ export function parseRef(tok: string): Ref | string {
       return undefined;
     }
   };
+  if (kind === "ticket") {
+    // ticket:<provider>:<ID>@<https url>. The id never holds "@", so the first one starts the link.
+    const j = target.indexOf(":");
+    const at = j < 0 ? -1 : target.indexOf("@", j + 1);
+    const shape = `ref "${tok.slice(0, 80)}": a ticket is written ticket:provider:ID@https://... (provider ${TICKET_PROVIDERS.join(", ")})`;
+    if (j < 0 || at < 0) return shape;
+    const provider = target.slice(0, j);
+    const tid = target.slice(j + 1, at);
+    if (!oneOf(TICKET_PROVIDERS, provider)) return `ref "${tok.slice(0, 80)}": unknown ticket provider "${provider.slice(0, 30)}" (use ${TICKET_PROVIDERS.join(", ")})`;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._/#-]{0,39}$/.test(tid)) return `ref "${tok.slice(0, 80)}": a ticket needs an id of letters, digits and . _ / # - (at most 40), as ticket:provider:ID@https://...`;
+    const u = asUrl(target.slice(at + 1));
+    if (!u) return `ref "${tok.slice(0, 80)}": a ticket needs an https URL after the @`;
+    if (u.username || u.password) return `ref "${tok.slice(0, 80)}": the link must not carry a user name or password`;
+    const h = host(u);
+    const ok = provider === "linear" ? h === "linear.app" || h.endsWith(".linear.app") : provider === "github-issue" ? h === "github.com" : true;
+    if (!ok) return `ref "${tok.slice(0, 80)}": host "${h}" is not a ${provider} host`;
+    return { kind, provider, id: tid, target: `${provider}:${tid}`, href: u.href };
+  }
   if (kind === "github") {
     const m = GH_SLUG.exec(target);
     if (m) {
@@ -296,7 +317,7 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
     };
     if (label) record.label = label;
 
-    const known = new Set(["id", "section", "audience", "depth", "visibility", "status", "for", "lens", "caption", "refs", "cites"]);
+    const known = new Set(["id", "section", "audience", "depth", "visibility", "status", "for", "lens", "caption", "refs", "cites", "ticket-status"]);
     for (const [k, v] of Object.entries(attrs)) if (!known.has(k)) record.extra[k] = v;
 
     if (type === "answer" && attrs.cites) {
@@ -312,6 +333,30 @@ export function parseDoc(source: string, file = "doc.md"): ParseResult {
         else refs.push(res);
       }
       if (refs.length > 0) record.refs = refs;
+    }
+
+    // The status shown on a ticket chip is whatever the author wrote. Nothing is ever fetched.
+    const tstatus = attrs["ticket-status"];
+    if (tstatus !== undefined && tstatus !== "") {
+      const tickets = (record.refs ?? []).filter((f) => f.kind === "ticket");
+      const tbad = (m: string) => err(line, `${id}: ticket-status ${m}`);
+      const tids = tickets.map((t) => t.id as string);
+      if (tickets.length === 0) tbad("needs a ticket in refs (ticket:provider:ID@https://...)");
+      else if (HIDDEN.test(tstatus)) tbad("must not hold control or direction characters");
+      else if (!tstatus.includes("=")) {
+        if (tstatus.length > 40) tbad("is over 40 characters");
+        else if (tickets.length > 1) tbad(`names no ticket and there are ${tickets.length}: write ${tids.map((t) => `${t}=...`).join(", ")}`);
+        else (tickets[0] as Ref).status = tstatus.trim();
+      } else {
+        for (const part of tstatus.split(",").map((s) => s.trim()).filter(Boolean)) {
+          const eq = part.indexOf("=");
+          const [tid, st] = [part.slice(0, Math.max(eq, 0)).trim(), part.slice(eq + 1).trim()];
+          const t = tickets.find((x) => x.id === tid);
+          if (eq < 0 || !t) tbad(`names "${(eq < 0 ? part : tid).slice(0, 40)}", which is not a ticket in refs (${tids.join(", ")})`);
+          else if (st.length > 40) tbad(`for ${tid} is over 40 characters`);
+          else if (st) t.status = st;
+        }
+      }
     }
 
     if (type === "evidence") {

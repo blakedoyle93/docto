@@ -19,7 +19,7 @@ import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
-import type { FigureLoad } from "./records.js";
+import type { FigureLoad, Ref } from "./records.js";
 
 export const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs";
 
@@ -110,7 +110,18 @@ function pulls(r: DocRecord): string {
   return `<span class="pulls" role="img" aria-label="${escapeHtml(label)}">${marks}</span>`;
 }
 
-const REF_LABELS: Record<string, string> = { github: "GitHub", notion: "Notion", slack: "Slack" };
+const REF_LABELS: Record<string, string> = { github: "GitHub", notion: "Notion", slack: "Slack", ticket: "Ticket" };
+const TICKET_LABELS: Record<string, string> = { linear: "Linear", jira: "Jira", "github-issue": "GitHub issue" };
+
+/** A ticket chip: provider, id, and the status the author set. A plain link; nothing is fetched. */
+function ticketHtml(f: Ref): string {
+  return (
+    `<a class="ref ref-ticket" href="${escapeHtml(f.href)}" target="_blank" rel="noopener noreferrer">` +
+    `<span class="ref-k">${TICKET_LABELS[f.provider ?? ""] ?? "Ticket"}</span><span class="tk-id">${escapeHtml(f.id ?? "")}</span>` +
+    (f.status ? `<span class="tk-st">${escapeHtml(f.status)}</span>` : "") +
+    `</a>`
+  );
+}
 
 function refsHtml(r: DocRecord): string {
   if (!r.refs?.length) return "";
@@ -119,6 +130,7 @@ function refsHtml(r: DocRecord): string {
     r.refs
       .map(
         (f) =>
+          f.kind === "ticket" ? ticketHtml(f) :
           `<a class="ref ref-${f.kind}" href="${escapeHtml(f.href)}" target="_blank" rel="noopener noreferrer">` +
           `<span class="ref-k">${REF_LABELS[f.kind]}</span> ${escapeHtml(f.target.replace(/^https:\/\/(www\.)?/, "").slice(0, 48))}</a>`,
       )
@@ -457,6 +469,12 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .refs{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px}
 .ref{font:500 var(--t2)/1.4 var(--sans);color:var(--blue);text-decoration:underline;text-underline-offset:.2em}
 .ref-k{color:var(--graphite);text-transform:uppercase;letter-spacing:.06em;font-size:.85em}
+.refs{align-items:center}
+.ref-ticket{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:28px;padding:3px 11px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--ink);text-decoration:none;max-width:100%}
+.ref-ticket:hover{border-color:var(--ink)}
+.ref-ticket .ref-k{font-weight:700}
+.tk-id{font-weight:700;font-variant-numeric:lining-nums;overflow-wrap:anywhere}
+.tk-st{padding-left:8px;border-left:1px solid var(--graphite);color:var(--graphite);overflow-wrap:anywhere}
 .sec-conf{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border:1px solid var(--k-conflict);border-radius:var(--round);color:var(--k-conflict);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;margin-right:auto}
 .conflict{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;gap:0;margin:0 0 10px;border:1px solid var(--hair);border-radius:var(--r)}
 .cf-side{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-top:3px solid var(--k);min-width:0}

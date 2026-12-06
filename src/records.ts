@@ -127,7 +127,9 @@ export type FigureLoad = { ok: true; mime: string; bytes: number; dataUri: strin
 export const DOC_STATUSES = ["researching", "decided", "built", "shipped", "archived"] as const;
 export type DocStatus = (typeof DOC_STATUSES)[number];
 
-export const REF_KINDS = ["github", "notion", "slack"] as const;
+export const REF_KINDS = ["github", "notion", "slack", "ticket"] as const;
+export const TICKET_PROVIDERS = ["linear", "jira", "github-issue"] as const;
+export type TicketProvider = (typeof TICKET_PROVIDERS)[number];
 export type RefKind = (typeof REF_KINDS)[number];
 
 export interface Ref {
@@ -136,6 +138,12 @@ export interface Ref {
   target: string;
   /** Resolved https link. */
   href: string;
+  /** Ticket only: where the ticket lives. */
+  provider?: TicketProvider;
+  /** Ticket only: the ticket's own id, as the author wrote it (ENG-412). */
+  id?: string;
+  /** Ticket only: status text the author set with ticket-status. Never fetched from the provider. */
+  status?: string;
 }
 
 export const CHART_KINDS = ["bar", "line", "dot"] as const;
