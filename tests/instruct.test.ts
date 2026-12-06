@@ -219,8 +219,9 @@ describe("POST /author/instruct", () => {
   });
 
   it("renders the box only with --instruct", async () => {
-    expect((await call(port(on), "GET", "/")).text).toMatch(/const AU_INSTRUCT=true/);
-    expect((await call(port(author), "GET", "/")).text).toMatch(/const AU_INSTRUCT=false/);
-    expect((await call(port(plain), "GET", "/")).text).not.toMatch(/AU_INSTRUCT|auInstructBox|\/author\/instruct/);
+    expect((await call(port(on), "GET", "/")).text).toMatch(/main\.prepend\(auInstructBox\(\)\)/);
+    // Without the flag the box's code is not in the page at all, author or not (tests/instruct-optin.test.ts).
+    expect((await call(port(author), "GET", "/")).text).not.toMatch(/auInstructBox|\/author\/instruct/);
+    expect((await call(port(plain), "GET", "/")).text).not.toMatch(/auInstructBox|\/author\/instruct/);
   });
 });

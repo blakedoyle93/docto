@@ -59,8 +59,10 @@ export const AUTHOR_CSS = `
 ${GUIDE_CSS}`;
 
 export function authorScript(instruct = false): string {
+  // The instruct box (its function, its words, its part of the reload stash) is in the page only with --instruct.
+  const on = (js: string) => (instruct ? js : "");
   return `
-const AU_INSTRUCT=${instruct ? "true" : "false"};
+${on("const AU_INSTRUCT=true;")}
 const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_STATUS=${JSON.stringify(STATUSES)},AU_TPL=${JSON.stringify(MOCK_TEMPLATES)},AU_SOURCE=${JSON.stringify(SOURCE_KINDS)},AU_DSTATE=${JSON.stringify(DECISION_STATES)},AU_PSOURCE=${JSON.stringify(PROBLEM_SOURCES)};
 const AU_TOKEN=document.querySelector('meta[name="${META_AUTHOR}"]')?.content;
 let AU_BASE=document.querySelector('meta[name="${META_BASE}"]')?.content;
@@ -99,8 +101,8 @@ function auDiffNode(d){
   for(const line of d.split("\\n")){pre.append(auEl("span",{class:line[0]==="+"?"add":line[0]==="-"?"del":"",text:line+"\\n"}));}
   return pre;
 }
-// "Reload page" after a stale edit: what was typed (this record's text, a half-filled add form, the instruct box, an
-// unsent comment) is stashed first and put back after the reload, so the reload costs nothing.
+// "Reload page" after a stale edit: what was typed (this record's text, a half-filled add form, an unsent comment; when the
+// AI box is on the page, its text too) is stashed first and put back after the reload, so the reload costs nothing.
 function auCollect(){
   const out={panels:[]};
   document.querySelectorAll(".au-panel[data-au-rec]").forEach(p=>{
@@ -122,8 +124,8 @@ function auCollect(){
     if(tx&&rec&&tx.value!==auInlineStart(id,auInlineKey(rec)))inl.push({id:id,text:tx.value});
   });
   if(inl.length)out.inline=inl;
-  const ins=document.querySelector('textarea[data-au="instruct"]');
-  if(ins&&ins.value.trim())out.instruct=ins.value;
+  ${on(`const ins=document.querySelector('textarea[data-au="instruct"]');
+  if(ins&&ins.value.trim())out.instruct=ins.value;`)}
   const qw=document.querySelector('input[data-au="q-what"]'),ql=document.querySelector('input[data-au="q-link"]');
   if((qw&&qw.value.trim())||(ql&&ql.value.trim()))out.qlog={what:qw?qw.value:"",link:ql?ql.value:""};
   return out;
@@ -166,8 +168,8 @@ function auRestore(d){
     const tx=rec.querySelector(":scope > .rbody > .au-inline textarea");
     if(tx){tx.value=one.text;n++;}
   });
-  const ins=document.querySelector('textarea[data-au="instruct"]');
-  if(ins&&typeof d.instruct==="string"){ins.value=d.instruct;n++;}
+  ${on(`const ins=document.querySelector('textarea[data-au="instruct"]');
+  if(ins&&typeof d.instruct==="string"){ins.value=d.instruct;n++;}`)}
   if(d.qlog&&typeof d.qlog==="object"){
     const qw=document.querySelector('input[data-au="q-what"]'),ql=document.querySelector('input[data-au="q-link"]');
     if(qw&&typeof d.qlog.what==="string"){qw.value=d.qlog.what;n++;}
@@ -425,7 +427,7 @@ function auBuild(rec){
   panel.append(result,actions);
   return panel;
 }
-function auInstructBox(){
+${on(`function auInstructBox(){
   const box=auEl("div",{class:"au-panel au-ins",role:"group","aria-label":"Instruct"});
   const ta=auEl("textarea",{rows:"2",maxlength:"1000","data-au":"instruct",placeholder:"put a chart of costs after the cost claim"});
   const field=auEl("label",{class:"au-wide"},"Instruct",ta);
@@ -471,7 +473,7 @@ function auInstructBox(){
   cancel.addEventListener("click",clear);
   box.append(field,auEl("div",{class:"au-row"},go),note,result,actions);
   return box;
-}
+}`)}
 ${DETECT_JS}
 const AU_SRC_LABEL={slack:"Slack link",ticket:"Ticket link",notion:"Notion link",verbal:"Verbal note",meeting:"Meeting",email:"Email"};
 function auToday(){const d=new Date(),p=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());}
@@ -754,7 +756,7 @@ function authorWire(){
   if(undone)main.prepend(auUndoBox(undone.content||"an edit"));
   const trail=document.getElementById("trail");
   if(trail&&!trail.querySelector(".qlog"))trail.append(auQuickLog(trail));
-  if(AU_INSTRUCT)main.prepend(auInstructBox());
+  ${on("main.prepend(auInstructBox());")}
   main.querySelectorAll(".rec").forEach(rec=>{
     const foot=rec.querySelector(":scope > .rbody > .rec-foot");if(!foot)return;
     const btn=auEl("button",{type:"button",class:"au-btn","aria-expanded":"false",text:"More","aria-label":"More for "+rec.dataset.recordId+": depth, status, audience, move, fields"});
