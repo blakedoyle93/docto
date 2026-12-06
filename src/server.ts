@@ -1,4 +1,4 @@
-import { applyUndo, keepUndo, planUndo } from "./undo.js";
+import { applyUndo, planUndo, writeWithUndo } from "./undo.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -399,10 +399,8 @@ export function createLdocServer(opts: ServeOptions): Server {
       // What the edit did beyond what was asked (an approval taken back) is said under the diff, before anything is written.
       const diff = previewChange(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
       if (body.dry === true) return { status: 200, body: { ok: true, id: res.id, diff, written: false, base: sha(source) } };
-      const kept = keepUndo(opts.file, source, res.source, `${(body.op as string).replace(/-visible$/, "").replace(/-/g, " ")} ${res.id} (in the browser)`);
-      const tmp = `${opts.file}.${randomBytes(4).toString("hex")}.tmp`;
-      await writeFile(tmp, res.source, { flag: "wx" });
-      await rename(tmp, opts.file);
+      // The doc is written through its real path with its own permissions, then what it was is kept for undo.
+      const kept = writeWithUndo(opts.file, source, res.source, `${(body.op as string).replace(/-visible$/, "").replace(/-/g, " ")} ${res.id} (in the browser)`);
       return { status: 200, body: { ok: true, id: res.id, diff, written: true, base: sha(res.source), undo: kept.ok } };
     };
     const next = editChain.then(run, run);

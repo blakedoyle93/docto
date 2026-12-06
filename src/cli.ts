@@ -10,7 +10,7 @@ import { decisionModel, staleSuperseded } from "./decisions.js";
 import { claimConfidenceByLens } from "./reader.js";
 import { CMD, TITLE_SUFFIX } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
-import { applyUndo, keepUndo, listUndo, planUndo } from "./undo.js";
+import { applyUndo, discardedPath, listUndo, planUndo, writeWithUndo } from "./undo.js";
 import { REVIEWS_HELP, reviewRenames, reviewsCmd, writeAll } from "./reviews-cli.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
@@ -570,12 +570,20 @@ function create(args: string[]): number {
   return 0;
 }
 
-/** Every write of a doc that already exists goes through here: what the doc was is kept for undo first. */
-function writeDoc(file: string, before: string, after: string, id: string): void {
-  const kept = keepUndo(file, before, after, `${process.argv[2] ?? "edit"} ${id}`.trim());
-  writeFileSync(file, after);
+/** Every write of a doc that already exists goes through here: the doc is written, then what it was is kept for undo. Throws if the doc cannot be written (nothing is kept then). */
+function writeDoc(file: string, before: string, after: string, id: string, extra?: { path: string; before: string; after: string }[]): void {
+  const kept = writeWithUndo(file, before, after, `${process.argv[2] ?? "edit"} ${id}`.trim(), extra ? { extra } : {});
   if (kept.warning) process.stderr.write(`${kept.warning}\n`);
   if (kept.hint) process.stdout.write(`${kept.hint}\n`);
+}
+
+/** A time as the person at this machine reads it, with the zone it is in: 2026-12-07 14:02:01 +01:00. */
+function localTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const two = (n: number) => String(Math.trunc(Math.abs(n))).padStart(2, "0");
+  const off = -d.getTimezoneOffset();
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())} ${off < 0 ? "-" : "+"}${two(off / 60)}:${two(off % 60)}`;
 }
 
 function undoCmd(args: string[]): number {
@@ -592,7 +600,7 @@ function undoCmd(args: string[]): number {
   if (p.f.list) {
     const list = listUndo(file);
     if (!list.length) return process.stdout.write(`No earlier version of ${file} is kept\n`), 0;
-    for (const v of list) process.stdout.write(`${v.n + 1}  ${v.at.slice(0, 19).replace("T", " ")}  before: ${v.what}  (${v.lines} lines)\n`);
+    for (const v of list) process.stdout.write(`${v.n + 1}  ${localTime(v.at)}  before: ${v.what}  (${v.lines} lines${v.files ? `, and ${v.files} review file${v.files === 1 ? "" : "s"}` : ""})\n`);
     process.stdout.write(`${CMD} undo ${file} goes back one step (the first line); run it again for the next\n`);
     return 0;
   }
@@ -604,15 +612,22 @@ function undoCmd(args: string[]): number {
     return 1;
   }
   if (p.dry) {
-    process.stdout.write(`${previewChange(source, plan.source)}\ndry run: ${file} not written (would undo: ${plan.what})\n`);
+    process.stdout.write(`${previewChange(source, plan.source)}\n${plan.files.length ? `would put back ${plan.files.length} review file${plan.files.length === 1 ? "" : "s"}\n` : ""}dry run: ${file} not written (would undo: ${plan.what})\n`);
     return 0;
   }
-  applyUndo(file, plan);
+  try {
+    applyUndo(file, plan);
+  } catch (e) {
+    process.stderr.write(`undo failed, nothing was changed: ${(e as Error).message}\n`);
+    return 1;
+  }
+  if (plan.discards !== undefined) process.stdout.write(`The file as it was (with the change made outside ${CMD}) is kept in ${discardedPath(file)}\n`);
+  if (plan.files.length) process.stdout.write(`Put back ${plan.files.length} review file${plan.files.length === 1 ? "" : "s"} with it\n`);
   process.stdout.write(`Undid ${plan.what}: ${file} is as it was before${plan.left ? ` (${plan.left} more step${plan.left === 1 ? "" : "s"} kept)` : ""}\n`);
   return 0;
 }
 
-function finishEdit(file: string, source: string, res: EditResult, dry: boolean, preview: (before: string, after: string) => string = previewChange, /** What to say in place of "Updated file (id)". */ done?: string): number {
+function finishEdit(file: string, source: string, res: EditResult, dry: boolean, preview: (before: string, after: string) => string = previewChange, /** What to say in place of "Updated file (id)". */ done?: string, /** Review files the same edit rewrote: kept with the undo copy. */ extra?: { path: string; before: string; after: string }[]): number {
   if (!res.ok) {
     for (const e of res.errors) process.stderr.write(`${e}\n`);
     return 1;
@@ -628,7 +643,12 @@ function finishEdit(file: string, source: string, res: EditResult, dry: boolean,
     process.stdout.write(`${notes}No change: ${file} left as it was\n`);
     return 0;
   }
-  writeDoc(file, source, res.source, res.id);
+  try {
+    writeDoc(file, source, res.source, res.id, extra);
+  } catch (e) {
+    process.stderr.write(`Cannot write ${file}: ${(e as Error).message}\n`);
+    return 1;
+  }
   process.stdout.write(notes);
   process.stdout.write(done ? `${done}\n` : `Updated ${file} (${res.id})\n`);
   return 0;
@@ -707,15 +727,14 @@ function renameIdCmd(args: string[]): number {
     process.stderr.write(`rename failed and was undone, ${file} not written: ${failed}\n`);
     return 1;
   }
-  try {
-    const code = finishEdit(file, source, res, false);
-    if (reviews.length) process.stdout.write(`Repointed ${reviews.length} review item${reviews.length === 1 ? "" : "s"} to ${to}\n`);
-    return code;
-  } catch (e) {
+  const code = finishEdit(file, source, res, false, previewLines, undefined, reviews);
+  if (code !== 0) {
     writeAll(reviews.map((r) => ({ path: r.path, before: r.after, after: r.before })));
-    process.stderr.write(`rename failed and was undone: ${(e as Error).message}\n`);
-    return 1;
+    process.stderr.write("the rename was undone: the reviews are as they were\n");
+    return code;
   }
+  if (reviews.length) process.stdout.write(`Repointed ${reviews.length} review item${reviews.length === 1 ? "" : "s"} to ${to}\n`);
+  return code;
 }
 
 /** set: a body part read from a file, taken as written. Flag name -> the key it sets. */
@@ -920,7 +939,12 @@ function log(args: string[]): number {
     process.stdout.write(`${previewChange(source, res.source)}\ndry run: ${file} not written (would log ${res.id})\n`);
     return 0;
   }
-  writeDoc(file, source, res.source, res.id);
+  try {
+    writeDoc(file, source, res.source, res.id);
+  } catch (e) {
+    process.stderr.write(`Cannot write ${file}: ${(e as Error).message}\n`);
+    return 1;
+  }
   const d = parseDoc(res.source, file).doc.records.find((r) => r.id === res.id)?.decision;
   process.stdout.write(`Logged ${res.id} in ${file} (${d?.date}, ${d?.source}${d?.supersedes ? `, will supersede ${d.supersedes} once it is approved: ${CMD} set ${file} ${res.id} status=approved` : ""})\n`);
   return 0;
