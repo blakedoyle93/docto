@@ -470,7 +470,10 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
     expect(ev.section).toBe(claim.section);
     expect(ev.extra.src).toBe("docs/a.md:12, 'x'");
     const ids = doc.records.map((r) => r.id);
-    expect(ids.indexOf(res.id)).toBe(ids.indexOf("c-cost-company") + 1);
+    // After the claim and the evidence already under it (wave D: the order written is the order read).
+    const under = doc.records.filter((r, i) => i > ids.indexOf("c-cost-company") && i < ids.indexOf(res.id));
+    expect(under.every((r) => r.type === "evidence" && r.for === "c-cost-company")).toBe(true);
+    expect(doc.records[ids.indexOf(res.id) + 1]?.for).not.toBe("c-cost-company");
     const bad = runOp(example, "d.md", "add-evidence", { text: "x" });
     expect(bad.ok === false && bad.errors[0]).toMatch(/needs for/);
     expect(runOp(example, "d.md", "add-evidence", { for: "nope", text: "x" }).ok).toBe(false);

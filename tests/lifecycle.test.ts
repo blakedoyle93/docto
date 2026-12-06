@@ -99,7 +99,8 @@ describe("setDoc", () => {
   });
   it("refuses unknown keys, bad values and anything that would add a line", () => {
     const bad: [string, string, RegExp][] = [
-      ["title", "x", /cannot set "title"/],
+      ["author", "x", /cannot set "author"/],
+      ["title", "x\nsections: []", /one line/],
       ["status", "done", /status must be one of/],
       ["status", "shipped\nsections: []", /status must be one of/],
       ["status", "<script>", /status must be one of/],

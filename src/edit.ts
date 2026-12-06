@@ -315,7 +315,15 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     if (!target) return fail(`--for: no record "${o.for}"`);
     if (target.type !== "claim" && target.type !== "decision") return fail(`--for: "${o.for}" is a ${target.type}, evidence must support a claim or a decision`);
     section ??= target.section;
-    after ??= target.id;
+    if (after === undefined) {
+      // After the evidence already written straight under the target: the second piece reads second.
+      after = target.id;
+      for (let i = doc.records.indexOf(target) + 1; i < doc.records.length; i++) {
+        const r = doc.records[i] as DocRecord;
+        if (r.type !== "evidence" || r.for !== target.id) break;
+        after = r.id;
+      }
+    }
   }
   if (!section) return fail(`add-${type} needs section`);
   let pair: { src: string; text: string } | undefined;
@@ -1444,17 +1452,25 @@ export function deleteRecord(src: string, file: string, o: { id: string; /** Rev
   return syncSuperseded(src, { ok: true, source: next, id: o.id, at: rec.line }, file);
 }
 
-export const DOC_KEYS = ["status", "created", "shared"] as const;
+export const DOC_KEYS = ["title", "status", "created", "shared"] as const;
+const TITLE_LIMIT = 200;
 
 /** Set (or with an empty value, remove) a doc-level frontmatter key: status, created, shared. Touches that one line. */
 export function setDoc(src: string, file: string, o: { key: string; value: string }): EditResult {
   if (!(DOC_KEYS as readonly string[]).includes(o.key)) return fail(`cannot set "${o.key}" on the doc (use ${DOC_KEYS.join(", ")})`);
-  if (o.value !== "") {
+  if (o.key === "title") {
+    const t = o.value.trim();
+    if (!t) return fail("the doc needs a title: give one, title=...");
+    if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(t)) return fail("title must be one line, without control or direction characters");
+    if (t.length > TITLE_LIMIT) return fail(`title is longer than ${TITLE_LIMIT} characters`);
+    o = { key: "title", value: t };
+  } else if (o.value !== "") {
     if (o.key === "status" && !(DOC_STATUSES as readonly string[]).includes(o.value)) return fail(`status must be one of ${DOC_STATUSES.join(", ")}`);
     if (o.key !== "status" && !isDate(o.value)) return fail(`${o.key} must be a real date written YYYY-MM-DD`);
   }
   const before = load(src, file);
   if (before.errors.length) return fail("fix these first:", ...before.errors);
+  const written = o.key === "title" ? yamlText(o.value) : o.value;
   const nl = eol(src);
   const lines = src.split(/\r?\n/);
   if (!isFrontmatterOpen(lines[0])) return fail("doc has no frontmatter");
@@ -1466,17 +1482,21 @@ export function setDoc(src: string, file: string, o: { key: string; value: strin
   if (o.value === "") {
     if (at < 0) return fail(`the doc has no ${o.key} to remove`);
     lines.splice(at, 1);
-  } else if (at >= 0) lines[at] = `${o.key}: ${o.value}`;
-  else {
+  } else if (at >= 0) {
+    // A title written over several lines (a block or folded scalar) is not rewritten line by line.
+    if (o.key === "title" && (/^title:\s*[|>]/.test(lines[at] as string) || /^\s+\S/.test(lines[at + 1] ?? ""))) return fail("the title is written over several lines in the frontmatter: change it by hand");
+    lines[at] = `${o.key}: ${written}`;
+  } else {
     const sec = lines.findIndex((l, i) => i > 0 && i < end && /^sections:/.test(l));
-    where = sec >= 0 ? sec : end;
-    lines.splice(where, 0, `${o.key}: ${o.value}`);
+    where = o.key === "title" ? 1 : sec >= 0 ? sec : end;
+    lines.splice(where, 0, `${o.key}: ${written}`);
   }
   const next = lines.join(nl);
   const check = load(next, file);
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
   const got = (check.doc as unknown as Record<string, string | undefined>)[o.key];
-  if (got !== (o.value === "" ? undefined : o.value) || check.doc.records.length !== before.doc.records.length || check.doc.title !== before.doc.title) {
+  const sections = (d: typeof check.doc) => d.sections.map((x) => `${x.id}\n${x.title}`).join("\n");
+  if (got !== (o.value === "" ? undefined : o.value) || check.doc.records.length !== before.doc.records.length || sections(check.doc) !== sections(before.doc) || (o.key !== "title" && check.doc.title !== before.doc.title)) {
     return fail(`${o.key} would not read back unchanged, nothing written`);
   }
   return { ok: true, source: next, id: o.key, at: where + 1 };

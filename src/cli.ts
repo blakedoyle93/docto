@@ -73,7 +73,7 @@ ${settableHelp().map((l) => `                             ${l}`).join("\n")}
   ${CMD} undo <file.md> [--list] [--dry-run] [--force]   Put the doc back as it was before the last change ${CMD} made (terminal or browser). Each change keeps a copy in .${CMD}/undo beside the doc, the last 5; run undo again to go further back, --list shows them. Refused if the file was changed by anything else since (--force restores anyway). Reviews are not rolled back.
   ${CMD} rename-id <file.md> <old-id> <new-id> [--line N] [--dry-run]   Give a record another id and repoint all that names it: evidence for=, supersedes=, between=, cites=, a chart's source=, link lines in flows and sequences, an option row's decision=, a mock's data-sends, [text](#id) links, and the reviews and research jobs anchored to it. All of it or nothing; refused if the new id is in use. --line N renames only the record that opens on line N (and evidence straight under it): the fix for an id used twice, which check prints ready to run.
   ${CMD} delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
-  ${CMD} set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
+  ${CMD} set-doc <file.md> [title="New title"] [status=researching|decided|built|shipped|archived] [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
   ${CMD} set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
                            Reorder records and sections, or set any field an add command writes: on every record audience, depth, visibility, status, section, refs, ticket-status; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between, resolved (open, explained, resolved) and note (up to 280 characters); on a claim or an impact confidence (1 to 5); on an impact who, count, of, unit, source; on evidence src and for; on a problem source, url, from, date. Same safety as add
@@ -612,7 +612,7 @@ function undoCmd(args: string[]): number {
   return 0;
 }
 
-function finishEdit(file: string, source: string, res: EditResult, dry: boolean, preview: (before: string, after: string) => string = previewChange): number {
+function finishEdit(file: string, source: string, res: EditResult, dry: boolean, preview: (before: string, after: string) => string = previewChange, /** What to say in place of "Updated file (id)". */ done?: string): number {
   if (!res.ok) {
     for (const e of res.errors) process.stderr.write(`${e}\n`);
     return 1;
@@ -630,7 +630,7 @@ function finishEdit(file: string, source: string, res: EditResult, dry: boolean,
   }
   writeDoc(file, source, res.source, res.id);
   process.stdout.write(notes);
-  process.stdout.write(`Updated ${file} (${res.id})\n`);
+  process.stdout.write(done ? `${done}\n` : `Updated ${file} (${res.id})\n`);
   return 0;
 }
 
@@ -677,7 +677,7 @@ function del(args: string[]): number {
   }
   const source = readSource(file);
   if (source === null) return 1;
-  return finishEdit(file, source, deleteRecord(source, file, { id, attached: reviewItemsFor(file, id) }), p.dry);
+  return finishEdit(file, source, deleteRecord(source, file, { id, attached: reviewItemsFor(file, id) }), p.dry, previewChange, `Deleted ${id} from ${file}`);
 }
 
 /** rename-id: the record, every link to it in the file, and the reviews and research jobs anchored to it. All of it or none of it. */
@@ -809,7 +809,9 @@ function set(args: string[]): number {
     res = { ok: true, source: res.source, id: res.id, at: res.at, ...(still.length ? { notes: still } : {}) };
   }
   if (res.ok && allPending && !p.dry) process.stdout.write(`Set ${pairs.map(([k, v]) => `${k}=${v}`).join(" ")} on ${ids.length} pending record${ids.length === 1 ? "" : "s"}\n`);
-  return finishEdit(file, original, res, p.dry);
+  // Every record that was changed is named (the first ten of a long list), not only the last.
+  const all = ids.length > 1 ? `Updated ${file} (${ids.length} records: ${ids.slice(0, 10).join(", ")}${ids.length > 10 ? `, and ${ids.length - 10} more` : ""})` : undefined;
+  return finishEdit(file, original, res, p.dry, previewChange, all);
 }
 
 /**
@@ -932,13 +934,14 @@ function setDocCmd(args: string[]): number {
   }
   const [file, ...rest] = p.pos;
   if (!file || rest.length === 0) {
-    process.stderr.write(`usage: ${CMD} set-doc <file.md> status=researching|decided|built|shipped|archived [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]\n`);
+    process.stderr.write(`usage: ${CMD} set-doc <file.md> [title="New title"] [status=researching|decided|built|shipped|archived] [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]\n`);
     return 1;
   }
   let source = readSource(file);
   if (source === null) return 1;
   const original = source;
   let res: EditResult = { ok: true, source, id: "", at: 0 };
+  const keys: string[] = [];
   for (const pair of rest) {
     const eq = pair.indexOf("=");
     if (eq < 1) {
@@ -948,8 +951,9 @@ function setDocCmd(args: string[]): number {
     res = setDoc(source, file, { key: pair.slice(0, eq), value: pair.slice(eq + 1) });
     if (!res.ok) break;
     source = res.source;
+    keys.push(pair.slice(0, eq));
   }
-  return finishEdit(file, original, res, p.dry);
+  return finishEdit(file, original, res, p.dry, previewChange, `Updated ${file} (${keys.join(", ")})`);
 }
 
 function graph(args: string[]): number {
