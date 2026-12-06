@@ -268,8 +268,16 @@ const want = (s) => !only.size || only.has(s);
   // 3. Print (P2 M9, E2 M8, m1): light palette from dark, no controls, records opened, link addresses, page numbers.
   if (want("print")) {
     const png = (pdf, name) => { const to = KEEP.has(name) ? `${out}wavee-${name}.png` : scratch ? `${scratch}/wavee-${name}.png` : ""; if (to) execFileSync("sips", ["-s", "format", "png", "-Z", "1400", pdf, "--out", to], { stdio: "ignore" }); };
+    const { LIGHT_PALETTE } = await import(root + "/dist/render.js");
+    const vars = [...LIGHT_PALETTE.matchAll(/(--[\w-]+):/g)].map((x) => x[1]);
+    const palette = (page) => page.evaluate((names) => { const cs = getComputedStyle(document.documentElement); return Object.fromEntries(names.map((n) => [n, cs.getPropertyValue(n).trim()])); }, vars);
+    check("print: the light palette has its colours", vars.length > 15, vars.length);
     for (const name of ["problem-doc", "doctopus-research", "decision-trail"]) {
       const url = build(name);
+      // What every colour is on a light screen: paper must get exactly these, whatever the screen was.
+      const lightPage = await open(1440, 900, "light", url);
+      const want = await palette(lightPage.page);
+      await lightPage.ctx.close();
       // Dark three ways: the system setting, the page's own Dark button, and (control) light.
       for (const how of ["system-dark", "button-dark", "light"]) {
         const tag = `print ${name} ${how}`;
@@ -295,6 +303,11 @@ const want = (s) => !only.size || only.has(s);
           const lum = (c) => { const n = (c.match(/[\d.]+/g) || []).map(Number); return c.startsWith("oklch") ? n[0] : (n[0] + n[1] + n[2]) / 765; };
           return { still, stuck, shut, cut, after: a ? cs(a, "::after").content : null, href: a ? a.getAttribute("href") : null, leafBreak: leaf ? cs(leaf).breakInside : null, headBreak: h2 ? cs(h2).breakAfter : null, chips: chips.length, chipBorder: chips[0] ? cs(chips[0]).borderTopStyle : null, bgLum: lum(bg), inkLum: lum(ink), ink, bg, flows: [...document.querySelectorAll("#doc .fl svg")].filter(shown).map(s => s.getAttribute("viewBox").startsWith("0 0 ")) };
         });
+        const got = await palette(page);
+        // Two are paper's own on purpose: the sheet is white, and nothing casts a shadow.
+        const paper = { ...want, "--paper": "#fff", "--shadow": "none" };
+        const off = vars.filter((v) => got[v] !== paper[v] || !got[v]);
+        check(`${tag}: every colour of the palette is the light one on paper (white paper, no shadow)`, off.length === 0, off.map((v) => [v, got[v], paper[v]]));
         check(`${tag}: no screen control prints`, m.still.length === 0, m.still);
         check(`${tag}: nothing is sticky or fixed on paper`, m.stuck.length === 0, m.stuck);
         check(`${tag}: every record on the page is open`, m.shut === 0, m.shut);

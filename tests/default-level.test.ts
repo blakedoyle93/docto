@@ -10,11 +10,14 @@ import { parseDoc } from "../src/parse.js";
 import { DEFAULT_LEVEL, renderDoc, renderLens } from "../src/render.js";
 import { FakeStorage, parseHtml, type El } from "./fake-dom.js";
 import { honestPage, parse } from "./honest-page.js";
+import { wholePage } from "./whole-page.js";
 
 const cli = join(process.cwd(), "dist", "cli.js");
 const closed = (p: ReturnType<typeof honestPage>) => p.main.querySelectorAll(".rec").filter((r) => !r.closest("[hidden]") && !r.open).map((r) => r.getAttribute("data-record-id"));
 const pressed = (p: ReturnType<typeof honestPage>) => p.main.querySelectorAll(".doc-depth button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.getAttribute("data-level"));
 const secLevel = (p: ReturnType<typeof honestPage>, id: string) => p.api.levelOf(p.main.querySelectorAll(".doc-section").find((s) => s.getAttribute("data-section") === id) as El);
+
+const pressedIn = (p: ReturnType<typeof wholePage>) => p.main.querySelectorAll(".doc-depth button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.getAttribute("data-level"));
 
 const body = [
   `:::claim{id=c1 section=s depth=summary}\nLead.\n:::`, `:::evidence{id=e1 section=s for=c1 src=x depth=detail}\nFact.\n:::`,
@@ -76,9 +79,20 @@ describe("the reader's level is remembered for the doc", () => {
     const again = honestPage(parse(body), { level: null, storage });
     expect(secLevel(again, "s")).toBe("summary");
     expect(again.shown()).toEqual(["c1"]);
-    // Another doc (another title) is not touched by it.
-    const other = honestPage(parseDoc(`---\ntitle: Other\nsections:\n  - id: s\n    title: S\n---\n\n${body}\n`, "o.md").doc, { level: null, storage });
-    void other;
+  });
+  it("another doc is not touched by it: its level stays the default, and a choice there does not come back here (the whole page, one storage)", async () => {
+    const src = (title: string) => `---\ntitle: ${title}\nsections:\n  - id: s\n    title: S\n---\n\n${body}\n`;
+    const storage = new FakeStorage();
+    const one = wholePage(src("One"), { storage });
+    await one.level("summary");
+    expect(one.shown()).toEqual(["c1"]);
+    const other = wholePage(src("Other"), { storage });
+    expect(pressedIn(other)).toEqual(["detail"]);
+    expect(other.shown().length).toBeGreaterThan(1);
+    await other.level("all");
+    expect(storage.keys().filter((k) => /-depth:.*\|all$/.test(k))).toHaveLength(2);
+    const again = wholePage(src("One"), { storage });
+    expect([pressedIn(again), again.shown()]).toEqual([["summary"], ["c1"]]);
   });
   it("storage that throws on every call (cookies blocked): the page opens at Detail, a click still changes the level, nothing is thrown", async () => {
     const boom = () => { throw new Error("SecurityError"); };
@@ -94,8 +108,16 @@ describe("the reader's level is remembered for the doc", () => {
     const junk = new FakeStorage();
     const first = honestPage(parse(body), { level: null, storage: junk });
     void first;
-    for (const k of junk.reads) junk.setItem(k, "<img src=x onerror=1>");
+    // The page asked for its level: without that, writing junk under "every key read" would write nothing.
+    const asked = [...new Set(junk.reads)].filter((k) => /-depth:/.test(k));
+    expect(asked.length).toBeGreaterThan(0);
+    for (const k of new Set(junk.reads)) junk.setItem(k, "<img src=x onerror=1>");
+    expect(junk.getItem(asked[0] as string)).toBe("<img src=x onerror=1>");
     const p = honestPage(parse(body), { level: null, storage: junk });
     expect(secLevel(p, "s")).toBe("detail");
+    expect(p.document.querySelectorAll("img").filter((i) => i.getAttribute("onerror"))).toEqual([]);
+    // A real level under the same key is taken: the junk was refused for what it was, not the key ignored.
+    for (const k of asked) junk.setItem(k, "summary");
+    expect(secLevel(honestPage(parse(body), { level: null, storage: junk }), "s")).toBe("summary");
   });
 });

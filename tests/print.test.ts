@@ -57,7 +57,11 @@ describe("the record graph on paper", () => {
   });
 });
 
-describe("the print stylesheet", () => {
+// What paper looks like is asserted in a browser, with the print media emulated: scripts/render-check-wavee.cjs print
+// (every palette colour computes to the light one from a dark screen, no control prints, records open, nothing cut,
+// links carry their address, breaks). This suite cannot launch a browser (Playwright is not a dependency of the
+// package), so what stays here is one tripwire on the sheet's shape, named as that.
+describe("the print stylesheet (a tripwire on its shape; the behaviour is in the render check)", () => {
   const html = renderDoc(parseDoc(SRC, "d.md").doc);
   const css = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
   const print = css.slice(css.lastIndexOf("@media print{"));
