@@ -197,7 +197,7 @@ describe("figure: view", () => {
       expect(h).toMatch(/<details class="rec record type-figure" id="rec-f1"[^>]* open>/);
       expect(h).toContain(`<img src="data:image/png;base64,${PNG.toString("base64")}" alt="Checkout &lt;b&gt;with&lt;/b&gt; an expired hold" decoding="async">`);
       expect(h).toContain("<figcaption>What the buyer saw</figcaption>");
-      expect(h).toContain('<button type="button" class="hs" style="left:12%;top:30%" aria-expanded="false" aria-controls="hs-f1-1" aria-label="Point 1: Hold timer at zero" data-el="1" data-el-label="Spot 1 · Hold timer at zero" aria-keyshortcuts="c">1</button>');
+      expect(h).toContain('<button type="button" class="hs" style="left:12%;top:30%" aria-expanded="false" aria-controls="hs-f1-1" aria-label="Point 1: Hold timer at zero" data-el="Hold timer at zero" data-el-i="1" data-el-label="Spot 1 · Hold timer at zero" aria-keyshortcuts="c">1</button>');
       expect(h).toContain('<li id="hs-f1-1" data-hs="1">Hold timer at zero</li>');
       expect(h).toContain('style="left:60.5%;top:80%"');
       expect(h).toContain("&lt;img src=x onerror=alert(1)&gt;");

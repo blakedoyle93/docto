@@ -12,25 +12,37 @@ const MAX_LABEL = 90;
 // Control and direction characters never belong in a key: they hide what it says.
 const HIDDEN = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]");
 
-/** A key is short, visible text that cannot open a tag (an arrow key is "a>b", so ">" alone is allowed). A chart label that is not is not commentable. */
+/**
+ * A key is short, visible text. It may hold < and >: a key is only ever compared, or written out escaped (as an
+ * attribute value or as text), never as markup. A chart label that is too long or holds hidden characters is not commentable.
+ */
 export function validElementKey(k: unknown): k is string {
-  return typeof k === "string" && k.length > 0 && k.length <= MAX_ELEMENT_KEY && k === k.trim() && !k.includes("<") && !HIDDEN.test(k);
+  return typeof k === "string" && k.length > 0 && k.length <= MAX_ELEMENT_KEY && k === k.trim() && !HIDDEN.test(k);
 }
 
 export interface ElementRef {
   key: string;
   /** What the chip says: "Bar · 27 Oct: 31 orders". Plain text. */
   label: string;
+  /**
+   * Sequence messages, timeline rows and figure hotspots only: the position they were keyed by before keys were
+   * made from content ("0", "1", ...). An old comment saved under it still finds its element while the record is unchanged.
+   */
+  legacy?: string;
 }
+
+const STABLE_MAX = 100;
 
 const clip = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); const c = [...t]; return c.length > MAX_LABEL ? `${c.slice(0, MAX_LABEL - 1).join("")}…` : t; };
 const num = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 /**
  * Every element of a record a comment can anchor to, in drawing order. Deterministic:
- * chart: the x label of each row; flow: a node id, and "a>b" for an edge; sequence: the message index;
- * timeline: the row index (rows are sorted by date); options: the row key; figure: the hotspot number; impact: "tile".
- * Where two elements would share a key (two chart rows with one label, two arrows between the same boxes) the first has it.
+ * chart: the x label of each row; flow: a node id, and "a>b" for an edge; options: the row key; impact: "tile".
+ * Where two of those would share a key (two chart rows with one label, two arrows between the same boxes) the first has it.
+ * A sequence message, a timeline row and a figure hotspot have no id in the source, so their key is their own content
+ * ("Buyer > Bank: Approve?", "2026-12-01 Paid", the hotspot's label), with " #2", " #3" for a repeat. Inserting or
+ * re-ordering other rows therefore never moves a comment: its key either still names the same content or names nothing.
  */
 export function elementsOf(r: DocRecord): ElementRef[] {
   const out: ElementRef[] = [];
@@ -39,6 +51,19 @@ export function elementsOf(r: DocRecord): ElementRef[] {
     if (!validElementKey(key) || seen.has(key)) return;
     seen.add(key);
     out.push({ key, label: clip(label) });
+  };
+  const times = new Map<string, number>();
+  /** A key from content: whitespace and hidden characters flattened, cut to length, numbered when it repeats. */
+  const stable = (text: string, label: string, legacy: string) => {
+    const flat = text.replace(new RegExp(HIDDEN.source, "g"), " ").replace(/\s+/g, " ").trim();
+    const base = [...flat].slice(0, STABLE_MAX).join("").trim() || "(blank)";
+    const n = (times.get(base) ?? 0) + 1;
+    times.set(base, n);
+    let key = n === 1 ? base : `${base} #${n}`;
+    // "a #2" written by hand as content could collide with the second "a": keep counting until the key is free.
+    for (let k = n + 1; seen.has(key); k++) key = `${base} #${k}`;
+    seen.add(key);
+    out.push({ key, label: clip(label), legacy });
   };
   if (r.chart) {
     const kind = r.chart.kind === "bar" ? "Bar" : "Point";
@@ -49,27 +74,36 @@ export function elementsOf(r: DocRecord): ElementRef[] {
     for (const e of r.flow.edges) add(`${e.from}>${e.to}`, `Arrow · ${name.get(e.from)} → ${name.get(e.to)}${e.label ? `: ${e.label}` : ""}`);
   } else if (r.sequence) {
     let i = 0;
-    for (const s of r.sequence.steps) if (s.kind === "msg") add(String(i++), `Message · ${s.from} → ${s.to}: ${s.label}`);
+    for (const s of r.sequence.steps) if (s.kind === "msg") stable(`${s.from} > ${s.to}: ${s.label}`, `Message · ${s.from} → ${s.to}: ${s.label}`, String(i++));
   } else if (r.timeline) {
-    r.timeline.rows.forEach((row, i) => add(String(i), `Moment · ${formatDate(row.date)}: ${row.label}`));
+    r.timeline.rows.forEach((row, i) => stable(`${row.date} ${row.label}`, `Moment · ${formatDate(row.date)}: ${row.label}`, String(i)));
   } else if (r.options) {
     for (const row of r.options.rows) add(row.key, `Option · ${row.key}: ${row.title}`);
   } else if (r.figure) {
-    r.figure.hotspots.forEach((h, i) => add(String(i + 1), `Spot ${i + 1} · ${h.label}`));
+    r.figure.hotspots.forEach((h, i) => stable(h.label, `Spot ${i + 1} · ${h.label}`, String(i + 1)));
   } else if (r.impact) {
     add("tile", `Tile · ${r.impact.who}`);
   }
   return out;
 }
 
-/** key -> element, for a view that marks up its own parts. */
+/**
+ * The lookup a view uses to mark up its own parts. A view knows a chart row by its label and a flow box by its id,
+ * so those are looked up by key; it knows a message, a timeline row and a hotspot only by position, so those are
+ * looked up by position ("0", "1", ...; hotspots from "1") and the element found carries the content key.
+ */
 export function elementMap(r: DocRecord): Map<string, ElementRef> {
-  return new Map(elementsOf(r).map((e) => [e.key, e]));
+  return new Map(elementsOf(r).map((e) => [e.legacy ?? e.key, e]));
 }
 
 /** record id -> its element keys. Hidden records have none: a comment must not be able to probe for them. */
 export function elementKeys(doc: Doc): Map<string, Set<string>> {
   return new Map(doc.records.filter((r) => r.visibility !== "hidden").map((r) => [r.id, new Set(elementsOf(r).map((e) => e.key))]));
+}
+
+/** record id -> the positions old comments may still be saved under. Never accepted for a new comment. */
+export function legacyElementKeys(doc: Doc): Map<string, Set<string>> {
+  return new Map(doc.records.filter((r) => r.visibility !== "hidden").map((r) => [r.id, new Set(elementsOf(r).flatMap((e) => (e.legacy ? [e.legacy] : [])))]));
 }
 
 /**
@@ -79,7 +113,7 @@ export function elementKeys(doc: Doc): Map<string, Set<string>> {
  */
 export function elAttrs(e: ElementRef | undefined, opts: { at?: { x: number; y: number }; tab?: boolean } = {}): string {
   if (!e) return "";
-  return ` data-el="${esc(e.key)}" data-el-label="${esc(e.label)}"${opts.tab === false ? "" : ' tabindex="0"'} aria-keyshortcuts="c"${opts.at ? ` data-bx="${opts.at.x}" data-by="${opts.at.y}"` : ""}`;
+  return ` data-el="${esc(e.key)}"${e.legacy ? ` data-el-i="${esc(e.legacy)}"` : ""} data-el-label="${esc(e.label)}"${opts.tab === false ? "" : ' tabindex="0"'} aria-keyshortcuts="c"${opts.at ? ` data-bx="${opts.at.x}" data-by="${opts.at.y}"` : ""}`;
 }
 
 export const ELEMENTS_CSS = `
@@ -139,13 +173,28 @@ let elAt=null,elTimer=0;
 function elOwn(t){return t&&t.closest?t.closest("[data-el]"):null;}
 // A drawing and its list view carry the same keys. elAll: every element of the record with the key.
 // elFind: the one on screen (under 480px a sequence shows its list, not its drawing), else the first.
-function elAll(rec,key){
-  if(!rec)return [];
-  return [...rec.querySelectorAll("[data-el]")].filter(x=>x.getAttribute("data-el")===key&&recOf(x)===rec);
+// A key is compared, never put into a selector: it is whatever a review file says.
+function elResolve(rec,key){
+  if(!rec||typeof key!=="string"||!key)return {els:[],legacy:false};
+  const all=[...rec.querySelectorAll("[data-el]")].filter(x=>recOf(x)===rec);
+  const els=all.filter(x=>x.getAttribute("data-el")===key);
+  if(els.length)return {els:els,legacy:false};
+  // A comment saved before keys were made from content names a position. It finds its element by position only.
+  return {els:all.filter(x=>x.getAttribute("data-el-i")===key),legacy:true};
 }
+function elAll(rec,key){return elResolve(rec,key).els;}
+// Where a saved comment points now. els is empty when its element is gone, and also when it was saved by position
+// and the record has changed since (stale): the position may now be another element, and a comment never moves.
+function elFor(a){
+  const rec=findRec(a.anchor.recordId);
+  if(!rec)return {rec:null,els:[],stale:false};
+  const r=elResolve(rec,a.anchor.element);
+  const stale=r.legacy&&r.els.length>0&&(rec.getAttribute("data-hash")||"")!==(a.anchor.recordHash||"");
+  return {rec:rec,els:stale?[]:r.els,stale:stale};
+}
+function elOnScreen(els){return els.find(x=>typeof x.getClientRects!=="function"||x.getClientRects().length>0)||els[0]||null;}
 function elFind(rec,key){
-  const all=elAll(rec,key);
-  return all.find(x=>typeof x.getClientRects!=="function"||x.getClientRects().length>0)||all[0]||null;
+  return elOnScreen(elAll(rec,key));
 }
 function elLabel(t){return t.getAttribute("data-el-label")||t.getAttribute("data-el")||"";}
 function elPlace(){
@@ -218,7 +267,7 @@ function elBadges(list){
   const groups=new Map();
   list.forEach(a=>{
     const key=a.anchor&&a.anchor.element;if(!key)return;
-    elAll(findRec(a.anchor.recordId),key).forEach(t=>{
+    elFor(a).els.forEach(t=>{
       const g=groups.get(t)||{ids:[],open:0};
       g.ids.push(a.id);if(a.status!=="resolved")g.open++;
       groups.set(t,g);

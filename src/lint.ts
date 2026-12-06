@@ -2,7 +2,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
-import { elementKeys } from "./elements.js";
+import { elementKeys, legacyElementKeys } from "./elements.js";
+
+/** The server's review id pattern (server.ts ID_RE): check reads the files the server would serve, no others. */
+const REVIEW_ID = /^ask-\d{8}T\d{6}-[a-z0-9]{4,12}$/;
+const isReviewId = (s: string) => REVIEW_ID.test(s);
 
 export interface LintWarning {
   line: number;
@@ -136,11 +140,14 @@ export function orphanedAnchors(file: string, doc: Doc): LintWarning[] {
   const dir = join(dirname(file), "reviews");
   if (!existsSync(dir)) return [];
   const keys = elementKeys(doc);
+  const legacy = legacyElementKeys(doc);
+  const hidden = new Set(doc.records.filter((r) => r.visibility === "hidden").map((r) => r.id));
   const lines = new Map(doc.records.map((r) => [r.id, r.line]));
   const clean = (v: unknown, max: number) => String(v ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").slice(0, max);
   const out: LintWarning[] = [];
   for (const n of readdirSync(dir).sort()) {
-    if (!n.endsWith(".json")) continue;
+    // The same files the server serves: its own id pattern, and the id inside matching the name.
+    if (!n.endsWith(".json") || !isReviewId(n.slice(0, -5))) continue;
     let r: any;
     try {
       r = JSON.parse(readFileSync(join(dir, n), "utf8"));
@@ -148,9 +155,14 @@ export function orphanedAnchors(file: string, doc: Doc): LintWarning[] {
       continue;
     }
     const el = r?.anchor?.element;
-    if (typeof el !== "string" || !el || r.status === "resolved" || r.status === "discarded") continue;
+    if (r?.id !== n.slice(0, -5) || typeof el !== "string" || !el || r.status === "resolved" || r.status === "discarded") continue;
     const rec = clean(r.anchor?.recordId, 100);
-    if (keys.get(rec)?.has(el)) continue;
+    // A hidden record is not drawn, so nothing on it can be said to be gone: the comment comes back with the record.
+    if (keys.get(rec)?.has(el) || hidden.has(rec)) continue;
+    if (legacy.get(rec)?.has(el)) {
+      out.push({ line: lines.get(rec) ?? 1, rule: "comment-orphaned-anchor", message: `${rec}: comment ${clean(r.id, 60)} is anchored by position ("${clean(el, 60)}"), which moves when the drawing is edited; comment on the element again and resolve this one` });
+      continue;
+    }
     out.push({ line: lines.get(rec) ?? 1, rule: "comment-orphaned-anchor", message: `${rec || "(no record)"}: comment ${clean(r.id, 60)} points at "${clean(el, 60)}", which no longer exists; resolve the comment or re-anchor it` });
   }
   return out;

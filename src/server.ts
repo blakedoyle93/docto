@@ -126,7 +126,7 @@ export function validateRequest(
   if (ao.element !== undefined && ao.element !== "") {
     if (typeof ao.element !== "string") return { ok: false, error: "anchor.element must be a string" };
     if (ao.element.length > MAX_ELEMENT_KEY) return { ok: false, error: `anchor.element is longer than ${MAX_ELEMENT_KEY} characters` };
-    if (!validElementKey(ao.element)) return { ok: false, error: "anchor.element must be plain text with no markup or control characters" };
+    if (!validElementKey(ao.element)) return { ok: false, error: "anchor.element must not hold control or direction characters, or spaces at either end" };
     if (knownElements && !knownElements.get(ao.recordId)?.has(ao.element)) return { ok: false, error: "anchor.element is not an element of that record" };
     element = ao.element;
   }
@@ -370,6 +370,26 @@ export function createLdocServer(opts: ServeOptions): Server {
     return doc;
   }
 
+  /**
+   * What GET /reviews gives the page. A comment on a record that has since been hidden keeps its thread, but not
+   * the words it quoted from the record nor the name of the part it pointed at: those are the hidden record's content.
+   * If the doc cannot be read, every anchor is treated that way.
+   */
+  async function reviewsForPage(): Promise<Review[]> {
+    const all = await listReviews();
+    let shown: Set<string> | null = null;
+    try {
+      shown = new Set((await loadDoc()).records.filter((r) => r.visibility !== "hidden").map((r) => r.id));
+    } catch {
+      shown = null;
+    }
+    return all.map((r) => {
+      if (!r.anchor || shown?.has(r.anchor.recordId)) return r;
+      const { element: _element, ...anchor } = r.anchor;
+      return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } };
+    });
+  }
+
   async function listReviews(): Promise<Review[]> {
     let names: string[];
     try {
@@ -426,7 +446,7 @@ export function createLdocServer(opts: ServeOptions): Server {
 
     if (path === "/reviews") {
       if (method === "GET") {
-        send(res, 200, { reviews: await listReviews() });
+        send(res, 200, { reviews: await reviewsForPage() });
         return;
       }
       if (method === "POST") {

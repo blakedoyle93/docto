@@ -96,11 +96,11 @@ describe("element keys", () => {
   it("are deterministic for each drawn type", () => {
     expect(elementsOf(byId(d, "ch")).map((e) => e.key)).toEqual(["20 Oct", "27 Oct", "3 Nov, late"]);
     expect(elementsOf(byId(d, "fl")).map((e) => e.key)).toEqual(["B", "C", "P", "B>C", "C>P"]);
-    expect(elementsOf(byId(d, "sq")).map((e) => e.key)).toEqual(["0", "1"]);
-    // Timeline rows are keyed in date order, the order they are drawn in.
-    expect(elementsOf(byId(d, "tl"))).toEqual([{ key: "0", label: "Moment · 1 Dec 2026: Paid" }, { key: "1", label: "Moment · 2 Dec 2026: Refunded" }]);
+    // A message, a timeline row and a hotspot are keyed by what they say, with the old position kept for old comments.
+    expect(elementsOf(byId(d, "sq")).map((e) => [e.key, e.legacy])).toEqual([["Buyer > Bank: Approve?", "0"], ["Bank > Buyer: Approved", "1"]]);
+    expect(elementsOf(byId(d, "tl"))).toEqual([{ key: "2026-12-01 Paid", label: "Moment · 1 Dec 2026: Paid", legacy: "0" }, { key: "2026-12-02 Refunded", label: "Moment · 2 Dec 2026: Refunded", legacy: "1" }]);
     expect(elementsOf(byId(d, "op")).map((e) => e.key)).toEqual(["A", "B"]);
-    expect(elementsOf(byId(d, "fg")).map((e) => e.key)).toEqual(["1", "2"]);
+    expect(elementsOf(byId(d, "fg")).map((e) => [e.key, e.legacy])).toEqual([["Hold timer", "1"], ["Pay button", "2"]]);
     expect(elementsOf(byId(d, "im"))).toEqual([{ key: "tile", label: "Tile · Paid orders that lost seats" }]);
     expect(elementsOf(byId(d, "cl"))).toEqual([]);
   });
@@ -114,12 +114,12 @@ describe("element keys", () => {
     expect(keys.has("secret")).toBe(false);
     expect([...keys.get("ch")!]).toEqual(["20 Oct", "27 Oct", "3 Nov, late"]);
   });
-  it("a chart label that is markup, hidden characters or far too long is not an element", () => {
+  it("a chart label that holds hidden characters or is far too long is not an element; one with < or > is", () => {
     const long = "x".repeat(MAX_ELEMENT_KEY + 1);
     const hostile = load(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::chart{id=ch section=s kind=bar x=w y=n unit=u caption=c status=approved}\n\`\`\`csv\nw,n\n<img src=x onerror=alert(1)>,1\nok,2\n${long},3\na\u202eb,4\n\`\`\`\n:::\n`);
-    expect(elementsOf(byId(hostile, "ch")).map((e) => e.key)).toEqual(["ok"]);
-    for (const bad of ["", " lead", "a<b", "a>b<", "\u0000", "a\u200bb", long, 7, null, undefined, {}]) expect(validElementKey(bad)).toBe(false);
-    for (const ok of ["B>C", "27 Oct", `it's "quoted" & more`, "__proto__"]) expect(validElementKey(ok)).toBe(true);
+    expect(elementsOf(byId(hostile, "ch")).map((e) => e.key)).toEqual(["<img src=x onerror=alert(1)>", "ok"]);
+    for (const bad of ["", " lead", "\u0000", "a\u200bb", long, 7, null, undefined, {}]) expect(validElementKey(bad)).toBe(false);
+    for (const ok of ["B>C", "a<b", "x < 5 > y", "27 Oct", `it's "quoted" & more`, "__proto__"]) expect(validElementKey(ok)).toBe(true);
   });
 });
 
@@ -151,7 +151,7 @@ describe("validateRequest: anchor.element", () => {
     expect(empty.ok && "element" in empty.value.anchor).toBe(false);
   });
   it("refuses a key the record does not have", () => {
-    for (const el of ["28 Oct", "B>C", "27 oct", "0", "tile", "__proto__", "constructor", "toString"]) {
+    for (const el of ["28 Oct", "B>C", "27 oct", "0", "tile", "__proto__", "constructor", "toString", "<img src=x onerror=alert(1)>"]) {
       const r = check({ element: el });
       expect(r).toEqual({ ok: false, error: "anchor.element is not an element of that record" });
     }
@@ -159,9 +159,14 @@ describe("validateRequest: anchor.element", () => {
     expect(check({ recordId: "cl", element: "27 Oct" }).ok).toBe(false);
     expect(check({ recordId: "secret", element: "w1" }).ok).toBe(false);
   });
-  it("refuses markup, control characters, the wrong type and an over-long key before it looks anything up", () => {
-    expect(check({ element: "<img src=x onerror=alert(1)>" })).toEqual({ ok: false, error: "anchor.element must be plain text with no markup or control characters" });
-    expect(check({ element: "27 Oct\u0000" }).ok).toBe(false);
+  it("a position is never accepted for a new comment: only the content key is", () => {
+    for (const [rec, pos] of [["sq", "0"], ["tl", "1"], ["fg", "2"]]) expect(check({ recordId: rec, element: pos })).toEqual({ ok: false, error: "anchor.element is not an element of that record" });
+    expect(check({ recordId: "sq", element: "Bank > Buyer: Approved" }).ok).toBe(true);
+    expect(check({ recordId: "tl", element: "2026-12-02 Refunded" }).ok).toBe(true);
+    expect(check({ recordId: "fg", element: "Pay button" }).ok).toBe(true);
+  });
+  it("refuses control characters, the wrong type and an over-long key before it looks anything up", () => {
+    expect(check({ element: "27 Oct\u0000" })).toEqual({ ok: false, error: "anchor.element must not hold control or direction characters, or spaces at either end" });
     expect(check({ element: "27\u202e Oct" }).ok).toBe(false);
     expect(check({ element: " 27 Oct" }).ok).toBe(false);
     expect(check({ element: "x".repeat(MAX_ELEMENT_KEY + 1) })).toEqual({ ok: false, error: `anchor.element is longer than ${MAX_ELEMENT_KEY} characters` });
@@ -169,7 +174,7 @@ describe("validateRequest: anchor.element", () => {
   });
   it("without the doc's keys only the shape is checked (the pure helper)", () => {
     expect(validateRequest(req({ element: "anything" })).ok).toBe(true);
-    expect(validateRequest(req({ element: "<b>" })).ok).toBe(false);
+    expect(validateRequest(req({ element: "a\u202eb" })).ok).toBe(false);
   });
 });
 
@@ -216,31 +221,200 @@ describe("loupe serve: element comments are stored through /reviews", () => {
 
 describe("orphaned anchors (loupe check)", () => {
   const d = load();
+  const ID = (i: number) => `ask-2026120${i}T000000-abcd`;
   const setup = (reviews: Record<string, unknown>[]) => {
     const dir = mkdtempSync(join(tmpdir(), "loupe-orph-"));
     mkdirSync(join(dir, "reviews"));
-    reviews.forEach((r, i) => writeFileSync(join(dir, "reviews", `ask-2026120${i}T000000-abcd.json`), JSON.stringify(r)));
+    // Named as the server names them, the id inside matching: check reads no other file.
+    reviews.forEach((r, i) => writeFileSync(join(dir, "reviews", `${ID(i)}.json`), JSON.stringify(typeof r === "object" ? { ...r, id: ID(i) } : r)));
     return join(dir, "doc.md");
   };
   const rev = (id: string, anchor: Record<string, unknown>, status = "pending") => ({ id, kind: "comment", status, text: "t", anchor: { recordId: "ch", quote: "", ...anchor } });
   it("warns when the element is gone, at the record's line", () => {
     const w = orphanedAnchors(setup([rev("ask-1", { element: "28 Oct" }), rev("ask-2", { element: "27 Oct" }), rev("ask-3", {})]), d);
     expect(w).toHaveLength(1);
-    expect(w[0]).toEqual({ line: byId(d, "ch").line, rule: "comment-orphaned-anchor", message: 'ch: comment ask-1 points at "28 Oct", which no longer exists; resolve the comment or re-anchor it' });
+    expect(w[0]).toEqual({ line: byId(d, "ch").line, rule: "comment-orphaned-anchor", message: `ch: comment ${ID(0)} points at "28 Oct", which no longer exists; resolve the comment or re-anchor it` });
   });
   it("warns when the whole record is gone, and leaves resolved and discarded threads alone", () => {
     const w = orphanedAnchors(setup([rev("ask-1", { recordId: "deleted", element: "x" }), rev("ask-2", { element: "gone" }, "resolved"), rev("ask-3", { element: "gone" }, "discarded")]), d);
-    expect(w.map((x) => x.message)).toEqual(['deleted: comment ask-1 points at "x", which no longer exists; resolve the comment or re-anchor it']);
+    expect(w.map((x) => x.message)).toEqual([`deleted: comment ${ID(0)} points at "x", which no longer exists; resolve the comment or re-anchor it`]);
     expect(w[0]!.line).toBe(1);
   });
   it("a hand-edited review file cannot inject into the terminal or flood it", () => {
-    const w = orphanedAnchors(setup([{ id: "ask-\u001b[31mred", kind: "comment", anchor: { recordId: "ch\u0007", element: "e\u001b[2J" + "z".repeat(5000) } }, { anchor: { element: 7 } }, "not an object" as never, { anchor: null }]), d);
+    const w = orphanedAnchors(setup([{ id: "ask-20261200T000000-abcd", kind: "comment", anchor: { recordId: "ch\u0007\u001b[31mred", element: "e\u001b[2J" + "z".repeat(5000) } }, { anchor: { element: 7 } }, "not an object" as never, { anchor: null }]), d);
     expect(w).toHaveLength(1);
     expect(w[0]!.message).not.toMatch(/[\u0000-\u001f]/);
     expect(w[0]!.message.length).toBeLessThan(260);
   });
+  it("reads only the files the server would serve: its id pattern, the id inside matching the name", () => {
+    const file = setup([]);
+    const dir = join(file, "..", "reviews");
+    const body = (id: string) => JSON.stringify(rev(id, { element: "gone" }));
+    writeFileSync(join(dir, "notes.json"), body("notes"));
+    writeFileSync(join(dir, "ask-20261201T000000-abcd.json"), body("ask-20261209T999999-zzzz"));
+    writeFileSync(join(dir, "ask-20261202T000000-ABCD.json"), body("ask-20261202T000000-ABCD"));
+    expect(orphanedAnchors(file, d)).toEqual([]);
+  });
+  it("a comment on a record that was hidden afterwards is not reported: its element is not gone, the record is not drawn", () => {
+    const hid = load(SRC.replace(":::chart{id=ch section=s depth=summary", ":::chart{id=ch section=s visibility=hidden depth=summary"));
+    expect(byId(hid, "ch").visibility).toBe("hidden");
+    expect(orphanedAnchors(setup([rev("x", { element: "27 Oct" }), rev("x", { element: "no such bar" })]), hid)).toEqual([]);
+  });
+  it("a comment saved by position is reported: a position moves when the drawing is edited", () => {
+    const w = orphanedAnchors(setup([rev("x", { recordId: "tl", element: "1" }), rev("x", { recordId: "tl", element: "2026-12-02 Refunded" }), rev("x", { recordId: "tl", element: "7" })]), d);
+    expect(w.map((x) => x.message)).toEqual([
+      `tl: comment ${ID(0)} is anchored by position ("1"), which moves when the drawing is edited; comment on the element again and resolve this one`,
+      `tl: comment ${ID(2)} points at "7", which no longer exists; resolve the comment or re-anchor it`,
+    ]);
+  });
   it("no reviews folder, no warnings", () => {
     expect(orphanedAnchors(join(mkdtempSync(join(tmpdir(), "loupe-orph-")), "doc.md"), d)).toEqual([]);
+  });
+});
+
+describe("a comment never moves to another element", () => {
+  // The doc as it was when the comments were made, and after an earlier row, message and hotspot were put in.
+  const before = load();
+  const AFTER = SRC
+    .replace("2026-12-01 | Paid", "2026-12-01 | Paid\n2026-11-30 | Seats held")
+    .replace("Buyer->>Bank: Approve?", "Buyer->>Bank: Hello\nBuyer->>Bank: Approve?")
+    .replace("25,25,Hold timer\n75,75,Pay button", "75,75,Pay button\n50,50,New spot\n25,25,Hold timer");
+  const after = load(AFTER);
+  const hashOf = (d: LDoc, id: string) => /data-hash="([^"]*)"/.exec(new RegExp(`<details[^>]*data-record-id="${id}"[^>]*>`).exec(renderLens(d, "po"))![0])![1]!;
+
+  it("content keys are the same before and after for the elements that did not change", () => {
+    for (const [id, key] of [["tl", "2026-12-02 Refunded"], ["tl", "2026-12-01 Paid"], ["sq", "Buyer > Bank: Approve?"], ["sq", "Bank > Buyer: Approved"], ["fg", "Hold timer"], ["fg", "Pay button"]] as const) {
+      expect(elementKeys(before).get(id)!.has(key)).toBe(true);
+      expect(elementKeys(after).get(id)!.has(key)).toBe(true);
+    }
+    // The positions did change: that is why they are not keys any more.
+    expect(elementsOf(byId(before, "tl")).find((e) => e.key === "2026-12-01 Paid")!.legacy).toBe("0");
+    expect(elementsOf(byId(after, "tl")).find((e) => e.key === "2026-12-01 Paid")!.legacy).toBe("1");
+  });
+  it("two messages or rows that say the same thing are told apart by a count, and stay valid keys", () => {
+    const twice = load(SRC.replace("Bank-->>Buyer: Approved", "Buyer->>Bank: Approve?\nBank-->>Buyer: Approved"));
+    expect(elementsOf(byId(twice, "sq")).map((e) => e.key)).toEqual(["Buyer > Bank: Approve?", "Buyer > Bank: Approve? #2", "Bank > Buyer: Approved"]);
+    // Long content is cut, so the key always fits; two that are the same once cut are still told apart.
+    const figs = load(SRC.replace("25,25,Hold timer", `25,25,${"x".repeat(110)}a\n30,30,${"x".repeat(110)}b`));
+    const fk = elementsOf(byId(figs, "fg")).map((e) => e.key);
+    for (const k of fk) expect(validElementKey(k)).toBe(true);
+    expect(new Set(fk).size).toBe(3);
+  });
+  it("after an earlier timeline row, message and hotspot are inserted, each comment is still on the element it was made on", async () => {
+    const saved = [review("ask-20261206T000000-aaaa", "tl", "2026-12-02 Refunded"), review("ask-20261206T000001-aaaa", "sq", "Bank > Buyer: Approved"), review("ask-20261206T000002-aaaa", "fg", "Hold timer")];
+    const p = await page({ doc: after, reviews: saved });
+    const badged = (id: string) => p.rec(id).querySelectorAll("[data-el]").filter((e) => e.querySelector(".el-n") || e.nextElementSibling?.classList.contains("el-n")).map((e) => e.getAttribute("data-el-label"));
+    expect(badged("tl")).toEqual(["Moment · 2 Dec 2026: Refunded"]);
+    expect([...new Set(badged("sq"))]).toEqual(["Message · Bank → Buyer: Approved"]);
+    // The hotspot moved from first to third: the comment went with it, not to whatever is first now.
+    expect(badged("fg")).toEqual(["Spot 3 · Hold timer"]);
+    expect(p.rec("fg").querySelector("button.q-el")!.textContent).toBe("Spot 3 · Hold timer");
+    expect(p.main.querySelectorAll('.query[data-state="outdated"]')).toHaveLength(0);
+  });
+  it("a comment whose element was reworded is orphaned, not moved to its neighbour", async () => {
+    const reworded = load(SRC.replace("2026-12-02 | Refunded | By hand", "2026-12-02 | Money returned | By hand"));
+    const p = await page({ doc: reworded, reviews: [review("ask-20261206T000000-aaaa", "tl", "2026-12-02 Refunded")] });
+    expect(p.rec("tl").querySelectorAll(".el-n")).toHaveLength(0);
+    expect(p.rec("tl").querySelector(".q-el-gone")!.textContent).toBe("2026-12-02 RefundedElement no longer exists");
+  });
+  it("a comment saved by position still shows on its element while the record is unchanged", async () => {
+    const legacy = review("ask-20261206T000000-aaaa", "tl", "1");
+    legacy.anchor.recordHash = hashOf(before, "tl");
+    const p = await page({ reviews: [legacy] });
+    expect(p.part("tl", "2026-12-02 Refunded").querySelector(".el-n")!.textContent).toBe("1");
+    expect(p.rec("tl").querySelector(".query")!.getAttribute("data-state")).toBe("open");
+    // The chip goes to the element by its real key.
+    expect(p.rec("tl").querySelector("button.q-el")!.getAttribute("data-key")).toBe("2026-12-02 Refunded");
+  });
+  it("once the record changes, a comment saved by position is outdated and shown on no element at all", async () => {
+    const olds = [["tl", "1"], ["sq", "1"], ["fg", "1"]].map(([rec, pos], i) => {
+      const r = review(`ask-20261206T00000${i}-aaaa`, rec!, pos!);
+      r.anchor.recordHash = hashOf(before, rec!);
+      return r;
+    });
+    expect(hashOf(after, "tl")).not.toBe(hashOf(before, "tl"));
+    const p = await page({ doc: after, reviews: olds });
+    // Position 1 is now another row, another message, another hotspot: none of them gets the badge or the chip.
+    expect(p.main.querySelectorAll(".el-n")).toHaveLength(0);
+    expect(p.main.querySelectorAll("button.q-el")).toHaveLength(0);
+    for (const id of ["tl", "sq", "fg"]) {
+      const card = p.rec(id).querySelector(".query")!;
+      expect(card.getAttribute("data-state")).toBe("outdated");
+      expect(card.querySelector(".q-el-gone")!.textContent).toBe("1The drawing changed since this comment");
+      expect(card.querySelector(".qtext")!.textContent).toBe("Why?");
+    }
+    expect(p.document.getElementById("asks-list")!.textContent).toContain("(outdated)");
+    // A position with no hash on file cannot be trusted either.
+    const q = await page({ reviews: [review("ask-20261206T000000-aaaa", "tl", "1")] });
+    expect(q.main.querySelectorAll(".el-n")).toHaveLength(0);
+    expect(q.rec("tl").querySelector(".query")!.getAttribute("data-state")).toBe("outdated");
+  });
+  it("a new comment on a message is saved under its content key", async () => {
+    const p = await page();
+    await p.comment(p.part("sq", "Bank > Buyer: Approved"), "How late?");
+    expect(p.store[0]!.anchor.element).toBe("Bank > Buyer: Approved");
+  });
+});
+
+describe("a comment on a record that is hidden or out of the lens", () => {
+  const HIDDEN_SRC = SRC.replace(":::chart{id=ch section=s depth=summary", ":::chart{id=ch section=s visibility=hidden depth=summary");
+  it("GET /reviews leaves out the element and the quoted words once the record is hidden; the file keeps them", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "loupe-hid-"));
+    writeFileSync(join(dir, "doc.md"), SRC);
+    const server = await startServer({ file: join(dir, "doc.md"), port: 0, answerer: null });
+    const port = (server.address() as { port: number }).port;
+    const call = (method: string, body?: unknown) => new Promise<{ status: number; json: any }>((resolve, reject) => {
+      const payload = body === undefined ? "" : JSON.stringify(body);
+      const rq = request({ host: "127.0.0.1", port, method, path: "/reviews", headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)) } }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, json: JSON.parse(Buffer.concat(chunks).toString("utf8")) }));
+      });
+      rq.on("error", reject); rq.end(payload);
+    });
+    try {
+      const anchor = { recordId: "ch", prefix: "", suffix: "", scope: "record", recordHash: "" };
+      const el = await call("POST", { kind: "comment", lens: "po", reader: "blake", text: "On the bar", anchor: { ...anchor, quote: "", element: "27 Oct" } });
+      const quote = await call("POST", { kind: "comment", lens: "po", reader: "blake", text: "On the words", anchor: { ...anchor, scope: "passage", quote: "Orders a week", prefix: "secret before ", suffix: " secret after" } });
+      const other = await call("POST", { kind: "comment", lens: "po", reader: "blake", text: "Elsewhere", anchor: { ...anchor, recordId: "tl", quote: "", element: "2026-12-01 Paid" } });
+      expect([el.status, quote.status, other.status]).toEqual([201, 201, 201]);
+      const shown = (await call("GET")).json.reviews as Review[];
+      expect(shown.find((r) => r.id === el.json.id)!.anchor.element).toBe("27 Oct");
+      expect(shown.find((r) => r.id === quote.json.id)!.anchor.quote).toBe("Orders a week");
+      // The author hides the chart.
+      writeFileSync(join(dir, "doc.md"), HIDDEN_SRC);
+      const after = (await call("GET")).json.reviews as Review[];
+      const a = after.find((r) => r.id === el.json.id)!, b = after.find((r) => r.id === quote.json.id)!;
+      expect("element" in a.anchor).toBe(false);
+      expect(a.text).toBe("On the bar");
+      expect(b.anchor).toMatchObject({ recordId: "ch", quote: "", prefix: "", suffix: "" });
+      expect(JSON.stringify(after)).not.toMatch(/27 Oct|Orders a week|secret/);
+      // A comment on a record still shown is untouched.
+      expect(after.find((r) => r.id === other.json.id)!.anchor.element).toBe("2026-12-01 Paid");
+      // Nothing was rewritten on disk: showing the record again brings the anchor back.
+      expect(JSON.parse(readFileSync(join(dir, "reviews", `${el.json.id}.json`), "utf8")).anchor.element).toBe("27 Oct");
+      writeFileSync(join(dir, "doc.md"), SRC);
+      expect(((await call("GET")).json.reviews as Review[]).find((r) => r.id === el.json.id)!.anchor.element).toBe("27 Oct");
+    } finally { server.close(); }
+  });
+  it("in a lens that does not carry the record, the list says 'Not in this lens': no key, no 'no longer exists'", async () => {
+    // The chart is for engineers only; the page is the PO lens.
+    const eng = load(SRC.replace(":::chart{id=ch section=s depth=summary", ":::chart{id=ch section=s audience=eng depth=summary"));
+    const p = await page({ doc: eng, reviews: [review("ask-20261206T000000-aaaa", "ch", "27 Oct")] });
+    expect(p.rec("ch")).toBeUndefined();
+    const list = p.document.getElementById("asks-list")!.textContent;
+    expect(list).toContain("Comment: Part of a drawing (Not in this lens)");
+    expect(list).not.toContain("27 Oct");
+    expect(list).not.toContain("no longer exists");
+    expect(p.main.querySelectorAll(".query, .el-n, .q-el-gone")).toHaveLength(0);
+  });
+  it("a hidden record's comment, as the server now sends it, draws nothing and names nothing", async () => {
+    const hid = load(HIDDEN_SRC);
+    const stripped = review("ask-20261206T000000-aaaa", "ch", "");
+    delete (stripped.anchor as { element?: string }).element;
+    const p = await page({ doc: hid, reviews: [stripped] });
+    expect(p.main.querySelectorAll(".query, .el-n, .q-el-gone")).toHaveLength(0);
+    expect(p.document.getElementById("asks-list")!.textContent).toContain("Whole record (Not in this lens)");
   });
 });
 
@@ -328,10 +502,10 @@ describe("element markup", () => {
     const keysIn = (id: string) => [...new Set(p.rec(id).querySelectorAll("[data-el]").map((e) => e.getAttribute("data-el")))];
     expect(keysIn("ch")).toEqual(["20 Oct", "27 Oct", "3 Nov, late"]);
     expect(keysIn("fl").sort()).toEqual(["B", "B>C", "C", "C>P", "P"]);
-    expect(keysIn("sq")).toEqual(["0", "1"]);
-    expect(keysIn("tl")).toEqual(["0", "1"]);
+    expect(keysIn("sq")).toEqual(["Buyer > Bank: Approve?", "Bank > Buyer: Approved"]);
+    expect(keysIn("tl")).toEqual(["2026-12-01 Paid", "2026-12-02 Refunded"]);
     expect(keysIn("op")).toEqual(["A", "B"]);
-    expect(keysIn("fg")).toEqual(["1", "2"]);
+    expect(keysIn("fg")).toEqual(["Hold timer", "Pay button"]);
     expect(keysIn("im")).toEqual(["tile"]);
     expect(keysIn("cl")).toEqual([]);
     // Reachable by keyboard: a tab stop of its own, or already a button or a link node.
@@ -347,7 +521,7 @@ describe("element markup", () => {
     expect(p.rec("fl").querySelectorAll(".hops li")).toHaveLength(3);
     expect(p.rec("fl").querySelectorAll(".hops li[data-el]").map((e) => e.getAttribute("data-el"))).toEqual(["B>C", "C>P"]);
     // A sequence's list rows are keyed like its messages; the note row is not an element.
-    expect(p.rec("sq").querySelectorAll(".hops li").map((e) => e.getAttribute("data-el"))).toEqual(["0", null, "1"]);
+    expect(p.rec("sq").querySelectorAll(".hops li").map((e) => e.getAttribute("data-el"))).toEqual(["Buyer > Bank: Approve?", null, "Bank > Buyer: Approved"]);
     expect(p.rec("ch").querySelectorAll(".ch-row, .chp-col")).toHaveLength(4);
   });
 });
@@ -367,7 +541,7 @@ describe("commenting on an element", () => {
   });
   it("keyboard focus shows it too", async () => {
     const p = await page();
-    await p.part("tl", "1").fire("focusin");
+    await p.part("tl", "2026-12-02 Refunded").fire("focusin");
     expect(p.dot.hidden).toBe(false);
     expect(p.dot.getAttribute("aria-label")).toBe("Comment on Moment · 2 Dec 2026: Refunded");
   });
@@ -429,8 +603,8 @@ describe("commenting on an element", () => {
     expect(p.document.getElementById("asks-list")!.textContent).toContain("Comment: Bar · 27 Oct: 31 orders");
   });
   it("the chip scrolls to the element and flashes it; the badge goes to the thread", async () => {
-    const p = await page({ reviews: [review("ask-20261206T000000-aaaa", "tl", "1")] });
-    const row = p.part("tl", "1");
+    const p = await page({ reviews: [review("ask-20261206T000000-aaaa", "tl", "2026-12-02 Refunded")] });
+    const row = p.part("tl", "2026-12-02 Refunded");
     const chip = p.rec("tl").querySelector("button.q-el") as El;
     await chip.fire("click");
     expect(row.scrolled).toHaveLength(1);
@@ -442,7 +616,7 @@ describe("commenting on an element", () => {
     expect(card.focused).toBe(1);
   });
   it("badges inside a drawing are drawn in the drawing, on boxes, arrows and messages", async () => {
-    const p = await page({ reviews: [review("ask-20261206T000000-aaaa", "fl", "B>C"), review("ask-20261206T000001-aaaa", "fl", "P"), review("ask-20261206T000002-aaaa", "sq", "1")] });
+    const p = await page({ reviews: [review("ask-20261206T000000-aaaa", "fl", "B>C"), review("ask-20261206T000001-aaaa", "fl", "P"), review("ask-20261206T000002-aaaa", "sq", "Bank > Buyer: Approved")] });
     const edge = p.part("fl", "B>C");
     const b = edge.querySelector(".el-n") as El;
     expect(b.tag).toBe("g");
@@ -450,7 +624,7 @@ describe("commenting on an element", () => {
     expect(b.querySelector("text")!.textContent).toBe("1");
     expect(b.getAttribute("role")).toBe("button");
     expect(p.part("fl", "P").querySelector(".el-n")).not.toBeNull();
-    expect(p.part("sq", "1").querySelector(".el-n")).not.toBeNull();
+    expect(p.part("sq", "Bank > Buyer: Approved").querySelector(".el-n")).not.toBeNull();
     // The list view of the same drawing carries the badge too: under 480px it is the view.
     expect(p.rec("sq").querySelectorAll(".hops li .el-n")).toHaveLength(1);
     expect(p.rec("fl").querySelectorAll(".hops li .el-n")).toHaveLength(1);
@@ -460,11 +634,11 @@ describe("commenting on an element", () => {
     expect(card.focused).toBe(1);
   });
   it("an options row and a figure hotspot keep valid markup: the badge sits in the heading cell, or beside the dot", async () => {
-    const p = await page({ reviews: [review("ask-20261206T000000-aaaa", "op", "B"), review("ask-20261206T000001-aaaa", "fg", "2"), review("ask-20261206T000002-aaaa", "im", "tile")] });
+    const p = await page({ reviews: [review("ask-20261206T000000-aaaa", "op", "B"), review("ask-20261206T000001-aaaa", "fg", "Pay button"), review("ask-20261206T000002-aaaa", "im", "tile")] });
     const row = p.part("op", "B");
     expect(row.querySelector("th .el-n")!.textContent).toBe("1");
     expect(row.children.every((c) => c.tag === "th" || c.tag === "td")).toBe(true);
-    const spot = p.part("fg", "2");
+    const spot = p.part("fg", "Pay button");
     expect(spot.querySelector(".el-n")).toBeNull();
     expect(spot.nextElementSibling?.classList.contains("el-n")).toBe(true);
     expect(p.part("im", "tile").querySelector(".el-n")).not.toBeNull();

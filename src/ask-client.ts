@@ -396,12 +396,12 @@ function buildCard(a,n,outdated){
   q.append(head);
   if(a.anchor.element){
     // Anchored to a part of a drawing: the chip goes to it. Its words come from the page, never from the saved comment.
-    const t=elFind(findRec(a.anchor.recordId),a.anchor.element);
+    const at=elFor(a),t=elOnScreen(at.els);
     if(t){
       const chip=el("button","q-el",elLabel(t));chip.type="button";chip.title="Show this in the drawing";
-      chip.setAttribute("data-rec",a.anchor.recordId);chip.setAttribute("data-key",a.anchor.element);q.append(chip);
+      chip.setAttribute("data-rec",a.anchor.recordId);chip.setAttribute("data-key",t.getAttribute("data-el"));q.append(chip);
     }else{
-      const gone=el("p","q-el q-el-gone");gone.append(el("span","q-el-k",a.anchor.element),"Element no longer exists");q.append(gone);
+      const gone=el("p","q-el q-el-gone");gone.append(el("span","q-el-k",a.anchor.element),at.stale?"The drawing changed since this comment":"Element no longer exists");q.append(gone);
     }
   }else{
     const quote=el("button","qquote",a.anchor.quote||"Whole record");
@@ -415,7 +415,7 @@ function buildCard(a,n,outdated){
     a.replies.forEach(r=>{const p=el("p","qreply");p.append(el("strong","",r.by+": "),r.text);th.append(p);});
     q.append(th);
   }
-  if(!isComment||outdated)q.append(el("p","qnote",outdated?"Text changed since this ask.":a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):"Saved. Queued, no answer yet."));
+  if(!isComment||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):"Saved. Queued, no answer yet."));
   const act=el("div","q-act");
   if(isComment){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
@@ -443,7 +443,8 @@ function applyAsks(){
     if(rec){
       const d=domainOf(rec);
       // A comment on an element stands while the element does: a new number in the chart does not make it stale.
-      outdated=a.anchor.element?false:isOutdated(d.text,a.anchor,rec.dataset.hash||"");
+      // One saved by position (before keys came from content) is outdated as soon as the record changes: see elFor.
+      outdated=a.anchor.element?elFor(a).stale:isOutdated(d.text,a.anchor,rec.dataset.hash||"");
       if(!outdated&&a.anchor.quote){
         const loc=locateQuote(d.text,a.anchor.quote,a.anchor.prefix,a.anchor.suffix);
         const marks=loc?wrapRange(d,loc.start,loc.end,a.id):[];
@@ -471,8 +472,9 @@ function applyAsks(){
   asksList.replaceChildren();
   items.forEach(it=>{
     const li=el("li");
-    const at=it.a.anchor.element?elFind(findRec(it.a.anchor.recordId),it.a.anchor.element):null;
-    const snip=it.a.anchor.element?(at?elLabel(at):it.a.anchor.element+" (element no longer exists)"):it.a.anchor.quote||"Whole record";
+    const at=it.a.anchor.element&&it.inLens?elOnScreen(elFor(it.a).els):null;
+    // Out of this lens the page cannot tell whether the element exists, so it says neither its key nor that it is gone.
+    const snip=it.a.anchor.element?(at?elLabel(at):it.inLens?it.a.anchor.element+(it.outdated?"":" (element no longer exists)"):"Part of a drawing"):it.a.anchor.quote||"Whole record";
     const text=(KIND_LABEL[it.a.kind]||it.a.kind)+": "+(snip.length>60?snip.slice(0,57)+"...":snip)+(it.outdated?" (outdated)":"");
     if(it.inLens){
       const link=el("a");link.href="#q-"+it.a.id;link.dataset.jumpAsk=it.a.id;
