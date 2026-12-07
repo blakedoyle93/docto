@@ -113,7 +113,7 @@ describe("options: add", () => {
       [{ rows: "A | One | 1 | Low\nB | Two | 2" }, /row B has 1 value/],
       [{ rows: "A | One | 1 | Low\n:::\n:::claim{id=x section=options}\nInjected\n:::" }, /row key|2 to 4 rows/],
       [{ rows: "A | One | 1 | Low\n``` | Two | 2 | x" }, /row key/],
-      [{ rows: "A | One | 1 | Low\nB | Two | 2 | Low | decision=nope" }, /not a record/],
+      [{ rows: "A | One | 1 | Low\nB | Two | 2 | Low | decision=nope" }, /not in this doc yet/],
       [{ chosen: "Z" }, /not a row key/],
       [{ criteria: "effort | risk\nextra: line" }, /newline|criteria/],
       [{ caption: 'x" onload="y' }, /quotes and newlines/],

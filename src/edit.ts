@@ -227,6 +227,8 @@ export interface AddText {
   src?: string;
   /** Claim only: `src|text`, writes an evidence record right after the claim in the same edit. */
   evidence?: string;
+  /** Claim only: the same pair as two values (a source that holds a | goes here). Give both, and not evidence. */
+  evidenceSource?: string; evidenceText?: string;
   /** Text is taken as written (from a file): no `\n` unescaping. */
   raw?: boolean;
   /** Answer only: the ids of the records it relies on (`cites=`), space or comma separated. */
@@ -352,7 +354,9 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   if (srcBad) return fail(srcBad);
   if (o.for !== undefined && type !== "evidence") return fail("--for only applies to evidence");
   if (o.cites !== undefined && type !== "answer") return fail("--cites only applies to answer");
-  if (o.evidence !== undefined && type !== "claim") return fail("--evidence only applies to claim");
+  if ((o.evidence !== undefined || o.evidenceSource !== undefined || o.evidenceText !== undefined) && type !== "claim") return fail("--evidence only applies to claim");
+  if (o.evidence !== undefined && (o.evidenceSource !== undefined || o.evidenceText !== undefined)) return fail("give --evidence \"source|text\", or --evidence-source with --evidence-text, not both");
+  if ((o.evidenceSource === undefined) !== (o.evidenceText === undefined)) return fail("--evidence-source and --evidence-text go together: give both");
   if (type !== "decision") for (const k of DECISION_FIELDS) if (o[k] !== undefined) return fail(`--${k} only applies to decision`);
   const text = (o.raw ? o.text.replace(/\r\n/g, "\n") : o.text.replace(/\\n/g, "\n")).trim();
   if (!text) return fail("--text is empty");
@@ -381,11 +385,12 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   }
   if (!section) return fail(`add-${type} needs section`);
   let pair: { src: string; text: string } | undefined;
-  if (o.evidence !== undefined) {
-    const i = o.evidence.indexOf("|");
-    const es = i < 0 ? "" : o.evidence.slice(0, i).trim();
-    const et = i < 0 ? "" : o.evidence.slice(i + 1).replace(/\\n/g, "\n").replace(/\r\n/g, "\n").trim();
-    if (!es || !et) return fail('--evidence must be "source|text", both parts non-empty');
+  if (o.evidence !== undefined || o.evidenceSource !== undefined) {
+    const split = o.evidenceSource !== undefined;
+    const i = (o.evidence ?? "").indexOf("|");
+    const es = split ? (o.evidenceSource as string).trim() : i < 0 ? "" : (o.evidence as string).slice(0, i).trim();
+    const et = (split ? (o.evidenceText as string) : i < 0 ? "" : (o.evidence as string).slice(i + 1)).replace(/\\n/g, "\n").replace(/\r\n/g, "\n").trim();
+    if (!es || !et) return fail(split ? "--evidence-source and --evidence-text must both be non-empty" : '--evidence must be "source|text", both parts non-empty');
     const eb = unsafeText(et);
     if (eb) return fail(`--evidence: ${eb}`);
     const sb = badSrc(es);
@@ -630,6 +635,11 @@ export interface AddOptions {
 }
 
 /** 2 to 4 options compared on shared criteria. No date and no source: an option is not a decision yet. */
+/** An option row names a decision that is not in the doc: say which id, and the two ways out. */
+export function missingDecision(row: string, id: string): string {
+  return `row ${row}: decision "${id}" is not in this doc yet. Log it first (${CMD} log <file.md> --text "..." --by NAME --id ${id}), then add the options; or leave "decision=${id}" off this row and add it later with set rows=`;
+}
+
 export function addOptions(src: string, file: string, o: AddOptions): EditResult {
   const cb = commonBad(o);
   if (cb) return fail(cb);
@@ -647,7 +657,7 @@ export function addOptions(src: string, file: string, o: AddOptions): EditResult
   for (const row of pre.data.rows) {
     if (row.decision === undefined) continue;
     const t = doc.records.find((r) => r.id === row.decision);
-    if (!t) return fail(`row ${row.key}: decision "${row.decision}" is not a record in this doc`);
+    if (!t) return fail(missingDecision(row.key, row.decision));
     if (t.type !== "decision") return fail(`row ${row.key}: decision "${row.decision}" is a ${t.type}, it must be a decision`);
   }
   const taken = new Set(doc.records.map((r) => r.id));
@@ -1202,6 +1212,8 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const rec = loaded.doc.records.find((r) => r.id === o.id);
   if (!rec) return fail(`no record "${o.id}"`);
+  // A chart's notes are its annotations: note= says so in the one word a conflict already uses for its own.
+  if (rec.type === "chart" && o.key === "note") return setAttrCore(src, file, { ...o, key: "annotations" });
   const internal = (o.key === WAS || o.key === TEMPLATE || o.key === APPROVED_BY || o.key === APPROVED_ON || ((o.key === "cite_hash" || o.key === "cite_on") && rec.type === "evidence")) && o.noSync;
   if (o.key === "status" && o.value === "approved" && o.approval && !isDate(o.approval.on)) return fail(`${APPROVED_ON} must be a day, YYYY-MM-DD`);
   if (!internal && !settableKeys(rec.type).includes(o.key)) {
@@ -1270,6 +1282,76 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   return keepsApproval(rec.type, o.key) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
 }
 
+/** The keys `set` writes to a chart: what setChart takes together. `note` is the chart's annotations. */
+export const CHART_KEYS: readonly string[] = [...TYPE_SET_KEYS.chart, "note"];
+
+/**
+ * Several chart keys in ONE edit, checked once on the result: x=, y= and csv= together are valid when the new columns
+ * are in the new csv, though neither key is valid beside the old one. The same guards as a key at a time (attribute
+ * quoting, no fences or :: lines in a body part, the whole doc parsed again, nothing outside the chart may change).
+ * A later pair for the same key wins. `raw` names the keys whose value was read from a file: taken as written.
+ */
+export function setChart(src: string, file: string, o: { id: string; pairs: [string, string][]; raw?: ReadonlySet<string>; keepStatus?: boolean }): EditResult {
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const rec = loaded.doc.records.find((r) => r.id === o.id);
+  if (!rec) return fail(`no record "${o.id}"`);
+  if (rec.type !== "chart") return fail(`${o.id} is ${an(rec.type)}, not a chart`);
+  const last = new Map<string, string>();
+  for (const [k0, v] of o.pairs) {
+    const k = k0 === "note" ? "annotations" : k0;
+    if (!CHART_KEYS.includes(k0)) return fail(`cannot set "${k0}" on ${o.id}: a chart takes: ${settableKeys("chart").join(", ")}`);
+    last.set(k, v);
+  }
+  const nl = eol(src);
+  let lines = src.split(/\r?\n/);
+  let endLine = rec.endLine;
+  // The opening line's attributes, one token edit at a time, nothing checked until the end.
+  const first = lines[rec.line - 1] as string;
+  const open = first.indexOf("{");
+  const close = first.lastIndexOf("}");
+  if (open < 0 || close < open) return fail(`cannot find attributes on the opening line of ${o.id}`);
+  let inner = first.slice(open + 1, close);
+  for (const [k, v] of last) {
+    if (k === "csv" || k === "annotations") continue;
+    const a = attr(k, v);
+    if (a === null) return fail("quotes and newlines are not allowed in a value");
+    const hit = attrTokens(inner).find((t) => t.key === k);
+    inner = v === "" ? (hit ? `${inner.slice(0, hit.start).replace(/\s+$/, "")}${inner.slice(hit.end)}`.trim() : inner) : hit ? `${inner.slice(0, hit.start)}${a}${inner.slice(hit.end)}` : `${inner} ${a}`;
+  }
+  lines[rec.line - 1] = `${first.slice(0, open + 1)}${inner}${first.slice(close)}`;
+  if (!/^:::\s*$/.test(lines[endLine - 1] ?? "")) return fail(`cannot find the closing ::: of ${o.id}`);
+  // The two body parts: each is a fence inside the record. The record's end moves by what each one adds or takes away.
+  for (const k of ["csv", "annotations"] as const) {
+    if (!last.has(k)) continue;
+    const text = typed(last.get(k) as string, o.raw?.has(k));
+    if (text.includes("```") || text.includes("~~~") || /^\s*::/m.test(text)) return fail(`${k} must not contain code fences or a line starting with ::`);
+    if (!text && k === "csv") return fail("csv is empty");
+    const at = fenceRange(lines, { ...rec, endLine } as DocRecord, k);
+    const before = lines.length;
+    if (at) lines = text ? [...lines.slice(0, at.open + 1), ...text.split("\n"), ...lines.slice(at.close)] : [...lines.slice(0, at.open), ...lines.slice(at.close + 1)];
+    else if (k === "annotations") {
+      if (!text) return fail(`${o.id} has no annotations to remove`);
+      lines = [...lines.slice(0, endLine - 1), "```annotations", ...text.split("\n"), "```", ...lines.slice(endLine - 1)];
+    } else return fail(`cannot find the \`\`\`csv block of ${o.id}`);
+    endLine += lines.length - before;
+  }
+  const next = lines.join(nl);
+  const check = load(next, file);
+  if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+  const back = check.doc.records.find((r) => r.id === o.id);
+  const othersSame = sameRecords(loaded.doc, check.doc) && check.doc.records.every((r, i) => r.id === o.id || (r.body === loaded.doc.records[i]?.body && r.status === loaded.doc.records[i]?.status));
+  if (!back?.chart || !othersSame || back.status !== rec.status) return fail("the value would not stay inside its chart (check for stray ::: or code fences), nothing written");
+  let done: EditResult = { ok: true, source: next, id: o.id, at: rec.line };
+  // The first edit of a placeholder's content makes it the author's, as it does key by key.
+  if (rec.extra?.[TEMPLATE] !== undefined) {
+    const off = setAttrCore(next, file, { id: o.id, key: TEMPLATE, value: "", noSync: true });
+    if (!off.ok) return off;
+    done = { ...done, source: off.source };
+  }
+  return dropApproval(src, done, file, { id: o.id, what: [...last.keys()].join(", "), keep: o.keepStatus });
+}
+
 /** The same records in the same order, each of the same type: what every edit of one record must leave true. */
 function sameRecords(a: { records: DocRecord[] }, b: { records: DocRecord[] }): boolean {
   return a.records.length === b.records.length && a.records.every((r, i) => r.id === b.records[i]?.id && r.type === b.records[i]?.type);
@@ -1312,6 +1394,9 @@ function setBodyPart(src: string, file: string, o: { id: string; key: string; va
     if (/\n/.test(criteria)) return fail("criteria must be one line (a newline was found)");
     const rows = (o.key === "rows" ? text : (cur.rows ?? "")).split("\n").map((l) => l.trim()).filter(Boolean);
     const body = [`criteria: ${criteria.split("|").map((c) => c.trim()).join(" | ")}`, ...rows.map((l) => l.split("|").map((c) => c.trim()).join(" | "))].join("\n");
+    // A row that names a decision the doc does not have: the id and the way out, before the parser's own words.
+    const pre = parseOptions(defined({ chosen: rec.options.chosen }), body);
+    for (const row of pre.data?.rows ?? []) if (row.decision !== undefined && !doc.records.some((r) => r.id === row.decision)) return fail(missingDecision(row.key, row.decision));
     return setText(src, file, { id: o.id, text: body, raw: true, what: o.key, ...keep });
   }
   if (rec.type === "figure") return setText(src, file, { id: o.id, text: text.split("\n").map((l) => l.trim()).filter(Boolean).join("\n"), raw: true, what: o.key, ...keep });
@@ -1839,7 +1924,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
   // set takes an empty value: it takes an optional attribute off (setAttr refuses it where the record needs one).
   if (op === "set" && a.value === undefined) return fail("set needs value");
   if (isTextOp(op)) {
-    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, cites: a.cites, src: a.src, evidence: a.evidence, raw: flag(a.raw) ? true : undefined, date: a.date, by: a.by, state: a.state, source: a.source, url: a.url, supersedes: a.supersedes }));
+    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, cites: a.cites, src: a.src, evidence: a.evidence, evidenceSource: a["evidence-source"], evidenceText: a["evidence-text"], raw: flag(a.raw) ? true : undefined, date: a.date, by: a.by, state: a.state, source: a.source, url: a.url, supersedes: a.supersedes }));
   }
   switch (op as Op) {
     case "add-chart":

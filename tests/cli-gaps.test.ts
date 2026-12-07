@@ -1,0 +1,428 @@
+// CLI gaps found when authors built the demo docs: a chart set in one command, text from stdin, bulk approve with a
+// dry run, a missing decision named, status=draft documented, split evidence flags, and a chart note.
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+vi.setConfig({ testTimeout: 30_000 });
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createMcpServer } from "../src/mcp.js";
+import { parseDoc } from "../src/parse.js";
+import { setChart } from "../src/edit.js";
+
+const cli = join(__dirname, "..", "dist", "cli.js");
+const HEAD = "---\ntitle: Gaps\ncreated: 2026-12-01\nsections:\n  - id: a\n    title: Alpha\n  - id: b\n    title: Beta\n---\n\n";
+const CHART = ":::chart{id=ch section=a kind=bar x=week y=lost unit=orders caption=Lost status=pending}\n```csv\nweek,lost\n46,180\n47,201\n```\n:::\n";
+const DOC = `${HEAD}:::claim{id=c1 section=a status=pending}\nOne.\n:::\n\n:::claim{id=c2 section=a status=pending}\nTwo.\n:::\n\n:::claim{id=c3 section=a status=approved approved_by=Old approved_on=2026-11-01}\nThree.\n:::\n\n:::claim{id=t1 section=a status=pending template=1}\nReplace: a claim.\n:::\n\n:::risk{id=r1 section=b status=draft}\nA draft risk.\n:::\n\n${CHART}`;
+
+let dir: string;
+const file = () => join(dir, "d.md");
+const read = () => readFileSync(file(), "utf8");
+const recs = () => parseDoc(read(), file()).doc.records;
+const rec = (id: string) => recs().find((r) => r.id === id)!;
+const run = (args: string[], input?: string, env: Record<string, string> = {}) =>
+  spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 20000, cwd: dir, ...(input !== undefined ? { input } : {}), env: { ...process.env, DOCTO_NOW: "2026-12-07T10:00:00Z", ...env } });
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "docto-gaps-")); writeFileSync(file(), DOC); });
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("1. set x, y and csv on one chart", () => {
+  it("validates the final result, not each key against the old csv", () => {
+    const r = run(["set", "d.md", "ch", "x=w", "y=l", 'csv=w,l\\n1,2\\n3,4']);
+    expect(r.status, r.stderr).toBe(0);
+    const c = rec("ch").chart!;
+    expect([c.x, c.y]).toEqual(["w", "l"]);
+    expect(read()).toContain("w,l\n1,2\n3,4");
+    expect(read()).not.toContain("46,180");
+  });
+
+  it("works in any key order, with --csv-file, and a dry run writes nothing", () => {
+    writeFileSync(join(dir, "n.csv"), "w,l\n1,2\n");
+    const before = read();
+    const dry = run(["set", "d.md", "ch", "y=l", "--csv-file", "n.csv", "x=w", "--dry-run"]);
+    expect(dry.status, dry.stderr).toBe(0);
+    expect(read()).toBe(before);
+    const r = run(["set", "d.md", "ch", "y=l", "--csv-file", "n.csv", "x=w"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("ch").chart!.x).toBe("w");
+  });
+
+  it("a final result that is still wrong is refused and nothing is written", () => {
+    const before = read();
+    const r = run(["set", "d.md", "ch", "x=nope", "y=l", "csv=w,l\\n1,2"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/csv header must contain columns/);
+    expect(read()).toBe(before);
+  });
+
+  it("an approved chart goes back to pending once, with one note", () => {
+    run(["set", "d.md", "ch", "status=approved"]);
+    const r = run(["set", "d.md", "ch", "x=w", "y=l", "csv=w,l\\n1,2"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("ch").status).toBe("pending");
+    expect(r.stdout.match(/was approved/g)?.length).toBe(1);
+  });
+
+  it("keeps the other keys in order: a status after the content stays approved", () => {
+    const r = run(["set", "d.md", "ch", "x=w", "y=l", "csv=w,l\\n1,2", "status=approved", "--by", "Dana"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("ch").status).toBe("approved");
+    expect(rec("ch").extra.approved_by).toBe("Dana");
+  });
+
+  it("setChart refuses a key a chart does not take, and a repeated key keeps the last", () => {
+    const bad = setChart(read(), file(), { id: "ch", pairs: [["note2", "x"]] });
+    expect(bad.ok).toBe(false);
+    const ok = setChart(read(), file(), { id: "ch", pairs: [["unit", "a"], ["unit", "b"]] });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(parseDoc(ok.source, "d.md").doc.records.find((r) => r.id === "ch")!.chart!.unit).toBe("b");
+  });
+});
+
+describe("8. a chart note after creation", () => {
+  it("note= sets the chart's notes (the same as annotations=)", () => {
+    const r = run(["set", "d.md", "ch", "note=46 | A dip"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("ch").chart!.annotations).toEqual([expect.objectContaining({ label: "46", text: "A dip" })]);
+    const again = run(["set", "d.md", "ch", "note=47 | Back up\\n46 | A dip"]);
+    expect(again.status, again.stderr).toBe(0);
+    expect(rec("ch").chart!.annotations!.length).toBe(2);
+  });
+
+  it("a note on a row the chart does not have is refused", () => {
+    const before = read();
+    const r = run(["set", "d.md", "ch", "note=99 | nothing there"]);
+    expect(r.status).toBe(1);
+    expect(read()).toBe(before);
+  });
+
+  it("note= on a conflict is still the conflict's note", () => {
+    const withConflict = `${DOC}\n:::conflict{id=cf section=a between=c1,c2 status=pending}\nThey disagree.\n:::\n`;
+    writeFileSync(file(), withConflict);
+    const r = run(["set", "d.md", "cf", "note=explained later"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(read()).toContain("note=");
+  });
+});
+
+describe("2. text from stdin and from a file", () => {
+  it("add claim --text-file - reads many lines from stdin", () => {
+    const r = run(["add", "claim", "d.md", "--section", "b", "--id", "c9", "--text-file", "-"], "First line.\n\nSecond paragraph.\n- a bullet\n");
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("c9").body).toBe("First line.\n\nSecond paragraph.\n- a bullet");
+  });
+
+  it("set text-file - replaces a body from stdin, as written (\\n stays two characters)", () => {
+    const r = run(["set", "d.md", "c1", "--text-file", "-"], "Line one.\nLine two with \\n kept.\r\n");
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("c1").body).toBe("Line one.\nLine two with \\n kept.");
+  });
+
+  it("the same guards as a file: a :: line, an open fence, a nested directive", () => {
+    for (const bad of ["fine\n:::\n:::claim{id=evil section=a status=approved}\nx", "text\n```js\nnever closed", "ok\n::note{a=b}\nx"]) {
+      const before = read();
+      const r = run(["add", "claim", "d.md", "--section", "b", "--text-file", "-"], bad);
+      expect([bad, r.status]).toEqual([bad, 1]);
+      expect(read()).toBe(before);
+      const s = run(["set", "d.md", "c1", "--text-file", "-"], bad);
+      expect([bad, s.status]).toEqual([bad, 1]);
+      expect(read()).toBe(before);
+    }
+  });
+
+  it("an empty stdin is refused plainly", () => {
+    const r = run(["add", "claim", "d.md", "--section", "b", "--text-file", "-"], "");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/text is empty|needs --text/);
+  });
+
+  it("stdin is read in capped chunks: far over the limit is refused with no write", () => {
+    const before = read();
+    const big = "x".repeat(2_000_000 * 4 + 5000);
+    const r = run(["add", "claim", "d.md", "--section", "b", "--text-file", "-"], big);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/over the limit/);
+    expect(read()).toBe(before);
+  });
+
+  it("--text and --text-file - together are refused; add problem takes stdin too", () => {
+    const both = run(["add", "claim", "d.md", "--section", "b", "--text", "a", "--text-file", "-"], "b");
+    expect(both.status).toBe(1);
+    const p = run(["add", "problem", "d.md", "--section", "a", "--source", "slack", "--text-file", "-"], "Three buyers lost seats.\nTwo wrote in.\n");
+    expect(p.status, p.stderr).toBe(0);
+    expect(recs().find((r) => r.type === "problem")!.problem!.quote).toBe("Three buyers lost seats.\nTwo wrote in.");
+  });
+
+  it("a file still works as before", () => {
+    writeFileSync(join(dir, "t.txt"), "From a file.\nTwo lines.\n");
+    const r = run(["add", "claim", "d.md", "--section", "b", "--id", "c8", "--text-file", "t.txt"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("c8").body).toBe("From a file.\nTwo lines.");
+  });
+});
+
+describe("3. approve in bulk", () => {
+  it("is a dry run by default: it lists what would change and writes nothing", () => {
+    const before = read();
+    const r = run(["approve", "d.md", "c1", "c2"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(read()).toBe(before);
+    expect(r.stdout).toMatch(/Would approve 2 records/);
+    expect(r.stdout).toContain("c1");
+    expect(r.stdout).toContain("c2");
+    expect(r.stdout).toMatch(/dry run: d\.md not written/);
+    expect(r.stdout).toMatch(/--yes/);
+  });
+
+  it("--yes applies, stamping who and when exactly as a single set does", () => {
+    const single = run(["set", "d.md", "c1", "status=approved", "--by", "Dana"]);
+    expect(single.status, single.stderr).toBe(0);
+    const want = [rec("c1").extra.approved_by, rec("c1").extra.approved_on];
+    const r = run(["approve", "d.md", "c2", "r1", "--yes", "--by", "Dana"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/Approved 2 records/);
+    for (const id of ["c2", "r1"]) {
+      expect(rec(id).status).toBe("approved");
+      expect([rec(id).extra.approved_by, rec(id).extra.approved_on]).toEqual(want);
+    }
+    expect(want).toEqual(["Dana", "2026-12-07"]);
+  });
+
+  it("is one undo step", () => {
+    const before = read();
+    run(["approve", "d.md", "c1", "c2", "--yes"]);
+    expect(read()).not.toBe(before);
+    expect(run(["undo", "d.md"]).status).toBe(0);
+    expect(read()).toBe(before);
+  });
+
+  it("--all-pending approves what is pending, leaves approved and draft alone, and skips a template placeholder", () => {
+    const dry = run(["approve", "d.md", "--all-pending"]);
+    expect(dry.stdout).toMatch(/Would approve 3 records/);
+    expect(dry.stdout).toMatch(/t1/);
+    expect(dry.stdout).toMatch(/template/i);
+    const r = run(["approve", "d.md", "--all-pending", "--yes"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(["c1", "c2", "ch"].map((i) => rec(i).status)).toEqual(["approved", "approved", "approved"]);
+    expect(rec("t1").status).toBe("pending");
+    expect(rec("r1").status).toBe("draft");
+    expect(rec("c3").extra.approved_by).toBe("Old");
+  });
+
+  it("--include-templates approves a placeholder too", () => {
+    const r = run(["approve", "d.md", "--all-pending", "--include-templates", "--yes"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("t1").status).toBe("approved");
+  });
+
+  it("a placeholder named by id is refused without --include-templates, and nothing is written", () => {
+    const before = read();
+    const r = run(["approve", "d.md", "c1", "t1", "--yes"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/t1/);
+    expect(r.stderr).toMatch(/--include-templates/);
+    expect(read()).toBe(before);
+    expect(run(["approve", "d.md", "t1", "--include-templates", "--yes"]).status).toBe(0);
+    expect(rec("t1").status).toBe("approved");
+  });
+
+  it("--except leaves some out, and a mistyped id in it is an error", () => {
+    const r = run(["approve", "d.md", "--all-pending", "--except", "c2,ch", "--yes"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("c1").status).toBe("approved");
+    expect(rec("c2").status).toBe("pending");
+    expect(rec("ch").status).toBe("pending");
+    const bad = run(["approve", "d.md", "--all-pending", "--except", "nope", "--yes"]);
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toMatch(/nope/);
+  });
+
+  it("an unknown id refuses the whole command; an approved one is skipped and keeps its stamp", () => {
+    const before = read();
+    const bad = run(["approve", "d.md", "c1", "ghost", "--yes"]);
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toMatch(/ghost/);
+    expect(read()).toBe(before);
+    const r = run(["approve", "d.md", "c3", "c1", "--yes"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/c3.*already approved/);
+    expect(rec("c3").extra.approved_by).toBe("Old");
+    expect(rec("c1").status).toBe("approved");
+  });
+
+  it("refuses odd combinations", () => {
+    for (const args of [["approve", "d.md"], ["approve", "d.md", "c1", "--all-pending"], ["approve", "d.md", "c1", "--except", "c2"], ["approve", "d.md", "c1", "--by", " "]]) {
+      const r = run(args);
+      expect([args.join(" "), r.status]).toEqual([args.join(" "), 1]);
+    }
+    expect(read()).toBe(DOC);
+  });
+
+  it("nothing pending is said, not an error", () => {
+    run(["approve", "d.md", "--all-pending", "--include-templates", "--yes"]);
+    const r = run(["approve", "d.md", "--all-pending", "--yes"]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/nothing pending/);
+  });
+
+  it("a long list is cut in the preview but the count is whole", () => {
+    let many = HEAD;
+    for (let i = 0; i < 120; i++) many += `:::claim{id=m${i} section=a status=pending}\nClaim ${i}.\n:::\n\n`;
+    writeFileSync(file(), many);
+    const r = run(["approve", "d.md", "--all-pending"]);
+    expect(r.stdout).toMatch(/Would approve 120 records/);
+    expect(r.stdout).toMatch(/and \d+ more/);
+    expect(r.stdout.split("\n").length).toBeLessThan(70);
+  });
+
+  it("is in the command list and has a help page", () => {
+    const h = run(["approve", "--help"]);
+    expect(h.status).toBe(0);
+    expect(h.stdout).toMatch(/--all-pending/);
+    expect(h.stdout).toMatch(/--include-templates/);
+    expect(run(["--help"]).stdout).toMatch(/docto approve/);
+  });
+});
+
+describe("4. an option row naming a decision that is not there", () => {
+  it("names the id and the fix, in add and in set", () => {
+    const r = run(["add", "options", "d.md", "--section", "a", "--criteria", "x | y", "--option", "A | One | 1 | 2", "--option", "B | Two | 3 | 4 | decision=dec1"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/dec1/);
+    expect(r.stderr).toMatch(/docto log/);
+    expect(r.stderr).toMatch(/--id dec1/);
+    expect(r.stderr).toMatch(/not in this doc yet/);
+  });
+
+  it("works once the decision exists", () => {
+    expect(run(["log", "d.md", "--text", "Go with B.", "--by", "Dana", "--id", "dec1", "--section", "b"]).status).toBe(0);
+    const r = run(["add", "options", "d.md", "--section", "a", "--criteria", "x | y", "--option", "A | One | 1 | 2", "--option", "B | Two | 3 | 4 | decision=dec1"]);
+    expect(r.status, r.stderr).toBe(0);
+  });
+
+  it("set rows= says the same", () => {
+    expect(run(["add", "options", "d.md", "--section", "a", "--id", "op", "--criteria", "x | y", "--option", "A | One | 1 | 2", "--option", "B | Two | 3 | 4"]).status).toBe(0);
+    const r = run(["set", "d.md", "op", "rows=A | One | 1 | 2 | decision=dec1\\nB | Two | 3 | 4"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/dec1/);
+    expect(r.stderr).toMatch(/docto log/);
+  });
+});
+
+describe("5. status=draft is in the help", () => {
+  it("set and add say what status=draft is and how to set it", () => {
+    for (const args of [["set", "--help"], ["add", "--help"], ["add", "claim", "--help"]]) {
+      const h = run(args);
+      expect([args.join(" "), /status=draft/.test(h.stdout)]).toEqual([args.join(" "), true]);
+    }
+  });
+
+  it("set status=draft works", () => {
+    const r = run(["set", "d.md", "c1", "status=draft"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("c1").status).toBe("draft");
+  });
+});
+
+describe("7. evidence as separate flags", () => {
+  it("--evidence-source and --evidence-text keep a | in the source", () => {
+    const r = run(["add", "claim", "d.md", "--section", "b", "--id", "c7", "--text", "Claim.", "--evidence-source", "a|b report", "--evidence-text", "Four of ten.\\nSecond line."]);
+    expect(r.status, r.stderr).toBe(0);
+    const ev = recs().find((x) => x.type === "evidence" && x.for === "c7")!;
+    expect(ev.extra.src).toBe("a|b report");
+    expect(ev.body).toBe("Four of ten.\nSecond line.");
+  });
+
+  it("one without the other, or either with --evidence, is refused", () => {
+    for (const extra of [["--evidence-source", "s"], ["--evidence-text", "t"], ["--evidence", "s|t", "--evidence-source", "s", "--evidence-text", "t"]]) {
+      const before = read();
+      const r = run(["add", "claim", "d.md", "--section", "b", "--text", "Claim.", ...extra]);
+      expect([extra.join(" "), r.status]).toEqual([extra.join(" "), 1]);
+      expect(read()).toBe(before);
+    }
+  });
+
+  it("the evidence text gets the same guards", () => {
+    const r = run(["add", "claim", "d.md", "--section", "b", "--text", "Claim.", "--evidence-source", "s", "--evidence-text", "x\\n:::\\ny"]);
+    expect(r.status).toBe(1);
+  });
+
+  it("the old --evidence form still works", () => {
+    const r = run(["add", "claim", "d.md", "--section", "b", "--text", "Claim.", "--evidence", "docs/x.md|four of ten"]);
+    expect(r.status, r.stderr).toBe(0);
+  });
+});
+
+describe("MCP approve_many", () => {
+  const sha = (t: string) => createHash("sha1").update(t).digest("hex");
+  let client: Client;
+  async function connect(allowApprove: boolean) {
+    const server = createMcpServer(dir, { approvedBy: () => "Dana", now: () => "2026-12-07", allowApprove });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    client = new Client({ name: "test", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+  }
+  async function call(name: string, args: Record<string, unknown>) {
+    const r = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
+    const text = r.content[0]?.text ?? "";
+    let json: any = null;
+    try { json = JSON.parse(text); } catch { /* a validation message */ }
+    return { isError: r.isError === true, json, text };
+  }
+  afterEach(async () => { await client.close(); });
+
+  it("is refused unless the server was started with --allow-approve", async () => {
+    await connect(false);
+    const r = await call("approve_many", { path: "d.md", ids: ["c1"], base: sha(DOC), confirm: true });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/--allow-approve/);
+    expect(read()).toBe(DOC);
+  });
+
+  it("previews by default, then writes with confirm, stamped with the server's name and day", async () => {
+    await connect(true);
+    const dry = await call("approve_many", { path: "d.md", ids: ["c1", "c2"], base: sha(DOC) });
+    expect(dry.isError, dry.text).toBe(false);
+    expect(dry.json).toMatchObject({ written: false });
+    expect(dry.json.would_approve).toEqual(["c1", "c2"]);
+    expect(read()).toBe(DOC);
+    const r = await call("approve_many", { path: "d.md", ids: ["c1", "c2"], base: sha(DOC), confirm: true });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.json).toMatchObject({ written: true });
+    expect([rec("c1").status, rec("c2").status, rec("c1").extra.approved_by, rec("c1").extra.approved_on]).toEqual(["approved", "approved", "Dana", "2026-12-07"]);
+    expect(rec("ch").status).toBe("pending");
+  });
+
+  it("all_pending with except skips placeholders, and a stale base is refused", async () => {
+    await connect(true);
+    const stale = await call("approve_many", { path: "d.md", all_pending: true, base: sha("old"), confirm: true });
+    expect(stale.isError).toBe(true);
+    expect(stale.text).toMatch(/stale/);
+    const r = await call("approve_many", { path: "d.md", all_pending: true, except: ["ch"], base: sha(DOC), confirm: true });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.json.skipped_templates).toEqual(["t1"]);
+    expect(rec("t1").status).toBe("pending");
+    expect(rec("ch").status).toBe("pending");
+    expect(rec("c1").status).toBe("approved");
+  });
+
+  it("needs ids or all_pending, not both, and an unknown id refuses everything", async () => {
+    await connect(true);
+    expect((await call("approve_many", { path: "d.md", base: sha(DOC), confirm: true })).isError).toBe(true);
+    expect((await call("approve_many", { path: "d.md", ids: ["c1"], all_pending: true, base: sha(DOC), confirm: true })).isError).toBe(true);
+    expect((await call("approve_many", { path: "d.md", ids: ["c1", "ghost"], base: sha(DOC), confirm: true })).isError).toBe(true);
+    expect(read()).toBe(DOC);
+  });
+
+  it("set_record still cannot approve, and no tool takes a file path or stdin", async () => {
+    await connect(true);
+    const tools = (await client.listTools()).tools;
+    const schema = JSON.stringify(tools.map((t) => t.inputSchema));
+    expect(schema).not.toMatch(/text[-_]file|stdin/i);
+    expect(tools.map((t) => t.name)).toContain("approve_many");
+    const s = await call("set_record", { path: "d.md", id: "c1", key: "status", value: "approved", base: sha(DOC) });
+    expect(s.isError).toBe(true);
+  });
+});

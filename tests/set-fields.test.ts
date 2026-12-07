@@ -164,7 +164,7 @@ describe("set changes what an author wrote with add", () => {
     s = ok(set(s, "options-options-1", "criteria", "cost | danger")).source;
     expect(rec(s, "options-options-1").options?.criteria).toEqual(["cost", "danger"]);
     expect((set(DOC, "options-options-1", "chosen", "Z") as { errors: string[] }).errors.join()).toMatch(/chosen="Z" is not a row key/);
-    expect((set(DOC, "options-options-1", "rows", "A | x | 1 | 2\\nB | y | 1 | 2 | decision=nope") as { errors: string[] }).errors.join()).toMatch(/decision "nope" is not a record/);
+    expect((set(DOC, "options-options-1", "rows", "A | x | 1 | 2\\nB | y | 1 | 2 | decision=nope") as { errors: string[] }).errors.join()).toMatch(/decision "nope" is not in this doc yet/);
     expect((set(DOC, "options-options-1", "criteria", "one") as { errors: string[] }).errors.join()).toMatch(/the criteria line names 1/);
   });
   it("problem fields and decision fields", () => {

@@ -3,11 +3,13 @@ import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readS
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, CHART_KEYS, setChart, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
 import { badName, decisionModel, staleSuperseded, today } from "./decisions.js";
 import { approver, pendingHint } from "./approval.js";
+import { planApprove, previewApprove } from "./approve-many.js";
+import { LIMITS } from "./limits.js";
 import { claimConfidenceByLens } from "./reader.js";
 import { CMD } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
@@ -358,7 +360,7 @@ function add(args: string[]): number {
   let text = p.f.text;
   let rawText = false;
   if (p.f["text-file"]) {
-    const t = readSource(p.f["text-file"]);
+    const t = readText(p.f["text-file"]);
     if (t === null) return 1;
     text = t;
     rawText = true;
@@ -486,7 +488,7 @@ function add(args: string[]): number {
   } else if (kind === "conflict") {
     res = addConflict(source, file, opt({ between: f.between as string, text: text as string, section: f.section, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
   } else if (isText) {
-    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, cites: f.cites, src: f.src, evidence: f.evidence, date: f.date, by: f.by, state: f.state, source: f.source, url: f.url, supersedes: f.supersedes, ...(rawText ? { raw: true } : {}) }));
+    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, cites: f.cites, src: f.src, evidence: f.evidence, date: f.date, by: f.by, state: f.state, source: f.source, url: f.url, supersedes: f.supersedes, evidenceSource: f["evidence-source"], evidenceText: f["evidence-text"], ...(rawText ? { raw: true } : {}) }));
   } else {
     res = addSection(source, file, opt({ id: f.id as string, title: f.title as string, after: f.after }));
   }
@@ -652,14 +654,12 @@ function importCmd(args: string[]): number {
   return 0;
 }
 
-/** The pasted notes for `new --notes`: a file, or - for stdin. Never read past the intake limit, so a device that does not end cannot fill memory. */
-function readNotes(from: string): string | { error: string } {
-  const cap = INTAKE_LIMITS.chars * 4 + 1;
-  const over = { error: `the notes are over the limit of ${INTAKE_LIMITS.chars.toLocaleString("en-US")} characters: nothing written` };
+/** A file or stdin (-), read in chunks and never past `cap` bytes, so a device that does not end cannot fill memory. */
+function readCapped(from: string, cap: number): { text: string } | { over: true } | { error: string } {
   let fd: number | undefined;
   try {
     fd = from === "-" ? 0 : openSync(from, "r");
-    if (fd !== 0 && fstatSync(fd).isFile() && fstatSync(fd).size > cap) return over;
+    if (fd !== 0 && fstatSync(fd).isFile() && fstatSync(fd).size > cap) return { over: true };
     const chunks: Buffer[] = [];
     let total = 0;
     let waited = 0;
@@ -676,14 +676,43 @@ function readNotes(from: string): string | { error: string } {
       if (n === 0) break;
       chunks.push(buf.subarray(0, n));
       total += n;
-      if (total >= cap) return over;
+      if (total >= cap) return { over: true };
     }
-    return Buffer.concat(chunks).toString("utf8");
+    return { text: Buffer.concat(chunks).toString("utf8") };
   } catch (e) {
-    return { error: `Cannot read the notes (${from}): ${(e as Error).message}` };
+    return { error: (e as Error).message };
   } finally {
     if (fd !== undefined && fd !== 0) closeSync(fd);
   }
+}
+
+/** The pasted notes for `new --notes`: a file, or - for stdin. Never read past the intake limit. */
+function readNotes(from: string): string | { error: string } {
+  const r = readCapped(from, INTAKE_LIMITS.chars * 4 + 1);
+  if ("over" in r) return { error: `the notes are over the limit of ${INTAKE_LIMITS.chars.toLocaleString("en-US")} characters: nothing written` };
+  return "error" in r ? { error: `Cannot read the notes (${from}): ${r.error}` } : r.text;
+}
+
+/**
+ * The text of --text-file: a file, or - for stdin. Read in capped chunks (no more than a doc may hold), then it goes
+ * through the same guards as --text: no :: line, no open fence, no nested directive, the record's own parser.
+ * Prints why and returns null when it cannot be read.
+ */
+function readText(from: string): string | null {
+  if (from === "-" && process.stdin.isTTY) {
+    process.stderr.write("--text-file - reads stdin, and stdin is a terminal here: pipe the text in (cat note.txt | " + CMD + " ...) or give a file path\n");
+    return null;
+  }
+  const r = readCapped(from, LIMITS.docChars * 4 + 1);
+  if ("over" in r) {
+    process.stderr.write(`the text (${from === "-" ? "stdin" : from}) is over the limit of ${LIMITS.docChars.toLocaleString("en-US")} characters: nothing written\n`);
+    return null;
+  }
+  if ("error" in r) {
+    process.stderr.write(`Cannot read ${from === "-" ? "stdin" : from}: ${r.error}\n`);
+    return null;
+  }
+  return r.text;
 }
 
 /** The terminal picker: three types, by number or name. */
@@ -927,7 +956,7 @@ function set(args: string[]): number {
       process.stderr.write(`give ${key}=... or --${flag}, not both\n`);
       return 1;
     }
-    const t = readSource(p.f[flag] as string);
+    const t = flag === "text-file" ? readText(p.f[flag] as string) : readSource(p.f[flag] as string);
     if (t === null) return 1;
     pairs.push([key, t.replace(/\r?\n$/, "")]);
     rawKeys.add(key);
@@ -976,8 +1005,25 @@ function set(args: string[]): number {
   }
   let res: EditResult = { ok: true, source, id: ids[0] as string, at: 0 };
   const notes: string[] = [];
+  const types = new Map(parseDoc(source, file).doc.records.map((r) => [r.id, r.type]));
   for (const id of ids) {
+    // On a chart, the keys that shape it (x, y, csv, note ...) are one edit, checked once on the result: x=, y= and csv= together are valid
+    // when the new columns are in the new csv, though none of them is valid beside the old one. The rest go one at a time, in order.
+    const chartKeys = types.get(id) === "chart" ? pairs.filter(([k]) => CHART_KEYS.includes(k)) : [];
+    let grouped = chartKeys.length < 2;
     for (const [key, value] of pairs) {
+      if (!grouped && CHART_KEYS.includes(key)) {
+        grouped = true;
+        res = setChart(source, file, { id, pairs: chartKeys, raw: rawKeys, ...(keepStatus ? { keepStatus: true } : {}) });
+        if (!res.ok) {
+          process.stderr.write(`${id}: `);
+          break;
+        }
+        source = res.source;
+        notes.push(...(res.notes ?? []));
+        continue;
+      }
+      if (chartKeys.length >= 2 && CHART_KEYS.includes(key)) continue;
       res = setAttr(source, file, { id, key, value, ...(rawKeys.has(key) ? { raw: true } : {}), ...(keepStatus ? { keepStatus: true } : {}), ...(key === "status" && approval ? { approval } : {}) });
       if (!res.ok) {
         process.stderr.write(`${id}: `);
@@ -998,6 +1044,68 @@ function set(args: string[]): number {
   // Every record that was changed is named (the first ten of a long list), not only the last.
   const all = ids.length > 1 ? `Updated ${file} (${ids.length} records: ${ids.slice(0, 10).join(", ")}${ids.length > 10 ? `, and ${ids.length - 10} more` : ""})` : undefined;
   return finishEdit(file, original, res, p.dry, previewChange, all);
+}
+
+/** Shell-safe words for the command a dry run tells the author to run next. */
+const shellWord = (w: string): string => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+
+/**
+ * approve: several records in one command. A dry run by default (what would change, and the line to run with --yes);
+ * the stamp is the one `set status=approved` writes. A template placeholder is never approved without --include-templates.
+ */
+function approveCmd(args: string[]): number {
+  const p = flags(args, ["by", "except"], ["all-pending", "include-templates", "yes"]);
+  if (typeof p === "string") {
+    process.stderr.write(`${p}\n`);
+    return 1;
+  }
+  const [file, ...named] = p.pos;
+  const allPending = p.f["all-pending"] === "1";
+  if (!file || (!allPending && named.length === 0)) {
+    process.stderr.write(`usage: ${CMD} approve <file.md> <id> [<id> ...] [--yes]   |   approve <file.md> --all-pending [--except id,id] [--include-templates] [--yes]   (--by NAME says who; a dry run unless --yes)\n`);
+    return 1;
+  }
+  if (p.f.by !== undefined) {
+    const why = p.f.by.trim() === "" ? "needs a name (leave --by out to use git's user.name or $USER)" : badName(p.f.by);
+    if (why) {
+      process.stderr.write(`--by ${why}\n`);
+      return 1;
+    }
+  }
+  const ids = named.flatMap((x) => x.split(",")).map((x) => x.trim());
+  if (ids.some((x) => !x)) {
+    process.stderr.write("an id is empty\n");
+    return 1;
+  }
+  const except = p.f.except === undefined ? [] : p.f.except.split(",").map((x) => x.trim());
+  if (except.some((x) => !x)) {
+    process.stderr.write("--except has an empty id\n");
+    return 1;
+  }
+  const source = readSource(file);
+  if (source === null) return 1;
+  const by = approver(p.f.by);
+  const on = today(envVar("NOW") ? new Date(envVar("NOW") as string) : new Date());
+  const plan = planApprove(source, file, { ...(allPending ? { allPending: true } : {}), ...(ids.length ? { ids } : {}), ...(except.length ? { except } : {}), ...(p.f["include-templates"] ? { includeTemplates: true } : {}), approval: { by, on } });
+  if (!plan.ok) {
+    for (const e of plan.errors) process.stderr.write(`${e}\n`);
+    return 1;
+  }
+  const apply = p.f.yes === "1" && !p.dry;
+  if (!apply) {
+    const again = `${CMD} approve ${args.filter((a) => a !== "--dry-run" && a !== "--yes").map(shellWord).join(" ")} --yes`;
+    process.stdout.write(`${previewApprove(plan, { file, by, on, again }).join("\n")}\n`);
+    return 0;
+  }
+  const n = plan.approve.length;
+  if (!n) {
+    process.stdout.write(`nothing pending to approve in ${file}, no change\n`);
+    return 0;
+  }
+  const skipped = [plan.already.length ? `${plan.already.slice(0, 10).join(", ")}${plan.already.length > 10 ? ", and more" : ""}: already approved, left as ${plan.already.length === 1 ? "it is" : "they are"}` : "", plan.templates.length ? `${plan.templates.length} template placeholder${plan.templates.length === 1 ? "" : "s"} skipped` : ""].filter(Boolean);
+  const ids10 = plan.approve.slice(0, 10).map((l) => l.id);
+  const done = `Approved ${n} record${n === 1 ? "" : "s"} in ${file}${by ? ` by ${by}` : ""} on ${on} (${ids10.join(", ")}${n > 10 ? `, and ${n - 10} more` : ""})${skipped.length ? `; ${skipped.join("; ")}` : ""}`;
+  return finishEdit(file, source, { ok: true, source: plan.source, id: plan.id, at: 0, notes: plan.notes }, false, previewChange, done);
 }
 
 /**
@@ -1084,7 +1192,7 @@ function log(args: string[]): number {
   let text = f.text;
   let raw = false;
   if (f["text-file"]) {
-    const t = readSource(f["text-file"]);
+    const t = readText(f["text-file"]);
     if (t === null) return 1;
     text = t;
     raw = true;
@@ -1291,7 +1399,7 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
 const rest = process.argv.slice(3);
 const known = arg !== undefined && COMMANDS.some((c) => c.name === arg);
 // --help is help where a flag can stand. Straight after a flag that takes a value it is that value (--text "--help").
-const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--instruct", "--author", "--strict", "--json", "--serve", "--check", "--no-approvers", "--all", "--help"];
+const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--instruct", "--author", "--strict", "--json", "--serve", "--check", "--no-approvers", "--all", "--yes", "--include-templates", "--help"];
 const takesValue = (a: string): boolean => /^-/.test(a) && !NO_VALUE.includes(a);
 const helpAt = rest.findIndex((a, i) => a === "--help" && !(i > 0 && takesValue(rest[i - 1] as string) && !(i > 1 && takesValue(rest[i - 2] as string))));
 const asksHelp = known && arg !== "help" && (helpAt >= 0 || rest[0] === "-h" || rest[1] === "-h");
@@ -1332,6 +1440,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = setDocCmd(process.argv.slice(3));
 } else if (arg === "set") {
   process.exitCode = set(process.argv.slice(3));
+} else if (arg === "approve") {
+  process.exitCode = approveCmd(process.argv.slice(3));
 } else if (arg === "edit") {
   process.exitCode = editCmd(process.argv.slice(3));
 } else if (arg === "reviews") {

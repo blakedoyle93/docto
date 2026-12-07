@@ -11,7 +11,8 @@ import { z } from "zod";
 import { approver, gitUserName } from "./approval.js";
 import { CMD } from "./brand.js";
 import { today } from "./decisions.js";
-import { previewChange, previewDiff, runOp } from "./edit.js";
+import { previewChange, previewDiff, runOp, type EditResult } from "./edit.js";
+import { planApprove, type ApproveMany, type ApprovePlan } from "./approve-many.js";
 import { importDoc } from "./import-fs.js";
 import { DOC_TYPES, DOC_TYPE_INFO, addNotes, handToClaude, isDocType, newPathProblem, typedDoc } from "./doc-types.js";
 import { loadFigures } from "./figure.js";
@@ -31,6 +32,8 @@ import { writeWithUndo } from "./undo.js";
 export const MAX_ARG_CHARS = 20_000;
 export const MAX_ARGS_TOTAL = 60_000;
 export const MAX_ARGS = 40;
+/** The most records one approve_many names (or leaves out). */
+const MAX_APPROVE_IDS = 500;
 /** Most docs list_docs names in one answer. */
 export const MAX_LISTED = 500;
 
@@ -160,7 +163,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
   const day = opts.now ?? (() => today());
 
   /** Plan one edit against the file as it is now and, unless it is a dry run, write it. One tick, so no other write can come between the check and the write. */
-  function change(path: string, o: Op, base: unknown, dry: boolean, approve = false): Out {
+  function change(path: string, o: Op, base: unknown, dry: boolean, approve = false, many?: Omit<ApproveMany, "approval">): Out {
     const bad = argsProblem(o.args);
     if (bad) return refuse(bad);
     if (approve && !opts.allowApprove) return refuse(`approving is off: start the server with ${CMD} mcp <folder> --allow-approve to let the approve tool work. Until then a person approves (${CMD} set, or author mode)`);
@@ -170,7 +173,14 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     if (!doc.ok) return refuse(doc.error);
     if (typeof base === "string" && base !== "" && base !== sha(doc.source)) return refuse("stale base hash: the file changed since you read it. Read it again with read_doc, check the change still makes sense, then send the new hash");
     const approval = approve ? { approval: { by: who(), on: day() } } : {};
-    const res = runOp(doc.source, doc.abs, o.op, o.args, { attached: (id) => reviewItemsFor(doc.abs, id), ...approval });
+    let plan: Extract<ApprovePlan, { ok: true }> | undefined;
+    let res: EditResult;
+    if (many) {
+      const p = planApprove(doc.source, doc.abs, { ...many, approval: { by: who(), on: day() } });
+      if (!p.ok) return refuse(...p.errors);
+      plan = p;
+      res = { ok: true, source: p.source, id: p.id, at: 0, notes: p.notes };
+    } else res = runOp(doc.source, doc.abs, o.op, o.args, { attached: (id) => reviewItemsFor(doc.abs, id), ...approval });
     if (!res.ok) return refuse(...res.errors);
     // What the edit leaves must still be a doc, under the same limits as any other.
     if (res.source.length > LIMITS.docChars) return refuse(`the doc would be over the size limit of ${LIMITS.docChars.toLocaleString("en-US")} characters`);
@@ -178,14 +188,15 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     if (after.errors.length) return refuse("the edit would leave the doc with errors:", ...after.errors.map(formatError));
     // Whatever the edit did, only `approve` on the one record it names may leave a record approved that was not, or change who approved.
     const was = new Map(parseDoc(doc.source, doc.abs).doc.records.map((r) => [r.id, r]));
-    const target = approve ? o.args.id : undefined;
+    const targets = new Set<string>(plan ? plan.approve.map((l) => l.id) : approve && o.args.id !== undefined ? [o.args.id] : []);
     for (const r of after.doc.records) {
-      if (r.status !== "approved" || r.id === target) continue;
+      if (r.status !== "approved" || targets.has(r.id)) continue;
       const b = was.get(r.id);
       if (!b || b.status !== "approved" || b.extra?.approved_by !== r.extra?.approved_by || b.extra?.approved_on !== r.extra?.approved_on) return refuse(`the edit would leave ${r.id} approved, which only the approve tool may do: nothing written`);
     }
     const diff = hideCite((o.op === "delete-section" || o.op === "rename-section" ? previewDiff : previewChange)(doc.source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : ""));
-    if (dry) return data({ ok: true, id: res.id, diff, written: false, base: sha(doc.source), notes: res.notes ?? [] });
+    const manyOut = plan ? { would_approve: plan.approve.map((l) => l.id), already_approved: plan.already, skipped_templates: plan.templates } : {};
+    if (dry || (plan && plan.approve.length === 0)) return data({ ok: true, id: res.id, diff, written: false, base: sha(doc.source), notes: res.notes ?? [], ...manyOut, ...(plan && !dry ? { status: "nothing to approve: nothing written" } : {}) });
     let kept: boolean;
     try {
       kept = writeWithUndo(doc.abs, doc.source, res.source, `${o.op.replace(/-/g, " ")} ${res.id} (mcp)`, { expect: { dev: doc.dev, ino: doc.ino } }).ok;
@@ -193,7 +204,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       return refuse(`could not write ${doc.rel}: ${(e as Error).message}`);
     }
     const next = readFileSync(doc.abs, "utf8");
-    return data({ ok: true, id: res.id, diff, written: true, base: sha(next), notes: res.notes ?? [], undo: kept, status: "pending: a write never approves; the approve tool does that" });
+    return data({ ok: true, id: res.id, diff, written: true, base: sha(next), notes: res.notes ?? [], undo: kept, ...manyOut, status: plan ? `approved ${plan.approve.length}: stamped with the server's name and today's date` : "pending: a write never approves; the approve tool does that" });
   }
 
   const path = z.string().max(300).describe("the doc's path inside the folder, from list_docs, for example holds.md");
@@ -312,6 +323,15 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
   });
 
   server.registerTool("approve", { title: "Approve a record", annotations: { readOnlyHint: false, destructiveHint: true }, description: `Approve one record. Only call this when the person you work for has said to approve that record: approval is their word, stamped with the name of whoever runs this server and today's date. Writing never approves.`, inputSchema: { path, id: short, base } }, ({ path: p, id, base: b }) => change(p, { op: "set", args: { id, key: "status", value: "approved" } }, b, false, true));
+
+  server.registerTool("approve_many", {
+    title: "Approve several records", annotations: { readOnlyHint: false, destructiveHint: true },
+    description: `Approve several records in one edit, with the same stamp as approve (the name of whoever runs this server and today's date). Name them in ids, or give all_pending (every pending record) with an optional except. A template placeholder is never approved unless include_templates is true. It only previews (written is false, would_approve lists the records) until confirm is true, and confirm needs base. Only call it with confirm when the person you work for has said which records to approve. Writing never approves.`,
+    inputSchema: { path, ids: z.array(short).max(MAX_APPROVE_IDS).optional(), all_pending: z.boolean().optional(), except: z.array(short).max(MAX_APPROVE_IDS).optional(), include_templates: z.boolean().optional(), confirm: z.boolean().optional().describe("false or left out: preview only, nothing is written"), base: base.optional() },
+  }, ({ path: p, ids, all_pending, except, include_templates, confirm, base: b }) => {
+    if (ids !== undefined && ids.length === 0 && !all_pending) return refuse("give ids, or all_pending");
+    return change(p, { op: "approve-many", args: {} }, b, confirm !== true, true, { ...(ids?.length ? { ids } : {}), ...(all_pending ? { allPending: true } : {}), ...(except?.length ? { except } : {}), ...(include_templates ? { includeTemplates: true } : {}) });
+  });
 
   server.registerTool("check", { title: "Check a doc", annotations: { readOnlyHint: true }, description: "The same pass the check and build commands run: errors (the doc will not build) and warnings.", inputSchema: { path } }, ({ path: p }) => {
     const d = locate(rootReal, p);

@@ -9,7 +9,7 @@ const COMMON = ["section", "after", "id"];
 export const ADD_FLAGS: Record<string, string[]> = {
   chart: [...COMMON, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "annotations"],
   summary: [...COMMON, "lens", "text", "text-file", "depth"],
-  ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...COMMON, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence"] : []), ...(t === "answer" ? ["cites"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
+  ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...COMMON, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence", "evidence-source", "evidence-text"] : []), ...(t === "answer" ? ["cites"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
   conflict: [...COMMON, "between", "text", "text-file", "depth", "audience"],
   problem: [...COMMON, "text", "text-file", "source", "url", "from", "date", "ask", "depth", "audience"],
   impact: [...COMMON, "who", "count", "of", "unit", "source", "confidence", "text", "text-file", "depth", "audience"],
@@ -65,7 +65,7 @@ const FLAG_WORDS: Record<string, string> = {
   "section:id": "ID   The section's id, as records name it in section=",
   title: "T   The section's title, as readers see it",
   text: "T   The text (\\n is read as a newline)",
-  "text-file": "F   The text from a file, taken as written. Give --text or --text-file",
+  "text-file": "F   The text from a file, or - for stdin (many lines: cat note.txt | ... --text-file -), taken as written. Same checks and size limit as --text. Give --text or --text-file",
   "impact:text": "NOTE   A note under the number",
   depth: "D   summary, detail or appendix (default detail)",
   "summary:depth": "D   summary, detail or appendix (default summary: it is the lead)",
@@ -74,7 +74,9 @@ const FLAG_WORDS: Record<string, string> = {
   cites: "ID[,ID]   The records the answer relies on (each must exist)",
   src: "SOURCE   Where it comes from: an https link, a path in the repo (src/a.ts:42) or plain words",
   "figure:src": "PATH   An image already under the doc's folder (assets/name.png). Give --file or --src",
-  evidence: '"source|text"   Also write an evidence record for the claim in the same edit',
+  evidence: '"source|text"   Also write an evidence record for the claim in the same edit (the source ends at the first |: for a source that holds one, use --evidence-source and --evidence-text)',
+  "evidence-source": 'SOURCE   The evidence\'s source, on its own (it may hold a |). Give with --evidence-text, not with --evidence',
+  "evidence-text": "T   The evidence's text (\\n is read as a newline). Give with --evidence-source",
   date: "YYYY-MM-DD   When",
   by: "NAME   Who decided",
   state: "S   proposed, made, superseded or rejected (default made)",
@@ -122,7 +124,7 @@ const FLAG_WORDS: Record<string, string> = {
 };
 
 const ADD_EXAMPLES: Record<string, string[]> = {
-  claim: ['add claim doc.md --section impact --text "Holds expire early under load." --evidence "docs/bench.md|4 of 10 holds were lost"'],
+  claim: ['add claim doc.md --section impact --text "Holds expire early under load." --evidence "docs/bench.md|4 of 10 holds were lost"', 'add claim doc.md --section impact --text "Holds expire early." --evidence-source "bench | week 48" --evidence-text "4 of 10 holds were lost"'],
   answer: ['add answer doc.md --section impact --cites claim-impact-ab3f --text "Because the hold timer starts at checkout."'],
   evidence: ['add evidence doc.md --for claim-impact-ab3f --text "A second run lost 5 of 10." --src docs/bench.md'],
   decision: ['add decision doc.md --section decide --text "Extend the hold to 15 minutes." --by Dana --date 2026-12-01 --source meeting'],
@@ -197,7 +199,7 @@ export const COMMANDS: CommandDoc[] = [
     name: "add", group: "Write", summary: "add a record or a section",
     usage: ["add <type> <file.md> --section S ... [--after ID | --first] [--id ID] [--dry-run]"],
     examples: ['add claim doc.md --section impact --text "Holds expire early under load."', "add impact --help"],
-    notes: () => ["Record types (each has its own help: add <type> --help):", ...Object.keys(ADD_FLAGS).map((k) => `  ${k.padEnd(9)} ${ADD_SUMMARY[k]}`), "", "A new record is status=pending until you approve it (set --help)."],
+    notes: () => ["Record types (each has its own help: add <type> --help):", ...Object.keys(ADD_FLAGS).map((k) => `  ${k.padEnd(9)} ${ADD_SUMMARY[k]}`), "", "A new record is status=pending until you approve it (set --help).", "status=draft marks a record as work in progress: readers see \"Draft\" instead of \"Pending review\". add writes pending; to make one a draft: set <file.md> <id> status=draft. Nothing is approved by either."],
   },
   {
     name: "log", group: "Write", summary: "quick-log a decision taken after the doc was written",
@@ -207,10 +209,18 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "set", group: "Write", summary: "change fields of records that are already in the doc",
-    usage: ["set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]", "set <file.md> --id a,b,c key=value ...", "set <file.md> --all-pending status=approved", "set <file.md> <id> status=approved [--by NAME]", "set <file.md> <id> text=\"New text\" | --text-file F [--keep-status]"],
-    flags: [["--id a,b,c", "The record ids by flag instead of by position"], ["--all-pending", "Every record that is still status=pending (the author's \"approve all\")"], ["--by NAME", "With status=approved: who approves (default: git's user.name, else $USER). Written on the record as approved_by, with the day as approved_on"], ["--keep-status", "Keep an approval although the record's content changes"], ["--text-file F", "text= from a file, taken as written (also --source-file, --csv-file, --body-file, --rows-file, --hotspots-file, --annotations-file)"], DRY],
+    usage: ["set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]", "set <file.md> --id a,b,c key=value ...", "set <file.md> --all-pending status=approved", "set <file.md> <id> status=approved [--by NAME]", "set <file.md> <id> text=\"New text\" | --text-file F | --text-file - [--keep-status]", "set <file.md> <id> status=draft", "set <file.md> <chart-id> x=COL y=COL csv=\"a,b\\n1,2\" note=\"1 | A dip\""],
+    flags: [["--id a,b,c", "The record ids by flag instead of by position"], ["--all-pending", "Every record that is still status=pending (the author's \"approve all\")"], ["--by NAME", "With status=approved: who approves (default: git's user.name, else $USER). Written on the record as approved_by, with the day as approved_on"], ["--keep-status", "Keep an approval although the record's content changes"], ["--text-file F", "text= from a file, taken as written (also --source-file, --csv-file, --body-file, --rows-file, --hotspots-file, --annotations-file). --text-file - reads stdin (many lines: pipe them in, cat note.txt | ... --text-file -). Same checks and size limit as text="], DRY],
     examples: ["set holds.md --all-pending status=approved", "set holds.md claim-impact-ab3f status=approved --by Dana", "set holds.md claim-impact-ab3f depth=summary audience=po,eng", 'set holds.md i-orders count=230 source="orders db, week 49"', "set holds.md d-hold date=2026-12-01"],
-    notes: () => ["Approving: a new record is pending. Readers see it marked \"Pending review\" and it counts for nothing in a confidence ring.", "Approving writes who and when beside the status (approved_by, approved_on); the page shows them. Neither is set by hand.", "Changing what an approved record says puts it back to pending and takes approved_by and approved_on off (the command says so), unless --keep-status is given. key= with no value takes an optional field off.", "", "Keys, by record type:", ...settableHelp().map((l) => `  ${l}`)],
+    notes: () => ["Approving: a new record is pending. Readers see it marked \"Pending review\" and it counts for nothing in a confidence ring.", "Approving writes who and when beside the status (approved_by, approved_on); the page shows them. Neither is set by hand.", "status=draft: work in progress. A draft shows readers \"Draft\" (not \"Pending review\"), is left out of --all-pending and of approve --all-pending, and can be approved by name. status=pending puts it back in review.", "A chart takes its keys together: x=, y= and csv= in one command are checked as one result (the new columns must be in the new csv). note= on a chart is its annotations (\"x-label | text\" per row, \\n between notes; it replaces the chart's notes). On a conflict, note= is the conflict's own note.", "For many records at once, with a dry run first: approve --help.", "Changing what an approved record says puts it back to pending and takes approved_by and approved_on off (the command says so), unless --keep-status is given. key= with no value takes an optional field off.", "", "Keys, by record type:", ...settableHelp().map((l) => `  ${l}`)],
+  },
+  {
+    name: "approve", group: "Write", summary: "approve several records at once (a dry run unless --yes)",
+    usage: ["approve <file.md> <id> [<id> ...] [--by NAME] [--yes]", "approve <file.md> --all-pending [--except id,id] [--include-templates] [--by NAME] [--yes]"],
+    flags: [["--all-pending", "Every record that is status=pending (a draft or an approved record is not)"], ["--except id,id", "With --all-pending: records to leave out (each must exist)"], ["--include-templates", "Approve template placeholders too. Without it they are never approved: they are skipped and listed (all-pending) or refused (named by id)"], ["--by NAME", "Who approves (default: git's user.name, else $USER). Written as approved_by, with the day as approved_on, exactly as set status=approved does"], ["--yes", "Apply. Without it nothing is written: the command lists what it would approve and the line to run"], DRY],
+    examples: ["approve holds.md c-expiry c-timer", "approve holds.md --all-pending --except c-draft-idea", "approve holds.md --all-pending --yes --by Dana"],
+    exit: ["0  done, or (without --yes) the preview was shown", "1  refused: an id is not in the doc, a placeholder was named without --include-templates, or the flags do not go together. Nothing is written"],
+    notes: () => ["The preview names each record (id, type, first words), the ones left alone (already approved records keep their who and when) and any placeholders skipped.", "One write, one undo step (undo). A decision that supersedes another takes effect as it does with set status=approved."],
   },
   {
     name: "edit", group: "Write", summary: "open one record's text in $EDITOR and write it back through the same checks as set",
@@ -364,7 +374,7 @@ function addKindHelp(kind: string, reference: string): string {
     "Usage:", `  ${CMD} add ${kind} <file.md> ${need} [flags]`, "",
     "Flags:", ...table(rows), "",
     "Examples:", ...(ADD_EXAMPLES[kind] ?? []).map((e) => `  ${CMD} ${e}`), "",
-    "Exit codes:", ...EXIT.map((e) => `  ${e}`), `  The new record's id is printed (Added <id> ...). It is status=pending until approved: ${CMD} set --help`,
+    "Exit codes:", ...EXIT.map((e) => `  ${e}`), `  The new record's id is printed (Added <id> ...). It is status=pending until approved: ${CMD} set --help`, `  status=draft marks work in progress (readers see "Draft"): ${CMD} set <file.md> <id> status=draft`,
     ...(ref.length ? ["", "Reference:", ...ref] : []),
     "",
   ].join("\n");

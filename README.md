@@ -52,6 +52,10 @@ docto add evidence holds.md --for d-fifteen --src "Dana, payments" --text "Bank 
 docto build holds.md                             # out/holds.html: open it in a browser
 ```
 
+Text with many lines comes from a file or from stdin: `--text-file note.txt`, or `cat note.txt | docto add claim holds.md --section findings --text-file -` (the same checks and size limit as `--text`; `set ... --text-file -` replaces a body the same way). A claim's evidence can be given as two flags when its source holds a `|`: `--evidence-source "bench | week 48" --evidence-text "4 of 10 holds were lost"`. A record you are still writing can be marked `docto set holds.md c-expiry status=draft` (readers see "Draft", not "Pending review"; it is left out of `--all-pending`).
+
+On a chart, `x=`, `y=` and `csv=` in one `docto set` are checked as one result, and `note="46 | A dip"` sets its annotations after it was made.
+
 Leave `--id` out and the id is generated and printed. Every edit is parsed before it is written, `--dry-run` shows the change first, and `docto undo holds.md` takes the last one back.
 
 **4. Approve.** Every new record starts as `status=pending`: it is in the page, drawn with a dashed tab and a "Pending review" chip, and it does not count as backing for anything yet (pending evidence does not raise a claim's confidence, a pending decision replaces nothing). That is why the build in step 3 printed "Everything here is pending review". Approving is the author saying "I have checked this":
@@ -62,6 +66,13 @@ docto set holds.md --all-pending status=approved     # everything still pending
 docto set holds.md c-expiry status=approved          # or one record (add --by NAME to say who)
 docto check holds.md --strict                        # exit 0: no errors, no warnings
 docto build holds.md
+```
+
+To approve some of them, not all, `docto approve` is a dry run first: it lists what it would approve, and `--yes` applies it with the same stamp as `set status=approved`. A template placeholder is never approved unless you say `--include-templates`.
+
+```sh
+docto approve holds.md c-expiry c-timer                        # preview: names each record, writes nothing
+docto approve holds.md --all-pending --except c-idea --yes     # everything pending but c-idea, one undo step
 ```
 
 An approval is written on the record with who gave it and when (`approved_by`, from `--by`, else git's `user.name`, else `$USER`; and `approved_on`), and the page shows it. Change what an approved record says and it goes back to pending, and the command says so.
@@ -140,7 +151,7 @@ Comments do not sync between readers. A reader comments in the built page and ex
 
 `docto mcp <folder>` runs a local MCP server on stdio so an agent (Claude Code, Claude Desktop) can work the docs in a folder. There is no hosting, no network and no AI call from Doctopus: the agent brings its own model.
 
-Tools: `list_docs`, `read_doc`, `outline`, `dry_run_diff`, `add_record`, `set_record`, `move_record`, `delete_record`, `log_decision`, `check`, `cite_check`, `approve`, `build`. Writes use the same core and guards as the browser editor: the base hash from `read_doc` is required on every write and a stale one is refused, text with a `:::` line is refused, URLs follow the URL policy, parse limits and size caps apply, and paths cannot leave the folder (no `..`, no links, no hard links). An agent's write is always pending. The separate `approve` tool is refused unless you start the server with `--allow-approve`; then it stamps the name of whoever runs the server (git `user.name` or `$USER`) and the day.
+Tools: `list_docs`, `read_doc`, `outline`, `dry_run_diff`, `add_record`, `set_record`, `move_record`, `delete_record`, `log_decision`, `check`, `cite_check`, `approve`, `approve_many`, `build`. Writes use the same core and guards as the browser editor: the base hash from `read_doc` is required on every write and a stale one is refused, text with a `:::` line is refused, URLs follow the URL policy, parse limits and size caps apply, and paths cannot leave the folder (no `..`, no links, no hard links). An agent's write is always pending. The separate `approve` and `approve_many` tools are refused unless you start the server with `--allow-approve` (`approve_many` only previews until `confirm` is true; text from a file or stdin is not exposed over MCP); then it stamps the name of whoever runs the server (git `user.name` or `$USER`) and the day.
 
 Add it to a client. Doctopus is not published, so point `node` at your build (`npm run build` makes `dist/cli.js`) and give the folder as an absolute path.
 
