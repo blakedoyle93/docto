@@ -260,3 +260,103 @@ describe.skipIf(!canRun)("slash menu, swaps, undo and redo", () => {
     });
   }
 });
+
+import { runOp, MOCK_TEMPLATES } from "../src/edit.js";
+
+describe.skipIf(!canRun)("round 2: swaps stay single and in order", () => {
+  const withMock = () => {
+    const t = Object.values(MOCK_TEMPLATES)[0]!;
+    const r = runOp(SRC, "d.md", "add-mock", { section: "b", caption: "Seat picker", start: t.start, body: t.body });
+    if (!r.ok) throw new Error(r.errors.join(";"));
+    return r.source;
+  };
+  async function openWith(src: string) {
+    const file = join(mkdtempSync(join(tmpdir(), "docto-slash2-")), "d.md");
+    writeFileSync(file, src);
+    const s = await startServer({ file, port: 0, answerer: null, author: true });
+    servers.push(s);
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    const page = await ctx.newPage();
+    const errs: string[] = [];
+    page.on("pageerror", (e: Error) => errs.push(String(e)));
+    await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/#lens=eng&depth=all`);
+    await page.waitForTimeout(500);
+    return { ctx, page, errs, file, doc: () => parseDoc(readFileSync(file, "utf8"), file).doc };
+  }
+
+  it("after many swaps that redraw a mock, no mock listener is added twice", async () => {
+    const { ctx, page, errs } = await openWith(withMock());
+    try {
+      await page.evaluate(() => {
+        const w = window as any; w.__n = new WeakMap();
+        const add = EventTarget.prototype.addEventListener;
+        EventTarget.prototype.addEventListener = function (this: any, t: string, f: any, o: any) {
+          if (t === "click" && this.matches && this.matches(".mock-trace-close,a.mock-open")) w.__n.set(this, (w.__n.get(this) || 0) + 1);
+          return add.call(this, t, f, o);
+        } as any;
+      });
+      await page.focus("#rec-n3 > summary");
+      await page.keyboard.press("/");
+      await page.keyboard.type("mock");
+      await page.keyboard.press("Enter");
+      await page.fill(".au-slashform input", "Another mock");
+      await page.keyboard.press("Control+Enter");
+      await page.waitForSelector(".au-slashform .au-diff");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelectorAll("figure.mock").length === 2);
+      for (let i = 0; i < 6; i++) {
+        await page.keyboard.press("Control+z");
+        await page.waitForFunction(() => document.querySelectorAll("figure.mock").length === 1);
+        await page.keyboard.press("Control+Shift+z");
+        await page.waitForFunction(() => document.querySelectorAll("figure.mock").length === 2);
+      }
+      const m = await page.evaluate(() => {
+        const w = window as any;
+        const els = [...document.querySelectorAll(".mock-trace-close,a.mock-open")];
+        return { counts: els.map((e) => w.__n.get(e) || 0), figs: document.querySelectorAll("figure.mock").length, marked: document.querySelectorAll("figure.mock[data-au-mw]").length };
+      });
+      expect(m.figs).toBe(2);
+      expect(m.marked).toBe(2);
+      expect(Math.max(...m.counts)).toBeLessThanOrEqual(1);
+      
+      expect(errs).toEqual([]);
+    } finally { await ctx.close(); }
+  });
+
+  it("a slow write followed at once by Cmd+Z: the undo waits its turn, the page and file agree, a later edit does not bring the add back", async () => {
+    const { ctx, page, doc, errs } = await openWith(SRC);
+    try {
+      let held = 0;
+      await page.route("**/author/edit", async (route: any) => {
+        const body = JSON.parse(route.request().postData() || "{}");
+        if (body.dry !== true && body.op !== "undo" && !held++) await new Promise((r) => setTimeout(r, 900));
+        await route.continue();
+      });
+      await page.focus("#rec-n3 > summary");
+      await page.keyboard.press("/");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("Added then undone.");
+      await page.keyboard.press("Control+Enter");
+      await page.waitForSelector(".au-slashform .au-diff");
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+      await page.keyboard.press("Control+z");
+      await page.waitForFunction(() => document.getElementById("au-live")?.textContent?.includes("Undid"), null, { timeout: 8000 });
+      await page.waitForTimeout(300);
+      expect(doc().records.some((r) => r.body.includes("Added then undone."))).toBe(false);
+      expect(await page.evaluate(() => document.body.textContent!.includes("Added then undone."))).toBe(false);
+      // A body edit now is planned against the page's own base: it lands, and nothing comes back.
+      await page.click("#rec-c1 > summary .au-handle");
+      await page.click('#rec-c1 .au-pop [role="menuitem"]:has-text("Edit")');
+      await page.fill("#rec-c1 .au-inline textarea", "A seat hold lasts eleven minutes.");
+      await page.click("#rec-c1 .au-inline .au-go");
+      await page.waitForSelector("#rec-c1 .au-inline .au-diff");
+      await page.click("#rec-c1 .au-inline .au-row .au-go:has-text('Apply')");
+      await page.waitForFunction(() => document.querySelector("#rec-c1 .rbody")?.textContent?.includes("eleven"));
+      const d = doc();
+      expect(d.records.find((r) => r.id === "c1")!.body).toContain("eleven");
+      expect(d.records.some((r) => r.body.includes("Added then undone."))).toBe(false);
+      expect(errs).toEqual([]);
+    } finally { await ctx.close(); }
+  });
+});

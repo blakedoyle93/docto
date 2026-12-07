@@ -325,3 +325,73 @@ describe("POST /author/page", () => {
     expect((await call(s.port, "POST", "/author/page", {}, {})).status).toBe(404);
   });
 });
+
+describe("round 2: undo goes on after it left an approval out, and the page's errors carry no path", () => {
+  const setup = async () => {
+    const s = await serveDoc(DOC);
+    const html = (await call(s.port, "GET", "/")).text;
+    let base = meta(html, META_BASE);
+    const token = meta(html, META_AUTHOR);
+    const post = async (body: Record<string, unknown>) => {
+      const r = await call(s.port, "POST", "/author/edit", { base, ...body }, { [AUTHOR_HEADER]: token });
+      const j = r.json();
+      if (j.ok && j.written) base = j.base;
+      return { status: r.status, json: j };
+    };
+    return { s, post };
+  };
+  it("approve, edit, undo, undo: the second undo works and ends at the doc before the approval", async () => {
+    const { s, post } = await setup();
+    const start = s.read();
+    await post({ op: "set", args: { id: "c1", key: "status", value: "approved" } });
+    await post({ op: "set", args: { id: "c1", key: "text", value: "Twelve minutes.", raw: "1" } });
+    expect((await post({ op: "undo", args: {} })).status).toBe(200);
+    expect(rec(s.read(), "c1").status).toBe("pending");
+    const second = await post({ op: "undo", args: {} });
+    expect([second.status, second.json.ok]).toEqual([200, true]);
+    expect(rec(s.read(), "c1").status).toBe("pending");
+    expect(s.read()).toBe(start);
+    expect((await post({ op: "undo", args: {} })).status).toBe(422);
+  });
+  it("approve, delete, undo, undo: the chain goes on, and the deleted record comes back pending", async () => {
+    const { s, post } = await setup();
+    const start = s.read();
+    await post({ op: "set", args: { id: "r1", key: "status", value: "approved" } });
+    expect((await post({ op: "delete", args: { id: "r1" } })).status).toBe(200);
+    expect((await post({ op: "undo", args: {} })).status).toBe(200);
+    expect(rec(s.read(), "r1").status).toBe("pending");
+    expect((await post({ op: "undo", args: {} })).status).toBe(200);
+    expect(s.read()).toBe(start);
+  });
+  it("a refused undo or redo says nothing about where the doc is", async () => {
+    const { s, post } = await setup();
+    const nothing = await post({ op: "undo", args: {} });
+    expect(nothing.status).toBe(422);
+    await post({ op: "add-note", args: { section: "a", text: "x" } });
+    writeFileSync(s.file, `${s.read()}\n`);
+    const html = (await call(s.port, "GET", "/")).text;
+    const stale = await call(s.port, "POST", "/author/edit", { op: "undo", args: {}, base: meta(html, META_BASE) }, { [AUTHOR_HEADER]: meta(html, META_AUTHOR) });
+    expect(stale.status).toBe(422);
+    for (const r of [nothing.json, stale.json()]) expect(JSON.stringify(r)).not.toContain(s.dir);
+    expect(JSON.stringify(stale.json())).toContain("has changed");
+  });
+  it("duplicate is refused in a batch: only the record menu's own route runs it", async () => {
+    const { s } = await setup();
+    const html = (await call(s.port, "GET", "/")).text;
+    const r = await call(s.port, "POST", "/author/batch", { ops: [{ op: "duplicate", args: { id: "c1" } }], base: meta(html, META_BASE) }, { [AUTHOR_HEADER]: meta(html, META_AUTHOR) });
+    expect(r.status).toBe(400);
+    expect(s.doc().records.map((x) => x.id)).toEqual(["c1", "r1"]);
+  });
+  it("a doc with errors: /author/page and / give a generic 500, no path", async () => {
+    const { s } = await setup();
+    const html = (await call(s.port, "GET", "/")).text;
+    writeFileSync(s.file, `${s.read()}\n:::claim{id=c1 section=a}\nDuplicate id.\n:::\n`);
+    const r = await call(s.port, "POST", "/author/page", {}, { [AUTHOR_HEADER]: meta(html, META_AUTHOR) });
+    expect(r.status).toBe(500);
+    expect(r.text).not.toContain(s.dir);
+    expect(r.text).not.toContain("d.md");
+    const g = await call(s.port, "GET", "/");
+    expect(g.status).toBe(500);
+    expect(g.text).not.toContain(s.dir);
+  });
+});

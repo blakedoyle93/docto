@@ -1978,7 +1978,7 @@ const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly 
 
 /** Run one edit by name. Args are plain strings (from JSON), checked here; booleans are "1". */
 export function runOp(src: string, file: string, op: string, args: unknown, ctx: { /** Review items anchored to a record, for delete. */ attached?: (id: string) => string[]; /** Who approves and when, for set status=approved: the server says, never the page. */ approval?: Approval; /** The author page (a person, loopback, token) approving template text on purpose. The MCP server never sets it. */ includeTemplates?: boolean } = {}): EditResult {
-  // duplicate is the page's own (the record menu): it is not in OPS, so an instruction or a guided step never names it.
+  // duplicate is the page's own (the record menu route): it is not in OPS, so an instruction never names it, and /author/batch refuses it.
   if (op === "duplicate") {
     const id = typeof args === "object" && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>).id : undefined;
     return typeof id === "string" && id ? duplicateRecord(src, file, { id }) : fail("duplicate needs id");

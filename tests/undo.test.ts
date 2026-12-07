@@ -10,7 +10,7 @@ import { request, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { applyRedo, applyUndo, discardedPath, keepUndo, listUndo, planRedo, planUndo, writeWithUndo, REDO_KEEP, UNDO_KEEP } from "../src/undo.js";
+import { applyRedo, applyUndo, discardedPath, keepUndo, listUndo, planRedo, planUndo, stampDoc, writeDocFile, writeWithUndo, REDO_KEEP, UNDO_KEEP } from "../src/undo.js";
 import { startServer } from "../src/server.js";
 import { parseDoc } from "../src/parse.js";
 import { askPage } from "./ask-page.js";
@@ -384,5 +384,59 @@ describe("redo: a bounded stack that any new write clears", () => {
     const p = join(undo, "redo.json");
     writeFileSync(p, readFileSync(p, "utf8").replace("One.", "Evil."));
     expect(planRedo(f, read(f)).ok).toBe(false);
+  });
+});
+
+describe("round 2: undo and redo books are read safely and writes check the file they read", () => {
+  const one = (f: string) => { const after = read(f).replace("Holds expire.", "One."); writeWithUndo(f, read(f), after, "first"); };
+  it("a FIFO named redo.json does not hang planRedo, and a link is not followed", () => {
+    const { f, undo } = fresh();
+    one(f);
+    const plan = planUndo(f, read(f));
+    if (!plan.ok) throw new Error("no plan");
+    applyUndo(f, plan, { redo: true });
+    expect(planRedo(f, read(f)).ok).toBe(true);
+    rmSync(join(undo, "redo.json"));
+    spawnSync("mkfifo", [join(undo, "redo.json")]);
+    const t = Date.now();
+    expect(planRedo(f, read(f)).ok).toBe(false);
+    expect(Date.now() - t).toBeLessThan(2000);
+    rmSync(join(undo, "redo.json"));
+    const real = join(undo, "elsewhere.json");
+    writeFileSync(real, "{\"entries\":[]}");
+    symlinkSync(real, join(undo, "redo.json"));
+    expect(planRedo(f, read(f)).ok).toBe(false);
+  });
+  it("a FIFO named meta.json does not hang listUndo", () => {
+    const { f, undo } = fresh();
+    one(f);
+    rmSync(join(undo, "meta.json"));
+    spawnSync("mkfifo", [join(undo, "meta.json")]);
+    const t = Date.now();
+    expect(listUndo(f)).toEqual([]);
+    expect(Date.now() - t).toBeLessThan(2000);
+  });
+  it("redo.json is written with the doc's mode", () => {
+    const { f, undo } = fresh();
+    chmodSync(f, 0o600);
+    one(f);
+    const plan = planUndo(f, read(f));
+    if (!plan.ok) throw new Error("no plan");
+    applyUndo(f, plan, { redo: true });
+    expect(statSync(join(undo, "redo.json")).mode & 0o777).toBe(0o600);
+  });
+  it("a write that follows a read refuses if the doc was written in between (size or mtime), for edit, undo and redo", () => {
+    const { f } = fresh();
+    one(f);
+    const stamp = stampDoc(f)!;
+    writeFileSync(f, `${read(f)}\nA CLI write landed.\n`);
+    expect(() => writeWithUndo(f, "x", "y", "late", { expect: stamp })).toThrow(/changed while/);
+    expect(read(f)).toContain("A CLI write landed.");
+    const plan = planUndo(f, read(f), { force: true });
+    if (!plan.ok) throw new Error("no plan");
+    expect(() => applyUndo(f, plan, { expect: stamp })).toThrow(/changed while/);
+    expect(read(f)).toContain("A CLI write landed.");
+    const fresh2 = stampDoc(f)!;
+    expect(() => writeDocFile(f, "ok\n", fresh2)).not.toThrow();
   });
 });

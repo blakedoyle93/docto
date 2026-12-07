@@ -3,7 +3,7 @@
 // keeps those beside the copy, and undo puts them back together with the doc or not at all. Nothing here reads or
 // writes outside the doc's own folder: an undo folder that is a link elsewhere is refused.
 import { createHash, randomBytes } from "node:crypto";
-import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { CMD } from "./brand.js";
 
@@ -12,6 +12,12 @@ export const UNDO_KEEP = 5;
 /** How many undone changes redo can put back. Any new write clears them all. */
 export const REDO_KEEP = 5;
 export const UNDO_HOME = `.${CMD}`;
+/** The file as the caller read it: device and inode, and (when given) the resolved path, size and mtime that must still hold at the write. */
+export interface DocStamp { dev: number; ino: number; real?: string; size?: number; mtimeMs?: number }
+/** Stat the doc just before it is read: pass the result as `expect`. Null when it cannot be statted. */
+export function stampDoc(file: string): DocStamp | null {
+  try { const real = realpathSync.native(file); const st = statSync(real); return { dev: st.dev, ino: st.ino, real, size: st.size, mtimeMs: st.mtimeMs }; } catch { return null; }
+}
 const sha = (s: string) => createHash("sha1").update(s).digest("hex");
 
 export interface UndoVersion {
@@ -51,9 +57,34 @@ function unsafe(file: string): string | null {
   return null;
 }
 
+/** The most an undo bookkeeping file (meta.json, redo.json) may be: the doc size limit with room for its copies. */
+const BOOK_MAX = 64 * 1024 * 1024;
+/**
+ * A file the undo folder keeps, read without ever blocking or following a link: opened O_NONBLOCK|O_NOFOLLOW, then it
+ * must be a regular file with one name and a sane size. Anything else (a FIFO, a link, a hard link) reads as missing.
+ */
+function readBook(path: string): string | null {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.nlink !== 1 || st.size > BOOK_MAX) return null;
+    const buf = Buffer.alloc(st.size);
+    let got = 0;
+    while (got < st.size) { const n = readSync(fd, buf, got, st.size - got, got); if (n <= 0) break; got += n; }
+    return buf.subarray(0, got).toString("utf8");
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) try { closeSync(fd); } catch { /* closed */ }
+  }
+}
+
 function readMeta(p: Place): UndoVersion[] {
   try {
-    const raw = JSON.parse(readFileSync(p.meta, "utf8")) as { versions?: unknown };
+    const text = readBook(p.meta);
+    if (text === null) return [];
+    const raw = JSON.parse(text) as { versions?: unknown };
     if (!Array.isArray(raw.versions)) return [];
     return raw.versions.filter((v): v is UndoVersion => typeof v === "object" && v !== null && typeof (v as UndoVersion).after === "string" && typeof (v as UndoVersion).before === "string").slice(0, UNDO_KEEP);
   } catch {
@@ -78,12 +109,14 @@ const writeMeta = (p: Place, versions: UndoVersion[]) => atomic(p.meta, `${JSON.
  * Write a doc that exists. A doc reached through a link stays a link (the file it points at is written), the file
  * keeps its permissions, and a file that may not be written is not replaced.
  */
-export function writeDocFile(file: string, text: string, expect?: { dev: number; ino: number }): void {
+export function writeDocFile(file: string, text: string, expect?: DocStamp): void {
   const real = realpathSync(file);
   // `expect`: the file the caller read. If something else has taken its place (a link, a swapped file) nothing is written.
   if (expect) {
     const st = statSync(real);
-    if (real !== file || st.ino !== expect.ino || st.dev !== expect.dev) throw new Error(`${file} changed while it was being edited: not written`);
+    // `real`: the file was resolved when it was read, so a path that is a link still names the same file. size and mtime: nothing wrote it since.
+    const moved = expect.real !== undefined ? real !== expect.real : real !== file;
+    if (moved || st.ino !== expect.ino || st.dev !== expect.dev || (expect.size !== undefined && st.size !== expect.size) || (expect.mtimeMs !== undefined && st.mtimeMs !== expect.mtimeMs)) throw new Error(`${file} changed while it was being edited: not written`);
   }
   accessSync(real, constants.W_OK);
   atomic(real, text, statSync(real).mode & 0o7777);
@@ -91,7 +124,7 @@ export function writeDocFile(file: string, text: string, expect?: { dev: number;
 const docMode = (file: string): number | undefined => { try { return statSync(file).mode & 0o7777; } catch { return undefined; } };
 
 export interface Kept { ok: boolean; /** Said once, when the folder is first made. */ hint?: string; /** Why no copy was kept. */ warning?: string }
-export interface KeepOpts { /** Redo itself: the redo list is kept (every other write clears it). */ keepRedo?: boolean; /** The file the caller read (device and inode): the write is refused if the path now leads elsewhere. */ expect?: { dev: number; ino: number }; now?: Date; /** Review files the same edit rewrote, by absolute path. */ extra?: { path: string; before: string; after: string }[] }
+export interface KeepOpts { /** Redo itself: the redo list is kept (every other write clears it). */ keepRedo?: boolean; /** The file the caller read (device and inode): the write is refused if the path now leads elsewhere. */ expect?: DocStamp; now?: Date; /** Review files the same edit rewrote, by absolute path. */ extra?: { path: string; before: string; after: string }[] }
 
 /**
  * Keep `before` (what the doc was) as the newest undo copy. Call it after the doc was written as `after`: an edit
@@ -159,7 +192,9 @@ const redoPath = (file: string) => join(place(file).dir, "redo.json");
 function readRedo(file: string): RedoEntry[] {
   if (unsafe(file)) return [];
   try {
-    const raw = JSON.parse(readFileSync(redoPath(file), "utf8")) as { entries?: unknown };
+    const text = readBook(redoPath(file));
+    if (text === null) return [];
+    const raw = JSON.parse(text) as { entries?: unknown };
     if (!Array.isArray(raw.entries)) return [];
     return raw.entries.filter((e): e is RedoEntry => typeof e === "object" && e !== null && typeof (e as RedoEntry).target === "string" && typeof (e as RedoEntry).text === "string" && typeof (e as RedoEntry).textSha === "string" && sha((e as RedoEntry).text) === (e as RedoEntry).textSha).slice(0, REDO_KEEP);
   } catch {
@@ -168,7 +203,7 @@ function readRedo(file: string): RedoEntry[] {
 }
 function writeRedo(file: string, entries: RedoEntry[]): void {
   if (!entries.length) { rmSync(redoPath(file), { force: true }); return; }
-  atomic(redoPath(file), `${JSON.stringify({ entries })}\n`);
+  atomic(redoPath(file), `${JSON.stringify({ entries })}\n`, docMode(file));
 }
 /** Forget everything redo could put back. Never throws. */
 export function clearRedo(file: string): void {
@@ -189,7 +224,7 @@ export function planRedo(file: string, current: string): RedoPlan {
 }
 
 /** Put the newest undone change back (the doc is written, what it was is kept for undo, the entry leaves the list). */
-export function applyRedo(file: string, current: string, plan: Extract<RedoPlan, { ok: true }>, o: { expect?: { dev: number; ino: number } } = {}): Kept {
+export function applyRedo(file: string, current: string, plan: Extract<RedoPlan, { ok: true }>, o: { expect?: DocStamp } = {}): Kept {
   const list = readRedo(file);
   writeDocFile(file, plan.source, o.expect);
   const kept = keepUndo(file, current, plan.source, `redo ${plan.what}`, { keepRedo: true, ...(o.expect ? { expect: o.expect } : {}) });
@@ -269,20 +304,23 @@ export const discardedPath = (file: string) => join(place(file).dir, `${basename
  * Put the newest copy back as the doc, with the review files kept beside it, and drop it from the list.
  * All or nothing: if a write fails, the files already written are put back as they were and the error is thrown.
  */
-export function applyUndo(file: string, plan: Extract<UndoPlan, { ok: true }>, o: { /** Keep what the undo took out, for redo (the page does; the terminal has no redo). */ redo?: boolean } = {}): void {
+export function applyUndo(file: string, plan: Extract<UndoPlan, { ok: true }>, o: { /** Keep what the undo took out, for redo (the page does; the terminal has no redo). */ redo?: boolean; /** The doc as it was read: the write is refused if it changed since. */ expect?: DocStamp } = {}): void {
   const p = place(file);
   const versions = readMeta(p);
   if (plan.discards !== undefined) atomic(discardedPath(file), plan.discards, docMode(file));
   const done: { path: string; now: string }[] = [];
   try {
     for (const f of plan.files) { atomic(f.path, f.before); done.push(f); }
-    writeDocFile(file, plan.source);
+    writeDocFile(file, plan.source, o.expect);
   } catch (e) {
     for (const d of done) { try { atomic(d.path, d.now); } catch { /* reported by the throw below */ } }
     throw e;
   }
   // The list first: from here on the entry that was just used is gone, whatever happens to the files below.
-  writeMeta(p, versions.slice(1));
+  // The next entry goes on from the doc as it now reads: when the page put back less than the copy held (an approval left out) that is not the copy's hash.
+  const rest = versions.slice(1);
+  if (rest[0]) rest[0] = { ...rest[0], after: sha(plan.source) };
+  writeMeta(p, rest);
   // What the undo took out can be put back: the doc as it was, and the hash of the doc the undo left.
   try {
     if (!o.redo) { /* the terminal has no redo */ }

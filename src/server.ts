@@ -1,4 +1,4 @@
-import { applyRedo, applyUndo, planRedo, planUndo, writeWithUndo, type RedoPlan } from "./undo.js";
+import { applyRedo, applyUndo, planRedo, planUndo, stampDoc, writeWithUndo, type RedoPlan } from "./undo.js";
 import { DOC_NAME, WIN_RESERVED } from "./doc-types.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -420,6 +420,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       const one = o as { op?: unknown; args?: unknown } | null;
       if (!one || typeof one !== "object" || typeof one.op !== "string") throw new HttpError(400, "every edit needs an op");
       // A batch is a step's answers: it adds and sets. Deleting a record and changing the doc itself have their own, single, previewed routes.
+      if (one.op === "duplicate") throw new HttpError(400, "a batch does not take duplicate: use the record's own menu");
       if (one.op === "delete" || one.op === "set-doc") throw new HttpError(400, `a batch does not take ${one.op}: use the record's own Delete, or the doc settings`);
       // The page's guided steps never keep an approval (only a person's own Set or Edit does, through /author/edit).
       if (one.args && typeof one.args === "object" && ("keep-status" in one.args || "keepStatus" in one.args)) throw new HttpError(400, "a batch cannot keep an approval: editing approved text returns it to pending");
@@ -430,6 +431,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     const lens: Audience = (AUDIENCES as readonly string[]).includes(body.lens as string) ? (body.lens as Audience) : (AUDIENCES[0] as Audience);
     const step = guideStep(body.step);
     const run = async () => {
+      const stamp = stampDoc(cur.file) ?? undefined;
       const source = await readFile(cur.file, "utf8");
       if (body.base !== sha(source)) return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
       const res = runBatch(source, cur.file, ops, { attached: (id) => reviewItemsFor(cur.file, id) });
@@ -448,7 +450,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       }
       if (!changed) return { status: 422, body: { ok: false, errors: ["nothing to apply: these edits change nothing"] } };
       const what = `${step ? `guided step ${step.name}: ` : ""}${ops.length} edit${ops.length === 1 ? "" : "s"} (in the browser)`;
-      const kept = writeWithUndo(cur.file, source, res.source, what);
+      const kept = writeWithUndo(cur.file, source, res.source, what, stamp ? { expect: stamp } : {});
       return { status: 200, body: { ok: true, ids: res.ids, diff, written: true, base: sha(res.source), undo: kept.ok } };
     };
     const next = editChain.then(run, run);
@@ -546,7 +548,7 @@ export function createLdocServer(opts: ServeOptions): Server {
   async function authorHtml(): Promise<{ html: string; base: string }> {
     const source = await readFile(cur.file, "utf8");
     const { doc, errors } = parseDoc(source, cur.file);
-    if (errors.length) throw new HttpError(500, errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("\n"));
+    if (errors.length) { log(`the doc has errors: ${errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("; ")}`); throw new HttpError(500, `the doc has errors and cannot be drawn: run ${CMD} check on it`); }
     return { html: renderDoc(doc, authorPage(source), { figures: loadFigures(doc, cur.file), docId: docName() }), base: sha(source) };
   }
 
@@ -560,6 +562,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     // So must every write: only a preview of a change that removes nothing may come without one.
     if ((destructive || body.dry !== true) && typeof body.base !== "string") throw new HttpError(400, `${body.op} needs base (the hash of the file this change was planned against)`);
     const run = async () => {
+      const stamp = stampDoc(cur.file) ?? undefined;
       const source = await readFile(cur.file, "utf8");
       if (typeof body.base === "string" && body.base !== sha(source)) {
         return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
@@ -568,15 +571,15 @@ export function createLdocServer(opts: ServeOptions): Server {
         // The kept copy goes back only onto the file it was kept ahead of: the page's base and the copy's own record must both match.
         const undoing = body.op === "undo";
         const plan = undoing ? planUndo(cur.file, source) : planRedo(cur.file, source);
-        if (!plan.ok) return { status: 422, body: { ok: false, errors: plan.errors } };
+        if (!plan.ok) return { status: 422, body: { ok: false, errors: plan.errors.map((e) => e.split(cur.file).join("this doc").split(dirname(cur.file)).join(".")) } };
         // Whatever comes back, no record is approved by it: an approval that a later write dropped does not return, it comes back pending.
         const safe = withoutRevivedApprovals(source, plan.source, cur.file);
         if (!safe.ok) return { status: 422, body: { ok: false, errors: safe.errors } };
         plan.source = safe.source;
         const diff = `${previewChange(source, plan.source)}\n${undoing ? "Undo" : "Redo"}: ${plan.what}${safe.notes.length ? `\n${safe.notes.join("\n")}` : ""}`;
         if (body.dry === true) return { status: 200, body: { ok: true, id: "", diff, what: plan.what, written: false, base: sha(source) } };
-        if (undoing) applyUndo(cur.file, plan as Extract<typeof plan, { files: unknown }>, { redo: true });
-        else applyRedo(cur.file, source, plan as Extract<RedoPlan, { ok: true }>);
+        if (undoing) applyUndo(cur.file, plan as Extract<typeof plan, { files: unknown }>, { redo: true, ...(stamp ? { expect: stamp } : {}) });
+        else applyRedo(cur.file, source, plan as Extract<RedoPlan, { ok: true }>, stamp ? { expect: stamp } : {});
         return { status: 200, body: { ok: true, id: "", diff, what: plan.what, written: true, base: sha(plan.source) } };
       }
       // Who approves is the person running the server, and the day is the server's: the page cannot say either.
@@ -597,7 +600,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       const diff = (body.op === "rename-section" || body.op === "delete-section" ? previewDiff : previewChange)(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
       if (body.dry === true) return { status: 200, body: { ok: true, id: res.id, diff, written: false, base: sha(source) } };
       // The doc is written through its real path with its own permissions, then what it was is kept for undo.
-      const kept = writeWithUndo(cur.file, source, res.source, `${(body.op as string).replace(/-visible$/, "").replace(/-/g, " ")} ${res.id} (in the browser)`);
+      const kept = writeWithUndo(cur.file, source, res.source, `${(body.op as string).replace(/-visible$/, "").replace(/-/g, " ")} ${res.id} (in the browser)`, stamp ? { expect: stamp } : {});
       return { status: 200, body: { ok: true, id: res.id, diff, written: true, base: sha(res.source), undo: kept.ok } };
     };
     const next = editChain.then(run, run);
@@ -638,7 +641,7 @@ export function createLdocServer(opts: ServeOptions): Server {
   async function loadDoc() {
     const source = await readFile(cur.file, "utf8");
     const { doc, errors } = parseDoc(source, cur.file);
-    if (errors.length) throw new HttpError(500, errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("\n"));
+    if (errors.length) { log(`the doc has errors: ${errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("; ")}`); throw new HttpError(500, `the doc has errors and cannot be drawn: run ${CMD} check on it`); }
     return doc;
   }
 

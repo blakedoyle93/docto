@@ -147,7 +147,18 @@ function auField(label,type,ph){
   if(ph)i.placeholder=ph;
   return {i,wrap:auEl("label",{class:type==="textarea"?"au-wide":""},label,i)};
 }
-async function auPost(op,args,dry,extra){
+// Writes go one after another, each carrying the hash the one before it left: two writes started close together reach the
+// server in the order they were asked for, and the page's base is the last one's, whatever order the answers are read in.
+let auQ=Promise.resolve();
+function auSetBase(b){AU_BASE=b;const mb=document.querySelector('meta[name="${META_BASE}"]');if(mb)mb.setAttribute("content",b);}
+function auPost(op,args,dry,extra){
+  if(dry===true)return auPostNow(op,args,dry,extra);
+  const run=()=>auPostNow(op,args,dry,extra).then(j=>{if(j.ok&&typeof j.base==="string")auSetBase(j.base);return j;});
+  const p=auQ.then(run,run);
+  auQ=p.catch(()=>{});
+  return p;
+}
+async function auPostNow(op,args,dry,extra){
   let r;
   try{
     r=await fetch("/author/edit",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify(Object.assign({op,args,dry,base:AU_BASE},extra||{}))});
@@ -1062,14 +1073,15 @@ function auSay(t){
 }
 // A write worked. Draw again only what changed, on the page that is already open; if that cannot be done, reload (with a word about why).
 function auCanSwap(){return typeof DOMParser==="function"&&typeof lensFragment==="function"&&typeof fetch==="function";}
+let auSeq=0;
 async function auDone(j,o){
   o=o||{};
-  if(typeof j.base==="string"){AU_BASE=j.base;const mb=document.querySelector('meta[name="${META_BASE}"]');if(mb)mb.setAttribute("content",j.base);}
+  const n=++auSeq;
   if(AU_SLASH)AU_SLASH.close(false);
   if(!auCanSwap()){auReload();return false;}
   let how=false;
-  try{how=await auRefresh(j,o);}catch(e){how=false;}
-  if(how===true){
+  try{how=await auRefresh(j,o,n);}catch(e){how=false;}
+  if(how===true||how==="dropped"){
     if(o.close)o.close();
     if(o.say)auSay(o.say);
     return true;
@@ -1080,11 +1092,13 @@ async function auDone(j,o){
 // The parts of the page that carry their own wiring: swapped only when both pages have them.
 const AU_WIRED_PARTS=["why-btn","why","contra-btn","contra","dstrip","trail"];
 let auUndoText=null;
-async function auRefresh(j,o){
+async function auRefresh(j,o,n){
   let r;
   try{r=await fetch("/author/page",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:"{}"});}catch(e){return false;}
   let pg;try{pg=await r.json();}catch(e){return false;}
   if(!r.ok||!pg||!pg.ok||typeof pg.html!=="string")return false;
+  // A later write finished while this answer was on its way: that one draws the page, this one only says its words.
+  if(n!==auSeq)return "dropped";
   // The file moved again after this write (another tool, another tab): what the page would show is not what was just written.
   if(typeof j.base==="string"&&pg.base!==j.base)return "conflict";
   const nd=new DOMParser().parseFromString(pg.html,"text/html");
@@ -1121,6 +1135,7 @@ async function auRefresh(j,o){
   const newF=lensFragment(lens);
   const added=[],gone=[],replaced=new Set();
   auReconcile(main,[...oldF.children],[...newF.children],added,gone,replaced);
+  auSetBase(pg.base);
   auPeri(nd);
   if(gone.some(n=>n.querySelector&&n.querySelector(".pb"))&&typeof playbackReset==="function")playbackReset();
   for(const n of added)auWireTree(n);
@@ -1229,13 +1244,19 @@ function auWireMedia(added){
   const mocks=added.some(n=>n.querySelector&&(n.querySelector("figure.mock,a.mock-open")||(n.matches&&n.matches("figure.mock"))));
   if(mocks&&typeof wireMocks==="function"){
     const keep=typeof mockFrames==="object"&&mockFrames?[...mockFrames]:[];
-    wireMocks();
+    // wireMocks wires everything in main again: for the figures and links already wired (marked) no listener is added a second time.
+    const add=EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener=function(t,f,o){if(this.nodeType===1&&this.closest&&this.closest("[data-au-mw]"))return;return add.call(this,t,f,o);};
+    try{wireMocks();}finally{EventTarget.prototype.addEventListener=add;}
     for(const kv of keep)if(kv[1]&&kv[1].isConnected)mockFrames.set(kv[0],kv[1]);
   }
+  auMarkMocks();
   if(typeof wireFlows==="function")wireFlows(main);
   if(typeof wireSequences==="function")wireSequences(main);
   if(typeof wirePlayback==="function")wirePlayback(main);
 }
+// What wireMocks has wired is marked, so the next swap leaves it alone.
+function auMarkMocks(){main.querySelectorAll("figure.mock,a.mock-open").forEach(x=>x.setAttribute("data-au-mw","1"));}
 // The header and the panels that are not the doc itself: counts, the decision list, the trail.
 function auPeri(nd){
   const both=(id)=>{const a=document.getElementById(id),b=nd.getElementById(id);return a&&b?[a,b]:null;};
@@ -1550,6 +1571,7 @@ function authorWire(){
   if(trail&&!trail.querySelector(".qlog"))trail.append(auQuickLog(trail));
   ${on("main.prepend(auInstructBox());")}
   auWireTree(main);
+  auMarkMocks();
   auFlash();
   main.prepend(auBar());
   auTopWire();
