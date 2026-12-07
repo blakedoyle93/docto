@@ -2,7 +2,8 @@ import { markdownToHtml } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
 import { AUDIENCES, REVIEW_LABELS, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { decisionModel, type DecisionModel } from "./decisions.js";
-import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
+import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyButtonHtml, whyHtml } from "./decisions-view.js";
+import { CHROME_CSS, CHROME_SCRIPT, authorViewHtml, moreHtml, shareHtml } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
@@ -156,6 +157,8 @@ export interface RenderAssets {
   simple?: boolean;
   /** The page is one of a library (`library`): its header links back to the library's index.html. Never set by a single-doc build. */
   library?: boolean;
+  /** The detail level for the whole document is chosen in the header (the author's View control), so the lens does not draw its own row. Set by renderDoc for the author page. */
+  headerDepth?: boolean;
 }
 
 /** Two-sided card: the records a conflict sets against each other. A side outside this lens is named, not linked. */
@@ -360,7 +363,7 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
     );
   }
   if (only !== undefined) return { html: parts.join("\n"), drawn: ctx.drawn };
-  if (anySwitch && !assets?.simple) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
+  if (anySwitch && !assets?.simple && !assets?.headerDepth) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
   if (!parts.length) parts.push(`<p class="empty">Nothing in this lens.</p>`);
   return { html: parts.join("\n"), drawn: ctx.drawn };
 }
@@ -1019,8 +1022,10 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
   ).join("");
   const options = AUDIENCES.map((l) => `<option value="${l}"${l === first ? " selected" : ""}>${LENS_LABELS[l]}</option>`).join("");
   const simple = !!assets?.simple && !author;
+  const share = shareHtml(AUDIENCES.map((l) => ({ lens: l, label: `${LENS_LABELS[l]} view`, depth: l === "po" ? "summary" : "detail" })));
   const hasDepths = new Set(doc.records.filter((r) => r.visibility !== "hidden").map((r) => r.depth)).size > 1;
   if (assets && assets.simple && author) assets = { ...assets, simple: false };
+  if (author) assets = { ...assets, headerDepth: true };
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
   // The first lens is in the page once, in <main>: its template is empty and the page script fills it from <main>
@@ -1033,7 +1038,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
     held.push({ lens: l, keys: d.drawn });
     return `<template id="lens-${l}">${d.html}</template>`;
   }).join("\n");
-  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript(author.instruct) : ""))));
+  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript(author.instruct) : "") + CHROME_SCRIPT)));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
   const frames = [...new Set(doc.records.filter((r) => r.mock && r.visibility !== "hidden").map((r) => frameScript(r.mock!)))];
   return `<!doctype html>
@@ -1046,7 +1051,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}
@@ -1054,14 +1059,18 @@ ${SKIP_HTML}
     (simple
       ? `<details class="view" id="view"><summary class="btn view-btn">View</summary><div class="view-pop"><fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>${hasDepths ? `<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>` : ""}</div></details>`
       : `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>`) +
-    `<div class="tools"><details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop" role="navigation" aria-label="Sections"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
-    `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>
+    (author
+      // The author's one calm row: the level, the one primary action, Share, and More (everything else that used to sit up here).
+      ? `<div class="tools">${hasDepths ? authorViewHtml(levelButtons()) : ""}<span class="bar-br" aria-hidden="true"></span><button type="button" class="btn btn-primary" id="top-add" aria-expanded="false" aria-controls="au-bar">Add record</button>${share}${moreHtml(contraButtonHtml(doc), whyButtonHtml(model))}</div></div></header>`
+      : `<div class="tools">${share}<details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop" role="navigation" aria-label="Sections"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
+        `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>`) +
+`
 <p class="title-m">${escapeHtml(doc.title)}</p>
-${docMetaHtml(doc, model, simple ? "" : reviewStateHtml(doc) + contraButtonHtml(doc), !simple)}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+${docMetaHtml(doc, model, simple ? "" : reviewStateHtml(doc) + (author ? "" : contraButtonHtml(doc)), !simple && !author)}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <main id="doc" data-lens="${first}"${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>
-${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml) + contraPanelHtml(doc)}
+${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml, !!author) + contraPanelHtml(doc)}
 ${templates}
 ${askHtml(simple)}
 ${navNoteHtml()}

@@ -13,6 +13,9 @@ const OWN_CONTROL = ["depth", "status", "audience", "confidence", "text"];
 export const SET_MENU: Record<string, string[]> = Object.fromEntries(RECORD_TYPES.map((t) => [t, settableKeys(t).filter((k) => !OWN_CONTROL.includes(k))]));
 
 export const AUTHOR_CSS = `
+/* The author's own bar is only where a panel opens: its buttons are in the header (Add record, More). */
+.au-bar>b,.au-bar>.au-do{display:none}
+.au-bar:not(.au-open){display:none}
 .au-btn{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .au-btn:hover{color:var(--ink)}
 /* Calm author record (direction A): at rest the label row only; one 44px handle in a slot that is always reserved, so hover and
@@ -812,16 +815,20 @@ function auSectionPanel(id,title){
 }
 // The author's bar, first in the doc: the guided steps, a new doc, and a record for any section (an empty one too).
 function auBar(){
-  const bar=auEl("div",{class:"au-bar",role:"group","aria-label":"Author tools"},auEl("b",{text:"Author"}));
+  const bar=auEl("div",{id:"au-bar",class:"au-bar",role:"group","aria-label":"Author tools"},auEl("b",{text:"Author"}));
   const guide=auEl("button",{type:"button",class:"au-do",text:"Guided steps"});
   const fresh=auEl("button",{type:"button",class:"au-do","aria-expanded":"false",text:"New doc"});
   const add=auEl("button",{type:"button",class:"au-do","aria-expanded":"false",text:"Add record"});
   let open=null;
+  // The buttons live in the header now (Add record, and Guided steps and New doc under More); this bar is where a panel opens.
+  const shut=auEl("button",{type:"button",class:"au-do au-barx",text:"Close"});
+  shut.addEventListener("click",()=>{if(open){const b=open.btn;b.click();auTopFocus(b);}});
   const show=(btn,make)=>{
     const was=open&&open.btn===btn;
     if(open){open.el.remove();open.btn.setAttribute("aria-expanded","false");open=null;}
-    if(was)return;
-    const el=make();bar.append(el);btn.setAttribute("aria-expanded","true");open={btn,el};
+    bar.classList.toggle("au-open",!was);
+    if(was){shut.remove();auTopSync(null);return;}
+    const el=make();bar.append(el);el.append(shut);btn.setAttribute("aria-expanded","true");open={btn,el};auTopSync(btn);
   };
   guide.addEventListener("click",()=>gdOpen());
   fresh.addEventListener("click",()=>show(fresh,gdNewForm));
@@ -836,7 +843,39 @@ function auBar(){
     return wrap;
   }));
   bar.append(guide,fresh,add);
+  auTop={guide,fresh,add};
+  auTopSync(null);
   return bar;
+}
+// The header's own buttons stand in for the bar's: Add record there, Guided steps and New doc in More.
+let auTop=null;
+function auTopSync(on){
+  if(!auTop)return;
+  const m={"top-add":auTop.add,"mi-new":auTop.fresh};
+  for(const id of Object.keys(m)){const b=document.getElementById(id);if(b)b.setAttribute("aria-expanded",String(!!on&&on===m[id]));}
+}
+function auTopFocus(btn){
+  const id=btn===auTop.add?"top-add":btn===auTop.fresh?"mi-new":"";
+  const b=id&&document.getElementById(id);
+  if(b&&typeof b.getClientRects==="function"&&b.getClientRects().length)b.focus();
+  else{const t=document.getElementById("top-add");if(t)t.focus();}
+}
+function auTopGo(which){
+  if(!auTop)return;
+  const btn=auTop[which];if(!btn)return;
+  btn.click();
+  const bar=btn.parentElement;
+  if(which==="guide"||!bar||!bar.classList.contains("au-open"))return;
+  if(typeof bar.scrollIntoView==="function")bar.scrollIntoView({block:"start"});
+  const f=[...bar.querySelectorAll("select,input,textarea,button,a[href]")].find(x=>x.getClientRects().length&&!x.classList.contains("au-barx"));
+  if(f)f.focus({preventScroll:true});
+}
+let auTopWired=false;
+function auTopWire(){
+  if(auTopWired)return;
+  auTopWired=true;
+  const hook=(id,which)=>{const b=document.getElementById(id);if(b)b.addEventListener("click",()=>auTopGo(which));};
+  hook("top-add","add");hook("mi-new","fresh");hook("mi-guide","guide");
 }
 // One handle per record and its menu. The menu's items press the record's own (hidden) controls, so every action is the
 // one it always was: a dry run first, then Apply. The menu opens the record first (a collapsed record hides its contents).
@@ -1031,6 +1070,7 @@ function authorWire(){
     sec.append(row);
   });
   main.prepend(auBar());
+  auTopWire();
   guideWire();
 }
 ${guideScript(instruct)}
