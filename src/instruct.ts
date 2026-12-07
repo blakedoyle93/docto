@@ -42,6 +42,9 @@ All args values are strings. Ops and args (required first, optional after "|"):
 - add-risk: section, text | after, depth, audience
 - add-term: section, text | after, depth, audience
 - add-goal: section, text | after, depth, audience
+- add-action: section, text (the task) | owner (plain text), due (YYYY-MM-DD), state (open|done|blocked, default open), after, depth, audience
+- add-assumption: section, text (what is taken as true) | state (unchecked|holds|broken, default unchecked), after, depth, audience (point evidence at it with add-evidence for=<its id>)
+- add-requirement: section, text (what the work must do) | priority (must|should|could), state (open|met|dropped, default open), after, depth, audience
 - add-answer: section, text | cites (ids of the records it relies on, space separated; each must be in the outline), after, depth, audience
 - add-section: id, title | after
 - move-record: id | before, after, section

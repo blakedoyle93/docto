@@ -396,7 +396,7 @@ describe("MCP start_doc", () => {
       expect(doc.records.every((x) => x.status === "pending")).toBe(true);
     }
     const listed = JSON.parse(((await client.callTool({ name: "list_docs", arguments: {} })) as any).content[0].text);
-    expect(listed.docs).toHaveLength(3);
+    expect(listed.docs).toHaveLength(DOC_TYPES.length);
   });
   it("files notes, and refuses ::: notes without writing", async () => {
     const ok = await call({ path: "n.md", type: "research-brief", title: "T", notes: "# Said\n- a claim\n" });

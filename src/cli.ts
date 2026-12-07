@@ -54,7 +54,7 @@ const HELP = `Reference, every command and flag:
       [--n COL --min-n N]   Sample size per row: a csv column called n is read without --n; the size shows as n=42 under the label and in the bar's name. --min-n hatches a bar (amber) whose n is under N. A unit of % or percent draws the axis 0 to 100% and refuses a value outside it.
       [--annotations "x-label | text\\nx-label | text"]   Up to 6 numbered notes, each on one row of the chart (the x label must match a row; text up to 120 characters).
   ${CMD} add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
-  ${CMD} add note|claim|decision|risk|term|goal|answer <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
+  ${CMD} add note|claim|decision|risk|term|goal|action|assumption|requirement|answer <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
                            Ids are generated. A claim's or evidence's id is taken from its text (claim-S-ab3f: a letter and three more characters), so two people adding different claims on two git branches get different ids and the branches merge (about 1.2 million possible ids per section: a chance clash is rare, and check reports it as a duplicate id with the rename-id that fixes it); the same text added twice is refused as a duplicate (give --id to add it anyway). Every other type is numbered (risk-S-1). --id ID names any new record yourself (refused if in use). Ids already in a doc are never rewritten. status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
   ${CMD} add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit. A source over 200 characters that is not a link is written with a note, and check warns (src-too-long): keep it to a link, a path or a few words
   ${CMD} add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
@@ -111,6 +111,9 @@ ${REVIEWS_HELP}${LIBRARY_HELP}  ${CMD} --help            Show this help
   ${CMD} --version         Show version
 `;
 
+/** Today for the overdue lint: the system clock, or DOCTO_NOW when it is set (the same pin the other dates use). Read here, never in a pass. */
+const lintDay = (): string => today(envVar("NOW") ? new Date(envVar("NOW") as string) : new Date());
+
 function check(args: string[]): number {
   const strict = args.includes("--strict");
   const file = args.find((a) => !a.startsWith("--"));
@@ -126,7 +129,7 @@ function check(args: string[]): number {
     return 1;
   }
   // The same pass build runs (parse, check, draw) under the same deadline: a doc check accepts is a doc build writes.
-  const pass = docPass(source, file, { assets: (d) => ({ figures: loadFigures(d, file), docId: docIdOf(file) }) });
+  const pass = docPass(source, file, { today: lintDay(), assets: (d) => ({ figures: loadFigures(d, file), docId: docIdOf(file) }) });
   const { doc, errors } = pass;
   if (errors.length > 0) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
@@ -285,7 +288,7 @@ function build(args: string[]): number {
   let figures: ReturnType<typeof loadFigures> = new Map();
   // Cited code goes into the page only when the person asked: --excerpts (excerpt.ts). The front matter key switches nothing on.
   let excerptRun: ReturnType<typeof excerptsFor> | undefined;
-  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}), ...(lens ? { defaultLens: lens } : {}) }) });
+  const pass = docPass(source, file, { today: lintDay(), assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}), ...(lens ? { defaultLens: lens } : {}) }) });
   const { errors } = pass;
   if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
@@ -526,7 +529,7 @@ function add(args: string[]): number {
   } else if (kind === "conflict") {
     res = addConflict(source, file, opt({ between: f.between as string, text: text as string, section: f.section, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
   } else if (isText) {
-    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, cites: f.cites, tone: f.tone, src: f.src, evidence: f.evidence, date: f.date, by: f.by, state: f.state, source: f.source, url: f.url, supersedes: f.supersedes, evidenceSource: f["evidence-source"], evidenceText: f["evidence-text"], ...(rawText ? { raw: true } : {}) }));
+    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, cites: f.cites, tone: f.tone, src: f.src, evidence: f.evidence, owner: f.owner, due: f.due, priority: f.priority, date: f.date, by: f.by, state: f.state, source: f.source, url: f.url, supersedes: f.supersedes, evidenceSource: f["evidence-source"], evidenceText: f["evidence-text"], ...(rawText ? { raw: true } : {}) }));
   } else {
     res = addSection(source, file, opt({ id: f.id as string, title: f.title as string, after: f.after }));
   }

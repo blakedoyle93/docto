@@ -43,5 +43,9 @@ export const FORCED_CSS = `
 .fl.play .fl-node.pb-now>rect,.fl.play .fl-node.pb-now>polygon,.sq.play .sq-part.pb-now rect{stroke:Highlight;fill:Canvas;stroke-width:4}
 .gp-sw{forced-color-adjust:none;background:Canvas;border-color:CanvasText}
 .rec.flash,.rec:target{outline:2px solid Highlight}
+.kit-state i{forced-color-adjust:none;border-color:CanvasText}
+.kit-s-done i,.kit-s-holds i,.kit-s-met i{background:CanvasText}
+.kit-s-blocked i,.kit-s-broken i{background:linear-gradient(135deg,transparent 38%,CanvasText 38%,CanvasText 62%,transparent 62%)}
+.kit-state,.kit-v,.doc-sl{color:CanvasText}
 }
 `;

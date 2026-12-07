@@ -187,7 +187,7 @@ export function connectionsHtml(g: RecordGraph, id: string): string {
  */
 export const GRAPH_KIND_TOKEN: Record<RecordType, string> = {
   note: "--k-summary", problem: "--amber", impact: "--k-claim", claim: "--k-claim", evidence: "--k-evidence", decision: "--k-decision", options: "--k-decision",
-  figure: "--k-evidence", conflict: "--k-conflict", risk: "--k-risk", term: "--k-term", goal: "--k-goal", diagram: "--k-diagram", flow: "--k-diagram",
+  figure: "--k-evidence", conflict: "--k-conflict", risk: "--k-risk", term: "--k-term", goal: "--k-goal", action: "--k-action", assumption: "--k-assumption", requirement: "--k-requirement", diagram: "--k-diagram", flow: "--k-diagram",
   sequence: "--k-diagram", timeline: "--k-diagram", chart: "--k-diagram", schema: "--k-diagram", mock: "--k-diagram", summary: "--k-summary", answer: "--k-answer",
 };
 const KCOLOR = RECORD_TYPES.map((t) => `.gk-${t}{--k:var(${GRAPH_KIND_TOKEN[t]})}`).join("");

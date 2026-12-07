@@ -35,6 +35,7 @@ import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, co
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
+import { KIT_CSS, kitMetaHtml, statusLineHtml } from "./po-kit-view.js";
 import { A11Y_CSS, A11Y_SCRIPT, SKIP_HTML } from "./a11y.js";
 import { guideData } from "./guide.js";
 import { ROBOTS_META, descriptionMeta } from "./seo-meta.js";
@@ -64,6 +65,9 @@ const TYPE_LABELS: Record<RecordType, string> = {
   risk: "Risk",
   term: "Term",
   goal: "Goal",
+  action: "Action",
+  assumption: "Assumption",
+  requirement: "Requirement",
   diagram: "Diagram",
   flow: "Flow",
   sequence: "Sequence",
@@ -237,7 +241,7 @@ function demoteHeadings(html: string): string {
 }
 
 /** The types whose label changes what a reader does with the block. Every other type is told by its place and shape. */
-const LABELLED: readonly RecordType[] = ["decision", "risk", "term", "conflict"];
+const LABELLED: readonly RecordType[] = ["decision", "risk", "term", "conflict", "action", "assumption", "requirement"];
 
 /** The visible type label of a record, or "": only on a decision, risk, term or conflict, and never when the section's own title already says it. A proposed decision always says Proposed (that is a state, not a type). */
 function typeLabel(r: DocRecord, proposed: boolean, secTitle: string): string {
@@ -288,6 +292,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     body = `<div class="body">${demoteHeadings(markdownToHtml(r.body))}</div>`;
   } else if (r.type === "decision") {
     body = `${decisionMetaHtml(ctx.decisions, r)}<div class="body">${markdownToHtml(r.body)}</div>`;
+  } else if (r.type === "action" || r.type === "assumption" || r.type === "requirement") {
+    body = `${kitMetaHtml(r)}<div class="body">${markdownToHtml(r.body)}</div>`;
   } else {
     body = teased ? `${teaserHtml(r)}<div class="body" id="${escapeHtml(teaserBodyId(r.id))}">${markdownToHtml(r.body)}</div>` : `<div class="body">${markdownToHtml(r.body)}</div>`;
     // Nested evidence: a tall card is capped at Summary and Detail, and this opens it.
@@ -474,6 +480,7 @@ export const LIGHT_PALETTE = `color-scheme:light;
 --blue:var(--brand);--blue-tint:var(--brand-tint);--amber:var(--warn);--amber-soft:var(--warn-tint);
 --k-summary:var(--brand);--k-claim:var(--brand);--k-evidence:var(--brand);--k-term:var(--brand);
 --k-goal:var(--brand);--k-decision:var(--brand);--k-answer:var(--brand);
+--k-action:var(--brand);--k-assumption:var(--brand);--k-requirement:var(--brand);
 --k-risk:var(--brand);--k-conflict:var(--warn);--k-diagram:var(--brand)`;
 
 /** The dark palette: the logo's night. Deep navy paper, warm off-white ink, pale navy brand, pink accent. The system setting unless the reader chose light, or the reader's own choice. The library page uses the same one. */
@@ -485,6 +492,7 @@ export const DARK_PALETTE = `color-scheme:dark;
 --blue:var(--brand);--blue-tint:var(--brand-tint);--amber:var(--warn);--amber-soft:var(--warn-tint);
 --k-summary:var(--brand);--k-claim:var(--brand);--k-evidence:var(--brand);--k-term:var(--brand);
 --k-goal:var(--brand);--k-decision:var(--brand);--k-answer:var(--brand);
+--k-action:var(--brand);--k-assumption:var(--brand);--k-requirement:var(--brand);
 --k-risk:var(--brand);--k-conflict:var(--warn);--k-diagram:var(--brand)`;
 
 /** Direction D6 marks, last of the page's own rules. Pink band: decided or proposed (the decision text, the chosen option). Amber underline: a draft claim or a pending comment mark. Rules, not boxes: no rule over a section (one short brand-pink tick over its heading), hairline over evidence, sources in the margin on a wide screen. */
@@ -618,7 +626,7 @@ body{counter-reset:sec}
 .chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;background:none;color:var(--brand);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap}
 .chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--k)}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
-[data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
+[data-type="goal"]{--k:var(--k-goal)}[data-type="action"]{--k:var(--k-action)}[data-type="assumption"]{--k:var(--k-assumption)}[data-type="requirement"]{--k:var(--k-requirement)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
 [data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="schema"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--ink)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}[data-type="figure"]{--k:var(--k-evidence)}
 .rid{position:absolute;right:0;top:0;display:none;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);overflow-wrap:anywhere}
 @media (hover:hover){.rec:hover>summary .rid,.rec:focus-within>summary .rid{display:block}}
@@ -1266,7 +1274,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${assets?.standalone ? ROBOTS_META + "\n" : ""}${descriptionMeta(doc) ? descriptionMeta(doc) + "\n" : ""}${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${SCHEMA_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${CSS}${KIT_CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${SCHEMA_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}
@@ -1285,7 +1293,7 @@ ${SKIP_HTML}
     }) +
     `</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
-${docMetaHtml(doc, model, reviewStateHtml(doc, simple), author ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+${statusLineHtml(doc)}${docMetaHtml(doc, model, reviewStateHtml(doc, simple), author ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
 <main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}

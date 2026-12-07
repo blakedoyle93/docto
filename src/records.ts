@@ -17,6 +17,9 @@ export const RECORD_TYPES = [
   "risk",
   "term",
   "goal",
+  "action",
+  "assumption",
+  "requirement",
   "diagram",
   "flow",
   "sequence",
@@ -67,6 +70,36 @@ export interface DecisionMeta {
   url?: string;
   /** Id of the decision this one replaces. */
   supersedes?: string;
+}
+
+/** The PO kit: a task somebody owns, a thing we are taking as true, a thing the work must do. Each has its own state word, and none of them is the review `status` every record has. */
+export const ACTION_STATES = ["open", "done", "blocked"] as const;
+export type ActionState = (typeof ACTION_STATES)[number];
+export interface ActionData {
+  /** Who owns it: plain text, no markup. */
+  owner?: string;
+  /** YYYY-MM-DD, a real day. */
+  due?: string;
+  /** As written (`state=`), default open. */
+  state: ActionState;
+}
+
+export const ASSUMPTION_STATES = ["unchecked", "holds", "broken"] as const;
+export type AssumptionState = (typeof ASSUMPTION_STATES)[number];
+export interface AssumptionData {
+  /** As written (`state=`), default unchecked. Evidence points at the assumption with `for=`, as it does at a claim. */
+  state: AssumptionState;
+}
+
+export const REQ_PRIORITIES = ["must", "should", "could"] as const;
+export type ReqPriority = (typeof REQ_PRIORITIES)[number];
+export const REQ_STATES = ["open", "met", "dropped"] as const;
+export type ReqState = (typeof REQ_STATES)[number];
+export interface RequirementData {
+  /** `priority=`, no default: lint says when it is missing. */
+  priority?: ReqPriority;
+  /** As written (`state=`), default open. */
+  state: ReqState;
 }
 
 /** Conflict only: where the disagreement stands (`resolved=`). Explained: both sides are true and the note says why. */
@@ -136,6 +169,10 @@ export interface FigureData {
 
 /** What reading a figure's file gave: the image as a data URI, or why it is not shown. */
 export type FigureLoad = { ok: true; mime: string; bytes: number; dataUri: string } | { ok: false; error: string };
+
+/** The doc types `new --template` knows (doc-types.ts holds their skeletons). Listed here so the parser can read `type:` without importing the edit code. */
+export const DOC_TYPE_IDS = ["technical", "data-report", "research-brief", "product-brief"] as const;
+export type DocTypeId = (typeof DOC_TYPE_IDS)[number];
 
 /** Doc lifecycle, frontmatter `status:`. */
 export const DOC_STATUSES = ["researching", "decided", "built", "shipped", "archived"] as const;
@@ -242,6 +279,12 @@ export interface DocRecord {
   options?: OptionsData;
   /** Figure only: the image and its hotspots. */
   figure?: FigureData;
+  /** Action only: owner, due day and state. */
+  action?: ActionData;
+  /** Assumption only: where the check stands. */
+  assumption?: AssumptionData;
+  /** Requirement only: priority and whether it is met. */
+  requirement?: RequirementData;
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];
   /** Any other attributes, kept as written. */
@@ -263,6 +306,8 @@ export interface Doc {
   records: DocRecord[];
   /** Frontmatter `status:` lifecycle. */
   status?: DocStatus;
+  /** Frontmatter `type:`: the doc type it was started from (doc-types.ts). The registry says which counts its status line shows. A doc with none shows every count that is not zero. */
+  type?: DocTypeId;
   /** Frontmatter `created:` and `shared:`, YYYY-MM-DD. */
   created?: string;
   shared?: string;

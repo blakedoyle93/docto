@@ -14,7 +14,7 @@ import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos" | "action-no-owner" | "action-overdue" | "assumption-no-evidence" | "requirement-no-priority";
   message: string;
 }
 
@@ -51,7 +51,7 @@ export const FLOW_SOFT_NODES = 12;
 /** Records whose body is a fenced source or a structured card, not markdown. */
 const FENCED: readonly string[] = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock", "problem", "options", "figure"];
 
-export function lintDoc(doc: Doc): LintWarning[] {
+export function lintDoc(doc: Doc, /** Today as YYYY-MM-DD. Passed in by the command, never read here: without it no action is called overdue. */ today?: string): LintWarning[] {
   const out: LintWarning[] = (doc.warnings ?? []).map((w) => ({ line: w.line, rule: "frontmatter-bad-value" as const, message: w.message }));
   // What the shared scan (graph.targets) finds pointing at no record. The parser already refuses every kind but a
   // link written in text, so in a doc that parses this is the dead [text](#id).
@@ -87,6 +87,11 @@ export function lintDoc(doc: Doc): LintWarning[] {
     if (r.type === "claim" && !supported.has(r.id) && !r.refs?.length && r.extra?.notes === undefined) {
       out.push({ line: r.line, rule: "claim-no-evidence", message: `${r.id}: claim has no evidence record and no refs` });
     }
+    // The PO kit. A done action needs no owner; an overdue one is open, with a due day before today.
+    if (r.action && r.action.state !== "done" && !r.action.owner) out.push({ line: r.line, rule: "action-no-owner", message: `${r.id}: action has no owner, add owner="Name" so someone is on the hook` });
+    if (r.action?.state === "open" && r.action.due && today !== undefined && r.action.due < today) out.push({ line: r.line, rule: "action-overdue", message: `${r.id}: action was due ${r.action.due} and is still open: do it, move the due day, or set state=done` });
+    if (r.assumption?.state === "holds" && !supported.has(r.id) && !r.refs?.length) out.push({ line: r.line, rule: "assumption-no-evidence", message: `${r.id}: assumption says it holds but no evidence points at it: add evidence with for=${r.id}, or set state=unchecked` });
+    if (r.requirement && !r.requirement.priority) out.push({ line: r.line, rule: "requirement-no-priority", message: `${r.id}: requirement has no priority, add priority=must|should|could` });
     if (r.type === "decision" && r.decision?.state !== "proposed") {
       if (!r.decision?.date) out.push({ line: r.line, rule: "decision-no-date", message: `${r.id}: decision has no date, add date=YYYY-MM-DD so it lands on the trail` });
       if (!r.decision?.source) out.push({ line: r.line, rule: "decision-no-source", message: `${r.id}: decision has no source, add source=slack|ticket|notion|verbal|meeting|email (and url= when there is a link)` });

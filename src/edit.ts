@@ -8,7 +8,7 @@ import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { hiddenChar, parseSchema } from "./schema.js";
-import { isPlaceholder, STATUSES, AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, NOTE_TONES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
+import { isPlaceholder, plainMsg, ACTION_STATES, ASSUMPTION_STATES, REQ_PRIORITIES, REQ_STATES, STATUSES, AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, NOTE_TONES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
 import { badName, decisionModel, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
@@ -235,7 +235,7 @@ const CONTROL_TEXT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u206
 
 /** The most records one answer may cite. */
 export const MAX_CITES = 12;
-export const TEXT_TYPES = ["note", "claim", "evidence", "decision", "risk", "term", "goal", "answer"] as const;
+export const TEXT_TYPES = ["note", "claim", "evidence", "decision", "risk", "term", "goal", "action", "assumption", "requirement", "answer"] as const;
 export type TextType = (typeof TEXT_TYPES)[number];
 
 export interface AddText {
@@ -256,9 +256,35 @@ export interface AddText {
   tone?: string;
   /** Decision only. `by` is written as decided_by. */
   date?: string; by?: string; state?: string; source?: string; url?: string; supersedes?: string;
+  /** Action only: who owns it, and the day it is due. */
+  owner?: string; due?: string;
+  /** Requirement only: must, should or could. */
+  priority?: string;
 }
 
 const DECISION_FIELDS = ["date", "by", "state", "source", "url", "supersedes"] as const;
+/** The PO kit: the state words each type takes (the parser reads the same lists), and the order they are written in. */
+const KIT_STATES: Partial<Record<TextType, readonly string[]>> = { action: ACTION_STATES, assumption: ASSUMPTION_STATES, requirement: REQ_STATES };
+
+/** Check the PO kit fields of an add before anything is written. Returns the attribute pairs or an error. */
+function kitAttrs(type: TextType, o: AddText): [string, string | undefined][] | string {
+  const states = KIT_STATES[type];
+  if (o.state !== undefined && states && !states.includes(o.state)) return `--state must be one of ${states.join(", ")}`;
+  if (type === "action") {
+    if (o.due !== undefined && !isDate(o.due)) return `--due "${plainMsg(o.due).slice(0, 40)}" is not a real date written YYYY-MM-DD`;
+    if (o.owner !== undefined) {
+      const bad = badName(o.owner);
+      if (bad) return `--owner ${bad}`;
+    }
+    return [["owner", o.owner], ["due", o.due], ["state", o.state]];
+  }
+  if (type === "requirement") {
+    if (o.priority !== undefined && !(REQ_PRIORITIES as readonly string[]).includes(o.priority)) return `--priority must be one of ${REQ_PRIORITIES.join(", ")}`;
+    return [["priority", o.priority], ["state", o.state]];
+  }
+  if (type === "assumption") return [["state", o.state]];
+  return [];
+}
 
 /** Check the decision fields before anything is written. Returns the attribute pairs or an error. */
 function decisionAttrs(o: AddText, doc: { records: DocRecord[] }): [string, string | undefined][] | string {
@@ -380,7 +406,11 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   if ((o.evidence !== undefined || o.evidenceSource !== undefined || o.evidenceText !== undefined) && type !== "claim") return fail("--evidence only applies to claim");
   if (o.evidence !== undefined && (o.evidenceSource !== undefined || o.evidenceText !== undefined)) return fail("give --evidence \"source|text\", or --evidence-source with --evidence-text, not both");
   if ((o.evidenceSource === undefined) !== (o.evidenceText === undefined)) return fail("--evidence-source and --evidence-text go together: give both");
-  if (type !== "decision") for (const k of DECISION_FIELDS) if (o[k] !== undefined) return fail(`--${k} only applies to decision`);
+  if (type !== "decision") for (const k of DECISION_FIELDS) if (o[k] !== undefined && !(k === "state" && KIT_STATES[type])) return fail(`--${k} only applies to decision`);
+  if (type !== "action") for (const k of ["owner", "due"] as const) if (o[k] !== undefined) return fail(`--${k} only applies to action`);
+  if (type !== "requirement" && o.priority !== undefined) return fail("--priority only applies to requirement");
+  const kit = kitAttrs(type, o);
+  if (typeof kit === "string") return fail(kit);
   const text = (o.raw ? o.text.replace(/\r\n/g, "\n") : o.text.replace(/\\n/g, "\n")).trim();
   if (!text) return fail("--text is empty");
   const bad = unsafeText(text);
@@ -395,7 +425,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     if (!o.for) return fail("add-evidence needs for (the claim or decision id)");
     const target = doc.records.find((r) => r.id === o.for);
     if (!target) return fail(`--for: no record "${o.for}"`);
-    if (target.type !== "claim" && target.type !== "decision") return fail(`--for: "${o.for}" is a ${target.type}, evidence must support a claim or a decision`);
+    if (target.type !== "claim" && target.type !== "decision" && target.type !== "assumption") return fail(`--for: "${o.for}" is a ${target.type}, evidence must support a claim, a decision or an assumption`);
     section ??= target.section;
     if (after === undefined) {
       // After the evidence already written straight under the target: the second piece reads second.
@@ -450,6 +480,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     ...(type === "answer" ? ([["cites", cites]] as [string, string | undefined][]) : []),
     ...(type === "note" ? ([["tone", o.tone]] as [string, string | undefined][]) : []),
     ...dec,
+    ...kit,
     ["status", "pending"],
   ]);
   if ("error" in a) return fail(a.error);
@@ -481,6 +512,13 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     const got = rec.decision;
     const same = got && got.date === want.date && got.by === want.decided_by && got.state === (want.state ?? "made") && got.source === want.source && got.url === want.url && got.supersedes === want.supersedes;
     if (!same || Object.keys(rec.extra).length) return fail("a decision field would not stay inside its attribute, nothing written");
+  }
+  if (type === "action" || type === "assumption" || type === "requirement") {
+    const k = rec.action ?? rec.assumption ?? rec.requirement;
+    const want = Object.fromEntries(kit.filter(([, v]) => v !== undefined && v !== "")) as Record<string, string>;
+    const got = rec.action ? { owner: rec.action.owner, due: rec.action.due, state: rec.action.state } : rec.assumption ? { state: rec.assumption.state } : { priority: rec.requirement?.priority, state: rec.requirement?.state };
+    const same = !!k && Object.entries(got).every(([key, v]) => (v ?? undefined) === (want[key] ?? (key === "state" ? (type === "assumption" ? "unchecked" : "open") : undefined)));
+    if (!same || Object.keys(rec.extra).length) return fail(`a ${type} field would not stay inside its attribute, nothing written`);
   }
   if (pair) {
     const ev = after2.doc.records.find((r) => r.type === "evidence" && r.for === id);
@@ -926,7 +964,7 @@ function emptySections(src: string): { at: number; nl: string } | null {
 const SECTION_SPEC = /^([A-Za-z][\w-]*):(.*)$/;
 
 /** A new doc: frontmatter only. With no sections it holds `sections: []`, which `check` accepts and `add section` fills. */
-export function newDoc(o: { title: string; sections: string[]; /** The clock, for tests. */ now?: Date }): EditResult {
+export function newDoc(o: { title: string; sections: string[]; /** The doc type it starts from (frontmatter `type:`): the registry in doc-types.ts says which counts its status line shows. */ type?: string; /** The clock, for tests. */ now?: Date }): EditResult {
   const title = o.title.trim();
   if (!title) return fail("--title is empty");
   if (/[\r\n\u2028\u2029]/.test(title)) return fail("--title has a newline");
@@ -942,6 +980,10 @@ export function newDoc(o: { title: string; sections: string[]; /** The clock, fo
   }
   // created: is what "since this doc" in the decision trail counts from.
   const lines = ["---", `title: ${yamlText(title)}`, `created: ${today(o.now)}`];
+  if (o.type !== undefined) {
+    if (!/^[a-z][a-z-]{0,30}$/.test(o.type)) return fail("the doc type must be lowercase letters and dashes");
+    lines.push(`type: ${o.type}`);
+  }
   if (secs.length) {
     lines.push("sections:");
     for (const s of secs) lines.push(`  - id: ${s.id}`, `    title: ${yamlText(s.title)}`);
@@ -1198,6 +1240,9 @@ const TYPE_SET_KEYS: Record<RecordType, readonly string[]> = {
   risk: ["caption", "text"],
   term: ["caption", "text"],
   goal: ["caption", "text"],
+  action: ["owner", "due", "state", "text"],
+  assumption: ["state", "text"],
+  requirement: ["priority", "state", "text"],
   diagram: ["caption", "source"],
   flow: ["caption", "source"],
   sequence: ["caption", "source"],
@@ -1232,6 +1277,9 @@ export function currentValues(r: DocRecord): Record<string, string> {
   if (r.figure) Object.assign(o, { src: r.figure.src, alt: r.figure.alt, hotspots: r.figure.hotspots.map((h) => `${h.x},${h.y},${h.label}`).join("\n") });
   if (r.options) Object.assign(o, { chosen: r.options.chosen, criteria: r.options.criteria.join(" | "), rows: r.options.rows.map((x) => [x.key, x.title, ...x.values, ...(x.decision ? [`decision=${x.decision}`] : [])].join(" | ")).join("\n") });
   if (r.conflict) Object.assign(o, { between: r.between?.join(","), resolved: r.conflict.state, note: r.conflict.note });
+  if (r.action) Object.assign(o, { owner: r.action.owner, due: r.action.due, state: r.action.state });
+  if (r.assumption) o.state = r.assumption.state;
+  if (r.requirement) Object.assign(o, { priority: r.requirement.priority, state: r.requirement.state });
   if (r.chart) Object.assign(o, { kind: r.chart.kind, x: r.chart.x, y: r.chart.y, unit: r.chart.unit, source: r.chart.source, compare: r.chart.compare?.column, overlay: r.chart.overlay?.column, n: r.chart.n?.column, series: r.chart.series?.map((s) => s.column).join(","), "min-n": r.chart.n?.min === undefined ? undefined : String(r.chart.n.min), annotations: (r.chart.annotations ?? []).map((n) => `${n.label.replace(/\|/g, "\\|")} | ${n.text}`).join("\n") });
   if (r.type === "mock") Object.assign(o, { start: r.mock?.start, body: r.body });
   const fenced = r.flowSource ?? r.sequenceSource ?? r.timelineSource ?? r.schemaSource ?? r.mermaid;
@@ -1303,7 +1351,7 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   if (o.key === "for") {
     const t = loaded.doc.records.find((r) => r.id === o.value);
     if (!t) return fail(`for: no record "${o.value}"`);
-    if (t.type !== "claim" && t.type !== "decision") return fail(`for: "${o.value}" is ${an(t.type)}, evidence must support a claim or a decision`);
+    if (t.type !== "claim" && t.type !== "decision" && t.type !== "assumption") return fail(`for: "${o.value}" is ${an(t.type)}, evidence must support a claim, a decision or an assumption`);
   }
   const nl = eol(src);
   const lines = src.split(/\r?\n/);
@@ -2053,6 +2101,9 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     "add-risk": ["section", "text"],
     "add-term": ["section", "text"],
     "add-goal": ["section", "text"],
+    "add-action": ["section", "text"],
+    "add-assumption": ["section", "text"],
+    "add-requirement": ["section", "text"],
     "add-answer": ["section", "text"],
     "add-conflict": ["between", "text"],
     "add-problem": ["section", "text", "source"],
@@ -2075,7 +2126,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
   // set takes an empty value: it takes an optional attribute off (setAttr refuses it where the record needs one).
   if (op === "set" && a.value === undefined) return fail("set needs value");
   if (isTextOp(op)) {
-    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, cites: a.cites, tone: a.tone, src: a.src, evidence: a.evidence, evidenceSource: a["evidence-source"], evidenceText: a["evidence-text"], raw: flag(a.raw) ? true : undefined, date: a.date, by: a.by, state: a.state, source: a.source, url: a.url, supersedes: a.supersedes }));
+    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, cites: a.cites, tone: a.tone, src: a.src, evidence: a.evidence, evidenceSource: a["evidence-source"], evidenceText: a["evidence-text"], raw: flag(a.raw) ? true : undefined, date: a.date, by: a.by, state: a.state, source: a.source, url: a.url, supersedes: a.supersedes, owner: a.owner, due: a.due, priority: a.priority }));
   }
   switch (op as Op) {
     case "add-chart":
@@ -2094,7 +2145,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
       return addMock(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, start: a.start as string, body: a.body as string, depth: a.depth }));
     case "add-summary":
       return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens as string, text: a.text as string, depth: a.depth, raw: flag(a.raw) ? true : undefined }));
-    case "add-note": case "add-claim": case "add-evidence": case "add-decision": case "add-risk": case "add-term": case "add-goal": case "add-answer":
+    case "add-note": case "add-claim": case "add-evidence": case "add-decision": case "add-risk": case "add-term": case "add-goal": case "add-action": case "add-assumption": case "add-requirement": case "add-answer":
       return fail(`${op} is handled above`);
     case "add-problem":
       return addProblem(src, file, opt({ section: a.section as string, text: a.text as string, source: a.source as string, url: a.url, from: a.from, date: a.date, questions: a.questions, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));

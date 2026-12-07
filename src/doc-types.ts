@@ -6,18 +6,28 @@ import { markTemplate, newDoc, type EditResult } from "./edit.js";
 import { runBatch, type BatchOp } from "./guide.js";
 import { CMD } from "./brand.js";
 import { LIMITS, markdownProblem } from "./limits.js";
+import { DOC_TYPE_IDS, type DocTypeId } from "./records.js";
 import { parseDoc } from "./parse.js";
 
-export const DOC_TYPES = ["technical", "data-report", "research-brief"] as const;
-export type DocType = (typeof DOC_TYPES)[number];
+export const DOC_TYPES = DOC_TYPE_IDS;
+export type DocType = DocTypeId;
+
+/** The counts a doc's status line (under its title) can show. A zero count is never shown. */
+export const STATUS_COUNTS = ["pending", "actions", "assumptions", "requirements"] as const;
+export type StatusCount = (typeof STATUS_COUNTS)[number];
 
 export interface DocTypeInfo {
   id: DocType; name: string; question: string;
   /** What a reader sees first: the lens and depth a role link opens on (#lens=..&depth=..). */
   lens: "po" | "eng"; depth: "summary" | "detail";
   sections: string[];
+  /** Which counts the status line under the title shows for a doc of this type, in this order. A doc with no `type:` shows every count that is not zero. */
+  statusLine: readonly StatusCount[];
   ops: BatchOp[];
 }
+
+/** The counts the registry gives a doc type; every count for a doc with no type. */
+export const statusCountsFor = (type: string | undefined): readonly StatusCount[] => (isDocType(type) ? DOC_TYPE_INFO[type].statusLine : STATUS_COUNTS);
 
 const op = (o: string, args: Record<string, string>): BatchOp => ({ op: o, args });
 const firstId = (ops: BatchOp[]): string => String(ops[0]?.args.id ?? "");
@@ -27,6 +37,7 @@ export const DOC_TYPE_INFO: Record<DocType, DocTypeInfo> = {
   technical: {
     id: "technical", name: "Technical doc", question: "How does it work and what do we change?", lens: "eng", depth: "detail",
     sections: ["problem:Problem", "how:How it works", "options:Options", "decide:Decide", "risks:Risks"],
+    statusLine: ["pending"],
     ops: [
       op("add-problem", { section: "problem", id: "t-problem", source: "other", text: "Replace this with the customer's own words.", questions: "Who is affected?\nWhat happens today?\nWhat would good look like?" }),
       op("add-claim", { section: "how", id: "t-how", text: `${REPLACE} with how it works today, one claim per step.` }),
@@ -40,6 +51,7 @@ export const DOC_TYPE_INFO: Record<DocType, DocTypeInfo> = {
   "data-report": {
     id: "data-report", name: "Data report", question: "What do the numbers say?", lens: "po", depth: "summary",
     sections: ["problem:Problem", "numbers:The numbers", "decide:Decide"],
+    statusLine: ["pending"],
     ops: [
       op("add-problem", { section: "problem", id: "d-problem", source: "other", text: "Replace this with the question the numbers answer, in the asker's words." }),
       op("add-impact", { section: "numbers", id: "d-impact", who: "Replace: who is counted", count: "0", unit: "customers" }),
@@ -52,6 +64,7 @@ export const DOC_TYPE_INFO: Record<DocType, DocTypeInfo> = {
   "research-brief": {
     id: "research-brief", name: "Research brief", question: "What did we learn, what do we do?", lens: "po", depth: "summary",
     sections: ["problem:Problem", "options:Options", "findings:Findings", "decide:Decide"],
+    statusLine: ["pending"],
     ops: [
       op("add-problem", { section: "problem", id: "r-problem", source: "other", text: "Replace this with the customer's own words.", questions: "Who said it, and when?\nWhat were they trying to get done?" }),
       op("add-options", { section: "options", id: "r-options", criteria: "effort | risk | undo", rows: "A | Do nothing | none | replace | n/a\nB | Replace with an option | replace | replace | replace" }),
@@ -60,6 +73,19 @@ export const DOC_TYPE_INFO: Record<DocType, DocTypeInfo> = {
       op("add-claim", { section: "findings", id: "r-find-2", text: `${REPLACE} with a finding that pulls the other way, or delete it.` }),
       op("add-conflict", { between: "r-find-1,r-find-2", id: "r-conflict", section: "findings", text: `${REPLACE} with why these two disagree.` }),
       op("add-decision", { section: "decide", id: "r-decide", state: "proposed", text: `${REPLACE} with what you recommend.` }),
+    ],
+  },
+  "product-brief": {
+    id: "product-brief", name: "Product brief", question: "What must it do, what are we assuming, who does what next?", lens: "po", depth: "summary",
+    sections: ["problem:Problem", "requirements:Requirements", "assumptions:Assumptions", "actions:Actions", "decide:Decide"],
+    statusLine: STATUS_COUNTS,
+    ops: [
+      op("add-problem", { section: "problem", id: "b-problem", source: "other", text: "Replace this with the customer's own words.", questions: "Who is affected?\nWhat happens today?\nWhat would good look like?" }),
+      op("add-requirement", { section: "requirements", id: "b-req-1", priority: "must", text: `${REPLACE} with what the work must do.` }),
+      op("add-requirement", { section: "requirements", id: "b-req-2", priority: "should", text: `${REPLACE} with what it should do, or delete this line.` }),
+      op("add-assumption", { section: "assumptions", id: "b-assume-1", text: `${REPLACE} with what you are taking as true and have not checked.` }),
+      op("add-action", { section: "actions", id: "b-action-1", text: `${REPLACE} with the next task. Give it an owner and a due day.` }),
+      op("add-decision", { section: "decide", id: "b-decide", state: "proposed", text: `${REPLACE} with what you recommend.` }),
     ],
   },
 };
@@ -94,7 +120,7 @@ export const typeMenu = (): string => DOC_TYPES.map((t, i) => `${i + 1}. ${t}: $
 export function typedDoc(type: string, o: { title: string; now?: Date }): EditResult {
   if (!isDocType(type)) return { ok: false, errors: [`unknown doc type "${String(type).slice(0, 60)}" (use ${DOC_TYPES.join(", ")})`] };
   const info = DOC_TYPE_INFO[type];
-  const base = newDoc({ title: o.title, sections: info.sections, ...(o.now ? { now: o.now } : {}) });
+  const base = newDoc({ title: o.title, sections: info.sections, type, ...(o.now ? { now: o.now } : {}) });
   if (!base.ok) return base;
   const res = runBatch(base.source, "new.md", info.ops);
   if (!res.ok) return { ok: false, errors: res.errors };
