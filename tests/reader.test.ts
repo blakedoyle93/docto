@@ -384,9 +384,8 @@ describe("confidence ring", () => {
   it("renders on claims only, with the tooltip text, and an impact keeps its own ring", () => {
     const d = doc([claim(), ev("e1"), ":::risk{id=r1 section=s}\nA risk.\n:::", ':::impact{id=i1 section=s who=Buyers count=4 unit=orders confidence=2}\n:::'].join("\n\n"));
     const html = renderLens(d, "po");
-    expect(html.match(/class="conf"/g)).toHaveLength(1);
-    expect(html).toMatch(/data-record-id="c1"[^>]*><summary><span class="slug">.*?<\/span><span class="conf" role="img" aria-label="Confidence 3 of 5: 1 approved evidence in this lens \(1 names a source\)" title="Confidence 3 of 5: 1 approved evidence in this lens \(1 names a source\)" data-level="3">/);
-    expect(html).toContain('stroke-dasharray="60 100"');
+    // Changed with the calm reader: a claim's ring is drawn only when it is low (1 or 2) or disputed. This one is 3, so none (tests/calm-reader.test.ts has the low and disputed cases).
+    expect(html.match(/class="conf"/g)).toBeNull();
     expect(html).toContain('aria-label="Confidence 2 of 5"');
     expect(rec(html, "i1")).toContain('data-cf="2"');
     expect(rec(html, "c1")).not.toContain("data-cf");
@@ -650,7 +649,7 @@ describe("Summary: one lead per section", () => {
   });
   it("evidence carries a count chip, and nested evidence and the claim (a possible section lead) a Show all button", () => {
     const html = renderLens(doc(":::claim{id=c1 section=s}\nA.\n:::\n\n:::evidence{id=e1 section=s for=c1 src=x}\nOne.\n:::\n\n:::evidence{id=e2 section=s for=c1 src=y}\nTwo.\n:::"), "po");
-    expect(html).toContain('<button type="button" class="ev-chip" aria-expanded="false" hidden>2 evidence</button><div class="evidence"><details class="rec record type-evidence"');
+    expect(html).toContain('<button type="button" class="ev-chip" aria-expanded="false" aria-controls="ev-c1" hidden><span class="ev-lbl">2 sources</span></button><div class="evidence" id="ev-c1" role="group" aria-label="Sources for this claim"><details class="rec record type-evidence');
     expect(html.match(/class="ev-more"/g)).toHaveLength(3);
     expect(rec(html, "e1")).toContain('data-par="c1"');
   });
@@ -700,14 +699,17 @@ describe("secPlan: Summary", () => {
     expect(at(open, "behind")).toEqual([]);
     expect(at(open, "chip")).toEqual(["c1"]);
   });
-  it("Detail and All put nothing behind a count", () => {
+  // Changed with the calm reader: the section count ("more") is still Summary's alone, but evidence is behind its claim's source chip at every level (it opens by hand, or by default at All: recInfo).
+  it("Detail and All put no text behind the section count, and keep evidence behind its chip until it is opened", () => {
     for (const lv of ["detail", "all"]) {
       const p = plan.secPlan(recs, true, lv) as unknown as Record<string, boolean>[];
       expect(ids(p, "more"), lv).toEqual([]);
-      expect(ids(p, "chip"), lv).toEqual([]);
-      expect(ids(p, "behind"), lv).toEqual([]);
+      expect(ids(p, "chip"), lv).toEqual(["c1", "c2"]);
+      expect(ids(p, "behind"), lv).toEqual(["e1", "e2", "e3"]);
+      const open = plan.secPlan(recs.map((r) => ({ ...r, evOpen: true })), true, lv) as unknown as Record<string, boolean>[];
+      expect(ids(open, "behind"), lv).toEqual([]);
     }
-    expect(ids(plan.secPlan(recs, true, "detail") as unknown as Record<string, boolean>[], "hidden")).toEqual(["e2"]);
+    expect(ids(plan.secPlan(recs.map((r) => ({ ...r, evOpen: true })), true, "detail") as unknown as Record<string, boolean>[], "hidden")).toEqual([]);
   });
 });
 
@@ -755,9 +757,10 @@ describe("Summary in the page", () => {
     const p = page();
     p.levels.s = "detail";
     p.applyDepth(p.sec);
-    expect([p.g1.hidden, p.g2.hidden, p.e1.hidden]).toEqual([false, false, false]);
+    // Changed with the calm reader: the evidence stays behind its chip at Detail too (the chip stays on the page).
+    expect([p.g1.hidden, p.g2.hidden, p.e1.hidden]).toEqual([false, false, true]);
     expect(p.more.hidden).toBe(true);
-    expect(p.chip.hidden).toBe(true);
+    expect(p.chip.hidden).toBe(false);
     expect(p.g1.open).toBe(true);
     expect(p.g2.open).toBe(false);
   });
@@ -822,7 +825,8 @@ function lensRead(html: string, level: string) {
   const [head, ...secs] = html.split('<section class="doc-section"');
   const items: Record<string, unknown>[] = tags(head ?? "").map((t) => ({ ...info(t), shown: true }));
   for (const s of secs) {
-    const recs = tags(s).map(info);
+    // Changed with the calm reader: the sources groups open by default at All (recInfo), so the model says so.
+    const recs = tags(s).map(info).map((r) => (level === "all" ? { ...r, evOpen: true } : r));
     const p = plan.secPlan(recs, s.includes('class="depth"'), level) as unknown as { hidden: boolean; teased: boolean }[];
     const ix = new Map(recs.map((r, i) => [r.id, i]));
     // Like the page: hidden by the plan, or inside a record that is closed.
@@ -950,7 +954,8 @@ describe("a section raised by a jump is for this visit only", () => {
 describe("the read line counts what can be read", () => {
   it("leaves out a record inside a closed record, and takes it back when the parent opens", async () => {
     const e1 = recEl("e1", { "data-type": "evidence", "data-par": "c1", "data-w": "400", "data-tw": "3", open: "" });
-    const c1 = recEl("c1", { "data-w": "10", "data-tw": "2" }, h("div", { class: "evidence" }, e1));
+    // Changed with the calm reader: evidence sits behind its claim's chip at every level but All, so this one's chip is open.
+    const c1 = recEl("c1", { "data-w": "10", "data-tw": "2", "data-evo": "1" }, h("div", { class: "evidence" }, e1));
     const sec = h("section", { class: "doc-section", "data-section": "s" }, c1);
     const p = readerPage([sec], { level: "detail" });
     p.applyDepth(sec);
@@ -1062,11 +1067,12 @@ describe("what counts as long text and as a visual", () => {
     const html = renderLens(doc(`:::claim{id=c1 section=s}\n${LONG}\n:::\n\n${chart()}`), "po");
     expect(html).toMatch(/class="tz-btn"[^>]* aria-label="Show \d+ words" aria-describedby="tzt-c1"><span class="tz-t" id="tzt-c1">/);
   });
-  it("print keeps a closed count as plain text and drops an open one", () => {
+  // Changed with the calm reader: print drops every source chip (the sources are on the paper, the page script opens them), and keeps the section count as plain text.
+  it("print drops the source chips, shows the sources, and keeps a closed section count as plain text", () => {
     const print = READER_CSS.slice(READER_CSS.indexOf("@media print{.contra"));
-    expect(print).toContain('.ev-chip[aria-expanded="true"],.sec-more[aria-expanded="true"]{display:none!important}');
-    expect(print).toContain(".ev-chip:not([hidden]),.sec-more:not([hidden]){display:block;");
-    expect(print).not.toMatch(/\.ev-chip,[^{]*\{display:none/);
+    expect(print).toContain('.ev-chip,.sec-more[aria-expanded="true"]{display:none!important}');
+    expect(print).toContain(".evidence[data-chip]{display:block!important}");
+    expect(print).toContain(".sec-more:not([hidden]){display:block;");
   });
 });
 

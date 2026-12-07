@@ -1,6 +1,6 @@
 // Text pasted from Slack. Slack writes a link as <https://x|label>, a person as <@U123>, a channel as <#C1|name>,
 // and bold, italic and strike as *x*, _x_ and ~x~. Pasted into a doc these showed as raw markup. Links go through the
-// one URL policy (url-policy.ts); an address it refuses is left as the text that was pasted. Emoji codes stay as text.
+// one URL policy (url-policy.ts); an address it refuses is left as the text that was pasted. A few common emoji codes show as the emoji.
 import { safeUrl } from "./url-policy.js";
 
 /** One Slack angle token. Groups: 1 link address, 2 link label, 3 user id, 4 user name, 5 channel id, 6 channel name, 7 broadcast. */
@@ -50,10 +50,23 @@ function emphasis(escaped: string): string {
   return s;
 }
 
-/** Pasted Slack text as inline HTML: links, emphasis, everything else escaped. Line breaks are left to the caller. */
+/** The Slack emoji codes people paste most, as the characters they stand for. A code not listed stays exactly the text it is. */
+const EMOJI: Record<string, string> = {
+  rotating_light: "\u{1F6A8}", warning: "\u26A0\uFE0F", sob: "\u{1F62D}", rocket: "\u{1F680}", "+1": "\u{1F44D}", "-1": "\u{1F44E}", thumbsup: "\u{1F44D}", thumbsdown: "\u{1F44E}",
+  white_check_mark: "\u2705", x: "\u274C", eyes: "\u{1F440}", fire: "\u{1F525}", tada: "\u{1F389}", thinking_face: "\u{1F914}", pray: "\u{1F64F}", raised_hands: "\u{1F64C}",
+  heart: "\u2764\uFE0F", slightly_smiling_face: "\u{1F642}", smile: "\u{1F604}", joy: "\u{1F602}", cry: "\u{1F622}", "100": "\u{1F4AF}", bug: "\u{1F41B}", hourglass: "\u231B",
+  point_up: "\u261D\uFE0F", facepalm: "\u{1F926}", grimacing: "\u{1F62C}", scream: "\u{1F631}", angry: "\u{1F620}", rage: "\u{1F621}", money_with_wings: "\u{1F4B8}", credit_card: "\u{1F4B3}",
+};
+/** :name: as its emoji. The name has no markup in it ([a-z0-9_+-]), so this is safe on escaped text. */
+function emoji(escaped: string): string {
+  // Only where a code starts the text or follows a space or opening punctuation, and not when a letter, digit or colon follows: "1:100:3" and "a:x:b" are not emoji.
+  return escaped.replace(/(^|[\s(\[{"'>])(:([a-z0-9_+-]{1,40}):)(?![a-z0-9:])/g, (m, pre: string, _c: string, name: string) => (EMOJI[name] ? pre + EMOJI[name] : m));
+}
+
+/** Pasted Slack text as inline HTML: links, emphasis, emoji codes, everything else escaped. Line breaks are left to the caller. */
 export function slackHtml(text: string): string {
   return slackParts(text)
-    .map((p) => (p.kind === "text" ? emphasis(esc(p.text)) : `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.label)}</a>`))
+    .map((p) => (p.kind === "text" ? emphasis(emoji(esc(p.text))) : `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.label)}</a>`))
     .join("");
 }
 
@@ -73,7 +86,7 @@ const QUOTED = /^(?:>|&gt;) ?(.*)$/;
 
 /**
  * The customer's words as block HTML, for the problem card only: paragraphs at blank lines, line breaks kept, runs of
- * `>` lines as a quote inside the quote, backtick spans as code. An emoji code (:sob:) is left as the text it is.
+ * `>` lines as a quote inside the quote, backtick spans as code. A common emoji code (:sob:) shows as the emoji; one not known is left as the text it is.
  * The record's text in the file is never changed: this is how it is shown.
  */
 export function slackQuoteHtml(text: string): string {

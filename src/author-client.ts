@@ -47,7 +47,6 @@ html[data-author] .rec.conns-on>.rbody>.conns{display:block}
 .au-pop .au-mh{margin:0;padding:4px 12px 8px;color:var(--graphite);font-size:var(--t1);line-height:1.3;overflow-wrap:anywhere}
 .au-menu hr{border:0;border-top:1px solid var(--hair);margin:4px 0}
 @media (prefers-reduced-motion:reduce){.au-pop{animation:none}.au-handle{transition:none}}
-@media (min-width:1000px){html[data-author] .rec>summary>.au-handle{position:static;grid-column:3;grid-row:1;justify-self:start;margin:-8px 0}}
 @media (max-width:699px){.au-pop{border:2px solid var(--ink);position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-width:none;max-height:70vh;overflow-y:auto}.au-scrim:not([hidden]){display:block;position:fixed;inset:0;z-index:5;background:#00000066}.au-menu .au-close{display:flex}}
 @media print{.au-handle,.au-pop,.au-scrim{display:none!important}}
 .rec-foot{flex-wrap:wrap;column-gap:8px}

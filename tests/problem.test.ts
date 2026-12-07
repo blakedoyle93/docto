@@ -153,8 +153,8 @@ describe("problem: view", () => {
   it("is a quote card with a source chip, the name, the date and an open checklist, in every lens", () => {
     for (const lens of ["po", "eng", "vis"] as const) {
       const h = html('source=slack url="https://acme.slack.com/archives/C1/p2" from="Odile Marsh" date=2026-11-28', "Forty people paid.\n\nSeats were gone.\n\n- [ ] who is affected\n- [x] how many", lens);
-      expect(h).toContain('<details class="rec record type-problem" id="rec-p1"');
-      expect(h).toMatch(/<details class="rec record type-problem"[^>]* open>/);
+      expect(h).toContain('id="rec-p1"');
+      expect(h).toMatch(/<details class="rec record type-problem( q)?"[^>]* open>/);
       expect(h).toContain("<blockquote><p>Forty people paid.</p><p>Seats were gone.</p></blockquote>");
       expect(h).toContain('<a class="src-chip pq-src" href="https://acme.slack.com/archives/C1/p2" target="_blank" rel="noopener noreferrer"><span class="src-k">Slack</span>');
       expect(h).toContain("<b>Odile Marsh</b>");

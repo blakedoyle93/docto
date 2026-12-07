@@ -30,7 +30,9 @@ describe("the pending mark on a record", () => {
   it("a pending record says 'Pending review' in its title row, a draft says 'Draft', an approved one carries no badge", () => {
     expect(badge("c-pend")!.textContent).toBe("Pending review");
     expect(badge("c-pend")!.classList.contains("status-pending")).toBe(true);
-    expect(badge("e-pend")!.textContent).toBe("Pending review");
+    // Evidence says it once, in its group's heading ("1 pending"), not again on the item.
+    expect(badge("e-pend")).toBeNull();
+    expect(root.querySelector(".ev-pending .ev-pend-h")!.textContent).toBe("1 pending");
     expect(badge("r-draft")!.textContent).toBe("Draft");
     expect(badge("c-ok")).toBeNull();
     expect(badge("e-ok")).toBeNull();
@@ -87,9 +89,10 @@ describe("the header count and the approved-only filter", () => {
   it("at Summary the evidence count is of approved evidence while the filter is on", async () => {
     const p = honestPage(parse(BODY), { level: "summary" });
     const chip = p.rec("c-ok")!.querySelector(".ev-chip")!;
-    expect(chip.textContent).toBe("2 evidence");
+    // Changed with the calm reader: the chip counts settled evidence only. Pending evidence is its own group beside it, so the count is 1 with the filter off and on.
+    expect(chip.textContent).toBe("1 source");
     await p.click(p.document.getElementById("pend-btn"));
-    expect(chip.textContent).toBe("1 evidence");
+    expect(chip.textContent).toBe("1 source");
     await p.click(chip);
     expect(p.shown()).toEqual(["c-ok", "e-ok"]);
   });

@@ -105,7 +105,7 @@ export const EVIDENCE_URL_MAX = URL_MAX;
 export const localPathSrc = (src: string): boolean => /^(\/(?!\/)|~[\/\\]|[A-Za-z]:[\/\\]|\\\\|file:)/i.test(src.trim());
 
 export function evidenceSourceHtml(src: string): string {
-  const key = `<span class="ev-src-k">Source</span>`;
+  const key = "";
   // The central URL policy (url-policy.ts) decides, and evidence links only https: anything it refuses is shown as text.
   const href = /^https:\/\//i.test(src) ? safeUrl(src) : null;
   if (href) {
@@ -384,9 +384,10 @@ export const READER_CSS = `
 .contra-btn{margin-left:0}
 .contra{top:auto;left:0;right:0;bottom:0;width:auto;max-height:78dvh;border-width:1px 0 0;border-radius:0;padding-bottom:24px}
 }
-@media print{.contra,.contra-btn,.ev-more,.ev-chip[aria-expanded="true"],.sec-more[aria-expanded="true"]{display:none!important}.evidence>.rec>.rbody>.body{max-height:none!important}
-.ev-chip:not([hidden]),.sec-more:not([hidden]){display:block;min-height:0;padding:0;border:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
-.ev-chip::before,.sec-more::before,.ev-chip::after,.sec-more::after{content:none}}
+@media print{.contra,.contra-btn,.ev-more,.ev-chip,.sec-more[aria-expanded="true"]{display:none!important}.evidence>.rec>.rbody>.body{max-height:none!important}
+.evidence[data-chip]{display:block!important}
+.sec-more:not([hidden]){display:block;min-height:0;padding:0;border:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
+.sec-more::before,.sec-more::after{content:none}}
 .pend{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .pend-n{display:inline-flex;align-items:center;min-height:28px;padding:3px 10px;border:1px dashed var(--ink);border-radius:var(--r);color:var(--ink);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;font-variant-numeric:lining-nums;white-space:nowrap}
 .pend-btn{min-height:44px;padding:0 4px;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer;white-space:nowrap}
@@ -404,9 +405,9 @@ export const READER_CSS = `
 @media (min-width:1000px){.rec>summary>.conf{grid-column:3;grid-row:1;justify-self:start;margin:1px 0 0}.rec>summary>.conf~.pulls{padding-left:44px}
 .rec>summary>.conf-l{grid-column:3;grid-row:1;justify-self:start;margin:9px 0 0 38px}.rec>summary>.conf-l~.pulls{padding-top:34px;padding-left:0}}
 @media print{.conf{print-color-adjust:exact}}
-.ev-src{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:8px 0 0;max-width:65ch;color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
+.ev-src{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:var(--s2) 0 0;max-width:62ch;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans)}
 .ev-src-k{flex:none;color:var(--graphite);font:700 var(--t1)/1.45 var(--sans);letter-spacing:.08em;text-transform:uppercase}
-.ev-src-l{color:var(--blue);min-width:0}
+.ev-src-l{color:var(--blue);min-width:0;overflow-wrap:anywhere}
 .ev-src-p{min-width:0;font:500 13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-style:normal}
 .ev-src-t{min-width:0;overflow-wrap:anywhere}
 .ev-src-flag{padding:1px 6px;border:1px dashed var(--amber);border-radius:3px;color:var(--ink);font:700 var(--t1)/1.5 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
@@ -421,19 +422,33 @@ export const READER_CSS = `
 .tz-btn[aria-expanded="true"]{min-height:32px;padding:2px 0;border-bottom:0;justify-content:flex-end}
 .tz-btn[aria-expanded="true"] .tz-t{display:none}
 .rec[data-tzc="0"]>.rbody>.body{margin-top:0}
-.sec-more,.ev-chip{position:relative;display:inline-flex;width:fit-content;justify-self:start;align-self:flex-start;align-items:center;gap:7px;min-height:30px;padding:4px 12px 4px 10px;border:1px solid var(--k-evidence);border-radius:var(--round);background:none;color:var(--k-evidence);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;cursor:pointer}
-.sec-more::before,.ev-chip::before{content:"+";font-size:var(--t2);line-height:1}
-.sec-more[aria-expanded="true"]::before,.ev-chip[aria-expanded="true"]::before{content:"\\2212"}
-.sec-more::after,.ev-chip::after{content:"";position:absolute;inset:-7px 0}
-.ev-chip:hover{background:color-mix(in oklch,var(--k-evidence) 12%,var(--paper))}
-.sec-more{margin-top:10px;border-color:var(--graphite);color:var(--ink)}
+.sec-more{position:relative;display:inline-flex;width:fit-content;justify-self:start;align-self:flex-start;align-items:center;gap:7px;min-height:30px;padding:4px 12px 4px 10px;border:1px solid var(--k-evidence);border-radius:var(--round);background:none;color:var(--k-evidence);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;cursor:pointer}
+.sec-more::before{content:"+";font-size:var(--t2);line-height:1}
+.sec-more[aria-expanded="true"]::before{content:"\\2212"}
+.sec-more::after{content:"";position:absolute;inset:-7px 0}
+/* The source chip: a quiet line of text after the claim. Its box is 44px tall for the thumb; the empty part overlaps the gap, not the text. */
+.ev-chip{display:flex;align-items:center;gap:var(--s1);width:fit-content;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);padding:0;border:0;border-radius:0;background:none;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);white-space:nowrap;cursor:pointer}
+.ev-chip>.ev-lbl{text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:.25em}
+.ev-chip::before{content:"\\25B8";display:inline-block;font-size:.8em;color:currentColor;transition:transform 120ms var(--ease)}
+.ev-chip[aria-expanded="true"]::before{transform:rotate(90deg)}
+.ev-chip:hover{color:var(--ink)}
+@media (prefers-reduced-motion:reduce){.ev-chip::before{transition:none}}
+/* What backs a claim: secondary type, one hairline hanging in the gutter so the text keeps the edge. Pending or conflicting evidence is the same shape in amber and is never tucked. */
+.evidence,.ev-pending{margin:var(--s1) 0 var(--s4) -14px;padding-left:12px;border-left:2px solid var(--hair);font-size:var(--t2);line-height:1.55;color:var(--graphite);max-width:62ch}
+.ev-pending{border-left:2px dashed var(--warn)}
+.ev-pend-h{margin:0 0 var(--s2);color:var(--warn);font:700 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase}
+.evidence>.rec,.ev-pending>.rec{margin:0 0 var(--s3);padding:0}
+.evidence>.rec:last-child,.ev-pending>.rec:last-child{margin-bottom:0}
+.evidence .rbody,.ev-pending .rbody{max-width:none}
+.evidence .rbody p,.ev-pending .rbody p{margin-top:var(--s2)}
+.evidence .rbody>.body>p:first-child,.ev-pending .rbody>.body>p:first-child{margin-top:0}
+.evidence .refs,.ev-pending .refs{margin-top:var(--s2)}
+.evidence[data-chip="1"]{display:none}
+.rbody>.evidence:not([data-chip]),.rbody>.ev-pending{margin-top:var(--s2)}
 .dec-stub{display:flex;align-items:center;width:fit-content;min-height:44px;margin-top:4px;padding:0;border:0;border-bottom:1px dashed var(--k-decision);background:none;color:var(--ink);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;text-align:left;cursor:pointer}
 .dec-stub:hover{border-bottom-style:solid}
 @media print{.dec-stub[aria-expanded="true"]{display:none!important}}
 .sec-more:hover{border-color:var(--ink);background:color-mix(in oklch,var(--ink) 6%,var(--paper))}
-.rbody>.ev-chip{margin-top:6px}
-.evidence[data-chip="1"]{display:none}
-.evidence[data-chip="0"]{margin-top:8px}
 .doc-section[data-level="summary"] .evidence>.rec[open]:not([data-uncap])>.rbody>.body,.doc-section[data-level="detail"] .evidence>.rec[open]:not([data-uncap])>.rbody>.body{max-height:7.5em;overflow:hidden}
 .doc-section[data-level="summary"]>.rec[data-lead="1"]:not([data-uncap]):not([data-tzc="1"])>.rbody>.body{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${LEAD_LINES};overflow:hidden}
 @media print{.doc-section>.rec[data-lead]>.rbody>.body{display:block!important;-webkit-line-clamp:none!important;overflow:visible!important}}
@@ -473,13 +488,17 @@ function secPlan(recs,sw,level,moreOpen,only,decOpen){
       out[i].more=true;out[i].hidden=!moreOpen;
     });
   }
-  // Summary: evidence is a count on the record it supports. Opening the count shows all of it, whatever its depth.
-  if(level==="summary")recs.forEach((r,i)=>{
+  // Settled evidence (r.ing: it sits in the record's sources group) is a count on the record it supports, at every level.
+  // Opening the count shows all of it, whatever its depth. Evidence that is pending or in conflict (r.pg: its own group) is never tucked: it stays on the page with its parent, whatever the depth says. Only the reader's own "approved only" takes it away.
+  recs.forEach((r,i)=>{
     const p=par(i);
-    if(p<0||r.type!=="evidence"||out[p].hidden||out[i].pend)return;
-    out[p].chip=true;
-    out[i].behind=!recs[p].evOpen;
-    out[i].hidden=out[i].behind;
+    if(p<0||out[p].hidden)return;
+    // r.ing is set by the page from where the record sits; a plain record list without it reads as: evidence nobody is waiting on.
+    if((r.ing!==undefined?r.ing:r.type==="evidence"&&!r.pend)&&!out[i].pend){
+      out[p].chip=true;
+      out[i].behind=!recs[p].evOpen;
+      out[i].hidden=out[i].behind;
+    }else if(r.pg&&!only){out[i].hidden=false;}
   });
   // A section never loses every decision to the depth switch. When the level hides all of them they wait behind one
   // line, "N decisions, latest <date>. Show" (stub), and decOpen (the reader opened it) puts them back.
@@ -531,9 +550,11 @@ if(pendBtn)pendBtn.addEventListener("click",()=>{
   setApprovedOnly(on);
   say(on?"Showing approved records only":"Showing pending records too");
 });
-function recInfo(el){
+// The sources group opens when the reader opened it by hand, and by default at All; data-evo="0" is the reader closing it again at All.
+function recInfo(el,lv){
   const a=(k)=>el.getAttribute(k);
-  return {id:a("data-record-id"),depth:a("data-depth"),type:a("data-type"),vis:a("data-vis")==="1",tz:a("data-tz")==="1",par:a("data-par")||"",evOpen:a("data-evo")==="1",pend:a("data-status")!=="approved"};
+  const up=el.parentElement,ev=a("data-evo");
+  return {id:a("data-record-id"),depth:a("data-depth"),type:a("data-type"),vis:a("data-vis")==="1",tz:a("data-tz")==="1",par:a("data-par")||"",evOpen:ev==="1"||(ev===null&&lv==="all"),pend:a("data-status")!=="approved",ing:!!up&&up.classList.contains("evidence"),pg:!!up&&up.classList.contains("ev-pending")};
 }
 function ownBtn(el,sel){const b=el.querySelector(sel);return b&&b.closest(".rec")===el?b:null;}
 // What the reader opened by hand is kept on the element only: a lens change or a reload starts folded again.
@@ -554,10 +575,13 @@ function readerDepth(sec,lv,sw){
   // "All" means all: on the way into All every record opens, title-row ones too; on the way out those close again.
   // Done only when the level changes, so a record the reader closes by hand at All stays closed.
   const was=sec.getAttribute("data-level");
+  // The sources groups open by default at All (and close again on the way out): the choice made by hand at one level is not carried to the other.
+  if(was&&(was==="all")!==(lv==="all"))els.forEach(el=>{if(el.hasAttribute("data-evo"))el.removeAttribute("data-evo");});
   if(lv==="all"&&was!=="all")els.forEach(el=>{if(!el.open){el.open=true;el.setAttribute("data-allo","1");}});
   if(lv!=="all"&&was==="all")els.forEach(el=>{if(el.getAttribute("data-allo")==="1"){el.open=false;el.removeAttribute("data-allo");}});
   const decOpen=sec.getAttribute("data-deco")==="1";
-  const plan=secPlan(els.map(recInfo),sw,lv,moreOpen,only,decOpen);
+  const info=els.map(el=>recInfo(el,lv));
+  const plan=secPlan(info,sw,lv,moreOpen,only,decOpen);
   const stub=kid(sec,"dec-stub");
   if(stub){
     const ds=els.filter((el,i)=>plan[i].stub),n=ds.length;
@@ -575,16 +599,19 @@ function readerDepth(sec,lv,sw){
     setAttr(el,"data-evh",p.behind||(p.more&&p.hidden)||(p.stub&&p.hidden)?(p.behind?"ev":p.stub?"dec":"more"):null);
     const chip=ownBtn(el,".ev-chip");
     if(chip){
-      const open=el.getAttribute("data-evo")==="1";
-      setHid(chip,!p.chip);setAttr(chip,"aria-expanded",String(open));
+      const open=info[i].evOpen;
       const box=kid(chip.parentElement,"evidence");
-      // The count is of the evidence the chip opens: with the approved-only filter on, the approved ones.
-      if(box){const n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length;setText(chip,n+" evidence"+(box.querySelector(".status-drift")?", code changed":""));}
-      if(box)setAttr(box,"data-chip",p.chip?(open?"0":"1"):null);
+      // The count is of what the chip opens: the settled evidence (with the approved-only filter on, the approved ones) and the record's own links.
+      let n=0;
+      if(box){n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length+box.querySelectorAll(".refs .ref").length;setText(kid(chip,"ev-lbl")||chip,n+(n===1?" source":" sources")+(box.querySelector(".status-drift")?", code changed":""));}
+      setHid(chip,!box||n===0);setAttr(chip,"aria-expanded",String(open));
+      if(box)setAttr(box,"data-chip",open?"0":"1");
     }
     teaserSet(el,p.teased);
     setAttr(el,"data-lead",p.lead&&!p.hidden?"1":null);
   });
+  // A pending group whose records the filter took away has nothing to say.
+  sec.querySelectorAll(".ev-pending").forEach(g=>{setHid(g,[...g.children].filter(c=>c.classList.contains("rec")).every(c=>c.hidden));});
   capLater();
 }
 // A tall evidence card is capped by the stylesheet at Summary and Detail. The "Show all" button appears only where text is cut.
@@ -618,7 +645,7 @@ main.addEventListener("click",(e)=>{
   if(sm){const sec=sm.closest(".doc-section");if(sec.getAttribute("data-more")==="1")sec.removeAttribute("data-more");else sec.setAttribute("data-more","1");applyDepth(sec);graphDepth();readSync();return;}
   const c=e.target.closest(".ev-chip");if(!c)return;
   const el=c.closest(".rec"),sec=el.closest(".doc-section");
-  if(el.getAttribute("data-evo")==="1")el.removeAttribute("data-evo");else el.setAttribute("data-evo","1");
+  el.setAttribute("data-evo",c.getAttribute("aria-expanded")==="true"?"0":"1");
   if(sec){applyDepth(sec);graphDepth();readSync();}
 });
 // Reveal-on-jump. A link to a record the depth switch hides raises that section's level for this visit (in raised, never saved);
@@ -648,7 +675,7 @@ function revealRecord(id,sameLens){
   const sec=rec.closest(".doc-section");
   let moved=false;
   // Behind a count ("N more" for the section, "N evidence" on a record): open that count, outermost first.
-  if(sec){
+  const openBehind=()=>{
     const chain=[];for(let r=rec;r;r=r.parentElement?r.parentElement.closest(".rec"):null)chain.unshift(r);
     for(const r of chain){
       const how=r.getAttribute("data-evh");if(!how)continue;
@@ -656,13 +683,16 @@ function revealRecord(id,sameLens){
       if(how==="more")sec.setAttribute("data-more","1");else if(how==="dec")sec.setAttribute("data-deco","1");else if(up)up.setAttribute("data-evo","1");
       applyDepth(sec);moved=true;
     }
-  }
+  };
+  if(sec)openBehind();
   if(sec&&rec.closest("[hidden]")){
     let need=0;
     for(let r=rec;r;r=r.parentElement?r.parentElement.closest(".rec"):null){const d=r.getAttribute("data-depth");if(own(RANK,d)&&RANK[d]>need)need=RANK[d];}
     if(need>MAXR[levelOf(sec)]){
       raised[sec.getAttribute("data-section")]=["summary","detail","all"][need];
       applyDepth(sec);syncDoc();buildJump();moved=true;
+      // The raised level may tuck this record's evidence behind its chip: open that too.
+      openBehind();
     }
   }
   if(moved)graphDepth();

@@ -178,11 +178,12 @@ export function whyButtonHtml(m: DecisionModel): string {
 }
 
 /** Under the title: lifecycle chip, the Why view switch, and the amber "N decisions since this doc" strip. */
-export function docMetaHtml(doc: Doc, m: DecisionModel, /** More header buttons, already HTML. */ extra = "", why = true): string {
+export function docMetaHtml(doc: Doc, m: DecisionModel, /** More header buttons, already HTML. */ extra = "", why = true, /** "Approved by NAME, DAY" (approval.ts docApprovalLine), said once here instead of on every record. */ approval = ""): string {
   const row: string[] = [];
   if (doc.status) row.push(`<span class="doc-status ds-${doc.status}" title="Where this doc is in its life"><i aria-hidden="true"></i>${DOC_STATUS_LABELS[doc.status]}</span>`);
   if (doc.shared) row.push(`<span class="doc-date">Shared ${shortDate(doc.shared, true)}</span>`);
   else if (doc.created) row.push(`<span class="doc-date">Created ${shortDate(doc.created, true)}</span>`);
+  if (approval) row.push(`<span class="doc-appr">${esc(approval)}</span>`);
   if (extra) row.push(extra);
   if (why && m.items.length) row.push(whyButtonHtml(m));
   const n = m.since.length;
@@ -226,7 +227,7 @@ export const TRAIL_CSS = `
 .doc-status i{width:8px;height:8px;border-radius:50%;background:var(--c)}
 .ds-researching{--c:var(--blue)}.ds-decided{--c:var(--accent)}.ds-built{--c:var(--k-claim)}.ds-shipped{--c:var(--k-evidence)}
 .ds-archived{--c:var(--graphite);color:var(--graphite)}.ds-archived i{background:transparent;border:1.5px solid var(--c)}
-.doc-date{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
+.doc-date,.doc-appr{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .why-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .why-btn:hover,.why-btn[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
 .why-c{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:var(--round);background:var(--k-decision);color:var(--paper);font:700 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums}

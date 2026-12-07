@@ -130,7 +130,7 @@ describe("impact: view", () => {
   it("is a stat tile: big number, 'of N', unit, who, source and a confidence ring", () => {
     for (const lens of ["po", "eng", "vis"] as const) {
       const h = renderLens(doc(one(GOOD)).doc, lens);
-      expect(h).toMatch(/<details class="rec record type-impact" id="rec-i1"[^>]* open>/);
+      expect(h).toMatch(/<details class="rec record type-impact( q)?" id="rec-i1"[^>]* open>/);
       expect(h).toContain('<p class="tile-w">Organisers hit at least once</p>');
       expect(h).toContain('<b class="tile-n">37</b>');
       expect(h).toContain('<span class="tile-of">of 412</span>');

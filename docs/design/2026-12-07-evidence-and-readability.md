@@ -7,7 +7,7 @@ Gate: the flow is settled (claims, evidence, queries, lenses stay). This is hier
 
 ## 1. Diagnosis of the current page
 
-Screenshots (all in `/Users/blakedoyle/repos/supdoc/docs/design/mocks/shots/`): `cur-1440-light-po-summary.png`, `cur-1440-light-po-detail-claim-top.png`, `cur-1440-light-po-detail-claim.png`, `cur-1440-dark-po-detail-claim.png`, `cur-1440-light-eng-detail.png`, `cur-390-dark-po-detail-top.png`, `cur-1440-light-full.png`. Box dumps: `snap-1440-po-summary.yml`, `snap-1440-po-detail.yml`, `snap-1440-eng-detail.yml`, `snap-390-po-detail.yml` (same folder).
+Screenshots (all in `docs/design/mocks/shots/`): `cur-1440-light-po-summary.png`, `cur-1440-light-po-detail-claim-top.png`, `cur-1440-light-po-detail-claim.png`, `cur-1440-dark-po-detail-claim.png`, `cur-1440-light-eng-detail.png`, `cur-390-dark-po-detail-top.png`, `cur-1440-light-full.png`. Box dumps: `snap-1440-po-summary.yml`, `snap-1440-po-detail.yml`, `snap-1440-eng-detail.yml`, `snap-390-po-detail.yml` (same folder).
 
 ### Measured left edges, 1440 (board content 170 to 1270, width 1100) `observed`
 | Block | left x | width | note |
@@ -59,7 +59,7 @@ Evidence base (training knowledge, stable): measure 45 to 75 characters is the l
 | Wide elements | Figures, charts, tables may break the measure up to the board width 1100 but start on the same left edge |
 
 ## 3. Three evidence-tuck options
-Mocks: `/Users/blakedoyle/repos/supdoc/docs/design/mocks/evidence-tuck-options.html` (1440 and 390, light and dark, collapsed and expanded). All use the pending rule: pending or conflicting evidence is never tucked.
+Mocks: `docs/design/mocks/evidence-tuck-options.html` (1440 and 390, light and dark, collapsed and expanded). All use the pending rule: pending or conflicting evidence is never tucked.
 
 ### A. Source chip, inline expand
 A quiet 14px graphite text button after the claim: "2 sources" with a small caret. Expands inline below the claim at the same left edge, 14px, a 2px hair rule hanging in the gutter. Pending: chip becomes amber text "1 pending" with a dashed underline, the pending item keeps a dashed amber rule and the words "Pending review". Conflict: chip reads "conflict" in the existing conflict token.
@@ -81,7 +81,7 @@ Expand-all control: the View control (Summary, Detail, All) already exists; at d
 
 ## 4. The pick: A, the source chip
 Why it beats B and C: it is the only option that keeps each source next to its claim, tucked, with one control per claim (information scent: the label says how many and whether any is pending), one reading column, and the least new code (the chip exists). B adds a column; C detaches.
-Mock of the whole calmer section: `/Users/blakedoyle/repos/supdoc/docs/design/mocks/pick-calm-section.html` (1440 light collapsed and expanded, dark; 390 four frames). The dashed red line is the one left edge.
+Mock of the whole calmer section: `docs/design/mocks/pick-calm-section.html` (1440 light collapsed and expanded, dark; 390 four frames). The dashed red line is the one left edge.
 
 ### Lenses
 - PO: chip says "N sources" only; no ring; no ids; queries stay in the margin only while pending or reading, approved queries fold into the chip (see audit). Lede 22px.

@@ -38,7 +38,8 @@ describe("a doc opens at Detail", () => {
   });
   it("at Detail the appendix is off the page and every other record is open, bar the one its author collapsed", () => {
     const p = honestPage(parse(body), { level: null });
-    expect(p.shown()).toEqual(["c1", "e1", "c2", "d1", "ch"]);
+    // Changed with the calm reader: the evidence e1 is behind its claim's "1 source" chip at Detail.
+    expect(p.shown()).toEqual(["c1", "c2", "d1", "ch"]);
     expect(closed(p)).toEqual(["d1"]);
   });
   it("wave E repro: a doc built with plain add commands (all depth=detail) opens with no record closed to a title row", () => {

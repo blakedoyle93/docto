@@ -25,7 +25,8 @@ const DOC = `:::claim{id=c1 section=s audience=po,eng,vis}\nA claim.\n:::\n\n` +
 describe("the source line on evidence", () => {
   it("an https source is a labelled link that opens in a new tab", () => {
     const p = srcOf(parseHtml(renderLens(doc(DOC), "po")), "e-url")!;
-    expect(p.querySelector(".ev-src-k")!.textContent).toBe("Source");
+    // Changed with the calm reader: no "SOURCE" label before the link (the group is already "Sources for this claim").
+    expect(p.querySelector(".ev-src-k")).toBeNull();
     const a = p.querySelector("a")!;
     expect(a.getAttribute("href")).toBe("https://example.com/guide?a=1&b=2");
     expect(a.getAttribute("target")).toBe("_blank");
@@ -64,7 +65,7 @@ describe("the source line on evidence", () => {
       const root = parseHtml(`<div>${evidenceSourceHtml(bad)}</div>`);
       expect(root.querySelector("a"), bad).toBeNull();
       expect(root.all().flatMap((e) => Object.keys(e.attrs)).filter((k) => /^on|^src$|^href$/i.test(k)), bad).toEqual([]);
-      expect(root.querySelector(".ev-src")!.textContent, bad).toBe(`Source${bad}`);
+      expect(root.querySelector(".ev-src")!.textContent, bad).toBe(bad);
     }
   });
   it("a long https link is still a link: the text is cut with an ellipsis, the href is whole", () => {

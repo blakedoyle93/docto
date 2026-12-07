@@ -14,9 +14,9 @@ const full = renderDoc(d, undefined, { standalone: true });
 const author = renderDoc(d, { token: "t", base: "b" }, { simple: true });
 
 describe("simple mode removes", () => {
-  it("pending chips and confidence rings", () => {
+  it("confidence rings (the pending mark stays: a reader must see what nobody has approved)", () => {
     expect(full).toContain('class="status status-pending"');
-    expect(simple).not.toContain('class="status status-');
+    expect(simple).toContain('class="status status-pending"');
     expect(simple).not.toMatch(/<span class="conf[ "]/);
     expect(simple).not.toContain('id="pend-btn"');
   });
