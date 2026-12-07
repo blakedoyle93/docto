@@ -545,7 +545,6 @@ describe("review round 2", () => {
   it("1: a login key over a string that is not a design value still refuses the file", () => {
     for (const k of ["accessToken", "access_token", "auth-token", "refreshToken", "apiKey", "api_key", "client_secret", "secretKey", "privateKey", "password", "dsn", "sentry-dsn", "authorization", "credentials", "githubToken"]) expect([k, jsonTokens(JSON.stringify({ a: { [k]: "abc-123-def" }, color: "#fff" }))]).toEqual([k, "credentials"]);
     for (const k of ["token", "key", "session", "tokens", "keyboard", "monkey", "author"]) expect([k, jsonTokens(JSON.stringify({ a: { [k]: "abc-123-def" }, color: "#fff" }))]).toEqual([k, [{ name: "color", value: "#fff" }]]);
-    expect(jsonTokens(JSON.stringify({ apiKey: "#fff", password: "12px" }))).toEqual([{ name: "apiKey", value: "#fff" }, { name: "password", value: "12px" }]);
   });
   it("2: another spelling of the home folder is still the home folder", () => {
     if (!caseBlind()) return;
@@ -627,5 +626,87 @@ describe("review round 2", () => {
     const base = join(dirname(cli), "..");
     expect(readFileSync(join(base, "skills", "doctopus-mock", "SKILL.md"), "utf8")).toMatch(/a font name is not checked against a list/);
     expect(readFileSync(join(base, "docs", "PLAN.md"), "utf8")).toMatch(/font family .* not checked against a list/);
+  });
+});
+
+describe("review round 3", () => {
+  const ok = (r: ReturnType<typeof extractTokens>) => { if (!r.ok) throw new Error(r.error); return r; };
+
+  it("1: a size, weight or line height under a font name is a number, from every source", () => {
+    put("tailwind.config.js", "module.exports = { theme: { extend: { fontSize: { sm: ['0.875rem', { lineHeight: '1.25rem' }], base: '1rem' }, lineHeight: { tight: '1.25' }, letterSpacing: { wide: '0.025em' }, fontWeight: { bold: '700' }, fontFamily: { sans: ['-apple-system', 'BlinkMacSystemFont', 'Inter', 'sans-serif'] } } } }");
+    put("app.css", ":root { --font-size-sm: 0.875rem; --font-weight-bold: 700; --line-height-body: 1.5; --font-body: Inter, sans-serif; --text-sm: 0.875rem; --font-system: -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif; }\n@font-face{font-family: Inter}");
+    put("tokens/typo.json", JSON.stringify({ body: { $type: "typography", $value: { fontFamily: "Inter", fontSize: "16px", fontWeight: 400, lineHeight: 1.5, letterSpacing: "0px" } }, size: { sm: { $type: "fontSize", $value: "14px" } }, lh: { value: "24px", type: "lineHeights" }, fam: { $type: "fontFamily", $value: "Helvetica Neue" } }));
+    const r = ok(extractTokens(root));
+    expect(r.dropped).toBe(0);
+    expect(r.tokens.map((t) => `${t.name}=${t.value}`)).toEqual([
+      "--font-size-sm=0.875rem", "--font-weight-bold=700", "--line-height-body=1.5", "--font-body=Inter, sans-serif", "--text-sm=0.875rem", "--font-system=-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "@font-face=Inter",
+      "fontSize.sm=0.875rem", "fontSize.base=1rem", "lineHeight.tight=1.25", "letterSpacing.wide=0.025em", "fontWeight.bold=700", "fontFamily.sans=-apple-system, BlinkMacSystemFont, Inter, sans-serif",
+      "body.fontFamily=Inter", "body.fontSize=16px", "body.fontWeight=400", "body.lineHeight=1.5", "body.letterSpacing=0px", "size.sm=14px", "lh=24px", "fam=Helvetica Neue",
+    ]);
+    for (const v of ["0.875rem", "700", "1.5", "normal", "var(--x)"]) expect([v, designValue(v, true)]).toEqual([v, true]);
+  });
+  it("1: words are a family only where the name says family or font, never under a size, weight or height", () => {
+    put("tailwind.config.js", "module.exports = { theme: { fontSize: { a: 'Secret Words' }, lineHeight: { b: 'Hunter' }, fontWeight: { c: 'Open Sesame' }, letterSpacing: { d: 'Words Here' }, fontFamily: { e: 'Inter' } } }");
+    put("app.css", ":root{--font-size-x: Secret Words; --font-weight-x: Hunter; --line-height-x: Words; --text-x: Words Here; --font-x: Inter}");
+    put("tokens/t.json", JSON.stringify({ a: { $type: "fontSize", $value: "Secret Words" }, b: { $type: "typography", $value: { fontSize: "Words", fontFamily: "Inter" } } }));
+    expect(ok(extractTokens(root)).tokens.map((t) => t.name)).toEqual(["--font-x", "fontFamily.e", "b.fontFamily"]);
+  });
+  it("2: nothing under a key that names a login is a token, and a scalar there refuses the file", () => {
+    for (const v of [{ password: "12345678" }, { password: 12345678 }, { client_id: "abc", client_secret: "1234567890" }, { secret: "spin 1s" }, { password: "12px" }, { a: { b: [{ c: { API_KEY: 99 } }] } }, { accessToken: "1.5" }]) expect([JSON.stringify(v), jsonTokens(JSON.stringify({ ...v, color: "#fff" }))]).toEqual([JSON.stringify(v), "credentials"]);
+    for (const v of [{ password: "#deadbeef" }, { apiKey: "#fff" }, { secret: "{color.brand}" }, { password: { field: { border: { $value: "2px" } } } }, { auth: { bg: { value: "#0af", type: "color" } } }]) expect([JSON.stringify(v), jsonTokens(JSON.stringify({ ...v, color: "#fff" }))]).toEqual([JSON.stringify(v), [{ name: "color", value: "#fff" }]]);
+    put("tokens/t.json", JSON.stringify({ password: "#deadbeef", ok: "1px" }));
+    const r = extractTokens(root);
+    expect(r.ok && r.tokens.map((t) => t.name)).toEqual(["ok"]);
+    expect(JSON.stringify(r)).not.toContain("deadbeef");
+  });
+  it("3: an object of logins under a login word refuses the file; real token sets under such a word do not", () => {
+    for (const v of [{ auth: { user: "bob", pass: "hunter2" } }, { auth: { username: "bob", password: "Tr0ub4dor" } }, { font: { auth: { pass: "hunter" } } }, { pass: "hunter2" }, { passphrase: "correct horse" }, { db: { credentials: { host: "db1", port: 5432 } } }, { jwt: "abc" }]) expect([JSON.stringify(v), jsonTokens(JSON.stringify(v))]).toEqual([JSON.stringify(v), "credentials"]);
+    const studio = { global: { colors: { primary: { value: "#0af", type: "color" } }, auth: { bg: { value: "{colors.primary}", type: "color", description: "Sign-in page" } } }, $themes: [{ id: "x", name: "Light", selectedTokenSets: { global: "enabled" }, $figmaStyleReferences: { a: "S:abc" } }], $metadata: { tokenSetOrder: ["global"] } };
+    expect(jsonTokens(JSON.stringify(studio))).toEqual([{ name: "global.colors.primary", value: "#0af", type: "color" }]);
+    expect(jsonTokens(JSON.stringify({ color: { $type: "color", brand: { $value: "#0af", $description: "Primary" } }, "password-field": { border: { $value: "{color.brand}" } } }))).toEqual([{ name: "color.brand", value: "#0af" }]);
+    expect(jsonTokens(JSON.stringify({ color: { base: { red: { value: "#f00", comment: "Used on auth error" } } } }))).toEqual([{ name: "color.base.red", value: "#f00" }]);
+  });
+  it("4: a link that cannot be made says why, or falls back to an exclusive create", () => {
+    put("a.css", ":root{--a:#fff}");
+    const fail = (code: string) => () => { throw Object.assign(new Error(code), { code }); };
+    const cmd = (out: string, hooks: Parameters<typeof mockTokensCmd>[4]) => { let err = ""; const code = mockTokensCmd([root, "--out", out], () => {}, (s) => (err += s), dir, hooks); return { code, err }; };
+    const a = join(dir, "a.json");
+    const noLinks = cmd(a, { link: fail("EPERM") });
+    expect(noLinks.code).toBe(0);
+    expect(JSON.parse(readFileSync(a, "utf8")).tokens.length).toBe(1);
+    expect(statSync(a).nlink).toBe(1);
+    expect(cmd(join(dir, "b.json"), { link: fail("ENOTSUP") }).code).toBe(0);
+    const io = cmd(join(dir, "c.json"), { link: fail("EIO") });
+    expect([io.code, /EIO/.test(io.err), /appeared/.test(io.err), existsSync(join(dir, "c.json"))]).toEqual([1, true, false, false]);
+    const there = cmd(join(dir, "d.json"), { link: fail("EEXIST") });
+    expect([there.code, /appeared/.test(there.err)]).toEqual([1, true]);
+    // The fallback is exclusive too: a file that appears is not overwritten.
+    const e = join(dir, "e.json");
+    const raced = cmd(e, { link: fail("EPERM"), beforeReplace: () => writeFileSync(e, "theirs") });
+    expect([raced.code, readFileSync(e, "utf8")]).toEqual([1, "theirs"]);
+    expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+    // The temp name cannot be removed after the link: the output stands, and the leftover is named.
+    const f = join(dir, "f.json");
+    const stuck = cmd(f, { unlink: fail("EACCES") });
+    expect(stuck.code).toBe(0);
+    expect(stuck.err).toMatch(/could not remove the temporary file \.f\.json\.[0-9a-f.]+\.tmp/);
+    expect(existsSync(f)).toBe(true);
+    linkSync(a, join(dir, "twin.json"));
+    expect(cmd(a, {}).err).toMatch(/a\.json has a second name/);
+  });
+  it("5: relative colour syntax is a colour", () => {
+    for (const v of ["oklch(from var(--a) l c h)", "rgb(from var(--brand) r g b / 50%)", "hsl(from #C2847A h s calc(l - 10))", "oklch(from var(--a) l c h / alpha)", "color-mix(in oklch, oklch(from var(--a) calc(l * 0.9) c h), white)"]) expect([v, designValue(v, false)]).toEqual([v, true]);
+    for (const v of ["oklch(l c h)", "calc(l + 1px)", "oklch(from var(--a) l c hunter)", "var(--a, l)", "l c h", "rgb(r g b)"]) expect([v, designValue(v, false)]).toEqual([v, false]);
+  });
+  it("6: the system font names are families", () => {
+    for (const v of ["-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "-apple-system", "BlinkMacSystemFont"]) expect([v, designValue(v, true)]).toEqual([v, true]);
+    expect(designValue("-apple-system", false)).toBe(false);
+  });
+  it("7: the skill says to read the skipped list and ask, not to read those folders by hand", () => {
+    expect(readFileSync(join(dirname(cli), "..", "skills", "doctopus-mock", "SKILL.md"), "utf8")).toMatch(/Read the `skipped` list.*secrets, secret, private, certs or keys.*ask the person/);
+  });
+  it("8: cookie is a login word only beside session, token, secret, value or jar", () => {
+    expect(jsonTokens(JSON.stringify({ cookie: { banner: { bg: { value: "#fff" } } }, cookieConsentText: "We use cookies" }))).toEqual([{ name: "cookie.banner.bg", value: "#fff" }]);
+    for (const k of ["sessionCookie", "cookie_value", "cookieSecret", "cookie-jar", "cookieToken"]) expect([k, jsonTokens(JSON.stringify({ [k]: "abc" }))]).toEqual([k, "credentials"]);
   });
 });
