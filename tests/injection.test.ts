@@ -79,6 +79,8 @@ const TARGETS: { op: string; arg: string; args: Record<string, string>; adds: nu
   { op: "add-chart", arg: "annotations", args: { section: "a", x: "k", y: "v", unit: "n", caption: "C", csv: "k,v\na,1" }, adds: 1 },
   { op: "add-diagram", arg: "source", args: { section: "a", caption: "C" }, adds: 1 },
   { op: "add-flow", arg: "source", args: { section: "a", caption: "C" }, adds: 1 },
+  { op: "add-schema", arg: "source", args: { section: "a", caption: "C" }, adds: 1 },
+  { op: "add-schema", arg: "caption", args: { section: "a", source: "table t\n  id uuid pk" }, adds: 1 },
   { op: "add-sequence", arg: "source", args: { section: "a", caption: "C" }, adds: 1 },
   { op: "add-timeline", arg: "source", args: { section: "a", caption: "C" }, adds: 1 },
   { op: "add-mock", arg: "body", args: { section: "b", caption: "innocent mock", start: "one" }, adds: 1 },
@@ -134,7 +136,7 @@ describe("every op that takes free text keeps it inside one record", () => {
 
   it("a valid call to each target still works (the guards refuse the payload, not the op)", () => {
     const good: Record<string, string> = { text: "Plain text.", evidence: "log|It happened.", src: "run 12", questions: "Why?", rows: "A | One | low | low\nB | Two | high | high", criteria: "effort | risk", hotspots: "10,10,Here", csv: "k,v\na,1", annotations: "a | note", body: SCREEN, caption: "A caption", title: "Zed" };
-    const sources: Record<string, string> = { "add-diagram": "flowchart LR\nA-->B", "add-flow": "flowchart LR\nA-->B", "add-sequence": "participants A, B\nA->>B: hi", "add-timeline": "2026-01-15 | start | go" };
+    const sources: Record<string, string> = { "add-diagram": "flowchart LR\nA-->B", "add-flow": "flowchart LR\nA-->B", "add-sequence": "participants A, B\nA->>B: hi", "add-timeline": "2026-01-15 | start | go", "add-schema": "table t\n  id uuid pk" };
     const values: Record<string, string> = { text: "New body.", caption: "", decided_by: "Sam", status: "decided" };
     for (const t of TARGETS) {
       const v = t.arg === "source" ? sources[t.op] : t.arg === "value" ? values[t.args.key as string] : good[t.arg];

@@ -115,9 +115,11 @@ describe("a record is in the page once", () => {
     // Measured on main before this change (same generator): 789,021 bytes at 100 records and 2,633,808 at 500.
     // 0.71, was 0.7: the mock side panel (step list, Present, device toggle, trace playback, dot) added about 11 KB of fixed script and CSS.
     // 0.72, was 0.71: the code block stylesheet and its Copy and scroll script (about 6 KB, fixed).
-    expect(s100).toBeLessThan(789021 * 0.72);
+    // 0.73, was 0.72: the schema record stylesheet and its switch script (about 3 KB, fixed).
+    expect(s100).toBeLessThan(789021 * 0.73);
     // 0.46, was 0.45: the page script and CSS grew by a fixed amount (tables, notes, comment import, calm reader). The per-record check above is the one that guards growth with the doc.
-    expect(s500).toBeLessThan(2633808 * 0.46);
+    // 0.47, was 0.46: the code block and schema stylesheets and scripts (about 9 KB, fixed), merged with the calm header.
+    expect(s500).toBeLessThan(2633808 * 0.47);
   });
   it("a doc cannot write a reference of its own: the text of one in a body stays text", () => {
     const src = `---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim{id=c1 section=s}\nFirst.\n:::\n\n:::claim{id=c2 section=s audience=eng}\nSee <i hidden data-same="c1" data-mv="1"></i> here.\n:::\n`;

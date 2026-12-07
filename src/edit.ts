@@ -7,6 +7,7 @@ import { targets } from "./graph.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
+import { hiddenChar, parseSchema } from "./schema.js";
 import { isPlaceholder, STATUSES, AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, NOTE_TONES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
 import { badName, decisionModel, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
@@ -225,7 +226,9 @@ function unsafeText(text: string): string | null {
 export const COLON_LINE = /(?:^|[\n\r\u2028\u2029])[^\S\n\r\u2028\u2029]*::/;
 
 /** C0 and C1 control characters (and DEL): never in a source; in text only a tab and a newline are fine. */
-const CONTROL_SRC = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+const CONTROL_SRC_RE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+/** One check for every source-like value: control and direction characters (a newline is caught by attr()) and the invisible ones the schema parser also refuses. */
+const CONTROL_SRC = { test: (s: string): boolean => CONTROL_SRC_RE.test(s) || hiddenChar(s) };
 const CONTROL_TEXT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 
 /** The most records one answer may cite. */
@@ -791,6 +794,31 @@ export function addSequence(src: string, file: string, o: AddSequence): EditResu
   return insertBlock(src, file, o.section, o.after, [`:::sequence{${a.text}}`, "```sequence", ...text.split("\n"), "```", ":::"], id);
 }
 
+export interface AddSchema { section: string; after?: string; id?: string; caption: string; source: string; migration?: string; depth?: string }
+
+/** A standalone schema record: one ```schema fence in the src/schema.ts subset. `\n` in source means a newline. Always pending: a person approves it. */
+export function addSchema(src: string, file: string, o: AddSchema): EditResult {
+  const text = o.source.replace(/\\n/g, "\n").trim();
+  if (text.includes("```") || text.includes("~~~") || COLON_LINE.test(text)) return fail("schema: source must not contain code fences or a line starting with ::");
+  if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
+  const res = parseSchema(text);
+  if (!res.ok) return fail(...res.errors.map((e) => `schema: line ${e.line}: ${e.message}`));
+  const migration = o.migration?.trim();
+  if (migration !== undefined && migration !== "") {
+    if (migration.length > 300 || CONTROL_SRC.test(migration)) return fail("migration: a repo citation like repo:db/migrate/2026_add_refunds.sql#L10-L24, a link or a few words, with no control characters");
+    const bad = badSrc(migration);
+    if (bad) return fail(bad.replace(/^src:/, "migration:"));
+  }
+  const { doc } = load(src, file);
+  const id = o.id ?? freeId("schema", o.section, new Set(doc.records.map((r) => r.id)));
+  if (!ID.test(id)) return fail(`bad id "${id}"`);
+  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["migration", migration], ["status", "pending"]]);
+  if ("error" in a) return fail(a.error);
+  const done = insertBlock(src, file, o.section, o.after, [`:::schema{${a.text}}`, "```schema", ...text.split("\n"), "```", ":::"], id);
+  if (done.ok && migration && parseDoc(done.source, file).doc.records.find((r) => r.id === id)?.extra.migration !== migration) return fail("the migration would not stay inside its attribute, nothing written");
+  return done;
+}
+
 export interface AddTimeline { section: string; after?: string; id?: string; caption: string; source: string; depth?: string }
 
 /** A standalone timeline record: one ```timeline fence of `date | label | text` rows. `\n` in source means a newline. */
@@ -1172,6 +1200,7 @@ const TYPE_SET_KEYS: Record<RecordType, readonly string[]> = {
   flow: ["caption", "source"],
   sequence: ["caption", "source"],
   timeline: ["caption", "source"],
+  schema: ["caption", "migration", "source"],
   chart: ["caption", "kind", "x", "y", "unit", "source", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "n", "min-n", "csv", "annotations"],
   mock: ["caption", "start", "body"],
   summary: ["lens", "caption", "text"],
@@ -1203,7 +1232,8 @@ export function currentValues(r: DocRecord): Record<string, string> {
   if (r.conflict) Object.assign(o, { between: r.between?.join(","), resolved: r.conflict.state, note: r.conflict.note });
   if (r.chart) Object.assign(o, { kind: r.chart.kind, x: r.chart.x, y: r.chart.y, unit: r.chart.unit, source: r.chart.source, compare: r.chart.compare?.column, overlay: r.chart.overlay?.column, n: r.chart.n?.column, "min-n": r.chart.n?.min === undefined ? undefined : String(r.chart.n.min), annotations: (r.chart.annotations ?? []).map((n) => `${n.label.replace(/\|/g, "\\|")} | ${n.text}`).join("\n") });
   if (r.type === "mock") Object.assign(o, { start: r.mock?.start, body: r.body });
-  const fenced = r.flowSource ?? r.sequenceSource ?? r.timelineSource ?? r.mermaid;
+  const fenced = r.flowSource ?? r.sequenceSource ?? r.timelineSource ?? r.schemaSource ?? r.mermaid;
+  if (r.type === "schema" && r.extra.migration) o.migration = r.extra.migration;
   if (fenced !== undefined && r.type !== "chart") o.source = fenced;
   if (r.type === "chart") o.csv = r.chartSource;
   const keys = new Set(settableKeys(r.type));
@@ -1241,7 +1271,7 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   if (o.key === "status" && !(STATUSES as readonly string[]).includes(o.value)) return fail(`status must be exactly one of ${STATUSES.join(", ")}`);
   if ((o.key === APPROVED_BY || o.key === APPROVED_ON || o.key === TEMPLATE) && !o.noSync && /[&\\]/.test(o.value)) return fail(`${o.key} cannot hold & or a backslash`);
   if (o.key === "status" && o.value === "approved" && !o.noSync && isPlaceholder(rec) && !o.includeTemplates) return fail(`${o.id} is template text nobody has written yet: replace it first. A person can approve it anyway from the command line with --include-templates`);
-  const internal = (o.key === WAS || o.key === TEMPLATE || o.key === APPROVED_BY || o.key === APPROVED_ON || ((o.key === "cite_hash" || o.key === "cite_on") && rec.type === "evidence")) && o.noSync;
+  const internal = (o.key === WAS || o.key === TEMPLATE || o.key === APPROVED_BY || o.key === APPROVED_ON || ((o.key === "cite_hash" || o.key === "cite_on") && (rec.type === "evidence" || rec.type === "schema"))) && o.noSync;
   if (o.key === "status" && o.value === "approved" && o.approval && !isDate(o.approval.on)) return fail(`${APPROVED_ON} must be a day, YYYY-MM-DD`);
   if (!internal && !settableKeys(rec.type).includes(o.key)) {
     const owners = (Object.keys(TYPE_SET_KEYS) as RecordType[]).filter((t) => t !== "answer" && TYPE_SET_KEYS[t].includes(o.key));
@@ -1262,6 +1292,11 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
     const sb = badSrc(o.value);
     if (sb) return fail(sb);
     if (CONTROL_SRC.test(o.value)) return fail("src: control characters are not allowed");
+  }
+  if (o.key === "migration" && rec.type === "schema") {
+    const mb = badSrc(o.value);
+    if (mb) return fail(mb.replace(/^src:/, "migration:"));
+    if (CONTROL_SRC.test(o.value) || o.value.length > 300) return fail("migration: control characters are not allowed, and at most 300 characters");
   }
   if (o.key === "for") {
     const t = loaded.doc.records.find((r) => r.id === o.value);
@@ -1387,7 +1422,7 @@ function sameRecords(a: { records: DocRecord[] }, b: { records: DocRecord[] }): 
 }
 
 /** Records whose body is one fenced source: the fence's language, and the key that replaces it. */
-const FENCE_LANG: Record<string, string> = { diagram: "mermaid", flow: "flow", sequence: "sequence", timeline: "timeline", chart: "csv" };
+const FENCE_LANG: Record<string, string> = { diagram: "mermaid", flow: "flow", sequence: "sequence", timeline: "timeline", schema: "schema", chart: "csv" };
 
 /** 0-based line indexes of a fence's opening and closing lines inside a record, or null. */
 function fenceRange(lines: readonly string[], rec: DocRecord, lang: string): { open: number; close: number } | null {
@@ -1458,6 +1493,9 @@ function setBodyPart(src: string, file: string, o: { id: string; key: string; va
     } else if (rec.type === "timeline") {
       const res = parseTimeline(text);
       if (!res.ok) return say(res.errors);
+    } else if (rec.type === "schema") {
+      const res = parseSchema(text);
+      if (!res.ok) return say(res.errors);
     } else if (rec.type === "diagram") {
       const bad = validateDiagram(text);
       if (bad) return fail(`diagram: ${bad}`);
@@ -1474,7 +1512,7 @@ function setBodyPart(src: string, file: string, o: { id: string; key: string; va
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
   const back = check.doc.records.find((r) => r.id === o.id);
   const othersSame = sameRecords(doc, check.doc) && check.doc.records.every((r, i) => r.id === o.id || (r.body === doc.records[i]?.body && r.status === doc.records[i]?.status));
-  const got = back && (back.flowSource ?? back.sequenceSource ?? back.timelineSource ?? back.mermaid);
+  const got = back && (back.flowSource ?? back.sequenceSource ?? back.timelineSource ?? back.schemaSource ?? back.mermaid);
   const landed = !!back && (rec.type === "mock" ? back.body.replace(/\r\n/g, "\n") === text : rec.type === "chart" ? !!back.chart : (got ?? "").replace(/\r\n/g, "\n") === text);
   if (!back || !othersSame || !landed) return fail(`the ${o.key} would not stay inside its record (check for stray ::: or code fences), nothing written`);
   return dropApproval(src, { ok: true, source: next, id: o.id, at: rec.line }, file, { id: o.id, what: o.key, keep: o.keepStatus });
@@ -1971,7 +2009,7 @@ export function previewLines(before: string, after: string): string {
 }
 
 export const TEXT_OPS = TEXT_TYPES.map((t) => `add-${t}` as const);
-export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-options", "add-figure", "add-conflict", "log-decision", "add-section", "move-record", "move-visible", "move-section", "rename-section", "delete-section", "set", "set-doc", "delete"] as const;
+export const OPS = ["add-chart", "add-diagram", "add-flow", "add-sequence", "add-timeline", "add-schema", "add-mock", "add-summary", ...TEXT_OPS, "add-problem", "add-impact", "add-options", "add-figure", "add-conflict", "log-decision", "add-section", "move-record", "move-visible", "move-section", "rename-section", "delete-section", "set", "set-doc", "delete"] as const;
 export type Op = (typeof OPS)[number];
 const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].includes(v);
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
@@ -2003,6 +2041,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     "add-flow": ["section", "caption", "source"],
     "add-sequence": ["section", "caption", "source"],
     "add-timeline": ["section", "caption", "source"],
+    "add-schema": ["section", "caption", "source"],
     "add-mock": ["section", "caption", "start", "body"],
     "add-summary": ["section", "lens", "text"],
     "add-note": ["section", "text"],
@@ -2047,6 +2086,8 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
       return addSequence(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, source: a.source as string, depth: a.depth }));
     case "add-timeline":
       return addTimeline(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, source: a.source as string, depth: a.depth }));
+    case "add-schema":
+      return addSchema(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, source: a.source as string, migration: a.migration, depth: a.depth }));
     case "add-mock":
       return addMock(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, start: a.start as string, body: a.body as string, depth: a.depth }));
     case "add-summary":
@@ -2099,7 +2140,7 @@ export function setCiteBaselines(src: string, file: string, edits: { id: string;
   const parts = src.split(/(\r?\n)/);
   for (const e of edits) {
     const rec = byId.get(e.id);
-    if (!rec || rec.type !== "evidence") return fail(`no evidence record "${e.id}"`);
+    if (!rec || (rec.type !== "evidence" && rec.type !== "schema")) return fail(`no evidence or schema record "${e.id}"`);
     const first = parts[(rec.line - 1) * 2] as string;
     const span = attrBraces(first);
     if (!span) return fail(`cannot find attributes on the opening line of ${e.id}`);

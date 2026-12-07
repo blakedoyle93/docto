@@ -525,7 +525,7 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
     for (const src of ['a"b', "a\nb", 'x" id=evil']) {
       const res = runOp(example, "d.md", "add-claim", { section: "costs", text: "T.", evidence: `${src}|body` });
       expect(res.ok, src).toBe(false);
-      if (!res.ok) expect(res.errors.join(" "), src).toMatch(/quotes and newlines/);
+      if (!res.ok) expect(res.errors.join(" "), src).toMatch(/quotes and newlines|control characters/);
     }
     for (const src of ["a}b{c", "$(rm -rf)"]) {
       const res = runOp(example, "d.md", "add-claim", { section: "costs", text: "T.", evidence: `${src}|body` });

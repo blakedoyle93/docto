@@ -18,6 +18,7 @@ import { MOCK_CSS, MOCK_SCRIPT, frameScript, mockHtml } from "./mock-view.js";
 import { drawDiagram } from "./diagram.js";
 import { flowRecordHtml } from "./flow-view.js";
 import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-view.js";
+import { SCHEMA_CSS, SCHEMA_SCRIPT, schemaRecordHtml } from "./schema-view.js";
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
 import { PLAYBACK_CSS, PLAYBACK_SCRIPT } from "./playback.js";
 import { ELEMENTS_CSS, elAttrs, elementMap } from "./elements.js";
@@ -67,6 +68,7 @@ const TYPE_LABELS: Record<RecordType, string> = {
   flow: "Flow",
   sequence: "Sequence",
   timeline: "Timeline",
+  schema: "Schema",
   chart: "Chart",
   mock: "Mock",
   summary: "Summary",
@@ -263,6 +265,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     body = sequenceRecordHtml(r.sequence, r.caption ?? "", r.id, els);
   } else if (r.type === "timeline" && r.timeline) {
     body = timelineRecordHtml(r.timeline, r.caption ?? "", r.depth, r.id, elAttr);
+  } else if (r.type === "schema" && r.schema) {
+    body = schemaRecordHtml(r.schema, { id: r.id, caption: r.caption ?? "", ...(r.extra.migration ? { migration: r.extra.migration } : {}), ...(ctx.doc.repoUrls ? { urls: ctx.doc.repoUrls } : {}) });
   } else if (r.type === "chart" && r.chart) {
     body = chartHtml(r, elAttr);
   } else if (r.type === "mock" && r.mock) {
@@ -337,7 +341,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const drift = driftChip(r);
   const marks0 = `${status}${par ? drift : ""}${changedChip(ctx.decisions, r.id)}`;
   const marks = `${marks0}${noSource ? `<span class="nosrc">No source</span>` : ""}`;
-  const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
+  const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "schema" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
   const quiet = !label && !marks0 && !conf && autoTitle;
   const head =
@@ -611,7 +615,7 @@ body{counter-reset:sec}
 .chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--k)}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
-[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--ink)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}[data-type="figure"]{--k:var(--k-evidence)}
+[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="schema"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--ink)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}[data-type="figure"]{--k:var(--k-evidence)}
 .rid{position:absolute;right:0;top:0;display:none;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);overflow-wrap:anywhere}
 @media (hover:hover){.rec:hover>summary .rid,.rec:focus-within>summary .rid{display:block}}
 .appr{align-self:center;margin-right:auto;padding-right:12px;font:500 var(--t2)/1.55 var(--sans);color:var(--graphite);overflow-wrap:anywhere;min-width:0}
@@ -643,7 +647,7 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .pulls .in::before{background:var(--ink);border-color:var(--ink)}
 .rec:hover>summary .pulls,.rec:focus-within>summary .pulls{opacity:1}
 .rbody{padding:0;max-width:var(--measure)}
-.rec[data-type="flow"]>.rbody,.rec[data-type="sequence"]>.rbody,.rec[data-type="timeline"]>.rbody,.rec[data-type="mock"]>.rbody,.rec[data-type="chart"]>.rbody,.rec[data-type="diagram"]>.rbody,.rec[data-type="figure"]>.rbody,.rec[data-type="options"]>.rbody,.rec[data-type="impact"]>.rbody{max-width:var(--comp)}
+.rec[data-type="flow"]>.rbody,.rec[data-type="sequence"]>.rbody,.rec[data-type="timeline"]>.rbody,.rec[data-type="mock"]>.rbody,.rec[data-type="schema"]>.rbody,.rec[data-type="chart"]>.rbody,.rec[data-type="diagram"]>.rbody,.rec[data-type="figure"]>.rbody,.rec[data-type="options"]>.rbody,.rec[data-type="impact"]>.rbody{max-width:var(--comp)}
 .rbody>.body>:first-child{margin-top:0}
 .rbody p{margin:var(--s3) 0 0}
 .rbody>.body>p:first-child{margin-top:0}
@@ -749,7 +753,7 @@ html[data-author] .rec>summary>.rid,html[data-author] .rec>summary>.pulls{right:
 .rail-note{margin:0 0 var(--s2)}
 .rail .conns{margin-top:0}
 @media (min-width:1100px){
-main .doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"]):not([data-type="figure"])>.rbody,main .lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(0,1fr);column-gap:0;row-gap:0;max-width:none;align-content:start}
+main .doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="schema"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"]):not([data-type="figure"])>.rbody,main .lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(0,1fr);column-gap:0;row-gap:0;max-width:none;align-content:start}
 .rec>.rbody>*{grid-column:1}
 .rec>.rbody>.rail{grid-column:3;grid-row:1/span 30;align-self:start;margin:0}
 .rec>.rbody>.rail>.conns>summary{min-height:28px;font-size:var(--t1)}
@@ -1156,7 +1160,7 @@ function figureStore(doc: Doc, first: Audience, assets?: RenderAssets): string {
   return `<div id="${FIGS_ID}" hidden>${rest.map((r) => { const l = assets.figures?.get(r.id); return l?.ok ? `<span data-fig="${escapeHtml(r.id)}"><img src="${l.dataUri}" alt=""></span>` : ""; }).join("")}</div>`;
 }
 
-const TEXT_FREE: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "mock"];
+const TEXT_FREE: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock"];
 
 /** Author mode only: each editable record's body as written, for the toolbar's text editor. Hidden records stay out of the page. */
 function bodiesJson(doc: Doc, instruct = false): string {
@@ -1245,7 +1249,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
     held.push({ lens: l, keys: d.drawn });
     return `<template id="lens-${l}">${d.html}</template>`;
   }).join("\n");
-  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + TRAIL_SCRIPT + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript(author.instruct) : "") + CHROME_SCRIPT)));
+  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + SCHEMA_SCRIPT + TRAIL_SCRIPT + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript(author.instruct) : "") + CHROME_SCRIPT)));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
   const frames = [...new Set(doc.records.filter((r) => r.mock && r.visibility !== "hidden").map((r) => frameScript(r.mock!)))];
   return `<!doctype html>
@@ -1258,7 +1262,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${assets?.standalone ? ROBOTS_META + "\n" : ""}${descriptionMeta(doc) ? descriptionMeta(doc) + "\n" : ""}${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${SCHEMA_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}

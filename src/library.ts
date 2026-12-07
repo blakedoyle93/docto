@@ -18,6 +18,7 @@ import { isBuiltPage } from "./page-marker.js";
 import { docPass, type DocPass } from "./pass.js";
 import { LIBRARY_LINK } from "./render.js";
 import { plainTableText } from "./md-table.js";
+import { schemaText } from "./schema.js";
 import { isPlaceholder, plainInline, type Audience, type DecisionState, type Doc, type DocRecord, type DocStatus } from "./records.js";
 import { docIdOf, loadReviews, type Review } from "./reviews.js";
 import { EXPORT_FORMAT } from "./reviews-cli.js";
@@ -208,7 +209,7 @@ function frontExtras(source: string): { owner?: string; tags: string[]; updated?
   return { ...(owner ? { owner } : {}), tags, ...(updated ? { updated } : {}) };
 }
 
-const DRAWN = new Set(["diagram", "flow", "sequence", "timeline", "chart", "mock", "figure"]);
+const DRAWN = new Set(["diagram", "flow", "sequence", "timeline", "schema", "chart", "mock", "figure"]);
 
 /** A body as the words a reader sees, on one line: list and quote marks, heading marks and code fences dropped. */
 function plainBody(md: string): string {
@@ -224,6 +225,7 @@ function recordText(r: DocRecord): string {
   if (r.problem) parts.push(r.problem.quote, r.problem.from ?? "");
   if (r.impact) parts.push(r.impact.who, r.impact.unit, r.impact.source ?? "");
   if (r.options) for (const row of r.options.rows) parts.push(row.title, ...row.values);
+  if (r.schema) parts.push(schemaText(r.schema), r.extra.migration ?? "");
   if (!DRAWN.has(r.type)) parts.push(plainBody(r.body));
   if (r.type === "evidence") parts.push(r.extra.src ?? r.extra.source ?? "");
   // Whole, however long: the one limit on what is searched is the doc's share of the index budget, which the page reports.

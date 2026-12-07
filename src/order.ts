@@ -4,7 +4,7 @@
 import type { Audience, Doc, DocRecord, RecordType } from "./records.js";
 
 /** Record types that are drawings. The Visual lens opens them and lists them first. */
-export const VISUAL_TYPES: readonly RecordType[] = ["problem", "impact", "options", "figure", "chart", "flow", "diagram", "mock", "sequence", "timeline"];
+export const VISUAL_TYPES: readonly RecordType[] = ["problem", "impact", "options", "figure", "chart", "flow", "diagram", "mock", "sequence", "timeline", "schema"];
 export const isVisual = (r: DocRecord) => VISUAL_TYPES.includes(r.type);
 
 /**
