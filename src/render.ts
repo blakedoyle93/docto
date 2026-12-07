@@ -520,7 +520,7 @@ button,input{font:inherit;color:inherit}
 .lens label::before{content:"";position:absolute;inset:-6px -1px}
 .lens label:hover{color:var(--ink)}
 .lens input{position:absolute;opacity:0;pointer-events:none}
-.lens input:checked+label{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--hair)}
+.lens input:checked+label{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--ink)}
 .lens input:focus-visible+label{outline:2px solid var(--brand-pink);outline-offset:2px}
 .l-s{display:none}
 .tools{display:flex;gap:8px;align-items:center;flex:none}
@@ -565,7 +565,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .sec-empty{margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .depth-note{margin-left:12px;color:var(--graphite);font:500 var(--t2)/1 var(--sans)}
 .rec[hidden]{display:none}
-.lens-summary{padding-bottom:var(--s5)}
+.lens-summary{padding-bottom:0}
 
 /* Record: slug row (tab, id), title, pull register; body beneath */
 .rec{position:relative;padding:0}

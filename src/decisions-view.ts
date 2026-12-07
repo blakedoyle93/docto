@@ -235,7 +235,7 @@ export function decisionMetaHtml(m: DecisionModel, r: DocRecord): string {
 export const TRAIL_CSS = `
 /* The meta line: one flex row under the title, 14px graphite. Each item is on one line and carries its own separator dot, drawn in the gap before it, so a dot never ends a line; a dot that would start a line falls outside the clip and is not seen. */
 .doc-meta{max-width:1180px;margin:0 auto;padding:var(--s4) var(--pad) 0}
-.meta{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s4);margin:-4px;padding:4px;overflow:clip;font:500 var(--t2)/1.55 var(--serif);color:var(--graphite)}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s4);margin:-12px -4px;padding:12px 4px;overflow:clip;font:500 var(--t2)/1.55 var(--serif);color:var(--graphite)}
 .meta>*{position:relative;white-space:nowrap}
 .meta>*+*::before{content:"\\00b7" / "";position:absolute;left:-10px;color:var(--graphite)}
 .meta>[hidden]{display:none}

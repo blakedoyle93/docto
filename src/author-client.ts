@@ -74,7 +74,8 @@ html[data-author] .rec.conns-on>.rbody>.conns{display:block}
 .au-why{margin:0;flex:1 1 100%;color:var(--graphite);font:400 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0}
 .au-ins,.au-hint{margin:0 0 16px}
 /* Undo is a toast: fixed at the foot of the screen, out of the page's flow, so nothing sits above the first line. Same box, same buttons, same preview and live region; it takes no focus when it appears. */
-.au-undo{position:fixed;left:var(--pad);bottom:var(--s4);z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
+html[data-author]{scroll-padding-bottom:var(--toast-h,0px)}
+.au-undo{position:fixed;left:max(var(--pad),calc((100% - 1180px)/2 + var(--pad)));bottom:var(--s4);z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
 .au-undo .au-why{flex:1 1 auto;margin:0}
 .au-undo .au-result,.au-undo .au-actions{flex:1 1 100%}
 @media print{.au-undo{display:none!important}}
@@ -669,13 +670,13 @@ function auQuickLog(trail){
 // Undo: shown when the server kept a copy ahead of the last change and the file is still as that change left it.
 // Like every change here it is previewed first; Apply puts the kept version back.
 function auUndoBox(what){
-  const box=auEl("div",{class:"au-panel au-undo",role:"group","aria-label":"Undo"});
+  const box=auEl("div",{class:"au-panel au-undo",role:"status","aria-label":"Undo"});
   const say=auEl("p",{class:"au-why",text:"Last change: "+what+"."});
   const go=auEl("button",{type:"button",class:"au-do","data-au":"undo",text:"Undo last change"});
   const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
   const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
   const actions=auEl("div",{class:"au-actions"},apply,cancel);actions.hidden=true;
-  const result=auEl("div",{class:"au-result","aria-live":"polite"});
+  const result=auEl("div",{class:"au-result"});
   let busy=false;
   const fail=j=>{
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
@@ -696,7 +697,50 @@ function auUndoBox(what){
   });
   cancel.addEventListener("click",()=>{actions.hidden=true;result.replaceChildren();});
   box.append(say,go,result,actions);
+  if(typeof ResizeObserver==="function")new ResizeObserver(()=>auToastSize()).observe(box);
   return box;
+}
+// The undo toast is out of the page's flow, so it must never cover what has focus, and it goes away by itself. Escape (or 10 seconds without
+// hover or focus) hides it and gives focus back to where it was; the undo itself stays in the Menu ("Undo last change") and brings it back.
+let auToastOff=false,auToastTimer=null,auToastPrev=null;
+document.addEventListener("focusin",(e)=>{const t=e.target;if(t&&t.closest&&!t.closest(".au-undo"))auToastPrev=t;});
+function auToastSize(){
+  const t=main.querySelector(".au-undo");
+  const h=t&&!t.hidden?Math.ceil(t.getBoundingClientRect().height)+32:0;
+  document.documentElement.style.setProperty("--toast-h",h+"px");
+}
+function auToastHide(back){
+  clearTimeout(auToastTimer);auToastOff=true;
+  const t=main.querySelector(".au-undo");if(!t)return;
+  const had=t.contains(document.activeElement);
+  t.hidden=true;auToastSize();
+  if(had&&back){const p=auToastPrev;const to=p&&p.isConnected&&!t.contains(p)?p:document.getElementById("more-btn");if(to)to.focus();}
+}
+function auToastArm(t,ms){
+  clearTimeout(auToastTimer);
+  auToastTimer=setTimeout(()=>{
+    if(t.hidden||!t.isConnected)return;
+    const busy=t.matches(":hover")||t.contains(document.activeElement)||!t.querySelector(".au-actions").hidden;
+    if(busy){auToastArm(t,1000);return;}
+    auToastHide(false);
+  },ms);
+}
+function auToastShow(){
+  auToastOff=false;
+  const t=main.querySelector(".au-undo");if(!t)return;
+  t.hidden=false;auToastSize();auToastArm(t,10000);
+  const b=t.querySelector('[data-au="undo"]');if(b)b.focus();
+}
+document.addEventListener("keydown",(e)=>{
+  if(e.key!=="Escape"||e.defaultPrevented)return;
+  const t=main.querySelector(".au-undo");if(!t||t.hidden)return;
+  const el=e.target;
+  if(el&&el.matches&&el.matches("input,textarea,select,[contenteditable]"))return;
+  auToastHide(true);
+});
+function auUndoSync(){
+  const mu=document.getElementById("mi-undo");
+  if(mu){mu.hidden=auUndoText===null;if(!mu.dataset.wired){mu.dataset.wired="1";mu.addEventListener("click",()=>auToastShow());}}
 }
 // One change, checked then written: the dry run's diff (or the server's refusal), then Apply. Shared by the inline
 // editor, Delete and the record picker. write() skips the preview, for a change with nothing to warn about.
@@ -1137,6 +1181,7 @@ async function auRefresh(j,o,n){
   GD=Object.assign({steps:[],sections:[],recs:[],meter:{done:0,total:0,steps:[]},hidden:[],ai:0},store("${GUIDE_ID}"));
   const um=nd.querySelector('meta[name="${META_UNDO}"]');
   auUndoText=um?(um.getAttribute("content")||"an edit"):null;
+  auToastOff=false;
   const newF=lensFragment(lens);
   const added=[],gone=[],replaced=new Set();
   auReconcile(main,[...oldF.children],[...newF.children],added,gone,replaced);
@@ -1271,6 +1316,13 @@ function auPeri(nd){
     lp.remove();
     if(typeof approvedOnly==="function"&&approvedOnly()&&typeof setApprovedOnly==="function")setApprovedOnly(false);
   }else if(lp&&np){const a=lp.querySelector(".pend-n"),b=np.querySelector(".pend-n");if(a&&b&&a.textContent!==b.textContent)a.textContent=b.textContent;}
+  // The Menu's amber dot and its label follow the pending count.
+  const mb=document.getElementById("more-btn"),nmb=nd.getElementById("more-btn");
+  if(mb&&nmb){
+    const l=nmb.getAttribute("aria-label");if(l)mb.setAttribute("aria-label",l);else mb.removeAttribute("aria-label");
+    const dot=mb.querySelector(".menu-dot"),ndot=nmb.querySelector(".menu-dot");
+    if(dot&&!ndot)dot.remove();else if(!dot&&ndot)mb.append(imp(ndot));
+  }
   const wb=both("why-btn");
   if(wb){const a=wb[0].querySelector(".why-c"),b=wb[1].querySelector(".why-c");if(a&&b)a.textContent=b.textContent;}
   const cb=both("contra-btn");
@@ -1310,9 +1362,13 @@ function auMainExtras(){
     hide.addEventListener("click",()=>{try{sessionStorage.setItem("${STORAGE_PREFIX}-hint-off","1");}catch(e){}box.remove();});
     nodes.push(box);
   }
-  if(auUndoText!==null)nodes.push(auUndoBox(auUndoText));
+  let toast=null;
+  if(auUndoText!==null){toast=auUndoBox(auUndoText);if(auToastOff)toast.hidden=true;nodes.push(toast);}
   const first=[...main.children].find(c=>!c.matches("#au-bar,.au-ins,.au-flash"));
   for(const n of nodes)main.insertBefore(n,first||null);
+  auUndoSync();
+  auToastSize();
+  if(toast&&!toast.hidden)auToastArm(toast,10000);else clearTimeout(auToastTimer);
 }
 // What the doc was reloaded for, said once on the page that loads next.
 function auFlash(){

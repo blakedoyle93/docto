@@ -12,10 +12,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { DARK_PALETTE, LIGHT_PALETTE, renderDoc } from "../src/render.js";
+import { startServer } from "../src/server.js";
 import { chromeContext, closeChrome } from "./chrome-launch.js";
 import { CALM_SRC } from "./calm-fixture.js";
 
-const render = (src: string, author?: { token: string; base: string }, assets: Record<string, unknown> = { standalone: true }) => renderDoc(parseDoc(src, "d.md").doc, author, assets);
+const render = (src: string, author?: { token: string; base: string; undo?: string }, assets: Record<string, unknown> = { standalone: true }) => renderDoc(parseDoc(src, "d.md").doc, author, assets);
 const headerOf = (html: string) => /<header class="bar">[\s\S]*?<\/header>/.exec(html)![0];
 const metaOf = (html: string) => /<div class="doc-meta">[\s\S]*?<\/div>\n/.exec(html)?.[0] ?? "";
 
@@ -156,14 +157,15 @@ const pw = loadPlaywright();
 const chrome = process.env.DOCTO_CHROME || "";
 const canRun = !!pw && (!chrome || existsSync(chrome));
 if (!canRun) console.log("calm-chrome layout tests skipped: no Playwright");
-afterAll(async () => { await closeChrome(); });
+const servers: { close: () => void }[] = [];
+afterAll(async () => { for (const sv of servers) sv.close(); await closeChrome(); });
 
 const dir = mkdtempSync(join(tmpdir(), "docto-calm-chrome-"));
 const TRAIL = readFileSync(join(__dirname, "..", "examples", "decision-trail.md"), "utf8");
 const pages = new Map<string, string>();
 const fileUrl = (name: string, html: string) => { const f = join(dir, name); if (pages.get(f) !== html) { writeFileSync(f, html); pages.set(f, html); } return "file://" + f; };
-async function open(w: number, scheme: "light" | "dark", html: string, o: { js?: boolean; media?: "print"; forced?: boolean; hash?: string } = {}) {
-  const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: w < 700 ? 800 : 900 }, colorScheme: scheme, reducedMotion: "reduce", javaScriptEnabled: o.js !== false, hasTouch: w < 700, isMobile: w < 700 });
+async function open(w: number, scheme: "light" | "dark", html: string, o: { js?: boolean; media?: "print"; forced?: boolean; hash?: string; h?: number } = {}) {
+  const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: o.h ?? (w < 700 ? 800 : 900) }, colorScheme: scheme, reducedMotion: "reduce", javaScriptEnabled: o.js !== false, hasTouch: w < 700, isMobile: w < 700 });
   const page = await ctx.newPage();
   const errs: string[] = [];
   page.on("pageerror", (e: Error) => errs.push(String(e)));
@@ -405,4 +407,140 @@ describe.skipIf(!canRun)("first screen", () => {
       expect(y, `first content at y ${y}`).toBeLessThanOrEqual(w >= 1000 ? 330 : 420);
     } finally { await ctx.close(); }
   }, 60000);
+});
+
+// ---- Critic round on commit 1 ----
+const AUTHOR_UNDO = render(CALM_SRC, { token: "t", base: "http://127.0.0.1:1", undo: "an edit" }, {});
+
+describe("critic fixes: plain markup and tokens", () => {
+  it("the selected lens segment carries a 1px ink ring, 3:1 against the unselected track in both themes", () => {
+    const html = render(CALM_SRC);
+    expect(html).toMatch(/\.lens input:checked\+label\{[^}]*box-shadow:0 0 0 1px var\(--ink\)/);
+    const tokens = (block: string) => new Map([...block.matchAll(/(--[a-z0-9-]+):([^;}]+)/g)].map((m) => [m[1]!, m[2]!.trim()]));
+    const rgb = (t: Map<string, string>, k: string) => { const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(t.get(k)!)!; return { c: [0, 2, 4].map((i) => parseInt(m[1]!.slice(i, i + 2), 16) / 255), a: m[2] ? parseInt(m[2], 16) / 255 : 1 }; };
+    const lum = (c: number[]) => { const l = c.map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * l[0]! + 0.7152 * l[1]! + 0.0722 * l[2]!; };
+    for (const block of [LIGHT_PALETTE, DARK_PALETTE]) {
+      const t = tokens(block), paper = rgb(t, "--paper").c, tint = rgb(t, "--brand-tint");
+      const track = tint.c.map((x, i) => x * tint.a + paper[i]! * (1 - tint.a));
+      const [hi, lo] = [lum(rgb(t, "--ink").c), lum(track)].sort((a, b) => b - a) as [number, number];
+      expect((hi + 0.05) / (lo + 0.05)).toBeGreaterThanOrEqual(3);
+    }
+  });
+  it("the author's Menu has a hidden 'Undo last change' item, and the undo toast is a polite status", () => {
+    expect(render(CALM_SRC, { token: "t", base: "b" }, {})).toContain('id="mi-undo"');
+    expect(readFileSync(join(__dirname, "..", "src", "author-client.ts"), "utf8")).toMatch(/class:"au-panel au-undo",role:"status"/);
+  });
+});
+
+describe.skipIf(!canRun)("critic fixes in Chrome", () => {
+  it("print: the bar is not drawn at all", async () => {
+    const { ctx, page } = await open(1000, "light", CALM, { media: "print" });
+    try { expect(await page.evaluate(() => getComputedStyle(document.querySelector(".bar")!).display)).toBe("none"); } finally { await ctx.close(); }
+  }, 60000);
+
+  for (const w of [1440, 390]) it(`${w}px: the 'decisions since' link keeps a 44px hit area inside the clipped meta line`, async () => {
+    const { ctx, page } = await open(w, "light", TRAIL_HTML);
+    try {
+      const r = await page.evaluate(() => {
+        const a = document.getElementById("dstrip")!, b = a.getBoundingClientRect(), cx = b.left + b.width / 2;
+        const hit = (y: number) => { const e = document.elementFromPoint(cx, y); return !!e && !!e.closest("#dstrip"); };
+        return { above: hit(b.top - 5), below: hit(b.bottom + 5), h: b.height };
+      });
+      expect(r.above).toBe(true);
+      expect(r.below).toBe(true);
+    } finally { await ctx.close(); }
+  }, 60000);
+
+  it("the selected lens is drawn with an ink ring in light and dark", async () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const { ctx, page } = await open(1440, scheme, CALM);
+      try {
+        const r = await page.evaluate(() => ({ sh: getComputedStyle(document.querySelector(".lens input:checked + label")!).boxShadow, ink: getComputedStyle(document.documentElement).getPropertyValue("--ink").trim(), bg: getComputedStyle(document.body).color }));
+        expect(r.sh).toContain(scheme === "light" ? "rgb(20, 26, 56)" : "rgb(242, 238, 230)");
+        expect(r.sh).toMatch(/0px 0px 0px 1px/);
+      } finally { await ctx.close(); }
+    }
+  }, 90000);
+
+  it("1440: the undo toast's left edge is the board's left edge, the same x as the title", async () => {
+    const { ctx, page } = await open(1440, "light", AUTHOR_UNDO);
+    try {
+      const r = await page.evaluate(() => ({ t: document.querySelector(".au-undo")!.getBoundingClientRect().left, h: document.querySelector(".doc-head h1")!.getBoundingClientRect().left }));
+      expect(Math.abs(r.t - r.h), JSON.stringify(r)).toBeLessThanOrEqual(1);
+    } finally { await ctx.close(); }
+  }, 60000);
+
+  it("320x640: a keyboard walk of the whole author page never lands a focused control under the undo toast", async () => {
+    const { ctx, page } = await open(320, "light", AUTHOR_UNDO, { h: 640 });
+    try {
+      expect(await page.locator(".au-undo").getAttribute("role")).toBe("status");
+      const hidden: string[] = [];
+      for (let i = 0; i < 90; i++) {
+        await page.keyboard.press("Tab");
+        await page.waitForTimeout(30);
+        const r = await page.evaluate(() => {
+          const t = document.querySelector(".au-undo") as HTMLElement, a = document.activeElement as HTMLElement;
+          if (!t || getComputedStyle(t).display === "none" || !a || a === document.body || t.contains(a)) return null;
+          const tb = t.getBoundingClientRect(), ab = a.getBoundingClientRect();
+          const w = Math.min(tb.right, ab.right) - Math.max(tb.left, ab.left), h = Math.min(tb.bottom, ab.bottom) - Math.max(tb.top, ab.top);
+          return ab.width > 0 && w > 1 && h > 1 ? (a.id || a.className || a.tagName) + "@" + Math.round(ab.top) : null;
+        });
+        if (r) hidden.push(r);
+      }
+      expect(hidden).toEqual([]);
+    } finally { await ctx.close(); }
+  }, 120000);
+
+  it("Escape dismisses the toast and puts focus back where it was; the Menu still offers the undo and brings the toast back", async () => {
+    const { ctx, page } = await open(1440, "light", AUTHOR_UNDO);
+    try {
+      await page.locator("#top-add").focus();
+      await page.locator('.au-undo [data-au="undo"]').focus();
+      await page.keyboard.press("Escape");
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector(".au-undo")!).display)).toBe("none");
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("top-add");
+      await page.locator("#more-btn").click();
+      expect(await page.locator("#mi-undo").isVisible()).toBe(true);
+      await page.locator("#mi-undo").click();
+      expect(await page.locator(".au-undo").isVisible()).toBe(true);
+      expect(await page.evaluate(() => document.activeElement!.getAttribute("data-au"))).toBe("undo");
+    } finally { await ctx.close(); }
+  }, 60000);
+
+  it("the toast goes after 10 seconds, but not while focus is in it", async () => {
+    const a = await open(1440, "light", AUTHOR_UNDO);
+    const b = await open(1440, "light", AUTHOR_UNDO);
+    try {
+      await b.page.locator('.au-undo [data-au="undo"]').focus();
+      await a.page.waitForTimeout(10800);
+      expect(await a.page.locator(".au-undo").isVisible()).toBe(false);
+      expect(await b.page.locator(".au-undo").isVisible()).toBe(true);
+      // The undo itself is still in the Menu.
+      await a.page.locator("#more-btn").click();
+      expect(await a.page.locator("#mi-undo").isVisible()).toBe(true);
+    } finally { await a.ctx.close(); await b.ctx.close(); }
+  }, 60000);
+
+  it("approving the last pending record on the author page takes the Menu's dot and the count from its label", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "docto-calm-au-")), "d.md");
+    writeFileSync(file, FRONT("") + `:::claim{id=c1 section=a depth=summary status=pending}\nOne.\n:::\n`);
+    const sv = await startServer({ file, port: 0, answerer: null, author: true });
+    servers.push(sv);
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    try {
+      const page = await ctx.newPage();
+      await page.goto(`http://127.0.0.1:${(sv.address() as { port: number }).port}/`);
+      await page.waitForTimeout(500);
+      expect(await page.locator(".menu-dot").count()).toBe(1);
+      expect(await page.locator("#more-btn").getAttribute("aria-label")).toBe("Menu, 1 pending review");
+      await page.locator("[data-record-id=c1] .au-handle").first().click();
+      await page.getByText("Approve", { exact: true }).first().click();
+      const apply = page.getByRole("button", { name: "Apply" });
+      if (await apply.count()) await apply.first().click();
+      await page.waitForTimeout(1200);
+      expect(await page.locator("#pend").count()).toBe(0);
+      expect(await page.locator(".menu-dot").count()).toBe(0);
+      expect(await page.locator("#more-btn").getAttribute("aria-label")).toBeNull();
+    } finally { await ctx.close(); }
+  }, 90000);
 });
