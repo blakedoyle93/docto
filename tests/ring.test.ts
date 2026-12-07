@@ -11,7 +11,8 @@ import { honestPage, parse } from "./honest-page.js";
 
 const ring = (root: El, id: string) => root.querySelector(`[data-record-id="${id}"]`)!.children[0]!.querySelector(".conf");
 const note = (root: El, id: string) => root.querySelector(`[data-record-id="${id}"]`)!.children[0]!.querySelector(".conf-l");
-const chip = (root: El, id: string) => root.querySelector(`[data-record-id="${id}"]`)!.children.find((c) => c.classList.contains("rbody"))!.children.find((c) => c.classList.contains("ev-chip")) ?? null;
+// Changed with the calm grid (commit 2): the sources chip sits in the record's .rail block (margin notes), not directly under the body.
+const chip = (root: El, id: string) => { const body = root.querySelector(`[data-record-id="${id}"]`)!.children.find((c) => c.classList.contains("rbody"))!; const rail = body.children.find((c) => c.classList.contains("rail")); return [...body.children, ...(rail ? rail.children : [])].find((c) => c.classList.contains("ev-chip")) ?? null; };
 const lens = (body: string, l: "po" | "eng" | "vis") => parseHtml(renderLens(parse(body), l));
 // Changed with the calm reader: the page draws a claim's ring only when it is low (1 or 2) or disputed, so what a ring SAYS
 // (its label and its words, unchanged) is read here from the ring itself, one per claim. What the page draws is tested at the end and in tests/calm-reader.test.ts.
