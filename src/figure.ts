@@ -2,7 +2,7 @@
 // A file is embedded only when it resolves inside the doc's directory, is a regular file of at most 2 MB, and its
 // first bytes say it is the raster type its name claims. SVG is never accepted (it can carry script).
 import { createHash } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, readdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { figureSrcError } from "./intake.js";
 import type { LintWarning } from "./lint.js";
@@ -154,6 +154,20 @@ export function lintFigures(doc: Doc, docFile: string): LintWarning[] {
     if (l && !l.ok) out.push({ line: r.line, rule: "figure-file", message: `${r.id}: ${l.error}` });
   }
   return out;
+}
+
+/** Image files in assets/ that no figure names: left behind when an added figure was undone or deleted. Never removed for you. */
+export function lintOrphanAssets(doc: Doc, docFile: string): LintWarning[] {
+  let names: string[];
+  try {
+    const dir = join(realpathSync(dirname(resolve(docFile))), "assets");
+    if (lstatSync(dir).isSymbolicLink()) return [];
+    names = readdirSync(dir).filter((n) => /\.(png|jpe?g|webp|gif)$/i.test(n) && lstatSync(join(dir, n)).isFile());
+  } catch {
+    return [];
+  }
+  const used = new Set(doc.records.flatMap((r) => (r.figure ? [r.figure.src] : [])));
+  return names.filter((n) => !used.has(`assets/${n}`)).sort().map((n) => ({ line: 1, rule: "orphan-asset" as const, message: `assets/${n} is not used by any figure; delete it if you no longer want it` }));
 }
 
 /**

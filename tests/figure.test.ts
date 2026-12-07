@@ -6,7 +6,7 @@ import { vi } from "vitest";
 // This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
 vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -296,10 +296,15 @@ describe("figure: docto add figure --file", () => {
     expect(rec.figure!.src).toMatch(/^assets\/[0-9a-f]{16}\.png$/);
     expect(rec.figure!.hotspots).toHaveLength(2);
     expect(readFileSync(join(s.dir, rec.figure!.src)).equals(tinyPng(2, 2, [1, 2, 3]))).toBe(true);
+    // shot.png (the sandbox's own file) is used by no figure: the orphan warning says so, so --strict fails until it is gone.
+    const strict = spawnSync("node", [cli, "check", s.file, "--strict"], { encoding: "utf8", timeout: 15000 });
+    expect(strict.status).toBe(1);
+    expect(strict.stdout + strict.stderr).toContain("assets/shot.png is not used by any figure");
+    rmSync(join(s.dir, "assets", "shot.png"));
     expect(spawnSync("node", [cli, "check", s.file, "--strict"], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
     // The same image again reuses the same file.
     expect(run("--file", from, "--section", "s", "--alt", "Again").status).toBe(0);
-    expect(readdirSync(join(s.dir, "assets")).length).toBe(2);
+    expect(readdirSync(join(s.dir, "assets")).length).toBe(1);
   });
 
   it("names the file by what it holds: a .png that is really a JPEG is stored as .jpg", () => {

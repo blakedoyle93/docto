@@ -13,6 +13,7 @@ import { MAX_BATCH, MAX_NOTES_CHARS, draftGuard, draftInstruction, draftOutcome,
 import { AUDIENCES, type Audience } from "./records.js";
 import type { Runner } from "./claude-cli.js";
 import { loadFigures } from "./figure.js";
+import { IMAGE_MAX_BYTES, checkImage, storeImage } from "./author-image.js";
 import { reviewItemsFor } from "./lint.js";
 import { renderDoc, renderSection } from "./render.js";
 import { DEFAULT_MODEL, estimateUsd, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
@@ -255,6 +256,25 @@ function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES, tooBig = ""):
         reject(e);
       }
     });
+  });
+}
+
+function readRawBody(req: IncomingMessage, maxBytes: number, tooBig: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const type = (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase();
+    if (type !== "application/octet-stream") { reject(new HttpError(415, "content-type must be application/octet-stream")); return; }
+    if (Number(req.headers["content-length"] ?? 0) > maxBytes) { reject(new HttpError(413, tooBig)); return; }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let done = false;
+    req.on("data", (c: Buffer) => {
+      if (done) return;
+      size += c.length;
+      if (size > maxBytes) { done = true; reject(new HttpError(413, tooBig)); return; }
+      chunks.push(c);
+    });
+    req.on("end", () => { if (!done) { done = true; resolve(Buffer.concat(chunks)); } });
+    req.on("error", (e) => { if (!done) { done = true; reject(e); } });
   });
 }
 
@@ -612,6 +632,43 @@ export function createLdocServer(opts: ServeOptions): Server {
    * Import comments a colleague sent back (the same check as `reviews import`). `dry` answers with what would be
    * imported and writes nothing. Whatever the file says, every comment comes in open: no status, reply or approval.
    */
+  /**
+   * An image pasted or dropped on the page: the bytes arrive raw (application/octet-stream), what to do with them in the query.
+   * The file name the client had is never sent and never read. One figure record (pending), one undo step.
+   */
+  async function authorImage(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
+    checkAuthorToken(req);
+    const q = new URL(req.url ?? "/", "http://local").searchParams;
+    const field = (k: string, max: number) => { const v = q.get(k) ?? ""; if (v.length > max) throw new HttpError(400, `${k} is over ${max} characters`); return v; };
+    const base = field("base", 64), section = field("section", 200), after = field("after", 200), alt = field("alt", 400), caption = field("caption", 400);
+    if (!base) throw new HttpError(400, "image needs base (the hash of the file this change was planned against)");
+    if (!section) throw new HttpError(400, "image needs a section");
+    if (!alt.trim()) throw new HttpError(400, "say what the image shows (alt text is required)");
+    const data = await readRawBody(req, MAX_IMPORT_BYTES, `that is over ${MAX_IMPORT_BYTES / 1024 / 1024} MB, the limit for one image is ${IMAGE_MAX_BYTES / 1024 / 1024} MB`);
+    const checked = checkImage(data);
+    if (!checked.ok) return { status: 422, body: { ok: false, errors: [checked.error] } };
+    const run = async () => {
+      const stamp = stampDoc(cur.file) ?? undefined;
+      const source = await readFile(cur.file, "utf8");
+      if (base !== sha(source)) return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
+      let stored: ReturnType<typeof storeImage>;
+      try { stored = storeImage(cur.file, data, checked.kind); } catch (e) { return { status: 422, body: { ok: false, errors: [e instanceof Error ? e.message : "the image could not be saved"] } }; }
+      const res = runOp(source, cur.file, "add-figure", { section, src: stored.src, alt, ...(caption ? { caption } : {}), ...(after ? { after } : {}) }, {});
+      const leak = res.ok ? approvalLeak(source, res.source, cur.file) : null;
+      if (!res.ok || leak) { stored.rollback(); return { status: 422, body: { ok: false, errors: res.ok ? [leak as string] : res.errors } }; }
+      try {
+        const kept = writeWithUndo(cur.file, source, res.source, `add figure ${res.id} (in the browser)`, stamp ? { expect: stamp } : {});
+        return { status: 200, body: { ok: true, id: res.id, src: stored.src, written: true, base: sha(res.source), undo: kept.ok, notes: stored.notes } };
+      } catch {
+        stored.rollback();
+        return { status: 500, body: { ok: false, errors: ["the doc could not be written, nothing was added"] } };
+      }
+    };
+    const next = editChain.then(run, run);
+    editChain = next.catch(() => undefined);
+    return next;
+  }
+
   async function authorImport(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
     checkAuthorToken(req);
     const body = (await readBody(req, MAX_IMPORT_BYTES, `that file is over ${MAX_IMPORT_BYTES / 1024 / 1024} MB: import it from a terminal with ${CMD} reviews import <doc.md> <file.json>`)) as { export?: unknown; dry?: unknown; force?: unknown };
@@ -710,6 +767,14 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
       if (method !== "POST") throw new HttpError(405, "method not allowed");
       const out = path === "/author/new" ? await authorNew(req) : await authorBatch(req);
+      send(res, out.status, out.body);
+      return;
+    }
+
+    if (path === "/author/image") {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      const out = await authorImage(req);
       send(res, out.status, out.body);
       return;
     }
