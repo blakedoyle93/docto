@@ -737,3 +737,27 @@ describe("review round 3", () => {
     } finally { rmSync(work, { recursive: true, force: true }); }
   });
 });
+
+describe("login-style keys: pin, otp, salt, seed, nonce, signature, pwd, passcode", () => {
+  const withColor = (v: object) => jsonTokens(JSON.stringify({ ...v, color: "#fff" }));
+  it("a plain scalar that is not a design value under one of these keys refuses the file", () => {
+    for (const v of [{ pin: "4821" }, { pin: 4821 }, { userPin: "0042" }, { otp: "123456" }, { otp: 123456 }, { pwd: "hunter2" }, { passcode: "9911" }, { salt: "x7Qp9" }, { seed: "abc123" }, { seed: 42 }, { nonce: "k3j4h5" }, { signature: "MEUCIQ" }, { a: { b: { pin: "4821" } } }, { pin: ["1", "2"] }])
+      expect([JSON.stringify(v), withColor(v)]).toEqual([JSON.stringify(v), "credentials"]);
+  });
+  it("a design token named pin keeps working, in the file and in its tokens", () => {
+    expect(withColor({ pin: "24px" })).toEqual([{ name: "pin", value: "24px" }, { name: "color", value: "#fff" }]);
+    expect(withColor({ pin: "#e0245e" })).toEqual([{ name: "pin", value: "#e0245e" }, { name: "color", value: "#fff" }]);
+    expect(withColor({ "pin-size": 24 })).toEqual([{ name: "pin-size", value: "24" }, { name: "color", value: "#fff" }]);
+    expect(withColor({ icon: { pin: { size: { $value: "24px", $type: "dimension" } } } })).toEqual([{ name: "icon.pin.size", value: "24px", type: "dimension" }, { name: "color", value: "#fff" }]);
+    expect(withColor({ pin: { size: { value: "24px", type: "sizing" } } })).toEqual([{ name: "pin.size", value: "24px", type: "sizing" }, { name: "color", value: "#fff" }]);
+    put("app.css", ":root{--pin-size: 24px}");
+    const r = extractTokens(root);
+    expect(r.ok && r.tokens.map((t) => t.name)).toEqual(["--pin-size"]);
+  });
+  it("a file with a login-style pin is skipped by the extractor and none of its values leak", () => {
+    put("tokens/t.json", JSON.stringify({ color: { a: "#fff" }, pin: "4821" }));
+    const r = extractTokens(root);
+    expect(JSON.stringify(r)).not.toContain("4821");
+    expect(r.ok && r.skipped).toContainEqual({ path: "tokens/t.json", why: "looks like credentials" });
+  });
+});

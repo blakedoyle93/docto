@@ -3,6 +3,8 @@ import { approversNote } from "./approval.js";
 import { basename, extname, join } from "node:path";
 import { BIND_HOST } from "./server.js";
 import { CMD } from "./brand.js";
+import { lensFlag } from "./render.js";
+import type { Audience } from "./records.js";
 import { LIBRARY_MAX_DOCS, STALE_DAYS, collectLibrary, isFolder, libraryCheck, libraryGaps, shareDoc, writeLibrary, type Library } from "./library.js";
 import { startLibraryServer } from "./library-server.js";
 
@@ -34,9 +36,14 @@ export async function libraryCmd(args: string[]): Promise<number> {
   let strict = false;
   let port = 0;
   let staleDays = STALE_DAYS;
+  let lens: Audience | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
-    if (a === "-o" || a === "--out") {
+    if (a === "--lens") {
+      const v = lensFlag(args[++i]);
+      if (!v) return err("--lens needs po, eng or vis"), 1;
+      lens = v;
+    } else if (a === "-o" || a === "--out") {
       out = args[++i];
       if (!out) return err("-o needs a folder"), 1;
     } else if (a === "--serve") serve = true;
@@ -56,6 +63,7 @@ export async function libraryCmd(args: string[]): Promise<number> {
   if (!folder) return err(`${CMD} library needs a folder`), 1;
   if (noApprovers && check) return err("--no-approvers goes with a build or with --serve: --check writes nothing"), 1;
   if (serve && check) return err("--serve and --check are two commands: give one"), 1;
+  if (lens && (serve || check)) return err("--lens goes with a library build: --serve and --check write no pages"), 1;
   if (strict && serve) return err("--strict goes with a build or with --check, not with --serve"), 1;
   if ((serve || check) && out !== undefined) return err(`-o goes with ${CMD} library <folder> alone: --serve and --check write nothing`), 1;
   if (!isFolder(folder)) return err(`${folder} is not a folder. ${CMD} library reads every doc under a folder; for one doc use ${CMD} build`), 1;
@@ -85,7 +93,7 @@ export async function libraryCmd(args: string[]): Promise<number> {
 
   const target = out ?? join("out", "library");
   const res = writeLibrary(folder, target, {
-    now: new Date(), staleDays, ...(noApprovers ? { noApprovers } : {}),
+    now: new Date(), staleDays, ...(noApprovers ? { noApprovers } : {}), ...(lens ? { lens } : {}),
     progress: (done, of) => { if (of >= 200 && done % 100 === 0) err(`built ${done} of ${of}`); },
   });
   if (!res.ok) return err(res.error), 1;
@@ -107,9 +115,14 @@ export function shareCmd(args: string[]): number {
   let file: string | undefined;
   let out: string | undefined;
   let noApprovers = false;
+  let lens: Audience | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
-    if (a === "-o" || a === "--out") {
+    if (a === "--lens") {
+      const v = lensFlag(args[++i]);
+      if (!v) return err("--lens needs po, eng or vis"), 1;
+      lens = v;
+    } else if (a === "-o" || a === "--out") {
       out = args[++i];
       if (!out) return err("-o needs a folder"), 1;
     } else if (a === "--no-approvers") noApprovers = true;
@@ -119,7 +132,7 @@ export function shareCmd(args: string[]): number {
   }
   if (!file) return err(`${CMD} share needs a file`), 1;
   const target = out ?? join("out", "share", basename(file, extname(file)) || "doc");
-  const res = shareDoc(file, target, noApprovers ? { noApprovers } : {});
+  const res = shareDoc(file, target, { ...(noApprovers ? { noApprovers } : {}), ...(lens ? { lens } : {}) });
   if (!res.ok) return err(res.error), 1;
   for (const w of res.warnings) err(w);
   for (const w of res.written) say(`Wrote ${w}`);

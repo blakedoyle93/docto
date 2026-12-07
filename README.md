@@ -132,6 +132,7 @@ With the doc from the quickstart:
 # test
 docto library . -o out/library                   # every doc under this folder: out/library/index.html lists and searches them
 docto share holds.md                             # one doc as a folder to hand over: out/share/holds/
+docto build holds.md --lens po                   # the page opens as PO at Summary (also --lens eng|vis on build, share, library); a #lens= link and a reader's saved level win
 ```
 
 ```sh

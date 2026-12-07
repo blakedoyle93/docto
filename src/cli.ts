@@ -20,7 +20,8 @@ import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
 import { docPass } from "./pass.js";
 import { savedForBuild } from "./reviews.js";
-import { formatError, isPlaceholder, plainMsg } from "./records.js";
+import { formatError, isPlaceholder, plainMsg, type Audience } from "./records.js";
+import { lensFlag } from "./render.js";
 import { BIND_HOST, startServer } from "./server.js";
 import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js";
 import { DOC_TYPES, addNotes, handToClaude, isDocType, typeMenu, typedDoc, INTAKE_LIMITS } from "./doc-types.js";
@@ -42,7 +43,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} new <file.md> --title T --template problem [--dry-run]   A doc that starts from a customer problem: sections Problem, Impact, Options and Decide, with a placeholder problem, impact, options table, risk and proposed decision, all status=pending and marked template=1 until their content is first edited (a marked record does not count as a guided step done). Replace their text with set, edit, or Edit in author mode
   ${CMD} new <file.md> --title T --guided [--port N] [--instruct] [--dry-run]   Create the eight-section skeleton (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) and serve it in author mode on the guided steps: the address it prints ends ?guide=1. Each step asks 3 to 5 questions and says what good looks like; an answer becomes a pending record under an id of its own, so coming back to a step edits that record. A step is previewed as one diff and applied in one write (a stale file is refused and what you typed stays in the tab). Pasted text is saved as the problem's excerpt or as evidence; a dropped file gives only its name, as a path next to the doc, and is never uploaded. The meter counts steps that have a pending or approved record, not how good they are. No AI: "Draft with my AI" is on the page only with --instruct, says about how many tokens of your signed-in claude CLI it uses before it runs, and its draft is a diff you apply
   ${CMD} import <file.md|folder> --out <doc.md> [--title T] [--force] [--dry-run]   Turn an existing document (a Markdown file, or a Notion, Confluence or Google Docs export folder with its images and csv files) into a new doc, with no network, no AI and no tokens: headings become sections, paragraphs and bullets claims, block quotes the customer's words, tables an options record when they fit (else a table inside a claim), csv files with a date or number column charts, images figures copied to assets/. Every record is pending. The original is never changed and its path is the doc's source. Prints what did not map. Refuses to overwrite without --force
-  ${CMD} build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
+  ${CMD} build <file.md> [-o out.html] [--lens po|eng|vis]   Write one self-contained HTML file (default out/<name>.html); --lens opens the page in that lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address has no #lens=. share and library take --lens too
   ${CMD} serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only): Edit on a record changes its text in place (Save, Cancel, Esc; a change to an approved record, to one with evidence or to a drawing's source is shown as a diff first; an approved record goes back to pending unless Keep approved is ticked), Delete (refused while other records depend on it, and it lists them), "Add to <section>" picks a record type and its fields, "Undo last change" puts the kept copy back, More holds depth, status, audience, move and every other field, and the author bar opens the guided steps (see new --guided), a new doc, or a record for any section. Every write names the version of the file it was planned against. --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
   Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). The viewer opens a doc at Detail: every record but the appendix, each one open. Summary is one click (one lead a section), and so is All, which adds the appendix and opens visibility=collapsed records too (collapsed means a closed title row at Summary and Detail, not at All). Leaving All closes those again. The reader's choice is kept per doc. At Summary a section's lead is cut to five lines with "Show all".
   ${CMD} add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
@@ -225,8 +226,18 @@ function outputProblem(file: string, target: string): string | null {
 function build(args: string[]): number {
   let file: string | undefined;
   let out: string | undefined;
+  let lens: Audience | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
+    if (a === "--lens") {
+      const v = lensFlag(args[++i]);
+      if (!v) {
+        process.stderr.write("--lens needs po, eng or vis\n");
+        return 1;
+      }
+      lens = v;
+      continue;
+    }
     if (a === "-o" || a === "--out") {
       out = args[++i];
       if (!out) {
@@ -255,7 +266,7 @@ function build(args: string[]): number {
   }
   // One pass, one deadline, the same as check (pass.ts).
   let figures: ReturnType<typeof loadFigures> = new Map();
-  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d) }) });
+  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(lens ? { defaultLens: lens } : {}) }) });
   const { errors } = pass;
   if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
