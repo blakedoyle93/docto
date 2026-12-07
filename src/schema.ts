@@ -65,10 +65,10 @@ function isType(s: string): boolean {
 }
 
 /** Control, direction, zero-width and line-separator characters: never stored, so never echoed. A tab is allowed. */
-function hiddenChar(line: string): boolean {
+export function hiddenChar(line: string): boolean {
   for (let i = 0; i < line.length; i++) {
     const c = line.charCodeAt(i);
-    if ((c < 32 && c !== 9) || (c >= 127 && c <= 159) || c === 0xad || (c >= 0x200b && c <= 0x200f) || c === 0x2028 || c === 0x2029 || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2064) || (c >= 0x2066 && c <= 0x2069) || c === 0xfeff || c === 0x180e) return true;
+    if ((c < 32 && c !== 9) || (c >= 127 && c <= 159) || c === 0xad || (c >= 0x200b && c <= 0x200f) || c === 0x2028 || c === 0x2029 || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2064) || (c >= 0x2066 && c <= 0x2069) || c === 0xfeff || c === 0x180e || c === 0x061c || c === 0x115f || c === 0x3164 || (c === 0xdb40 && line.charCodeAt(i + 1) >= 0xdc00 && line.charCodeAt(i + 1) <= 0xdc7f)) return true;
   }
   return false;
 }
@@ -317,9 +317,10 @@ export function schemaFindings(refs: SchemaRef[]): SchemaFinding[] {
   for (const { schema } of refs) {
     for (const t of schema.tables) {
       const keeps = t.mark !== "-";
-      tableAlive.set(t.name, (tableAlive.get(t.name) ?? false) || keeps);
+      // An explicit - in any record wins over a record that shows the table or column unmarked.
+      tableAlive.set(t.name, (tableAlive.get(t.name) ?? true) && keeps);
       const cols = alive.get(t.name) ?? alive.set(t.name, new Map()).get(t.name)!;
-      for (const c of t.cols) cols.set(c.name, (cols.get(c.name) ?? false) || (keeps && c.mark !== "-"));
+      for (const c of t.cols) cols.set(c.name, (cols.get(c.name) ?? true) && keeps && c.mark !== "-");
     }
   }
   for (const { id, schema } of refs) {

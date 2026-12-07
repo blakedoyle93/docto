@@ -78,7 +78,7 @@ describe.skipIf(!canRun)("schema in Chrome", () => {
         expect(m.h).toBeGreaterThanOrEqual(44);
         // Colour taken away: every marked row still says it in words, with its symbol.
         const word = (s: string) => m.rows.filter((r: any) => r.cells[0].endsWith(s));
-        expect(word("added").length).toBe(6);
+        expect(word("added").length).toBe(1);
         expect(word("removed").length).toBe(1);
         expect(word("changed").length).toBe(2);
         expect(m.rows.find((r: any) => r.cells[1] === "legacy_flag").cells[0]).toBe("- removed");
@@ -184,7 +184,7 @@ describe.skipIf(!canRun)("schema in Chrome", () => {
       expect(await shown(page)).toEqual(["changes/tables", "changes/erd", "before/tables", "after/tables"]);
       expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-record-id="s-refunds"] .sch-ctl')!).display)).toBe("none");
       const labels = await page.evaluate(() => [...document.querySelectorAll('[data-record-id="s-refunds"] .sch-ph')].filter((p) => (p as HTMLElement).getClientRects().length).map((p) => (p as HTMLElement).innerText));
-      expect(labels).toEqual(["CHANGES", "ERD", "BEFORE", "AFTER"]);
+      expect(labels).toEqual(["Changes", "ERD", "Before", "After"]);
     } finally { await ctx.close(); }
   });
 

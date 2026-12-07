@@ -7,7 +7,7 @@ import { targets } from "./graph.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
-import { parseSchema } from "./schema.js";
+import { hiddenChar, parseSchema } from "./schema.js";
 import { isPlaceholder, STATUSES, AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, NOTE_TONES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
 import { badName, decisionModel, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
@@ -226,7 +226,9 @@ function unsafeText(text: string): string | null {
 export const COLON_LINE = /(?:^|[\n\r\u2028\u2029])[^\S\n\r\u2028\u2029]*::/;
 
 /** C0 and C1 control characters (and DEL): never in a source; in text only a tab and a newline are fine. */
-const CONTROL_SRC = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+const CONTROL_SRC_RE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+/** One check for every source-like value: control and direction characters (a newline is caught by attr()) and the invisible ones the schema parser also refuses. */
+const CONTROL_SRC = { test: (s: string): boolean => CONTROL_SRC_RE.test(s) || hiddenChar(s) };
 const CONTROL_TEXT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 
 /** The most records one answer may cite. */
@@ -803,7 +805,7 @@ export function addSchema(src: string, file: string, o: AddSchema): EditResult {
   if (!res.ok) return fail(...res.errors.map((e) => `schema: line ${e.line}: ${e.message}`));
   const migration = o.migration?.trim();
   if (migration !== undefined && migration !== "") {
-    if (migration.length > 300 || /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(migration)) return fail("migration: a repo citation like repo:db/migrate/2026_add_refunds.sql#L10-L24, a link or a few words, with no control characters");
+    if (migration.length > 300 || CONTROL_SRC.test(migration)) return fail("migration: a repo citation like repo:db/migrate/2026_add_refunds.sql#L10-L24, a link or a few words, with no control characters");
     const bad = badSrc(migration);
     if (bad) return fail(bad.replace(/^src:/, "migration:"));
   }
@@ -1290,6 +1292,11 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
     const sb = badSrc(o.value);
     if (sb) return fail(sb);
     if (CONTROL_SRC.test(o.value)) return fail("src: control characters are not allowed");
+  }
+  if (o.key === "migration" && rec.type === "schema") {
+    const mb = badSrc(o.value);
+    if (mb) return fail(mb.replace(/^src:/, "migration:"));
+    if (CONTROL_SRC.test(o.value) || o.value.length > 300) return fail("migration: control characters are not allowed, and at most 300 characters");
   }
   if (o.key === "for") {
     const t = loaded.doc.records.find((r) => r.id === o.value);

@@ -314,3 +314,47 @@ describe("hostile source reaching the page", () => {
     if (!r.ok) expect(plainMsg(r.errors[0]!.message)).not.toMatch(/\u001b/);
   });
 });
+
+describe("critic round 1", () => {
+  const withMig = doc(rec("table a\n  x int", ' migration="repo:db/m.sql#L1-L2"'));
+  it("set migration= makes the checks add schema makes", () => {
+    for (const bad of ["app:db/‮lqs.sql", "app:db/\u001b[31m.sql", "javascript:alert(1)", "app:db/؜.sql"]) {
+      const r = runOp(withMig, "a.md", "set", { id: "sc1", key: "migration", value: bad }, {});
+      expect(r.ok, JSON.stringify(bad)).toBe(false);
+    }
+    expect(runOp(withMig, "a.md", "set", { id: "sc1", key: "migration", value: "repo:db/n.sql#L1-L2" }, {}).ok).toBe(true);
+    const add = runOp(doc(""), "a.md", "add-schema", { section: "s", caption: "x", source: "table a\\n  id int", migration: "app:db/‮lqs.sql" }, {});
+    expect(add.ok).toBe(false);
+  });
+  it("a local-path migration is linted like an evidence src", () => {
+    const w = lintDoc(parseDoc(doc(rec("table a\n  x int", ' migration="/Users/someone/secret/db.sql"')), "a.md").doc).map((x) => x.rule);
+    expect(w).toContain("local-path-in-src");
+  });
+  it("an explicit - in any record wins over an unmarked column in another", () => {
+    const other = `:::schema{id=sc2 section=s caption=o}\n\`\`\`schema\ntable b\n  id int pk\n\`\`\`\n:::\n`;
+    const w = lintDoc(parseDoc(doc(rec("table a\n  b_id int fk -> b.id\ntable b\n  - id int pk"), other), "a.md").doc).map((x) => x.rule);
+    expect(w).toContain("schema-fk-removed");
+  });
+  it("the ERD says FK self on a self-referencing column, never drops it", () => {
+    const h = renderLens(parseDoc(doc(rec("table a\n  id int pk\n  parent_id int fk -> a.id")), "a.md").doc, "eng");
+    expect(h).toContain("parent_id int FK self");
+  });
+  it("quoted defaults refuse U+061C, tag characters, U+115F and U+3164", () => {
+    for (const ch of ["؜", "\u{e0041}", "ᅟ", "ㅤ"]) expect(errs(`table a\n  x int default 'a${ch}b'`).length, JSON.stringify(ch)).toBe(1);
+  });
+  it("an added table says so once, not on every row", () => {
+    const h = renderLens(parseDoc(doc(rec("+ table a\n  + id int pk\n  + n int\ntable b\n  ~ q int was: text")), "a.md").doc, "eng");
+    const a = /<div class="md-table sch-reg"[^>]*aria-label="a columns, changes"[\s\S]*?<\/table>/.exec(h)![0];
+    expect(a).toContain("+</span> added");
+    expect((a.match(/ added/g) ?? []).length).toBe(1);
+    expect(a).not.toContain("<th scope=\"col\">Change</th>");
+  });
+  it("the labels are sentence case, not upper-cased by CSS", async () => {
+    const { SCHEMA_CSS } = await import("../src/schema-view.js");
+    expect(/\.sch-(k|ph)\{[^}]*text-transform:uppercase/.test(SCHEMA_CSS)).toBe(false);
+  });
+  it("forced colours: only the mark cells get the bar", async () => {
+    const { SCHEMA_CSS } = await import("../src/schema-view.js");
+    expect(SCHEMA_CSS).not.toMatch(/forced-colors:active\)\{[^\n]*\.sch-t \.sch-m\{border-left-color/);
+  });
+});

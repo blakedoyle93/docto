@@ -74,7 +74,7 @@ function pickCols<T extends { name: string; pk: boolean; fk?: unknown; mark?: Ma
   for (const c of cols) if (keep.size < BOX_COLS - 1) keep.add(c);
   return { shown: cols.filter((c) => keep.has(c)), more: cols.length - keep.size };
 }
-const colLine = (c: { name: string; type: string; pk: boolean; fk?: unknown }, m: Mark) => clip(`${m || " "} ${c.name} ${c.type}${c.pk ? " PK" : c.fk ? " FK" : ""}`);
+const colLine = (c: { name: string; type: string; pk: boolean; fk?: { table: string } }, m: Mark, table: string) => clip(`${m || " "} ${c.name} ${c.type}${c.pk ? " PK" : c.fk ? (c.fk.table === table ? " FK self" : " FK") : ""}`);
 
 function boxesOf(s: Schema, shown: Shown): { boxes: Box[]; edges: { from: string; to: string; style: FlowEdgeStyle; text: string }[] } {
   const edges: { from: string; to: string; style: FlowEdgeStyle; text: string }[] = [];
@@ -84,14 +84,14 @@ function boxesOf(s: Schema, shown: Shown): { boxes: Box[]; edges: { from: string
   if (plain) {
     for (const t of plain) {
       const { shown: sc, more } = pickCols(t.cols);
-      boxes.push({ name: t.name, mark: "", cols: sc.map((c) => ({ text: colLine(c, ""), mark: "" as Mark })), more, count: t.cols.length });
+      boxes.push({ name: t.name, mark: "", cols: sc.map((c) => ({ text: colLine(c, "", t.name), mark: "" as Mark })), more, count: t.cols.length });
       names.add(t.name);
       for (const c of t.cols) if (c.fk && c.fk.table !== t.name) edges.push({ from: t.name, to: c.fk.table, style: "solid", text: `${t.name}.${c.name} references ${c.fk.table}.${c.fk.col}` });
     }
   } else {
     for (const t of s.tables) {
       const { shown: sc, more } = pickCols(t.cols);
-      boxes.push({ name: t.name, mark: tableMark(t), cols: sc.map((c) => ({ text: colLine(c, c.mark), mark: c.mark })), more, count: t.cols.length });
+      boxes.push({ name: t.name, mark: tableMark(t), cols: sc.map((c) => ({ text: colLine(c, c.mark, t.name), mark: c.mark })), more, count: t.cols.length });
       names.add(t.name);
       for (const c of t.cols) {
         if (c.fk && c.fk.table !== t.name) edges.push({ from: t.name, to: c.fk.table, style: c.mark === "-" ? "dotted" : c.mark === "+" ? "thick" : "solid", text: `${t.name}.${c.name} references ${c.fk.table}.${c.fk.col}` });
@@ -143,7 +143,7 @@ export function schemaRecordHtml(s: Schema, o: SchemaViewOptions): string {
     `<div class="sch-p" role="group" aria-label="${esc(label)}" data-state="${state}" data-view="${view}">${s.changed && (view === "tables" || state === "changes") ? `<p class="sch-ph">${esc(view === "erd" ? "ERD" : STATE_NAME[state])}</p>` : ""}${inner}</div>`;
   const panels: string[] = [];
   for (const st of states) {
-    const tables = st === "changes" ? s.tables.map((t) => changesTable(t, s.changed)).join("") : schemaView(s, st).map((t) => plainTable(t, STATE_NAME[st].toLowerCase())).join("");
+    const tables = st === "changes" ? s.tables.map((t) => changesTable(t, s.changed && t.mark !== "+" && t.mark !== "-")).join("") : schemaView(s, st).map((t) => plainTable(t, STATE_NAME[st].toLowerCase())).join("");
     panels.push(panel(st, "tables", tables, `${STATE_NAME[st]}, tables`));
     const wrap = `<div class="md-table sch-erd" role="region" aria-label="${esc(`ERD, ${STATE_NAME[st].toLowerCase()}${o.caption ? `: ${o.caption.length > 40 ? `${o.caption.slice(0, 39)}\u2026` : o.caption}` : ""}`)}">${erd(s, st, o.id)}</div>`;
     panels.push(panel(st, "erd", wrap, `${STATE_NAME[st]}, ERD`));
@@ -164,7 +164,7 @@ export const SCHEMA_CSS = `
 .sch-sum{margin:0 0 var(--s2);font:700 var(--t3)/1.4 var(--sans);color:var(--ink);font-variant-numeric:lining-nums}
 .sch-mig{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s2);margin:0 0 var(--s2)}
 .sch-mig .ev-src{margin:0}
-.sch-k{font:700 var(--t1)/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
+.sch-k{font:600 var(--t2)/1.4 var(--sans);color:var(--graphite)}
 .sch-ctl{display:none;flex-wrap:wrap;gap:var(--s2) var(--s4);margin:var(--s2) 0 var(--s1)}
 html[data-sch] .sch-ctl{display:flex}
 .sch-seg{display:inline-flex;border:1px solid var(--hair)}
@@ -173,7 +173,7 @@ html[data-sch] .sch-ctl{display:flex}
 .sch-b:hover{background:var(--brand-tint)}
 .sch-b[aria-pressed="true"]{background:var(--brand-tint);color:var(--brand);box-shadow:inset 0 -3px 0 var(--brand)}
 .sch-b:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
-.sch-ph{margin:var(--s4) 0 0;font:700 var(--t1)/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
+.sch-ph{margin:var(--s4) 0 0;font:600 var(--t2)/1.4 var(--sans);color:var(--graphite)}
 html[data-sch] .sch-ph{display:none}
 .sch-p{min-width:0}
 html[data-sch] .sch .sch-p{display:none}
@@ -215,7 +215,7 @@ html:not([data-sch]) .sch-p[data-view="erd"]:not([data-state="changes"]){display
 .sch-svg.hl .sch-edge:not(.on){opacity:.2}
 .sch-svg.hl .sch-box:not(.on) {opacity:.55}
 @media(max-width:699px){.sch-ctl{gap:var(--s2)}.sch-seg{max-width:100%}}
-@media(forced-colors:active){.sch-box rect{fill:Canvas;stroke:CanvasText}.sch-name,.sch-col{fill:CanvasText}.sch-edge,.sch-svg{color:CanvasText}.sch-box:focus-visible rect{stroke:Highlight}.sch-b[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}.sch-t .sch-m{border-left-color:CanvasText!important}.sch-seg,.sch-erd{border-color:CanvasText}}
+@media(forced-colors:active){.sch-box rect{fill:Canvas;stroke:CanvasText}.sch-name,.sch-col{fill:CanvasText}.sch-edge,.sch-svg{color:CanvasText}.sch-box:focus-visible rect{stroke:Highlight}.sch-b[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}.sch-t tr.sch-add>.sch-m,.sch-t tr.sch-del>.sch-m,.sch-t tr.sch-chg>.sch-m{border-left-color:CanvasText!important}.sch-seg,.sch-erd{border-color:CanvasText}}
 @media print{
 .sch-ctl{display:none!important}
 .sch-ph{display:block!important}

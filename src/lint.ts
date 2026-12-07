@@ -137,6 +137,10 @@ export function lintDoc(doc: Doc): LintWarning[] {
         if (!active.has(p)) out.push({ line: r.line, rule: "sequence-idle-participant", message: `${r.id}: participant ${p} never sends or receives a message, add a message or remove it` });
       }
     }
+    if (r.type === "schema" && r.extra.migration && localPathSrc(r.extra.migration)) {
+      const m = r.extra.migration;
+      out.push({ line: r.line, rule: "local-path-in-src", message: `${r.id}: migration is a path on one machine (${m.length > 60 ? `${m.slice(0, 59)}\u2026` : m}); readers see it flagged and cannot open it. Use a path inside the repo (repo:db/m.sql#L1-L9), an https link, or say what it is in words` });
+    }
     if (r.type === "schema" && r.extra.migration && !localPathSrc(r.extra.migration)) {
       const p = parseCitation(r.extra.migration);
       if (p.kind === "bad") out.push({ line: r.line, rule: "cite-bad-shape", message: `${r.id}: migration looks like a code citation but is not one (${p.why}). Write repo:path#L10-L24, or path#L10 when the doc maps one repo` });
