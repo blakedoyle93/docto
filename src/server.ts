@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
 import { BODY_KEYS, previewChange, previewDiff, runOp } from "./edit.js";
 import { planInstruct } from "./instruct.js";
+import { approvalLeak } from "./approval-leak.js";
 import { MAX_BATCH, MAX_NOTES_CHARS, draftGuard, draftInstruction, draftOutcome, guideStep, guidedDoc, guidedRenameNote, runBatch, type BatchOp } from "./guide.js";
 import { AUDIENCES, type Audience } from "./records.js";
 import type { Runner } from "./claude-cli.js";
@@ -413,6 +414,8 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (body.base !== sha(source)) return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
       const res = runBatch(source, cur.file, ops, { attached: (id) => reviewItemsFor(cur.file, id) });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors, at: res.at } };
+      const leak = approvalLeak(source, res.source, cur.file);
+      if (leak) return { status: 422, body: { ok: false, errors: [leak], at: 0 } };
       const changed = res.source !== source;
       const diff = changed ? previewChange(source, res.source) + (res.notes.length ? `\n${res.notes.join("\n")}` : "") : "";
       if (body.dry === true) {
@@ -546,6 +549,9 @@ export function createLdocServer(opts: ServeOptions): Server {
       const approval = body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() }, ...(body.includeTemplates === true && body.instruct !== true ? { includeTemplates: true } : {}) } : {};
       const res = runOp(source, cur.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(cur.file, id), ...approval });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
+      // Whatever the op did, only an explicit, stamped approval of the one record it names may leave a record approved.
+      const leak = approvalLeak(source, res.source, cur.file, "approval" in approval && typeof a.id === "string" ? a.id : undefined);
+      if (leak) return { status: 422, body: { ok: false, errors: [leak] } };
       if (body.op === "rename-section" && typeof a.id === "string" && typeof a.to === "string") {
         const note = guidedRenameNote(parseDoc(source, cur.file).doc, a.id, a.to);
         if (note) res.notes = [...(res.notes ?? []), note];

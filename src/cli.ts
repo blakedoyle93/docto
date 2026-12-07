@@ -1076,7 +1076,8 @@ const shellWord = (w: string): string => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w
  * the stamp is the one `set status=approved` writes. A template placeholder is never approved without --include-templates.
  */
 function approveCmd(args: string[]): number {
-  const p = flags(args, ["by", "except", "base"], ["all-pending", "include-templates", "yes"], [], true);
+  const p = flags(args, ["by", "except", "base"], ["all-pending", "include-templates", "yes", "print-command"], [], true);
+  const printOnly = typeof p !== "string" && p.f["print-command"] === "1";
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
     return 1;
@@ -1126,10 +1127,21 @@ function approveCmd(args: string[]): number {
     process.stderr.write(`${file} or the records chosen changed since the preview (or --base is not the one it printed): nothing approved. Run the preview again\n`);
     return 1;
   }
+  if (printOnly && applying) {
+    process.stderr.write("--print-command only prints the line: leave --yes off\n");
+    return 1;
+  }
   if (!apply) {
     // Rebuilt from what was parsed (a --yes that is a flag's value stays), and tied to this file's hash: it approves what was shown.
     const again = `${CMD} approve ${[file, ...ids, ...(allPending ? ["--all-pending"] : []), ...(except.length ? ["--except", except.join(",")] : []), ...(p.f["include-templates"] ? ["--include-templates"] : []), ...(p.f.by !== undefined ? ["--by", p.f.by] : []), "--base", base, "--yes"].map(shellWord).join(" ")}`;
-    process.stdout.write(`${previewApprove(plan, { file, by, on, again }).join("\n")}\n`);
+    const shown = `${previewApprove(plan, { file, by, on, again }).join("\n")}\n`;
+    // --print-command: stdout is only the apply line (every word quoted, so no record text or file name can add a command); the preview goes to stderr.
+    if (printOnly) {
+      process.stderr.write(shown);
+      if (plan.approve.length) process.stdout.write(`${again}\n`);
+      return 0;
+    }
+    process.stdout.write(shown);
     return 0;
   }
   const n = plan.approve.length;
@@ -1434,7 +1446,7 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
 const rest = process.argv.slice(3);
 const known = arg !== undefined && COMMANDS.some((c) => c.name === arg);
 // --help is help where a flag can stand. Straight after a flag that takes a value it is that value (--text "--help").
-const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--instruct", "--author", "--strict", "--json", "--serve", "--check", "--no-approvers", "--all", "--yes", "--include-templates", "--help"];
+const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--instruct", "--author", "--strict", "--json", "--serve", "--check", "--no-approvers", "--all", "--yes", "--print-command", "--include-templates", "--help"];
 const takesValue = (a: string): boolean => /^-/.test(a) && !NO_VALUE.includes(a);
 const helpAt = rest.findIndex((a, i) => a === "--help" && !(i > 0 && takesValue(rest[i - 1] as string) && !(i > 1 && takesValue(rest[i - 2] as string))));
 const asksHelp = known && arg !== "help" && (helpAt >= 0 || rest[0] === "-h" || rest[1] === "-h");

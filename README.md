@@ -62,8 +62,14 @@ Leave `--id` out and the id is generated and printed. Every edit is parsed befor
 
 ```sh
 # test
-docto approve holds.md --all-pending                 # preview: lists what it would approve, prints the line to run
-docto approve holds.md --all-pending | sed -n 's/^.*To approve these: //p' | sh   # run that printed line (it carries --base and --yes)
+docto approve holds.md --all-pending                 # preview: lists what it would approve and prints the line to run
+docto approve holds.md --all-pending --print-command  # prints only that line (--base and --yes in it): you run it
+```
+
+Read the printed line, then run it yourself (do not pipe it into `sh` or `eval`).
+
+```sh
+# test
 docto set holds.md c-expiry status=approved          # or one record (add --by NAME to say who)
 docto check holds.md --strict                        # exit 0: no errors, no warnings
 docto build holds.md

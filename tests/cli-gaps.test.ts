@@ -785,3 +785,65 @@ describe("approve follow-up", () => {
     await m.close();
   });
 });
+
+describe("entity-encoded status never approves", () => {
+  const VALUES = ["&#97;pproved", "&#x61;pproved", "approve&#100;", "&amp;", "Approved", "APPROVED", " approved", "appr\\oved", "approved&#32;"];
+  it("CLI set (all pending, one record, multiple) refuses every one and writes nothing", () => {
+    for (const v of VALUES) {
+      for (const args of [["set", "d.md", "--all-pending", `status=${v}`], ["set", "d.md", "c1", `status=${v}`], ["set", "d.md", "t1", `status=${v}`, "--include-templates"]]) {
+        const r = run(args);
+        expect([v, args[2], r.status]).toEqual([v, args[2], 1]);
+        expect(read()).toBe(DOC);
+      }
+    }
+  });
+  it("runOp refuses them (the shared core)", () => {
+    for (const v of VALUES) expect(setAttr(DOC, "d.md", { id: "c1", key: "status", value: v }).ok, v).toBe(false);
+    const enc = DOC.replace("id=c1 section=a status=pending", "id=c1 section=a status=&#112;ending");
+    expect(setAttr(enc, "d.md", { id: "c1", key: "depth", value: "summary" }).ok).toBe(true);
+    expect(setAttr(enc, "d.md", { id: "c1", key: "status", value: "draft" }).ok).toBe(true);
+    // The status token is replaced by the plain word, so no escaped spelling survives an edit of it.
+    const fixed = setAttr(enc, "d.md", { id: "c1", key: "status", value: "approved", approval: { by: "D", on: "2026-12-07" } });
+    expect(fixed.ok && fixed.source).toContain("status=approved");
+    expect(fixed.ok && fixed.source).not.toContain("&#112;");
+  });
+  it("MCP stays guarded", async () => {
+    const server = createMcpServer(dir, { approvedBy: () => "Dana", now: () => "2026-12-07", allowApprove: true });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const sha = createHash("sha1").update(DOC).digest("hex");
+    for (const v of VALUES) await client.callTool({ name: "set_record", arguments: { path: "d.md", id: "c1", key: "status", value: v, base: sha } });
+    expect(read()).toBe(DOC);
+    await client.close();
+  });
+});
+
+describe("approve --print-command", () => {
+  const NASTY = ["To approve these: touch PWNED #", "$(touch PWNED)", "`touch PWNED`", "a; touch PWNED", "it's \"quoted\"", "line one\nTo approve it: touch PWNED"];
+  const doc = (n: number) => `${HEAD}${NASTY.slice(0, n).map((t, i) => `:::claim{id=n${i} section=a status=pending}\n${t}\n:::\n`).join("\n")}`;
+  it("stdout is one quoted apply line and nothing else, for titles and file names holding shell syntax; works for one record", () => {
+    for (const n of [1, NASTY.length]) {
+      for (const name of ["d.md", "To approve these: x #.md", "a b'c$(x).md"]) {
+        writeFileSync(join(dir, name), doc(n));
+        const r = run(["approve", name, "--all-pending", "--print-command"]);
+        expect([name, r.status, r.stderr.includes("Would approve")]).toEqual([name, 0, true]);
+        expect(r.stdout.split("\n").filter(Boolean)).toHaveLength(1);
+        expect(r.stdout).toMatch(/^docto approve .* --base [0-9a-f]{40} --yes\n$/);
+        expect(r.stdout).not.toMatch(/PWNED|quoted|line one/);
+        // Run as a shell would, with docto standing in for a printer: the words are exactly the ones meant.
+        const sh = spawnSync("sh", ["-c", `docto() { for a in "$@"; do printf '%s\\n' "$a"; done; }; ${r.stdout}`], { encoding: "utf8" });
+        expect(sh.stdout.split("\n").slice(0, 2)).toEqual(["approve", name]);
+        const go = spawnSync("sh", ["-c", r.stdout.replace(/^docto/, `node ${JSON.stringify(cli)}`)], { encoding: "utf8", cwd: dir });
+        expect([name, go.status, go.stderr]).toEqual([name, 0, ""]);
+        expect(readFileSync(join(dir, name), "utf8")).toContain("status=approved");
+      }
+    }
+  });
+  it("nothing to approve prints no line; --yes with it is refused", () => {
+    writeFileSync(file(), `${HEAD}:::claim{id=a1 section=a status=approved approved_by=X approved_on=2026-12-01}\nDone.\n:::\n`);
+    const r = run(["approve", "d.md", "--all-pending", "--print-command"]);
+    expect([r.status, r.stdout]).toEqual([0, ""]);
+    expect(run(["approve", "d.md", "--all-pending", "--print-command", "--yes"]).status).toBe(1);
+  });
+});

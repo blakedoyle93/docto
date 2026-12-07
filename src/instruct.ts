@@ -1,6 +1,7 @@
 // Author mode 5c: turn one typed instruction into at most 3 edit ops, using the user's own signed-in `claude -p`.
 // The model only ever returns JSON ops. It never writes markdown into the file and never gets file access;
 // the ops are checked against OPS and dry-run through runOp, and the viewer's Apply path writes them.
+import { approvalLeak } from "./approval-leak.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -149,5 +150,8 @@ export async function planInstruct(instruction: string, source: string, file: st
     cur = res.source;
     notes.push(...(res.notes ?? []));
   }
+  // A model never approves: whatever spelling got through, the doc the chain leaves has no newly approved or stamped record.
+  const leak = approvalLeak(source, cur, file);
+  if (leak) return { ok: false, status: 422, errors: [`The model's reply was not taken: ${leak}`] };
   return { ok: true, ops, notes, diff: previewChange(source, cur) + (notes.length ? `\n${notes.join("\n")}` : "") };
 }

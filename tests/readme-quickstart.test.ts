@@ -46,8 +46,15 @@ describe("the README quickstart, run as written", () => {
     const said: string[] = [];
     for (const [n, block] of blocks.entries()) {
       const r = spawnSync("sh", ["-e", "-c", block], { cwd: dir, env, encoding: "utf8", timeout: 30_000 });
-      expect([n, r.status, r.stderr], block).toEqual([n, 0, ""]);
+      expect([n, r.status, block.includes("--print-command") ? "" : r.stderr], block).toEqual([n, 0, ""]);
       said.push(r.stdout);
+      // The README says to run the printed line yourself: the test is that person (its words are all quoted, so it is one command).
+      if (block.includes("--print-command")) {
+        const line = r.stdout.trim().split("\n").pop() as string;
+        expect(line).toMatch(/^docto approve holds\.md --all-pending --base [0-9a-f]{40} --yes$/);
+        const a = spawnSync("sh", ["-e", "-c", line], { cwd: dir, env, encoding: "utf8", timeout: 30_000 });
+        expect([a.status, a.stderr]).toEqual([0, ""]);
+      }
     }
     const { doc, errors } = parseDoc(readFileSync(join(dir, "holds.md"), "utf8"), "holds.md");
     expect(errors).toEqual([]);

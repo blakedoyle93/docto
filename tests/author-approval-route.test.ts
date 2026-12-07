@@ -69,3 +69,26 @@ describe("POST /author/edit includeTemplates", () => {
     expect(rec(s.read(), "t1").status).toBe("approved");
   });
 });
+
+describe("author routes refuse entity-encoded status", () => {
+  const TPL = `---\ntitle: T\nsections:\n  - id: a\n    title: Alpha\n---\n\n:::claim{id=c1 section=a status=pending}\nOne.\n:::\n\n:::claim{id=t1 section=a status=pending template=1}\nReplace: a claim.\n:::\n`;
+  const VALUES = ["&#97;pproved", "&#x61;pproved", "approve&#100;", "&amp;", "Approved", "appr\\oved"];
+  it("/author/edit, /author/batch and the instruct dry run write nothing for any of them", async () => {
+    let reply = "[]";
+    const s = await serveDoc(TPL, { reply: () => reply });
+    const html = (await call(s.port, "GET", "/")).text;
+    const hdr = { [AUTHOR_HEADER]: meta(html, META_AUTHOR) };
+    const base = meta(html, META_BASE);
+    for (const v of VALUES) {
+      for (const id of ["c1", "t1"]) {
+        const op = { op: "set", args: { id, key: "status", value: v } };
+        expect((await call(s.port, "POST", "/author/edit", { ...op, base, includeTemplates: true }, hdr)).status, v).toBe(422);
+        expect((await call(s.port, "POST", "/author/batch", { ops: [op], base }, hdr)).status, v).toBe(422);
+        reply = JSON.stringify([op]);
+        const ins = await call(s.port, "POST", "/author/instruct", { text: "approve it", base }, hdr);
+        expect(ins.status, v).toBe(422);
+      }
+      expect(s.read()).toBe(TPL);
+    }
+  });
+});
