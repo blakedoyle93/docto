@@ -171,6 +171,11 @@ export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string
   );
 }
 
+/** The "Why we chose this" switch, or nothing when the doc has no decisions. */
+export function whyButtonHtml(m: DecisionModel): string {
+  return m.items.length ? `<button class="why-btn" id="why-btn" type="button" aria-pressed="false">Why we chose this<span class="why-c">${m.items.length}</span></button>` : "";
+}
+
 /** Under the title: lifecycle chip, the Why view switch, and the amber "N decisions since this doc" strip. */
 export function docMetaHtml(doc: Doc, m: DecisionModel, /** More header buttons, already HTML. */ extra = "", why = true): string {
   const row: string[] = [];
@@ -178,7 +183,7 @@ export function docMetaHtml(doc: Doc, m: DecisionModel, /** More header buttons,
   if (doc.shared) row.push(`<span class="doc-date">Shared ${shortDate(doc.shared, true)}</span>`);
   else if (doc.created) row.push(`<span class="doc-date">Created ${shortDate(doc.created, true)}</span>`);
   if (extra) row.push(extra);
-  if (why && m.items.length) row.push(`<button class="why-btn" id="why-btn" type="button" aria-pressed="false">Why we chose this<span class="why-c">${m.items.length}</span></button>`);
+  if (why && m.items.length) row.push(whyButtonHtml(m));
   const n = m.since.length;
   let strip = "";
   if (n) {

@@ -330,7 +330,7 @@ const asksBtn=document.createElement("button");
 asksBtn.type="button";asksBtn.className="btn asks-btn";asksBtn.id="asks-btn";asksBtn.hidden=true;
 asksBtn.setAttribute("aria-expanded","false");asksBtn.setAttribute("aria-controls","asks-panel");
 const asksPanel=document.getElementById("asks-panel"),asksList=document.getElementById("asks-list");
-document.querySelector(".tools").insertBefore(asksBtn,document.getElementById("theme"));
+(document.getElementById("more-pop")||document.querySelector(".tools")).insertBefore(asksBtn,document.getElementById("theme"));
 // Which rows the panel shows: what is still open (the default), what is resolved, or all of it.
 let asksFilter="open";
 function asksApplyFilter(){

@@ -43,6 +43,7 @@ Light values are L .45, chroma .06 to .13.
 
 ## Components
 - **Viewer bar:** Doctopus mark and the lowercase `doctopus` wordmark (serif, 22px, 600), doc title (hidden under 700px), lens switch (segmented radio, 44px targets, 76px min width), jump menu (`details`).
+- **Header menus (src/chrome-client.ts):** one pattern for Share and the author's More: a button, a popover of plain buttons and links fixed over the page (opening moves nothing), Esc closes and returns focus, Up/Down/Home/End walk the items, Tab closes, a closed popover has no focusable item, 44px items. Share copies this page's address plus `#lens=po|eng|vis&depth=...` (PO summary, Engineer and Visual detail) with the Clipboard API or a selected text field, and says "Link copied" in a polite live region. The author's bar is one calm row: wordmark and title, lens segmented control, View (level for the whole doc), Add record (the one solid button), Share, More. More holds Jump to, Contradictions, Why we chose this, Guided steps, New doc, Record graph, asks and the theme toggle. Under 700px the bar is two short rows. The reader's header only gains Share.
 - **Section:** `border-top` hairline, h3 at 32px regular, balanced.
 - **Record (`.rec`):** slug row (tab, id, path), body, notes. Record id and pull register show only on hover or focus-within (`hover:hover` devices).
 - **Pull register:** which lenses carry the record. Filled box is in, open box is out.

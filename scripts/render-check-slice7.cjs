@@ -176,6 +176,35 @@ const review = (n, kind, text) => ({ id: `ask-20261206T19360${n}-aaaaa${n}`, doc
     await page.context().close();
   }
   d6Server.close();
+  // Chrome links: the Share control (reader and author) and the author's calm bar with its More menu. Reader is a built file, author is served;
+  // light and dark, 390 and 1440 (chrome-<view>-<theme>-<w>.png, chrome-<view>-share-... and chrome-author-more-... with the menu open), and 320 with no sideways scroll.
+  const clServer = await (await import(root + "/dist/server.js")).startServer({ file: path.join(d6dir, "d.md"), port: port++, answerer: null, author: true });
+  const clPort = clServer.address().port;
+  for (const theme of ["light", "dark"]) for (const w of [320, 390, 1440]) for (const view of ["reader", "author"]) {
+    const page = await (await browser.newContext({ viewport: { width: w, height: w === 1440 ? 900 : 844 }, colorScheme: theme, reducedMotion: "reduce" })).newPage();
+    const errs = []; page.on("pageerror", (e) => errs.push(String(e)));
+    await page.goto(view === "reader" ? "file://" + path.join(d6dir, "out.html") : `http://127.0.0.1:${clPort}/`);
+    await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForTimeout(500);
+    const tag = `${view}-${theme}-${w}`;
+    if (w !== 320) await page.screenshot({ path: `${outDir}/chrome-${tag}.png` });
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) bad("chrome", tag, "sideways scroll");
+    await page.locator("#share-btn").click(); await page.waitForTimeout(150);
+    await page.locator("#share-pop button[data-share]").first().click(); await page.waitForTimeout(250);
+    if (w !== 320) await page.screenshot({ path: `${outDir}/chrome-${view}-share-${theme}-${w}.png` });
+    if (!(await page.locator("#share-say").textContent())) bad("chrome", tag, "Share said nothing");
+    await page.keyboard.press("Escape");
+    if (view === "author") {
+      const before = await page.evaluate(() => [...document.querySelectorAll(".bar, #doc")].map((e) => { const r = e.getBoundingClientRect(); return [r.y, r.height]; }));
+      await page.locator("#more-btn").click(); await page.waitForTimeout(200);
+      if (w !== 320) await page.screenshot({ path: `${outDir}/chrome-author-more-${theme}-${w}.png` });
+      const after = await page.evaluate(() => [...document.querySelectorAll(".bar, #doc")].map((e) => { const r = e.getBoundingClientRect(); return [r.y, r.height]; }));
+      if (JSON.stringify(before) !== JSON.stringify(after)) bad("chrome", tag, "opening More moved the page");
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) bad("chrome", tag, "More opened a sideways scroll");
+    }
+    if (errs.length) bad("chrome", tag, "page errors", errs.join(" | "));
+    await page.context().close();
+  }
+  clServer.close();
   await browser.close();
   console.log(failed ? `${failed} failure(s)` : "slice 7 render check: ok");
   process.exit(failed ? 1 : 0);

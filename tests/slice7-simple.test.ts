@@ -68,7 +68,8 @@ describe("author mode and a bare render keep the full view", () => {
   it("author sees pending, rings, graph and the rest", () => {
     expect(author).toContain('class="status status-pending"');
     expect(author).toContain('id="why-btn"');
-    expect(author).not.toContain('id="view"');
+    // The author has the same View control, for the level only: the lens stays a segmented control in the bar.
+    expect(/<details class="view" id="view">[\s\S]*?<\/details>/.exec(author)![0]).not.toContain("fieldset");
   });
   it("renderDoc without the option is unchanged", () => {
     expect(full).not.toContain('id="view"');
