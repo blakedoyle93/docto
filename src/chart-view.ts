@@ -388,6 +388,7 @@ export const CHART_CSS = `
 .ch-data{margin:12px 0 0;font:500 var(--t2)/1.4 var(--sans)}
 .ch-data summary{cursor:pointer;width:max-content;color:var(--graphite);font:600 var(--t1)/1.4 var(--sans);padding:6px 0}
 /* The padding is room for the element-jump flash on a row (its outline sits 3px outside); the negative margin keeps the table where it was. */
+/* The padding is room for the element-jump flash on a row (its outline sits 3px outside); the negative margin keeps the table where it was. */
 .ch-data-wrap{overflow-x:auto;margin:6px -8px 0;padding:8px}
 .ch-data table{border-collapse:collapse;font-variant-numeric:tabular-nums}
 .ch-data th,.ch-data td{padding:5px 14px 5px 0;border-bottom:1px solid var(--hair);text-align:right;vertical-align:top}

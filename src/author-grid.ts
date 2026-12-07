@@ -9,7 +9,7 @@ const GRID_MAX_ROWS = 50;
 
 export const GRID_CSS = `
 .au-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
-.au-grid-wrap{min-width:0;overflow-x:auto;border:1px solid var(--hair)}
+.au-grid-wrap{position:relative;min-width:0;overflow-x:auto;border:1px solid var(--hair)}
 .au-grid table{border-collapse:collapse;width:100%}
 .au-grid th{padding:6px 8px;text-align:left;font:700 var(--t1)/1.3 var(--sans);color:var(--graphite);white-space:nowrap}
 .au-grid td{padding:2px;border-top:1px solid var(--hair)}
