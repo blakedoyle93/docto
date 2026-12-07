@@ -34,7 +34,7 @@ describe("item 1: action", () => {
     expect(r2.extra).toEqual({});
   });
   it("refuses a due day that is not a real date, a state it does not know, and an empty task", () => {
-    for (const bad of ["due=2026-02-30", "due=2026-12-1", "due=tomorrow", "due=", "state=finished", "state=", "owner=\"\"", "owner=\"<b>Sam</b>\"", "owner=\"Sam\\u202e\""]) {
+    for (const bad of ["due=2026-02-30", "due=2026-12-1", "due=tomorrow", "due=", "state=finished", "state=", "owner=\"\"", "owner=\"<b>Sam</b>\"", "owner=\"Sam\u202e\"", "owner=\"Sam&#x202E;\"", "owner=\"Sam&#8238;\""]) {
       const res = parse(ACT(`${bad} status=pending`));
       expect(res.errors.length, bad).toBeGreaterThan(0);
     }
@@ -384,5 +384,29 @@ describe("round 1, finding 3: DOCTO_NOW is read as the day it says, in any time 
     expect(pinnedDay("2026-12-20T10:00:00Z")).toHaveProperty("day");
     expect(pinnedDay("nope")).toHaveProperty("error");
     expect(pinnedDay("2026-13-01")).toHaveProperty("error");
+  });
+});
+
+describe("round 1, finding 4 and 5: an owner holds no invisible character, raw or as an entity", () => {
+  // Real characters, not escapes written out: U+00AD soft hyphen, U+061C Arabic letter mark, U+180E Mongolian vowel separator, U+2060 to U+2064 word joiner and the invisible operators, plus the ones already refused.
+  const HIDDEN = ["\u00ad", "\u061c", "\u180e", "\u2060", "\u2061", "\u2062", "\u2063", "\u2064", "\u200b", "\u200d", "\u200e", "\u202a", "\u202e", "\u2066", "\u2069", "\ufeff"];
+  const entity = (c: string) => `&#x${c.codePointAt(0)!.toString(16).toUpperCase()};`;
+  it("parse refuses each one written raw and as a hex or decimal entity", () => {
+    for (const c of HIDDEN) {
+      for (const form of [c, entity(c), `&#${c.codePointAt(0)};`]) {
+        expect(parse(ACT(`owner="Sa${form}m" status=pending`)).errors.length, `U+${c.codePointAt(0)!.toString(16)} as ${form.length === 1 ? "raw" : form}`).toBeGreaterThan(0);
+      }
+    }
+    expect(parse(ACT('owner="Sam Okonkwo" status=pending')).errors).toEqual([]);
+  });
+  it("add and set refuse them too, and write nothing", () => {
+    const base = HEAD.trimEnd() + "\n";
+    for (const c of HIDDEN) {
+      expect(runOp(base, "d.md", "add-action", { section: "a", text: "x", owner: `Sa${c}m` }).ok, `add U+${c.codePointAt(0)!.toString(16)}`).toBe(false);
+      expect(runOp(HEAD + ACT("owner=Sam status=pending"), "d.md", "set", { id: "x1", key: "owner", value: `Sa${c}m` }).ok, `set U+${c.codePointAt(0)!.toString(16)}`).toBe(false);
+    }
+  });
+  it("decided_by shares the rule", () => {
+    expect(parse(`:::decision{id=d1 section=a decided_by="Da\u2060na" status=pending}\nX.\n:::\n`).errors.length).toBeGreaterThan(0);
   });
 });

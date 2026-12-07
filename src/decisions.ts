@@ -36,7 +36,7 @@ export function pinnedDay(raw: string | undefined, now = new Date()): { day: str
 }
 
 // Markup, quoting and invisible direction or control characters have no place in a name.
-export const NAME_BAD = new RegExp("[<>\"`\\[\\]{}*\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]");
+export const NAME_BAD = new RegExp("[<>\"`\\[\\]{}*\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff]");
 
 /** Who decided: plain text. Returns an error message, or null when fine. */
 export function badName(s: string): string | null {
