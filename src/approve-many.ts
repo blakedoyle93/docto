@@ -33,9 +33,9 @@ export type ApprovePlan =
 const line = (r: { id: string; type: string }, title: string): Line => ({ id: r.id, type: r.type, title: safe(title) });
 const fail = (...errors: string[]): ApprovePlan => ({ ok: false, errors });
 
-/** What a preview binds the apply to: the file as read plus the records it chose (so --except and --include-templates are in it). */
-export function planBase(src: string, ids: readonly string[]): string {
-  return createHash("sha1").update(src).update("\0").update([...ids].sort().join("\n")).digest("hex");
+/** What a preview binds the apply to: the file as read, the records it chose (so --except and --include-templates are in it) and who approves (so a preview "by X" cannot be applied as Y). */
+export function planBase(src: string, ids: readonly string[], by: string): string {
+  return createHash("sha1").update(src).update("\0").update([...ids].sort().join("\n")).update("\0").update(by).digest("hex");
 }
 
 /** The one line for a run that has nothing to approve. */

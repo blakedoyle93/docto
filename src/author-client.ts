@@ -129,10 +129,10 @@ function auField(label,type,ph){
   if(ph)i.placeholder=ph;
   return {i,wrap:auEl("label",{class:type==="textarea"?"au-wide":""},label,i)};
 }
-async function auPost(op,args,dry){
+async function auPost(op,args,dry,extra){
   let r;
   try{
-    r=await fetch("/author/edit",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify({op,args,dry,base:AU_BASE})});
+    r=await fetch("/author/edit",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify(Object.assign({op,args,dry,base:AU_BASE},extra||{}))});
   }catch(e){return {ok:false,status:0,errors:["Could not reach the server: "+e.message]};}
   let j;try{j=await r.json();}catch(e){j={ok:false,errors:["Unexpected reply ("+r.status+")"]};}
   j.status=r.status;
@@ -341,15 +341,15 @@ function auBuild(rec){
   // A select that showed an unapplied change goes back to what the record has.
   const resetSel=()=>panel.querySelectorAll("select[data-orig]").forEach(x=>{x.value=x.getAttribute("data-orig");});
   const clear=()=>{pending=null;apply.disabled=true;actions.hidden=true;result.replaceChildren();resetSel();};
-  panel.auPropose=(op,args)=>propose(op,args);
+  panel.auPropose=(op,args,extra)=>propose(op,args,extra);
   panel.auNote=(t)=>{result.replaceChildren(auEl("p",{class:"au-note",text:t}));};
   // An approved record goes back to pending when what it says changes. The author can say the approval stands.
   const keep=auEl("input",{type:"checkbox","data-au":"keep"});
-  async function propose(op,args){
+  async function propose(op,args,extra){
     if(busy)return;busy=true;
     if(op==="set"&&args.id===id&&args.key!=="status"&&keep.checked)args=Object.assign({},args,{"keep-status":"1"});
     result.replaceChildren(auEl("p",{class:"au-note",text:"Checking..."}));
-    const j=await auPost(op,args,true);busy=false;
+    const j=await auPost(op,args,true,extra);busy=false;
     if(!j.ok){
       pending=null;apply.disabled=true;actions.hidden=false;resetSel();
       const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
@@ -359,13 +359,13 @@ function auBuild(rec){
       if(panel.auWant){panel.auWant=false;box.setAttribute("tabindex","-1");box.focus();}
       return;
     }
-    pending={op,args};apply.disabled=false;actions.hidden=false;
+    pending={op,args,extra};apply.disabled=false;actions.hidden=false;
     result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(j.diff));
     if(panel.auWant){panel.auWant=false;apply.focus();}
   }
   apply.addEventListener("click",async()=>{
     if(!pending||busy)return;busy=true;apply.disabled=true;
-    const j=await auPost(pending.op,pending.args,false);busy=false;
+    const j=await auPost(pending.op,pending.args,false,pending.extra);busy=false;
     if(j.ok){location.reload();return;}
     apply.disabled=true;pending=null;
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
@@ -547,7 +547,7 @@ ${on(`function auInstructBox(){
     if(!ops||busy)return;busy=true;apply.disabled=true;
     let done=0;const list=ops;
     for(const o of list){
-      const j=await auPost(o.op,o.args,false);
+      const j=await auPost(o.op,o.args,false,{instruct:true});
       if(!j.ok){busy=false;apply.disabled=false;ops=null;actions.hidden=true;if(done){j.errors=["Applied "+done+" of "+list.length+" edits, then stopped. Reload to see the file."].concat(j.errors||[]);j.status=409;}fail(j);return;}
       AU_BASE=j.base;done++;
     }
@@ -875,7 +875,7 @@ function auHandle(rec,foot,more,rm,ed){
     const p=panelOf();if(!p)return;
     const st=[...p.querySelectorAll("select")].find(x=>[...x.querySelectorAll("option")].some(o=>o.value==="approved"));
     if(st)st.value="approved";
-    p.auWant=true;p.auPropose("set",{id:id,key:"status",value:"approved"});
+    p.auWant=true;p.auPropose("set",{id:id,key:"status",value:"approved"},{includeTemplates:true});
   },{cls:"au-primary"});
   if(ed)item("Edit",()=>{
     shown();

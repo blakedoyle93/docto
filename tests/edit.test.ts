@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { MOCK_TEMPLATES, newDoc, runOp, textId, addChart, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, setAttr } from "../src/edit.js";
+import { approveAll } from "./approve-all.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -689,7 +690,7 @@ describe("depth defaults and batch set", () => {
     expect(set(f, "--id", a).status).toBe(1);
     expect(readFileSync(f, "utf8")).toBe(before);
   });
-  it("set --all-pending status=approved approves every pending record and only those", () => {
+  it("approve --all-pending approves every pending record and only those; set --all-pending status=approved is refused", () => {
     const f = setup();
     for (const t of ["one", "two"]) expect(spawnSync("node", [cli, "add", "claim", f, "--section", "costs", "--text", t], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
     const pendingBefore = parseDoc(readFileSync(f, "utf8"), f).doc.records.filter((r) => r.status === "pending").map((r) => r.id);
@@ -697,17 +698,17 @@ describe("depth defaults and batch set", () => {
     const draftId = parseDoc(readFileSync(f, "utf8"), f).doc.records.find((r) => r.status === "approved")!.id;
     expect(set(f, draftId, "status=draft").status).toBe(0);
     const dry = set(f, "--all-pending", "status=approved", "--dry-run");
-    expect(dry.status).toBe(0);
+    expect(dry.status).toBe(1);
     expect(parseDoc(readFileSync(f, "utf8"), f).doc.records.filter((r) => r.status === "pending").length).toBe(pendingBefore.length);
-    const run = set(f, "--all-pending", "status=approved");
+    const run = approveAll((...a) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 }), f);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain(`${pendingBefore.length}`);
     const after = parseDoc(readFileSync(f, "utf8"), f).doc.records;
     expect(after.filter((r) => r.status === "pending")).toHaveLength(0);
     expect(after.find((r) => r.id === draftId)?.status).toBe("draft");
-    const none = set(f, "--all-pending", "status=approved");
+    const none = spawnSync("node", [cli, "approve", f, "--all-pending"], { encoding: "utf8", timeout: 15000 });
     expect(none.status).toBe(0);
-    expect(none.stdout).toMatch(/nothing pending/);
+    expect(none.stdout).toMatch(/nothing is pending/);
     expect(set(f, "--all-pending", "status=approved", "someid").status).toBe(1);
     expect(set(f, "--all-pending").status).toBe(1);
   });
@@ -733,7 +734,7 @@ describe("authoring end to end with only CLI commands", () => {
     sd("add", "goal", f, "--section", "rec", "--text", "Cut p95 below 100 ms.", "--first");
     sd("add", "risk", f, "--section", "risks", "--text", "Stale reads for up to 60 s.");
     sd("add", "summary", f, "--section", "rec", "--lens", "po", "--text", "A cache makes reads fast.", "--first");
-    sd("set", f, "--all-pending", "status=approved");
+    approveAll((...a) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 }), f);
     const { doc, errors } = parseDoc(readFileSync(f, "utf8"), f);
     expect(errors).toEqual([]);
     expect(doc.records.map((r) => r.type).sort()).toEqual(["claim", "claim", "decision", "evidence", "evidence", "goal", "risk", "summary", "term"]);
@@ -766,7 +767,7 @@ describe("partial failures leave the file byte-identical", () => {
     expect(sd("add", "claim", f, "--section", "costs", "--text", "p1").status).toBe(0);
     expect(sd("add", "claim", f, "--section", "costs", "--text", "p2").status).toBe(0);
     const before = readFileSync(f, "utf8");
-    const r = sd("set", f, "--all-pending", "status=approved", "depth=bogus");
+    const r = sd("set", f, "--all-pending", "depth=summary", "status=bogus");
     expect(r.status).toBe(1);
     expect(readFileSync(f, "utf8")).toBe(before);
     expect(parseDoc(before, f).doc.records.filter((x) => x.status === "pending")).toHaveLength(2);

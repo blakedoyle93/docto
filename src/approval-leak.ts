@@ -1,0 +1,27 @@
+// The approval wall, checked on what an edit leaves: no record may become approved, gain or change approved_by/approved_on,
+// or stay approved while what it says changed or its stamp was altered, unless it is the one record the person explicitly
+// approved. Whatever spelling of a value got past the key checks, this reads the parsed result. It fails closed: a doc that
+// does not parse is a leak, never a pass.
+import { parseDoc } from "./parse.js";
+import type { DocRecord } from "./records.js";
+
+/** What a record says: the body and the fenced sources (placement and filing attributes are not part of what was approved). */
+const says = (r: DocRecord): string => JSON.stringify([r.body, r.mermaid, r.flowSource, r.chartSource, r.sequenceSource, r.timelineSource]);
+
+/** A message when `after` approves, stamps or rewrites-under-approval anything but `target`, else undefined. */
+export function approvalLeak(before: string, after: string, file: string, target?: string): string | undefined {
+  const b = parseDoc(before, file);
+  const a = parseDoc(after, file);
+  if (b.errors.length || a.errors.length) return "the doc has parse errors, so the approvals in it cannot be checked: nothing written";
+  const was = new Map(b.doc.records.map((r) => [r.id, r]));
+  for (const r of a.doc.records) {
+    if (r.id === target) continue;
+    const o = was.get(r.id);
+    const stampChanged = r.extra?.approved_by !== o?.extra?.approved_by || r.extra?.approved_on !== o?.extra?.approved_on;
+    const newlyApproved = r.status === "approved" && (!o || o.status !== "approved");
+    const stampedNow = (r.extra?.approved_by !== undefined || r.extra?.approved_on !== undefined) && stampChanged;
+    const keptButChanged = r.status === "approved" && o?.status === "approved" && (stampChanged || says(r) !== says(o));
+    if (newlyApproved || stampedNow || keptButChanged) return `the edit would leave ${r.id} approved, stamped or rewritten under an approval, which only an explicit Approve may do: nothing written`;
+  }
+  return undefined;
+}

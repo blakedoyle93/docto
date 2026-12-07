@@ -180,7 +180,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       if (!p.ok) return refuse(...p.errors);
       plan = p;
       // The preview hands back plan_base (the file and the records chosen); a confirm of all_pending must send it, and it must still match.
-      const pb = planBase(doc.source, p.approve.map((l) => l.id));
+      const pb = planBase(doc.source, p.approve.map((l) => l.id), who());
       if (!dry && many.allPending && many.planBase === undefined) return refuse("approve_many with all_pending needs plan_base: preview first (confirm left out), check the list with the person, then send the plan_base the preview returned");
       if (many.planBase !== undefined && many.planBase !== pb) return refuse("the records chosen (or the file) changed since the preview: preview again, then send the new plan_base");
       res = { ok: true, source: p.source, id: p.id, at: 0, notes: p.notes };
@@ -199,7 +199,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       if (!b || b.status !== "approved" || b.extra?.approved_by !== r.extra?.approved_by || b.extra?.approved_on !== r.extra?.approved_on) return refuse(`the edit would leave ${r.id} approved, which only the approve tool may do: nothing written`);
     }
     const diff = hideCite((o.op === "delete-section" || o.op === "rename-section" ? previewDiff : previewChange)(doc.source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : ""));
-    const manyOut = plan ? { would_approve: plan.approve.map((l) => l.id), already_approved: plan.already, skipped_templates: plan.templates, open_conflicts: plan.conflicts, plan_base: planBase(doc.source, plan.approve.map((l) => l.id)) } : {};
+    const manyOut = plan ? { would_approve: plan.approve.map((l) => l.id), already_approved: plan.already, skipped_templates: plan.templates, open_conflicts: plan.conflicts, plan_base: planBase(doc.source, plan.approve.map((l) => l.id), who()) } : {};
     if (dry || (plan && plan.approve.length === 0)) return data({ ok: true, id: res.id, diff, written: false, base: sha(doc.source), notes: res.notes ?? [], ...manyOut, ...(plan && !dry ? { status: "nothing to approve: nothing written" } : {}) });
     let kept: boolean;
     try {
@@ -208,7 +208,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       return refuse(`could not write ${doc.rel}: ${(e as Error).message}`);
     }
     const next = readFileSync(doc.abs, "utf8");
-    return data({ ok: true, id: res.id, diff, written: true, base: sha(next), notes: res.notes ?? [], undo: kept, ...manyOut, status: plan ? `approved ${plan.approve.length}: stamped with the server's name and today's date` : "pending: a write never approves; the approve tool does that" });
+    return data({ ok: true, id: res.id, diff, written: true, base: sha(next), notes: res.notes ?? [], undo: kept, ...manyOut, status: plan ? `approved ${plan.approve.length}: stamped with the server's name and today's date` : approve ? "approved: stamped with the server's name and today's date" : "pending: a write never approves; the approve tool does that" });
   }
 
   const path = z.string().max(300).describe("the doc's path inside the folder, from list_docs, for example holds.md");

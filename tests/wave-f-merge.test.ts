@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { completeness, guidedDoc } from "../src/guide.js";
 import { addText, deleteSection, renameId, renameSection, setAttr, type EditResult } from "../src/edit.js";
 import { parseDoc } from "../src/parse.js";
+import { approveAll } from "./approve-all.js";
 
 vi.setConfig({ testTimeout: 60_000 });
 const ok = (r: EditResult) => { if (!r.ok) throw new Error(r.errors.join("\n")); return r; };
@@ -46,7 +47,9 @@ describe("wave F edits on a guided doc", () => {
     const run = (...a: string[]) => spawnSync("node", [resolve("dist/cli.js"), ...a], { cwd: dir, encoding: "utf8", timeout: 20000, env: { ...process.env, USER: "robin", GIT_CONFIG_GLOBAL: join(dir, ".none"), GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dir } });
     writeFileSync(join(dir, "g.md"), SKEL);
     const d = doc(SKEL), first = d.records.find((r) => r.id.startsWith("g-"))!;
-    for (const args of [["set", "g.md", "--all-pending", "status=approved", "--by", "Dana Lee"], ["rename-section", "g.md", first.section, "trouble"], ["rename-id", "g.md", first.id, "my-problem"]]) {
+    const ap = approveAll(run, "g.md", "--by", "Dana Lee");
+    expect([ap.status, ap.stderr]).toEqual([0, ""]);
+    for (const args of [["rename-section", "g.md", first.section, "trouble"], ["rename-id", "g.md", first.id, "my-problem"]]) {
       const r = run(...args);
       expect([args.join(" "), r.status, r.stderr]).toEqual([args.join(" "), 0, ""]);
     }

@@ -15,6 +15,7 @@ import { today, decisionModel } from "../src/decisions.js";
 // A fixed clock: no test here depends on the day it runs.
 const NOW = new Date(2031, 2, 4, 23, 59);
 import { SYSTEM } from "../src/instruct.js";
+import { approveAll } from "./approve-all.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -146,7 +147,7 @@ describe("cli only: a doc with a superseded decision and a conflict", () => {
     expect(run("log", f, "--text", "x").stderr).toMatch(/needs --by/);
     expect(run("log", f, "--by", "B").stderr).toMatch(/needs --text/);
     expect(run("log", f, "--text", "x", "--by", "<script>").status).toBe(1);
-    sd("set", f, "--all-pending", "status=approved");
+    approveAll(run, f);
     const out = sd("check", f, "--strict");
     expect(out).toMatch(/OK: 9 records in 2 sections/);
     expect(out).toMatch(/Conflicts: 1 open/);

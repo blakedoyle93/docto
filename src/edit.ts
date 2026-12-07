@@ -7,7 +7,7 @@ import { targets } from "./graph.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
-import { isPlaceholder, AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
+import { isPlaceholder, STATUSES, AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
 import { badName, decisionModel, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
@@ -1227,6 +1227,9 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   if (!rec) return fail(`no record "${o.id}"`);
   // A chart's notes are its annotations: note= says so in the one word a conflict already uses for its own.
   if (rec.type === "chart" && o.key === "note") return setAttrCore(src, file, { ...o, key: "annotations" });
+  // status is exactly one of the three words: any spelling the parser would decode (&#97;, &amp;, a backslash), another case or a space is refused, so no check on "approved" can be walked around.
+  if (o.key === "status" && !(STATUSES as readonly string[]).includes(o.value)) return fail(`status must be exactly one of ${STATUSES.join(", ")}`);
+  if ((o.key === APPROVED_BY || o.key === APPROVED_ON || o.key === TEMPLATE) && !o.noSync && /[&\\]/.test(o.value)) return fail(`${o.key} cannot hold & or a backslash`);
   if (o.key === "status" && o.value === "approved" && !o.noSync && isPlaceholder(rec) && !o.includeTemplates) return fail(`${o.id} is template text nobody has written yet: replace it first. A person can approve it anyway from the command line with --include-templates`);
   const internal = (o.key === WAS || o.key === TEMPLATE || o.key === APPROVED_BY || o.key === APPROVED_ON || ((o.key === "cite_hash" || o.key === "cite_on") && rec.type === "evidence")) && o.noSync;
   if (o.key === "status" && o.value === "approved" && o.approval && !isDate(o.approval.on)) return fail(`${APPROVED_ON} must be a day, YYYY-MM-DD`);

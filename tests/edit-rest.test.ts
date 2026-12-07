@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { addText, runOp, setDoc, textId } from "../src/edit.js";
 import { parseDoc } from "../src/parse.js";
 import { refusedScheme } from "../src/url-policy.js";
+import { approveAll } from "./approve-all.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -66,8 +67,8 @@ describe("what the commands say", () => {
     const f = join(dir, "d.md");
     writeFileSync(f, DOC);
     expect(run("set", f, "c1,c2", "status=pending").stdout).toContain(`Updated ${f} (2 records: c1, c2)`);
-    const all = run("set", f, "--all-pending", "status=approved");
-    expect(all.stdout).toContain("Set status=approved on 2 pending records");
+    const all = run("set", f, "--all-pending", "depth=detail");
+    expect(all.stdout).toContain("Set depth=detail on 2 pending records");
     expect(all.stdout).toContain(`Updated ${f} (2 records: c1, c2)`);
     const two = run("set-doc", f, "status=decided", "shared=2026-12-04", "title=Seat holds");
     expect(two.stdout).toContain(`Updated ${f} (status, shared, title)`);

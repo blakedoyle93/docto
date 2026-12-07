@@ -10,6 +10,7 @@ import { addText, deleteRecord, runOp, setAttr, setText, type EditResult } from 
 import { decisionModel } from "../src/decisions.js";
 import { renderDoc } from "../src/render.js";
 import { parseHtml } from "./fake-dom.js";
+import { approveAll } from "./approve-all.js";
 
 const cli = join(process.cwd(), "dist", "cli.js");
 const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });
@@ -91,9 +92,9 @@ describe("an edit to an approved record takes the approval back", () => {
     expect(r.stdout).not.toContain("now status=pending");
     expect(status(readFileSync(f, "utf8"), "e1")).toBe("approved");
   });
-  it("set --all-pending status=approved still approves everything", () => {
+  it("approve --all-pending approves everything", () => {
     const f = tmp(must(setText(SRC, "t.md", { id: "e1", text: "Changed." })).source);
-    expect(run("set", f, "--all-pending", "status=approved").status).toBe(0);
+    expect(approveAll(run, f).status).toBe(0);
     expect(parseDoc(readFileSync(f, "utf8"), f).doc.records.map((r) => r.status)).toEqual(["approved", "approved", "approved", "approved"]);
   });
 });
