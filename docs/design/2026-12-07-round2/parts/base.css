@@ -1,0 +1,69 @@
+/* Shared mechanics only (handle, popover, chart maths, narrow-screen table). Looks live in the direction block below. */
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);text-rendering:optimizeLegibility}
+::selection{background:var(--sel);color:var(--sel-ink,var(--ink))}
+a{color:inherit}
+button{font:inherit;color:inherit}
+h1,h2,p,figure,blockquote{margin:0}
+h1,h2{text-wrap:balance}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.top{display:flex;align-items:center;gap:16px;padding:8px 24px}
+.brand{display:flex;align-items:center;gap:8px;text-decoration:none}
+.brand svg{width:28px;height:28px;display:block;flex:none}
+.brand .fo{fill:var(--logo-line)}
+.doc-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top button{min-height:44px;min-width:52px;padding:0 14px;background:none;cursor:pointer}
+.rec{position:relative}
+.act{position:absolute;z-index:2}
+.rmore{width:44px;height:44px;display:grid;place-items:center;padding:0;background:none;border:0;color:var(--graphite);cursor:pointer;opacity:0;transition:opacity 140ms cubic-bezier(.16,1,.3,1)}
+.rmore svg{fill:currentColor;display:block}
+.rec:hover .rmore,.rec:focus-within .rmore,.rec.demo-hover .rmore,.rmore[aria-expanded="true"]{opacity:1}
+@media (hover:none){.rmore{opacity:.7}}
+.rmore:hover,.rmore[aria-expanded="true"]{color:var(--ink)}
+.menu{position:absolute;top:calc(100% - 4px);z-index:6;width:264px;padding:6px;background:var(--paper);border:1px solid var(--ink)}
+.menu[hidden]{display:none}
+.menu button{display:flex;width:100%;min-height:44px;align-items:center;justify-content:space-between;gap:12px;padding:0 12px;background:none;border:0;text-align:left;cursor:pointer}
+.menu button:hover{background:var(--hair)}
+.menu .primary,.menu .primary:hover{background:var(--ink);color:var(--paper)}
+.menu hr{border:0;border-top:1px solid var(--hair);margin:4px 0}
+.menu .dng{color:var(--accent)}
+.menu small{color:var(--graphite);font-size:.8125rem;white-space:nowrap}
+.rstate{display:none}
+.rec:not([data-status="approved"]) .rstate{display:inline-flex;align-items:center}
+.shape{display:none}
+.more{position:relative;padding:0;background:none;border:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer;white-space:nowrap}
+.more::after{content:"";position:absolute;inset:-12px -8px}
+cite{display:block;font-style:normal}
+.flow svg{display:block;width:100%;height:auto}
+.flow .tall{display:none}
+.fn rect{fill:var(--node-fill,var(--paper));stroke:var(--node-line,var(--ink));stroke-width:1.25}
+.fn text{fill:var(--ink);font:600 13px var(--sans)}
+.fn.hi rect{fill:var(--hi-fill);stroke:var(--hi-line,var(--ink))}
+.fe{stroke:var(--graphite);stroke-width:1.25;fill:none}
+.am{fill:var(--graphite)}
+.fl{fill:var(--graphite);font:500 12px var(--sans)}
+.chart{display:flex;align-items:flex-end;gap:12px;height:13.5rem}
+.col{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative}
+.col span{line-height:28px;white-space:nowrap;font-variant-numeric:lining-nums tabular-nums}
+.col b{display:block;width:100%;height:calc((100% - 28px) * var(--v) / 41);background:var(--bar)}
+.xl{display:flex;gap:12px}
+.xl span{flex:1;text-align:center;white-space:nowrap}
+.xl i{font-style:normal}
+.flag{display:inline-grid;place-items:center;width:1.25rem;height:1.25rem;border-radius:50%;font-style:normal;font-variant-numeric:lining-nums;margin-right:.3rem;vertical-align:.08em}
+.opts{width:100%;border-collapse:collapse}
+.opts th,.opts td{text-align:left;vertical-align:top}
+@media (min-width:701px){.opts td:nth-child(2),.opts td:nth-child(4){white-space:nowrap}}
+.bar{display:block;overflow:hidden}.bar i{display:block;height:100%}
+@media (max-width:700px){
+  .top{padding:6px 16px;gap:8px}
+  .brand span{display:none}
+  .flow .wide{display:none}.flow .tall{display:block;max-width:22rem;margin:0 auto}
+  .chart,.xl{gap:6px}
+  .xl i:not(.m){display:none}
+  .opts thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .opts,.opts tbody,.opts tr,.opts td{display:block}
+  .opts td:not(:first-child){display:grid;grid-template-columns:4.5rem 1fr;gap:.75rem}
+  .opts td:not(:first-child)::before{content:attr(data-l)}
+}
+@media (prefers-reduced-motion:reduce){.rmore{transition:none}}

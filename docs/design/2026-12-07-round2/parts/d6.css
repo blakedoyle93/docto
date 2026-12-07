@@ -1,0 +1,12 @@
+/*light*/ --paper:#FBFBFA;--ink:#15171F;--graphite:#5A5D6B;--hair:#15171F2B;--accent:#B0245F;--wash:#FF77A866;--w-amber:#FFC2478C;--hatch:#DE9300;--warn:#8A5200;--bar:#15171F;--logo-line:#1D2B53;--sel:#FFC2478C;
+/*dark*/ --paper:#121316;--ink:#ECECEA;--graphite:#A3A5AE;--hair:#ECECEA30;--accent:#FF8DB6;--wash:#FF77A859;--w-amber:#FFC24759;--hatch:#FFC247;--warn:#FFB547;--bar:#ECECEA;--logo-line:#83769C;--sel:#FFC24759;
+/*extends d1*/
+/*overrides*/
+/* D6 = D1 plus two marker forms from D5. Pink band: decided or proposed. Amber underline or hatch: draft, conflict, flagged. Nothing else is coloured. */
+.pick .s,.rec[data-type="decision"] .s{background:var(--wash);padding:.05em .16em;margin:0 -.16em}
+.draft,.conflict,.rec[data-status="pending"][data-type="claim"] .s{color:inherit;border:0;text-decoration:underline;text-decoration-color:var(--w-amber);text-decoration-thickness:.3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
+.conflict{color:var(--ink)}
+blockquote::before{color:var(--graphite)}
+.more{color:var(--ink);text-decoration-color:var(--graphite)}
+:root{--hi-fill:var(--w-amber)}
+.col.flagged b{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1.5px var(--ink)}
