@@ -55,6 +55,7 @@ docto build holds.md                             # out/holds.html: open it in a 
 Text with many lines comes from a file or from stdin: `--text-file note.txt`, or `cat note.txt | docto add claim holds.md --section findings --text-file -` (the same checks and size limit as `--text`; `set ... --text-file -` replaces a body the same way). A claim's evidence can be given as two flags when its source holds a `|`: `--evidence-source "bench | week 48" --evidence-text "4 of 10 holds were lost"`. A record you are still writing can be marked `docto set holds.md c-expiry status=draft` (readers see "Draft", not "Pending review"; it is left out of `--all-pending`).
 
 On a chart, `x=`, `y=` and `csv=` in one `docto set` are checked as one result, and `note="46 | A dip"` sets its annotations after it was made.
+A chart with `unit="%"` (or `percent`) is drawn 0 to 100% and refuses a value outside it. A csv column called `n` (or `n=COL`) is each row's sample size, shown as `n=42` under the label; `min-n=30` hatches the bars under it.
 
 Leave `--id` out and the id is generated and printed. Every edit is parsed before it is written, `--dry-run` shows the change first, and `docto undo holds.md` takes the last one back.
 

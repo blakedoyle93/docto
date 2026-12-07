@@ -164,11 +164,13 @@ export interface ChartData {
   /** Record id the numbers come from. */
   source?: string;
   /** `compare` and `overlay` are set on a row only when its cell holds a number: an empty cell is a gap. */
-  rows: { label: string; value: number; compare?: number; overlay?: number }[];
+  rows: { label: string; value: number; compare?: number; overlay?: number; n?: number }[];
   /** A second series from the same csv, in the same unit, drawn behind the first (`compare=<col>`). */
   compare?: { column: string; label: string };
   /** A second y series on its own scale, drawn as a thin line (`overlay=<col>`). */
   overlay?: { column: string; label: string; unit: string };
+  /** Sample size per row (`n=<col>`, or a column called n): whole numbers, an empty cell is none. `min` (`min-n=`) flags a row under it. */
+  n?: { column: string; min?: number };
   /** Notes on rows, from the ```annotations fence: `x-label | text`. */
   annotations?: { label: string; text: string }[];
 }

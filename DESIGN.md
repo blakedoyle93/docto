@@ -53,7 +53,7 @@ Light values are L .45, chroma .06 to .13.
 - **Marks:** `mark` is a 2px blue underline (pencil). `mark.inked` is a 1px ink underline. Key chip (pill, blue border) ties a mark to its margin query.
 - **Margin query:** dashed graphite top rule in pencil state. States: reading (animated dashed rule), approved (solid ink rule, ink key), flagged and error (red rule and status).
 - **Figures:** SVG flow, ink strokes 1.25px, `pencil` class = dashed. Hover or focus dims non-adjacent nodes. Narrow variant under 700px.
-- **Bars (chart):** hairline axis, ink fill, tabular numbers.
+- **Bars (chart):** hairline axis, ink fill, tabular numbers. A % chart has a 0 to 100% axis with ticks and faint grid lines at 25%. A sample size is a small `n=42` under the label (graphite, tabular). A bar or point under `min-n` is the amber hatch with an ink outline, and the chart says what the hatch means in words.
 - **Buttons:** solid ink, hover blue; `line` and `text` variants. Min height 44px.
 
 ## Rules

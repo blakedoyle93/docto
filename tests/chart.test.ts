@@ -274,3 +274,154 @@ describe("add chart: compare, overlay and annotations", () => {
     expect(c.annotations).toEqual([{ label: "27 Oct", text: "Why" }]);
   });
 });
+
+// A chart whose unit is the one given (src() fixes unit=orders, so it is swapped out).
+const withUnit = (unit: string, attrs: string, csv: string) => parseDoc(src(attrs, csv).replace("unit=orders ", `unit=${unit} `), "a.md");
+const drawUnit = (unit: string, attrs: string, csv: string): El => { const p = withUnit(unit, attrs, csv); expect(p.errors).toEqual([]); return parseHtml(renderLens(p.doc, "po")); };
+const msgs = (p: { errors: { message: string }[] }) => p.errors.map((e) => e.message).join("\n");
+
+describe("chart: percent axis", () => {
+  const PCT = "week,n,last\nQ1,0,10\nQ2,42.5,50\nQ3,100,\nQ4,7,7";
+  it("unit=% and unit=percent draw the axis 0% to 100% whatever the data", () => {
+    for (const u of ['"%"', "percent"]) {
+      const d = drawUnit(u, "kind=bar compare=last", PCT);
+      expect(d.querySelectorAll(".chp-ax span").map((s) => s.textContent)).toEqual(["100%", "75%", "50%", "25%", "0%"]);
+      expect(d.querySelectorAll(".chp-bar").map((b) => b.getAttribute("style"))[1]).toBe("height:42.50%");
+      expect(d.querySelectorAll(".chp-col")[1]!.getAttribute("aria-label")).toBe("Q2: 42.5% · last: 50%");
+    }
+  });
+  it("a small-valued percent chart still runs to 100", () => {
+    const d = drawUnit('"%"', "kind=bar", "week,n\na,2\nb,4");
+    expect(d.querySelectorAll(".chp-bar").map((b) => b.getAttribute("style"))).toEqual(["height:2.00%", "height:4.00%"]);
+  });
+  it("a value over 100 or under 0 is an error that names the row; compare is held to it too", () => {
+    const e1 = msgs(withUnit('"%"', "", "week,n\na,50\nb,120"));
+    expect(e1).toContain("csv row 2");
+    expect(e1).toMatch(/120.*over 100/);
+    const e2 = msgs(withUnit("percent", "", "week,n\na,-1"));
+    expect(e2).toContain("csv row 1");
+    expect(e2).toMatch(/-1.*under 0/);
+    const e3 = msgs(withUnit('"%"', "compare=last", "week,n,last\na,5,101"));
+    expect(e3).toContain("csv row 1");
+    expect(e3).toContain('"last"');
+  });
+  it("a unit that merely contains a percent sign is not a percent chart", () => {
+    expect(withUnit('"% of orders"', "", "week,n\na,500").errors).toEqual([]);
+  });
+  it("add chart and set refuse it and write nothing", () => {
+    const base = `${HEAD}:::claim{id=c1 section=s}\nNumbers.\n:::\n`;
+    const r = addChart(base, "a.md", { section: "s", x: "week", y: "n", unit: "%", caption: "Rate", csv: "week,n\\na,140" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join("\n")).toContain("csv row 1");
+    const ok = addChart(base, "a.md", { section: "s", x: "week", y: "n", unit: "orders", caption: "Rate", csv: "week,n\\na,140", id: "ch" });
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) return;
+    expect(runOp(ok.source, "a.md", "set", { id: "ch", key: "unit", value: "%" }).ok).toBe(false);
+  });
+});
+
+describe("chart: per-point n", () => {
+  const NCSV = "week,rate,n\nA,10,42\nB,20,8\nC,30,\nD,40,1000";
+  const withN = (attrs: string, csv = NCSV) => parseDoc(src(attrs, csv).replace("y=n ", "y=rate "), "a.md");
+  const drawN = (attrs: string, csv = NCSV): El => { const p = withN(attrs, csv); expect(p.errors).toEqual([]); return parseHtml(renderLens(p.doc, "po")); };
+  const e = (attrs: string, csv = NCSV) => msgs(withN(attrs, csv));
+  it("a column called n is read; n=COL names another; an empty cell is no n", () => {
+    const c = withN("kind=bar").doc.records[0]!.chart!;
+    expect(c.rows.map((r) => r.n)).toEqual([42, 8, undefined, 1000]);
+    expect(c.n).toEqual({ column: "n" });
+    const d = withN("kind=bar n=size", "week,rate,size\nA,1,5\nB,2,6").doc.records[0]!.chart!;
+    expect(d.rows.map((r) => r.n)).toEqual([5, 6]);
+    expect(d.n).toEqual({ column: "size" });
+  });
+  it("no n column: nothing changes", () => {
+    const c = withN("kind=bar", "week,rate\nA,1").doc.records[0]!.chart!;
+    expect(c.n).toBeUndefined();
+    expect(c.rows[0]).toEqual({ label: "A", value: 1 });
+  });
+  it("a column called n that is the y series is not read as n", () => {
+    expect(parse("kind=bar").doc.records[0]!.chart!.n).toBeUndefined();
+  });
+  it("refuses a bad n, a missing n column, a bad or orphan min-n", () => {
+    expect(e("kind=bar n=nope")).toContain('n: the csv header has no column "nope"');
+    for (const bad of ["-3", "2.5", "abc", "99999999999", "NaN", "1e3"]) expect(e("kind=bar", `week,rate,n\nA,1,${bad}`)).toContain("csv row 1");
+    expect(e("kind=bar min-n=30", "week,rate\nA,1")).toContain("min-n needs");
+    for (const v of ["0", "-5", "x", "2.5", "99999999999"]) expect(e(`kind=bar min-n=${v}`)).toContain("min-n");
+    expect(e("kind=bar n=week")).toContain("n must name a column other than");
+  });
+  it("n= is under each label, in the accessible name, the tooltip and the data table; a row with no n has none", () => {
+    const d = drawN("kind=bar");
+    const cols = d.querySelectorAll(".chp-col");
+    expect(cols[0]!.getAttribute("aria-label")).toBe("A: 10 orders · n=42");
+    expect(cols[2]!.getAttribute("aria-label")).toBe("C: 30 orders");
+    expect(cols[3]!.getAttribute("aria-label")).toBe("D: 40 orders · n=1,000");
+    expect(cols[0]!.querySelector(".chp-tip")!.children.map((k) => k.textContent)).toEqual(["A", "10 orders", "n=42"]);
+    expect(d.querySelectorAll(".chp-x .chp-xn").map((x) => x.textContent)).toEqual(["n=42", "n=8", "n=1,000"]);
+    expect(d.querySelector(".ch-data thead")!.textContent).toContain("n");
+    expect(d.querySelector("figure.chart")!.getAttribute("aria-label")).toContain("A: 10 orders, n=42");
+  });
+  it("works for line, dot and rows (more than 12), and with compare and overlay", () => {
+    for (const kind of ["line", "dot"]) {
+      const d = drawN(`kind=${kind} compare=cmp overlay=ov`, "week,rate,cmp,ov,n\nA,10,9,1,42\nB,20,8,2,7");
+      expect(d.querySelectorAll(".chp-xn").map((x) => x.textContent)).toEqual(["n=42", "n=7"]);
+      expect(d.querySelectorAll(".chp-col")[1]!.getAttribute("aria-label")).toContain("n=7");
+    }
+    const csv = "week,rate,n\n" + Array.from({ length: PLOT_MAX_COLUMNS + 1 }, (_, i) => `w${i},${i + 1},${i + 5}`).join("\n");
+    const r = drawN("kind=bar", csv);
+    const row = r.querySelectorAll(".ch-row")[2]!;
+    expect(row.querySelector(".ch-n")!.textContent).toBe("n=7");
+    expect(row.getAttribute("aria-label")).toBe("w2: 3 orders · n=7");
+    expect(row.getAttribute("title")).toContain("n=7");
+  });
+  it("with many columns an n goes under each label that is written, and only those", () => {
+    const csv = "week,rate,n\n" + Array.from({ length: 12 }, (_, i) => `w${i},${i},${i + 1}`).join("\n");
+    const d = drawN("kind=line", csv);
+    expect(d.querySelectorAll(".chp-xn").length).toBeLessThan(12);
+    expect(d.querySelectorAll(".chp-col")[1]!.getAttribute("aria-label")).toContain("n=2");
+  });
+  it("min-n flags a low n with a hatched bar and says why; without min-n nothing is flagged", () => {
+    expect(drawN("kind=bar").querySelectorAll(".lown")).toHaveLength(0);
+    const d = drawN("kind=bar min-n=30");
+    expect(d.querySelectorAll(".chp-bar").map((b) => b.classList.contains("lown"))).toEqual([false, true, false, false]);
+    expect(d.querySelectorAll(".chp-col")[1]!.getAttribute("aria-label")).toBe("B: 20 orders · n=8, under 30");
+    expect(d.querySelector(".chp-lown-note")!.textContent).toBe("Hatched: n under 30");
+    // A row with no n is not flagged: nothing is known about it.
+    expect(d.querySelectorAll(".chp-col")[2]!.getAttribute("aria-label")).toBe("C: 30 orders");
+    expect(withN("kind=bar min-n=30").doc.records[0]!.chart!.n).toEqual({ column: "n", min: 30 });
+  });
+  it("min-n flags points on a line and a dot chart and rows", () => {
+    expect(drawN("kind=dot min-n=30").querySelectorAll(".chp-pt.lown")).toHaveLength(1);
+    expect(drawN("kind=line min-n=30").querySelectorAll(".chp-pt.lown")).toHaveLength(1);
+    const csv = "week,rate,n\n" + Array.from({ length: PLOT_MAX_COLUMNS + 1 }, (_, i) => `w${i},${i + 1},${i + 5}`).join("\n");
+    expect(drawN("kind=bar min-n=10", csv).querySelectorAll(".ch-bar.lown")).toHaveLength(5);
+    expect(drawN("kind=dot min-n=10", csv).querySelectorAll(".ch-dot.lown")).toHaveLength(5);
+  });
+  it("set and add take n and min-n; the op does too", () => {
+    const base = `${HEAD}:::claim{id=c1 section=s}\nNumbers.\n:::\n`;
+    const o = { section: "s", x: "week", y: "rate", unit: "orders", caption: "Rate", csv: NCSV.replace(/\n/g, "\\n"), id: "ch" };
+    const r = addChart(base, "a.md", { ...o, n: "n", minN: "30" });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.source).toMatch(/ n=n min-n=30 /);
+    expect(parseDoc(r.source, "a.md").doc.records[1]!.chart!.n).toEqual({ column: "n", min: 30 });
+    const s = runOp(r.source, "a.md", "set", { id: "ch", key: "min-n", value: "50" });
+    expect(s.ok).toBe(true);
+    if (s.ok) expect(parseDoc(s.source, "a.md").doc.records[1]!.chart!.n?.min).toBe(50);
+    const op = runOp(base, "a.md", "add-chart", { ...o, n: "n", "min-n": "30" });
+    expect(op.ok).toBe(true);
+    expect(addChart(base, "a.md", { ...o, minN: "30" }).ok).toBe(true);
+    expect(addChart(base, "a.md", { ...o, minN: "0" }).ok).toBe(false);
+  });
+  it("hostile cells: control characters, entities and huge or odd numbers draw as text or are refused", () => {
+    const bad = "week,rate,n\nA\u0007\u202e,1,5";
+    const p = withN("kind=bar", bad);
+    expect(msgs(p)).toContain("control or direction");
+    expect(p.doc.records[0]?.chart).toBeUndefined();
+    const ent = drawN("kind=bar", 'week,rate,n\n"<b>&amp;&#x61;",1e300,4');
+    // The only <b> is the tooltip's title, and it holds the label as text.
+    expect(ent.querySelectorAll("b").map((x) => x.textContent)).toEqual(["<b>&amp;&#x61;"]);
+    for (const v of ["1e400", "-1e400", "NaN", "Infinity"]) expect(e("kind=bar", `week,rate,n\nA,${v},5`)).toContain("csv row 1");
+    expect(e("kind=bar", "week,rate,n\nA,1,1e999")).toContain("csv row 1");
+    expect(e("kind=bar", "week,rate,n\nA,1,\u0007")).toContain("csv row 1");
+    expect(drawN("kind=bar", "week,rate,n\nA,-5,3\nB,5,0").querySelectorAll(".chp-col")).toHaveLength(2);
+  });
+});

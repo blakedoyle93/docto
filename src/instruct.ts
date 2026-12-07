@@ -22,7 +22,7 @@ export type InstructResult = { ok: true; ops: PlannedOp[]; diff: string; /** Wha
 
 export const SYSTEM = `You edit a structured research document by choosing edit operations. Reply with ONE JSON value and nothing else: either {"op": "...", "args": {...}} or a JSON array of at most ${MAX_OPS} such objects. No prose, no code fences.
 All args values are strings. Ops and args (required first, optional after "|"):
-- add-chart: section, x, y, unit, caption, csv (header row then rows, rows separated by the two characters \\n) | after, kind (bar|line|dot), depth, audience, compare (a second number column of the same csv, same unit, drawn behind), compare-label, overlay (a second number column on its own scale, drawn as a line), overlay-label, overlay-unit, annotations (up to 6 rows "x-label | text" separated by the two characters \\n; each x-label must be a row of the csv)
+- add-chart: section, x, y, unit, caption, csv (header row then rows, rows separated by the two characters \\n) | after, kind (bar|line|dot), depth, audience, compare (a second number column of the same csv, same unit, drawn behind), compare-label, overlay (a second number column on its own scale, drawn as a line), overlay-label, overlay-unit, n (the csv column of sample sizes, whole numbers; a column called n is read without it), min-n (a whole number: a bar with a smaller n is hatched), annotations (up to 6 rows "x-label | text" separated by the two characters \\n; each x-label must be a row of the csv)
 - add-diagram: section, caption, source (Mermaid) | after, depth
 - add-flow: section, caption, source (our flow subset, see below) | after, depth
 - add-sequence: section, caption, source (see below) | after, depth

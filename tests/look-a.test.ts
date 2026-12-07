@@ -10,8 +10,9 @@ import { DARK_PALETTE, LIGHT_PALETTE } from "../src/render.js";
 import { AUTHOR_CSS } from "../src/author-client.js";
 import { El } from "./fake-dom.js";
 import { closeAll, openPage, serveDoc, type GuidePage } from "./guide-page.js";
+import { chromeContext, closeChrome } from "./chrome-launch.js";
 
-afterAll(closeAll);
+afterAll(async () => { await closeAll(); await closeChrome(); });
 
 const tokens = (block: string) => new Map([...block.matchAll(/(--[a-z0-9-]+):([^;}]+)/g)].map((m) => [m[1]!, m[2]!.trim()]));
 const hex = (t: Map<string, string>, v: string): [number, number, number] => {
@@ -228,13 +229,13 @@ A fact.
 `;
   const run = async (w: number, h: number, touch: boolean, body: (page: any) => Promise<void>, doc = DOC) => {
     const s = await serveDoc(doc);
-    const browser = await pw.chromium.launch(chrome ? { executablePath: chrome } : { channel: "chrome" });
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: h }, colorScheme: "light", reducedMotion: "reduce", hasTouch: touch, isMobile: touch });
     try {
-      const page = await (await browser.newContext({ viewport: { width: w, height: h }, colorScheme: "light", reducedMotion: "reduce", hasTouch: touch, isMobile: touch })).newPage();
+      const page = await ctx.newPage();
       await page.goto(`http://127.0.0.1:${s.port}/`);
       await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForTimeout(400);
       await body(page);
-    } finally { await browser.close(); }
+    } finally { await ctx.close(); }
   };
   it("a collapsed record opens when its handle does, and every action is reachable", async () => {
     await run(1440, 900, false, async (page) => {
@@ -339,9 +340,9 @@ describe.skipIf(!canRun)("calm author record, in Chrome", () => {
   for (const w of [390, 1440]) {
     it(`${w}: hover and focus change no box by 0.5px, and at rest only the label and the Draft mark show`, async () => {
       const s = await serveDoc(DOC);
-      const browser = await pw.chromium.launch(chrome ? { executablePath: chrome } : { channel: "chrome" });
+      const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: "light", reducedMotion: "reduce", hasTouch: false });
       try {
-        const page = await (await browser.newContext({ viewport: { width: w, height: 900 }, colorScheme: "light", reducedMotion: "reduce", hasTouch: false })).newPage();
+        const page = await ctx.newPage();
         await page.goto(`http://127.0.0.1:${s.port}/`);
         await page.evaluate(() => localStorage.clear());
         await page.reload();
@@ -395,7 +396,7 @@ describe.skipIf(!canRun)("calm author record, in Chrome", () => {
         for (const id of Object.keys(rest)) rest[id]!.forEach((v, i) => expect(Math.abs(v - open[id]![i]!), `menu ${id}#${i}`).toBeLessThan(0.5));
         await page.keyboard.press("Escape");
         expect(await page.evaluate(() => document.activeElement?.className)).toContain("au-handle");
-      } finally { await browser.close(); }
+      } finally { await ctx.close(); }
     }, 60000);
   }
 });

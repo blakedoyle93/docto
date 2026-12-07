@@ -49,6 +49,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
       [--compare COL --compare-label L]   A second series from the same csv, in the same unit, drawn as dashed outlines behind the first.
       [--overlay COL --overlay-label L --overlay-unit U]   A second y series on its own scale, drawn as a thin line with its own axis note.
+      [--n COL --min-n N]   Sample size per row: a csv column called n is read without --n; the size shows as n=42 under the label and in the bar's name. --min-n hatches a bar (amber) whose n is under N. A unit of % or percent draws the axis 0 to 100% and refuses a value outside it.
       [--annotations "x-label | text\\nx-label | text"]   Up to 6 numbered notes, each on one row of the chart (the x label must match a row; text up to 120 characters).
   ${CMD} add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
   ${CMD} add claim|decision|risk|term|goal|answer <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
@@ -416,7 +417,7 @@ function add(args: string[]): number {
       process.stderr.write(`${CMD} add chart needs --csv or --csv-file\n`);
       return 1;
     }
-    res = addChart(source, file, opt({ section: f.section as string, after: f.after, id: f.id, kind: f.kind, x: f.x as string, y: f.y as string, unit: f.unit as string, caption: f.caption as string, csv, source: f.source, depth: f.depth, audience: f.audience, compare: f.compare, compareLabel: f["compare-label"], overlay: f.overlay, overlayLabel: f["overlay-label"], overlayUnit: f["overlay-unit"], annotations: f.annotations }));
+    res = addChart(source, file, opt({ section: f.section as string, after: f.after, id: f.id, kind: f.kind, x: f.x as string, y: f.y as string, unit: f.unit as string, caption: f.caption as string, csv, source: f.source, depth: f.depth, audience: f.audience, compare: f.compare, compareLabel: f["compare-label"], overlay: f.overlay, overlayLabel: f["overlay-label"], overlayUnit: f["overlay-unit"], n: f.n, minN: f["min-n"], annotations: f.annotations }));
   } else if (kind === "diagram") {
     let mermaid = f.source;
     if (f["source-file"]) {

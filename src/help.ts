@@ -7,7 +7,7 @@ import { TEXT_TYPES, settableHelp } from "./edit.js";
 const COMMON = ["section", "after", "id"];
 /** add <kind>: the value flags it takes. (--first and --dry-run are switches every kind but section takes.) */
 export const ADD_FLAGS: Record<string, string[]> = {
-  chart: [...COMMON, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "annotations"],
+  chart: [...COMMON, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "n", "min-n", "annotations"],
   summary: [...COMMON, "lens", "text", "text-file", "depth"],
   ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...COMMON, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence", "evidence-source", "evidence-text"] : []), ...(t === "answer" ? ["cites"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
   conflict: [...COMMON, "between", "text", "text-file", "depth", "audience"],
@@ -97,7 +97,7 @@ const FLAG_WORDS: Record<string, string> = {
   who: "WHO   Who is affected",
   count: "N   How many",
   of: "N   Out of how many",
-  unit: "U   The unit of the number",
+  unit: "U   The unit of the number. On a chart, % or percent draws the axis 0 to 100% and refuses a value outside it",
   confidence: "1-5   How sure the number is: 1 a guess, 5 counted",
   criteria: '"effort | risk | undo"   The criteria every option is compared on',
   option: '"A | Title | value | value"   One option: key, title, one value per criterion (repeat the flag, 2 to 4 times)',
@@ -116,6 +116,8 @@ const FLAG_WORDS: Record<string, string> = {
   overlay: "COL   A second series on its own scale, drawn as a line",
   "overlay-label": "L   Its name in the legend",
   "overlay-unit": "U   Its unit",
+  n: "COL   The csv column of sample sizes (whole numbers), shown as n=42 under each label. A column called n is read without this flag",
+  "min-n": "N   Hatch (amber) a bar or point whose n is under N. Needs an n column",
   annotations: '"x-label | text"   Up to 6 numbered notes, each on one row (\\n between notes)',
   lens: "L   po, eng or vis",
   template: "NAME   A ready-made mock: login",

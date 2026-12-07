@@ -3,6 +3,7 @@
 // series (dashed, behind), an overlay series on its own scale (thin line) and numbered notes on rows.
 // Everything is HTML and CSS plus one small inline SVG for the lines: no script, no library.
 import type { DocRecord } from "./records.js";
+import { isPercentUnit } from "./parse.js";
 
 export { MAX_ANNOTATIONS } from "./parse.js";
 
@@ -17,12 +18,17 @@ const num = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 
 export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => ""): string {
   const c = r.chart!;
   const n = c.rows.length;
-  const fmt = (v: number) => `${num(v)} ${c.unit}`;
+  // A % chart is drawn 0 to 100% whatever the data (the parser refuses a value outside it).
+  const percent = isPercentUnit(c.unit);
+  const fmt = (v: number) => (percent ? `${num(v)}%` : `${num(v)} ${c.unit}`);
+  const nTxt = (v: number) => `n=${num(v)}`;
+  const minN = c.n?.min;
+  const low = (x: { n?: number }) => minN !== undefined && x.n !== undefined && x.n < minN;
   const ofmt = (v: number) => `${num(v)} ${c.overlay?.unit ?? ""}`.trim();
   // One scale for the series and its comparison: they are the same unit. The overlay has its own.
   const all = c.rows.flatMap((x) => (x.compare === undefined ? [x.value] : [x.value, x.compare]));
-  const max = Math.max(...all, 0) || 1;
-  const min = Math.min(...all, 0);
+  const max = percent ? 100 : Math.max(...all, 0) || 1;
+  const min = percent ? 0 : Math.min(...all, 0);
   const pct = (v: number) => (((v - min) / (max - min || 1)) * 100).toFixed(2);
   // A bar runs from zero to its value. With no value under zero that is from the floor up, written as before;
   // with one, zero is a line part way up and a bar under zero hangs down from it.
@@ -56,6 +62,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
     fmt(x.value),
     ...(c.compare && x.compare !== undefined ? [`${c.compare.label}: ${fmt(x.compare)}`] : []),
     ...(c.overlay && x.overlay !== undefined ? [`${c.overlay.label}: ${ofmt(x.overlay)}`] : []),
+    ...(x.n !== undefined ? [low(x) ? `${nTxt(x.n)}, under ${num(minN!)}` : nTxt(x.n)] : []),
   ];
   const said = (x: Row, sep: string) => [`${x.label}: ${facts(x)[0]}`, ...facts(x).slice(1), ...(x.note ? [x.note.text] : [])].join(sep);
   const alt = `${r.caption ?? ""}. ${rows.map((x) => [`${x.label}: ${facts(x)[0]}`, ...facts(x).slice(1), ...(x.note ? [`note: ${x.note.text}`] : [])].join(", ")).join("; ")}`;
@@ -66,6 +73,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
       (c.overlay ? `<li><i class="ch-k ch-k-ov"></i>${esc(c.overlay.label)}${c.overlay.unit ? ` (${esc(c.overlay.unit)})` : ""}</li>` : "") +
       `</ul>`
     : "";
+  const lowNote = minN !== undefined ? `<p class="chp-lown-note">Hatched: n under ${esc(num(minN))}</p>` : "";
   const ovNote = c.overlay && ov.length ? `<p class="chp-ovnote">Line: ${esc(c.overlay.label)}, on its own scale (${esc(num(omin))} to ${esc(ofmt(omax))})</p>` : "";
 
   let plot: string;
@@ -93,7 +101,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
         return (
           `<div class="chp-col${side}" role="group" aria-label="${esc(said(x, " · "))}"${elAttr(x.label)}>` +
           (x.compare === undefined ? "" : c.kind === "bar" ? `<span class="chp-cmp${neg(x.compare)}" style="${span(x.compare, "height", "bottom")}"></span>` : `<span class="chp-cpt" style="bottom:${pct(x.compare)}%"></span>`) +
-          (c.kind === "bar" ? `<span class="chp-bar${neg(x.value)}${x.note ? " noted" : ""}" style="${span(x.value, "height", "bottom")}"></span>` : `${c.kind === "dot" ? `<span class="chp-stem" style="${span(x.value, "height", "bottom")}"></span>` : ""}<span class="chp-pt" style="bottom:${p}%"></span>`) +
+          (c.kind === "bar" ? `<span class="chp-bar${neg(x.value)}${x.note ? " noted" : ""}${low(x) ? " lown" : ""}" style="${span(x.value, "height", "bottom")}"></span>` : `${c.kind === "dot" ? `<span class="chp-stem" style="${span(x.value, "height", "bottom")}"></span>` : ""}<span class="chp-pt${low(x) ? " lown" : ""}" style="bottom:${p}%"></span>`) +
           (x.overlay === undefined ? "" : `<span class="chp-ov" style="bottom:${opct(x.overlay).toFixed(2)}%"></span>`) +
           (showValues ? `<span class="chp-v" style="bottom:${top}%" aria-hidden="true">${esc(num(x.value))}</span>` : "") +
           (x.note ? `<span class="chp-flag" style="--at:${top}%">${x.note.n}</span>` : "") +
@@ -102,29 +110,31 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
         );
       })
       .join("");
-    const xs = rows.map((x, i) => (i % every === 0 ? `<span style="grid-column:${i + 1}/span ${Math.min(every, n - i)}">${esc(x.label)}</span>` : "")).join("");
+    const xs = rows.map((x, i) => (i % every === 0 ? `<span style="grid-column:${i + 1}/span ${Math.min(every, n - i)}">${esc(x.label)}${x.n === undefined ? "" : `<small class="chp-xn">${esc(nTxt(x.n))}</small>`}</span>` : "")).join("");
     plot =
       `<div class="chp chp-k-${c.kind}${showValues ? " chp-vals" : ""}${n > 24 ? " chp-dense" : ""}" style="--n:${n}">` +
-      `<div class="chp-ax" aria-hidden="true"><span>${esc(num(max))}</span><span>${esc(num(min))}</span></div>` +
-      `<div class="chp-plot">${c.kind === "line" ? "" : zeroLine("chp-zero", "bottom")}${svg}${cols}</div>` +
+      (percent
+        ? `<div class="chp-ax chp-ax-pct" aria-hidden="true">${[100, 75, 50, 25, 0].map((t) => `<span style="--k:${(100 - t) / 100}">${t}%</span>`).join("")}</div>`
+        : `<div class="chp-ax" aria-hidden="true"><span>${esc(num(max))}</span><span>${esc(num(min))}</span></div>`) +
+      `<div class="chp-plot">${percent ? [25, 50, 75].map((t) => `<span class="chp-gl" style="--k:${(100 - t) / 100}"></span>`).join("") : ""}${c.kind === "line" ? "" : zeroLine("chp-zero", "bottom")}${svg}${cols}</div>` +
       (c.overlay && ov.length ? `<div class="chp-ax chp-ax2" aria-hidden="true"><span>${esc(ofmt(omax))}</span><span>${esc(ofmt(omin))}</span></div>` : "") +
       `<div class="chp-x${every > 1 ? " chp-x-some" : ""}" aria-hidden="true">${xs}</div>` +
-      `</div>${ovNote}`;
+      `</div>${ovNote}${lowNote}`;
   } else {
     plot =
       `<div class="ch-rows">` +
       rows
         .map(
           (x) =>
-            `<div class="ch-row" role="group" aria-label="${esc(said(x, " · "))}" title="${esc(said(x, " · "))}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}</span>` +
+            `<div class="ch-row" role="group" aria-label="${esc(said(x, " · "))}" title="${esc(said(x, " · "))}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}${x.n === undefined ? "" : `<small class="ch-n">${esc(nTxt(x.n))}</small>`}</span>` +
             `<span class="ch-track">${c.kind === "bar" ? zeroLine("ch-zero", "left") : ""}` +
             (x.compare === undefined ? "" : `<span class="ch-cmp${neg(x.compare)}" style="${span(x.compare, "width", "left")}"></span>`) +
-            `<span class="${c.kind === "bar" ? `ch-bar${x.note ? " noted" : ""}` : "ch-dot"}" style="${c.kind === "bar" ? span(x.value, "width", "left") : `left:${pct(x.value)}%`}"></span>` +
+            `<span class="${c.kind === "bar" ? `ch-bar${x.note ? " noted" : ""}${low(x) ? " lown" : ""}` : `ch-dot${low(x) ? " lown" : ""}`}" style="${c.kind === "bar" ? span(x.value, "width", "left") : `left:${pct(x.value)}%`}"></span>` +
             (x.overlay === undefined ? "" : `<span class="ch-ov" style="left:${opct(x.overlay).toFixed(2)}%"></span>`) +
             `</span><span class="ch-val">${esc(fmt(x.value))}</span></div>`,
         )
         .join("") +
-      `</div>${c.overlay && ov.length ? `<p class="chp-ovnote">Mark: ${esc(c.overlay.label)}, on its own scale (${esc(num(omin))} to ${esc(ofmt(omax))})</p>` : ""}`;
+      `</div>${c.overlay && ov.length ? `<p class="chp-ovnote">Mark: ${esc(c.overlay.label)}, on its own scale (${esc(num(omin))} to ${esc(ofmt(omax))})</p>` : ""}${lowNote}`;
   }
 
   const notes = noteOf.size
@@ -135,6 +145,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
     `<details class="ch-data"><summary>Data table</summary><div class="ch-data-wrap"><table><thead><tr><th scope="col">${esc(c.x)}</th><th scope="col">${esc(c.y)}${unit(c.unit)}</th>` +
     (c.compare ? `<th scope="col">${esc(c.compare.label)}${unit(c.unit)}</th>` : "") +
     (c.overlay ? `<th scope="col">${esc(c.overlay.label)}${unit(c.overlay.unit)}</th>` : "") +
+    (c.n ? `<th scope="col">n</th>` : "") +
     (noteOf.size ? `<th scope="col">Note</th>` : "") +
     `</tr></thead><tbody>` +
     rows
@@ -143,6 +154,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
           `<tr><th scope="row">${esc(x.label)}</th><td>${esc(num(x.value))}</td>` +
           (c.compare ? `<td>${x.compare === undefined ? "" : esc(num(x.compare))}</td>` : "") +
           (c.overlay ? `<td>${x.overlay === undefined ? "" : esc(num(x.overlay))}</td>` : "") +
+          (c.n ? `<td>${x.n === undefined ? "" : esc(num(x.n))}</td>` : "") +
           (noteOf.size ? `<td class="ch-data-note">${x.note ? esc(x.note.text) : ""}</td>` : "") +
           `</tr>`,
       )
@@ -164,7 +176,10 @@ if(typeof addEventListener==="function"){addEventListener("beforeprint",()=>char
 export const CHART_CSS = `
 .chart{--ch-main:var(--bar);--ch-cmp:var(--brand-pink);--ch-ov:var(--graphite);--ch-note:var(--ink)}
 /* A bar with a note on it is a flagged bar: amber hatch plus an ink outline, so it never rests on hue alone. */
-.chp-bar.noted,.ch-bar.noted{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.chp-bar.noted,.ch-bar.noted,.chp-bar.lown,.ch-bar.lown{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1.5px var(--ink)}
+/* A point under min-n: the same amber hatch on the dot, with an ink ring. */
+.chp-pt.lown,.ch-dot.lown{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,var(--paper) 2px 4px);border-color:var(--ink)}
+.chp-k-dot .chp-pt.lown{border:2px solid var(--ink)}
 .ch-key{list-style:none;display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 12px;padding:0;font:600 var(--t1)/1.4 var(--sans);color:var(--graphite)}
 .ch-key li{display:inline-flex;align-items:center;gap:7px}
 .ch-k{display:inline-block;width:14px;height:12px;box-sizing:border-box;border-radius:3px 3px 0 0}
@@ -176,6 +191,9 @@ export const CHART_CSS = `
 .chp{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:8px;max-width:720px}
 .chp-ax{display:flex;flex-direction:column;justify-content:space-between;padding-top:46px;font:500 11px/1 var(--sans);color:var(--graphite);text-align:right;font-variant-numeric:tabular-nums}
 .chp-ax span:last-child{transform:translateY(50%)}
+.chp-ax-pct{position:relative;display:block;min-width:30px}
+.chp-ax.chp-ax-pct span:nth-child(n){position:absolute;right:0;top:calc(46px + (100% - 46px - 1.5px) * var(--k));transform:translateY(-50%)}
+.chp-gl{position:absolute;left:0;right:0;top:calc(46px + (100% - 46px) * var(--k));height:0;border-top:1px solid var(--hair);pointer-events:none}
 .chp-ax span:first-child{transform:translateY(-50%)}
 .chp-ax2{grid-column:3;text-align:left;color:var(--ch-ov)}
 .chp-plot{grid-column:2;grid-row:1;position:relative;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));height:240px;box-sizing:border-box;padding-top:46px;border-bottom:1.5px solid var(--ink);background:linear-gradient(var(--hair),var(--hair)) 0 46px/100% 1px no-repeat}
@@ -213,9 +231,11 @@ export const CHART_CSS = `
 .chp-lt>.chp-tip{left:0;transform:none}.chp-rt>.chp-tip{left:auto;right:0;transform:none}
 .chp-col:hover>.chp-tip,.chp-col:focus>.chp-tip{display:block}
 .chp-x{grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));padding-top:7px;font:500 11px/1.25 var(--sans);color:var(--graphite)}
-.chp-x span{min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 1px}
-.chp-x-some span{text-align:left;border-left:1px solid var(--hair);padding-left:4px}
-.chp-ovnote{margin:8px 0 0;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
+.chp-x>span{min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 1px}
+.chp-x-some>span{text-align:left;border-left:1px solid var(--hair);padding-left:4px}
+.chp-xn{display:block;font-weight:500;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
+.ch-n{display:block;font:500 11px/1.3 var(--sans);color:var(--graphite);font-variant-numeric:tabular-nums}
+.chp-lown-note,.chp-ovnote{margin:8px 0 0;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
 .ch-cmp{position:absolute;left:0;top:-3px;bottom:-3px;box-sizing:border-box;border:1.5px dashed var(--ch-cmp);border-left:0}
 .ch-ov{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1.5px;background:var(--ch-ov);border-radius:2px}
 .ch-flag{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:8px;border-radius:50%;background:var(--ch-note);color:var(--paper);font:700 11px/1 var(--sans);vertical-align:middle}

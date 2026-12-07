@@ -99,11 +99,20 @@ function splitCsv(line: string): string[] {
   return out;
 }
 
+/** The largest sample size a chart takes: a real count, and short enough to sit under a label. */
+export const MAX_CHART_N = 1_000_000_000;
+type ChartRowOut = { label: string; value: number; compare?: number; overlay?: number; n?: number };
+
+/** A unit that means 0 to 100 on the axis: `%` or `percent`, as written (a unit that only contains a % is just text). */
+export const isPercentUnit = (u: string) => u === "%" || u.toLowerCase() === "percent";
+
 /**
  * Parse a simple csv: header row plus rows, x column as label, y column as number.
  * `more` names two optional extra number columns; an empty cell there is a gap, anything else must be a number.
+ * `n` names the sample-size column (whole numbers, empty is none); left out, a column called `n` is read if it is
+ * not another series. `percent` holds the series (y and compare) to 0 to 100.
  */
-export function parseChart(csv: string, x: string, y: string, more: { compare?: string; overlay?: string } = {}): { label: string; value: number; compare?: number; overlay?: number }[] | string {
+export function parseChart(csv: string, x: string, y: string, more: { compare?: string; overlay?: string; n?: string; percent?: boolean } = {}): ChartRowOut[] | string {
   const lines = csv.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const head = splitCsv(lines[0] ?? "");
   const xi = head.indexOf(x);
@@ -119,22 +128,42 @@ export function parseChart(csv: string, x: string, y: string, more: { compare?: 
     extra.push([k, at, col]);
   }
   if (more.compare !== undefined && more.compare === more.overlay) return "overlay and compare must name different columns";
+  let ni = -1;
+  if (more.n !== undefined) {
+    if ([x, y, more.compare, more.overlay].includes(more.n)) return "n must name a column other than x, y, compare and overlay";
+    ni = head.indexOf(more.n);
+    if (ni < 0) return `n: the csv header has no column "${more.n.slice(0, 40)}"`;
+  } else if (![x, y, more.compare, more.overlay].includes("n")) ni = head.indexOf("n");
   const rows = lines.slice(1);
   if (rows.length === 0) return "csv has no data rows";
   if (rows.length > MAX_CHART_ROWS) return `csv has ${rows.length} rows, the limit is ${MAX_CHART_ROWS}`;
-  const out: { label: string; value: number; compare?: number; overlay?: number }[] = [];
+  const out: ChartRowOut[] = [];
   for (let i = 0; i < rows.length; i++) {
     const cells = splitCsv(rows[i]!);
+    // Nothing invisible is stored in a cell (a tab is read as a space).
+    if (cells.some((c) => HIDDEN.test(c.replace(/\t/g, " ")))) return `csv row ${i + 1}: a cell has a control or direction character`;
     const raw = cells[yi] ?? "";
     const value = Number(raw);
     if (raw === "" || !Number.isFinite(value)) return `csv row ${i + 1}: "${raw.slice(0, 40)}" in column "${y}" is not a number`;
-    const row: { label: string; value: number; compare?: number; overlay?: number } = { label: cells[xi] ?? "", value };
+    const range = (v: number, col: string) => (more.percent && v > 100 ? `csv row ${i + 1}: ${v} in column "${col.slice(0, 40)}" is over 100, and a % chart runs from 0 to 100` : more.percent && v < 0 ? `csv row ${i + 1}: ${v} in column "${col.slice(0, 40)}" is under 0, and a % chart runs from 0 to 100` : "");
+    const bad = range(value, y);
+    if (bad) return bad;
+    const row: ChartRowOut = { label: cells[xi] ?? "", value };
     for (const [k, at, col] of extra) {
       const cell = cells[at] ?? "";
       if (cell === "") continue;
       const n = Number(cell);
       if (!Number.isFinite(n)) return `csv row ${i + 1}: "${cell.slice(0, 40)}" in column "${col.slice(0, 40)}" is not a number`;
+      if (k === "compare") { const b = range(n, col); if (b) return b; }
       row[k] = n;
+    }
+    if (ni >= 0) {
+      const cell = cells[ni] ?? "";
+      if (cell !== "") {
+        const n = /^\d{1,10}$/.test(cell) ? Number(cell) : NaN;
+        if (!(n <= MAX_CHART_N)) return `csv row ${i + 1}: "${cell.slice(0, 40)}" in column "${head[ni]!.slice(0, 40)}" is not a whole number from 0 to ${MAX_CHART_N.toLocaleString("en-US")}`;
+        row.n = n;
+      }
     }
     out.push(row);
   }
@@ -759,20 +788,29 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       for (const k of ["compare", "overlay"] as const) if (attrs[k] !== undefined && !plainLabel(attrs[k]!)) bad(`${k} must be plain text, with no < or > and no control characters`);
       const notes = bodyKids.find((c) => c.type === "code" && c.lang === "annotations");
       if (code?.value && oneOf(CHART_KINDS, kind) && attrs.x && attrs.y && attrs.unit && extrasOk) {
-        const res = parseChart(code.value, attrs.x, attrs.y, { ...(attrs.compare !== undefined ? { compare: attrs.compare } : {}), ...(attrs.overlay !== undefined ? { overlay: attrs.overlay } : {}) });
+        const res = parseChart(code.value, attrs.x, attrs.y, { ...(attrs.compare !== undefined ? { compare: attrs.compare } : {}), ...(attrs.overlay !== undefined ? { overlay: attrs.overlay } : {}), ...(attrs.n !== undefined ? { n: attrs.n } : {}), percent: isPercentUnit(attrs.unit) });
+        let minN: number | undefined;
+        if (attrs["min-n"] !== undefined) {
+          const m = attrs["min-n"];
+          if (!/^\d{1,10}$/.test(m) || Number(m) < 1 || Number(m) > MAX_CHART_N) err(line, `${id}: min-n must be a whole number from 1 to ${MAX_CHART_N.toLocaleString("en-US")}`);
+          else minN = Number(m);
+        }
         const ann = typeof res === "string" || !notes ? [] : parseAnnotations(notes.value ?? "", res.map((x) => x.label));
         const annErrors = ann.filter((a): a is string => typeof a === "string");
         if (typeof res === "string") err(line, `${id}: ${res}`);
+        else if (attrs["min-n"] !== undefined && minN === undefined) { /* min-n was refused above */ }
+        else if (minN !== undefined && !res.some((x) => x.n !== undefined)) err(line, `${id}: min-n needs an n column with numbers in it (a column called n, or n=<column>)`);
         else if (annErrors.length) for (const m of annErrors) err(notes?.position?.start.line ?? line, `${id}: ${m}`);
         else {
           record.chart = { kind, x: attrs.x, y: attrs.y, unit: attrs.unit, rows: res, ...(attrs.source ? { source: attrs.source } : {}) };
           record.chartSource = code.value;
           if (attrs.compare !== undefined) record.chart.compare = { column: attrs.compare, label: compareLabel || attrs.compare };
           if (attrs.overlay !== undefined) record.chart.overlay = { column: attrs.overlay, label: overlayLabel || attrs.overlay, unit: overlayUnit ?? "" };
+          if (res.some((x) => x.n !== undefined)) record.chart.n = { column: attrs.n ?? "n", ...(minN !== undefined ? { min: minN } : {}) };
           if (ann.length) record.chart.annotations = ann as { label: string; text: string }[];
         }
       }
-      for (const k of ["kind", "x", "y", "unit", "source", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit"]) delete record.extra[k];
+      for (const k of ["kind", "x", "y", "unit", "source", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "n", "min-n"]) delete record.extra[k];
     }
 
     if (type === "mock") {

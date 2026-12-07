@@ -1,7 +1,7 @@
 // `build|share|library --lens po|eng|vis`: the built page opens in that lens at its default level when the reader has
 // no saved level and the address has no #lens=. The flag is checked before anything is written. The markup and the
 // command are plain checks; the page itself is opened in real Chrome (skipped, and said so, without Playwright).
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterAll } from "vitest";
 vi.setConfig({ testTimeout: 60_000 });
 import { createRequire } from "node:module";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, copyFileSync } from "node:fs";
@@ -10,6 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
+import { chromeContext, closeChrome } from "./chrome-launch.js";
+
+afterAll(closeChrome);
 
 const ROOT = join(__dirname, "..");
 const cli = join(ROOT, "dist", "cli.js");
@@ -100,8 +103,8 @@ describe.skipIf(!canRun)("the page, in Chrome", () => {
     hash: location.hash,
   }));
   async function open(body: (browser: any, ctx: any) => Promise<void>) {
-    const browser = await pw.chromium.launch(chrome ? { executablePath: chrome } : { channel: "chrome" });
-    try { await body(browser, await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })); } finally { await browser.close(); }
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    try { await body(undefined, ctx); } finally { await ctx.close(); }
   }
   const fresh = async (ctx: any, target: string) => {
     const page = await ctx.newPage();

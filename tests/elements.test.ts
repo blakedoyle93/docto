@@ -117,8 +117,10 @@ describe("element keys", () => {
   });
   it("a chart label that holds hidden characters or is far too long is not an element; one with < or > is", () => {
     const long = "x".repeat(MAX_ELEMENT_KEY + 1);
-    const hostile = load(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::chart{id=ch section=s kind=bar x=w y=n unit=u caption=c status=approved}\n\`\`\`csv\nw,n\n<img src=x onerror=alert(1)>,1\nok,2\n${long},3\na\u202eb,4\n\`\`\`\n:::\n`);
+    const hostile = load(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::chart{id=ch section=s kind=bar x=w y=n unit=u caption=c status=approved}\n\`\`\`csv\nw,n\n<img src=x onerror=alert(1)>,1\nok,2\n${long},3\n\`\`\`\n:::\n`);
     expect(elementsOf(byId(hostile, "ch")).map((e) => e.key)).toEqual(["<img src=x onerror=alert(1)>", "ok"]);
+    // A hidden character in a csv cell is refused by the parser now (the key check below stays as the second wall).
+    expect(parseDoc(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::chart{id=ch section=s kind=bar x=w y=n unit=u caption=c status=approved}\n\`\`\`csv\nw,n\na\u202eb,4\n\`\`\`\n:::\n`, "doc.md").errors).toHaveLength(1);
     for (const bad of ["", " lead", "\u0000", "a\u200bb", long, 7, null, undefined, {}]) expect(validElementKey(bad)).toBe(false);
     for (const ok of ["B>C", "a<b", "x < 5 > y", "27 Oct", `it's "quoted" & more`, "__proto__"]) expect(validElementKey(ok)).toBe(true);
   });
