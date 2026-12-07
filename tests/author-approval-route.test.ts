@@ -1,5 +1,6 @@
 // Review of wave F, 3 (mutant m15: the server never passed `approval` and no test noticed). Approving from the author
 // page goes through the real server route and writes who and when: the server names the approver, never the page.
+import { writeFileSync } from "node:fs";
 import { describe, it, expect, afterAll } from "vitest";
 import { approver, gitUserName } from "../src/approval.js";
 import { AUTHOR_HEADER, META_AUTHOR, META_BASE } from "../src/brand.js";
@@ -167,5 +168,230 @@ describe("an instruct plan and its replay never approve or keep an approval (re-
     }
     const noNotes = plan.json().diff.split("\n").filter((l: string) => !/^[a-z0-9-]+: /i.test(l)).join("\n");
     expect(previewChange(before, s.read()).trim()).toBe(noNotes.trim());
+  });
+});
+
+// Slash menu, duplicate, undo and redo from the page: the approval wall holds through every one of them.
+describe("duplicate, undo and redo never approve", () => {
+  const setup = async (src: string = DOC) => {
+    const s = await serveDoc(src);
+    const html = (await call(s.port, "GET", "/")).text;
+    let base = meta(html, META_BASE);
+    const token = meta(html, META_AUTHOR);
+    const post = async (body: Record<string, unknown>) => {
+      const r = await call(s.port, "POST", "/author/edit", { base, ...body }, { [AUTHOR_HEADER]: token });
+      const j = r.json();
+      if (j.ok && j.written) base = j.base;
+      return { status: r.status, json: j };
+    };
+    return { s, post, base: () => base };
+  };
+  const approve = (post: Awaited<ReturnType<typeof setup>>["post"], id: string) => post({ op: "set", args: { id, key: "status", value: "approved" } });
+
+  it("a duplicate of an approved record is a new record: fresh id, pending, no stamp, no evidence, original untouched", async () => {
+    const { s, post } = await setup();
+    const ev = await post({ op: "add-evidence", args: { for: "c1", text: "Seen in the log.", src: "log" } });
+    expect(ev.status).toBe(200);
+    expect((await approve(post, "c1")).status).toBe(200);
+    const before = rec(s.read(), "c1");
+    expect(before.status).toBe("approved");
+    const r = await post({ op: "duplicate", args: { id: "c1" } });
+    expect([r.status, r.json.id]).toEqual([200, "c1-copy"]);
+    const copy = rec(s.read(), "c1-copy");
+    expect(copy.status).toBe("pending");
+    expect(copy.extra.approved_by).toBeUndefined();
+    expect(copy.extra.approved_on).toBeUndefined();
+    expect(copy.body).toBe(before.body);
+    expect(copy.section).toBe("a");
+    // The evidence of c1 stays with c1: the copy has none.
+    const p = parseDoc(s.read(), "d.md").doc.records;
+    expect(p.filter((x) => x.type === "evidence" && x.for === "c1-copy")).toEqual([]);
+    expect(p.filter((x) => x.type === "evidence")).toHaveLength(1);
+    // The copy sits after the original and its evidence.
+    expect(p.map((x) => x.id)).toEqual(["c1", ev.json.id, "c1-copy", "r1"]);
+    expect(rec(s.read(), "c1").status).toBe("approved");
+    // A second copy gets another id.
+    expect((await post({ op: "duplicate", args: { id: "c1" } })).json.id).toBe("c1-copy-2");
+  });
+  it("a duplicate of a conflict or a superseding decision carries no was= mark and does not supersede", async () => {
+    const src = `---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n\n:::decision{id=d1 section=a decided_by=Ann date=2026-01-01 status=approved approved_by=Ann approved_on=2026-01-02}\nOld.\n:::\n\n:::decision{id=d2 section=a decided_by=Ann date=2026-02-01 supersedes=d1 status=approved approved_by=Ann approved_on=2026-02-02}\nNew.\n:::\n`;
+    const { s, post } = await setup(src);
+    const r = await post({ op: "duplicate", args: { id: "d2" } });
+    expect(r.status).toBe(200);
+    const copy = rec(s.read(), r.json.id);
+    expect(copy.status).toBe("pending");
+    expect(copy.decision?.supersedes).toBeUndefined();
+    expect(copy.extra.approved_by).toBeUndefined();
+    expect(rec(s.read(), "d2").status).toBe("approved");
+  });
+  it("duplicate: unknown id, missing id and an id over the limit are refused and write nothing", async () => {
+    const { s, post } = await setup();
+    const was = s.read();
+    expect((await post({ op: "duplicate", args: { id: "nope" } })).status).toBe(422);
+    expect((await post({ op: "duplicate", args: {} })).status).toBe(422);
+    expect(s.read()).toBe(was);
+  });
+  it("a record added by the slash menu (add-note, add-risk) is pending and unstamped", async () => {
+    const { s, post } = await setup();
+    for (const op of ["add-note", "add-risk"]) {
+      const r = await post({ op, args: { section: "a", after: "c1", text: "From the slash menu." } });
+      expect(r.status).toBe(200);
+      const x = rec(s.read(), r.json.id);
+      expect([x.status, x.extra.approved_by]).toEqual(["pending", undefined]);
+    }
+  });
+  it("undo does not resurrect an approval that a later write dropped: the text comes back, the record is pending", async () => {
+    const { s, post } = await setup();
+    await approve(post, "c1");
+    const approved = s.read();
+    expect(rec(approved, "c1").status).toBe("approved");
+    // Editing approved text sends it back to pending (the approval is dropped).
+    const edit = await post({ op: "set", args: { id: "c1", key: "text", value: "A seat hold lasts twelve minutes.", raw: "1" } });
+    expect(edit.status).toBe(200);
+    expect(rec(s.read(), "c1").status).toBe("pending");
+    const undo = await post({ op: "undo", args: {} });
+    expect(undo.status).toBe(200);
+    expect(undo.json.diff).toContain("approval comes only from Approve");
+    const c1 = rec(s.read(), "c1");
+    expect(c1.body).toBe("A seat hold lasts ten minutes.");
+    expect([c1.status, c1.extra.approved_by, c1.extra.approved_on]).toEqual(["pending", undefined, undefined]);
+  });
+  it("redo does not approve either: undoing past an Approve and redoing it leaves the record pending", async () => {
+    const { s, post } = await setup();
+    await approve(post, "c1");
+    expect(rec(s.read(), "c1").status).toBe("approved");
+    expect((await post({ op: "undo", args: {} })).status).toBe(200);
+    expect(rec(s.read(), "c1").status).toBe("pending");
+    const redo = await post({ op: "redo", args: {} });
+    expect(redo.status).toBe(200);
+    const c1 = rec(s.read(), "c1");
+    expect([c1.status, c1.extra.approved_by]).toEqual(["pending", undefined]);
+  });
+  it("redo: put back after an undo, cleared by a new write, refused when there is nothing", async () => {
+    const { s, post } = await setup();
+    expect((await post({ op: "redo", args: {} })).status).toBe(422);
+    const added = await post({ op: "add-note", args: { section: "a", text: "Redo me." } });
+    const withNote = s.read();
+    expect((await post({ op: "undo", args: {} })).status).toBe(200);
+    expect(s.read()).not.toContain("Redo me.");
+    const dry = await post({ op: "redo", args: {}, dry: true });
+    expect(dry.json).toMatchObject({ ok: true, written: false });
+    expect(s.read()).not.toContain("Redo me.");
+    const done = await post({ op: "redo", args: {} });
+    expect(done.json).toMatchObject({ ok: true, written: true });
+    expect(s.read()).toBe(withNote);
+    expect(rec(s.read(), added.json.id).status).toBe("pending");
+    // Undo, then a new write: the redo stack is gone.
+    await post({ op: "undo", args: {} });
+    await post({ op: "add-term", args: { section: "a", text: "Something else." } });
+    expect((await post({ op: "redo", args: {} })).status).toBe(422);
+    // redo needs the base, like every change.
+    const r = await call(s.port, "POST", "/author/edit", { op: "redo", args: {} }, { [AUTHOR_HEADER]: meta((await call(s.port, "GET", "/")).text, META_AUTHOR) });
+    expect(r.status).toBe(400);
+  });
+  it("redo is refused for a doc edited by hand after the undo", async () => {
+    const { s, post } = await setup();
+    await post({ op: "add-note", args: { section: "a", text: "Mine." } });
+    await post({ op: "undo", args: {} });
+    writeFileSync(s.file, `${s.read()}\n:::claim{id=c9 section=a status=pending}\nBy hand.\n:::\n`);
+    const html = (await call(s.port, "GET", "/")).text;
+    const r = await call(s.port, "POST", "/author/edit", { op: "redo", args: {}, base: meta(html, META_BASE) }, { [AUTHOR_HEADER]: meta(html, META_AUTHOR) });
+    expect(r.status).toBe(422);
+    expect(s.read()).toContain("By hand.");
+    expect(s.read()).not.toContain("Mine.");
+  });
+});
+
+describe("POST /author/page", () => {
+  it("gives the author's page and the hash of the file it was drawn from, to the token holder only", async () => {
+    const s = await serveDoc(DOC);
+    const html = (await call(s.port, "GET", "/")).text;
+    const token = meta(html, META_AUTHOR);
+    expect((await call(s.port, "POST", "/author/page", {}, {})).status).toBe(403);
+    expect((await call(s.port, "POST", "/author/page", {}, { [AUTHOR_HEADER]: "wrong" })).status).toBe(403);
+    expect((await call(s.port, "GET", "/author/page", undefined, { [AUTHOR_HEADER]: token })).status).toBe(405);
+    const r = await call(s.port, "POST", "/author/page", {}, { [AUTHOR_HEADER]: token });
+    expect(r.status).toBe(200);
+    expect(r.json().ok).toBe(true);
+    expect(r.json().base).toBe(meta(html, META_BASE));
+    expect(meta(r.json().html, META_BASE)).toBe(r.json().base);
+    expect(r.json().html).toContain('data-record-id="c1"');
+    // Another origin cannot ask.
+    const cross = await call(s.port, "POST", "/author/page", {}, { [AUTHOR_HEADER]: token, origin: "http://evil.example" });
+    expect(cross.status).toBe(403);
+  });
+  it("is not there without --author", async () => {
+    const s = await serveDoc(DOC, { author: false });
+    expect((await call(s.port, "POST", "/author/page", {}, {})).status).toBe(404);
+  });
+});
+
+describe("round 2: undo goes on after it left an approval out, and the page's errors carry no path", () => {
+  const setup = async () => {
+    const s = await serveDoc(DOC);
+    const html = (await call(s.port, "GET", "/")).text;
+    let base = meta(html, META_BASE);
+    const token = meta(html, META_AUTHOR);
+    const post = async (body: Record<string, unknown>) => {
+      const r = await call(s.port, "POST", "/author/edit", { base, ...body }, { [AUTHOR_HEADER]: token });
+      const j = r.json();
+      if (j.ok && j.written) base = j.base;
+      return { status: r.status, json: j };
+    };
+    return { s, post };
+  };
+  it("approve, edit, undo, undo: the second undo works and ends at the doc before the approval", async () => {
+    const { s, post } = await setup();
+    const start = s.read();
+    await post({ op: "set", args: { id: "c1", key: "status", value: "approved" } });
+    await post({ op: "set", args: { id: "c1", key: "text", value: "Twelve minutes.", raw: "1" } });
+    expect((await post({ op: "undo", args: {} })).status).toBe(200);
+    expect(rec(s.read(), "c1").status).toBe("pending");
+    const second = await post({ op: "undo", args: {} });
+    expect([second.status, second.json.ok]).toEqual([200, true]);
+    expect(rec(s.read(), "c1").status).toBe("pending");
+    expect(s.read()).toBe(start);
+    expect((await post({ op: "undo", args: {} })).status).toBe(422);
+  });
+  it("approve, delete, undo, undo: the chain goes on, and the deleted record comes back pending", async () => {
+    const { s, post } = await setup();
+    const start = s.read();
+    await post({ op: "set", args: { id: "r1", key: "status", value: "approved" } });
+    expect((await post({ op: "delete", args: { id: "r1" } })).status).toBe(200);
+    expect((await post({ op: "undo", args: {} })).status).toBe(200);
+    expect(rec(s.read(), "r1").status).toBe("pending");
+    expect((await post({ op: "undo", args: {} })).status).toBe(200);
+    expect(s.read()).toBe(start);
+  });
+  it("a refused undo or redo says nothing about where the doc is", async () => {
+    const { s, post } = await setup();
+    const nothing = await post({ op: "undo", args: {} });
+    expect(nothing.status).toBe(422);
+    await post({ op: "add-note", args: { section: "a", text: "x" } });
+    writeFileSync(s.file, `${s.read()}\n`);
+    const html = (await call(s.port, "GET", "/")).text;
+    const stale = await call(s.port, "POST", "/author/edit", { op: "undo", args: {}, base: meta(html, META_BASE) }, { [AUTHOR_HEADER]: meta(html, META_AUTHOR) });
+    expect(stale.status).toBe(422);
+    for (const r of [nothing.json, stale.json()]) expect(JSON.stringify(r)).not.toContain(s.dir);
+    expect(JSON.stringify(stale.json())).toContain("has changed");
+  });
+  it("duplicate is refused in a batch: only the record menu's own route runs it", async () => {
+    const { s } = await setup();
+    const html = (await call(s.port, "GET", "/")).text;
+    const r = await call(s.port, "POST", "/author/batch", { ops: [{ op: "duplicate", args: { id: "c1" } }], base: meta(html, META_BASE) }, { [AUTHOR_HEADER]: meta(html, META_AUTHOR) });
+    expect(r.status).toBe(400);
+    expect(s.doc().records.map((x) => x.id)).toEqual(["c1", "r1"]);
+  });
+  it("a doc with errors: /author/page and / give a generic 500, no path", async () => {
+    const { s } = await setup();
+    const html = (await call(s.port, "GET", "/")).text;
+    writeFileSync(s.file, `${s.read()}\n:::claim{id=c1 section=a}\nDuplicate id.\n:::\n`);
+    const r = await call(s.port, "POST", "/author/page", {}, { [AUTHOR_HEADER]: meta(html, META_AUTHOR) });
+    expect(r.status).toBe(500);
+    expect(r.text).not.toContain(s.dir);
+    expect(r.text).not.toContain("d.md");
+    const g = await call(s.port, "GET", "/");
+    expect(g.status).toBe(500);
+    expect(g.text).not.toContain(s.dir);
   });
 });

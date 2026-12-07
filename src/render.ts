@@ -837,12 +837,9 @@ function heldRec(from,id){
   }
   return heldIx[from].get(id)||null;
 }
-function showLens(lens){
+// A lens as its template draws it, with the records it shares named by reference put back: what showLens puts in main.
+function lensFragment(lens){
   const t=document.getElementById("lens-"+lens);
-  dropRaised();
-  // At load main already holds the first lens, untouched: nothing to redraw.
-  if(lensFresh&&lens===LENS0){lensFresh=false;return;}
-  lensFresh=false;
   const f=t.content.cloneNode(true);
   // A copy taken from a later lens may itself name records an earlier one holds: go round until none is left
   // (a record nests two deep at most; the count is a stop, not a limit anyone meets).
@@ -857,7 +854,14 @@ function showLens(lens){
       p.replaceWith(c);
     });
   }
-  main.replaceChildren(f);
+  return f;
+}
+function showLens(lens){
+  dropRaised();
+  // At load main already holds the first lens, untouched: nothing to redraw.
+  if(lensFresh&&lens===LENS0){lensFresh=false;return;}
+  lensFresh=false;
+  main.replaceChildren(lensFragment(lens));
 }
 document.addEventListener("click",(e)=>{
   const d=e.target.closest(".doc-depth button");

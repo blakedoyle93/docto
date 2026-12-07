@@ -16,6 +16,7 @@ import { refusedScheme } from "./url-policy.js";
 import { visibleSiblings, type Shown } from "./order.js";
 import { SRC_LONG, srcTooLong } from "./src-limit.js";
 import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
+import { approvalLeak } from "./approval-leak.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
 
@@ -1818,6 +1819,81 @@ export function deleteRecord(src: string, file: string, o: { id: string; /** Rev
   return syncSuperseded(src, { ok: true, source: next, id: o.id, at: rec.line }, file);
 }
 
+/** Attributes a copy does not carry: who approved and when, an open-conflict mark, and what a decision replaces. */
+const COPY_DROPS = [APPROVED_BY, APPROVED_ON, WAS, "supersedes"];
+
+/**
+ * Copy a record: the same block with a fresh id and status=pending, put after it (and after the evidence written
+ * straight under it, which is not copied). Nothing else changes. The copy is never approved and carries no approval
+ * stamp, whatever the original had.
+ */
+export function duplicateRecord(src: string, file: string, o: { id: string }): EditResult {
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const { doc } = loaded;
+  const rec = doc.records.find((r) => r.id === o.id);
+  if (!rec) return fail(`no record "${o.id}"`);
+  const taken = new Set(doc.records.map((r) => r.id));
+  const stem = `${o.id.slice(0, 60)}-copy`;
+  const id = taken.has(stem) ? nextFreeId(`${stem}-1`, taken) : stem;
+  if (!ID.test(id) || taken.has(id)) return fail(`bad id "${id}"`);
+  const nl = eol(src);
+  const lines = src.split(/\r?\n/);
+  if (lines[lines.length - 1] === "") lines.pop();
+  const block = lines.slice(rec.line - 1, rec.endLine);
+  const open = block[0] as string;
+  const br = attrBraces(open);
+  if (!br) return fail(`cannot find attributes on the opening line of ${o.id}`);
+  const inner = open.slice(br.open + 1, br.close);
+  let next = inner;
+  // From the last attribute back, so the offsets before it hold.
+  const toks = attrTokens(inner);
+  for (const t of [...toks].reverse()) {
+    if (t.key === "id") { const a = attr("id", id); if (a === null) return fail(`bad id "${id}"`); next = `${next.slice(0, t.start)}${a}${next.slice(t.end)}`; }
+    else if (t.key === "status") next = `${next.slice(0, t.start)}status=pending${next.slice(t.end)}`;
+    else if (COPY_DROPS.includes(t.key)) next = `${next.slice(0, t.start).replace(/\s+$/, "")}${next.slice(t.end)}`;
+  }
+  if (!toks.some((t) => t.key === "status")) next = `${next.trim()} status=pending`;
+  block[0] = `${open.slice(0, br.open + 1)}${next.trim()}${open.slice(br.close)}`;
+  const fam = familyEnd(doc.records, rec);
+  lines.splice(fam.endLine, 0, "", ...block);
+  const out = lines.join(nl) + nl;
+  const check = load(out, file);
+  if (check.errors.length) return fail("the copy would break the doc, nothing written:", ...check.errors);
+  const copy = check.doc.records.find((r) => r.id === id);
+  const escaped = oneRecordAdded(doc, check.doc, id, block);
+  if (escaped) return fail(escaped);
+  if (!copy || copy.type !== rec.type || copy.status !== "pending" || copy.extra?.[APPROVED_BY] !== undefined || copy.extra?.[APPROVED_ON] !== undefined) return fail("the copy would not stay pending and unstamped, nothing written");
+  return { ok: true, source: out, id, at: fam.endLine + 2, notes: [`${id}: a copy of ${o.id}, status=pending. Its evidence and approval were not copied`] };
+}
+
+/**
+ * The doc an undo or redo may write: `restored`, except that no record is approved, stamped or rewritten under an
+ * approval that `current` did not already have. Approval comes only from a person's own Approve, so a version that held
+ * an approval a later write dropped comes back pending (and unstamped), and says so. Fails closed.
+ */
+export function withoutRevivedApprovals(current: string, restored: string, file: string): { ok: true; source: string; notes: string[] } | { ok: false; errors: string[] } {
+  if (!approvalLeak(current, restored, file)) return { ok: true, source: restored, notes: [] };
+  const b = parseDoc(current, file), a = parseDoc(restored, file);
+  if (b.errors.length || a.errors.length) return { ok: false, errors: ["the doc has parse errors, so the approvals in it cannot be checked: nothing written"] };
+  const was = new Map(b.doc.records.map((r) => [r.id, r]));
+  const says = (r: DocRecord) => JSON.stringify([r.body, r.mermaid, r.flowSource, r.chartSource, r.sequenceSource, r.timelineSource, r.tone]);
+  let source = restored;
+  const notes: string[] = [];
+  for (const r of a.doc.records) {
+    const o = was.get(r.id);
+    const stamp = r.extra?.[APPROVED_BY] !== o?.extra?.[APPROVED_BY] || r.extra?.[APPROVED_ON] !== o?.extra?.[APPROVED_ON];
+    const revived = (r.status === "approved" && (!o || o.status !== "approved" || stamp || says(r) !== says(o))) || ((r.extra?.[APPROVED_BY] !== undefined || r.extra?.[APPROVED_ON] !== undefined) && stamp);
+    if (!revived) continue;
+    const back = setAttr(source, file, { id: r.id, key: "status", value: "pending" });
+    if (!back.ok) return { ok: false, errors: back.errors };
+    source = back.source;
+    notes.push(`${r.id}: was approved in that version, now status=pending (approval comes only from Approve)`);
+  }
+  if (approvalLeak(current, source, file)) return { ok: false, errors: ["this would bring back an approval, which only an explicit Approve may do: nothing written"] };
+  return { ok: true, source, notes };
+}
+
 export const DOC_KEYS = ["title", "status", "created", "shared"] as const;
 const TITLE_LIMIT = 200;
 
@@ -1902,6 +1978,11 @@ const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly 
 
 /** Run one edit by name. Args are plain strings (from JSON), checked here; booleans are "1". */
 export function runOp(src: string, file: string, op: string, args: unknown, ctx: { /** Review items anchored to a record, for delete. */ attached?: (id: string) => string[]; /** Who approves and when, for set status=approved: the server says, never the page. */ approval?: Approval; /** The author page (a person, loopback, token) approving template text on purpose. The MCP server never sets it. */ includeTemplates?: boolean } = {}): EditResult {
+  // duplicate is the page's own (the record menu route): it is not in OPS, so an instruction never names it, and /author/batch refuses it.
+  if (op === "duplicate") {
+    const id = typeof args === "object" && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>).id : undefined;
+    return typeof id === "string" && id ? duplicateRecord(src, file, { id }) : fail("duplicate needs id");
+  }
   if (!(OPS as readonly string[]).includes(op)) return fail(`unknown op "${op}" (use ${OPS.join(", ")})`);
   if (typeof args !== "object" || args === null || Array.isArray(args)) return fail("args must be an object");
   const a: Record<string, string> = {};
