@@ -145,8 +145,6 @@ export const MAX_ANNOTATIONS = 6;
 export const MAX_ANNOTATION_TEXT = 120;
 /** Most entries read from the frontmatter repos map. */
 const REPOS_MAX = 20;
-/** Attributes this parser reads (or an edit writes) as one value: given twice, which one counts would depend on who reads. */
-const SINGLE_KEYS = new Set(["id", "section", "status", "depth", "audience", "visibility", "for", "src", "cite_hash", "cite_on", "approved_by", "approved_on"]);
 const CHART_LABEL_MAX = 60;
 const CHART_UNIT_MAX = 20;
 /** Text that is drawn as a label: no tag can open or close in it, and nothing invisible. */
@@ -460,7 +458,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     if (span) {
       const keys = new Set<string>();
       for (const t of attrTokens(open.slice(span.open + 1, span.close))) {
-        if (!SINGLE_KEYS.has(t.key)) continue;
+        if (t.key === "" || t.key === "class" || t.key[0] === "#" || t.key[0] === ".") continue;
         if (keys.has(t.key)) { err(line, `${plainMsg(attrs.id ?? type).slice(0, 60)}: the attribute ${t.key} is written more than once on the opening line: keep one`); break; }
         keys.add(t.key);
       }

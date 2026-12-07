@@ -1,7 +1,7 @@
 // `docto cite-check <doc> [--repos name=path ...] [--strict] [--dry-run]`: check every code citation in a doc against
 // the code, record the excerpt hash of the ones not seen before, and report the ones that changed since.
-import { lstatSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { CMD } from "./brand.js";
 import { HARD, SOFT, baselineValue, checkCites, repoResolver, type CiteResult } from "./cite.js";
 import type { Citation } from "./cite-shape.js";
@@ -40,6 +40,8 @@ export function citeCheckCmd(args: string[], out: (s: string) => void = (s) => p
     else { err(`one doc at a time\n${usage}`); return 1; }
   }
   if (!file) { err(usage); return 1; }
+  // Work on where the file really is (the folder, not the file: a doc that is itself a link is still refused below). The undo copy and the write compare paths as text.
+  try { file = join(realpathSync(dirname(resolve(file))), basename(file)); } catch { /* the read below says it */ }
   let source: string;
   let seen: { dev: number; ino: number };
   try {

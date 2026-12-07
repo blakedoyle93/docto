@@ -6,7 +6,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { citationText, deniedSegment, parseCitation, type Citation } from "./cite-shape.js";
+import { citationText, deniedSegment, inSystemSecrets, parseCitation, type Citation } from "./cite-shape.js";
 import { evidenceSource } from "./reader.js";
 import type { Doc } from "./records.js";
 
@@ -90,7 +90,9 @@ export function repoResolver(o: ResolverOptions): (name: string | undefined) => 
             // A secret folder ABOVE the repo counts: below the folder the doc or server is rooted in, or below the home folder for a path given by hand.
             const home = homeReal();
             const base = within ?? (home !== undefined && inside(root, home) ? home : undefined);
-            if (base !== undefined && relative(base, root).split(sep).some(deniedSegment)) out = refuse(`repo "${key}" is inside a folder that holds secrets or internals: not read`);
+            // A path given by hand that is neither below the home folder nor in a folder the doc roots: every folder above it counts.
+            const above = base === undefined ? root.split(sep) : relative(base, root).split(sep);
+            if (inSystemSecrets(root) || above.some(deniedSegment)) out = refuse(`repo "${key}" is inside a folder that holds secrets or internals: not read`);
             else out = { ok: true, root };
           }
         }
@@ -118,7 +120,7 @@ export function readCited(root: string, c: Citation, quiet = false): { ok: true;
   try { real = realpathSync(abs); } catch { return no("missing", `${c.path} is not in the repo`); }
   if (!inside(real, root) || real === root) return no("refused", `${c.path} leads outside the repo (a link): not read`);
   // Every part of where the file really is, after links: a link to a key file is still a key file.
-  if (relative(root, real).split(sep).some(deniedSegment)) return no("refused", `${c.path} is a secret, key or credentials file: not read`);
+  if (inSystemSecrets(real) || relative(root, real).split(sep).some(deniedSegment)) return no("refused", `${c.path} is a secret, key or credentials file: not read`);
   let fd: number | undefined;
   let text: string;
   try {

@@ -29,14 +29,18 @@ export const isRepoName = (s: string): boolean => s.length > 0 && s.length <= RE
 const SEG_PUNCT = "_.@+~-()[]$,";
 const segChar = (c: string): boolean => nameChar(c) || SEG_PUNCT.includes(c);
 
-const DENY_EXACT = new Set([".git", ".gitconfig", ".git-credentials", ".ssh", ".aws", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".docker", ".kube", ".config", ".terraform.d", ".htpasswd", ".vault-token", ".pgpass", ".bash_history", ".zsh_history", "known_hosts", "authorized_keys", "kubeconfig", "application_default_credentials.json", "secrets.yml", "secrets.yaml", "secrets.json", "shadow", "passwd"]);
+const DENY_EXACT = new Set([".git", ".gitconfig", ".git-credentials", ".ssh", ".aws", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".docker", ".kube", ".config", ".terraform.d", ".htpasswd", ".vault-token", ".pgpass", ".azure", ".s3cfg", ".boto", ".claude.json", "sudoers", ".bash_history", ".zsh_history", "known_hosts", "authorized_keys", "kubeconfig", "application_default_credentials.json", "secrets.yml", "secrets.yaml", "secrets.json", "shadow", "passwd"]);
 const DENY_END = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".kdbx", ".ovpn"];
 const SSH_KEYS = new Set(["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk"]);
+/** System folders that hold host secrets: a repo mapped at or below one, or a cited file in one, is refused. */
+const SYSTEM_SECRETS = ["/etc/ssh", "/etc/ssl/private", "/etc/sudoers.d", "/etc/shadow", "/etc/master.passwd", "/private/etc/ssh", "/private/etc/ssl/private", "/private/etc/sudoers.d", "/private/etc/master.passwd", "/root", "/var/root"];
+export const inSystemSecrets = (real: string): boolean => SYSTEM_SECRETS.some((p) => real === p || real.startsWith(`${p}/`));
+
 /** A file or folder name nobody should be able to cite or hash: keys, tokens, credentials, source-control internals, shell history. */
 export function deniedSegment(seg: string): boolean {
   const low = seg.toLowerCase();
   const bare = low.endsWith(".pub") ? low.slice(0, -4) : low;
-  return DENY_EXACT.has(low) || low.startsWith(".env") || low.startsWith("credentials") || SSH_KEYS.has(bare) || DENY_END.some((x) => low.endsWith(x));
+  return DENY_EXACT.has(low) || low.startsWith(".env") || low.startsWith("credentials") || low.startsWith(".credentials") || low.startsWith("ssh_host_") || SSH_KEYS.has(bare) || DENY_END.some((x) => low.endsWith(x));
 }
 
 /** Why a path inside a repo is not acceptable, or null. Used for the cited path and nothing else. */

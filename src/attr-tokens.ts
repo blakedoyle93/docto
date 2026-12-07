@@ -7,10 +7,17 @@ export function attrTokens(inner: string): { key: string; start: number; end: nu
     const start = i;
     while (i < inner.length && !/[\s=]/.test(inner[i] as string)) i++;
     const key = inner.slice(start, i);
-    if (inner[i] === "=") {
-      i++;
+    // The markdown reader allows spaces around the = : `key = value` is one attribute.
+    let j = i;
+    while (j < inner.length && /\s/.test(inner[j] as string)) j++;
+    if (inner[j] === "=" && key !== "") {
+      i = j + 1;
+      while (i < inner.length && /\s/.test(inner[i] as string)) i++;
       if (inner[i] === '"' || inner[i] === "'") { const q = inner.indexOf(inner[i] as string, i + 1); i = q < 0 ? inner.length : q + 1; }
       else while (i < inner.length && !/\s/.test(inner[i] as string)) i++;
+    } else if (inner[i] === "=") {
+      i++;
+      while (i < inner.length && !/\s/.test(inner[i] as string)) i++;
     }
     out.push({ key, start, end: i });
   }
