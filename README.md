@@ -68,7 +68,7 @@ docto check holds.md --strict                        # exit 0: no errors, no war
 docto build holds.md
 ```
 
-To approve some of them, not all, `docto approve` is a dry run first: it lists what it would approve, and `--yes` applies it with the same stamp as `set status=approved`. A template placeholder is never approved unless you say `--include-templates`.
+To approve some of them, not all, `docto approve` is a dry run first: it lists what it would approve (and names any open conflict among them), and the line it prints to run, with `--yes` and a `--base` hash of the file, applies exactly what was shown with the same stamp as `set status=approved`. A template placeholder is never approved unless you say `--include-templates`; `set --all-pending status=approved` leaves placeholders pending too and says so.
 
 ```sh
 docto approve holds.md c-expiry c-timer                        # preview: names each record, writes nothing

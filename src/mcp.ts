@@ -195,7 +195,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       if (!b || b.status !== "approved" || b.extra?.approved_by !== r.extra?.approved_by || b.extra?.approved_on !== r.extra?.approved_on) return refuse(`the edit would leave ${r.id} approved, which only the approve tool may do: nothing written`);
     }
     const diff = hideCite((o.op === "delete-section" || o.op === "rename-section" ? previewDiff : previewChange)(doc.source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : ""));
-    const manyOut = plan ? { would_approve: plan.approve.map((l) => l.id), already_approved: plan.already, skipped_templates: plan.templates } : {};
+    const manyOut = plan ? { would_approve: plan.approve.map((l) => l.id), already_approved: plan.already, skipped_templates: plan.templates, open_conflicts: plan.conflicts } : {};
     if (dry || (plan && plan.approve.length === 0)) return data({ ok: true, id: res.id, diff, written: false, base: sha(doc.source), notes: res.notes ?? [], ...manyOut, ...(plan && !dry ? { status: "nothing to approve: nothing written" } : {}) });
     let kept: boolean;
     try {
@@ -326,11 +326,11 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
 
   server.registerTool("approve_many", {
     title: "Approve several records", annotations: { readOnlyHint: false, destructiveHint: true },
-    description: `Approve several records in one edit, with the same stamp as approve (the name of whoever runs this server and today's date). Name them in ids, or give all_pending (every pending record) with an optional except. A template placeholder is never approved unless include_templates is true. It only previews (written is false, would_approve lists the records) until confirm is true, and confirm needs base. Only call it with confirm when the person you work for has said which records to approve. Writing never approves.`,
-    inputSchema: { path, ids: z.array(short).max(MAX_APPROVE_IDS).optional(), all_pending: z.boolean().optional(), except: z.array(short).max(MAX_APPROVE_IDS).optional(), include_templates: z.boolean().optional(), confirm: z.boolean().optional().describe("false or left out: preview only, nothing is written"), base: base.optional() },
-  }, ({ path: p, ids, all_pending, except, include_templates, confirm, base: b }) => {
+    description: `Approve several records in one edit, with the same stamp as approve (the name of whoever runs this server and today's date). Name them in ids, or give all_pending (every pending record) with an optional except. A template placeholder is never approved here (a person does that in the CLI with --include-templates); open conflicts it would approve are listed in open_conflicts. It only previews (written is false, would_approve lists the records) until confirm is true, and confirm needs base. Only call it with confirm when the person you work for has said which records to approve. Writing never approves.`,
+    inputSchema: { path, ids: z.array(short).max(MAX_APPROVE_IDS).optional(), all_pending: z.boolean().optional(), except: z.array(short).max(MAX_APPROVE_IDS).optional(), confirm: z.boolean().optional().describe("false or left out: preview only, nothing is written"), base: base.optional() },
+  }, ({ path: p, ids, all_pending, except, confirm, base: b }) => {
     if (ids !== undefined && ids.length === 0 && !all_pending) return refuse("give ids, or all_pending");
-    return change(p, { op: "approve-many", args: {} }, b, confirm !== true, true, { ...(ids?.length ? { ids } : {}), ...(all_pending ? { allPending: true } : {}), ...(except?.length ? { except } : {}), ...(include_templates ? { includeTemplates: true } : {}) });
+    return change(p, { op: "approve-many", args: {} }, b, confirm !== true, true, { ...(ids?.length ? { ids } : {}), ...(all_pending ? { allPending: true } : {}), ...(except?.length ? { except } : {}) });
   });
 
   server.registerTool("check", { title: "Check a doc", annotations: { readOnlyHint: true }, description: "The same pass the check and build commands run: errors (the doc will not build) and warnings.", inputSchema: { path } }, ({ path: p }) => {

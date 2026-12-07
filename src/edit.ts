@@ -171,7 +171,7 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   ]);
   if ("error" in a) return fail(a.error);
   const csv = o.csv.replace(/\\n/g, "\n").trim();
-  if (csv.includes("```") || /^\s*::/m.test(csv)) return fail("csv must not contain code fences or a line starting with ::");
+  if (csv.includes("```") || /^[^\S\r\n]*::/m.test(csv)) return fail("csv must not contain code fences or a line starting with ::");
   const notes = (o.annotations ?? "").replace(/\\n/g, "\n").trim();
   if (notes.includes("```") || /^:::/m.test(notes)) return fail("annotations must not contain code fences or :::");
   return insertBlock(src, file, o.section, o.after, [`:::chart{${a.text}}`, "```csv", ...csv.split("\n"), "```", ...(notes ? ["```annotations", ...notes.split("\n"), "```"] : []), ":::"], id);
@@ -213,6 +213,10 @@ function unsafeText(text: string): string | null {
   if (lines.some((l, i) => !inside[i] && /^\s*::/.test(l))) return "text must not have a line starting with :: outside a code fence (it would close or open a record block)";
   return null;
 }
+
+/** C0 and C1 control characters (and DEL): never in a source; in text only a tab and a newline are fine. */
+const CONTROL_SRC = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
+const CONTROL_TEXT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
 
 /** The most records one answer may cite. */
 export const MAX_CITES = 12;
@@ -395,6 +399,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     if (eb) return fail(`--evidence: ${eb}`);
     const sb = badSrc(es);
     if (sb) return fail(`--evidence: ${sb}`);
+    if (CONTROL_SRC.test(es) || CONTROL_TEXT.test(et)) return fail("--evidence: control characters are not allowed (a tab or newline is fine in the text only)");
     pair = { src: es, text: et };
   }
   const taken = new Set(doc.records.map((r) => r.id));
@@ -722,7 +727,7 @@ export interface AddDiagram { section: string; after?: string; id?: string; capt
 
 export function addDiagram(src: string, file: string, o: AddDiagram): EditResult {
   const mermaid = o.source.replace(/\\n/g, "\n").trim();
-  const bad = validateDiagram(mermaid) ?? (/^\s*::/m.test(mermaid) ? "source must not have a line starting with ::" : null);
+  const bad = validateDiagram(mermaid) ?? (/^[^\S\r\n]*::/m.test(mermaid) ? "source must not have a line starting with ::" : null);
   if (bad) return fail(`diagram: ${bad}`);
   const { doc } = load(src, file);
   const id = o.id ?? freeId("diagram", o.section, new Set(doc.records.map((r) => r.id)));
@@ -737,7 +742,7 @@ export interface AddFlow { section: string; after?: string; id?: string; caption
 /** A standalone flow record: one ```flow fence in the src/flow.ts subset. `\n` in source means a newline. */
 export function addFlow(src: string, file: string, o: AddFlow): EditResult {
   const text = o.source.replace(/\\n/g, "\n").trim();
-  if (text.includes("```") || /^\s*::/m.test(text)) return fail("flow: source must not contain code fences or a line starting with ::");
+  if (text.includes("```") || /^[^\S\r\n]*::/m.test(text)) return fail("flow: source must not contain code fences or a line starting with ::");
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
   const res = parseFlow(text);
   if (!res.ok) return fail(...res.errors.map((e) => `flow: line ${e.line}: ${e.message}`));
@@ -756,7 +761,7 @@ export interface AddSequence { section: string; after?: string; id?: string; cap
 /** A standalone sequence record: one ```sequence fence in the src/sequence.ts subset. `\n` in source means a newline. */
 export function addSequence(src: string, file: string, o: AddSequence): EditResult {
   const text = o.source.replace(/\\n/g, "\n").trim();
-  if (text.includes("```") || /^\s*::/m.test(text)) return fail("sequence: source must not contain code fences or a line starting with ::");
+  if (text.includes("```") || /^[^\S\r\n]*::/m.test(text)) return fail("sequence: source must not contain code fences or a line starting with ::");
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
   const res = parseSequence(text);
   if (!res.ok) return fail(...res.errors.map((e) => `sequence: line ${e.line}: ${e.message}`));
@@ -775,7 +780,7 @@ export interface AddTimeline { section: string; after?: string; id?: string; cap
 /** A standalone timeline record: one ```timeline fence of `date | label | text` rows. `\n` in source means a newline. */
 export function addTimeline(src: string, file: string, o: AddTimeline): EditResult {
   const text = o.source.replace(/\\n/g, "\n").trim();
-  if (text.includes("```") || /^\s*::/m.test(text)) return fail("timeline: source must not contain code fences or a line starting with ::");
+  if (text.includes("```") || /^[^\S\r\n]*::/m.test(text)) return fail("timeline: source must not contain code fences or a line starting with ::");
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
   const res = parseTimeline(text);
   if (!res.ok) return fail(...res.errors.map((e) => `timeline: line ${e.line}: ${e.message}`));
@@ -1300,6 +1305,7 @@ export function setChart(src: string, file: string, o: { id: string; pairs: [str
   const last = new Map<string, string>();
   for (const [k0, v] of o.pairs) {
     const k = k0 === "note" ? "annotations" : k0;
+    if (k0 === "note" && o.pairs.some(([x]) => x === "annotations")) return fail("note= is the chart's annotations=: give one of them, not both");
     if (!CHART_KEYS.includes(k0)) return fail(`cannot set "${k0}" on ${o.id}: a chart takes: ${settableKeys("chart").join(", ")}`);
     last.set(k, v);
   }
@@ -1325,7 +1331,7 @@ export function setChart(src: string, file: string, o: { id: string; pairs: [str
   for (const k of ["csv", "annotations"] as const) {
     if (!last.has(k)) continue;
     const text = typed(last.get(k) as string, o.raw?.has(k));
-    if (text.includes("```") || text.includes("~~~") || /^\s*::/m.test(text)) return fail(`${k} must not contain code fences or a line starting with ::`);
+    if (text.includes("```") || text.includes("~~~") || /^[^\S\r\n]*::/m.test(text)) return fail(`${k} must not contain code fences or a line starting with ::`);
     if (!text && k === "csv") return fail("csv is empty");
     const at = fenceRange(lines, { ...rec, endLine } as DocRecord, k);
     const before = lines.length;
@@ -1411,7 +1417,7 @@ function setBodyPart(src: string, file: string, o: { id: string; key: string; va
     nextLines = [...lines.slice(0, rec.line), ...text.split("\n"), ...lines.slice(rec.endLine - 1)];
   } else {
     const lang = o.key === "annotations" ? "annotations" : (FENCE_LANG[rec.type] as string);
-    if (text.includes("```") || text.includes("~~~") || /^\s*::/m.test(text)) return fail(`${o.key} must not contain code fences or a line starting with ::`);
+    if (text.includes("```") || text.includes("~~~") || /^[^\S\r\n]*::/m.test(text)) return fail(`${o.key} must not contain code fences or a line starting with ::`);
     if (!text && o.key !== "annotations") return fail(`${o.key} is empty`);
     const say = (errors: { line: number; message: string }[]) => fail(...errors.map((e) => `${rec.type}: line ${e.line}: ${e.message}`));
     const known = new Set(doc.records.map((r) => r.id));

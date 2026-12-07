@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, mkdtempSync, rmSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, CHART_KEYS, setChart, type EditResult } from "./edit.js";
@@ -19,7 +20,7 @@ import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
 import { docPass } from "./pass.js";
 import { savedForBuild } from "./reviews.js";
-import { formatError, plainMsg } from "./records.js";
+import { formatError, isPlaceholder, plainMsg } from "./records.js";
 import { BIND_HOST, startServer } from "./server.js";
 import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js";
 import { DOC_TYPES, addNotes, handToClaude, isDocType, typeMenu, typedDoc, INTAKE_LIMITS } from "./doc-types.js";
@@ -678,7 +679,9 @@ function readCapped(from: string, cap: number): { text: string } | { over: true 
       total += n;
       if (total >= cap) return { over: true };
     }
-    return { text: Buffer.concat(chunks).toString("utf8") };
+    const all = Buffer.concat(chunks);
+    // Text is UTF-8 or it is refused: a lossy decode would write replacement characters into the doc without a word.
+    try { return { text: new TextDecoder("utf-8", { fatal: true }).decode(all) }; } catch { return { error: "it is not valid UTF-8 text" }; }
   } catch (e) {
     return { error: (e as Error).message };
   } finally {
@@ -710,6 +713,10 @@ function readText(from: string): string | null {
   }
   if ("error" in r) {
     process.stderr.write(`Cannot read ${from === "-" ? "stdin" : from}: ${r.error}\n`);
+    return null;
+  }
+  if (from === "-" && r.text.trim() === "") {
+    process.stderr.write("stdin was empty: pipe the text in (cat note.txt | " + CMD + " ... --text-file -)\n");
     return null;
   }
   return r.text;
@@ -985,7 +992,10 @@ function set(args: string[]): number {
       for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
       return 1;
     }
-    ids = doc.records.filter((r) => r.status === "pending").map((r) => r.id);
+    // Approving everything pending never approves template text nobody wrote: approve --include-templates is the way, and it says so.
+    const held = approves ? doc.records.filter((r) => r.status === "pending" && isPlaceholder(r)).map((r) => r.id) : [];
+    ids = doc.records.filter((r) => r.status === "pending" && !(approves && isPlaceholder(r))).map((r) => r.id);
+    if (held.length) process.stdout.write(`Left pending, template text nobody has written yet: ${held.slice(0, 10).join(", ")}${held.length > 10 ? `, and ${held.length - 10} more` : ""}. To approve ${held.length === 1 ? "it" : "them"} anyway: ${CMD} approve ${file} ${held.slice(0, 10).join(" ")} --include-templates --yes\n`);
     if (ids.length === 0) {
       process.stdout.write("nothing pending, no change\n");
       return 0;
@@ -998,22 +1008,25 @@ function set(args: string[]): number {
     }
     ids = [...new Set(ids)];
   }
-  const bodyKey = pairs.find(([k]) => BODY_KEYS.includes(k))?.[0];
+  const typeOf = new Map(parseDoc(source, file).doc.records.map((r) => [r.id, r.type]));
+  // note= on a chart is its annotations, a body part like csv: one record's, and never beside annotations=.
+  const chartNote = pairs.some(([k]) => k === "note") && ids.some((x) => typeOf.get(x) === "chart");
+  const bodyKey = pairs.find(([k]) => BODY_KEYS.includes(k))?.[0] ?? (chartNote ? "note" : undefined);
   if (ids.length > 1 && bodyKey) {
     process.stderr.write(`${bodyKey}= sets one record's body: name one id\n`);
     return 1;
   }
   let res: EditResult = { ok: true, source, id: ids[0] as string, at: 0 };
   const notes: string[] = [];
-  const types = new Map(parseDoc(source, file).doc.records.map((r) => [r.id, r.type]));
+  const types = typeOf;
   for (const id of ids) {
     // On a chart, the keys that shape it (x, y, csv, note ...) are one edit, checked once on the result: x=, y= and csv= together are valid
     // when the new columns are in the new csv, though none of them is valid beside the old one. The rest go one at a time, in order.
     const chartKeys = types.get(id) === "chart" ? pairs.filter(([k]) => CHART_KEYS.includes(k)) : [];
-    let grouped = chartKeys.length < 2;
-    for (const [key, value] of pairs) {
-      if (!grouped && CHART_KEYS.includes(key)) {
-        grouped = true;
+    // At the place of the last of them, so a status= written before them is taken back by the content change, as when they are set one at a time.
+    const lastAt = chartKeys.length < 2 ? -1 : pairs.map(([k]) => CHART_KEYS.includes(k)).lastIndexOf(true);
+    for (const [at, [key, value]] of pairs.entries()) {
+      if (at === lastAt) {
         res = setChart(source, file, { id, pairs: chartKeys, raw: rawKeys, ...(keepStatus ? { keepStatus: true } : {}) });
         if (!res.ok) {
           process.stderr.write(`${id}: `);
@@ -1054,10 +1067,17 @@ const shellWord = (w: string): string => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w
  * the stamp is the one `set status=approved` writes. A template placeholder is never approved without --include-templates.
  */
 function approveCmd(args: string[]): number {
-  const p = flags(args, ["by", "except"], ["all-pending", "include-templates", "yes"]);
+  const p = flags(args, ["by", "except", "base"], ["all-pending", "include-templates", "yes"]);
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
     return 1;
+  }
+  // A flag given twice would keep only the last: a withheld record could be approved. Give each once (--except takes a comma list).
+  for (const f of ["--by", "--except", "--base"]) {
+    if (args.filter((a, i) => a === f && !(i > 0 && ["--by", "--except", "--base"].includes(args[i - 1] as string))).length > 1) {
+      process.stderr.write(`give ${f} once${f === "--except" ? " (a comma list: --except a,b)" : ""}\n`);
+      return 1;
+    }
   }
   const [file, ...named] = p.pos;
   const allPending = p.f["all-pending"] === "1";
@@ -1084,6 +1104,12 @@ function approveCmd(args: string[]): number {
   }
   const source = readSource(file);
   if (source === null) return 1;
+  // The hash of the file as read: a preview prints it, and --base refuses to apply to a file that is no longer that one.
+  const base = createHash("sha1").update(source).digest("hex");
+  if (p.f.base !== undefined && p.f.base !== base) {
+    process.stderr.write(`${file} changed since the preview (or --base is not the one it printed): nothing approved. Run the preview again\n`);
+    return 1;
+  }
   const by = approver(p.f.by);
   const on = today(envVar("NOW") ? new Date(envVar("NOW") as string) : new Date());
   const plan = planApprove(source, file, { ...(allPending ? { allPending: true } : {}), ...(ids.length ? { ids } : {}), ...(except.length ? { except } : {}), ...(p.f["include-templates"] ? { includeTemplates: true } : {}), approval: { by, on } });
@@ -1093,7 +1119,8 @@ function approveCmd(args: string[]): number {
   }
   const apply = p.f.yes === "1" && !p.dry;
   if (!apply) {
-    const again = `${CMD} approve ${args.filter((a) => a !== "--dry-run" && a !== "--yes").map(shellWord).join(" ")} --yes`;
+    // Rebuilt from what was parsed (a --yes that is a flag's value stays), and tied to this file's hash: it approves what was shown.
+    const again = `${CMD} approve ${[file, ...ids, ...(allPending ? ["--all-pending"] : []), ...(except.length ? ["--except", except.join(",")] : []), ...(p.f["include-templates"] ? ["--include-templates"] : []), ...(p.f.by !== undefined ? ["--by", p.f.by] : []), "--base", base, "--yes"].map(shellWord).join(" ")}`;
     process.stdout.write(`${previewApprove(plan, { file, by, on, again }).join("\n")}\n`);
     return 0;
   }

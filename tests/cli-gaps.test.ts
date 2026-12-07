@@ -11,7 +11,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../src/mcp.js";
 import { parseDoc } from "../src/parse.js";
-import { setChart } from "../src/edit.js";
+import { addChart, addDiagram, addFlow, addSequence, addTimeline, setChart, setAttr } from "../src/edit.js";
+import { pendingHint } from "../src/approval.js";
 
 const cli = join(__dirname, "..", "dist", "cli.js");
 const HEAD = "---\ntitle: Gaps\ncreated: 2026-12-01\nsections:\n  - id: a\n    title: Alpha\n  - id: b\n    title: Beta\n---\n\n";
@@ -23,7 +24,7 @@ const file = () => join(dir, "d.md");
 const read = () => readFileSync(file(), "utf8");
 const recs = () => parseDoc(read(), file()).doc.records;
 const rec = (id: string) => recs().find((r) => r.id === id)!;
-const run = (args: string[], input?: string, env: Record<string, string> = {}) =>
+const run = (args: string[], input?: string | Buffer, env: Record<string, string> = {}) =>
   spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 20000, cwd: dir, ...(input !== undefined ? { input } : {}), env: { ...process.env, DOCTO_NOW: "2026-12-07T10:00:00Z", ...env } });
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "docto-gaps-")); writeFileSync(file(), DOC); });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -135,7 +136,7 @@ describe("2. text from stdin and from a file", () => {
   it("an empty stdin is refused plainly", () => {
     const r = run(["add", "claim", "d.md", "--section", "b", "--text-file", "-"], "");
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/text is empty|needs --text/);
+    expect(r.stderr).toMatch(/stdin was empty/);
   });
 
   it("stdin is read in capped chunks: far over the limit is refused with no write", () => {
@@ -424,5 +425,154 @@ describe("MCP approve_many", () => {
     expect(tools.map((t) => t.name)).toContain("approve_many");
     const s = await call("set_record", { path: "d.md", id: "c1", key: "status", value: "approved", base: sha(DOC) });
     expect(s.isError).toBe(true);
+  });
+});
+
+describe("critic round 1", () => {
+  const againLine = (out: string) => (/To approve (?:it|these): docto (.*)$/m.exec(out) as RegExpExecArray)[1]!.split(" ");
+
+  it("1. a repeated --except or --by is refused, so a withheld record is never approved", () => {
+    const r = run(["approve", "d.md", "--all-pending", "--except", "c1", "--except", "c2", "--yes"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/--except.*once/);
+    const b = run(["approve", "d.md", "c1", "--by", "A", "--by", "B", "--yes"]);
+    expect(b.status).toBe(1);
+    expect(read()).toBe(DOC);
+  });
+
+  it("2. the line a preview prints applies only what was previewed (a --base hash)", () => {
+    const pre = run(["approve", "d.md", "--all-pending"]);
+    expect(pre.stdout).toMatch(/--base [0-9a-f]{20,}/);
+    const again = againLine(pre.stdout);
+    writeFileSync(file(), read() + "\n:::claim{id=late section=a status=pending}\nAdded after the preview.\n:::\n");
+    const stale = run(again);
+    expect(stale.status).toBe(1);
+    expect(stale.stderr).toMatch(/changed since the preview/);
+    expect(rec("late").status).toBe("pending");
+    expect(rec("c1").status).toBe("pending");
+    const fresh = againLine(run(["approve", "d.md", "--all-pending"]).stdout);
+    expect(run(fresh).status).toBe(0);
+    expect(rec("late").status).toBe("approved");
+  });
+
+  it("2b. a --base that does not match is refused on its own", () => {
+    const r = run(["approve", "d.md", "c1", "--base", "abc", "--yes"]);
+    expect(r.status).toBe(1);
+    expect(read()).toBe(DOC);
+  });
+
+  it("10a. the line to run keeps a --yes that is a flag's value", () => {
+    const pre = run(["approve", "d.md", "c1", "--by", "--yes"]);
+    expect(pre.status, pre.stderr).toBe(0);
+    expect(rec("c1").status).toBe("pending");
+    const again = againLine(pre.stdout);
+    expect(again.join(" ")).toContain("--by --yes");
+    expect(run(again).status).toBe(0);
+    expect(rec("c1").status).toBe("approved");
+  });
+
+  it("3. MCP approve_many has no include_templates: an agent cannot approve a placeholder", async () => {
+    const sha = (t: string) => createHash("sha1").update(t).digest("hex");
+    const server = createMcpServer(dir, { approvedBy: () => "Dana", now: () => "2026-12-07", allowApprove: true });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const tool = (await client.listTools()).tools.find((t) => t.name === "approve_many")!;
+    expect(JSON.stringify(tool.inputSchema)).not.toMatch(/include_templates/);
+    await client.callTool({ name: "approve_many", arguments: { path: "d.md", ids: ["t1"], include_templates: true, base: sha(DOC), confirm: true } });
+    await client.callTool({ name: "approve_many", arguments: { path: "d.md", all_pending: true, include_templates: true, base: sha(DOC), confirm: true } });
+    expect(rec("t1").status).toBe("pending");
+    await client.close();
+  });
+
+  it("4. set --all-pending status=approved skips template placeholders and says so; other keys still reach them", () => {
+    const r = run(["set", "d.md", "--all-pending", "status=approved"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("t1").status).toBe("pending");
+    expect(rec("c1").status).toBe("approved");
+    expect(r.stdout).toMatch(/t1/);
+    expect(r.stdout).toMatch(/template/);
+    expect(r.stdout).toMatch(/approve .*--include-templates/);
+    const d = run(["set", "d.md", "--all-pending", "depth=summary"]);
+    expect(d.status, d.stderr).toBe(0);
+    expect(rec("t1").depth).toBe("summary");
+  });
+
+  it("4b. the hints point at docto approve --all-pending", () => {
+    const doc = parseDoc(DOC, "d.md").doc;
+    expect(pendingHint({ ...doc, records: doc.records.map((x) => ({ ...x, status: "pending" as const })) }, "d.md")).toMatch(/approve d\.md --all-pending/);
+    expect(run(["build", "--help"]).stdout).toMatch(/approve <file\.md> --all-pending/);
+  });
+
+  it("5. a line-start :: check is linear: 80,000 blank lines in a source or csv return fast, at every site", () => {
+    const blanks = `x\n${"\n".repeat(80_000)}x`;
+    const t = (f: () => unknown) => { const t0 = performance.now(); f(); return performance.now() - t0; };
+    const doc = read();
+    const times = [
+      t(() => addChart(doc, "d.md", { section: "a", x: "week", y: "lost", unit: "u", caption: "c", csv: `week,lost\n${"\n".repeat(80_000)}1,2` })),
+      t(() => addDiagram(doc, "d.md", { section: "a", caption: "c", source: `flowchart LR\nA-->B\n${"\n".repeat(80_000)}B-->C` })),
+      t(() => addFlow(doc, "d.md", { section: "a", caption: "c", source: blanks })),
+      t(() => addSequence(doc, "d.md", { section: "a", caption: "c", source: blanks })),
+      t(() => addTimeline(doc, "d.md", { section: "a", caption: "c", source: blanks })),
+      t(() => setChart(doc, "d.md", { id: "ch", pairs: [["csv", `week,lost\n${"\n".repeat(80_000)}1,2`]], raw: new Set(["csv"]) })),
+      t(() => setAttr(doc, "d.md", { id: "ch", key: "csv", value: `week,lost\n${"\n".repeat(80_000)}1,2`, raw: true })),
+    ];
+    for (const ms of times) expect(ms).toBeLessThan(2000);
+  });
+
+  it("6. status=approved among chart keys does not leave the chart approved with new content", () => {
+    const r = run(["set", "d.md", "ch", "x=week", "status=approved", "y=lost", "unit=q1"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(rec("ch").chart!.unit).toBe("q1");
+    expect(rec("ch").status).toBe("pending");
+    expect(r.stdout).toMatch(/was approved|status=pending/);
+  });
+
+  it("7. note= is a one-record body key: not over several ids, not beside annotations", () => {
+    const two = `${DOC}\n${CHART.replace("id=ch ", "id=ch2 ")}\n:::conflict{id=cf section=a between=c1,c2 status=pending}\nThey disagree.\n:::\n`;
+    writeFileSync(file(), two);
+    for (const args of [
+      ["set", "d.md", "--id", "ch,ch2", "note=46 | x"],
+      ["set", "d.md", "--id", "ch,cf", "note=46 | x"],
+      ["set", "d.md", "ch", "note=46 | x", "annotations=47 | y"],
+    ]) {
+      const r = run(args);
+      expect([args.join(" "), r.status]).toEqual([args.join(" "), 1]);
+    }
+    writeFileSync(join(dir, "a.txt"), "47 | y");
+    expect(run(["set", "d.md", "ch", "note=46 | x", "--annotations-file", "a.txt"]).status).toBe(1);
+    expect(read()).toBe(two);
+  });
+
+  it("8. the preview names open conflicts it would approve, and MCP says so too", async () => {
+    writeFileSync(file(), `${DOC}\n:::conflict{id=cf section=a between=c1,c2 status=pending}\nThey disagree.\n:::\n`);
+    const pre = run(["approve", "d.md", "--all-pending"]);
+    expect(pre.stdout).toMatch(/note: .*open conflict.*cf/);
+    const sha = (t: string) => createHash("sha1").update(t).digest("hex");
+    const server = createMcpServer(dir, { approvedBy: () => "Dana", now: () => "2026-12-07", allowApprove: true });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const r = (await client.callTool({ name: "approve_many", arguments: { path: "d.md", all_pending: true, base: sha(read()) } })) as { content: { text: string }[] };
+    expect(JSON.parse(r.content[0]!.text).open_conflicts).toEqual(["cf"]);
+    await client.close();
+  });
+
+  it("9. control characters are not echoed from an id, and are refused in evidence", () => {
+    const r = run(["approve", "d.md", "bad\u001b[31mid\u0085x", "--yes"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
+    for (const extra of [["--evidence-source", "a\u001bb", "--evidence-text", "t"], ["--evidence-source", "s", "--evidence-text", "t\u0007x"], ["--evidence", "s\u001b|t"], ["--evidence", "s|t\u0085"]]) {
+      const w = run(["add", "claim", "d.md", "--section", "b", "--text", "Claim.", ...extra]);
+      expect([JSON.stringify(extra), w.status]).toEqual([JSON.stringify(extra), 1]);
+    }
+    expect(read()).toBe(DOC);
+  });
+
+  it("10c. invalid UTF-8 on stdin is refused with a message", () => {
+    const r = run(["add", "claim", "d.md", "--section", "b", "--text-file", "-"], Buffer.from([0x61, 0xff, 0xfe, 0x62]));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/not valid UTF-8/);
+    expect(read()).toBe(DOC);
   });
 });

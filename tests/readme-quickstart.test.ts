@@ -59,7 +59,7 @@ describe("the README quickstart, run as written", () => {
     for (const f of ["index.html", "reviews-export.json", "README.txt"]) expect(existsSync(join(dir, "out", "share", "holds", f)), f).toBe(true);
     expect(readFileSync(join(dir, "out", "share", "holds", "index.html"), "utf8")).toContain("Approved by robin on ");
     // Before approving, the README's own build tells the author how; the README says what that line means.
-    expect(said.join("\n")).toContain(`Everything here is pending review. Approve with \`${CMD} set holds.md --all-pending status=approved\``);
+    expect(said.join("\n")).toContain(`Everything here is pending review. Approve with \`${CMD} approve holds.md --all-pending --yes\``);
     expect(readme).toContain("Everything here is pending review");
     rmSync(dir, { recursive: true, force: true });
   });
