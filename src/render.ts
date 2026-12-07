@@ -366,29 +366,33 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
 }
 
 // Design: DESIGN.md and docs/design/options/a2.html (marked-up proof with type tabs).
-/** The light palette: ALL colour lives in this block and DARK_PALETTE (swap a palette by editing these two; fonts and type scale are in :root below). Direction D6 "Hybrid": ink on paper, and colour with exactly two jobs. Pink (--wash, --accent) means decided or proposed. Amber (--w-amber, --hatch, --warn) means draft, in conflict or flagged. Nothing else is coloured: links, record kinds, chart bars and quote marks are ink or graphite. --red is for errors and deletion only. Also what paper gets, whatever the screen is set to (print.ts). */
+/** The light palette: ALL colour lives in this block and DARK_PALETTE (swap a palette by editing these two; fonts and type scale are in :root below). Direction D6 "Hybrid" plus a brand layer. Two MEANING colours: pink (--wash, --accent) means decided or proposed; amber (--w-amber, --hatch, --warn) means draft, in conflict or flagged. One BRAND layer, chrome and identity only, taken from the logo: --brand (navy; links, record labels, active states, outlines, base bars), --brand-pink (thin rules, underlines, focus ring, handles) and --brand-tint (selection, hovers). The record colours (--k-*), --blue and --bar are aliases of --brand. --red is for errors and deletion only. Also what paper gets, whatever the screen is set to (print.ts). */
 export const LIGHT_PALETTE = `color-scheme:light;
---paper:#FBFBFA;--surface:#FFFFFF;--ink:#15171F;--graphite:#5A5D6B;--hair:#15171F2B;--hair-soft:#15171F14;
+--paper:#FBFBFA;--surface:#FFFFFF;--ink:#141A38;--graphite:#565A72;--hair:#141A382B;--hair-soft:#141A3814;
+--brand:#1D2B53;--brand-pink:#D83F8B;--brand-tint:#1D2B5316;
 --accent:#B0245F;--wash:#FF77A866;--warn:#8A5200;--warn-tint:#8A520020;--w-amber:#FFC2478C;--hatch:#DE9300;
---bar:#15171F;--red:#B3261E;--shadow:0 10px 28px -8px #15171F66;
---blue:var(--ink);--blue-tint:var(--hair);--amber:var(--warn);--amber-soft:var(--warn-tint);
---k-summary:var(--ink);--k-claim:var(--ink);--k-evidence:var(--ink);--k-term:var(--ink);
---k-goal:var(--ink);--k-decision:var(--ink);--k-answer:var(--ink);
---k-risk:var(--ink);--k-conflict:var(--warn);--k-diagram:var(--bar)`;
+--bar:var(--brand);--red:#B3261E;--shadow:0 10px 28px -8px #141A3866;
+--blue:var(--brand);--blue-tint:var(--brand-tint);--amber:var(--warn);--amber-soft:var(--warn-tint);
+--k-summary:var(--brand);--k-claim:var(--brand);--k-evidence:var(--brand);--k-term:var(--brand);
+--k-goal:var(--brand);--k-decision:var(--brand);--k-answer:var(--brand);
+--k-risk:var(--brand);--k-conflict:var(--warn);--k-diagram:var(--brand)`;
 
-/** The dark palette: the system setting unless the reader chose light, or the reader's own choice. The library page uses the same one. */
+/** The dark palette: the logo's night. Deep navy paper, warm off-white ink, pale navy brand, pink accent. The system setting unless the reader chose light, or the reader's own choice. The library page uses the same one. */
 export const DARK_PALETTE = `color-scheme:dark;
---paper:#121316;--surface:#1B1C20;--ink:#ECECEA;--graphite:#A3A5AE;--hair:#ECECEA30;--hair-soft:#ECECEA18;
+--paper:#111835;--surface:#1A2248;--ink:#F2EEE6;--graphite:#AEB3CE;--hair:#F2EEE633;--hair-soft:#F2EEE61A;
+--brand:#A9B9F0;--brand-pink:#FF8DB6;--brand-tint:#A9B9F02E;
 --accent:#FF8DB6;--wash:#FF77A859;--warn:#FFB547;--warn-tint:#FFB54724;--w-amber:#FFC24759;--hatch:#FFC247;
---bar:#ECECEA;--red:#FF8A80;--shadow:0 10px 28px -8px #00000099;
---blue:var(--ink);--blue-tint:var(--hair);--amber:var(--warn);--amber-soft:var(--warn-tint);
---k-summary:var(--ink);--k-claim:var(--ink);--k-evidence:var(--ink);--k-term:var(--ink);
---k-goal:var(--ink);--k-decision:var(--ink);--k-answer:var(--ink);
---k-risk:var(--ink);--k-conflict:var(--warn);--k-diagram:var(--bar)`;
+--bar:var(--brand);--red:#FF8A80;--shadow:0 10px 28px -8px #04081Acc;
+--blue:var(--brand);--blue-tint:var(--brand-tint);--amber:var(--warn);--amber-soft:var(--warn-tint);
+--k-summary:var(--brand);--k-claim:var(--brand);--k-evidence:var(--brand);--k-term:var(--brand);
+--k-goal:var(--brand);--k-decision:var(--brand);--k-answer:var(--brand);
+--k-risk:var(--brand);--k-conflict:var(--warn);--k-diagram:var(--brand)`;
 
 /** Direction D6 marks, last of the page's own rules. Pink band: decided or proposed (the decision text, the chosen option). Amber underline: a draft claim or a pending comment mark. Rules, not boxes: ink rule over each section, hairline over evidence, sources in the margin on a wide screen. */
 export const D6_CSS = `
-.doc-section{border-top:1px solid var(--ink)}
+.doc-section{border-top:2px solid var(--brand-pink)}
+a:not(.btn){text-decoration-color:var(--brand-pink);text-decoration-thickness:2px}
+.ref{text-decoration-color:var(--brand-pink);text-decoration-thickness:2px}
 .rec[data-type="decision"]:not([data-dstate="rejected"]):not([data-dstate="superseded"])>.rbody>.body>p:first-child{display:inline;background:var(--wash);padding:.05em .16em;margin:0 -.16em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .rec[data-status="pending"][data-type="claim"]>.rbody>.body>p:first-child{text-decoration:underline;text-decoration-color:var(--w-amber);text-decoration-thickness:.3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
 mark{text-decoration:underline solid var(--w-amber) .3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
@@ -414,7 +418,7 @@ html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.6 var(--serif);font-variant-numeric:oldstyle-nums;overflow-wrap:anywhere}
 ::selection{background:var(--blue-tint);color:var(--ink)}
 [hidden]{display:none!important}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 h1,h2,p,figure{margin:0;padding:0}
 fieldset{border:0;margin:0;padding:0;min-width:0}
 ul,ol{list-style:none;margin:0;padding:0}
@@ -423,26 +427,26 @@ button,input{font:inherit;color:inherit}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 /* Viewer bar */
-.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--ink)}
+.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:3px solid var(--brand-pink)}
 .bar-in{max-width:1180px;margin:0 auto;padding:10px var(--pad);display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
 .brand{display:flex;align-items:center;gap:8px;flex:none}
 @media (min-width:700px){.brand{padding-right:24px;border-right:1px solid var(--hair)}}
 .mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}
-.wm{font:600 var(--t4)/1 var(--serif);letter-spacing:-.01em}
+.wm{font:600 var(--t4)/1 var(--serif);letter-spacing:-.01em;color:var(--brand)}
 .bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;flex:1 1 12rem;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 /* A title the header cuts to two lines is shown in full under it (titleFit marks the body). */
 body.title-cut .title-m{display:block;max-width:1180px;margin:0 auto;padding:10px var(--pad) 0;font-size:var(--t4);font-weight:600;line-height:1.2}
 .title-m{overflow-wrap:anywhere}
 @media print{.bar h1{-webkit-line-clamp:unset;overflow:visible}}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
-.btn:hover{background:var(--ink);color:var(--paper)}
+.btn:hover{background:var(--brand);color:var(--paper)}
 .lens .opts{display:flex;border:1px solid var(--ink);border-radius:var(--r)}
 .lens legend{float:left;font:500 var(--t2)/44px var(--sans);color:var(--graphite);margin-right:10px}
 .lens{display:flex;align-items:center}
 .lens label{display:flex;align-items:center;justify-content:center;min-height:44px;min-width:76px;padding:0 14px;font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .lens label+input+label{border-left:1px solid var(--ink)}
 .lens input{position:absolute;opacity:0;pointer-events:none}
-.lens input:checked+label{background:var(--ink);color:var(--paper)}
+.lens input:checked+label{background:var(--brand);color:var(--paper)}
 .lens input:focus-visible+label{outline:2px solid var(--blue);outline-offset:2px}
 .tools{display:flex;gap:8px;align-items:center}
 .jump{position:relative}
@@ -478,12 +482,12 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .depth{display:inline-flex;align-items:center;gap:0}
 .depth button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .depth button:first-of-type{margin-left:0}
-.depth button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.depth button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
 .doc-depth{display:flex;align-items:center;flex-wrap:wrap;gap:0;padding:8px 0 4px}
 .doc-depth .dd-l{margin-right:12px;color:var(--graphite);font:500 var(--t2)/44px var(--sans)}
 .doc-depth button{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .doc-depth .dd-l+button{margin-left:0}
-.doc-depth button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.doc-depth button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
 .sec-empty{margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .depth-note{margin-left:12px;color:var(--graphite);font:500 var(--t2)/1 var(--sans)}
 .rec[hidden]{display:none}
@@ -497,7 +501,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .rec>summary::after{content:"+";position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;text-align:center;color:var(--graphite);font:700 var(--t3)/1 var(--sans)}
 .rec[open]>summary::after{content:"\\2212"}
 .slug{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font:600 var(--t1)/1.4 var(--sans);letter-spacing:.02em;color:var(--graphite);min-width:0}
-.chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;background:none;color:var(--graphite);font:600 var(--t1)/1.4 var(--sans);letter-spacing:.02em;text-transform:none;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;background:none;color:var(--brand);font:600 var(--t1)/1.4 var(--sans);font-variant-caps:all-small-caps;letter-spacing:.08em;text-transform:none;white-space:nowrap}
 .chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--k)}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
@@ -619,7 +623,7 @@ html{scroll-behavior:auto}
 
 /** The calm view: the lens and depth control is one quiet "View" menu, and what only an author needs is not drawn. */
 export const SIMPLE_CSS = `
-body[data-simple] .bar{border-bottom:1px solid var(--hair)}
+
 body[data-simple] .brand{border-right:0}
 @media (max-width:479px){body[data-simple] .wm{display:none}}
 .view{position:relative}.view>summary{white-space:nowrap;list-style:none;border-color:var(--hair);color:var(--graphite);font-weight:500}

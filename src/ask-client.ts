@@ -145,7 +145,7 @@ mark[data-ask]{cursor:pointer}
 .jump li{display:block}
 /* The asks list: a panel of its own under the header, at the right; a sheet from the bottom on a phone. Never inside the header. */
 .asks-btn{white-space:nowrap}
-.asks-btn[aria-expanded="true"]{background:var(--ink);color:var(--paper)}
+.asks-btn[aria-expanded="true"]{background:var(--brand);color:var(--paper)}
 .asks-panel{position:fixed;z-index:15;top:var(--ap-top,65px);inset-inline-end:0;bottom:0;width:min(400px,100vw);display:flex;flex-direction:column;background:var(--paper);border-inline-start:1px solid var(--ink);box-shadow:var(--shadow);font:500 var(--t2)/1.4 var(--sans);overflow-wrap:anywhere}
 .asks-panel:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .ap-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px;padding-inline-start:16px;border-bottom:1px solid var(--hair)}
@@ -155,7 +155,7 @@ mark[data-ask]{cursor:pointer}
 .ap-filter button{flex:1;min-height:44px;padding:0 8px;background:transparent;color:var(--ink);border:1px solid var(--ink);font:700 var(--t1)/1 var(--sans);letter-spacing:.03em;white-space:nowrap;cursor:pointer}
 .ap-filter button+button{border-inline-start:0}
 .ap-filter button:first-child{border-start-start-radius:var(--r);border-end-start-radius:var(--r)}.ap-filter button:last-child{border-start-end-radius:var(--r);border-end-end-radius:var(--r)}
-.ap-filter button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.ap-filter button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
 .ap-empty{margin:0;padding:16px;color:var(--graphite)}
 .ap-export{flex:none;display:grid;gap:8px;padding:10px 16px;border-bottom:1px solid var(--hair);background:var(--hair-soft)}
 .ap-export p{margin:0}

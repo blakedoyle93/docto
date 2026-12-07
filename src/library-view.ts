@@ -99,23 +99,23 @@ export const LIBRARY_CSS = `
 html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.5 var(--serif);overflow-wrap:anywhere}
 [hidden]{display:none!important}
-:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 h1,h2,p{margin:0;padding:0}
 ul,ol{list-style:none;margin:0;padding:0}
-a{color:var(--blue);text-underline-offset:.2em;text-decoration-thickness:1px}
+a{color:var(--blue);text-underline-offset:.2em;text-decoration-thickness:2px;text-decoration-color:var(--brand-pink)}
 button,input,select{font:inherit;color:inherit}
 bdi,.card-t,.dec-t,.tag,.card-s{unicode-bidi:isolate}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .skip{position:absolute;left:8px;top:-80px;z-index:20;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:2px solid var(--blue);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);text-decoration:none}
 .skip:focus{top:8px}
-.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--ink)}
+.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:3px solid var(--brand-pink)}
 .bar-in{max-width:1180px;margin:0 auto;padding:10px var(--pad);display:flex;align-items:center;gap:8px 24px}
 .brand{display:flex;align-items:center;gap:8px;flex:none}
 .mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}
-.wm{font:600 var(--t4)/1 var(--serif);letter-spacing:-.01em}
+.wm{font:600 var(--t4)/1 var(--serif);letter-spacing:-.01em;color:var(--brand)}
 .bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;padding-left:24px;border-left:1px solid var(--hair)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
-.btn:hover{background:var(--ink);color:var(--paper)}
+.btn:hover{background:var(--brand);color:var(--paper)}
 main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 64px}
 .k{font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite);margin-right:6px}
 .lib-top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:16px}
@@ -123,7 +123,7 @@ main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 64px}
 .seg{display:inline-flex;border:1px solid var(--ink);border-radius:var(--r)}
 .seg button{min-height:44px;padding:0 16px;border:0;background:transparent;font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .seg button+button{border-left:1px solid var(--ink)}
-.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.seg button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
 .seg .fn{font-weight:500;opacity:.8}
 .lib-find{position:relative;margin-bottom:12px}
 .lib-find input{display:block;width:100%;min-height:52px;padding:0 56px 0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;font:400 var(--t3)/1.2 var(--serif)}
@@ -133,7 +133,7 @@ main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 64px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .fchip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--hair);border-radius:var(--round);background:transparent;font:700 var(--t2)/1 var(--sans);letter-spacing:.02em;cursor:pointer}
 .fchip:hover{border-color:var(--ink)}
-.fchip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.fchip[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:var(--paper)}
 .fn{font-weight:500;font-variant-numeric:tabular-nums}
 .fchip-attn{border-color:var(--amber);background:var(--amber-soft)}
 .fchip-attn[aria-pressed="true"]{background:var(--amber);border-color:var(--amber);color:var(--paper)}
