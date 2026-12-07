@@ -64,6 +64,8 @@ function keyBefore(line: string, at: number): string {
 export function secretLine(line: string): boolean {
   if (line.length > 4000) return true;
   if (line.includes("-----BEGIN ") || keyLike(line)) return true;
+  const b = line.toLowerCase().indexOf("bearer ");
+  if (b >= 0 && line.slice(b + 7).trimStart().split(" ")[0]!.length >= 6) return true;
   let run = 0, hasDigit = false, hasLetter = false;
   for (let i = 0; i <= line.length; i++) {
     const c = line[i] ?? " ";
