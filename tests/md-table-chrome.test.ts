@@ -23,6 +23,7 @@ if (!canRun) console.log("table layout tests skipped: no Playwright");
 const servers: { close: () => void }[] = [];
 afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); });
 
+const LEAD_ROW = (i: number) => `| L${i}a long first cell text | L${i}b long second cell text | L${i}c long third cell text | L${i}d long fourth cell text |`;
 const WIDE_HEAD = Array.from({ length: 12 }, (_, i) => `Column ${i + 1} heading`);
 const wideRow = (r: number) => `| ${WIDE_HEAD.map((_, i) => `r${r}c${i + 1} some longer cell text`).join(" | ")} |`;
 const SRC = `---
@@ -51,16 +52,41 @@ ${[1, 2, 3, 4, 5].map(wideRow).join("\n")}
 :::
 `;
 
-async function open(w: number, scheme: "light" | "dark", opts: { print?: boolean } = {}) {
+const SRC2 = SRC + `
+:::claim{id=c-dup section=s depth=summary status=approved approved_by=Blake approved_on=2026-12-07}
+Same header again.
+
+| Week | Bookings | Refunds | Note |
+|:--|--:|--:|:-:|
+| 4 | 1 | 1 | x |
+:::
+`;
+const SRC_LEAD = `---
+title: Lead
+sections:
+  - id: s
+    title: Numbers
+---
+
+:::claim{id=s-lead section=s depth=summary status=approved approved_by=Blake approved_on=2026-12-07}
+${"A long lead sentence that fills the clamp with many words in a row. ".repeat(12)}
+
+| Lead one | Lead two | Lead three | Lead four |
+|---|---|---|---|
+${[1, 2, 3].map(LEAD_ROW).join("\n")}
+:::
+`;
+
+async function open(w: number, scheme: "light" | "dark", opts: { print?: boolean; src?: string; hash?: string } = {}) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-table-")), "d.md");
-  writeFileSync(file, SRC);
+  writeFileSync(file, opts.src ?? SRC);
   const s = await startServer({ file, port: 0, answerer: null, author: false });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" });
   const page = await ctx.newPage();
   const errs: string[] = [];
   page.on("pageerror", (e: Error) => errs.push(String(e)));
-  await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/#lens=po&depth=all`);
+  await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/${opts.hash ?? "#lens=po&depth=all"}`);
   await page.waitForTimeout(300);
   if (opts.print) { await page.emulateMedia({ media: "print" }); await page.waitForTimeout(200); }
   return { ctx, page, errs };
@@ -87,8 +113,12 @@ describe.skipIf(!canRun)("pipe tables in Chrome", () => {
         });
         expect(m.regs.length).toBe(2);
         const [small, wide] = m.regs as any[];
-        expect(small.role).toBe("region"); expect(small.tab).toBe("0"); expect(small.label).toBe("Week");
-        expect(wide.label).toBe("Column 1 heading");
+        expect(small.role).toBe("region"); expect(small.label).toBe("Table: Week, Bookings, Refunds, Note");
+        expect(wide.label.startsWith("Table: Column 1 heading, Column 2 heading")).toBe(true);
+        expect(wide.label.length).toBeLessThanOrEqual(81);
+        // Only a table that really scrolls is a tab stop.
+        expect(wide.tab).toBe("0");
+        expect(small.tab).toBe(Math.round(small.sw) > Math.round(small.cw) ? "0" : "-1");
         expect(small.scopes && wide.scopes).toBe(true);
         expect(Math.round(wide.sw)).toBeGreaterThan(Math.round(wide.cw));
         expect(m.sw).toBeLessThanOrEqual(m.cw);
@@ -107,23 +137,66 @@ describe.skipIf(!canRun)("pipe tables in Chrome", () => {
     });
   }
 
-  it("Tab reaches each region, a visible ring shows, and the arrow keys scroll the wide one", async () => {
-    const { ctx, page } = await open(390, "light");
+  it("Tab reaches only the table that scrolls, a visible ring shows, and the arrow keys scroll it", async () => {
+    const { ctx, page } = await open(1440, "light");
     try {
-      const ids: string[] = [];
-      for (let i = 0; i < 40 && ids.length < 2; i++) {
+      expect(await page.evaluate(() => [...document.querySelectorAll(".md-table")].map((r) => r.getAttribute("tabindex")))).toEqual(["-1", "0"]);
+      const names: string[] = [];
+      for (let i = 0; i < 40 && names.length < 1; i++) {
         await page.keyboard.press("Tab");
         const on = await page.evaluate(() => { const a = document.activeElement; return a?.classList.contains("md-table") ? a.getAttribute("aria-label") : null; });
-        if (on) ids.push(on);
+        if (on) names.push(on);
       }
-      expect(ids).toEqual(["Week", "Column 1 heading"]);
+      expect(names[0]).toMatch(/^Table: Column 1 heading/);
       const ring = await page.evaluate(() => { const cs = getComputedStyle(document.activeElement!); return { w: cs.outlineWidth, st: cs.outlineStyle, off: cs.outlineOffset }; });
       expect(ring).toEqual({ w: "2px", st: "solid", off: "2px" });
       const before = await page.evaluate(() => document.activeElement!.scrollLeft);
       await page.keyboard.press("ArrowRight");
       await page.waitForTimeout(150);
       expect(await page.evaluate(() => document.activeElement!.scrollLeft)).toBeGreaterThan(before);
+      await shot(page, "table-focus-1440-light.png");
+    } finally { await ctx.close(); }
+  });
+
+  it("390px: the focus ring shows on the scrolling table and a table that stops overflowing after a resize is no tab stop", async () => {
+    const { ctx, page } = await open(390, "light");
+    try {
+      await page.locator(".md-table").nth(1).focus();
       await shot(page, "table-focus-390-light.png");
+      await page.addStyleTag({ content: ".md-table th:nth-child(n+3),.md-table td:nth-child(n+3){display:none!important}" });
+      await page.setViewportSize({ width: 391, height: 900 });
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => [...document.querySelectorAll(".md-table")].map((r) => r.getAttribute("tabindex")))).toEqual(["-1", "-1"]);
+    } finally { await ctx.close(); }
+  });
+
+  it("two tables with one name are told apart: (1 of 2), (2 of 2)", async () => {
+    const { ctx, page } = await open(1440, "light", { src: SRC2 });
+    try {
+      const names = await page.evaluate(() => [...document.querySelectorAll(".md-table")].map((r) => r.getAttribute("aria-label")));
+      expect(names[0]).toBe("Table: Week, Bookings, Refunds, Note (1 of 2)");
+      expect(names[2]).toBe("Table: Week, Bookings, Refunds, Note (2 of 2)");
+      expect(names[1]).not.toMatch(/of/);
+    } finally { await ctx.close(); }
+  });
+
+  it("a table inside a cut-off Summary lead never takes focus while it is hidden, and and the page does not scroll its lead", async () => {
+    const { ctx, page } = await open(390, "light", { src: SRC_LEAD, hash: "#lens=po&depth=summary" });
+    try {
+      const st = await page.evaluate(() => {
+        const r = document.querySelector(".md-table")!;
+        const c = r.closest(".rbody>.body")!;
+        return { clipped: c.scrollHeight > c.clientHeight + 1, over: r.scrollWidth > r.clientWidth + 1, tab: r.getAttribute("tabindex"), lead: !!r.closest("[data-lead]") };
+      });
+      expect(st.lead).toBe(true);
+      expect(st.clipped).toBe(true);
+      expect(st.over).toBe(true);
+      expect(st.tab).toBe("-1");
+      for (let i = 0; i < 25; i++) {
+        await page.keyboard.press("Tab");
+        expect(await page.evaluate(() => document.activeElement?.classList.contains("md-table"))).toBe(false);
+      }
+      expect(await page.evaluate(() => document.querySelector(".md-table")!.closest(".rbody>.body")!.scrollTop)).toBe(0);
     } finally { await ctx.close(); }
   });
 

@@ -24,7 +24,7 @@ import { ELEMENTS_CSS, elAttrs, elementMap } from "./elements.js";
 import { CHART_CSS, CHART_SCRIPT, chartHtml } from "./chart-view.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
-import { MD_TABLE_CSS } from "./md-table.js";
+import { MD_TABLE_CSS, TABLE_JS } from "./md-table.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
@@ -970,6 +970,7 @@ function titleFit(){
 titleFit();addEventListener("resize",titleFit);
 if(document.fonts&&document.fonts.ready&&typeof document.fonts.ready.then==="function")document.fonts.ready.then(titleFit);
 ${JUMP_JS}
+${TABLE_JS}
 let jumpSig=null;
 function buildJump(){
   // The list is rebuilt only when what it would say has changed: a depth click that hides no section leaves it alone.

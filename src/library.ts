@@ -16,6 +16,7 @@ import { renderLibrary } from "./library-view.js";
 import { isBuiltPage } from "./page-marker.js";
 import { docPass, type DocPass } from "./pass.js";
 import { LIBRARY_LINK } from "./render.js";
+import { plainTableText } from "./md-table.js";
 import { isPlaceholder, plainInline, type Audience, type DecisionState, type Doc, type DocRecord, type DocStatus } from "./records.js";
 import { docIdOf, loadReviews, type Review } from "./reviews.js";
 import { EXPORT_FORMAT } from "./reviews-cli.js";
@@ -210,7 +211,7 @@ const DRAWN = new Set(["diagram", "flow", "sequence", "timeline", "chart", "mock
 
 /** A body as the words a reader sees, on one line: list and quote marks, heading marks and code fences dropped. */
 function plainBody(md: string): string {
-  return oneLine(md.split("\n").filter((l) => !/^\s*(?:```|~~~)/.test(l)).map((l) => plainInline(l.replace(/^\s*(?:[#>]+\s*|[-*+]\s+|\d{1,9}[.)]\s+)+/, ""))).join(" "));
+  return oneLine(plainTableText(md.split("\n").filter((l) => !/^\s*(?:```|~~~)/.test(l)).join("\n")).split("\n").map((l) => plainInline(l.replace(/^\s*(?:[#>]+\s*|[-*+]\s+|\d{1,9}[.)]\s+)+/, ""))).join(" "));
 }
 
 /** The words of one record that a search should find: its label and caption, what its type adds, and its text. */
@@ -232,7 +233,7 @@ const enc = (id: string) => encodeURIComponent(id);
 const unreviewed = (r: DocRecord): { review?: "pending" | "draft" } => (r.status === "approved" ? {} : { review: r.status });
 
 /** What the search reads of a doc, most important first: a doc over its budget loses the end of this list. */
-function passagesOf(doc: Doc, extras: { owner?: string; tags: string[] }): Passage[] {
+export function passagesOf(doc: Doc, extras: { owner?: string; tags: string[] }): Passage[] {
   const shown = doc.records.filter((r) => r.visibility !== "hidden" && !isPlaceholder(r));
   const out: Passage[] = [{ kind: 0, at: "", text: clip(oneLine(doc.title), 300) }];
   for (const r of shown) if (r.type === "decision") out.push({ kind: 1, at: `r=${enc(r.id)}`, text: `${recordText(r)}${r.decision?.by ? ` Decided by ${r.decision.by}` : ""}`, ...unreviewed(r) });

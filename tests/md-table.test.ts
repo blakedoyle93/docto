@@ -4,7 +4,10 @@ import { markdownToHtml, refusedLinks } from "../src/markdown.js";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { addText, setText, newDoc } from "../src/edit.js";
-import { plainText, wordCount } from "../src/reader.js";
+import { plainText, wordCount, isTeased, teaserHtml } from "../src/reader.js";
+import { passagesOf } from "../src/library.js";
+import { descriptionText } from "../src/seo-meta.js";
+import { lintDoc } from "../src/lint.js";
 import { importDocs } from "../src/import.js";
 import { regexWork } from "./work-count.js";
 
@@ -14,7 +17,8 @@ const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 describe("pipe tables", () => {
   it("renders a real table with scoped headers, alignment classes and a focusable named region", () => {
     const h = markdownToHtml(T);
-    expect(h).toContain('<div class="md-table" role="region" tabindex="0" aria-label="Name">');
+    expect(h).toContain('<div class="md-table" role="region" aria-label="Table: Name, Qty, Note">');
+    expect(h).not.toContain("tabindex");
     expect(h).toContain("<table>");
     expect(h).toContain("<thead>");
     expect(h).toContain("<tbody>");
@@ -26,8 +30,8 @@ describe("pipe tables", () => {
     expect(h).not.toContain("style=");
     expect(h).not.toContain("align=");
   });
-  it("labels the region Table when the first header cell is empty", () => {
-    expect(markdownToHtml("|  | b |\n|---|---|\n| 1 | 2 |")).toContain('aria-label="Table"');
+  it("labels the region Table when the header cells are empty", () => {
+    expect(markdownToHtml("|  |  |\n|---|---|\n| 1 | 2 |")).toContain('aria-label="Table"');
   });
   it("leaves a plain column unaligned (no class)", () => {
     const h = markdownToHtml("a | b\n---|---\n1 | 2");
@@ -223,5 +227,115 @@ describe("table markdown is just text to the other paths", () => {
     const tbl = d.records.find((x) => x.body.includes("| ---"));
     expect(tbl).toBeDefined();
     expect(markdownToHtml(tbl!.body)).toContain("<td>Oslo</td>");
+  });
+});
+
+const mk = (type: string, body: string, extra = "") => `---\ntitle: T\nsections:\n  - {id: a, title: A}\n---\n\n:::${type}{id=r1 section=a depth=detail status=approved ${extra}}\n${body}\n:::\n`;
+const recOf = (src: string) => { const { doc, errors } = parseDoc(src, "t.md"); expect(errors).toEqual([]); return { doc, r: doc.records[0]! }; };
+
+describe("review round 1: words, teaser, search and meta see cells, not pipes", () => {
+  const short = "| a | b |\n|---|---|\n| 1 | 2 |";
+  it("plainText drops the alignment row and the cell pipes; an ordinary pipe stays", () => {
+    expect(plainText(short)).toBe("a b 1 2");
+    expect(plainText(T)).not.toMatch(/[|]|---|:--/);
+    expect(plainText("one | two")).toBe("one | two");
+    expect(plainText(`Intro here:\n${T}\n\nAfter.`)).toMatch(/^Intro here: Name Qty Note Apple 3 ok Pear 12 late After\.$/);
+  });
+  it("a table of escaped pipes keeps them as a pipe in the words", () => { expect(plainText("| a |\n|---|\n| x \\| y |")).toContain("x | y"); });
+  it("word count counts cells only, and a short table does not fold because of pipes", () => {
+    expect(wordCount(short)).toBe(4);
+    const { r } = recOf(mk("claim", short));
+    expect(isTeased(r, true)).toBe(false);
+  });
+  it("the teaser line and its count read the cells", () => {
+    const body = `${"word ".repeat(30)}\n\n| h1 | h2 |\n|---|---|\n${"| cell | cell |\n".repeat(20)}`;
+    const { r } = recOf(mk("claim", body));
+    const h = teaserHtml(r);
+    expect(h).not.toMatch(/\|--|---/);
+    expect(h).toContain("Show 72 words");
+  });
+  it("library search passages and the meta description are clean", () => {
+    const { doc } = recOf(mk("claim", T));
+    const txt = passagesOf(doc, { tags: [] }).map((p) => p.text).join(" ");
+    expect(txt).toContain("Apple");
+    expect(txt).not.toMatch(/[|]|---/);
+    const s = recOf(mk("summary", T, "lens=po")).doc;
+    const d = descriptionText(s);
+    expect(d).toContain("Apple");
+    expect(d).not.toMatch(/[|]|---/);
+  });
+});
+
+describe("review round 2: reference links beside a table", () => {
+  const link = (u: string) => `see [x][r] and\n| a | [c][r] |\n|---|---|\n| 1 | 2 |\n\n[r]: ${u}`;
+  it("the prose above a table and a cell both use the doc's definitions", () => {
+    const h = markdownToHtml(link("https://e.com/"));
+    expect(count(h, /<a href="https:\/\/e\.com\/"/g)).toBe(2);
+    expect(h).toContain("<table>");
+    expect(h).not.toContain("[r]:");
+  });
+  it("the link policy still applies to a definition", () => {
+    const h = markdownToHtml(link("javascript:alert(1)"));
+    expect(h).not.toMatch(/href="javascript/i);
+    expect(refusedLinks(link("javascript:alert(1)"))).toEqual(["javascript:alert(1)"]);
+  });
+  it("a definition inside a cell is text, and many definitions cannot slow a table down", () => {
+    expect(markdownToHtml("| a |\n|---|\n| [r]: https://e.com/ |")).toContain("<td>[r]: https://e.com/</td>");
+    const many = Array.from({ length: 3000 }, (_, i) => `[d${i}]: https://e.com/${i}`).join("\n");
+    const t = performance.now();
+    markdownToHtml(`| a |\n|---|\n${"| [d1][d1] |\n".repeat(40)}\n${many}`);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+});
+
+describe("review round 3: the region's name", () => {
+  const label = (md: string) => /aria-label="([^"]*)"/.exec(markdownToHtml(md))?.[1];
+  it("names the table by its header cells", () => {
+    expect(label(T)).toBe("Table: Name, Qty, Note");
+    expect(label(`| ${"w".repeat(60)} | ${"v".repeat(60)} |\n|---|---|\n| 1 | 2 |`)!.length).toBeLessThanOrEqual(81);
+  });
+  it("a header with no words falls back to Table", () => {
+    expect(label("| # | ** |\n|---|---|\n| 1 | 2 |")).toBe("Table");
+    expect(label("|  |  |\n|---|---|\n| 1 | 2 |")).toBe("Table");
+  });
+});
+
+describe("review round 5: a Slack link in a cell", () => {
+  it("<https://x.com|label> is one piece", () => {
+    const h = markdownToHtml("| a | b |\n|---|---|\n| <https://x.com/p|label> | z |");
+    expect(count(h, /<td/g)).toBe(2);
+    expect(h).toContain('<a href="https://x.com/p"');
+    expect(h).toContain(">label</a>");
+  });
+  it("a lone < does not swallow the pipes after it", () => {
+    const h = markdownToHtml("| a | b | c |\n|---|---|---|\n| 1 < 2 | x | y > z |");
+    expect(count(h, /<td/g)).toBe(3);
+  });
+});
+
+describe("review round 6: over a limit says which limit, and where", () => {
+  const rows = (n: number) => Array.from({ length: n }, () => "| 1 | 2 |").join("\n");
+  const warn = (body: string) => lintDoc(recOf(mk("claim", body)).doc).filter((w) => w.rule === "table-over-limit").map((w) => w.message);
+  it("rows, columns, cell length and the cell budget each name their limit and the record", () => {
+    expect(warn(`| a | b |\n|---|---|\n${rows(51)}`)[0]).toMatch(/r1.*51 rows.*50/);
+    expect(warn(`| ${Array.from({ length: 13 }, () => "h").join(" | ")} |\n|${"---|".repeat(13)}`)[0]).toMatch(/r1.*13 columns.*12/);
+    expect(warn(`| a |\n|---|\n| ${"z".repeat(501)} |`)[0]).toMatch(/r1.*cell.*500/);
+    const big = ["| h | h | h | h | h | h | h | h | h | h | h | h |", `|${"---|".repeat(12)}`, ...Array.from({ length: 50 }, () => `| ${Array.from({ length: 12 }, () => "x").join(" | ")} |`)].join("\n");
+    expect(warn(Array.from({ length: 6 }, () => big).join("\n\n"))[0]).toMatch(/r1.*3,000 cells/);
+  });
+  it("a table that fits, and text with pipes, warn nothing", () => {
+    expect(warn(T)).toEqual([]);
+    expect(warn("a | b | c")).toEqual([]);
+  });
+});
+
+describe("review round 7: the cell budget is per text", () => {
+  it("every text gets the whole budget, whatever was converted before", () => {
+    const one = ["| h | h | h | h | h | h | h | h | h | h | h | h |", `|${"---|".repeat(12)}`, ...Array.from({ length: 50 }, () => `| ${Array.from({ length: 12 }, () => "x").join(" | ")} |`)].join("\n");
+    const mdA = Array.from({ length: 6 }, () => one).join("\n\n");
+    const a = count(markdownToHtml(mdA), /<table>/g);
+    const b = count(markdownToHtml(mdA + "\n\nextra"), /<table>/g);
+    expect(a).toBe(b);
+    expect(a).toBeGreaterThan(0);
   });
 });
