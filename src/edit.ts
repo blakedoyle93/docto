@@ -159,6 +159,8 @@ export interface AddChart {
   compare?: string; compareLabel?: string; overlay?: string; overlayLabel?: string; overlayUnit?: string;
   /** The sample-size column (a column called n is read without it) and the n under which a row is flagged. */
   n?: string; minN?: string;
+  /** kind=stacked or kind=area: the columns stacked on y, comma separated (`series=a,b`), same unit. */
+  series?: string;
   /** Notes on rows, `x-label | text`, rows separated by \n. */
   annotations?: string;
 }
@@ -170,7 +172,7 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   const a = attrs([
     ["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
     ["kind", o.kind ?? "bar"], ["x", o.x], ["y", o.y], ["unit", o.unit],
-    ["compare", o.compare], ["compare-label", o.compareLabel], ["overlay", o.overlay], ["overlay-label", o.overlayLabel], ["overlay-unit", o.overlayUnit], ["n", o.n], ["min-n", o.minN],
+    ["compare", o.compare], ["compare-label", o.compareLabel], ["overlay", o.overlay], ["overlay-label", o.overlayLabel], ["overlay-unit", o.overlayUnit], ["n", o.n], ["min-n", o.minN], ["series", o.series],
     ["source", o.source], ["caption", o.caption], ["status", "pending"],
   ]);
   if ("error" in a) return fail(a.error);
@@ -1201,7 +1203,7 @@ const TYPE_SET_KEYS: Record<RecordType, readonly string[]> = {
   sequence: ["caption", "source"],
   timeline: ["caption", "source"],
   schema: ["caption", "migration", "source"],
-  chart: ["caption", "kind", "x", "y", "unit", "source", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "n", "min-n", "csv", "annotations"],
+  chart: ["caption", "kind", "x", "y", "unit", "source", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "n", "min-n", "series", "csv", "annotations"],
   mock: ["caption", "start", "body"],
   summary: ["lens", "caption", "text"],
   answer: ["caption", "text"],
@@ -1230,7 +1232,7 @@ export function currentValues(r: DocRecord): Record<string, string> {
   if (r.figure) Object.assign(o, { src: r.figure.src, alt: r.figure.alt, hotspots: r.figure.hotspots.map((h) => `${h.x},${h.y},${h.label}`).join("\n") });
   if (r.options) Object.assign(o, { chosen: r.options.chosen, criteria: r.options.criteria.join(" | "), rows: r.options.rows.map((x) => [x.key, x.title, ...x.values, ...(x.decision ? [`decision=${x.decision}`] : [])].join(" | ")).join("\n") });
   if (r.conflict) Object.assign(o, { between: r.between?.join(","), resolved: r.conflict.state, note: r.conflict.note });
-  if (r.chart) Object.assign(o, { kind: r.chart.kind, x: r.chart.x, y: r.chart.y, unit: r.chart.unit, source: r.chart.source, compare: r.chart.compare?.column, overlay: r.chart.overlay?.column, n: r.chart.n?.column, "min-n": r.chart.n?.min === undefined ? undefined : String(r.chart.n.min), annotations: (r.chart.annotations ?? []).map((n) => `${n.label.replace(/\|/g, "\\|")} | ${n.text}`).join("\n") });
+  if (r.chart) Object.assign(o, { kind: r.chart.kind, x: r.chart.x, y: r.chart.y, unit: r.chart.unit, source: r.chart.source, compare: r.chart.compare?.column, overlay: r.chart.overlay?.column, n: r.chart.n?.column, series: r.chart.series?.map((s) => s.column).join(","), "min-n": r.chart.n?.min === undefined ? undefined : String(r.chart.n.min), annotations: (r.chart.annotations ?? []).map((n) => `${n.label.replace(/\|/g, "\\|")} | ${n.text}`).join("\n") });
   if (r.type === "mock") Object.assign(o, { start: r.mock?.start, body: r.body });
   const fenced = r.flowSource ?? r.sequenceSource ?? r.timelineSource ?? r.schemaSource ?? r.mermaid;
   if (r.type === "schema" && r.extra.migration) o.migration = r.extra.migration;
@@ -2077,7 +2079,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
   }
   switch (op as Op) {
     case "add-chart":
-      return addChart(src, file, opt({ section: a.section as string, after: a.after, id: a.id, kind: a.kind, x: a.x as string, y: a.y as string, unit: a.unit as string, caption: a.caption as string, csv: a.csv as string, source: a.source, depth: a.depth, audience: a.audience, compare: a.compare, compareLabel: a["compare-label"], overlay: a.overlay, overlayLabel: a["overlay-label"], overlayUnit: a["overlay-unit"], n: a.n, minN: a["min-n"], annotations: a.annotations }));
+      return addChart(src, file, opt({ section: a.section as string, after: a.after, id: a.id, kind: a.kind, x: a.x as string, y: a.y as string, unit: a.unit as string, caption: a.caption as string, csv: a.csv as string, source: a.source, depth: a.depth, audience: a.audience, compare: a.compare, compareLabel: a["compare-label"], overlay: a.overlay, overlayLabel: a["overlay-label"], overlayUnit: a["overlay-unit"], n: a.n, minN: a["min-n"], series: a.series, annotations: a.annotations }));
     case "add-diagram":
       return addDiagram(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, source: a.source as string, depth: a.depth }));
     case "add-flow":

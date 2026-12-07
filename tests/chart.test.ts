@@ -2,7 +2,9 @@
 import { describe, it, expect } from "vitest";
 import { parseDoc } from "../src/parse.js";
 import { renderLens } from "../src/render.js";
-import { addChart, runOp } from "../src/edit.js";
+import { addChart, currentValues, runOp, settableKeys } from "../src/edit.js";
+import { elementsOf } from "../src/elements.js";
+import { SYSTEM } from "../src/instruct.js";
 import { CHART_CSS, CHART_SCRIPT, MAX_ANNOTATIONS, PLOT_MAX_COLUMNS } from "../src/chart-view.js";
 import { Doc, h, parseHtml, type El } from "./fake-dom.js";
 
@@ -638,5 +640,118 @@ describe("pinned tooltip and the jump to the data table", () => {
     expect(css).toMatch(/\.chp-tip\{display:none;position:absolute/);
     expect(css).toMatch(/\.chp-col\.ch-pin>\.chp-tip/);
     expect(css).toMatch(/@media print\{.*\.chp-col\.ch-pin\{background:none;box-shadow:none\}/);
+  });
+});
+
+describe("stacked and area charts: series=", () => {
+  const SC = "week,n,app,store\n20 Oct,10,5,2\n27 Oct,20,8,\n3 Nov,15,12,4";
+  it("reads the columns after y, in order, and an empty cell adds nothing (it is not a zero)", () => {
+    const { doc, errors } = parse("kind=stacked series=app,store", SC);
+    expect(errors).toEqual([]);
+    const c = doc.records[0]!.chart!;
+    expect(c.kind).toBe("stacked");
+    expect(c.series).toEqual([{ column: "app" }, { column: "store" }]);
+    expect(c.rows).toEqual([{ label: "20 Oct", value: 10, series: [5, 2] }, { label: "27 Oct", value: 20, series: [8, undefined] }, { label: "3 Nov", value: 15, series: [12, 4] }]);
+    expect(doc.records[0]!.extra).toEqual({});
+  });
+  it("an area chart with series stacks them, one without is a filled line (no series field at all)", () => {
+    expect(parse("kind=area series=app", SC).doc.records[0]!.chart!.series).toEqual([{ column: "app" }]);
+    const one = parse("kind=area", SC);
+    expect(one.errors).toEqual([]);
+    expect(one.doc.records[0]!.chart!.series).toBeUndefined();
+    expect(one.doc.records[0]!.chart!.rows[0]).toEqual({ label: "20 Oct", value: 10 });
+  });
+  it("a single area chart may dip under zero; a stack may not", () => {
+    expect(errs("kind=area", "week,n\na,-3\nb,4")).toBe("");
+    expect(errs("kind=area series=app", "week,n,app\na,3,1\nb,-4,2")).toContain('csv row 2: -4 in column "n" is under 0, and a stacked chart cannot hold a negative');
+  });
+  it.each([
+    ["kind=stacked", SC, "kind=stacked needs series="],
+    ["kind=bar series=app", SC, "series is for kind=stacked or kind=area"],
+    ["kind=line series=app", SC, "series is for kind=stacked or kind=area"],
+    ["kind=stacked series=nope", SC, 'series: the csv header has no column "nope"'],
+    ["kind=stacked series=app,nope", SC, 'no column "nope"'],
+    ["kind=stacked series=week", SC, 'series: "week" is already used as x, y, compare, overlay or n'],
+    ["kind=stacked series=n", SC, 'series: "n" is already used'],
+    ["kind=stacked series=app,app", SC, 'series lists "app" twice'],
+    ["kind=stacked series=app,", SC, "series lists an empty column name"],
+    ["kind=stacked series=app,,store", SC, "series lists an empty column name"],
+    ["kind=stacked series=app,store,a,b", "week,n,app,store,a,b\nx,1,1,1,1,1", "series lists 4 columns, the limit is 3"],
+    ["kind=stacked series=app", "week,n,app\na,1,many", 'csv row 1: "many" in column "app" is not a number'],
+    ["kind=stacked series=app", "week,n,app\na,1,Infinity", 'in column "app" is not a number'],
+    ["kind=stacked series=app", "week,n,app\na,1,-2", 'csv row 1: -2 in column "app" is under 0, and a stacked chart cannot hold a negative'],
+    ["kind=stacked series=app", "week,n,app\na,-1,2", 'csv row 1: -1 in column "n" is under 0'],
+    ["kind=area series=app", "week,n,app\na,1,-2", "cannot hold a negative"],
+    ["kind=stacked series=app compare=app", SC, "compare is for bar, line and dot charts"],
+    ["kind=area series=app compare=store", SC, "compare is for bar, line and dot charts"],
+    ["kind=area compare=app", SC, "compare is for bar, line and dot charts"],
+    ["kind=area min-n=5", "week,n,k\na,1,9", "min-n is for bar, line, dot and stacked charts, not area"],
+    ['kind=stacked series="a<b>"', "week,n,a<b>\nx,1,1", "series names must be plain text"],
+    ["kind=stacked series=app", "week,n,app\na,1,\u0007", "control or direction"],
+  ])("refuses %s", (attrs, csv, msg) => {
+    const p = parse(attrs as string, csv as string);
+    expect(p.errors.map((e) => e.message).join("\n")).toContain(msg);
+    expect(p.doc.records[0]?.chart).toBeUndefined();
+  });
+  it("on a % axis a stack may not pass 100, and each value is held to 0 to 100 as before", () => {
+    const pct = (csv: string) => parseDoc(src("kind=stacked series=app", csv).replace("unit=orders", 'unit="%"'), "a.md").errors.map((e) => e.message).join("\n");
+    expect(pct("week,n,app\na,60,50")).toContain("csv row 1: the stack adds up to 110, and a % chart runs from 0 to 100");
+    expect(pct("week,n,app\na,60,101")).toContain("is over 100");
+    expect(pct("week,n,app\na,60,40\nb,0,100")).toBe("");
+  });
+  it("the other series may sit with overlay and n", () => {
+    const p = parse("kind=stacked series=app overlay=rate n=size", "week,n,app,rate,size\na,1,2,3.5,40");
+    expect(p.errors).toEqual([]);
+    expect(p.doc.records[0]!.chart!.rows[0]).toEqual({ label: "a", value: 1, series: [2], overlay: 3.5, n: 40 });
+  });
+  it("hostile series text never echoes whole", () => {
+    expect(errs("kind=stacked series=app", `week,n,app\na,1,${"9".repeat(900)}x`).length).toBeLessThan(200);
+    expect(errs(`kind=stacked series="${"x".repeat(900)}"`, SC)).toContain("must be plain text of at most 60 characters");
+  });
+  it("add chart, the add-chart op and set take series; set reads and checks it with the csv", () => {
+    const base = `${HEAD}:::claim{id=c1 section=s}\nNumbers.\n:::\n`;
+    const o = { section: "s", x: "week", y: "n", unit: "orders", caption: "Orders", csv: SC.replace(/\n/g, "\\n"), id: "ch" };
+    const r = addChart(base, "a.md", { ...o, kind: "stacked", series: "app,store" });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.source).toMatch(/kind=stacked .* series="?app,store"?/);
+    expect(parseDoc(r.source, "a.md").doc.records[1]!.chart!.series).toEqual([{ column: "app" }, { column: "store" }]);
+    expect(addChart(base, "a.md", { ...o, kind: "stacked" }).ok).toBe(false);
+    expect(addChart(base, "a.md", { ...o, kind: "bar", series: "app" }).ok).toBe(false);
+    const op = runOp(base, "a.md", "add-chart", { ...o, kind: "area", series: "app" });
+    expect(op.ok).toBe(true);
+    const s1 = runOp(r.source, "a.md", "set", { id: "ch", key: "series", value: "app" });
+    expect(s1.ok).toBe(true);
+    if (s1.ok) expect(parseDoc(s1.source, "a.md").doc.records[1]!.chart!.series).toEqual([{ column: "app" }]);
+    // A column that is not in the csv is refused, and nothing is written.
+    const s2 = runOp(r.source, "a.md", "set", { id: "ch", key: "series", value: "nope" });
+    expect(s2.ok).toBe(false);
+    // Turning a stack into a bar chart needs series off first, or both in one set.
+    expect(runOp(r.source, "a.md", "set", { id: "ch", key: "kind", value: "bar" }).ok).toBe(false);
+    expect(settableKeys("chart")).toContain("series");
+    expect(currentValues(parseDoc(r.source, "a.md").doc.records[1]!).series).toBe("app,store");
+  });
+  it("an approved chart goes back to pending when its series change, and set never approves", () => {
+    const base = `${HEAD}:::claim{id=c1 section=s}\nNumbers.\n:::\n`;
+    const o = { section: "s", x: "week", y: "n", unit: "orders", caption: "Orders", csv: SC.replace(/\n/g, "\\n"), id: "ch", kind: "stacked", series: "app,store" };
+    const r = addChart(base, "a.md", o);
+    if (!r.ok) throw new Error("add");
+    const approved = r.source.replace("status=pending", "status=approved approved_by=blake approved_on=2026-12-08");
+    expect(parseDoc(approved, "a.md").doc.records[1]!.status).toBe("approved");
+    const s = runOp(approved, "a.md", "set", { id: "ch", key: "series", value: "app" });
+    expect(s.ok).toBe(true);
+    if (s.ok) {
+      const back = parseDoc(s.source, "a.md").doc.records[1]!;
+      expect(back.status).toBe("pending");
+      expect(s.source).not.toMatch(/approved_by/);
+    }
+  });
+  it("the instruct prompt, --help and the element chip know a stack", () => {
+    expect(SYSTEM).toMatch(/series \(kind stacked or area only/);
+    const els = elementsOf(parse("kind=stacked series=app,store", SC).doc.records[0]!);
+    expect(els.map((e) => e.key)).toEqual(["20 Oct", "27 Oct", "3 Nov"]);
+    expect(els[0]!.label).toBe("Bar · 20 Oct: 17 orders");
+    expect(els[1]!.label).toBe("Bar · 27 Oct: 28 orders");
+    expect(elementsOf(parse("kind=area series=app", SC).doc.records[0]!)[2]!.label).toBe("Point · 3 Nov: 27 orders");
   });
 });

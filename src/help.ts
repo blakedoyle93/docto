@@ -7,7 +7,7 @@ import { TEXT_TYPES, settableHelp } from "./edit.js";
 const COMMON = ["section", "after", "id"];
 /** add <kind>: the value flags it takes. (--first and --dry-run are switches every kind but section takes.) */
 export const ADD_FLAGS: Record<string, string[]> = {
-  chart: [...COMMON, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "n", "min-n", "annotations"],
+  chart: [...COMMON, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "series", "n", "min-n", "annotations"],
   summary: [...COMMON, "lens", "text", "text-file", "depth"],
   ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...COMMON, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence", "evidence-source", "evidence-text"] : []), ...(t === "answer" ? ["cites"] : []), ...(t === "note" ? ["tone"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
   conflict: [...COMMON, "between", "text", "text-file", "depth", "audience"],
@@ -112,7 +112,7 @@ const FLAG_WORDS: Record<string, string> = {
   file: "IMAGE   An image to copy into assets/ next to the doc (png, jpg, webp or gif, at most 2 MB)",
   alt: "TEXT   What the image shows, for a reader who cannot see it",
   hotspot: '"x,y,label"   A numbered dot, x and y in percent of the image (repeat the flag, at most 12)',
-  kind: "K   bar, line or dot (default bar)",
+  kind: "K   bar, line, dot, stacked or area (default bar). Stacked and area stack the --series columns on y",
   x: "COL   The csv column on the x axis",
   y: "COL   The csv column on the y axis",
   csv: '"a,b\\nx,1"   The data. Give --csv or --csv-file',
@@ -122,6 +122,7 @@ const FLAG_WORDS: Record<string, string> = {
   overlay: "COL   A second series on its own scale, drawn as a line",
   "overlay-label": "L   Its name in the legend",
   "overlay-unit": "U   Its unit",
+  series: "COL,COL   kind=stacked or kind=area: the csv columns stacked on y, in order, same unit (up to 3; no negatives; an empty cell adds nothing)",
   n: "COL   The csv column of sample sizes (whole numbers), shown as n=42 under each label. A column called n is read without this flag",
   "min-n": "N   Hatch (amber) a bar or point whose n is under N. Needs an n column",
   annotations: '"x-label | text"   Up to 6 numbered notes, each on one row (\\n between notes)',
