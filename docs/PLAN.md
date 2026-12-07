@@ -310,5 +310,22 @@ From the retest in user-testing/RETEST.md. Each item has a regression test that 
 
 - Look A, cut or open: the section-level handle ("+ Add" fade, rename and delete behind a handle) is not built (section buttons unchanged); the 80ms handle and popover fade-out is not built; the handle is a button inside the record `<summary>` (nested interactive content), which a sibling mount would fix but breaks the `.rec` grid and `:scope` selectors; audience checkboxes are not reset on Cancel (selects are).
 
+## Mock skill (feat/mock-skill, 2026-12-07)
+
+SPEC-product-journey slice 6, the skill half ("Design-system mock skill"). Side-panel placement is not part of this.
+
+- **Skill `skills/doctopus-mock/SKILL.md`.** Five steps: discover the design system (tokens, components, two or three real screens; Figma read-only; Mobbin for reference only), write `design-tokens.md` beside the doc, build the mock inside the mock record's limits, file it pending with a claim whose evidence cites the design-system files (`repo:path#L10-L24`), self-check (looks like the product, on token, contrast, tab order, no outside requests, trace covers the doc's flow). Never approves.
+- **Token extractor `src/mock-tokens.ts`**, run as `node dist/mock-tokens.js <repo-or-folder> [--out tokens.json]`. Reads CSS custom properties (with selector, at-rules and line; `@font-face` families), the literal colours, fonts, spacing, radius, shadows and screens of a tailwind config (`theme` and `theme.extend`; the file is read as text, never run), and JSON token files (W3C `$value`, style-dictionary `value`, plain nested design values). Each token has its file, line and a ready `cite`. Walls: no `..`, the folder's real path checked against the cite-check deny list (`deniedSegment`, `inSystemSecrets`), no link followed (file or folder), secret names never opened, a JSON file with a credential key refused whole, a value with a 40-character unbroken run left out, caps (1 MB a file, 16 MB and 400 files a run, 20,000 entries, depth 10, 5,000 tokens), single-pass scans, no network, `--out` never inside the folder read and never through a link. Same folder, same output. 31 tests in `tests/mock-tokens.test.ts`.
+- **Worked example `examples/reap-mock/`**: `tokens.json` (50 tokens from the Reap tattoo repo), `design-tokens.md`, `mock-v2.html` (six screens, four traces), `doc.md` (the synthetic Reap doc plus mock `m-path-v2`, claim `c-mock-look` with 13 code citations, a contrast risk, a "no deposit screen exists" claim), `render-check.cjs`. Shots: `docs/render-check/mock-skill-*.png` at 390 and 1440.
+- **Cut or open:**
+  - `docto mock-tokens` is **not registered** in the command (`src/cli.ts` and `src/help.ts` belong to other work in flight). Follow-up: add `else if (arg === "mock-tokens") process.exitCode = mockTokensCmd(process.argv.slice(3));` to `cli.ts`, a help entry, and change the usage line in `mock-tokens.ts`; then the skill's step 1 command becomes `docto mock-tokens`.
+  - No MCP tool for the extractor: an agent with only the docto MCP tools reads token files by hand.
+  - A mock cannot run script or load a font (the mock record's own limits), so "behaves like the app" means screens as states, `data-go`, `data-sends` and CSS states; the product's font shows only where it is installed.
+  - Evidence cannot be `for` a mock, so the design-system citations hang on a claim filed beside it.
+  - The extractor does not read SCSS `$variables`, computed tailwind values, tailwind's default scale, JS or TS theme objects, or CSS-in-JS. The skill says to read those by hand.
+  - No contrast calculator ships: the skill tells the agent to compute ratios itself.
+  - Figma and Mobbin steps are written from the tool descriptions and were not exercised on a real file.
+  - The example's citations were checked with `cite-check --dry-run` (13 found, none recorded): baselines are the person's to record. The example doc maps `tattoo: ../tattoo`; pass `--repos tattoo=<path>`.
+
 ## Not inspected
 Costs (research 05 pending), Notion options, local model quality, MCP-based reader surface.
