@@ -671,7 +671,7 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .rec[data-type="note"] .body pre{margin:var(--s3) 0 0;overflow-x:auto}
 .rec[data-type="note"][data-tone]>.rbody>.body{margin-left:-14px;padding:var(--s2) var(--s3) var(--s2) 12px;border-left:2px solid var(--graphite);background:color-mix(in oklch,var(--ink) 8%,var(--paper))}
 .rec[data-type="note"][data-tone="tip"]>.rbody>.body{border-left-color:var(--brand)}
-.rec[data-type="note"][data-tone="warn"]>.rbody>.body{border-left-width:2px;border-left-color:var(--warn);padding-left:12px}
+.rec[data-type="note"][data-tone="warn"]>.rbody>.body{border-left-width:4px;border-left-color:var(--warn);padding-left:10px}
 .rec[data-type="note"][data-tone="warn"]>.rbody>.body::before{content:"Caution" / "";display:block;font:700 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase}
 .rec[data-type="note"][data-tone]>.rbody>.body>:last-child{margin-bottom:0}
 .rec[open]>summary .rtitle.auto{display:none}

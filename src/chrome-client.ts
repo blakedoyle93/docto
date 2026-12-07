@@ -77,7 +77,7 @@ export const CHROME_CSS = `
 .hm-more-pop button:hover,.hm-more-pop a:hover{background:var(--brand-tint);color:var(--ink)}
 .hm-i:focus-visible,.hm-pop a:focus-visible,.hm-more-pop button:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 .hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn),.hm-more-pop [aria-pressed="true"]{background:none;color:var(--ink);font-weight:700}
-.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn)::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
+.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn):not([data-level])::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
 .jump-b::after,.hm-share-btn::after{content:"+";margin-left:auto;color:var(--graphite)}
 .jump-b[aria-expanded="true"]::after,.hm-share-btn[aria-expanded="true"]::after{content:"\\2212"}
 .hm-more-pop .jump-pop,.hm-more-pop .hm-share-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:2px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
@@ -89,6 +89,10 @@ export const CHROME_CSS = `
 .hm-more-pop .view{padding:6px 14px 8px;border-bottom:1px solid var(--hair);margin-bottom:6px}
 .hm-more-pop .view .doc-depth{flex-wrap:wrap;padding:0}
 .hm-more-pop .view button,.hm-more-pop .view .dd-l{white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
+.hm-more-pop .view .dd-b{padding:0;gap:2px;background:none}
+.hm-more-pop .view .dd-b button{min-height:44px;min-width:56px;background:var(--brand-tint)}
+.hm-more-pop .view .dd-b button[aria-pressed="true"]{background:var(--surface)}
+.hm-more-pop .view .dd-b button::before{inset:0}
 .hm-more-pop .view button:not([data-level]):hover{background:var(--brand);color:var(--paper)}
 .why-back{margin-left:auto}
 .hm-say{margin:0;padding:6px 14px 6px 0;min-height:calc(1.3em + 12px);color:var(--ink);font-weight:700;font-size:var(--t1)}
