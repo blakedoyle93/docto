@@ -157,7 +157,7 @@ export function lintDoc(doc: Doc): LintWarning[] {
   // A doc that says it is decided, built or shipped while records in it are still unreviewed is claiming more than it has.
   const rv = reviewTally(doc);
   if (rv.pending && (doc.status === "decided" || doc.status === "built" || doc.status === "shipped")) {
-    out.push({ line: 1, rule: "pending-in-finished-doc", message: `the doc is marked ${doc.status} and ${rv.pending} of ${rv.total} records are still pending review: approve them (${CMD} approve <file> --all-pending --yes) or set the doc back (${CMD} set-doc <file> status=researching)` });
+    out.push({ line: 1, rule: "pending-in-finished-doc", message: `the doc is marked ${doc.status} and ${rv.pending} of ${rv.total} records are still pending review: approve them (${CMD} approve <file> --all-pending: it previews first) or set the doc back (${CMD} set-doc <file> status=researching)` });
   }
   const problems = doc.records.filter((r) => r.type === "problem");
   for (const p of problems.slice(1)) {

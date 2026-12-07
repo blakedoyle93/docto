@@ -197,7 +197,7 @@ describe("approved template records are real again", () => {
   it.each([["technical", "t-decide"], ["data-report", "d-decide"], ["research-brief", "r-decide"]] as const)("approving %s's %s keeps it in the decision model and the library", (type, id) => {
     const m = typedDoc(type, { title: "T", now: NOW });
     if (!m.ok) throw new Error("x");
-    const ap = runOp(m.source, "t.md", "set", { id, key: "status", value: "approved" }, { approval: { by: "Dana", on: "2026-12-07" } });
+    const ap = runOp(m.source, "t.md", "set", { id, key: "status", value: "approved" }, { approval: { by: "Dana", on: "2026-12-07" }, includeTemplates: true });
     if (!ap.ok) throw new Error(ap.errors.join(";"));
     const { doc } = parseDoc(ap.source, "t.md");
     expect(decisionModel(doc).newest.map((t) => t.r.id)).toEqual([id]);
@@ -245,7 +245,7 @@ describe("notes: list and quote markers never hide a ::", () => {
   it("an approved template record is not nagged as a placeholder", () => {
     const m = typedDoc("technical", { title: "T", now: NOW });
     if (!m.ok) throw new Error("x");
-    const ap = runOp(m.source, "t.md", "set", { id: "t-decide", key: "status", value: "approved" }, { approval: { by: "Dana", on: "2026-12-07" } });
+    const ap = runOp(m.source, "t.md", "set", { id: "t-decide", key: "status", value: "approved" }, { approval: { by: "Dana", on: "2026-12-07" }, includeTemplates: true });
     if (!ap.ok) throw new Error("x");
     const w = lintDoc(parseDoc(ap.source, "t.md").doc).filter((x) => x.rule === ("template-placeholder" as never));
     expect(w.some((x) => x.message.startsWith("t-decide"))).toBe(false);

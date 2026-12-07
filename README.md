@@ -68,11 +68,12 @@ docto check holds.md --strict                        # exit 0: no errors, no war
 docto build holds.md
 ```
 
-To approve some of them, not all, `docto approve` is a dry run first: it lists what it would approve (and names any open conflict among them), and the line it prints to run, with `--yes` and a `--base` hash of the file, applies exactly what was shown with the same stamp as `set status=approved`. A template placeholder is never approved unless you say `--include-templates`; `set --all-pending status=approved` leaves placeholders pending too and says so.
+To approve some of them, not all, `docto approve` is a dry run first: it lists what it would approve (and names any open conflict among them), and the line it prints to run, with `--yes` and a `--base` hash of the file, applies exactly what was shown with the same stamp as `set status=approved`. `--all-pending --yes` is refused without the `--base` the preview prints (it binds the file and the records chosen, `--except` included). A template placeholder is never approved unless you say `--include-templates` (on `approve` or on `set ... status=approved`): `set --all-pending status=approved` leaves placeholders pending and says so, `set <id> status=approved` and the MCP `approve` refuse one.
 
 ```sh
 docto approve holds.md c-expiry c-timer                        # preview: names each record, writes nothing
-docto approve holds.md --all-pending --except c-idea --yes     # everything pending but c-idea, one undo step
+docto approve holds.md --all-pending --except c-idea           # preview: prints the line to run, with a --base hash
+# then run that line (it ends --base <hash> --yes): one undo step, and only what was shown
 ```
 
 An approval is written on the record with who gave it and when (`approved_by`, from `--by`, else git's `user.name`, else `$USER`; and `approved_on`), and the page shows it. Change what an approved record says and it goes back to pending, and the command says so.

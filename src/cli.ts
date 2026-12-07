@@ -9,7 +9,7 @@ import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from
 import { EDGE_KINDS, buildGraph } from "./graph.js";
 import { badName, decisionModel, staleSuperseded, today } from "./decisions.js";
 import { approver, pendingHint } from "./approval.js";
-import { planApprove, previewApprove } from "./approve-many.js";
+import { nothingLine, planBase, planApprove, previewApprove } from "./approve-many.js";
 import { LIMITS } from "./limits.js";
 import { claimConfidenceByLens } from "./reader.js";
 import { CMD } from "./brand.js";
@@ -301,7 +301,7 @@ function build(args: string[]): number {
 }
 
 /** `multi` flags may be given more than once: their values are joined with a newline. */
-function flags(args: string[], allowed: string[], bools: string[] = [], multi: string[] = []): { pos: string[]; f: Record<string, string>; dry: boolean } | string {
+function flags(args: string[], allowed: string[], bools: string[] = [], multi: string[] = [], strict = false): { pos: string[]; f: Record<string, string>; dry: boolean } | string {
   const pos: string[] = [];
   const f: Record<string, string> = {};
   let dry = false;
@@ -314,6 +314,9 @@ function flags(args: string[], allowed: string[], bools: string[] = [], multi: s
       if (!allowed.includes(k)) return `unknown flag ${a}`;
       const v = args[++i];
       if (v === undefined) return `${a} needs a value`;
+      // strict (approve): a flag given twice would keep only the last, and a value that is itself a flag is a mistake: both refused.
+      if (strict && f[k] !== undefined && !multi.includes(k)) return `give ${a} once${k === "except" ? " (a comma list: --except a,b)" : ""}`;
+      if (strict && v.startsWith("--")) return `${a} needs a value, and "${v.slice(0, 30).replace(/[^\x20-\x7e]/g, "?")}" looks like a flag`;
       f[k] = multi.includes(k) && f[k] !== undefined ? `${f[k]}\n${v}` : v;
     } else pos.push(a);
   }
@@ -930,7 +933,7 @@ function renameIdCmd(args: string[]): number {
 const SET_FILES: Record<string, string> = { "text-file": "text", "source-file": "source", "csv-file": "csv", "body-file": "body", "rows-file": "rows", "hotspots-file": "hotspots", "annotations-file": "annotations" };
 
 function set(args: string[]): number {
-  const p = flags(args, ["id", "by", ...Object.keys(SET_FILES)], ["all-pending", "keep-status"]);
+  const p = flags(args, ["id", "by", ...Object.keys(SET_FILES)], ["all-pending", "keep-status", "include-templates"]);
   const keepStatus = p !== null && typeof p !== "string" && p.f["keep-status"] === "1";
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
@@ -970,6 +973,10 @@ function set(args: string[]): number {
   }
   // Who approves and when is written with status=approved. DOCTO_NOW pins the day, as it does for log.
   const approves = pairs.some(([k, v]) => k === "status" && v === "approved");
+  if (p.f["include-templates"] === "1" && !approves) {
+    process.stderr.write("--include-templates goes with status=approved\n");
+    return 1;
+  }
   if (p.f.by !== undefined && !approves) {
     process.stderr.write("--by names who approves: use it with status=approved\n");
     return 1;
@@ -993,8 +1000,13 @@ function set(args: string[]): number {
       return 1;
     }
     // Approving everything pending never approves template text nobody wrote: approve --include-templates is the way, and it says so.
-    const held = approves ? doc.records.filter((r) => r.status === "pending" && isPlaceholder(r)).map((r) => r.id) : [];
-    ids = doc.records.filter((r) => r.status === "pending" && !(approves && isPlaceholder(r))).map((r) => r.id);
+    const skipTpl = approves && p.f["include-templates"] !== "1";
+    const held = skipTpl ? doc.records.filter((r) => r.status === "pending" && isPlaceholder(r)).map((r) => r.id) : [];
+    ids = doc.records.filter((r) => r.status === "pending" && !(skipTpl && isPlaceholder(r))).map((r) => r.id);
+    if (ids.length === 0 && held.length) {
+      process.stdout.write(`${nothingLine({ templates: held }, file)}, no change\n`);
+      return 0;
+    }
     if (held.length) process.stdout.write(`Left pending, template text nobody has written yet: ${held.slice(0, 10).join(", ")}${held.length > 10 ? `, and ${held.length - 10} more` : ""}. To approve ${held.length === 1 ? "it" : "them"} anyway: ${CMD} approve ${file} ${held.slice(0, 10).join(" ")} --include-templates --yes\n`);
     if (ids.length === 0) {
       process.stdout.write("nothing pending, no change\n");
@@ -1037,7 +1049,7 @@ function set(args: string[]): number {
         continue;
       }
       if (chartKeys.length >= 2 && CHART_KEYS.includes(key)) continue;
-      res = setAttr(source, file, { id, key, value, ...(rawKeys.has(key) ? { raw: true } : {}), ...(keepStatus ? { keepStatus: true } : {}), ...(key === "status" && approval ? { approval } : {}) });
+      res = setAttr(source, file, { id, key, value, ...(rawKeys.has(key) ? { raw: true } : {}), ...(keepStatus ? { keepStatus: true } : {}), ...(key === "status" && approval ? { approval } : {}), ...(key === "status" && p.f["include-templates"] === "1" ? { includeTemplates: true } : {}) });
       if (!res.ok) {
         process.stderr.write(`${id}: `);
         break;
@@ -1067,17 +1079,10 @@ const shellWord = (w: string): string => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w
  * the stamp is the one `set status=approved` writes. A template placeholder is never approved without --include-templates.
  */
 function approveCmd(args: string[]): number {
-  const p = flags(args, ["by", "except", "base"], ["all-pending", "include-templates", "yes"]);
+  const p = flags(args, ["by", "except", "base"], ["all-pending", "include-templates", "yes"], [], true);
   if (typeof p === "string") {
     process.stderr.write(`${p}\n`);
     return 1;
-  }
-  // A flag given twice would keep only the last: a withheld record could be approved. Give each once (--except takes a comma list).
-  for (const f of ["--by", "--except", "--base"]) {
-    if (args.filter((a, i) => a === f && !(i > 0 && ["--by", "--except", "--base"].includes(args[i - 1] as string))).length > 1) {
-      process.stderr.write(`give ${f} once${f === "--except" ? " (a comma list: --except a,b)" : ""}\n`);
-      return 1;
-    }
   }
   const [file, ...named] = p.pos;
   const allPending = p.f["all-pending"] === "1";
@@ -1105,11 +1110,7 @@ function approveCmd(args: string[]): number {
   const source = readSource(file);
   if (source === null) return 1;
   // The hash of the file as read: a preview prints it, and --base refuses to apply to a file that is no longer that one.
-  const base = createHash("sha1").update(source).digest("hex");
-  if (p.f.base !== undefined && p.f.base !== base) {
-    process.stderr.write(`${file} changed since the preview (or --base is not the one it printed): nothing approved. Run the preview again\n`);
-    return 1;
-  }
+  const applying = p.f.yes === "1" && !p.dry;
   const by = approver(p.f.by);
   const on = today(envVar("NOW") ? new Date(envVar("NOW") as string) : new Date());
   const plan = planApprove(source, file, { ...(allPending ? { allPending: true } : {}), ...(ids.length ? { ids } : {}), ...(except.length ? { except } : {}), ...(p.f["include-templates"] ? { includeTemplates: true } : {}), approval: { by, on } });
@@ -1117,7 +1118,17 @@ function approveCmd(args: string[]): number {
     for (const e of plan.errors) process.stderr.write(`${e}\n`);
     return 1;
   }
-  const apply = p.f.yes === "1" && !p.dry;
+  const apply = applying;
+  if (apply && allPending && p.f.base === undefined) {
+    process.stderr.write(`approve --all-pending --yes needs --base: run the preview first (leave --yes off) and paste the line it prints, which carries it. Nothing approved\n`);
+    return 1;
+  }
+  // The hash binds the file as read and the records chosen (so --except and --include-templates are in it): a base from another selection does not match.
+  const base = planBase(source, plan.approve.map((l) => l.id));
+  if (apply && p.f.base !== undefined && p.f.base !== base) {
+    process.stderr.write(`${file} or the records chosen changed since the preview (or --base is not the one it printed): nothing approved. Run the preview again\n`);
+    return 1;
+  }
   if (!apply) {
     // Rebuilt from what was parsed (a --yes that is a flag's value stays), and tied to this file's hash: it approves what was shown.
     const again = `${CMD} approve ${[file, ...ids, ...(allPending ? ["--all-pending"] : []), ...(except.length ? ["--except", except.join(",")] : []), ...(p.f["include-templates"] ? ["--include-templates"] : []), ...(p.f.by !== undefined ? ["--by", p.f.by] : []), "--base", base, "--yes"].map(shellWord).join(" ")}`;
@@ -1126,7 +1137,7 @@ function approveCmd(args: string[]): number {
   }
   const n = plan.approve.length;
   if (!n) {
-    process.stdout.write(`nothing pending to approve in ${file}, no change\n`);
+    process.stdout.write(`${nothingLine(plan, file)}, no change\n`);
     return 0;
   }
   const skipped = [plan.already.length ? `${plan.already.slice(0, 10).join(", ")}${plan.already.length > 10 ? ", and more" : ""}: already approved, left as ${plan.already.length === 1 ? "it is" : "they are"}` : "", plan.templates.length ? `${plan.templates.length} template placeholder${plan.templates.length === 1 ? "" : "s"} skipped` : ""].filter(Boolean);

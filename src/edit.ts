@@ -7,7 +7,7 @@ import { targets } from "./graph.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
-import { AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
+import { isPlaceholder, AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
 import { badName, decisionModel, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
@@ -171,7 +171,7 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   ]);
   if ("error" in a) return fail(a.error);
   const csv = o.csv.replace(/\\n/g, "\n").trim();
-  if (csv.includes("```") || /^[^\S\r\n]*::/m.test(csv)) return fail("csv must not contain code fences or a line starting with ::");
+  if (csv.includes("```") || COLON_LINE.test(csv)) return fail("csv must not contain code fences or a line starting with ::");
   const notes = (o.annotations ?? "").replace(/\\n/g, "\n").trim();
   if (notes.includes("```") || /^:::/m.test(notes)) return fail("annotations must not contain code fences or :::");
   return insertBlock(src, file, o.section, o.after, [`:::chart{${a.text}}`, "```csv", ...csv.split("\n"), "```", ...(notes ? ["```annotations", ...notes.split("\n"), "```"] : []), ":::"], id);
@@ -214,9 +214,16 @@ function unsafeText(text: string): string | null {
   return null;
 }
 
+/**
+ * A line that starts with :: (after any whitespace but a line break): the text could close or open a record block.
+ * No `m` flag: with it ^ matches after U+2028 and U+2029, which \s also matches, and a run of them was quadratic. A line
+ * break here is \n, \r, U+2028 or U+2029, as the flag meant; a start is tried only at one, so the scan is linear.
+ */
+export const COLON_LINE = /(?:^|[\n\r\u2028\u2029])[^\S\n\r\u2028\u2029]*::/;
+
 /** C0 and C1 control characters (and DEL): never in a source; in text only a tab and a newline are fine. */
-const CONTROL_SRC = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
-const CONTROL_TEXT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
+const CONTROL_SRC = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+const CONTROL_TEXT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 
 /** The most records one answer may cite. */
 export const MAX_CITES = 12;
@@ -366,6 +373,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   if (!text) return fail("--text is empty");
   const bad = unsafeText(text);
   if (bad) return fail(bad);
+  if (type === "evidence" && (CONTROL_TEXT.test(text) || (o.src !== undefined && CONTROL_SRC.test(o.src)))) return fail("control characters are not allowed in evidence (a tab or newline is fine in the text only)");
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const { doc } = loaded;
@@ -727,7 +735,7 @@ export interface AddDiagram { section: string; after?: string; id?: string; capt
 
 export function addDiagram(src: string, file: string, o: AddDiagram): EditResult {
   const mermaid = o.source.replace(/\\n/g, "\n").trim();
-  const bad = validateDiagram(mermaid) ?? (/^[^\S\r\n]*::/m.test(mermaid) ? "source must not have a line starting with ::" : null);
+  const bad = validateDiagram(mermaid) ?? (COLON_LINE.test(mermaid) ? "source must not have a line starting with ::" : null);
   if (bad) return fail(`diagram: ${bad}`);
   const { doc } = load(src, file);
   const id = o.id ?? freeId("diagram", o.section, new Set(doc.records.map((r) => r.id)));
@@ -742,7 +750,7 @@ export interface AddFlow { section: string; after?: string; id?: string; caption
 /** A standalone flow record: one ```flow fence in the src/flow.ts subset. `\n` in source means a newline. */
 export function addFlow(src: string, file: string, o: AddFlow): EditResult {
   const text = o.source.replace(/\\n/g, "\n").trim();
-  if (text.includes("```") || /^[^\S\r\n]*::/m.test(text)) return fail("flow: source must not contain code fences or a line starting with ::");
+  if (text.includes("```") || COLON_LINE.test(text)) return fail("flow: source must not contain code fences or a line starting with ::");
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
   const res = parseFlow(text);
   if (!res.ok) return fail(...res.errors.map((e) => `flow: line ${e.line}: ${e.message}`));
@@ -761,7 +769,7 @@ export interface AddSequence { section: string; after?: string; id?: string; cap
 /** A standalone sequence record: one ```sequence fence in the src/sequence.ts subset. `\n` in source means a newline. */
 export function addSequence(src: string, file: string, o: AddSequence): EditResult {
   const text = o.source.replace(/\\n/g, "\n").trim();
-  if (text.includes("```") || /^[^\S\r\n]*::/m.test(text)) return fail("sequence: source must not contain code fences or a line starting with ::");
+  if (text.includes("```") || COLON_LINE.test(text)) return fail("sequence: source must not contain code fences or a line starting with ::");
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
   const res = parseSequence(text);
   if (!res.ok) return fail(...res.errors.map((e) => `sequence: line ${e.line}: ${e.message}`));
@@ -780,7 +788,7 @@ export interface AddTimeline { section: string; after?: string; id?: string; cap
 /** A standalone timeline record: one ```timeline fence of `date | label | text` rows. `\n` in source means a newline. */
 export function addTimeline(src: string, file: string, o: AddTimeline): EditResult {
   const text = o.source.replace(/\\n/g, "\n").trim();
-  if (text.includes("```") || /^[^\S\r\n]*::/m.test(text)) return fail("timeline: source must not contain code fences or a line starting with ::");
+  if (text.includes("```") || COLON_LINE.test(text)) return fail("timeline: source must not contain code fences or a line starting with ::");
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
   const res = parseTimeline(text);
   if (!res.ok) return fail(...res.errors.map((e) => `timeline: line ${e.line}: ${e.message}`));
@@ -1195,7 +1203,7 @@ export function currentValues(r: DocRecord): Record<string, string> {
 /** Set one attribute on a record's opening line, or one part of its body (BODY_KEYS). The parser validates the value. */
 /** Written by `new --template` on a placeholder record (template=1): it holds template text nobody has written yet. Not settable by hand; the first content edit takes it off. */
 export const TEMPLATE = "template";
-type SetArgs = { id: string; key: string; value: string; /** body keys only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean; /** With status=approved: who approves and on which day, written beside the status. */ approval?: Approval | undefined };
+type SetArgs = { id: string; key: string; value: string; /** body keys only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean; /** With status=approved: who approves and on which day, written beside the status. */ approval?: Approval | undefined; /** With status=approved: approve template text nobody has written too. Only the CLI sets it, on a person's flag; no server tool or op does. */ includeTemplates?: boolean };
 
 /** Mark a record as template text (for the template writer only). */
 export function markTemplate(src: string, file: string, id: string): EditResult {
@@ -1219,6 +1227,7 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   if (!rec) return fail(`no record "${o.id}"`);
   // A chart's notes are its annotations: note= says so in the one word a conflict already uses for its own.
   if (rec.type === "chart" && o.key === "note") return setAttrCore(src, file, { ...o, key: "annotations" });
+  if (o.key === "status" && o.value === "approved" && !o.noSync && isPlaceholder(rec) && !o.includeTemplates) return fail(`${o.id} is template text nobody has written yet: replace it first. A person can approve it anyway from the command line with --include-templates`);
   const internal = (o.key === WAS || o.key === TEMPLATE || o.key === APPROVED_BY || o.key === APPROVED_ON || ((o.key === "cite_hash" || o.key === "cite_on") && rec.type === "evidence")) && o.noSync;
   if (o.key === "status" && o.value === "approved" && o.approval && !isDate(o.approval.on)) return fail(`${APPROVED_ON} must be a day, YYYY-MM-DD`);
   if (!internal && !settableKeys(rec.type).includes(o.key)) {
@@ -1239,6 +1248,7 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   if (o.key === "src" && rec.type === "evidence") {
     const sb = badSrc(o.value);
     if (sb) return fail(sb);
+    if (CONTROL_SRC.test(o.value)) return fail("src: control characters are not allowed");
   }
   if (o.key === "for") {
     const t = loaded.doc.records.find((r) => r.id === o.value);
@@ -1331,7 +1341,7 @@ export function setChart(src: string, file: string, o: { id: string; pairs: [str
   for (const k of ["csv", "annotations"] as const) {
     if (!last.has(k)) continue;
     const text = typed(last.get(k) as string, o.raw?.has(k));
-    if (text.includes("```") || text.includes("~~~") || /^[^\S\r\n]*::/m.test(text)) return fail(`${k} must not contain code fences or a line starting with ::`);
+    if (text.includes("```") || text.includes("~~~") || COLON_LINE.test(text)) return fail(`${k} must not contain code fences or a line starting with ::`);
     if (!text && k === "csv") return fail("csv is empty");
     const at = fenceRange(lines, { ...rec, endLine } as DocRecord, k);
     const before = lines.length;
@@ -1417,7 +1427,7 @@ function setBodyPart(src: string, file: string, o: { id: string; key: string; va
     nextLines = [...lines.slice(0, rec.line), ...text.split("\n"), ...lines.slice(rec.endLine - 1)];
   } else {
     const lang = o.key === "annotations" ? "annotations" : (FENCE_LANG[rec.type] as string);
-    if (text.includes("```") || text.includes("~~~") || /^[^\S\r\n]*::/m.test(text)) return fail(`${o.key} must not contain code fences or a line starting with ::`);
+    if (text.includes("```") || text.includes("~~~") || COLON_LINE.test(text)) return fail(`${o.key} must not contain code fences or a line starting with ::`);
     if (!text && o.key !== "annotations") return fail(`${o.key} is empty`);
     const say = (errors: { line: number; message: string }[]) => fail(...errors.map((e) => `${rec.type}: line ${e.line}: ${e.message}`));
     const known = new Set(doc.records.map((r) => r.id));
@@ -1879,7 +1889,7 @@ const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].i
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
 
 /** Run one edit by name. Args are plain strings (from JSON), checked here; booleans are "1". */
-export function runOp(src: string, file: string, op: string, args: unknown, ctx: { /** Review items anchored to a record, for delete. */ attached?: (id: string) => string[]; /** Who approves and when, for set status=approved: the server says, never the page. */ approval?: Approval } = {}): EditResult {
+export function runOp(src: string, file: string, op: string, args: unknown, ctx: { /** Review items anchored to a record, for delete. */ attached?: (id: string) => string[]; /** Who approves and when, for set status=approved: the server says, never the page. */ approval?: Approval; /** The author page (a person, loopback, token) approving template text on purpose. The MCP server never sets it. */ includeTemplates?: boolean } = {}): EditResult {
   if (!(OPS as readonly string[]).includes(op)) return fail(`unknown op "${op}" (use ${OPS.join(", ")})`);
   if (typeof args !== "object" || args === null || Array.isArray(args)) return fail("args must be an object");
   const a: Record<string, string> = {};
@@ -1976,7 +1986,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     case "set-doc":
       return setDoc(src, file, { key: a.key as string, value: a.value ?? "" });
     case "set":
-      return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string, ...(flag(a.raw) ? { raw: true } : {}), ...(flag(a["keep-status"]) ? { keepStatus: true } : {}), ...(a.key === "status" && ctx.approval ? { approval: ctx.approval } : {}) });
+      return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string, ...(flag(a.raw) ? { raw: true } : {}), ...(flag(a["keep-status"]) ? { keepStatus: true } : {}), ...(a.key === "status" && ctx.approval ? { approval: ctx.approval } : {}), ...(a.key === "status" && ctx.includeTemplates ? { includeTemplates: true } : {}) });
     case "delete":
       return deleteRecord(src, file, { id: a.id as string, ...(ctx.attached ? { attached: ctx.attached(a.id as string) } : {}) });
   }

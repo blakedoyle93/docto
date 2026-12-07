@@ -64,5 +64,5 @@ export function withoutApprovers(source: string): string {
 /** What an author is told while nothing in the doc is approved yet; "" once one record is, or when there are none. */
 export function pendingHint(doc: Pick<Doc, "records">, file = "<file.md>"): string {
   if (!doc.records.length || doc.records.some((r) => r.status !== "pending")) return "";
-  return `Everything here is pending review. Approve with \`${CMD} approve ${file} --all-pending --yes\` (leave --yes off to preview) or per record in author mode (More, then Status).`;
+  return `Everything here is pending review. Approve with \`${CMD} approve ${file} --all-pending\` (it previews first and prints the line that applies it) or per record in author mode (More, then Status).`;
 }

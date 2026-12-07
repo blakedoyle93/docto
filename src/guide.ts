@@ -147,7 +147,7 @@ export const MAX_BATCH = 16;
 export type BatchResult = { ok: true; source: string; ids: string[]; notes: string[] } | { ok: false; errors: string[]; /** 0-based index of the op that failed. */ at: number };
 
 /** Several edits as one: each runs on what the one before left, in memory. The first that fails stops it and nothing comes back to write. */
-export function runBatch(source: string, file: string, ops: readonly BatchOp[], ctx: { attached?: (id: string) => string[] } = {}): BatchResult {
+export function runBatch(source: string, file: string, ops: readonly BatchOp[], ctx: { attached?: (id: string) => string[]; includeTemplates?: boolean } = {}): BatchResult {
   let cur = source;
   const ids: string[] = [];
   const notes: string[] = [];

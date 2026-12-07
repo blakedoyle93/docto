@@ -144,7 +144,7 @@ describe("template placeholders", () => {
     expect(completeness(parse(field.source)).steps.find((x) => x.id === "impact")!.records).toBe(1);
   });
   it("keep the mark when only status or placement changes: approving a placeholder does not write it", () => {
-    const r = runBatch(tpl(), "t.md", [{ op: "set", args: { id: "g-decide", key: "status", value: "approved" } }, { op: "set", args: { id: "g-decide", key: "depth", value: "summary" } }]);
+    const r = runBatch(tpl(), "t.md", [{ op: "set", args: { id: "g-decide", key: "status", value: "approved" } }, { op: "set", args: { id: "g-decide", key: "depth", value: "summary" } }], { includeTemplates: true });
     if (!r.ok) throw new Error(r.errors.join("; "));
     expect(r.source.match(/ template=1/g)).toHaveLength(5);
     expect(completeness(parse(r.source)).done).toBe(0);

@@ -42,7 +42,7 @@ describe("wave F review nits", () => {
 
   it("the author's hint names the file being served", async () => {
     const p = await openPage(await serveDoc(DOC), { guide: false });
-    expect(p.document.querySelector(".au-hint p")!.textContent).toBe("Everything here is pending review. Approve with `docto approve d.md --all-pending --yes` (leave --yes off to preview) or per record in author mode (More, then Status).");
+    expect(p.document.querySelector(".au-hint p")!.textContent).toBe("Everything here is pending review. Approve with `docto approve d.md --all-pending` (it previews first and prints the line that applies it) or per record in author mode (More, then Status).");
   });
 
   it("renaming a guided section's id says the guided step will show as unanswered: the function, the CLI and the author route", async () => {

@@ -148,7 +148,7 @@ describe("the viewer shows who approved a record", () => {
 });
 
 describe("a doc where everything is pending tells its author how to approve", () => {
-  const HINT = "Everything here is pending review. Approve with `docto approve <file.md> --all-pending --yes` (leave --yes off to preview) or per record in author mode (More, then Status).";
+  const HINT = "Everything here is pending review. Approve with `docto approve <file.md> --all-pending` (it previews first and prints the line that applies it) or per record in author mode (More, then Status).";
   const env = (dir: string, extra: Record<string, string> = {}) => ({ ...process.env, DOCTO_NOW: "2026-12-07T10:00:00Z", GIT_CONFIG_GLOBAL: join(dir, "no-gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dir, USER: "robin", ...extra });
   const run = (dir: string, args: string[], extra?: Record<string, string>) => spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000, cwd: dir, env: env(dir, extra) });
 

@@ -543,7 +543,7 @@ export function createLdocServer(opts: ServeOptions): Server {
         return { status: 200, body: { ok: true, id: "", diff, written: true, base: sha(plan.source) } };
       }
       // Who approves is the person running the server, and the day is the server's: the page cannot say either.
-      const approval = body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() } } : {};
+      const approval = body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() }, includeTemplates: true } : {};
       const res = runOp(source, cur.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(cur.file, id), ...approval });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
       if (body.op === "rename-section" && typeof a.id === "string" && typeof a.to === "string") {

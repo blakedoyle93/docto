@@ -6,6 +6,7 @@ import { setAttr } from "./edit.js";
 import { parseDoc } from "./parse.js";
 import { formatError, isPlaceholder, recordTitle } from "./records.js";
 import { CMD } from "./brand.js";
+import { createHash } from "node:crypto";
 import type { Approval } from "./approval.js";
 
 export interface ApproveMany {
@@ -21,7 +22,7 @@ export interface ApproveMany {
 }
 
 /** Control and invisible-line characters out of anything echoed back, so a mistyped id cannot write to the terminal. */
-export const safe = (t: string): string => t.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
+export const safe = (t: string, max = 70): string => t.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 export interface Line { id: string; type: string; title: string }
 
@@ -29,8 +30,20 @@ export type ApprovePlan =
   | { ok: true; source: string; /** The first record approved (the undo label). */ id: string; approve: Line[]; /** Open conflicts among them: approving one makes it count in the rings of the claims it names. */ conflicts: string[]; /** Named records that were already approved: left as they are. */ already: string[]; /** Pending placeholders left out (allPending only). */ templates: string[]; notes: string[] }
   | { ok: false; errors: string[] };
 
-const line = (r: { id: string; type: string }, title: string): Line => ({ id: safe(r.id), type: r.type, title: safe(title) });
+const line = (r: { id: string; type: string }, title: string): Line => ({ id: r.id, type: r.type, title: safe(title) });
 const fail = (...errors: string[]): ApprovePlan => ({ ok: false, errors });
+
+/** What a preview binds the apply to: the file as read plus the records it chose (so --except and --include-templates are in it). */
+export function planBase(src: string, ids: readonly string[]): string {
+  return createHash("sha1").update(src).update("\0").update([...ids].sort().join("\n")).digest("hex");
+}
+
+/** The one line for a run that has nothing to approve. */
+export function nothingLine(plan: { templates: string[] }, file: string): string {
+  return plan.templates.length
+    ? `nothing to approve in ${file}: every pending record is template text nobody has written yet (${plan.templates.slice(0, 10).map((x) => safe(x, 200)).join(", ")}${plan.templates.length > 10 ? `, and ${plan.templates.length - 10} more` : ""}). Replace it, or approve it on purpose with --include-templates`
+    : `nothing to approve in ${file}: nothing is pending`;
+}
 
 /** Which records would be approved, and the doc as it reads once they are. Writes nothing. */
 export function planApprove(src: string, file: string, o: ApproveMany): ApprovePlan {
@@ -67,7 +80,7 @@ export function planApprove(src: string, file: string, o: ApproveMany): ApproveP
   let source = src;
   const notes: string[] = [];
   for (const l of approve) {
-    const res = setAttr(source, file, { id: l.id, key: "status", value: "approved", approval: o.approval });
+    const res = setAttr(source, file, { id: l.id, key: "status", value: "approved", approval: o.approval, ...(o.includeTemplates ? { includeTemplates: true } : {}) });
     if (!res.ok) return fail(`${l.id}: ${res.errors.join(" ")}`, "nothing approved");
     source = res.source;
     notes.push(...(res.notes ?? []));
@@ -89,12 +102,12 @@ export function previewApprove(plan: Extract<ApprovePlan, { ok: true }>, o: { fi
   const out: string[] = [];
   if (n) {
     out.push(`Would approve ${n} record${n === 1 ? "" : "s"} in ${o.file}${o.by ? `, by ${o.by}` : ""} on ${o.on}:`);
-    for (const l of plan.approve.slice(0, 40)) out.push(`  ${l.id}  ${l.type}  ${l.title}`);
+    for (const l of plan.approve.slice(0, 40)) out.push(`  ${safe(l.id, 200)}  ${l.type}  ${l.title}`);
     if (n > 40) out.push(`  ... and ${n - 40} more`);
-  } else out.push(`nothing pending to approve in ${o.file}`);
-  if (plan.already.length) out.push(`${plan.already.slice(0, 20).join(", ")}${plan.already.length > 20 ? `, and ${plan.already.length - 20} more` : ""}: already approved, left as ${plan.already.length === 1 ? "it is" : "they are"} (who and when kept)`);
-  if (plan.templates.length) out.push(`Skipped ${plan.templates.length} template placeholder${plan.templates.length === 1 ? "" : "s"} (text nobody has written yet): ${plan.templates.slice(0, 20).join(", ")}${plan.templates.length > 20 ? `, and ${plan.templates.length - 20} more` : ""}. ${CMD} approve ... --include-templates approves them too`);
-  if (plan.conflicts.length) out.push(`note: ${plan.conflicts.length === 1 ? "open conflict" : "open conflicts"} ${plan.conflicts.slice(0, 10).join(", ")} would be approved: an approved open conflict lowers the confidence ring of the claims it names. Leave ${plan.conflicts.length === 1 ? "it" : "them"} out with --except if that is not wanted`);
+  } else out.push(nothingLine(plan, o.file));
+  if (plan.already.length) out.push(`${plan.already.slice(0, 20).map((x) => safe(x, 200)).join(", ")}${plan.already.length > 20 ? `, and ${plan.already.length - 20} more` : ""}: already approved, left as ${plan.already.length === 1 ? "it is" : "they are"} (who and when kept)`);
+  if (n && plan.templates.length) out.push(`Skipped ${plan.templates.length} template placeholder${plan.templates.length === 1 ? "" : "s"} (text nobody has written yet): ${plan.templates.slice(0, 20).map((x) => safe(x, 200)).join(", ")}${plan.templates.length > 20 ? `, and ${plan.templates.length - 20} more` : ""}. ${CMD} approve ... --include-templates approves them too`);
+  if (plan.conflicts.length) out.push(`note: ${plan.conflicts.length === 1 ? "open conflict" : "open conflicts"} ${plan.conflicts.slice(0, 10).map((x) => safe(x, 200)).join(", ")} would be approved: an approved open conflict lowers the confidence ring of the claims it names. Leave ${plan.conflicts.length === 1 ? "it" : "them"} out with --except if that is not wanted`);
   for (const x of plan.notes.slice(0, 5)) out.push(`note: ${x}`);
   out.push(n ? `dry run: ${o.file} not written. To approve ${n === 1 ? "it" : "these"}: ${o.again}` : `no change`);
   return out;

@@ -26,6 +26,12 @@ const recs = () => parseDoc(read(), file()).doc.records;
 const rec = (id: string) => recs().find((r) => r.id === id)!;
 const run = (args: string[], input?: string | Buffer, env: Record<string, string> = {}) =>
   spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 20000, cwd: dir, ...(input !== undefined ? { input } : {}), env: { ...process.env, DOCTO_NOW: "2026-12-07T10:00:00Z", ...env } });
+/** approve --all-pending ...: the preview, then the line it prints (that is the only way --yes is accepted for all-pending). */
+const allYes = (args: string[]) => {
+  const pre = run(args);
+  const m = /To approve (?:it|these): docto (.*)$/m.exec(pre.stdout);
+  return m ? run((m[1] as string).split(" ")) : pre;
+};
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "docto-gaps-")); writeFileSync(file(), DOC); });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -204,7 +210,7 @@ describe("3. approve in bulk", () => {
     expect(dry.stdout).toMatch(/Would approve 3 records/);
     expect(dry.stdout).toMatch(/t1/);
     expect(dry.stdout).toMatch(/template/i);
-    const r = run(["approve", "d.md", "--all-pending", "--yes"]);
+    const r = allYes(["approve", "d.md", "--all-pending"]);
     expect(r.status, r.stderr).toBe(0);
     expect(["c1", "c2", "ch"].map((i) => rec(i).status)).toEqual(["approved", "approved", "approved"]);
     expect(rec("t1").status).toBe("pending");
@@ -213,7 +219,7 @@ describe("3. approve in bulk", () => {
   });
 
   it("--include-templates approves a placeholder too", () => {
-    const r = run(["approve", "d.md", "--all-pending", "--include-templates", "--yes"]);
+    const r = allYes(["approve", "d.md", "--all-pending", "--include-templates"]);
     expect(r.status, r.stderr).toBe(0);
     expect(rec("t1").status).toBe("approved");
   });
@@ -230,7 +236,7 @@ describe("3. approve in bulk", () => {
   });
 
   it("--except leaves some out, and a mistyped id in it is an error", () => {
-    const r = run(["approve", "d.md", "--all-pending", "--except", "c2,ch", "--yes"]);
+    const r = allYes(["approve", "d.md", "--all-pending", "--except", "c2,ch"]);
     expect(r.status, r.stderr).toBe(0);
     expect(rec("c1").status).toBe("approved");
     expect(rec("c2").status).toBe("pending");
@@ -262,10 +268,10 @@ describe("3. approve in bulk", () => {
   });
 
   it("nothing pending is said, not an error", () => {
-    run(["approve", "d.md", "--all-pending", "--include-templates", "--yes"]);
-    const r = run(["approve", "d.md", "--all-pending", "--yes"]);
+    allYes(["approve", "d.md", "--all-pending", "--include-templates"]);
+    const r = run(["approve", "d.md", "--all-pending"]);
     expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/nothing pending/);
+    expect(r.stdout).toMatch(/nothing is pending/);
   });
 
   it("a long list is cut in the preview but the count is whole", () => {
@@ -401,7 +407,11 @@ describe("MCP approve_many", () => {
     const stale = await call("approve_many", { path: "d.md", all_pending: true, base: sha("old"), confirm: true });
     expect(stale.isError).toBe(true);
     expect(stale.text).toMatch(/stale/);
-    const r = await call("approve_many", { path: "d.md", all_pending: true, except: ["ch"], base: sha(DOC), confirm: true });
+    const noPlan = await call("approve_many", { path: "d.md", all_pending: true, except: ["ch"], base: sha(DOC), confirm: true });
+    expect(noPlan.isError).toBe(true);
+    expect(noPlan.text).toMatch(/plan_base/);
+    const pre = await call("approve_many", { path: "d.md", all_pending: true, except: ["ch"], base: sha(DOC) });
+    const r = await call("approve_many", { path: "d.md", all_pending: true, except: ["ch"], base: sha(DOC), confirm: true, plan_base: pre.json.plan_base });
     expect(r.isError, r.text).toBe(false);
     expect(r.json.skipped_templates).toEqual(["t1"]);
     expect(rec("t1").status).toBe("pending");
@@ -461,14 +471,11 @@ describe("critic round 1", () => {
     expect(read()).toBe(DOC);
   });
 
-  it("10a. the line to run keeps a --yes that is a flag's value", () => {
-    const pre = run(["approve", "d.md", "c1", "--by", "--yes"]);
-    expect(pre.status, pre.stderr).toBe(0);
+  it("10a. a flag value that is itself a flag is refused, so the line to run can never be misread", () => {
+    const r = run(["approve", "d.md", "c1", "--by", "--yes"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/looks like a flag/);
     expect(rec("c1").status).toBe("pending");
-    const again = againLine(pre.stdout);
-    expect(again.join(" ")).toContain("--by --yes");
-    expect(run(again).status).toBe(0);
-    expect(rec("c1").status).toBe("approved");
   });
 
   it("3. MCP approve_many has no include_templates: an agent cannot approve a placeholder", async () => {
@@ -480,7 +487,7 @@ describe("critic round 1", () => {
     const tool = (await client.listTools()).tools.find((t) => t.name === "approve_many")!;
     expect(JSON.stringify(tool.inputSchema)).not.toMatch(/include_templates/);
     await client.callTool({ name: "approve_many", arguments: { path: "d.md", ids: ["t1"], include_templates: true, base: sha(DOC), confirm: true } });
-    await client.callTool({ name: "approve_many", arguments: { path: "d.md", all_pending: true, include_templates: true, base: sha(DOC), confirm: true } });
+    await client.callTool({ name: "approve_many", arguments: { path: "d.md", all_pending: true, include_templates: true, base: sha(DOC), confirm: true, plan_base: "x" } });
     expect(rec("t1").status).toBe("pending");
     await client.close();
   });
@@ -574,5 +581,150 @@ describe("critic round 1", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/not valid UTF-8/);
     expect(read()).toBe(DOC);
+  });
+});
+
+describe("critic round 2", () => {
+  const againLine = (out: string) => (/To approve (?:it|these): docto (.*)$/m.exec(out) as RegExpExecArray)[1]!.split(" ");
+  const long = "a".repeat(90);
+  const LONGDOC = `${DOC}\n:::claim{id=${long} section=a status=pending}\nA record with a very long id.\n:::\n`;
+
+  it("1. a 90-character id is approved whole, by name and in a batch", () => {
+    writeFileSync(file(), LONGDOC);
+    const named = run(["approve", "d.md", long, "--yes"]);
+    expect(named.status, named.stderr).toBe(0);
+    expect(rec(long).status).toBe("approved");
+    writeFileSync(file(), LONGDOC);
+    const all = allYes(["approve", "d.md", "--all-pending"]);
+    expect(all.status, all.stderr).toBe(0);
+    expect([rec(long).status, rec("c1").status]).toEqual(["approved", "approved"]);
+  });
+
+  it("1b. the same over MCP approve_many", async () => {
+    writeFileSync(file(), LONGDOC);
+    const sha = (t: string) => createHash("sha1").update(t).digest("hex");
+    const server = createMcpServer(dir, { approvedBy: () => "Dana", now: () => "2026-12-07", allowApprove: true });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const call = async (args: Record<string, unknown>) => JSON.parse(((await client.callTool({ name: "approve_many", arguments: args })) as { content: { text: string }[] }).content[0]!.text);
+    const pre = await call({ path: "d.md", all_pending: true, base: sha(read()) });
+    expect(pre.would_approve).toContain(long);
+    const r = await call({ path: "d.md", all_pending: true, base: sha(read()), confirm: true, plan_base: pre.plan_base });
+    expect(r.written).toBe(true);
+    expect(rec(long).status).toBe("approved");
+    await client.close();
+  });
+
+  it("2. a repeated key hidden behind a flag value, and a value that starts --, are refused", () => {
+    const r = run(["approve", "d.md", "--all-pending", "--except", "c1", "--by", "--base", "--except", "C1", "--yes"]);
+    expect(r.status).toBe(1);
+    expect(read()).toBe(DOC);
+    const v = run(["approve", "d.md", "--all-pending", "--except", "c1", "--by", "X", "--except", "c2"]);
+    expect(v.status).toBe(1);
+    expect(v.stderr).toMatch(/once/);
+  });
+
+  it("3. a placeholder is refused by set, by --id lists and by the MCP approve; --include-templates on set is the way", async () => {
+    for (const args of [["set", "d.md", "t1", "status=approved"], ["set", "d.md", "--id", "c1,t1", "status=approved"]]) {
+      const r = run(args);
+      expect([args.join(" "), r.status]).toEqual([args.join(" "), 1]);
+      expect(r.stderr).toMatch(/template/);
+      expect(read()).toBe(DOC);
+    }
+    const sha = (t: string) => createHash("sha1").update(t).digest("hex");
+    const server = createMcpServer(dir, { approvedBy: () => "Dana", now: () => "2026-12-07", allowApprove: true });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const m = (await client.callTool({ name: "approve", arguments: { path: "d.md", id: "t1", base: sha(DOC), "include-templates": "1", include_templates: true } })) as { isError?: boolean };
+    expect(m.isError).toBe(true);
+    const viaSet = (await client.callTool({ name: "set_record", arguments: { path: "d.md", id: "t1", key: "status", value: "approved", base: sha(DOC) } })) as { isError?: boolean };
+    expect(viaSet.isError).toBe(true);
+    await client.close();
+    expect(rec("t1").status).toBe("pending");
+    const ok = run(["set", "d.md", "t1", "status=approved", "--include-templates"]);
+    expect(ok.status, ok.stderr).toBe(0);
+    expect(rec("t1").status).toBe("approved");
+    expect(run(["set", "d.md", "c1", "depth=summary", "--include-templates"]).status).toBe(1);
+  });
+
+  it("4. the :: line test is linear on U+2028 and U+2029 too, and still refuses every whitespace and break it used to", () => {
+    const t = (f: () => unknown) => { const t0 = performance.now(); f(); return performance.now() - t0; };
+    const doc = read();
+    for (const sep of ["\u2028", "\u2029", "\n", "\r", "\r\n"]) {
+      const csv = `week,lost${sep.repeat(80_000)}1,2`;
+      expect(t(() => addChart(doc, "d.md", { section: "a", x: "week", y: "lost", unit: "u", caption: "c", csv }))).toBeLessThan(2000);
+      expect(t(() => setChart(doc, "d.md", { id: "ch", pairs: [["csv", csv]], raw: new Set(["csv"]) }))).toBeLessThan(2000);
+      expect(t(() => addFlow(doc, "d.md", { section: "a", caption: "c", source: `x${sep.repeat(80_000)}x` }))).toBeLessThan(2000);
+    }
+    for (const ws of ["", " ", "\t", "\u000b", "\u000c", "\u00a0", "\ufeff", "\u3000", "\u2003"]) {
+      for (const brk of ["\n", "\r", "\r\n", "\u2028", "\u2029"]) {
+        const r = addChart(doc, "d.md", { section: "a", x: "week", y: "lost", unit: "u", caption: "c", csv: `week,lost${brk}${ws}::x` });
+        expect([JSON.stringify(ws + brk), r.ok]).toEqual([JSON.stringify(ws + brk), false]);
+        if (!r.ok) expect(r.errors.join(" ")).toMatch(/line starting with ::/);
+      }
+      const first = addChart(doc, "d.md", { section: "a", x: "week", y: "lost", unit: "u", caption: "c", csv: `${ws}::x\nweek,lost` });
+      expect([JSON.stringify(ws), first.ok]).toEqual([JSON.stringify(ws), false]);
+    }
+    expect(addChart(doc, "d.md", { section: "a", x: "week", y: "lost", unit: "u", caption: "c", csv: "week,lost\nx::y,2" }).ok).toBe(true);
+  });
+
+  it("5. the render-check script says the new hint", () => {
+    const s = readFileSync(join(__dirname, "..", "scripts", "render-check-wavef.cjs"), "utf8");
+    expect(s).not.toContain("docto set appr.md --all-pending status=approved");
+    expect(s).toContain("docto approve appr");
+  });
+
+  it("6. evidence src and text refuse control and bidi characters, also through add evidence and set src=", () => {
+    for (const bad of ["a\u0007b", "a\u202eb", "a\u2066b", "a\u0085b"]) {
+      for (const args of [["add", "evidence", "d.md", "--for", "c1", "--src", bad, "--text", "t"], ["add", "evidence", "d.md", "--for", "c1", "--src", "s", "--text", `t${bad}`]]) {
+        const r = run(args);
+        expect([JSON.stringify(bad), r.status]).toEqual([JSON.stringify(bad), 1]);
+      }
+      expect(run(["add", "claim", "d.md", "--section", "b", "--text", "C.", "--evidence", `s|t${bad}`]).status).toBe(1);
+    }
+    expect(run(["add", "evidence", "d.md", "--for", "c1", "--src", "s", "--text", "t", "--id", "e1"]).status).toBe(0);
+    expect(run(["set", "d.md", "e1", "src=a\u202eb"]).status).toBe(1);
+    expect(run(["set", "d.md", "e1", "src=a\u0007b"]).status).toBe(1);
+    expect(run(["approve", "d.md", "c1", "--by", "Da\u202ena", "--yes"]).status).toBe(1);
+  });
+
+  it("7. --all-pending --yes needs --base; the base binds --except and --include-templates", () => {
+    const bare = run(["approve", "d.md", "--all-pending", "--yes"]);
+    expect(bare.status).toBe(1);
+    expect(bare.stderr).toMatch(/needs --base/);
+    expect(read()).toBe(DOC);
+    const withExcept = againLine(run(["approve", "d.md", "--all-pending", "--except", "c1"]).stdout);
+    const base = withExcept[withExcept.indexOf("--base") + 1]!;
+    // The same base with the except list taken off, or a template added, is another selection: refused.
+    const r1 = run(["approve", "d.md", "--all-pending", "--base", base, "--yes"]);
+    expect(r1.status).toBe(1);
+    const r2 = run(["approve", "d.md", "--all-pending", "--except", "c1", "--include-templates", "--base", base, "--yes"]);
+    expect(r2.status).toBe(1);
+    expect(read()).toBe(DOC);
+    const ok = run(withExcept);
+    expect(ok.status, ok.stderr).toBe(0);
+    expect(rec("c1").status).toBe("pending");
+    expect(rec("c2").status).toBe("approved");
+  });
+
+  it("7b. named ids stay base-optional, and the hints point at the preview", () => {
+    expect(run(["approve", "d.md", "c1", "--yes"]).status).toBe(0);
+    const doc = parseDoc(DOC, "d.md").doc;
+    const hint = pendingHint({ ...doc, records: doc.records.map((x) => ({ ...x, status: "pending" as const })) }, "d.md");
+    expect(hint).toMatch(/approve d\.md --all-pending`/);
+    expect(hint).not.toMatch(/--yes/);
+  });
+
+  it("8. when every pending record is a placeholder, one message, never 'left pending' then 'nothing pending'", () => {
+    writeFileSync(file(), `${HEAD}:::claim{id=t1 section=a status=pending template=1}\nReplace: a claim.\n:::\n`);
+    for (const args of [["approve", "d.md", "--all-pending"], ["set", "d.md", "--all-pending", "status=approved"]]) {
+      const r = run(args);
+      expect([args.join(" "), r.status]).toEqual([args.join(" "), 0]);
+      expect(r.stdout).toMatch(/every pending record is template text/);
+      expect(r.stdout).not.toMatch(/Left pending|nothing is pending|nothing pending/);
+      expect((r.stdout.match(/template/g) ?? []).length).toBeGreaterThan(0);
+    }
   });
 });

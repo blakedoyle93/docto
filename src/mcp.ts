@@ -12,7 +12,7 @@ import { approver, gitUserName } from "./approval.js";
 import { CMD } from "./brand.js";
 import { today } from "./decisions.js";
 import { previewChange, previewDiff, runOp, type EditResult } from "./edit.js";
-import { planApprove, type ApproveMany, type ApprovePlan } from "./approve-many.js";
+import { planApprove, planBase, type ApproveMany, type ApprovePlan } from "./approve-many.js";
 import { importDoc } from "./import-fs.js";
 import { DOC_TYPES, DOC_TYPE_INFO, addNotes, handToClaude, isDocType, newPathProblem, typedDoc } from "./doc-types.js";
 import { loadFigures } from "./figure.js";
@@ -163,7 +163,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
   const day = opts.now ?? (() => today());
 
   /** Plan one edit against the file as it is now and, unless it is a dry run, write it. One tick, so no other write can come between the check and the write. */
-  function change(path: string, o: Op, base: unknown, dry: boolean, approve = false, many?: Omit<ApproveMany, "approval">): Out {
+  function change(path: string, o: Op, base: unknown, dry: boolean, approve = false, many?: Omit<ApproveMany, "approval"> & { planBase?: string }): Out {
     const bad = argsProblem(o.args);
     if (bad) return refuse(bad);
     if (approve && !opts.allowApprove) return refuse(`approving is off: start the server with ${CMD} mcp <folder> --allow-approve to let the approve tool work. Until then a person approves (${CMD} set, or author mode)`);
@@ -179,6 +179,10 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       const p = planApprove(doc.source, doc.abs, { ...many, approval: { by: who(), on: day() } });
       if (!p.ok) return refuse(...p.errors);
       plan = p;
+      // The preview hands back plan_base (the file and the records chosen); a confirm of all_pending must send it, and it must still match.
+      const pb = planBase(doc.source, p.approve.map((l) => l.id));
+      if (!dry && many.allPending && many.planBase === undefined) return refuse("approve_many with all_pending needs plan_base: preview first (confirm left out), check the list with the person, then send the plan_base the preview returned");
+      if (many.planBase !== undefined && many.planBase !== pb) return refuse("the records chosen (or the file) changed since the preview: preview again, then send the new plan_base");
       res = { ok: true, source: p.source, id: p.id, at: 0, notes: p.notes };
     } else res = runOp(doc.source, doc.abs, o.op, o.args, { attached: (id) => reviewItemsFor(doc.abs, id), ...approval });
     if (!res.ok) return refuse(...res.errors);
@@ -195,7 +199,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       if (!b || b.status !== "approved" || b.extra?.approved_by !== r.extra?.approved_by || b.extra?.approved_on !== r.extra?.approved_on) return refuse(`the edit would leave ${r.id} approved, which only the approve tool may do: nothing written`);
     }
     const diff = hideCite((o.op === "delete-section" || o.op === "rename-section" ? previewDiff : previewChange)(doc.source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : ""));
-    const manyOut = plan ? { would_approve: plan.approve.map((l) => l.id), already_approved: plan.already, skipped_templates: plan.templates, open_conflicts: plan.conflicts } : {};
+    const manyOut = plan ? { would_approve: plan.approve.map((l) => l.id), already_approved: plan.already, skipped_templates: plan.templates, open_conflicts: plan.conflicts, plan_base: planBase(doc.source, plan.approve.map((l) => l.id)) } : {};
     if (dry || (plan && plan.approve.length === 0)) return data({ ok: true, id: res.id, diff, written: false, base: sha(doc.source), notes: res.notes ?? [], ...manyOut, ...(plan && !dry ? { status: "nothing to approve: nothing written" } : {}) });
     let kept: boolean;
     try {
@@ -326,11 +330,11 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
 
   server.registerTool("approve_many", {
     title: "Approve several records", annotations: { readOnlyHint: false, destructiveHint: true },
-    description: `Approve several records in one edit, with the same stamp as approve (the name of whoever runs this server and today's date). Name them in ids, or give all_pending (every pending record) with an optional except. A template placeholder is never approved here (a person does that in the CLI with --include-templates); open conflicts it would approve are listed in open_conflicts. It only previews (written is false, would_approve lists the records) until confirm is true, and confirm needs base. Only call it with confirm when the person you work for has said which records to approve. Writing never approves.`,
-    inputSchema: { path, ids: z.array(short).max(MAX_APPROVE_IDS).optional(), all_pending: z.boolean().optional(), except: z.array(short).max(MAX_APPROVE_IDS).optional(), confirm: z.boolean().optional().describe("false or left out: preview only, nothing is written"), base: base.optional() },
-  }, ({ path: p, ids, all_pending, except, confirm, base: b }) => {
+    description: `Approve several records in one edit, with the same stamp as approve (the name of whoever runs this server and today's date). Name them in ids, or give all_pending (every pending record) with an optional except. A template placeholder is never approved here (a person does that in the CLI with --include-templates); open conflicts it would approve are listed in open_conflicts. It only previews (written is false, would_approve lists the records) until confirm is true, and confirm needs base. To confirm all_pending, send the plan_base the preview returned. Only call it with confirm when the person you work for has said which records to approve. Writing never approves.`,
+    inputSchema: { path, ids: z.array(short).max(MAX_APPROVE_IDS).optional(), all_pending: z.boolean().optional(), except: z.array(short).max(MAX_APPROVE_IDS).optional(), confirm: z.boolean().optional().describe("false or left out: preview only, nothing is written"), plan_base: z.string().max(100).optional().describe("the plan_base the preview returned; required to confirm all_pending"), base: base.optional() },
+  }, ({ path: p, ids, all_pending, except, confirm, plan_base, base: b }) => {
     if (ids !== undefined && ids.length === 0 && !all_pending) return refuse("give ids, or all_pending");
-    return change(p, { op: "approve-many", args: {} }, b, confirm !== true, true, { ...(ids?.length ? { ids } : {}), ...(all_pending ? { allPending: true } : {}), ...(except?.length ? { except } : {}) });
+    return change(p, { op: "approve-many", args: {} }, b, confirm !== true, true, { ...(ids?.length ? { ids } : {}), ...(all_pending ? { allPending: true } : {}), ...(except?.length ? { except } : {}), ...(plan_base !== undefined ? { planBase: plan_base } : {}) });
   });
 
   server.registerTool("check", { title: "Check a doc", annotations: { readOnlyHint: true }, description: "The same pass the check and build commands run: errors (the doc will not build) and warnings.", inputSchema: { path } }, ({ path: p }) => {
