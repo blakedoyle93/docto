@@ -840,6 +840,13 @@ describe("approve --print-command", () => {
       }
     }
   });
+  it("a file name with a newline or a control character is refused with --print-command (stdout stays one line)", () => {
+    const name = "a\nb.md";
+    writeFileSync(join(dir, name), doc(1));
+    const r = run(["approve", name, "--all-pending", "--print-command"]);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
+  });
   it("nothing to approve prints no line; --yes with it is refused", () => {
     writeFileSync(file(), `${HEAD}:::claim{id=a1 section=a status=approved approved_by=X approved_on=2026-12-01}\nDone.\n:::\n`);
     const r = run(["approve", "d.md", "--all-pending", "--print-command"]);

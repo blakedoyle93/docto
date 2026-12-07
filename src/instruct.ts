@@ -46,8 +46,8 @@ All args values are strings. Ops and args (required first, optional after "|"):
 - move-record: id | before, after, section
 - move-section: id | before, after, first, last
 - delete: id (removes one record; refused while any other record links to it, so delete the dependents first, in the same list, before it)
-- set: id, key, value | keep-status ("1"). key is (depth|status|audience|refs|ticket-status|text; on a decision also date|decided_by|state|source|url|supersedes), value (refs is a space-separated list; a ticket in it is written ticket:provider:ID@https://... with provider linear|jira|github-issue and the link taken from the instruction, never guessed; ticket-status is the status text to show on that ticket, as given, never looked up; text replaces the whole body of one record, newlines as the two characters \\n, and is not for chart, diagram, flow, sequence, timeline or mock)
-  Changing an approved record's text or what it states (confidence, state, decided_by, source, url, supersedes, between) puts it back to status=pending, and the preview says so. Add "keep-status": "1" to a set only when the instruction says the approval should stand (a typo fix the author calls trivial); never add status=approved yourself unless asked to approve.
+- set: id, key, value. key is (depth|status|audience|refs|ticket-status|text; on a decision also date|decided_by|state|source|url|supersedes), value (refs is a space-separated list; a ticket in it is written ticket:provider:ID@https://... with provider linear|jira|github-issue and the link taken from the instruction, never guessed; ticket-status is the status text to show on that ticket, as given, never looked up; text replaces the whole body of one record, newlines as the two characters \\n, and is not for chart, diagram, flow, sequence, timeline or mock)
+  Changing an approved record's text or what it states (confidence, state, decided_by, source, url, supersedes, between) puts it back to status=pending, and the preview says so. You never approve and never keep an approval: do not set status to approved and do not send keep-status; editing approved text returns it to pending for the person to approve.
 - set-doc: key (status|created|shared), value (status is researching|decided|built|shipped|archived, the others YYYY-MM-DD)
 Flow source: first line "flowchart LR" (or TD), then lines like A[Box] -->|label| B{Decision}. Shapes: [box], (round), {diamond}, ([pill]). Optional "subgraph Title" ... "end" groups, and "link NODE record-id" opens a record from a node (the record id must be in the outline). Optional "NODE kind=person" (or service, database, queue, external) draws a small icon in that box. Rows are separated by the two characters \\n. Use add-flow for backend or data flows, add-diagram for anything else.
 Sequence source: first line "participants A, B, C" (2 to 8 names: letters, digits, _ or -), then lines "A->>B: label", "B-->>A: reply", "Note over A,B: text" and optional "link A record-id" (record id from the outline). Labels are 80 characters or fewer, no angle brackets, at most 40 messages. Rows are separated by the two characters \\n. Use add-sequence for who-calls-whom over time.
@@ -141,6 +141,16 @@ export async function planInstruct(instruction: string, source: string, file: st
   const refused = limits.check?.(ops);
   if (refused) return { ok: false, status: 422, errors: [`The model's reply was not taken: ${refused}`] };
 
+  // A model never approves and never keeps an approval: no status=approved in any spelling, no keep-status, no approval stamp or template mark.
+  for (const o of ops) {
+    const a = o.args;
+    const key = typeof a.key === "string" ? a.key : "";
+    const bad = Object.keys(a).some((k) => ["keep-status", "keepStatus", "approved_by", "approved_on", "template", "approval", "includeTemplates", "include-templates"].includes(k))
+      || ["approved_by", "approved_on", "template"].includes(key)
+      || (a.status !== undefined && String(a.status) !== "pending" && String(a.status) !== "draft")
+      || (key === "status" && o.op === "set" && String(a.value) !== "pending" && String(a.value) !== "draft");
+    if (bad) return { ok: false, status: 422, errors: ["The model's reply was not taken: an instruction cannot approve, keep an approval, or write who approved. Approving is the person's own click."] };
+  }
   // Dry run the whole chain in memory; the first failure stops it and nothing is written.
   let cur = source;
   const notes: string[] = [];
@@ -150,7 +160,7 @@ export async function planInstruct(instruction: string, source: string, file: st
     cur = res.source;
     notes.push(...(res.notes ?? []));
   }
-  // A model never approves: whatever spelling got through, the doc the chain leaves has no newly approved or stamped record.
+  // Whatever got past the checks above, the doc the chain leaves has no newly approved or stamped record and no approved record rewritten (and the replay stamps nothing, so this preview is what is written).
   const leak = approvalLeak(source, cur, file);
   if (leak) return { ok: false, status: 422, errors: [`The model's reply was not taken: ${leak}`] };
   return { ok: true, ops, notes, diff: previewChange(source, cur) + (notes.length ? `\n${notes.join("\n")}` : "") };

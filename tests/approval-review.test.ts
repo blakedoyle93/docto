@@ -165,11 +165,10 @@ describe("keep-status and the notes over HTTP", () => {
     expect(r.json.notes.map((n: string) => n.split(":")[0])).toEqual(["c2", "d2", "d2"]);
     for (const n of r.json.notes) expect(r.json.diff.split("\n")).toContain(n);
   });
-  it("POST /author/instruct: a set the model marks keep-status keeps the approval and carries no note", async () => {
+  it("POST /author/instruct: a set the model marks keep-status is refused (a model never keeps an approval)", async () => {
     process.env.FAKE_REPLY = JSON.stringify({ op: "set", args: { id: "c2", key: "text", value: "The bank is instant!", "keep-status": "1" } });
     const r = await post("/author/instruct", { text: "fix the typo in c2, the approval stands" });
-    expect(r.json.notes).toEqual([]);
-    expect(r.json.diff).not.toContain("status=pending");
+    expect(r.status).toBe(422);
   });
 });
 

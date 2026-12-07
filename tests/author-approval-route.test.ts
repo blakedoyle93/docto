@@ -92,3 +92,80 @@ describe("author routes refuse entity-encoded status", () => {
     }
   });
 });
+
+describe("an instruct plan and its replay never approve or keep an approval (re-review)", () => {
+  const DOC = `---\ntitle: T\nsections:\n  - id: a\n    title: Alpha\n---\n\n:::claim{id=c1 section=a status=approved approved_by="Blake" approved_on=2026-12-01}\nA seat hold lasts ten minutes.\n:::\n\n:::claim{id=c2 section=a}\nNo status written.\n:::\n\n:::risk{id=r1 section=a status=pending}\nHolds may expire early.\n:::\n`;
+  const set = (id: string, key: string, value: string, more: Record<string, string> = {}) => ({ op: "set", args: { id, key, value, ...more } });
+  const CASES: Record<string, unknown[]> = {
+    A1: [set("c1", "text", "NINETY days."), set("c1", "status", "approved")],
+    A2: [set("c1", "text", "NINETY days.", { "keep-status": "1" })],
+    A5: [set("c2", "text", "Model text."), set("c2", "status", "approved")],
+    A7: [set("c1", "status", "draft"), set("c1", "text", "Model text."), set("c1", "status", "approved")],
+    B1: [set("c1", "text", "NINETY days."), set("c1", "status", "&#97;pproved")],
+    B2: [set("r1", "approved_by", "Mallory")],
+  };
+  const open = async (reply: () => string) => {
+    const s = await serveDoc(DOC, { reply });
+    const html = (await call(s.port, "GET", "/")).text;
+    const hdr = { [AUTHOR_HEADER]: meta(html, META_AUTHOR) };
+    return { s, hdr, base: meta(html, META_BASE) };
+  };
+  for (const [name, ops] of Object.entries(CASES)) {
+    it(`${name}: the instruct plan is refused, and replaying each op through /author/edit with instruct:true writes nothing`, async () => {
+      let reply = JSON.stringify(ops);
+      const { s, hdr, base } = await open(() => reply);
+      const plan = await call(s.port, "POST", "/author/instruct", { text: "do it", base }, hdr);
+      expect(plan.status, name).toBe(422);
+      let b = base;
+      for (const o of ops as { op: string; args: Record<string, string> }[]) {
+        const r = await call(s.port, "POST", "/author/edit", { ...o, base: b, instruct: true }, hdr);
+        if (r.status === 200) b = r.json().base;
+      }
+      // Whatever replays succeeded, no record is approved or stamped by this, and no approved record changed under its stamp.
+      const after = s.doc();
+      const c1 = after.records.find((r) => r.id === "c1")!;
+      if (c1.status === "approved") expect([c1.body, c1.extra.approved_by]).toEqual(["A seat hold lasts ten minutes.", "Blake"]);
+      for (const id of ["c2", "r1"]) expect(after.records.find((r) => r.id === id)!.extra.approved_by, `${name} ${id}`).toBeUndefined();
+      expect(after.records.find((r) => r.id === "r1")!.status).toBe("pending");
+    });
+  }
+  it("keep-status with instruct:true is refused on /author/edit; a person's keep-status still works", async () => {
+    const { s, hdr, base } = await open(() => "[]");
+    const op = set("c1", "text", "Typo fixed.", { "keep-status": "1" });
+    const r = await call(s.port, "POST", "/author/edit", { ...op, base, instruct: true }, hdr);
+    expect(r.status).toBe(422);
+    expect(s.read()).toBe(DOC);
+    const human = await call(s.port, "POST", "/author/edit", { ...op, base }, hdr);
+    expect(human.status).toBe(200);
+    expect(s.doc().records.find((x) => x.id === "c1")!.status).toBe("approved");
+  });
+  it("/author/batch refuses keep-status and an approval of an approved record's rewrite", async () => {
+    const { s, hdr, base } = await open(() => "[]");
+    for (const ops of [CASES.A2, CASES.A1, CASES.B1]) {
+      const r = await call(s.port, "POST", "/author/batch", { ops, base }, hdr);
+      expect([400, 422]).toContain(r.status);
+      expect(s.read()).toBe(DOC);
+    }
+  });
+  it("a doc that does not parse after the edit is a refusal, not a pass (leak check fails closed)", async () => {
+    const { approvalLeak } = await import("../src/approval-leak.js");
+    expect(approvalLeak(DOC, `${DOC}\n:::claim{id=x\n`, "d.md")).toMatch(/errors|parse/);
+    expect(approvalLeak(`${DOC}\n:::claim{id=x\n`, DOC, "d.md")).toMatch(/errors|parse/);
+  });
+  it("the instruct dry run and the replayed file are byte-identical for a chain", async () => {
+    const ops = [set("r1", "text", "Holds may expire early, a lot."), set("r1", "depth", "detail"), set("c1", "depth", "detail")];
+    const { s, hdr, base } = await open(() => JSON.stringify(ops));
+    const plan = await call(s.port, "POST", "/author/instruct", { text: "do it", base }, hdr);
+    expect(plan.status).toBe(200);
+    const { previewChange } = await import("../src/edit.js");
+    const before = s.read();
+    let b = base;
+    for (const o of ops) {
+      const r = await call(s.port, "POST", "/author/edit", { ...o, base: b, instruct: true }, hdr);
+      expect(r.status, JSON.stringify(r.json())).toBe(200);
+      b = r.json().base;
+    }
+    const noNotes = plan.json().diff.split("\n").filter((l: string) => !/^[a-z0-9-]+: /i.test(l)).join("\n");
+    expect(previewChange(before, s.read()).trim()).toBe(noNotes.trim());
+  });
+});

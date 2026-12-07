@@ -403,6 +403,8 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!one || typeof one !== "object" || typeof one.op !== "string") throw new HttpError(400, "every edit needs an op");
       // A batch is a step's answers: it adds and sets. Deleting a record and changing the doc itself have their own, single, previewed routes.
       if (one.op === "delete" || one.op === "set-doc") throw new HttpError(400, `a batch does not take ${one.op}: use the record's own Delete, or the doc settings`);
+      // The page's guided steps never keep an approval (only a person's own Set or Edit does, through /author/edit).
+      if (one.args && typeof one.args === "object" && ("keep-status" in one.args || "keepStatus" in one.args)) throw new HttpError(400, "a batch cannot keep an approval: editing approved text returns it to pending");
       const oid = (one.args as { id?: unknown } | null)?.id;
       if (typeof oid === "string" && oid.length > 80) throw new HttpError(400, "an id is over 80 characters");
       ops.push({ op: one.op, args: (typeof one.args === "object" && one.args !== null ? one.args : {}) as Record<string, unknown> });
@@ -546,11 +548,14 @@ export function createLdocServer(opts: ServeOptions): Server {
         return { status: 200, body: { ok: true, id: "", diff, written: true, base: sha(plan.source) } };
       }
       // Who approves is the person running the server, and the day is the server's: the page cannot say either.
-      const approval = body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() }, ...(body.includeTemplates === true && body.instruct !== true ? { includeTemplates: true } : {}) } : {};
+      // An instruct replay (the page says so, and the plan was already refused for any of this) can never approve or keep an approval: no stamp is built for it at all.
+      const fromInstruct = body.instruct === true;
+      if (fromInstruct && body.op === "set" && (a["keep-status"] !== undefined || a.keepStatus !== undefined)) return { status: 422, body: { ok: false, errors: ["an instruction cannot keep an approval: editing approved text returns it to pending"] } };
+      const approval = !fromInstruct && body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() }, ...(body.includeTemplates === true ? { includeTemplates: true } : {}) } : {};
       const res = runOp(source, cur.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(cur.file, id), ...approval });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
-      // Whatever the op did, only an explicit, stamped approval of the one record it names may leave a record approved.
-      const leak = approvalLeak(source, res.source, cur.file, "approval" in approval && typeof a.id === "string" ? a.id : undefined);
+      // Whatever the op did, only the person's own set of the one record it names (never an instruct replay) may approve, stamp or keep an approval.
+      const leak = approvalLeak(source, res.source, cur.file, !fromInstruct && body.op === "set" && typeof a.id === "string" ? a.id : undefined);
       if (leak) return { status: 422, body: { ok: false, errors: [leak] } };
       if (body.op === "rename-section" && typeof a.id === "string" && typeof a.to === "string") {
         const note = guidedRenameNote(parseDoc(source, cur.file).doc, a.id, a.to);

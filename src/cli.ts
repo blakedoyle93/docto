@@ -1127,6 +1127,10 @@ function approveCmd(args: string[]): number {
     process.stderr.write(`${file} or the records chosen changed since the preview (or --base is not the one it printed): nothing approved. Run the preview again\n`);
     return 1;
   }
+  if (printOnly && /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(file)) {
+    process.stderr.write("--print-command cannot print a file name with a newline or control character in it: rename the file\n");
+    return 1;
+  }
   if (printOnly && applying) {
     process.stderr.write("--print-command only prints the line: leave --yes off\n");
     return 1;
