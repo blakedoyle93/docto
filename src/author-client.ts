@@ -815,7 +815,7 @@ function auSectionPanel(id,title){
 }
 // The author's bar, first in the doc: the guided steps, a new doc, and a record for any section (an empty one too).
 function auBar(){
-  const bar=auEl("div",{class:"au-bar",role:"group","aria-label":"Author tools"},auEl("b",{text:"Author"}));
+  const bar=auEl("div",{id:"au-bar",class:"au-bar",role:"group","aria-label":"Author tools"},auEl("b",{text:"Author"}));
   const guide=auEl("button",{type:"button",class:"au-do",text:"Guided steps"});
   const fresh=auEl("button",{type:"button",class:"au-do","aria-expanded":"false",text:"New doc"});
   const add=auEl("button",{type:"button",class:"au-do","aria-expanded":"false",text:"Add record"});
@@ -866,7 +866,7 @@ function auTopGo(which){
   btn.click();
   const bar=btn.parentElement;
   if(which==="guide"||!bar||!bar.classList.contains("au-open"))return;
-  if(typeof bar.scrollIntoView==="function")bar.scrollIntoView({block:"nearest"});
+  if(typeof bar.scrollIntoView==="function")bar.scrollIntoView({block:"start"});
   const f=[...bar.querySelectorAll("select,input,textarea,button,a[href]")].find(x=>x.getClientRects().length&&!x.classList.contains("au-barx"));
   if(f)f.focus({preventScroll:true});
 }

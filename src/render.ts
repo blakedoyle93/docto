@@ -1061,7 +1061,7 @@ ${SKIP_HTML}
       : `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>`) +
     (author
       // The author's one calm row: the level, the one primary action, Share, and More (everything else that used to sit up here).
-      ? `<div class="tools">${hasDepths ? authorViewHtml(levelButtons()) : ""}<span class="bar-br" aria-hidden="true"></span><button type="button" class="btn btn-primary" id="top-add" aria-expanded="false">Add record</button>${share}${moreHtml(contraButtonHtml(doc), whyButtonHtml(model))}</div></div></header>`
+      ? `<div class="tools">${hasDepths ? authorViewHtml(levelButtons()) : ""}<span class="bar-br" aria-hidden="true"></span><button type="button" class="btn btn-primary" id="top-add" aria-expanded="false" aria-controls="au-bar">Add record</button>${share}${moreHtml(contraButtonHtml(doc), whyButtonHtml(model))}</div></div></header>`
       : `<div class="tools">${share}<details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop" role="navigation" aria-label="Sections"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
         `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>`) +
 `
@@ -1070,7 +1070,7 @@ ${docMetaHtml(doc, model, simple ? "" : reviewStateHtml(doc) + (author ? "" : co
 <main id="doc" data-lens="${first}"${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>
-${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml) + contraPanelHtml(doc)}
+${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml, !!author) + contraPanelHtml(doc)}
 ${templates}
 ${askHtml(simple)}
 ${navNoteHtml()}

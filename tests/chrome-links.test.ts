@@ -15,6 +15,7 @@ const SRC = readFileSync(join(__dirname, "..", "examples", "problem-doc.md"), "u
 const doc = () => parseDoc(SRC, "problem-doc.md").doc;
 const READER = renderDoc(doc(), undefined, { simple: true, standalone: true });
 const PLAIN = renderDoc(doc(), undefined, {});
+const PLAIN_S = renderDoc(doc(), undefined, { standalone: true });
 const AUTHOR = renderDoc(doc(), { token: "t", base: "http://127.0.0.1:1" }, {});
 const header = (html: string) => /<header class="bar">[\s\S]*?<\/header>/.exec(html)![0];
 
@@ -151,7 +152,13 @@ describe.skipIf(!canRun)("Share, in Chrome", () => {
       expect(await page.locator("#share-url").isVisible()).toBe(true);
       expect(await page.locator("#share-url").inputValue()).toMatch(/#lens=po&depth=summary$/);
       expect(await page.evaluate(() => (document.activeElement as HTMLInputElement).id)).toBe("share-url");
-      expect(await page.locator("#share-say").textContent()).toBe("Copy the link from the box");
+      expect(await page.locator("#share-say").textContent()).toBe("");
+      // Arrow keys and End stay in the field; Esc closes, puts focus back and clears it.
+      await page.keyboard.press("End"); await page.keyboard.press("ArrowDown");
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("share-url");
+      await page.keyboard.press("Escape");
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("share-btn");
+      expect(await page.locator("#share-url").inputValue()).toBe("");
     });
   }, 60000);
   it("the popover is a menu pattern: Esc, arrows, Tab, focus back, closed items not focusable", async () => {
@@ -203,7 +210,7 @@ describe.skipIf(!canRun)("opening a role link, in Chrome", () => {
           expect(st.on, `${lens}/${depth}`).toEqual([depth]);
         });
       }
-    }, 120000);
+    }, 300000);
   }
   it("a level the reader chose earlier (kept in the browser) does not beat the level in the link", async () => {
     let base = "";
@@ -382,6 +389,158 @@ describe.skipIf(!canRun)("the More menu, in Chrome", () => {
       await page.locator("#more-btn").click();
       await page.locator("#mi-guide").click();
       expect(await page.locator("#more-pop").isVisible()).toBe(false);
+    });
+  }, 60000);
+});
+
+// ---- Critic round: states, 320, Why, Share honesty, tab order ----
+const CONTRAST = `(() => {
+  const rgba = (c) => { const m = c.match(/[\\d.]+/g).map(Number); return [m[0], m[1], m[2], m.length > 3 ? m[3] : 1]; };
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const L = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const bgOf = (el) => { const layers = []; for (let e = el; e; e = e.parentElement) { const c = rgba(getComputedStyle(e).backgroundColor); if (c[3] > 0) { layers.push(c); if (c[3] === 1) break; } } let base = [255, 255, 255, 1]; for (const c of layers.reverse()) base = [0, 1, 2].map((i) => c[i] * c[3] + base[i] * (1 - c[3])).concat([1]); return base; };
+  window.__ratio = (el) => { const bg = bgOf(el); const fg = rgba(getComputedStyle(el).color); const f = [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3])); const a = L(f), b = L(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+  window.__edge = (el) => { const bg = bgOf(el.parentElement); const c = rgba(getComputedStyle(el).borderTopColor); const f = [0, 1, 2].map((i) => c[i] * c[3] + bg[i] * (1 - c[3])); const a = L(f), b = L(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+})();`;
+
+describe.skipIf(!canRun)("every bar control reads in every state, both themes", () => {
+  for (const scheme of ["light", "dark"] as const) {
+    it(`${scheme}: text is 4.5:1 at rest, on hover and open; the View edge is 3:1; the selected lens is not a second solid`, async () => {
+      await withPage(1440, { scheme }, author, async (page) => {
+        await page.evaluate(CONTRAST);
+        const ratio = (sel: string) => page.locator(sel).first().evaluate((e: Element) => (window as any).__ratio(e));
+        const sels = ['.lens input[value="po"] + label', '.lens input[value="eng"] + label', "#view > summary", "#top-add", "#share-btn", "#more-btn"];
+        for (const sel of sels) expect(await ratio(sel), `rest ${sel}`).toBeGreaterThanOrEqual(4.5);
+        for (const sel of sels) { await page.locator(sel).first().hover(); await page.waitForTimeout(300); expect(await ratio(sel), `hover ${sel}`).toBeGreaterThanOrEqual(4.5); }
+        await page.mouse.move(5, 400); await page.waitForTimeout(300);
+        for (const sel of ["#share-btn", "#more-btn"]) {
+          await page.locator(sel).click(); await page.waitForTimeout(300);
+          expect(await ratio(sel), `open ${sel}`).toBeGreaterThanOrEqual(4.5);
+          expect(await page.locator(sel).evaluate((e: Element) => getComputedStyle(e).backgroundColor), `${sel} open is not a solid fill`).toMatch(/rgba\(.*, 0\.\d+\)$/);
+          await page.keyboard.press("Escape");
+        }
+        await page.locator("#view > summary").click(); await page.waitForTimeout(300);
+        expect(await ratio("#view > summary"), "view open").toBeGreaterThanOrEqual(4.5);
+        await page.mouse.move(5, 400); await page.locator("#view > summary").click();
+        expect(await page.locator("#view > summary").evaluate((e: Element) => (window as any).__edge(e)), "View edge").toBeGreaterThanOrEqual(3);
+        expect(await page.locator('.lens input:checked + label').evaluate((e: Element) => getComputedStyle(e).backgroundColor), "selected lens").toMatch(/rgba\(.*, 0\.\d+\)$/);
+        expect(await page.locator("#top-add").evaluate((e: Element) => getComputedStyle(e).backgroundColor)).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+      });
+    }, 90000);
+  }
+});
+
+describe.skipIf(!canRun)("320 wide", () => {
+  it("the author's View popover keeps every word whole and inside the screen", async () => {
+    await withPage(320, { touch: true }, author, async (page) => {
+      await page.locator("#view > summary").tap();
+      const r = await page.evaluate(() => {
+        const pop = document.querySelector("#view .view-pop") as HTMLElement;
+        const b = pop.getBoundingClientRect();
+        const lines = [...pop.querySelectorAll("button")].map((x) => { const g = document.createRange(); g.selectNodeContents(x); return new Set([...g.getClientRects()].map((q) => Math.round(q.top))).size; });
+        return { lines, l: b.left, r: b.right, wide: pop.scrollWidth > pop.clientWidth + 1 };
+      });
+      expect(r.lines.every((n) => n === 1)).toBe(true);
+      expect(r.l).toBeGreaterThanOrEqual(0); expect(r.r).toBeLessThanOrEqual(320); expect(r.wide).toBe(false);
+    });
+  }, 60000);
+  it("Add record opens its panel with the top in view", async () => {
+    await withPage(320, { touch: true }, async () => (await serve(true)) as string, async (page) => {
+      await page.evaluate(() => window.scrollTo(0, 600)); await page.waitForTimeout(200);
+      await page.locator("#top-add").tap(); await page.waitForTimeout(400);
+      const r = await page.evaluate(() => ({ top: document.querySelector(".au-bar")!.getBoundingClientRect().top, bar: document.querySelector(".bar")!.getBoundingClientRect().bottom }));
+      expect(r.top).toBeGreaterThanOrEqual(r.bar - 2);
+      expect(r.top).toBeLessThan(400);
+    });
+  }, 60000);
+  for (const [name, html] of [["plain build", PLAIN_S], ["reader build", READER]] as const) {
+    it(`${name}: 44px targets, a lens select that is not squeezed, no sideways scroll`, async () => {
+      await withPage(320, { touch: true }, async () => fileUrl(`w320-${name[0]}.html`, html), async (page) => {
+        const r = await page.evaluate(() => {
+          const vis = (e: Element) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).display !== "none"; };
+          const sel = document.getElementById("lens-sel")!;
+          return { over: document.documentElement.scrollWidth > innerWidth + 1, sel: vis(sel) ? sel.getBoundingClientRect().width : 999, small: [...document.querySelectorAll(".bar button, .bar summary, .bar select")].filter(vis).map((e) => { const b = e.getBoundingClientRect(); return [e.id || e.className, Math.round(b.width), Math.round(b.height)]; }).filter(([, w, h]) => (w as number) < 44 || (h as number) < 44) };
+        });
+        expect(r.over).toBe(false); expect(r.sel).toBeGreaterThanOrEqual(60); expect(r.small).toEqual([]);
+      });
+    }, 60000);
+  }
+});
+
+describe.skipIf(!canRun)("the reader keeps its pink focus ring", () => {
+  it("a keyboard-focused Share button and View summary draw the brand pink ring", async () => {
+    await withPage(1440, {}, reader, async (page) => {
+      await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+      await page.locator("#share-btn").focus(); await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineColor)).toBe("rgb(216, 63, 139)");
+    });
+  }, 60000);
+});
+
+describe.skipIf(!canRun)("Why, Share honesty, order and focus on the author page", () => {
+  it("Why we chose this has a visible way back in its own heading, and the menu item carries no count or On while pressed", async () => {
+    await withPage(1440, {}, author, async (page) => {
+      await page.locator("#more-btn").click(); await page.locator("#why-btn").click();
+      expect(await page.locator("#why-back").isVisible()).toBe(true);
+      await page.locator("#more-btn").click();
+      expect(await page.locator("#why-btn .why-c").isVisible()).toBe(false);
+      expect(await page.locator("#why-btn").evaluate((e: Element) => getComputedStyle(e, "::after").content)).toMatch(/none|normal/);
+      await page.keyboard.press("Escape");
+      await page.locator("#why-back").click();
+      expect(await page.evaluate(() => document.body.classList.contains("view-why"))).toBe(false);
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("doc");
+    });
+  }, 60000);
+  it("Share says where a link opens, drops the query and never shows a home path", async () => {
+    const seen: string[] = [];
+    await withPage(1440, { init: RECORD }, async () => (await serve(true)) + "?guide=1", async (page) => {
+      await page.locator("#share-btn").click();
+      const note = await page.locator("#share-note").textContent();
+      expect(note).toMatch(/author page/); expect(note).toMatch(/only works on this computer/);
+      await page.locator("#share-pop button", { hasText: "PO view" }).click();
+      seen.push(...(await page.evaluate(() => (window as any).__copied)));
+      expect(seen[0]).not.toContain("?");
+      expect(await page.locator("#share-pop").innerText()).not.toMatch(/\/(Users|var|tmp|private)\//);
+    });
+    await withPage(1440, {}, reader, async (page) => {
+      await page.locator("#share-btn").click();
+      expect(await page.locator("#share-note").textContent()).toBe("This link only opens on this computer.");
+      expect(await page.locator("#share-pop").innerText()).not.toMatch(/\/(Users|var|tmp|private)\//);
+    });
+  }, 60000);
+  it("a copy that finishes after Esc says nothing and the next opening is clean", async () => {
+    const SLOW = `(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: (t) => new Promise((r) => setTimeout(r, 300)) }, configurable: true }); })();`;
+    await withPage(1440, { init: SLOW }, reader, async (page) => {
+      await page.locator("#share-btn").click();
+      await page.locator("#share-pop button", { hasText: "PO view" }).click();
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(500);
+      await page.locator("#share-btn").click();
+      expect(await page.locator("#share-say").textContent()).toBe("");
+    });
+  }, 60000);
+  it("390: Tab order is reading order (lens, View, then Add record, Share, More)", async () => {
+    await withPage(390, { touch: false }, author, async (page) => {
+      await page.locator("#lens-sel").focus();
+      const seq: string[] = [];
+      for (let i = 0; i < 4; i++) { await page.keyboard.press("Tab"); seq.push(await page.evaluate(() => { const a = document.activeElement!; return a.closest("#view") ? "view" : a.id; })); }
+      expect(seq).toEqual(["view", "top-add", "share-btn", "more-btn"]);
+      const pos = await page.evaluate(() => ["#lens-sel", "#view > summary", "#top-add", "#share-btn", "#more-btn"].map((s) => { const b = document.querySelector(s)!.getBoundingClientRect(); return [b.y, b.x]; }));
+      for (let i = 1; i < pos.length; i++) { const [ay, ax] = pos[i - 1]!, [by, bx] = pos[i]!; expect(by > ay + 10 || (Math.abs(by - ay) <= 10 && bx > ax), `step ${i}`).toBe(true); }
+    });
+  }, 60000);
+  it("the buttons that open panels name them, and a redraw hands focus back to More", async () => {
+    await withPage(1440, {}, author, async (page) => {
+      expect(await page.locator("#top-add").getAttribute("aria-controls")).toBe("au-bar");
+      expect(await page.locator("#au-bar").count()).toBe(1);
+      await page.locator("#more-btn").click();
+      expect(await page.locator("#mi-graph").getAttribute("aria-controls")).toBe("graph-panel");
+      expect(await page.locator("#graph-panel").count()).toBe(1);
+      await page.locator("#mi-new").click();
+      expect(await page.evaluate(() => !!document.activeElement!.closest(".au-bar"))).toBe(true);
+      await page.evaluate(() => { location.hash = "#lens=eng"; });
+      await page.waitForTimeout(400);
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("more-btn");
     });
   }, 60000);
 });

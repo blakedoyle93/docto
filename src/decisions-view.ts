@@ -144,7 +144,7 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
 }
 
 /** Every decision with its reasoning, newest first. Not tied to a lens. `md` renders a record body. */
-export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string): string {
+export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string, back = false): string {
   if (!m.items.length) return "";
   const secTitle = new Map(doc.sections.map((s) => [s.id, s.title]));
   const items = m.newest.map((t) => {
@@ -165,7 +165,7 @@ export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string
   });
   return (
     `<section class="why-sec" id="why" aria-labelledby="why-h" hidden>` +
-    `<div class="sec-head"><h2 id="why-h">Why we chose this</h2><span class="trail-n">${m.items.length} decision${m.items.length === 1 ? "" : "s"}, newest first</span></div>` +
+    `<div class="sec-head"><h2 id="why-h">Why we chose this</h2><span class="trail-n">${m.items.length} decision${m.items.length === 1 ? "" : "s"}, newest first</span>${back ? `<button type="button" class="btn why-back" id="why-back">Back to the doc</button>` : ""}</div>` +
     `<p class="trail-lede">Only the decisions, with their reasoning, whichever lens they were written for. Struck-through ones were later replaced.</p>` +
     `<ol class="why">${items.join("")}</ol></section>`
   );
@@ -349,6 +349,8 @@ function trailGo(id,quiet){
   setTimeout(()=>el.classList.remove("flash"),1800);
 }
 if(whyBtn)whyBtn.addEventListener("click",()=>{setWhy(!whyOn());scrollTo({top:0});});
+const whyBack=document.getElementById("why-back");
+if(whyBack)whyBack.addEventListener("click",()=>{setWhy(false);scrollTo({top:0});main.setAttribute("tabindex","-1");main.focus({preventScroll:true});});
 document.addEventListener("click",(e)=>{
   if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
   const g=e.target.closest("a[data-goto]");

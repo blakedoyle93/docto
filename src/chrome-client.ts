@@ -12,9 +12,9 @@ export function shareHtml(options: ShareOption[]): string {
   return (
     `<div class="hm-host hm-share" id="share"><button type="button" class="btn hm-btn hm-share-btn" id="share-btn" aria-expanded="false" aria-controls="share-pop">Share</button>` +
     `<div class="hm-pop hm-share-pop" id="share-pop" role="group" aria-label="Copy a link" hidden>` +
-    `<p class="hm-h">Copy a link that opens as</p>${items}` +
+    `<p class="hm-h">Copy link that opens as</p>${items}<p class="hm-note" id="share-note" hidden></p>` +
     `<p class="hm-say" id="share-say" role="status" aria-live="polite"></p>` +
-    `<div class="hm-share-fb" id="share-fb" hidden><label for="share-url">Copy this link</label><input type="text" id="share-url" readonly spellcheck="false"></div>` +
+    `<div class="hm-share-fb" id="share-fb" hidden><label for="share-url">Copy this link (Ctrl+C or Cmd+C)</label><input type="text" id="share-url" readonly spellcheck="false"></div>` +
     `</div></div>`
   );
 }
@@ -28,8 +28,8 @@ export function moreHtml(contra: string, why: string): string {
     `<div class="jump-pop" id="jump-pop" role="navigation" aria-label="Sections" hidden><ol id="jump-list"></ol></div></div>` +
     contra + why +
     `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
-    `<button type="button" class="hm-i" id="mi-new" aria-expanded="false">New doc</button>` +
-    `<button type="button" class="hm-i" id="mi-graph" aria-expanded="false" hidden>Record graph</button>` +
+    `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
+    `<button type="button" class="hm-i" id="mi-graph" aria-expanded="false" aria-controls="graph-panel" hidden>Record graph</button>` +
     `<button type="button" class="hm-i theme-btn" id="theme">Dark</button>` +
     `</div></div>`
   );
@@ -44,13 +44,15 @@ export const CHROME_CSS = `
 .hm-host{position:relative}
 .hm-pop{position:fixed;z-index:8;left:0;top:0;display:block;min-width:200px;width:max-content;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 0;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.3 var(--sans)}
 .hm-pop[hidden]{display:none}
-.hm-btn[aria-expanded="true"]{background:var(--brand);color:var(--paper)}
+.hm-share-pop{width:280px}
+.hm-btn[aria-expanded="true"]{background:var(--brand-tint);color:var(--ink)}
+.hm-note{margin:0;padding:2px 14px 6px;color:var(--graphite);font-size:var(--t1);line-height:1.3}
 .hm-h{margin:0;padding:6px 14px 4px;color:var(--graphite);font-size:var(--t1)}
 .hm-i,.hm-more-pop .contra-btn,.hm-more-pop .why-btn,.hm-more-pop .asks-btn,.hm-more-pop .theme-btn{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:44px;margin:0;padding:4px 14px;border:0;border-radius:0;background:none;color:var(--ink);font:500 var(--t2)/1.3 var(--sans);letter-spacing:0;text-align:left;text-decoration:none;cursor:pointer;box-sizing:border-box}
 .hm-more-pop button:hover,.hm-more-pop a:hover,.hm-share-pop button:hover{background:var(--brand-tint);color:var(--ink)}
-.hm-i:focus-visible,.hm-pop a:focus-visible,.hm-more-pop .contra-btn:focus-visible,.hm-more-pop .why-btn:focus-visible,.hm-more-pop .asks-btn:focus-visible,.hm-more-pop .theme-btn:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.hm-i:focus-visible,.hm-pop a:focus-visible,.hm-more-pop button:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 .hm-more-pop [aria-expanded="true"]:not(.jump-b),.hm-more-pop [aria-pressed="true"]{background:none;color:var(--ink);font-weight:700}
-.hm-more-pop [aria-expanded="true"]:not(.jump-b)::after,.hm-more-pop [aria-pressed="true"]::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
+.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn)::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
 .jump-b::after{content:"+";margin-left:auto;color:var(--graphite)}
 .jump-b[aria-expanded="true"]::after{content:"\\2212"}
 .hm-more-pop .jump-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:3px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
@@ -58,21 +60,25 @@ export const CHROME_CSS = `
 .hm-more-pop .jump a{padding:4px 12px}
 .hm-more-pop .jump.nosec{display:none}
 .hm-more-pop .why-c{margin-left:auto}
+.hm-more-pop .why-btn[aria-pressed="true"] .why-c{display:none}
+.why-back{margin-left:auto}
 .hm-say{margin:0;padding:6px 14px;min-height:calc(1.3em + 12px);color:var(--ink);font-weight:700;font-size:var(--t1)}
 .hm-share-fb{display:grid;gap:4px;padding:0 14px 8px}
 .hm-share-fb label{font-size:var(--t1);color:var(--graphite)}
 .hm-share-fb input{min-height:44px;padding:0 8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1 var(--sans)}
 .btn-primary{background:var(--ink);border-color:var(--ink);color:var(--paper)}
-.btn-primary:hover,.btn-primary[aria-expanded="true"]{background:var(--brand);border-color:var(--brand);color:var(--paper)}
-.btn:focus-visible,.view>summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.btn-primary:hover{background:var(--brand);border-color:var(--brand);color:var(--paper)}
 .bar-br{display:none}
 html[data-author] .bar-in{gap:8px 12px}
 html[data-author] .bar .lens legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);float:none}
 html[data-author] .view{position:relative}
-html[data-author] .view>summary{white-space:nowrap;list-style:none;border-color:var(--hair);color:var(--graphite);font-weight:500}
+html[data-author] .view>summary{white-space:nowrap;list-style:none;border-color:var(--graphite);color:var(--ink);font-weight:500}
+html[data-author] .view>summary:hover,html[data-author] .view[open]>summary{background:var(--brand-tint);color:var(--ink)}
+html[data-author] .lens input:checked+label{background:var(--brand-tint);color:var(--ink);box-shadow:inset 0 -2px 0 var(--brand)}
 html[data-author] .view>summary::-webkit-details-marker{display:none}
 html[data-author] .view-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:7;display:grid;gap:10px;width:max-content;max-width:calc(100vw - 2*var(--pad));padding:12px;background:var(--paper);border:1px solid var(--hair);border-radius:8px;box-shadow:var(--shadow)}
 html[data-author] .view-pop .doc-depth{flex-wrap:nowrap;padding:0}
+html[data-author] .view-pop button,html[data-author] .view-pop .dd-l{white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
 html[data-author] .graph-panel:not([open]){display:none}
 html[data-author] .graph-panel{scroll-margin-top:var(--bar-h,80px)}
 html[data-author] .au-bar{scroll-margin-top:var(--bar-h,80px)}
@@ -82,16 +88,14 @@ html[data-author] .bar-in{flex-wrap:wrap;gap:6px 8px}
 html[data-author] .tools{display:contents}
 html[data-author] .wm{display:none}
 html[data-author] .brand{padding:0;border:0}
-html[data-author] .bar-br{display:block;order:4;flex:0 0 100%;height:0}
-html[data-author] .lens-sel{order:2}
-html[data-author] .hm-more{order:3}
-html[data-author] #top-add{order:5;flex:1 1 0}
-html[data-author] .hm-share{order:6}
-html[data-author] .view{order:7;position:static}
+html[data-author] .bar-br{display:block;flex:0 0 100%;height:0}
+html[data-author] #top-add{flex:1 1 0}
+html[data-author] .view{position:static}
 html[data-author] .view-pop{position:fixed;left:var(--pad);right:var(--pad);top:calc(var(--bar-h,60px) + 4px);width:auto}
 .hm-pop{max-width:calc(100vw - 16px)}
 }
-@media (max-width:379px){html .bar-in,html body[data-simple] .bar-in{gap:4px}html .bar .btn,html body[data-simple] .bar .btn{padding:0 6px}html[data-author] .bar-in{gap:6px 4px}}
+@media (max-width:479px){html:not([data-author]) body:not([data-simple]) .wm{display:none}}
+@media (max-width:379px){html body[data-simple] .bar-in{gap:4px}html body[data-simple] .bar .btn{padding:0 6px}html[data-author] .bar-in{gap:6px 4px}html[data-author] .view-pop .dd-l{display:none}html[data-author] .view-pop{padding:8px}html[data-author] .view-pop .doc-depth button{padding:0 10px}}
 @media print{.hm-host,.bar-br{display:none!important}}
 `;
 
@@ -140,6 +144,8 @@ function chPop(host){
     if(e.target===btn){if(e.key==="ArrowDown"){e.preventDefault();if(!api.open)api.show(true);else{const it=chItems(pop)[0];if(it)it.focus();}}return;}
     if(!api.open)return;
     if(e.key==="Tab"){api.close(true);return;}
+    // A text field in the popover keeps its own arrow, Home and End keys.
+    if(e.target&&e.target.tagName==="INPUT")return;
     const its=chItems(pop);if(!its.length)return;
     const i=its.indexOf(document.activeElement);let to=-1;
     if(e.key==="ArrowDown")to=(i+1)%its.length;
@@ -170,20 +176,35 @@ if(document.fonts&&document.fonts.ready&&typeof document.fonts.ready.then==="fun
 const chShare=chPop(document.getElementById("share"));
 if(chShare){
   const say=document.getElementById("share-say"),fb=document.getElementById("share-fb"),url=document.getElementById("share-url");
-  chShare.onClose=()=>{say.textContent="";fb.hidden=true;};
-  function linkFor(b){return location.href.split("#")[0]+"#lens="+encodeURIComponent(b.dataset.share)+"&depth="+encodeURIComponent(b.dataset.depth);}
+  const note=document.getElementById("share-note");
+  chShare.onClose=()=>{say.textContent="";fb.hidden=true;url.value="";};
+  // This page's address with no query and the lens and level the link opens at.
+  function linkFor(b){
+    let base=location.href.split("#")[0];
+    try{const u=new URL(location.href);u.search="";u.hash="";base=u.href;}catch(e){}
+    return base+"#lens="+encodeURIComponent(b.dataset.share)+"&depth="+encodeURIComponent(b.dataset.depth);
+  }
+  // A file or a loopback address opens nowhere else; the author's page is the author view, not what a reader gets.
+  function placeNote(){
+    const h=location.hostname,local=location.href.indexOf("file:")===0||h==="localhost"||h==="[::1]"||h==="::1"||/^127\./.test(h);
+    const au=root.hasAttribute("data-author");
+    const t=au?"This opens the author page and only works on this computer. To send a reader link, share the built page.":local?"This link only opens on this computer.":"";
+    note.textContent=t;note.hidden=!t;
+  }
+  chShare.onOpen=placeNote;
   // The Clipboard API where the page may use it; else a text field the link is selected in and copied from.
   function copyText(text,done){
     const field=()=>{
       url.value=text;fb.hidden=false;chShare.place();
       let ok=false;
       try{url.focus();url.select();url.setSelectionRange(0,text.length);ok=!!document.execCommand("copy");}catch(e){}
+      if(!chShare.open)return;
       if(ok){fb.hidden=true;chShare.place();}
       done(ok);
     };
     if(typeof navigator!=="undefined"&&navigator.clipboard&&typeof navigator.clipboard.writeText==="function"){
       let p;try{p=navigator.clipboard.writeText(text);}catch(e){field();return;}
-      if(p&&typeof p.then==="function")p.then(()=>done(true),field);else done(true);
+      if(p&&typeof p.then==="function")p.then(()=>{if(chShare.open)done(true);},field);else done(true);
     }else field();
   }
   chShare.pop.addEventListener("click",(e)=>{
@@ -191,7 +212,7 @@ if(chShare){
     const what=b.textContent;
     say.textContent="";
     copyText(linkFor(b),(ok)=>{
-      say.textContent=ok?"Link copied: "+what:"Copy the link from the box";
+      say.textContent=ok?"Link copied: "+what:"";
       if(ok)b.focus();
     });
   });
@@ -210,7 +231,12 @@ if(chMore){
   jb.addEventListener("click",()=>{const on=jp.hidden;jp.hidden=!on;jb.setAttribute("aria-expanded",String(on));chMore.place();});
   chMore.onClose=()=>{jp.hidden=true;jb.setAttribute("aria-expanded","false");};
   const graphOf=()=>main.querySelector(".graph-panel");
-  chMore.onOpen=()=>{const g=graphOf();graphI.hidden=!g;if(g)graphI.setAttribute("aria-expanded",String(g.open));};
+  chMore.onOpen=()=>{const g=graphOf();graphI.hidden=!g;if(g){if(!g.id)g.id="graph-panel";graphI.setAttribute("aria-expanded",String(g.open));}};
+  // A redrawn page takes an open panel (and the focus in it) away: focus goes back to More.
+  let inPanel=false;
+  document.addEventListener("focusin",(e)=>{inPanel=!!(e.target.closest&&e.target.closest(".au-bar,.graph-panel"));});
+  const lost=()=>setTimeout(()=>{const a=document.activeElement;if(inPanel&&(!a||a===document.body)){inPanel=false;chMore.btn.focus();}},0);
+  addEventListener("hashchange",lost);addEventListener("popstate",lost);
   graphI.addEventListener("click",()=>{
     const g=graphOf();if(!g)return;
     g.open=!g.open;
