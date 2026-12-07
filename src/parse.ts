@@ -23,7 +23,8 @@ import {
 } from "./records.js";
 import { CONFLICT_NOTE_MAX, CONFLICT_STATES, DECISION_STATES, DOC_STATUSES, NOTE_TONES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocWarning } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
-import { externalSends, parseMock } from "./mock.js";
+import { externalSends, parseMock, stepNumber } from "./mock.js";
+import { stepLinks } from "./graph.js";
 import { FIGURES_MAX, parseFigure, parseImpact, parseOptions, parseProblem, type IntakeError } from "./intake.js";
 
 /** Attributes only a decision reads. */
@@ -826,10 +827,11 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       if (!attrs.caption) err(line, `${id}: mock needs a "caption" (used as the frame title)`);
       else record.caption = attrs.caption;
       const fences = bodyKids.filter((c) => c.type === "code").map((c) => ({ lang: c.lang ?? "", meta: c.meta ?? "", value: c.value ?? "" }));
-      const res = parseMock(fences, attrs.start, true);
+      const res = parseMock(fences, attrs.start, true, attrs.device);
       if (res.ok) record.mock = res.mock;
       else for (const m of res.errors) err(line, `${id}: ${m}`);
       delete record.extra.start;
+      delete record.extra.device;
     }
 
     records.push(record);
@@ -838,7 +840,18 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
   // Cross-record checks, reported at the record's line.
   const ids = new Set(records.map((r) => r.id));
   const diagramIds = new Set(records.filter((r) => r.type === "diagram").map((r) => r.id));
+  const recById = new Map(records.map((r) => [r.id, r]));
   for (const r of records) {
+    // A link to a step of a mock, [text](#mock-id.3): the mock and the step must exist. The line is the link's own.
+    for (const l of stepLinks(r)) {
+      const target = recById.get(l.mock);
+      if (!target) continue; // no record has that id: the link-dead warning says so
+      const at = r.body.indexOf(`](#${l.raw})`);
+      const where = r.line + 1 + (at < 0 ? 0 : r.body.slice(0, at).split("\n").length - 1);
+      const safe = l.step.replace(/[^\w-]/g, "?").slice(0, 40);
+      if (!target.mock) err(where, `${r.id}: the link to #${l.raw.replace(/[^\w.-]/g, "?").slice(0, 80)} is not a mock: only a mock record has steps`);
+      else if (!stepNumber(target.mock, l.step)) err(where, `${r.id}: the link to step "${safe}" is not a step of mock ${l.mock} (it has ${target.mock.screens.length} step${target.mock.screens.length === 1 ? "" : "s"}: 1 to ${target.mock.screens.length}, or a screen id: ${target.mock.screens.map((s) => s.id).join(", ")})`);
+    }
     if (r.mock) {
       for (const t of externalSends(r.mock)) {
         if (!diagramIds.has(t)) err(r.line, `${r.id}: data-sends "${t}" is not a flow in this mock or a diagram record`);

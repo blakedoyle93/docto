@@ -2,7 +2,8 @@
 // Parent trusts only messages whose source is the frame, and only ids it already knows from the parsed mock.
 import { randomBytes } from "node:crypto";
 import type { DocRecord } from "./records.js";
-import { externalSends, type MockData, type MockTrace } from "./mock.js";
+import { externalSends, screenLabel, type MockData, type MockTrace } from "./mock.js";
+import { flowSteps, playbackHtml } from "./playback.js";
 import { FLOW_CSS, FLOW_SCRIPT, flowListHtml, flowSvg } from "./flow-view.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -29,6 +30,7 @@ function size(){post({k:"h",px:document.documentElement.scrollHeight});}
 function show(id,move){
   var secs=document.querySelectorAll("section[data-s]"),cur=null;
   for(var i=0;i<secs.length;i++){var on=secs[i].getAttribute("data-s")===id;secs[i].hidden=!on;if(on)cur=secs[i];}
+  if(cur)scrollTo(0,0);
   if(cur&&move){var h=cur.querySelector("h1");if(h){h.tabIndex=-1;h.focus({preventScroll:true});}post({k:"go",screen:id});}
   size();
 }
@@ -44,6 +46,7 @@ addEventListener("message",function(e){
   if(e.source!==parent)return;var d=e.data;if(!d)return;
   if(d.k==="theme")document.documentElement.setAttribute("data-theme",d.dark?"dark":"light");
   if(d.k==="refocus"&&last&&!last.closest("[hidden]"))last.focus();
+  if(d.k==="show"&&typeof d.screen==="string"&&document.querySelector('section[data-s="'+CSS.escape(d.screen)+'"]'))show(d.screen,false);
 });
 new ResizeObserver(size).observe(document.body);
 show(${JSON.stringify(start)},false);
@@ -92,7 +95,9 @@ export const TRACE_FALLBACK = "What happens when this is pressed";
 function traceHtml(r: DocRecord, t: MockTrace, m: MockData): string {
   const f = t.flow;
   const label = pressLabel(m, t.id);
-  return `<template data-trace="${esc(t.id)}"${label ? ` data-title="${esc(label)}"` : ""}>${flowSvg(f, label ? TRACE_PREFIX + label : TRACE_FALLBACK, "trace-" + t.id)}${flowListHtml(f)}</template>`;
+  const title = label ? TRACE_PREFIX + label : TRACE_FALLBACK;
+  // Drawing, the payload on the hop being walked, Play and the step buttons (src/playback.ts, as a flow record has), then the list.
+  return `<template data-trace="${esc(t.id)}"${label ? ` data-title="${esc(label)}"` : ""}>${flowSvg(f, title, "trace-" + t.id)}<p class="mock-payload" aria-hidden="true" hidden></p>${playbackHtml(flowSteps(f), "flow", title)}${flowListHtml(f)}</template>`;
 }
 
 /** The lens a reader is sent to for the live mock: Engineer first, then PO. Null when the mock is for the Visual lens alone. */
@@ -123,10 +128,24 @@ export function mockHtml(r: DocRecord, lens?: string): string {
   if (home) return mockPlaceholder(r, home);
   const nonce = randomBytes(12).toString("base64");
   const cap = esc(r.caption ?? "");
+  const device = m.device ?? "phone";
+  const n = m.screens.length;
+  const labels = m.screens.map(screenLabel);
+  const at = Math.max(0, m.screens.findIndex((x) => x.id === m.start));
+  const steps = m.screens
+    .map((sc, i) => `<li><button type="button" class="mock-step" data-i="${i}" data-s="${esc(sc.id)}"${i === at ? ' aria-current="step"' : ""}><span class="mock-step-n">${i + 1}</span>${esc(labels[i] as string)}</button></li>`)
+    .join("");
+  const dev = (d: string, name: string) => `<button type="button" class="mock-dev" data-d="${d}" aria-pressed="${device === d}">${name}</button>`;
   return (
-    `<figure class="mock" data-mock="${esc(r.id)}" data-diagrams="${esc(externalSends(m).join(" "))}">` +
-    `<div class="mock-bar"><span class="mock-badge">Mock, not built</span><a class="mock-skip" href="#after-${esc(r.id)}">Skip mock</a></div>` +
-    `<iframe class="mock-frame" sandbox="allow-scripts" title="${cap}" referrerpolicy="no-referrer" srcdoc="${esc(frameDoc(m, nonce))}"></iframe>` +
+    `<figure class="mock" data-mock="${esc(r.id)}" data-diagrams="${esc(externalSends(m).join(" "))}" data-device="${device}" data-start="${esc(m.start)}" data-cap="${cap}">` +
+    `<div class="mock-bar"><span class="mock-badge">Mock, not built</span><span class="mock-tools"><span class="mock-seg" role="group" aria-label="Screen size">${dev("phone", "Phone")}${dev("desktop", "Desktop")}</span>` +
+    `<button type="button" class="mock-present" aria-pressed="false" hidden>Present</button>` +
+    `<a class="mock-skip" href="#after-${esc(r.id)}">Skip mock</a></span></div>` +
+    `<div class="mock-device"><div class="mock-bezel"><div class="mock-screen">` +
+    `<iframe class="mock-frame" sandbox="allow-scripts" title="${cap}. Mock, step ${at + 1} of ${n}: ${esc(labels[at] as string)}" referrerpolicy="no-referrer" srcdoc="${esc(frameDoc(m, nonce))}"></iframe>` +
+    `</div></div></div>` +
+    `<p class="mock-live" aria-live="polite"><b>Step ${at + 1} of ${n}</b> ${esc(labels[at] as string)}</p>` +
+    `<ol class="mock-steps" aria-label="Steps of this mock">${steps}</ol>` +
     `<div class="mock-trace" role="region" aria-label="What happens when pressed" hidden tabindex="-1">` +
     `<div class="mock-trace-head"><b class="mock-trace-title"></b><button type="button" class="mock-trace-close">Close</button></div>` +
     `<div class="mock-trace-body"></div></div>` +
@@ -136,38 +155,81 @@ export function mockHtml(r: DocRecord, lens?: string): string {
   );
 }
 
+/** A section that holds a live mock (the Visual lens placeholder is not one). */
+const SIDE = `.doc-section:has(>.rec[data-type="mock"]:not([hidden]) .mock:not(.mock-ph))`;
+
 export const MOCK_CSS = FLOW_CSS + `
 .hops-alt{margin:10px 0 0}.hops-alt summary{cursor:pointer;color:var(--graphite);font:600 var(--t1)/1.6 var(--sans)}.hops-alt .hops{margin-top:8px}
 .mock{margin:0}
 .mock-flat{display:none}
 @media print{
-.mock-bar,.mock-frame,.mock-trace{display:none!important}
+.mock-bar,.mock-device,.mock-live,.mock-trace{display:none!important}
 .mock-flat{display:grid;gap:12px;margin:0 0 8px}
 .mock-flat-screen{margin:0;break-inside:avoid}
+.mock-flat-screen:not(:first-child){display:none}
 .mock-flat-screen figcaption{font:600 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;margin:0 0 4px}
 .mock-flat-shadow{max-width:390px;border:1px solid var(--hair)}
+.mock-steps{display:block}
+.mock-step{display:block;width:auto;min-height:0;padding:2px 0;border:0}
 }
-.mock-bar{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;font:600 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase}
+.mock-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;margin:0 0 var(--s2);font:600 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase}
 .mock-badge{padding:3px 6px;border:1px solid var(--hair);color:var(--graphite)}
-.mock-skip{color:var(--blue)}
+.mock-tools{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px}
+.mock-seg{display:inline-flex}
+.mock-dev,.mock-present{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t1)/1 var(--sans);letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
+.mock-dev:first-child{margin-left:0}
+.mock-present{margin-left:0}
+.mock-dev[aria-pressed="true"],.mock-present[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
+.mock-skip{display:inline-flex;align-items:center;min-height:44px;color:var(--blue)}
 .mock-card{max-width:520px;padding:18px 20px;border:1px dashed var(--hair);background:var(--paper)}
 .mock-card p{margin:0}
 .mock-card-n{color:var(--graphite);font-size:var(--t2)}
 .mock-open{display:inline-flex;align-items:center;min-height:44px;margin-top:12px;color:var(--blue);font:700 var(--t2)/1.2 var(--sans);text-decoration:underline;text-underline-offset:3px}
 @media print{.mock-card,.mock-ph .mock-bar{display:none}}
-.mock-frame{display:block;width:100%;max-width:390px;height:320px;border:1px solid var(--hair);background:var(--paper)}
-@media (min-width:900px){.mock-frame{max-width:520px}}
-.mock-trace{margin:12px 0 0;padding:12px 14px;border:1px solid var(--hair);border-left:3px solid var(--blue)}
+/* The device: a bezel drawn in CSS, no image. Phone is 390 wide inside it and never wider than the column; desktop is a 1024 screen scaled to the panel. */
+.mock-device{margin:0 auto;width:100%}
+.mock[data-device="phone"] .mock-device{max-width:414px}
+.mock-bezel{position:relative;padding:22px 10px 18px;border:2px solid var(--ink);border-radius:28px;background:var(--paper)}
+.mock-bezel::before{content:"";position:absolute;top:8px;left:50%;width:48px;height:5px;margin-left:-24px;border-radius:var(--round);background:var(--ink)}
+.mock[data-device="desktop"] .mock-bezel{padding:22px 0 0;border-radius:var(--r)}
+.mock[data-device="desktop"] .mock-bezel::before{top:8px;left:10px;width:6px;height:6px;margin:0;border-radius:var(--round);background:var(--ink);box-shadow:12px 0 0 var(--ink),24px 0 0 var(--ink)}
+.mock-screen{position:relative;overflow:hidden;border:1px solid var(--hair);background:var(--paper)}
+.mock-frame{display:block;width:100%;height:320px;border:0;background:var(--paper);transform-origin:0 0}
+.mock-live{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:var(--s3) 0 0;padding:10px 14px;min-height:44px;border-radius:8px;background:var(--blue-tint);color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
+.mock-live b{flex:none;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);letter-spacing:.06em;text-transform:uppercase;font-variant-numeric:lining-nums tabular-nums}
+.mock-steps{margin:var(--s2) 0 0;padding:0;list-style:none}
+.mock-step{display:flex;align-items:baseline;gap:10px;width:100%;min-height:44px;padding:8px 4px 8px 12px;border:0;border-top:1px solid var(--hair);background:none;color:var(--ink);font:500 var(--t2)/1.4 var(--sans);text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.mock-step[aria-current="step"]{font-weight:700;box-shadow:inset 3px 0 0 var(--brand)}
+.mock-step:hover{background:var(--brand-tint)}
+.mock-step-n{flex:none;min-width:1.4em;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);font-variant-numeric:lining-nums tabular-nums}
+.mock-trace{margin:12px 0 0;padding:12px 14px;border:1px solid var(--hair);border-left:3px solid var(--blue);max-height:min(70dvh,560px);overflow:auto}
 .mock-trace-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 8px}
 .mock-trace-close,.hop-link{font:inherit;color:var(--blue);background:none;border:1px solid var(--hair);padding:2px 8px;cursor:pointer;min-height:32px}
+.mock-trace-close{flex:none;min-height:44px;min-width:44px;white-space:nowrap}
 .hop-link{border-color:var(--blue)}
+.mock-payload{margin:8px 0 0;padding:4px 10px;max-width:100%;max-height:5.8em;overflow:hidden;overflow-wrap:anywhere;border:1px dashed var(--blue);color:var(--ink);font:600 var(--t2)/1.4 var(--sans)}
+.mock-dot{fill:var(--blue);stroke:var(--paper);stroke-width:2;pointer-events:none}
 .hops{margin:0;padding:0;list-style:none;display:grid;gap:8px}
 .hops li{font-size:var(--t2)}
 .hop-arrow{color:var(--graphite);margin:0 4px}
 .hop-label{color:var(--graphite);font-style:italic}
-.mock figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}`;
+.mock figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
+/* Beside the text: a section with a live mock is two columns, the prose on the measure and one left edge, the mock a sticky panel
+   (fixed height, so opening a trace scrolls inside it and never makes the page taller). Under 1100px everything stacks. */
+@media (min-width:1100px){
+${SIDE}{display:grid;grid-template-columns:minmax(0,62ch) minmax(414px,1fr);column-gap:var(--s6);align-items:start}
+${SIDE}>*{grid-column:1}
+${SIDE}>:is(.sec-head,.sec-empty,.sec-more,.dec-stub){grid-column:1/-1}
+${SIDE}>.rec[data-type="mock"]{grid-column:2;grid-row:2/span 80;position:sticky;top:calc(var(--bar-h,64px) + var(--s4));margin-bottom:0}
+${SIDE}>.rec[data-type="mock"][open]{--mock-h:clamp(360px,calc(100dvh - var(--bar-h,64px) - 400px),844px);height:calc(100dvh - var(--bar-h,64px) - var(--s5));max-height:1000px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+${SIDE}>.rec[data-type="mock"] .mock-screen{height:var(--mock-h)}
+${SIDE}>.rec[data-type="mock"] .mock-trace{max-height:none;overflow:visible}
+/* Connections sit under the text here: the right gutter is the mock's. */
+${SIDE}>.rec:not([data-type="mock"])>.rbody{display:block!important;max-width:62ch}
+}
+`;
 
-/** Parent-side wiring, spliced into the viewer script after the ask script (uses its flashRecord). */
+/** Parent-side wiring, spliced into the viewer script after the ask script (uses its flashRecord). Doc text only ever goes in through textContent. */
 export const MOCK_SCRIPT = FLOW_SCRIPT + `
 const mockFrames=new Map();
 function mockTheme(){mockFrames.forEach((f,w)=>{try{w.postMessage({k:"theme",dark:isDark()},"*");}catch(e){}});}
@@ -179,33 +241,152 @@ function mockOpenClick(a,e){
   if(main.dataset.lens!==l&&LENSES.includes(l))applyLens(l);
   flashRecord(id,null);
 }
+function mockSide(){return typeof matchMedia==="function"&&matchMedia("(min-width:1100px)").matches;}
+// A link in the text to a step of a mock: (#mock-id.3) or (#mock-id.screen-id). True when it was handled here.
+function mockStepLink(ref){
+  const dot=String(ref).indexOf(".");
+  if(dot<1)return false;
+  const id=ref.slice(0,dot),tok=ref.slice(dot+1);
+  const rec=typeof revealRecord==="function"?revealRecord(id):findRec(id);
+  const fig=rec?rec.querySelector("figure.mock"):null;
+  // No live mock to move (Visual lens shows a stand-in): the jump goes to the record, as a link to it would.
+  if(rec&&fig&&!fig._mock){flashRecord(id,null);return true;}
+  if(!fig||!fig._mock){say("That step is not in this lens");return true;}
+  const i=fig._mock.index(tok);
+  if(i<0){say("That step is not in this mock");return true;}
+  fig._mock.setStep(i,{});
+  // The panel stays in view beside its own section; from another section it is brought on screen, nearest edge, no centring.
+  const r=rec.getBoundingClientRect();
+  if(r.bottom<0||r.top>innerHeight)rec.scrollIntoView({block:"nearest",behavior:reducedMotion()?"auto":"smooth"});
+  return true;
+}
+// Present: the mock follows the text. Each opted-in mock moves to the step named by the link nearest the reading line.
+let mockObs=null;
+function mockPresentSync(){
+  if(mockObs){mockObs.disconnect();mockObs=null;}
+  const on=[...main.querySelectorAll("figure.mock")].filter(f=>f._mock&&f._mock.present());
+  if(!on.length||typeof IntersectionObserver!=="function")return;
+  const at=new Map();
+  main.querySelectorAll(".rec:not([data-type='mock']) .body a[href^='#']").forEach(a=>{
+    const h=a.getAttribute("href").slice(1),dot=h.indexOf(".");
+    if(dot<1)return;
+    const fig=on.find(f=>f.dataset.mock===h.slice(0,dot));if(!fig)return;
+    const blk=a.closest("p,li,blockquote,td")||a.closest(".body");if(!blk)return;
+    if(!at.has(blk))at.set(blk,{fig,tok:h.slice(dot+1)});
+  });
+  if(!at.size)return;
+  mockObs=new IntersectionObserver(es=>{
+    es.forEach(en=>{
+      if(!en.isIntersecting)return;
+      const x=at.get(en.target),i=x?x.fig._mock.index(x.tok):-1;
+      if(i>=0&&x.fig._mock.current()!==i)x.fig._mock.setStep(i,{quiet:true});
+    });
+  },{rootMargin:"-35% 0px -55% 0px"});
+  at.forEach((x,blk)=>mockObs.observe(blk));
+}
+// A dot walks the hop being played, and the hop's payload is shown beside the drawing. Reduced motion: the dot sits at the end of the hop.
+function mockDots(body){
+  const svg=body.querySelector("svg.fl-svg"),chip=body.querySelector(".mock-payload");
+  if(!svg||typeof MutationObserver!=="function")return;
+  let dot=null,raf=0,now=null;
+  const place=(path,t)=>{const L=path.getTotalLength(),p=path.getPointAtLength(L*t);dot.setAttribute("cx",String(p.x));dot.setAttribute("cy",String(p.y));};
+  const halt=()=>{if(raf){cancelAnimationFrame(raf);raf=0;}};
+  const clear=()=>{halt();if(dot){dot.remove();dot=null;}if(chip){chip.hidden=true;chip.textContent="";}};
+  const walk=(edge)=>{
+    const path=edge.querySelector("path"),lab=edge.querySelector(".fl-elabel");
+    if(chip){const t=lab?lab.textContent:"";chip.textContent=t.length>140?t.slice(0,139)+"…":t;chip.hidden=!t;}
+    if(!path||typeof path.getTotalLength!=="function")return;
+    if(!dot){dot=document.createElementNS("http://www.w3.org/2000/svg","circle");dot.setAttribute("r","6");dot.setAttribute("class","mock-dot");svg.appendChild(dot);}
+    halt();
+    if(reducedMotion()){place(path,1);return;}
+    const t0=performance.now();
+    const tick=(n)=>{const t=Math.min(1,(n-t0)/700);place(path,t);raf=t<1?requestAnimationFrame(tick):0;};
+    place(path,0);raf=requestAnimationFrame(tick);
+  };
+  new MutationObserver(()=>{
+    const e=svg.querySelector(".fl-edge.pb-now");
+    if(e===now)return;
+    now=e;
+    if(e)walk(e);else clear();
+  }).observe(svg,{attributes:true,subtree:true,attributeFilter:["class"]});
+}
 function wireMocks(){
   mockFrames.clear();
+  if(mockObs){mockObs.disconnect();mockObs=null;}
   main.querySelectorAll("a.mock-open").forEach(a=>a.addEventListener("click",e=>mockOpenClick(a,e)));
   main.querySelectorAll(".mock-flat-shadow").forEach(h=>{const t=h.querySelector("template[data-flat]");if(t&&!h.shadowRoot){h.attachShadow({mode:"open"}).appendChild(t.content.cloneNode(true));t.remove();}});
+  const named=new Set();
+  main.querySelectorAll(".rec:not([data-type='mock']) .body a[href^='#']").forEach(a=>{const h=a.getAttribute("href").slice(1),d=h.indexOf(".");if(d>0)named.add(h.slice(0,d));});
   main.querySelectorAll("figure.mock").forEach(fig=>{
     const frame=fig.querySelector("iframe.mock-frame");
     if(!frame)return;
     const panel=fig.querySelector(".mock-trace");
     const body=fig.querySelector(".mock-trace-body");
+    const wrap=fig.querySelector(".mock-screen"),live=fig.querySelector(".mock-live"),present=fig.querySelector(".mock-present");
+    const steps=[...fig.querySelectorAll(".mock-step")],ids=steps.map(b=>b.dataset.s);
     const known=new Set([...fig.querySelectorAll("template[data-trace]")].map(t=>t.dataset.trace));
     const diagrams=new Set((fig.dataset.diagrams||"").split(" ").filter(Boolean));
     const send=(m)=>frame.contentWindow&&frame.contentWindow.postMessage(m,"*");
-    const close=()=>{if(panel.hidden)return;panel.hidden=true;send({k:"refocus"});};
-    frame.addEventListener("load",()=>{mockFrames.set(frame.contentWindow,frame);send({k:"theme",dark:isDark()});});
+    let cur=Math.max(0,ids.indexOf(fig.dataset.start)),contentH=320,device=fig.dataset.device==="desktop"?"desktop":"phone",on=false;
+    // Sizes. Phone: the frame is as wide as the panel (never past 390). Desktop: a 1024 screen scaled to the panel. Beside the text the
+    // screen has the height the panel gives it and scrolls inside; stacked it is as tall as the screen's own content.
+    const layout=()=>{
+      const k=device==="desktop"?Math.min(1,wrap.clientWidth/1024):1;
+      frame.style.width=device==="desktop"?"1024px":"100%";
+      frame.style.transform=k<1?"scale("+k+")":"";
+      if(mockSide()){wrap.style.height="";frame.style.height=Math.round(wrap.clientHeight/k)+"px";}
+      else{const h=Math.min(1200,Math.max(200,Math.ceil(contentH)+2));frame.style.height=h+"px";wrap.style.height=Math.ceil(h*k)+"px";}
+    };
+    let key="";
+    new ResizeObserver(()=>{const n=wrap.clientWidth+"x"+(mockSide()?wrap.clientHeight:0);if(n!==key){key=n;layout();}}).observe(wrap);
+    const hideTrace=()=>{
+      if(panel.hidden)return;
+      const p=body.querySelector(".pb-play");if(p&&p.getAttribute("aria-pressed")==="true")p.click();
+      panel.hidden=true;
+    };
+    const label=(i)=>steps[i].lastChild.textContent;
+    const setStep=(i,o)=>{
+      if(!(i>=0&&i<ids.length))return;
+      const changed=i!==cur;cur=i;
+      steps.forEach((b,k)=>{if(k===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
+      const n="Step "+(i+1)+" of "+ids.length;
+      const bold=document.createElement("b");bold.textContent=n;
+      // A step the text moved the mock to while scrolling is shown, not announced: the reader is already reading.
+      if(o&&o.quiet){live.setAttribute("aria-live","off");live.replaceChildren(bold," "+label(i));setTimeout(()=>live.setAttribute("aria-live","polite"),60);}
+      else live.replaceChildren(bold," "+label(i));
+      frame.title=(fig.dataset.cap||"")+". Mock, "+n.toLowerCase()+": "+label(i);
+      if(!(o&&o.fromFrame))send({k:"show",screen:ids[i]});
+      if(changed)hideTrace();
+    };
+    steps.forEach((b,k)=>b.addEventListener("click",()=>setStep(k,{})));
+    fig.querySelectorAll(".mock-dev").forEach(b=>b.addEventListener("click",()=>{
+      device=b.dataset.d==="desktop"?"desktop":"phone";fig.dataset.device=device;
+      fig.querySelectorAll(".mock-dev").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
+      layout();
+    }));
+    if(present){
+      present.hidden=!named.has(fig.dataset.mock);
+      present.addEventListener("click",()=>{on=!on;present.setAttribute("aria-pressed",String(on));mockPresentSync();say(on?"Present on: the mock follows the text":"Present off");});
+    }
+    frame.addEventListener("load",()=>{mockFrames.set(frame.contentWindow,frame);send({k:"theme",dark:isDark()});send({k:"show",screen:ids[cur]});layout();});
+    const close=()=>{if(panel.hidden)return;hideTrace();send({k:"refocus"});};
     fig.querySelector(".mock-trace-close").addEventListener("click",close);
     panel.addEventListener("keydown",e=>{if(e.key==="Escape")close();});
     body.addEventListener("click",e=>{const b=e.target.closest("[data-jump]");if(b)flashRecord(b.dataset.jump,b);});
-    fig._mock={frame,known,onMsg(d){
-      if(d.k==="h"&&typeof d.px==="number"){frame.style.height=Math.min(1200,Math.max(200,Math.ceil(d.px)+2))+"px";}
-      else if(d.k==="go"){panel.hidden=true;}
+    fig._mock={frame,known,present:()=>on,current:()=>cur,setStep,index:(t)=>{const i=ids.indexOf(t);return /^[1-9][0-9]{0,2}$/.test(t)?(Number(t)<=ids.length?Number(t)-1:-1):i;},onMsg(d){
+      if(d.k==="h"&&typeof d.px==="number"){contentH=d.px;layout();}
+      else if(d.k==="go"&&typeof d.screen==="string"&&ids.includes(d.screen)){hideTrace();setStep(ids.indexOf(d.screen),{fromFrame:true});}
       else if(d.k==="esc"){close();}
-      else if(d.k==="sends"&&typeof d.id==="string"&&diagrams.has(d.id)){panel.hidden=true;flashRecord(d.id,null);}
+      else if(d.k==="sends"&&typeof d.id==="string"&&diagrams.has(d.id)){hideTrace();flashRecord(d.id,null);}
       else if(d.k==="sends"&&typeof d.id==="string"&&known.has(d.id)){
+        hideTrace();
         const t=fig.querySelector('template[data-trace="'+CSS.escape(d.id)+'"]');
         body.replaceChildren(t.content.cloneNode(true));
         panel.querySelector(".mock-trace-title").textContent=t.dataset.title?"${TRACE_PREFIX}"+t.dataset.title:"${TRACE_FALLBACK}";
-        panel.hidden=false;wireFlows(body);panel.focus({preventScroll:true});
+        panel.hidden=false;wireFlows(body);wirePlayback(body);mockDots(body);panel.focus({preventScroll:true});
+        // Beside the text the panel scrolls, not the page: bring the trace into the panel's view.
+        const rec=fig.closest(".rec");
+        if(mockSide()&&rec&&rec.scrollHeight>rec.clientHeight)rec.scrollTop+=panel.getBoundingClientRect().top-rec.getBoundingClientRect().top-8;
       }
     }};
   });

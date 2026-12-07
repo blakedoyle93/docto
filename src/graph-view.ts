@@ -249,6 +249,8 @@ function graphClick(e){
   e.preventDefault();
   const id=graphLinkId(a);
   if(id===null){say("Not in this lens");return;}
+  // (#mock-id.3): a step of a mock moves the mock, not the page.
+  if(id.indexOf(".")>0&&typeof mockStepLink==="function"&&mockStepLink(id))return;
   flashRecord(id,a);
 }
 main.addEventListener("click",graphClick);

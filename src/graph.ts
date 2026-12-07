@@ -1,4 +1,4 @@
-import { externalSends } from "./mock.js";
+import { externalSends, splitStepRef } from "./mock.js";
 // Record graph: how the records in a doc relate. Pure, derived from parsed records only (no network, no model).
 import { DEPTHS, recordTitle, type Audience, type DecisionState, type Depth, type Doc, type DocRecord, type RecordType, type Status } from "./records.js";
 
@@ -65,6 +65,17 @@ export function bodyRefs(body: string): string[] {
   return [...proseOf(body).matchAll(BODY_LINK)].map((m) => m[1] as string);
 }
 
+/** Body links that name a step of a mock, [text](#mock-id.3), outside code: the raw text after the # and its parts. */
+export function stepLinks(r: DocRecord): { raw: string; mock: string; step: string }[] {
+  if (r.problem || r.impact || r.options || r.figure) return [];
+  const out: { raw: string; mock: string; step: string }[] = [];
+  for (const raw of bodyRefs(r.body)) {
+    const s = splitStepRef(raw);
+    if (s) out.push({ raw, ...s });
+  }
+  return out;
+}
+
 /**
  * Every id a record names, by kind: the one scan of "what points at what". The graph draws it, delete and rename-id
  * act on it, and check reports what it finds pointing at nothing (danglingRefs), so they cannot disagree.
@@ -73,7 +84,7 @@ export function targets(r: DocRecord): [EdgeKind, string][] {
   const out: [EdgeKind, string][] = [];
   // ref: a markdown link to another record, [text](#record-id), outside code.
   // Problem, impact, options and figure bodies are shown as plain text, so a link written there goes nowhere.
-  if (!r.problem && !r.impact && !r.options && !r.figure) for (const m of proseOf(r.body).matchAll(BODY_LINK)) out.push(["ref", m[1] as string]);
+  if (!r.problem && !r.impact && !r.options && !r.figure) for (const m of proseOf(r.body).matchAll(BODY_LINK)) out.push(["ref", splitStepRef(m[1] as string)?.mock ?? (m[1] as string)]);
   if (r.type === "evidence" && r.for) out.push(["evidence", r.for]);
   if (r.flow) for (const t of Object.values(r.flow.links)) out.push(["link", t]);
   if (r.sequence) for (const t of Object.values(r.sequence.links)) out.push(["link", t]);
