@@ -346,3 +346,49 @@ describe.skipIf(!canRun)("print and reduced motion", () => {
     try { expect(await page.evaluate(() => getComputedStyle(document.querySelector(".bar .crumb")!).transitionDuration)).toBe("0s"); } finally { await ctx.close(); }
   }, 60000);
 });
+
+// A pending lede sits under no section heading, so it keeps a VISIBLE "Pending review" row (not screen-reader only), and the
+// section's "N pending" counts it: the number equals the pending rules on the page.
+const LEDE_SRC = `---
+title: Pending lede
+sections:
+  - id: a
+    title: First
+---
+
+:::summary{id=s-lede section=a lens=po depth=summary status=pending}
+A pending lede at the top of the page.
+:::
+
+:::claim{id=c-one section=a depth=summary status=pending}
+A pending claim under the heading.
+:::
+
+:::claim{id=c-two section=a depth=summary status=approved approved_by=Blake approved_on=2026-12-07}
+An approved claim.
+:::
+`;
+describe.skipIf(!canRun)("a pending lede keeps its visible row and is counted", () => {
+  const modes: { name: string; html: string; hash: string; js?: boolean; media?: "print" }[] = [
+    ...(["po", "eng", "vis"] as const).flatMap((l) => (["summary", "detail", "all"] as const).map((d) => ({ name: `${l} ${d}`, html: render(LEDE_SRC), hash: `#lens=${l}&depth=${d}` }))),
+    { name: "simple", html: render(LEDE_SRC, { standalone: true, simple: true }), hash: "" },
+    { name: "JS off", html: render(LEDE_SRC), hash: "", js: false },
+    { name: "print", html: render(LEDE_SRC), hash: ALL, media: "print" },
+  ];
+  for (const md of modes) for (const w of [1440, 390]) it(`${md.name} at ${w}`, async () => {
+    const { ctx, page } = await open(w, "light", md.html, { hash: md.hash, js: md.js, media: md.media });
+    try {
+      const m = await page.evaluate(() => {
+        const vis = (e: Element) => e.getBoundingClientRect().height > 0;
+        const rules = [...document.querySelectorAll(".lens-summary>.rec[data-status=pending], .doc-section>.rec[data-status=pending]")].filter(vis);
+        const lede = document.querySelector(".lens-summary>.rec[data-status=pending]");
+        const row = lede ? [...lede.querySelectorAll(":scope > summary .status-pending")].filter((e) => e.getBoundingClientRect().width > 2 && !e.classList.contains("vh")) : [];
+        const counts = [...document.querySelectorAll(".sec-pend")].filter(vis).reduce((a, e) => a + parseInt(e.textContent!, 10), 0);
+        return { rules: rules.length, ledeShown: !!lede && vis(lede), row: row.map((e) => e.textContent), counts };
+      });
+      if (m.ledeShown) expect(m.row).toEqual(["Pending review"]);
+      // Every pending rule is counted by a heading, except a lede whose section is not drawn (then it has no heading to count it).
+      expect(m.counts).toBe(m.rules);
+    } finally { await ctx.close(); }
+  }, 60000);
+});

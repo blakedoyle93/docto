@@ -325,9 +325,11 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
       : "");
   // Review state is information for every reader: a record nobody has approved says so, in every view and lens. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
   // A pending record says so to a screen reader and to the eye through its dashed amber rule (see .rec[data-status="pending"]) and its section's "N pending"; the row of words is not drawn again on every record.
-  const pendMark = r.status === "pending" && !par ? `<span class="status status-pending vh">${STATUS_LABELS.pending}</span>` : "";
+  // The lede sits under no section heading, so it has no "N pending" to lean on: it keeps its visible row.
+  const isLede = ctx.lede.has(r.id);
+  const pendMark = r.status === "pending" && !par && !isLede ? `<span class="status status-pending vh">${STATUS_LABELS.pending}</span>` : "";
   const status =
-    (r.status === "approved" || par || r.status === "pending" ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`) +
+    (r.status === "approved" || par || (r.status === "pending" && !isLede) ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`) +
     // An approved claim whose only support is not approved yet is not settled: it keeps a mark of its own.
     (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence pending</span>` : "");
   const hash = recordHash(r);
@@ -449,8 +451,9 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
     const nConf = inSec.filter((r) => r.type === "conflict").length;
     const conf = nConf ? `<span class="sec-conf" title="Records in this section that disagree">${nConf} conflict${nConf === 1 ? "" : "s"}</span>` : "";
     // One count of what is waiting for approval in this section, in place of a row on every record (each pending record keeps its dashed amber rule).
-    const nPendSec = inSec.filter((r) => r.status === "pending").length;
-    const pendSec = nPendSec ? `<span class="sec-pend">${nPendSec} pending</span>` : "";
+    const nLede = summaries.filter((r) => r.section === s.id && r.status === "pending").length;
+    const nPendSec = inSec.filter((r) => r.status === "pending").length + nLede;
+    const pendSec = nPendSec ? `<span class="sec-pend"${nLede ? ` data-lede="${nLede}"` : ""}>${nPendSec} pending</span>` : "";
     parts.push(
       `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${pendSec}${conf}${sw}</div><p class="sec-empty" hidden></p>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
     );
@@ -951,7 +954,7 @@ function applyDepth(sec){
   const pend=tops.filter(r=>r.dataset.status!=="approved").length;
   // The section's one count of what is waiting for approval follows what is drawn at this level.
   const pc=sec.querySelector(".sec-pend");
-  if(pc){const np=tops.filter(r=>r.dataset.status==="pending"&&!r.hidden).length;setText(pc,np+" pending");setHid(pc,!np);}
+  if(pc){const np=tops.filter(r=>r.dataset.status==="pending"&&!r.hidden).length;const nl=+pc.getAttribute("data-lede")||0;setText(pc,(np+nl)+" pending");setHid(pc,!(np+nl));}
   const none=only&&tops.length>0&&pend===tops.length;
   const empty=[...sec.children].find(c=>c.classList.contains("sec-empty"));
   if(empty){setHid(empty,!none);setText(empty,none?"Nothing approved in this section yet ("+pend+" pending review).":"");}
