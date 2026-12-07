@@ -45,6 +45,7 @@ export function lensFlag(v: string | undefined): Audience | null { return v !== 
 const LENS_SHORT: Record<Audience, string> = { po: "PO", eng: "Eng", vis: "Vis" };
 
 const TYPE_LABELS: Record<RecordType, string> = {
+  note: "Note",
   problem: "Problem",
   impact: "Impact",
   claim: "Claim",
@@ -220,6 +221,11 @@ function driftChip(r: DocRecord): string {
   return d ? `<span class="status status-drift"><span>Code changed ${d.since ? `<span class="nb">since ${d.since}</span>` : "since the last check"}</span></span>` : "";
 }
 
+/** A note's markdown headings sit under the section's h2: # and ## become h3, deeper ones h4 to h6, so a note never adds an h1 or skips a level. The tags come from our own markdown step (no attributes, text escaped), so no text can write one. */
+function demoteHeadings(html: string): string {
+  return html.replace(/<(\/?)h([1-6])>/g, (_m, close: string, n: string) => `<${close}h${Math.min(6, Math.max(3, Number(n) + 1))}>`);
+}
+
 /** The types whose label changes what a reader does with the block. Every other type is told by its place and shape. */
 const LABELLED: readonly RecordType[] = ["decision", "risk", "term", "conflict"];
 
@@ -266,6 +272,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     body = problemHtml(r);
   } else if (r.type === "conflict" && r.between) {
     body = `${conflictHtml(r, ctx)}${conflictStateHtml(r)}<div class="body">${markdownToHtml(r.body)}</div>`;
+  } else if (r.type === "note") {
+    body = `<div class="body">${demoteHeadings(markdownToHtml(r.body))}</div>`;
   } else if (r.type === "decision") {
     body = `${decisionMetaHtml(ctx.decisions, r)}<div class="body">${markdownToHtml(r.body)}</div>`;
   } else {
@@ -321,7 +329,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
   const quiet = !label && !marks0 && !conf && autoTitle;
   const head =
-    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${MV}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${MV}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}>${label ? "" : `<span class="vh">${TYPE_LABELS[r.type]}: </span>`}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span>${ctx.simple ? "" : pulls(r)}</summary>` +
@@ -616,6 +624,22 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .rbody>.body>p:first-child{margin-top:0}
 .rec[data-type="summary"] .rbody>.body{font-size:var(--t4);line-height:1.38}
 .doc-section>.rec[data-type="summary"]>.rbody>.body{font-size:var(--t3);line-height:1.5}
+/* A note is plain writing: the same body text as a claim, on the same edge, with no chip, ring, label or underline. Lists, quotes, tables and small headings are plain markdown. A callout (tone) is the same text behind a quiet hanging rule; amber is for warn only. */
+.rec[data-type="note"] .body :is(ul,ol){margin:var(--s3) 0 0;padding-left:1.4em}
+.rec[data-type="note"] .body ul{list-style:disc}
+.rec[data-type="note"] .body ol{list-style:decimal}
+.rec[data-type="note"] .body li{margin-top:var(--s1)}
+.rec[data-type="note"] .body blockquote{margin:var(--s3) 0 0;padding-left:var(--s3);border-left:2px solid var(--hair);font-style:italic}
+.rec[data-type="note"] .body :is(h3,h4,h5,h6){margin:var(--s4) 0 0;font:600 var(--t3)/1.35 var(--serif)}
+.rec[data-type="note"] .body h3{font-size:var(--t4);line-height:1.25}
+.rec[data-type="note"] .body :is(th,td){padding:var(--s1) var(--s3) var(--s1) 0;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}
+.rec[data-type="note"] .body th{font-weight:600}
+.rec[data-type="note"] .body table{margin-top:var(--s3);max-width:100%}
+.rec[data-type="note"] .body pre{margin:var(--s3) 0 0;overflow-x:auto}
+.rec[data-type="note"][data-tone]>.rbody>.body{margin-left:-14px;padding:var(--s2) var(--s3) var(--s2) 12px;border-left:2px solid var(--hair);background:color-mix(in oklch,var(--ink) 4%,var(--paper))}
+.rec[data-type="note"][data-tone="tip"]>.rbody>.body{border-left-color:var(--brand)}
+.rec[data-type="note"][data-tone="warn"]>.rbody>.body{border-left-color:var(--warn)}
+.rec[data-type="note"][data-tone]>.rbody>.body>:last-child{margin-bottom:0}
 .rec[open]>summary .rtitle.auto{display:none}
 .rbody>.rec-foot{margin-top:0}
 .refs{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);margin-top:var(--s2)}

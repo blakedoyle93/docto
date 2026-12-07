@@ -21,7 +21,7 @@ import {
   type RecordType,
   type Ref,
 } from "./records.js";
-import { CONFLICT_NOTE_MAX, CONFLICT_STATES, DECISION_STATES, DOC_STATUSES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocWarning } from "./records.js";
+import { CONFLICT_NOTE_MAX, CONFLICT_STATES, DECISION_STATES, DOC_STATUSES, NOTE_TONES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocWarning } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 import { externalSends, parseMock } from "./mock.js";
 import { FIGURES_MAX, parseFigure, parseImpact, parseOptions, parseProblem, type IntakeError } from "./intake.js";
@@ -679,6 +679,14 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       if (attrs.caption) record.caption = attrs.caption;
       for (const k of ["src", "alt"]) delete record.extra[k];
     }
+    if (type === "note" && attrs.tone !== undefined) {
+      // Empty takes the callout off (plain text again): that is how the author sets it back.
+      if (attrs.tone !== "") {
+        if (!oneOf(NOTE_TONES, attrs.tone)) err(line, `${id}: tone "${plainMsg(attrs.tone).slice(0, 40)}" must be one of ${NOTE_TONES.join(", ")}`);
+        else record.tone = attrs.tone;
+      }
+      delete record.extra.tone;
+    }
     if (type === "claim" && attrs.confidence !== undefined) {
       // Empty means "derive it from the evidence": that is how the author takes an override back.
       if (attrs.confidence !== "") {
@@ -869,6 +877,9 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     }
     if (r.for !== undefined && !ids.has(r.for)) {
       err(r.line, `${r.id}: "for" points at unknown id "${r.for}"`);
+    } else if (r.type === "evidence" && r.for !== undefined && records.find((x) => x.id === r.for)?.type === "note") {
+      // A note is plain writing, not a claim: it has no sources group, so evidence under it would be the chip a note never has.
+      err(r.line, `${r.id}: evidence cannot support a note ("${plainMsg(r.for).slice(0, 60)}"): a note is plain text, make it a claim to back it`);
     }
   }
 

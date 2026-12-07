@@ -7,7 +7,7 @@ import { targets } from "./graph.js";
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
-import { isPlaceholder, STATUSES, AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
+import { isPlaceholder, STATUSES, AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, NOTE_TONES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
 import { badName, decisionModel, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
@@ -229,7 +229,7 @@ const CONTROL_TEXT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u206
 
 /** The most records one answer may cite. */
 export const MAX_CITES = 12;
-export const TEXT_TYPES = ["claim", "evidence", "decision", "risk", "term", "goal", "answer"] as const;
+export const TEXT_TYPES = ["note", "claim", "evidence", "decision", "risk", "term", "goal", "answer"] as const;
 export type TextType = (typeof TEXT_TYPES)[number];
 
 export interface AddText {
@@ -246,6 +246,8 @@ export interface AddText {
   raw?: boolean;
   /** Answer only: the ids of the records it relies on (`cites=`), space or comma separated. */
   cites?: string;
+  /** Note only: `info`, `warn` or `tip` makes it a callout. */
+  tone?: string;
   /** Decision only. `by` is written as decided_by. */
   date?: string; by?: string; state?: string; source?: string; url?: string; supersedes?: string;
 }
@@ -367,6 +369,8 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   if (srcBad) return fail(srcBad);
   if (o.for !== undefined && type !== "evidence") return fail("--for only applies to evidence");
   if (o.cites !== undefined && type !== "answer") return fail("--cites only applies to answer");
+  if (o.tone !== undefined && type !== "note") return fail("--tone only applies to note");
+  if (o.tone !== undefined && !(NOTE_TONES as readonly string[]).includes(o.tone)) return fail(`--tone must be one of ${NOTE_TONES.join(", ")}`);
   if ((o.evidence !== undefined || o.evidenceSource !== undefined || o.evidenceText !== undefined) && type !== "claim") return fail("--evidence only applies to claim");
   if (o.evidence !== undefined && (o.evidenceSource !== undefined || o.evidenceText !== undefined)) return fail("give --evidence \"source|text\", or --evidence-source with --evidence-text, not both");
   if ((o.evidenceSource === undefined) !== (o.evidenceText === undefined)) return fail("--evidence-source and --evidence-text go together: give both");
@@ -438,6 +442,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     ["id", id], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
     ...(type === "evidence" ? ([["for", o.for], ["src", o.src]] as [string, string | undefined][]) : []),
     ...(type === "answer" ? ([["cites", cites]] as [string, string | undefined][]) : []),
+    ...(type === "note" ? ([["tone", o.tone]] as [string, string | undefined][]) : []),
     ...dec,
     ["status", "pending"],
   ]);
@@ -1158,6 +1163,7 @@ const TYPE_SET_KEYS: Record<RecordType, readonly string[]> = {
   options: ["caption", "chosen", "criteria", "rows", "text"],
   figure: ["src", "alt", "caption", "hotspots", "text"],
   conflict: ["between", "resolved", "note", "caption", "text"],
+  note: ["tone", "text"],
   risk: ["caption", "text"],
   term: ["caption", "text"],
   goal: ["caption", "text"],
@@ -1187,6 +1193,7 @@ const NEVER_EMPTY = ["audience", "depth", "visibility", "status", "section", "le
 export function currentValues(r: DocRecord): Record<string, string> {
   const o: Record<string, string | undefined> = { section: r.section, caption: r.caption, lens: r.lens, for: r.for };
   if (r.type === "evidence") o.src = r.extra.src;
+  if (r.tone) o.tone = r.tone;
   if (r.decision) Object.assign(o, { date: r.decision.date, decided_by: r.decision.by, state: r.decision.state, source: r.decision.source, url: r.decision.url, supersedes: r.decision.supersedes });
   if (r.problem) Object.assign(o, { source: r.problem.source, url: r.problem.url, from: r.problem.from, date: r.problem.date });
   if (r.impact) Object.assign(o, { who: r.impact.who, count: String(r.impact.count), of: r.impact.of === undefined ? undefined : String(r.impact.of), unit: r.impact.unit, source: r.impact.source });
@@ -1917,6 +1924,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     "add-timeline": ["section", "caption", "source"],
     "add-mock": ["section", "caption", "start", "body"],
     "add-summary": ["section", "lens", "text"],
+    "add-note": ["section", "text"],
     "add-claim": ["section", "text"],
     "add-evidence": ["for", "text"],
     "add-decision": ["section", "text"],
@@ -1945,7 +1953,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
   // set takes an empty value: it takes an optional attribute off (setAttr refuses it where the record needs one).
   if (op === "set" && a.value === undefined) return fail("set needs value");
   if (isTextOp(op)) {
-    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, cites: a.cites, src: a.src, evidence: a.evidence, evidenceSource: a["evidence-source"], evidenceText: a["evidence-text"], raw: flag(a.raw) ? true : undefined, date: a.date, by: a.by, state: a.state, source: a.source, url: a.url, supersedes: a.supersedes }));
+    return addText(op.slice(4) as TextType, src, file, opt({ section: a.section, after: a.after, id: a.id, text: a.text as string, depth: a.depth, audience: a.audience, for: a.for, cites: a.cites, tone: a.tone, src: a.src, evidence: a.evidence, evidenceSource: a["evidence-source"], evidenceText: a["evidence-text"], raw: flag(a.raw) ? true : undefined, date: a.date, by: a.by, state: a.state, source: a.source, url: a.url, supersedes: a.supersedes }));
   }
   switch (op as Op) {
     case "add-chart":
@@ -1962,7 +1970,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
       return addMock(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, start: a.start as string, body: a.body as string, depth: a.depth }));
     case "add-summary":
       return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens as string, text: a.text as string, depth: a.depth, raw: flag(a.raw) ? true : undefined }));
-    case "add-claim": case "add-evidence": case "add-decision": case "add-risk": case "add-term": case "add-goal": case "add-answer":
+    case "add-note": case "add-claim": case "add-evidence": case "add-decision": case "add-risk": case "add-term": case "add-goal": case "add-answer":
       return fail(`${op} is handled above`);
     case "add-problem":
       return addProblem(src, file, opt({ section: a.section as string, text: a.text as string, source: a.source as string, url: a.url, from: a.from, date: a.date, questions: a.questions, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));

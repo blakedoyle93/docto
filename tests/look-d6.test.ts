@@ -104,7 +104,7 @@ describe("D6 colour stays inside the palette", () => {
 /** Rules whose declarations read a pink or an amber token, with the words that say what they are for. */
 const PINK = /var\(--(wash|accent)\b/, AMBER = /var\(--(w-amber|hatch|warn|warn-tint|amber|amber-soft|k-conflict)\b/;
 const PINK_FOR = /\.ds-decided|\.opt-on|\[data-type="decision"\]/;
-const AMBER_FOR = /\.noted|\.lown|\.gd-(step|q|gap)|\.fchip-attn|\.pend\b|\.conf\b|\.card-a|\.contra|\.cx-|\.conf-disputed|\.ev-src-flag|\.ev-pend|\[data-status="pending"\]|^mark$|\[data-type="conflict"\]|\.status\b|\.sec-conf|\.cf-vs/;
+const AMBER_FOR = /\.noted|\.lown|\.gd-(step|q|gap)|\.fchip-attn|\.pend\b|\.conf\b|\.card-a|\.contra|\.cx-|\.conf-disputed|\.ev-src-flag|\.ev-pend|\[data-status="pending"\]|^mark$|\[data-type="conflict"\]|\[data-tone="warn"\]|\.status\b|\.sec-conf|\.cf-vs/;
 const rules = () => files.flatMap(([f, text]) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ f, sel: m[1]!.trim().split("\n").pop()!.trim(), body: m[2]! })));
 
 describe("D6: pink and amber only for their two meanings", () => {

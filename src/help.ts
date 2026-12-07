@@ -9,7 +9,7 @@ const COMMON = ["section", "after", "id"];
 export const ADD_FLAGS: Record<string, string[]> = {
   chart: [...COMMON, "kind", "x", "y", "unit", "caption", "csv", "csv-file", "source", "depth", "audience", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "n", "min-n", "annotations"],
   summary: [...COMMON, "lens", "text", "text-file", "depth"],
-  ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...COMMON, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence", "evidence-source", "evidence-text"] : []), ...(t === "answer" ? ["cites"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
+  ...Object.fromEntries(TEXT_TYPES.map((t) => [t, [...COMMON, "text", "text-file", "depth", "audience", ...(t === "evidence" ? ["for", "src"] : []), ...(t === "claim" ? ["evidence", "evidence-source", "evidence-text"] : []), ...(t === "answer" ? ["cites"] : []), ...(t === "note" ? ["tone"] : []), ...(t === "decision" ? ["date", "by", "state", "source", "url", "supersedes"] : [])]])),
   conflict: [...COMMON, "between", "text", "text-file", "depth", "audience"],
   problem: [...COMMON, "text", "text-file", "source", "url", "from", "date", "ask", "depth", "audience"],
   impact: [...COMMON, "who", "count", "of", "unit", "source", "confidence", "text", "text-file", "depth", "audience"],
@@ -32,6 +32,7 @@ export const ADD_REQUIRED: Record<string, string[]> = {
 };
 
 const ADD_SUMMARY: Record<string, string> = {
+  note: "plain writing: paragraphs, lists, quotes, tables. Not a claim: no evidence expected. --tone info|warn|tip makes it a callout",
   claim: "a statement the doc makes (back it with evidence)",
   evidence: "what backs a claim or a decision, and where it comes from",
   decision: "a decision, with who took it, when and where",
@@ -71,6 +72,7 @@ const FLAG_WORDS: Record<string, string> = {
   "summary:depth": "D   summary, detail or appendix (default summary: it is the lead)",
   audience: "A   Which lenses show it: po, eng, vis, comma separated (default all three)",
   for: "ID   The claim or decision this supports",
+  tone: "T   info, warn or tip: a quiet ruled callout (warn only for a caution). Leave it off for plain text",
   cites: "ID[,ID]   The records the answer relies on (each must exist)",
   src: "SOURCE   Where it comes from: an https link, a path in the repo (src/a.ts:42) or plain words",
   "figure:src": "PATH   An image already under the doc's folder (assets/name.png). Give --file or --src",

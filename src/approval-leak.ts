@@ -5,8 +5,8 @@
 import { parseDoc } from "./parse.js";
 import type { DocRecord } from "./records.js";
 
-/** What a record says: the body and the fenced sources (placement and filing attributes are not part of what was approved). */
-const says = (r: DocRecord): string => JSON.stringify([r.body, r.mermaid, r.flowSource, r.chartSource, r.sequenceSource, r.timelineSource]);
+/** What a record says: the body and the fenced sources (placement and filing attributes are not part of what was approved; a note's tone is, it changes how the note reads). */
+const says = (r: DocRecord): string => JSON.stringify([r.body, r.mermaid, r.flowSource, r.chartSource, r.sequenceSource, r.timelineSource, r.tone]);
 
 /** A message when `after` approves, stamps or rewrites-under-approval anything but `target`, else undefined. */
 export function approvalLeak(before: string, after: string, file: string, target?: string): string | undefined {
