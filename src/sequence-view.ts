@@ -116,7 +116,7 @@ export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: M
   return (
     `<div class="fl sq" data-w="${W}" data-h="${H}" data-maxh="900" data-min="0.85">` +
     `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>${FLOW_HINT}` +
-    `<svg class="fl-svg sq-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
+    `<svg class="fl-svg sq-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>` +
     `${lanes}${body.join("")}${heads}</svg></div>`
   );
@@ -127,7 +127,7 @@ export const SEQ_CSS = `
 .sq-part rect{fill:color-mix(in oklch,var(--k-diagram) 7%,var(--paper));stroke:var(--k-diagram);stroke-width:1.5}
 .sq-part text{fill:var(--ink);font:600 13px var(--sans);pointer-events:none}
 .sq-link rect{stroke:var(--blue)}.sq-link{cursor:pointer}
-.sq-link:focus-visible rect{stroke-width:3}.sq-part:focus-visible{outline:none}
+.sq-link:focus-visible rect{stroke:var(--brand-pink);stroke-width:3}.sq-part:focus-visible{outline:none}
 .sq-msg{cursor:pointer;color:var(--graphite)}
 .sq-msg line{stroke:currentColor;stroke-width:1.5}
 .sq-dashed line{stroke-dasharray:5 4}

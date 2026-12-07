@@ -15,7 +15,7 @@ body{margin:0;padding:16px;background:var(--paper);color:var(--ink);font:16px/1.
 h1{font-size:22px;margin:0 0 12px}h2{font-size:18px}h3,h4{font-size:16px}
 section[hidden]{display:none}
 label{display:block;margin:0 0 10px;font-size:14px}
-input,textarea,select{display:block;width:100%;margin-top:4px;padding:8px 10px;font:inherit;color:inherit;background:transparent;border:1px solid var(--hair);border-radius:2px}
+input,textarea,select{display:block;width:100%;margin-top:4px;padding:8px 10px;font:inherit;color:inherit;background:transparent;border:1px solid var(--soft);border-radius:2px}
 button{font:inherit;padding:9px 14px;color:var(--paper);background:var(--blue);border:0;border-radius:2px;cursor:pointer;min-height:40px}
 a{color:var(--blue)}img{max-width:100%}table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--hair);padding:6px 8px;text-align:left}
 :focus-visible{outline:2px solid var(--ring);outline-offset:2px}`;

@@ -363,7 +363,8 @@ describe("narrow header", () => {
   it("under 700px shows one row: no wrap, title and radio lens hidden, select and menu shown", () => {
     expect(cssDecls(page, ".bar-in", "@media (max-width:699px){\n")).toContain("flex-wrap:nowrap");
     expect(cssDecls(page, ".lens", "@media (max-width:699px){\n")).toContain("display:none");
-    expect(cssDecls(page, ".bar h1", "@media (max-width:699px){\n")).toContain("display:none");
+    // The header h1 is clipped, not removed: it stays the page's one h1 for a screen reader (the visible copy is .title-m).
+    expect(cssDecls(page, ".bar h1", "@media (max-width:699px){\n")).toContain("clip-path:inset(50%)");
     expect(cssDecls(page, ".lens-sel", "@media (max-width:699px){\n")).toContain("display:block");
     expect(cssDecls(page, ".theme-m", "@media (max-width:699px){\n")).toContain("display:flex");
     expect(narrow.length).toBeGreaterThan(0);

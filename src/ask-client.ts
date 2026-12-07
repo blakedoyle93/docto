@@ -64,13 +64,15 @@ export const ASK_CSS = `
 /* Ask flow: inverse pill, pencil cards */
 .pop{position:fixed;z-index:20;left:var(--px,0);top:var(--py,0);width:max-content;max-width:calc(100vw - 16px);background:var(--ink);color:var(--paper);border-radius:var(--r);box-shadow:var(--shadow);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;overflow-wrap:normal}
 .pop button{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px;min-width:44px;padding:0 14px}
-.pop button:focus-visible,.pop input:focus-visible,.pop textarea:focus-visible{outline:3px solid var(--blue);outline-offset:-3px;box-shadow:inset 0 0 0 1px var(--paper)}
+/* The popup is an ink fill, so the ring is paper (17:1 on it in both themes). A button with no fill of its own wears the ring inside; a control with a paper fill of its own wears it outside, on the ink around it. */
+.pop button:focus-visible{outline:3px solid var(--paper);outline-offset:-3px;box-shadow:none}
+.pop .go:focus-visible,.pop input:focus-visible,.pop textarea:focus-visible{outline:3px solid var(--paper);outline-offset:2px;box-shadow:none}
 .pop button:disabled{opacity:.55;cursor:default}
 /* A label is never broken: on a narrow window whole buttons go to a second row. */
 .slots{display:flex;flex-wrap:wrap}
 .slots button{flex:1 0 auto;min-width:64px;white-space:nowrap}
 .slots button+button{box-shadow:-1px 0 0 color-mix(in oklch,var(--paper) 30%,transparent)}
-.slots button+button:focus-visible{box-shadow:inset 0 0 0 1px var(--paper)}
+.slots button+button:focus-visible{box-shadow:none}
 .slots button:not(:disabled):hover,.stubs button:not(:disabled):hover{background:var(--blue);color:var(--paper)}
 .more{display:block;padding:12px;width:min(340px,calc(100vw - 16px))}
 .more[hidden]{display:none}
@@ -103,7 +105,7 @@ export const ASK_CSS = `
 .ask-rec:hover{color:var(--ink)}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .ask-rec{opacity:0}}
 mark[data-ask]{cursor:pointer}
-.query{margin:10px 0 6px 24px;scroll-margin-top:120px;font-family:var(--sans)}
+.query{margin:10px 0 6px 24px;scroll-margin-top:40px;font-family:var(--sans)}
 .query:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
 .query header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font:700 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em}
 .query .key{margin-left:0}

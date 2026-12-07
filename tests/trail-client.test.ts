@@ -25,12 +25,13 @@ function trailPage(hash = "#lens=eng", reduced = false) {
   const flashed: string[] = [];
   const scrolls: unknown[] = [];
   const timers: (() => void)[] = [];
-  const api = new Function("document", "main", "location", "history", "reducedMotion", "flashRecord", "scrollTo", "setTimeout",
+  const said: string[] = [];
+  const api = new Function("document", "main", "location", "history", "reducedMotion", "flashRecord", "scrollTo", "setTimeout", "say",
     `${TRAIL_SCRIPT}\nreturn {setWhy,trailGo,trailSync,whyOn};`)(
-    document, main, location, history, () => reduced, (id: string) => { flashed.push(id); }, (o: unknown) => { scrolls.push(o); }, (fn: () => void) => { timers.push(fn); },
+    document, main, location, history, () => reduced, (id: string) => { flashed.push(id); }, (o: unknown) => { scrolls.push(o); }, (fn: () => void) => { timers.push(fn); }, (t: string) => { said.push(t); },
   ) as { setWhy: (on: boolean, keepHash?: boolean) => void; trailGo: (id: string) => void; trailSync: () => void; whyOn: () => boolean };
   const get = (id: string) => document.getElementById(id) as El;
-  return { document, main, btn, why, trail, location, replaced, flashed, scrolls, timers, get, ...api };
+  return { document, main, btn, why, trail, location, replaced, flashed, scrolls, timers, said, get, ...api };
 }
 
 describe("setWhy", () => {
@@ -78,8 +79,10 @@ describe("setWhy", () => {
     await p.btn.fire("click");
     expect(p.whyOn()).toBe(true);
     expect(p.scrolls).toEqual([{ top: 0 }]);
+    expect(p.said).toEqual(["Showing why we chose this"]);
     await p.btn.fire("click");
     expect(p.whyOn()).toBe(false);
+    expect(p.said[1]).toBe("Back to the doc");
   });
 });
 

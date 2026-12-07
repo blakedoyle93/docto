@@ -33,6 +33,7 @@ import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
 import { A11Y_CSS, A11Y_SCRIPT, SKIP_HTML } from "./a11y.js";
 import { guideData } from "./guide.js";
+import { ROBOTS_META, descriptionMeta } from "./seo-meta.js";
 import { estimateTokens } from "./instruct.js";
 import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
@@ -475,7 +476,8 @@ body.title-cut .title-m{display:block;max-width:1180px;margin:0 auto;padding:10p
 .jump a:hover{background:var(--blue-tint)}
 @media (max-width:699px){
 .bar-in{flex-wrap:nowrap;gap:8px;padding:6px var(--pad)}
-.bar h1,.lens,.tools>.theme-btn{display:none}
+.lens,.tools>.theme-btn{display:none}
+.bar h1{display:block;position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;flex:none;-webkit-line-clamp:unset}
 .lens-sel{display:block;flex:1;min-width:0;min-height:44px;padding:0 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em}
 .tools{flex:none}
 .m-long{display:none}.m-short{display:inline}
@@ -483,14 +485,14 @@ body.title-cut .title-m{display:block;max-width:1180px;margin:0 auto;padding:10p
 .jump-pop{left:auto;right:0;width:min(260px,calc(100vw - 2*var(--pad)))}
 .theme-m{display:flex;width:calc(100% - 28px);margin:6px 14px 8px}
 .title-m{display:block;margin:0;padding:10px var(--pad) 0;font-size:var(--t4);font-weight:600;line-height:1.2}
-.doc-section{scroll-margin-top:72px}
+.doc-section{scroll-margin-top:4px}
 }
 
 main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .slugline{max-width:1180px;margin:0 auto;font:500 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--graphite);padding:14px var(--pad) 12px}
 
 /* Sections: hairline, large regular heading */
-.doc-section{border-top:1px solid var(--hair);padding:16px 0 18px;scroll-margin-top:120px}
+.doc-section{border-top:1px solid var(--hair);padding:16px 0 18px;scroll-margin-top:40px}
 .sec-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:10px}
 .sec-head>h2{margin-bottom:0}
 .depth{display:inline-flex;align-items:center;gap:0}
@@ -854,7 +856,8 @@ function jumpWire(jump){
   return fit;
 }`;
 /** The page's lens switch: everything that must be redone when the lens changes. Exported so tests run this exact text. */
-export const APPLY_LENS_JS = `function applyLens(to){
+export const APPLY_LENS_JS = `let announced=null;
+function applyLens(to){
   // The lens asked for (a jump, the lens control, Back) or, with none, the one in the address.
   const lens=typeof to==="string"&&LENSES.includes(to)?to:lensFromHash();
   // The lens swap replaces every drawing: end the walks playing on the old ones, and let go of the part the comment dot was on.
@@ -865,6 +868,10 @@ export const APPLY_LENS_JS = `function applyLens(to){
   document.getElementById("lens-sel").value=lens;
   main.dataset.lens=lens;
   document.getElementById("slug-lens").textContent=LABELS[lens]+" pull";
+  // Said once the reader has acted (the read line goes live then too), never for the first draw or a lens left as it was.
+  const rl=document.getElementById("readline");
+  if(rl&&rl.getAttribute("aria-live")==="polite"&&typeof say==="function"&&announced!==lens)say("Showing the "+LABELS[lens]+" pull");
+  announced=lens;
   main.querySelectorAll(".doc-section").forEach(applyDepth);
   pendSync();
   readSync();
@@ -1063,7 +1070,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${contentPolicy([script, ...frames], !!assets?.standalone)}">
 <title>${escapeHtml(doc.title)}${TITLE_SUFFIX}</title>
-${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
+${assets?.standalone ? ROBOTS_META + "\n" : ""}${descriptionMeta(doc) ? descriptionMeta(doc) + "\n" : ""}${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
 ${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
@@ -1080,7 +1087,7 @@ ${SKIP_HTML}
       : `<div class="tools">${share}<details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop" role="navigation" aria-label="Sections"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
         `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>`) +
 `
-<p class="title-m">${escapeHtml(doc.title)}</p>
+<p class="title-m" aria-hidden="true">${escapeHtml(doc.title)}</p>
 ${docMetaHtml(doc, model, simple ? "" : reviewStateHtml(doc) + (author ? "" : contraButtonHtml(doc)), !simple && !author)}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}

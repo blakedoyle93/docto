@@ -175,7 +175,7 @@ describe("Why we chose this", () => {
   const html = renderDoc(doc(SHARED, BODY));
   const why = section(html, "why");
   it("lists only decisions, newest first, undated last, hidden until asked for", () => {
-    expect(why).toMatch(/^<section class="why-sec" id="why" aria-labelledby="why-h" hidden>/);
+    expect(why).toMatch(/^<section class="why-sec" id="why" role="main" aria-labelledby="why-h" hidden>/);
     expect([...why.matchAll(/<li class="why-i" id="why:([\w-]+)"/g)].map((m) => m[1])).toEqual(["d-c", "d-b", "d-a", "d-d"]);
     expect(why).not.toContain("Ten minutes is enough");
     expect(html).toMatch(/<button class="why-btn" id="why-btn" type="button" aria-pressed="false">Why we chose this<span class="why-c">4<\/span><\/button>/);
