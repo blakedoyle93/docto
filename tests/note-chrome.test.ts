@@ -138,7 +138,8 @@ describe.skipIf(!canRun)("a note in the page", () => {
         expect(m.ids["n-plain"]!.style).toBe("normal");
         expect(m.ids["n-pend"]!.marks).toEqual(["Pending review"]);
         expect(m.ids["n-draft"]!.marks).toEqual(["Draft"]);
-        for (const id of ["n-info", "n-tip", "n-warn"]) expect(m.ids[id]!.bw, id).toBe("2px");
+        for (const id of ["n-info", "n-tip"]) expect(m.ids[id]!.bw, id).toBe("2px");
+        expect(m.ids["n-warn"]!.bw).toBe("4px");
         // Three different rules: warn is the page's amber, info and tip are not.
         const colours = new Set(["n-info", "n-tip", "n-warn"].map((i) => m.ids[i]!.border));
         expect(colours.size).toBe(3);
@@ -184,5 +185,46 @@ describe.skipIf(!canRun)("a note in the page", () => {
         }
       } finally { await ctx.close(); }
     }
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    it(`${scheme}: each callout rule is 3:1 against the page, the tint differs from it, and warn says Caution on screen`, async () => {
+      const { ctx, page } = await open(1440, scheme, "#lens=po&depth=all");
+      try {
+        const m = await page.evaluate(() => {
+          const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+          const lum = (c: string) => { const [r, g, b] = rgb(c).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }) as number[]; return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
+          const ratio = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+          const page = getComputedStyle(document.body).backgroundColor;
+          const out: Record<string, any> = {};
+          for (const id of ["n-info", "n-tip", "n-warn"]) {
+            const b = document.querySelector(`#rec-${id}>.rbody>.body`)!;
+            const cs = getComputedStyle(b);
+            out[id] = { rule: ratio(cs.borderLeftColor, page), tint: ratio(cs.backgroundColor, page), lead: getComputedStyle(b, "::before").content, w: cs.borderLeftWidth, vh: document.querySelector(`#rec-${id} .vh`)?.textContent };
+          }
+          return out;
+        });
+        for (const id of ["n-info", "n-tip", "n-warn"]) {
+          expect(m[id].rule, id).toBeGreaterThanOrEqual(3);
+          expect(m[id].tint, id).toBeGreaterThanOrEqual(1.05);
+        }
+        expect(m["n-warn"].lead).toContain("Caution");
+        expect(m["n-warn"].w).toBe("4px");
+        expect(m["n-info"].lead).toBe("none");
+        expect([m["n-info"].vh, m["n-tip"].vh, m["n-warn"].vh]).toEqual(["Info: ", "Tip: ", "Caution: "]);
+      } finally { await ctx.close(); }
+    });
+  }
+
+  it("forced colours: the callout rules are still drawn, and the lead word is still there", async () => {
+    const { ctx, page } = await open(1440, "light", "#lens=po&depth=all");
+    try {
+      await page.emulateMedia({ forcedColors: "active" });
+      await page.waitForTimeout(200);
+      const m = await page.evaluate(() => ["n-info", "n-warn"].map((id) => { const cs = getComputedStyle(document.querySelector(`#rec-${id}>.rbody>.body`)!); return [cs.borderLeftStyle, cs.borderLeftWidth, cs.borderLeftColor !== cs.backgroundColor]; }));
+      expect(m).toEqual([["solid", "2px", true], ["solid", "4px", true]]);
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector("#rec-n-warn>.rbody>.body")!, "::before").content)).toContain("Caution");
+      await shot(page, "note-forced-colors-1440.png");
+    } finally { await ctx.close(); }
   });
 });

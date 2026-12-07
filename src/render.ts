@@ -44,6 +44,9 @@ export const LENS_LABELS: Record<Audience, string> = { po: "PO", eng: "Engineer"
 export function lensFlag(v: string | undefined): Audience | null { return v !== undefined && (AUDIENCES as readonly string[]).includes(v) ? (v as Audience) : null; }
 const LENS_SHORT: Record<Audience, string> = { po: "PO", eng: "Eng", vis: "Vis" };
 
+/** What a screen reader hears before a callout: the tone in words, so colour is never the only cue. */
+const NOTE_TONE_WORDS = { info: "Info", warn: "Caution", tip: "Tip" } as const;
+
 const TYPE_LABELS: Record<RecordType, string> = {
   note: "Note",
   problem: "Problem",
@@ -330,7 +333,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const quiet = !label && !marks0 && !conf && autoTitle;
   const head =
     `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${MV}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
-    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}>${label ? "" : `<span class="vh">${TYPE_LABELS[r.type]}: </span>`}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
+    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span>${ctx.simple ? "" : pulls(r)}</summary>` +
     `<div class="rbody">${body}${inline ? refsHtml(r) : ""}${ctx.simple ? "" : connectionsHtml(graph, r.id)}`;
@@ -636,9 +639,10 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .rec[data-type="note"] .body th{font-weight:600}
 .rec[data-type="note"] .body table{margin-top:var(--s3);max-width:100%}
 .rec[data-type="note"] .body pre{margin:var(--s3) 0 0;overflow-x:auto}
-.rec[data-type="note"][data-tone]>.rbody>.body{margin-left:-14px;padding:var(--s2) var(--s3) var(--s2) 12px;border-left:2px solid var(--hair);background:color-mix(in oklch,var(--ink) 4%,var(--paper))}
+.rec[data-type="note"][data-tone]>.rbody>.body{margin-left:-14px;padding:var(--s2) var(--s3) var(--s2) 12px;border-left:2px solid var(--graphite);background:color-mix(in oklch,var(--ink) 8%,var(--paper))}
 .rec[data-type="note"][data-tone="tip"]>.rbody>.body{border-left-color:var(--brand)}
-.rec[data-type="note"][data-tone="warn"]>.rbody>.body{border-left-color:var(--warn)}
+.rec[data-type="note"][data-tone="warn"]>.rbody>.body{border-left-width:4px;border-left-color:var(--warn);padding-left:10px}
+.rec[data-type="note"][data-tone="warn"]>.rbody>.body::before{content:"Caution" / "";display:block;font:700 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase}
 .rec[data-type="note"][data-tone]>.rbody>.body>:last-child{margin-bottom:0}
 .rec[open]>summary .rtitle.auto{display:none}
 .rbody>.rec-foot{margin-top:0}

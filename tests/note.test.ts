@@ -79,10 +79,24 @@ describe("the type", () => {
     expect(errors.map((e) => e.message).join("\n")).toMatch(/cannot support a note/);
     expect(run(DOC, "add-evidence", { for: "n-plain", text: "proof" }).ok).toBe(false);
   });
-  it("tone on any other type stays an ordinary attribute and does nothing", () => {
-    const { doc, errors } = parse(`${HEAD}:::claim{id=c section=a tone=warn}\nx\n:::\n`);
-    expect(errors).toEqual([]);
-    expect(doc.records[0]!.tone).toBeUndefined();
+  it("tone on any other type is a parse error, not a silent no-op (the same refusal add makes)", () => {
+    const { errors } = parse(`${HEAD}:::claim{id=c section=a tone=warn}\nx\n:::\n`);
+    expect(errors.map((e) => e.message).join("\n")).toMatch(/tone= belongs to a note/);
+  });
+});
+
+describe("a callout is named in words, not colour alone", () => {
+  const html = renderDoc(parse(DOC).doc);
+  it("a screen reader hears Caution, and a plain note still says Note", () => {
+    expect(rec(html, "n-warn")[0]).toContain('<span class="vh">Caution: </span>');
+    const two = renderDoc(parse(`${HEAD}:::note{id=i section=a tone=info}\nx\n:::\n\n:::note{id=t section=a tone=tip}\ny\n:::\n`).doc);
+    expect(rec(two, "i")[0]).toContain('<span class="vh">Info: </span>');
+    expect(rec(two, "t")[0]).toContain('<span class="vh">Tip: </span>');
+    expect(rec(html, "n-plain")[0]).toContain('<span class="vh">Note: </span>');
+  });
+  it("warn has a visible lead word and a heavier rule that do not depend on colour", () => {
+    expect(html).toMatch(/\[data-tone="warn"\]>\.rbody>\.body::before\{content:"Caution"/);
+    expect(html).toMatch(/\[data-tone="warn"\]>\.rbody>\.body\{border-left-width:4px/);
   });
 });
 
@@ -299,7 +313,7 @@ describe("import: a plain paragraph is a note, a statement is a claim", () => {
       ["claim", "> A second quote."],
     ]);
     expect(recs.every((x) => x.status === "pending")).toBe(true);
-    expect(recs.filter((x) => x.type === "note").every((x) => x.extra.notes === undefined && x.tone === undefined)).toBe(true);
+    expect(recs.filter((x) => x.type === "note").every((x) => x.extra.notes === "1" && x.tone === undefined)).toBe(true);
     expect(r.report.counts).toMatchObject({ notes: 1, claims: 5 });
   });
   it("a paragraph holding record-opener text stays one pending note and opens nothing", () => {
@@ -317,6 +331,42 @@ describe("import: a plain paragraph is a note, a statement is a claim", () => {
       claimLike(ch.repeat(80_000));
       expect(Date.now() - t0, JSON.stringify(ch)).toBeLessThan(2000);
     }
+  });
+});
+
+describe("an imported note is a guess: it keeps the import marker and warns until read", () => {
+  const imp = (text: string) => { const r = importDocs({ pages: [{ rel: "Spec.md", text }], csvs: [], source: "Spec.md", now: new Date("2026-12-07T10:00:00Z") }); if (!r.ok) throw new Error(r.errors.join("; ")); return r; };
+  const SRC = "## Facts\n\nThe API is not idempotent.\n\nRetries will double charge customers.\n\nOur SLA is three nines.\n\nLa API no es idempotente.\n";
+  it("statements the heuristic misses become notes WITH notes=1, and lint warns, naming the first", () => {
+    const r = imp(SRC);
+    const recs = parse(r.source).doc.records.filter((x) => x.id !== "import-source");
+    const notes = recs.filter((x) => x.type === "note");
+    expect(notes.length).toBeGreaterThanOrEqual(3);
+    expect(notes.every((x) => x.extra.notes === "1" && x.status === "pending")).toBe(true);
+    const w = lintDoc(parse(r.source).doc).filter((x) => x.rule === "notes-no-evidence" && /became note/.test(x.message));
+    expect(w).toHaveLength(1);
+    expect(w[0]!.message).toContain(`${notes.length} imported paragraph`);
+  });
+  it("the report says how many paragraphs became notes and to check them", () => {
+    const r = imp(SRC);
+    expect(r.report.notes.join("\n")).toMatch(/paragraphs? became notes?, not claims.*Read them/);
+  });
+  it("a person's own note never warns, and approving an imported one ends its warning", () => {
+    expect(lintDoc(parse(DOC).doc).filter((x) => x.rule === "notes-no-evidence")).toEqual([]);
+    const r = imp("## F\n\nThe API is not idempotent.\n");
+    const id = parse(r.source).doc.records.find((x) => x.type === "note")!.id;
+    const ok = runOp(r.source, "x.md", "set", { id, key: "status", value: "approved" }, { approval: { by: "Dana", on: "2026-12-07" } });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(lintDoc(parse(ok.source).doc).filter((x) => /became note/.test(x.message))).toEqual([]);
+  });
+  it("the long-piece and toggle/callout report lines no longer say claims only", () => {
+    const long = imp(`## L\n\n${"plain words ".repeat(400)}\n`);
+    expect(long.report.notes.join("\n")).toMatch(/split at a space \(each piece a note or a claim\)/);
+    const tg = imp("## T\n\n<details>\n<summary>More</summary>\nplain words\n</details>\n\n<aside>\nquiet words\n</aside>\n");
+    const txt = tg.report.notes.join("\n");
+    expect(txt).toMatch(/toggle.*kept as plain records with no toggle \(notes or claims/);
+    expect(txt).toMatch(/callout.*kept as plain records with no callout box \(notes or claims\)/);
+    expect(txt).not.toMatch(/kept as plain claims|ordinary paragraphs/);
   });
 });
 

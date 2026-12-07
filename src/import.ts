@@ -304,11 +304,11 @@ export function importDocs(inp: ImportInput): ImportResult {
     const t = text.trim();
     if (!t) return;
     const parts = chunkText(t, L.recordChars);
-    if (parts.length > 1) note(`long:${page}`, (c) => `${page}: ${c} piece${c === 1 ? "" : "s"} over ${n(L.recordChars)} characters split into claims at a space`);
+    if (parts.length > 1) note(`long:${page}`, (c) => `${page}: ${c} piece${c === 1 ? "" : "s"} over ${n(L.recordChars)} characters split at a space (each piece a note or a claim)`);
     for (const part of parts) {
       const p = guard(part, at);
       // A plain paragraph (no number, link, code, or word that asserts something) is writing, not a claim: a note has no evidence to chase.
-      if (plain && !claimLike(p)) { add({ type: "note", attrs: `depth=${depth}`, body: p, want: (r) => r.type === "note" && r.body.trim() === p && r.tone === undefined, at }); bump("notes"); continue; }
+      if (plain && !claimLike(p)) { add({ type: "note", attrs: `depth=${depth} notes=1`, body: p, want: (r) => r.type === "note" && r.body.trim() === p && r.tone === undefined && r.extra.notes === "1", at }); bump("notes"); continue; }
       add({ type: "claim", attrs: `depth=${depth} notes=1${extra}`, body: p, want: (r) => r.type === "claim" && r.body.trim() === p, at }); bump("claims");
     }
   };
@@ -839,12 +839,13 @@ export function importDocs(inp: ImportInput): ImportResult {
   const lines: string[] = [];
   for (const k of notes) lines.push((notesText.get(k) ?? (() => k))(noted.get(k) ?? 1));
   if (tagged.length) lines.push(`HTML tags removed, their text kept: ${tagged.join(", ")}`);
-  if (counts["toggles"]) lines.push(`${counts["toggles"]} toggle${counts["toggles"] === 1 ? "" : "s"} kept as ordinary paragraphs (the heading line, then what was inside)`);
-  if (counts["callouts"]) lines.push(`${counts["callouts"]} callout${counts["callouts"] === 1 ? "" : "s"} kept as ordinary paragraphs (no callout box)`);
+  if (counts["toggles"]) lines.push(`${counts["toggles"]} toggle${counts["toggles"] === 1 ? "" : "s"} kept as plain records with no toggle (notes or claims: the heading line, then what was inside)`);
+  if (counts["callouts"]) lines.push(`${counts["callouts"]} callout${counts["callouts"] === 1 ? "" : "s"} kept as plain records with no callout box (notes or claims)`);
   if (counts["links to pages or files"]) lines.push(`${n(counts["links to pages or files"] as number)} link${counts["links to pages or files"] === 1 ? "" : "s"} to other pages or files in the export kept as text (only http, https and mailto links are written)`);
   if (counts["dividers left out"]) lines.push(`${counts["dividers left out"]} divider line${counts["dividers left out"] === 1 ? "" : "s"} left out`);
   if (counts["headings below level 2"]) lines.push(`${counts["headings below level 2"]} heading${counts["headings below level 2"] === 1 ? "" : "s"} below level 2 became ordinary sections (sections are one flat list)`);
   if (counts["nested bullets kept inside their parent"]) lines.push(`${counts["nested bullets kept inside their parent"]} bullet${counts["nested bullets kept inside their parent"] === 1 ? "" : "s"} with nested bullets kept as one claim each, the nested list inside it`);
+  if (counts["notes"]) lines.push(`${n(counts["notes"] as number)} paragraph${counts["notes"] === 1 ? "" : "s"} became note${counts["notes"] === 1 ? "" : "s"}, not claims, because nothing in them looked like a statement to check. Read them: this is a guess, and any that states a fact should be a claim with evidence. Check warns (notes-no-evidence) until each is approved`);
   if (counts["tables"]) lines.push(`${counts["tables"]} table${counts["tables"] === 1 ? "" : "s"} kept as a table inside a claim (the shape did not fit an options record)`);
   return { ok: true, source: out, title, records: all.length, sections: sections.length, report: { counts, notes: lines } };
 }

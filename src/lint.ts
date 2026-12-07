@@ -64,6 +64,9 @@ export function lintDoc(doc: Doc): LintWarning[] {
   const supported = new Set(doc.records.filter((r) => r.type === "evidence" && r.for).map((r) => r.for));
   const bare = doc.records.filter((r) => r.type === "claim" && r.extra?.notes !== undefined && !supported.has(r.id) && !r.refs?.length);
   if (bare.length) out.push({ line: (bare[0] as { line: number }).line, rule: "notes-no-evidence", message: `${bare.length} claim${bare.length === 1 ? "" : "s"} came from pasted notes and ${bare.length === 1 ? "has" : "have"} no evidence yet (first: ${(bare[0] as { id: string }).id}): add evidence or a src to each before approving` });
+  // An imported paragraph that became a note was a guess: it warns until a person has read and approved it.
+  const guessed = doc.records.filter((r) => r.type === "note" && r.extra?.notes !== undefined && r.status !== "approved");
+  if (guessed.length) out.push({ line: (guessed[0] as { line: number }).line, rule: "notes-no-evidence", message: `${guessed.length} imported paragraph${guessed.length === 1 ? "" : "s"} became note${guessed.length === 1 ? "" : "s"} by a guess (first: ${(guessed[0] as { id: string }).id}): read ${guessed.length === 1 ? "it" : "each"}; one that states a fact should be a claim with evidence (delete the note, add the claim). Approving a note after reading it ends this warning` });
   for (const r of doc.records) {
     // The page shows such a link as plain text (url-policy.ts): say so here, where the author can fix it.
     if (r.body && /[\]<]/.test(r.body) && !FENCED.includes(r.type)) {

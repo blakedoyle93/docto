@@ -679,6 +679,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       if (attrs.caption) record.caption = attrs.caption;
       for (const k of ["src", "alt"]) delete record.extra[k];
     }
+    if (type !== "note" && attrs.tone !== undefined) err(line, `${id}: tone= belongs to a note (a callout), not a ${type}`);
     if (type === "note" && attrs.tone !== undefined) {
       // Empty takes the callout off (plain text again): that is how the author sets it back.
       if (attrs.tone !== "") {
