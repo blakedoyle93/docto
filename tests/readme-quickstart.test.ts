@@ -33,7 +33,7 @@ describe("the README quickstart, run as written", () => {
   it("has the steps a new author needs: new, add, approve, check, build", () => {
     expect(blocks.length).toBeGreaterThanOrEqual(3);
     const all = blocks.join("\n");
-    for (const step of [`${CMD} new `, `${CMD} add problem `, `${CMD} add claim `, `${CMD} add evidence `, `${CMD} add decision `, `${CMD} set holds.md --all-pending status=approved`, `${CMD} check holds.md --strict`, `${CMD} build holds.md`, `${CMD} library `, `${CMD} share holds.md`]) expect(all, step).toContain(step);
+    for (const step of [`${CMD} new `, `${CMD} add problem `, `${CMD} add claim `, `${CMD} add evidence `, `${CMD} add decision `, `${CMD} approve holds.md --all-pending`, `${CMD} check holds.md --strict`, `${CMD} build holds.md`, `${CMD} library `, `${CMD} share holds.md`]) expect(all, step).toContain(step);
   });
 
   it("every marked block runs clean in an empty folder, and leaves an approved doc that checks and a built page", () => {

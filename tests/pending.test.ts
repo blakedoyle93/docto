@@ -10,6 +10,7 @@ import { lintDoc, reviewTally } from "../src/lint.js";
 import { parseDoc } from "../src/parse.js";
 import { parseHtml } from "./fake-dom.js";
 import { honestPage, parse } from "./honest-page.js";
+import { approveAll } from "./approve-all.js";
 
 const cli = join(process.cwd(), "dist", "cli.js");
 const run = (...a: string[]) => spawnSync("node", [cli, ...a], { encoding: "utf8", timeout: 15000 });
@@ -162,9 +163,9 @@ describe("check counts pending and approved", () => {
     const d = parseDoc(readFileSync(file("x.md", "status: shipped\n"), "utf8"), "x.md").doc;
     expect(lintDoc(d).filter((w) => w.rule === "pending-in-finished-doc")).toHaveLength(1);
   });
-  it("set --all-pending status=approved clears it", () => {
+  it("approve --all-pending clears it", () => {
     const f = file("all.md", "status: decided\n");
-    const s = run("set", f, "--all-pending", "status=approved");
+    const s = approveAll(run, f);
     expect(s.status).toBe(0);
     const r = run("check", f);
     // A draft is not pending: --all-pending leaves it, and check still counts it as unapproved.

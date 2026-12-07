@@ -91,7 +91,7 @@ ${settableHelp().map((l) => `                             ${l}`).join("\n")}
   ${CMD} delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
   ${CMD} set-doc <file.md> [title="New title"] [status=researching|decided|built|shipped|archived] [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
-  ${CMD} set <file.md> --all-pending status=approved   Apply key=value to every record that is still status=pending (the author's "approve all")
+  ${CMD} set <file.md> --all-pending key=value   Apply key=value to every record that is still status=pending (not status=approved: that is refused, use approve --all-pending, which previews first)
   ${CMD} set <file.md> <id> status=approved [--by NAME]   Approving also writes approved_by (--by, else git's user.name, else $USER) and approved_on (today) on the record; the page shows them, and a content edit that puts the record back to pending takes them off. build says so while every record is still pending
                            Reorder records and sections, or set any field an add command writes: on every record audience, depth, visibility, status, section, refs, ticket-status; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between, resolved (open, explained, resolved) and note (up to 280 characters); on a claim or an impact confidence (1 to 5); on an impact who, count, of, unit, source; on evidence src and for; on a problem source, url, from, date. Same safety as add
                            A claim's confidence ring is derived from approved records the lens shows: no approved evidence 0 (labelled "No evidence yet"), evidence with no source 1, else 2 plus the evidence that names a source (src=, source= or refs), at most 5, minus 1 for each open conflict. Pending evidence and pending conflicts count for nothing until approved; approved evidence only another lens shows counts for nothing and is said ("+N hidden in this lens"). A doc with no evidence records draws no rings. confidence=N on the claim sets the number; above what the evidence supports it is drawn dashed as "Author-set N" and check warns (confidence-unsupported). confidence= with no value removes the override. check warns on confidence= anywhere else
@@ -973,6 +973,10 @@ function set(args: string[]): number {
   }
   // Who approves and when is written with status=approved. DOCTO_NOW pins the day, as it does for log.
   const approves = pairs.some(([k, v]) => k === "status" && v === "approved");
+  if (allPending && approves) {
+    process.stderr.write(`set --all-pending does not approve: it has no preview and no --base. Preview what it would approve with: ${CMD} approve ${shellWord(file)} --all-pending   (it prints the exact line that applies it). Nothing approved\n`);
+    return 1;
+  }
   if (p.f["include-templates"] === "1" && !approves) {
     process.stderr.write("--include-templates goes with status=approved\n");
     return 1;
@@ -999,15 +1003,8 @@ function set(args: string[]): number {
       for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
       return 1;
     }
-    // Approving everything pending never approves template text nobody wrote: approve --include-templates is the way, and it says so.
-    const skipTpl = approves && p.f["include-templates"] !== "1";
-    const held = skipTpl ? doc.records.filter((r) => r.status === "pending" && isPlaceholder(r)).map((r) => r.id) : [];
-    ids = doc.records.filter((r) => r.status === "pending" && !(skipTpl && isPlaceholder(r))).map((r) => r.id);
-    if (ids.length === 0 && held.length) {
-      process.stdout.write(`${nothingLine({ templates: held }, file)}, no change\n`);
-      return 0;
-    }
-    if (held.length) process.stdout.write(`Left pending, template text nobody has written yet: ${held.slice(0, 10).join(", ")}${held.length > 10 ? `, and ${held.length - 10} more` : ""}. To approve ${held.length === 1 ? "it" : "them"} anyway: ${CMD} approve ${file} ${held.slice(0, 10).join(" ")} --include-templates --yes\n`);
+    // status=approved never gets here (refused above: approve --all-pending is the way), so every pending record is a target.
+    ids = doc.records.filter((r) => r.status === "pending").map((r) => r.id);
     if (ids.length === 0) {
       process.stdout.write("nothing pending, no change\n");
       return 0;
@@ -1124,7 +1121,7 @@ function approveCmd(args: string[]): number {
     return 1;
   }
   // The hash binds the file as read and the records chosen (so --except and --include-templates are in it): a base from another selection does not match.
-  const base = planBase(source, plan.approve.map((l) => l.id));
+  const base = planBase(source, plan.approve.map((l) => l.id), by);
   if (apply && p.f.base !== undefined && p.f.base !== base) {
     process.stderr.write(`${file} or the records chosen changed since the preview (or --base is not the one it printed): nothing approved. Run the preview again\n`);
     return 1;

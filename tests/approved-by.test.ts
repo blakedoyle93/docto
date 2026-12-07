@@ -15,6 +15,7 @@ import { lintDoc } from "../src/lint.js";
 import { approver, pendingHint } from "../src/approval.js";
 import { El, parseHtml } from "./fake-dom.js";
 import { closeAll, openPage, serveDoc } from "./guide-page.js";
+import { approveAll } from "./approve-all.js";
 
 vi.setConfig({ testTimeout: 30_000 });
 afterAll(closeAll);
@@ -165,7 +166,7 @@ describe("a doc where everything is pending tells its author how to approve", ()
     const first = run(dir, ["build", "d.md", "-o", "d.html"]);
     expect(first.status, first.stderr).toBe(0);
     expect(first.stdout.split("\n")).toContain(HINT.replace("<file.md>", "d.md"));
-    const set = run(dir, ["set", "d.md", "--all-pending", "status=approved", "--by", "Dana Lee"]);
+    const set = approveAll((...a) => run(dir, a), "d.md", "--by", "Dana Lee");
     expect(set.status, set.stderr).toBe(0);
     const src = readFileSync(join(dir, "d.md"), "utf8");
     for (const id of ["c1", "r1"]) expect(rec(src, id).extra).toEqual({ approved_by: "Dana Lee", approved_on: "2026-12-07" });

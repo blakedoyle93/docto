@@ -46,3 +46,26 @@ describe("POST /author/edit set status=approved", () => {
     expect(rec(s.read(), "r1").extra).toEqual({});
   });
 });
+
+describe("POST /author/edit includeTemplates", () => {
+  const TPL = `---\ntitle: T\nsections:\n  - id: a\n    title: Alpha\n---\n\n:::claim{id=t1 section=a status=pending template=1}\nReplace: a claim.\n:::\n`;
+  const setup = async () => {
+    const s = await serveDoc(TPL);
+    const html = (await call(s.port, "GET", "/")).text;
+    const post = (body: Record<string, unknown>) => call(s.port, "POST", "/author/edit", { base: meta(html, META_BASE), ...body }, { [AUTHOR_HEADER]: meta(html, META_AUTHOR) });
+    return { s, post };
+  };
+  const OP = { op: "set", args: { id: "t1", key: "status", value: "approved" } };
+  it("the Approve click (flag present) approves a placeholder; no flag is refused; an instruct replay is refused", async () => {
+    const { s, post } = await setup();
+    const none = await post(OP);
+    expect(none.status).toBe(422);
+    expect(rec(s.read(), "t1").status).toBe("pending");
+    const replay = await post({ ...OP, includeTemplates: true, instruct: true });
+    expect(replay.status).toBe(422);
+    expect(rec(s.read(), "t1").status).toBe("pending");
+    const click = await post({ ...OP, includeTemplates: true });
+    expect([click.status, click.json().written]).toEqual([200, true]);
+    expect(rec(s.read(), "t1").status).toBe("approved");
+  });
+});

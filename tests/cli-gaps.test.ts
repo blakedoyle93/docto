@@ -492,14 +492,7 @@ describe("critic round 1", () => {
     await client.close();
   });
 
-  it("4. set --all-pending status=approved skips template placeholders and says so; other keys still reach them", () => {
-    const r = run(["set", "d.md", "--all-pending", "status=approved"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(rec("t1").status).toBe("pending");
-    expect(rec("c1").status).toBe("approved");
-    expect(r.stdout).toMatch(/t1/);
-    expect(r.stdout).toMatch(/template/);
-    expect(r.stdout).toMatch(/approve .*--include-templates/);
+  it("4. set --all-pending status=approved is refused (see approve follow-up 1); other keys still reach placeholders", () => {
     const d = run(["set", "d.md", "--all-pending", "depth=summary"]);
     expect(d.status, d.stderr).toBe(0);
     expect(rec("t1").depth).toBe("summary");
@@ -719,12 +712,76 @@ describe("critic round 2", () => {
 
   it("8. when every pending record is a placeholder, one message, never 'left pending' then 'nothing pending'", () => {
     writeFileSync(file(), `${HEAD}:::claim{id=t1 section=a status=pending template=1}\nReplace: a claim.\n:::\n`);
-    for (const args of [["approve", "d.md", "--all-pending"], ["set", "d.md", "--all-pending", "status=approved"]]) {
+    for (const args of [["approve", "d.md", "--all-pending"]]) {
       const r = run(args);
       expect([args.join(" "), r.status]).toEqual([args.join(" "), 0]);
       expect(r.stdout).toMatch(/every pending record is template text/);
       expect(r.stdout).not.toMatch(/Left pending|nothing is pending|nothing pending/);
       expect((r.stdout.match(/template/g) ?? []).length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("approve follow-up", () => {
+  const sha1 = (t: string) => createHash("sha1").update(t).digest("hex");
+  async function mcp(by: string) {
+    const server = createMcpServer(dir, { approvedBy: () => by, now: () => "2026-12-07", allowApprove: true });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const call = async (name: string, args: Record<string, unknown>) => JSON.parse(((await client.callTool({ name, arguments: args })) as { content: { text: string }[] }).content[0]?.text ?? "null");
+    return { call, close: () => client.close() };
+  }
+
+  it("1. set --all-pending status=approved refuses and prints the approve preview command; other keys stay", () => {
+    const r = run(["set", "d.md", "--all-pending", "status=approved"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("docto approve d.md --all-pending");
+    expect(read()).toBe(DOC);
+    const dry = run(["set", "d.md", "--all-pending", "status=approved", "--dry-run"]);
+    expect(dry.status).toBe(1);
+    expect(run(["set", "d.md", "--all-pending", "depth=summary"]).status).toBe(0);
+  });
+
+  it("2b. set <id> status=approved is unchanged", () => {
+    expect(run(["set", "d.md", "c1", "status=approved"]).status).toBe(0);
+  });
+
+  it("3. the plan base binds the approver: a preview by Dana does not apply as Mallory (CLI and MCP)", async () => {
+    const pre = run(["approve", "d.md", "--all-pending", "--by", "Dana"]);
+    const line = (/To approve (?:it|these): docto (.*)$/m.exec(pre.stdout) as RegExpExecArray)[1] as string;
+    const swapped = line.split(" ").map((w) => (w === "Dana" ? "Mallory" : w));
+    const bad = run(swapped);
+    expect(bad.status).toBe(1);
+    expect(read()).toBe(DOC);
+    expect(run(line.split(" ")).status).toBe(0);
+    expect(rec("c1").extra.approved_by).toBe("Dana");
+    writeFileSync(file(), DOC);
+    const d = await mcp("Dana");
+    const m = await mcp("Mallory");
+    const pd = await d.call("approve_many", { path: "d.md", all_pending: true });
+    const pm = await m.call("approve_many", { path: "d.md", all_pending: true });
+    expect(pd.plan_base).not.toBe(pm.plan_base);
+    const refused = await m.call("approve_many", { path: "d.md", all_pending: true, base: sha1(DOC), confirm: true, plan_base: pd.plan_base });
+    expect(refused.ok).not.toBe(true);
+    expect(read()).toBe(DOC);
+    await d.close();
+    await m.close();
+  });
+
+  it("4. the skill says plan_base confirms all_pending", () => {
+    expect(readFileSync(join(__dirname, "..", "skills", "doctopus", "SKILL.md"), "utf8")).toMatch(/all_pending[^\n]*plan_base|plan_base[^\n]*all_pending/);
+  });
+
+  it("5. MCP approve says approved after it approved a record (90-char id)", async () => {
+    const id = `c-${"x".repeat(88)}`;
+    expect(id.length).toBe(90);
+    writeFileSync(file(), `${HEAD}:::claim{id=${id} section=a status=pending}\nLong.\n:::\n`);
+    const m = await mcp("Dana");
+    const r = await m.call("approve", { path: "d.md", id, base: sha1(read()) });
+    expect(r.written).toBe(true);
+    expect(r.status).toMatch(/^approved: stamped/);
+    expect(r.status).not.toMatch(/pending/);
+    await m.close();
   });
 });

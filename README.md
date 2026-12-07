@@ -62,13 +62,14 @@ Leave `--id` out and the id is generated and printed. Every edit is parsed befor
 
 ```sh
 # test
-docto set holds.md --all-pending status=approved     # everything still pending
+docto approve holds.md --all-pending                 # preview: lists what it would approve, prints the line to run
+docto approve holds.md --all-pending | sed -n 's/^.*To approve these: //p' | sh   # run that printed line (it carries --base and --yes)
 docto set holds.md c-expiry status=approved          # or one record (add --by NAME to say who)
 docto check holds.md --strict                        # exit 0: no errors, no warnings
 docto build holds.md
 ```
 
-To approve some of them, not all, `docto approve` is a dry run first: it lists what it would approve (and names any open conflict among them), and the line it prints to run, with `--yes` and a `--base` hash of the file, applies exactly what was shown with the same stamp as `set status=approved`. `--all-pending --yes` is refused without the `--base` the preview prints (it binds the file and the records chosen, `--except` included). A template placeholder is never approved unless you say `--include-templates` (on `approve` or on `set ... status=approved`): `set --all-pending status=approved` leaves placeholders pending and says so, `set <id> status=approved` and the MCP `approve` refuse one.
+To approve some of them, not all, `docto approve` is a dry run first: it lists what it would approve (and names any open conflict among them), and the line it prints to run, with `--yes` and a `--base` hash of the file, applies exactly what was shown with the same stamp as `set status=approved`. `--all-pending --yes` is refused without the `--base` the preview prints (it binds the file and the records chosen, `--except` included). A template placeholder is never approved unless you say `--include-templates` (on `approve` or on `set ... status=approved`): `set --all-pending status=approved` is refused (it has no preview: it prints the `approve --all-pending` command instead), `set <id> status=approved` and the MCP `approve` refuse one.
 
 ```sh
 docto approve holds.md c-expiry c-timer                        # preview: names each record, writes nothing

@@ -521,7 +521,7 @@ export function createLdocServer(opts: ServeOptions): Server {
 
   async function authorEdit(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
     checkAuthorToken(req);
-    const body = (await readBody(req)) as { op?: unknown; args?: unknown; dry?: unknown; base?: unknown };
+    const body = (await readBody(req)) as { op?: unknown; args?: unknown; dry?: unknown; base?: unknown; includeTemplates?: unknown; instruct?: unknown };
     if (typeof body !== "object" || body === null || typeof body.op !== "string") throw new HttpError(400, "body needs an op");
     // An edit that removes or rewrites text must say which version of the file it was planned against.
     const a = (typeof body.args === "object" && body.args !== null ? body.args : {}) as Record<string, unknown>;
@@ -543,7 +543,7 @@ export function createLdocServer(opts: ServeOptions): Server {
         return { status: 200, body: { ok: true, id: "", diff, written: true, base: sha(plan.source) } };
       }
       // Who approves is the person running the server, and the day is the server's: the page cannot say either.
-      const approval = body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() }, includeTemplates: true } : {};
+      const approval = body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() }, ...(body.includeTemplates === true && body.instruct !== true ? { includeTemplates: true } : {}) } : {};
       const res = runOp(source, cur.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(cur.file, id), ...approval });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
       if (body.op === "rename-section" && typeof a.id === "string" && typeof a.to === "string") {

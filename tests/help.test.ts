@@ -26,7 +26,7 @@ describe("per-command help", () => {
     for (const head of ["Usage:", "Flags:", "Examples:", "Exit codes:", "Keys, by record type:"]) expect(lines, head).toContain(head);
     // The same table set itself refuses from (wave D), every line of it.
     for (const l of settableHelp()) expect(lines).toContain(`  ${l}`);
-    expect(lines).toContain("  docto set <file.md> --all-pending status=approved");
+    expect(lines).toContain("  docto set <file.md> --all-pending key=value");
     rmSync(dir, { recursive: true, force: true });
   });
 
