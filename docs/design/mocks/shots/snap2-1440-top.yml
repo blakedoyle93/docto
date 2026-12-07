@@ -1,0 +1,128 @@
+- generic [active] [ref=e1] [box=0,-8423,1440,14918]:
+  - link "Skip to the doc" [ref=e2] [cursor=pointer] [box=8,-8503,133,44]:
+    - /url: "#doc"
+  - banner [ref=e3] [box=0,0,1440,76]:
+    - generic [ref=e4] [box=130,0,1180,73]:
+      - generic [ref=e5] [box=170,20,156,32]: doctopus
+      - 'heading "Charged, but no seat: slow card payments on busy summer sailings" [level=1] [ref=e417] [box=350,10,471,53]'
+      - group [ref=e418] [box=845,14,68,44]
+      - generic [ref=e420] [box=937,14,333,44]
+  - generic [ref=e428] [box=130,-8347,1180,94]:
+    - generic [ref=e429] [box=170,-8335,1100,28]:
+      - generic "Where this doc is in its life" [ref=e430] [box=170,-8335,105,28]: Decided
+      - generic [ref=e432] [box=289,-8330,131,18]: Shared 21 Aug 2026
+    - link "2 decisions since this doc. Latest 1 Sep. 1 of them changes what the doc says. See the trail ↓" [ref=e433] [cursor=pointer] [box=170,-8297,1100,44]:
+      - /url: "#trail"
+      - generic [ref=e436] [box=215,-8285,937,20]: 2 decisions since this doc. Latest 1 Sep. 1 of them changes what the doc says.
+      - generic [ref=e437] [box=1164,-8285,91,20]: See the trail ↓
+  - paragraph [ref=e438] [box=130,-8253,1180,43]:
+    - generic [ref=e439] [box=170,-8239,60,17]: PO pull
+    - generic [ref=e440] [box=236,-8239,311,17]: ·Showing 61 of 80 blocks, about 11 min
+  - main [ref=e441] [box=130,-8210,1180,13106]:
+    - region "Summary" [ref=e442] [box=170,-8210,1100,169]:
+      - group [ref=e443] [box=170,-8210,1100,121]
+    - generic [ref=e448] [box=170,-8041,1100,1714]:
+      - heading "The problem" [level=2] [ref=e450] [box=170,-8023,153,43]
+      - group [ref=e451] [box=170,-7964,1100,502]
+      - group [ref=e485] [box=170,-7438,1100,111]
+      - group [ref=e492] [box=170,-7303,1100,588]
+      - group [ref=e556] [box=170,-6691,1100,107]
+      - group [ref=e564] [box=170,-6559,1100,79]
+      - group [ref=e572] [box=170,-6457,1100,58]
+      - text: +
+    - generic [ref=e577] [box=170,-6327,1100,2475]:
+      - generic [ref=e578] [box=170,-6309,1100,43]
+      - group [ref=e581] [box=170,-6250,1100,77]
+      - group "Impact" [ref=e586] [box=170,-6149,1100,216]
+      - group [ref=e654] [box=170,-5909,1100,785]
+      - group [ref=e722] [box=170,-5100,1100,111]
+      - group [ref=e729] [box=170,-4965,1100,82]
+      - group [ref=e736] [box=170,-4859,1100,322]
+      - group [ref=e754] [box=170,-4514,1100,82]
+      - group [ref=e761] [box=170,-4408,1100,381]
+      - group [ref=e797] [box=170,-4003,1100,79]
+      - text: +
+    - generic [ref=e805] [box=170,-3852,1100,1408]:
+      - heading "What the booking code does" [level=2] [ref=e807] [box=170,-3834,335,43]
+      - group [ref=e808] [box=170,-3775,1100,77]
+      - group [ref=e813] [box=170,-3674,1100,82]
+      - group [ref=e820] [box=170,-3568,1100,91]
+      - group [ref=e827] [box=170,-3453,1100,82]
+      - group [ref=e834] [box=170,-3347,1100,82]
+      - group [ref=e841] [box=170,-3241,1100,491]
+      - group [ref=e913] [box=170,-2727,1100,107]
+      - group [ref=e920] [box=170,-2595,1100,79]
+      - text: +
+    - generic [ref=e928] [box=170,-2444,1100,1007]:
+      - generic [ref=e929] [box=170,-2426,1100,43]
+      - group [ref=e932] [box=170,-2367,1100,77]
+      - group [ref=e937] [box=170,-2267,1100,111]
+      - group [ref=e944] [box=170,-2132,1100,82]
+      - group [ref=e951] [box=170,-2026,1100,279]
+      - group [ref=e968] [box=170,-1723,1100,82]
+      - group [ref=e975] [box=170,-1618,1100,108]
+      - text: +
+    - generic [ref=e985] [box=170,-1438,1100,1600]:
+      - heading "Options" [level=2] [ref=e987] [box=170,-1420,96,43]
+      - group [ref=e988] [box=170,-1360,1100,77]
+      - group [ref=e993] [box=170,-1260,1100,268]
+      - group [ref=e1033] [box=170,-968,1100,141]
+      - group [ref=e1050] [box=170,-802,1100,165]
+      - group [ref=e1069] [box=170,-613,1100,109]
+      - group [ref=e1082] [box=170,-480,1100,333]
+      - group [ref=e1102] [box=170,-123,1100,131]
+      - group [ref=e1111] [box=170,32,1100,58]
+      - text: +
+    - generic [ref=e1116] [box=170,162,1100,1802]:
+      - heading "What the customer sees" [level=2] [ref=e1118] [box=170,180,282,43]
+      - group [ref=e1119] [box=170,239,615,77]
+      - group [ref=e1124] [box=817,239,453,792]
+      - group [ref=e1163] [box=170,340,615,771]
+      - group [ref=e1177] [box=170,1134,615,515]
+      - group [ref=e1191] [box=170,1674,615,82]
+      - group [ref=e1198] [box=170,1779,615,113]
+      - text: +
+    - generic [ref=e1215] [box=170,1964,1100,1594]:
+      - heading "Rollout" [level=2] [ref=e1217] [box=170,1982,88,43]
+      - group [ref=e1218] [box=170,2041,1100,77]
+      - group [ref=e1223] [box=170,2142,1100,893]
+      - group [ref=e1273] [box=170,3059,1100,193]
+      - group [ref=e1293] [box=170,3276,1100,79]
+      - group [ref=e1301] [box=170,3378,1100,107]
+      - text: +
+    - generic [ref=e1309] [box=170,3558,1100,1105]:
+      - heading "Decisions" [level=2] [ref=e1311] [box=170,3576,115,43]
+      - group [ref=e1312] [box=170,3635,1100,77]
+      - group [ref=e1317] [box=170,3736,1100,121]
+      - group [ref=e1332] [box=170,3880,1100,120]
+      - group [ref=e1348] [box=170,4024,1100,134]
+      - group [ref=e1368] [box=170,4183,1100,92]
+      - group [ref=e1383] [box=170,4298,1100,149]
+      - group [ref=e1402] [box=170,4471,1100,120]
+      - text: +
+    - generic [ref=e1418] [box=170,4663,1100,193]:
+      - heading "Reference" [level=2] [ref=e1420] [box=170,4681,119,43]
+      - group [ref=e1421] [box=170,4740,1100,44]
+      - text: +
+  - region "Decisions since this doc" [ref=e1426] [box=130,4896,1180,1599]:
+    - generic [ref=e1427] [box=170,4896,1100,54]:
+      - heading "Decisions since this doc" [level=2] [ref=e1428] [box=170,4913,327,37]
+      - generic [ref=e1429] [box=513,4926,272,18]: 2 of 10 entries are after the doc was shared
+    - paragraph [ref=e1430] [box=170,4966,712,42]: A doc is one stop on the way. Slack threads, tickets, Notion pages and hallway calls keep deciding things after it. This is the dated record, oldest first.
+    - list [ref=e1431] [box=170,5030,860,1294]:
+      - listitem [ref=e1432] [box=170,5030,860,124]
+      - listitem [ref=e1447] [box=170,5154,860,124]
+      - listitem [ref=e1463] [box=170,5279,860,124]
+      - listitem [ref=e1478] [box=170,5403,860,124]
+      - listitem [ref=e1494] [box=170,5527,860,142]
+      - listitem [ref=e1514] [box=170,5669,860,101]
+      - listitem [ref=e1530] [box=170,5770,860,101]
+      - listitem [ref=e1545] [box=170,5870,860,124]
+      - listitem [ref=e1560] [box=170,5995,860,61]
+      - listitem [ref=e1566] [box=170,6056,860,143]
+      - listitem [ref=e1584] [box=170,6199,860,124]
+    - generic [ref=e1600] [box=170,6334,551,65]:
+      - paragraph [ref=e1601] [box=170,6334,551,21]: 1 more decision has no date, so it is not on the trail.
+      - group [ref=e1602] [box=170,6355,551,44]
+  - text: “”
+  - status [ref=e1604] [box=0,6495,1,1]

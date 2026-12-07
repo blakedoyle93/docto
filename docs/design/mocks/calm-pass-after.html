@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calm pass 2 and reading rail: after (static mock)</title>
+<style>
+/* Tokens copied from LIGHT_PALETTE / DARK_PALETTE and :root in src/render.ts (lines 447-486). Dark follows the system setting here. The viewer embeds Newsreader; this mock falls back to Iowan Old Style or Georgia, so line breaks differ a little from the built page. */
+:root{--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;--t6:40px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
+--serif:"Newsreader","Iowan Old Style",Georgia,serif;--r:4px;--pad:20px;
+color-scheme:light;--paper:#FBFBFA;--surface:#FFFFFF;--ink:#141A38;--graphite:#565A72;--hair:#141A382B;--hair-soft:#141A3814;
+--brand:#1D2B53;--brand-pink:#D83F8B;--brand-tint:#1D2B5316;--accent:#B0245F;--wash:#FF77A866;--warn:#8A5200;--warn-tint:#8A520020;--w-amber:#FFC2478C;--hatch:#DE9300}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#111835;--surface:#1A2248;--ink:#F2EEE6;--graphite:#AEB3CE;--hair:#F2EEE633;--hair-soft:#F2EEE61A;
+--brand:#A9B9F0;--brand-pink:#FF8DB6;--brand-tint:#A9B9F02E;--accent:#FF8DB6;--wash:#FF77A859;--warn:#FFB547;--warn-tint:#FFB54724;--w-amber:#FFC24759;--hatch:#FFC247}}
+@media (min-width:1000px){:root{--pad:40px}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.6 var(--serif);font-variant-numeric:oldstyle-nums;overflow-wrap:anywhere}
+h1,h2,p,figure{margin:0}
+a{color:var(--brand);text-underline-offset:.2em;text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent)}
+:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
+/* Page grid: gutter | text 58ch | gap | rail | gutter. The text and rail block is centred, so the page is not left-heavy. */
+.page{--gap:40px;--rail:clamp(220px,22vw,280px);display:grid;grid-template-columns:minmax(var(--pad),1fr) minmax(0,58ch) var(--gap) minmax(0,var(--rail)) minmax(var(--pad),1fr)}
+.page>*{grid-column:2}
+.wide{grid-column:2/5}
+.note{grid-column:4;font:500 var(--t2)/1.55 var(--serif);color:var(--graphite);align-self:start}
+@media (max-width:1099px){.page{grid-template-columns:minmax(var(--pad),1fr) minmax(0,58ch) minmax(var(--pad),1fr)}.wide{grid-column:2}.note{grid-column:2;margin-top:var(--s2)}.outline{display:none}}
+/* Bar: one quiet row. Hairline only when stuck. */
+.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid transparent}
+.bar.stuck{border-bottom-color:var(--hair)}
+.bar-in{display:grid;grid-template-columns:minmax(var(--pad),1fr) minmax(0,calc(58ch + var(--gap) + var(--rail))) minmax(var(--pad),1fr);height:56px;align-items:center}
+@media (max-width:1099px){.bar-in{grid-template-columns:minmax(var(--pad),1fr) minmax(0,58ch) minmax(var(--pad),1fr)}}
+.bar-row{grid-column:2;display:flex;align-items:center;gap:var(--s4);min-width:0}
+.wm{display:flex;align-items:center;gap:var(--s2);font:600 var(--t3)/1 var(--serif);color:var(--brand);text-decoration:none;flex:none}
+.dot{width:24px;height:24px;border-radius:50%;background:var(--brand-pink);display:block}
+.crumb{flex:1;min-width:0;font:500 var(--t2)/1.2 var(--serif);color:var(--graphite);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb b{color:var(--ink);font-weight:600}
+.lens{display:flex;background:var(--brand-tint);border-radius:var(--r);padding:2px;flex:none}
+.lens span{position:relative;display:flex;align-items:center;justify-content:center;min-width:72px;height:32px;padding:0 var(--s3);font:500 var(--t2)/1 var(--serif);color:var(--graphite);border-radius:2px}
+.lens span::before{content:"";position:absolute;inset:-6px -1px}
+.lens .on{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--hair)}
+.menu{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 var(--s2);font:500 var(--t2)/1 var(--serif);color:var(--graphite);flex:none}
+.menu i{font-style:normal;font-size:var(--t4);line-height:.6;letter-spacing:.05em}
+.menu .badge{position:absolute;top:6px;right:0;width:8px;height:8px;border-radius:50%;background:var(--warn)}
+.pad-top{height:var(--s7)}
+/* Title once, then one meta line */
+h1{font:500 var(--t6)/1.1 var(--serif);letter-spacing:-.015em;text-wrap:balance}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s3);margin-top:var(--s4);font:500 var(--t2)/1.55 var(--serif);color:var(--graphite)}
+.meta>*+*::before{content:"·";margin-right:var(--s3);color:var(--graphite)}
+.st{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-weight:600}
+.st::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.meta>.st::before{margin:0}
+.meta>.st:first-child::before{margin-right:0}
+.meta a{color:var(--graphite)}
+.pend{display:inline-flex;align-items:center;min-height:32px;padding:0 var(--s3);border:1px dashed var(--warn);border-radius:var(--r);color:var(--warn);font-weight:600}
+.meta>.pend::before{display:none}
+.lede{font:400 var(--t4)/1.4 var(--serif);margin-top:var(--s6);text-wrap:pretty}
+/* Sections: no rule. Whitespace plus one short brand-pink tick. */
+h2{position:relative;margin-top:var(--s7);padding-top:var(--s4);font:500 var(--t5)/1.15 var(--serif);letter-spacing:-.01em;text-wrap:balance}
+h2::before{content:"";position:absolute;top:0;left:0;width:24px;height:3px;background:var(--brand-pink)}
+h2+*{margin-top:var(--s4)}
+p{text-wrap:pretty}
+p+p{margin-top:var(--s4)}
+.q{font-style:italic;border-left:0;position:relative}
+.q::before{content:"";position:absolute;left:-16px;top:.2em;bottom:.2em;width:2px;background:var(--hair)}
+.who{font:500 var(--t2)/1.5 var(--serif);color:var(--graphite);margin-top:var(--s2)}
+.chip{display:inline-flex;align-items:center;min-height:44px;font:500 var(--t2)/1 var(--serif);color:var(--graphite)}
+.chip u{text-decoration-color:var(--hair)}
+.label{font:600 var(--t2)/1.4 var(--serif);color:var(--brand);margin-top:var(--s5)}
+.label+p{margin-top:var(--s1)}
+.claim{margin-top:var(--s5)}
+/* Wide figure */
+figure.chart{margin-top:var(--s5)}
+figure.chart svg{display:block;width:100%;height:auto}
+.axis{stroke:var(--ink);stroke-width:1}.grid{stroke:var(--hair-soft)}
+.bar-b{fill:var(--brand)}.bar-h{fill:var(--hatch);stroke:var(--ink);stroke-width:1}
+text{font:500 12px var(--serif);fill:var(--graphite);font-variant-numeric:tabular-nums}
+.cap{font:500 var(--t2)/1.55 var(--serif);color:var(--graphite);margin-top:var(--s2)}
+.pq{border-left:2px dashed var(--warn);padding-left:var(--s3)}
+.pq b{color:var(--warn);font-weight:600}
+pre{margin:var(--s5) 0 0;padding:var(--s3) var(--s4);background:color-mix(in oklch,var(--ink) 5%,var(--paper));border-radius:var(--r);font:500 var(--t2)/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-x:auto}
+table{width:100%;border-collapse:collapse;margin-top:var(--s5);font:500 var(--t2)/1.4 var(--serif);font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--graphite);font-weight:600;border-bottom:1px solid var(--ink)}
+th,td{padding:var(--s2) var(--s3) var(--s2) 0;border-bottom:1px solid var(--hair)}
+td.n,th.n{text-align:right;padding-right:0}
+/* Outline in the left margin, 1440 and up */
+.outline{display:none}
+@media (min-width:1440px){.outline{display:block;grid-column:1;grid-row:1/span 40;justify-self:end;width:192px;margin-right:var(--gap);position:sticky;top:96px;align-self:start;font:500 var(--t2)/1.35 var(--serif)}
+.outline a{display:block;padding:var(--s2) 0 var(--s2) var(--s3);margin-left:-2px;border-left:2px solid transparent;color:var(--graphite);text-decoration:none}
+.outline a[aria-current]{border-left-color:var(--ink);color:var(--ink);font-weight:600}}
+.frame-label{max-width:58ch;margin:var(--s7) auto var(--s4);padding:var(--s2) var(--s3);font:600 var(--t2)/1.4 var(--serif);color:var(--graphite);border:1px dashed var(--hair);text-align:center}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<p class="frame-label">Frame A: first screen (top of page, bar not stuck)</p>
+<header class="bar"><div class="bar-in"><div class="bar-row">
+  <a class="wm" href="#"><span class="dot" aria-hidden="true"></span>doctopus</a>
+  <span class="crumb" aria-hidden="true"></span>
+  <div class="lens" role="radiogroup" aria-label="Lens"><span role="radio" aria-checked="true" class="on">PO</span><span role="radio" aria-checked="false">Engineer</span><span role="radio" aria-checked="false">Visual</span></div>
+  <button class="menu" type="button" style="background:none;border:0" aria-label="Menu, 2 asks open"><i aria-hidden="true">&middot;&middot;&middot;</i><span class="badge" aria-hidden="true"></span></button>
+</div></div></header>
+
+<main class="page">
+  <h1 class="pad-first" style="margin-top:var(--s7)">Charged, but no seat: slow card payments on busy summer sailings</h1>
+  <p class="meta"><a class="pend" href="#">3 pending review</a><span class="st">Decided</span><span>Shared 21 Aug 2026</span><span>11 min</span><a href="#">2 decisions since, 1 changes this doc</a></p>
+  <p class="lede">On busy summer Saturdays some customers pay, are told the payment failed, and find their seats sold to someone else. Our card processor, Brinepay, answers slowly and we stop waiting too soon.</p>
+  <h2>The problem</h2>
+  <p class="q"><strong>Third Saturday running.</strong> Family of four at the Marrow Point gate this morning with a banking app showing <strong>&pound;84.00 taken at 09:41</strong> for the 10:15 to Saltwick, and no booking on the manifest. Seats 14A to 14D belong to someone who booked at 09:43.</p>
+  <p class="who">Ines Calder, Customer Support Lead &middot; 1 Aug 2026</p>
+  <p class="claim">We wait 12 seconds for Brinepay to answer. On peak Saturdays it often takes 30 to 45. We then tell the customer the payment failed and put the seats back on sale, but Brinepay finishes the charge anyway.</p>
+  <button class="chip" type="button" style="background:none;border:0;padding:0">&#9656;&nbsp;<u>4 sources</u></button>
+</main>
+
+<p class="frame-label">Frame B: mid-document (bar stuck, scroll-spy on section 2)</p>
+<header class="bar stuck"><div class="bar-in"><div class="bar-row">
+  <a class="wm" href="#"><span class="dot" aria-hidden="true"></span><span class="wm-t">doctopus</span></a>
+  <span class="crumb"><b>Charged, but no seat</b> &middot; What we measured</span>
+  <div class="lens" role="radiogroup" aria-label="Lens"><span role="radio" aria-checked="true" class="on">PO</span><span role="radio" aria-checked="false">Engineer</span><span role="radio" aria-checked="false">Visual</span></div>
+  <button class="menu" type="button" style="background:none;border:0" aria-label="Menu, 2 asks open"><i aria-hidden="true">&middot;&middot;&middot;</i><span class="badge" aria-hidden="true"></span></button>
+</div></div></header>
+
+<main class="page">
+  <nav class="outline" aria-label="On this page"><a href="#">Summary</a><a href="#">The problem</a><a href="#" aria-current="location">What we measured</a><a href="#">Options</a><a href="#">Decision trail</a></nav>
+  <h2 style="margin-top:var(--s5)">What we measured</h2>
+  <p>Over eight weeks, 61 of 412 busy-sailing bookings hit the 12 second wait. Brinepay finished 54 of those charges after the seats were resold.</p>
+  <figure class="wide chart">
+    <svg viewBox="0 0 860 220" role="img" aria-label="Bookings that hit the wait, by week">
+      <line class="grid" x1="40" x2="860" y1="30" y2="30"/><line class="grid" x1="40" x2="860" y1="105" y2="105"/>
+      <text x="0" y="34">14</text><text x="0" y="109">7</text><text x="0" y="184">0</text>
+      <rect class="bar-b" x="56" y="130" width="46" height="54"/><rect class="bar-b" x="146" y="105" width="46" height="79"/><rect class="bar-b" x="236" y="92" width="46" height="92"/><rect class="bar-b" x="326" y="62" width="46" height="122"/>
+      <rect class="bar-h" x="416" y="40" width="46" height="144"/><rect class="bar-b" x="506" y="70" width="46" height="114"/><rect class="bar-b" x="596" y="100" width="46" height="84"/><rect class="bar-b" x="686" y="118" width="46" height="66"/>
+      <line class="axis" x1="40" x2="860" y1="184" y2="184"/>
+      <text x="56" y="204">7 Jul</text><text x="236" y="204">21 Jul</text><text x="416" y="204">4 Aug</text><text x="596" y="204">18 Aug</text>
+    </svg>
+  </figure>
+  <p class="cap" style="grid-column:2">Bookings that hit the wait, by week. Hatched: under 10 sailings, read with care.</p>
+  <p class="claim">Brinepay confirms late, not never. The median late confirmation is 31 seconds.</p>
+  <p class="note pq" style="grid-row:span 2;margin-top:var(--s5)"><b>Pending review</b><br>Ask from Ines: do phone bookings use the same path? Answer drafted, not yet approved.</p>
+  <table>
+    <thead><tr><th>Wait</th><th class="n">Bookings</th><th class="n">Charged late</th></tr></thead>
+    <tbody><tr><td>Under 12 s</td><td class="n">351</td><td class="n">0</td></tr><tr><td>12 to 30 s</td><td class="n">38</td><td class="n">33</td></tr><tr><td>Over 30 s</td><td class="n">23</td><td class="n">21</td></tr></tbody>
+  </table>
+  <pre><code>const BRINEPAY_TIMEOUT_MS = 12_000; // booking/pay.ts L41</code></pre>
+</main>
+<div style="height:var(--s7)"></div>
+</body>
+</html>
