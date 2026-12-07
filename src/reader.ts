@@ -373,7 +373,7 @@ export const READER_CSS = `
 .rbody .cx-foot{margin:0 0 10px}
 .cx-chip{display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
 .cx-open{border-color:var(--k-conflict);color:var(--k-conflict)}
-.cx-explained{border-color:var(--amber);color:var(--amber)}
+.cx-explained{border-color:var(--ink);color:var(--ink)}
 .cx-resolved{border-color:var(--k-evidence);color:var(--k-evidence)}
 .cx-note{min-width:0}
 @media (max-width:699px){

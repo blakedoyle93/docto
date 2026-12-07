@@ -90,7 +90,7 @@ const chip = (attr: string, value: string, label: string, count: number) =>
 
 export const LIBRARY_CSS = `
 :root{--t1:13px;--t2:15px;--t3:18px;--t4:21px;--t5:30px;
---serif:"STIX Two Text","Times New Roman",serif;--sans:"Archivo Narrow","Arial Narrow",sans-serif;
+--serif:"Newsreader","Iowan Old Style",Georgia,serif;--sans:var(--serif);
 --r:4px;--round:999px;--pad:20px}
 :root,[data-theme="light"]{${LIGHT_PALETTE}}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_PALETTE}}}
@@ -140,7 +140,7 @@ main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 64px}
 .lib-sort{margin-left:auto;display:flex;align-items:center;gap:8px;font:500 var(--t2)/1 var(--sans);color:var(--graphite)}
 .lib-sort select{min-height:44px;padding:0 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans)}
 .lib-live{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);margin:12px 0}
-.lib-cap,.lib-part{font:500 var(--t2)/1.4 var(--sans);margin:0 0 12px;padding:10px 14px;border-left:3px solid var(--amber);background:var(--amber-soft)}
+.lib-cap,.lib-part{font:500 var(--t2)/1.4 var(--sans);margin:0 0 12px;padding:10px 14px;border-left:3px solid var(--ink);background:var(--hair-soft)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px}
 .card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--hair);border-radius:var(--r)}
 .card:hover,.card:focus-within{border-color:var(--ink)}

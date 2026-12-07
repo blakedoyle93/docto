@@ -117,7 +117,7 @@ export function elAttrs(e: ElementRef | undefined, opts: { at?: { x: number; y: 
 }
 
 export const ELEMENTS_CSS = `
-.el-dot{position:fixed;z-index:8;left:var(--ex,0);top:var(--ey,0);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--amber);color:var(--paper);cursor:pointer;box-shadow:var(--shadow)}
+.el-dot{position:fixed;z-index:8;left:var(--ex,0);top:var(--ey,0);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--ink);color:var(--paper);cursor:pointer;box-shadow:var(--shadow)}
 .el-dot::before{content:"";position:absolute;inset:-4px}
 .el-dot svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 .el-dot:hover,.el-dot:focus-visible{background:var(--ink)}
@@ -126,7 +126,7 @@ export const ELEMENTS_CSS = `
 @media (max-width:699px){.ch-row[data-el]>button.el-n{left:auto;right:0;top:-4px;margin-top:0}}
 .ch-row[data-el],.chp-col[data-el],.tl-row[data-el],.tile[data-el],.hops li[data-el]{position:relative}
 .hops li[data-el]>button.el-n{position:static;margin-left:8px;vertical-align:middle}
-.ch-row[data-el]:hover,.ch-row[data-el]:focus-visible,.tl-row[data-el]:hover,.opts tr[data-el]:hover>*{background-color:color-mix(in oklch,var(--amber) 10%,transparent)}
+.ch-row[data-el]:hover,.ch-row[data-el]:focus-visible,.tl-row[data-el]:hover,.opts tr[data-el]:hover>*{background-color:color-mix(in oklch,var(--ink) 10%,transparent)}
 .opts tr[data-el]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .fl-node[data-el]{cursor:pointer}
 .el-menu{position:fixed;z-index:9;left:var(--ex,0);top:var(--ey,0);display:grid;gap:2px;max-width:min(320px,calc(100vw - 16px));margin:0;padding:6px;border:1px solid var(--hair);border-radius:10px;background:var(--paper);box-shadow:0 6px 24px rgba(0,0,0,.16)}
@@ -138,7 +138,7 @@ export const ELEMENTS_CSS = `
 .fl-edge[data-el]:focus-visible,.fl-node[data-el]:focus-visible{outline:none}
 .fl-edge[data-el]:focus-visible path:not(.fl-ehit){stroke:var(--blue);stroke-width:3}
 .fl-node[data-el]:focus-visible>rect,.fl-node[data-el]:focus-visible>polygon{stroke:var(--blue);stroke-width:3}
-.el-n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border:2px solid var(--paper);border-radius:var(--round);background:var(--amber);color:var(--paper);font:700 12px/1 var(--sans);font-variant-numeric:lining-nums;cursor:pointer}
+.el-n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border:2px solid var(--paper);border-radius:var(--round);background:var(--ink);color:var(--paper);font:700 12px/1 var(--sans);font-variant-numeric:lining-nums;cursor:pointer}
 button.el-n{position:absolute;right:-6px;top:-10px;z-index:1;border-radius:11px 11px 11px 3px}
 .chp-col[data-el]>button.el-n{top:auto;bottom:5px;right:50%;transform:translateX(50%);z-index:4}
 button.el-n::before{content:"";position:absolute;inset:-11px}
@@ -146,16 +146,16 @@ button.el-n::before{content:"";position:absolute;inset:-11px}
 .opts th>button.el-n{position:static;margin:0 0 0 8px;vertical-align:middle}
 .el-n.done{background:var(--graphite)}
 g.el-n{cursor:pointer}
-g.el-n circle{fill:var(--amber);stroke:var(--paper);stroke-width:2}
+g.el-n circle{fill:var(--ink);stroke:var(--paper);stroke-width:2}
 g.el-n.done circle{fill:var(--graphite)}
 g.el-n text{fill:var(--paper);font:700 11px var(--sans);pointer-events:none}
 g.el-n:focus-visible{outline:none}g.el-n:focus-visible circle{stroke:var(--blue);stroke-width:3}
 .el-flash{animation:el-flash 1.6s var(--ease)}
-@keyframes el-flash{0%,60%{outline:3px solid var(--amber);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:3px}}
+@keyframes el-flash{0%,60%{outline:3px solid var(--ink);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:3px}}
 svg .el-flash{outline:none;animation:none}
-svg .el-flash>rect,svg .el-flash>polygon,svg .el-flash>path:not(.fl-ehit),svg .el-flash>line,svg .el-flash>circle{stroke:var(--amber)!important;stroke-width:4!important}
-@media (prefers-reduced-motion:reduce){.el-flash{outline:3px solid var(--amber);outline-offset:3px}}
-.ask-chip,.q-el{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin:0 0 8px;padding:3px 10px;border:1px solid var(--amber);border-radius:var(--round);background:var(--amber-soft);color:var(--ink);font:600 var(--t1)/1.3 var(--sans);letter-spacing:.02em;text-align:left;text-transform:none}
+svg .el-flash>rect,svg .el-flash>polygon,svg .el-flash>path:not(.fl-ehit),svg .el-flash>line,svg .el-flash>circle{stroke:var(--ink)!important;stroke-width:4!important}
+@media (prefers-reduced-motion:reduce){.el-flash{outline:3px solid var(--ink);outline-offset:3px}}
+.ask-chip,.q-el{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin:0 0 8px;padding:3px 10px;border:1px solid var(--ink);border-radius:var(--round);background:var(--hair-soft);color:var(--ink);font:600 var(--t1)/1.3 var(--sans);letter-spacing:.02em;text-align:left;text-transform:none}
 .pop .ask-chip{background:var(--paper)}
 .query .q-el{margin:6px 0 0;cursor:pointer}
 .query button.q-el{min-height:32px}

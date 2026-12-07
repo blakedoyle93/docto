@@ -218,18 +218,18 @@ export const TRAIL_CSS = `
 .dm-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .doc-status{--c:var(--graphite);display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:3px 12px 3px 10px;border:1px solid var(--c);border-radius:var(--round);color:var(--ink);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
 .doc-status i{width:8px;height:8px;border-radius:50%;background:var(--c)}
-.ds-researching{--c:var(--blue)}.ds-decided{--c:var(--amber)}.ds-built{--c:var(--k-claim)}.ds-shipped{--c:var(--k-evidence)}
+.ds-researching{--c:var(--blue)}.ds-decided{--c:var(--accent)}.ds-built{--c:var(--k-claim)}.ds-shipped{--c:var(--k-evidence)}
 .ds-archived{--c:var(--graphite);color:var(--graphite)}.ds-archived i{background:transparent;border:1.5px solid var(--c)}
 .doc-date{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .why-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .why-btn:hover,.why-btn[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
 .why-c{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:var(--round);background:var(--k-decision);color:var(--paper);font:700 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums}
-.dstrip{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-height:44px;margin-top:10px;padding:10px 14px;border:1px solid color-mix(in oklch,var(--amber) 50%,transparent);border-left:3px solid var(--amber);border-radius:var(--r);background:var(--amber-soft);color:var(--ink);font:500 var(--t2)/1.45 var(--sans);text-decoration:none}
-.dstrip:hover{border-color:var(--amber)}
-.dstrip svg{width:16px;height:16px;flex:none;color:var(--amber)}
+.dstrip{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-height:44px;margin-top:10px;padding:10px 14px;border:1px solid color-mix(in oklch,var(--ink) 50%,transparent);border-left:3px solid var(--ink);border-radius:var(--r);background:var(--hair-soft);color:var(--ink);font:500 var(--t2)/1.45 var(--sans);text-decoration:none}
+.dstrip:hover{border-color:var(--ink)}
+.dstrip svg{width:16px;height:16px;flex:none;color:var(--ink)}
 .dstrip .ds-t{flex:1 1 16rem;min-width:0}
 .dstrip b{font-weight:700}
-.dstrip .go{color:var(--amber);font-weight:700;white-space:nowrap}
+.dstrip .go{color:var(--ink);font-weight:700;white-space:nowrap}
 main.has-trail{padding-bottom:40px}
 .trail-sec,.why-sec{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px;scroll-margin-top:110px}
 .trail-sec>.sec-head,.why-sec>.sec-head{border-top:1px solid var(--hair);padding-top:16px;justify-content:flex-start;align-items:baseline}
@@ -245,7 +245,7 @@ main.has-trail{padding-bottom:40px}
 .tr-b::after{content:"";position:absolute;left:5.5px;top:20px;bottom:-30px;border-left:2px solid var(--hair)}
 .tr:last-child .tr-b::after{display:none}
 .tr-before .tr-b::before{background:var(--ink)}
-.tr[data-replaces] .tr-b::before{border-color:var(--amber);background:var(--amber)}
+.tr[data-replaces] .tr-b::before{border-color:var(--ink);background:var(--ink)}
 .tr[data-state="superseded"] .tr-b::before{border-color:var(--graphite);background:var(--paper)}
 .tr[data-state="rejected"] .tr-b::before{border-color:var(--red)}
 .tr[data-state="proposed"] .tr-b::before{border-color:var(--graphite);border-width:1.5px}
@@ -256,8 +256,8 @@ main.has-trail{padding-bottom:40px}
 .tr-t s{color:var(--graphite);font-weight:400;text-decoration-color:var(--red);text-decoration-thickness:1.5px}
 .tr-t a{color:var(--ink)}
 .tr-to{display:inline-flex;align-items:baseline;gap:8px;min-width:0;font:500 var(--t2)/1.4 var(--sans)}
-.tr-arr{flex:none;color:var(--amber);font:700 var(--t3)/1 var(--sans)}
-.tr-was{margin:0 0 2px;color:var(--amber);font:700 var(--t1)/1.4 var(--sans);letter-spacing:.04em}
+.tr-arr{flex:none;color:var(--ink);font:700 var(--t3)/1 var(--sans)}
+.tr-was{margin:0 0 2px;color:var(--ink);font:700 var(--t1)/1.4 var(--sans);letter-spacing:.04em}
 .tr-was a{color:inherit;font-weight:500}
 .tr-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.3 var(--sans)}
 .tr-meta>time{font-weight:700;font-variant-numeric:lining-nums}
@@ -271,7 +271,7 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .src-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dstate{white-space:nowrap;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
 .dstate-made{border-color:var(--k-evidence);color:var(--k-evidence)}
-.dstate-superseded{border-color:var(--amber);color:var(--amber)}
+.dstate-superseded{border-color:var(--ink);color:var(--ink)}
 .dstate-rejected{border-color:var(--red);color:var(--red)}
 .dstate-proposed{border-style:dashed}
 .dstate-pending{border-style:dashed;border-color:var(--ink);color:var(--ink)}
@@ -290,8 +290,8 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .tr-k-proposed,.tu-k{padding:0 6px;border:1px dashed var(--ink);border-radius:var(--r);color:var(--ink)}
 .tr-b>.tr-k-proposed{display:inline-block;margin-bottom:3px}
 .tr.flash .tr-b,.why-i.flash{background:var(--blue-tint);transition:background-color .6s}
-.chg{position:relative;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--amber);border-radius:var(--round);color:var(--amber);font:700 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
-.chg:hover{background:var(--amber-soft)}
+.chg{position:relative;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--ink);border-radius:var(--round);color:var(--ink);font:700 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
+.chg:hover{background:var(--hair-soft)}
 .dec-meta{margin:0 0 8px}
 .dec-meta .tr-meta{margin-top:0}
 .rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--red);text-decoration-thickness:1px;color:var(--graphite)}

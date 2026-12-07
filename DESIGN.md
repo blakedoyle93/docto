@@ -7,7 +7,8 @@ A printer's proof. Paper, ink, a blue pencil. Records are set text. Reader quest
 
 ## Tokens
 - **Type scale (6 sizes):** 12, 14, 17, 22, 32, 40 px (`--t1`..`--t6`).
-- **Families (2):** serif `STIX Two Text` for text, sans `Archivo Narrow` for slugs, controls, notes. Embedded as woff2. Oldstyle numerals in body, tabular in bars.
+- **Family (1):** `Newsreader` for text, slugs, controls and notes (`--sans` is `--serif`). Embedded as woff2 (src/fonts.ts, Latin subset, 400 to 600). Oldstyle numerals in body, tabular in bars.
+- **Colour (direction D6 Hybrid):** ink and graphite on paper. Pink (`--wash`, `--accent`) means decided or proposed. Amber (`--w-amber`, `--hatch`, `--warn`) means draft, in conflict or flagged. Nothing else is coloured; tests/look-d6.test.ts scans every stylesheet for it.
 - **Radii (2):** `--r` 2px, `--round` 999px (query keys only).
 - **Layout:** `.board` max 1180px, `--pad` 20px, text measure 62ch, margin queries 46ch.
 - **Motion:** `--ease` cubic-bezier(.16,1,.3,1). Citation sweep 1.5s, reading rule 1.2s. Honour `prefers-reduced-motion`.

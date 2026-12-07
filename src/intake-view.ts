@@ -137,9 +137,9 @@ document.addEventListener("click",(e)=>{
 `;
 
 export const INTAKE_CSS = `
-.pq{position:relative;padding:16px 20px 16px 23px;border:1px solid var(--hair);border-radius:var(--r);background:var(--amber-soft)}
-.pq::before{content:"";position:absolute;left:-1px;top:-1px;bottom:-1px;width:4px;background:var(--amber);border-radius:var(--r) 0 0 var(--r)}
-.pq-k{margin:0 0 8px;color:var(--amber);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.pq{position:relative;padding:16px 20px 16px 23px;border:1px solid var(--hair);border-radius:var(--r);background:var(--hair-soft)}
+.pq::before{content:"";position:absolute;left:-1px;top:-1px;bottom:-1px;width:4px;background:var(--ink);border-radius:var(--r) 0 0 var(--r)}
+.pq-k{margin:0 0 8px;color:var(--ink);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
 .pq blockquote{margin:0;font:italic 400 var(--t4)/1.42 var(--serif);text-wrap:pretty}
 .pq blockquote p{margin:0}.pq blockquote p+p{margin-top:.55em}
 .pq blockquote strong{font-weight:700;font-style:normal}.pq blockquote em{font-style:normal}
@@ -150,7 +150,7 @@ export const INTAKE_CSS = `
 .pq-src{background:var(--paper)}
 .pq-ask{margin-top:14px;padding-top:12px;border-top:1px dashed var(--hair)}
 .rbody .pq-ask-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 6px;font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
-.pq-n{color:var(--amber)}
+.pq-n{color:var(--ink)}
 .pq-q{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;align-items:start;padding:5px 0;font:500 var(--t2)/1.4 var(--sans)}
 .pq-box{width:16px;height:16px;margin-top:2px;border:1.5px solid var(--ink);border-radius:var(--r);background:var(--paper)}
 .pq-done{color:var(--graphite);text-decoration:line-through}
@@ -205,7 +205,7 @@ a.opt-t{text-decoration:underline;text-decoration-color:var(--graphite);text-und
 a.opt-t:hover{text-decoration-color:var(--ink)}
 .opt-chip{display:inline-flex;align-items:center;min-height:22px;margin:8px 0 0 34px;padding:2px 9px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
 .opt-chosen{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
-.opt-on>*{background:color-mix(in oklch,var(--k-evidence) 13%,var(--paper))}
+.opt-on>*{background:var(--wash)}
 .opt-on>th{box-shadow:inset 4px 0 0 var(--k-evidence)}
 .opt-on .opt-k{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
 @media (min-width:1000px){.rec[data-type="options"]>.rbody{max-width:calc(150px + 860px)}}
@@ -220,7 +220,7 @@ a.opt-t:hover{text-decoration-color:var(--ink)}
 .opts td[data-h]{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px}
 .opts td[data-h]::before{content:attr(data-h);padding-top:2px;color:var(--graphite);font:700 var(--t1)/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase;overflow-wrap:anywhere}
 .opt-on>*{background:none}.opt-on>th{box-shadow:none}
-.opts tr.opt-on{background:color-mix(in oklch,var(--k-evidence) 13%,var(--paper));box-shadow:inset 4px 0 0 var(--k-evidence)}
+.opts tr.opt-on{background:var(--wash);box-shadow:inset 4px 0 0 var(--k-evidence)}
 }
 `;
 
@@ -233,13 +233,13 @@ export const FIGURE_CSS = `
 .hs::before{content:"";position:absolute;inset:-10px -10px -16px}
 /* The dot is lifted above the spot it names; a short tick runs down to the spot, so the spot itself stays uncovered. */
 .hs::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:8px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px var(--paper)}
-.hs:hover,.hs[aria-expanded="true"]{background:var(--amber);color:var(--ink-fixed,#16130f)}
+.hs:hover,.hs[aria-expanded="true"]{background:var(--graphite);color:var(--paper)}
 .hs:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .rbody .fig figcaption{color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 .rbody ol.hs-list{list-style:none;counter-reset:hs;margin:0;padding:0;display:grid;gap:2px}
 .rbody .hs-list li{counter-increment:hs;display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:baseline;margin:0;padding:5px 8px;border-radius:var(--r);font:500 var(--t2)/1.4 var(--sans);overflow-wrap:anywhere}
 .hs-list li::before{content:counter(hs);display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;border:1px solid var(--ink);font:700 12px/1 var(--sans);font-variant-numeric:lining-nums}
-.hs-list li.on{background:color-mix(in oklch,var(--amber) 26%,var(--paper))}
+.hs-list li.on{background:color-mix(in oklch,var(--ink) 26%,var(--paper))}
 .hs-list li.on::before{background:var(--ink);color:var(--paper)}
 .fig-missing{display:flex;flex-direction:column;gap:4px;padding:18px 16px;border:1px dashed var(--graphite);border-radius:var(--r);color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 .fig-missing b{color:var(--ink);font-weight:700}

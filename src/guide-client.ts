@@ -22,7 +22,7 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display
 .au-inline.au-mono textarea{font:400 var(--t1)/1.5 ui-monospace,Menlo,monospace}
 .au-inline .au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
 .au-inline label.au-keep{display:inline-flex;align-items:center;gap:6px;min-height:44px}
-.au-discard{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--amber);border-radius:var(--r);background:var(--amber-soft)}
+.au-discard{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--ink);border-radius:var(--r);background:var(--hair-soft)}
 .au-discard p{margin:0;font-weight:700}
 .au-discard[hidden]{display:none}
 .au-inline label.au-keep input{width:20px;height:20px;margin:0}
@@ -52,7 +52,7 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display
 .gd-step[data-gaps="1"] .gd-n{border-style:dashed;border-color:var(--amber);color:var(--amber)}
 .gd-sn{flex:1 1 auto}
 .gd-sc{font:400 var(--t1)/1 var(--sans);color:var(--graphite)}
-.gd-sc em{font-style:normal;color:var(--amber)}
+.gd-sc em{font-style:normal;color:var(--ink)}
 .gd-tabs{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--ink);border-radius:var(--r);overflow:hidden}
 .gd-tabs button{min-height:44px;border:0;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .gd-tabs button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
@@ -84,7 +84,7 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display
 .gd-srcs li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:4px 0;font:400 var(--t1)/1.4 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
 .gd-srcs li span{flex:1 1 200px;min-width:0}
 .gd-ai{border-style:solid;border-color:var(--k-term)}
-.gd-warn{padding:10px 12px;border:1px solid var(--amber);border-radius:var(--r);background:var(--amber-soft)}
+.gd-warn{padding:10px 12px;border:1px solid var(--ink);border-radius:var(--r);background:var(--hair-soft)}
 .gd-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:12px;border-top:1px solid var(--hair)}
 .gd-acts .gd-sp{flex:1 1 auto}
 .gd-prev{padding:14px;border:1px solid var(--hair);border-radius:var(--r);background:var(--paper)}

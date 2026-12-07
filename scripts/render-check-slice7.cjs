@@ -136,6 +136,33 @@ const review = (n, kind, text) => ({ id: `ask-20261206T19360${n}-aaaaa${n}`, doc
     await page.context().close();
   }
   aServer.close();
+  // Direction D6: examples/problem-doc.md (decisions, options, chart with a note, conflict, flow) plus one draft claim and saved comments,
+  // reader (built file) and author (served), light and dark, 390 and 1440 (look-d6-<view>-<theme>-<w>.png). Checks no sideways scroll,
+  // no page error, and that the page set in Newsreader (the face loaded, not a fallback).
+  const d6dir = fs.mkdtempSync(path.join(os.tmpdir(), "docto-d6-rc-"));
+  fs.cpSync(root + "/examples/assets", path.join(d6dir, "assets"), { recursive: true });
+  fs.writeFileSync(path.join(d6dir, "d.md"), fs.readFileSync(root + "/examples/problem-doc.md", "utf8") + `\n:::claim{id=c-draft section=next audience=po,eng,vis depth=summary status=pending}\nBanks that ask for a second approval are the slow ones, so the renewal should start when that step starts, not when payment is first requested.\n:::\n`);
+  fs.mkdirSync(path.join(d6dir, "reviews"));
+  for (const [n, kind, text] of [[1, "comment", "Is ten minutes the right renewal?"], [2, "comment", "Who owns the bank list?"]]) {
+    const r = review(n, kind, text); r.anchor.recordId = "c-window"; fs.writeFileSync(path.join(d6dir, "reviews", `${r.id}.json`), JSON.stringify(r));
+  }
+  const d6built = spawnSync("node", [root + "/dist/cli.js", "build", path.join(d6dir, "d.md"), "-o", path.join(d6dir, "out.html")], { encoding: "utf8" });
+  if (d6built.status !== 0) bad("d6 build", d6built.stderr);
+  const d6Server = await (await import(root + "/dist/server.js")).startServer({ file: path.join(d6dir, "d.md"), port: port++, answerer: null, author: true });
+  const d6Port = d6Server.address().port;
+  for (const theme of ["light", "dark"]) for (const w of [390, 1440]) for (const view of ["reader", "author"]) {
+    const page = await (await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: theme, reducedMotion: "reduce" })).newPage();
+    const errs = []; page.on("pageerror", (e) => errs.push(String(e)));
+    await page.goto(view === "reader" ? "file://" + path.join(d6dir, "out.html") : `http://127.0.0.1:${d6Port}/`);
+    await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForTimeout(500);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: `${outDir}/look-d6-${view}-${theme}-${w}.png`, fullPage: true });
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) bad("look-d6", view, theme, w, "sideways scroll");
+    if (!(await page.evaluate(() => [...document.fonts].some((f) => f.family.includes("Newsreader") && f.status === "loaded")))) bad("look-d6", view, theme, w, "Newsreader did not load");
+    if (errs.length) bad("look-d6", view, theme, w, "page errors", errs.join(" | "));
+    await page.context().close();
+  }
+  d6Server.close();
   await browser.close();
   console.log(failed ? `${failed} failure(s)` : "slice 7 render check: ok");
   process.exit(failed ? 1 : 0);

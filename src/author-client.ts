@@ -39,7 +39,7 @@ html[data-author] .rec.conns-on>.rbody>.conns{display:block}
 .au-menu .au-mi small{color:var(--graphite);font-size:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .au-menu .au-primary{background:var(--ink);color:var(--paper)}
 .au-menu .au-primary:hover{background:var(--ink)}
-.au-menu .au-danger{color:var(--accent)}
+.au-menu .au-danger{color:var(--red)}
 .au-menu .au-close{display:none}
 .au-pop .au-mh{margin:0;padding:4px 12px 8px;color:var(--graphite);font-size:var(--t1);line-height:1.3;overflow-wrap:anywhere}
 .au-menu hr{border:0;border-top:1px solid var(--hair);margin:4px 0}
@@ -83,7 +83,7 @@ html[data-author] .rec.conns-on>.rbody>.conns{display:block}
 .qgrid .full{grid-column:1/-1}
 .qgrid>div{display:grid;gap:4px;min-width:0}
 .qlog label{display:flex;justify-content:space-between;gap:8px;font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
-.qlog label em{font-style:normal;font-weight:700;color:var(--amber);text-transform:none;letter-spacing:0}
+.qlog label em{font-style:normal;font-weight:700;color:var(--ink);text-transform:none;letter-spacing:0}
 .qlog input,.qlog select{width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans)}
 .qfoot{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;color:var(--graphite)}
 .qlog .au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
