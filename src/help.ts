@@ -285,6 +285,14 @@ export const COMMANDS: CommandDoc[] = [
     notes: () => [`An id used twice (two branches merged) is an error that names both lines and prints the ${CMD} rename-id command that fixes it.`, "Git conflict markers are an error with their line numbers: run git mergetool."],
   },
   {
+    name: "mock-tokens", group: "Check and read", summary: "list a product's design tokens as JSON, each with a citation",
+    usage: ["mock-tokens <repo-or-folder> [--out file.json]"],
+    flags: [["--out file.json", "Write the JSON to a file instead of printing it. Never inside the folder read, never through a link, and an existing file is replaced only if this command wrote it"]],
+    examples: ["mock-tokens ../reap", "mock-tokens ../reap --out tokens.json"],
+    exit: ["0  tokens printed or written (a count goes to stderr)", "1  no folder, an unknown flag, a folder that cannot be read or is refused, or an output file that cannot be written"],
+    notes: () => ["Reads CSS custom properties, the written-out part of a tailwind theme and JSON token files. Every token has its file, line and a cite you can paste as an evidence src. Nothing in the folder is run, no link is followed, secret files are never opened. No network, no AI."],
+  },
+  {
     name: "graph", group: "Check and read", summary: "print how records relate",
     usage: ["graph <file.md> [--json]"],
     flags: [["--json", "{nodes, edges, edge_kinds}, each node with status, confidence and decision state"]],

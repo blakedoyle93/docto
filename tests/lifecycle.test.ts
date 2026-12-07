@@ -74,7 +74,7 @@ describe("doc lifecycle in frontmatter", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`${f}:3: warning: frontmatter status "done" ignored`);
     expect(spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8", timeout: 15000 }).status).toBe(1);
-    expect(spawnSync("node", [cli, "build", f], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
+    expect(spawnSync("node", [cli, "build", f, "-o", join(dirname(f), "a.html")], { encoding: "utf8", timeout: 15000 }).status).toBe(0);
   });
 });
 

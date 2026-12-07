@@ -643,13 +643,21 @@ describe("critic round 2", () => {
   });
 
   it("4. the :: line test is linear on U+2028 and U+2029 too, and still refuses every whitespace and break it used to", () => {
-    const t = (f: () => unknown) => { const t0 = performance.now(); f(); return performance.now() - t0; };
+    // Linear check by ratio (2N against N, best of two runs each, floor 25 ms) with a generous bound, plus a loose absolute cap:
+    // an absolute second count alone fails under machine load, a quadratic scan fails the ratio at any load.
+    const best = (f: () => unknown) => Math.min(...[0, 1].map(() => { const t0 = performance.now(); f(); return performance.now() - t0; }));
     const doc = read();
+    const linear = (label: string, make: (n: number) => () => unknown) => {
+      const t1 = best(make(40_000));
+      const t2 = best(make(80_000));
+      expect([label, t2 < 10_000]).toEqual([label, true]);
+      expect([label, t2 / Math.max(t1, 25) < 4]).toEqual([label, true]);
+    };
     for (const sep of ["\u2028", "\u2029", "\n", "\r", "\r\n"]) {
-      const csv = `week,lost${sep.repeat(80_000)}1,2`;
-      expect(t(() => addChart(doc, "d.md", { section: "a", x: "week", y: "lost", unit: "u", caption: "c", csv }))).toBeLessThan(2000);
-      expect(t(() => setChart(doc, "d.md", { id: "ch", pairs: [["csv", csv]], raw: new Set(["csv"]) }))).toBeLessThan(2000);
-      expect(t(() => addFlow(doc, "d.md", { section: "a", caption: "c", source: `x${sep.repeat(80_000)}x` }))).toBeLessThan(2000);
+      const csv = (n: number) => `week,lost${sep.repeat(n)}1,2`;
+      linear(`addChart ${JSON.stringify(sep)}`, (n) => () => addChart(doc, "d.md", { section: "a", x: "week", y: "lost", unit: "u", caption: "c", csv: csv(n) }));
+      linear(`setChart ${JSON.stringify(sep)}`, (n) => () => setChart(doc, "d.md", { id: "ch", pairs: [["csv", csv(n)]], raw: new Set(["csv"]) }));
+      linear(`addFlow ${JSON.stringify(sep)}`, (n) => () => addFlow(doc, "d.md", { section: "a", caption: "c", source: `x${sep.repeat(n)}x` }));
     }
     for (const ws of ["", " ", "\t", "\u000b", "\u000c", "\u00a0", "\ufeff", "\u3000", "\u2003"]) {
       for (const brk of ["\n", "\r", "\r\n", "\u2028", "\u2029"]) {

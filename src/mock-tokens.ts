@@ -1,4 +1,4 @@
-// Design-token extractor for the mock skill: `node dist/mock-tokens.js <repo-or-folder> [--out tokens.json]`.
+// Design-token extractor for the mock skill: `docto mock-tokens <repo-or-folder> [--out tokens.json]`.
 // Reads CSS custom properties, the written-out part of a tailwind theme and JSON token files under one folder and
 // prints them as JSON, each with the file and line it came from (ready to cite as `repo:path#L12`).
 // Deterministic: local files only, no network, no AI, nothing in the folder is run or imported. Same walls as
@@ -823,7 +823,7 @@ function safeOut(arg: string, cwd: string, readRoot: string): OutPlan | { ok: fa
 }
 
 export function mockTokensCmd(args: string[], out: (s: string) => void = (s) => process.stdout.write(s), err: (s: string) => void = (s) => process.stderr.write(s), cwd: string = process.cwd(), hooks: { beforeReplace?: () => void; link?: (from: string, to: string) => void; unlink?: (path: string) => void } = {}): number {
-  const usage = "usage: node dist/mock-tokens.js <repo-or-folder> [--out tokens.json]\n  Prints the design tokens found under a folder as JSON: CSS custom properties, a tailwind theme's written-out\n  colours, fonts, spacing, radius, shadows and screens, and JSON token files. Read-only, local, runs nothing.\n";
+  const usage = `usage: ${CMD} mock-tokens <repo-or-folder> [--out tokens.json]\n  Prints the design tokens found under a folder as JSON: CSS custom properties, a tailwind theme's written-out\n  colours, fonts, spacing, radius, shadows and screens, and JSON token files. Read-only, local, runs nothing.\n`;
   let folder: string | undefined;
   let outArg: string | undefined;
   for (let i = 0; i < args.length; i++) {
@@ -899,6 +899,6 @@ export function mockTokensCmd(args: string[], out: (s: string) => void = (s) => 
   return 0;
 }
 
-// Run as a file (`node dist/mock-tokens.js ...`). Not wired into the docto command yet: see docs/PLAN.md.
+// Also runs as a file (`node dist/mock-tokens.js ...`); the docto command calls mockTokensCmd directly.
 const self = (() => { try { return process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
 if (self) process.exitCode = mockTokensCmd(process.argv.slice(2));

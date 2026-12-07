@@ -30,11 +30,13 @@ import { isBuiltPage } from "./page-marker.js";
 import { LIBRARY_HELP, libraryCmd, shareCmd } from "./library-cli.js";
 import { mcpCmd } from "./mcp.js";
 import { citeCheckCmd } from "./cite-cli.js";
+import { mockTokensCmd } from "./mock-tokens.js";
 import { importDoc } from "./import-fs.js";
 import { ADD_FLAGS, ADD_REQUIRED, COMMANDS, commandHelp, overview } from "./help.js";
 /** The full reference. --help prints the grouped overview (help.ts) and then this; one command's own help is <command> --help. */
 const HELP = `Reference, every command and flag:
   ${CMD} check <file.md> [--strict]   Validate (git conflict markers, inside a code fence too, are an error with their line numbers: run git mergetool; an id used twice names both lines and prints the rename-id command that fixes it), count pending and approved records (a warning when a doc marked decided, built or shipped still has pending ones), lint (claims without evidence, bare refs, comments whose chart bar, flow box or other anchored element is gone), list open comments and research jobs. --strict fails on warnings
+  ${CMD} mock-tokens <repo-or-folder> [--out file.json]   Print the design tokens (CSS custom properties, a tailwind theme, JSON token files) found under a folder as JSON, each with its file, line and a ready citation. Read-only, local, runs nothing from the folder, never writes inside it
   ${CMD} graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges, edge_kinds}. Edge kinds: ref (body link to #id), evidence, link (flow or sequence node, option row), source (chart), cite (answer cites=), conflict (between=), supersedes. Each JSON node has id, type, title, section, audience, depth and status (approved, pending, draft); a summary its lens; a decision state (superseded only once an approved decision replaces it), date and decided_by; evidence src; a claim confidence {computed, author_set, approved_evidence, pending_evidence, sourced_evidence, open_conflicts} counted over every lens, plus by_lens (the same counts for each lens that shows the claim: the ring a reader of that lens sees) and unsupported_in (the lenses where author_set is above that lens's computed; check warns confidence-unsupported for the same lenses). Read-only
   ${CMD} new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
   ${CMD} new <file.md> --title T --template problem [--dry-run]   A doc that starts from a customer problem: sections Problem, Impact, Options and Decide, with a placeholder problem, impact, options table, risk and proposed decision, all status=pending and marked template=1 until their content is first edited (a marked record does not count as a guided step done). Replace their text with set, edit, or Edit in author mode
@@ -1473,6 +1475,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = check(process.argv.slice(3));
 } else if (arg === "cite-check") {
   process.exitCode = citeCheckCmd(process.argv.slice(3));
+} else if (arg === "mock-tokens") {
+  process.exitCode = mockTokensCmd(process.argv.slice(3));
 } else if (arg === "graph") {
   process.exitCode = graph(process.argv.slice(3));
 } else if (arg === "add") {

@@ -186,6 +186,8 @@ Add `"--allow-approve"` to `args` (or the flag to the command) only when you wan
 
 `skills/doctopus/SKILL.md` tells the agent how to use the tools (outline first, dry run before a write, always pass the base hash, never approve unasked). Copy it into `~/.claude/skills/doctopus/` or the project's `.claude/skills/doctopus/`.
 
+`docto mock-tokens <repo-or-folder> [--out file.json]` lists the design tokens a product repo writes out (CSS custom properties, a tailwind theme, JSON token files) as JSON, each with its file and line as a ready citation. Local and read-only; the mock skill uses it.
+
 ## Researching code: citations and `cite-check`
 
 Evidence can cite code: `src="reap:src/holds/ttl.ts#L10-L24"` (repo name, path inside the repo, line range; `path#L10` when the doc maps one repo). The viewer shows it as words (`reap, src/holds/ttl.ts, lines 10 to 24`). Name the repos in the doc's frontmatter:

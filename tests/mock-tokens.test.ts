@@ -709,4 +709,31 @@ describe("review round 3", () => {
     expect(jsonTokens(JSON.stringify({ cookie: { banner: { bg: { value: "#fff" } } }, cookieConsentText: "We use cookies" }))).toEqual([{ name: "cookie.banner.bg", value: "#fff" }]);
     for (const k of ["sessionCookie", "cookie_value", "cookieSecret", "cookie-jar", "cookieToken"]) expect([k, jsonTokens(JSON.stringify({ [k]: "abc" }))]).toEqual([k, "credentials"]);
   });
+  it("9: docto mock-tokens is registered: help lists it, a run on a fixture prints tokens, refusals exit 1 with plain messages", () => {
+    const docto = join(dirname(cli), "cli.js");
+    const run = (cwd: string, ...a: string[]) => spawnSync(process.execPath, [docto, ...a], { encoding: "utf8", cwd });
+    const work = mkdtempSync(join(tmpdir(), "docto-mt-cli-"));
+    const repo = join(work, "repo");
+    mkdirSync(repo);
+    writeFileSync(join(repo, "a.css"), ":root { --brand: #C2847A; }\n");
+    try {
+      const h = run(work, "mock-tokens", "--help");
+      expect([h.status, h.stderr]).toEqual([0, ""]);
+      expect(h.stdout).toContain("docto mock-tokens <repo-or-folder> [--out file.json]");
+      expect(run(work, "--help").stdout).toContain("mock-tokens");
+      const ok = run(work, "mock-tokens", repo);
+      expect(ok.status).toBe(0);
+      expect(JSON.parse(ok.stdout).tokens[0]).toMatchObject({ name: "--brand", value: "#C2847A" });
+      expect(run(work, "mock-tokens", repo, "--out", join(work, "t.json")).status).toBe(0);
+      expect(JSON.parse(readFileSync(join(work, "t.json"), "utf8")).tokens.length).toBe(1);
+      for (const args of [[], [repo, "--bogus"], [repo, "--out"], [join(work, "missing")], [repo, "--out", join(repo, "t.json")], [homedir()]]) {
+        const r = run(work, "mock-tokens", ...args);
+        expect([args.join(" "), r.status]).toEqual([args.join(" "), 1]);
+        expect(r.stdout).toBe("");
+        expect(r.stderr).not.toMatch(/at .*\.(js|ts):\d+|Error:/);
+        expect(r.stderr.length).toBeGreaterThan(0);
+      }
+      expect(existsSync(join(repo, "t.json"))).toBe(false);
+    } finally { rmSync(work, { recursive: true, force: true }); }
+  });
 });
