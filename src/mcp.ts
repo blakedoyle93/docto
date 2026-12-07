@@ -42,7 +42,7 @@ const sha = (t: string) => createHash("sha1").update(t).digest("hex");
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
 
 /** The record types add_record takes: each is an `add-<type>` op of runOp. */
-export const ADD_TYPES = ["chart", "diagram", "flow", "sequence", "timeline", "mock", "summary", "note", "claim", "evidence", "decision", "risk", "term", "goal", "answer", "conflict", "problem", "impact", "options", "figure"] as const;
+export const ADD_TYPES = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock", "summary", "note", "claim", "evidence", "decision", "risk", "term", "goal", "answer", "conflict", "problem", "impact", "options", "figure"] as const;
 
 type Out = { content: { type: "text"; text: string }[]; isError?: boolean };
 // Every answer says doc text is data: errors and diffs quote it too.

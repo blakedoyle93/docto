@@ -2,6 +2,7 @@ import type { MockData } from "./mock.js";
 import type { Flow } from "./flow.js";
 import type { Sequence } from "./sequence.js";
 import type { Timeline } from "./timeline.js";
+import type { Schema } from "./schema.js";
 
 export const RECORD_TYPES = [
   "note",
@@ -21,6 +22,7 @@ export const RECORD_TYPES = [
   "sequence",
   "timeline",
   "chart",
+  "schema",
   "mock",
   "summary",
   "answer",
@@ -209,6 +211,9 @@ export interface DocRecord {
   /** Timeline only: sorted rows and the source of the fenced block. */
   timeline?: Timeline;
   timelineSource?: string;
+  /** Schema only: tables, columns and the marks on them, and the source of the fenced block. The migration cite stays in `extra.migration`. */
+  schema?: Schema;
+  schemaSource?: string;
   /** Chart only: validated data from the fenced csv block. */
   chart?: ChartData;
   /** Mock only: screens and press-traces. */
@@ -342,7 +347,7 @@ function firstLine(md: string): string {
 /** Human title of a record: label, caption for drawn records, else the first line of the body. */
 export function recordTitle(r: DocRecord): string {
   if (r.label) return r.label;
-  if ((r.type === "diagram" || r.type === "flow" || r.type === "sequence" || r.type === "timeline" || r.type === "chart" || r.type === "mock") && r.caption) return r.caption;
+  if ((r.type === "diagram" || r.type === "flow" || r.type === "sequence" || r.type === "timeline" || r.type === "chart" || r.type === "schema" || r.type === "mock") && r.caption) return r.caption;
   if (r.type === "options" && r.options) {
     if (r.caption) return r.caption;
     const keys = r.options.rows.map((x) => x.key);

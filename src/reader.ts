@@ -13,7 +13,7 @@ export const TEASER_MIN = 220;
 /** Text records that fold. A decision, risk, conflict or problem is never folded: a reader must not miss one. */
 export const TEASER_TYPES: readonly RecordType[] = ["claim", "evidence", "summary"];
 /** What counts as a visual for the teaser: a section needs one of these on screen before its text folds behind it. */
-export const TEASER_VISUALS: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "mock", "figure", "impact", "options"];
+export const TEASER_VISUALS: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock", "figure", "impact", "options"];
 
 /** Markdown as the words a reader sees: fenced code dropped, links and images reduced to their text, marks removed. Not HTML: escape it. */
 export function plainText(md: string): string {
@@ -40,7 +40,7 @@ export function wordCount(md: string): number {
 }
 
 /** Drawn records: a reader looks at one for about 15 seconds, whatever its caption says. */
-export const DRAWN_TYPES: readonly RecordType[] = ["figure", "chart", "diagram", "flow", "sequence", "timeline", "mock"];
+export const DRAWN_TYPES: readonly RecordType[] = ["figure", "chart", "diagram", "flow", "sequence", "timeline", "schema", "mock"];
 export const LOOK_SECONDS = 15;
 export const WORDS_PER_MINUTE = 200;
 /** At Summary a section's lead is cut to this many lines (with "Show all"), and the read line counts it as at most LEAD_WORDS words. */

@@ -199,6 +199,27 @@ Add `"--allow-approve"` to `args` (or the flag to the command) only when you wan
 
 Text can drive the mock. A link `[see step 3](#mock-id.3)` (or by screen id, `#mock-id.home`) moves the mock to that step when pressed. A step that does not exist, or a step link to a record that is not a mock, is refused at parse with the line of the link. A **Present** button appears on a mock that some text links to: on, the mock follows the paragraph you are reading (opt-in, never stored). Print shows the first screen and the numbered step list. A mock has no JavaScript in its screens, only the allowlisted tags and attributes, 6 screens of 4 KB at most, and the same sandbox as before.
 
+## Schema and table changes
+
+A `:::schema{id caption migration}` record shows database tables and what a change does to them, drawn at build time with no script needed. The body is one ```` ```schema ```` fence in a small subset of our own (nothing is executed, and it is not SQL):
+
+```
++ table refunds
+  + id uuid pk
+  + order_id uuid fk -> orders.id not null
+  + amount_cents int not null default 0
+table orders
+  id uuid pk
+  ~ total int not null was: bigint
+  - legacy_flag bool null
+```
+
+A table is `table NAME`, a column is `name type` then any of `pk`, `fk -> table.col`, `null`, `not null`, `default VALUE` (quote a value with spaces), `was: OLD`. A `+` mark means added, `-` removed, `~` changed; a `~` column must say `was:` (one word is the old type and the rest of the column is kept, a longer `was:` is the whole old definition). Every column of a `+` table is added and every column of a `-` table removed. `#` starts a comment line. Limits: 40 tables, 60 columns a table, 200 characters a line, 40 KB in all; a refusal names the line, and a line with a control, direction or hidden character is refused. Names are letters, digits, `_` and `$`; a column cannot be called `table`.
+
+The reader sees, first, a summary line ("1 table changed, 1 table added, 1 column removed, 2 columns changed"), then a column table per table (name, type, keys, notes). A change reads without colour: a leading symbol and the word added, removed or changed, a removed name struck through, `was: bigint` in the notes; colour (brand navy for added, red for removed, ink for changed) only repeats it, and pink and amber stay reserved for decided and draft. Buttons switch between **Changes**, **Before** and **After** (the tables as they were and as they are), and between **Tables** and an **ERD** (tables as boxes, one arrow per foreign key, dotted for a removed one, bold for an added one; each box is a tab stop and its arrows light up). With no script, and in print, Changes, Before, After and the ERD are all shown one under another. A table wider than the page scrolls inside its own named region. `migration="repo:db/migrate/20261208_refunds.sql#L2-L14"` shows the migration under the summary like an evidence source, and `docto cite-check` resolves and hashes it like an evidence `src`.
+
+`docto add schema doc.md --section S --caption C --source "..." [--migration REF]` (and the MCP `add_record` with `type: schema`) write a pending record; `set <id> source=...` replaces the fence with the same checks. `docto check` warns `schema-fk-unknown` (a foreign key to a table or column no schema record of the doc defines), `schema-column-duplicate` and `schema-fk-removed` (a column that stays still points at one this change removes). A worked example is `examples/schema-refunds.md`.
+
 ## Researching code: citations and `cite-check`
 
 Evidence can cite code: `src="reap:src/holds/ttl.ts#L10-L24"` (repo name, path inside the repo, line range; `path#L10` when the doc maps one repo). The viewer shows it as words (`reap, src/holds/ttl.ts, lines 10 to 24`). Name the repos in the doc's frontmatter:

@@ -9,11 +9,12 @@ import { claimConfidenceByLens, evidenceSource, localPathSrc, type Confidence } 
 import { refusedLinks, tableProblems } from "./markdown.js";
 import { drawDiagram } from "./diagram.js";
 import { ASK_KINDS } from "./ask-core.js";
+import { schemaFindings } from "./schema.js";
 import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos";
   message: string;
 }
 
@@ -48,7 +49,7 @@ export function reviewTally(doc: Doc): { total: number; approved: number; /** No
 export const FLOW_SOFT_NODES = 12;
 
 /** Records whose body is a fenced source or a structured card, not markdown. */
-const FENCED: readonly string[] = ["chart", "diagram", "flow", "sequence", "timeline", "mock", "problem", "options", "figure"];
+const FENCED: readonly string[] = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock", "problem", "options", "figure"];
 
 export function lintDoc(doc: Doc): LintWarning[] {
   const out: LintWarning[] = (doc.warnings ?? []).map((w) => ({ line: w.line, rule: "frontmatter-bad-value" as const, message: w.message }));
@@ -67,6 +68,8 @@ export function lintDoc(doc: Doc): LintWarning[] {
   // An imported paragraph that became a note was a guess: it warns until a person has read and approved it.
   const guessed = doc.records.filter((r) => r.type === "note" && r.extra?.notes !== undefined && r.status !== "approved");
   if (guessed.length) out.push({ line: (guessed[0] as { line: number }).line, rule: "notes-no-evidence", message: `${guessed.length} imported paragraph${guessed.length === 1 ? "" : "s"} became note${guessed.length === 1 ? "" : "s"} by a guess (first: ${(guessed[0] as { id: string }).id}): read ${guessed.length === 1 ? "it" : "each"}; one that states a fact should be a claim with evidence (delete the note, add the claim). Approving a note after reading it ends this warning` });
+  // Foreign keys, duplicate columns and removed columns still pointed at: read across every schema record of the doc.
+  for (const f of schemaFindings(doc.records.flatMap((r) => (r.schema && r.visibility !== "hidden" ? [{ id: r.id, line: r.line, schema: r.schema }] : [])))) out.push(f);
   for (const r of doc.records) {
     // The page shows such a link as plain text (url-policy.ts): say so here, where the author can fix it.
     if (r.body && /[\]<]/.test(r.body) && !FENCED.includes(r.type)) {
@@ -133,6 +136,11 @@ export function lintDoc(doc: Doc): LintWarning[] {
       for (const p of r.sequence.participants) {
         if (!active.has(p)) out.push({ line: r.line, rule: "sequence-idle-participant", message: `${r.id}: participant ${p} never sends or receives a message, add a message or remove it` });
       }
+    }
+    if (r.type === "schema" && r.extra.migration && !localPathSrc(r.extra.migration)) {
+      const p = parseCitation(r.extra.migration);
+      if (p.kind === "bad") out.push({ line: r.line, rule: "cite-bad-shape", message: `${r.id}: migration looks like a code citation but is not one (${p.why}). Write repo:path#L10-L24, or path#L10 when the doc maps one repo` });
+      else if (p.kind === "cite" && p.cite.repo !== undefined && !Object.hasOwn(doc.repos ?? {}, p.cite.repo)) out.push({ line: r.line, rule: "cite-unmapped-repo", message: `${r.id}: the migration names repo "${p.cite.repo}", which the doc does not map: add repos: { ${p.cite.repo}: <path> } to the frontmatter so ${CMD} cite-check can find the code` });
     }
     if (r.timeline) {
       const seen = new Set<string>();

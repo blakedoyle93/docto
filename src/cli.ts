@@ -4,7 +4,7 @@ import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, CHART_KEYS, setChart, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSchema, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, CHART_KEYS, setChart, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
 import { badName, decisionModel, staleSuperseded, today } from "./decisions.js";
@@ -75,6 +75,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
                            The reader gets Play, Pause and Step under the drawing, captions taken from the edge labels: label the arrows. A line "NODE kind=person" (or service, database, queue, external) draws a small icon in that box.
   ${CMD} add sequence <file.md> --section S --caption C (--source "participants A, B\\nA->>B: label\\nB-->>A: reply\\nNote over A,B: text\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
+  ${CMD} add schema <file.md> --section S --caption C (--source "table orders\\n  + status text not null" | --source-file F) [--migration "repo:db/m.sql#L10-L24"] [--after ID] [--id ID] [--depth D] [--dry-run]
   ${CMD} add timeline <file.md> --section S --caption C (--source "2026-01-15 | label | text\\n2026-03 | label" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
   ${CMD} add mock <file.md> --section S --caption C (--template login | --body-file F --start SCREEN) [--after ID] [--id ID] [--dry-run]
   ${CMD} add section <file.md> --id ID --title T [--after SECTION] [--dry-run]
@@ -456,7 +457,7 @@ function add(args: string[]): number {
       return 1;
     }
     res = addFlow(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, source: text, depth: f.depth }));
-  } else if (kind === "sequence" || kind === "timeline") {
+  } else if (kind === "sequence" || kind === "timeline" || kind === "schema") {
     let text = f.source;
     if (f["source-file"]) {
       const t = readSource(f["source-file"]);
@@ -467,8 +468,8 @@ function add(args: string[]): number {
       process.stderr.write(`${CMD} add ${kind} needs --source or --source-file\n`);
       return 1;
     }
-    const make = kind === "sequence" ? addSequence : addTimeline;
-    res = make(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, source: text, depth: f.depth }));
+    const common = { section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, source: text, depth: f.depth };
+    res = kind === "schema" ? addSchema(source, file, opt({ ...common, migration: f.migration })) : (kind === "sequence" ? addSequence : addTimeline)(source, file, opt(common));
   } else if (kind === "mock") {
     let body: string | undefined;
     let start = f.start;

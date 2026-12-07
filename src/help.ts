@@ -19,6 +19,7 @@ export const ADD_FLAGS: Record<string, string[]> = {
   flow: [...COMMON, "caption", "source", "source-file", "depth"],
   sequence: [...COMMON, "caption", "source", "source-file", "depth"],
   timeline: [...COMMON, "caption", "source", "source-file", "depth"],
+  schema: [...COMMON, "caption", "source", "source-file", "migration", "depth"],
   mock: [...COMMON, "caption", "template", "body-file", "start", "depth"],
   section: ["id", "title", "after"],
 };
@@ -28,7 +29,7 @@ export const ADD_REQUIRED: Record<string, string[]> = {
   ...Object.fromEntries(TEXT_TYPES.map((t) => [t, t === "evidence" ? ["for"] : ["section"]])),
   chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], conflict: ["between"], problem: ["section", "source"],
   impact: ["section", "who", "count", "unit"], options: ["section", "criteria", "option"], figure: ["section", "alt"], section: ["id", "title"],
-  diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], mock: ["section", "caption"],
+  diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], schema: ["section", "caption"], mock: ["section", "caption"],
 };
 
 const ADD_SUMMARY: Record<string, string> = {
@@ -51,6 +52,7 @@ const ADD_SUMMARY: Record<string, string> = {
   flow: "a flow of boxes and arrows the reader can play step by step",
   sequence: "who calls whom over time",
   timeline: "dated events in order",
+  schema: "database tables, columns, keys and what a change adds, removes or alters, with a Before/After switch and an ERD",
   mock: "a clickable screen mock",
   section: "a new section in the doc's frontmatter",
 };
@@ -89,6 +91,8 @@ const FLAG_WORDS: Record<string, string> = {
   "diagram:source": 'TEXT   The Mermaid source ("flowchart LR\\nA-->B"). Give --source or --source-file',
   "flow:source": 'TEXT   The flow ("flowchart LR\\nA[Box] -->|label| B{Choice}\\nlink B record-id"). Give --source or --source-file',
   "sequence:source": 'TEXT   The sequence ("participants A, B\\nA->>B: label"). Give --source or --source-file',
+  "schema:source": 'TEXT   The tables ("table orders" then one column per line: "+ status text not null"; marks + - ~, ~ takes was:). Give --source or --source-file',
+  migration: "REF   The migration that makes the change, cited like evidence: repo:db/m.sql#L10-L24",
   "timeline:source": 'TEXT   The events ("2026-01-15 | label | text"). Give --source or --source-file',
   "source-file": "F   The source from a file, taken as written",
   url: "URL   An https link to it",
@@ -145,6 +149,7 @@ const ADD_EXAMPLES: Record<string, string[]> = {
   diagram: ['add diagram doc.md --section research --caption "Checkout" --source "flowchart LR\\nA[Cart]-->B[Pay]"'],
   flow: ['add flow doc.md --section research --caption "What happens to a hold" --source "flowchart LR\\nA[Buyer picks seats] -->|holds them for 10 min| B{Paid in time?}\\nB -->|yes| C[Order]\\nB -->|no| D[Seats released]"'],
   sequence: ['add sequence doc.md --section research --caption "Paying" --source "participants Buyer, Shop, Bank\\nBuyer->>Shop: pay\\nShop->>Bank: charge\\nBank-->>Shop: ok"'],
+  schema: ['add schema doc.md --section data --caption "Refunds" --source "+ table refunds\\n  + id uuid pk\\n  + order_id uuid fk -> orders.id not null\\ntable orders\\n  id uuid pk" --migration "app:db/migrate/20261208_refunds.sql#L1-L18"'],
   timeline: ['add timeline doc.md --section research --caption "So far" --source "2026-11-03 | First report | Sam in support\\n2026-12-01 | Decision"'],
   mock: ["add mock doc.md --section mock --caption \"Sign in\" --template login"],
   section: ['add section doc.md --id risks --title "Risks" --after options'],

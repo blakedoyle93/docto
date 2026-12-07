@@ -34,6 +34,7 @@ export const DECISION_ATTRS = ["date", "decided_by", "state", "source", "url", "
 import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
+import { parseSchema } from "./schema.js";
 import { fenceMap } from "./fences.js";
 import { REPO_NAME_MAX, URL_TEMPLATE_MAX, isRepoName, repoUrlTemplate } from "./cite-shape.js";
 import { plainMsg } from "./records.js";
@@ -784,6 +785,22 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
           record.timeline = res.timeline;
           record.timelineSource = code.value;
         } else for (const e of res.errors) err(base + e.line, `${id}: ${e.message}`);
+      }
+    }
+
+    if (type === "schema") {
+      const code = bodyKids.find((c) => c.type === "code" && c.lang === "schema");
+      if (!attrs.caption) err(line, `${id}: schema needs a "caption" (used as alt text)`);
+      else record.caption = attrs.caption;
+      if (!code || !code.value) err(line, `${id}: schema needs a fenced \`\`\`schema block`);
+      else {
+        // The fence's own line is the base, so a table or column error (and lint) points at the line in this file.
+        const base = code.position?.start.line ?? line;
+        const res = parseSchema(code.value, base);
+        if (res.ok) {
+          record.schema = res.schema;
+          record.schemaSource = code.value;
+        } else for (const e of res.errors) err(e.line, `${id}: ${e.message}`);
       }
     }
 

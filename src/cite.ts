@@ -171,8 +171,9 @@ export function checkCites(doc: Doc, resolveRepo: (name: string | undefined) => 
   const results: CiteResult[] = [];
   let skipped = 0;
   for (const r of doc.records) {
-    if (r.type !== "evidence") continue;
-    const src = evidenceSource(r);
+    // A schema's migration is cited like an evidence src, and checked the same way.
+    if (r.type !== "evidence" && !(r.type === "schema" && r.extra.migration)) continue;
+    const src = r.type === "schema" ? (r.extra.migration as string) : evidenceSource(r);
     const p = parseCitation(src);
     if (p.kind === "plain") continue;
     if (results.length >= CITES_MAX) { skipped++; continue; }
