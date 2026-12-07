@@ -93,7 +93,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
         return (
           `<div class="chp-col${side}" role="group" aria-label="${esc(said(x, " · "))}"${elAttr(x.label)}>` +
           (x.compare === undefined ? "" : c.kind === "bar" ? `<span class="chp-cmp${neg(x.compare)}" style="${span(x.compare, "height", "bottom")}"></span>` : `<span class="chp-cpt" style="bottom:${pct(x.compare)}%"></span>`) +
-          (c.kind === "bar" ? `<span class="chp-bar${neg(x.value)}" style="${span(x.value, "height", "bottom")}"></span>` : `${c.kind === "dot" ? `<span class="chp-stem" style="${span(x.value, "height", "bottom")}"></span>` : ""}<span class="chp-pt" style="bottom:${p}%"></span>`) +
+          (c.kind === "bar" ? `<span class="chp-bar${neg(x.value)}${x.note ? " noted" : ""}" style="${span(x.value, "height", "bottom")}"></span>` : `${c.kind === "dot" ? `<span class="chp-stem" style="${span(x.value, "height", "bottom")}"></span>` : ""}<span class="chp-pt" style="bottom:${p}%"></span>`) +
           (x.overlay === undefined ? "" : `<span class="chp-ov" style="bottom:${opct(x.overlay).toFixed(2)}%"></span>`) +
           (showValues ? `<span class="chp-v" style="bottom:${top}%" aria-hidden="true">${esc(num(x.value))}</span>` : "") +
           (x.note ? `<span class="chp-flag" style="--at:${top}%">${x.note.n}</span>` : "") +
@@ -119,7 +119,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
             `<div class="ch-row" role="group" aria-label="${esc(said(x, " · "))}" title="${esc(said(x, " · "))}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}</span>` +
             `<span class="ch-track">${c.kind === "bar" ? zeroLine("ch-zero", "left") : ""}` +
             (x.compare === undefined ? "" : `<span class="ch-cmp${neg(x.compare)}" style="${span(x.compare, "width", "left")}"></span>`) +
-            `<span class="${c.kind === "bar" ? "ch-bar" : "ch-dot"}" style="${c.kind === "bar" ? span(x.value, "width", "left") : `left:${pct(x.value)}%`}"></span>` +
+            `<span class="${c.kind === "bar" ? `ch-bar${x.note ? " noted" : ""}` : "ch-dot"}" style="${c.kind === "bar" ? span(x.value, "width", "left") : `left:${pct(x.value)}%`}"></span>` +
             (x.overlay === undefined ? "" : `<span class="ch-ov" style="left:${opct(x.overlay).toFixed(2)}%"></span>`) +
             `</span><span class="ch-val">${esc(fmt(x.value))}</span></div>`,
         )
@@ -162,7 +162,9 @@ if(typeof addEventListener==="function"){addEventListener("beforeprint",()=>char
 `;
 
 export const CHART_CSS = `
-.chart{--ch-main:var(--c1);--ch-cmp:var(--graphite);--ch-ov:var(--c2);--ch-note:var(--c3)}
+.chart{--ch-main:var(--bar);--ch-cmp:var(--graphite);--ch-ov:var(--graphite);--ch-note:var(--ink)}
+/* A bar with a note on it is a flagged bar: amber hatch plus an ink outline, so it never rests on hue alone. */
+.chp-bar.noted,.ch-bar.noted{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1.5px var(--ink)}
 .ch-key{list-style:none;display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 12px;padding:0;font:600 var(--t1)/1.4 var(--sans);color:var(--graphite)}
 .ch-key li{display:inline-flex;align-items:center;gap:7px}
 .ch-k{display:inline-block;width:14px;height:12px;box-sizing:border-box;border-radius:3px 3px 0 0}

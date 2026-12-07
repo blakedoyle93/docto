@@ -8,8 +8,8 @@ import { FLOW_CSS, FLOW_SCRIPT, flowListHtml, flowSvg } from "./flow-view.js";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const FRAME_CSS = `
-:root{color-scheme:light;--paper:#F7F4F7;--ink:#1D2B53;--soft:#55597A;--blue:#B0245F;--hair:#1D2B5347}
-html[data-theme="dark"]{color-scheme:dark;--paper:#131A33;--ink:#F1EDF2;--soft:#A9AEC9;--blue:#FF8DB6;--hair:#F1EDF24D}
+:root{color-scheme:light;--paper:#FBFBFA;--ink:#15171F;--soft:#5A5D6B;--blue:#15171F;--ring:#B0245F;--hair:#15171F47}
+html[data-theme="dark"]{color-scheme:dark;--paper:#121316;--ink:#ECECEA;--soft:#A3A5AE;--blue:#ECECEA;--ring:#FF8DB6;--hair:#ECECEA4D}
 *{box-sizing:border-box}
 body{margin:0;padding:16px;background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
 h1{font-size:22px;margin:0 0 12px}h2{font-size:18px}h3,h4{font-size:16px}
@@ -18,7 +18,7 @@ label{display:block;margin:0 0 10px;font-size:14px}
 input,textarea,select{display:block;width:100%;margin-top:4px;padding:8px 10px;font:inherit;color:inherit;background:transparent;border:1px solid var(--hair);border-radius:2px}
 button{font:inherit;padding:9px 14px;color:var(--paper);background:var(--blue);border:0;border-radius:2px;cursor:pointer;min-height:40px}
 a{color:var(--blue)}img{max-width:100%}table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--hair);padding:6px 8px;text-align:left}
-:focus-visible{outline:2px solid var(--blue);outline-offset:2px}`;
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}`;
 
 /** Runs inside the frame, nonced. Posts only {k:"go"|"sends"|"h"|"esc"}. */
 function bootstrap(start: string): string {
@@ -145,7 +145,7 @@ export const MOCK_CSS = FLOW_CSS + `
 .mock-flat{display:grid;gap:12px;margin:0 0 8px}
 .mock-flat-screen{margin:0;break-inside:avoid}
 .mock-flat-screen figcaption{font:600 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;margin:0 0 4px}
-.mock-flat-shadow{max-width:390px;border:1px solid #1D2B5347}
+.mock-flat-shadow{max-width:390px;border:1px solid var(--hair)}
 }
 .mock-bar{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;font:600 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase}
 .mock-badge{padding:3px 6px;border:1px solid var(--hair);color:var(--graphite)}

@@ -58,27 +58,7 @@ describe("contrast of the author chrome", () => {
   });
 });
 
-describe("direction A palette", () => {
-  const themes = { light: tokens(LIGHT_PALETTE), dark: tokens(DARK_PALETTE) };
-  it("both themes define every token the page reads", () => {
-    for (const t of Object.values(themes)) for (const k of ["--paper", "--surface", "--ink", "--graphite", "--accent", "--warn", "--visual", "--rec-1", "--rec-2", "--rec-3", "--rec-4", "--c1", "--c2", "--c3", "--c4", "--hair", "--hair-soft"]) expect(t.has(k), k).toBe(true);
-  });
-  it("record colours are --rec-1..--rec-4 only: every --k-* is one of them", () => {
-    for (const t of Object.values(themes)) {
-      for (const [k, v] of t) if (k.startsWith("--k-")) expect(v, k).toMatch(/^var\(--rec-[1-4]\)$/);
-    }
-  });
-  it.each(["light", "dark"] as const)("%s: text pairs are 4.5:1, chart marks and UI 3:1", (name) => {
-    const t = themes[name];
-    const c = (k: string) => hex(t, `var(${k})`);
-    const low: string[] = [];
-    for (const bg of ["--paper", "--surface"]) {
-      for (const fg of ["--ink", "--graphite", "--accent", "--warn", "--visual", "--rec-1", "--rec-2", "--rec-3", "--rec-4"]) if (ratio(c(fg), c(bg)) < 4.5) low.push(`${fg} on ${bg} ${ratio(c(fg), c(bg)).toFixed(2)}`);
-      for (const fg of ["--c1", "--c2", "--c3", "--c4"]) if (ratio(c(fg), c(bg)) < 3) low.push(`${fg} on ${bg} ${ratio(c(fg), c(bg)).toFixed(2)}`);
-    }
-    expect(low).toEqual([]);
-  });
-});
+// The palette tests moved to look-d6.test.ts (direction D6 replaced the colour tokens).
 
 const DOC = `---
 title: Calm

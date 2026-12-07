@@ -366,35 +366,45 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
 }
 
 // Design: DESIGN.md and docs/design/options/a2.html (marked-up proof with type tabs).
-/** The light palette: ALL colour lives in this block and DARK_PALETTE (swap a palette by editing these two; fonts and type scale are in :root below). Default is direction A "Night shift paper". Also what paper gets, whatever the screen is set to (print.ts). Four record roles: core (ink), decide (accent), warn, visual. */
+/** The light palette: ALL colour lives in this block and DARK_PALETTE (swap a palette by editing these two; fonts and type scale are in :root below). Direction D6 "Hybrid": ink on paper, and colour with exactly two jobs. Pink (--wash, --accent) means decided or proposed. Amber (--w-amber, --hatch, --warn) means draft, in conflict or flagged. Nothing else is coloured: links, record kinds, chart bars and quote marks are ink or graphite. --red is for errors and deletion only. Also what paper gets, whatever the screen is set to (print.ts). */
 export const LIGHT_PALETTE = `color-scheme:light;
---paper:#F7F4F7;--surface:#FFFFFF;--ink:#1D2B53;--graphite:#55597A;--hair:#1D2B5329;--hair-soft:#1D2B5314;
---accent:#B0245F;--accent-tint:#B0245F24;--warn:#8A5200;--warn-tint:#8A520020;--visual:#0B6FB8;
---c1:#1D2B53;--c2:#D83F8B;--c3:#B36B00;--c4:#0B6FB8;--red:#B3261E;--shadow:0 10px 28px -8px #1D2B5366;
---blue:var(--accent);--blue-tint:var(--accent-tint);--amber:var(--warn);--amber-soft:var(--warn-tint);
---rec-1:var(--ink);--rec-2:var(--accent);--rec-3:var(--warn);--rec-4:var(--visual);
---k-summary:var(--rec-1);--k-claim:var(--rec-1);--k-evidence:var(--rec-1);--k-term:var(--rec-1);
---k-goal:var(--rec-2);--k-decision:var(--rec-2);--k-answer:var(--rec-2);
---k-risk:var(--rec-3);--k-conflict:var(--rec-3);--k-diagram:var(--rec-4)`;
+--paper:#FBFBFA;--surface:#FFFFFF;--ink:#15171F;--graphite:#5A5D6B;--hair:#15171F2B;--hair-soft:#15171F14;
+--accent:#B0245F;--wash:#FF77A866;--warn:#8A5200;--warn-tint:#8A520020;--w-amber:#FFC2478C;--hatch:#DE9300;
+--bar:#15171F;--red:#B3261E;--shadow:0 10px 28px -8px #15171F66;
+--blue:var(--ink);--blue-tint:var(--hair);--amber:var(--warn);--amber-soft:var(--warn-tint);
+--k-summary:var(--ink);--k-claim:var(--ink);--k-evidence:var(--ink);--k-term:var(--ink);
+--k-goal:var(--ink);--k-decision:var(--ink);--k-answer:var(--ink);
+--k-risk:var(--ink);--k-conflict:var(--warn);--k-diagram:var(--bar)`;
 
 /** The dark palette: the system setting unless the reader chose light, or the reader's own choice. The library page uses the same one. */
 export const DARK_PALETTE = `color-scheme:dark;
---paper:#131A33;--surface:#1B2342;--ink:#F1EDF2;--graphite:#A9AEC9;--hair:#F1EDF233;--hair-soft:#F1EDF21A;
---accent:#FF8DB6;--accent-tint:#FF8DB63D;--warn:#FFB547;--warn-tint:#FFB54724;--visual:#5CBBFF;
---c1:#9DB0FF;--c2:#FF77A8;--c3:#FFA300;--c4:#29ADFF;--red:#FF8A80;--shadow:0 10px 28px -8px #00000099;
---blue:var(--accent);--blue-tint:var(--accent-tint);--amber:var(--warn);--amber-soft:var(--warn-tint);
---rec-1:var(--ink);--rec-2:var(--accent);--rec-3:var(--warn);--rec-4:var(--visual);
---k-summary:var(--rec-1);--k-claim:var(--rec-1);--k-evidence:var(--rec-1);--k-term:var(--rec-1);
---k-goal:var(--rec-2);--k-decision:var(--rec-2);--k-answer:var(--rec-2);
---k-risk:var(--rec-3);--k-conflict:var(--rec-3);--k-diagram:var(--rec-4)`;
+--paper:#121316;--surface:#1B1C20;--ink:#ECECEA;--graphite:#A3A5AE;--hair:#ECECEA30;--hair-soft:#ECECEA18;
+--accent:#FF8DB6;--wash:#FF77A859;--warn:#FFB547;--warn-tint:#FFB54724;--w-amber:#FFC24759;--hatch:#FFC247;
+--bar:#ECECEA;--red:#FF8A80;--shadow:0 10px 28px -8px #00000099;
+--blue:var(--ink);--blue-tint:var(--hair);--amber:var(--warn);--amber-soft:var(--warn-tint);
+--k-summary:var(--ink);--k-claim:var(--ink);--k-evidence:var(--ink);--k-term:var(--ink);
+--k-goal:var(--ink);--k-decision:var(--ink);--k-answer:var(--ink);
+--k-risk:var(--ink);--k-conflict:var(--warn);--k-diagram:var(--bar)`;
+
+/** Direction D6 marks, last of the page's own rules. Pink band: decided or proposed (the decision text, the chosen option). Amber underline: a draft claim or a pending comment mark. Rules, not boxes: ink rule over each section, hairline over evidence, sources in the margin on a wide screen. */
+export const D6_CSS = `
+.doc-section{border-top:1px solid var(--ink)}
+.rec[data-type="decision"]:not([data-dstate="rejected"]):not([data-dstate="superseded"])>.rbody>.body>p:first-child{display:inline;background:var(--wash);padding:.05em .16em;margin:0 -.16em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.rec[data-status="pending"][data-type="claim"]>.rbody>.body>p:first-child{text-decoration:underline;text-decoration-color:var(--w-amber);text-decoration-thickness:.3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
+mark{text-decoration:underline solid var(--w-amber) .3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
+mark.inked{text-decoration:underline solid var(--hair) 1px;text-underline-offset:.22em}
+.evidence{padding-left:0;border-left:0}
+.evidence>.rec{border-top:1px solid var(--hair)}
+@media (min-width:1180px){.rec>.rbody{position:relative}.rec>.rbody>.refs{position:absolute;left:calc(65ch + 2.5rem);top:0;width:14rem;flex-direction:column;align-items:flex-start;margin:0}}
+`;
 
 /** Inline code: a monospace face a little under the text size, upright. (It was the text face in italic.) */
 export const CODE_CSS_RULE = `code{font:500 .88em/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-style:normal;padding:.08em .3em;border-radius:3px;background:color-mix(in oklch,var(--ink) 7%,var(--paper));overflow-wrap:anywhere}`;
 
 const CSS = `
-/* Type scale 13/15/18/21/30/40, radius 4 (direction A). */
+/* Type scale 13/15/18/21/30/40, radius 4. One face (Newsreader) for text and labels (direction D6). */
 :root{--t1:13px;--t2:15px;--t3:18px;--t4:21px;--t5:30px;--t6:40px;
---serif:"STIX Two Text","Times New Roman",serif;--sans:"Archivo Narrow","Arial Narrow",sans-serif;
+--serif:"Newsreader","Iowan Old Style",Georgia,serif;--sans:var(--serif);
 --r:4px;--round:999px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px}
 :root,[data-theme="light"]{${LIGHT_PALETTE}}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_PALETTE}}}
@@ -491,7 +501,7 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--k)}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
-[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--warn)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}[data-type="figure"]{--k:var(--k-evidence)}
+[data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--ink)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}[data-type="figure"]{--k:var(--k-evidence)}
 .rid{overflow-wrap:anywhere}
 .appr{align-self:center;margin-right:auto;padding-right:12px;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);overflow-wrap:anywhere;min-width:0}
 @media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
@@ -1032,7 +1042,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}

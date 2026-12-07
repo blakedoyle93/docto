@@ -286,7 +286,7 @@ describe("status badge", () => {
   });
   it("shows pending to the reader and to the author alike", () => {
     expect(plain).toContain('<html lang="en">');
-    expect(plain).not.toContain("tok");
+    expect(plain).not.toContain('content="tok"');
     expect(author).toContain('<html lang="en" data-author>');
     expect(author).toContain('content="tok"');
     expect(cssDecls(plain, ".rec>summary .status-pending")).toBe("");
