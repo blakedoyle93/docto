@@ -21,7 +21,7 @@ export interface DocTypeInfo {
   /** What a reader sees first: the lens and depth a role link opens on (#lens=..&depth=..). */
   lens: "po" | "eng"; depth: "summary" | "detail";
   sections: string[];
-  /** Which counts the status line under the title shows for a doc of this type, in this order. A doc with no `type:` shows every count that is not zero. */
+  /** Which counts the status line under the title shows for a doc of this type, in this order. A doc with no `type:` shows every count that is not zero. Blocked actions and broken assumptions are shown first in every type, whatever this lists (an all-clear beside one would be false). */
   statusLine: readonly StatusCount[];
   ops: BatchOp[];
 }

@@ -45,15 +45,32 @@ const PARTS: Record<StatusCount, (n: number) => string> = {
   requirements: (n) => `${n} ${n === 1 ? "requirement" : "requirements"} open`,
 };
 
-/** The parts of the line, in the registry's order: a zero count is left out; every shown count zero reads "All records reviewed"; nothing when the doc has no record a reader can see. */
+/** Blocked actions and broken assumptions a reader can see. They are never left out of the line, whatever a doc type's registry entry lists: a line that reads all-clear beside one would be false. */
+function attention(doc: Doc): { blocked: number; broken: number } {
+  const live = doc.records.filter((r) => r.visibility !== "hidden");
+  return { blocked: live.filter((r) => r.action?.state === "blocked").length, broken: live.filter((r) => r.assumption?.state === "broken").length };
+}
+
+/** True when something visible is blocked or broken: no all-clear and no "Approved by" line may sit beside it. */
+export const needsAttention = (doc: Doc): boolean => { const a = attention(doc); return a.blocked + a.broken > 0; };
+
+/** The parts of the line: blocked and broken first (every doc type), then the registry's counts in its order, a zero left out. "All records reviewed" only when nothing is pending, blocked or broken (and no counted open work is left); nothing when the doc has no record a reader can see. */
 function statusParts(doc: Doc): string[] {
   const c = statusCounts(doc);
   if (!c.records) return [];
-  const parts = statusCountsFor(doc.type).filter((k) => c[k] > 0).map((k) => PARTS[k](c[k]));
+  const a = attention(doc);
+  const head = [
+    ...(a.blocked ? [`${a.blocked} blocked ${a.blocked === 1 ? "action" : "actions"}`] : []),
+    ...(a.broken ? [`${a.broken} broken ${a.broken === 1 ? "assumption" : "assumptions"}`] : []),
+  ];
+  // Pending is never left out either: a registry entry that forgot it still says so.
+  const listed = statusCountsFor(doc.type);
+  const keys = listed.includes("pending") || c.pending === 0 ? listed : (["pending", ...listed] as typeof listed);
+  const parts = [...head, ...keys.filter((k) => c[k] > 0).map((k) => PARTS[k](c[k]))];
   return parts.length ? parts : ["All records reviewed"];
 }
 
-/** "3 pending, 2 open actions, 1 unchecked assumption, 4 requirements open", as plain text. */
+/** "1 blocked action, 3 pending, 2 open actions, 1 unchecked assumption, 4 requirements open", as plain text. */
 export const statusLineText = (doc: Doc): string => statusParts(doc).join(", ");
 
 /** The line under the title, the same in every lens (it sits outside the lens content). Each part holds together, so a wrap falls between parts, never inside "2 requirements open". The wrapper carries the padding and the text sits one element in: --edge is in ch, which a 14px line would resolve smaller than the title's. */

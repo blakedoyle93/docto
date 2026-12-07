@@ -282,3 +282,36 @@ describe("item 4: the doc status line", () => {
     expect(statusLineText(doc)).toBe(`${doc.records.length} pending, 1 open action, 1 unchecked assumption, 2 requirements open`);
   });
 });
+
+// ---- critic round 1 ----
+
+const STAMP = "status=approved approved_by=Blake approved_on=2026-12-08";
+const calm = (fm: string, body: string) => parseDoc(HEAD.replace("title: Seat holds", `title: Seat holds${fm}`) + body, "d.md").doc;
+const BLOCKED = `:::action{id=x1 section=a owner=Sam state=blocked ${STAMP}}\nAsk the bank.\n:::\n\n`;
+const BROKEN = `:::assumption{id=s1 section=a state=broken ${STAMP}}\nBuyers pay.\n:::\n\n`;
+const FINE = `:::claim{id=c1 section=a ${STAMP}}\nOne.\n:::\n`;
+
+describe("round 1, finding 1: a blocked action or a broken assumption is never behind an all-clear", () => {
+  it("is counted first in every doc type, the registry cannot hide it", () => {
+    for (const fm of ["", "\ntype: technical", "\ntype: data-report", "\ntype: research-brief", "\ntype: product-brief"]) {
+      expect(statusLineText(calm(fm, BLOCKED + BROKEN + FINE)), fm).toBe("1 blocked action, 1 broken assumption");
+    }
+    expect(statusLineText(calm("\ntype: technical", BLOCKED + FINE + `:::action{id=x2 section=a owner=Kim state=blocked ${STAMP}}\nB.\n:::\n`))).toBe("2 blocked actions");
+    expect(statusLineText(calm("\ntype: technical", BROKEN.replace("id=s1", "id=s1") + FINE.replace("status=approved", "status=pending").replace(/approved_by=Blake approved_on=2026-12-08/, "")))).toBe("1 broken assumption, 1 pending");
+    expect(statusLineText(calm("", BLOCKED + FINE.replace("status=approved", "status=pending").replace(/approved_by=Blake approved_on=2026-12-08/, "")))).toBe("1 blocked action, 1 pending");
+  });
+  it("All records reviewed only when nothing is pending, blocked or broken; a hidden one is not counted", () => {
+    expect(statusLineText(calm("", FINE))).toBe("All records reviewed");
+    expect(statusLineText(calm("", FINE + BLOCKED.replace("state=blocked", "state=blocked visibility=hidden")))).toBe("All records reviewed");
+    expect(statusLineText(calm("", FINE + BLOCKED.replace("state=blocked", "state=done")))).toBe("All records reviewed");
+    expect(statusLineText(calm("", FINE + BROKEN.replace("state=broken", "state=holds")))).toBe("All records reviewed");
+  });
+  it("the page does not say Approved by NAME beside a blocked action or a broken assumption", () => {
+    const page = (body: string) => renderDoc(calm("", body), undefined, { standalone: true });
+    // The doc's own line (the meta row under the title); each record's own stamp in its footer is a different thing.
+    expect(page(FINE)).toContain('<span class="doc-appr">Approved by Blake');
+    expect(page(FINE + BLOCKED)).not.toContain('class="doc-appr"');
+    expect(page(FINE + BROKEN)).not.toContain('class="doc-appr"');
+    expect(page(FINE + BLOCKED)).toContain("1 blocked action");
+  });
+});
