@@ -47,6 +47,17 @@ ${!simple && stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div c
 <button type="button" data-f="open" aria-pressed="true">Open</button><button type="button" data-f="resolved" aria-pressed="false">Resolved</button><button type="button" data-f="all" aria-pressed="false">All</button>
 </div>
 <p class="ap-note" id="asks-note" hidden></p>
+<section class="ap-import" id="asks-import" aria-labelledby="imp-h" hidden>
+<h3 id="imp-h">Import comments</h3>
+<p class="imp-say" id="imp-say">Take in the comments file a colleague sent back. You see what it holds before anything is saved.</p>
+<div class="imp-act"><button type="button" class="imp-pick">Import comments</button><span class="imp-drop">or drop the file here</span></div>
+<input type="file" id="imp-file" accept=".json,application/json" class="vh" tabindex="-1" aria-label="Comments file">
+<div class="imp-prev" id="imp-prev" hidden>
+<p id="imp-sum" role="status"></p>
+<ul id="imp-list"></ul>
+<div class="imp-act"><button type="button" class="imp-apply">Apply</button><button type="button" class="imp-cancel">Cancel</button></div>
+</div>
+</section>
 <div class="ap-export" id="asks-export" hidden>
 <p id="asks-export-say"></p>
 <div class="ap-export-act"><button type="button" class="ap-copy">Copy</button><button type="button" class="ap-download">Download JSON</button></div>
@@ -185,6 +196,26 @@ mark[data-ask]{cursor:pointer}
 .ai-quote::before{content:"\\201C"}.ai-quote::after{content:"\\201D"}
 .ai-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .off .key{border-color:var(--graphite);color:var(--graphite)}
+.ai-reply{display:grid;gap:2px;margin-top:2px;padding-inline-start:8px;border-inline-start:2px solid var(--ink)}
+.ai-reply .q-meta{display:flex}
+.ai-reply-t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
+.ai-reply-n{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
+.ap-import{flex:none;display:grid;gap:8px;padding:10px 16px;border-bottom:1px solid var(--hair);background:var(--hair-soft)}
+.ap-import h3{margin:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
+.ap-import p{margin:0;font:500 var(--t1)/1.4 var(--sans)}
+.imp-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.imp-act button{min-height:44px;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:var(--ink);color:var(--paper);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.imp-act .imp-cancel{background:transparent;color:var(--ink)}
+.imp-act button:disabled{opacity:.55;cursor:default}
+.imp-drop{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
+.ap-import[data-drag="1"]{outline:2px dashed var(--blue);outline-offset:-4px}
+.imp-prev{display:grid;gap:8px}
+#imp-list{margin:0;padding:0;list-style:none;max-height:min(30vh,260px);overflow-y:auto;display:grid;gap:6px}
+#imp-list li{padding:6px 8px;border:1px solid var(--hair);border-radius:var(--r);background:var(--paper);font:500 var(--t1)/1.4 var(--sans);overflow-wrap:anywhere}
+#imp-list .imp-by{font-weight:700}
+#imp-list .imp-on{color:var(--graphite)}
+#imp-list .imp-t{display:block;white-space:pre-wrap}
+.imp-err{color:var(--red)}
 @media (max-width:699px){
 .asks-panel{top:auto;inset-inline:0;width:auto;max-height:70vh;border-inline-start:0;border-top:1px solid var(--ink);border-radius:12px 12px 0 0;padding-bottom:env(safe-area-inset-bottom)}
 }
@@ -233,6 +264,14 @@ function savedLoad(){
     return list.map(cleanAsk).filter(Boolean).map(a=>Object.assign(a,{saved:true}));
   }catch(e){return [];}
 }
+// A comment the reader wrote here, which the author imported and sent back inside the page, is on the page twice: the
+// embedded thread and the local copy marked Not sent. Same reader, same date, same words means the same comment, so the
+// local copy is dropped (the thread has the author's answer); one that is not in the saved set stays.
+function reconcileLocal(saved,local){
+  const key=(a)=>JSON.stringify([a.reader,a.created,a.text,a.kind,a.anchor.recordId]);
+  const have=new Set(saved.map(key));
+  return saved.concat(local.filter(a=>!have.has(key(a))));
+}
 function localSave(){
   try{
     const mine=asks.filter(a=>a.local);
@@ -241,6 +280,12 @@ function localSave(){
 }
 // A file name as a shell takes it: quoted when it holds anything but letters, digits, dot, dash and underscore.
 function shq(n){return /^[A-Za-z0-9._-]+$/.test(n)||n==="<doc.md>"?n:"'"+n.replace(/'/g,"'\\''")+"'";}
+// <doc file name without .md>-comments-<yyyy-mm-dd>.json, the date being the reader's own today.
+function exportName(){
+  const d=new Date(),p2=(n)=>String(n).padStart(2,"0");
+  const stem=(DOC_ID.replace(/\.[^.]*$/,"").replace(/[^A-Za-z0-9._-]+/g,"-")||"doc");
+  return stem+"-comments-"+d.getFullYear()+"-"+p2(d.getMonth()+1)+"-"+p2(d.getDate())+".json";
+}
 function exportText(){
   const mine=asks.filter(a=>a.local&&a.status!=="discarded");
   return JSON.stringify({format:"${CMD}-reviews",version:1,doc:DOC_ID,title:DOC_TITLE,exported:new Date().toISOString(),reviews:mine.map(a=>{
@@ -595,7 +640,7 @@ async function patch(id,body){
   return data;
 }
 async function probe(){
-  if(location.protocol!=="http:"){serverUp=false;asks=savedLoad().concat(localLoad());applyAsks();restoreDraft();if(typeof navAsks==="function")navAsks();return;}
+  if(location.protocol!=="http:"){serverUp=false;asks=reconcileLocal(savedLoad(),localLoad());applyAsks();restoreDraft();if(typeof navAsks==="function")navAsks();return;}
   try{
     const r=await fetch("/reviews",{headers:DOC_HDR});
     if(!r.ok)throw new Error("status "+r.status);
@@ -897,6 +942,13 @@ function applyAsks(){
     if(!it.inLens)what.append(" (Not in this lens)");
     row.append(top,what);
     if(a.text)row.append(el("span","ai-text",a.text));
+    // The newest reply on the thread, with who and when: the answer is on the row, not only on the card.
+    if(a.replies&&a.replies.length){
+      const last=a.replies[a.replies.length-1],rb=el("span","ai-reply");
+      rb.append(metaLine(last.by,last.ts),el("span","ai-reply-t",last.text));
+      if(a.replies.length>1)rb.append(el("span","ai-reply-n","+"+(a.replies.length-1)+" earlier "+(a.replies.length===2?"reply":"replies")));
+      row.append(rb);
+    }
     li.append(row);
     asksList.append(li);
   });
@@ -918,7 +970,8 @@ function applyAsks(){
     const how=document.getElementById("asks-export-how");
     how.replaceChildren("The author takes "+(mine.length===1?"it":"them")+" in with ",el("code","","${CMD} reviews import "+shq(DOC_ID||"<doc.md>")+" <file>"));
   }
-  asksBtn.hidden=!items.length&&!lines.length;
+  if(impBox)impBox.hidden=!impAuthorOn();
+  asksBtn.hidden=!items.length&&!lines.length&&!impAuthorOn();
   if(asksBtn.hidden)asksClose(false);
   elBadges(live_);
   elCache=null;
@@ -1092,10 +1145,83 @@ asksPanel.querySelector(".ap-copy").addEventListener("click",async(e)=>{
   say(ok?"Copied":"Could not copy. The text below is selected: copy it by hand.");
   setTimeout(()=>{b.textContent="Copy";},2000);
 });
+// Import comments (author mode only): the file is read here, sent to the author server for a preview that writes
+// nothing, and applied only on a second click. Its words are shown as text, never as markup.
+const impBox=document.getElementById("asks-import"),impFile=document.getElementById("imp-file"),impPrev=document.getElementById("imp-prev");
+const impSum=document.getElementById("imp-sum"),impList=document.getElementById("imp-list"),impSay=document.getElementById("imp-say");
+const IMP_MAX=2*1024*1024;
+let impData=null,impForce=false;
+function impReset(){impData=null;impForce=false;impPrev.hidden=true;impList.replaceChildren();impSum.textContent="";impFile.value="";}
+function impAuthorOn(){return isAuthor()&&location.protocol==="http:"&&typeof AU_TOKEN==="string"&&!!AU_TOKEN;}
+async function impPost(dry,force){
+  const r=await fetch("/author/import",{method:"POST",headers:Object.assign({[AU_HDR]:AU_TOKEN},JSON_HDR),body:JSON.stringify({export:impData,dry:dry,force:!!force})});
+  let j=null;try{j=await r.json();}catch(e){}
+  if(!r.ok&&!(j&&j.errors))throw new Error((j&&j.error)||("status "+r.status));
+  return {ok:r.ok,body:j||{}};
+}
+function impFail(lines,force){
+  impPrev.hidden=false;impList.replaceChildren();
+  impSum.className="imp-err";impSum.textContent="Nothing was imported. "+lines.slice(0,3).join(" ");
+  impBox.querySelector(".imp-apply").hidden=!force;impBox.querySelector(".imp-apply").textContent="Import anyway";
+  say("The file could not be imported");
+}
+async function impLoad(f){
+  impReset();
+  if(!f)return;
+  if(f.size>IMP_MAX){impData=null;impFail(["That file is over 2 MB: it is not a comments file."],false);return;}
+  let text="";
+  try{text=await f.text();}catch(e){impFail(["The file could not be read."],false);return;}
+  try{impData=JSON.parse(text.replace(/^\uFEFF/,""));}catch(e){impData=null;impFail(["That is not a JSON file."],false);return;}
+  if(!impData||typeof impData!=="object"){impData=null;impFail(["That is not a comments file."],false);return;}
+  await impPreview(false);
+}
+async function impPreview(force){
+  impSum.className="";impBox.querySelector(".imp-apply").textContent="Apply";impBox.querySelector(".imp-apply").hidden=false;
+  let res;
+  try{res=await impPost(true,force);}catch(e){impFail(["The server did not answer: "+e.message],false);return;}
+  if(!res.ok){impFail(Array.isArray(res.body.errors)?res.body.errors.map(x=>String(x).slice(0,300)):["Refused."],!!res.body.force);return;}
+  const b=res.body,items=Array.isArray(b.items)?b.items:[];
+  impPrev.hidden=false;impList.replaceChildren();
+  const names=(Array.isArray(b.authors)?b.authors:[]).join(", ");
+  impSum.textContent=b.count?(b.count+(b.count===1?" new comment":" new comments")+" from "+names+(b.duplicates?". "+b.duplicates+" already imported, skipped":"")+(b.stale?". "+b.stale+" written on an earlier version of the record":"")+"."):"Nothing new: "+(b.duplicates||0)+" already imported.";
+  items.slice(0,50).forEach(it=>{
+    const li=el("li"),w=fmtWhen(it.created||"",Date.now());
+    li.append(el("span","imp-by",it.reader||"No name"),el("span","imp-on"," on "+(it.element||it.recordId)+(w?", "+w.abs:"")),el("span","imp-t",it.text||it.quote||""));
+    impList.append(li);
+  });
+  if(items.length>50)impList.append(el("li","imp-on","and "+(items.length-50)+" more"));
+  const apply=impBox.querySelector(".imp-apply");apply.disabled=!b.count;
+  impForce=!!force;
+  say(b.count?b.count+" comments ready to import":"Nothing new to import");
+}
+async function impApply(){
+  const apply=impBox.querySelector(".imp-apply");apply.disabled=true;
+  const force=impForce;
+  if(!impData||impPrev.hidden)return;
+  if(impSum.className==="imp-err"){await impPreview(true);return;}
+  try{
+    const res=await impPost(false,force);
+    if(!res.ok){impFail(Array.isArray(res.body.errors)?res.body.errors:["Refused."],false);return;}
+    const n=res.body.imported||0;
+    impReset();
+    await probe();
+    impSum.textContent="";impPrev.hidden=false;impSum.className="";impSum.textContent="Imported "+n+(n===1?" comment.":" comments.");impBox.querySelector(".imp-apply").hidden=true;
+    say("Imported "+n+(n===1?" comment":" comments"));
+  }catch(e){apply.disabled=false;impFail(["Not imported: "+e.message],false);}
+}
+if(impBox){
+  impBox.querySelector(".imp-pick").addEventListener("click",()=>impFile.click());
+  impFile.addEventListener("change",()=>{impLoad(impFile.files&&impFile.files[0]);});
+  impBox.querySelector(".imp-apply").addEventListener("click",impApply);
+  impBox.querySelector(".imp-cancel").addEventListener("click",()=>{impReset();say("Import cancelled");});
+  ["dragenter","dragover"].forEach(t=>impBox.addEventListener(t,(e)=>{e.preventDefault();impBox.dataset.drag="1";}));
+  ["dragleave","drop"].forEach(t=>impBox.addEventListener(t,(e)=>{e.preventDefault();delete impBox.dataset.drag;}));
+  impBox.addEventListener("drop",(e)=>{const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)impLoad(f);});
+}
 asksPanel.querySelector(".ap-download").addEventListener("click",()=>{
   const url=URL.createObjectURL(new Blob([document.getElementById("asks-export-text").value],{type:"application/json"}));
   const a=document.createElement("a");
-  a.href=url;a.setAttribute("download",(DOC_ID.replace(/\.[^.]*$/,"")||"doc")+"-comments.json");
+  a.href=url;a.setAttribute("download",exportName());
   document.body.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
   say("Downloaded");
