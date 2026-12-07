@@ -4,7 +4,7 @@
 // hard links), and an agent's write is never an approval: approving is its own tool.
 import { createHash } from "node:crypto";
 import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync, writeSync } from "node:fs";
-import { basename, isAbsolute, join, posix } from "node:path";
+import { basename, dirname, isAbsolute, join, posix } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -18,6 +18,7 @@ import { loadFigures } from "./figure.js";
 import { LIMITS } from "./limits.js";
 import { reviewItemsFor } from "./lint.js";
 import { walkMarkdown } from "./library.js";
+import { checkCites, repoResolver } from "./cite.js";
 import { isBuiltPage } from "./page-marker.js";
 import { parseDoc } from "./parse.js";
 import { docPass } from "./pass.js";
@@ -116,6 +117,8 @@ export interface McpOptions {
   now?: () => string;
   /** Without this the approve tool refuses: approving is for a person who started the server on purpose (--allow-approve). */
   allowApprove?: boolean;
+  /** Folders cite_check may read code under, besides the served folder (--repo-root). A repo a doc maps outside all of them is refused. */
+  repoRoots?: string[];
 }
 
 type Op = { op: string; args: Record<string, string> };
@@ -291,6 +294,21 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     return data({ path: d.rel, ok: pass.errors.length === 0, base: sha(d.source), errors: pass.errors.map(formatError), warnings: pass.warnings.map((w) => `${d.rel}:${w.line}: ${w.message}`), records: records.length, pending: records.filter((r) => r.status === "pending").length, approved: records.filter((r) => r.status === "approved").length });
   });
 
+  const allowedRepoRoots = [rootReal, ...(opts.repoRoots ?? []).flatMap((r) => { try { return [realpathSync(r)]; } catch { return []; } })];
+  server.registerTool("cite_check", {
+    title: "Check code citations", annotations: { readOnlyHint: true },
+    description: `Check each code citation in a doc's evidence (src written repo:path#L10-L24) against the code: the file is there, the lines exist, and the hash of the cited lines against the one recorded by an earlier ${CMD} cite-check (drifted means the code changed). Repos come only from the doc's frontmatter repos map, inside the folder or the allowed repo roots. Reads files, writes nothing, records nothing.`,
+    inputSchema: { path },
+  }, ({ path: p }) => {
+    const d = locate(rootReal, p);
+    if (!d.ok) return refuse(d.error);
+    const { doc, errors } = parseDoc(d.source, d.abs);
+    if (errors.length) return refuse("the doc has errors, fix them first:", ...errors.map(formatError));
+    const { results, skipped } = checkCites(doc, repoResolver({ map: doc.repos, baseDir: dirname(d.abs), confine: allowedRepoRoots }));
+    const by = (...s: string[]) => results.filter((r) => s.includes(r.status)).length;
+    return data({ path: d.rel, base: sha(d.source), citations: results.map(({ cite: _c, ...r }) => r), skipped, summary: { ok: by("ok"), unrecorded: by("unrecorded"), drifted: by("drifted"), broken: by("missing", "out-of-range", "refused", "bad"), noRepo: by("unmapped", "unresolved") } });
+  });
+
   server.registerTool("build", { title: "Build a doc", annotations: { readOnlyHint: false, destructiveHint: true }, description: `Write the doc as one HTML file under <folder>/out/. Only replaces a page ${CMD} wrote before.`, inputSchema: { path } }, ({ path: p }) => {
     const d = locate(rootReal, p);
     if (!d.ok) return refuse(d.error);
@@ -322,15 +340,22 @@ const isLink = (p: string): boolean => { try { return lstatSync(p).isSymbolicLin
 /** `docto mcp <folder>`: serve on stdio until the client goes away. stdout is the protocol, so nothing else is written to it. */
 export async function mcpCmd(args: string[]): Promise<number> {
   const allowApprove = args.includes("--allow-approve");
-  const rest = args.filter((a) => a !== "--allow-approve");
+  const repoRoots: string[] = [];
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--allow-approve") continue;
+    if (a === "--repo-root") { const v = args[++i]; if (v === undefined || v.startsWith("-")) { process.stderr.write(`--repo-root needs a folder\n`); return 1; } repoRoots.push(v); continue; }
+    rest.push(a);
+  }
   const folder = rest.find((a) => !a.startsWith("-"));
   if (!folder || rest.length !== 1) {
-    process.stderr.write(`usage: ${CMD} mcp <folder> [--allow-approve]\n`);
+    process.stderr.write(`usage: ${CMD} mcp <folder> [--allow-approve] [--repo-root <folder> ...]\n`);
     return 1;
   }
   let server: McpServer;
   try {
-    server = createMcpServer(folder, { allowApprove });
+    server = createMcpServer(folder, { allowApprove, repoRoots });
   } catch (e) {
     process.stderr.write(`Cannot serve ${folder}: ${(e as Error).message}\n`);
     return 1;

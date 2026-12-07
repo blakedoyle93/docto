@@ -250,6 +250,8 @@ export interface Doc {
   /** Frontmatter `created:` and `shared:`, YYYY-MM-DD. */
   created?: string;
   shared?: string;
+  /** Frontmatter `repos:`, repo name to a local path (relative to the doc's folder, or absolute): where cite-check finds the code an evidence src cites. */
+  repos?: Record<string, string>;
   /** Frontmatter values the parser ignored (bad status, bad date). Shown by lint, never block a build. */
   warnings?: DocWarning[];
 }

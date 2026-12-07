@@ -140,7 +140,7 @@ Comments do not sync between readers. A reader comments in the built page and ex
 
 `docto mcp <folder>` runs a local MCP server on stdio so an agent (Claude Code, Claude Desktop) can work the docs in a folder. There is no hosting, no network and no AI call from Doctopus: the agent brings its own model.
 
-Tools: `list_docs`, `read_doc`, `outline`, `dry_run_diff`, `add_record`, `set_record`, `move_record`, `delete_record`, `log_decision`, `check`, `approve`, `build`. Writes use the same core and guards as the browser editor: the base hash from `read_doc` is required on every write and a stale one is refused, text with a `:::` line is refused, URLs follow the URL policy, parse limits and size caps apply, and paths cannot leave the folder (no `..`, no links, no hard links). An agent's write is always pending. The separate `approve` tool is refused unless you start the server with `--allow-approve`; then it stamps the name of whoever runs the server (git `user.name` or `$USER`) and the day.
+Tools: `list_docs`, `read_doc`, `outline`, `dry_run_diff`, `add_record`, `set_record`, `move_record`, `delete_record`, `log_decision`, `check`, `cite_check`, `approve`, `build`. Writes use the same core and guards as the browser editor: the base hash from `read_doc` is required on every write and a stale one is refused, text with a `:::` line is refused, URLs follow the URL policy, parse limits and size caps apply, and paths cannot leave the folder (no `..`, no links, no hard links). An agent's write is always pending. The separate `approve` tool is refused unless you start the server with `--allow-approve`; then it stamps the name of whoever runs the server (git `user.name` or `$USER`) and the day.
 
 Add it to a client. Doctopus is not published, so point `node` at your build (`npm run build` makes `dist/cli.js`) and give the folder as an absolute path.
 
@@ -166,6 +166,19 @@ claude mcp add doctopus -- node /absolute/path/to/this-repo/dist/cli.js mcp /abs
 Add `"--allow-approve"` to `args` (or the flag to the command) only when you want the agent able to approve records on your word.
 
 `skills/doctopus/SKILL.md` tells the agent how to use the tools (outline first, dry run before a write, always pass the base hash, never approve unasked). Copy it into `~/.claude/skills/doctopus/` or the project's `.claude/skills/doctopus/`.
+
+## Researching code: citations and `cite-check`
+
+Evidence can cite code: `src="reap:src/holds/ttl.ts#L10-L24"` (repo name, path inside the repo, line range; `path#L10` when the doc maps one repo). The viewer shows it as words (`reap, src/holds/ttl.ts, lines 10 to 24`). Name the repos in the doc's frontmatter:
+
+```yaml
+repos:
+  reap: ../reap        # relative to the doc's folder, or an absolute path
+```
+
+`docto cite-check <doc> [--repos name=path ...] [--strict] [--dry-run]` checks every citation against the files: the path stays inside the repo (no `..`, no link that leaves it), the lines exist, and it prints a hash of the cited lines. The first check records that hash and the day on the evidence record (`cite_hash`, `cite_on`); a later run reports `drifted` for any citation whose lines no longer hash the same, which is the stale-code check. Missing or out-of-range lines and malformed citations always exit 1; drift and unmapped repos exit 1 with `--strict`. To accept a change you have read, delete that record's `cite_hash` and `cite_on` and run it again. Local files only, no network, no AI. `check` warns on a `src` that looks like a citation but is malformed (`cite-bad-shape`) and on one to a repo the doc does not map (`cite-unmapped-repo`).
+
+The MCP tool `cite_check` is the read-only version for an agent: repos come only from the doc's `repos:` map and must sit inside the served folder or a folder allowed at start (`docto mcp <folder> --repo-root <folder>`, repeatable). It never records, and `set_record` refuses `cite_hash` and `cite_on`. `skills/doctopus-research/SKILL.md` is the method for Claude researching repos into a doc (cite real lines, doubt as its own pending claim, questions not facts, dry run first, never approve, a short end-of-run report). Copy it next to the `doctopus` skill.
 
 ## Names
 

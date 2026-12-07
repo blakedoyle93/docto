@@ -26,6 +26,7 @@ import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js"
 import { isBuiltPage } from "./page-marker.js";
 import { LIBRARY_HELP, libraryCmd, shareCmd } from "./library-cli.js";
 import { mcpCmd } from "./mcp.js";
+import { citeCheckCmd } from "./cite-cli.js";
 import { importDoc } from "./import-fs.js";
 import { ADD_FLAGS, ADD_REQUIRED, COMMANDS, commandHelp, overview } from "./help.js";
 /** The full reference. --help prints the grouped overview (help.ts) and then this; one command's own help is <command> --help. */
@@ -1311,6 +1312,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.stdout.write("0.0.1\n");
 } else if (arg === "check") {
   process.exitCode = check(process.argv.slice(3));
+} else if (arg === "cite-check") {
+  process.exitCode = citeCheckCmd(process.argv.slice(3));
 } else if (arg === "graph") {
   process.exitCode = graph(process.argv.slice(3));
 } else if (arg === "add") {

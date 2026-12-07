@@ -3,6 +3,7 @@
 import { withoutFences } from "./fences.js";
 import { plainInline, recordTitle, type Audience, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { URL_MAX, safeUrl } from "./url-policy.js";
+import { citationWords, parseCitation } from "./cite-shape.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -115,6 +116,9 @@ export function evidenceSourceHtml(src: string): string {
   }
   // A path on the author's machine is shown, as written, and flagged: the reader cannot open it.
   if (localPathSrc(src)) return `<p class="ev-src ev-src-local">${key}<span class="ev-src-t">${esc(src)}</span><span class="ev-src-flag">Local path, not openable</span></p>`;
+  // A code citation (repo:path#L10-L24) is shown as words: the repo, the path, the lines.
+  const cite = parseCitation(src);
+  if (cite.kind === "cite") return `<p class="ev-src">${key}<code class="ev-src-p">${esc(citationWords(cite.cite))}</code></p>`;
   if (REPO_PATH.test(src)) return `<p class="ev-src">${key}<code class="ev-src-p">${esc(src)}</code></p>`;
   return `<p class="ev-src">${key}<span class="ev-src-t">${esc(src)}</span></p>`;
 }

@@ -3,6 +3,7 @@ import { isPlaceholder, type Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
 import { CMD } from "./brand.js";
+import { parseCitation } from "./cite-shape.js";
 import { srcTooLong } from "./src-limit.js";
 import { claimConfidenceByLens, evidenceSource, localPathSrc, type Confidence } from "./reader.js";
 import { refusedLinks } from "./markdown.js";
@@ -12,7 +13,7 @@ import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-unmapped-repo";
   message: string;
 }
 
@@ -81,6 +82,11 @@ export function lintDoc(doc: Doc): LintWarning[] {
       const src = evidenceSource(r);
       if (srcTooLong(src)) out.push({ line: r.line, rule: "src-too-long", message: `${r.id}: src is ${src.length} characters: a source is a link, a path in the repo or a few words. Put the rest in the evidence text` });
       if (src && localPathSrc(src)) out.push({ line: r.line, rule: "local-path-in-src", message: `${r.id}: src is a path on one machine (${src.length > 60 ? `${src.slice(0, 59)}\u2026` : src}); readers see it flagged and cannot open it. Use a path inside the repo (src/file.ts:12), an https link, or say what it is in words` });
+    }
+    if (r.type === "evidence" && evidenceSource(r) && !localPathSrc(evidenceSource(r))) {
+      const p = parseCitation(evidenceSource(r));
+      if (p.kind === "bad") out.push({ line: r.line, rule: "cite-bad-shape", message: `${r.id}: src looks like a code citation but is not one (${p.why}). Write repo:path#L10-L24, or path#L10 when the doc maps one repo` });
+      else if (p.kind === "cite" && p.cite.repo !== undefined && !Object.hasOwn(doc.repos ?? {}, p.cite.repo)) out.push({ line: r.line, rule: "cite-unmapped-repo", message: `${r.id}: the citation names repo "${p.cite.repo}", which the doc does not map: add repos: { ${p.cite.repo}: <path> } to the frontmatter so ${CMD} cite-check can find the code` });
     }
     if (r.type === "claim" && r.confidence !== undefined) {
       // Asked of each lens that shows the claim, as the viewer does: an override backed only by evidence another lens holds is unsupported where it is read.

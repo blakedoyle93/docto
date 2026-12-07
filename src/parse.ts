@@ -34,6 +34,7 @@ import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { fenceMap } from "./fences.js";
+import { REPO_NAME_MAX, isRepoName } from "./cite-shape.js";
 import { BudgetError, LIMITS, markdownProblem, treeProblem, withBudget, type TreeNode } from "./limits.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
@@ -140,6 +141,8 @@ export function parseChart(csv: string, x: string, y: string, more: { compare?: 
 
 export const MAX_ANNOTATIONS = 6;
 export const MAX_ANNOTATION_TEXT = 120;
+/** Most entries read from the frontmatter repos map. */
+const REPOS_MAX = 20;
 const CHART_LABEL_MAX = 60;
 const CHART_UNIT_MAX = 20;
 /** Text that is drawn as a label: no tag can open or close in it, and nothing invisible. */
@@ -342,6 +345,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
   let title = "Untitled";
   let declaredSections: DocSection[] | null = null;
   let docStatus: DocStatus | undefined;
+  let repos: Record<string, string> | undefined;
   const docDates: { created?: string; shared?: string } = {};
   // A bad lifecycle value is ignored with a warning: it must never stop the doc building.
   const docWarnings: DocWarning[] = [];
@@ -371,6 +375,19 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
             : typeof v === "string" ? (ISO_STAMP.exec(v.trim())?.[1] ?? "") : "";
           if (day && isDate(day)) docDates[k] = day;
           else docWarnings.push({ line: fmLine(k), message: `frontmatter ${k} "${shown(v)}" ignored, write a real date as YYYY-MM-DD` });
+        }
+        if (obj.repos !== undefined) {
+          const bad = (why: string) => docWarnings.push({ line: fmLine("repos"), message: `frontmatter repos ${why}` });
+          if (!obj.repos || typeof obj.repos !== "object" || Array.isArray(obj.repos)) bad("ignored, write it as a map of repo name to a path");
+          else {
+            const entries = Object.entries(obj.repos as Record<string, unknown>);
+            if (entries.length > REPOS_MAX) bad(`has ${entries.length} entries: only the first ${REPOS_MAX} are used`);
+            for (const [name, path] of entries.slice(0, REPOS_MAX)) {
+              if (!isRepoName(name)) bad(`entry "${shown(name)}" ignored: a repo name is letters, digits, - and _ (at most ${REPO_NAME_MAX})`);
+              else if (typeof path !== "string" || path.trim() === "" || path.length > 500 || /[\u0000-\u001f\u007f]/.test(path)) bad(`entry "${name}" ignored: its path must be one line of text, at most 500 characters`);
+              else (repos ??= {})[name] = path.trim();
+            }
+          }
         }
         if (Array.isArray(obj.sections)) {
           declaredSections = [];
@@ -852,6 +869,6 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     err(d.line, `duplicate id "${d.id}": line ${d.first} and line ${d.line} both use it. Give the second its own id: ${CMD} rename-id ${file} ${d.id} ${free} --line ${d.line}`);
   }
   errors.sort((a, b) => a.line - b.line);
-  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...docDates, ...(docWarnings.length ? { warnings: docWarnings } : {}) };
+  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...docDates, ...(repos ? { repos } : {}), ...(docWarnings.length ? { warnings: docWarnings } : {}) };
   return { doc, errors };
 }
