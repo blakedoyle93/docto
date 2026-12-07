@@ -1,7 +1,7 @@
 // Code citations checked against the code: `docto cite-check` and the MCP cite_check tool. Local files only, no network,
 // no AI. A citation names a repo (from the doc's frontmatter `repos`, or --repos), a path inside it and a line range; the
 // check proves the file is there, the range is in it, and hashes the cited lines. The first check records the hash and the
-// day on the evidence record (cite_hash, cite_on); a later check says which excerpts no longer hash the same (drift).
+// day on the evidence record (cite_hash, cite_on), and every check records the outcome (cite_state=ok|drifted) for the viewer; a later check says which excerpts no longer hash the same (drift).
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -16,6 +16,7 @@ export const CITES_MAX = 500;
 /** The attributes the check writes on an evidence record. Only this module sets them: set and the MCP tools refuse them. */
 export const CITE_HASH = "cite_hash";
 export const CITE_ON = "cite_on";
+export { CITE_STATE } from "./cite-shape.js";
 
 export type CiteStatus = "ok" | "recorded" | "unrecorded" | "drifted" | "missing" | "out-of-range" | "refused" | "unmapped" | "unresolved" | "bad" | "old-format";
 

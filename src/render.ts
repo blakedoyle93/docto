@@ -1,5 +1,6 @@
 import { markdownToHtml } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
+import { citeDrift } from "./cite-shape.js";
 import { AUDIENCES, REVIEW_LABELS, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { decisionModel, type DecisionModel } from "./decisions.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyButtonHtml, whyHtml } from "./decisions-view.js";
@@ -206,6 +207,12 @@ export const sameRef = (id: string, mv: number, from: Audience = AUDIENCES[0]!):
 interface Drawn { full: string; thin: string; key: string }
 
 /** `par` is the record this one is nested under (evidence under what it supports); `sec` the section it is drawn in. */
+/** "Code changed since <day>": the last `docto cite-check` found the cited lines different. Words only: no checksum, no path. Shown in every build, a reader needs it most. */
+function driftChip(r: DocRecord): string {
+  const d = citeDrift(r);
+  return d ? `<span class="status status-drift"><span>Code changed since ${d.since ? `<span class="nb">${d.since}</span>` : "the last check"}</span></span>` : "";
+}
+
 function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: DocRecord, sec: string = r.section): Drawn {
   const { byParent, graph, lens } = ctx;
   // The one summary at the top of a lens is the doc's lede: it is never folded.
@@ -267,7 +274,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const head =
     `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${MV}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${dstate === "proposed" ? "Proposed" : TYPE_LABELS[r.type]}</span>` +
-    `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${status}${changedChip(ctx.decisions, r.id)}</span>${conf}` +
+    `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${status}${driftChip(r)}${changedChip(ctx.decisions, r.id)}</span>${conf}` +
     `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${ctx.simple ? "" : pulls(r)}</summary>` +
     `<div class="rbody">${body}${refsHtml(r)}${ctx.simple ? "" : connectionsHtml(graph, r.id)}<div class="rec-foot">${appr ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Ask about ${escapeHtml(`${r.type} ${r.id}`)}">Ask</button>`}</div>`;
   const mv = par ? 1 : (ctx.groups.get(r.id) ?? 1);
@@ -516,6 +523,8 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .status{display:inline-flex;align-items:center;gap:6px;font:600 var(--t1)/1.4 var(--sans);letter-spacing:.02em;color:var(--warn);white-space:nowrap}
 .status::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
 .status-flagged,.status-error,.status-rejected{color:var(--red)}
+.status-drift{white-space:normal;overflow-wrap:anywhere}
+.status-drift .nb{white-space:nowrap}
 .rtitle{flex:1 1 100%;order:3;font-weight:600;line-height:1.35;min-width:0}
 .rec:not([open])>summary .rtitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .pulls{order:2;margin-left:auto;display:flex;opacity:0;transition:opacity 120ms var(--ease);gap:12px;font:500 var(--t1)/1.2 var(--sans);letter-spacing:.02em;color:var(--graphite)}

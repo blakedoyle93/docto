@@ -120,3 +120,13 @@ export function citationWords(c: Citation): string {
   const lines = c.end > c.start ? `lines ${c.start} to ${c.end}` : `line ${c.start}`;
   return `${c.repo !== undefined ? `${c.repo}, ` : ""}${c.path}, ${lines}`;
 }
+
+/** The outcome `docto cite-check` last recorded on an evidence record: only a word, never the checksum or the path. */
+export const CITE_STATE = "cite_state";
+/** What the viewer says about a record: null (nothing to say) unless the last check found the cited code changed. `since` is the day the baseline was taken, when it reads as a day. */
+export function citeDrift(r: { type: string; extra?: Record<string, string> }): { since: string | null } | null {
+  if (r.type !== "evidence" || r.extra?.[CITE_STATE] !== "drifted") return null;
+  const on = r.extra?.cite_on;
+  const real = typeof on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(on) && !Number.isNaN(Date.parse(`${on}T00:00:00Z`)) && new Date(`${on}T00:00:00Z`).toISOString().slice(0, 10) === on;
+  return { since: real ? on : null };
+}

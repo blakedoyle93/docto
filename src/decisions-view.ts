@@ -301,8 +301,8 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .dec-meta .tr-meta{margin-top:0}
 .rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--red);text-decoration-thickness:1px;color:var(--graphite)}
 .rec[data-dstate="rejected"]>summary .rtitle{color:var(--graphite)}
-.why{margin:22px 0 0;max-width:860px;display:grid;gap:0}
-.why-i{padding:16px 0 18px;border-top:1px solid var(--hair);scroll-margin-top:140px}
+.why{margin:22px 0 0;max-width:860px;display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+.why-i{min-width:0;overflow-wrap:anywhere;padding:16px 0 18px;border-top:1px solid var(--hair);scroll-margin-top:140px}
 .why-i:first-child{border-top:0;padding-top:0}
 .why-top{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:0 0 6px;color:var(--graphite);font:700 var(--t2)/1.3 var(--sans);font-variant-numeric:lining-nums}
 .why-in{font-weight:500}

@@ -47,6 +47,8 @@ Light values are L .45, chroma .06 to .13.
 - **Section:** `border-top` hairline, h3 at 32px regular, balanced.
 - **Record (`.rec`):** slug row (tab, id, path), body, notes. Record id and pull register show only on hover or focus-within (`hover:hover` devices).
 - **Pull register:** which lenses carry the record. Filled box is in, open box is out.
+- **Code changed badge (`.status-drift`):** in a record's slug row, amber (flagged, like `.status`) with a dot and the words "Code changed since YYYY-MM-DD" (date kept on one line, the words wrap). Only on a record whose last `docto cite-check` found drift; no hash, no path, nothing for ok.
+- **Why we chose this:** the list is a one-column grid (`minmax(0,1fr)`) and each item wraps long words and links, so it never scrolls sideways at 320.
 - **Backing line:** sources and citations, graphite, 46ch max.
 - **Marks:** `mark` is a 2px blue underline (pencil). `mark.inked` is a 1px ink underline. Key chip (pill, blue border) ties a mark to its margin query.
 - **Margin query:** dashed graphite top rule in pencil state. States: reading (animated dashed rule), approved (solid ink rule, ink key), flagged and error (red rule and status).

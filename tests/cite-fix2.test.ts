@@ -213,7 +213,7 @@ describe("9. line endings stay as they were", () => {
     writeFileSync(f, mixed);
     expect(run(f).code).toBe(0);
     const after = readFileSync(f, "utf8");
-    const stripped = after.replace(/ cite_hash=[0-9a-f-]+/g, "").replace(/ cite_on=[\d-]+/g, "");
+    const stripped = after.replace(/ cite_hash=[0-9a-f-]+/g, "").replace(/ cite_on=[\d-]+/g, "").replace(/ cite_state=\w+/g, "");
     expect(stripped).toBe(mixed);
     expect(after).not.toBe(mixed);
   });
