@@ -159,3 +159,126 @@ describe.skipIf(!canRun)("legend toggle, in Chrome", () => {
     });
   }
 });
+
+describe.skipIf(!canRun)("pinned tooltip and jump to the data table, in Chrome", () => {
+  for (const w of [390, 1440]) for (const scheme of ["light", "dark"] as const) {
+    it(`${w}px ${scheme}: click, Enter and Esc; the pin moves nothing; the row is found and flashed`, async () => {
+      const { ctx, page, errs } = await open(SRC, w, scheme);
+      try {
+        const fig = page.locator("#rec-ch-bar figure.chart");
+        const col = (i: number) => fig.locator(".chp-col").nth(i);
+        const shown = (i: number) => col(i).locator(".chp-tip").evaluate((t: Element) => getComputedStyle(t).display !== "none");
+        const plot = () => fig.locator(".chp-plot").evaluate((p: Element) => { const r = p.getBoundingClientRect(); return [Math.round(r.top + scrollY), Math.round(r.height), Math.round(r.left), Math.round(r.width)]; });
+        expect(await shown(1)).toBe(false);
+        const before = await plot();
+        // A click pins the tooltip, opens the data table and flashes this bar's row, which is on screen.
+        await col(1).click();
+        expect(await col(1).getAttribute("class")).toContain("ch-pin");
+        expect(await shown(1)).toBe(true);
+        expect(await fig.locator("details.ch-data").evaluate((d: HTMLDetailsElement) => d.open)).toBe(true);
+        const row = fig.locator('.ch-data tr[data-ci="1"]');
+        expect(await row.getAttribute("class")).toContain("el-flash");
+        expect(await row.innerText()).toContain("27 Oct");
+        await page.waitForTimeout(700);
+        expect(await row.evaluate((r: Element) => { const b = r.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; })).toBe(true);
+        // The plot did not move or change size.
+        expect(await plot()).toEqual(before);
+        // Moving the pointer away keeps the pin; hovering another bar shows its tooltip as well.
+        await page.mouse.move(2, 2);
+        expect(await shown(1)).toBe(true);
+        await col(3).hover();
+        expect(await shown(3)).toBe(true);
+        expect(await shown(1)).toBe(true);
+        // Esc lets go (the pointer is on another bar, so only that one stays open); a second press dismisses it too.
+        await page.keyboard.press("Escape");
+        expect(await col(1).getAttribute("class")).not.toContain("ch-pin");
+        expect(await shown(1)).toBe(false);
+        expect(await shown(3)).toBe(false);
+        await page.mouse.move(2, 2);
+        // Keyboard: Tab into the plot, Enter pins, the focus stays on the bar, an arrow moves on, Esc lets go.
+        await col(0).focus();
+        await page.keyboard.press("ArrowRight");
+        expect(await col(1).evaluate((e: Element) => e === document.activeElement)).toBe(true);
+        expect(await shown(1)).toBe(true);
+        await page.keyboard.press("Enter");
+        expect(await col(1).getAttribute("class")).toContain("ch-pin");
+        await page.keyboard.press("ArrowRight");
+        expect(await col(2).evaluate((e: Element) => e === document.activeElement)).toBe(true);
+        expect(await shown(1)).toBe(true);
+        await page.keyboard.press("Space");
+        expect(await fig.locator(".ch-pin").count()).toBe(1);
+        expect(await col(2).getAttribute("class")).toContain("ch-pin");
+        expect(await col(2).evaluate((e: Element) => e === document.activeElement)).toBe(true);
+        await page.keyboard.press("Escape");
+        expect(await fig.locator(".ch-pin").count()).toBe(0);
+        // Esc dismisses the tooltip focus opened, and it stays gone until focus moves.
+        expect(await shown(2)).toBe(false);
+        await page.keyboard.press("ArrowLeft");
+        expect(await shown(1)).toBe(true);
+        // Click elsewhere lets go.
+        await col(0).click();
+        expect(await fig.locator(".ch-pin").count()).toBe(1);
+        await page.mouse.click(2, 300);
+        expect(await fig.locator(".ch-pin").count()).toBe(0);
+        // The flash goes by itself and the legend does not pin.
+        await page.waitForTimeout(2000);
+        expect(await fig.locator(".el-flash").count()).toBe(0);
+        await fig.locator('.ch-key button[data-ser="c"]').click();
+        expect(await fig.locator(".ch-pin").count()).toBe(0);
+        // The long layout: a click flashes the data row, nothing is pinned.
+        const rows = page.locator("#rec-ch-rows figure.chart");
+        await rows.locator(".ch-row").nth(5).click();
+        expect(await rows.locator(".ch-pin").count()).toBe(0);
+        expect(await rows.locator('.ch-data tr[data-ci="5"]').getAttribute("class")).toContain("el-flash");
+        expect(errs).toEqual([]);
+        if (process.env.DOCTO_SHOTS) {
+          await col(2).click();
+          await page.waitForTimeout(150);
+          await fig.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: join(process.env.DOCTO_SHOTS, `chart-pin-${w}-${scheme}.png`), fullPage: false });
+        }
+      } finally { await ctx.close(); }
+    });
+  }
+
+  it("a tap pins, a tap elsewhere lets go (touch)", async () => {
+    const { ctx, page, errs } = await open(SRC, 390, "light", { hasTouch: true, isMobile: true });
+    try {
+      const fig = page.locator("#rec-ch-bar figure.chart");
+      await fig.locator(".chp-col").nth(2).tap();
+      expect(await fig.locator(".ch-pin").count()).toBe(1);
+      expect(await fig.locator(".chp-col").nth(2).locator(".chp-tip").evaluate((t: Element) => getComputedStyle(t).display)).toBe("block");
+      await fig.locator(".chp-col").nth(0).tap();
+      expect(await fig.locator(".ch-pin").getAttribute("data-ci")).toBe("0");
+      await page.locator("h1").tap();
+      expect(await fig.locator(".ch-pin").count()).toBe(0);
+      // Legend targets are 44px.
+      for (const b of await fig.locator(".ch-key button").all()) { const r = await b.boundingBox(); expect(r!.height).toBeGreaterThanOrEqual(43.5); }
+      expect(errs).toEqual([]);
+    } finally { await ctx.close(); }
+  });
+
+  it("forced colours: a pinned bar and a hidden series still show their state; print shows every series and no pin", async () => {
+    const { ctx, page } = await open(SRC, 1440, "light", { forcedColors: "active" });
+    try {
+      const fig = page.locator("#rec-ch-bar figure.chart");
+      await fig.locator('.ch-key button[data-ser="c"]').click();
+      await fig.locator(".chp-col").nth(1).click();
+      // Struck-through name and a faded swatch say "hidden" without colour.
+      expect(await fig.locator('.ch-key button[data-ser="c"] > span').evaluate((e: Element) => getComputedStyle(e).textDecorationLine)).toBe("line-through");
+      expect(await fig.locator('.ch-key button[data-ser="c"] > i').evaluate((e: Element) => getComputedStyle(e).opacity)).toBe("0.4");
+      // The pin is outlined in a system colour (the inset shadow is dropped in forced colours).
+      expect(await fig.locator(".chp-col").nth(1).evaluate((e: Element) => getComputedStyle(e).outlineStyle)).not.toBe("none");
+    } finally { await ctx.close(); }
+    const p2 = await open(SRC, 1440, "light");
+    try {
+      const fig = p2.page.locator("#rec-ch-bar figure.chart");
+      await fig.locator('.ch-key button[data-ser="c"]').click();
+      await fig.locator(".chp-col").nth(1).click();
+      await p2.page.emulateMedia({ media: "print" });
+      expect(await fig.locator(".chp-cmp").first().evaluate((e: Element) => getComputedStyle(e).display)).toBe("block");
+      expect(await fig.locator(".chp-col").nth(1).evaluate((e: Element) => getComputedStyle(e).boxShadow)).toBe("none");
+      expect(await fig.locator(".chp-col").nth(1).locator(".chp-tip").evaluate((e: Element) => getComputedStyle(e).display)).toBe("none");
+    } finally { await p2.ctx.close(); }
+  });
+});

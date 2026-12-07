@@ -104,7 +104,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
         const side = i < n / 3 ? " chp-lt" : i >= (2 * n) / 3 ? " chp-rt" : "";
         const tip = `<span class="chp-tip" aria-hidden="true"><b>${esc(x.label)}</b>${facts(x).map((f) => `<span${ser(f.ser)}>${esc(f.t)}</span>`).join("")}${x.note ? `<span class="chp-tip-note">${esc(x.note.text)}</span>` : ""}</span>`;
         return (
-          `<div class="chp-col${side}" role="group" aria-label="${esc(said(x, " · "))}"${elAttr(x.label)}>` +
+          `<div class="chp-col${side}" role="group" aria-label="${esc(said(x, " · "))}" data-ci="${i}"${elAttr(x.label)}>` +
           (x.compare === undefined ? "" : c.kind === "bar" ? `<span class="chp-cmp${neg(x.compare)}"${ser("c")} style="${span(x.compare, "height", "bottom")}"></span>` : `<span class="chp-cpt"${ser("c")} style="bottom:${pct(x.compare)}%"></span>`) +
           (c.kind === "bar" ? `<span class="chp-bar${neg(x.value)}${x.note ? " noted" : ""}${low(x) ? " lown" : ""}"${ser("m")} style="${span(x.value, "height", "bottom")}"></span>` : `${c.kind === "dot" ? `<span class="chp-stem"${ser("m")} style="${span(x.value, "height", "bottom")}"></span>` : ""}<span class="chp-pt${low(x) ? " lown" : ""}"${ser("m")} style="bottom:${p}%"></span>`) +
           (x.overlay === undefined ? "" : `<span class="chp-ov"${ser("o")} style="bottom:${opct(x.overlay).toFixed(2)}%"></span>`) +
@@ -130,8 +130,8 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
       `<div class="ch-rows">` +
       rows
         .map(
-          (x) =>
-            `<div class="ch-row" role="group" aria-label="${esc(said(x, " · "))}" title="${esc(said(x, " · "))}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}${x.n === undefined ? "" : `<small class="ch-n">${esc(nTxt(x.n))}</small>`}</span>` +
+          (x, i) =>
+            `<div class="ch-row" role="group" aria-label="${esc(said(x, " · "))}" title="${esc(said(x, " · "))}" data-ci="${i}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}${x.n === undefined ? "" : `<small class="ch-n">${esc(nTxt(x.n))}</small>`}</span>` +
             `<span class="ch-track">${c.kind === "bar" ? zeroLine("ch-zero", "left") : ""}` +
             (x.compare === undefined ? "" : `<span class="ch-cmp${neg(x.compare)}"${ser("c")} style="${span(x.compare, "width", "left")}"></span>`) +
             `<span class="${c.kind === "bar" ? `ch-bar${x.note ? " noted" : ""}${low(x) ? " lown" : ""}` : `ch-dot${low(x) ? " lown" : ""}`}"${ser("m")} style="${c.kind === "bar" ? span(x.value, "width", "left") : `left:${pct(x.value)}%`}"></span>` +
@@ -155,8 +155,8 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
     `</tr></thead><tbody>` +
     rows
       .map(
-        (x) =>
-          `<tr><th scope="row">${esc(x.label)}</th><td>${esc(num(x.value))}</td>` +
+        (x, i) =>
+          `<tr data-ci="${i}"><th scope="row">${esc(x.label)}</th><td>${esc(num(x.value))}</td>` +
           (c.compare ? `<td>${x.compare === undefined ? "" : esc(num(x.compare))}</td>` : "") +
           (c.overlay ? `<td>${x.overlay === undefined ? "" : esc(num(x.overlay))}</td>` : "") +
           (c.n ? `<td>${x.n === undefined ? "" : esc(num(x.n))}</td>` : "") +
@@ -196,10 +196,55 @@ function chToggle(b){
   all.forEach(x=>{if(on.length===1&&x===on[0])x.setAttribute("aria-disabled","true");else x.removeAttribute("aria-disabled");});
   fig.classList.toggle("ch-some-off",on.length<all.length);
 }
+// A bar (or a row of the long layout) is pressed with a click, a tap, Enter or Space: its tooltip is pinned (columns only,
+// a row has none) and its row in the data table is opened, scrolled into view and flashed like an element jump.
+// Esc, or a press anywhere else, lets the pin go. Focus is never moved, so the reader stays where they were.
+let chPin=null,chHush=[];
+function chUnpin(){if(chPin){chPin.classList.remove("ch-pin");chPin=null;}}
+function chUnhush(keep){chHush=chHush.filter(c=>{if(keep&&keep(c))return true;c.classList.remove("ch-hush");return false;});}
+function chSelect(c){
+  const fig=c.closest("figure.chart"),i=c.getAttribute("data-ci");
+  if(!fig||i===null||!/^[0-9]{1,3}$/.test(i))return;
+  if(c.classList.contains("chp-col")&&chPin!==c){chUnpin();c.classList.add("ch-pin");chPin=c;}
+  const det=fig.querySelector("details.ch-data"),tr=det?det.querySelector('tr[data-ci="'+i+'"]'):null;
+  if(!tr)return;
+  det.open=true;
+  tr.scrollIntoView({behavior:typeof reducedMotion==="function"&&reducedMotion()?"auto":"smooth",block:"nearest"});
+  tr.classList.remove("el-flash");void tr.offsetWidth;tr.classList.add("el-flash");
+  setTimeout(()=>tr.classList.remove("el-flash"),1800);
+  const th=tr.querySelector("th");
+  if(typeof say==="function")say("Showing "+(th?th.textContent:"the row")+" in the data table");
+}
 document.addEventListener("click",(e)=>{
-  const t=e.target,b=t&&t.closest?t.closest("button.ch-kb"):null;
-  if(b)chToggle(b);
+  const t=e.target;if(!t||!t.closest)return;
+  const b=t.closest("button.ch-kb");
+  if(b){chToggle(b);return;}
+  if(t.closest(".el-n,.el-dot"))return;
+  const c=t.closest(".chp-col[data-ci],.ch-row[data-ci]");
+  if(c)chSelect(c);
 });
+document.addEventListener("keydown",(e)=>{
+  if(e.key==="Escape"){
+    const a=document.activeElement;
+    chUnpin();chUnhush();
+    // A tooltip opened by hover or focus is dismissed too, and stays dismissed until the pointer or focus leaves.
+    const hs=[];
+    if(a&&a.classList&&a.classList.contains("chp-col"))hs.push(a);
+    if(document.querySelector){try{const o=document.querySelector(".chp-col:hover");if(o&&!hs.includes(o))hs.push(o);}catch(_){}}
+    hs.forEach(c=>{c.classList.add("ch-hush");chHush.push(c);});
+    return;
+  }
+  if((e.key!=="Enter"&&e.key!==" ")||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+  const t=e.target,c=t&&t.closest?t.closest(".chp-col[data-ci],.ch-row[data-ci]"):null;
+  if(!c||c!==t)return;
+  e.preventDefault();chSelect(c);
+});
+document.addEventListener("pointerdown",(e)=>{
+  const t=e.target;
+  if(chPin&&!(t&&chPin.contains&&chPin.contains(t)))chUnpin();
+});
+document.addEventListener("pointerover",(e)=>{if(chHush.length)chUnhush(c=>e.target&&c.contains&&c.contains(e.target));});
+document.addEventListener("focusout",(e)=>{if(chHush.length)chUnhush(c=>c!==e.target);});
 `;
 
 /** A series the reader hid is not drawn: its marks, its values, its line in the tooltip. Screen only: paper shows every series. */
@@ -249,7 +294,10 @@ export const CHART_CSS = `
 .chp-l-ov{stroke:var(--ch-ov);stroke-width:1.5}
 .chp-col{position:relative;min-width:0;outline-offset:2px}
 .chp-col[data-el]{cursor:default}
-.chp-col:hover,.chp-col:focus{background:color-mix(in oklch,var(--ch-note) 9%,transparent)}
+.chp-col:hover,.chp-col:focus-visible{background:color-mix(in oklch,var(--ch-note) 9%,transparent)}
+/* A pinned bar keeps its tooltip and wears an ink frame (not hue alone) so the reader can see which one it is. */
+.chp-col.ch-pin{background:color-mix(in oklch,var(--ch-note) 14%,transparent);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.chp-col[data-ci],.ch-row[data-ci]{cursor:pointer}
 .chp-bar,.chp-cmp{position:absolute;bottom:0;left:50%;transform:translateX(-50%);box-sizing:border-box;border-radius:5px 5px 0 0;min-height:2px}
 .chp-bar{width:min(58%,44px);background:var(--ch-main)}
 .chp-bar.neg,.chp-cmp.neg{border-radius:0 0 5px 5px}.chp-cmp.neg{border-bottom:1.5px dashed var(--ch-cmp);border-top:0}
@@ -274,7 +322,9 @@ export const CHART_CSS = `
 .chp-tip>*{display:block}.chp-tip b{font-weight:700}
 .chp-tip-note{margin-top:4px;padding-top:4px;border-top:1px solid color-mix(in oklch,var(--paper) 30%,transparent)}
 .chp-lt>.chp-tip{left:0;transform:none}.chp-rt>.chp-tip{left:auto;right:0;transform:none}
-.chp-col:hover>.chp-tip,.chp-col:focus>.chp-tip{display:block}
+.chp-col.ch-pin>.chp-tip{display:block;z-index:5}
+.chp-col:hover>.chp-tip,.chp-col:focus-visible>.chp-tip{display:block}
+.chp-col.ch-hush>.chp-tip{display:none}
 .chp-x{grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));padding-top:7px;font:500 11px/1.25 var(--sans);color:var(--graphite)}
 .chp-x>span{min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 1px}
 .chp-x:not(.chp-x-some)>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:break-word;text-overflow:clip}
@@ -291,7 +341,8 @@ export const CHART_CSS = `
 .ch-note-x{font-weight:700;margin-right:6px}
 .ch-data{margin:12px 0 0;font:500 var(--t2)/1.4 var(--sans)}
 .ch-data summary{cursor:pointer;width:max-content;color:var(--graphite);font:600 var(--t1)/1.4 var(--sans);padding:6px 0}
-.ch-data-wrap{overflow-x:auto;margin-top:6px}
+/* The padding is room for the element-jump flash on a row (its outline sits 3px outside); the negative margin keeps the table where it was. */
+.ch-data-wrap{overflow-x:auto;margin:6px -8px 0;padding:8px}
 .ch-data table{border-collapse:collapse;font-variant-numeric:tabular-nums}
 .ch-data th,.ch-data td{padding:5px 14px 5px 0;border-bottom:1px solid var(--hair);text-align:right;vertical-align:top}
 .ch-data th:first-child,.ch-data .ch-data-note{text-align:left}
@@ -309,5 +360,5 @@ export const CHART_CSS = `
 .rec[data-type="chart"][open]>summary .rtitle{display:none}
 .rec[data-type="chart"] .chp{max-width:none}
 }
-@media print{.chp-tip{display:none!important}.ch-data[open] summary{display:none}.ch-kb{pointer-events:none}.ch-kb[aria-pressed="false"]>span{text-decoration:none}.ch-kb[aria-pressed="false"]>.ch-k{opacity:1}}
+@media print{.chp-tip{display:none!important}.chp-col.ch-pin{background:none;box-shadow:none}.ch-data[open] summary{display:none}.ch-kb{pointer-events:none}.ch-kb[aria-pressed="false"]>span{text-decoration:none}.ch-kb[aria-pressed="false"]>.ch-k{opacity:1}}
 ${OFF_CSS}`;

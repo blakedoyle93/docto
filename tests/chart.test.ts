@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { parseDoc } from "../src/parse.js";
 import { renderLens } from "../src/render.js";
 import { addChart, runOp } from "../src/edit.js";
-import { CHART_SCRIPT, MAX_ANNOTATIONS, PLOT_MAX_COLUMNS } from "../src/chart-view.js";
+import { CHART_CSS, CHART_SCRIPT, MAX_ANNOTATIONS, PLOT_MAX_COLUMNS } from "../src/chart-view.js";
 import { Doc, h, parseHtml, type El } from "./fake-dom.js";
 
 const HEAD = "---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n";
@@ -426,6 +426,8 @@ describe("chart: per-point n", () => {
   });
 });
 
+const chartCssOf = () => CHART_CSS;
+
 /** The chart's own page script run on the renderer's own HTML (fake DOM): what a click or a key does. */
 function chartPage(attrs: string, csv = CSV, notes?: string) {
   const p = parse(attrs, csv, notes);
@@ -436,10 +438,14 @@ function chartPage(attrs: string, csv = CSV, notes?: string) {
   document.body.append(main);
   const said: string[] = [];
   const on: Record<string, (e?: unknown) => void> = {};
-  new Function("document", "addEventListener", "say", "reducedMotion", CHART_SCRIPT)(document, (n: string, f: () => void) => { on[n] = f; }, (t: string) => said.push(t), () => false);
+  const timers: (() => void)[] = [];
+  const motion = { reduced: false };
+  new Function("document", "addEventListener", "say", "reducedMotion", "setTimeout", CHART_SCRIPT)(document, (n: string, f: () => void) => { on[n] = f; }, (t: string) => said.push(t), () => motion.reduced, (f: () => void) => { timers.push(f); return timers.length; });
   const fig = main.querySelector("figure.chart")!;
   const btn = (s: string) => fig.querySelector(`.ch-key button[data-ser="${s}"]`)!;
-  return { document, main, fig, said, on, btn };
+  const col = (i: number) => fig.querySelectorAll(".chp-col")[i]!;
+  const row = (i: number) => fig.querySelector(`.ch-data tr[data-ci="${i}"]`)!;
+  return { document, main, fig, said, on, btn, col, row, timers, motion };
 }
 
 describe("legend toggle", () => {
@@ -509,5 +515,128 @@ describe("legend toggle", () => {
   });
   it("nothing is stored: no storage, no cookie, no hash, no network in the script", () => {
     expect(CHART_SCRIPT).not.toMatch(/localStorage|sessionStorage|cookie|location|history|fetch|XMLHttp/);
+  });
+});
+
+describe("pinned tooltip and the jump to the data table", () => {
+  const pinned = (fig: El) => fig.querySelectorAll(".ch-pin").map((e) => e.getAttribute("data-ci"));
+  it("every column, row and data table row carries its row number, and a column is a tab stop", () => {
+    const { fig } = chartPage(FULL);
+    expect(fig.querySelectorAll(".chp-col").map((c) => c.getAttribute("data-ci"))).toEqual(["0", "1", "2"]);
+    expect(fig.querySelectorAll(".ch-data tbody tr").map((r) => r.getAttribute("data-ci"))).toEqual(["0", "1", "2"]);
+    // A bar with a key is a tab stop (the element script keeps one of them at 0 and walks the rest with the arrows).
+    expect(fig.querySelectorAll(".chp-col").every((c) => c.hasAttribute("tabindex"))).toBe(true);
+    const rowsCsv = "week,n\n" + Array.from({ length: PLOT_MAX_COLUMNS + 1 }, (_, i) => `w${i},${i + 1}`).join("\n");
+    const rows = chartPage("kind=bar", rowsCsv).fig;
+    expect(rows.querySelectorAll(".ch-row").slice(0, 2).map((r) => r.getAttribute("data-ci"))).toEqual(["0", "1"]);
+  });
+  it("a click pins that bar's tooltip, opens the data table and flashes the bar's row (scrolled to, not centred)", async () => {
+    const { fig, col, row, said, timers } = chartPage(FULL);
+    await col(1).fire("click");
+    expect(pinned(fig)).toEqual(["1"]);
+    expect(fig.querySelector("details.ch-data")!.hasAttribute("open")).toBe(true);
+    expect(row(1).classList.contains("el-flash")).toBe(true);
+    expect(row(0).classList.contains("el-flash")).toBe(false);
+    expect(row(1).scrolled).toEqual([{ behavior: "smooth", block: "nearest" }]);
+    expect(said).toEqual(["Showing 27 Oct in the data table"]);
+    // The flash is the element-jump flash and goes by itself.
+    timers.forEach((t) => t());
+    expect(row(1).classList.contains("el-flash")).toBe(false);
+  });
+  it("a second bar takes the pin; the same bar again keeps it", async () => {
+    const { fig, col } = chartPage(FULL);
+    await col(0).fire("click");
+    await col(2).fire("click");
+    expect(pinned(fig)).toEqual(["2"]);
+    await col(2).fire("click");
+    expect(pinned(fig)).toEqual(["2"]);
+  });
+  it("Enter and Space on a focused bar do the same, and the focus stays where it was", async () => {
+    const { fig, col, row, document } = chartPage(FULL);
+    col(1).focus();
+    const e = await col(1).fire("keydown", { key: " " });
+    expect(e.defaultPrevented).toBe(true);
+    expect(pinned(fig)).toEqual(["1"]);
+    expect(row(1).classList.contains("el-flash")).toBe(true);
+    expect(document.activeElement).toBe(col(1));
+    await col(2).fire("keydown", { key: "Enter" });
+    expect(pinned(fig)).toEqual(["2"]);
+  });
+  it("other keys do nothing here (arrows and c belong to the element script, Tab moves on); a modifier is left alone", async () => {
+    const { fig, col } = chartPage(FULL);
+    for (const key of ["ArrowRight", "ArrowDown", "Home", "c", "Tab", "a"]) { const e = await col(1).fire("keydown", { key }); expect(e.defaultPrevented).toBe(false); }
+    await col(1).fire("keydown", { key: "Enter", ctrlKey: true });
+    await col(1).fire("keydown", { key: "Enter", metaKey: true });
+    expect(pinned(fig)).toEqual([]);
+  });
+  it("Escape lets go, wherever focus is; a second Escape does nothing", async () => {
+    const { fig, col, document } = chartPage(FULL);
+    await col(1).fire("click");
+    const e = await document.body.fire("keydown", { key: "Escape" });
+    expect(pinned(fig)).toEqual([]);
+    expect(e.defaultPrevented).toBe(false);
+    await document.body.fire("keydown", { key: "Escape" });
+    expect(pinned(fig)).toEqual([]);
+  });
+  it("a press anywhere else lets go (pointerdown, so a tap on a phone counts); a press on the pinned bar does not", async () => {
+    const { fig, col, document, main } = chartPage(FULL);
+    await col(1).fire("click");
+    await col(1).querySelector(".chp-bar")!.fire("pointerdown");
+    expect(pinned(fig)).toEqual(["1"]);
+    await main.fire("pointerdown");
+    expect(pinned(fig)).toEqual([]);
+    await col(0).fire("click");
+    await document.body.fire("pointerdown");
+    expect(pinned(fig)).toEqual([]);
+    await col(2).fire("click");
+    await fig.querySelector(".ch-key button")!.fire("pointerdown");
+    expect(pinned(fig)).toEqual([]);
+  });
+  it("the legend, the comment badge and the data table's own rows do not pin or jump", async () => {
+    const { fig, btn, col, row } = chartPage(FULL);
+    await btn("c").fire("click");
+    expect(pinned(fig)).toEqual([]);
+    expect(fig.querySelector("details.ch-data")!.hasAttribute("open")).toBe(false);
+    const badge = h("button", { class: "el-n" });
+    col(1).append(badge);
+    await badge.fire("click");
+    expect(pinned(fig)).toEqual([]);
+    await row(1).fire("click");
+    expect(pinned(fig)).toEqual([]);
+  });
+  it("Reduced motion scrolls without animation", async () => {
+    const { col, row, motion } = chartPage(FULL);
+    motion.reduced = true;
+    await col(1).fire("click");
+    expect(row(1).scrolled).toEqual([{ behavior: "auto", block: "nearest" }]);
+  });
+  it("Escape also dismisses a tooltip that hover or focus opened, until the pointer or focus leaves (WCAG 1.4.13)", async () => {
+    const { fig, col, document, main } = chartPage(FULL);
+    col(1).focus();
+    await document.body.fire("keydown", { key: "Escape" });
+    expect(fig.querySelectorAll(".ch-hush")).toHaveLength(1);
+    await main.fire("pointerover");
+    expect(fig.querySelectorAll(".ch-hush")).toHaveLength(0);
+    col(2).focus();
+    await document.body.fire("keydown", { key: "Escape" });
+    expect(col(2).classList.contains("ch-hush")).toBe(true);
+    await col(2).fire("focusout");
+    expect(fig.querySelectorAll(".ch-hush")).toHaveLength(0);
+  });
+  it("in the row layout a click or Enter flashes the row's data row but pins nothing (a row has no tooltip)", async () => {
+    const csv = "week,n\n" + Array.from({ length: PLOT_MAX_COLUMNS + 1 }, (_, i) => `w${i},${i + 1}`).join("\n");
+    const { fig, row } = chartPage("kind=bar", csv);
+    const r = fig.querySelectorAll(".ch-row")[3]!;
+    await r.fire("click");
+    expect(pinned(fig)).toEqual([]);
+    expect(row(3).classList.contains("el-flash")).toBe(true);
+    await fig.querySelectorAll(".ch-row")[4]!.fire("keydown", { key: "Enter" });
+    expect(row(4).classList.contains("el-flash")).toBe(true);
+  });
+  it("a tooltip is drawn out of the flow, so pinning one moves nothing; the pin is not drawn on paper", () => {
+    const css = chartCssOf();
+    expect(css).toMatch(/\.chp-tip\{display:none;position:absolute/);
+    expect(css).toMatch(/\.chp-col\.ch-pin>\.chp-tip/);
+    expect(css).toMatch(/@media print\{.*\.chp-col\.ch-pin\{background:none;box-shadow:none\}/);
   });
 });
