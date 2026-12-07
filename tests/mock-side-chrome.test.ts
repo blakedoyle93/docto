@@ -163,12 +163,16 @@ describe.skipIf(!canRun)("mock beside the doc, desktop", () => {
     const { ctx, page } = await open(1440, "light");
     try {
       expect(await live(page)).toBe("Step 1 of 2 Pick a time");
+      // The step list sits at the foot of a 900px screen in the shorter bar: bring it to the middle so the click is on it, not under the screen edge.
+      await page.locator(".mock-step").nth(1).scrollIntoViewIfNeeded();
+      await page.evaluate(() => (document.querySelectorAll(".mock-step")[1] as HTMLElement).scrollIntoView({ block: "center" }));
       await page.locator(".mock-step").nth(1).click();
       expect(await frameH1(page)).toBe("Request sent");
       expect(await page.locator(".mock-step").nth(1).getAttribute("aria-current")).toBe("step");
       expect(await page.locator(".mock-step").nth(0).getAttribute("aria-current")).toBeNull();
       expect(await live(page)).toMatch(/Step 2 of 2/);
       expect(await page.locator(".mock-frame").getAttribute("title")).toMatch(/^Book a tattoo\. Mock, step 2 of 2: Request sent$/);
+      await page.locator('[data-record-id="c-one"] a[href="#m1.1"]').scrollIntoViewIfNeeded();
       const y = await page.evaluate(() => scrollY);
       await page.locator('[data-record-id="c-one"] a[href="#m1.1"]').click();
       expect(await frameH1(page)).toBe("Pick a time");

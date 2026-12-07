@@ -54,12 +54,15 @@ describe("simple mode keeps", () => {
 });
 
 describe("lens and depth are one quiet control", () => {
-  it("one View menu holds both; no separate lens bar or depth row in the page", () => {
+  it("calm pass 2: the lens is the bar's segmented control and the level is in the Menu; no depth row in the page", () => {
     expect(simple).toContain('id="view"');
-    const view = /<details class="view" id="view">([\s\S]*?)<\/details>/.exec(simple)![1]!;
-    expect(view).toContain('name="lens"');
-    expect(view).toContain('data-level="summary"');
+    const bar = /<header class="bar">[\s\S]*?<\/header>/.exec(simple)![0];
+    expect(bar).toContain('name="lens"');
     expect(simple.match(/<fieldset class="lens">/g)).toHaveLength(1);
+    const view = /<div class="view" id="view">([\s\S]*?)<\/div><\/div>/.exec(simple)![1]!;
+    expect(view).toContain('data-level="summary"');
+    expect(view).not.toContain('name="lens"');
+    expect(bar).toContain(view);
     expect(simple.match(/class="doc-depth"/g)).toHaveLength(1);
   });
 });
@@ -68,8 +71,8 @@ describe("author mode and a bare render keep the full view", () => {
   it("author sees pending, rings, graph and the rest", () => {
     expect(author).toContain('class="status status-pending"');
     expect(author).toContain('id="why-btn"');
-    // The author has the same View control, for the level only: the lens stays a segmented control in the bar.
-    expect(/<details class="view" id="view">[\s\S]*?<\/details>/.exec(author)![0]).not.toContain("fieldset");
+    // The author has the same level control (in the Menu), for the level only: the lens stays a segmented control in the bar.
+    expect(/<div class="view" id="view">[\s\S]*?<\/div><\/div>/.exec(author)![0]).not.toContain("fieldset");
   });
   it("renderDoc without the option is unchanged", () => {
     expect(full).not.toContain('id="view"');

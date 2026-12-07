@@ -7,8 +7,12 @@ export const FORCED_CSS = `
 .chp-pt{border-color:CanvasText}
 .chp-cpt,.ch-cmp{forced-color-adjust:none;background:Canvas;border-color:CanvasText}
 .tile-bar{outline:1px solid CanvasText}
-.lens input:checked+label,.depth button[aria-pressed="true"],.doc-depth button[aria-pressed="true"],.btn[aria-pressed="true"],.why-btn[aria-pressed="true"],.asks-f button[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
-.chip,.pb-cap,.jump-pop,.nav-note,.pend,.src-chip{border:1px solid CanvasText}
+.lens input:checked+label{forced-color-adjust:none;background:Canvas;color:CanvasText;font-weight:700;outline:2px solid Highlight;outline-offset:-2px}
+.lens label{border:1px solid ButtonBorder}
+.sec-head>h2::before{forced-color-adjust:none;background:CanvasText}
+.pend-n{border:1px dashed CanvasText;color:CanvasText}
+.depth button[aria-pressed="true"],.doc-depth button[aria-pressed="true"],.btn[aria-pressed="true"],.why-btn[aria-pressed="true"],.asks-f button[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
+.chip,.pb-cap,.jump-pop,.nav-note,.src-chip{border:1px solid CanvasText}
 .pulls .in::before{forced-color-adjust:none;background:CanvasText;border-color:CanvasText}
 .pulls span::before{border-color:CanvasText}
 .pb-dot::before{forced-color-adjust:none;background:Canvas;border:1px solid CanvasText;box-sizing:border-box}

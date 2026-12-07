@@ -39,8 +39,9 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
     expect(p.panel.hidden).toBe(true);
     expect(p.btn.getAttribute("aria-expanded")).toBe("false");
     expect(p.btn.getAttribute("aria-controls")).toBe("asks-panel");
-    // Jump to and Dark are still the button's neighbours: nothing was moved or wrapped around a list.
-    expect(p.document.querySelector(".tools")!.children.map((c) => c.id)).toEqual(["share", "jump", "asks-btn", "theme"]);
+    // Calm pass 2: the asks button lives in the one Menu, between Jump to and the theme button.
+    expect(p.document.querySelector(".tools")!.children.map((c) => c.id)).toEqual(["more"]);
+    expect(p.document.querySelector("#more-pop")!.children.map((c) => c.id).filter(Boolean)).toEqual(["share", "jump", "asks-btn", "theme"]);
   });
   it("the button counts what is still open, and opens the panel", async () => {
     const p = await boot();

@@ -285,7 +285,7 @@ describe("read line in the page", () => {
     expect(rec(html, "i1")).toContain('data-w="5"');
     const page = renderDoc(d);
     expect(page.match(/id="readline"/g)).toHaveLength(1);
-    expect(page).toContain('<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>');
+    expect(page).toContain('<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>');
   });
   it("updates when the depth changes and when a teaser opens", async () => {
     const sec = h("section", { class: "doc-section", "data-section": "s" },

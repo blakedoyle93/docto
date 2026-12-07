@@ -150,7 +150,8 @@ describe("the 'since this doc' count agrees with the list under it", () => {
   ].join("\n\n");
   it("P2 M12 repro: banner, heading count and rows under the marker all say the same thing", () => {
     const root = page(body, front);
-    expect(root.querySelector("#dstrip .ds-t")!.textContent).toBe("3 decisions since this doc. Latest 6 Dec. 1 of them changes what the doc says. 2 more are still proposed.");
+    expect(root.querySelector("#dstrip .ds-t")!.textContent).toBe("3 decisions since, 1 of them changes this doc");
+    expect(root.querySelector("#dstrip")!.getAttribute("title")).toBe("3 decisions since this doc. Latest 6 Dec. 1 of them changes what the doc says. 2 more are still proposed. See the trail.");
     expect(root.querySelector("#dstrip")!.getAttribute("data-goto")).toBe("trail");
     expect(root.querySelector("#trail .trail-n")!.textContent).toBe("5 of 7 entries are after the doc was shared (3 decided, 2 proposed)");
     const rows = root.querySelectorAll("#trail .trail > .tr");
@@ -164,7 +165,8 @@ describe("the 'since this doc' count agrees with the list under it", () => {
     const plain = page([dec("b1", "date=2026-12-01 source=verbal"), dec("a1", "date=2026-12-04 source=verbal")].join("\n\n"), front);
     expect(plain.querySelector("#trail .trail-n")!.textContent).toBe("1 of 2 entries are after the doc was shared");
     expect(plain.querySelector("#trail .tr-base .tr-meta")!.textContent).toBe("Everything below was decided after this.");
-    expect(plain.querySelector("#dstrip .ds-t")!.textContent).toBe("1 decision since this doc. Latest 4 Dec.");
+    expect(plain.querySelector("#dstrip .ds-t")!.textContent).toBe("1 decision since");
+    expect(plain.querySelector("#dstrip")!.getAttribute("title")).toBe("1 decision since this doc. Latest 4 Dec. See the trail.");
     const none = page(dec("b1", "date=2026-12-01 source=verbal"), front);
     expect(none.querySelector("#dstrip")).toBeNull();
     expect(none.querySelector("#trail .trail-n")!.textContent).toBe("0 of 1 entry is after the doc was shared");

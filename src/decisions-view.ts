@@ -3,7 +3,7 @@
 import { safeUrl } from "./url-policy.js";
 import { REVIEW_LABELS, recordTitle, type DecisionState, type Doc, type DocRecord, type DocStatus, type SourceKind } from "./records.js";
 import { decisionTitle, shortDate, type DecisionModel, type TrailItem } from "./decisions.js";
-import { evidenceSourceLine } from "./reader.js";
+import { evidenceSourceLine, reviewCounts } from "./reader.js";
 import { CMD } from "./brand.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -177,29 +177,41 @@ export function whyButtonHtml(m: DecisionModel): string {
   return m.items.length ? `<button class="why-btn" id="why-btn" type="button" aria-pressed="false">Why we chose this<span class="why-c">${m.items.length}</span></button>` : "";
 }
 
-/** Under the title: lifecycle chip, the Why view switch, and the amber "N decisions since this doc" strip. */
-export function docMetaHtml(doc: Doc, m: DecisionModel, /** More header buttons, already HTML. */ extra = "", why = true, /** "Approved by NAME, DAY" (approval.ts docApprovalLine), said once here instead of on every record. */ approval = ""): string {
+/** What the meta line says about the decisions made since the doc was shared: right plural, and "changes" agrees with its count. */
+export function sinceText(since: number, changing: number): string {
+  const head = `${since} decision${since === 1 ? "" : "s"} since`;
+  if (!changing) return head;
+  if (since === 1) return `${head}, and <b>it changes this doc</b>`;
+  if (changing === since) return `${head}, <b>all change this doc</b>`;
+  return `${head}, <b>${changing} of them ${changing === 1 ? "changes" : "change"} this doc</b>`;
+}
+
+/**
+ * Under the title: the one meta line. Items in this order: the pending count (first, always, `pend`: reader.ts
+ * reviewStateHtml, empty only when everything is approved), the lifecycle word, the date, "Approved by NAME, DAY"
+ * (`approval`, the doc header rule: only when every visible record is approved), the reading time (filled in by the page
+ * script) and the link to the decisions made since. "Decided" is not said while any record is still pending.
+ */
+export function docMetaHtml(doc: Doc, m: DecisionModel, /** The pending count (reviewStateHtml), already HTML. */ pend = "", /** "Approved by NAME, DAY" (approval.ts docApprovalLine), said once here instead of on every record. */ approval = ""): string {
   const row: string[] = [];
-  if (doc.status) row.push(`<span class="doc-status ds-${doc.status}" title="Where this doc is in its life"><i aria-hidden="true"></i>${DOC_STATUS_LABELS[doc.status]}</span>`);
+  if (pend) row.push(pend);
+  const pending = reviewCounts(doc).pending;
+  if (doc.status && !(doc.status === "decided" && pending)) row.push(`<span class="doc-status ds-${doc.status}" title="Where this doc is in its life"><i aria-hidden="true"></i>${DOC_STATUS_LABELS[doc.status]}</span>`);
   if (doc.shared) row.push(`<span class="doc-date">Shared ${shortDate(doc.shared, true)}</span>`);
   else if (doc.created) row.push(`<span class="doc-date">Created ${shortDate(doc.created, true)}</span>`);
   if (approval) row.push(`<span class="doc-appr">${esc(approval)}</span>`);
-  if (extra) row.push(extra);
-  if (why && m.items.length) row.push(whyButtonHtml(m));
   const n = m.since.length;
-  let strip = "";
+  if (!row.length && !n) return "";
+  row.push(`<span class="meta-min" id="meta-min" hidden></span>`);
   if (n) {
     const latest = m.since[n - 1]?.r.decision?.date as string;
     const ch = m.changing ? ` ${m.changing} of them ${m.changing === 1 ? "changes" : "change"} what the doc says.` : "";
     // The trail under this link also lists what is only proposed: say how many, so the count here and the list agree.
     const props = m.dated.filter((t) => m.after(t.r.decision?.date as string) && t.state === "proposed" && !t.since).length;
     const pr = props ? ` ${props} more ${props === 1 ? "is" : "are"} still proposed.` : "";
-    strip =
-      `<a class="dstrip" id="dstrip" href="#trail" data-goto="trail">${icon("flag")}<span class="ds-t"><b>${n} decision${n === 1 ? "" : "s"} since this doc.</b> Latest ${shortDate(latest)}.${ch}${pr}</span>` +
-      `<span class="go">See the trail ↓</span></a>`;
+    row.push(`<a class="dstrip" id="dstrip" href="#trail" data-goto="trail" title="${n} decision${n === 1 ? "" : "s"} since this doc. Latest ${shortDate(latest)}.${ch}${pr} See the trail.">${`<span class="ds-t">${sinceText(n, m.changing)}</span>`}</a>`);
   }
-  if (!row.length && !strip) return "";
-  return `<div class="doc-meta">${row.length ? `<div class="dm-row">${row.join("")}</div>` : ""}${strip}</div>\n`;
+  return `<div class="doc-meta"><div class="meta">${row.join("")}</div></div>\n`;
 }
 
 /** Chip for a record that a later decision superseded or pointed at. */
@@ -221,26 +233,27 @@ export function decisionMetaHtml(m: DecisionModel, r: DocRecord): string {
 }
 
 export const TRAIL_CSS = `
-.doc-meta{max-width:1180px;margin:0 auto;padding:12px var(--pad) 0}
-.dm-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
-.doc-status{--c:var(--graphite);display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:3px 12px 3px 10px;border:1px solid var(--c);border-radius:var(--round);color:var(--ink);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+/* The meta line: one flex row under the title, 14px graphite. Each item is on one line and carries its own separator dot, drawn in the gap before it, so a dot never ends a line; a dot that would start a line falls outside the clip and is not seen. */
+.doc-meta{max-width:1180px;margin:0 auto;padding:var(--s4) var(--pad) 0}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s4);margin:-4px;padding:4px;overflow:clip;font:500 var(--t2)/1.55 var(--serif);color:var(--graphite)}
+.meta>*{position:relative;white-space:nowrap}
+.meta>*+*::before{content:"\\00b7" / "";position:absolute;left:-10px;color:var(--graphite)}
+.meta>[hidden]{display:none}
+.doc-status{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-weight:600}
 .doc-status i{width:8px;height:8px;border-radius:50%;background:var(--c)}
-.ds-researching{--c:var(--blue)}.ds-decided{--c:var(--accent)}.ds-built{--c:var(--k-claim)}.ds-shipped{--c:var(--k-evidence)}
+.ds-researching{--c:var(--graphite)}.ds-decided{--c:var(--accent)}.ds-built{--c:var(--graphite)}.ds-shipped{--c:var(--graphite)}
 .ds-archived{--c:var(--graphite);color:var(--graphite)}.ds-archived i{background:transparent;border:1.5px solid var(--c)}
-.doc-date,.doc-appr{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
+.doc-date,.doc-appr{color:var(--graphite)}
 .why-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .why-btn:hover,.why-btn[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
 .why-c{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:var(--round);background:var(--k-decision);color:var(--paper);font:700 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums}
-.dstrip{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-height:44px;margin-top:10px;padding:10px 14px;border:1px solid color-mix(in oklch,var(--ink) 50%,transparent);border-left:3px solid var(--ink);border-radius:var(--r);background:var(--hair-soft);color:var(--ink);font:500 var(--t2)/1.45 var(--sans);text-decoration:none}
-.dstrip:hover{border-color:var(--ink)}
-.dstrip svg{width:16px;height:16px;flex:none;color:var(--ink)}
-.dstrip .ds-t{flex:1 1 16rem;min-width:0}
-.dstrip b{font-weight:700}
-.dstrip .go{color:var(--ink);font-weight:700;white-space:nowrap}
+.dstrip{display:inline-flex;align-items:center;min-height:32px;color:var(--graphite);text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.2em}
+.dstrip::after{content:"";position:absolute;inset:-6px -2px}
+.dstrip:hover{color:var(--ink);text-decoration-color:var(--ink)}
+.dstrip b{color:var(--ink);font-weight:600}
 main.has-trail{padding-bottom:40px}
-.trail-sec,.why-sec{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px;scroll-margin-top:30px}
-.trail-sec>.sec-head,.why-sec>.sec-head{border-top:1px solid var(--hair);padding-top:16px;justify-content:flex-start;align-items:baseline}
-.trail-sec h2,.why-sec h2{font-size:var(--t5);font-weight:400;line-height:1.15;letter-spacing:-.01em;text-wrap:balance}
+.trail-sec,.why-sec{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px;scroll-margin-top:calc(var(--bar-h,56px) + var(--s4))}
+.trail-sec>.sec-head,.why-sec>.sec-head{justify-content:flex-start;align-items:baseline}
 .trail-n{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .trail-lede{max-width:84ch;margin-top:6px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .trail{margin:22px 0 0;max-width:860px}

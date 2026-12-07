@@ -4,7 +4,7 @@ import { citeDrift } from "./cite-shape.js";
 import { AUDIENCES, REVIEW_LABELS, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyButtonHtml, whyHtml } from "./decisions-view.js";
-import { CHROME_CSS, CHROME_SCRIPT, authorViewHtml, moreHtml, shareHtml } from "./chrome-client.js";
+import { CHROME_CSS, CHROME_SCRIPT, menuHtml, menuViewHtml, shareHtml } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
@@ -28,7 +28,7 @@ import { MD_TABLE_CSS, TABLE_JS } from "./md-table.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewStateHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewCounts, reviewStateHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
@@ -465,11 +465,10 @@ export const DARK_PALETTE = `color-scheme:dark;
 --k-goal:var(--brand);--k-decision:var(--brand);--k-answer:var(--brand);
 --k-risk:var(--brand);--k-conflict:var(--warn);--k-diagram:var(--brand)`;
 
-/** Direction D6 marks, last of the page's own rules. Pink band: decided or proposed (the decision text, the chosen option). Amber underline: a draft claim or a pending comment mark. Rules, not boxes: ink rule over each section, hairline over evidence, sources in the margin on a wide screen. */
+/** Direction D6 marks, last of the page's own rules. Pink band: decided or proposed (the decision text, the chosen option). Amber underline: a draft claim or a pending comment mark. Rules, not boxes: no rule over a section (one short brand-pink tick over its heading), hairline over evidence, sources in the margin on a wide screen. */
 export const D6_CSS = `
-.doc-section{border-top:2px solid var(--brand-pink)}
-a:not(.btn){text-decoration-color:var(--brand-pink);text-decoration-thickness:2px}
-.ref{text-decoration-color:var(--brand-pink);text-decoration-thickness:2px}
+a:not(.btn){text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent)}
+.ref{text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent)}
 .rec[data-type="decision"]:not([data-dstate="rejected"]):not([data-dstate="superseded"])>.rbody>.body>p:first-child{display:inline;background:var(--wash);padding:.05em .16em;margin:0 -.16em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .rec[data-status="pending"][data-type="claim"]>.rbody>.body>p:first-child{text-decoration:underline;text-decoration-color:var(--w-amber);text-decoration-thickness:.3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
 mark{text-decoration:underline solid var(--w-amber) .3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
@@ -483,13 +482,13 @@ const CSS = `
 /* Type scale 12/14/17/22/32/40 (DESIGN.md), spacing 4/8/12/16/24/32/48, radius 4. One face (Newsreader) for text and labels (direction D6). */
 :root{--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;--t6:40px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
 --serif:"Newsreader","Iowan Old Style",Georgia,serif;--sans:var(--serif);
---r:4px;--round:999px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px}
+--r:4px;--round:999px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px;--measure:58ch}
 :root,[data-theme="light"]{${LIGHT_PALETTE}}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_PALETTE}}}
 [data-theme="dark"]{${DARK_PALETTE}}
 *,*::before,*::after{box-sizing:border-box}
 html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.7 var(--serif);font-variant-numeric:oldstyle-nums;overflow-wrap:anywhere}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.6 var(--serif);font-variant-numeric:oldstyle-nums;overflow-wrap:anywhere}
 ::selection{background:var(--blue-tint);color:var(--ink)}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
@@ -500,60 +499,56 @@ a{color:var(--blue);text-underline-offset:.2em;text-decoration-thickness:1px}
 button,input{font:inherit;color:inherit}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
-/* Viewer bar */
-.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:3px solid var(--brand-pink)}
-.bar-in{max-width:1180px;margin:0 auto;padding:10px var(--pad);display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
-.brand{display:flex;align-items:center;gap:8px;flex:none}
-@media (min-width:700px){.brand{padding-right:24px;border-right:1px solid var(--hair)}}
-.mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}
-.wm{font:600 var(--t4)/1 var(--serif);letter-spacing:-.01em;color:var(--brand)}
-.bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;flex:1 1 12rem;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-/* A title the header cuts to two lines is shown in full under it (titleFit marks the body). */
-body.title-cut .title-m{display:block;max-width:1180px;margin:0 auto;padding:10px var(--pad) 0;font-size:var(--t4);font-weight:600;line-height:1.2}
-.title-m{overflow-wrap:anywhere}
-@media print{.bar h1{-webkit-line-clamp:unset;overflow:visible}}
+/* Viewer bar: one quiet 56px row on the page's left edge (the bar and the page share the board and the padding), no rule until the page has moved under it. */
+.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:0}
+.bar.stuck{box-shadow:0 1px 0 var(--hair)}
+.bar-in{max-width:1180px;height:56px;margin:0 auto;padding:0 var(--pad);display:flex;align-items:center;gap:var(--s4)}
+.brand{display:flex;align-items:center;gap:var(--s2);flex:none;margin-right:auto}
+.mark{display:block;width:24px;height:24px;flex:none}.mark svg{display:block;width:100%;height:100%}
+.wm{font:600 var(--t3)/1 var(--serif);letter-spacing:-.01em;color:var(--brand)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
 .btn:hover{background:var(--brand);color:var(--paper)}
-.lens .opts{display:flex;border:1px solid var(--ink);border-radius:var(--r)}
-.lens legend{float:left;font:500 var(--t2)/44px var(--sans);color:var(--graphite);margin-right:10px}
-.lens{display:flex;align-items:center}
-.lens label{display:flex;align-items:center;justify-content:center;min-height:44px;min-width:76px;padding:0 14px;font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
-.lens label+input+label{border-left:1px solid var(--ink)}
+/* The lens: a segmented control. A quiet tint track, the selected segment is the page colour with a hairline ring and heavier type (not colour alone). 32px to look at, 44px to hit. */
+.lens{display:flex;align-items:center;flex:none}
+.lens legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;float:none}
+.lens .opts{display:flex;padding:2px;border:0;border-radius:var(--r);background:var(--brand-tint)}
+.lens label{position:relative;display:flex;align-items:center;justify-content:center;min-width:72px;height:32px;padding:0 var(--s3);border-radius:2px;color:var(--graphite);font:500 var(--t2)/1 var(--serif);letter-spacing:0;cursor:pointer;white-space:nowrap}
+.lens label::before{content:"";position:absolute;inset:-6px -1px}
+.lens label:hover{color:var(--ink)}
 .lens input{position:absolute;opacity:0;pointer-events:none}
-.lens input:checked+label{background:var(--brand);color:var(--paper)}
-.lens input:focus-visible+label{outline:2px solid var(--blue);outline-offset:2px}
-.tools{display:flex;gap:8px;align-items:center}
+.lens input:checked+label{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--hair)}
+.lens input:focus-visible+label{outline:2px solid var(--brand-pink);outline-offset:2px}
+.l-s{display:none}
+.tools{display:flex;gap:8px;align-items:center;flex:none}
 .jump{position:relative}
-.jump summary{list-style:none}
-.jump summary::-webkit-details-marker{display:none}
 .jump-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:6;width:min(300px,calc(100vw - 2*var(--pad)));background:var(--paper);box-shadow:var(--shadow);border-radius:var(--r);padding:6px 0;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain}
-.theme-m{display:none}
-.jump.nosec #jump-list{display:none}
 .jump.nosec{display:none}
-.lens-sel,.title-m,.m-short{display:none}
 .jump a{display:flex;align-items:center;min-height:44px;padding:4px 14px;font:500 var(--t2)/1.3 var(--sans);color:var(--ink);text-decoration:none}
 .jump a:hover{background:var(--blue-tint)}
 @media (max-width:699px){
-.bar-in{flex-wrap:nowrap;gap:8px;padding:6px var(--pad)}
-.lens,.tools>.theme-btn{display:none}
-.bar h1{display:block;position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;flex:none;-webkit-line-clamp:unset}
-.lens-sel{display:block;flex:1;min-width:0;min-height:44px;padding:0 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em}
-.tools{flex:none}
-.m-long{display:none}.m-short{display:inline}
-.jump.nosec{display:block}.jump.nosec .jump-pop{padding:0}
-.jump-pop{left:auto;right:0;width:min(260px,calc(100vw - 2*var(--pad)))}
-.theme-m{display:flex;width:calc(100% - 28px);margin:6px 14px 8px}
-.title-m{display:block;margin:0;padding:10px var(--pad) 0;font-size:var(--t4);font-weight:600;line-height:1.2}
-.doc-section{scroll-margin-top:4px}
+.bar-in{gap:var(--s2)}
+.brand .wm{display:none}
+.doc-section{scroll-margin-top:calc(var(--bar-h,56px) + var(--s4))}
 }
+/* The smallest phones: the lens says PO, Eng, Vis (the full name is still read), the page gets 16px of margin. */
+@media (max-width:359px){
+:root{--pad:16px}
+.l-f{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.l-s{display:inline}
+.lens label{min-width:56px;padding:0 var(--s2)}
+}
+/* The title, once, in the page: the bar does not repeat it. */
+.doc-head{max-width:1180px;margin:0 auto;padding:var(--s6) var(--pad) 0}
+.doc-head h1{max-width:18em;font:500 var(--t6)/1.1 var(--serif);letter-spacing:-.015em;text-wrap:balance;overflow-wrap:anywhere}
+@media (max-width:699px){.doc-head{padding-top:var(--s5)}.doc-head h1{font-size:var(--t5);line-height:1.15}}
 
 main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
-.slugline{max-width:1180px;margin:0 auto;font:500 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--graphite);padding:14px var(--pad) 12px}
 
-/* Sections: hairline, large regular heading */
-.doc-section{border-top:1px solid var(--hair);padding:var(--s4) 0 var(--s7);scroll-margin-top:40px}
+/* Sections: no rule. Space, then a 24 by 3 brand-pink tick over the heading (decoration, it means nothing). */
+.doc-section{border-top:0;padding:0;margin-top:var(--s7);scroll-margin-top:calc(var(--bar-h,56px) + var(--s4))}
+.doc-section:first-of-type{margin-top:var(--s6)}
 .sec-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:var(--s4)}
-.sec-head>h2{margin-bottom:0}
+.sec-head>h2{position:relative;margin:0;padding-top:var(--s4);font:500 var(--t5)/1.15 var(--serif);letter-spacing:-.01em;text-wrap:balance}
+.sec-head>h2::before{content:"";position:absolute;top:0;left:0;width:24px;height:3px;background:var(--brand-pink)}
 .depth{display:inline-flex;align-items:center;gap:0}
 .depth button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .depth button:first-of-type{margin-left:0}
@@ -566,7 +561,6 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .sec-empty{margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .depth-note{margin-left:12px;color:var(--graphite);font:500 var(--t2)/1 var(--sans)}
 .rec[hidden]{display:none}
-.doc-section>h2{font-size:var(--t5);font-weight:400;line-height:1.15;letter-spacing:-.01em;margin-bottom:var(--s4);text-wrap:balance}
 .lens-summary{padding-bottom:var(--s5)}
 
 /* Record: slug row (tab, id), title, pull register; body beneath */
@@ -585,8 +579,8 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .rec>summary::-webkit-details-marker{display:none}
 .rec>summary::after{content:"+";position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;text-align:center;color:var(--graphite);font:700 var(--t3)/1 var(--sans)}
 .rec[open]>summary::after{content:"\\2212"}
-.slug{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);font:600 var(--t1)/1.4 var(--sans);letter-spacing:.02em;color:var(--graphite);min-width:0}
-.chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;background:none;color:var(--brand);font:600 var(--t1)/1.4 var(--sans);font-variant-caps:all-small-caps;letter-spacing:.08em;text-transform:none;white-space:nowrap}
+.slug{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;color:var(--graphite);min-width:0}
+.chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;background:none;color:var(--brand);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap}
 .chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--k)}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
@@ -604,7 +598,7 @@ main[data-lens="eng"] .nosrc{display:inline}main[data-lens="eng"] .appr-d{displa
 main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc){position:relative;height:auto;min-height:0;margin:0 0 var(--s1);overflow:visible}
 main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .rec>summary .status{display:inline-flex}
-.status{display:inline-flex;align-items:center;gap:6px;font:600 var(--t1)/1.4 var(--sans);letter-spacing:.02em;color:var(--warn);white-space:nowrap}
+.status{display:inline-flex;align-items:center;gap:6px;font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;color:var(--warn);white-space:nowrap}
 .status::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
 .status-flagged,.status-error,.status-rejected{color:var(--red)}
 .status-approved{color:var(--ink)}
@@ -621,12 +615,12 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .pulls .in{color:var(--ink)}
 .pulls .in::before{background:var(--ink);border-color:var(--ink)}
 .rec:hover>summary .pulls,.rec:focus-within>summary .pulls{opacity:1}
-.rbody{padding:0;max-width:62ch}
+.rbody{padding:0;max-width:var(--measure)}
 .rec[data-type="flow"]>.rbody,.rec[data-type="sequence"]>.rbody,.rec[data-type="timeline"]>.rbody,.rec[data-type="mock"]>.rbody,.rec[data-type="chart"]>.rbody,.rec[data-type="diagram"]>.rbody,.rec[data-type="figure"]>.rbody,.rec[data-type="options"]>.rbody,.rec[data-type="impact"]>.rbody{max-width:none}
 .rbody>.body>:first-child{margin-top:0}
 .rbody p{margin:var(--s3) 0 0}
 .rbody>.body>p:first-child{margin-top:0}
-.rec[data-type="summary"] .rbody>.body{font-size:var(--t4);line-height:1.38}
+.rec[data-type="summary"] .rbody>.body{font-size:var(--t4);line-height:1.4}
 .doc-section>.rec[data-type="summary"]>.rbody>.body{font-size:var(--t3);line-height:1.5}
 /* A note is plain writing: the same body text as a claim, on the same edge, with no chip, ring, label or underline. Lists, quotes, tables and small headings are plain markdown. A callout (tone) is the same text behind a quiet hanging rule; amber is for warn only. */
 .rec[data-type="note"] .body :is(ul,ol){margin:var(--s3) 0 0;padding-left:1.4em}
@@ -656,10 +650,10 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .ref-ticket .ref-k{font-weight:700}
 .tk-id{font-weight:700;font-variant-numeric:lining-nums;overflow-wrap:anywhere}
 .tk-st{padding-left:8px;border-left:1px solid var(--graphite);color:var(--graphite);overflow-wrap:anywhere}
-.sec-conf{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border:1px solid var(--k-conflict);border-radius:var(--round);color:var(--k-conflict);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;margin-right:auto}
+.sec-conf{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border:1px solid var(--k-conflict);border-radius:var(--round);color:var(--k-conflict);font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap;margin-right:auto}
 .conflict{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;gap:0;margin:0 0 10px;border:1px solid var(--hair);border-radius:var(--r)}
 .cf-side{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-top:3px solid var(--k);min-width:0}
-.cf-k{font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
+.cf-k{font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;color:var(--graphite)}
 .cf-id{font-weight:500;text-transform:none;letter-spacing:0}
 .cf-t{font-weight:600;line-height:1.35;color:var(--ink);text-decoration-color:var(--hair)}
 a.cf-t:hover{text-decoration-color:var(--ink)}
@@ -697,9 +691,9 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
 @media (max-width:699px){.ch-row{grid-template-columns:minmax(0,1fr) 7.5em}.ch-label{grid-column:1/-1}.ch-track{grid-column:1}}
 .diagram{margin:0}
 .rec[data-type="diagram"]>.rbody{max-width:none}
-.diagram-src{white-space:pre-wrap;background:transparent;border:1px solid var(--hair);padding:.6rem;border-radius:var(--r);font:500 var(--t2)/1.4 var(--sans);max-width:62ch}
+.diagram-src{white-space:pre-wrap;background:transparent;border:1px solid var(--hair);padding:.6rem;border-radius:var(--r);font:500 var(--t2)/1.4 var(--sans);max-width:var(--measure)}
 .diagram-err{color:var(--red);font:500 var(--t2)/1.4 var(--sans);margin:.4rem 0}
-figcaption{color:var(--graphite);font:500 var(--t2)/1.45 var(--sans);margin-top:12px;max-width:62ch}
+figcaption{color:var(--graphite);font:500 var(--t2)/1.45 var(--sans);margin-top:12px;max-width:var(--measure)}
 pre{overflow-x:auto;max-width:100%}
 .md-raw{white-space:pre-wrap}
 ${CODE_CSS_RULE}
@@ -719,7 +713,7 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 html[data-author] .rec>summary>.rid,html[data-author] .rec>summary>.pulls{right:44px}
 /* Wide screens: Connections moves to the right gutter beside the text. Drawn records keep their full width. */
 @media (min-width:1280px){
-main>.doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"])>.rbody,.lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,62ch) 220px;column-gap:32px;max-width:none;align-content:start}
+main>.doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"])>.rbody,.lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) 220px;column-gap:32px;max-width:none;align-content:start}
 .rec>.rbody>*{grid-column:1}
 .rec>.rbody>.conns{grid-column:2;grid-row:1/span 4;align-self:start;margin-top:0}
 .rec>.rbody>.conns>summary{min-height:28px;font-size:var(--t1)}
@@ -731,23 +725,11 @@ html{scroll-behavior:auto}
 }
 `;
 
-/** The calm view: the lens and depth control is one quiet "View" menu, and what only an author needs is not drawn. */
+/** The calm view: the detail level (in the Menu) and what only an author needs is not drawn. */
 export const SIMPLE_CSS = `
-
-body[data-simple] .brand{border-right:0}
-@media (max-width:479px){body[data-simple] .wm{display:none}}
-.view{position:relative}.view>summary{white-space:nowrap;list-style:none;border-color:var(--hair);color:var(--graphite);font-weight:500}
-.view>summary::-webkit-details-marker{display:none}
-.view-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:7;display:grid;gap:10px;width:max-content;max-width:calc(100vw - 2*var(--pad));padding:12px;background:var(--paper);border:1px solid var(--hair);border-radius:8px;box-shadow:var(--shadow)}
-.view-pop .lens{display:flex}.view-pop .lens-sel{display:none!important}
-.view-pop legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);float:none}
-.view-pop .lens label{white-space:nowrap;min-width:0}
-.view-pop .doc-depth{flex-wrap:nowrap}
-.view-pop .doc-depth{padding:0}
 body[data-simple] main .depth,body[data-simple] main .doc-depth,body[data-simple] .depth-note{display:none}
 body[data-simple] .rid,body[data-simple] .pulls{display:none!important}
 body[data-simple] #ask-pop .more-btn,body[data-simple] [data-slot="more"]{display:none}
-@media (max-width:699px){body[data-simple] .bar .btn{padding:0 10px;min-width:0}body[data-simple] .bar-in{gap:6px}.view{position:static}.view-pop{position:fixed;left:var(--pad);right:var(--pad);top:60px;width:auto}.view-pop .lens .opts{width:100%}.view-pop .lens label{flex:1;min-width:0;padding:0 8px}}
 `;
 
 /** The level a doc opens at when the reader has chosen none: everything but the appendix, long text folded behind its drawing. Summary and All are one click away. */
@@ -959,7 +941,6 @@ function applyLens(to){
   if(typeof elHide==="function")elHide();
   showLens(lens);fillFigs();
   document.querySelectorAll(".lens input").forEach(i=>{i.checked=i.value===lens;});
-  document.getElementById("lens-sel").value=lens;
   main.dataset.lens=lens;
   document.getElementById("slug-lens").textContent=LABELS[lens]+" pull";
   // Said once the reader has acted (the read line goes live then too), never for the first draw or a lens left as it was.
@@ -994,13 +975,6 @@ function isDark(){return root.dataset.theme?root.dataset.theme==="dark":dark.mat
 const jump=document.getElementById("jump");
 
 const jumpList=document.getElementById("jump-list");
-// The header shows two lines of the title at most. While it cuts the title, the body is marked and the full title shows under the header.
-function titleFit(){
-  const h=document.querySelector(".bar h1");if(!h)return;
-  if(h.scrollHeight>h.clientHeight+1)document.body.classList.add("title-cut");else document.body.classList.remove("title-cut");
-}
-titleFit();addEventListener("resize",titleFit);
-if(document.fonts&&document.fonts.ready&&typeof document.fonts.ready.then==="function")document.fonts.ready.then(titleFit);
 ${JUMP_JS}
 ${TABLE_JS}
 let jumpSig=null;
@@ -1041,14 +1015,6 @@ ${APPLY_DEPTH_JS}${FIGURE_JS}${APPLY_LENS_JS}${NAV_JS}document.querySelectorAll(
 const themeBtns=document.querySelectorAll(".theme-btn");
 function syncTheme(){themeBtns.forEach(b=>{b.textContent=isDark()?"Light":"Dark";});}
 themeBtns.forEach(b=>b.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();mockTheme();}));
-document.getElementById("lens-sel").addEventListener("change",(e)=>{navLens(e.target.value);});
-// The calm view's one View menu closes once a choice is made, on Escape and on a click elsewhere.
-const viewEl=document.getElementById("view");
-if(viewEl){
-  viewEl.addEventListener("click",(e)=>{if(e.target.closest(".doc-depth button,.lens label"))setTimeout(()=>{viewEl.open=false;},0);});
-  viewEl.addEventListener("keydown",(e)=>{if(e.key==="Escape"&&viewEl.open){viewEl.open=false;const s=viewEl.querySelector("summary");if(s)s.focus();}});
-  document.addEventListener("click",(e)=>{if(viewEl.open&&!viewEl.contains(e.target))viewEl.open=false;});
-}
 dark.addEventListener("change",()=>{syncTheme();mockTheme();});
 /*ASK*//*AUTHOR*/
 syncTheme();
@@ -1133,11 +1099,11 @@ const LIBRARY_LINK_CSS = `.lib-back{display:inline-flex;align-items:center;min-h
 
 export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean; undo?: string }, assets?: RenderAssets): string {
   const first = AUDIENCES[0]!;
+  // Each lens name has a short form (PO, Eng, Vis) for a 320px screen; the full name is still what a screen reader hears.
   const radios = AUDIENCES.map(
     (l) =>
-      `<input type="radio" name="lens" id="lens-in-${l}" value="${l}"${l === first ? " checked" : ""}><label for="lens-in-${l}">${LENS_LABELS[l]}</label>`,
+      `<input type="radio" name="lens" id="lens-in-${l}" value="${l}"${l === first ? " checked" : ""}><label for="lens-in-${l}"><span class="l-f">${LENS_LABELS[l]}</span><span class="l-s" aria-hidden="true">${LENS_LABELS[l].length > 3 ? LENS_LABELS[l].slice(0, 3) : LENS_LABELS[l]}</span></label>`,
   ).join("");
-  const options = AUDIENCES.map((l) => `<option value="${l}"${l === first ? " selected" : ""}>${LENS_LABELS[l]}</option>`).join("");
   const simple = !!assets?.simple && !author;
   const share = shareHtml(AUDIENCES.map((l) => ({ lens: l, label: `${LENS_LABELS[l]} view`, depth: l === "po" ? "summary" : "detail" })));
   const hasDepths = new Set(doc.records.filter((r) => r.visibility !== "hidden").map((r) => r.depth)).size > 1;
@@ -1172,18 +1138,21 @@ ${CSS}${MD_TABLE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO
 </head>
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}
-<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span><h1 title="${escapeHtml(doc.title)}">${escapeHtml(doc.title)}</h1>` +
-    (simple
-      ? `<details class="view" id="view"><summary class="btn view-btn">View</summary><div class="view-pop"><fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>${hasDepths ? `<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>` : ""}</div></details>`
-      : `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset><select class="lens-sel" id="lens-sel" aria-label="Pull for">${options}</select>`) +
-    (author
-      // The author's one calm row: the level, the one primary action, Share, and More (everything else that used to sit up here).
-      ? `<div class="tools">${hasDepths ? authorViewHtml(levelButtons()) : ""}<span class="bar-br" aria-hidden="true"></span><button type="button" class="btn btn-primary" id="top-add" aria-expanded="false" aria-controls="au-bar">Add record</button>${share}${moreHtml(contraButtonHtml(doc), whyButtonHtml(model))}</div></div></header>`
-      : `<div class="tools">${share}<details class="jump" id="jump"><summary class="btn"><span class="m-long">Jump to</span><span class="m-short">Menu</span></summary><div class="jump-pop" role="navigation" aria-label="Sections"><ol id="jump-list"></ol><button class="btn theme-btn theme-m" type="button">Dark</button></div></details>` +
-        `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>`) +
-`
-<p class="title-m" aria-hidden="true">${escapeHtml(doc.title)}</p>
-${docMetaHtml(doc, model, simple ? "" : reviewStateHtml(doc) + (author ? "" : contraButtonHtml(doc)), !simple && !author, author ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span>` +
+    `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset>` +
+    // One Menu in every mode. The author's bar keeps its one solid button, Add record, beside it.
+    `<div class="tools">${author ? `<span class="bar-br" aria-hidden="true"></span><button type="button" class="btn btn-primary" id="top-add" aria-expanded="false" aria-controls="au-bar">Add record</button>` : ""}` +
+    menuHtml({
+      view: (simple || author) && hasDepths ? menuViewHtml(levelButtons()) : "",
+      share,
+      contra: simple ? "" : contraButtonHtml(doc),
+      why: simple ? "" : whyButtonHtml(model),
+      author: !!author,
+      pending: reviewCounts(doc).pending,
+    }) +
+    `</div></div></header>
+<div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
+${docMetaHtml(doc, model, reviewStateHtml(doc, simple), author ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>

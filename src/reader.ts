@@ -287,15 +287,17 @@ export function reviewCounts(doc: Doc): { total: number; pending: number } {
 }
 
 /**
- * Header: "129 of 129 pending review" and one button that leaves only the approved records on the page.
- * Empty when every record is approved. The count is the doc's, the same in every lens.
+ * The first item of the meta line: "129 of 129 pending review" in a dashed amber box, and (except in the calm view) one
+ * button that leaves only the approved records on the page. Empty only when every record is approved. The count is the
+ * doc's, the same in every lens, and it is in the page itself, so print and a page with no script show it.
  */
-export function reviewStateHtml(doc: Doc): string {
+export function reviewStateHtml(doc: Doc, countOnly = false): string {
   const c = reviewCounts(doc);
   if (!c.pending) return "";
   return (
     `<span class="pend" id="pend"><span class="pend-n" title="Records the author has not approved yet. They are drawn with a dashed tab.">${c.pending} of ${c.total} pending review</span>` +
-    `<button type="button" class="pend-btn" id="pend-btn" aria-pressed="false">Show only approved</button></span>`
+    (countOnly ? "" : `<button type="button" class="pend-btn" id="pend-btn" aria-pressed="false">Show only approved</button>`) +
+    `</span>`
   );
 }
 
@@ -389,10 +391,10 @@ export const READER_CSS = `
 .evidence[data-chip]{display:block!important}
 .sec-more:not([hidden]){display:block;min-height:0;padding:0;border:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
 .sec-more::before,.sec-more::after{content:none}}
-.pend{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-.pend-n{display:inline-flex;align-items:center;min-height:28px;padding:3px 10px;border:1px dashed var(--ink);border-radius:var(--r);color:var(--ink);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;font-variant-numeric:lining-nums;white-space:nowrap}
-.pend-btn{min-height:44px;padding:0 4px;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer;white-space:nowrap}
-.pend-btn[aria-pressed="true"]{color:var(--ink)}
+.pend{display:inline-flex;flex-wrap:wrap;max-width:100%;align-items:center;gap:0 var(--s3)}
+.pend-n{display:inline-flex;align-items:center;min-height:32px;padding:0 var(--s3);border:1px dashed var(--warn);border-radius:var(--r);background:none;color:var(--warn);font:600 var(--t2)/1.2 var(--serif);letter-spacing:0;font-variant-numeric:lining-nums;white-space:nowrap}
+.pend-btn{min-height:44px;padding:0 4px;border:0;background:none;color:var(--graphite);font:500 var(--t2)/1 var(--serif);letter-spacing:0;text-decoration:underline;text-underline-offset:.2em;cursor:pointer;white-space:nowrap}
+.pend-btn:hover,.pend-btn[aria-pressed="true"]{color:var(--ink)}
 @media print{.pend-btn{display:none}}
 .conf{position:relative;display:inline-flex;flex:none;width:28px;height:28px;color:var(--ink);order:1;margin-left:auto}
 .conf svg{width:28px;height:28px}
@@ -454,12 +456,9 @@ export const READER_CSS = `
 .doc-section[data-level="summary"]>.rec[data-lead="1"]:not([data-uncap]):not([data-tzc="1"])>.rbody>.body{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${LEAD_LINES};overflow:hidden}
 @media print{.doc-section>.rec[data-lead]>.rbody>.body{display:block!important;-webkit-line-clamp:none!important;overflow:visible!important}}
 .ev-more{min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
-.slugline{display:flex;gap:0 .55em;white-space:nowrap;overflow:hidden}
-.rl:not(:empty)::before{content:"\\00b7";margin-right:.55em}
+/* The pull line is not drawn: it is a live region for a screen reader ("Showing the PO pull") and the lens control's title. */
 .rl-short{display:none}
 @media (max-width:699px){.rl-long{display:none}.rl-short{display:inline}}
-/* Under about 380px (a small phone, or 400% zoom) the line is longer than the screen: it wraps rather than being cut, and the dot that joins its halves is dropped. */
-@media (max-width:379px){.slugline{flex-wrap:wrap;white-space:normal}.rl:not(:empty)::before{content:none}}
 @media print{.tz{display:none!important}.rec[data-tzc="1"]>.rbody>.body{display:block}}
 `;
 
@@ -773,6 +772,13 @@ function readNow(){
   const span=(cls,short)=>{const s=document.createElement("span");s.className=cls;s.textContent=readLine(c,short);return s;};
   // Both lengths are in the page and the stylesheet picks one, so the line never wraps at 390.
   readEl.replaceChildren(span("rl-long",false),span("rl-short",true));
+  // The line is not drawn in the page: the lens control says it as its title (the pull and how much of the doc it shows).
+  const lensEl=document.querySelector(".bar .lens");
+  const lensName=document.getElementById("slug-lens");
+  if(lensEl&&lensName)lensEl.setAttribute("title",lensName.textContent+", "+readLine(c,false).replace(/^S/,"s"));
+  // Reading time for what this lens and level show, the last-but-one item of the meta line (it stays hidden without script).
+  const minEl=document.getElementById("meta-min");
+  if(minEl){const t=c.minutes+" min";if(minEl.textContent!==t)minEl.textContent=t;if(minEl.hidden)minEl.hidden=false;}
 }
 main.addEventListener("click",(e)=>{
   const b=e.target.closest(".tz-btn");if(!b)return;

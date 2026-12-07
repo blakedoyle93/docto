@@ -21,39 +21,41 @@ const AUTHOR = renderDoc(doc(), { token: "t", base: "http://127.0.0.1:1" }, {});
 const header = (html: string) => /<header class="bar">[\s\S]*?<\/header>/.exec(html)![0];
 
 describe("the markup", () => {
-  it("every header has one Share control with PO, Engineer and Visual options, PO at summary and the others at detail", () => {
+  it("every header has one Share control (inside the Menu) with PO, Engineer and Visual options, PO at summary and the others at detail", () => {
     for (const html of [READER, PLAIN, AUTHOR]) {
       const h = header(html);
       expect(h.match(/id="share-btn"/g)).toHaveLength(1);
+      expect(/id="more-pop"[\s\S]*id="share-btn"/.test(h)).toBe(true);
       const opts = [...h.matchAll(/data-share="(\w+)" data-depth="(\w+)">([^<]+)</g)].map((m) => m.slice(1));
       expect(opts).toEqual([["po", "summary", "PO view"], ["eng", "detail", "Engineer view"], ["vis", "detail", "Visual view"]]);
       expect(h).toMatch(/id="share-say"[^>]*role="status"[^>]*aria-live="polite"/);
     }
   });
-  it("the reader header only gains Share: no More, no Add record", () => {
+  it("the reader header is the wordmark, the lens and one Menu: no Add record, no select", () => {
     const h = header(READER);
-    expect(h).not.toContain('id="more-btn"');
+    expect(h).toContain('id="more-btn"');
     expect(h).not.toContain('id="top-add"');
+    expect(h).not.toContain("lens-sel");
     expect(h).toContain('class="view" id="view"');
     expect(h).toContain('id="jump"');
   });
-  it("the author header is one row: lens, View, Add record, Share, More; the rest is inside More", () => {
+  it("the author header is the lens, Add record and one Menu; View, Share and everything else is inside the Menu", () => {
     const h = header(AUTHOR);
-    for (const id of ["top-add", "share-btn", "more-btn", "view"]) expect(h, id).toContain(`id="${id}"`);
+    for (const id of ["top-add", "more-btn"]) expect(h, id).toContain(`id="${id}"`);
     const more = /id="more-pop"[\s\S]*$/.exec(h)![0];
-    for (const id of ["jump-b", "contra-btn", "why-btn", "mi-guide", "mi-new", "mi-graph", "theme"]) expect(more, id).toContain(`id="${id}"`);
+    for (const id of ["view", "share-btn", "jump-b", "contra-btn", "why-btn", "mi-guide", "mi-new", "mi-graph", "theme"]) expect(more, id).toContain(`id="${id}"`);
     expect(AUTHOR.match(/id="contra-btn"/g)).toHaveLength(1);
     expect(AUTHOR.match(/id="why-btn"/g)).toHaveLength(1);
     expect(AUTHOR.match(/id="theme"/g)).toHaveLength(1);
     expect(AUTHOR.match(/id="jump"/g)).toHaveLength(1);
-    // The level for the whole document is chosen in View only: the lens draws no row of its own.
+    // The level for the whole document is chosen in the Menu only: the lens draws no row of its own.
     expect(/<main[\s\S]*?<\/main>/.exec(AUTHOR)![0]).not.toContain("doc-depth");
   });
-  it("the plain build keeps its old header (Jump to, Dark) with Share beside them", () => {
+  it("the plain build has the same one Menu (Jump to, Dark and Share inside it)", () => {
     const h = header(PLAIN);
     expect(h).toContain('class="jump" id="jump"');
     expect(h).toContain('id="theme"');
-    expect(h).not.toContain('id="more-btn"');
+    expect(h).toContain('id="more-btn"');
   });
 });
 
@@ -96,6 +98,12 @@ async function withPage(w: number, o: { touch?: boolean; scheme?: "light" | "dar
 }
 const author = () => serve(true);
 const reader = async () => fileUrl("reader.html", READER);
+// Calm pass 2: Share is inside the one Menu. Open the Menu if it is shut, then Share's options if they are shut.
+async function openShare(page: any, tap = false) {
+  const go = (sel: string) => (tap ? page.locator(sel).tap() : page.locator(sel).click());
+  if (!(await page.locator("#more-pop").isVisible())) await go("#more-btn");
+  if (!(await page.locator("#share-pop").isVisible())) await go("#share-btn");
+}
 
 // The Clipboard API is stood in for by a recorder; with the Clipboard API removed, the text field is what gets copied.
 const RECORD = `(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: (t) => { window.__copied.push(t); return Promise.resolve(); } }, configurable: true }); })();`;
@@ -109,7 +117,7 @@ describe.skipIf(!canRun)("Share, in Chrome", () => {
         const want: Record<string, string> = { "PO view": "po&depth=summary", "Engineer view": "eng&depth=detail", "Visual view": "vis&depth=detail" };
         for (const [label, tail] of Object.entries(want)) {
           // The popover stays open after a copy (it is where "Link copied" is said), so it is opened once.
-          if (!(await page.locator("#share-pop").isVisible())) await page.locator("#share-btn").click();
+          await openShare(page);
           await page.locator("#share-pop button", { hasText: label }).click();
           await page.waitForTimeout(100);
           const copied: string[] = await page.evaluate(() => (window as any).__copied);
@@ -121,7 +129,7 @@ describe.skipIf(!canRun)("Share, in Chrome", () => {
     }, 60000);
     it(`${name}: with no Clipboard API the link is selected in a text field and copied from it`, async () => {
       await withPage(1440, { init: NO_API }, url, async (page) => {
-        await page.locator("#share-btn").click();
+        await openShare(page);
         await page.locator("#share-pop button", { hasText: "Engineer view" }).click();
         await page.waitForTimeout(100);
         const copied: string[] = await page.evaluate(() => (window as any).__copied);
@@ -137,7 +145,7 @@ describe.skipIf(!canRun)("Share, in Chrome", () => {
     try {
       const page = await ctx.newPage();
       await page.goto(target);
-      await page.locator("#share-btn").click();
+      await openShare(page);
       await page.locator("#share-pop button", { hasText: "Engineer view" }).click();
       await page.waitForTimeout(200);
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${target}#lens=eng&depth=detail`);
@@ -146,7 +154,7 @@ describe.skipIf(!canRun)("Share, in Chrome", () => {
   it("when copying is refused outright, the field stays open with the link selected", async () => {
     const REFUSE = `(() => { Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); document.execCommand = () => false; })();`;
     await withPage(1440, { init: REFUSE }, reader, async (page) => {
-      await page.locator("#share-btn").click();
+      await openShare(page);
       await page.locator("#share-pop button", { hasText: "PO view" }).click();
       expect(await page.locator("#share-url").isVisible()).toBe(true);
       expect(await page.locator("#share-url").inputValue()).toMatch(/#lens=po&depth=summary$/);
@@ -156,38 +164,43 @@ describe.skipIf(!canRun)("Share, in Chrome", () => {
       await page.keyboard.press("End"); await page.keyboard.press("ArrowDown");
       expect(await page.evaluate(() => document.activeElement!.id)).toBe("share-url");
       await page.keyboard.press("Escape");
-      expect(await page.evaluate(() => document.activeElement!.id)).toBe("share-btn");
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("more-btn");
       expect(await page.locator("#share-url").inputValue()).toBe("");
     });
   }, 60000);
-  it("the popover is a menu pattern: Esc, arrows, Tab, focus back, closed items not focusable", async () => {
+  it("the Menu is a menu pattern: Esc, arrows, Tab, focus back, closed items not focusable, Share's options inline", async () => {
     await withPage(1440, {}, reader, async (page) => {
       const items = page.locator("#share-pop button[data-share]");
       for (let i = 0; i < 3; i++) expect(await items.nth(i).evaluate((e: HTMLElement) => e.getClientRects().length)).toBe(0);
-      await page.locator("#share-btn").focus();
+      await page.locator("#more-btn").focus();
       await page.keyboard.press("Enter");
       const at = () => page.evaluate(() => (document.activeElement as HTMLElement).textContent);
-      expect(await at()).toBe("PO view");
-      await page.keyboard.press("ArrowDown"); expect(await at()).toBe("Engineer view");
-      await page.keyboard.press("End"); expect(await at()).toBe("Visual view");
+      expect(await at()).toBe("Summary");
+      for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+      expect(await at()).toBe("Share");
+      await page.keyboard.press("Enter");
+      expect(await page.locator("#share-btn").getAttribute("aria-expanded")).toBe("true");
       await page.keyboard.press("ArrowDown"); expect(await at()).toBe("PO view");
-      await page.keyboard.press("ArrowUp"); expect(await at()).toBe("Visual view");
+      await page.keyboard.press("ArrowDown"); expect(await at()).toBe("Engineer view");
+      await page.keyboard.press("ArrowDown"); expect(await at()).toBe("Visual view");
+      await page.keyboard.press("ArrowUp"); expect(await at()).toBe("Engineer view");
       await page.keyboard.press("Escape");
-      expect(await page.locator("#share-pop").isVisible()).toBe(false);
-      expect(await page.evaluate(() => document.activeElement!.id)).toBe("share-btn");
+      expect(await page.locator("#more-pop").isVisible()).toBe(false);
+      expect(await page.locator("#share-btn").getAttribute("aria-expanded")).toBe("false");
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("more-btn");
       await page.keyboard.press("ArrowDown");
-      expect(await at()).toBe("PO view");
+      expect(await page.locator("#more-pop").isVisible()).toBe(true);
       await page.keyboard.press("Tab");
-      expect(await page.locator("#share-pop").isVisible()).toBe(false);
+      expect(await page.locator("#more-pop").isVisible()).toBe(false);
       // A click elsewhere closes it too.
-      await page.locator("#share-btn").click();
+      await page.locator("#more-btn").click();
       await page.mouse.click(5, 400);
-      expect(await page.locator("#share-pop").isVisible()).toBe(false);
+      expect(await page.locator("#more-pop").isVisible()).toBe(false);
     });
   }, 60000);
   it("a phone: the Share button and its options are 44px targets and the page does not scroll sideways at 320", async () => {
     await withPage(320, { touch: true }, reader, async (page) => {
-      await page.locator("#share-btn").tap();
+      await openShare(page, true);
       for (const b of await page.locator("#share-pop button[data-share]").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       expect((await page.locator("#share-btn").boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const pop = (await page.locator("#share-pop").boundingBox())!;
@@ -214,7 +227,7 @@ describe.skipIf(!canRun)("opening a role link, in Chrome", () => {
   it("a level the reader chose earlier (kept in the browser) does not beat the level in the link", async () => {
     let base = "";
     await withPage(1440, {}, async () => (base = await serve(false)), async (page) => {
-      await page.locator("#view > summary").click();
+      await page.locator("#more-btn").click();
       await page.locator('#view .doc-depth button[data-level="all"]').click();
       await page.waitForTimeout(200);
       await page.goto("about:blank");
@@ -230,7 +243,7 @@ describe.skipIf(!canRun)("opening a role link, in Chrome", () => {
   }, 60000);
   it("the link a Share option copies, opened, is the view it names", async () => {
     await withPage(1440, { init: RECORD }, reader, async (page) => {
-      await page.locator("#share-btn").click();
+      await openShare(page);
       await page.locator("#share-pop button", { hasText: "Engineer view" }).click();
       const link: string = await page.evaluate(() => (window as any).__copied[0]);
       await page.goto("about:blank");
@@ -246,21 +259,20 @@ const bar = (page: any) => page.evaluate(() => {
   const r = document.querySelector(".bar")!.getBoundingClientRect();
   const vis = (e: Element) => { const b = e.getBoundingClientRect(); const cs = getComputedStyle(e); return cs.display !== "none" && cs.visibility !== "hidden" && b.width > 0 && b.height > 0; };
   const ys = [...document.querySelectorAll(".bar-in > *, .bar-in .tools > *")].filter(vis).map((e) => Math.round(e.getBoundingClientRect().y));
-  const targets = [...document.querySelectorAll(".bar button, .bar select, .bar summary, .bar a, .bar label")].filter(vis).map((e) => { const b = e.getBoundingClientRect(); return { n: (e.id || e.className || e.tagName) + ":" + (e.textContent || "").trim().slice(0, 12), h: Math.round(b.height), w: Math.round(b.width) }; });
+  const targets = [...document.querySelectorAll(".bar button, .bar select, .bar summary, .bar a, .bar label")].filter(vis).map((e) => { const b = e.getBoundingClientRect(); const hit = e.tagName === "LABEL" ? 12 : 0; /* a lens segment is 32px to see and 44px to hit (::before inset -6px) */ return { n: (e.id || e.className || e.tagName) + ":" + (e.textContent || "").trim().slice(0, 12), h: Math.round(b.height) + hit, w: Math.round(b.width) }; });
   const shown = [...document.querySelectorAll(".bar button, .bar summary, .bar select")].filter(vis).map((e) => (e.id || e.className) as string);
   return { h: Math.round(r.height), ys, targets, shown, over: document.documentElement.scrollWidth > innerWidth + 1 };
 });
 
 describe.skipIf(!canRun)("the author's top bar, in Chrome", () => {
   for (const w of [1440, 390, 320]) {
-    it(`${w}: the bar shows only the lens, View, Add record, Share and More, targets are 44px on a phone, nothing scrolls sideways`, async () => {
+    it(`${w}: the bar shows only the lens, Add record and the Menu, targets are 44px on a phone, nothing scrolls sideways`, async () => {
       await withPage(w, { touch: w < 700 }, author, async (page) => {
         const b = await bar(page);
         expect(b.over).toBe(false);
         const ids = b.shown.join(" ");
-        for (const must of ["top-add", "share-btn", "more-btn", "view-btn"]) expect(ids + " " + b.shown.join(" "), must).toMatch(must === "view-btn" ? /view-btn/ : new RegExp(must));
-        for (const never of ["contra-btn", "why-btn", "mi-guide", "mi-new", "mi-graph", "theme", "asks-btn", "au-do"]) expect(ids, never).not.toContain(never);
-        // The old second row and the author bar's own buttons are gone from the page.
+        for (const must of ["top-add", "more-btn"]) expect(ids, must).toMatch(new RegExp(must));
+        for (const never of ["share-btn", "view-btn", "contra-btn", "why-btn", "mi-guide", "mi-new", "mi-graph", "theme", "asks-btn", "au-do"]) expect(ids, never).not.toContain(never);
         expect(await page.locator(".au-bar").isVisible()).toBe(false);
         expect(await page.locator("main .doc-depth").count()).toBe(0);
         expect(await page.locator(".graph-panel > summary:visible").count()).toBe(0);
@@ -273,15 +285,15 @@ describe.skipIf(!canRun)("the author's top bar, in Chrome", () => {
   it("light and dark both draw the bar without a page error", async () => {
     for (const scheme of ["light", "dark"] as const) await withPage(1440, { scheme }, author, async (page) => { expect((await bar(page)).over).toBe(false); });
   }, 60000);
-  it("the lens control still switches the pull, and View sets the level for the whole doc", async () => {
+  it("the lens control still switches the pull, and the Menu's level sets it for the whole doc and shuts the Menu", async () => {
     await withPage(1440, {}, author, async (page) => {
       await page.locator('.lens input[value="eng"] + label').click();
       expect(await page.evaluate(() => document.getElementById("doc")!.dataset.lens)).toBe("eng");
-      await page.locator("#view > summary").click();
+      await page.locator("#more-btn").click();
       await page.locator('#view .doc-depth button[data-level="summary"]').click();
       await page.waitForTimeout(200);
       expect(await page.evaluate(() => document.location.hash)).toContain("depth=summary");
-      expect(await page.evaluate(() => (document.getElementById("view") as HTMLDetailsElement).open)).toBe(false);
+      expect(await page.locator("#more-pop").isVisible()).toBe(false);
     });
   }, 60000);
 });
@@ -308,12 +320,12 @@ describe.skipIf(!canRun)("the More menu, in Chrome", () => {
         const open = await rects(page);
         before.forEach((v, i) => expect(Math.abs(v - open[i]!), `box ${i}`).toBeLessThan(0.5));
         // Keyboard entry lands on the first item; the items are in the order the brief names.
-        expect(await label(page)).toBe("Jump to");
+        expect(await label(page)).toBe("Summary");
         const names: string[] = [];
-        for (let i = 0; i < 12; i++) { const l = await label(page); if (names.includes(l)) break; names.push(l); await page.keyboard.press("ArrowDown"); }
-        expect(names.map((n) => n.replace(/\d+$|\s*\(.*\)$/g, "").trim())).toEqual(["Jump to", "Contradictions", "Why we chose this", "Guided steps", "New doc", "Record graph", "Asks", "Dark"]);
+        for (let i = 0; i < 16; i++) { const l = await label(page); if (names.includes(l)) break; names.push(l); await page.keyboard.press("ArrowDown"); }
+        expect(names.map((n) => n.replace(/\d+$|\s*\(.*\)$/g, "").trim())).toEqual(["Summary", "Detail", "All", "Share", "Jump to", "Contradictions", "Why we chose this", "Guided steps", "New doc", "Record graph", "Asks", "Dark"]);
         for (const e of await page.locator("#more-pop button, #more-pop a").all()) if (await e.isVisible()) expect((await e.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-        await page.keyboard.press("Home"); expect(await label(page)).toBe("Jump to");
+        await page.keyboard.press("Home"); expect(await label(page)).toBe("Summary");
         await page.keyboard.press("End"); expect(await label(page)).toBe("Dark");
         await page.keyboard.press("Escape");
         expect(await page.locator("#more-pop").isVisible()).toBe(false);
@@ -404,41 +416,36 @@ const CONTRAST = `(() => {
 
 describe.skipIf(!canRun)("every bar control reads in every state, both themes", () => {
   for (const scheme of ["light", "dark"] as const) {
-    it(`${scheme}: text is 4.5:1 at rest, on hover and open; the View edge is 3:1; the selected lens is not a second solid`, async () => {
+    it(`${scheme}: text is 4.5:1 at rest, on hover and open; the selected lens is a paper segment, not a solid; Add record is the one solid`, async () => {
       await withPage(1440, { scheme }, author, async (page) => {
         await page.evaluate(CONTRAST);
         const ratio = (sel: string) => page.locator(sel).first().evaluate((e: Element) => (window as any).__ratio(e));
-        const sels = ['.lens input[value="po"] + label', '.lens input[value="eng"] + label', "#view > summary", "#top-add", "#share-btn", "#more-btn"];
+        const sels = ['.lens input[value="po"] + label', '.lens input[value="eng"] + label', "#top-add", "#more-btn"];
         for (const sel of sels) expect(await ratio(sel), `rest ${sel}`).toBeGreaterThanOrEqual(4.5);
         for (const sel of sels) { await page.locator(sel).first().hover(); await page.waitForTimeout(300); expect(await ratio(sel), `hover ${sel}`).toBeGreaterThanOrEqual(4.5); }
         await page.mouse.move(5, 400); await page.waitForTimeout(300);
-        for (const sel of ["#share-btn", "#more-btn"]) {
-          await page.locator(sel).click(); await page.waitForTimeout(300);
-          expect(await ratio(sel), `open ${sel}`).toBeGreaterThanOrEqual(4.5);
-          expect(await page.locator(sel).evaluate((e: Element) => getComputedStyle(e).backgroundColor), `${sel} open is not a solid fill`).toMatch(/rgba\(.*, 0\.\d+\)$/);
-          await page.keyboard.press("Escape");
-        }
-        await page.locator("#view > summary").click(); await page.waitForTimeout(300);
-        expect(await ratio("#view > summary"), "view open").toBeGreaterThanOrEqual(4.5);
-        await page.mouse.move(5, 400); await page.locator("#view > summary").click();
-        expect(await page.locator("#view > summary").evaluate((e: Element) => (window as any).__edge(e)), "View edge").toBeGreaterThanOrEqual(3);
-        expect(await page.locator('.lens input:checked + label').evaluate((e: Element) => getComputedStyle(e).backgroundColor), "selected lens").toMatch(/rgba\(.*, 0\.\d+\)$/);
+        await page.locator("#more-btn").click(); await page.waitForTimeout(300);
+        expect(await ratio("#more-btn"), "open #more-btn").toBeGreaterThanOrEqual(4.5);
+        expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundColor), "open Menu is a tint, not a solid fill").toMatch(/rgba\(.*, 0\.\d+\)$/);
+        await page.keyboard.press("Escape");
         expect(await page.locator("#top-add").evaluate((e: Element) => getComputedStyle(e).backgroundColor)).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+        expect(await page.locator(".lens input:checked + label").evaluate((e: Element) => getComputedStyle(e).fontWeight)).toBe("600");
       });
     }, 90000);
   }
 });
 
 describe.skipIf(!canRun)("320 wide", () => {
-  it("the author's View popover keeps every word whole and inside the screen", async () => {
+  it("the author's Menu keeps every word whole and inside the screen, with the level buttons in it", async () => {
     await withPage(320, { touch: true }, author, async (page) => {
-      await page.locator("#view > summary").tap();
+      await page.locator("#more-btn").tap();
       const r = await page.evaluate(() => {
-        const pop = document.querySelector("#view .view-pop") as HTMLElement;
+        const pop = document.querySelector("#more-pop") as HTMLElement;
         const b = pop.getBoundingClientRect();
-        const lines = [...pop.querySelectorAll("button")].map((x) => { const g = document.createRange(); g.selectNodeContents(x); return new Set([...g.getClientRects()].map((q) => Math.round(q.top))).size; });
-        return { lines, l: b.left, r: b.right, wide: pop.scrollWidth > pop.clientWidth + 1 };
+        const lines = [...pop.querySelectorAll("#view button")].map((x) => { const g = document.createRange(); g.selectNodeContents(x); return new Set([...g.getClientRects()].map((q) => Math.round(q.top))).size; });
+        return { lines, n: lines.length, l: b.left, r: b.right, wide: pop.scrollWidth > pop.clientWidth + 1 };
       });
+      expect(r.n).toBe(3);
       expect(r.lines.every((n) => n === 1)).toBe(true);
       expect(r.l).toBeGreaterThanOrEqual(0); expect(r.r).toBeLessThanOrEqual(320); expect(r.wide).toBe(false);
     });
@@ -453,24 +460,25 @@ describe.skipIf(!canRun)("320 wide", () => {
     });
   }, 60000);
   for (const [name, html] of [["plain build", PLAIN_S], ["reader build", READER]] as const) {
-    it(`${name}: 44px targets, a lens select that is not squeezed, no sideways scroll`, async () => {
+    it(`${name}: 44px targets, a lens that is not squeezed, no sideways scroll`, async () => {
       await withPage(320, { touch: true }, async () => fileUrl(`w320-${name[0]}.html`, html), async (page) => {
         const r = await page.evaluate(() => {
           const vis = (e: Element) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).display !== "none"; };
-          const sel = document.getElementById("lens-sel")!;
-          return { over: document.documentElement.scrollWidth > innerWidth + 1, sel: vis(sel) ? sel.getBoundingClientRect().width : 999, small: [...document.querySelectorAll(".bar button, .bar summary, .bar select")].filter(vis).map((e) => { const b = e.getBoundingClientRect(); return [e.id || e.className, Math.round(b.width), Math.round(b.height)]; }).filter(([, w, h]) => (w as number) < 44 || (h as number) < 44) };
+          const lens = document.querySelector(".lens .opts")!.getBoundingClientRect();
+          return { over: document.documentElement.scrollWidth > innerWidth + 1, lens: lens.width, small: [...document.querySelectorAll(".bar button")].filter(vis).map((e) => { const b = e.getBoundingClientRect(); return [e.id || e.className, Math.round(b.width), Math.round(b.height)]; }).filter(([, w, h]) => (w as number) < 44 || (h as number) < 44), segs: [...document.querySelectorAll(".lens label")].map((l) => Math.round(l.getBoundingClientRect().width)) };
         });
-        expect(r.over).toBe(false); expect(r.sel).toBeGreaterThanOrEqual(60); expect(r.small).toEqual([]);
+        expect(r.over).toBe(false); expect(r.lens).toBeGreaterThanOrEqual(150); expect(r.small).toEqual([]);
+        for (const w of r.segs) expect(w).toBeGreaterThanOrEqual(56);
       });
     }, 60000);
   }
 });
 
 describe.skipIf(!canRun)("the reader keeps its pink focus ring", () => {
-  it("a keyboard-focused Share button and View summary draw the brand pink ring", async () => {
+  it("a keyboard-focused Menu button draws the brand pink ring", async () => {
     await withPage(1440, {}, reader, async (page) => {
       await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
-      await page.locator("#share-btn").focus(); await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Tab");
+      await page.locator("#more-btn").focus(); await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Tab");
       expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineColor)).toBe("rgb(216, 63, 139)");
     });
   }, 60000);
@@ -493,7 +501,7 @@ describe.skipIf(!canRun)("Why, Share honesty, order and focus on the author page
   it("Share says where a link opens, drops the query and never shows a home path", async () => {
     const seen: string[] = [];
     await withPage(1440, { init: RECORD }, async () => (await serve(true)) + "?guide=1", async (page) => {
-      await page.locator("#share-btn").click();
+      await openShare(page);
       const note = await page.locator("#share-note").textContent();
       expect(note).toMatch(/author page/); expect(note).toMatch(/only works on this computer/);
       await page.locator("#share-pop button", { hasText: "PO view" }).click();
@@ -502,7 +510,7 @@ describe.skipIf(!canRun)("Why, Share honesty, order and focus on the author page
       expect(await page.locator("#share-pop").innerText()).not.toMatch(/\/(Users|var|tmp|private)\//);
     });
     await withPage(1440, {}, reader, async (page) => {
-      await page.locator("#share-btn").click();
+      await openShare(page);
       expect(await page.locator("#share-note").textContent()).toBe("This link only opens on this computer.");
       expect(await page.locator("#share-pop").innerText()).not.toMatch(/\/(Users|var|tmp|private)\//);
     });
@@ -510,21 +518,21 @@ describe.skipIf(!canRun)("Why, Share honesty, order and focus on the author page
   it("a copy that finishes after Esc says nothing and the next opening is clean", async () => {
     const SLOW = `(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: (t) => new Promise((r) => setTimeout(r, 300)) }, configurable: true }); })();`;
     await withPage(1440, { init: SLOW }, reader, async (page) => {
-      await page.locator("#share-btn").click();
+      await openShare(page);
       await page.locator("#share-pop button", { hasText: "PO view" }).click();
       await page.keyboard.press("Escape");
       await page.waitForTimeout(500);
-      await page.locator("#share-btn").click();
+      await openShare(page);
       expect(await page.locator("#share-say").textContent()).toBe("");
     });
   }, 60000);
-  it("390: Tab order is reading order (lens, View, then Add record, Share, More)", async () => {
+  it("390: Tab order is reading order (lens, then Add record, then the Menu)", async () => {
     await withPage(390, { touch: false }, author, async (page) => {
-      await page.locator("#lens-sel").focus();
+      await page.locator('.lens input:checked').focus();
       const seq: string[] = [];
-      for (let i = 0; i < 4; i++) { await page.keyboard.press("Tab"); seq.push(await page.evaluate(() => { const a = document.activeElement!; return a.closest("#view") ? "view" : a.id; })); }
-      expect(seq).toEqual(["view", "top-add", "share-btn", "more-btn"]);
-      const pos = await page.evaluate(() => ["#lens-sel", "#view > summary", "#top-add", "#share-btn", "#more-btn"].map((s) => { const b = document.querySelector(s)!.getBoundingClientRect(); return [b.y, b.x]; }));
+      for (let i = 0; i < 2; i++) { await page.keyboard.press("Tab"); seq.push(await page.evaluate(() => document.activeElement!.id)); }
+      expect(seq).toEqual(["top-add", "more-btn"]);
+      const pos = await page.evaluate(() => [".lens .opts", "#top-add", "#more-btn"].map((s) => { const b = document.querySelector(s)!.getBoundingClientRect(); return [b.y, b.x]; }));
       for (let i = 1; i < pos.length; i++) { const [ay, ax] = pos[i - 1]!, [by, bx] = pos[i]!; expect(by > ay + 10 || (Math.abs(by - ay) <= 10 && bx > ax), `step ${i}`).toBe(true); }
     });
   }, 60000);
@@ -549,11 +557,11 @@ describe.skipIf(!canRun)("last round, in Chrome", () => {
   it("a clipboard refusal that lands after Esc does not fill or show the fallback", async () => {
     const LATE = `(() => { Object.defineProperty(navigator, "clipboard", { value: { writeText: () => new Promise((_, no) => setTimeout(() => no(new Error("no")), 400)) }, configurable: true }); })();`;
     await withPage(1440, { init: LATE }, reader, async (page) => {
-      await page.locator("#share-btn").click();
+      await openShare(page);
       await page.locator("#share-pop button", { hasText: "PO view" }).click();
       await page.keyboard.press("Escape");
       await page.waitForTimeout(800);
-      await page.locator("#share-btn").click();
+      await openShare(page);
       expect(await page.locator("#share-fb").isVisible()).toBe(false);
       expect(await page.locator("#share-url").inputValue()).toBe("");
       expect(await page.locator("#share-pop").innerText()).not.toMatch(/\/(Users|var|tmp|private)\//);
@@ -567,26 +575,20 @@ describe.skipIf(!canRun)("last round, in Chrome", () => {
       expect(await page.locator("#why-back").isVisible()).toBe(false);
     });
     await withPage(1440, {}, reader, async (page) => {
-      expect(await page.locator("#view").isVisible()).toBe(true);
+      expect(await page.locator("#more-btn").isVisible()).toBe(true);
       await page.emulateMedia({ media: "print" });
-      expect(await page.locator("#view").isVisible()).toBe(false);
+      expect(await page.locator("#more-btn").isVisible()).toBe(false);
     });
   }, 60000);
   for (const scheme of ["light", "dark"] as const) {
-    it(`${scheme}: hovering Share or More is a tint, never a second solid beside Add record; the reader View edge is 3:1`, async () => {
+    it(`${scheme}: hovering the Menu is a tint, never a second solid beside Add record`, async () => {
       await withPage(1440, { scheme }, author, async (page) => {
         await page.evaluate(CONTRAST);
-        for (const sel of ["#share-btn", "#more-btn"]) {
-          await page.locator(sel).hover(); await page.waitForTimeout(300);
-          expect(await page.locator(sel).evaluate((e: Element) => getComputedStyle(e).backgroundColor), sel).toMatch(/rgba\(.*, 0\.\d+\)$/);
-          expect(await page.locator(sel).evaluate((e: Element) => (window as any).__ratio(e)), sel).toBeGreaterThanOrEqual(4.5);
-        }
+        await page.locator("#more-btn").hover(); await page.waitForTimeout(300);
+        expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundColor)).toMatch(/rgba\(.*, 0\.\d+\)$/);
+        expect(await page.locator("#more-btn").evaluate((e: Element) => (window as any).__ratio(e))).toBeGreaterThanOrEqual(4.5);
         await page.locator("#top-add").hover(); await page.waitForTimeout(300);
         expect(await page.locator("#top-add").evaluate((e: Element) => getComputedStyle(e).backgroundColor)).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
-      });
-      await withPage(1440, { scheme }, reader, async (page) => {
-        await page.evaluate(CONTRAST);
-        expect(await page.locator("#view > summary").evaluate((e: Element) => (window as any).__edge(e))).toBeGreaterThanOrEqual(3);
       });
     }, 90000);
   }
@@ -594,7 +596,7 @@ describe.skipIf(!canRun)("last round, in Chrome", () => {
     it(`${host}: the Share note says the link only opens on this computer`, async () => {
       const url = `http://${host}:9/`;
       await withPage(1440, {}, async () => url, async () => {}, async (ctx: any) => { await ctx.route("**/*", (r: any) => r.fulfill({ contentType: "text/html", body: READER })); }, async (page) => {
-        await page.locator("#share-btn").click();
+        await openShare(page);
         expect(await page.locator("#share-note").textContent()).toBe("This link only opens on this computer.");
       });
     }, 60000);

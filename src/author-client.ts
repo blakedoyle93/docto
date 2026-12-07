@@ -72,7 +72,12 @@ html[data-author] .rec.conns-on>.rbody>.conns{display:block}
 .au-err ul{list-style:disc;padding-left:20px}
 .au-note{margin:0;color:var(--graphite);font-size:var(--t1)}
 .au-why{margin:0;flex:1 1 100%;color:var(--graphite);font:400 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0}
-.au-ins,.au-undo,.au-hint{margin:0 0 16px}
+.au-ins,.au-hint{margin:0 0 16px}
+/* Undo is a toast: fixed at the foot of the screen, out of the page's flow, so nothing sits above the first line. Same box, same buttons, same preview and live region; it takes no focus when it appears. */
+.au-undo{position:fixed;left:var(--pad);bottom:var(--s4);z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
+.au-undo .au-why{flex:1 1 auto;margin:0}
+.au-undo .au-result,.au-undo .au-actions{flex:1 1 100%}
+@media print{.au-undo{display:none!important}}
 .au-hint{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 .au-hint p{margin:0;flex:1 1 240px;font-size:var(--t2);overflow-wrap:anywhere}
 .au-undo button.au-do{justify-self:start}

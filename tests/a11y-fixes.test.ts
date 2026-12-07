@@ -113,9 +113,11 @@ describe("markup that the page script does not touch", () => {
     expect([...html.matchAll(/<svg class="fl-svg[^>]*role="group" aria-label="[^"]{4,}"/g)].length).toBeGreaterThan(2);
     expect(html).toContain('<summary>List view</summary>');
   });
-  it("one h1 is in the page at every width: the header title is hidden from the screen with a clip, not removed, on a phone", () => {
+  it("one h1 is in the page body at every width (calm pass 2: the bar no longer carries a title, so there is no second copy to hide)", () => {
     const html = build("problem-doc.md");
-    expect(html).toMatch(/<p class="title-m" aria-hidden="true">/);
+    expect(html).not.toContain("title-m");
+    expect(html.match(/<h1[ >]/g)).toHaveLength(1);
+    expect(html).toMatch(/<div class="doc-head"><h1>/);
     expect(html).not.toMatch(/<h1[^>]*aria-hidden/);
   });
 });
@@ -224,6 +226,7 @@ describe.skipIf(!canRun)("A-03 the Why view", () => {
     await withPage(TRAIL(), {}, async (page) => {
       const live = () => page.locator("#live").textContent();
       expect(await page.getByRole("main").count()).toBe(1);
+      await page.locator("#more-btn").click();
       await page.locator("#why-btn").click();
       await page.waitForTimeout(250);
       expect(await page.evaluate(() => document.activeElement!.id)).toBe("why-h");
@@ -240,6 +243,7 @@ describe.skipIf(!canRun)("A-03 the Why view", () => {
       // Tab goes on into the list.
       await page.keyboard.press("Tab");
       expect(await page.evaluate(() => !!document.activeElement!.closest("#why"))).toBe(true);
+      await page.locator("#more-btn").click();
       await page.locator("#why-btn").click();
       await page.waitForTimeout(200);
       expect(await page.getByRole("main").count()).toBe(1);
@@ -346,19 +350,22 @@ describe.skipIf(!canRun)("A-07 one level-1 heading at every width", () => {
         const h1 = page.getByRole("heading", { level: 1 });
         expect(await h1.count()).toBe(1);
         expect((await h1.first().textContent())!.trim()).toBe(title.trim());
-        // And it is not read twice: the visible copy under the bar is hidden from the screen reader.
-        expect(await page.evaluate(() => [...document.querySelectorAll(".title-m")].every((e) => e.getAttribute("aria-hidden") === "true"))).toBe(true);
+        // And it is not read twice: there is no second copy of it.
+        expect(await page.evaluate(() => document.querySelectorAll(".title-m").length)).toBe(0);
       });
     }, 60000);
   }
 });
 
-describe.skipIf(!canRun)("A-08 the read line is not cut at 320", () => {
-  it("every lens shows the whole line", async () => {
+describe.skipIf(!canRun)("A-08 the read line is a live region, not drawn (calm pass 2)", () => {
+  it("every lens: the line is there for a screen reader, takes no room, and the lens control carries it as its title", async () => {
     for (const hash of ["#lens=po", "#lens=eng", "#lens=vis"]) {
       await withPage(PROB(), { w: 320, hash }, async (page) => {
-        const r = await page.evaluate(() => { const s = document.querySelector("#slugline") as HTMLElement; const kids = [...s.querySelectorAll("#slug-lens, .rl-short")] as HTMLElement[]; const sr = s.getBoundingClientRect(); return { cut: s.scrollWidth > s.clientWidth + 1, out: kids.filter((k) => k.getClientRects().length && k.getBoundingClientRect().right > sr.right + 1).length }; });
-        expect(r, hash).toEqual({ cut: false, out: 0 });
+        const r = await page.evaluate(() => { const s = document.querySelector("#slugline") as HTMLElement; const b = s.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), text: s.textContent!.length > 0, title: document.querySelector(".bar .lens")!.getAttribute("title") || "" }; });
+        expect(r.w).toBeLessThanOrEqual(1);
+        expect(r.h).toBeLessThanOrEqual(1);
+        expect(r.text).toBe(true);
+        expect(r.title, hash).toMatch(/pull, showing \d+ of \d+ blocks/);
       });
     }
   }, 120000);
@@ -452,7 +459,7 @@ describe.skipIf(!canRun)("the title prints on a phone", () => {
   it("390px under print emulation: the one h1 is drawn, not clipped", async () => {
     await withPage(PROB(), { w: 390 }, async (page) => {
       await page.emulateMedia({ media: "print" });
-      const r = await page.evaluate(() => { const h = document.querySelector(".bar h1") as HTMLElement; const b = h.getBoundingClientRect(); return { w: b.width, h: b.height, clip: getComputedStyle(h).clipPath }; });
+      const r = await page.evaluate(() => { const h = document.querySelector(".doc-head h1") as HTMLElement; const b = h.getBoundingClientRect(); return { w: b.width, h: b.height, clip: getComputedStyle(h).clipPath }; });
       expect(r.clip).toBe("none");
       expect(r.w).toBeGreaterThan(50);
       expect(r.h).toBeGreaterThan(10);
