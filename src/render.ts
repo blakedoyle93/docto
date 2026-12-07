@@ -25,6 +25,8 @@ import { CHART_CSS, CHART_SCRIPT, chartHtml } from "./chart-view.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { MD_TABLE_CSS, TABLE_JS } from "./md-table.js";
+import { CODE_CSS, CODE_JS } from "./code-block.js";
+import { excerptHtml, type Excerpt } from "./excerpt.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
@@ -135,7 +137,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { /** The lenses already written, first lens first: the records each holds in full. A record that comes out the same here is written as a reference to the first of them that has it. */ base?: LensBase[] | undefined; /** Filled as records are drawn: the ones this lens writes in full, id to compare key. */ drawn: Map<string, string>; /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
+interface LensCtx { /** The lenses already written, first lens first: the records each holds in full. A record that comes out the same here is written as a reference to the first of them that has it. */ base?: LensBase[] | undefined; /** Filled as records are drawn: the ones this lens writes in full, id to compare key. */ drawn: Map<string, string>; /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -154,6 +156,8 @@ export function docKeyOf(docId: string, title: string): string {
 
 export interface RenderAssets {
   figures?: Map<string, FigureLoad>;
+  /** Cited code to show under evidence records, by record id (excerpt.ts). Set only by a build the person opted in; no served page and no MCP tool sets it. */
+  excerpts?: Map<string, Excerpt>;
   /** Name each image but leave its bytes out: the page holds them once, elsewhere. */
   figureRefs?: boolean;
   /** The doc id (reviews.ts docIdOf), written into the page so its comments are filed under the right doc. */
@@ -286,7 +290,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     // The same button for a section's lead, which Summary cuts to a few lines. It shows only where text is cut.
     if (par || LEAD_TYPES.includes(r.type)) body += `<button type="button" class="ev-more" aria-expanded="false" hidden>Show all</button>`;
     // Where the evidence comes from: outside the capped text, so it is never cut off or folded away.
-    if (r.type === "evidence") body += evidenceSourceLine(r);
+    if (r.type === "evidence") body += evidenceSourceLine(r, ctx.doc.repoUrls) + (ctx.excerpts?.has(r.id) ? excerptHtml(ctx.excerpts.get(r.id) as Excerpt) : "");
   }
   // The ring says something only when it is low (1 or 2 of 5) or the claim is disputed: a row of 4s and 5s is noise.
   const cc = r.type === "claim" && !ctx.simple ? claimConfidence(ctx.doc, r, lens, ctx.confidence) : undefined;
@@ -404,7 +408,7 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
   // Where the page pins a record or groups it, for the author's Move buttons (order.ts).
   const groups = new Map<string, number>();
   for (const id of lede) groups.set(id, 0);
-  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, figureRefs: assets?.figureRefs, base, drawn: new Map(), simple: assets?.simple, author: assets?.author };
+  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, figureRefs: assets?.figureRefs, base, drawn: new Map(), simple: assets?.simple, author: assets?.author };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx).thin;
 
   const summaries = top.filter((r) => lede.has(r.id));
@@ -697,7 +701,7 @@ figcaption{color:var(--graphite);font:500 var(--t2)/1.45 var(--sans);margin-top:
 pre{overflow-x:auto;max-width:100%}
 .md-raw{white-space:pre-wrap}
 ${CODE_CSS_RULE}
-pre code{font:500 var(--t2)/1.4 var(--sans);font-style:normal}
+pre code{font:400 var(--t2)/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-style:normal}
 table{display:block;overflow-x:auto;border-collapse:collapse;font:500 var(--t2)/1.4 var(--sans)}
 th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 .empty{color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
@@ -977,6 +981,7 @@ const jump=document.getElementById("jump");
 const jumpList=document.getElementById("jump-list");
 ${JUMP_JS}
 ${TABLE_JS}
+${CODE_JS}
 let jumpSig=null;
 function buildJump(){
   // The list is rebuilt only when what it would say has changed: a depth click that hides no section leaves it alone.
@@ -1134,7 +1139,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${assets?.standalone ? ROBOTS_META + "\n" : ""}${descriptionMeta(doc) ? descriptionMeta(doc) + "\n" : ""}${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${MD_TABLE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}

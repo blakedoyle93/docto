@@ -114,7 +114,8 @@ describe("a record is in the page once", () => {
     expect(perRecord).toBeLessThan(1.5 * copy + 2 * ref);
     // Measured on main before this change (same generator): 789,021 bytes at 100 records and 2,633,808 at 500.
     // 0.71, was 0.7: the mock side panel (step list, Present, device toggle, trace playback, dot) added about 11 KB of fixed script and CSS.
-    expect(s100).toBeLessThan(789021 * 0.71);
+    // 0.72, was 0.71: the code block stylesheet and its Copy and scroll script (about 6 KB, fixed).
+    expect(s100).toBeLessThan(789021 * 0.72);
     // 0.46, was 0.45: the page script and CSS grew by a fixed amount (tables, notes, comment import, calm reader). The per-record check above is the one that guards growth with the doc.
     expect(s500).toBeLessThan(2633808 * 0.46);
   });

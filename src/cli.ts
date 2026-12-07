@@ -29,6 +29,7 @@ import { DOC_TYPES, addNotes, handToClaude, isDocType, typeMenu, typedDoc, INTAK
 import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js";
 import { isBuiltPage } from "./page-marker.js";
 import { LIBRARY_HELP, libraryCmd, shareCmd } from "./library-cli.js";
+import { excerptLines, excerptsFor, takeRepos } from "./excerpt.js";
 import { mcpCmd } from "./mcp.js";
 import { citeCheckCmd } from "./cite-cli.js";
 import { mockTokensCmd } from "./mock-tokens.js";
@@ -43,7 +44,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} new <file.md> --title T --template problem [--dry-run]   A doc that starts from a customer problem: sections Problem, Impact, Options and Decide, with a placeholder problem, impact, options table, risk and proposed decision, all status=pending and marked template=1 until their content is first edited (a marked record does not count as a guided step done). Replace their text with set, edit, or Edit in author mode
   ${CMD} new <file.md> --title T --guided [--port N] [--instruct] [--dry-run]   Create the eight-section skeleton (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) and serve it in author mode on the guided steps: the address it prints ends ?guide=1. Each step asks 3 to 5 questions and says what good looks like; an answer becomes a pending record under an id of its own, so coming back to a step edits that record. A step is previewed as one diff and applied in one write (a stale file is refused and what you typed stays in the tab). Pasted text is saved as the problem's excerpt or as evidence; a dropped file gives only its name, as a path next to the doc, and is never uploaded. The meter counts steps that have a pending or approved record, not how good they are. No AI: "Draft with my AI" is on the page only with --instruct, says about how many tokens of your signed-in claude CLI it uses before it runs, and its draft is a diff you apply
   ${CMD} import <file.md|folder> --out <doc.md> [--title T] [--force] [--dry-run]   Turn an existing document (a Markdown file, or a Notion, Confluence or Google Docs export folder with its images and csv files) into a new doc, with no network, no AI and no tokens: headings become sections, paragraphs and bullets claims, block quotes the customer's words, tables an options record when they fit (else a table inside a claim), csv files with a date or number column charts, images figures copied to assets/. Every record is pending. The original is never changed and its path is the doc's source. Prints what did not map. Refuses to overwrite without --force
-  ${CMD} build <file.md> [-o out.html] [--lens po|eng|vis]   Write one self-contained HTML file (default out/<name>.html); --lens opens the page in that lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address has no #lens=. share and library take --lens too
+  ${CMD} build <file.md> [-o out.html] [--lens po|eng|vis] [--excerpts [--repos name=path ...]]   Write one self-contained HTML file (default out/<name>.html); --excerpts puts the cited code (evidence src=repo:path#L10-L24) into the page, collapsed, up to 60 lines each and 40 a page: it reads your repos and the page then contains source code, so it is off by default (excerpts: true in the front matter only records that the doc expects it and prints a hint), says which files went in, and share and library embed nothing unless given --excerpts too; --lens opens the page in that lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address has no #lens=. share and library take --lens too
   ${CMD} serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only): Edit on a record changes its text in place (Save, Cancel, Esc; a change to an approved record, to one with evidence or to a drawing's source is shown as a diff first; an approved record goes back to pending unless Keep approved is ticked), Delete (refused while other records depend on it, and it lists them), "Add to <section>" picks a record type and its fields, "Undo last change" puts the kept copy back, More holds depth, status, audience, move and every other field, and the author bar opens the guided steps (see new --guided), a new doc, or a record for any section. Every write names the version of the file it was planned against. --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
   Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). The viewer opens a doc at Detail: every record but the appendix, each one open. Summary is one click (one lead a section), and so is All, which adds the appendix and opens visibility=collapsed records too (collapsed means a closed title row at Summary and Detail, not at All). Leaving All closes those again. The reader's choice is kept per doc. At Summary a section's lead is cut to five lines with "Show all".
   ${CMD} add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot] [--source ID] [--after ID] [--id ID] [--dry-run]
@@ -232,8 +233,17 @@ function build(args: string[]): number {
   let file: string | undefined;
   let out: string | undefined;
   let lens: Audience | undefined;
+  let excerptsFlag = false;
+  const given: Record<string, string> = {};
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
+    if (a === "--excerpts") { excerptsFlag = true; continue; }
+    if (a === "--repos") {
+      const took = takeRepos(args, i, given);
+      if (typeof took === "string") { process.stderr.write(`${took}\n`); return 1; }
+      i = took;
+      continue;
+    }
     if (a === "--lens") {
       const v = lensFlag(args[++i]);
       if (!v) {
@@ -271,7 +281,9 @@ function build(args: string[]): number {
   }
   // One pass, one deadline, the same as check (pass.ts).
   let figures: ReturnType<typeof loadFigures> = new Map();
-  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(lens ? { defaultLens: lens } : {}) }) });
+  // Cited code goes into the page only when the person asked: --excerpts (excerpt.ts). The front matter key switches nothing on.
+  let excerptRun: ReturnType<typeof excerptsFor> | undefined;
+  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}), ...(lens ? { defaultLens: lens } : {}) }) });
   const { errors } = pass;
   if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
@@ -312,6 +324,8 @@ function build(args: string[]): number {
     return cannot(reason(e, existsSync(target) ? "the file is read-only" : `the folder ${folder} is read-only`));
   }
   process.stdout.write(`Wrote ${target}\n`);
+  if (!excerptsFlag && pass.doc.excerpts === true) process.stderr.write(`hint: this doc says excerpts: true, so it expects its cited code in the page; none was put in. Pass --excerpts to include it\n`);
+  if (excerptRun) { const l = excerptLines(excerptRun.report); for (const x of l.say) process.stdout.write(`${x}\n`); for (const x of l.warn) process.stderr.write(`${x}\n`); }
   // Nothing approved yet: the author is told how, where they are looking.
   const hint = pass.doc ? pendingHint(pass.doc, file) : "";
   if (hint) process.stdout.write(`${hint}\n`);
@@ -1468,7 +1482,7 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
 const rest = process.argv.slice(3);
 const known = arg !== undefined && COMMANDS.some((c) => c.name === arg);
 // --help is help where a flag can stand. Straight after a flag that takes a value it is that value (--text "--help").
-const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--instruct", "--author", "--strict", "--json", "--serve", "--check", "--no-approvers", "--all", "--yes", "--print-command", "--include-templates", "--help"];
+const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--instruct", "--author", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--help"];
 const takesValue = (a: string): boolean => /^-/.test(a) && !NO_VALUE.includes(a);
 const helpAt = rest.findIndex((a, i) => a === "--help" && !(i > 0 && takesValue(rest[i - 1] as string) && !(i > 1 && takesValue(rest[i - 2] as string))));
 const asksHelp = known && arg !== "help" && (helpAt >= 0 || rest[0] === "-h" || rest[1] === "-h");

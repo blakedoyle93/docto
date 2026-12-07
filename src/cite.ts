@@ -5,7 +5,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { citationText, deniedSegment, inSystemSecrets, parseCitation, type Citation } from "./cite-shape.js";
 import { evidenceSource } from "./reader.js";
 import type { Doc } from "./records.js";
@@ -83,6 +83,7 @@ export function repoResolver(o: ResolverOptions): (name: string | undefined) => 
       try {
         const root = realpathSync(isAbsolute(raw) ? raw : resolve(o.baseDir, raw));
         if (!statSync(root).isDirectory()) out = refuse(`repo "${key}" maps to something that is not a folder`);
+        else if (root === parse(root).root || ((h) => h !== undefined && inside(h, root))(homeReal())) out = refuse(`repo "${key}" maps to the home folder, one of its parents or the root of the disk: name the repo's own folder`);
         else if (deniedSegment(basename(root))) out = refuse(`repo "${key}" maps to a folder that holds secrets or internals: not read`);
         else {
           const within = !fromGiven && confine ? confine.find((c) => inside(root, c)) : undefined;
@@ -108,7 +109,7 @@ export function repoResolver(o: ResolverOptions): (name: string | undefined) => 
 
 const shaCite = (c: Citation): string => createHash("sha1").update(citationText(c)).digest("hex").slice(0, 8);
 /** Checksum of the cited lines for drift detection. The salt sits beside it, so it is not a secret: a short line can be guessed from it. What keeps secrets out is the deny list, not this value. */
-const mac = (salt: string, excerpt: string): string => createHmac("sha256", salt).update(excerpt).digest("hex").slice(0, 16);
+export const mac = (salt: string, excerpt: string): string => createHmac("sha256", salt).update(excerpt).digest("hex").slice(0, 16);
 export const newSalt = (): string => randomBytes(4).toString("hex");
 
 const GENERIC = "not found, not readable, or the lines are out of range";
@@ -131,6 +132,8 @@ export function readCited(root: string, c: Citation, quiet = false): { ok: true;
     fd = openSync(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
     const st = fstatSync(fd);
     if (!st.isFile() || st.dev !== before.dev || st.ino !== before.ino) return no("refused", `${c.path} changed while it was read`);
+    // A second name for the same file (a hard link) could point a harmless-looking path at a key file: refused.
+    if (st.nlink !== 1) return no("refused", `${c.path} has more than one link: not read`);
     if (st.size > CITE_FILE_MAX) return no("refused", `${c.path} is over ${CITE_FILE_MAX / 1024 / 1024} MB: not read`);
     const buf = Buffer.alloc(st.size);
     let got = 0;
