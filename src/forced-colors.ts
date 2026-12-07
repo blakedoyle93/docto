@@ -46,6 +46,6 @@ export const FORCED_CSS = `
 .kit-state i{forced-color-adjust:none;border-color:CanvasText}
 .kit-s-done i,.kit-s-holds i,.kit-s-met i{background:CanvasText}
 .kit-s-blocked i,.kit-s-broken i{background:linear-gradient(135deg,transparent 38%,CanvasText 38%,CanvasText 62%,transparent 62%)}
-.kit-state,.kit-v,.doc-sl{color:CanvasText}
+.kit-state,.kit-v,.sl-t{color:CanvasText}
 }
 `;

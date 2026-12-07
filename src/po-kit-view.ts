@@ -45,18 +45,23 @@ const PARTS: Record<StatusCount, (n: number) => string> = {
   requirements: (n) => `${n} ${n === 1 ? "requirement" : "requirements"} open`,
 };
 
-/** "3 pending, 2 open actions, 1 unchecked assumption, 4 requirements open", as plain text. A zero count is left out; every shown count zero reads "All records reviewed". Empty when the doc has no record a reader can see. */
-export function statusLineText(doc: Doc): string {
+/** The parts of the line, in the registry's order: a zero count is left out; every shown count zero reads "All records reviewed"; nothing when the doc has no record a reader can see. */
+function statusParts(doc: Doc): string[] {
   const c = statusCounts(doc);
-  if (!c.records) return "";
+  if (!c.records) return [];
   const parts = statusCountsFor(doc.type).filter((k) => c[k] > 0).map((k) => PARTS[k](c[k]));
-  return parts.length ? parts.join(", ") : "All records reviewed";
+  return parts.length ? parts : ["All records reviewed"];
 }
 
-/** The line under the title, the same in every lens (it sits outside the lens content). */
+/** "3 pending, 2 open actions, 1 unchecked assumption, 4 requirements open", as plain text. */
+export const statusLineText = (doc: Doc): string => statusParts(doc).join(", ");
+
+/** The line under the title, the same in every lens (it sits outside the lens content). Each part holds together, so a wrap falls between parts, never inside "2 requirements open". The wrapper carries the padding and the text sits one element in: --edge is in ch, which a 14px line would resolve smaller than the title's. */
 export function statusLineHtml(doc: Doc): string {
-  const t = statusLineText(doc);
-  return t ? `<p class="doc-sl" id="doc-sl" role="group" aria-label="Where this doc stands">${esc(t)}</p>\n` : "";
+  const parts = statusParts(doc);
+  if (!parts.length) return "";
+  const text = parts.map((p, i) => `<span class="sl-p">${esc(p)}${i < parts.length - 1 ? "," : ""}</span>`).join(" ");
+  return `<div class="doc-sl" id="doc-sl" role="group" aria-label="Where this doc stands"><p class="sl-t">${text}</p></div>\n`;
 }
 
 export const KIT_CSS = `
@@ -73,6 +78,8 @@ export const KIT_CSS = `
 .kit-v{color:var(--ink);font-weight:600}
 .kit-p-must .kit-v{font-weight:700}
 .kit-p-could .kit-v{color:var(--graphite);font-weight:500}
-.doc-sl{margin:0;padding:var(--s3) var(--edge) 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--serif);font-variant-numeric:lining-nums;overflow-wrap:anywhere}
+.doc-sl{margin:0;padding:var(--s3) var(--edge) 0}
+.sl-t{margin:0;color:var(--graphite);font:500 var(--t2)/1.5 var(--serif);font-variant-numeric:lining-nums}
+.sl-p{white-space:nowrap}
 @media (max-width:699px){.kit{gap:4px 12px}.kit-f{white-space:normal}}
 `;

@@ -226,6 +226,7 @@ function recordText(r: DocRecord): string {
   if (r.impact) parts.push(r.impact.who, r.impact.unit, r.impact.source ?? "");
   if (r.options) for (const row of r.options.rows) parts.push(row.title, ...row.values);
   if (r.schema) parts.push(schemaText(r.schema), r.extra.migration ?? "");
+  if (r.action?.owner) parts.push(r.action.owner);
   if (!DRAWN.has(r.type)) parts.push(plainBody(r.body));
   if (r.type === "evidence") parts.push(r.extra.src ?? r.extra.source ?? "");
   // Whole, however long: the one limit on what is searched is the doc's share of the index budget, which the page reports.

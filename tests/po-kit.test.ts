@@ -11,6 +11,7 @@ import { lintDoc } from "../src/lint.js";
 import { buildGraph } from "../src/graph.js";
 import { renderDoc, renderLens } from "../src/render.js";
 import { statusLineText, statusLineHtml } from "../src/po-kit-view.js";
+import { passagesOf } from "../src/library.js";
 import { typedDoc, statusCountsFor, DOC_TYPE_INFO } from "../src/doc-types.js";
 
 const cli = join(process.cwd(), "dist", "cli.js");
@@ -104,6 +105,14 @@ describe("item 1: action", () => {
       expect(html, lens).toContain('<time datetime="2026-12-14">');
       expect(html, lens).toContain(">Action</span>");
     }
+  });
+  it("library search finds an action by its task and by its owner, an assumption and a requirement by their text; a template placeholder is left out", () => {
+    const { doc } = parse(ACT('owner="Okonkwo" status=pending') + "\n" + ASM("status=pending", "Buyers pay quickly.") + "\n" + REQ("priority=must status=pending", "Seats stay held."));
+    const text = passagesOf(doc, { tags: [] }).map((p) => p.text).join("\n");
+    for (const w of ["Ask support.", "Okonkwo", "Buyers pay quickly.", "Seats stay held."]) expect(text, w).toContain(w);
+    const tpl = typedDoc("product-brief", { title: "B" });
+    if (!tpl.ok) throw new Error("x");
+    expect(passagesOf(parseDoc(tpl.source, "b.md").doc, { tags: [] }).map((p) => p.text).join("\n")).not.toMatch(/Replace this/);
   });
   it("is in the graph with a colour of its own, and in the page's data-type rules", () => {
     const { doc } = parse(ACT("status=pending"));
@@ -248,7 +257,7 @@ describe("item 4: the doc status line", () => {
       expect(html.match(/id="doc-sl"/g)).toHaveLength(1);
       expect(html.indexOf("<h1>")).toBeLessThan(html.indexOf('id="doc-sl"'));
       expect(html.indexOf('id="doc-sl"')).toBeLessThan(html.indexOf("<main"));
-      expect(html).toContain("1 pending, 1 open action, 1 unchecked assumption, 1 requirement open");
+      expect(html.slice(html.indexOf('id="doc-sl"'), html.indexOf("<main")).replace(/<[^>]+>/g, "")).toContain("1 pending, 1 open action, 1 unchecked assumption, 1 requirement open");
     }
   });
   it("the registry decides which counts a type shows: a doc with no type shows every count", () => {
