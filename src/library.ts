@@ -16,7 +16,7 @@ import { renderLibrary } from "./library-view.js";
 import { isBuiltPage } from "./page-marker.js";
 import { docPass, type DocPass } from "./pass.js";
 import { LIBRARY_LINK } from "./render.js";
-import { isPlaceholder, plainInline, type DecisionState, type Doc, type DocRecord, type DocStatus } from "./records.js";
+import { isPlaceholder, plainInline, type Audience, type DecisionState, type Doc, type DocRecord, type DocStatus } from "./records.js";
 import { docIdOf, loadReviews, type Review } from "./reviews.js";
 import { EXPORT_FORMAT } from "./reviews-cli.js";
 
@@ -433,6 +433,8 @@ export interface CollectOpts {
   now: Date;
   /** --no-approvers: the pages are drawn without the names on approval stamps (the day stays). */
   noApprovers?: boolean | undefined;
+  /** --lens: the pages open in this lens (data-default-lens). */
+  lens?: Audience | undefined;
   staleDays?: number;
   maxDocs?: number;
   /** Called with each page as it is built: the caller writes or keeps it. The library itself holds no page. */
@@ -516,8 +518,8 @@ function unreached(f: FoundFile, ms: number): DocFacts {
 }
 
 /** One doc through the one pass (parse, check, draw) under the command's deadline, as a library page. */
-export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined } = {}): DocPass {
-  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => ({ figures: loadFigures(d, abs), docId: docIdOf(abs), library: true }) });
+export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined; lens?: Audience | undefined } = {}): DocPass {
+  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => ({ figures: loadFigures(d, abs), docId: docIdOf(abs), library: true, ...(o.lens ? { defaultLens: o.lens } : {}) }) });
 }
 
 /**
@@ -543,7 +545,7 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
     else if (!facts) {
       let source: string;
       try { source = readFileSync(f.abs, "utf8"); } catch { skipped.push({ rel: f.rel, reason: "cannot be read" }); continue; }
-      const pass = passFile(f.abs, source, { noApprovers: opts.noApprovers });
+      const pass = passFile(f.abs, source, { noApprovers: opts.noApprovers, lens: opts.lens });
       if (!opts.noApprovers && pass.html !== null && hasApprovers(pass.doc)) named = true;
       facts = factsOf(f, source, pass);
       html = pass.html;
@@ -876,12 +878,12 @@ export const shareSummary = (c: ShareCounts): string => `${plural(c.comments, "c
  * author's machine are taken out of the copy (never out of the source) and each one is a warning. Nothing is written
  * unless the doc parses and the folder is free or ours.
  */
-export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no-approvers: leave the names on approval stamps out of the copy. */ noApprovers?: boolean } = {}): ShareResult {
+export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no-approvers: leave the names on approval stamps out of the copy. */ noApprovers?: boolean; /** --lens: the page opens in this lens. */ lens?: Audience } = {}): ShareResult {
   let source: string;
   try { source = readFileSync(file, "utf8"); } catch (e) { return { ok: false, error: `Cannot read ${file}: ${(e as Error).message}` }; }
   const scrubbed = scrubLocalPaths(source);
   const docId = docIdOf(file);
-  const draw = (text: string) => docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId }) });
+  const draw = (text: string) => docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId, ...(opts.lens ? { defaultLens: opts.lens } : {}) }) });
   let pass = draw(scrubbed.text);
   if (pass.errors.length > 0 && scrubbed.lines.length > 0) {
     // Either the doc is broken anyway (say so with its own errors), or taking a path out broke it (then nothing is shared).

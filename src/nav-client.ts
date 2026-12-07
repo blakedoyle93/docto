@@ -143,6 +143,15 @@ function navApply(initial){
   let note="",keep=false;
   let lens=st.lens&&LENSES.includes(st.lens)?st.lens:null;
   if(st.lens&&!lens)note="There is no \\""+String(st.lens).slice(0,40)+"\\" pull. Showing "+LABELS[LENSES[0]]+".";
+  // A page built with --lens opens there when the address names no lens; a level the reader saved still wins over the lens's own.
+  if(!lens&&!st.lens&&initial){
+    const dl=main.getAttribute("data-default-lens");
+    if(dl&&LENSES.includes(dl)){
+      lens=dl;
+      const saved=validLevel(docLevel)||Object.keys(levels).some(k=>validLevel(levels[k]));
+      if(!st.depth&&!saved)depthFromLink(dl==="po"?"summary":"detail");
+    }
+  }
   if(!lens)lens=LENSES[0];
   // A level in the address is taken at load and from an address the reader typed or was sent. Going Back to an entry
   // this page wrote keeps the level the reader has since chosen: Back is about place, not about undoing a choice.

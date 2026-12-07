@@ -535,6 +535,10 @@ export function tokenKind(name: string, value: string): TokenKind {
 
 /** Words that name a login on their own, and pairs that do together (accessToken, api_key, client-secret). `token`, `key` and `session` alone are ordinary token names. */
 const CRED_WORDS = new Set(["apikey", "auth", "oauth", "authorization", "dsn", "secret", "password", "passwd", "pwd", "pass", "passphrase", "passcode", "jwt", "bearer", "credential", "credentials"]);
+/** Words that name a login only when the value is one: `pin: "4821"` is a login, `pin: "24px"` (a map pin) and `pin-size: 24` are design tokens. */
+const SOFT_WORDS = new Set(["pin", "otp", "salt", "seed", "nonce", "signature"]);
+/** A word in a key that says the value is a design measure, so a bare number under it is not a login. */
+const MEASURE_WORDS = new Set(["size", "width", "height", "radius", "offset", "gap", "space", "spacing", "scale", "icon", "color", "colour", "opacity", "weight", "index", "z", "top", "left", "right", "bottom", "x", "y", "stroke", "border", "padding", "margin", "inset"]);
 /** A word that names a login only beside one of these: `token` beside access, `cookie` beside session. */
 const CRED_PAIRS: Record<string, string[]> = {
   token: ["access", "auth", "refresh", "id", "api", "session", "bearer", "github", "gitlab", "slack", "npm", "bot", "personal", "cookie"],
@@ -542,8 +546,7 @@ const CRED_PAIRS: Record<string, string[]> = {
   cookie: ["session", "token", "secret", "value", "jar"],
 };
 /** Does a key name a login? Words are split at _ - . space and camelCase humps. `tokens`, `keyboard`, `tokenSetOrder` do not. */
-function credentialKey(k: string): boolean {
-  if (k.length > 80) return false;
+function keyWords(k: string): string[] {
   const words: string[] = [];
   let word = "";
   let prev = "";
@@ -554,9 +557,28 @@ function credentialKey(k: string): boolean {
     if (letter) word += c.toLowerCase();
     prev = c;
   }
+  return words;
+}
+function credentialKey(k: string): boolean {
+  if (k.length > 80) return false;
+  const words = keyWords(k);
   if (words.some((w) => CRED_WORDS.has(w))) return true;
   for (const [last, firsts] of Object.entries(CRED_PAIRS)) if (words.includes(last) && words.some((w) => firsts.includes(w))) return true;
   return false;
+}
+/** A soft login word (pin, otp, salt, seed, nonce, signature) over a plain scalar that is not a design value: `pin: "4821"`, `otp: 123456`. An object under it is looked into as usual. */
+function softLogin(k: string, v: unknown): boolean {
+  if (k.length > 80) return false;
+  const words = keyWords(k);
+  if (!words.some((w) => SOFT_WORDS.has(w))) return false;
+  const measure = words.some((w) => MEASURE_WORDS.has(w));
+  const one = (x: unknown): boolean => {
+    if (typeof x === "number") return !measure;
+    if (typeof x !== "string") return false;
+    if (/^\d+$/.test(x)) return !measure;
+    return !(isColor(x) || ALIAS.test(x) || designValue(x, false));
+  };
+  return Array.isArray(v) ? v.some(one) : one(v);
 }
 /** Keys a design tool writes about the file itself (Tokens Studio, Figma, W3C): not tokens, not looked into. */
 const META_KEYS = new Set(["tokenSetOrder", "selectedTokenSets"]);
@@ -594,7 +616,7 @@ export function jsonScan(text: string): { tokens: JsonToken[]; capped: boolean }
     for (const k of Object.keys(node)) {
       if (metaKey(k) || NOTE_KEYS.has(k)) continue;
       const v = node[k];
-      const cred = credentialKey(k);
+      const cred = credentialKey(k) || softLogin(k, v);
       // A login is a key that names one over a value: `password: "12345678"`, `secret: 42`, `auth: { user, pass }`. A real
       // token set may be called auth or password-field: under such a name only a colour or an alias is let stand, and
       // the token under it is still left out below.

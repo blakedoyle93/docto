@@ -39,6 +39,8 @@ import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UND
 export { markdownToHtml };
 
 export const LENS_LABELS: Record<Audience, string> = { po: "PO", eng: "Engineer", vis: "Visual" };
+/** The value of `--lens`: exactly po, eng or vis, else null. */
+export function lensFlag(v: string | undefined): Audience | null { return v !== undefined && (AUDIENCES as readonly string[]).includes(v) ? (v as Audience) : null; }
 const LENS_SHORT: Record<Audience, string> = { po: "PO", eng: "Eng", vis: "Vis" };
 
 const TYPE_LABELS: Record<RecordType, string> = {
@@ -152,6 +154,8 @@ export interface RenderAssets {
   docId?: string;
   /** The page is a file written by `build`, with no server behind it: its policy allows no connection at all. */
   standalone?: boolean;
+  /** The lens the page opens in when the address names none (`--lens`): carried as data-default-lens on <main>. A saved level and an address still win. */
+  defaultLens?: Audience;
   /** The comments saved beside the doc (what the served page's GET /reviews gives), embedded read-only in a built page so a copy opened from disk shows them. */
   saved?: unknown[];
   /** The calm reader view: no pending chips or confidence rings, no hover popovers, no Ask-with-AI, no record graph, contradictions panel or "Why we chose this" view; lens and depth are one quiet control. Author mode and a bare renderDoc keep the full view. */
@@ -1078,7 +1082,7 @@ ${SKIP_HTML}
 `
 <p class="title-m">${escapeHtml(doc.title)}</p>
 ${docMetaHtml(doc, model, simple ? "" : reviewStateHtml(doc) + (author ? "" : contraButtonHtml(doc)), !simple && !author)}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
-<main id="doc" data-lens="${first}"${trail ? ' class="has-trail"' : ""}>
+<main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>
 ${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml, !!author) + contraPanelHtml(doc)}

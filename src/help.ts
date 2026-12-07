@@ -189,9 +189,9 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "build", group: "Start", summary: "write the doc as one self-contained HTML file",
-    usage: ["build <file.md> [-o out.html]"],
-    flags: [["-o PATH", "Where to write the page (default out/<name>.html). Never a markdown file, never the doc itself"]],
-    examples: ["build holds.md", "build holds.md -o ~/Desktop/holds.html"],
+    usage: ["build <file.md> [-o out.html] [--lens po|eng|vis]"],
+    flags: [["-o PATH", "Where to write the page (default out/<name>.html). Never a markdown file, never the doc itself"], ["--lens po|eng|vis", "Open the page in this lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address names no #lens=. A reader's saved level and a #lens= link still win"]],
+    examples: ["build holds.md", "build holds.md -o ~/Desktop/holds.html", "build holds.md --lens eng"],
     notes: () => [`While every record is still pending review the command says so and prints the command that approves them (${CMD} approve <file.md> --all-pending: it previews first and prints the line that applies it).`],
     exit: ["0  the page was written", "1  the doc has errors (they are listed) or the page cannot be written there: nothing is built"],
   },
@@ -306,9 +306,9 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "library", group: "Share", summary: "build every doc under a folder, with one page that lists and searches them",
-    usage: ["library <folder> [-o <out-folder>] [--stale-days N] [--strict] [--no-approvers]", "library --serve <folder> [--port N] [--no-approvers]", "library --check <folder> [--strict]"],
-    flags: [["-o PATH", "Where to write the library (default out/library/)"], ["--serve", "Serve it on 127.0.0.1, read-only, rebuilt as files change"], ["--port N", "With --serve: the port (default a free one)"], ["--check", "Report problems across docs and build nothing"], ["--stale-days N", "After how many days without a change a doc is listed as needing attention"], ["--strict", "With a build or --check: exit 1 on any problem"], ["--no-approvers", "Leave the names on approval stamps out of the pages (the day stays). Without it the pages show who approved each record, and the command says so"]],
-    examples: ["library docs/", "library docs/ -o site/", "library --check docs/ --strict"],
+    usage: ["library <folder> [-o <out-folder>] [--lens po|eng|vis] [--stale-days N] [--strict] [--no-approvers]", "library --serve <folder> [--port N] [--no-approvers]", "library --check <folder> [--strict]"],
+    flags: [["-o PATH", "Where to write the library (default out/library/)"], ["--lens po|eng|vis", "With a build: open each doc page in this lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address names no #lens=. A reader's saved level and a #lens= link still win"], ["--serve", "Serve it on 127.0.0.1, read-only, rebuilt as files change"], ["--port N", "With --serve: the port (default a free one)"], ["--check", "Report problems across docs and build nothing"], ["--stale-days N", "After how many days without a change a doc is listed as needing attention"], ["--strict", "With a build or --check: exit 1 on any problem"], ["--no-approvers", "Leave the names on approval stamps out of the pages (the day stays). Without it the pages show who approved each record, and the command says so"]],
+    examples: ["library docs/", "library docs/ -o site/", "library docs/ --lens po", "library --check docs/ --strict"],
     exit: ["0  the library was built, or checked", "1  the folder cannot be read, the output cannot be written, or --strict found a problem"],
   },
   {
@@ -328,9 +328,9 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "share", group: "Share", summary: "write one doc as a folder to hand over: the page, its comments export and a README",
-    usage: ["share <file.md> [-o <folder>] [--no-approvers]"],
-    flags: [["-o PATH", "Where to write the folder (default out/share/<name>/)"], ["--no-approvers", "Leave the names on approval stamps out of the copy (the day stays; the source doc is not changed). Without it the page shows who approved each record, and the command and README.txt say so"]],
-    examples: ["share holds.md", "share holds.md -o ~/Desktop/holds"],
+    usage: ["share <file.md> [-o <folder>] [--lens po|eng|vis] [--no-approvers]"],
+    flags: [["-o PATH", "Where to write the folder (default out/share/<name>/)"], ["--lens po|eng|vis", "Open the page in this lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address names no #lens=. A reader's saved level and a #lens= link still win"], ["--no-approvers", "Leave the names on approval stamps out of the copy (the day stays; the source doc is not changed). Without it the page shows who approved each record, and the command and README.txt say so"]],
+    examples: ["share holds.md", "share holds.md -o ~/Desktop/holds", "share holds.md --lens po"],
     exit: ["0  the folder was written", "1  the doc has errors or the folder cannot be written"],
   },
   {
