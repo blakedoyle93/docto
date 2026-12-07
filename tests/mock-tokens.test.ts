@@ -2,7 +2,7 @@
 // JSON token files), what it refuses (hostile paths, links, secrets, huge files) and that odd input never hangs it.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 vi.setConfig({ testTimeout: 30_000 });
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -425,8 +425,8 @@ describe("review round 1", () => {
     for (const v of ["Inter, sans-serif", "\"Space Grotesk\", ui-sans-serif, system-ui", "var(--font-oswald), sans-serif", "'Helvetica Neue', Arial"]) expect([v, designValue(v, true), designValue(v, false)]).toEqual([v, true, false]);
     for (const v of ["", "hunter2", "url(javascript:alert(1))", "url(a.png)", "x @import url(//evil.example/x.css)", "\"</style><img src=x onerror=alert(1)>\"", "a\\62 c", "https://k3y@sentry.io/1", "user:pass@host", "rgb(1 2 3", "1px)", "{color:red}", "a;b", "{color.brand}", "Bearer abc.def", "pk_live_abc", "glpat-abcdef", "gho_abc", "a\u001b[31mred", "a\u202eb", "a\u2028b", "a\u0085b", "evil(1px)", "`x`", "${x}"]) expect([v, designValue(v, false), designValue(v, true)]).toEqual([v, false, false]);
   });
-  it("1: a json file with a token, key, auth or dsn key is credentials", () => {
-    for (const k of ["token", "key", "auth", "dsn", "githubToken", "api_key", "sentry-dsn", "credentials"]) expect([k, jsonTokens(JSON.stringify({ a: { [k]: "x" }, color: "#fff" }))]).toEqual([k, "credentials"]);
+  it("1: a json file with an auth, dsn or paired token or key name is credentials", () => {
+    for (const k of ["auth", "dsn", "githubToken", "api_key", "sentry-dsn", "credentials"]) expect([k, jsonTokens(JSON.stringify({ a: { [k]: "x" }, color: "#fff" }))]).toEqual([k, "credentials"]);
     expect(jsonTokens(JSON.stringify({ tokens: { monkey: { value: "#fff" } }, keyboard: "1px", author: "2px" }))).toEqual([{ name: "tokens.monkey", value: "#fff" }, { name: "keyboard", value: "1px" }, { name: "author", value: "2px" }]);
   });
   it("2: the home folder, anything above it and the disk root are refused", () => {
@@ -528,5 +528,104 @@ describe("review round 1", () => {
     expect(r.skipped).toContainEqual({ path: "src/hard.css", why: "hard link" });
     expect(r.skipped).toContainEqual({ path: "secrets", why: "secret name" });
     expect(JSON.stringify(r)).not.toContain("99px");
+  });
+});
+
+describe("review round 2", () => {
+  const ok = (r: ReturnType<typeof extractTokens>) => { if (!r.ok) throw new Error(r.error); return r; };
+  const caseBlind = (): boolean => existsSync(root.toUpperCase());
+
+  it("1: a Tokens Studio or Figma export is a token file, not credentials", () => {
+    const studio = { $metadata: { tokenSetOrder: ["global", "light"], accessToken: "not looked at" }, $themes: [{ selectedTokenSets: { global: "enabled" } }], global: { primary: { value: "#ff0000", type: "color" }, space: { md: { value: "16px", type: "spacing" } } } };
+    expect(jsonTokens(JSON.stringify(studio))).toEqual([{ name: "global.primary", value: "#ff0000", type: "color" }, { name: "global.space.md", value: "16px", type: "spacing" }]);
+    put("tokens/tokens.json", JSON.stringify(studio));
+    expect(ok(extractTokens(root)).tokens.map((t) => t.name)).toEqual(["global.primary", "global.space.md"]);
+    expect(jsonTokens(JSON.stringify({ focus: { session: { $value: "2px", $type: "dimension" }, "key-color": { value: "#00f", type: "color" }, token: { $value: "1px" }, key: "4px", tokenSetOrder: ["a"], selectedTokenSets: "x" } }))).toEqual([{ name: "focus.session", value: "2px", type: "dimension" }, { name: "focus.key-color", value: "#00f", type: "color" }, { name: "focus.token", value: "1px" }, { name: "focus.key", value: "4px" }]);
+  });
+  it("1: a login key over a string that is not a design value still refuses the file", () => {
+    for (const k of ["accessToken", "access_token", "auth-token", "refreshToken", "apiKey", "api_key", "client_secret", "secretKey", "privateKey", "password", "dsn", "sentry-dsn", "authorization", "credentials", "githubToken"]) expect([k, jsonTokens(JSON.stringify({ a: { [k]: "abc-123-def" }, color: "#fff" }))]).toEqual([k, "credentials"]);
+    for (const k of ["token", "key", "session", "tokens", "keyboard", "monkey", "author"]) expect([k, jsonTokens(JSON.stringify({ a: { [k]: "abc-123-def" }, color: "#fff" }))]).toEqual([k, [{ name: "color", value: "#fff" }]]);
+    expect(jsonTokens(JSON.stringify({ apiKey: "#fff", password: "12px" }))).toEqual([{ name: "apiKey", value: "#fff" }, { name: "password", value: "12px" }]);
+  });
+  it("2: another spelling of the home folder is still the home folder", () => {
+    if (!caseBlind()) return;
+    const home = join(dir, "fakehome");
+    mkdirSync(join(home, "proj"), { recursive: true });
+    writeFileSync(join(home, "top.css"), ":root{--top: 1px}");
+    writeFileSync(join(home, "proj", "a.css"), ":root{--a: 1px}");
+    const old = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      for (const p of [home, join(dir, "FAKEHOME"), join(dir, "FakeHome"), dir, dir.toUpperCase()]) expect([p, extractTokens(p).ok]).toEqual([p, false]);
+      expect(ok(extractTokens(join(dir, "FAKEHOME", "PROJ"))).root).toBe("proj");
+    } finally { if (old === undefined) delete process.env.HOME; else process.env.HOME = old; }
+  });
+  it("2: --out under another spelling of the folder being read is still inside it", () => {
+    if (!caseBlind()) return;
+    put("a.css", ":root{--a:#fff}");
+    mkdirSync(join(root, "sub"));
+    for (const o of [join(dir, "APP", "t.json"), join(dir, "App", "SUB", "t.json"), join(dir.toUpperCase(), "APP", "t.json")]) expect([o, run(root, "--out", o).err.includes("inside the folder")]).toEqual([o, true]);
+    expect(existsSync(join(root, "t.json")) || existsSync(join(root, "sub", "t.json"))).toBe(false);
+    expect(ok(extractTokens(root.toUpperCase())).root).toBe("app");
+  });
+  it("3: the common formats are kept: shadcn, tailwind 4, unicode family names, an animation", () => {
+    put("tailwind.config.ts", "export default { theme: { extend: { colors: { border: \"hsl(var(--border))\", background: \"hsl(var(--background))\", primary: { DEFAULT: \"hsl(var(--primary) / <alpha-value>)\", foreground: \"rgb(var(--primary-fg) / <alpha-value>)\" } }, borderRadius: { lg: \"var(--radius)\", md: \"calc(var(--radius) - 2px)\" }, fontFamily: { sans: [\"var(--font-sans)\", \"Hiragino Sans\", \"メイリオ\", \"sans-serif\"] } } } };");
+    put("app/globals.css", "@layer base {\n:root {\n--background: 0 0% 100%;\n--foreground: 222.2 84% 4.9%;\n--primary: 222.2 47.4% 11.2%;\n--ring: 222.2 84% 4.9%;\n--radius: 0.5rem;\n}\n.dark { --background: 222.2 84% 4.9%; }\n}");
+    const a = ok(extractTokens(root));
+    expect([a.tokens.length, a.dropped]).toEqual([13, 0]);
+    rmSync(join(root, "tailwind.config.ts")); rmSync(join(root, "app"), { recursive: true });
+    put("src/app.css", "@import \"tailwindcss\";\n@theme {\n--color-primary: oklch(0.6 0.2 250);\n--font-sans: \"Inter\", ui-sans-serif, sans-serif;\n--font-display: \"Söhne\", sans-serif;\n--animate-spin: spin 1s linear infinite;\n--breakpoint-3xl: 120rem;\n--ease-fluid: cubic-bezier(0.3, 0, 0, 1);\n}\n@theme inline { --color-background: var(--background); }\n:root { --background: oklch(1 0 0); --radius: 0.625rem; }");
+    const b = ok(extractTokens(root));
+    expect([b.tokens.length, b.dropped]).toEqual([9, 0]);
+    for (const v of ["Asian Serif", "\"Söhne\", sans-serif", "'Font Awesome 6 Free'", "\"Inter var\", ui-sans-serif, system-ui", "Hiragino Sans, メイリオ, sans-serif", "Source Sans 3, serif"]) expect([v, designValue(v, true)]).toEqual([v, true]);
+    for (const v of ["hsl(var(--primary) / <alpha-value>)", "spin 1s linear infinite", "pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite", "0 0% 100%", "16 / 9", "calc(1 / 0.75)", "color-mix(in oklab, var(--a) 50%, transparent)", "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)"]) expect([v, designValue(v, false)]).toEqual([v, true]);
+    for (const v of ["hsl(var(--primary) / <script>)", "a <alpha-value> <b>", "hunter", "spin hunter 1s", "hunter linear"]) expect([v, designValue(v, false)]).toEqual([v, false]);
+  });
+  it("4: every word inside a function is checked, and a font list is families only", () => {
+    for (const v of ["#0123456789abcdef0123456789abcdef", "#12345", "rgb(#0123456789abcdef0123456789abcdef)", "var(--sk_live_abc)", "var(--xsk_live_abcdef)", "calc(hunter2Password + 1px)", "rgb(postgres pass Sup3rS3cretPassw0rd)", "hsl(0 0% 0% / sk_live_x)", "hsl(0 0% 0% / xsk_live_51HabcdefABCDEFghij)", "env(AKIAIOSFODNN7EXAMPL)", "env(zAKIAIOSFODNN7EXAMPLEzz)", "attr(data-x)", "1e400px", "var(hunter)", "var(--a, hunter)", "rgb(1 2 3) hunter(1)", "((((((((((", "var(", "calc((1px + hunter) * 2)"]) expect([v, designValue(v, false), designValue(v, true)]).toEqual([v, false, false]);
+    for (const v of ["var(--a, 12px)", "calc((1px + 2px) * 3)", "var(--a) var(--b)", "max(var(--safe-area-bottom), var(--keyboard-height))", "env(safe-area-inset-bottom, 0px)", "rgb(0 0 0 / 0.05)"]) expect([v, designValue(v, false)]).toEqual([v, true]);
+    for (const v of ["Sup3rS3cret, hunter, two", "one two three four five", `${"a".repeat(25)}, serif`, Array.from({ length: 13 }, () => "Inter").join(", "), "Inter; serif", "Inter, AKIAIOSFODNN7EXAMPLE", "sk_live_abc, serif", "\"sk_live_abc\"", "Bearer abcdef"]) expect([v, designValue(v, true)]).toEqual([v, false]);
+  });
+  it("5: a token name that is a key is dropped with its value", () => {
+    put("a.css", ":root{--sk_live_51Habc_DEFghiJKLmno: red; --ghp_abcdefghijABCDEFGHIJ0123456789: 1px; --x: calc(ghp_secretABC123 + 1px); --AKIAIOSFODNN7EXAMPLE: 2px; --fine: 3px; --asia-pacific-width: 4px; --skeleton: 5px}");
+    put("tokens/t.json", JSON.stringify({ xoxb_123: { value: "1px" }, pk_test_abc: "2px", ok: "3px" }));
+    const r = ok(extractTokens(root));
+    expect(r.tokens.map((t) => t.name)).toEqual(["--fine", "--asia-pacific-width", "--skeleton", "ok"]);
+    expect(r.dropped).toBe(6);
+  });
+  it("6: --out replaces its own file in one step, keeps its mode, leaves nothing behind, and stops if the file changed", () => {
+    put("a.css", ":root{--a:#fff}");
+    const mine = join(dir, "tokens.json");
+    expect(run(root, "--out", mine).code).toBe(0);
+    chmodSync(mine, 0o600);
+    const ino = statSync(mine).ino;
+    put("b.css", ":root{--b:#000}");
+    expect(run(root, "--out", mine).code).toBe(0);
+    expect(JSON.parse(readFileSync(mine, "utf8")).tokens.length).toBe(2);
+    expect(statSync(mine).mode & 0o777).toBe(0o600);
+    expect(statSync(mine).ino).not.toBe(ino);
+    expect(readdirSync(dir).sort()).toEqual(["app", "tokens.json"]);
+    // The file is swapped for somebody else's between the check and the write: nothing is replaced.
+    let err = "";
+    const code = mockTokensCmd([root, "--out", mine], () => {}, (s) => (err += s), dir, { beforeReplace: () => { rmSync(mine); writeFileSync(mine, "theirs"); } });
+    expect([code, readFileSync(mine, "utf8")]).toEqual([1, "theirs"]);
+    expect(err).toMatch(/changed/);
+    expect(readdirSync(dir).sort()).toEqual(["app", "tokens.json"]);
+    // A new file that appears between the check and the write is not overwritten either.
+    const fresh = join(dir, "new.json");
+    expect(mockTokensCmd([root, "--out", fresh], () => {}, () => {}, dir, { beforeReplace: () => writeFileSync(fresh, "theirs") })).toBe(1);
+    expect(readFileSync(fresh, "utf8")).toBe("theirs");
+    expect(readdirSync(dir).sort()).toEqual(["app", "new.json", "tokens.json"]);
+  });
+  it("7: a colour by name stays a colour when its value points at one", () => {
+    put("tailwind.config.js", "module.exports={theme:{colors:{a:'var(--brand)',b:'hsl(var(--border))',c:'222.2 84% 4.9%',d:'inherit',e:'12px',f:'hsl(var(--primary) / <alpha-value>)'}}}");
+    put("a.css", ":root{--background: 0 0% 100%; --color-background: var(--background); --brand-colour: var(--x); --gap: var(--y); --ring: 222.2 84% 4.9%; --ratio: 16 9 1}");
+    const r = ok(extractTokens(root));
+    expect(r.tokens.map((t) => `${t.name}:${t.kind}`)).toEqual(["--background:color", "--color-background:color", "--brand-colour:color", "--gap:space", "--ring:color", "--ratio:other", "colors.a:color", "colors.b:color", "colors.c:color", "colors.d:other", "colors.e:other", "colors.f:color"]);
+  });
+  it("the skill and the plan say what the filter cannot know", () => {
+    const base = join(dirname(cli), "..");
+    expect(readFileSync(join(base, "skills", "doctopus-mock", "SKILL.md"), "utf8")).toMatch(/a font name is not checked against a list/);
+    expect(readFileSync(join(base, "docs", "PLAN.md"), "utf8")).toMatch(/font family .* not checked against a list/);
   });
 });

@@ -3,7 +3,8 @@
 // prints them as JSON, each with the file and line it came from (ready to cite as `repo:path#L12`).
 // Deterministic: local files only, no network, no AI, nothing in the folder is run or imported. Same walls as
 // cite-check: no `..`, no link followed, secret names never opened (deniedSegment), size caps, single-pass scans.
-import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, writeSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -348,60 +349,166 @@ export function oddChar(c: number): boolean {
 const hasOdd = (s: string): boolean => { for (let i = 0; i < s.length; i++) if (oddChar(s.charCodeAt(i))) return true; return false; };
 
 const FUNCS = new Set(["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "var", "calc", "min", "max", "clamp", "minmax", "env", "cubic-bezier", "steps", "linear", "linear-gradient", "radial-gradient", "conic-gradient", "repeating-linear-gradient", "drop-shadow"]);
+const COLOR_FUNCS = new Set(["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix"]);
 const NAMED_COLORS = new Set(["transparent", "currentcolor", "black", "white", "red", "green", "blue", "gray", "grey", "yellow", "orange", "purple", "pink", "brown", "cyan", "magenta", "navy", "teal", "silver", "gold", "maroon", "olive", "lime", "aqua", "fuchsia", "beige", "ivory", "coral", "salmon", "tan", "khaki", "indigo", "violet", "crimson"]);
-const KEYWORDS = new Set([...NAMED_COLORS, "none", "auto", "inherit", "initial", "unset", "normal", "bold", "bolder", "lighter", "italic", "solid", "dashed", "dotted", "double", "inset", "ease", "ease-in", "ease-out", "ease-in-out", "step-start", "step-end", "uppercase", "lowercase", "capitalize", "hidden", "visible", "infinite", "thin", "medium", "thick", "to", "at", "in", "from", "top", "right", "bottom", "left", "center", "srgb", "!important"]);
+const KEYWORDS = new Set([...NAMED_COLORS, "none", "auto", "inherit", "initial", "unset", "normal", "bold", "bolder", "lighter", "italic", "solid", "dashed", "dotted", "double", "inset", "ease", "ease-in", "ease-out", "ease-in-out", "linear", "step-start", "step-end", "jump-start", "jump-end", "start", "end", "uppercase", "lowercase", "capitalize", "hidden", "visible", "infinite", "alternate", "reverse", "forwards", "backwards", "both", "thin", "medium", "thick", "to", "at", "in", "from", "top", "right", "bottom", "left", "center", "circle", "ellipse", "closest-side", "farthest-side", "closest-corner", "farthest-corner", "srgb", "oklab", "oklch", "hsl", "hwb", "lab", "lch", "srgb-linear", "display-p3", "rec2020", "xyz", "hue", "longer", "shorter", "alpha-value", "!important", "-"]);
+/** Generic font families: the only bare words a font list may hold without being taken on trust as a family name. */
+const GENERIC_FONTS = new Set(["serif", "sans-serif", "monospace", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded", "cursive", "fantasy", "emoji", "math", "fangsong", "inherit", "initial", "unset"]);
 const NUMBER = /^[+-]?(?:\d{1,12}(?:\.\d{0,12})?|\.\d{1,12})(?:px|rem|em|ex|ch|vh|vw|vmin|vmax|dvh|svh|lvh|dvw|svw|lvw|cqw|cqh|pt|pc|in|cm|mm|ms|s|deg|rad|turn|fr|dpi|dppx|x|%)?$/i;
-const FAMILY = /^[A-Za-z][A-Za-z-]{0,39}$/;
-/** The start of a well-known key or token, at the start of a word. */
-const KEY_START = ["sk_", "pk_", "rk_", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xox", "akia", "asia", "eyj", "aiza", "glpat", "bearer", "basic "];
+const TIME = /^(?:\d{1,6}(?:\.\d{1,6})?|\.\d{1,6})m?s$/i;
+const ANIMATION = /^[a-z][a-z-]{0,39}$/;
+const VAR_NAME = /^--[A-Za-z0-9_-]{1,80}$/;
+const ENV_NAME = /^[a-z][a-z-]{1,40}$/;
 const BANNED = ["<", ">", "\\", "@", "://", "javascript:", "{", "}", ";", "`", "$", "url(", "expression("];
+/** Key shapes that are a key wherever they sit in a value or a name. */
+const KEY_INSIDE = ["sk_live", "sk_test", "pk_live", "pk_test", "rk_live", "rk_test", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "glpat-", "xoxb", "xoxp", "xoxa", "xoxs", "xoxr"];
+const alnum = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || isDigit(c);
+/** The upper-case tail after a prefix such as AKIA: how many letters and digits follow at `from`. */
+function tail(s: string, from: number): number { let k = from; while (k < s.length && alnum(s[k] as string)) k++; return k - from; }
+/**
+ * Does this text (a value, a word of one, or a token's name) hold the start of a well-known key? A prefix counts only
+ * as a key would write it: `sk_`, `pk_` or `rk_` opening a word, AKIA or ASIA in capitals with a long tail, `eyJ` or
+ * `AIza` with a long tail, the word Bearer or Basic before a credential. "Asian Serif" and `--asia-pacific` are words.
+ */
+export function keyLike(text: string): boolean {
+  const low = text.toLowerCase();
+  if (KEY_INSIDE.some((k) => low.includes(k))) return true;
+  if (low.startsWith("bearer ") || low.startsWith("basic ")) return true;
+  for (let i = 0; i < text.length; i++) {
+    if (i > 0 && alnum(text[i - 1] as string)) continue;
+    const at = low.slice(i, i + 4);
+    if (at.startsWith("sk_") || at.startsWith("pk_") || at.startsWith("rk_")) return true;
+    const exact = text.slice(i, i + 4);
+    if ((exact === "AKIA" || exact === "ASIA") && tail(text, i + 4) >= 12) return true;
+    if (exact === "AIza" && tail(text, i + 4) >= 10) return true;
+    if (exact.startsWith("eyJ") && tail(text, i + 3) >= 10) return true;
+  }
+  return false;
+}
+/** A letter in any script, or a combining mark: what a family name is written in. */
+const LETTER = /^[\p{L}\p{M}]$/u;
+/** One word of a plain (unquoted) family name: letters in any script and hyphens, or a short number ("Source Sans 3"). */
+function familyWord(w: string): boolean {
+  if (w.length === 0 || w.length > 24) return false;
+  if (w.length <= 3 && [...w].every(isDigit)) return true;
+  let first = true;
+  for (const ch of w) { if (!(LETTER.test(ch) || (!first && ch === "-"))) return false; first = false; }
+  return true;
+}
 
 /**
- * Does this read as a design value and nothing else: a colour, a number with or without a unit, a known CSS function
- * (var, calc, rgb, a gradient, an easing) with balanced brackets, a CSS keyword, or (when `font` is true) a list of
- * plain family names? Everything else is refused: a link, a `user:pass@host`, a known key prefix, a long unbroken run,
- * a control or bidi character, anything that could close a style block (`<`, `;`, `}`, a backslash, `url(`, `@import`).
- * A token file is copied into docs and prompts, so what is not plainly a design value is left out. One pass.
+ * Does this read as a design value and nothing else? Every word is checked, at the top and inside every function:
+ * a number with or without a known unit, a hex colour of 3, 4, 6 or 8 digits, a CSS keyword, an operator, a known
+ * function (var, calc, rgb, a gradient, an easing) holding only the same, `--name` straight inside `var(`. One plain
+ * word is allowed beside a time as an animation's name (`spin 1s linear infinite`). With `font`, the value is a list of
+ * at most 12 families, each a generic (serif, system-ui), a quoted name, `var(--x)`, or a plain name of at most four
+ * words of letters. Everything else is refused: a link, `user:pass@host`, a key shape, a long unbroken run, a control
+ * or bidi character, anything that could close a style block (`<`, `;`, `}`, a backslash, `url(`, `@import`).
+ * tailwind's `<alpha-value>` is the one bracketed word let through. A family name is letters and no more: it is not
+ * checked against a list of real fonts, so a secret written as a few plain words in a font token would pass.
  */
-export function designValue(value: string, font: boolean): boolean {
-  if (value.length === 0 || value.length > TOKEN_LIMITS.valueChars || hasOdd(value) || longRun(value)) return false;
+export function designValue(raw: string, font: boolean): boolean {
+  if (raw.length === 0 || raw.length > TOKEN_LIMITS.valueChars || hasOdd(raw)) return false;
+  const value = raw.split("<alpha-value>").join("alpha-value");
+  if (longRun(value) || keyLike(value)) return false;
   const low = value.toLowerCase();
   if (BANNED.some((b) => low.includes(b))) return false;
-  for (const k of KEY_START) {
-    for (let at = low.indexOf(k); at >= 0; at = low.indexOf(k, at + 1)) {
-      const before = at === 0 ? " " : (low[at - 1] as string);
-      if (!((before >= "a" && before <= "z") || isDigit(before))) return false;
-    }
-  }
-  const word = (w: string): boolean => w === "" || HEX.test(w) || NUMBER.test(w) || KEYWORDS.has(w.toLowerCase()) || (font && FAMILY.test(w));
-  let depth = 0;
+  /** Open brackets, innermost last: the function's name, "" for a bare group, and how many words it has seen. */
+  const stack: { fn: string; words: number }[] = [];
   let w = "";
   let words = 0;
+  let times = 0;
+  let names = 0;
+  let families = 1;
+  let famWords = 0;
+  let famKind: "" | "plain" | "closed" = "";
+  const plainWord = (x: string): boolean => HEX.test(x) || NUMBER.test(x) || KEYWORDS.has(x.toLowerCase());
+  /** Close the word being read. False when it is not allowed where it stands. */
+  const end = (): boolean => {
+    const x = w;
+    w = "";
+    if (x === "") return true;
+    if (++words > 60) return false;
+    const top = stack[stack.length - 1];
+    if (top) {
+      const first = top.words++ === 0;
+      if (first && top.fn === "var") return VAR_NAME.test(x);
+      if (first && top.fn === "env") return ENV_NAME.test(x);
+      return plainWord(x);
+    }
+    if (font) {
+      if (famKind === "closed") return false;
+      if (GENERIC_FONTS.has(x.toLowerCase()) && famWords === 0) { famKind = "plain"; famWords = 1; return true; }
+      famKind = "plain";
+      return ++famWords <= 4 && familyWord(x);
+    }
+    if (plainWord(x)) { if (TIME.test(x)) times++; return true; }
+    return ANIMATION.test(x) && ++names <= 1;
+  };
   for (let i = 0; i < value.length; i++) {
     const c = value[i] as string;
     if (c === "\"" || c === "'") {
-      if (!font || depth > 0 || w !== "") return false;
-      const end = value.indexOf(c, i + 1);
-      if (end < 0 || end - i > 60) return false;
-      for (let k = i + 1; k < end; k++) { const q = value[k] as string; if (!(isNameChar(q) && q <= "z") && q !== " ") return false; }
-      i = end;
+      if (!font || stack.length > 0 || w !== "" || famKind !== "") return false;
+      const close = value.indexOf(c, i + 1);
+      if (close < 0 || close - i > 61 || close === i + 1) return false;
+      for (const ch of value.slice(i + 1, close)) if (!(LETTER.test(ch) || isDigit(ch) || ch === " " || ch === "-" || ch === "_")) return false;
+      famKind = "closed";
+      i = close;
       continue;
     }
     if (c === "(") {
-      if (depth === 0) { if (!FUNCS.has(w.toLowerCase())) return false; w = ""; }
-      depth++;
+      const fn = w.toLowerCase();
+      w = "";
+      if (fn === "" ? stack.length === 0 : !FUNCS.has(fn)) return false;
+      if (font && stack.length === 0 && (fn !== "var" || famKind !== "")) return false;
+      const top = stack[stack.length - 1];
+      if (top) top.words++;
+      if (stack.length >= 8 || ++words > 60) return false;
+      stack.push({ fn, words: 0 });
       continue;
     }
-    if (c === ")") { if (--depth < 0) return false; continue; }
-    if (depth > 0) {
-      if (!(isNameChar(c) && c <= "z") && !" .,%+*/#".includes(c)) return false;
+    if (c === ")") {
+      if (!end() || stack.length === 0) return false;
+      const done = stack.pop() as { fn: string; words: number };
+      if (done.words === 0) return false;
+      if (font && stack.length === 0) famKind = "closed";
       continue;
     }
-    if (c === " " || c === "," || c === "/") { if (!word(w) || ++words > 40) return false; w = ""; continue; }
-    if (!(isNameChar(c) && c <= "z") && !".%+#!".includes(c)) return false;
+    if (c === " " || c === "," || c === "/" || c === "*" || (c === "+" && !(w === "" && isDigit(value[i + 1] ?? "")))) {
+      if (!end()) return false;
+      if (c === "," && stack.length === 0 && font) {
+        if (famKind === "" || ++families > 12) return false;
+        famKind = "";
+        famWords = 0;
+      }
+      continue;
+    }
+    if (c.charCodeAt(0) < 128 ? !(alnum(c) || "_-.%#!".includes(c)) : !(font && stack.length === 0 && LETTER.test(c))) {
+      // A letter of another script is read as a whole code point below.
+      const cp = value.codePointAt(i) as number;
+      const ch = String.fromCodePoint(cp);
+      if (!(font && stack.length === 0 && LETTER.test(ch))) return false;
+      w += ch;
+      i += ch.length - 1;
+      continue;
+    }
     w += c;
   }
-  return depth === 0 && word(w);
+  if (!end() || stack.length > 0) return false;
+  if (font) return famKind !== "";
+  return names === 0 || (times > 0 && words >= 2);
+}
+
+/** `222.2 84% 4.9%`: the three bare channels of a colour, as shadcn themes write them for `hsl(var(--x))`. */
+const CHANNELS = /^\d{1,3}(?:\.\d{1,4})? \d{1,3}(?:\.\d{1,4})?% \d{1,3}(?:\.\d{1,4})?%$/;
+const nameSaysColor = (name: string): boolean => { const l = name.toLowerCase(); return l.includes("color") || l.includes("colour"); };
+/** Is the value a colour, or, under a name or key that says colour, something that stands for one (a `var()`, a colour function over one)? */
+function colorValue(value: string, saysColor: boolean): boolean {
+  if (isColor(value) || CHANNELS.test(value)) return true;
+  if (!saysColor) return false;
+  const low = value.toLowerCase();
+  const open = low.indexOf("(");
+  return low.startsWith("var(--") || (open > 0 && COLOR_FUNCS.has(low.slice(0, open)));
 }
 
 /** What a value is for, from its value first (a colour is a colour) and then its name. */
@@ -418,24 +525,29 @@ export function tokenKind(name: string, value: string): TokenKind {
   return "other";
 }
 
-const CRED_WORDS = new Set(["token", "key", "apikey", "auth", "oauth", "authorization", "dsn", "secret", "password", "passwd", "pwd", "bearer", "credential", "credentials", "cookie", "session"]);
-/** A key any of whose words (split at _ - . space and camelCase humps) names a login: accessToken, api_key, sentry-dsn, auth. `tokens` and `keyboard` are not. */
+/** Words that name a login on their own, and pairs that do together (accessToken, api_key, client-secret). `token`, `key` and `session` alone are ordinary token names. */
+const CRED_WORDS = new Set(["apikey", "auth", "oauth", "authorization", "dsn", "secret", "password", "passwd", "pwd", "bearer", "credential", "credentials", "cookie"]);
+const CRED_PAIRS: Record<string, string[]> = { token: ["access", "auth", "refresh", "id", "api", "session", "bearer", "github", "gitlab", "slack", "npm", "bot", "personal"], key: ["api", "private", "secret", "access", "signing", "encryption", "license"] };
+/** Does a key name a login? Words are split at _ - . space and camelCase humps. `tokens`, `keyboard`, `tokenSetOrder` do not. */
 function credentialKey(k: string): boolean {
   if (k.length > 80) return false;
+  const words: string[] = [];
   let word = "";
   let prev = "";
   for (const c of `${k} `) {
     const upper = c >= "A" && c <= "Z";
     const letter = upper || (c >= "a" && c <= "z");
-    if (!letter || (upper && prev >= "a" && prev <= "z")) {
-      if (CRED_WORDS.has(word)) return true;
-      word = "";
-    }
+    if (!letter || (upper && prev >= "a" && prev <= "z")) { if (word) words.push(word); word = ""; }
     if (letter) word += c.toLowerCase();
     prev = c;
   }
+  if (words.some((w) => CRED_WORDS.has(w))) return true;
+  for (const [last, firsts] of Object.entries(CRED_PAIRS)) if (words.includes(last) && words.some((w) => firsts.includes(w))) return true;
   return false;
 }
+/** Keys a design tool writes about the file itself (Tokens Studio, Figma, W3C): not tokens, not looked into. */
+const META_KEYS = new Set(["tokenSetOrder", "selectedTokenSets"]);
+const metaKey = (k: string): boolean => k.startsWith("$") && k !== "$value" || META_KEYS.has(k);
 const plain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
@@ -461,8 +573,10 @@ export function jsonScan(text: string): { tokens: JsonToken[]; capped: boolean }
     if (Array.isArray(node)) { for (const x of node) if (typeof x === "object" && x !== null) todo.push(x); continue; }
     if (!plain(node)) continue;
     for (const k of Object.keys(node)) {
-      if (credentialKey(k)) return "credentials";
+      if (metaKey(k)) continue;
       const v = node[k];
+      // A login is a key that names one over text that is not a design value: `apiKey: "#fff"` is somebody's odd token name, `apiKey: "abc-123"` is a login.
+      if (typeof v === "string" && credentialKey(k) && !designValue(v, false)) return "credentials";
       if (typeof v === "object" && v !== null) todo.push(v);
     }
   }
@@ -472,7 +586,7 @@ export function jsonScan(text: string): { tokens: JsonToken[]; capped: boolean }
   const walk = (node: Record<string, unknown>, path: string[], depth: number): void => {
     for (const k of Object.keys(node)) {
       if (out.length >= TOKEN_LIMITS.tokens) { capped = true; return; }
-      if (k.startsWith("$")) continue;
+      if (metaKey(k)) continue;
       const v = node[k];
       const here = [...path, k];
       const name = here.join(".").slice(0, TOKEN_LIMITS.nameChars);
@@ -517,6 +631,11 @@ function sourceOf(name: string, parent: string): TokenSource | null {
 }
 
 const inside = (child: string, parent: string): boolean => child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
+/** Where a path really is, spelled as the disk spells it: on a disk that ignores case, `/Users/ME` and `/users/me` come back the same. */
+const real = (p: string): string => realpathSync.native(p);
+/** Paths are compared without case where the usual disk ignores it, as a backstop for a path the disk did not respell. Stricter, never looser. */
+const fold = (p: string): string => (process.platform === "darwin" || process.platform === "win32" ? p.toLowerCase() : p);
+const within = (child: string, parent: string): boolean => inside(fold(child), fold(parent));
 const dotDot = (p: string): boolean => p.split(/[\\/]/).includes("..");
 
 /** A long unbroken run of key-like characters: a secret or an inlined file, never a design value. */
@@ -538,29 +657,29 @@ function safeRoot(arg: string, cwd: string): { ok: true; root: string } | { ok: 
   if (dotDot(arg)) return no("the folder path must not hold ..: give the folder itself");
   let root: string;
   try {
-    root = realpathSync(isAbsolute(arg) ? arg : resolve(cwd, arg));
+    root = real(isAbsolute(arg) ? arg : resolve(cwd, arg));
     if (!statSync(root).isDirectory()) return no("that is a file, not a folder");
   } catch { return no("that folder does not exist or cannot be read"); }
   let home: string | undefined;
-  try { home = realpathSync(homedir()); } catch { home = undefined; }
+  try { home = real(homedir()); } catch { home = undefined; }
   if (dirname(root) === root) return no("that is the whole disk: give the product's folder");
-  if (home !== undefined && inside(home, root)) return no("that is the home folder or a folder above it: give the product's folder");
-  const above = home !== undefined && inside(root, home) ? relative(home, root).split(sep) : root.split(sep);
+  if (home !== undefined && within(home, root)) return no("that is the home folder or a folder above it: give the product's folder");
+  const above = home !== undefined && within(root, home) ? relative(fold(home), fold(root)).split(sep) : root.split(sep);
   if (inSystemSecrets(root) || above.some(deniedSegment)) return no("that folder holds secrets or internals, or sits inside one that does: not read");
   return { ok: true, root };
 }
 
 /** One regular file below the root, as text. Never follows a link, never opens a pipe or a device, never reads past the cap. */
-function readSafe(root: string, real: string): { ok: true; text: string; bytes: number } | { ok: false; why: string } {
+function readSafe(root: string, file: string): { ok: true; text: string; bytes: number } | { ok: false; why: string } {
   let fd: number | undefined;
   try {
-    if (realpathSync(real) !== real || !inside(real, root)) return { ok: false, why: "link" };
-    const before = lstatSync(real);
+    if (fold(real(file)) !== fold(file) || !within(file, root)) return { ok: false, why: "link" };
+    const before = lstatSync(file);
     if (!before.isFile()) return { ok: false, why: "not a regular file" };
     // A second name for the file may be outside the folder: the file could be anything.
     if (before.nlink > 1) return { ok: false, why: "hard link" };
     if (before.size > TOKEN_LIMITS.fileBytes) return { ok: false, why: "too big" };
-    fd = openSync(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
+    fd = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
     const st = fstatSync(fd);
     if (!st.isFile() || st.dev !== before.dev || st.ino !== before.ino || st.nlink > 1) return { ok: false, why: "changed while it was read" };
     if (st.size > TOKEN_LIMITS.fileBytes) return { ok: false, why: "too big" };
@@ -632,8 +751,8 @@ export function extractTokens(arg: string, opts: { cwd?: string; maxFiles?: numb
         const typed = t.type !== undefined ? JSON_TYPES[t.type.toLowerCase()] : undefined;
         // The kind comes from the value where the value says (a colour is a colour); a key that says "colors" over a value that is not one says nothing.
         const byKey: TokenKind = source === "tailwind" ? (THEME_KEYS[root0] ?? "other") : t.name === "@font-face" ? "font" : (typed ?? tokenKind(t.name, t.value));
-        const kind: TokenKind = isColor(t.value) ? "color" : byKey === "color" ? "other" : byKey;
-        if (!designValue(t.value, kind === "font") || longRun(t.name) || hasOdd(t.name) || t.name.includes("<") || t.name.includes(">")) { res.dropped++; continue; }
+        const kind: TokenKind = colorValue(t.value, byKey === "color" || (source !== "tailwind" && nameSaysColor(t.name))) ? "color" : byKey === "color" ? "other" : byKey;
+        if (!designValue(t.value, kind === "font") || longRun(t.name) || keyLike(t.name) || hasOdd(t.name) || t.name.includes("<") || t.name.includes(">")) { res.dropped++; continue; }
         const scope = t.scope ? clean(t.scope).replace(/[<>]/g, "?") : "";
         res.tokens.push({ name: t.name, value: t.value, kind, source, file: path, ...(t.line !== undefined ? { line: t.line } : {}), ...(scope ? { scope } : {}), ...(citable ? { cite: t.line !== undefined ? `${path}#L${t.line}` : path } : {}) });
         kept++;
@@ -648,7 +767,8 @@ export function extractTokens(arg: string, opts: { cwd?: string; maxFiles?: numb
 function clean(s: string): string { return [...s.slice(0, 300)].map((ch) => (oddChar(ch.charCodeAt(0)) ? "?" : ch)).join(""); }
 
 /** Where --out may go: a .json file that is not a link, not a secret name, in a folder that exists and is not the folder being read. */
-function safeOut(arg: string, cwd: string, readRoot: string): { ok: true; path: string; fresh: boolean } | { ok: false; error: string } {
+interface OutPlan { ok: true; path: string; parent: string; name: string; /** The file that is there now and is ours to replace, as it was when checked. */ old?: { dev: number; ino: number; size: number; mtimeMs: number; mode: number } }
+function safeOut(arg: string, cwd: string, readRoot: string): OutPlan | { ok: false; error: string } {
   const no = (error: string): { ok: false; error: string } => ({ ok: false, error });
   if (arg === "" || arg.includes("\u0000") || dotDot(arg)) return no("--out must be a file path with no ..");
   const abs = isAbsolute(arg) ? arg : resolve(cwd, arg);
@@ -656,21 +776,21 @@ function safeOut(arg: string, cwd: string, readRoot: string): { ok: true; path: 
   if (!name.toLowerCase().endsWith(".json")) return no("--out must end in .json");
   if (deniedSegment(name)) return no("--out names a secret or credentials file: not written");
   let parent: string;
-  try { parent = realpathSync(dirname(abs)); } catch { return no("--out is in a folder that does not exist"); }
+  try { parent = real(dirname(abs)); } catch { return no("--out is in a folder that does not exist"); }
   if (inSystemSecrets(parent) || parent.split(sep).some(deniedSegment)) return no("--out is in a folder that holds secrets or internals: not written");
-  if (inside(parent, readRoot)) return no("--out is inside the folder being read: write it beside the doc instead (nothing is ever written into the folder that is read)");
+  if (within(parent, readRoot)) return no("--out is inside the folder being read: write it beside the doc instead (nothing is ever written into the folder that is read)");
   const path = parent + sep + name;
   let st: ReturnType<typeof lstatSync> | undefined;
-  try { st = lstatSync(path); } catch { return { ok: true, path, fresh: true }; }
+  try { st = lstatSync(path); } catch { return { ok: true, path, parent, name }; }
   if (!st.isFile()) return no("--out is a link or a folder: not written");
   if (st.nlink > 1) return no("--out has a second name (a hard link): not written");
   // Only this command's own earlier output is replaced: any other file there is somebody's.
   const own = st.size <= 64 * 1024 * 1024 && (() => { try { const j: unknown = JSON.parse(readFileSync(path, "utf8")); return plain(j) && j["generator"] === GENERATOR; } catch { return false; } })();
   if (!own) return no("--out is a file that was not written by this command: not overwritten. Give another name, or remove it yourself");
-  return { ok: true, path, fresh: false };
+  return { ok: true, path, parent, name, old: { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, mode: st.mode & 0o777 } };
 }
 
-export function mockTokensCmd(args: string[], out: (s: string) => void = (s) => process.stdout.write(s), err: (s: string) => void = (s) => process.stderr.write(s), cwd: string = process.cwd()): number {
+export function mockTokensCmd(args: string[], out: (s: string) => void = (s) => process.stdout.write(s), err: (s: string) => void = (s) => process.stderr.write(s), cwd: string = process.cwd(), hooks: { beforeReplace?: () => void } = {}): number {
   const usage = "usage: node dist/mock-tokens.js <repo-or-folder> [--out tokens.json]\n  Prints the design tokens found under a folder as JSON: CSS custom properties, a tailwind theme's written-out\n  colours, fonts, spacing, radius, shadows and screens, and JSON token files. Read-only, local, runs nothing.\n";
   let folder: string | undefined;
   let outArg: string | undefined;
@@ -694,16 +814,36 @@ export function mockTokensCmd(args: string[], out: (s: string) => void = (s) => 
     const safe = safeRoot(folder, cwd);
     const where = safeOut(outArg, cwd, safe.ok ? safe.root : "");
     if (!where.ok) { err(`${where.error}\n`); return 1; }
+    // Written whole to a new file beside the target (made exclusively, private until done), then moved into place in one
+    // step: a crash leaves the old file or the new one, never an empty one. A file that is ours is replaced only if it is
+    // still the file that was checked; a new name is taken with link(), which fails if anything has appeared there.
+    const tmp = `${where.parent}${sep}.${where.name}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
     let fd: number | undefined;
+    let made = false;
+    let why = "";
     try {
-      // A new file is made only if nothing is there (not even a dangling link); an old one is opened without making or following anything, checked, then emptied.
-      fd = openSync(where.path, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0) | (where.fresh ? constants.O_CREAT | constants.O_EXCL : 0), 0o644);
-      const st = fstatSync(fd);
-      if (!st.isFile() || st.nlink > 1) throw new Error("not a plain file");
-      if (!where.fresh) ftruncateSync(fd, 0);
+      fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
+      made = true;
       writeSync(fd, json, 0);
-    } catch { err(`could not write ${clean(outArg)}\n`); return 1; }
-    finally { if (fd !== undefined) closeSync(fd); }
+      fchmodSync(fd, where.old ? where.old.mode : 0o644);
+      fsyncSync(fd);
+      closeSync(fd);
+      fd = undefined;
+      hooks.beforeReplace?.();
+      if (where.old) {
+        const now = lstatSync(where.path);
+        const o = where.old;
+        if (!now.isFile() || now.nlink > 1 || now.dev !== o.dev || now.ino !== o.ino || now.size !== o.size || now.mtimeMs !== o.mtimeMs) { why = ": it changed while the tokens were read, nothing was replaced"; throw new Error("changed"); }
+        renameSync(tmp, where.path);
+        made = false;
+      } else {
+        try { linkSync(tmp, where.path); } catch { why = ": a file appeared there while the tokens were read, nothing was written"; throw new Error("changed"); }
+      }
+    } catch { err(`could not write ${clean(outArg)}${why}\n`); return 1; }
+    finally {
+      if (fd !== undefined) closeSync(fd);
+      if (made) { try { unlinkSync(tmp); } catch { /* nothing to remove */ } }
+    }
   } else out(json);
   const n = res.tokens.length;
   const f = res.files.length;
