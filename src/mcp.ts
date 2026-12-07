@@ -49,13 +49,13 @@ type Out = { content: { type: "text"; text: string }[]; isError?: boolean };
 const data = (v: object): Out => ({ content: [{ type: "text", text: JSON.stringify({ notice: NOTICE, ...v }, null, 2) }] });
 const refuse = (...errors: string[]): Out => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ notice: NOTICE, ok: false, errors }, null, 2) }] });
 
-/** The check command's own bookkeeping on evidence records (cite_hash, cite_on) is not for an agent: text shown to one has it taken out. Only display text: base hashes are of the real file. */
+/** The check command's own bookkeeping on evidence records (cite_hash, cite_on, cite_state) is not for an agent: text shown to one has it taken out. Only display text: base hashes are of the real file. */
 const trimEnd = (t: string): string => { let n = t.length; while (n > 0 && (t[n - 1] === " " || t[n - 1] === "\t")) n--; return t.slice(0, n); };
 
 export function hideCite(text: string): string {
   if (!text.includes("cite_")) return text;
   return text.split("\n").map((line) => {
-    if (!line.includes("cite_hash") && !line.includes("cite_on")) return line;
+    if (!line.includes("cite_hash") && !line.includes("cite_on") && !line.includes("cite_state")) return line;
     // A diff line has a prefix (+, - or a space) before the record's opening line.
     const lead = /^[+\- ]/.test(line) && line.slice(1).trimStart().startsWith(":::") ? 1 : 0;
     const body = line.slice(lead);
@@ -65,7 +65,7 @@ export function hideCite(text: string): string {
     let out = "";
     let at = 0;
     for (const t of attrTokens(inner)) {
-      if (t.key !== "cite_hash" && t.key !== "cite_on") continue;
+      if (t.key !== "cite_hash" && t.key !== "cite_on" && t.key !== "cite_state") continue;
       out += inner.slice(at, t.start);
       at = t.end;
       while (at < inner.length && /\s/.test(inner[at] as string)) at++;

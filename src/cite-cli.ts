@@ -64,10 +64,19 @@ export function citeCheckCmd(args: string[], out: (s: string) => void = (s) => p
   const { results, skipped } = checkCites(doc, repoResolver({ map: doc.repos, baseDir: treeRoot, given, confine: [treeRoot], help: (n) => `repo "${n}" is outside this doc's folder: pass --repos ${n}=<path> to say you mean it` }));
   const day = today();
   const todo = results.filter((r) => r.status === "unrecorded" && r.hash !== undefined && r.salt !== undefined && r.cite !== undefined);
+  // The outcome goes on the record in the same pass as the baselines, for the viewer: a word, never the checksum. Only a changed value is written.
+  const have = new Map(doc.records.map((r) => [r.id, r.extra.cite_state]));
+  // A cited file that is gone, or lines past its end, is changed code too. Refused, malformed and unmapped citations say nothing about the code: their state is left alone.
+  const stateOf = (s: string): "ok" | "drifted" | null => (s === "ok" ? "ok" : s === "drifted" || s === "missing" || s === "out-of-range" ? "drifted" : null);
+  const states = results.flatMap((r) => { const st = stateOf(r.status); return st && have.get(r.id) !== st ? [{ id: r.id, state: st }] : []; });
   let failed: string | null = null;
   let next = source;
-  if (todo.length && !dry) {
-    const res = setCiteBaselines(source, file, todo.map((r) => ({ id: r.id, hash: baselineValue(r.salt as string, r.hash as string, r.cite as Citation), on: day })));
+  if ((todo.length || states.length) && !dry) {
+    const edits = [
+      ...todo.map((r) => ({ id: r.id, hash: baselineValue(r.salt as string, r.hash as string, r.cite as Citation), on: day, state: "ok" as const })),
+      ...states,
+    ];
+    const res = setCiteBaselines(source, file, edits);
     if (res.ok) next = res.source;
     else failed = res.errors.join(" ");
   }
@@ -77,13 +86,14 @@ export function citeCheckCmd(args: string[], out: (s: string) => void = (s) => p
     if (failed) return { ...r, detail: `could not record: ${failed}` };
     return { ...r, status: "recorded" as const, detail: `first check: recorded ${r.hash} on ${day}` };
   });
+  if (failed !== null && !todo.length) err(`could not record the outcome: ${failed}\n`);
   if (next !== source) {
     hooks.beforeWrite?.();
     // The checks above took time: write only if the file is still the file, with the text, that was checked.
     try {
       const st = lstatSync(file);
       if (!st.isFile() || st.dev !== seen.dev || st.ino !== seen.ino || readFileSync(file, "utf8") !== source) { err(`${file} changed while it was being checked: nothing written. Run the check again\n`); return 1; }
-      writeWithUndo(file, source, next, "cite check (record hashes)", { expect: seen });
+      writeWithUndo(file, source, next, "cite check (record hashes and outcome)", { expect: seen });
     } catch (e) { err(`could not write ${file}: ${(e as Error).message}\n`); return 1; }
   }
   for (const r of final) out(`${r.status.padEnd(12)} ${r.id}  ${clean(r.src)}${r.hash ? `  ${r.hash}` : ""}${r.status === "ok" || r.status === "recorded" ? "" : `\n             ${clean(r.detail)}`}\n`);

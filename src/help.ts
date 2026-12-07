@@ -281,8 +281,8 @@ export const COMMANDS: CommandDoc[] = [
     usage: ["check <file.md> [--strict]"],
     flags: [["--strict", "Warnings fail too"]],
     examples: ["check holds.md", "check holds.md --strict"],
-    exit: ["0  the doc parses (warnings are printed)", "1  the doc has errors, or with --strict, warnings"],
-    notes: () => [`An id used twice (two branches merged) is an error that names both lines and prints the ${CMD} rename-id command that fixes it.`, "Git conflict markers are an error with their line numbers: run git mergetool."],
+    exit: ["0  the doc parses (warnings are printed)", "1  the doc has errors, or with --strict, warnings (a cited-code drift, cite-drifted, is a warning: with --strict it fails the check on purpose)"],
+    notes: () => ["A record whose code citation drifted at the last cite-check warns cite-drifted; check --strict exits 1 on it, so drift can fail CI.", `An id used twice (two branches merged) is an error that names both lines and prints the ${CMD} rename-id command that fixes it.`, "Git conflict markers are an error with their line numbers: run git mergetool."],
   },
   {
     name: "mock-tokens", group: "Check and read", summary: "list a product's design tokens as JSON, each with a citation",
@@ -317,7 +317,7 @@ export const COMMANDS: CommandDoc[] = [
     flags: [["--repos name=path", "Where a repo is, for a name the doc's frontmatter repos: does not map (or to override it). Repeat, or give several after one flag"], ["--strict", "Drifted citations and citations to an unmapped repo fail too"], ["--dry-run", "Check and print, record nothing"]],
     examples: ["cite-check holds.md", "cite-check holds.md --repos reap=../reap --strict"],
     exit: ["0  every citation was found (drift is printed)", "1  a cited file or line is missing, a citation is malformed, or with --strict: an excerpt changed or a repo is not mapped"],
-    notes: () => ["A citation is an evidence src written repo:path#L10-L24 (or path#L10 when the doc maps one repo). The first check records the hash of the cited lines (cite_hash, cite_on) on the record; a later check says which no longer match. To accept a change you have read, delete that record's cite_hash and cite_on and check again. Files are read under the repo's folder only: no .., no link out. No network, no AI."],
+    notes: () => ["A citation is an evidence src written repo:path#L10-L24 (or path#L10 when the doc maps one repo). The first check records the hash of the cited lines (cite_hash, cite_on) on the record; a later check says which no longer match. Every run also records the outcome (cite_state=ok or drifted, drifted too when the cited file or lines are gone), which the viewer shows as \"Code changed since <day>\". To accept a change you have read, delete that record's cite_hash, cite_on and cite_state and check again. Files are read under the repo's folder only: no .., no link out. No network, no AI."],
   },
   {
     name: "mcp", group: "Share", summary: "let an agent work a folder of docs through MCP tools (local, stdio, no AI calls)",

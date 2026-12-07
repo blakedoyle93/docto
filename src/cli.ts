@@ -135,7 +135,11 @@ function check(args: string[]): number {
   if (stale.length) process.stdout.write(`Note: ${stale.map((r) => r.id).join(", ")} ${stale.length === 1 ? "is" : "are"} written state=superseded but nothing approved supersedes ${stale.length === 1 ? "it" : "them"}, so ${stale.length === 1 ? "it is" : "they are"} shown as made. To make the file agree: ${CMD} set ${file} ${stale.map((r) => r.id).join(",")} state=made --keep-status\n`);
   const reviews = loadReviews(file);
   const warnings = [...pass.warnings, ...lintFigures(doc, file), ...orphanedAnchors(file, doc, reviews)].sort((a, b) => a.line - b.line);
-  for (const w of warnings) process.stdout.write(`${plainMsg(`${file}:${w.line}: warning: ${w.message}`)}\n`);
+  for (const w of warnings) {
+    process.stdout.write(`${plainMsg(`${file}:${w.line}: warning: ${w.message}`)}\n`);
+    // Only the person at the command line can accept new lines: an agent's check answer carries no such advice.
+    if (w.rule === "cite-drifted") process.stdout.write(`  To accept the new lines, delete this record's cite_hash, cite_on and cite_state and run ${CMD} cite-check again\n`);
+  }
   const conflicts = doc.records.filter((r) => r.type === "conflict" && r.between);
   if (conflicts.length > 0) {
     const open = conflicts.filter((c) => (c.conflict?.state ?? "open") === "open").length;

@@ -1996,11 +1996,11 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
 }
 
 /**
- * Write the cite_hash and cite_on attributes on many evidence records in ONE pass: the opening lines are edited by line,
+ * Write the cite_hash, cite_on and cite_state attributes (only the ones given) on many evidence records in ONE pass: the opening lines are edited by line,
  * then the doc is read once and checked (same records, same statuses, and every value reads back as written). The one-at-a-time
  * path reads the whole doc twice per record, which is quadratic. Approval is untouched.
  */
-export function setCiteBaselines(src: string, file: string, edits: { id: string; hash: string; on: string }[]): EditResult {
+export function setCiteBaselines(src: string, file: string, edits: { id: string; hash?: string; on?: string; state?: "ok" | "drifted" }[]): EditResult {
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const byId = new Map(loaded.doc.records.map((r) => [r.id, r]));
@@ -2013,7 +2013,8 @@ export function setCiteBaselines(src: string, file: string, edits: { id: string;
     const span = attrBraces(first);
     if (!span) return fail(`cannot find attributes on the opening line of ${e.id}`);
     let inner = first.slice(span.open + 1, span.close);
-    for (const [k, v] of [["cite_hash", e.hash], ["cite_on", e.on]] as const) {
+    for (const [k, v] of [["cite_hash", e.hash], ["cite_on", e.on], ["cite_state", e.state]] as const) {
+      if (v === undefined) continue;
       const a2 = attr(k, v);
       if (a2 === null) return fail("quotes and newlines are not allowed in a value");
       const hit = attrTokens(inner).find((t) => t.key === k);
@@ -2029,7 +2030,7 @@ export function setCiteBaselines(src: string, file: string, edits: { id: string;
   const now = new Map(check.doc.records.map((r) => [r.id, r]));
   for (const e of edits) {
     const x = now.get(e.id);
-    if (x?.extra?.cite_hash !== e.hash || x?.extra?.cite_on !== e.on) return fail(`${e.id}: the recorded value does not read back as written, nothing written`);
+    if ((e.hash !== undefined && x?.extra?.cite_hash !== e.hash) || (e.on !== undefined && x?.extra?.cite_on !== e.on) || (e.state !== undefined && x?.extra?.cite_state !== e.state)) return fail(`${e.id}: the recorded value does not read back as written, nothing written`);
   }
   return { ok: true, source: next, id: edits[0]?.id ?? "", at: byId.get(edits[0]?.id ?? "")?.line ?? 1 };
 }
