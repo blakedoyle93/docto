@@ -77,6 +77,40 @@ ${[1, 2, 3].map(LEAD_ROW).join("\n")}
 :::
 `;
 
+const TALL_ROW = (i: number) => `| Row ${i} | ${i * 7} | ${i % 5} | note ${i} |`;
+const WIDE_TALL_ROW = (r: number) => `| ${WIDE_HEAD.map((_, i) => `r${r}c${i + 1} some longer cell text`).join(" | ")} |`;
+const SRC_TALL = `---
+title: Tall
+sections:
+  - id: s
+    title: Numbers
+---
+
+:::claim{id=c-tall section=s depth=summary status=approved approved_by=Blake approved_on=2026-12-07}
+Thirty rows.
+
+| Name | Qty | Mod | Note |
+|:--|--:|--:|:--|
+${Array.from({ length: 30 }, (_, i) => TALL_ROW(i + 1)).join("\n")}
+:::
+
+:::claim{id=c-short section=s depth=summary status=approved approved_by=Blake approved_on=2026-12-07}
+Twelve rows.
+
+| Name | Qty | Mod | Note |
+|:--|--:|--:|:--|
+${Array.from({ length: 12 }, (_, i) => TALL_ROW(i + 1)).join("\n")}
+:::
+
+:::claim{id=c-wtall section=s depth=summary status=approved approved_by=Blake approved_on=2026-12-07}
+Wide and tall.
+
+| ${WIDE_HEAD.join(" | ")} |
+|${"---|".repeat(12)}
+${Array.from({ length: 20 }, (_, i) => WIDE_TALL_ROW(i + 1)).join("\n")}
+:::
+`;
+
 async function open(w: number, scheme: "light" | "dark", opts: { print?: boolean; src?: string; hash?: string } = {}) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-table-")), "d.md");
   writeFileSync(file, opts.src ?? SRC);
@@ -211,6 +245,130 @@ describe.skipIf(!canRun)("pipe tables in Chrome", () => {
       expect(m.ov).toBe("visible");
       expect(m.b).toBe("1px"); expect(m.bs).toBe("solid");
       expect(m.fits).toBe(true);
+    } finally { await ctx.close(); }
+  });
+});
+
+describe.skipIf(!canRun)("tall tables: sticky header", () => {
+  for (const w of [390, 1440]) for (const scheme of ["light", "dark"] as const) {
+    it(`${w}px ${scheme}: the region is capped under the bar, the header stays at its top while the rows scroll`, async () => {
+      const { ctx, page, errs } = await open(w, scheme, { src: SRC_TALL });
+      try {
+        const m = await page.evaluate(async () => {
+          const reg = document.querySelector('[data-record-id="c-tall"] .md-table') as HTMLElement;
+          const short = document.querySelector('[data-record-id="c-short"] .md-table') as HTMLElement;
+          const bar = document.querySelector(".bar") as HTMLElement;
+          reg.scrollIntoView({ block: "start" });
+          await new Promise((r) => setTimeout(r, 200));
+          const rg = reg.getBoundingClientRect();
+          const th = reg.querySelector("th") as HTMLElement;
+          const cs = getComputedStyle(reg);
+          const ths = getComputedStyle(th);
+          const before = th.getBoundingClientRect().top - rg.top;
+          reg.scrollTop = 400;
+          await new Promise((r) => setTimeout(r, 100));
+          const first = reg.querySelector("tbody tr") as HTMLElement;
+          return {
+            cls: reg.className, shortCls: short.className,
+            overflowY: cs.overflowY, maxH: parseFloat(cs.maxHeight), h: rg.height, scrollH: reg.scrollHeight, clientH: reg.clientHeight,
+            top: rg.top, bottom: rg.bottom, barBottom: bar.getBoundingClientRect().bottom, vh: innerHeight,
+            pos: ths.position, bg: ths.backgroundColor, thTopBefore: before, thTopAfter: th.getBoundingClientRect().top - reg.getBoundingClientRect().top,
+            firstRowAbove: first.getBoundingClientRect().bottom <= reg.getBoundingClientRect().top + th.getBoundingClientRect().height + 1,
+            scrolled: reg.scrollTop,
+            tab: reg.getAttribute("tabindex"), shortOverflowY: getComputedStyle(short).overflowY, shortMax: getComputedStyle(short).maxHeight, shortScrolls: short.scrollHeight > short.clientHeight + 1,
+            thBorder: ths.borderBottomWidth, label: reg.getAttribute("aria-label"),
+          };
+        });
+        expect(m.cls).toContain("md-tall");
+        expect(m.shortCls).not.toContain("md-tall");
+        expect(m.overflowY).toBe("auto");
+        expect(m.maxH).toBeLessThanOrEqual(m.vh * 0.7 + 1);
+        expect(m.scrollH).toBeGreaterThan(m.clientH + 1);
+        // The whole region fits between the bar and the foot of the screen: its header is never under the bar.
+        expect(m.top).toBeGreaterThanOrEqual(m.barBottom - 1);
+        expect(m.bottom).toBeLessThanOrEqual(m.vh + 1);
+        expect(m.pos).toBe("sticky");
+        expect(m.bg).not.toBe("rgba(0, 0, 0, 0)");
+        expect(m.scrolled).toBeGreaterThan(100);
+        expect(Math.abs(m.thTopBefore)).toBeLessThan(1.5);
+        expect(Math.abs(m.thTopAfter)).toBeLessThan(1.5);
+        expect(m.firstRowAbove).toBe(true);
+        // It scrolls, so a keyboard can reach it, and it is named.
+        expect(m.tab).toBe("0");
+        expect(m.label).toMatch(/^Table: Name, Qty/);
+        // Twelve rows is the plain region.
+        expect(m.shortMax).toBe("none");
+        expect(m.shortScrolls).toBe(false);
+        expect(m.thBorder).toBe("1px");
+        expect(errs).toEqual([]);
+        await shot(page, `table-sticky-${w}-${scheme}.png`);
+      } finally { await ctx.close(); }
+    });
+  }
+
+  it("a wide and tall table still scrolls sideways, and the header keeps its place at both scrolls", async () => {
+    const { ctx, page } = await open(1440, "light", { src: SRC_TALL });
+    try {
+      const m = await page.evaluate(async () => {
+        const reg = document.querySelector('[data-record-id="c-wtall"] .md-table') as HTMLElement;
+        reg.scrollIntoView({ block: "start" });
+        await new Promise((r) => setTimeout(r, 150));
+        reg.scrollLeft = 300; reg.scrollTop = 200;
+        await new Promise((r) => setTimeout(r, 100));
+        const th = reg.querySelector("th") as HTMLElement;
+        return { sw: reg.scrollWidth > reg.clientWidth + 1, left: reg.scrollLeft, top: reg.scrollTop, thTop: th.getBoundingClientRect().top - reg.getBoundingClientRect().top, thBottom: th.getBoundingClientRect().bottom, rowTop: (reg.querySelector("tbody tr") as HTMLElement).getBoundingClientRect().top, tab: reg.getAttribute("tabindex") };
+      });
+      expect(m.sw).toBe(true);
+      expect(m.left).toBeGreaterThan(100);
+      expect(m.top).toBeGreaterThan(100);
+      expect(Math.abs(m.thTop)).toBeLessThan(1.5);
+      expect(m.tab).toBe("0");
+    } finally { await ctx.close(); }
+  });
+
+  it("Tab reaches a table that only scrolls up and down, a ring shows, and the arrow keys scroll it", async () => {
+    const { ctx, page } = await open(1440, "light", { src: SRC_TALL });
+    try {
+      const names: string[] = [];
+      for (let i = 0; i < 40 && names.length < 1; i++) {
+        await page.keyboard.press("Tab");
+        const on = await page.evaluate(() => { const a = document.activeElement; return a?.classList.contains("md-table") ? a.getAttribute("aria-label") : null; });
+        if (on) names.push(on);
+      }
+      expect(names[0]).toMatch(/^Table: Name, Qty/);
+      const before = await page.evaluate(() => document.activeElement!.scrollTop);
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(150);
+      expect(await page.evaluate(() => document.activeElement!.scrollTop)).toBeGreaterThan(before);
+    } finally { await ctx.close(); }
+  });
+
+  it("print: no height cap, no sticky header, every row on the page", async () => {
+    const { ctx, page } = await open(1440, "light", { src: SRC_TALL, print: true });
+    try {
+      const m = await page.evaluate(() => {
+        const reg = document.querySelector('[data-record-id="c-tall"] .md-table') as HTMLElement;
+        const th = reg.querySelector("th") as HTMLElement;
+        return { max: getComputedStyle(reg).maxHeight, ov: getComputedStyle(reg).overflowY, pos: getComputedStyle(th).position, fits: reg.scrollHeight <= reg.clientHeight + 1, head: getComputedStyle(reg.querySelector("thead")!).display };
+      });
+      expect(m).toEqual({ max: "none", ov: "visible", pos: "static", fits: true, head: "table-header-group" });
+    } finally { await ctx.close(); }
+  });
+
+  it("forced colours: the sticky header keeps an opaque page-colour fill and its rule", async () => {
+    const { ctx, page } = await open(1440, "light", { src: SRC_TALL });
+    try {
+      await page.emulateMedia({ forcedColors: "active" });
+      await page.waitForTimeout(150);
+      const m = await page.evaluate(() => {
+        const th = document.querySelector('[data-record-id="c-tall"] .md-table th') as HTMLElement;
+        const cs = getComputedStyle(th);
+        return { bg: cs.backgroundColor, pos: cs.position, rule: cs.borderBottomStyle, ruleW: cs.borderBottomWidth, ruleC: cs.borderBottomColor };
+      });
+      expect(m.pos).toBe("sticky");
+      expect(m.bg).not.toBe("rgba(0, 0, 0, 0)");
+      expect(m.rule).toBe("solid");
+      expect(m.ruleC).not.toBe("rgba(0, 0, 0, 0)");
     } finally { await ctx.close(); }
   });
 });

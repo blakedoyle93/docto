@@ -339,3 +339,22 @@ describe("review round 7: the cell budget is per text", () => {
     expect(a).toBeGreaterThan(0);
   });
 });
+
+describe("tall tables: a region that caps its height so the header can stay in view", () => {
+  const body = (n: number) => Array.from({ length: n }, (_, i) => `| r${i + 1} | ${i + 1} |`).join("\n");
+  const tbl = (n: number) => `| Name | Qty |\n|:--|--:|\n${body(n)}`;
+  it("12 body rows or fewer: the region is the plain one", () => {
+    expect(markdownToHtml(tbl(12))).toContain('<div class="md-table" role="region"');
+    expect(markdownToHtml(tbl(1))).toContain('<div class="md-table" role="region"');
+  });
+  it("13 body rows and up (the most is 50): the region says it is tall", () => {
+    for (const n of [13, 30, 50]) {
+      const h = markdownToHtml(tbl(n));
+      expect(h, String(n)).toContain('<div class="md-table md-tall" role="region" aria-label="Table: Name, Qty"');
+      expect(count(h, /<tr>/g)).toBe(n + 1);
+    }
+  });
+  it("a table over the row limit stays text, so there is no tall region for it", () => {
+    expect(markdownToHtml(tbl(51))).not.toContain("md-tall");
+  });
+});

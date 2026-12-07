@@ -9,6 +9,8 @@ import remarkParse from "remark-parse";
 interface MdNode { type: string; value?: string; align?: (string | null)[]; children?: MdNode[]; position?: { start: { offset?: number }; end: { offset?: number } } }
 
 export const TABLE_LIMITS = { rows: 50, cols: 12, cell: 500 } as const;
+/** A table with more body rows than this gets a height-capped region, so its header row can stay in view while the rows scroll. */
+export const TABLE_TALL_ROWS = 12;
 /** Cells one text may turn into table cells; past it the next tables stay text (a doc of thousands of tiny tables cannot hold the page). */
 const CELL_BUDGET = 3000;
 /** What one text's conversion keeps: cells still allowed, the doc's link definitions (source lines) and the limits that turned a table back into text. Lives in file.data, so no text shares it with another. */
@@ -218,7 +220,7 @@ export function plainTableText(md: string): string {
 }
 
 /**
- * Page script. A table region is a tab stop only while it really scrolls and a reader can see it: not when it fits, not
+ * Page script. A table region is a tab stop only while it really scrolls (sideways, or up and down in a tall one) and a reader can see it: not when it fits, not
  * inside a closed record, and not inside a cut-off lead (a hidden control must never take focus). Chrome makes any
  * scrolling box a tab stop by itself, so the others get tabindex -1, which takes them out of the tab order. Two regions with one name
  * get "(1 of 2)". Runs on load, on resize and whenever the page changes what is shown.
@@ -235,7 +237,7 @@ function tableFit(){
     if(r.getAttribute("aria-label")!==name)r.setAttribute("aria-label",name);
     let seen=r.getClientRects().length>0;
     if(seen){const c=r.closest(".rbody>.body");if(c&&c.scrollHeight>c.clientHeight+1){const a=r.getBoundingClientRect(),z=c.getBoundingClientRect();seen=a.top>=z.top-1&&a.bottom<=z.bottom+1;}}
-    if(seen&&r.scrollWidth>r.clientWidth+1){if(r.getAttribute("tabindex")!=="0")r.setAttribute("tabindex","0");}
+    if(seen&&(r.scrollWidth>r.clientWidth+1||r.scrollHeight>r.clientHeight+1)){if(r.getAttribute("tabindex")!=="0")r.setAttribute("tabindex","0");}
     else if(r.getAttribute("tabindex")!=="-1"){r.setAttribute("tabindex","-1");}
   }
 }
@@ -259,5 +261,10 @@ export const MD_TABLE_CSS = `
 .md-table .ta-c{text-align:center}
 .md-table .ta-r{text-align:right;font-variant-numeric:lining-nums tabular-nums}
 .md-table tbody tr:last-child>*{border-bottom:0}
-@media print{.rbody .md-table{overflow:visible;break-inside:auto}.md-table table{width:100%;max-width:100%;table-layout:fixed}.md-table th,.md-table td{min-width:0;max-width:none;border-bottom:1px solid #000;white-space:normal;overflow-wrap:anywhere}.md-table th{border-bottom-width:2px}.md-table tr{break-inside:avoid}.md-table thead{display:table-header-group}.md-table tbody tr:last-child>*{border-bottom:1px solid #000}}
+/* Tall (more than 12 body rows): the region is capped so the whole of it fits between the sticky bar and the foot of the screen, and scrolls up and down inside. The header row sticks to the top of the region. Separate borders, because a collapsed border does not travel with a sticky cell. */
+.rbody .md-table.md-tall{max-height:min(70dvh,calc(100dvh - var(--bar-h,56px) - var(--s5)));overflow-y:auto;isolation:isolate}
+.md-tall table{border-collapse:separate;border-spacing:0}
+.md-tall th{position:sticky;top:0;z-index:1;background:var(--paper)}
+.rec[data-type="note"][data-tone] .md-tall th{background:color-mix(in oklch,var(--ink) 8%,var(--paper))}
+@media print{.rbody .md-table.md-tall{max-height:none;overflow:visible}.md-tall table{border-collapse:collapse}.md-tall th{position:static}.rbody .md-table{overflow:visible;break-inside:auto}.md-table table{width:100%;max-width:100%;table-layout:fixed}.md-table th,.md-table td{min-width:0;max-width:none;border-bottom:1px solid #000;white-space:normal;overflow-wrap:anywhere}.md-table th{border-bottom-width:2px}.md-table tr{break-inside:avoid}.md-table thead{display:table-header-group}.md-table tbody tr:last-child>*{border-bottom:1px solid #000}}
 `;
