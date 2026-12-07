@@ -24,6 +24,7 @@ import { ELEMENTS_CSS, elAttrs, elementMap } from "./elements.js";
 import { CHART_CSS, CHART_SCRIPT, chartHtml } from "./chart-view.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
+import { MD_TABLE_CSS } from "./md-table.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
@@ -1134,7 +1135,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${assets?.standalone ? ROBOTS_META + "\n" : ""}${descriptionMeta(doc) ? descriptionMeta(doc) + "\n" : ""}${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${CSS}${MD_TABLE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}

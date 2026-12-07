@@ -8,6 +8,7 @@ import rehypeStringify from "rehype-stringify";
 import { isExternal, safeUrl } from "./url-policy.js";
 import { LIMITS, markdownProblem, withBudget } from "./limits.js";
 import { hasSlackToken, slackParts } from "./slack.js";
+import { pipeTables, resetTableBudget } from "./md-table.js";
 
 // Loose node shapes so we need no mdast or hast type packages.
 interface MdNode { type: string; value?: string; url?: string; alt?: string | null; identifier?: string; label?: string; referenceType?: string; children?: MdNode[] }
@@ -56,6 +57,16 @@ const TAGS = new Set(["p", "a", "em", "strong", "del", "code", "pre", "blockquot
 /** Properties kept on a tag other than a link: the language class of a code block, the first number of a list. */
 const KEPT_PROPS = new Set(["className", "start"]);
 
+const ALIGN_CLASS: Record<string, string> = { left: "ta-l", center: "ta-c", right: "ta-r" };
+
+const textOf = (n: HNode): string => (n.type === "text" ? n.value ?? "" : (n.children ?? []).map(textOf).join(""));
+/** The region's name: the first header cell as plain text (no control or bidi characters, 80 characters at most), else "Table". */
+function firstHeader(table: HNode): string {
+  const th = (function find(n: HNode): HNode | undefined { if (n.tagName === "th") return n; for (const c of n.children ?? []) { const f = find(c); if (f) return f; } return undefined; })(table);
+  const t = th ? [...textOf(th).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff<>"]/g, " ").replace(/\s+/g, " ").trim()] : [];
+  return t.length ? (t.length > 80 ? `${t.slice(0, 79).join("")}\u2026` : t.join("")) : "Table";
+}
+
 /**
  * The URL policy, applied to the finished HTML tree: by now reference links are resolved against their definitions and
  * autolinks are plain <a> elements, so one check covers every way markdown can write a link. A link whose address is
@@ -88,7 +99,20 @@ function urlPolicy() {
       }
       const props: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(n.properties ?? {})) if (KEPT_PROPS.has(k)) props[k] = v;
-      out.push({ type: "element", tagName: tag, properties: props, children: kids });
+      if (tag === "th" || tag === "td") {
+        // Alignment is a class, never an inline style. A header cell names its column for a screen reader.
+        const cls = ALIGN_CLASS[String(n.properties?.align ?? "")];
+        if (cls) props.className = [cls];
+        if (tag === "th") props.scope = "col";
+      }
+      const el: HNode = { type: "element", tagName: tag, properties: props, children: kids };
+      if (tag === "table") {
+        // A wide table scrolls inside its own region, which a keyboard can reach and a screen reader can name.
+        const first = firstHeader(el);
+        out.push({ type: "element", tagName: "div", properties: { className: ["md-table"], role: "region", tabIndex: 0, ariaLabel: first }, children: [el] });
+        continue;
+      }
+      out.push(el);
     }
     return out;
   };
@@ -97,7 +121,7 @@ function urlPolicy() {
  };
 }
 
-const processor = unified().use(remarkParse).use(literalHtmlAndImages).use(remarkRehype).use(urlPolicy).use(rehypeStringify);
+const processor = unified().use(remarkParse).use(pipeTables).use(literalHtmlAndImages).use(remarkRehype).use(urlPolicy).use(rehypeStringify);
 
 export interface Converted {
   html: string;
@@ -123,6 +147,7 @@ export const mdWork = { runs: 0, chars: 0 };
 
 function run(md: string): Converted {
   mdWork.runs++; mdWork.chars += md.length;
+  resetTableBudget();
   const file = processor.processSync(md);
   const refused = (file.data as { refused?: string[] }).refused ?? [];
   return { html: String(file), refused };
