@@ -1,6 +1,6 @@
 # Design tokens: Reap (tattoo app), for mock `m-path-v2`
 
-Read on 2026-12-07 from the `tattoo` repo. Extracted with `node dist/mock-tokens.js <tattoo> --out tokens.json` (50 tokens, 2 files), then checked against three real screens. Citations are `tattoo:path#Lstart-Lend`.
+Read on 2026-12-07 from the `tattoo` repo. Extracted with `docto mock-tokens <tattoo> --out tokens.json` (50 tokens, 2 files), then checked against three real screens. Citations are `tattoo:path#Lstart-Lend`.
 
 ## Screens read
 
