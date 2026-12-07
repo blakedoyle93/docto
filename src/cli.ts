@@ -26,7 +26,7 @@ import { BIND_HOST, startServer } from "./server.js";
 import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js";
 import { DOC_TYPES, addNotes, handToClaude, isDocType, typeMenu, typedDoc, INTAKE_LIMITS } from "./doc-types.js";
 
-import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js";
+import { importFigure, lintFigures, lintOrphanAssets, loadFigure, loadFigures } from "./figure.js";
 import { isBuiltPage } from "./page-marker.js";
 import { LIBRARY_HELP, libraryCmd, shareCmd } from "./library-cli.js";
 import { excerptLines, excerptsFor, takeRepos } from "./excerpt.js";
@@ -138,7 +138,7 @@ function check(args: string[]): number {
   const stale = staleSuperseded(decisionModel(doc));
   if (stale.length) process.stdout.write(`Note: ${stale.map((r) => r.id).join(", ")} ${stale.length === 1 ? "is" : "are"} written state=superseded but nothing approved supersedes ${stale.length === 1 ? "it" : "them"}, so ${stale.length === 1 ? "it is" : "they are"} shown as made. To make the file agree: ${CMD} set ${file} ${stale.map((r) => r.id).join(",")} state=made --keep-status\n`);
   const reviews = loadReviews(file);
-  const warnings = [...pass.warnings, ...lintFigures(doc, file), ...orphanedAnchors(file, doc, reviews)].sort((a, b) => a.line - b.line);
+  const warnings = [...pass.warnings, ...lintFigures(doc, file), ...lintOrphanAssets(doc, file), ...orphanedAnchors(file, doc, reviews)].sort((a, b) => a.line - b.line);
   for (const w of warnings) {
     process.stdout.write(`${plainMsg(`${file}:${w.line}: warning: ${w.message}`)}\n`);
     // Only the person at the command line can accept new lines: an agent's check answer carries no such advice.

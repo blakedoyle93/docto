@@ -6,6 +6,8 @@ import { DETECT_JS } from "./decisions.js";
 import { GUIDE_CSS, guideScript } from "./guide-client.js";
 import { pendingHint } from "./approval.js";
 import { AUTHOR_HEADER, BODIES_ID, FIGS_ID, GUIDE_ID, META_DOC, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX, VALS_ID } from "./brand.js";
+import { DRAG_CSS, dragScript } from "./author-drag.js";
+import { IMAGE_CSS, imageScript } from "./author-image-client.js";
 
 /** Fields the panel already has a control for: the Set menu offers the rest. */
 const OWN_CONTROL = ["depth", "status", "audience", "confidence", "text"];
@@ -114,7 +116,7 @@ html[data-author]{scroll-padding-bottom:var(--toast-h,0px)}
 .qlog .au-go,.qlog button[type=submit]{background:var(--ink);color:var(--paper)}
 .qlog .au-do:disabled{opacity:.4;cursor:default}
 @media (max-width:699px){.qgrid{grid-template-columns:minmax(0,1fr)}}
-${GUIDE_CSS}`;
+${GUIDE_CSS}${DRAG_CSS}${IMAGE_CSS}`;
 
 export function authorScript(instruct = false): string {
   // The instruct box (its function, its words, its part of the reload stash) is in the page only with --instruct.
@@ -1287,6 +1289,9 @@ function auWireTree(node){
   const has=(x,c)=>x.classList&&x.classList.contains(c);
   [node,...node.querySelectorAll(".rec")].filter(x=>has(x,"rec")).forEach(auWireRec);
   [node,...node.querySelectorAll(".doc-section")].filter(x=>has(x,"doc-section")).forEach(auWireSection);
+  // A heading drawn again (its pending count changed) loses its grip: put it back.
+  [node,...node.querySelectorAll(".doc-section")].filter(x=>has(x,"doc-section")).forEach(auGripSec);
+  if(has(node,"sec-head")&&node.parentElement&&has(node.parentElement,"doc-section"))auGripSec(node.parentElement);
 }
 // Flows, sequences and walks wire only what they have not wired; the mock wiring starts over, so the frames it already
 // knew are put back after it.
@@ -1595,6 +1600,7 @@ function auWireRec(rec){
   });
   foot.append(rm);
   auHandle(rec,foot,btn,rm,foot.querySelector(".au-ed"));
+  auGrip(rec);
   // On a record's own row, / opens the menu to add after it.
   const sum=rec.querySelector(":scope > summary");
   if(sum)sum.addEventListener("keydown",(e)=>{
@@ -1624,6 +1630,7 @@ function auWireSection(sec){
   });
   row.append(sb);
   sec.append(row);
+  auGripSec(sec);
 }
 function authorWire(){
   if(!AU_TOKEN)return;
@@ -1638,8 +1645,9 @@ function authorWire(){
   main.prepend(auBar());
   auTopWire();
   auHistoryWire();
+  auImgWire();
   guideWire();
 }
-${guideScript(instruct)}
+${dragScript()}${imageScript()}${guideScript(instruct)}
 `;
 }
