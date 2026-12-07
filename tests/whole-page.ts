@@ -98,6 +98,8 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
     matchMedia: (q: string) => ({ matches: /prefers-reduced-motion/.test(q) ? o.reducedMotion !== false : /max-width:\s*(\d+)px/.test(q) ? width <= +(/max-width:\s*(\d+)px/.exec(q) as RegExpExecArray)[1]! : /min-width:\s*1280px/.test(q) ? width >= 1280 : false, addEventListener() {} }),
     addEventListener: (type: string, fn: Listener) => { winOn.set(type, [...(winOn.get(type) ?? []), fn]); },
     innerWidth: width, innerHeight: 900, visualViewport: undefined,
+    // No layout here: a computed style has no value for any property (the outline's scroll-spy reads --bar-h and falls back).
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
     // One frame: everything asked for since the last flush runs once, as a browser's next frame would.
     requestAnimationFrame: (fn: () => void) => { frames.push(fn); return frames.length; },
     getSelection: () => ({ rangeCount: 0, isCollapsed: true, removeAllRanges() {} }), NodeFilter: { SHOW_TEXT: 4 },
