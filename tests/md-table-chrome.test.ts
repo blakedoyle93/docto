@@ -126,6 +126,8 @@ async function open(w: number, scheme: "light" | "dark", opts: { print?: boolean
   return { ctx, page, errs };
 }
 const shot = (page: any, name: string) => process.env.DOCTO_SHOTS ? page.screenshot({ path: join(process.env.DOCTO_SHOTS, name), fullPage: true }) : Promise.resolve();
+/** What the reader sees on screen (the region under the sticky bar), not the whole page. */
+const view = (page: any, name: string) => process.env.DOCTO_SHOTS ? page.screenshot({ path: join(process.env.DOCTO_SHOTS, name) }) : Promise.resolve();
 
 describe.skipIf(!canRun)("pipe tables in Chrome", () => {
   for (const w of [1440, 390, 320]) for (const scheme of ["light", "dark"] as const) {
@@ -303,7 +305,7 @@ describe.skipIf(!canRun)("tall tables: sticky header", () => {
         expect(m.shortScrolls).toBe(false);
         expect(m.thBorder).toBe("1px");
         expect(errs).toEqual([]);
-        await shot(page, `table-sticky-${w}-${scheme}.png`);
+        await view(page, `table-sticky-${w}-${scheme}.png`);
       } finally { await ctx.close(); }
     });
   }
@@ -658,6 +660,143 @@ describe.skipIf(!canRun)("sortable columns in Chrome", () => {
       expect(m.b).toBe("0s");
       expect(m.i).toBe("0s");
       expect(m.anim).toBe("none");
+    } finally { await ctx.close(); }
+  });
+});
+
+// Totals row: the last row, when its first cell says Total or Totals, is a tfoot: pinned at the foot of a tall region, never sorted.
+const SRC_TOTAL = `---
+title: Totals
+sections:
+  - id: s
+    title: Numbers
+---
+
+:::claim{id=c-tt section=s depth=summary status=approved approved_by=Blake approved_on=2026-12-07}
+Twenty rows and a total.
+
+| Name | Qty | Price |
+|:--|--:|--:|
+${Array.from({ length: 20 }, (_, i) => `| Row ${i + 1} | ${(i * 7) % 23} | $${(i * 13) % 31} |`).join("\n")}
+| **Total** | 999 | $1,000 |
+:::
+
+:::claim{id=c-ts section=s depth=summary status=approved approved_by=Blake approved_on=2026-12-07}
+Four rows and a total.
+
+| Name | Qty | Price |
+|:--|--:|--:|
+| b | 2 | $2 |
+| a | 1 | $1 |
+| c | 3 | $3 |
+| d | 4 | $4 |
+| Totals | 10 | $10 |
+:::
+`;
+const tailOf = (page: any, id: string): Promise<{ body: string[]; foot: string[] }> => page.evaluate((rid: string) => { const t = document.querySelector(`[data-record-id="${rid}"] .md-table table`) as HTMLTableElement; return { body: [...t.tBodies[0]!.rows].map((r) => r.cells[0]!.textContent!.trim()), foot: t.tFoot ? [...t.tFoot.rows].map((r) => r.cells[0]!.textContent!.trim()) : [] }; }, id);
+
+describe.skipIf(!canRun)("totals row in Chrome", () => {
+  for (const w of [390, 1440]) for (const scheme of ["light", "dark"] as const) {
+    it(`${w}px ${scheme}: the totals row stays pinned at the foot of the scroll region, and the header at the top`, async () => {
+      const { ctx, page, errs } = await open(w, scheme, { src: SRC_TOTAL });
+      try {
+        const m = await page.evaluate(async () => {
+          const reg = document.querySelector('[data-record-id="c-tt"] .md-table') as HTMLElement;
+          reg.scrollIntoView({ block: "start" });
+          await new Promise((r) => setTimeout(r, 150));
+          const td = reg.querySelector("tfoot td") as HTMLElement;
+          const gap = () => reg.getBoundingClientRect().top + reg.clientHeight - td.getBoundingClientRect().bottom;
+          const at0 = { gap: gap(), scrolls: reg.scrollHeight > reg.clientHeight + 1 };
+          reg.scrollTop = 200;
+          await new Promise((r) => setTimeout(r, 80));
+          const mid = gap();
+          reg.scrollTop = reg.scrollHeight;
+          await new Promise((r) => setTimeout(r, 80));
+          const end = gap();
+          const cs = getComputedStyle(td);
+          const th = reg.querySelector("th") as HTMLElement;
+          return { at0, mid, end, pos: cs.position, bg: cs.backgroundColor, topW: cs.borderTopWidth, topS: cs.borderTopStyle, weight: cs.fontWeight, thTop: th.getBoundingClientRect().top - reg.getBoundingClientRect().top, tab: reg.getAttribute("tabindex"), last: (reg.querySelector("tfoot tr") as HTMLElement).getBoundingClientRect().height };
+        });
+        expect(m.at0.scrolls).toBe(true);
+        expect(Math.abs(m.at0.gap)).toBeLessThan(1.5);
+        expect(Math.abs(m.mid)).toBeLessThan(1.5);
+        expect(Math.abs(m.end)).toBeLessThan(1.5);
+        expect(m.pos).toBe("sticky");
+        expect(m.bg).not.toBe("rgba(0, 0, 0, 0)");
+        expect(m.topW).toBe("1px"); expect(m.topS).toBe("solid");
+        expect(Number(m.weight)).toBeGreaterThanOrEqual(600);
+        expect(Math.abs(m.thTop)).toBeLessThan(1.5);
+        expect(m.tab).toBe("0");
+        expect(m.last).toBeGreaterThanOrEqual(24);
+        expect(errs).toEqual([]);
+        await page.evaluate(() => { (document.querySelector('[data-record-id="c-tt"] .md-table') as HTMLElement).scrollTop = 150; });
+        await page.waitForTimeout(100);
+        await view(page, `table-totals-${w}-${scheme}.png`);
+      } finally { await ctx.close(); }
+    });
+  }
+
+  it("a short table: the totals row is the last row, in the foot, nothing sticky about it", async () => {
+    const { ctx, page } = await open(1440, "light", { src: SRC_TOTAL });
+    try {
+      const m = await page.evaluate(() => { const r = document.querySelector('[data-record-id="c-ts"] .md-table') as HTMLElement; const td = r.querySelector("tfoot td") as HTMLElement; const rows = [...r.querySelectorAll("tr")]; return { pos: getComputedStyle(td).position, last: rows[rows.length - 1]!.contains(td), cls: r.className }; });
+      expect(m).toEqual({ pos: "static", last: true, cls: "md-table" });
+    } finally { await ctx.close(); }
+  });
+
+  it("sorting never moves it: it is the last row, ascending, descending and back, and the rows above sort without it", async () => {
+    const { ctx, page } = await open(1440, "light", { src: SRC_TOTAL });
+    try {
+      const sorts = async (id: string, name: string) => { await btn(page, name, id).click(); return tailOf(page, id); };
+      expect(await sorts("c-ts", "Qty")).toEqual({ body: ["a", "b", "c", "d"], foot: ["Totals"] });
+      expect(await sorts("c-ts", "Qty")).toEqual({ body: ["d", "c", "b", "a"], foot: ["Totals"] });
+      expect(await sorts("c-ts", "Name")).toEqual({ body: ["a", "b", "c", "d"], foot: ["Totals"] });
+      await btn(page, "Name", "c-ts").click();
+      expect(await tailOf(page, "c-ts")).toEqual({ body: ["d", "c", "b", "a"], foot: ["Totals"] });
+      await btn(page, "Name", "c-ts").click();
+      expect(await tailOf(page, "c-ts")).toEqual({ body: ["b", "a", "c", "d"], foot: ["Totals"] });
+      // A column where the total would sort first (999 is the biggest) or last.
+      const t = await sorts("c-tt", "Price");
+      expect(t.foot).toEqual(["Total"]);
+      expect(t.body.length).toBe(20);
+      expect(t.body).not.toContain("Total");
+      expect((await sorts("c-tt", "Price")).foot).toEqual(["Total"]);
+    } finally { await ctx.close(); }
+  });
+
+  it("with script off the totals row is still the last row, in the foot", async () => {
+    const { ctx, page } = await open(1440, "light", { src: SRC_TOTAL, ctx: { javaScriptEnabled: false } });
+    try {
+      expect(await tailOf(page, "c-ts")).toEqual({ body: ["b", "a", "c", "d"], foot: ["Totals"] });
+      expect(await page.locator("tfoot button").count()).toBe(0);
+    } finally { await ctx.close(); }
+  });
+
+  it("print: the totals row is drawn once, after the last row, not repeated on each page; sorted or not", async () => {
+    const { ctx, page } = await open(1440, "light", { src: SRC_TOTAL });
+    try {
+      await btn(page, "Qty", "c-ts").click();
+      await btn(page, "Qty", "c-ts").click();
+      await page.emulateMedia({ media: "print" });
+      await page.waitForTimeout(150);
+      const m = await page.evaluate(() => { const r = document.querySelector('[data-record-id="c-ts"] .md-table') as HTMLElement; const t = r.querySelector("table") as HTMLTableElement; const td = r.querySelector("tfoot td") as HTMLElement; const tall = document.querySelector('[data-record-id="c-tt"] tfoot td') as HTMLElement; return { disp: getComputedStyle(t.tFoot!).display, pos: getComputedStyle(tall).position, rows: [...t.rows].map((x) => x.cells[0]!.textContent!.trim()), bt: getComputedStyle(td).borderTopColor }; });
+      expect(m.disp).toBe("table-row-group");
+      expect(m.pos).toBe("static");
+      expect(m.rows).toEqual(["Name", "b", "a", "c", "d", "Totals"]);
+      expect(m.bt).toBe("rgb(0, 0, 0)");
+    } finally { await ctx.close(); }
+  });
+
+  it("forced colours: the pinned totals row keeps an opaque page-colour fill and its rule", async () => {
+    const { ctx, page } = await open(1440, "light", { src: SRC_TOTAL });
+    try {
+      await page.emulateMedia({ forcedColors: "active" });
+      await page.waitForTimeout(150);
+      const m = await page.evaluate(() => { const cs = getComputedStyle(document.querySelector('[data-record-id="c-tt"] tfoot td')!); return { pos: cs.position, bg: cs.backgroundColor, s: cs.borderTopStyle, c: cs.borderTopColor }; });
+      expect(m.pos).toBe("sticky");
+      expect(m.bg).not.toBe("rgba(0, 0, 0, 0)");
+      expect(m.s).toBe("solid");
+      expect(m.c).not.toBe("rgba(0, 0, 0, 0)");
     } finally { await ctx.close(); }
   });
 });

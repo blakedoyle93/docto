@@ -9,6 +9,7 @@ import { passagesOf } from "../src/library.js";
 import { descriptionText } from "../src/seo-meta.js";
 import { lintDoc } from "../src/lint.js";
 import { importDocs } from "../src/import.js";
+import { plainTableText } from "../src/md-table.js";
 import { regexWork } from "./work-count.js";
 import { TABLE_SORT_JS, TABLE_JS, MD_TABLE_CSS } from "../src/md-table.js";
 
@@ -511,5 +512,74 @@ describe("sortable tables carry a marker; the markup itself has no button and no
     const h = markdownToHtml(tbl(3));
     expect(h).toContain('<th class="ta-l" scope="col">Name</th>');
     expect(h).not.toMatch(/<button|aria-sort|tabindex|onclick/);
+  });
+});
+
+describe("totals row: a last body row that says Total or Totals is the table's foot", () => {
+  const head = "| Item | Qty | Price |\n|:--|--:|--:|\n";
+  const rows = (...r: string[]) => head + r.join("\n");
+  const foot = (h: string) => /<tfoot>([\s\S]*?)<\/tfoot>/.exec(h)?.[1] ?? null;
+  const body = (h: string) => /<tbody>([\s\S]*?)<\/tbody>/.exec(h)?.[1] ?? "";
+  const cellsOf = (h: string) => [...h.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1]!);
+  it("is drawn as a tfoot after the tbody, the same cells and alignment, nothing computed", () => {
+    const h = markdownToHtml(rows("| a | 5 | $2 |", "| b | 6 | $3 |", "| Total | 1 | $1 |"));
+    expect(h.indexOf("</tbody>")).toBeGreaterThan(0);
+    expect(h.indexOf("<tfoot>")).toBeGreaterThan(h.indexOf("</tbody>"));
+    expect(cellsOf(foot(h)!)).toEqual(["Total", "1", "$1"]);
+    expect(foot(h)).toContain('<td class="ta-r">1</td>');
+    expect(count(body(h), /<tr>/g)).toBe(2);
+    expect(body(h)).not.toContain("Total");
+    expect(count(h, /<tr>/g)).toBe(4);
+  });
+  it("Total, Totals, any case, spaces around it, bold or code, a link: the cell reads exactly Total or Totals", () => {
+    for (const first of ["Total", "Totals", "TOTAL", "total", "tOtAlS", "  Total  ", "**Total**", "_Totals_", "`Total`", "[Total](https://example.com)"]) {
+      const h = markdownToHtml(rows("| a | 1 | 1 |", `| ${first} | 2 | 2 |`));
+      expect(foot(h), first).not.toBeNull();
+      expect(count(body(h), /<tr>/g), first).toBe(1);
+    }
+  });
+  it("any other word, a total that is not last, and the row above the last are plain rows", () => {
+    for (const first of ["Total revenue", "Subtotal", "Grand total", "Total:", "Totals row", "T otal", "Tota1", "Total​", "Totalx", "A total", ""]) {
+      const h = markdownToHtml(rows("| a | 1 | 1 |", `| ${first} | 2 | 2 |`));
+      expect(foot(h), first).toBeNull();
+      expect(count(body(h), /<tr>/g), first).toBe(2);
+    }
+    const mid = markdownToHtml(rows("| a | 1 | 1 |", "| Total | 2 | 2 |", "| b | 3 | 3 |"));
+    expect(foot(mid)).toBeNull();
+    expect(count(body(mid), /<tr>/g)).toBe(3);
+  });
+  it("the first cell is the one that counts: Total in another column is just a word", () => {
+    const h = markdownToHtml(rows("| a | 1 | 1 |", "| x | Total | Total |"));
+    expect(foot(h)).toBeNull();
+  });
+  it("only the last row is the foot: two Total rows at the end make one foot and one body row", () => {
+    const h = markdownToHtml(rows("| a | 1 | 1 |", "| Total | 2 | 2 |", "| Total | 3 | 3 |"));
+    expect(cellsOf(foot(h)!)).toEqual(["Total", "3", "3"]);
+    expect(count(body(h), /<tr>/g)).toBe(2);
+  });
+  it("a table of a header and a Total row has a foot and no tbody, and is not sortable", () => {
+    const h = markdownToHtml(rows("| Total | 2 | 2 |"));
+    expect(foot(h)).not.toBeNull();
+    expect(h).not.toContain("<tbody>");
+    expect(h).not.toContain("data-sort");
+  });
+  it("the foot does not count for sorting (two rows to sort) but does for tall (more than 12 rows in all)", () => {
+    expect(markdownToHtml(rows("| a | 1 | 1 |", "| Total | 2 | 2 |"))).not.toContain("data-sort");
+    expect(markdownToHtml(rows("| a | 1 | 1 |", "| b | 1 | 1 |", "| Total | 2 | 2 |"))).toContain('data-sort="1"');
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `| r${i + 1} | ${i} | ${i} |`);
+    expect(markdownToHtml(rows(...many(11), "| Total | 2 | 2 |"))).not.toContain("md-tall");
+    expect(markdownToHtml(rows(...many(12), "| Total | 2 | 2 |"))).toContain("md-tall");
+  });
+  it("no other row is special: words in a header or a middle row stay as they were, and a table with no Total has no tfoot", () => {
+    expect(markdownToHtml(rows("| a | 1 | 1 |", "| b | 2 | 2 |"))).not.toContain("tfoot");
+    expect(markdownToHtml("| Total | b |\n|---|---|\n| x | y |\n| z | w |")).not.toContain("tfoot");
+  });
+  it("the words, the search text and the source are unchanged by it", () => {
+    const md = rows("| a | 5 | $2 |", "| Total | 5 | $2 |");
+    expect(plainText(md)).toContain("Total 5 $2");
+    expect(plainTableText(md)).toContain("Total 5 $2");
+  });
+  it("the cell limits still apply to the foot row (a 501-character first cell is text)", () => {
+    expect(markdownToHtml(rows("| a | 1 | 1 |", `| Total${"z".repeat(500)} | 2 | 2 |`))).not.toContain("<table");
   });
 });

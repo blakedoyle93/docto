@@ -471,11 +471,14 @@ export const MD_TABLE_CSS = `
 .md-table .ta-c{text-align:center}
 .md-table .ta-r{text-align:right;font-variant-numeric:lining-nums tabular-nums}
 .md-table tbody tr:last-child>*{border-bottom:0}
-/* Tall (more than 12 body rows): the region is capped so the whole of it fits between the sticky bar and the foot of the screen, and scrolls up and down inside. The header row sticks to the top of the region. Separate borders, because a collapsed border does not travel with a sticky cell. */
+/* The totals row (a tfoot): bold, a graphite rule above, nothing added up. */
+.md-table tfoot td{border-top:1px solid var(--graphite);border-bottom:0;color:var(--ink);font-weight:700}
+/* Tall (more than 12 body rows): the region is capped so the whole of it fits between the sticky bar and the foot of the screen, and scrolls up and down inside. The header row sticks to the top of the region and a totals row to its foot. Separate borders, because a collapsed border does not travel with a sticky cell. */
 .rbody .md-table.md-tall{max-height:min(70dvh,calc(100dvh - var(--bar-h,56px) - var(--s5)));overflow-y:auto;isolation:isolate}
 .md-tall table{border-collapse:separate;border-spacing:0}
 .md-tall th{position:sticky;top:0;z-index:1;background:var(--paper)}
-.rec[data-type="note"][data-tone] .md-tall th{background:color-mix(in oklch,var(--ink) 8%,var(--paper))}
+.md-tall tfoot td{position:sticky;bottom:0;z-index:1;background:var(--paper)}
+.rec[data-type="note"][data-tone] .md-tall :is(th,tfoot td){background:color-mix(in oklch,var(--ink) 8%,var(--paper))}
 /* Sort buttons (script only). A header with plain text is a button: 44px to hit, the table's own type, the two carets drawn in CSS (never glyphs). Unsorted: both carets, quiet. Sorted: one caret and the header in ink, so it never rests on colour. The ring sits inside the box, because the region clips an outside ring. */
 .rbody .md-table th.ts-th{padding-top:0;padding-bottom:0}
 .ts-b{display:inline-flex;align-items:center;gap:var(--s1);min-height:44px;min-width:44px;margin:0;padding:0;border:0;border-radius:var(--r);background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:inherit;white-space:nowrap;cursor:pointer;transition:color .15s var(--ease)}
@@ -492,5 +495,5 @@ th[aria-sort=ascending] .ts-i::before{top:4.5px}
 th[aria-sort=descending] .ts-i::after{bottom:4.5px}
 @media (prefers-reduced-motion:reduce){.ts-b,.ts-i::before,.ts-i::after{transition:none}}
 @media (forced-colors:active){.ts-i::before,.ts-i::after{forced-color-adjust:none;background:ButtonText;opacity:1}.ts-b:focus-visible{outline-color:Highlight}.md-table th{border-bottom-color:CanvasText}}
-@media print{.rbody .md-table.md-tall{max-height:none;overflow:visible}.ts-i{display:none}.rbody .md-table th.ts-th{padding-top:var(--s2);padding-bottom:var(--s2)}.ts-b{display:inline;min-height:0;min-width:0;white-space:normal}.md-tall table{border-collapse:collapse}.md-tall th{position:static}.rbody .md-table{overflow:visible;break-inside:auto}.md-table table{width:100%;max-width:100%;table-layout:fixed}.md-table th,.md-table td{min-width:0;max-width:none;border-bottom:1px solid #000;white-space:normal;overflow-wrap:anywhere}.md-table th{border-bottom-width:2px}.md-table tr{break-inside:avoid}.md-table thead{display:table-header-group}.md-table tbody tr:last-child>*{border-bottom:1px solid #000}}
+@media print{.rbody .md-table.md-tall{max-height:none;overflow:visible}.ts-i{display:none}.rbody .md-table th.ts-th{padding-top:var(--s2);padding-bottom:var(--s2)}.ts-b{display:inline;min-height:0;min-width:0;white-space:normal}.md-tall table{border-collapse:collapse}.md-tall th,.md-tall tfoot td{position:static}.md-table tfoot{display:table-row-group}.md-table tfoot td{border-top-color:#000;border-bottom:1px solid #000}.rbody .md-table{overflow:visible;break-inside:auto}.md-table table{width:100%;max-width:100%;table-layout:fixed}.md-table th,.md-table td{min-width:0;max-width:none;border-bottom:1px solid #000;white-space:normal;overflow-wrap:anywhere}.md-table th{border-bottom-width:2px}.md-table tr{break-inside:avoid}.md-table thead{display:table-header-group}.md-table tbody tr:last-child>*{border-bottom:1px solid #000}}
 `;
