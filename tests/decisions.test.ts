@@ -142,7 +142,7 @@ describe("decisions carry evidence", () => {
     const withRisk = `${src}\n:::risk{id=r1 section=s}\nx\n:::\n`;
     const r = runOp(withRisk, "a.md", "add-evidence", { for: "r1", text: "x" });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.errors.join(" ")).toMatch(/must support a claim or a decision/);
+    if (!r.ok) expect(r.errors.join(" ")).toMatch(/must support a claim, a decision or an assumption/);
   });
 });
 

@@ -315,3 +315,43 @@ describe("round 1, finding 1: a blocked action or a broken assumption is never b
     expect(page(FINE + BLOCKED)).toContain("1 blocked action");
   });
 });
+
+import { approvalLeak } from "../src/approval-leak.js";
+import { withoutRevivedApprovals } from "../src/edit.js";
+
+describe("round 1, finding 2: the approval backstop reads the new fields", () => {
+  const one = (type: string, attrs: string, text = "Ask.") => `${HEAD}:::${type}{id=r1 section=a ${attrs} ${STAMP}}\n${text}\n:::\n`;
+  const pairs: [string, string, string][] = [
+    ["action state", one("action", "owner=Sam"), one("action", "owner=Sam state=done")],
+    ["action owner", one("action", "owner=Sam"), one("action", "owner=Kim")],
+    ["action due", one("action", "owner=Sam due=2026-12-14"), one("action", "owner=Sam due=2026-12-20")],
+    ["assumption state", one("assumption", ""), one("assumption", "state=holds")],
+    ["requirement priority", one("requirement", "priority=must"), one("requirement", "priority=could")],
+    ["requirement state", one("requirement", "priority=must"), one("requirement", "priority=must state=dropped")],
+    ["decision state", one("decision", "state=made decided_by=Dana date=2026-12-01 source=verbal"), one("decision", "state=rejected decided_by=Dana date=2026-12-01 source=verbal")],
+    ["decision decided_by", one("decision", "state=made decided_by=Dana date=2026-12-01 source=verbal"), one("decision", "state=made decided_by=Kim date=2026-12-01 source=verbal")],
+  ];
+  it.each(pairs)("%s changed under a kept approval and stamp is caught", (_n, before, after) => {
+    expect(parseDoc(before, "d.md").errors).toEqual([]);
+    expect(parseDoc(after, "d.md").errors).toEqual([]);
+    expect(approvalLeak(before, after, "d.md")).toMatch(/approved, stamped or rewritten/);
+  });
+  it.each(pairs)("%s: withoutRevivedApprovals does not bring it back approved", (_n, before, after) => {
+    const r = withoutRevivedApprovals(before, after, "d.md");
+    if (r.ok) {
+      const rec = parseDoc(r.source, "d.md").doc.records[0]!;
+      expect(rec.status).toBe("pending");
+      expect(r.source).not.toMatch(/approved_by|approved_on/);
+    }
+  });
+  it("made and superseded are one state to the backstop: the derived strike on an older decision is not a leak, a rejection is", () => {
+    const d = (state: string) => one("decision", `state=${state} decided_by=Dana date=2026-12-01 source=verbal`);
+    expect(approvalLeak(d("made"), d("superseded"), "d.md")).toBeUndefined();
+    expect(approvalLeak(d("superseded"), d("made"), "d.md")).toBeUndefined();
+    expect(approvalLeak(d("made"), d("proposed"), "d.md")).toMatch(/approved, stamped or rewritten/);
+    expect(approvalLeak(d("superseded"), d("rejected"), "d.md")).toMatch(/approved, stamped or rewritten/);
+  });
+  it("an unchanged approved record is not a leak (the check is not tripped by the new fields themselves)", () => {
+    for (const [, before] of pairs) expect(approvalLeak(before, before, "d.md")).toBeUndefined();
+  });
+});

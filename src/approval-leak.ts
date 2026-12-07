@@ -5,8 +5,11 @@
 import { parseDoc } from "./parse.js";
 import type { DocRecord } from "./records.js";
 
-/** What a record says: the body and the fenced sources (placement and filing attributes are not part of what was approved; a note's tone is, it changes how the note reads). */
-const says = (r: DocRecord): string => JSON.stringify([r.body, r.mermaid, r.flowSource, r.chartSource, r.sequenceSource, r.timelineSource, r.tone]);
+/** What a record says: the body and the fenced sources, and what its type states (a decision's state, who and when; an action's owner, due day and state; an assumption's state; a requirement's priority and state). Placement and filing attributes are not part of what was approved; a note's tone is, it changes how the note reads. */
+export const says = (r: DocRecord): string => JSON.stringify([r.body, r.mermaid, r.flowSource, r.chartSource, r.sequenceSource, r.timelineSource, r.tone, r.action, r.assumption, r.requirement, r.decision && { ...r.decision, state: derived(r.decision.state) }]);
+
+/** made and superseded are one state here: an edit derives one from the other (a later decision's approval strikes an older one, taking it back restores it) and leaves the older decision's approval alone, as it should. Every other change of a decision's state is a change of what was approved. */
+const derived = (s: string): string => (s === "superseded" ? "made" : s);
 
 /** A message when `after` approves, stamps or rewrites-under-approval anything but `target`, else undefined. */
 export function approvalLeak(before: string, after: string, file: string, target?: string): string | undefined {

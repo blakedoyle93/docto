@@ -17,7 +17,7 @@ import { refusedScheme } from "./url-policy.js";
 import { visibleSiblings, type Shown } from "./order.js";
 import { SRC_LONG, srcTooLong } from "./src-limit.js";
 import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
-import { approvalLeak } from "./approval-leak.js";
+import { approvalLeak, says } from "./approval-leak.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
 
@@ -1965,7 +1965,6 @@ export function withoutRevivedApprovals(current: string, restored: string, file:
   const b = parseDoc(current, file), a = parseDoc(restored, file);
   if (b.errors.length || a.errors.length) return { ok: false, errors: ["the doc has parse errors, so the approvals in it cannot be checked: nothing written"] };
   const was = new Map(b.doc.records.map((r) => [r.id, r]));
-  const says = (r: DocRecord) => JSON.stringify([r.body, r.mermaid, r.flowSource, r.chartSource, r.sequenceSource, r.timelineSource, r.tone]);
   let source = restored;
   const notes: string[] = [];
   for (const r of a.doc.records) {

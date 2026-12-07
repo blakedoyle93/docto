@@ -254,7 +254,7 @@ describe("Add: a record picker for each section", () => {
     const { p } = await open();
     const a = await picker(p, "a");
     expect(a.sec.querySelector(".au-add")!.textContent).toBe("Add to Alpha");
-    expect(a.panel.querySelectorAll(".au-type").map((b) => b.textContent)).toEqual(["Text", "claim", "evidence", "decision", "risk", "term", "goal", "problem", "impact", "options", "figure", "chart", "flow", "sequence", "timeline", "diagram", "mock"]);
+    expect(a.panel.querySelectorAll(".au-type").map((b) => b.textContent)).toEqual(["Text", "claim", "evidence", "decision", "risk", "term", "goal", "action", "assumption", "requirement", "problem", "impact", "options", "figure", "chart", "flow", "sequence", "timeline", "diagram", "mock"]);
     await a.pick("flow");
     expect(a.panel.querySelectorAll(".au-type").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent)).toEqual(["flow"]);
     expect(a.fields().map((f) => f.tagName)).toEqual(["INPUT", "TEXTAREA"]);
