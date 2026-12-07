@@ -442,6 +442,8 @@ export const READER_CSS = `
 .rl:not(:empty)::before{content:"\\00b7";margin-right:.55em}
 .rl-short{display:none}
 @media (max-width:699px){.rl-long{display:none}.rl-short{display:inline}}
+/* Under about 380px (a small phone, or 400% zoom) the line is longer than the screen: it wraps rather than being cut, and the dot that joins its halves is dropped. */
+@media (max-width:379px){.slugline{flex-wrap:wrap;white-space:normal}.rl:not(:empty)::before{content:none}}
 @media print{.tz{display:none!important}.rec[data-tzc="1"]>.rbody>.body{display:block}}
 `;
 

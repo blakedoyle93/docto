@@ -164,8 +164,9 @@ export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string
     );
   });
   return (
-    `<section class="why-sec" id="why" aria-labelledby="why-h" hidden>` +
-    `<div class="sec-head"><h2 id="why-h">Why we chose this</h2><span class="trail-n">${m.items.length} decision${m.items.length === 1 ? "" : "s"}, newest first</span>${back ? `<button type="button" class="btn why-back" id="why-back">Back to the doc</button>` : ""}</div>` +
+    // While Why is on, #doc is not drawn and this is the page's one main landmark (a hidden section is not in the tree, so the role costs nothing the rest of the time).
+    `<section class="why-sec" id="why" role="main" aria-labelledby="why-h" hidden>` +
+    `<div class="sec-head"><h2 id="why-h" tabindex="-1">Why we chose this</h2><span class="trail-n">${m.items.length} decision${m.items.length === 1 ? "" : "s"}, newest first</span>${back ? `<button type="button" class="btn why-back" id="why-back">Back to the doc</button>` : ""}</div>` +
     `<p class="trail-lede">Only the decisions, with their reasoning, whichever lens they were written for. Struck-through ones were later replaced.</p>` +
     `<ol class="why">${items.join("")}</ol></section>`
   );
@@ -236,13 +237,13 @@ export const TRAIL_CSS = `
 .dstrip b{font-weight:700}
 .dstrip .go{color:var(--ink);font-weight:700;white-space:nowrap}
 main.has-trail{padding-bottom:40px}
-.trail-sec,.why-sec{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px;scroll-margin-top:110px}
+.trail-sec,.why-sec{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px;scroll-margin-top:30px}
 .trail-sec>.sec-head,.why-sec>.sec-head{border-top:1px solid var(--hair);padding-top:16px;justify-content:flex-start;align-items:baseline}
 .trail-sec h2,.why-sec h2{font-size:var(--t5);font-weight:400;line-height:1.15;letter-spacing:-.01em;text-wrap:balance}
 .trail-n{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .trail-lede{max-width:84ch;margin-top:6px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .trail{margin:22px 0 0;max-width:860px}
-.tr{display:grid;grid-template-columns:56px minmax(0,1fr);gap:14px;padding-bottom:24px;scroll-margin-top:140px}
+.tr{display:grid;grid-template-columns:56px minmax(0,1fr);gap:14px;padding-bottom:24px;scroll-margin-top:60px}
 .tr>time{font:700 var(--t2)/1.3 var(--sans);font-variant-numeric:tabular-nums lining-nums;color:var(--graphite);text-align:right;padding-top:2px;white-space:nowrap}
 .tr-y{display:block;font-weight:500;font-size:var(--t1)}
 .tr-b{position:relative;padding-left:28px;min-width:0}
@@ -302,7 +303,7 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--red);text-decoration-thickness:1px;color:var(--graphite)}
 .rec[data-dstate="rejected"]>summary .rtitle{color:var(--graphite)}
 .why{margin:22px 0 0;max-width:860px;display:grid;grid-template-columns:minmax(0,1fr);gap:0}
-.why-i{min-width:0;overflow-wrap:anywhere;padding:16px 0 18px;border-top:1px solid var(--hair);scroll-margin-top:140px}
+.why-i{min-width:0;overflow-wrap:anywhere;padding:16px 0 18px;border-top:1px solid var(--hair);scroll-margin-top:60px}
 .why-i:first-child{border-top:0;padding-top:0}
 .why-top{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:0 0 6px;color:var(--graphite);font:700 var(--t2)/1.3 var(--sans);font-variant-numeric:lining-nums}
 .why-in{font-weight:500}
@@ -334,6 +335,8 @@ function setWhy(on,keepHash){
   if(!whySec)return;
   document.body.classList.toggle("view-why",on);
   whySec.hidden=!on;
+  // The skip link goes to what is on screen.
+  const skipA=document.querySelector("a.skip");if(skipA)skipA.setAttribute("href",on?"#why":"#doc");
   if(whyBtn){whyBtn.setAttribute("aria-pressed",String(on));whyBtn.firstChild.textContent=on?"Back to the doc":"Why we chose this";}
   // replaceState does not fire hashchange, so the lens is not rebuilt under the reader.
   if(!keepHash){if(typeof navWrite==="function")navWrite(false);else history.replaceState(null,"","#lens="+(main.dataset.lens||"po")+(on?"&view=why":""));}
@@ -344,13 +347,21 @@ function trailGo(id,quiet){
   if(whyOn()&&!el.closest("#why"))setWhy(false);
   if(!quiet&&typeof navTarget==="function")navTarget("t",id);
   el.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:id==="trail"?"start":"center"});
+  // Focus goes where the page went, so the next Tab starts inside the trail and a screen reader says where it landed.
+  if(!el.matches("a,button,summary,input,select,textarea,[tabindex]"))el.setAttribute("tabindex","-1");
+  el.focus({preventScroll:true});
   if(id==="trail")return;
   el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");
   setTimeout(()=>el.classList.remove("flash"),1800);
 }
-if(whyBtn)whyBtn.addEventListener("click",()=>{setWhy(!whyOn());scrollTo({top:0});});
+// The view swaps the whole page, so focus and a spoken note go with it: to the heading on the way in, to the doc on the way out.
+function whyLand(on){
+  if(on){const h=document.getElementById("why-h");if(h)h.focus({preventScroll:true});say("Showing why we chose this");}
+  else{main.setAttribute("tabindex","-1");main.focus({preventScroll:true});say("Back to the doc");}
+}
+if(whyBtn)whyBtn.addEventListener("click",()=>{const on=!whyOn();setWhy(on);scrollTo({top:0});whyLand(on);});
 const whyBack=document.getElementById("why-back");
-if(whyBack)whyBack.addEventListener("click",()=>{setWhy(false);scrollTo({top:0});main.setAttribute("tabindex","-1");main.focus({preventScroll:true});});
+if(whyBack)whyBack.addEventListener("click",()=>{setWhy(false);scrollTo({top:0});whyLand(false);});
 document.addEventListener("click",(e)=>{
   if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
   const g=e.target.closest("a[data-goto]");

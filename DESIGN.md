@@ -59,6 +59,9 @@ Light values are L .45, chroma .06 to .13.
 ## Rules
 - Touch targets 44px minimum, including invisible hit areas (`.key::after`).
 - Focus: 2px outline, 2px offset, everywhere: brand pink (4.0:1 on light paper, higher on dark), blue on the lens control. The header's Share and More menus use the same pink ring.
+- Focus inside the Ask popup (an ink fill) is a paper ring: inside a button, outside a control that has its own paper fill. Focused flow and sequence link nodes are brand pink, 3px. Both are measured at 3:1 or better in light and dark (tests/a11y-fixes.test.ts).
+- The sticky bar never covers focus: `html{scroll-padding-top}` is the measured bar height plus 8px (`--bar-h`); section scroll-margins only add air.
+- One h1 at every width: on a phone the header h1 is clipped, not removed, and the visible title under the bar is `aria-hidden`.
 - Never colour alone: every tab carries its label, every state its status text.
 - Not covered asks render as a record, not a toast.
 - Render-check at 390 and 1440, light and dark, before any viewer change is done.

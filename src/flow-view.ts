@@ -114,7 +114,7 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
   return (
     `<div class="fl${decor.phone ? " fl-phone" : ""}" data-w="${L.width}" data-h="${L.height}"${decor.phone ? ` data-min="${FLOW_PHONE_MIN}"` : ""}${first ? ` data-fx="${first.x}" data-fw="${first.w}"` : ""}${decor.fill ? ` data-fill="1" data-maxh="${decor.maxh ?? 720}"` : ""}>` +
     `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>${FLOW_HINT}` +
-    `<svg class="fl-svg" viewBox="0 0 ${L.width} ${L.height}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
+    `<svg class="fl-svg" viewBox="0 0 ${L.width} ${L.height}" role="group" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>` +
     // The top-to-bottom drawing is tight: an arrow's label can sit against a box. There the arrows are drawn last, so a
     // label (it has a paper-coloured edge) is read over the box, not cut by it.
@@ -184,7 +184,9 @@ export const FLOW_CSS = `
 .fl-node text{fill:var(--ink);font:600 13px var(--sans);pointer-events:none}
 .fl-ico{fill:none;stroke:var(--k-diagram);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .fl-link rect,.fl-link polygon{stroke:var(--blue)}.fl-link{cursor:pointer}
-.fl-link:focus-visible rect,.fl-link:focus-visible polygon{stroke-width:3;outline:none}
+/* The ring on a link node is brand pink at 3px (4.05:1 on paper, 8:1 on dark): the same colour as every other focus ring. The longer selector keeps it ahead of the highlight rule (.fl.hl .fl-node.on, 2.5px) that focus itself switches on. */
+.fl-link:focus-visible{outline:none}
+.fl .fl-node.fl-link:focus-visible rect,.fl .fl-node.fl-link:focus-visible polygon,.fl.hl .fl-node.on.fl-link:focus-visible rect,.fl.hl .fl-node.on.fl-link:focus-visible polygon{stroke:var(--brand-pink);stroke-width:3}
 .fl-edge path{fill:none;stroke:currentColor;stroke-width:1.5}
 .fl-dotted path{stroke-dasharray:5 4}.fl-thick path{stroke-width:3}.fl-open path{marker-end:none}
 .fl-elabel{fill:var(--ink);font:500 12.5px var(--sans);paint-order:stroke;stroke:var(--paper);stroke-width:4px;stroke-linejoin:round}
@@ -394,6 +396,8 @@ function wireFlows(root){
         const b=el.getBBox(),k=sw/vb.w,l=(b.x-vb.x)*k,r=(b.x+b.width-vb.x)*k,m=8;
         if(l<fl.scrollLeft+m||r>fl.scrollLeft+frame-m)fl.scrollLeft=Math.round(Math.max(0,Math.min(sw-frame,(l+r)/2-frame/2)));
       };}
+      // A part reached with Tab after zooming in may be outside the frame: bring it in, so the focus ring is on screen.
+      svg.addEventListener("focusin",e=>{const t=e.target.closest?e.target.closest(".fl-node,.fl-edge,.fl-gtoggle,.sq-part,.sq-msg"):null;if(t)fl.__reveal(t);});
       fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
         if(z.dataset.z==="fit"){vb=fit();apply();}else zoom(z.dataset.z==="in"?0.8:1.25);});
       // One finger or the mouse drags; two fingers pinch: the distance between them is the zoom, about the point

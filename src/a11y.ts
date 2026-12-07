@@ -7,7 +7,9 @@ export const SKIP_HTML = `<a class="skip" href="#doc">Skip to the doc</a>`;
 export const A11Y_CSS = `
 .skip{position:absolute;left:8px;top:-80px;z-index:20;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:2px solid var(--blue);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);text-decoration:none}
 .skip:focus{top:8px}
-#doc:focus{outline:none}
+#doc:focus,#why:focus,#trail:focus{outline:none}
+/* The sticky bar must not cover what has focus: a scroll to a focused control, a link or an arrow-key walk stops below it (--bar-h is measured by the page script). */
+html{scroll-padding-top:calc(var(--bar-h,72px) + 8px)}
 /* A phone, or any screen a finger is used on: every control is at least 44px on the side a finger comes at it from. */
 @media (max-width:699px),(pointer:coarse){
 .hops-alt>summary,.ch-data>summary{display:flex;align-items:center;min-height:44px;min-width:44px;width:max-content;max-width:100%;padding:0}
@@ -38,9 +40,11 @@ export const A11Y_SCRIPT = `
   if(!skip)return;
   skip.addEventListener("click",(e)=>{
     e.preventDefault();
-    main.setAttribute("tabindex","-1");
-    main.focus({preventScroll:true});
-    main.scrollIntoView({block:"start"});
+    // What is on screen: the doc, or the Why view while it is on (decisions-view.ts keeps the href right).
+    const to=document.querySelector(skip.getAttribute("href"))||main;
+    to.setAttribute("tabindex","-1");
+    to.focus({preventScroll:true});
+    to.scrollIntoView({block:"start"});
   });
 })();
 `;

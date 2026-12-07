@@ -982,7 +982,8 @@ function auHandle(rec,foot,more,rm,ed){
     }
     pop.hidden=false;h.setAttribute("aria-expanded","true");
     place();auCloseOpen=closeMenu;auOpenPop=pop;
-    const first=items()[0];if(first)first.focus();
+    // place() has put the menu inside the window; a focus scroll (now padded under the bar) would move it back out.
+    const first=items()[0];if(first)first.focus({preventScroll:true});
   });
   scrim.addEventListener("click",(e)=>{if(e.preventDefault)e.preventDefault();if(e.stopPropagation)e.stopPropagation();closeMenu(true);});
   const keys=(e)=>{

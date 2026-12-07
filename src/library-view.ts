@@ -10,6 +10,7 @@ import { LIB_JS, buildSearchIndex } from "./library-search.js";
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
 import { DECISION_STATES, DOC_STATUSES, REVIEW_LABELS } from "./records.js";
 import { DARK_PALETTE, LIGHT_PALETTE, contentPolicy, escapeHtml, tidyScript } from "./render.js";
+import { ROBOTS_META } from "./seo-meta.js";
 
 /** Element id of the search index block. */
 export const LIB_DATA_ID = `${CMD}-lib`;
@@ -96,7 +97,7 @@ export const LIBRARY_CSS = `
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_PALETTE}}}
 [data-theme="dark"]{${DARK_PALETTE}}
 *,*::before,*::after{box-sizing:border-box}
-html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
+html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%;scroll-padding-top:calc(var(--bar-h,72px) + 8px)}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.5 var(--serif);overflow-wrap:anywhere}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
@@ -223,6 +224,10 @@ export const LIBRARY_SCRIPT = `
 const D=document,$=(id)=>D.getElementById(id);
 const root=D.documentElement,dark=matchMedia("(prefers-color-scheme:dark)");
 function isDark(){return root.dataset.theme?root.dataset.theme==="dark":dark.matches;}
+// The sticky bar's height, so a result scrolled to with the arrow keys stops below it.
+function barH(){const b=D.querySelector?D.querySelector(".bar"):null;if(b)root.style.setProperty("--bar-h",Math.round(b.getBoundingClientRect().height)+"px");}
+barH();if(typeof addEventListener==="function")addEventListener("resize",barH);
+if(D.fonts&&D.fonts.ready&&typeof D.fonts.ready.then==="function")D.fonts.ready.then(barH);
 const themeBtn=$("theme");
 function syncTheme(){if(themeBtn)themeBtn.textContent=isDark()?"Light":"Dark";}
 if(themeBtn)themeBtn.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();});
@@ -384,6 +389,8 @@ export function renderLibrary(lib: Library): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${contentPolicy([script], true)}">
 <title>Library${TITLE_SUFFIX}</title>
+${ROBOTS_META}
+<meta name="description" content="${NAME} library: ${plural(entries.length, "doc")}.">
 ${faviconLink()}
 <style>
 ${fontCss()}
