@@ -221,10 +221,32 @@ const KEYS = ["A", "B", "C", "D"];
 // ---- the converter ----
 
 interface Line { t: string; /** 1-based line in its page. */ n: number; /** Part of a fenced code block. */ code?: boolean; open?: boolean; close?: boolean; /** Indent of the line that opened the fence. */ ind?: number }
-interface Rec { id: string; type: "claim" | "problem" | "options" | "figure" | "chart"; section: string; attrs: string; body: string; want: (r: import("./records.js").DocRecord) => boolean; at: string }
+interface Rec { id: string; type: "note" | "claim" | "problem" | "options" | "figure" | "chart"; section: string; attrs: string; body: string; want: (r: import("./records.js").DocRecord) => boolean; at: string }
 interface Pic { alt: string; dest: string; at: string }
 
 const DROP_TAGS = new Set(["script", "style", "iframe", "embed", "object", "video", "audio", "source", "svg", "canvas", "form", "input", "button", "select", "textarea", "noscript"]);
+
+/** Words that state something a reader may want a source for. A paragraph with none of them, and no digit, link or code, is plain writing. */
+const CLAIM_WORDS = new Set(["because", "therefore", "causes", "caused", "causing", "must", "never", "always", "fails", "failed", "failing", "found", "shows", "showed", "measured", "percent", "than", "increase", "increased", "decrease", "decreased", "most", "least", "every", "none", "cannot", "only", "proves", "proved", "means"]);
+
+/**
+ * True when a paragraph reads as a claim: it holds a digit, a link, inline code or a word that asserts something.
+ * One pass over at most the first 5,000 characters (a longer paragraph is split into pieces before this runs), no pattern that backtracks.
+ */
+export function claimLike(text: string): boolean {
+  const t = text.length > 5000 ? text.slice(0, 5000) : text;
+  if (t.includes("`") || t.includes("](") || t.includes("://") || t.includes("%")) return true;
+  let word = "";
+  const hit = (): boolean => word !== "" && CLAIM_WORDS.has(word);
+  for (const ch of t) {
+    if (ch >= "0" && ch <= "9") return true;
+    const lower = ch.toLowerCase();
+    if ((lower >= "a" && lower <= "z") || ch === "'") { if (word.length < 20) word += lower; continue; }
+    if (hit()) return true;
+    word = "";
+  }
+  return hit();
+}
 
 export function importDocs(inp: ImportInput): ImportResult {
   const L = IMPORT_LIMITS;
@@ -278,12 +300,17 @@ export function importDocs(inp: ImportInput): ImportResult {
     if (hit) note(`colon:${page}`, (c) => `${page}: ${c} block${c === 1 ? "" : "s"} with a line starting with :: (or a code fence inside a quote or list) made plain text, so it cannot open or close a record (first near ${at})`);
     return out.join("\n");
   };
-  const claim = (text: string, at: string, depth = "detail", extra = ""): void => {
+  const claim = (text: string, at: string, depth = "detail", extra = "", plain = false): void => {
     const t = text.trim();
     if (!t) return;
     const parts = chunkText(t, L.recordChars);
-    if (parts.length > 1) note(`long:${page}`, (c) => `${page}: ${c} piece${c === 1 ? "" : "s"} over ${n(L.recordChars)} characters split into claims at a space`);
-    for (const part of parts) { const p = guard(part, at); add({ type: "claim", attrs: `depth=${depth} notes=1${extra}`, body: p, want: (r) => r.type === "claim" && r.body.trim() === p, at }); bump("claims"); }
+    if (parts.length > 1) note(`long:${page}`, (c) => `${page}: ${c} piece${c === 1 ? "" : "s"} over ${n(L.recordChars)} characters split at a space (each piece a note or a claim)`);
+    for (const part of parts) {
+      const p = guard(part, at);
+      // A plain paragraph (no number, link, code, or word that asserts something) is writing, not a claim: a note has no evidence to chase.
+      if (plain && !claimLike(p)) { add({ type: "note", attrs: `depth=${depth} notes=1`, body: p, want: (r) => r.type === "note" && r.body.trim() === p && r.tone === undefined && r.extra.notes === "1", at }); bump("notes"); continue; }
+      add({ type: "claim", attrs: `depth=${depth} notes=1${extra}`, body: p, want: (r) => r.type === "claim" && r.body.trim() === p, at }); bump("claims");
+    }
   };
   const codeClaim = (lines: string[], at: string): void => {
     let max = 3;
@@ -426,13 +453,13 @@ export function importDocs(inp: ImportInput): ImportResult {
     return true;
   };
   /** A claim from composed text; its images follow it. */
-  const text = (raw: string, at: string, fromRel: string, depth = "detail"): void => {
+  const text = (raw: string, at: string, fromRel: string, depth = "detail", plain = false): void => {
     const s = settle(raw);
     const t = s.text.trim();
     const lone = s.figs.length === 1 && t === (oneLine(s.figs[0]?.alt ?? "") || "image");
     // A picture on its own line is a figure; when it cannot be, its alt text stays as a claim.
-    if (lone) { if (!figure(s.figs[0] as Pic, fromRel)) claim(t, at, depth); return; }
-    claim(t, at, depth);
+    if (lone) { if (!figure(s.figs[0] as Pic, fromRel)) claim(t, at, depth, "", plain); return; }
+    claim(t, at, depth, "", plain);
     for (const f of s.figs) figure(f, fromRel);
   };
 
@@ -518,7 +545,7 @@ export function importDocs(inp: ImportInput): ImportResult {
       let para: Line[] = [];
       const flush = (): void => {
         if (!para.length) return;
-        text(para.map((l) => l.t.trim()).join(" "), `${p.rel} line ${para[0]?.n}`, p.rel);
+        text(para.map((l) => l.t.trim()).join(" "), `${p.rel} line ${para[0]?.n}`, p.rel, "detail", true);
         para = [];
       };
       const heading = (level: number, title: string, no: number): void => {
@@ -812,12 +839,13 @@ export function importDocs(inp: ImportInput): ImportResult {
   const lines: string[] = [];
   for (const k of notes) lines.push((notesText.get(k) ?? (() => k))(noted.get(k) ?? 1));
   if (tagged.length) lines.push(`HTML tags removed, their text kept: ${tagged.join(", ")}`);
-  if (counts["toggles"]) lines.push(`${counts["toggles"]} toggle${counts["toggles"] === 1 ? "" : "s"} kept as plain claims (the heading line, then what was inside)`);
-  if (counts["callouts"]) lines.push(`${counts["callouts"]} callout${counts["callouts"] === 1 ? "" : "s"} kept as plain claims`);
+  if (counts["toggles"]) lines.push(`${counts["toggles"]} toggle${counts["toggles"] === 1 ? "" : "s"} kept as plain records with no toggle (notes or claims: the heading line, then what was inside)`);
+  if (counts["callouts"]) lines.push(`${counts["callouts"]} callout${counts["callouts"] === 1 ? "" : "s"} kept as plain records with no callout box (notes or claims)`);
   if (counts["links to pages or files"]) lines.push(`${n(counts["links to pages or files"] as number)} link${counts["links to pages or files"] === 1 ? "" : "s"} to other pages or files in the export kept as text (only http, https and mailto links are written)`);
   if (counts["dividers left out"]) lines.push(`${counts["dividers left out"]} divider line${counts["dividers left out"] === 1 ? "" : "s"} left out`);
   if (counts["headings below level 2"]) lines.push(`${counts["headings below level 2"]} heading${counts["headings below level 2"] === 1 ? "" : "s"} below level 2 became ordinary sections (sections are one flat list)`);
   if (counts["nested bullets kept inside their parent"]) lines.push(`${counts["nested bullets kept inside their parent"]} bullet${counts["nested bullets kept inside their parent"] === 1 ? "" : "s"} with nested bullets kept as one claim each, the nested list inside it`);
+  if (counts["notes"]) lines.push(`${n(counts["notes"] as number)} paragraph${counts["notes"] === 1 ? "" : "s"} became note${counts["notes"] === 1 ? "" : "s"}, not claims, because nothing in them looked like a statement to check. Read them: this is a guess, and any that states a fact should be a claim with evidence. Check warns (notes-no-evidence) until each is approved`);
   if (counts["tables"]) lines.push(`${counts["tables"]} table${counts["tables"] === 1 ? "" : "s"} kept as a table inside a claim (the shape did not fit an options record)`);
   return { ok: true, source: out, title, records: all.length, sections: sections.length, report: { counts, notes: lines } };
 }
@@ -826,7 +854,7 @@ export function importDocs(inp: ImportInput): ImportResult {
 export function reportText(r: ImportReport, o: { from: string; out: string; images: number }): string {
   const c = r.counts;
   const part = (k: string, one: string, many = `${one}s`) => (c[k] ? [`${n(c[k] as number)} ${c[k] === 1 ? one : many}`] : []);
-  const mapped = [...part("sections", "section"), ...part("claims", "claim"), ...part("problems", "customer-words record", "customer-words records"), ...part("options", "options record"), ...part("charts", "chart"), ...part("figures", "figure"), ...part("code blocks", "code block")];
+  const mapped = [...part("sections", "section"), ...part("notes", "note"), ...part("claims", "claim"), ...part("problems", "customer-words record", "customer-words records"), ...part("options", "options record"), ...part("charts", "chart"), ...part("figures", "figure"), ...part("code blocks", "code block")];
   const lines = [
     `Imported ${o.from} to ${o.out}`,
     `  Made: ${mapped.join(", ") || "nothing"}`,

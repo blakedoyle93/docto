@@ -294,10 +294,10 @@ function auKindForm(kind,ctx){
     fields.append(b.wrap,t.wrap);
     need.push([b.i,"Name the record it disagrees with first."],[t.i,"Write what disagrees first."]);
     build=()=>({op:"add-conflict",args:{section,after:id,between:(id?id+",":"")+b.i.value.trim(),text:t.i.value}});
-  }else if(kind==="claim"||kind==="evidence"||kind==="risk"||kind==="term"||kind==="goal"){
-    const t=auField("New "+kind+" text","textarea"),sr=kind==="evidence"?auField("Source","input","docs/file.md#heading"):null;
-    fields.append(t.wrap);if(sr)fields.append(sr.wrap);
-    need.push([t.i,"Write the "+kind+" text first."]);
+  }else if(kind==="note"||kind==="claim"||kind==="evidence"||kind==="risk"||kind==="term"||kind==="goal"){
+    const t=auField(kind==="note"?"New text (plain writing: paragraphs, lists, quotes, tables)":"New "+kind+" text","textarea"),tn=kind==="note"?auSelect(["plain","info","warn","tip"],"plain","Callout style (warn is for a caution)",()=>{}):null,sr=kind==="evidence"?auField("Source","input","docs/file.md#heading"):null;
+    fields.append(t.wrap);if(sr)fields.append(sr.wrap);if(tn)fields.append(tn);
+    need.push([t.i,kind==="note"?"Write the text first.":"Write the "+kind+" text first."]);
     // Evidence from a section's picker has no record to hang under: it says which claim or decision it supports.
     let pickFor=null;
     if(kind==="evidence"&&!ctx.forId){
@@ -306,7 +306,7 @@ function auKindForm(kind,ctx){
       fields.append(auEl("label",{},"Supports (a claim or decision in this section)",pickFor));
       need.push([pickFor,"This section has no claim or decision for the evidence to support: add one first."]);
     }
-    build=()=>{const args={text:t.i.value};if(id)args.after=id;if(kind==="evidence"){args.for=ctx.forId||(pickFor?pickFor.value:"");if(sr.i.value)args.src=sr.i.value;}else args.section=section;return {op:"add-"+kind,args};};
+    build=()=>{const args={text:t.i.value};if(id)args.after=id;if(kind==="evidence"){args.for=ctx.forId||(pickFor?pickFor.value:"");if(sr.i.value)args.src=sr.i.value;}else args.section=section;if(tn&&tn.querySelector("select").value!=="plain")args.tone=tn.querySelector("select").value;return {op:"add-"+kind,args};};
   }else{
     const l=auSelect(AU_AUD,AU_AUD[0],"Lens",()=>{}),t=auField("New summary text","textarea");
     fields.append(l,t.wrap);
@@ -473,7 +473,7 @@ function auBuild(rec){
   }
   // add after
   if(top){
-    const kinds=["chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem","impact","options","figure"];
+    const kinds=["note","chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem","impact","options","figure"];
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
     const fields=auEl("div",{class:"au-row","data-au":"fields"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
@@ -487,7 +487,7 @@ function auBuild(rec){
     const kindSel=auEl("select",{"data-au":"kind"});
     panel.auShow=show;
     kindSel.append(auEl("option",{value:"",text:"Choose..."}));
-    for(const k of kinds)kindSel.append(auEl("option",{value:k,text:k}));
+    for(const k of kinds)kindSel.append(auEl("option",{value:k,text:AU_LABEL[k]||k}));
     kindSel.addEventListener("change",()=>show(kindSel.value));
     preview.addEventListener("click",()=>{
       if(!build)return;
@@ -758,7 +758,9 @@ function auDeleteBox(rec){
   box.auGo=()=>px.propose("delete",{id});
   return box;
 }
-const AU_PICK=["claim","evidence","decision","risk","term","goal","problem","impact","options","figure","chart","flow","sequence","timeline","diagram","mock"];
+// What a type is called on a button: a note is plain text to the person writing it.
+const AU_LABEL={note:"Text"};
+const AU_PICK=["note","claim","evidence","decision","risk","term","goal","problem","impact","options","figure","chart","flow","sequence","timeline","diagram","mock"];
 // The record picker: choose a type, fill its fields, preview, apply. The record lands at the end of the section.
 function auPicker(section,title){
   const panel=auEl("div",{class:"au-panel au-pick",role:"group","aria-label":"Add a record to "+title,"data-au-pick":section});
@@ -768,7 +770,7 @@ function auPicker(section,title){
   const px=auProposer();
   let build=null,check=null;
   for(const k of AU_PICK){
-    const b=auEl("button",{type:"button",class:"au-do au-type","aria-pressed":"false","data-kind":k,text:k});
+    const b=auEl("button",{type:"button",class:"au-do au-type","aria-pressed":"false","data-kind":k,text:AU_LABEL[k]||k});
     b.addEventListener("click",()=>{
       types.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b?"true":"false"));
       px.clear();

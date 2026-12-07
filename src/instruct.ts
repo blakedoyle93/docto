@@ -29,6 +29,7 @@ All args values are strings. Ops and args (required first, optional after "|"):
 - add-timeline: section, caption, source (see below) | after, depth
 - add-mock: section, caption, start, body | after, depth
 - add-summary: section, lens (po|eng|visual), text | after, depth
+- add-note: section, text | after, depth, audience, tone (info|warn|tip: a callout). Plain writing that is not a claim: no evidence.
 - add-claim: section, text | after, depth, audience, evidence ("source|text", also writes an evidence record for the claim)
 - add-evidence: for (claim id from the outline), text | src, section, after, depth, audience
 - add-decision: section, text | after, depth, audience, date (YYYY-MM-DD), by (who decided, plain text), state (proposed|made|superseded|rejected), source (slack|ticket|notion|verbal|meeting|email), url (https link, needs source), supersedes (id of the decision it replaces)

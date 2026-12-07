@@ -4,6 +4,7 @@ import type { Sequence } from "./sequence.js";
 import type { Timeline } from "./timeline.js";
 
 export const RECORD_TYPES = [
+  "note",
   "problem",
   "impact",
   "claim",
@@ -39,6 +40,10 @@ export const STATUSES = ["draft", "approved", "pending"] as const;
 export type Status = (typeof STATUSES)[number];
 /** What a reader is shown beside a record that is not approved, on every page that shows one. */
 export const REVIEW_LABELS: Record<Status, string> = { pending: "Pending review", draft: "Draft", approved: "" };
+
+/** Note only: how a callout reads. No `tone` is plain body text. */
+export const NOTE_TONES = ["info", "warn", "tip"] as const;
+export type NoteTone = (typeof NOTE_TONES)[number];
 
 /** Decision only: where the decision stands. Separate from the review `status` every record has. */
 export const DECISION_STATES = ["proposed", "made", "superseded", "rejected"] as const;
@@ -214,6 +219,8 @@ export interface DocRecord {
   cites?: string[];
   /** Decision only: date, who, state, source, supersedes. */
   decision?: DecisionMeta;
+  /** Note only: `tone=info|warn|tip` makes it a quiet left-ruled callout. */
+  tone?: NoteTone;
   /** Claim only: the author's own confidence, 1 to 5 (`confidence=`). Without it the viewer derives one from the evidence. */
   confidence?: number;
   /** Conflict only: the two records it sets against each other. */

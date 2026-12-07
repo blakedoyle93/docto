@@ -57,6 +57,7 @@ const PAYLOADS: Record<string, string> = {
 
 /** Every op that takes free text, with the argument that carries it. The other arguments make a valid call. */
 const TARGETS: { op: string; arg: string; args: Record<string, string>; adds: number }[] = [
+  { op: "add-note", arg: "text", args: { section: "a" }, adds: 1 },
   { op: "add-claim", arg: "text", args: { section: "a" }, adds: 1 },
   { op: "add-claim", arg: "evidence", args: { section: "a", text: "ok" }, adds: 2 },
   { op: "add-evidence", arg: "text", args: { for: "c0" }, adds: 1 },

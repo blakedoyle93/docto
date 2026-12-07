@@ -112,13 +112,14 @@ The input is a Markdown file, or a folder of `.md` pages with their images and `
 | In the source | In the doc |
 | --- | --- |
 | Headings | Sections (the first `#` is the title, unless you pass `--title`) |
-| Paragraphs and bullets | Claims. A bullet with nested bullets is one claim with the nested list inside it |
+| A plain paragraph (no number, link, code or asserting word such as "because", "must", "fails") | A note: plain writing, no evidence expected |
+| Other paragraphs, and bullets | Claims. A bullet with nested bullets is one claim with the nested list inside it |
 | The first block quote | The customer's words (the doc's one problem record); later quotes are claims |
 | A table of 2 to 4 rows with short cells | An options record. Any other table stays a table inside a claim, the header repeated when it is split |
 | A `.csv` with a date or number column (up to 50 rows) | A chart. If it does not fit, a table, and the report names the column and row that failed |
 | Images a page shows | Figure records, copied beside the doc under `assets/` (png, jpg, gif, webp, up to 12) |
 | Links | Kept when they are http, https or mailto. A link to another page or file becomes its text |
-| Callouts, toggles | Plain claims |
+| Callouts, toggles | Ordinary paragraphs (notes or claims by the rule above), no callout box |
 | Code blocks | A claim holding the code |
 
 Every record comes in pending: nothing is approved. The original is never changed, and its path is written on the doc as `source:` and in a hidden record. The command prints a plain report of what mapped and what did not: embeds that were dropped (an `<iframe>` is not text), images it could not copy, tables that were big, lines made plain text because they began with `::`, and so on. It never drops content without saying so. Comments and page mentions are not in a Notion export, so they are not imported (the report says so; fetching them would need Notion's API, which this tool does not use).
