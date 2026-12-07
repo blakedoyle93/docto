@@ -35,7 +35,8 @@ import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { fenceMap } from "./fences.js";
 import { REPO_NAME_MAX, isRepoName } from "./cite-shape.js";
-import { attrTokens } from "./attr-tokens.js";
+import { plainMsg } from "./records.js";
+import { attrBraces, attrTokens } from "./attr-tokens.js";
 import { BudgetError, LIMITS, markdownProblem, treeProblem, withBudget, type TreeNode } from "./limits.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
@@ -144,6 +145,8 @@ export const MAX_ANNOTATIONS = 6;
 export const MAX_ANNOTATION_TEXT = 120;
 /** Most entries read from the frontmatter repos map. */
 const REPOS_MAX = 20;
+/** Attributes this parser reads (or an edit writes) as one value: given twice, which one counts would depend on who reads. */
+const SINGLE_KEYS = new Set(["id", "section", "status", "depth", "audience", "visibility", "for", "src", "cite_hash", "cite_on", "approved_by", "approved_on"]);
 const CHART_LABEL_MAX = 60;
 const CHART_UNIT_MAX = 20;
 /** Text that is drawn as a label: no tag can open or close in it, and nothing invisible. */
@@ -451,15 +454,14 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       if (v !== null && v !== undefined) attrs[k] = v;
     }
 
-    // The same key twice on the opening line: the markdown reader keeps the last, an edit changes the first. Neither is what was meant.
+    // A key the parser reads last-wins, written twice on the opening line: the reader keeps the last, an edit changes the first. Neither is what was meant.
     const open = (bodyLines ??= body.split("\n"))[line - 1] ?? "";
-    const lb = open.indexOf("{");
-    const rb = open.lastIndexOf("}");
-    if (lb >= 0 && rb > lb) {
+    const span = attrBraces(open);
+    if (span) {
       const keys = new Set<string>();
-      for (const t of attrTokens(open.slice(lb + 1, rb))) {
-        if (t.key === "" || t.key[0] === "#" || t.key[0] === ".") continue;
-        if (keys.has(t.key)) { err(line, `${attrs.id ?? type}: the attribute ${t.key.slice(0, 40)} is written more than once on the opening line: keep one`); break; }
+      for (const t of attrTokens(open.slice(span.open + 1, span.close))) {
+        if (!SINGLE_KEYS.has(t.key)) continue;
+        if (keys.has(t.key)) { err(line, `${plainMsg(attrs.id ?? type).slice(0, 60)}: the attribute ${t.key} is written more than once on the opening line: keep one`); break; }
         keys.add(t.key);
       }
     }

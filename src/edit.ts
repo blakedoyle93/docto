@@ -1,6 +1,6 @@
 // Deterministic doc edits: insert records, add sections. Pure text in, text out; every edit is
 // re-parsed before it is returned, so a result that would fail `docto check` is never produced.
-import { attrTokens } from "./attr-tokens.js";
+import { attrBraces, attrTokens } from "./attr-tokens.js";
 import { validateDiagram } from "./answer.js";
 import { nextFreeId, parseDoc } from "./parse.js";
 import { targets } from "./graph.js";
@@ -1900,25 +1900,24 @@ export function setCiteBaselines(src: string, file: string, edits: { id: string;
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const byId = new Map(loaded.doc.records.map((r) => [r.id, r]));
-  const nl = eol(src);
-  const lines = src.split(/\r?\n/);
+  // Lines and their own endings, kept as they are: only the opening lines named here change.
+  const parts = src.split(/(\r?\n)/);
   for (const e of edits) {
     const rec = byId.get(e.id);
     if (!rec || rec.type !== "evidence") return fail(`no evidence record "${e.id}"`);
-    const first = lines[rec.line - 1] as string;
-    const open = first.indexOf("{");
-    const close = first.lastIndexOf("}");
-    if (open < 0 || close < open) return fail(`cannot find attributes on the opening line of ${e.id}`);
-    let inner = first.slice(open + 1, close);
+    const first = parts[(rec.line - 1) * 2] as string;
+    const span = attrBraces(first);
+    if (!span) return fail(`cannot find attributes on the opening line of ${e.id}`);
+    let inner = first.slice(span.open + 1, span.close);
     for (const [k, v] of [["cite_hash", e.hash], ["cite_on", e.on]] as const) {
-      const a = attr(k, v);
-      if (a === null) return fail("quotes and newlines are not allowed in a value");
+      const a2 = attr(k, v);
+      if (a2 === null) return fail("quotes and newlines are not allowed in a value");
       const hit = attrTokens(inner).find((t) => t.key === k);
-      inner = hit ? `${inner.slice(0, hit.start)}${a}${inner.slice(hit.end)}` : `${inner} ${a}`;
+      inner = hit ? `${inner.slice(0, hit.start)}${a2}${inner.slice(hit.end)}` : `${inner} ${a2}`;
     }
-    lines[rec.line - 1] = `${first.slice(0, open + 1)}${inner}${first.slice(close)}`;
+    parts[(rec.line - 1) * 2] = `${first.slice(0, span.open + 1)}${inner}${first.slice(span.close)}`;
   }
-  const next = lines.join(nl);
+  const next = parts.join("");
   const check = load(next, file);
   if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
   if (!sameRecords(loaded.doc, check.doc)) return fail("the value would not stay inside its attribute, nothing written");

@@ -29,12 +29,14 @@ export const isRepoName = (s: string): boolean => s.length > 0 && s.length <= RE
 const SEG_PUNCT = "_.@+~-()[]$,";
 const segChar = (c: string): boolean => nameChar(c) || SEG_PUNCT.includes(c);
 
-const DENY_EXACT = new Set([".git", ".gitconfig", ".git-credentials", ".ssh", ".aws", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".docker", ".kube", ".htpasswd", ".bash_history", ".zsh_history", "known_hosts", "authorized_keys", "credentials", "credentials.json", "secrets.yml", "secrets.yaml", "secrets.json", "shadow", "passwd"]);
+const DENY_EXACT = new Set([".git", ".gitconfig", ".git-credentials", ".ssh", ".aws", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".docker", ".kube", ".config", ".terraform.d", ".htpasswd", ".vault-token", ".pgpass", ".bash_history", ".zsh_history", "known_hosts", "authorized_keys", "kubeconfig", "application_default_credentials.json", "secrets.yml", "secrets.yaml", "secrets.json", "shadow", "passwd"]);
 const DENY_END = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".kdbx", ".ovpn"];
-/** A file or folder name nobody should be able to cite or hash: keys, tokens, credentials, git internals, shell history. */
+const SSH_KEYS = new Set(["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk"]);
+/** A file or folder name nobody should be able to cite or hash: keys, tokens, credentials, source-control internals, shell history. */
 export function deniedSegment(seg: string): boolean {
   const low = seg.toLowerCase();
-  return DENY_EXACT.has(low) || low.startsWith(".env") || low.startsWith("id_") || DENY_END.some((x) => low.endsWith(x));
+  const bare = low.endsWith(".pub") ? low.slice(0, -4) : low;
+  return DENY_EXACT.has(low) || low.startsWith(".env") || low.startsWith("credentials") || SSH_KEYS.has(bare) || DENY_END.some((x) => low.endsWith(x));
 }
 
 /** Why a path inside a repo is not acceptable, or null. Used for the cited path and nothing else. */

@@ -272,8 +272,18 @@ export interface ParseResult {
   errors: ParseError[];
 }
 
+/** Text for a terminal or a tool answer: control characters, escapes and bidi marks from a doc become "?". */
+export function plainMsg(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    const c = ch.codePointAt(0) as number;
+    out += c < 32 || (c >= 127 && c <= 159) || c === 0x2028 || c === 0x2029 || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c === 0x200b || c === 0xfeff ? "?" : ch;
+  }
+  return out;
+}
+
 export function formatError(e: ParseError): string {
-  return `${e.file}:${e.line}: ${e.message}`;
+  return plainMsg(`${e.file}:${e.line}: ${e.message}`);
 }
 
 const TITLE_MAX = 140;

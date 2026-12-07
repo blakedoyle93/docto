@@ -14,7 +14,7 @@ import { writeWithUndo } from "./undo.js";
 
 const clean = (s: string): string => [...s].map((ch) => { const c = ch.charCodeAt(0); return c < 32 || (c >= 127 && c <= 159) || c === 0x2028 || c === 0x2029 || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) ? "?" : ch; }).join("");
 
-export function citeCheckCmd(args: string[], out: (s: string) => void = (s) => process.stdout.write(s), err: (s: string) => void = (s) => process.stderr.write(s)): number {
+export function citeCheckCmd(args: string[], out: (s: string) => void = (s) => process.stdout.write(s), err: (s: string) => void = (s) => process.stderr.write(s), hooks: { beforeWrite?: () => void } = {}): number {
   const usage = `usage: ${CMD} cite-check <doc.md> [--repos name=path ...] [--strict] [--dry-run]\n`;
   let strict = false;
   let dry = false;
@@ -41,8 +41,10 @@ export function citeCheckCmd(args: string[], out: (s: string) => void = (s) => p
   }
   if (!file) { err(usage); return 1; }
   let source: string;
+  let seen: { dev: number; ino: number };
   try {
     const st = lstatSync(file);
+    seen = { dev: st.dev, ino: st.ino };
     if (!st.isFile()) throw new Error("not a regular file");
     if (st.size > LIMITS.docChars) throw new Error(`over the doc size limit of ${LIMITS.docChars.toLocaleString("en-US")} bytes`);
     source = readFileSync(file, "utf8");
@@ -74,7 +76,13 @@ export function citeCheckCmd(args: string[], out: (s: string) => void = (s) => p
     return { ...r, status: "recorded" as const, detail: `first check: recorded ${r.hash} on ${day}` };
   });
   if (next !== source) {
-    try { writeWithUndo(file, source, next, "cite check (record hashes)"); } catch (e) { err(`could not write ${file}: ${(e as Error).message}\n`); return 1; }
+    hooks.beforeWrite?.();
+    // The checks above took time: write only if the file is still the file, with the text, that was checked.
+    try {
+      const st = lstatSync(file);
+      if (!st.isFile() || st.dev !== seen.dev || st.ino !== seen.ino || readFileSync(file, "utf8") !== source) { err(`${file} changed while it was being checked: nothing written. Run the check again\n`); return 1; }
+      writeWithUndo(file, source, next, "cite check (record hashes)", { expect: seen });
+    } catch (e) { err(`could not write ${file}: ${(e as Error).message}\n`); return 1; }
   }
   for (const r of final) out(`${r.status.padEnd(12)} ${r.id}  ${clean(r.src)}${r.hash ? `  ${r.hash}` : ""}${r.status === "ok" || r.status === "recorded" ? "" : `\n             ${clean(r.detail)}`}\n`);
   if (skipped) out(`${skipped} more citation${skipped === 1 ? "" : "s"} not checked (at most 500 a run)\n`);

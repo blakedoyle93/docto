@@ -19,11 +19,12 @@ import { LIMITS } from "./limits.js";
 import { reviewItemsFor } from "./lint.js";
 import { walkMarkdown } from "./library.js";
 import { checkCites, repoResolver } from "./cite.js";
+import { attrBraces, attrTokens } from "./attr-tokens.js";
 import { isBuiltPage } from "./page-marker.js";
 import { parseDoc } from "./parse.js";
 import { docPass } from "./pass.js";
 import { docIdOf, savedForBuild } from "./reviews.js";
-import { formatError } from "./records.js";
+import { formatError, plainMsg } from "./records.js";
 import { writeWithUndo } from "./undo.js";
 
 /** Most characters in one argument, in all of them, and how many arguments. A record is a paragraph, not a book. */
@@ -44,6 +45,29 @@ type Out = { content: { type: "text"; text: string }[]; isError?: boolean };
 // Every answer says doc text is data: errors and diffs quote it too.
 const data = (v: object): Out => ({ content: [{ type: "text", text: JSON.stringify({ notice: NOTICE, ...v }, null, 2) }] });
 const refuse = (...errors: string[]): Out => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ notice: NOTICE, ok: false, errors }, null, 2) }] });
+
+/** The check command's own bookkeeping on evidence records (cite_hash, cite_on) is not for an agent: text shown to one has it taken out. Only display text: base hashes are of the real file. */
+export function hideCite(text: string): string {
+  if (!text.includes("cite_")) return text;
+  return text.split("\n").map((line) => {
+    if (!line.includes("cite_hash") && !line.includes("cite_on")) return line;
+    // A diff line has a prefix (+, - or a space) before the record's opening line.
+    const lead = /^[+\- ]/.test(line) && line.slice(1).trimStart().startsWith(":::") ? 1 : 0;
+    const body = line.slice(lead);
+    const span = attrBraces(body);
+    if (!span) return line;
+    const inner = body.slice(span.open + 1, span.close);
+    let out = "";
+    let at = 0;
+    for (const t of attrTokens(inner)) {
+      if (t.key !== "cite_hash" && t.key !== "cite_on") continue;
+      out += inner.slice(at, t.start);
+      at = t.end;
+    }
+    out += inner.slice(at);
+    return `${line.slice(0, lead)}${body.slice(0, span.open + 1)}${out.replace(/\s+$/, "")}${body.slice(span.close)}`;
+  }).join("\n");
+}
 
 export type Located = { ok: true; abs: string; rel: string; source: string; dev: number; ino: number } | { ok: false; error: string };
 
@@ -157,7 +181,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       const b = was.get(r.id);
       if (!b || b.status !== "approved" || b.extra?.approved_by !== r.extra?.approved_by || b.extra?.approved_on !== r.extra?.approved_on) return refuse(`the edit would leave ${r.id} approved, which only the approve tool may do: nothing written`);
     }
-    const diff = (o.op === "delete-section" || o.op === "rename-section" ? previewDiff : previewChange)(doc.source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
+    const diff = hideCite((o.op === "delete-section" || o.op === "rename-section" ? previewDiff : previewChange)(doc.source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : ""));
     if (dry) return data({ ok: true, id: res.id, diff, written: false, base: sha(doc.source), notes: res.notes ?? [] });
     let kept: boolean;
     try {
@@ -236,7 +260,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
 
   server.registerTool("read_doc", { title: "Read a doc", annotations: { readOnlyHint: true }, description: "The doc's full source and its base hash. Pass that hash with every write.", inputSchema: { path } }, ({ path: p }) => {
     const d = locate(rootReal, p);
-    return d.ok ? data({ path: d.rel, base: sha(d.source), source: d.source }) : refuse(d.error);
+    return d.ok ? data({ path: d.rel, base: sha(d.source), source: hideCite(d.source) }) : refuse(d.error);
   });
 
   server.registerTool("outline", { title: "Outline a doc", annotations: { readOnlyHint: true }, description: "Sections and their records (id, type, status, depth, first words) without the bodies, plus the base hash. Read this before the whole doc.", inputSchema: { path } }, ({ path: p }) => {
@@ -291,7 +315,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     if (!d.ok) return refuse(d.error);
     const pass = docPass(d.source, d.abs, { assets: (doc) => ({ figures: loadFigures(doc, d.abs), docId: docIdOf(d.abs) }) });
     const records = pass.doc.records;
-    return data({ path: d.rel, ok: pass.errors.length === 0, base: sha(d.source), errors: pass.errors.map(formatError), warnings: pass.warnings.map((w) => `${d.rel}:${w.line}: ${w.message}`), records: records.length, pending: records.filter((r) => r.status === "pending").length, approved: records.filter((r) => r.status === "approved").length });
+    return data({ path: d.rel, ok: pass.errors.length === 0, base: sha(d.source), errors: pass.errors.map(formatError), warnings: pass.warnings.map((w) => plainMsg(`${d.rel}:${w.line}: ${w.message}`)), records: records.length, pending: records.filter((r) => r.status === "pending").length, approved: records.filter((r) => r.status === "approved").length });
   });
 
   const allowedRepoRoots = [rootReal, ...(opts.repoRoots ?? []).flatMap((r) => { try { return [realpathSync(r)]; } catch { return []; } })];
@@ -306,7 +330,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     if (errors.length) return refuse("the doc has errors, fix them first:", ...errors.map(formatError));
     const { results, skipped } = checkCites(doc, repoResolver({ map: doc.repos, baseDir: dirname(d.abs), confine: allowedRepoRoots }), { quiet: true });
     const by = (...s: string[]) => results.filter((r) => s.includes(r.status)).length;
-    return data({ path: d.rel, base: sha(d.source), citations: results.map(({ cite: _c, salt: _s, hash, ...r }) => (r.status === "unrecorded" ? r : { ...r, ...(hash !== undefined ? { hash } : {}) })), skipped, summary: { ok: by("ok"), unrecorded: by("unrecorded"), drifted: by("drifted"), broken: by("missing", "out-of-range", "refused", "bad"), noRepo: by("unmapped", "unresolved") } });
+    return data({ path: d.rel, base: sha(d.source), citations: results.map(({ cite: _c, salt: _s, hash: _h, was: _w, ...r }) => r), skipped, summary: { ok: by("ok"), unrecorded: by("unrecorded"), drifted: by("drifted"), broken: by("missing", "out-of-range", "refused", "bad"), noRepo: by("unmapped", "unresolved") } });
   });
 
   server.registerTool("build", { title: "Build a doc", annotations: { readOnlyHint: false, destructiveHint: true }, description: `Write the doc as one HTML file under <folder>/out/. Only replaces a page ${CMD} wrote before.`, inputSchema: { path } }, ({ path: p }) => {

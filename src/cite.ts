@@ -4,6 +4,7 @@
 // day on the evidence record (cite_hash, cite_on); a later check says which excerpts no longer hash the same (drift).
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { citationText, deniedSegment, parseCitation, type Citation } from "./cite-shape.js";
 import { evidenceSource } from "./reader.js";
@@ -16,7 +17,7 @@ export const CITES_MAX = 500;
 export const CITE_HASH = "cite_hash";
 export const CITE_ON = "cite_on";
 
-export type CiteStatus = "ok" | "recorded" | "unrecorded" | "drifted" | "missing" | "out-of-range" | "refused" | "unmapped" | "unresolved" | "bad";
+export type CiteStatus = "ok" | "recorded" | "unrecorded" | "drifted" | "missing" | "out-of-range" | "refused" | "unmapped" | "unresolved" | "bad" | "old-format";
 
 export interface CiteResult {
   id: string;
@@ -25,7 +26,7 @@ export interface CiteResult {
   status: CiteStatus;
   /** The parsed citation, when the src had the shape. */
   cite?: Citation;
-  /** Salted hash of the cited lines as the file is now (the salt is the record's, or a new one for a first check). */
+  /** Checksum of the cited lines as the file is now (keyed with the record's salt, or a new one for a first check). */
   hash?: string;
   /** The salt a first check would store with the hash. */
   salt?: string;
@@ -36,7 +37,7 @@ export interface CiteResult {
 
 /** Problems that fail the run without --strict. Drift and a repo nobody mapped fail only with --strict. */
 export const HARD: readonly CiteStatus[] = ["missing", "out-of-range", "refused", "bad"];
-export const SOFT: readonly CiteStatus[] = ["drifted", "unmapped", "unresolved"];
+export const SOFT: readonly CiteStatus[] = ["drifted", "unmapped", "unresolved", "old-format"];
 
 export type RepoResolve = { ok: true; root: string } | { ok: false; status: "unmapped" | "unresolved" | "refused"; why: string };
 
@@ -53,6 +54,7 @@ export interface ResolverOptions {
   help?: (name: string) => string;
 }
 
+function homeReal(): string | undefined { try { return realpathSync(homedir()); } catch { return undefined; } }
 const QUIET = "repo is not available here";
 const has = (o: object | undefined, k: string): boolean => o !== undefined && Object.hasOwn(o, k);
 const inside = (child: string, parent: string): boolean => child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
@@ -80,9 +82,18 @@ export function repoResolver(o: ResolverOptions): (name: string | undefined) => 
       try {
         const root = realpathSync(isAbsolute(raw) ? raw : resolve(o.baseDir, raw));
         if (!statSync(root).isDirectory()) out = refuse(`repo "${key}" maps to something that is not a folder`);
-        else if (deniedSegment(basename(root))) out = refuse(`repo "${key}" maps to a folder that holds secrets or git internals: not read`);
-        else if (!fromGiven && confine && !confine.some((c) => inside(root, c))) out = refuse(o.help ? o.help(key) : QUIET);
-        else out = { ok: true, root };
+        else if (deniedSegment(basename(root))) out = refuse(`repo "${key}" maps to a folder that holds secrets or internals: not read`);
+        else {
+          const within = !fromGiven && confine ? confine.find((c) => inside(root, c)) : undefined;
+          if (!fromGiven && confine && within === undefined) out = refuse(o.help ? o.help(key) : QUIET);
+          else {
+            // A secret folder ABOVE the repo counts: below the folder the doc or server is rooted in, or below the home folder for a path given by hand.
+            const home = homeReal();
+            const base = within ?? (home !== undefined && inside(root, home) ? home : undefined);
+            if (base !== undefined && relative(base, root).split(sep).some(deniedSegment)) out = refuse(`repo "${key}" is inside a folder that holds secrets or internals: not read`);
+            else out = { ok: true, root };
+          }
+        }
       } catch {
         out = refuse(`repo "${key}" maps to a folder that does not exist`);
       }
@@ -93,7 +104,7 @@ export function repoResolver(o: ResolverOptions): (name: string | undefined) => 
 }
 
 const shaCite = (c: Citation): string => createHash("sha1").update(citationText(c)).digest("hex").slice(0, 8);
-/** Hash of the cited lines, keyed by a salt stored beside it: a doc's reader cannot test guesses at a low-entropy line against it. */
+/** Checksum of the cited lines for drift detection. The salt sits beside it, so it is not a secret: a short line can be guessed from it. What keeps secrets out is the deny list, not this value. */
 const mac = (salt: string, excerpt: string): string => createHmac("sha256", salt).update(excerpt).digest("hex").slice(0, 16);
 export const newSalt = (): string => randomBytes(4).toString("hex");
 
@@ -146,7 +157,7 @@ export function recorded(extra: Record<string, string> | undefined, c: Citation)
   return { salt, mac: m, on };
 }
 
-/** The value to write as cite_hash: salt, keyed hash of the excerpt, which citation it was taken for (so a changed src starts again). */
+/** The value to write as cite_hash: salt, checksum of the excerpt, which citation it was taken for (so a changed src starts again). */
 export const baselineValue = (salt: string, hash: string, c: Citation): string => `${salt}-${hash}-${shaCite(c)}`;
 
 /** Check every cited evidence record of a doc. Reads files, never writes. `quiet` (the MCP server) keeps every file refusal to one sentence. */
@@ -168,14 +179,21 @@ export function checkCites(doc: Doc, resolveRepo: (name: string | undefined) => 
     const read = readCited(where.root, p.cite, opts.quiet);
     if (!read.ok) { results.push({ ...b2, status: read.status, detail: read.why }); continue; }
     const was = recorded(r.extra, p.cite);
+    // A baseline that is there, is not this version's, and is not simply for another citation: never replaced behind the person's back.
+    const have = r.extra?.[CITE_HASH];
+    const otherCite = typeof have === "string" && have.length === 34 && have[8] === "-" && have[25] === "-" && have.slice(26) !== shaCite(p.cite);
+    if (!was && have !== undefined && !otherCite) {
+      results.push({ ...b2, status: "old-format", detail: "the recorded baseline is in an old or unreadable format: re-read the code, then delete cite_hash and cite_on on this record and run the check again to accept the lines as they are" });
+      continue;
+    }
     if (!was) {
       const salt = newSalt();
       results.push({ ...b2, status: "unrecorded", hash: mac(salt, read.excerpt), salt, detail: "no earlier check recorded this excerpt" });
       continue;
     }
     const now = mac(was.salt, read.excerpt);
-    if (was.mac === now) results.push({ ...b2, status: "ok", hash: now, was: { hash: was.mac, on: was.on }, detail: `same as when recorded on ${was.on}` });
-    else results.push({ ...b2, status: "drifted", hash: now, was: { hash: was.mac, on: was.on }, detail: `the cited lines changed since ${was.on} (was ${was.mac}, now ${now}): read the code again and re-check the claim` });
+    if (was.mac === now) results.push({ ...b2, status: "ok", hash: now, was: { hash: was.mac, on: was.on }, detail: opts.quiet ? "unchanged since the last check" : `same as when recorded on ${was.on}` });
+    else results.push({ ...b2, status: "drifted", hash: now, was: { hash: was.mac, on: was.on }, detail: opts.quiet ? "the cited lines changed since the last check: read the code again and re-check the claim" : `the cited lines changed since ${was.on} (was ${was.mac}, now ${now}): read the code again and re-check the claim` });
   }
   return { results, skipped };
 }
