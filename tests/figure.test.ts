@@ -211,6 +211,14 @@ describe("figure: orphan assets", () => {
       expect(orphans().map((m) => m.split(" ")[0])).toEqual(["assets/c.gif", "assets/shot.png"]);
     } finally { gone.names.clear(); }
   });
+
+  it("a file that a sibling doc in the same folder names is not an orphan", () => {
+    const s = sandbox();
+    writeFileSync(join(s.dir, "assets", "mine.png"), PNG);
+    writeFileSync(join(s.dir, "other.md"), HEAD + ":::figure{id=g0 section=s src=assets/mine.png alt=A}\n:::\n");
+    const d = parseDoc(HEAD + ":::figure{id=f0 section=s src=assets/shot.png alt=A}\n:::\n", s.file).doc;
+    expect(lintOrphanAssets(d, s.file).map((w) => w.message.split(" ")[0])).toEqual([]);
+  });
 });
 
 describe("figure: view", () => {

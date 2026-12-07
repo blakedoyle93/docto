@@ -156,6 +156,19 @@ export function lintFigures(doc: Doc, docFile: string): LintWarning[] {
   return out;
 }
 
+/** The text of every other .md file next to the doc, for a plain substring check. Unreadable files count as empty. */
+function siblingText(docFile: string): string {
+  const file = resolve(docFile);
+  try {
+    return readdirSync(dirname(file))
+      .filter((n) => n.endsWith(".md") && join(dirname(file), n) !== file)
+      .map((n) => { try { return readFileSync(join(dirname(file), n), "utf8"); } catch { return ""; } })
+      .join("\n");
+  } catch {
+    return "";
+  }
+}
+
 /** Image files in assets/ that no figure names: left behind when an added figure was undone or deleted. Never removed for you. */
 export function lintOrphanAssets(doc: Doc, docFile: string): LintWarning[] {
   let names: string[];
@@ -171,7 +184,9 @@ export function lintOrphanAssets(doc: Doc, docFile: string): LintWarning[] {
     return [];
   }
   const used = new Set(doc.records.flatMap((r) => (r.figure ? [r.figure.src] : [])));
-  return names.filter((n) => !used.has(`assets/${n}`)).sort().map((n) => ({ line: 1, rule: "orphan-asset" as const, message: `assets/${n} is not used by any figure; delete it if you no longer want it` }));
+  // assets/ is shared by every doc in the folder: a file a sibling doc names is not an orphan.
+  const siblings = siblingText(docFile);
+  return names.filter((n) => !used.has(`assets/${n}`) && !siblings.includes(`assets/${n}`)).sort().map((n) => ({ line: 1, rule: "orphan-asset" as const, message: `assets/${n} is not used by any figure; delete it if you no longer want it` }));
 }
 
 /**
