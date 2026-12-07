@@ -8,7 +8,7 @@ import rehypeStringify from "rehype-stringify";
 import { isExternal, safeUrl } from "./url-policy.js";
 import { LIMITS, markdownProblem, withBudget } from "./limits.js";
 import { hasSlackToken, slackParts } from "./slack.js";
-import { pipeTables } from "./md-table.js";
+import { pipeTables, TABLE_TALL_ROWS } from "./md-table.js";
 import { codeBlockHtml, parseMeta } from "./code-block.js";
 
 // Loose node shapes so we need no mdast or hast type packages.
@@ -76,6 +76,29 @@ function fencedBlock(pre: HNode): HNode | null {
 }
 
 const textOf = (n: HNode): string => (n.type === "text" ? n.value ?? "" : (n.children ?? []).map(textOf).join(""));
+/** The rows in a table's body. */
+const bodyRows = (table: HNode): number => (table.children ?? []).filter((c) => c.tagName === "tbody").reduce((n, b) => n + (b.children ?? []).filter((r) => r.tagName === "tr").length, 0);
+/**
+ * The totals row: a last body row whose first cell reads exactly Total or Totals (any case; bold or a link around it is
+ * fine, any other word is not) moves into a <tfoot> after the body. Nothing else about a row is looked at and nothing is
+ * added up: its cells are the author's own. Returns whether there is a foot.
+ */
+function totalsToFoot(table: HNode): boolean {
+  const kids = table.children ?? [];
+  const body = kids.find((c) => c.tagName === "tbody");
+  if (!body) return false;
+  const rows = (body.children ?? []).filter((r) => r.tagName === "tr");
+  const last = rows[rows.length - 1];
+  const first = last?.children?.find((c) => c.tagName === "td");
+  const word = first ? textOf(first).trim().toLowerCase() : "";
+  if (!last || (word !== "total" && word !== "totals")) return false;
+  const rest = (body.children ?? []).filter((c) => c !== last);
+  const foot: HNode = { type: "element", tagName: "tfoot", properties: {}, children: [{ type: "text", value: "\n" }, last, { type: "text", value: "\n" }] };
+  if (rows.length === 1) table.children = kids.filter((c) => c !== body);
+  else body.children = rest;
+  (table.children ?? []).push(foot, { type: "text", value: "\n" });
+  return true;
+}
 /** The region's name: "Table: " and the header cells that hold a word or a number, plain text (no control or bidi characters, no markup), 80 characters at most; "Table" when no header cell has a word. */
 function tableLabel(table: HNode): string {
   const cells: string[] = [];
@@ -136,7 +159,11 @@ function urlPolicy() {
         // A wide table scrolls inside its own region, which a keyboard can reach and a screen reader can name.
         const label = tableLabel(el);
         // No tab stop here: the page script gives one only to a table that really scrolls and is on show (md-table.ts TABLE_JS).
-        out.push({ type: "element", tagName: "div", properties: { className: ["md-table"], role: "region", ariaLabel: label }, children: [el] });
+        // More than TABLE_TALL_ROWS body rows: a height-capped region with a sticky header (md-table.ts CSS).
+        const foot = totalsToFoot(el);
+        const rows = bodyRows(el);
+        // Two body rows or more: the page script may turn the header cells into sort buttons (md-table.ts). With no script it is the plain table.
+        out.push({ type: "element", tagName: "div", properties: { className: rows + (foot ? 1 : 0) > TABLE_TALL_ROWS ? ["md-table", "md-tall"] : ["md-table"], role: "region", ariaLabel: label, ...(rows >= 2 ? { dataSort: "1" } : {}) }, children: [el] });
         continue;
       }
       out.push(el);
