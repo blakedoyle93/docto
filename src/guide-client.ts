@@ -31,7 +31,7 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display
 .au-addrow>.au-panel{justify-self:stretch}
 .au-types{display:flex;flex-wrap:wrap;gap:6px}
 .au-panel .au-types button.au-do{padding:0 12px;text-transform:none;letter-spacing:0;font-weight:400}
-.au-panel .au-types button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.au-panel .au-types button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
 .gd{max-width:1400px;margin:0 auto;padding:16px var(--pad,16px) 48px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;font:400 var(--t2)/1.45 var(--sans);color:var(--ink)}
 .gd h2,.gd h3,.gd h4,.gd p,.gd ol,.gd ul{margin:0;padding:0}
 .gd ol,.gd ul{list-style:none}
@@ -55,7 +55,7 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display
 .gd-sc em{font-style:normal;color:var(--ink)}
 .gd-tabs{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--ink);border-radius:var(--r);overflow:hidden}
 .gd-tabs button{min-height:44px;border:0;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
-.gd-tabs button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.gd-tabs button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
 .gd[data-tab="q"] .gd-prev,.gd[data-tab="p"] .gd-form{display:none}
 .gd-form,.gd-prev{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start}
 .gd-kick{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}

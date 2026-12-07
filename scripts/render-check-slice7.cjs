@@ -137,7 +137,7 @@ const review = (n, kind, text) => ({ id: `ask-20261206T19360${n}-aaaaa${n}`, doc
   }
   aServer.close();
   // Direction D6: examples/problem-doc.md (decisions, options, chart with a note, conflict, flow) plus one draft claim and saved comments,
-  // reader (built file) and author (served), light and dark, 390 and 1440 (look-d6-<view>-<theme>-<w>.png). Checks no sideways scroll,
+  // reader (built file) and author (served), light and dark, 390 and 1440 (look-d6b-<view>-<theme>-<w>.png, with the brand layer's computed colours checked). Checks no sideways scroll,
   // no page error, and that the page set in Newsreader (the face loaded, not a fallback).
   const d6dir = fs.mkdtempSync(path.join(os.tmpdir(), "docto-d6-rc-"));
   fs.cpSync(root + "/examples/assets", path.join(d6dir, "assets"), { recursive: true });
@@ -156,7 +156,20 @@ const review = (n, kind, text) => ({ id: `ask-20261206T19360${n}-aaaaa${n}`, doc
     await page.goto(view === "reader" ? "file://" + path.join(d6dir, "out.html") : `http://127.0.0.1:${d6Port}/`);
     await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForTimeout(500);
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: `${outDir}/look-d6-${view}-${theme}-${w}.png`, fullPage: true });
+    await page.screenshot({ path: `${outDir}/look-d6b-${view}-${theme}-${w}.png`, fullPage: true });
+    // Brand layer (look-d6b): the header's pink rule, the wordmark and the dark paper are the logo's colours, links underline in pink.
+    const brand = await page.evaluate(() => {
+      const cs = (el, p) => getComputedStyle(el)[p], rgb = (s) => s.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
+      const bar = document.querySelector(".bar"), wm = document.querySelector(".wm"), sec = document.querySelector(".doc-section"), a = document.querySelector("#doc a[href]");
+      return { rule: cs(bar, "borderBottomColor"), ruleW: cs(bar, "borderBottomWidth"), wm: cs(wm, "color"), sec: cs(sec, "borderTopColor"), paper: rgb(cs(document.body, "backgroundColor")), ul: a ? cs(a, "textDecorationColor") : null, chip: cs(document.querySelector(".chip"), "color") };
+    });
+    const [pr, pg, pb] = brand.paper;
+    const want = theme === "light" ? ["rgb(216, 63, 139)", "rgb(29, 43, 83)"] : ["rgb(255, 141, 182)", "rgb(169, 185, 240)"];
+    if (brand.rule !== want[0] || brand.ruleW !== "3px") bad("look-d6b", view, theme, w, "header rule is not the 3px brand pink", JSON.stringify(brand));
+    if (brand.sec !== want[0]) bad("look-d6b", view, theme, w, "section rule is not brand pink", brand.sec);
+    if (brand.wm !== want[1] || brand.chip !== want[1]) bad("look-d6b", view, theme, w, "wordmark or record label is not brand navy", brand.wm, brand.chip);
+    if (brand.ul && brand.ul !== want[0]) bad("look-d6b", view, theme, w, "link underline is not brand pink", brand.ul);
+    if (theme === "dark" && !(pb - pr >= 25 && pb > pg)) bad("look-d6b", view, theme, w, "dark paper is not navy", brand.paper.join(","));
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) bad("look-d6", view, theme, w, "sideways scroll");
     if (!(await page.evaluate(() => [...document.fonts].some((f) => f.family.includes("Newsreader") && f.status === "loaded")))) bad("look-d6", view, theme, w, "Newsreader did not load");
     if (errs.length) bad("look-d6", view, theme, w, "page errors", errs.join(" | "));

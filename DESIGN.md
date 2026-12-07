@@ -8,7 +8,11 @@ A printer's proof. Paper, ink, a blue pencil. Records are set text. Reader quest
 ## Tokens
 - **Type scale (6 sizes):** 12, 14, 17, 22, 32, 40 px (`--t1`..`--t6`).
 - **Family (1):** `Newsreader` for text, slugs, controls and notes (`--sans` is `--serif`). Embedded as woff2 (src/fonts.ts, Latin subset, 400 to 600). Oldstyle numerals in body, tabular in bars.
-- **Colour (direction D6 Hybrid):** ink and graphite on paper. Pink (`--wash`, `--accent`) means decided or proposed. Amber (`--w-amber`, `--hatch`, `--warn`) means draft, in conflict or flagged. Nothing else is coloured; tests/look-d6.test.ts scans every stylesheet for it.
+- **Colour (direction D6 Hybrid plus brand layer):** two MEANING colours and one BRAND layer, all in `LIGHT_PALETTE` / `DARK_PALETTE` (src/render.ts).
+  - Meaning: pink (`--wash`, `--accent`) is decided or proposed. Amber (`--w-amber`, `--hatch`, `--warn`) is draft, in conflict or flagged. Nothing else may use them; tests/look-d6.test.ts scans every stylesheet.
+  - Brand (logo navy and pink, chrome and identity only): `--brand` (navy; dark mode pale navy `#A9B9F0`) for the wordmark, links, record type labels (small caps), active states (lens, depth, View, tabs), figure and flow outlines and chart base bars; `--brand-pink` for the 3px header rule, the 2px rule over each section, link underlines, the focus ring and the author handle; `--brand-tint` for selection and hovers. `--blue`, `--bar` and `--k-*` (except conflict) alias `--brand`. Chart compare series is brand pink; a flagged bar stays hatched amber. Brand tokens may not appear on a rule that carries a meaning.
+  - Dark is the logo's night: paper `#111835`, surface `#1A2248`, warm ink `#F2EEE6`, accent and brand pink `#FF8DB6`. Light ink is navy-black `#141A38`.
+  - Contrast (checked from the tokens): text 4.5:1, brand and brand pink on paper and surface, paper text on a brand fill 4.5:1, UI 3:1.
 - **Radii (2):** `--r` 2px, `--round` 999px (query keys only).
 - **Layout:** `.board` max 1180px, `--pad` 20px, text measure 62ch, margin queries 46ch.
 - **Motion:** `--ease` cubic-bezier(.16,1,.3,1). Citation sweep 1.5s, reading rule 1.2s. Honour `prefers-reduced-motion`.

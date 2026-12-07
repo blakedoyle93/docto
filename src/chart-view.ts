@@ -162,7 +162,7 @@ if(typeof addEventListener==="function"){addEventListener("beforeprint",()=>char
 `;
 
 export const CHART_CSS = `
-.chart{--ch-main:var(--bar);--ch-cmp:var(--graphite);--ch-ov:var(--graphite);--ch-note:var(--ink)}
+.chart{--ch-main:var(--bar);--ch-cmp:var(--brand-pink);--ch-ov:var(--graphite);--ch-note:var(--ink)}
 /* A bar with a note on it is a flagged bar: amber hatch plus an ink outline, so it never rests on hue alone. */
 .chp-bar.noted,.ch-bar.noted{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1.5px var(--ink)}
 .ch-key{list-style:none;display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 12px;padding:0;font:600 var(--t1)/1.4 var(--sans);color:var(--graphite)}

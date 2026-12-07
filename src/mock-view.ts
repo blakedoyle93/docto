@@ -8,8 +8,8 @@ import { FLOW_CSS, FLOW_SCRIPT, flowListHtml, flowSvg } from "./flow-view.js";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const FRAME_CSS = `
-:root{color-scheme:light;--paper:#FBFBFA;--ink:#15171F;--soft:#5A5D6B;--blue:#15171F;--ring:#B0245F;--hair:#15171F47}
-html[data-theme="dark"]{color-scheme:dark;--paper:#121316;--ink:#ECECEA;--soft:#A3A5AE;--blue:#ECECEA;--ring:#FF8DB6;--hair:#ECECEA4D}
+:root{color-scheme:light;--paper:#FBFBFA;--ink:#141A38;--soft:#565A72;--blue:#1D2B53;--ring:#D83F8B;--hair:#141A3847}
+html[data-theme="dark"]{color-scheme:dark;--paper:#111835;--ink:#F2EEE6;--soft:#AEB3CE;--blue:#A9B9F0;--ring:#FF8DB6;--hair:#F2EEE64D}
 *{box-sizing:border-box}
 body{margin:0;padding:16px;background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
 h1{font-size:22px;margin:0 0 12px}h2{font-size:18px}h3,h4{font-size:16px}
