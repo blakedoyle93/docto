@@ -139,8 +139,9 @@ function urlPolicy() {
         const label = tableLabel(el);
         // No tab stop here: the page script gives one only to a table that really scrolls and is on show (md-table.ts TABLE_JS).
         // More than TABLE_TALL_ROWS body rows: a height-capped region with a sticky header (md-table.ts CSS).
-        const tall = bodyRows(el) > TABLE_TALL_ROWS;
-        out.push({ type: "element", tagName: "div", properties: { className: tall ? ["md-table", "md-tall"] : ["md-table"], role: "region", ariaLabel: label }, children: [el] });
+        const rows = bodyRows(el);
+        // Two body rows or more: the page script may turn the header cells into sort buttons (md-table.ts). With no script it is the plain table.
+        out.push({ type: "element", tagName: "div", properties: { className: rows > TABLE_TALL_ROWS ? ["md-table", "md-tall"] : ["md-table"], role: "region", ariaLabel: label, ...(rows >= 2 ? { dataSort: "1" } : {}) }, children: [el] });
         continue;
       }
       out.push(el);

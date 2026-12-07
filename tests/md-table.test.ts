@@ -10,6 +10,7 @@ import { descriptionText } from "../src/seo-meta.js";
 import { lintDoc } from "../src/lint.js";
 import { importDocs } from "../src/import.js";
 import { regexWork } from "./work-count.js";
+import { TABLE_SORT_JS, TABLE_JS, MD_TABLE_CSS } from "../src/md-table.js";
 
 const T = "| Name | Qty | Note |\n|:--|--:|:-:|\n| Apple | 3 | ok |\n| Pear | 12 | late |";
 const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
@@ -17,7 +18,7 @@ const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 describe("pipe tables", () => {
   it("renders a real table with scoped headers, alignment classes and a focusable named region", () => {
     const h = markdownToHtml(T);
-    expect(h).toContain('<div class="md-table" role="region" aria-label="Table: Name, Qty, Note">');
+    expect(h).toContain('<div class="md-table" role="region" aria-label="Table: Name, Qty, Note" data-sort="1">');
     expect(h).not.toContain("tabindex");
     expect(h).toContain("<table>");
     expect(h).toContain("<thead>");
@@ -356,5 +357,159 @@ describe("tall tables: a region that caps its height so the header can stay in v
   });
   it("a table over the row limit stays text, so there is no tall region for it", () => {
     expect(markdownToHtml(tbl(51))).not.toContain("md-tall");
+  });
+});
+
+// Sorting: the page script's key and order functions are plain code with no DOM, so they run here as they run in the page.
+interface SortKey { t: number; v: number; s: string }
+const sorter = new Function(`${TABLE_SORT_JS}\nreturn {tsKey,tsOrder};`)() as { tsKey: (s: string) => SortKey; tsOrder: (cells: string[], dir: number) => number[] };
+const sorted = (cells: string[], dir = 1) => sorter.tsOrder(cells, dir).map((i) => cells[i]);
+
+describe("sort order: numbers, dates, text", () => {
+  it("numbers sort by value, not by their first digits: commas, currency, percent, units, signs", () => {
+    expect(sorted(["1,204", "987", "12,500", "3"])).toEqual(["3", "987", "1,204", "12,500"]);
+    expect(sorted(["$1,200.50", "$900", "$12", "€3.5"])).toEqual(["€3.5", "$12", "$900", "$1,200.50"]);
+    expect(sorted(["45%", "9%", "100%", "0.5%", "12 %"])).toEqual(["0.5%", "9%", "12 %", "45%", "100%"]);
+    expect(sorted(["12 ms", "3 ms", "100 ms", "1.5 ms"])).toEqual(["1.5 ms", "3 ms", "12 ms", "100 ms"]);
+    expect(sorted(["3.5 GB", "12GB", "0.5 GB"])).toEqual(["0.5 GB", "3.5 GB", "12GB"]);
+    expect(sorted(["3", "-5", "(12)", "−2", "+4", "-$7"])).toEqual(["(12)", "-$7", "-5", "−2", "3", "+4"]);
+    expect(sorted(["~20", "<5", ">100", "30"])).toEqual(["<5", "~20", "30", ">100"]);
+  });
+  it("k, M, B and T stuck to a number are thousands, millions, billions and trillions", () => {
+    expect(sorted(["$1.2M", "$850K", "$3B", "$40", "$0.5T"])).toEqual(["$40", "$850K", "$1.2M", "$3B", "$0.5T"]);
+    expect(sorted(["10 MB", "9 MB"])).toEqual(["9 MB", "10 MB"]);
+  });
+  it("descending is the exact reverse for distinct values", () => {
+    expect(sorted(["1,204", "987", "12,500", "3"], -1)).toEqual(["12,500", "1,204", "987", "3"]);
+  });
+  it("dates sort by date: ISO, with a time, month names, a month alone", () => {
+    expect(sorted(["8 Dec 2026", "1 Jan 2025", "15 Mar 2026"])).toEqual(["1 Jan 2025", "15 Mar 2026", "8 Dec 2026"]);
+    expect(sorted(["Dec 8, 2026", "March 3, 2026", "Jan 2025", "Sept 9 2025"])).toEqual(["Jan 2025", "Sept 9 2025", "March 3, 2026", "Dec 8, 2026"]);
+    expect(sorted(["2026-12-08", "2025-01-31", "2026-02-03", "2026-02"])).toEqual(["2025-01-31", "2026-02", "2026-02-03", "2026-12-08"]);
+    expect(sorted(["2026-12-08 10:30", "2026-12-08T09:15:30", "2026-12-08T09:15:30Z", "2026-12-07"])).toEqual(["2026-12-07", "2026-12-08T09:15:30", "2026-12-08T09:15:30Z", "2026-12-08 10:30"]);
+    // A zone offset is honoured: 10:00 at +10:00 is 00:00 UTC, before 01:00 UTC.
+    expect(sorted(["2026-12-08T01:00Z", "2026-12-08T10:00+10:00"])).toEqual(["2026-12-08T10:00+10:00", "2026-12-08T01:00Z"]);
+    expect(sorted(["3 Dec", "21 Feb", "1 Mar"])).toEqual(["21 Feb", "1 Mar", "3 Dec"]);
+  });
+  it("an impossible date is text, not a date", () => {
+    for (const x of ["2026-13-01", "2026-02-30", "31 Feb 2026", "2026-12-08T25:00"]) expect(sorter.tsKey(x).t, x).toBe(3);
+    expect(sorter.tsKey("2024-02-29").t).toBe(2);
+  });
+  it("other text sorts by the locale's order: case and accents do not decide, digits count as numbers", () => {
+    expect(sorted(["banana", "Apple", "cherry", "apple", "Éclair"])).toEqual(["Apple", "apple", "banana", "cherry", "Éclair"]);
+    expect(sorted(["item 10", "item 2", "item 1"])).toEqual(["item 1", "item 2", "item 10"]);
+    expect(sorted(["1.10.0", "1.9.0", "1.2.10"])).toEqual(["1.2.10", "1.9.0", "1.10.0"]);
+    expect(sorted(["192.168.1.1", "10.0.0.9"])).toEqual(["10.0.0.9", "192.168.1.1"]);
+  });
+  it("a column is numbers or dates only when every filled cell is; one other word makes it text", () => {
+    expect(sorted(["$10", "$9", "soon"])).toEqual(["$9", "$10", "soon"]);
+    expect(sorter.tsKey("12 apples").t).toBe(1);
+    expect(sorter.tsKey("10 Downing Street").t).toBe(3);
+    expect(sorter.tsKey("Q3").t).toBe(3);
+    expect(sorter.tsKey("1,5").t).toBe(3);
+    expect(sorter.tsKey("1,23,456").t).toBe(3);
+    expect(sorter.tsKey("555-1234").t).toBe(3);
+    expect(sorter.tsKey("3/4").t).toBe(3);
+  });
+  it("empty cells come last whichever way it sorts, and a dash, n/a, tbd or ? counts as empty", () => {
+    const cells = ["b", "", "a", "—", "n/a", "c", "TBD", "?"];
+    expect(sorted(cells)).toEqual(["a", "b", "c", "", "—", "n/a", "TBD", "?"]);
+    expect(sorted(cells, -1)).toEqual(["c", "b", "a", "", "—", "n/a", "TBD", "?"]);
+    expect(sorted(["5", "n/a", "$12", "", "1"])).toEqual(["1", "5", "$12", "n/a", ""]);
+    expect(sorted(["-", "-"], -1)).toEqual(["-", "-"]);
+    expect(sorter.tsOrder([], 1)).toEqual([]);
+  });
+  it("it is stable: equal cells keep their order, ascending and descending", () => {
+    expect(sorter.tsOrder(["5 kg", "5", "5.0"], 1)).toEqual([0, 1, 2]);
+    expect(sorter.tsOrder(["5 kg", "5", "5.0"], -1)).toEqual([0, 1, 2]);
+    expect(sorter.tsOrder(["five", "FIVE", "Five"], 1)).toEqual([0, 1, 2]);
+    expect(sorter.tsOrder(["five", "FIVE", "Five"], -1)).toEqual([0, 1, 2]);
+    expect(sorter.tsOrder(["b", "a", "B", "A"], 1)).toEqual([1, 3, 0, 2]);
+    expect(sorter.tsOrder(["b", "a", "B", "A"], -1)).toEqual([0, 2, 1, 3]);
+  });
+  it("the order is a permutation and the input is not changed", () => {
+    const cells = ["b", "a", "", "10", "9"];
+    const copy = [...cells];
+    const o = sorter.tsOrder(cells, 1);
+    expect([...o].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4]);
+    expect(cells).toEqual(copy);
+  });
+});
+
+describe("sort time: linear in the cells and in their length", () => {
+  const time = (fn: () => void) => { const t = performance.now(); fn(); return performance.now() - t; };
+  const median = (fn: () => void) => { const xs = [time(fn), time(fn), time(fn)].sort((a, b) => a - b); return xs[1]!; };
+  const N = 80_000;
+  const kinds: [string, (i: number) => string][] = [
+    ["numbers", (i) => `$${((i * 7919) % 100003).toLocaleString("en-US")}.5`],
+    ["equal numbers", () => "12 ms"],
+    ["dates", (i) => `${1 + (i * 31) % 28} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun"][i % 6]} ${2000 + (i % 40)}`],
+    ["ISO dates", (i) => `20${10 + (i % 15)}-${String(1 + (i % 12)).padStart(2, "0")}-${String(1 + (i % 28)).padStart(2, "0")}`],
+    ["words", (i) => `word ${(i * 7919) % 100003} x`],
+    ["equal words", () => "same"],
+    ["empty", () => ""],
+    ["mixed", (i) => (i % 3 === 0 ? "" : i % 3 === 1 ? String(i) : `n${i}`)],
+  ];
+  for (const [name, mk] of kinds) it(`${N.toLocaleString("en-US")} ${name} order to a permutation in a bounded time`, () => {
+    const cells = Array.from({ length: N }, (_, i) => mk(i));
+    let o: number[] = [];
+    const ms = time(() => { o = sorter.tsOrder(cells, 1); });
+    expect(o.length).toBe(N);
+    expect(new Set(o).size).toBe(N);
+    expect(ms).toBeLessThan(8000);
+  });
+  it("four times the rows takes about four times as long (not sixteen)", () => {
+    const mk = (n: number) => Array.from({ length: n }, (_, i) => `$${((i * 7919) % 100003).toLocaleString("en-US")}`);
+    const a = mk(10_000), b = mk(40_000);
+    sorter.tsOrder(a, 1);
+    const ta = Math.max(median(() => sorter.tsOrder(a, 1)), 1), tb = median(() => sorter.tsOrder(b, 1));
+    expect(tb / ta).toBeLessThan(9);
+  });
+  it("one cell of 100,000 characters of each troublesome shape is read in one pass", () => {
+    const shapes: [string, string][] = [
+      ["commas", "1,".repeat(50_000)], ["spaces", " ".repeat(100_000)], ["dollars", "$".repeat(100_000)], ["parens", "(".repeat(100_000)],
+      ["digits", "9".repeat(100_000)], ["digits then x", "1".repeat(100_000) + "x"], ["months", "Dec ".repeat(25_000)], ["dashes", "2026-".repeat(20_000)],
+      ["minus", "-".repeat(100_000)], ["dots", "1.".repeat(50_000)], ["U+2028", "1 ".repeat(50_000)], ["backslashes", "\\".repeat(50_000)],
+      ["letters", "a".repeat(100_000)], ["tilde", "~".repeat(100_000)], ["percent", "5%".repeat(50_000)],
+    ];
+    for (const [name, text] of shapes) {
+      const ms = time(() => { sorter.tsKey(text); sorter.tsOrder([text, text, "1"], 1); });
+      expect(ms, name).toBeLessThan(2000);
+    }
+  });
+  it("reading cells runs no pattern on their text", () => {
+    const cells = ["$1,204", "8 Dec 2026", "2026-12-08", "45%", "x".repeat(1000), "12 ms", "(5)"];
+    const [, w] = regexWork(() => { for (const c of cells) sorter.tsKey(c); });
+    expect(w.calls).toBe(0);
+  });
+});
+
+describe("the sort script is part of the page script and makes no new kind of thing", () => {
+  it("carries the sort core, no template literal and no tag-like text", () => {
+    expect(TABLE_JS).toContain(TABLE_SORT_JS);
+    expect(TABLE_JS).not.toContain("`");
+    expect(TABLE_JS).not.toMatch(/<[a-zA-Z!/]/);
+    expect(TABLE_JS).not.toMatch(/innerHTML|insertAdjacentHTML|outerHTML|eval\(|new Function|localStorage|sessionStorage|history\.|location\./);
+  });
+  it("styles the sort button at 44px and has the forced-colours, print and reduced-motion rules", () => {
+    expect(MD_TABLE_CSS).toMatch(/\.ts-b\{[^}]*min-height:44px/);
+    expect(MD_TABLE_CSS).toContain("@media (forced-colors:active)");
+    expect(MD_TABLE_CSS).toContain("@media (prefers-reduced-motion:reduce)");
+    expect(MD_TABLE_CSS).toMatch(/@media print\{[^@]*\.ts-i\{display:none/);
+  });
+});
+
+describe("sortable tables carry a marker; the markup itself has no button and no script hook", () => {
+  const tbl = (n: number) => `| Name | Qty |\n|:--|--:|\n${Array.from({ length: n }, (_, i) => `| r${i + 1} | ${i + 1} |`).join("\n")}`;
+  it("two body rows or more: data-sort on the region. One row or none: not", () => {
+    expect(markdownToHtml(tbl(2))).toContain('aria-label="Table: Name, Qty" data-sort="1">');
+    expect(markdownToHtml(tbl(30))).toContain('data-sort="1">');
+    expect(markdownToHtml(tbl(1))).not.toContain("data-sort");
+    expect(markdownToHtml("| a | b |\n|---|---|")).not.toContain("data-sort");
+  });
+  it("with no script the header cells are plain: no button, no aria-sort, no tabindex, no handler", () => {
+    const h = markdownToHtml(tbl(3));
+    expect(h).toContain('<th class="ta-l" scope="col">Name</th>');
+    expect(h).not.toMatch(/<button|aria-sort|tabindex|onclick/);
   });
 });
