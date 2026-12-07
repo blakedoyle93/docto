@@ -103,7 +103,9 @@ function splitCsv(line: string): string[] {
 
 /** The largest sample size a chart takes: a real count, and short enough to sit under a label. */
 export const MAX_CHART_N = 1_000_000_000;
-type ChartRowOut = { label: string; value: number; compare?: number; overlay?: number; n?: number };
+type ChartRowOut = { label: string; value: number; compare?: number; overlay?: number; n?: number; series?: (number | undefined)[] };
+/** The most columns `series=` may list: y and these make 4 layers, the most the palette tells apart by fill and pattern. */
+export const MAX_CHART_SERIES = 3;
 
 /** A unit that means 0 to 100 on the axis: `%` or `percent`, as written (a unit that only contains a % is just text). */
 export const isPercentUnit = (u: string) => u === "%" || u.toLowerCase() === "percent";
@@ -114,7 +116,7 @@ export const isPercentUnit = (u: string) => u === "%" || u.toLowerCase() === "pe
  * `n` names the sample-size column (whole numbers, empty is none); left out, a column called `n` is read if it is
  * not another series. `percent` holds the series (y and compare) to 0 to 100.
  */
-export function parseChart(csv: string, x: string, y: string, more: { compare?: string; overlay?: string; n?: string; percent?: boolean } = {}): ChartRowOut[] | string {
+export function parseChart(csv: string, x: string, y: string, more: { compare?: string; overlay?: string; n?: string; percent?: boolean; series?: readonly string[]; stack?: boolean } = {}): ChartRowOut[] | string {
   const lines = csv.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const head = splitCsv(lines[0] ?? "");
   const xi = head.indexOf(x);
@@ -130,6 +132,16 @@ export function parseChart(csv: string, x: string, y: string, more: { compare?: 
     extra.push([k, at, col]);
   }
   if (more.compare !== undefined && more.compare === more.overlay) return "overlay and compare must name different columns";
+  // `series`: more y columns, stacked on y. Each must be a real column, used once, and not another column's job.
+  const sIdx: number[] = [];
+  for (const col of more.series ?? []) {
+    if (col === "") return "series lists an empty column name (write series=a,b)";
+    if ([x, y, more.compare, more.overlay, more.n].includes(col)) return `series: "${col.slice(0, 40)}" is already used as x, y, compare, overlay or n`;
+    if (more.series!.indexOf(col) !== more.series!.lastIndexOf(col)) return `series lists "${col.slice(0, 40)}" twice`;
+    const at = head.indexOf(col);
+    if (at < 0) return `series: the csv header has no column "${col.slice(0, 40)}"`;
+    sIdx.push(at);
+  }
   let ni = -1;
   if (more.n !== undefined) {
     if ([x, y, more.compare, more.overlay].includes(more.n)) return "n must name a column other than x, y, compare and overlay";
@@ -150,7 +162,26 @@ export function parseChart(csv: string, x: string, y: string, more: { compare?: 
     const range = (v: number, col: string) => (more.percent && v > 100 ? `csv row ${i + 1}: ${v} in column "${col.slice(0, 40)}" is over 100, and a % chart runs from 0 to 100` : more.percent && v < 0 ? `csv row ${i + 1}: ${v} in column "${col.slice(0, 40)}" is under 0, and a % chart runs from 0 to 100` : "");
     const bad = range(value, y);
     if (bad) return bad;
+    const neg = (v: number, col: string) => (more.stack && v < 0 ? `csv row ${i + 1}: ${v} in column "${col.slice(0, 40)}" is under 0, and a stacked chart cannot hold a negative` : "");
+    const nb = neg(value, y);
+    if (nb) return nb;
     const row: ChartRowOut = { label: cells[xi] ?? "", value };
+    if (sIdx.length) {
+      const vals: (number | undefined)[] = [];
+      for (let j = 0; j < sIdx.length; j++) {
+        const col = more.series![j]!;
+        const cell = cells[sIdx[j]!] ?? "";
+        if (cell === "") { vals.push(undefined); continue; }
+        const v = Number(cell);
+        if (!Number.isFinite(v)) return `csv row ${i + 1}: "${cell.slice(0, 40)}" in column "${col.slice(0, 40)}" is not a number`;
+        const b2 = range(v, col) || neg(v, col);
+        if (b2) return b2;
+        vals.push(v);
+      }
+      const total = value + vals.reduce<number>((a, v) => a + (v ?? 0), 0);
+      if (more.percent && total > 100) return `csv row ${i + 1}: the stack adds up to ${Number(total.toFixed(6))}, and a % chart runs from 0 to 100`;
+      row.series = vals;
+    }
     for (const [k, at, col] of extra) {
       const cell = cells[at] ?? "";
       if (cell === "") continue;
@@ -812,6 +843,11 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       const kind = attrs.kind ?? "bar";
       if (!oneOf(CHART_KINDS, kind)) err(line, `${id}: invalid chart kind "${kind}" (use ${CHART_KINDS.join(", ")})`);
       for (const a of ["x", "y", "unit"] as const) if (!attrs[a]) err(line, `${id}: chart needs attribute "${a}"`);
+      // series=a,b: more y columns, stacked on y. Only a stacked chart or an area chart has them, and a stacked chart needs them.
+      let seriesCols: string[] | undefined;
+      if (attrs.series !== undefined) {
+        seriesCols = attrs.series.split(",").map((c) => c.trim());
+      }
       // The optional extras. Any one of them wrong is an error: a chart is never drawn with half of what was asked for.
       let extrasOk = true;
       const bad = (m: string) => { extrasOk = false; err(line, `${id}: ${m}`); };
@@ -827,9 +863,17 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       const overlayLabel = label("overlay-label", "overlay", CHART_LABEL_MAX);
       const overlayUnit = label("overlay-unit", "overlay", CHART_UNIT_MAX);
       for (const k of ["compare", "overlay"] as const) if (attrs[k] !== undefined && !plainLabel(attrs[k]!)) bad(`${k} must be plain text, with no < or > and no control characters`);
+      const stackKind = kind === "stacked" || kind === "area";
+      if (seriesCols) {
+        if (!stackKind) bad("series is for kind=stacked or kind=area");
+        else if (seriesCols.length > MAX_CHART_SERIES) bad(`series lists ${seriesCols.length} columns, the limit is ${MAX_CHART_SERIES}`);
+        else if (seriesCols.some((c) => c.length > 60 || !plainLabel(c))) bad("series names must be plain text of at most 60 characters, with no < or > and no control characters");
+      } else if (kind === "stacked") bad("kind=stacked needs series=<columns> (the columns stacked on y; write series=a,b)");
+      if (stackKind && attrs.compare !== undefined) bad("compare is for bar, line and dot charts, not stacked or area");
+      if (kind === "area" && attrs["min-n"] !== undefined) bad("min-n is for bar, line, dot and stacked charts, not area");
       const notes = bodyKids.find((c) => c.type === "code" && c.lang === "annotations");
       if (code?.value && oneOf(CHART_KINDS, kind) && attrs.x && attrs.y && attrs.unit && extrasOk) {
-        const res = parseChart(code.value, attrs.x, attrs.y, { ...(attrs.compare !== undefined ? { compare: attrs.compare } : {}), ...(attrs.overlay !== undefined ? { overlay: attrs.overlay } : {}), ...(attrs.n !== undefined ? { n: attrs.n } : {}), percent: isPercentUnit(attrs.unit) });
+        const res = parseChart(code.value, attrs.x, attrs.y, { ...(attrs.compare !== undefined ? { compare: attrs.compare } : {}), ...(attrs.overlay !== undefined ? { overlay: attrs.overlay } : {}), ...(attrs.n !== undefined ? { n: attrs.n } : {}), percent: isPercentUnit(attrs.unit), ...(seriesCols ? { series: seriesCols } : {}), ...(kind === "stacked" || (kind === "area" && seriesCols) ? { stack: true } : {}) });
         let minN: number | undefined;
         if (attrs["min-n"] !== undefined) {
           const m = attrs["min-n"];
@@ -845,13 +889,14 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
         else {
           record.chart = { kind, x: attrs.x, y: attrs.y, unit: attrs.unit, rows: res, ...(attrs.source ? { source: attrs.source } : {}) };
           record.chartSource = code.value;
+          if (seriesCols) record.chart.series = seriesCols.map((column) => ({ column }));
           if (attrs.compare !== undefined) record.chart.compare = { column: attrs.compare, label: compareLabel || attrs.compare };
           if (attrs.overlay !== undefined) record.chart.overlay = { column: attrs.overlay, label: overlayLabel || attrs.overlay, unit: overlayUnit ?? "" };
           if (res.some((x) => x.n !== undefined)) record.chart.n = { column: attrs.n ?? "n", ...(minN !== undefined ? { min: minN } : {}) };
           if (ann.length) record.chart.annotations = ann as { label: string; text: string }[];
         }
       }
-      for (const k of ["kind", "x", "y", "unit", "source", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "n", "min-n"]) delete record.extra[k];
+      for (const k of ["kind", "x", "y", "unit", "source", "compare", "compare-label", "overlay", "overlay-label", "overlay-unit", "n", "min-n", "series"]) delete record.extra[k];
     }
 
     if (type === "mock") {

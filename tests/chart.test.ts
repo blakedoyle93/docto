@@ -2,9 +2,11 @@
 import { describe, it, expect } from "vitest";
 import { parseDoc } from "../src/parse.js";
 import { renderLens } from "../src/render.js";
-import { addChart, runOp } from "../src/edit.js";
-import { MAX_ANNOTATIONS, PLOT_MAX_COLUMNS } from "../src/chart-view.js";
-import { parseHtml, type El } from "./fake-dom.js";
+import { addChart, currentValues, runOp, settableKeys } from "../src/edit.js";
+import { elementsOf } from "../src/elements.js";
+import { SYSTEM } from "../src/instruct.js";
+import { CHART_CSS, CHART_SCRIPT, MAX_ANNOTATIONS, PLOT_MAX_COLUMNS } from "../src/chart-view.js";
+import { Doc, h, parseHtml, type El } from "./fake-dom.js";
 
 const HEAD = "---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n";
 const CSV = "week,n,last,rate\n20 Oct,11,9,1.5\n27 Oct,31,12,4\n3 Nov,44,10,5.25";
@@ -423,5 +425,439 @@ describe("chart: per-point n", () => {
     expect(e("kind=bar", "week,rate,n\nA,1,1e999")).toContain("csv row 1");
     expect(e("kind=bar", "week,rate,n\nA,1,\u0007")).toContain("csv row 1");
     expect(drawN("kind=bar", "week,rate,n\nA,-5,3\nB,5,0").querySelectorAll(".chp-col")).toHaveLength(2);
+  });
+});
+
+const chartCssOf = () => CHART_CSS;
+
+/** The chart's own page script run on the renderer's own HTML (fake DOM): what a click or a key does. */
+function chartPage(attrs: string, csv = CSV, notes?: string) {
+  const p = parse(attrs, csv, notes);
+  expect(p.errors).toEqual([]);
+  const document = new Doc();
+  const main = h("main", { id: "doc" });
+  main.append(...parseHtml(renderLens(p.doc, "po")).kids);
+  document.body.append(main);
+  const said: string[] = [];
+  const on: Record<string, (e?: unknown) => void> = {};
+  const timers: (() => void)[] = [];
+  const motion = { reduced: false };
+  new Function("document", "addEventListener", "say", "reducedMotion", "setTimeout", CHART_SCRIPT)(document, (n: string, f: () => void) => { on[n] = f; }, (t: string) => said.push(t), () => motion.reduced, (f: () => void) => { timers.push(f); return timers.length; });
+  const fig = main.querySelector("figure.chart")!;
+  const btn = (s: string) => fig.querySelector(`.ch-key button[data-ser="${s}"]`)!;
+  const col = (i: number) => fig.querySelectorAll(".chp-col")[i]!;
+  const row = (i: number) => fig.querySelector(`.ch-data tr[data-ci="${i}"]`)!;
+  return { document, main, fig, said, on, btn, col, row, timers, motion };
+}
+
+describe("legend toggle", () => {
+  it("every series in the legend is a button, pressed while it is shown, named by its label", () => {
+    const { fig } = chartPage(FULL);
+    const bs = fig.querySelectorAll(".ch-key button");
+    expect(bs.map((b) => b.getAttribute("data-ser"))).toEqual(["m", "c", "o"]);
+    expect(bs.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "true", "true"]);
+    expect(bs.map((b) => b.getAttribute("type"))).toEqual(["button", "button", "button"]);
+    expect(bs.map((b) => b.textContent)).toEqual(["orders", "Last year", "Refund rate (%)"]);
+    // A chart with one series has nothing to toggle.
+    expect(chartPage("kind=bar").fig.querySelectorAll(".ch-key")).toHaveLength(0);
+  });
+  it("every mark, value, axis and tooltip line of a series carries its key, so one rule can hide it", () => {
+    const { fig } = chartPage(FULL);
+    const of = (sel: string) => [...new Set(fig.querySelectorAll(sel).map((e) => e.getAttribute("data-ser")))];
+    expect(of(".chp-bar")).toEqual(["m"]);
+    expect(of(".chp-v")).toEqual(["m"]);
+    expect(of(".chp-cmp")).toEqual(["c"]);
+    expect(of(".chp-ov")).toEqual(["o"]);
+    expect(of(".chp-ax2")).toEqual(["o"]);
+    expect(of(".chp-tip > span[data-ser]")).toEqual(["m", "c", "o"]);
+    const line = chartPage("kind=line compare=last overlay=rate").fig;
+    expect(line.querySelector(".chp-l-main")!.getAttribute("data-ser")).toBe("m");
+    expect(line.querySelector(".chp-l-cmp")!.getAttribute("data-ser")).toBe("c");
+    expect(line.querySelector(".chp-l-ov")!.getAttribute("data-ser")).toBe("o");
+    const rowsCsv = "week,n,last\n" + Array.from({ length: PLOT_MAX_COLUMNS + 1 }, (_, i) => `w${i},${i + 1},${i}`).join("\n");
+    const rows = chartPage("kind=bar compare=last", rowsCsv.replace(/\\n/g, "\n")).fig;
+    expect(rows.querySelector(".ch-bar")!.getAttribute("data-ser")).toBe("m");
+    expect(rows.querySelector(".ch-cmp")!.getAttribute("data-ser")).toBe("c");
+    expect(rows.querySelector(".ch-val")!.getAttribute("data-ser")).toBe("m");
+  });
+  it("a click hides a series (the figure says which, the button is not pressed) and the next shows it again", async () => {
+    const { fig, btn } = chartPage(FULL);
+    await btn("c").fire("click");
+    expect(fig.classList.contains("ch-off-c")).toBe(true);
+    expect(btn("c").getAttribute("aria-pressed")).toBe("false");
+    expect(btn("m").getAttribute("aria-pressed")).toBe("true");
+    expect(fig.classList.contains("ch-off-m")).toBe(false);
+    await btn("c").fire("click");
+    expect(fig.classList.contains("ch-off-c")).toBe(false);
+    expect(btn("c").getAttribute("aria-pressed")).toBe("true");
+  });
+  it("one chart's toggle leaves another chart alone", async () => {
+    const two = parseDoc(`${HEAD}${src(FULL).slice(HEAD.length)}\n${src(FULL).slice(HEAD.length).replace("id=ch ", "id=ch2 ")}`, "a.md");
+    expect(two.errors).toEqual([]);
+    const document = new Doc();
+    const main = h("main", { id: "doc" });
+    main.append(...parseHtml(renderLens(two.doc, "po")).kids);
+    document.body.append(main);
+    new Function("document", "addEventListener", CHART_SCRIPT)(document, () => {});
+    const [a, b] = main.querySelectorAll("figure.chart");
+    await a!.querySelector('.ch-key button[data-ser="o"]')!.fire("click");
+    expect(a!.classList.contains("ch-off-o")).toBe(true);
+    expect(b!.classList.contains("ch-off-o")).toBe(false);
+  });
+  it("the last series on show cannot be hidden: the click is refused and the button says so", async () => {
+    const { fig, btn, said } = chartPage("kind=bar compare=last");
+    await btn("c").fire("click");
+    expect(btn("m").getAttribute("aria-disabled")).toBe("true");
+    await btn("m").fire("click");
+    expect(fig.classList.contains("ch-off-m")).toBe(false);
+    expect(btn("m").getAttribute("aria-pressed")).toBe("true");
+    expect(said.join(" ")).toMatch(/at least one/i);
+    await btn("c").fire("click");
+    expect(btn("m").hasAttribute("aria-disabled")).toBe(false);
+  });
+  it("nothing is stored: no storage, no cookie, no hash, no network in the script", () => {
+    expect(CHART_SCRIPT).not.toMatch(/localStorage|sessionStorage|cookie|location|history|fetch|XMLHttp/);
+  });
+});
+
+describe("pinned tooltip and the jump to the data table", () => {
+  const pinned = (fig: El) => fig.querySelectorAll(".ch-pin").map((e) => e.getAttribute("data-ci"));
+  it("every column, row and data table row carries its row number, and a column is a tab stop", () => {
+    const { fig } = chartPage(FULL);
+    expect(fig.querySelectorAll(".chp-col").map((c) => c.getAttribute("data-ci"))).toEqual(["0", "1", "2"]);
+    expect(fig.querySelectorAll(".ch-data tbody tr").map((r) => r.getAttribute("data-ci"))).toEqual(["0", "1", "2"]);
+    // A bar with a key is a tab stop (the element script keeps one of them at 0 and walks the rest with the arrows).
+    expect(fig.querySelectorAll(".chp-col").every((c) => c.hasAttribute("tabindex"))).toBe(true);
+    const rowsCsv = "week,n\n" + Array.from({ length: PLOT_MAX_COLUMNS + 1 }, (_, i) => `w${i},${i + 1}`).join("\n");
+    const rows = chartPage("kind=bar", rowsCsv).fig;
+    expect(rows.querySelectorAll(".ch-row").slice(0, 2).map((r) => r.getAttribute("data-ci"))).toEqual(["0", "1"]);
+  });
+  it("a click pins that bar's tooltip, opens the data table and flashes the bar's row (scrolled to, not centred)", async () => {
+    const { fig, col, row, said, timers } = chartPage(FULL);
+    await col(1).fire("click");
+    expect(pinned(fig)).toEqual(["1"]);
+    expect(fig.querySelector("details.ch-data")!.hasAttribute("open")).toBe(true);
+    expect(row(1).classList.contains("el-flash")).toBe(true);
+    expect(row(0).classList.contains("el-flash")).toBe(false);
+    expect(row(1).scrolled).toEqual([{ behavior: "smooth", block: "nearest" }]);
+    expect(said).toEqual(["Showing 27 Oct in the data table"]);
+    // The flash is the element-jump flash and goes by itself.
+    timers.forEach((t) => t());
+    expect(row(1).classList.contains("el-flash")).toBe(false);
+  });
+  it("a second bar takes the pin; the same bar again keeps it", async () => {
+    const { fig, col } = chartPage(FULL);
+    await col(0).fire("click");
+    await col(2).fire("click");
+    expect(pinned(fig)).toEqual(["2"]);
+    await col(2).fire("click");
+    expect(pinned(fig)).toEqual(["2"]);
+  });
+  it("Enter and Space on a focused bar do the same, and the focus stays where it was", async () => {
+    const { fig, col, row, document } = chartPage(FULL);
+    col(1).focus();
+    const e = await col(1).fire("keydown", { key: " " });
+    expect(e.defaultPrevented).toBe(true);
+    expect(pinned(fig)).toEqual(["1"]);
+    expect(row(1).classList.contains("el-flash")).toBe(true);
+    expect(document.activeElement).toBe(col(1));
+    await col(2).fire("keydown", { key: "Enter" });
+    expect(pinned(fig)).toEqual(["2"]);
+  });
+  it("other keys do nothing here (arrows and c belong to the element script, Tab moves on); a modifier is left alone", async () => {
+    const { fig, col } = chartPage(FULL);
+    for (const key of ["ArrowRight", "ArrowDown", "Home", "c", "Tab", "a"]) { const e = await col(1).fire("keydown", { key }); expect(e.defaultPrevented).toBe(false); }
+    await col(1).fire("keydown", { key: "Enter", ctrlKey: true });
+    await col(1).fire("keydown", { key: "Enter", metaKey: true });
+    expect(pinned(fig)).toEqual([]);
+  });
+  it("Escape lets go, wherever focus is; a second Escape does nothing", async () => {
+    const { fig, col, document } = chartPage(FULL);
+    await col(1).fire("click");
+    const e = await document.body.fire("keydown", { key: "Escape" });
+    expect(pinned(fig)).toEqual([]);
+    expect(e.defaultPrevented).toBe(false);
+    await document.body.fire("keydown", { key: "Escape" });
+    expect(pinned(fig)).toEqual([]);
+  });
+  it("a press anywhere else lets go (pointerdown, so a tap on a phone counts); a press on the pinned bar does not", async () => {
+    const { fig, col, document, main } = chartPage(FULL);
+    await col(1).fire("click");
+    await col(1).querySelector(".chp-bar")!.fire("pointerdown");
+    expect(pinned(fig)).toEqual(["1"]);
+    await main.fire("pointerdown");
+    expect(pinned(fig)).toEqual([]);
+    await col(0).fire("click");
+    await document.body.fire("pointerdown");
+    expect(pinned(fig)).toEqual([]);
+    await col(2).fire("click");
+    await fig.querySelector(".ch-key button")!.fire("pointerdown");
+    expect(pinned(fig)).toEqual([]);
+  });
+  it("the legend, the comment badge and the data table's own rows do not pin or jump", async () => {
+    const { fig, btn, col, row } = chartPage(FULL);
+    await btn("c").fire("click");
+    expect(pinned(fig)).toEqual([]);
+    expect(fig.querySelector("details.ch-data")!.hasAttribute("open")).toBe(false);
+    const badge = h("button", { class: "el-n" });
+    col(1).append(badge);
+    await badge.fire("click");
+    expect(pinned(fig)).toEqual([]);
+    await row(1).fire("click");
+    expect(pinned(fig)).toEqual([]);
+  });
+  it("Reduced motion scrolls without animation", async () => {
+    const { col, row, motion } = chartPage(FULL);
+    motion.reduced = true;
+    await col(1).fire("click");
+    expect(row(1).scrolled).toEqual([{ behavior: "auto", block: "nearest" }]);
+  });
+  it("Escape also dismisses a tooltip that hover or focus opened, until the pointer or focus leaves (WCAG 1.4.13)", async () => {
+    const { fig, col, document, main } = chartPage(FULL);
+    col(1).focus();
+    await document.body.fire("keydown", { key: "Escape" });
+    expect(fig.querySelectorAll(".ch-hush")).toHaveLength(1);
+    await main.fire("pointerover");
+    expect(fig.querySelectorAll(".ch-hush")).toHaveLength(0);
+    col(2).focus();
+    await document.body.fire("keydown", { key: "Escape" });
+    expect(col(2).classList.contains("ch-hush")).toBe(true);
+    await col(2).fire("focusout");
+    expect(fig.querySelectorAll(".ch-hush")).toHaveLength(0);
+  });
+  it("in the row layout a click or Enter flashes the row's data row but pins nothing (a row has no tooltip)", async () => {
+    const csv = "week,n\n" + Array.from({ length: PLOT_MAX_COLUMNS + 1 }, (_, i) => `w${i},${i + 1}`).join("\n");
+    const { fig, row } = chartPage("kind=bar", csv);
+    const r = fig.querySelectorAll(".ch-row")[3]!;
+    await r.fire("click");
+    expect(pinned(fig)).toEqual([]);
+    expect(row(3).classList.contains("el-flash")).toBe(true);
+    await fig.querySelectorAll(".ch-row")[4]!.fire("keydown", { key: "Enter" });
+    expect(row(4).classList.contains("el-flash")).toBe(true);
+  });
+  it("a tooltip is drawn out of the flow, so pinning one moves nothing; the pin is not drawn on paper", () => {
+    const css = chartCssOf();
+    expect(css).toMatch(/\.chp-tip\{display:none;position:absolute/);
+    expect(css).toMatch(/\.chp-col\.ch-pin>\.chp-tip/);
+    expect(css).toMatch(/@media print\{.*\.chp-col\.ch-pin\{background:none;box-shadow:none\}/);
+  });
+});
+
+describe("stacked and area charts: series=", () => {
+  const SC = "week,n,app,store\n20 Oct,10,5,2\n27 Oct,20,8,\n3 Nov,15,12,4";
+  it("reads the columns after y, in order, and an empty cell adds nothing (it is not a zero)", () => {
+    const { doc, errors } = parse("kind=stacked series=app,store", SC);
+    expect(errors).toEqual([]);
+    const c = doc.records[0]!.chart!;
+    expect(c.kind).toBe("stacked");
+    expect(c.series).toEqual([{ column: "app" }, { column: "store" }]);
+    expect(c.rows).toEqual([{ label: "20 Oct", value: 10, series: [5, 2] }, { label: "27 Oct", value: 20, series: [8, undefined] }, { label: "3 Nov", value: 15, series: [12, 4] }]);
+    expect(doc.records[0]!.extra).toEqual({});
+  });
+  it("an area chart with series stacks them, one without is a filled line (no series field at all)", () => {
+    expect(parse("kind=area series=app", SC).doc.records[0]!.chart!.series).toEqual([{ column: "app" }]);
+    const one = parse("kind=area", SC);
+    expect(one.errors).toEqual([]);
+    expect(one.doc.records[0]!.chart!.series).toBeUndefined();
+    expect(one.doc.records[0]!.chart!.rows[0]).toEqual({ label: "20 Oct", value: 10 });
+  });
+  it("a single area chart may dip under zero; a stack may not", () => {
+    expect(errs("kind=area", "week,n\na,-3\nb,4")).toBe("");
+    expect(errs("kind=area series=app", "week,n,app\na,3,1\nb,-4,2")).toContain('csv row 2: -4 in column "n" is under 0, and a stacked chart cannot hold a negative');
+  });
+  it.each([
+    ["kind=stacked", SC, "kind=stacked needs series="],
+    ["kind=bar series=app", SC, "series is for kind=stacked or kind=area"],
+    ["kind=line series=app", SC, "series is for kind=stacked or kind=area"],
+    ["kind=stacked series=nope", SC, 'series: the csv header has no column "nope"'],
+    ["kind=stacked series=app,nope", SC, 'no column "nope"'],
+    ["kind=stacked series=week", SC, 'series: "week" is already used as x, y, compare, overlay or n'],
+    ["kind=stacked series=n", SC, 'series: "n" is already used'],
+    ["kind=stacked series=app,app", SC, 'series lists "app" twice'],
+    ["kind=stacked series=app,", SC, "series lists an empty column name"],
+    ["kind=stacked series=app,,store", SC, "series lists an empty column name"],
+    ["kind=stacked series=app,store,a,b", "week,n,app,store,a,b\nx,1,1,1,1,1", "series lists 4 columns, the limit is 3"],
+    ["kind=stacked series=app", "week,n,app\na,1,many", 'csv row 1: "many" in column "app" is not a number'],
+    ["kind=stacked series=app", "week,n,app\na,1,Infinity", 'in column "app" is not a number'],
+    ["kind=stacked series=app", "week,n,app\na,1,-2", 'csv row 1: -2 in column "app" is under 0, and a stacked chart cannot hold a negative'],
+    ["kind=stacked series=app", "week,n,app\na,-1,2", 'csv row 1: -1 in column "n" is under 0'],
+    ["kind=area series=app", "week,n,app\na,1,-2", "cannot hold a negative"],
+    ["kind=stacked series=app compare=app", SC, "compare is for bar, line and dot charts"],
+    ["kind=area series=app compare=store", SC, "compare is for bar, line and dot charts"],
+    ["kind=area compare=app", SC, "compare is for bar, line and dot charts"],
+    ["kind=area min-n=5", "week,n,k\na,1,9", "min-n is for bar, line, dot and stacked charts, not area"],
+    ['kind=stacked series="a<b>"', "week,n,a<b>\nx,1,1", "series names must be plain text"],
+    ["kind=stacked series=app", "week,n,app\na,1,\u0007", "control or direction"],
+  ])("refuses %s", (attrs, csv, msg) => {
+    const p = parse(attrs as string, csv as string);
+    expect(p.errors.map((e) => e.message).join("\n")).toContain(msg);
+    expect(p.doc.records[0]?.chart).toBeUndefined();
+  });
+  it("on a % axis a stack may not pass 100, and each value is held to 0 to 100 as before", () => {
+    const pct = (csv: string) => parseDoc(src("kind=stacked series=app", csv).replace("unit=orders", 'unit="%"'), "a.md").errors.map((e) => e.message).join("\n");
+    expect(pct("week,n,app\na,60,50")).toContain("csv row 1: the stack adds up to 110, and a % chart runs from 0 to 100");
+    expect(pct("week,n,app\na,60,101")).toContain("is over 100");
+    expect(pct("week,n,app\na,60,40\nb,0,100")).toBe("");
+  });
+  it("the other series may sit with overlay and n", () => {
+    const p = parse("kind=stacked series=app overlay=rate n=size", "week,n,app,rate,size\na,1,2,3.5,40");
+    expect(p.errors).toEqual([]);
+    expect(p.doc.records[0]!.chart!.rows[0]).toEqual({ label: "a", value: 1, series: [2], overlay: 3.5, n: 40 });
+  });
+  it("hostile series text never echoes whole", () => {
+    expect(errs("kind=stacked series=app", `week,n,app\na,1,${"9".repeat(900)}x`).length).toBeLessThan(200);
+    expect(errs(`kind=stacked series="${"x".repeat(900)}"`, SC)).toContain("must be plain text of at most 60 characters");
+  });
+  it("add chart, the add-chart op and set take series; set reads and checks it with the csv", () => {
+    const base = `${HEAD}:::claim{id=c1 section=s}\nNumbers.\n:::\n`;
+    const o = { section: "s", x: "week", y: "n", unit: "orders", caption: "Orders", csv: SC.replace(/\n/g, "\\n"), id: "ch" };
+    const r = addChart(base, "a.md", { ...o, kind: "stacked", series: "app,store" });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.source).toMatch(/kind=stacked .* series="?app,store"?/);
+    expect(parseDoc(r.source, "a.md").doc.records[1]!.chart!.series).toEqual([{ column: "app" }, { column: "store" }]);
+    expect(addChart(base, "a.md", { ...o, kind: "stacked" }).ok).toBe(false);
+    expect(addChart(base, "a.md", { ...o, kind: "bar", series: "app" }).ok).toBe(false);
+    const op = runOp(base, "a.md", "add-chart", { ...o, kind: "area", series: "app" });
+    expect(op.ok).toBe(true);
+    const s1 = runOp(r.source, "a.md", "set", { id: "ch", key: "series", value: "app" });
+    expect(s1.ok).toBe(true);
+    if (s1.ok) expect(parseDoc(s1.source, "a.md").doc.records[1]!.chart!.series).toEqual([{ column: "app" }]);
+    // A column that is not in the csv is refused, and nothing is written.
+    const s2 = runOp(r.source, "a.md", "set", { id: "ch", key: "series", value: "nope" });
+    expect(s2.ok).toBe(false);
+    // Turning a stack into a bar chart needs series off first, or both in one set.
+    expect(runOp(r.source, "a.md", "set", { id: "ch", key: "kind", value: "bar" }).ok).toBe(false);
+    expect(settableKeys("chart")).toContain("series");
+    expect(currentValues(parseDoc(r.source, "a.md").doc.records[1]!).series).toBe("app,store");
+  });
+  it("an approved chart goes back to pending when its series change, and set never approves", () => {
+    const base = `${HEAD}:::claim{id=c1 section=s}\nNumbers.\n:::\n`;
+    const o = { section: "s", x: "week", y: "n", unit: "orders", caption: "Orders", csv: SC.replace(/\n/g, "\\n"), id: "ch", kind: "stacked", series: "app,store" };
+    const r = addChart(base, "a.md", o);
+    if (!r.ok) throw new Error("add");
+    const approved = r.source.replace("status=pending", "status=approved approved_by=blake approved_on=2026-12-08");
+    expect(parseDoc(approved, "a.md").doc.records[1]!.status).toBe("approved");
+    const s = runOp(approved, "a.md", "set", { id: "ch", key: "series", value: "app" });
+    expect(s.ok).toBe(true);
+    if (s.ok) {
+      const back = parseDoc(s.source, "a.md").doc.records[1]!;
+      expect(back.status).toBe("pending");
+      expect(s.source).not.toMatch(/approved_by/);
+    }
+  });
+  it("the instruct prompt, --help and the element chip know a stack", () => {
+    expect(SYSTEM).toMatch(/series \(kind stacked or area only/);
+    const els = elementsOf(parse("kind=stacked series=app,store", SC).doc.records[0]!);
+    expect(els.map((e) => e.key)).toEqual(["20 Oct", "27 Oct", "3 Nov"]);
+    expect(els[0]!.label).toBe("Bar · 20 Oct: 17 orders");
+    expect(els[1]!.label).toBe("Bar · 27 Oct: 28 orders");
+    expect(elementsOf(parse("kind=area series=app", SC).doc.records[0]!)[2]!.label).toBe("Point · 3 Nov: 27 orders");
+  });
+});
+
+describe("stacked and area drawing", () => {
+  const SC = "week,n,app,store\n20 Oct,10,5,2\n27 Oct,20,8,\n3 Nov,15,12,4";
+  const style = (e: El) => e.getAttribute("style");
+  it("a stacked bar is its layers one on the next, on a scale that fits the tallest stack", () => {
+    const d = draw("kind=stacked series=app,store", SC);
+    const cols = d.querySelectorAll(".chp-col");
+    // The tallest stack is 3 Nov, 31 high: 10 is 32.26% of the way up, 17 is 54.84%.
+    expect(cols[0]!.querySelectorAll(".chp-seg").map(style)).toEqual(["bottom:0.00%;height:32.26%", "bottom:32.26%;height:16.13%", "bottom:48.39%;height:6.45%"]);
+    // An empty cell draws nothing: two layers, not three.
+    expect(cols[1]!.querySelectorAll(".chp-seg").map(style)).toEqual(["bottom:0.00%;height:64.52%", "bottom:64.52%;height:25.81%"]);
+    expect(cols[2]!.querySelectorAll(".chp-seg").map((e) => e.getAttribute("data-ser"))).toEqual(["m", "s1", "s2"]);
+    expect(cols[2]!.querySelectorAll(".chp-seg").map((e) => e.className)).toEqual(["chp-seg chs-0", "chp-seg chs-1 up", "chp-seg chs-2 up"]);
+    expect(d.querySelectorAll(".chp-bar")).toHaveLength(0);
+    expect(d.querySelector(".chp-ax")!.textContent).toBe("310");
+    // The total is written over the stack, not y alone, and it is tied to no one layer.
+    expect(cols.map((c) => c.querySelector(".chp-v")!.textContent)).toEqual(["17", "28", "31"]);
+    expect(cols[0]!.querySelector(".chp-v")!.hasAttribute("data-ser")).toBe(false);
+  });
+  it("the legend has a button for every layer, named by its column, and the overlay after them", () => {
+    const d = draw("kind=stacked series=app,store overlay=rate overlay-label=Refunds", "week,n,app,store,rate\na,1,2,3,4\nb,2,3,4,5");
+    expect(d.querySelectorAll(".ch-key button").map((b) => [b.getAttribute("data-ser"), b.textContent])).toEqual([["m", "n"], ["s1", "app"], ["s2", "store"], ["o", "Refunds"]]);
+    expect(d.querySelectorAll(".ch-key i").map((i) => i.className)).toEqual(["ch-k chs-0", "ch-k chs-1", "ch-k chs-2", "ch-k ch-k-ov"]);
+  });
+  it("the tooltip and the name say the total and each layer; an empty cell is left out", () => {
+    const d = draw("kind=stacked series=app,store", SC, "27 Oct | A launch");
+    const cols = d.querySelectorAll(".chp-col");
+    expect(cols[0]!.querySelector(".chp-tip")!.children.map((k) => k.textContent)).toEqual(["20 Oct", "Total 17 orders", "n: 10 orders", "app: 5 orders", "store: 2 orders"]);
+    expect(cols[1]!.getAttribute("aria-label")).toBe("27 Oct: Total 28 orders · n: 20 orders · app: 8 orders · A launch");
+    expect(cols[1]!.querySelectorAll(".chp-tip > span").map((k) => k.getAttribute("data-ser"))).toEqual([null, "m", "s1", null]);
+    expect(d.querySelector("figure")!.getAttribute("aria-label")).toContain("27 Oct: Total 28 orders, n: 20 orders, app: 8 orders, note: A launch");
+    // The flag sits at the top of the stack.
+    expect(style(cols[1]!.querySelector(".chp-flag")!)).toBe("--at:90.32%");
+  });
+  it("the data table has a column for each layer and the total", () => {
+    const d = draw("kind=stacked series=app,store", SC);
+    expect(d.querySelectorAll(".ch-data thead th").map((t) => t.textContent)).toEqual(["week", "n (orders)", "app (orders)", "store (orders)", "Total (orders)"]);
+    expect(d.querySelectorAll(".ch-data tbody tr").map((r) => r.children.map((c) => c.textContent))).toEqual([["20 Oct", "10", "5", "2", "17"], ["27 Oct", "20", "8", "", "28"], ["3 Nov", "15", "12", "4", "31"]]);
+  });
+  it("more than 12 stacked bars are rows, each a stack of boxes left to right with the total at the end", () => {
+    const csv = "week,n,app\n" + Array.from({ length: PLOT_MAX_COLUMNS + 1 }, (_, i) => `w${i},${i + 1},${i % 3}`).join("\n");
+    const d = draw("kind=stacked series=app", csv);
+    expect(d.querySelectorAll(".chp-col")).toHaveLength(0);
+    const rows = d.querySelectorAll(".ch-row");
+    expect(rows).toHaveLength(PLOT_MAX_COLUMNS + 1);
+    // The tallest stack is w11, 12 + 2 = 14: w1 is 2 and 1 of it.
+    expect(rows[1]!.querySelectorAll(".ch-seg").map(style)).toEqual(["left:0.00%;width:14.29%", "left:14.29%;width:7.14%"]);
+    expect(rows[1]!.querySelector(".ch-val")!.textContent).toBe("3 orders");
+    expect(rows[12]!.querySelectorAll(".ch-seg")).toHaveLength(1);
+  });
+  it("an area is a filled box per layer under a line along its top; there are no bars", () => {
+    const d = draw("kind=area series=app,store", SC);
+    const areas = d.querySelectorAll(".chp-area");
+    expect(areas.map((a) => a.className)).toEqual(["chp-area chs-0", "chp-area chs-1", "chp-area chs-2"]);
+    expect(areas.map((a) => a.getAttribute("data-ser"))).toEqual(["m", "s1", "s2"]);
+    // y: three points along the top, then the same x back along the bottom (zero), as percentages of the plot.
+    expect(style(areas[0]!)).toBe("clip-path:polygon(16.667% 67.74%,50.000% 35.48%,83.333% 51.61%,83.333% 100.00%,50.000% 100.00%,16.667% 100.00%)");
+    expect(d.querySelectorAll(".chp-lines polyline").map((l) => l.className)).toEqual(["chp-l-s0", "chp-l-s1", "chp-l-s2"]);
+    expect(d.querySelectorAll(".chp-bar, .chp-seg, .chp-pt")).toHaveLength(0);
+    expect(d.querySelectorAll(".chp-col")).toHaveLength(3);
+    // An area of any length is a plot, as a line is.
+    const csv = "week,n,app\n" + Array.from({ length: 30 }, (_, i) => `w${i},${i},1`).join("\n");
+    expect(draw("kind=area series=app", csv).querySelectorAll(".chp-col")).toHaveLength(30);
+  });
+  it("an area with no series is a filled line: one fill, a line, a point on each column", () => {
+    const d = draw("kind=area", "week,n\na,1\nb,3\nc,2");
+    expect(d.querySelectorAll(".chp-area-one")).toHaveLength(1);
+    expect(d.querySelectorAll(".chp-l-main")).toHaveLength(1);
+    expect(d.querySelectorAll(".chp-pt")).toHaveLength(3);
+    expect(d.querySelectorAll(".ch-key")).toHaveLength(0);
+  });
+  it("min-n hatches a stacked bar over its colours, and a note does too; neither hides the layers", () => {
+    const d = draw("kind=stacked series=app min-n=30 n=size", "week,n,app,size\na,1,2,10\nb,2,3,50", "b | Launch");
+    const cols = d.querySelectorAll(".chp-col");
+    expect(cols[0]!.querySelectorAll(".chp-seg").map((e) => e.classList.contains("lown"))).toEqual([true, true]);
+    expect(cols[1]!.querySelectorAll(".chp-seg").map((e) => e.classList.contains("lown"))).toEqual([false, false]);
+    expect(cols[1]!.querySelectorAll(".chp-seg").map((e) => e.classList.contains("noted"))).toEqual([true, true]);
+    expect(cols[0]!.querySelector(".chp-tip")!.textContent).toContain("n=10, under 30");
+  });
+  it("a layer's legend button hides its boxes and its tooltip line, and a stack with a layer hidden gives up its total", async () => {
+    const { fig, btn } = chartPage("kind=stacked series=app,store", SC);
+    await btn("s1").fire("click");
+    expect(fig.classList.contains("ch-off-s1")).toBe(true);
+    expect(fig.classList.contains("ch-some-off")).toBe(true);
+    expect(fig.querySelectorAll(".ch-key button").map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "true"]);
+    await btn("s1").fire("click");
+    expect(fig.classList.contains("ch-some-off")).toBe(false);
+    // The rules that do the hiding are there for every layer, on screen only (paper shows them all).
+    const css = chartCssOf();
+    for (const k of ["m", "s1", "s2", "s3"]) expect(css).toContain(`.ch-off-${k} [data-ser="${k}"]:not(.ch-kb){display:none}`);
+    expect(css).toMatch(/@media screen\{\.ch-some-off \.ch-stk/);
+  });
+  it("the layers' fills differ by pattern too, not by hue alone", () => {
+    const css = chartCssOf();
+    const fills = [0, 1, 2, 3].map((j) => new RegExp(`\\.chs-${j}\\{background:([^}]*)\\}`).exec(css)![1]!);
+    expect(fills[0]).not.toContain("gradient");
+    for (const f of fills.slice(1)) expect(f).toMatch(/gradient/);
+    expect(new Set(fills).size).toBe(4);
+  });
+  it("hostile column names and labels are escaped in every place a stack draws them", () => {
+    const { doc, errors } = parse("kind=stacked series=app", "week,n,app\n\"<img src=x onerror=alert(1)>\",1,2");
+    expect(errors).toEqual([]);
+    const html = renderLens(doc, "po");
+    expect(html).not.toContain("<img");
   });
 });

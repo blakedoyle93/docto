@@ -6,6 +6,15 @@ export const FORCED_CSS = `
 .chp-bar,.ch-k-main,.tile-bar span,.doc-status i,.chp-pt,.chp-ov,.ch-ov,.ch-flag,.chp-flag,.chp-flag::after,.chp-stem{forced-color-adjust:none;background:CanvasText;color:Canvas}
 .chp-pt{border-color:CanvasText}
 .chp-cpt,.ch-cmp{forced-color-adjust:none;background:Canvas;border-color:CanvasText}
+.chs-0,.chs-1,.chs-2,.chs-3,.chp-area{forced-color-adjust:none}
+.chs-0{background-color:CanvasText}.chs-1{background-color:Highlight}.chs-2{background-color:GrayText}.chs-3{background-color:LinkText}
+.chp-area-one{background:GrayText}
+.chp-seg.up,.ch-seg.up{border-color:Canvas}
+.chp-l-s0,.chp-l-s1,.chp-l-s2,.chp-l-s3{stroke:CanvasText}
+.ch-kb:hover{outline:1px solid Highlight}
+.au-inline button.au-grid-toggle[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
+.chp-col.ch-pin{outline:2px solid Highlight;outline-offset:-2px}
+.ch-kb[aria-pressed="false"]>.ch-k{opacity:.4}
 .tile-bar{outline:1px solid CanvasText}
 .lens input:checked+label{forced-color-adjust:none;background:Canvas;color:CanvasText;font-weight:700;outline:2px solid Highlight;outline-offset:-2px}
 .lens label{border:1px solid ButtonBorder}

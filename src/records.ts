@@ -160,7 +160,7 @@ export interface Ref {
   status?: string;
 }
 
-export const CHART_KINDS = ["bar", "line", "dot"] as const;
+export const CHART_KINDS = ["bar", "line", "dot", "stacked", "area"] as const;
 export type ChartKind = (typeof CHART_KINDS)[number];
 
 export interface ChartData {
@@ -171,7 +171,9 @@ export interface ChartData {
   /** Record id the numbers come from. */
   source?: string;
   /** `compare` and `overlay` are set on a row only when its cell holds a number: an empty cell is a gap. */
-  rows: { label: string; value: number; compare?: number; overlay?: number; n?: number }[];
+  rows: { label: string; value: number; compare?: number; overlay?: number; n?: number; series?: (number | undefined)[] }[];
+  /** `kind=stacked` and `kind=area` only: the columns after y (`series=a,b`), same unit, stacked on it in this order. A row's `series[i]` is the number in column i, or undefined for an empty cell (it adds nothing to the stack). */
+  series?: { column: string }[];
   /** A second series from the same csv, in the same unit, drawn behind the first (`compare=<col>`). */
   compare?: { column: string; label: string };
   /** A second y series on its own scale, drawn as a thin line (`overlay=<col>`). */

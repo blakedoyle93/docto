@@ -117,8 +117,10 @@ describe("a record is in the page once", () => {
     // 0.72, was 0.71: the code block stylesheet and its Copy and scroll script (about 6 KB, fixed).
     // 0.73, was 0.72: the schema record stylesheet and its switch script (about 3 KB, fixed).
     // 0.74, was 0.73: the rail wrapper, outline, crumb and margin ordinal script and CSS (fixed cost).
-    // 0.76, was 0.74: the table sort script (key and order functions, header buttons, print) and its CSS, about 10 KB, fixed.
-    expect(s100).toBeLessThan(789021 * 0.76);
+    // 0.76 (tables), was 0.74: the table sort script (key and order functions, header buttons, print) and its CSS, about 10 KB, fixed.
+    // 0.76 (charts), was 0.74: the chart legend toggle, pinned tooltip and stacked and area drawing (about 12 KB of fixed script and CSS).
+    // 0.77, was 0.76: both together measure 0.764 (tables and charts each raised it alone).
+    expect(s100).toBeLessThan(789021 * 0.77);
     // 0.46, was 0.45: the page script and CSS grew by a fixed amount (tables, notes, comment import, calm reader). The per-record check above is the one that guards growth with the doc.
     // 0.47, was 0.46: the code block and schema stylesheets and scripts (about 9 KB, fixed), merged with the calm header.
     expect(s500).toBeLessThan(2633808 * 0.47);

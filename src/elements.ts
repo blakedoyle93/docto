@@ -66,8 +66,9 @@ export function elementsOf(r: DocRecord): ElementRef[] {
     out.push({ key, label: clip(label), legacy });
   };
   if (r.chart) {
-    const kind = r.chart.kind === "bar" ? "Bar" : "Point";
-    for (const row of r.chart.rows) add(row.label, `${kind} · ${row.label}: ${num(row.value)} ${r.chart.unit}`);
+    const kind = r.chart.kind === "bar" || r.chart.kind === "stacked" ? "Bar" : "Point";
+    // A stack is named by its total; the key stays the x label, so a comment on a stacked bar anchors like any other.
+    for (const row of r.chart.rows) add(row.label, `${kind} · ${row.label}: ${num(row.value + (row.series ?? []).reduce<number>((a, v) => a + (v ?? 0), 0))} ${r.chart.unit}`);
   } else if (r.flow) {
     const name = new Map(r.flow.nodes.map((n) => [n.id, n.label.replace(/\s*\n\s*/g, " ")]));
     for (const n of r.flow.nodes) add(n.id, `Box · ${name.get(n.id)}`);
