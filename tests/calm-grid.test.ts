@@ -64,7 +64,9 @@ describe("markup: the grid tokens and what moved out of the record", () => {
   it("a chart says its title once: the caption is not drawn again under the figure", () => {
     const fig = /<figure class="chart"[\s\S]*?<\/figure>/.exec(html)![0];
     expect(fig).toMatch(/<figcaption><span class="fc-t">Checkout completion by week<\/span>/);
+    // Under 1100px the title row is the caption (the figure's is hidden); from 1100px the title row is hidden instead and the caption is in the rail (polish pass, tests below).
     expect(html).toMatch(/\.chart figcaption \.fc-t\{display:none\}/);
+    expect(html).toMatch(/@media \(min-width:1100px\)\{[^@]*\.rec\[data-type="chart"\]\[open\]>summary \.rtitle\{display:none\}/);
   });
 });
 
@@ -389,6 +391,128 @@ describe.skipIf(!canRun)("a pending lede keeps its visible row and is counted", 
       if (m.ledeShown) expect(m.row).toEqual(["Pending review"]);
       // Every pending rule is counted by a heading, except a lede whose section is not drawn (then it has no heading to count it).
       expect(m.counts).toBe(m.rules);
+    } finally { await ctx.close(); }
+  }, 60000);
+});
+
+// Polish pass (docs/design): the quiet depth control, the lede's room, the chart in the rail, the record anchor, the outline.
+describe.skipIf(!canRun)("polish: depth control, lede, chart in the rail, anchor, outline", () => {
+  for (const w of [1440, 390, 320]) {
+    it(`${w}px: the document's Show Summary/Detail/All is the lens control's look, not a bordered box; the lede has room under it`, async () => {
+      const { ctx, page } = await open(w, "light", GRID, { hash: ALL });
+      try {
+        const m = await page.evaluate(() => {
+          const dd = document.querySelector("main .doc-depth")!;
+          const track = dd.querySelector(".dd-b") as HTMLElement;
+          const btns = [...dd.querySelectorAll("button")] as HTMLElement[];
+          const on = dd.querySelector('button[aria-pressed="true"]') as HTMLElement;
+          const off = btns.find((b) => b !== on)!;
+          const lens = getComputedStyle(document.querySelector(".lens .opts")!);
+          const lensOn = getComputedStyle(document.querySelector(".lens input:checked+label")!);
+          const lede = document.querySelector(".lens-summary")!.getBoundingClientRect();
+          return {
+            track: getComputedStyle(track).backgroundColor, lensTrack: lens.backgroundColor,
+            borders: btns.map((b) => getComputedStyle(b).borderTopWidth), offBg: getComputedStyle(off).backgroundColor,
+            onBg: getComputedStyle(on).backgroundColor, lensOnBg: lensOn.backgroundColor, onShadow: getComputedStyle(on).boxShadow, lensShadow: lensOn.boxShadow, onW: getComputedStyle(on).fontWeight,
+            h: btns.map((b) => b.getBoundingClientRect().height), hit: btns.map((b) => { const r = b.getBoundingClientRect(); return r.height + 12; }),
+            gap: lede.top - dd.getBoundingClientRect().bottom, sw: document.documentElement.scrollWidth, vw: innerWidth,
+          };
+        });
+        const dump = JSON.stringify(m);
+        expect(m.track, `same tint track as the lens ${dump}`).toBe(m.lensTrack);
+        expect(m.borders.every((b: string) => b === "0px"), `no box border ${dump}`).toBe(true);
+        expect(m.offBg, `unselected segment is transparent ${dump}`).toBe("rgba(0, 0, 0, 0)");
+        expect(m.onBg).toBe(m.lensOnBg);
+        expect(m.onShadow).toBe(m.lensShadow);
+        expect(Number(m.onW)).toBeGreaterThanOrEqual(600);
+        expect(Math.max(...m.h), `32px to look at ${dump}`).toBeLessThanOrEqual(33);
+        expect(Math.min(...m.hit), `44px to hit ${dump}`).toBeGreaterThanOrEqual(44);
+        expect(m.gap, `the lede is not jammed under the control ${dump}`).toBeGreaterThanOrEqual(24);
+        expect(m.sw).toBeLessThanOrEqual(m.vw);
+        await shot(page, `polish-top-${w}-light.png`, false);
+      } finally { await ctx.close(); }
+    }, 60000);
+  }
+
+  for (const scheme of ["light", "dark"] as const) {
+    it(`1440 ${scheme}: a chart puts one caption, the legend and the source in the rail; the plot stays on the text column; the title row does not say it twice`, async () => {
+      const src = GRID_SRC.replace("unit=\"%\" caption=\"Checkout completion by week\"", "unit=\"%\" compare=last compare-label=\"Last month\" caption=\"Checkout completion by week\" source=c-ev").replace("week,done\nMon,62\nTue,48\nWed,71", "week,done,last\nMon,62,55\nTue,48,50\nWed,71,66");
+      const { ctx, page } = await open(1440, scheme, render(src), { hash: ALL });
+      try {
+        const m = await page.evaluate(() => {
+          const r = (q: string) => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); const cs = getComputedStyle(e); return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, disp: cs.display }; };
+          return { fig: r(".rec[data-type=chart] figure.chart"), plot: r(".rec[data-type=chart] .chp"), cap: r(".rec[data-type=chart] figcaption .fc-t"), key: r(".rec[data-type=chart] .ch-key"), src: r(".rec[data-type=chart] .ch-src"), title: r(".rec[data-type=chart]>summary .rtitle"), body: r(".rec[data-type=claim]>.rbody>.body"), sw: document.documentElement.scrollWidth, vw: innerWidth };
+        });
+        const dump = JSON.stringify(m);
+        expect(m.cap, `caption drawn ${dump}`).not.toBeNull();
+        expect(m.cap!.disp).toBe("block");
+        expect(m.title!.disp, `title row not drawn twice ${dump}`).toBe("none");
+        expect(m.plot!.r, `plot stays on the text column ${dump}`).toBeLessThanOrEqual(m.body!.r + 2);
+        for (const k of ["cap", "key", "src"] as const) { expect(m[k], `${k} drawn ${dump}`).not.toBeNull(); expect(m[k]!.l, `${k} in the rail ${dump}`).toBeGreaterThanOrEqual(m.body!.r + 39); expect(m[k]!.r, `${k} inside the figure ${dump}`).toBeLessThanOrEqual(m.fig!.r + 1); }
+        expect(m.key!.t, `legend under the caption ${dump}`).toBeGreaterThanOrEqual(m.cap!.b - 1);
+        expect(m.sw).toBeLessThanOrEqual(m.vw);
+        await shot(page, `polish-chart-1440-${scheme}.png`, false);
+      } finally { await ctx.close(); }
+    }, 60000);
+  }
+
+  for (const w of [1099, 390]) {
+    it(`${w}px: under 1100 the chart keeps one column and the title row is the caption`, async () => {
+      const { ctx, page } = await open(w, "light", GRID, { hash: ALL });
+      try {
+        const m = await page.evaluate(() => { const t = document.querySelector(".rec[data-type=chart]>summary .rtitle") as HTMLElement; const c = document.querySelector(".rec[data-type=chart] figcaption .fc-t") as HTMLElement; return { title: getComputedStyle(t).display, cap: getComputedStyle(c).display, sw: document.documentElement.scrollWidth, vw: innerWidth }; });
+        expect(m.title).not.toBe("none"); expect(m.cap).toBe("none");
+        expect(m.sw).toBeLessThanOrEqual(m.vw);
+      } finally { await ctx.close(); }
+    }, 60000);
+  }
+
+  for (const w of [1440, 390, 320]) {
+    it(`${w}px: a record that scrolls to the top clears the sticky bar and its hung pending rule`, async () => {
+      const { ctx, page } = await open(w, "light", GRID, { hash: ALL });
+      try {
+        const m = await page.evaluate(() => {
+          const rec = document.getElementById("rec-c-pend")!;
+          window.scrollTo(0, 0);
+          rec.scrollIntoView();
+          const bar = document.querySelector(".bar")!.getBoundingClientRect();
+          return { top: rec.getBoundingClientRect().top, barBottom: bar.bottom, mt: getComputedStyle(rec).scrollMarginTop, barH: bar.height };
+        });
+        await page.waitForTimeout(200);
+        expect(m.top, `record top below the bar ${JSON.stringify(m)}`).toBeGreaterThanOrEqual(m.barBottom + 8);
+        expect(parseFloat(m.mt), `scroll-margin-top is the bar height ${JSON.stringify(m)}`).toBeGreaterThanOrEqual(m.barH - 1);
+      } finally { await ctx.close(); }
+    }, 60000);
+  }
+
+  it("1440: the outline and the margin ordinals are quiet (graphite, 4.5:1 on paper, lining figures), line up with their text, and a wrapped outline title hangs under its text", async () => {
+    const { ctx, page } = await open(1440, "light", GRID, { hash: ALL });
+    try {
+      const m = await page.evaluate(() => {
+        const lum = (rgb: string) => { const v = rgb.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0]! + 0.7152 * v[1]! + 0.0722 * v[2]!; };
+        const ratio = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+        const paper = getComputedStyle(document.body).backgroundColor;
+        const h2 = document.querySelector(".doc-section>.sec-head>h2") as HTMLElement;
+        const ob = getComputedStyle(h2, "::before");
+        const a = document.querySelector(".outline a") as HTMLElement;
+        const ab = getComputedStyle(a, "::before");
+        const link = [...document.querySelectorAll(".outline a")].find((e) => e.getBoundingClientRect().height > 40) as HTMLElement | undefined;
+        const rng = document.createRange(); rng.selectNodeContents(h2.firstChild!);
+        const text = a.lastChild!; const r2 = document.createRange(); r2.selectNodeContents(text);
+        return {
+          ordRatio: ratio(ob.color, paper), olRatio: ratio(getComputedStyle(a).color, paper), ordNums: ob.fontVariantNumeric, olNums: ab.fontVariantNumeric,
+          ordSize: parseFloat(ob.fontSize), h2Size: parseFloat(getComputedStyle(h2).fontSize),
+          cols: getComputedStyle(a).gridTemplateColumns, textLeft: r2.getBoundingClientRect().left, markLeft: a.getBoundingClientRect().left + 14, wrapped: !!link,
+        };
+      });
+      const dump = JSON.stringify(m);
+      expect(m.ordRatio, `ordinal contrast ${dump}`).toBeGreaterThanOrEqual(4.5);
+      expect(m.olRatio, `outline contrast ${dump}`).toBeGreaterThanOrEqual(4.5);
+      expect(m.ordNums).toMatch(/lining-nums/);
+      expect(m.olNums).toMatch(/lining-nums/);
+      expect(m.ordSize).toBeLessThan(m.h2Size / 2);
+      expect(m.cols, `number column then text ${dump}`).toMatch(/^\d+(\.\d+)?px \d/);
+      expect(m.textLeft, `text starts after the number column ${dump}`).toBeGreaterThan(m.markLeft + 10);
     } finally { await ctx.close(); }
   }, 60000);
 });

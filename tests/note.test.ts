@@ -96,7 +96,7 @@ describe("a callout is named in words, not colour alone", () => {
   });
   it("warn has a visible lead word and a heavier rule that do not depend on colour", () => {
     expect(html).toMatch(/\[data-tone="warn"\]>\.rbody>\.body::before\{content:"Caution"/);
-    expect(html).toMatch(/\[data-tone="warn"\]>\.rbody>\.body\{border-left-width:4px/);
+    expect(html).toMatch(/\[data-tone="warn"\]>\.rbody>\.body\{border-left-width:2px/);
   });
 });
 

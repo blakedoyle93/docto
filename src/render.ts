@@ -459,7 +459,7 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
     );
   }
   if (only !== undefined) return { html: parts.join("\n"), drawn: ctx.drawn };
-  if (anySwitch && !assets?.simple && !assets?.headerDepth) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levelButtons()}</div>`);
+  if (anySwitch && !assets?.simple && !assets?.headerDepth) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span><span class="dd-b">${levelButtons()}</span></div>`);
   if (!parts.length) parts.push(`<p class="empty">Nothing in this lens.</p>`);
   return { html: parts.join("\n"), drawn: ctx.drawn };
 }
@@ -580,25 +580,26 @@ body{counter-reset:sec}
 .doc-section:first-of-type{margin-top:var(--s6)}
 .sec-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:var(--s4)}
 .sec-head>h2{position:relative;margin:0;font:500 var(--t5)/1.15 var(--serif);letter-spacing:-.01em;text-wrap:balance}
-@media (min-width:1440px){.sec-head>h2::before{content:counter(sec);position:absolute;right:calc(100% + var(--s4));top:.5em;font:500 var(--t2)/1 var(--serif);font-variant-numeric:lining-nums tabular-nums;letter-spacing:0;color:var(--graphite)}
+@media (min-width:1440px){.sec-head>h2::before{content:counter(sec);position:absolute;right:calc(100% + var(--s4));top:calc(.5em + 8px);font:500 var(--t2)/1 var(--serif);font-variant-numeric:lining-nums tabular-nums;letter-spacing:0;color:var(--graphite)}
 .why-sec>.sec-head>h2::before{content:none}}
 @media print{.sec-head>h2::before{content:none!important}}
-.depth{display:inline-flex;align-items:center;gap:0}
-.depth button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
-.depth button:first-of-type{margin-left:0}
-.depth button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
-.doc-depth{display:flex;align-items:center;flex-wrap:wrap;gap:0;padding:8px 0 4px}
-.doc-depth .dd-l{margin-right:12px;color:var(--graphite);font:500 var(--t2)/44px var(--sans)}
-.doc-depth button{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
-.doc-depth .dd-l+button{margin-left:0}
-.doc-depth button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
+/* The detail level, in the lens control's look: a quiet tint track, the selected segment is the page colour with a hairline ring and heavier type (not colour alone). 32px to look at, 44px to hit. */
+.depth,.doc-depth .dd-b{display:inline-flex;align-items:center;gap:0;padding:2px;border-radius:var(--r);background:var(--brand-tint)}
+.depth button,.doc-depth button{position:relative;min-height:32px;min-width:56px;padding:0 var(--s3);border:0;border-radius:2px;background:transparent;color:var(--graphite);font:500 var(--t2)/1 var(--serif);letter-spacing:0;cursor:pointer;white-space:nowrap}
+.depth button::before,.doc-depth button::before{content:"";position:absolute;inset:-6px -1px}
+.depth button:hover,.doc-depth button:hover{color:var(--ink)}
+.depth button[aria-pressed="true"],.doc-depth button[aria-pressed="true"]{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--ink)}
+.doc-depth{display:flex;align-items:center;flex-wrap:wrap;gap:0 var(--s3);padding:var(--s1) 0 0}
+.doc-depth .dd-l{color:var(--graphite);font:500 var(--t2)/32px var(--serif)}
 .sec-empty{margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .depth-note{margin-left:12px;color:var(--graphite);font:500 var(--t2)/1 var(--sans)}
 .rec[hidden]{display:none}
-.lens-summary{padding-bottom:0}
+.lens-summary{padding-bottom:0;margin-top:var(--s6)}
 
 /* Record: slug row (tab, id), title, pull register; body beneath */
 .rec{position:relative;padding:0}
+/* A record that scrolls to the top (a jump, a link, a pending count) clears the sticky bar and its hung pending rule: the bar height as margin, on top of the page's scroll-padding. */
+.rec{scroll-margin-top:var(--bar-h,56px)}
 .doc-section>.rec,.doc-section>.tiles,.lens-summary>.rec{margin-bottom:var(--s5)}
 .rec>summary{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);padding:0 36px 0 0;cursor:pointer;list-style:none}
 .rec:not([open])>summary{min-height:44px}
@@ -670,7 +671,7 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .rec[data-type="note"] .body pre{margin:var(--s3) 0 0;overflow-x:auto}
 .rec[data-type="note"][data-tone]>.rbody>.body{margin-left:-14px;padding:var(--s2) var(--s3) var(--s2) 12px;border-left:2px solid var(--graphite);background:color-mix(in oklch,var(--ink) 8%,var(--paper))}
 .rec[data-type="note"][data-tone="tip"]>.rbody>.body{border-left-color:var(--brand)}
-.rec[data-type="note"][data-tone="warn"]>.rbody>.body{border-left-width:4px;border-left-color:var(--warn);padding-left:10px}
+.rec[data-type="note"][data-tone="warn"]>.rbody>.body{border-left-width:2px;border-left-color:var(--warn);padding-left:12px}
 .rec[data-type="note"][data-tone="warn"]>.rbody>.body::before{content:"Caution" / "";display:block;font:700 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase}
 .rec[data-type="note"][data-tone]>.rbody>.body>:last-child{margin-bottom:0}
 .rec[open]>summary .rtitle.auto{display:none}
@@ -776,8 +777,8 @@ main .doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([
 @media (min-width:1440px){
 .outline:not([hidden]){display:block;position:sticky;top:calc(var(--bar-h,56px) + var(--s6));height:0;z-index:1;padding:0 0 0 var(--edge)}
 .outline ol{position:relative;left:-232px;width:192px;max-height:calc(100dvh - var(--bar-h,56px) - var(--s7) - var(--s6));overflow-y:auto;overscroll-behavior:contain;counter-reset:ol;font:500 var(--t2)/1.35 var(--serif)}
-.outline a{display:block;padding:var(--s2) 0 var(--s2) var(--s3);margin-left:-2px;border-left:2px solid transparent;color:var(--graphite);text-decoration:none}
-.outline a::before{counter-increment:ol;content:counter(ol);display:inline-block;min-width:1.6em;font-variant-numeric:lining-nums tabular-nums}
+.outline a{display:grid;grid-template-columns:1.6em minmax(0,1fr);align-items:baseline;padding:var(--s2) 0 var(--s2) var(--s3);margin-left:-2px;border-left:2px solid transparent;color:var(--graphite);text-decoration:none}
+.outline a::before{counter-increment:ol;content:counter(ol);font-variant-numeric:lining-nums tabular-nums}
 .outline a:hover{color:var(--ink)}
 .outline a[aria-current]{border-left-color:var(--ink);color:var(--ink);font-weight:600}
 .doc-section[data-cur]>.sec-head>h2::before,.trail-sec[data-cur]>.sec-head>h2::before{color:var(--ink)}

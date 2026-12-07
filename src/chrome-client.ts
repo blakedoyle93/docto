@@ -55,7 +55,7 @@ export function menuHtml(p: MenuParts): string {
 
 /** The detail level for the whole document, the one place it is chosen where a page has no row of its own. In the Menu. */
 export function menuViewHtml(levels: string): string {
-  return `<div class="view" id="view"><div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levels}</div></div>`;
+  return `<div class="view" id="view"><div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span><span class="dd-b">${levels}</span></div></div>`;
 }
 
 export const CHROME_CSS = `
@@ -80,7 +80,7 @@ export const CHROME_CSS = `
 .hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn)::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
 .jump-b::after,.hm-share-btn::after{content:"+";margin-left:auto;color:var(--graphite)}
 .jump-b[aria-expanded="true"]::after,.hm-share-btn[aria-expanded="true"]::after{content:"\\2212"}
-.hm-more-pop .jump-pop,.hm-more-pop .hm-share-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:3px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
+.hm-more-pop .jump-pop,.hm-more-pop .hm-share-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:2px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
 .hm-more-pop .jump-pop ol{margin:0;padding:0;list-style:none}
 .hm-more-pop .jump a{padding:4px 12px}
 .hm-more-pop .jump.nosec{display:none}
@@ -89,7 +89,7 @@ export const CHROME_CSS = `
 .hm-more-pop .view{padding:6px 14px 8px;border-bottom:1px solid var(--hair);margin-bottom:6px}
 .hm-more-pop .view .doc-depth{flex-wrap:wrap;padding:0}
 .hm-more-pop .view button,.hm-more-pop .view .dd-l{white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
-.hm-more-pop .view button:hover{background:var(--brand);color:var(--paper)}
+.hm-more-pop .view button:not([data-level]):hover{background:var(--brand);color:var(--paper)}
 .why-back{margin-left:auto}
 .hm-say{margin:0;padding:6px 14px 6px 0;min-height:calc(1.3em + 12px);color:var(--ink);font-weight:700;font-size:var(--t1)}
 .hm-share-fb{display:grid;gap:4px;padding:0 14px 8px 0}

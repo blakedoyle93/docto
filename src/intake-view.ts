@@ -139,12 +139,12 @@ document.addEventListener("click",(e)=>{
 
 export const INTAKE_CSS = `
 /* The customer's words: a quote, not a card. The rule hangs in the gutter so the text keeps the page's one left edge. */
-.pq{position:relative;margin:0 0 0 -16px;padding:0 0 0 13px;border:0;border-left:3px solid var(--hair);border-radius:0;background:none}
+.pq{position:relative;margin:0 0 0 -16px;padding:0 0 0 14px;border:0;border-left:2px solid var(--hair);border-radius:0;background:none}
 .pq blockquote{margin:0;font:italic 400 var(--t3)/1.7 var(--serif);text-wrap:pretty}
 .pq blockquote p{margin:0}.pq blockquote p+p{margin-top:var(--s3)}
 .pq blockquote strong{font-weight:700;font-style:normal}.pq blockquote em{font-style:normal}
 .pq blockquote code{font:400 .82em/1.3 ui-monospace,Menlo,monospace;font-style:normal;padding:1px 5px;border:1px solid var(--hair);border-radius:4px;overflow-wrap:anywhere}
-.pq blockquote .pq-q{margin:.45em 0;padding-left:12px;border-left:3px solid var(--hair);font-size:.9em}
+.pq blockquote .pq-q{margin:.45em 0;padding-left:13px;border-left:2px solid var(--hair);font-size:.9em}
 .rbody .pq-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:var(--s2) 0 0;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans)}
 .pq-foot b{color:var(--ink);font-weight:700}
 .pq-src{background:var(--paper)}

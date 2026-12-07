@@ -232,6 +232,7 @@ export const CHART_CSS = `
 .chp-col:hover>.chp-tip,.chp-col:focus>.chp-tip{display:block}
 .chp-x{grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));padding-top:7px;font:500 11px/1.25 var(--sans);color:var(--graphite)}
 .chp-x>span{min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 1px}
+.chp-x:not(.chp-x-some)>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:break-word;text-overflow:clip}
 .chp-x-some>span{text-align:left;border-left:1px solid var(--hair);padding-left:4px}
 .chp-xn{display:block;font-weight:500;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
 .ch-n{display:block;font:500 11px/1.3 var(--sans);color:var(--graphite);font-variant-numeric:tabular-nums}
@@ -252,5 +253,16 @@ export const CHART_CSS = `
 .ch-data thead th{font:700 var(--t1)/1.3 var(--sans);color:var(--graphite)}
 .ch-data tbody th{font-weight:600}
 @media (max-width:699px){.chp-plot{height:200px}.chp{column-gap:6px}}
+/* From 1100px a chart uses the rail: the plot on the text column, and in the rail one caption (the title is not drawn again in the record's title row), the legend and the source. Under 1100px the title row is the caption and the legend sits above the plot. */
+@media (min-width:1100px){
+.rec[data-type="chart"]>.rbody>.chart{display:grid;grid-template-columns:minmax(0,1fr) var(--rail);column-gap:var(--gap);align-items:start}
+.rec[data-type="chart"] .chart>*{grid-column:1}
+.rec[data-type="chart"] .chart>figcaption,.rec[data-type="chart"] .chart>figcaption:not(:has(.ch-src)){display:block;grid-column:2;grid-row:1;margin:0}
+.rec[data-type="chart"] .chart>.ch-key{grid-column:2;grid-row:2;flex-direction:column;margin:var(--s3) 0 0}
+.rec[data-type="chart"] .chart figcaption .fc-t{display:block;color:var(--ink);font:600 var(--t2)/1.4 var(--serif)}
+.rec[data-type="chart"] .chart figcaption .ch-src{display:block;margin-top:var(--s2);color:var(--graphite);font:500 var(--t2)/1.4 var(--serif)}
+.rec[data-type="chart"][open]>summary .rtitle{display:none}
+.rec[data-type="chart"] .chp{max-width:none}
+}
 @media print{.chp-tip{display:none!important}.ch-data[open] summary{display:none}}
 `;

@@ -202,7 +202,7 @@ export const MOCK_CSS = FLOW_CSS + `
 .mock-step[aria-current="step"]{font-weight:700;box-shadow:inset 3px 0 0 var(--brand)}
 .mock-step:hover{background:var(--brand-tint)}
 .mock-step-n{flex:none;min-width:1.4em;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);font-variant-numeric:lining-nums tabular-nums}
-.mock-trace{margin:12px 0 0;padding:12px 14px;border:1px solid var(--hair);border-left:3px solid var(--blue);max-height:min(70dvh,560px);overflow:auto}
+.mock-trace{margin:12px 0 0;padding:12px 14px;border:1px solid var(--hair);border-left:2px solid var(--blue);max-height:min(70dvh,560px);overflow:auto}
 .mock-trace-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 8px}
 .mock-trace-close,.hop-link{font:inherit;color:var(--blue);background:none;border:1px solid var(--hair);padding:2px 8px;cursor:pointer;min-height:32px}
 .mock-trace-close{flex:none;min-height:44px;min-width:44px;white-space:nowrap}
