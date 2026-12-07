@@ -24,7 +24,7 @@ const lum = (c: number[]) => { const l = c.map((x) => (x <= 0.04045 ? x / 12.92 
 const ratio = (a: number[], b: number[]) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number]; return (hi + 0.05) / (lo + 0.05); };
 
 /** Every colour token a palette may define. A new one is a design decision, so it has to be added here on purpose. */
-const ALLOWED = ["--paper", "--surface", "--ink", "--graphite", "--hair", "--hair-soft", "--brand", "--brand-pink", "--brand-tint", "--accent", "--wash", "--warn", "--warn-tint", "--w-amber", "--hatch", "--bar", "--red", "--shadow", "--blue", "--blue-tint", "--amber", "--amber-soft", "--k-summary", "--k-claim", "--k-evidence", "--k-term", "--k-goal", "--k-decision", "--k-answer", "--k-risk", "--k-conflict", "--k-diagram"];
+const ALLOWED = ["--paper", "--surface", "--ink", "--graphite", "--hair", "--hair-soft", "--brand", "--brand-pink", "--brand-tint", "--accent", "--wash", "--warn", "--warn-tint", "--w-amber", "--hatch", "--bar", "--red", "--shadow", "--blue", "--blue-tint", "--amber", "--amber-soft", "--k-summary", "--k-claim", "--k-evidence", "--k-term", "--k-goal", "--k-decision", "--k-answer", "--k-risk", "--k-conflict", "--k-diagram", "--k-action", "--k-assumption", "--k-requirement"];
 
 describe("D6 palette", () => {
   it.each(["light", "dark"] as const)("%s: defines exactly the allowed tokens", (name) => {

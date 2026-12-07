@@ -562,12 +562,12 @@ describe("add-claim, add-evidence, add-decision, add-risk, add-term, add-goal", 
       expect(after.find((x) => x.id === r.id)?.body).toBe("x\ny");
     }
   });
-  it("add-evidence must support a claim or a decision", () => {
+  it("add-evidence must support a claim, a decision or an assumption", () => {
     const dec = runOp(example, "d.md", "add-risk", { section: "costs", text: "D.", id: "dd" });
     if (!dec.ok) throw new Error("x");
     const r = runOp(dec.source, "d.md", "add-evidence", { for: "dd", text: "x" });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.errors.join(" ")).toMatch(/must support a claim or a decision/);
+    if (!r.ok) expect(r.errors.join(" ")).toMatch(/must support a claim, a decision or an assumption/);
   });
   it("cli: add claim --dry-run, --text-file keeps a literal backslash-n, --evidence, add summary --text-file", () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-claim-"));

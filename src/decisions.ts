@@ -1,6 +1,7 @@
 // Decision trail: shared validators and the derived view model. Pure, no DOM, no network.
 import { isPlaceholder, type DecisionState, type Doc, type DocRecord, type SourceKind } from "./records.js";
 import { bodyRefs } from "./graph.js";
+import { ENV_PREFIX } from "./brand.js";
 
 export const NAME_MAX = 80;
 export const URL_MAX = 500;
@@ -29,10 +30,10 @@ const FULL_ISO = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z
  */
 export function pinnedDay(raw: string | undefined, now = new Date()): { day: string } | { error: string } {
   if (raw === undefined || raw === "") return { day: today(now) };
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return isDate(raw) ? { day: raw } : { error: `DOCTO_NOW "${raw.slice(0, 40)}" is not a real day: write YYYY-MM-DD` };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return isDate(raw) ? { day: raw } : { error: `${ENV_PREFIX}_NOW "${raw.slice(0, 40)}" is not a real day: write YYYY-MM-DD` };
   const t = raw.length <= 40 && FULL_ISO.test(raw) ? new Date(raw) : undefined;
   if (t && !Number.isNaN(t.getTime())) return { day: today(t) };
-  return { error: `DOCTO_NOW "${raw.replace(/[^\x20-\x7e]/g, "?").slice(0, 40)}" is not a day or a time: write YYYY-MM-DD, or an ISO time such as 2026-12-20T12:00:00Z` };
+  return { error: `${ENV_PREFIX}_NOW "${raw.replace(/[^\x20-\x7e]/g, "?").slice(0, 40)}" is not a day or a time: write YYYY-MM-DD, or an ISO time such as 2026-12-20T12:00:00Z` };
 }
 
 // Markup, quoting and invisible direction or control characters have no place in a name.
