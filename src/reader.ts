@@ -427,10 +427,11 @@ export const READER_CSS = `
 .sec-more[aria-expanded="true"]::before{content:"\\2212"}
 .sec-more::after{content:"";position:absolute;inset:-7px 0}
 /* The source chip: a quiet line of text after the claim. Its box is 44px tall for the thumb; the empty part overlaps the gap, not the text. */
-.ev-chip{display:flex;align-items:center;gap:var(--s1);width:fit-content;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);padding:0;border:0;border-radius:0;background:none;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.25em;white-space:nowrap;cursor:pointer}
-.ev-chip::before{content:"\\25B8";display:inline-block;font-size:.8em;text-decoration:none;transition:transform 120ms var(--ease)}
+.ev-chip{display:flex;align-items:center;gap:var(--s1);width:fit-content;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);padding:0;border:0;border-radius:0;background:none;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);white-space:nowrap;cursor:pointer}
+.ev-chip>.ev-lbl{text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:.25em}
+.ev-chip::before{content:"\\25B8";display:inline-block;font-size:.8em;color:currentColor;transition:transform 120ms var(--ease)}
 .ev-chip[aria-expanded="true"]::before{transform:rotate(90deg)}
-.ev-chip:hover{color:var(--ink);text-decoration-color:var(--ink)}
+.ev-chip:hover{color:var(--ink)}
 @media (prefers-reduced-motion:reduce){.ev-chip::before{transition:none}}
 /* What backs a claim: secondary type, one hairline hanging in the gutter so the text keeps the edge. Pending or conflicting evidence is the same shape in amber and is never tucked. */
 .evidence,.ev-pending{margin:var(--s1) 0 var(--s4) -14px;padding-left:12px;border-left:2px solid var(--hair);font-size:var(--t2);line-height:1.55;color:var(--graphite);max-width:62ch}
@@ -602,7 +603,7 @@ function readerDepth(sec,lv,sw){
       const box=kid(chip.parentElement,"evidence");
       // The count is of what the chip opens: the settled evidence (with the approved-only filter on, the approved ones) and the record's own links.
       let n=0;
-      if(box){n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length+box.querySelectorAll(".refs .ref").length;setText(chip,n+(n===1?" source":" sources")+(box.querySelector(".status-drift")?", code changed":""));}
+      if(box){n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length+box.querySelectorAll(".refs .ref").length;setText(kid(chip,"ev-lbl")||chip,n+(n===1?" source":" sources")+(box.querySelector(".status-drift")?", code changed":""));}
       setHid(chip,!box||n===0);setAttr(chip,"aria-expanded",String(open));
       if(box)setAttr(box,"data-chip",open?"0":"1");
     }

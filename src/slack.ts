@@ -59,7 +59,8 @@ const EMOJI: Record<string, string> = {
 };
 /** :name: as its emoji. The name has no markup in it ([a-z0-9_+-]), so this is safe on escaped text. */
 function emoji(escaped: string): string {
-  return escaped.replace(/:([a-z0-9_+-]{1,40}):/g, (m, name: string) => EMOJI[name] ?? m);
+  // Only where a code starts the text or follows a space or opening punctuation, and not when a letter, digit or colon follows: "1:100:3" and "a:x:b" are not emoji.
+  return escaped.replace(/(^|[\s(\[{"'>])(:([a-z0-9_+-]{1,40}):)(?![a-z0-9:])/g, (m, pre: string, _c: string, name: string) => (EMOJI[name] ? pre + EMOJI[name] : m));
 }
 
 /** Pasted Slack text as inline HTML: links, emphasis, emoji codes, everything else escaped. Line breaks are left to the caller. */

@@ -30,7 +30,9 @@ describe("the pending mark on a record", () => {
   it("a pending record says 'Pending review' in its title row, a draft says 'Draft', an approved one carries no badge", () => {
     expect(badge("c-pend")!.textContent).toBe("Pending review");
     expect(badge("c-pend")!.classList.contains("status-pending")).toBe(true);
-    expect(badge("e-pend")!.textContent).toBe("Pending review");
+    // Evidence says it once, in its group's heading ("1 pending"), not again on the item.
+    expect(badge("e-pend")).toBeNull();
+    expect(root.querySelector(".ev-pending .ev-pend-h")!.textContent).toBe("1 pending");
     expect(badge("r-draft")!.textContent).toBe("Draft");
     expect(badge("c-ok")).toBeNull();
     expect(badge("e-ok")).toBeNull();

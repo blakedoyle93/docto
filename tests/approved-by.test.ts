@@ -140,7 +140,8 @@ describe("the viewer shows who approved a record", () => {
   it("a name with markup in it is shown as text; a pending record never shows a stale approval", () => {
     const src = DOC.replace("status=pending}\nA seat", 'status=approved approved_by="<img src=x onerror=alert(1)>" approved_on=2026-12-07}\nA seat').replace("status=pending}\nHolds", "status=pending approved_by=Old approved_on=2026-01-01}\nHolds");
     const doc = page(src);
-    expect(el(doc, "c1").querySelector(".appr")!.textContent).toBe("Approved by <img src=x onerror=alert(1)> on 2026-12-07");
+    expect(el(doc, "c1").querySelector(".appr")!.textContent).toBe("Approved by img src=x onerror=alert(1) on 2026-12-07");
+    // Cleaned on read as on write: the brackets that could open markup are gone, not just escaped.
     expect(el(doc, "c1").querySelectorAll("img")).toEqual([]);
     expect(el(doc, "r1").querySelector(".appr")).toBeNull();
     // Only the day is written, by hand or not: anything else in approved_on is left out.

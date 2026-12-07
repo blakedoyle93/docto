@@ -297,16 +297,17 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const evId = `ev-${escapeHtml(r.id)}`;
   const nested = (pick: (d: Drawn) => string) =>
     (nSrc
-      ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}" hidden>${nSrc} ${nSrc === 1 ? "source" : "sources"}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}</button>` +
+      ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}" hidden><span class="ev-lbl">${nSrc} ${nSrc === 1 ? "source" : "sources"}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}</span></button>` +
         `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.map(pick).join("")}${inline ? "" : refsHtml(r)}</div>`
       : "") +
     (waitKids.length
       ? `<div class="ev-pending" role="group" aria-label="Pending evidence"><p class="ev-pend-h">${[nPend ? `${nPend} pending` : "", nConf ? `${nConf} in conflict` : ""].filter(Boolean).join(", ")}</p>${waitKids.map(pick).join("")}</div>`
       : "");
-  // Review state is information for every reader: a record nobody has approved says so. In the calm reader view a record's own status stays quiet, but evidence under a claim says it: a reader must see what is not settled.
+  // Review state is information for every reader: a record nobody has approved says so, in every view and lens. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
   const status =
-    (r.status === "approved" || (ctx.simple && !par) ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`) +
-    (par && r.status === "approved" && inConflict(r.id) ? `<span class="status status-conflict">In conflict</span>` : "");
+    (r.status === "approved" || par ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`) +
+    // An approved claim whose only support is not approved yet is not settled: it keeps a mark of its own.
+    (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence pending</span>` : "");
   const hash = recordHash(r);
   // Who approved it and when, where the record says (written by set status=approved).
   const appr = approvalLine(r);
@@ -685,6 +686,8 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 /* The register and the id are a hover hint in the corner of the record, never a column that moves the text. */
 .rec>summary>.pulls{position:absolute;right:0;top:var(--s5);margin:0;padding:0;background:var(--paper)}
 .rec>summary>.rid{background:var(--paper)}
+/* The author handle (44px, in the same corner) never sits on the id or the pulls: they step in by its width. */
+html[data-author] .rec>summary>.rid,html[data-author] .rec>summary>.pulls{right:44px}
 /* Wide screens: Connections moves to the right gutter beside the text. Drawn records keep their full width. */
 @media (min-width:1280px){
 main>.doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"])>.rbody,.lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,62ch) 220px;column-gap:32px;max-width:none;align-content:start}

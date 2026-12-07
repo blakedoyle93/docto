@@ -4,6 +4,8 @@ import { describe, it, expect } from "vitest";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc, renderLens } from "../src/render.js";
 import { slackQuoteHtml } from "../src/slack.js";
+import { docPass } from "../src/pass.js";
+import { approvalLine, docApprovalLine } from "../src/approval.js";
 import { parseHtml, type El } from "./fake-dom.js";
 import { honestPage } from "./honest-page.js";
 import { CALM_SRC } from "./calm-fixture.js";
@@ -81,8 +83,10 @@ describe("approval stamp", () => {
     expect(css()).toMatch(/main\[data-lens="eng"\] \.appr-d\{display:block\}/);
   });
   it("the doc header says it once when every approved record has one approver", () => {
-    const html = page();
-    expect(html).toMatch(/<span class="doc-appr">Approved by Blake, 7 Dec 2026<\/span>/);
+    // The fixture has one pending evidence item, so it says nothing; with that item approved the line comes back.
+    expect(page()).not.toContain('class="doc-appr"');
+    const settled = parseDoc(CALM_SRC.replace("src=\"Support thread, 3 Aug\" status=pending", "src=\"Support thread, 3 Aug\" status=approved approved_by=Blake approved_on=2026-12-07"), "c.md").doc;
+    expect(renderDoc(settled, undefined, { simple: true })).toMatch(/<span class="doc-appr">Approved by Blake, 7 Dec 2026<\/span>/);
     const mixed = parseDoc(CALM_SRC.replace("approved_by=Blake approved_on=2026-12-07}\nWhen", "approved_by=Dana approved_on=2026-12-07}\nWhen"), "c.md").doc;
     expect(renderDoc(mixed, undefined, { simple: true })).not.toContain('<span class="doc-appr">');
   });
@@ -112,7 +116,8 @@ describe("sources chip and evidence", () => {
     expect(pend.querySelector(".ev-pend-h")!.textContent).toBe("1 pending");
     expect(pend.querySelectorAll(".rec").map((e) => e.getAttribute("data-record-id"))).toEqual(["e-pend"]);
     expect(b.children.find((c) => c.classList.contains("evidence"))!.querySelector('[data-record-id="e-pend"]')).toBeNull();
-    expect(pend.textContent).toContain("Pending review");
+    // The group heading says it once; the item carries no second label.
+    expect(pend.textContent).not.toContain("Pending review");
     expect(pend.hasAttribute("hidden")).toBe(false);
   });
   it("evidence with no source link says nothing about 'Source' and has no empty label", () => {
@@ -181,5 +186,106 @@ describe("one left edge, one measure, one scale (stylesheet)", () => {
   });
   it("print shows the evidence and hides the chips", () => {
     expect(css()).toMatch(/@media print\{[^]*\.evidence\[data-chip\]\{display:block!important\}/);
+  });
+});
+
+// Critic round: the approval wall. A reader of the calm view must be able to tell what nobody has approved.
+describe("what is not approved is marked in every view", () => {
+  const A = "status=approved approved_by=Blake approved_on=2026-12-07";
+  const mk = (body: string) => `---\ntitle: Probe\nsections:\n  - id: s\n    title: Notes\n---\n\n${body}\n`;
+  const D = (body: string) => { const r = parseDoc(mk(body), "p.md"); if (r.errors.length) throw new Error(r.errors.map((e) => e.message).join("; ")); return r.doc; };
+  const ok = `:::claim{id=c-ok section=s depth=summary ${A}}\nApproved text.\n:::`;
+  const pend = `:::claim{id=c-pend section=s depth=summary status=pending}\nPending text.\n:::`;
+  const draft = `:::claim{id=c-draft section=s depth=summary status=draft}\nDraft text.\n:::`;
+  const hiddenPend = `:::claim{id=c-hid section=s depth=summary status=pending visibility=hidden}\nHidden text.\n:::`;
+  const modes: [string, (d: ReturnType<typeof D>) => string][] = [
+    ["simple (docto serve read view)", (d) => renderDoc(d, undefined, { simple: true })],
+    ["standalone share page", (d) => renderDoc(d, undefined, { simple: true, standalone: true })],
+    ["full", (d) => renderDoc(d)],
+    ["lens", (d) => renderLens(d, "po")],
+  ];
+  const statusOf = (html: string, id: string) => parseHtml(html).querySelector(`[data-record-id="${id}"]`)!.children[0]!.querySelector(".status");
+  for (const [name, draw] of modes) {
+    it(`${name}: a pending record says Pending review and a draft says Draft, an approved one says nothing`, () => {
+      const html = draw(D([ok, pend, draft].join("\n\n")));
+      expect(statusOf(html, "c-pend")!.textContent).toBe("Pending review");
+      expect(statusOf(html, "c-draft")!.textContent).toBe("Draft");
+      expect(statusOf(html, "c-ok")).toBeNull();
+    });
+    it(`${name}: the header says nothing about approval while any visible record is pending or draft`, () => {
+      for (const extra of [pend, draft]) expect(draw(D([ok, extra].join("\n\n")))).not.toContain('class="doc-appr"');
+    });
+  }
+  it("the header line returns once every visible record is approved, and a hidden pending record does not block it", () => {
+    const all = renderDoc(D(ok), undefined, { simple: true });
+    expect(all).toContain('<span class="doc-appr">Approved by Blake, 7 Dec 2026</span>');
+    expect(renderDoc(D([ok, hiddenPend].join("\n\n")), undefined, { simple: true })).toContain('class="doc-appr"');
+  });
+  it("mixed approvers: no line", () => {
+    const d = D([ok, ok.replace("c-ok", "c-ok2").replace("Blake", "Dana")].join("\n\n"));
+    expect(renderDoc(d, undefined, { simple: true })).not.toContain('class="doc-appr"');
+  });
+  it("docPass (the share page's own entry) draws the mark", () => {
+    const html = docPass(mk(pend), "p.md").html!;
+    expect(html).toContain('<span class="status status-pending">Pending review</span>');
+    expect(html).not.toContain('class="doc-appr"');
+  });
+  it("the mark is plain text in the markup, so it prints and shows without the script", () => {
+    const html = renderDoc(D(pend), undefined, { simple: true });
+    expect(html).toContain('<span class="status status-pending">Pending review</span>');
+    expect(css()).not.toMatch(/\.status[^{]*\{[^}]*display:none/);
+  });
+  it("an approved claim backed only by pending evidence keeps a mark, in simple and full", () => {
+    const ev = `:::evidence{id=e-p section=s for=c-ok depth=detail status=pending}\nPending evidence.\n:::`;
+    for (const [, draw] of modes) expect(statusOf(draw(D([ok, ev].join("\n\n"))), "c-ok")!.textContent).toBe("Evidence pending");
+  });
+  it("the pending group says it once: its heading, not a second label on each item", () => {
+    const g = parseHtml(page()).querySelector(".ev-pending")!;
+    expect(g.querySelector(".ev-pend-h")!.textContent).toBe("1 pending");
+    expect(g.querySelector(".status")).toBeNull();
+  });
+});
+
+describe("approver names are cleaned on read as on write", () => {
+  const A = (n: string) => `status=approved approved_by="${n}" approved_on=2026-12-07`;
+  const read = (name: string) => {
+    const doc = { records: [{ status: "approved", visibility: "visible", extra: { approved_by: name, approved_on: "2026-12-07" } }] } as any;
+    return { doc: docApprovalLine(doc, (d: string) => d), rec: approvalLine(doc.records[0]) };
+  };
+  it("drops a direction override and a control character", () => {
+    expect(read("Bla‮ekab").doc).toBe("Approved by Blakeab, 2026-12-07".replace("Blakeab", "Blaekab"));
+    expect(read("A\u0007B").doc).toBe("Approved by A B, 2026-12-07");
+    expect(read("A\u0007B").rec).toBe("Approved by A B on 2026-12-07");
+  });
+  it("caps a 5,000 character name at 80", () => {
+    const n = "x".repeat(5000);
+    expect(read(n).doc).toBe(`Approved by ${"x".repeat(80)}, 2026-12-07`);
+    expect(read(n).rec).toBe(`Approved by ${"x".repeat(80)} on 2026-12-07`);
+  });
+  it("the page never carries the raw override", () => {
+    void A;
+    const d = parseDoc(CALM_SRC, "c.md").doc;
+    for (const r of d.records) if (r.extra?.approved_by) r.extra.approved_by = "Bla‮ekab";
+    expect(renderDoc(d, undefined, { simple: true })).not.toContain("‮");
+  });
+});
+
+describe("emoji shortcodes only where a code stands alone", () => {
+  it("replaces at the start, after a space, after an opening bracket or quote", () => {
+    expect(slackQuoteHtml(":fire: now")).toContain("\u{1F525}");
+    expect(slackQuoteHtml("it is :fire:")).toContain("\u{1F525}");
+    expect(slackQuoteHtml("(:fire:)")).toContain("\u{1F525}");
+  });
+  it("leaves ratios and key:value:key text alone", () => {
+    expect(slackQuoteHtml("ratio 1:100:3")).toContain("1:100:3");
+    expect(slackQuoteHtml("a:x:b")).toContain("a:x:b");
+    expect(slackQuoteHtml("a:x:b")).not.toContain("❌");
+  });
+});
+
+describe("author handle never sits on the id or the pulls", () => {
+  it("the id and pulls step in by the 44px handle on an author page only", () => {
+    const html = renderDoc(doc(), { token: "t", base: "b" });
+    expect(html).toMatch(/html\[data-author\] \.rec>summary>\.rid,html\[data-author\] \.rec>summary>\.pulls\{right:44px\}/);
   });
 });

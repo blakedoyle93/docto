@@ -23,10 +23,10 @@ if (!canRun) console.log("calm-reader layout tests skipped: no Playwright");
 const servers: { close: () => void }[] = [];
 afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); });
 
-async function open(w: number, scheme: "light" | "dark", hash: string, opts: { print?: boolean } = {}) {
+async function open(w: number, scheme: "light" | "dark", hash: string, opts: { print?: boolean; author?: boolean; src?: string } = {}) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-calm-")), "d.md");
-  writeFileSync(file, CALM_SRC);
-  const s = await startServer({ file, port: 0, answerer: null });
+  writeFileSync(file, opts.src ?? CALM_SRC);
+  const s = await startServer({ file, port: 0, answerer: null, author: !!opts.author });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" });
   const page = await ctx.newPage();
@@ -134,7 +134,8 @@ describe.skipIf(!canRun)("pending evidence", () => {
         const g = page.locator("#rec-c-ev .ev-pending");
         expect(await g.isVisible()).toBe(true);
         expect(await g.locator(".ev-pend-h").textContent()).toBe("1 pending");
-        expect(await g.textContent()).toContain("Pending review");
+        // Said once, in the heading: no second "Pending review" under it.
+        expect(await g.textContent()).not.toContain("Pending review");
         expect(await page.locator("#ev-c-ev #rec-e-pend").count()).toBe(0);
         const colour = await g.locator(".ev-pend-h").evaluate((e: Element) => getComputedStyle(e).color);
         expect(colour).toBe("rgb(255, 181, 71)");
@@ -169,6 +170,88 @@ describe.skipIf(!canRun)("no sideways scroll", () => {
         expect(m.sw).toBeLessThanOrEqual(m.cw);
         expect(m.out).toEqual([]);
         if (lens === "eng" && w !== 1440) await shot(page, `calm-eng-${w}-light.png`);
+      } finally { await ctx.close(); }
+    });
+  }
+});
+
+// Critic round: the approval wall, the chip's affordance, and the author handle.
+const lum = (rgb: string) => { const c = (rgb.match(/[\d.]+/g) ?? []).slice(0, 3).map((n) => { const v = Number(n) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }) as number[]; return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!; };
+const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x! + 0.05) / (y! + 0.05); };
+
+describe.skipIf(!canRun)("a record nobody approved is marked in the calm reader", () => {
+  const PEND = CALM_SRC.replace(/:::claim\{id=c-none section=what depth=summary status=approved[^}]*\}/, ":::claim{id=c-none section=what depth=summary status=pending}");
+  for (const lensName of ["po", "eng", "vis"]) for (const depth of ["summary", "all"]) {
+    it(`${lensName} ${depth}: the Pending review mark is on the page, and on paper`, async () => {
+      const { ctx, page, errs } = await open(1440, "light", `#lens=${lensName}&depth=${depth}`, { src: PEND });
+      try {
+        const mark = page.locator("#rec-c-none > summary .status-pending");
+        // At the Summary depth a plain claim can sit behind the section count: open it by id, as a link would.
+        if (!(await mark.count()) || !(await mark.first().isVisible())) await page.goto(page.url().replace(/#.*/, "") + `#rec-c-none`);
+        expect(await mark.first().textContent()).toBe("Pending review");
+        expect(await page.locator(".doc-appr").count()).toBe(0);
+        await page.emulateMedia({ media: "print" });
+        expect(await page.locator("#rec-c-none > summary .status-pending").first().isVisible()).toBe(true);
+        expect(errs).toEqual([]);
+      } finally { await ctx.close(); }
+    });
+  }
+});
+
+describe.skipIf(!canRun)("the chip's affordance", () => {
+  for (const scheme of ["light", "dark"] as const) {
+    it(`${scheme}: the underline is on the label, not a pseudo-element; the caret and underline reach 3:1 against the page`, async () => {
+      const { ctx, page } = await open(1440, scheme, "#lens=po&depth=detail");
+      try {
+        const chip = page.locator("#rec-c-ev .ev-chip");
+        for (const open of [false, true]) {
+          if (open) await chip.click();
+          const m = await page.evaluate(() => {
+            const b = document.querySelector("#rec-c-ev .ev-chip") as HTMLElement;
+            const l = b.querySelector(".ev-lbl") as HTMLElement;
+            return {
+              btn: getComputedStyle(b).textDecorationLine,
+              before: getComputedStyle(b, "::before").textDecorationLine,
+              lbl: getComputedStyle(l).textDecorationLine,
+              ul: getComputedStyle(l).textDecorationColor,
+              caret: getComputedStyle(b, "::before").color,
+              bg: getComputedStyle(document.body).backgroundColor,
+            };
+          });
+          expect(m.btn).toBe("none");
+          expect(m.before).toBe("none");
+          expect(m.lbl).toContain("underline");
+          expect(ratio(m.ul, m.bg)).toBeGreaterThanOrEqual(3);
+          expect(ratio(m.caret, m.bg)).toBeGreaterThanOrEqual(3);
+        }
+      } finally { await ctx.close(); }
+    });
+  }
+});
+
+describe.skipIf(!canRun)("author handle", () => {
+  for (const w of [1440, 390]) {
+    it(`${w}px: the id and the pulls do not overlap the 44px handle on hover or focus`, async () => {
+      const { ctx, page, errs } = await open(w, "light", "#lens=po&depth=all", { author: true });
+      try {
+        const sel = "#rec-d-wait";
+        await page.locator(`${sel} > summary`).first().hover();
+        await page.locator(`${sel} > summary`).first().focus();
+        const m = await page.evaluate((q: string) => {
+          const sum = document.querySelector(`${q} > summary`)!;
+          // Headless Chrome reports no hover; the id and the pulls draw on a hover device, which is where the handle meets them. Draw them to measure.
+          for (const e of sum.querySelectorAll(".rid,.pulls")) (e as HTMLElement).style.setProperty("display", "block", "important");
+          const box = (e: Element | null) => { if (!e) return null; const r = e.getBoundingClientRect(); return r.width ? { l: r.left, r: r.right, t: r.top, b: r.bottom } : null; };
+          const h = box(sum.querySelector(".au-handle"));
+          const others = [".rid", ".pulls"].map((c) => box(sum.querySelector(c))).filter(Boolean) as { l: number; r: number; t: number; b: number }[];
+          const hit = (a: any, b: any) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+          return { handle: !!h, overlaps: h ? others.map((o) => hit(h, o)) : [] };
+        }, sel);
+        expect(m.handle).toBe(true);
+        expect(m.overlaps.length).toBeGreaterThan(0);
+        expect(m.overlaps.every((x: boolean) => !x)).toBe(true);
+        await shot(page, `calm-author-${w}-light.png`);
+        expect(errs).toEqual([]);
       } finally { await ctx.close(); }
     });
   }

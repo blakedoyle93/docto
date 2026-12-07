@@ -17,25 +17,25 @@ export function gitUserName(cwd: string = process.cwd()): string {
   return r.status === 0 && typeof r.stdout === "string" ? r.stdout : "";
 }
 
+const UNSEEN = new RegExp("[\"\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]", "g");
+/** One line of at most 80 characters. Marks that change how a name reads without being seen go; what could be markup or end an attribute becomes a space. Used on write and on read. */
+export const cleanName = (s: string | undefined): string => (s ?? "").replace(UNSEEN, "").replace(new RegExp(NAME_BAD.source, "g"), " ").replace(/\s+/g, " ").trim().slice(0, 80).trim();
+
 /**
  * The name an approval is written under: --by, else git's user.name, else $USER, else nobody. One line of at most 80
  * characters with nothing that could end an attribute or open a record.
  */
 export function approver(by: string | undefined, env: Record<string, string | undefined> = process.env, git: () => string = gitUserName): string {
-  // Marks that change how a name reads without being seen (direction overrides, zero-width) go; what could be markup or end an attribute becomes a space.
-  const unseen = new RegExp("[\"\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]", "g");
-  const bad = new RegExp(NAME_BAD.source, "g");
-  const clean = (s: string | undefined) => (s ?? "").replace(unseen, "").replace(bad, " ").replace(/\s+/g, " ").trim().slice(0, 80).trim();
-  if (clean(by)) return clean(by);
+  if (cleanName(by)) return cleanName(by);
   let name = "";
-  try { name = clean(git()); } catch { name = ""; }
-  return name || clean(env.USER) || clean(env.USERNAME);
+  try { name = cleanName(git()); } catch { name = ""; }
+  return name || cleanName(env.USER) || cleanName(env.USERNAME);
 }
 
 /** "Approved by Dana on 2026-12-07" for an approved record that says who; "" for every other record. */
 export function approvalLine(r: Pick<DocRecord, "status" | "extra">): string {
   if (r.status !== "approved") return "";
-  const by = r.extra?.[APPROVED_BY];
+  const by = cleanName(r.extra?.[APPROVED_BY]);
   const on = r.extra?.[APPROVED_ON];
   const day = on && isDate(on) ? ` on ${on}` : "";
   // A copy made with --no-approvers keeps the day and not the name.
@@ -44,13 +44,16 @@ export function approvalLine(r: Pick<DocRecord, "status" | "extra">): string {
 
 /**
  * The one line the doc's header says in place of a stamp on every record: "Approved by NAME, 7 Dec 2026". Only when every
- * approved record (hidden ones aside) has the same approver; the day is the latest of them. With no names at all (a copy
+ * record a reader can see (hidden ones aside) is approved and has the same approver; the day is the latest of them. With no names at all (a copy
  * made with --no-approvers) it is the day alone. Mixed names, or some named and some not: "".
  */
 export function docApprovalLine(doc: Pick<Doc, "records">, fmt: (iso: string) => string): string {
-  const live = doc.records.filter((r) => r.status === "approved" && r.visibility !== "hidden");
-  const names = new Set(live.map((r) => r.extra?.[APPROVED_BY] ?? ""));
-  if (!live.length || names.size !== 1) return "";
+  const shown = doc.records.filter((r) => r.visibility !== "hidden");
+  // Say nothing about approval while any record a reader can see is not approved: the line would read as covering them.
+  if (!shown.length || shown.some((r) => r.status !== "approved")) return "";
+  const live = shown;
+  const names = new Set(live.map((r) => cleanName(r.extra?.[APPROVED_BY])));
+  if (names.size !== 1) return "";
   const days = live.map((r) => r.extra?.[APPROVED_ON] ?? "").filter((d) => d && isDate(d)).sort();
   const day = days.length ? fmt(days[days.length - 1] as string) : "";
   const by = [...names][0] as string;

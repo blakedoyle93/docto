@@ -649,7 +649,7 @@ describe("Summary: one lead per section", () => {
   });
   it("evidence carries a count chip, and nested evidence and the claim (a possible section lead) a Show all button", () => {
     const html = renderLens(doc(":::claim{id=c1 section=s}\nA.\n:::\n\n:::evidence{id=e1 section=s for=c1 src=x}\nOne.\n:::\n\n:::evidence{id=e2 section=s for=c1 src=y}\nTwo.\n:::"), "po");
-    expect(html).toContain('<button type="button" class="ev-chip" aria-expanded="false" aria-controls="ev-c1" hidden>2 sources</button><div class="evidence" id="ev-c1" role="group" aria-label="Sources for this claim"><details class="rec record type-evidence');
+    expect(html).toContain('<button type="button" class="ev-chip" aria-expanded="false" aria-controls="ev-c1" hidden><span class="ev-lbl">2 sources</span></button><div class="evidence" id="ev-c1" role="group" aria-label="Sources for this claim"><details class="rec record type-evidence');
     expect(html.match(/class="ev-more"/g)).toHaveLength(3);
     expect(rec(html, "e1")).toContain('data-par="c1"');
   });
