@@ -171,7 +171,7 @@ describe("::: inside a fenced code block is content", () => {
   it("the E1 repro: a record whose body is a fence holding only :::", () => {
     const { doc, errors } = parseDoc(rec("```\n:::\n```", false), "d.md");
     expect(errors).toEqual([]);
-    expect(markdownToHtml(doc.records[0]!.body)).toBe("<pre><code>:::\n</code></pre>");
+    expect(markdownToHtml(doc.records[0]!.body)).toContain("<code><span class=\"cl\">:::</span></code>");
   });
 
   it("a fenced source keeps its ::: too (a mock screen, a csv annotation) and no placeholder leaks into it", () => {
@@ -244,8 +244,10 @@ describe("::: inside a fenced code block is content", () => {
       expect(parseDoc(read(), "d.md").doc.records.find((r) => r.id === "c1")?.body.replace(/\r\n/g, "\n")).toBe(log);
       expect(run("build", "d.md", "-o", "o.html").status).toBe(0);
       const html = readFileSync(join(dir, "o.html"), "utf8").replace(/\r\n/g, "\n");
-      expect(html).toContain("step 1 ok\n:::\nstep 2 failed");
-      expect(html).toContain(":::claim{id=example section=a}\nA claim.\n:::");
+      // The code block writes each line as a span (code-block.ts), so the text is read with the tags taken out.
+      const shown = html.replace(/<[^>]*>/g, "");
+      expect(shown).toContain("step 1 ok\n:::\nstep 2 failed");
+      expect(shown).toContain(":::claim{id=example section=a}\nA claim.\n:::");
     }
     // A bare ::: in a text file is still refused, with the reason.
     writeFileSync(join(dir, "bad.txt"), "x\n:::\n\n:::claim{id=injected section=a}\ny\n");

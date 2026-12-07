@@ -4,7 +4,7 @@ import { withoutFences } from "./fences.js";
 import { plainInline, recordTitle, type Audience, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { URL_MAX, safeUrl } from "./url-policy.js";
 import { plainTableText } from "./md-table.js";
-import { citationWords, parseCitation } from "./cite-shape.js";
+import { citationWords, fillUrl, parseCitation } from "./cite-shape.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -105,7 +105,7 @@ export const EVIDENCE_URL_MAX = URL_MAX;
 /** A source that is a file on the author's own machine: an absolute path, ~/, a Windows drive or a file: link. Nobody else can open it. */
 export const localPathSrc = (src: string): boolean => /^(\/(?!\/)|~[\/\\]|[A-Za-z]:[\/\\]|\\\\|file:)/i.test(src.trim());
 
-export function evidenceSourceHtml(src: string): string {
+export function evidenceSourceHtml(src: string, urls?: Record<string, string>): string {
   const key = "";
   // The central URL policy (url-policy.ts) decides, and evidence links only https: anything it refuses is shown as text.
   const href = /^https:\/\//i.test(src) ? safeUrl(src) : null;
@@ -119,15 +119,22 @@ export function evidenceSourceHtml(src: string): string {
   if (localPathSrc(src)) return `<p class="ev-src ev-src-local">${key}<span class="ev-src-t">${esc(src)}</span><span class="ev-src-flag">Local path, not openable</span></p>`;
   // A code citation (repo:path#L10-L24) is shown as words: the repo, the path, the lines.
   const cite = parseCitation(src);
-  if (cite.kind === "cite") return `<p class="ev-src">${key}<code class="ev-src-p">${esc(citationWords(cite.cite))}</code></p>`;
+  if (cite.kind === "cite") {
+    const words = `<code class="ev-src-p">${esc(citationWords(cite.cite))}</code>`;
+    // A repo that carries a link template (frontmatter repos: name: { path, url }) turns the citation into a link; the filled address meets the URL policy like any other.
+    const tmpl = cite.cite.repo !== undefined && urls && Object.hasOwn(urls, cite.cite.repo) ? urls[cite.cite.repo] : undefined;
+    const link = tmpl !== undefined ? safeUrl(fillUrl(tmpl, cite.cite)) : null;
+    if (link && link.startsWith("https://")) return `<p class="ev-src">${key}<a class="ev-src-l" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${words}</a></p>`;
+    return `<p class="ev-src">${key}${words}</p>`;
+  }
   if (REPO_PATH.test(src)) return `<p class="ev-src">${key}<code class="ev-src-p">${esc(src)}</code></p>`;
   return `<p class="ev-src">${key}<span class="ev-src-t">${esc(src)}</span></p>`;
 }
 
 /** The line for one evidence record: its source, or a plain statement that it gives none (refs count as a source and are drawn as links beside it). */
-export function evidenceSourceLine(r: DocRecord): string {
+export function evidenceSourceLine(r: DocRecord, urls?: Record<string, string>): string {
   const src = evidenceSource(r);
-  if (src) return evidenceSourceHtml(src);
+  if (src) return evidenceSourceHtml(src, urls);
   return r.refs?.length ? "" : `<p class="ev-src ev-src-none">No source given</p>`;
 }
 

@@ -9,10 +9,11 @@ import { isExternal, safeUrl } from "./url-policy.js";
 import { LIMITS, markdownProblem, withBudget } from "./limits.js";
 import { hasSlackToken, slackParts } from "./slack.js";
 import { pipeTables } from "./md-table.js";
+import { codeBlockHtml, parseMeta } from "./code-block.js";
 
 // Loose node shapes so we need no mdast or hast type packages.
 interface MdNode { type: string; value?: string; url?: string; alt?: string | null; identifier?: string; label?: string; referenceType?: string; children?: MdNode[] }
-interface HNode { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HNode[] }
+interface HNode { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HNode[]; data?: { meta?: unknown } }
 
 /**
  * Raw HTML in a body is shown as literal text, never emitted. A markdown image becomes a link with its alt text:
@@ -59,6 +60,21 @@ const KEPT_PROPS = new Set(["className", "start"]);
 
 const ALIGN_CLASS: Record<string, string> = { left: "ta-l", center: "ta-c", right: "ta-r" };
 
+/**
+ * A fenced code block: the highlighted block (code-block.ts), written as one `raw` node. Only this function makes one:
+ * every other node is checked below, and a raw node from the text is dropped there, so no text can write HTML.
+ */
+function fencedBlock(pre: HNode): HNode | null {
+  const code = pre.children?.length === 1 ? pre.children[0] : undefined;
+  if (!code || code.type !== "element" || code.tagName !== "code") return null;
+  const cls = (code.properties?.className as unknown[] | undefined)?.find((c) => typeof c === "string" && c.startsWith("language-"));
+  const lang = typeof cls === "string" ? cls.slice(9) : "";
+  const meta = parseMeta(typeof code.data?.meta === "string" ? code.data.meta : undefined);
+  let text = textOf(code);
+  if (text.endsWith("\n")) text = text.slice(0, -1);
+  return { type: "raw", value: codeBlockHtml({ lang, code: text, numbers: meta.numbers, hl: new Set(meta.hl), start: meta.start }) };
+}
+
 const textOf = (n: HNode): string => (n.type === "text" ? n.value ?? "" : (n.children ?? []).map(textOf).join(""));
 /** The region's name: "Table: " and the header cells that hold a word or a number, plain text (no control or bidi characters, no markup), 80 characters at most; "Table" when no header cell has a word. */
 function tableLabel(table: HNode): string {
@@ -89,6 +105,7 @@ function urlPolicy() {
     for (const n of nodes) {
       if (n.type === "text") { out.push(n); continue; }
       if (n.type !== "element") continue; // raw html, comments, doctypes: never emitted
+      if (n.tagName === "pre") { const blk = fencedBlock(n); if (blk) { out.push(blk); continue; } }
       const kids = clean(n.children ?? []);
       const tag = n.tagName ?? "";
       if (tag === "img") { out.push({ type: "text", value: String(n.properties?.alt ?? "") }); continue; }
@@ -131,7 +148,7 @@ function urlPolicy() {
  };
 }
 
-const processor = unified().use(remarkParse).use(pipeTables).use(literalHtmlAndImages).use(remarkRehype).use(urlPolicy).use(rehypeStringify);
+const processor = unified().use(remarkParse).use(pipeTables).use(literalHtmlAndImages).use(remarkRehype).use(urlPolicy).use(rehypeStringify, { allowDangerousHtml: true });
 
 export interface Converted {
   html: string;
