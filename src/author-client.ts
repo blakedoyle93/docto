@@ -8,6 +8,7 @@ import { pendingHint } from "./approval.js";
 import { AUTHOR_HEADER, BODIES_ID, FIGS_ID, GUIDE_ID, META_DOC, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX, VALS_ID } from "./brand.js";
 import { DRAG_CSS, dragScript } from "./author-drag.js";
 import { IMAGE_CSS, imageScript } from "./author-image-client.js";
+import { GRID_CSS, gridScript } from "./author-grid.js";
 
 /** Fields the panel already has a control for: the Set menu offers the rest. */
 const OWN_CONTROL = ["depth", "status", "audience", "confidence", "text"];
@@ -116,7 +117,7 @@ html[data-author]{scroll-padding-bottom:var(--toast-h,0px)}
 .qlog .au-go,.qlog button[type=submit]{background:var(--ink);color:var(--paper)}
 .qlog .au-do:disabled{opacity:.4;cursor:default}
 @media (max-width:699px){.qgrid{grid-template-columns:minmax(0,1fr)}}
-${GUIDE_CSS}${DRAG_CSS}${IMAGE_CSS}`;
+${GUIDE_CSS}${DRAG_CSS}${IMAGE_CSS}${GRID_CSS}`;
 
 export function authorScript(instruct = false): string {
   // The instruct box (its function, its words, its part of the reload stash) is in the page only with --instruct.
@@ -810,7 +811,8 @@ function auInline(rec,btn){
   drop.addEventListener("click",shut);
   ask.addEventListener("keydown",(e)=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();back();}});
   const close=()=>{if(ta.value===start){shut();return;}ask.hidden=false;keepOn.focus();};
-  const args=()=>{const a={id,key,value:ta.value||" ",raw:"1"};if(keep.checked)a["keep-status"]="1";return a;};
+  // The chart grid has no Keep approved: a grid save always puts an approved chart back in review.
+  const args=()=>{const a={id,key,value:ta.value||" ",raw:"1"};if(keep.checked&&!box.hasAttribute("data-grid"))a["keep-status"]="1";return a;};
   save.addEventListener("click",()=>{
     if(ta.value===start){px.note("Nothing changed.");return;}
     return risky?px.propose("set",args()):px.write("set",args());
@@ -827,6 +829,7 @@ function auInline(rec,btn){
   });
   // A preview is of the text as it was then: typing on drops it, so Apply can only write what was shown.
   ta.addEventListener("input",()=>px.clear());
+  box.auChanged=()=>px.clear();
   const why=[];
   if(approved)why.push("This record is approved. Saving a change puts it back to Pending review, unless you tick Keep approved.");
   if(backed)why.push("Evidence supports this record: you see the change before it is written.");
@@ -835,6 +838,7 @@ function auInline(rec,btn){
   box.append(ta);
   if(why.length)box.append(auEl("p",{class:"au-why",text:why.join(" ")}));
   box.append(row,ask,px.result,px.actions);
+  if(key==="csv"&&typeof auGridInit==="function")auGridInit(box,ta);
   box.auClose=close;
   return {box,ta};
 }
@@ -1648,6 +1652,6 @@ function authorWire(){
   auImgWire();
   guideWire();
 }
-${dragScript()}${imageScript()}${guideScript(instruct)}
+${dragScript()}${imageScript()}${gridScript()}${guideScript(instruct)}
 `;
 }

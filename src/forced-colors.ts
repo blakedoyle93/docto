@@ -12,6 +12,7 @@ export const FORCED_CSS = `
 .chp-seg.up,.ch-seg.up{border-color:Canvas}
 .chp-l-s0,.chp-l-s1,.chp-l-s2,.chp-l-s3{stroke:CanvasText}
 .ch-kb:hover{outline:1px solid Highlight}
+.au-inline button.au-grid-toggle[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
 .chp-col.ch-pin{outline:2px solid Highlight;outline-offset:-2px}
 .ch-kb[aria-pressed="false"]>.ch-k{opacity:.4}
 .tile-bar{outline:1px solid CanvasText}
