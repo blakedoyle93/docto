@@ -210,7 +210,7 @@ interface Drawn { full: string; thin: string; key: string }
 /** "Code changed since <day>": the last `docto cite-check` found the cited lines different. Words only: no checksum, no path. Shown in every build, a reader needs it most. */
 function driftChip(r: DocRecord): string {
   const d = citeDrift(r);
-  return d ? `<span class="status status-drift"><span>Code changed since ${d.since ? `<span class="nb">${d.since}</span>` : "the last check"}</span></span>` : "";
+  return d ? `<span class="status status-drift"><span>Code changed ${d.since ? `<span class="nb">since ${d.since}</span>` : "since the last check"}</span></span>` : "";
 }
 
 function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: DocRecord, sec: string = r.section): Drawn {
@@ -264,7 +264,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
   const kids = children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx, r, sec));
   const nested = (pick: (d: Drawn) => string) => kids.length
-    ? `<button type="button" class="ev-chip" aria-expanded="false" hidden>${kids.length} evidence</button><div class="evidence">${kids.map(pick).join("")}</div>`
+    ? `<button type="button" class="ev-chip" aria-expanded="false" hidden>${kids.length} evidence${children.some((c) => citeDrift(c)) ? ", code changed" : ""}</button><div class="evidence">${kids.map(pick).join("")}</div>`
     : "";
   // Review state is information for every reader: a record nobody has approved says so.
   const status = r.status === "approved" || ctx.simple ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`;
@@ -524,6 +524,8 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .status::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
 .status-flagged,.status-error,.status-rejected{color:var(--red)}
 .status-drift{white-space:normal;overflow-wrap:anywhere}
+.status-drift{align-items:flex-start}
+.status-drift::before{margin-top:.5em}
 .status-drift .nb{white-space:nowrap}
 .rtitle{flex:1 1 100%;order:3;font-weight:600;line-height:1.35;min-width:0}
 .rec:not([open])>summary .rtitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}

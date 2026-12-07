@@ -66,13 +66,15 @@ export function citeCheckCmd(args: string[], out: (s: string) => void = (s) => p
   const todo = results.filter((r) => r.status === "unrecorded" && r.hash !== undefined && r.salt !== undefined && r.cite !== undefined);
   // The outcome goes on the record in the same pass as the baselines, for the viewer: a word, never the checksum. Only a changed value is written.
   const have = new Map(doc.records.map((r) => [r.id, r.extra.cite_state]));
-  const states = results.filter((r) => (r.status === "ok" || r.status === "drifted") && have.get(r.id) !== r.status);
+  // A cited file that is gone, or lines past its end, is changed code too. Refused, malformed and unmapped citations say nothing about the code: their state is left alone.
+  const stateOf = (s: string): "ok" | "drifted" | null => (s === "ok" ? "ok" : s === "drifted" || s === "missing" || s === "out-of-range" ? "drifted" : null);
+  const states = results.flatMap((r) => { const st = stateOf(r.status); return st && have.get(r.id) !== st ? [{ id: r.id, state: st }] : []; });
   let failed: string | null = null;
   let next = source;
   if ((todo.length || states.length) && !dry) {
     const edits = [
       ...todo.map((r) => ({ id: r.id, hash: baselineValue(r.salt as string, r.hash as string, r.cite as Citation), on: day, state: "ok" as const })),
-      ...states.map((r) => ({ id: r.id, state: r.status as "ok" | "drifted" })),
+      ...states,
     ];
     const res = setCiteBaselines(source, file, edits);
     if (res.ok) next = res.source;

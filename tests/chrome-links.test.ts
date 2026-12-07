@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { startServer } from "../src/server.js";
+import { chromeContext, closeChrome } from "./chrome-launch.js";
 
 const SRC = readFileSync(join(__dirname, "..", "examples", "problem-doc.md"), "utf8");
 const doc = () => parseDoc(SRC, "problem-doc.md").doc;
@@ -68,7 +69,7 @@ const canRun = !!pw && (!chrome || existsSync(chrome));
 if (!canRun) console.log("chrome-links layout tests skipped: no Playwright");
 
 const servers: { close: () => void }[] = [];
-afterAll(() => { for (const s of servers) s.close(); });
+afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); });
 const serve = async (author: boolean) => {
   const s = await startServer({ file: join(__dirname, "..", "examples", "problem-doc.md"), port: 0, answerer: null, author });
   servers.push(s);
@@ -79,9 +80,8 @@ const fileUrl = (name: string, html: string) => { const f = join(dir, name); wri
 
 async function withPage(w: number, o: { touch?: boolean; scheme?: "light" | "dark"; init?: string }, url: () => Promise<string>, body: (page: any) => Promise<void>, route?: (ctx: any) => Promise<void>, body2?: (page: any) => Promise<void>) {
   const target = await url();
-  const browser = await pw.chromium.launch(chrome ? { executablePath: chrome } : { channel: "chrome" });
+  const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: w < 700 ? 800 : 900 }, colorScheme: o.scheme ?? "light", reducedMotion: "reduce", hasTouch: !!o.touch, isMobile: !!o.touch });
   try {
-    const ctx = await browser.newContext({ viewport: { width: w, height: w < 700 ? 800 : 900 }, colorScheme: o.scheme ?? "light", reducedMotion: "reduce", hasTouch: !!o.touch, isMobile: !!o.touch });
     if (o.init) await ctx.addInitScript(o.init);
     if (route) await route(ctx);
     const page = await ctx.newPage();
@@ -92,7 +92,7 @@ async function withPage(w: number, o: { touch?: boolean; scheme?: "light" | "dar
     await page.waitForTimeout(400);
     await (body2 ?? body)(page);
     expect(errs).toEqual([]);
-  } finally { await browser.close(); }
+  } finally { await ctx.close(); }
 }
 const author = () => serve(true);
 const reader = async () => fileUrl("reader.html", READER);
@@ -133,16 +133,15 @@ describe.skipIf(!canRun)("Share, in Chrome", () => {
   }
   it("the real Clipboard API holds the link afterwards (served page, permission granted)", async () => {
     const target = await serve(false);
-    const browser = await pw.chromium.launch(chrome ? { executablePath: chrome } : { channel: "chrome" });
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, permissions: ["clipboard-read", "clipboard-write"] });
     try {
-      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ["clipboard-read", "clipboard-write"] });
       const page = await ctx.newPage();
       await page.goto(target);
       await page.locator("#share-btn").click();
       await page.locator("#share-pop button", { hasText: "Engineer view" }).click();
       await page.waitForTimeout(200);
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${target}#lens=eng&depth=detail`);
-    } finally { await browser.close(); }
+    } finally { await ctx.close(); }
   }, 60000);
   it("when copying is refused outright, the field stays open with the link selected", async () => {
     const REFUSE = `(() => { Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); document.execCommand = () => false; })();`;

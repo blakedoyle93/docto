@@ -2,7 +2,7 @@
 // as the baselines, and the viewer shows "Code changed since <day>" on a drifted one. The badge carries no hash and no
 // path; cite_state is hidden from MCP and an agent cannot write it. The badge layout runs in real Chrome (skipped, and
 // said so, when Playwright or Chrome is not on the machine).
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest";
 vi.setConfig({ testTimeout: 60_000 });
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -16,6 +16,7 @@ import { citeCheckCmd } from "../src/cite-cli.js";
 import { createMcpServer, hideCite } from "../src/mcp.js";
 import { parseDoc } from "../src/parse.js";
 import { lintDoc } from "../src/lint.js";
+import { chromeContext, closeChrome } from "./chrome-launch.js";
 import { renderDoc } from "../src/render.js";
 import { setAttr } from "../src/edit.js";
 
@@ -105,6 +106,35 @@ describe("cite-check records the outcome", () => {
   });
 });
 
+describe("a cited file or range that is gone counts as changed code", () => {
+  const first = () => { const f = join(work, "d.md"); writeFileSync(f, text()); run(f); return f; };
+  it("a deleted file and a range past the end write cite_state=drifted; the baseline stays", () => {
+    const f = first();
+    const was = rec(f, "e1").extra;
+    rmSync(join(repo, "src", "a.ts"));
+    expect(run(f).code).toBe(1);
+    expect(rec(f, "e1").extra.cite_state).toBe("drifted");
+    expect(rec(f, "e1").extra.cite_hash).toBe(was.cite_hash);
+    expect(rec(f, "e1").extra.cite_on).toBe(was.cite_on);
+    writeFileSync(join(repo, "src", "a.ts"), LINES);
+    run(f);
+    expect(rec(f, "e1").extra.cite_state).toBe("ok");
+    writeFileSync(join(repo, "src", "a.ts"), "one\n");
+    expect(run(f).code).toBe(1);
+    expect(rec(f, "e1").extra.cite_state).toBe("drifted");
+    expect(rec(f, "e2").extra.cite_state).toBe("drifted");
+    writeFileSync(join(repo, "src", "a.ts"), LINES);
+    run(f);
+    expect(rec(f, "e2").extra.cite_state).toBe("ok");
+  });
+  it("a refused or unmapped citation leaves the state alone", () => {
+    const f = first();
+    writeFileSync(f, readFileSync(f, "utf8").replace("reap:src/a.ts#L8", "nomap:src/a.ts#L8"));
+    run(f);
+    expect(rec(f, "e2").extra.cite_state).toBe("ok");
+  });
+});
+
 describe("parser and lint", () => {
   it("cite_state is a single-value key: twice on one opening line is refused", () => {
     const d = parseDoc(head + ev("e1", "reap:src/a.ts#L3", " cite_state=ok cite_state=drifted"), "x.md");
@@ -126,9 +156,9 @@ describe("the viewer badge", () => {
     const f = drifted();
     const day = rec(f, "e1").extra.cite_on!;
     for (const html of [page(f), page(f, { simple: true, standalone: true }), page(f, { standalone: true })]) {
-      expect(html.match(/Code changed since/g)).toHaveLength(1);
+      expect(html.replace(/<[^>]+>/g, "").match(/Code changed since/g)).toHaveLength(1);
       expect(html.replace(/<[^>]+>/g, "")).toContain(`Code changed since ${day}`);
-      const at = html.indexOf("Code changed since");
+      const at = html.indexOf("Code changed ");
       const chip = html.slice(html.lastIndexOf("<span", at), html.indexOf("</span>", at) + 7);
       expect(html).toContain('class="status status-drift"');
       expect(html.slice(html.lastIndexOf("<span", at), html.indexOf("</span></span>", at) + 14)).not.toMatch(/[0-9a-f]{16}|src\/|a\.ts|cite_|reap/);
@@ -158,6 +188,39 @@ describe("the viewer badge", () => {
     const html = renderDoc(d, undefined, {});
     expect(html.replace(/<[^>]+>/g, "")).toContain("Code changed since the last check");
     expect(html).not.toContain("2026-13-45");
+  });
+});
+
+describe("check, for the person and for an agent", () => {
+  it("the warning has no delete advice (an agent cannot act on it); the command's check adds it", () => {
+    const f = drifted();
+    const w = lintDoc(parseDoc(readFileSync(f, "utf8"), f).doc).find((x) => x.rule === "cite-drifted")!;
+    expect(w.message).not.toMatch(/delete|cite_hash|cite_on|cite_state/);
+    const c = spawnSync("node", [cli, "check", f], { encoding: "utf8" });
+    expect(c.stdout).toMatch(/warning: e1: .*cite-check/);
+    expect(c.stdout).toMatch(/To accept the new lines, delete this record's cite_hash, cite_on and cite_state/);
+    expect(c.status).toBe(0);
+  });
+  it("check --strict fails on drift, on purpose, and the docs say so", () => {
+    const f = drifted();
+    expect(spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8" }).status).toBe(1);
+    expect(readFileSync(join(root, "README.md"), "utf8")).toMatch(/check --strict[^\n]*(drift|cite-drifted)|(drift|cite-drifted)[^\n]*check --strict/);
+    const h = spawnSync("node", [cli, "check", "--help"], { encoding: "utf8" }).stdout;
+    expect(h).toMatch(/drift/);
+    expect(h).toMatch(/--strict/);
+  });
+  it("cite-check --help names cite_state", () => {
+    expect(spawnSync("node", [cli, "cite-check", "--help"], { encoding: "utf8" }).stdout).toMatch(/cite_hash, cite_on and cite_state/);
+  });
+  it("an MCP check answer has no delete advice", async () => {
+    drifted();
+    const server = createMcpServer(work, { approvedBy: () => "Dana", now: () => "2026-12-07" });
+    const client = new Client({ name: "t", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const t = ((await client.callTool({ name: "check", arguments: { path: "d.md" } })) as { content: { text: string }[] }).content[0]!.text;
+    expect(t).toMatch(/cite-drifted|cite-check/);
+    expect(t).not.toMatch(/delete this record|cite_state|cite_hash|cite_on/);
   });
 });
 
@@ -209,6 +272,8 @@ describe("MCP: hidden from an agent, never written by one", () => {
   });
 });
 
+afterAll(async () => { await closeChrome(); });
+
 // ---- Real Chrome ----
 const req = createRequire(import.meta.url);
 function loadPlaywright(): any {
@@ -227,9 +292,8 @@ describe.skipIf(!canRun)("the badge, in Chrome", () => {
       const day = rec(f, "e1").extra.cite_on!;
       const out = join(work, "page.html");
       writeFileSync(out, renderDoc(parseDoc(readFileSync(f, "utf8"), f).doc, undefined, { simple: true, standalone: true }));
-      const browser = await pw.chromium.launch(chrome ? { executablePath: chrome } : { channel: "chrome" });
+      const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 800 }, colorScheme: scheme, reducedMotion: "reduce" });
       try {
-        const ctx = await browser.newContext({ viewport: { width: w, height: 800 }, colorScheme: scheme, reducedMotion: "reduce" });
         const page = await ctx.newPage();
         const errs: string[] = [];
         page.on("pageerror", (e: Error) => errs.push(String(e)));
@@ -252,9 +316,40 @@ describe.skipIf(!canRun)("the badge, in Chrome", () => {
         const warn = await page.evaluate(() => { const d = document.createElement("i"); d.style.color = "var(--warn)"; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; });
         expect(col).toBe(warn);
         expect(await page.locator("#rec-e2 .status-drift").count()).toBe(0);
+        // Two lines at most ("Code changed" / "since DATE"), the dot beside the first.
+        const lines = await badge.evaluate((el: Element) => { const inner = el.querySelector("span") as HTMLElement; const lh = parseFloat(getComputedStyle(inner).lineHeight); return { n: Math.round(inner.getBoundingClientRect().height / lh), dot: el.getBoundingClientRect().top, inner: inner.getBoundingClientRect().top }; });
+        expect(lines.n).toBeLessThanOrEqual(2);
+        if (w < 700) expect(lines.n).toBe(1);
+        expect(await page.evaluate(() => getComputedStyle(document.querySelector(".status-drift")!).alignItems)).toMatch(/^(flex|flow)-start$/);
         expect(errs).toEqual([]);
         if (process.env.DOCTO_SHOTS) await page.screenshot({ path: join(process.env.DOCTO_SHOTS, `badge-${w}-${scheme}.png`) });
-      } finally { await browser.close(); }
+      } finally { await ctx.close(); }
     });
   }
+});
+
+describe.skipIf(!canRun)("collapsed evidence still tells you, in Chrome", () => {
+  it("390px: the claim's evidence chip says 'code changed' when a nested record drifted, and not otherwise", async () => {
+    const f = drifted();
+    const quiet = text().replace(/depth=summary/g, "depth=detail");
+    const t = readFileSync(f, "utf8").replace(/depth=summary status=approved src/g, "depth=detail status=approved src");
+    const mk = (src: string, name: string) => { const o = join(work, name); writeFileSync(o, renderDoc(parseDoc(src, f).doc, undefined, { simple: true, standalone: true })); return o; };
+    const a = mk(t, "a.html");
+    const b = mk(quiet, "b.html");
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 390, height: 800 }, reducedMotion: "reduce" });
+    try {
+      const page = await ctx.newPage();
+      await page.goto(`file://${a}#lens=po&depth=summary`);
+      await page.waitForTimeout(300);
+      const chip = page.locator(".ev-chip").first();
+      expect(await chip.isVisible()).toBe(true);
+      expect((await chip.textContent())!).toMatch(/2 evidence, code changed/);
+      await chip.focus();
+      expect(await chip.evaluate((e: Element) => e === document.activeElement)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      await page.goto(`file://${b}#lens=po&depth=summary`);
+      await page.waitForTimeout(300);
+      expect((await page.locator(".ev-chip").first().textContent())!).toBe("2 evidence");
+    } finally { await ctx.close(); }
+  });
 });

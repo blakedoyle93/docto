@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../src/server.js";
+import { chromeContext, closeChrome } from "./chrome-launch.js";
 
 const LONG = "https://example.com/a/very/long/path/that/goes/on/and/on/and/on/forever/without/a/break/at/all?x=1234567890123456789012345678901234567890";
 const WORD = "hold_renew_on_sca_with_a_really_long_name_that_will_never_wrap_at_all_ever_ok_1234567890";
@@ -26,7 +27,7 @@ const canRun = !!pw && (!chrome || existsSync(chrome));
 if (!canRun) console.log("why-narrow layout tests skipped: no Playwright");
 
 const servers: { close: () => void }[] = [];
-afterAll(() => { for (const s of servers) s.close(); });
+afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); });
 
 describe.skipIf(!canRun)("Why we chose this, in Chrome", () => {
   for (const w of [320, 390, 1440]) for (const scheme of ["light", "dark"] as const) {
@@ -35,9 +36,8 @@ describe.skipIf(!canRun)("Why we chose this, in Chrome", () => {
       writeFileSync(file, SRC);
       const s = await startServer({ file, port: 0, answerer: null, author: true });
       servers.push(s);
-      const browser = await pw.chromium.launch(chrome ? { executablePath: chrome } : { channel: "chrome" });
+      const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 800 }, colorScheme: scheme, reducedMotion: "reduce" });
       try {
-        const ctx = await browser.newContext({ viewport: { width: w, height: 800 }, colorScheme: scheme, reducedMotion: "reduce" });
         const page = await ctx.newPage();
         const errs: string[] = [];
         page.on("pageerror", (e: Error) => errs.push(String(e)));
@@ -50,7 +50,7 @@ describe.skipIf(!canRun)("Why we chose this, in Chrome", () => {
         expect(m.sw).toBeLessThanOrEqual(m.cw);
         expect(errs).toEqual([]);
         if (process.env.DOCTO_SHOTS) await page.screenshot({ path: join(process.env.DOCTO_SHOTS, `why-${w}-${scheme}.png`), fullPage: true });
-      } finally { await browser.close(); }
+      } finally { await ctx.close(); }
     });
   }
 });

@@ -577,7 +577,7 @@ function readerDepth(sec,lv,sw){
       setHid(chip,!p.chip);setAttr(chip,"aria-expanded",String(open));
       const box=kid(chip.parentElement,"evidence");
       // The count is of the evidence the chip opens: with the approved-only filter on, the approved ones.
-      if(box){const n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length;setText(chip,n+" evidence");}
+      if(box){const n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length;setText(chip,n+" evidence"+(box.querySelector(".status-drift")?", code changed":""));}
       if(box)setAttr(box,"data-chip",p.chip?(open?"0":"1"):null);
     }
     teaserSet(el,p.teased);

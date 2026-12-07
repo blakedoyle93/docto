@@ -91,7 +91,7 @@ export function lintDoc(doc: Doc): LintWarning[] {
       if (p.kind === "bad") out.push({ line: r.line, rule: "cite-bad-shape", message: `${r.id}: src looks like a code citation but is not one (${p.why}). Write repo:path#L10-L24, or path#L10 when the doc maps one repo` });
       else if (p.kind === "cite" && p.cite.repo !== undefined && !Object.hasOwn(doc.repos ?? {}, p.cite.repo)) out.push({ line: r.line, rule: "cite-unmapped-repo", message: `${r.id}: the citation names repo "${p.cite.repo}", which the doc does not map: add repos: { ${p.cite.repo}: <path> } to the frontmatter so ${CMD} cite-check can find the code` });
     }
-    if (citeDrift(r)) out.push({ line: r.line, rule: "cite-drifted", message: `${r.id}: the code it cites changed since the last ${CMD} cite-check; read the code again and re-check what this evidence says. To accept the new lines, delete this record's cite_hash, cite_on and cite_state and run ${CMD} cite-check again` });
+    if (citeDrift(r)) out.push({ line: r.line, rule: "cite-drifted", message: `${r.id}: the code it cites changed since the last ${CMD} cite-check; read the code again and re-check what this evidence says` });
     if (r.type === "claim" && r.confidence !== undefined) {
       // Asked of each lens that shows the claim, as the viewer does: an override backed only by evidence another lens holds is unsupported where it is read.
       const by = claimConfidenceByLens(doc, r);
