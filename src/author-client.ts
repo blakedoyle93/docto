@@ -5,7 +5,7 @@ import { BODY_KEYS, MOCK_TEMPLATES, settableKeys } from "./edit.js";
 import { DETECT_JS } from "./decisions.js";
 import { GUIDE_CSS, guideScript } from "./guide-client.js";
 import { pendingHint } from "./approval.js";
-import { AUTHOR_HEADER, BODIES_ID, META_DOC, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX, VALS_ID } from "./brand.js";
+import { AUTHOR_HEADER, BODIES_ID, FIGS_ID, GUIDE_ID, META_DOC, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX, VALS_ID } from "./brand.js";
 
 /** Fields the panel already has a control for: the Set menu offers the rest. */
 const OWN_CONTROL = ["depth", "status", "audience", "confidence", "text"];
@@ -79,6 +79,21 @@ html[data-author] .rec.conns-on>.rbody>.conns{display:block}
 .tiles>.rec:has(.au-panel){grid-column:1/-1;max-width:none}
 .au-ins h2{margin:0;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
 .au-ins textarea{font-family:var(--sans);font-size:var(--t2)}
+/* The slash menu: a small list to filter and pick a record type from. Fixed over the page, so nothing moves while it is open. */
+.au-slash{position:fixed;z-index:9;display:flex;flex-direction:column;width:min(320px,calc(100vw - 16px));max-height:min(380px,calc(100vh - 16px));background:var(--surface);border:1px solid var(--graphite);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.2 var(--sans)}
+.au-slash[hidden]{display:none}
+.au-slash input{flex:none;min-height:44px;margin:8px 8px 4px;padding:0 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans)}
+.au-slash ul{flex:1 1 auto;min-height:0;margin:0;padding:4px 8px 8px;overflow-y:auto;list-style:none}
+.au-slash li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:0 12px;border-radius:var(--r);color:var(--ink);cursor:pointer}
+.au-slash li:hover{background:var(--hair-soft)}
+.au-slash li[aria-selected="true"]{background:var(--brand-tint);box-shadow:inset 3px 0 0 var(--brand)}
+.au-slash li small{min-width:0;overflow:hidden;color:var(--graphite);font-size:var(--t1);text-overflow:ellipsis;white-space:nowrap}
+.au-slash .au-sl-none{margin:0;padding:8px 16px 16px;color:var(--graphite);font-size:var(--t2)}
+@media (max-width:699px){.au-slash{left:8px!important;right:8px;top:auto!important;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-height:60vh;border:2px solid var(--ink)}}
+@media print{.au-slash,.au-slashform{display:none!important}}
+.au-slashform{margin:8px 0}
+.au-flash{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 16px}
+.au-flash p{margin:0;flex:1 1 240px;font-size:var(--t2);overflow-wrap:anywhere}
 .qlog{max-width:860px;margin:18px 0 0;padding:16px;border:1px dashed var(--graphite);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;font:400 var(--t2)/1.4 var(--sans)}
 .qlog h3{margin:0;font:700 var(--t3)/1.2 var(--sans)}
 .qgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
@@ -149,10 +164,11 @@ function auDiffNode(d){
 }
 // "Reload page" after a stale edit: what was typed (this record's text, a half-filled add form, an unsent comment; when the
 // AI box is on the page, its text too) is stashed first and put back after the reload, so the reload costs nothing.
-function auCollect(){
+function auCollect(skip){
   const out={panels:[]};
   document.querySelectorAll(".au-panel[data-au-rec]").forEach(p=>{
     const id=p.getAttribute("data-au-rec"),one={id:id};
+    if(skip&&skip.has(id))return;
     const tx=p.querySelector('textarea[data-au="text"]');
     if(tx&&tx.value!==AU_BODIES[id])one.text=tx.value;
     const kind=p.querySelector('select[data-au="kind"]');
@@ -167,6 +183,7 @@ function auCollect(){
   const inl=[];
   document.querySelectorAll(".au-inline[data-au-inline]").forEach(b=>{
     const id=b.getAttribute("data-au-inline"),tx=b.querySelector("textarea"),rec=b.closest(".rec");
+    if(skip&&skip.has(id))return;
     if(tx&&rec&&tx.value!==auInlineStart(id,auInlineKey(rec)))inl.push({id:id,text:tx.value});
   });
   if(inl.length)out.inline=inl;
@@ -176,12 +193,15 @@ function auCollect(){
   if((qw&&qw.value.trim())||(ql&&ql.value.trim()))out.qlog={what:qw?qw.value:"",link:ql?ql.value:""};
   return out;
 }
-function auReload(){
+// note: said on the page that loads next (a page that swaps what changed falls back to this when it cannot).
+function auReload(note){
+  if(note){try{sessionStorage.setItem(AU_NOTE_KEY,note);}catch(e){}}
   if(typeof stashDraft==="function")stashDraft({author:auCollect()});
   location.reload();
 }
-// Puts back what auCollect took. Returns how many things came back.
-function auRestore(d){
+const AU_NOTE_KEY="${STORAGE_PREFIX}-au-note";
+// Puts back what auCollect took. Returns how many things came back. gone: the words for the note on a restored panel.
+function auRestore(d,gone){
   let n=0;
   if(!d||typeof d!=="object")return 0;
   (Array.isArray(d.panels)?d.panels:[]).forEach(one=>{
@@ -204,7 +224,7 @@ function auRestore(d){
       }
     }
     if(typeof one.setKey==="string"&&typeof p.auSet==="function"&&p.auSet(one.setKey,one.setValue))n++;
-    if(typeof p.auNote==="function")p.auNote("This is what you had typed before the reload. Nothing was written: preview it again against the new file.");
+    if(typeof p.auNote==="function")p.auNote(gone||"This is what you had typed before the reload. Nothing was written: preview it again against the new file.");
   });
   (Array.isArray(d.inline)?d.inline:[]).forEach(one=>{
     const rec=one&&typeof one.id==="string"&&typeof one.text==="string"?[...main.querySelectorAll(".rec")].find(r=>r.dataset.recordId===one.id):null;
@@ -368,8 +388,8 @@ function auBuild(rec){
   }
   apply.addEventListener("click",async()=>{
     if(!pending||busy)return;busy=true;apply.disabled=true;
-    const j=await auPost(pending.op,pending.args,false,pending.extra);busy=false;
-    if(j.ok){location.reload();return;}
+    const p0=pending,j=await auPost(pending.op,pending.args,false,pending.extra);busy=false;
+    if(j.ok){auDone(j,{focus:/^add-|^duplicate$/.test(p0.op)?j.id:(p0.args&&p0.args.id)||"",say:auSaid(p0.op,j.id)});return;}
     apply.disabled=true;pending=null;
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
     const box=auEl("div",{class:"au-err",role:"alert"},ul);
@@ -554,7 +574,7 @@ ${on(`function auInstructBox(){
       if(!j.ok){busy=false;apply.disabled=false;ops=null;actions.hidden=true;if(done){j.errors=["Applied "+done+" of "+list.length+" edits, then stopped. Reload to see the file."].concat(j.errors||[]);j.status=409;}fail(j);return;}
       AU_BASE=j.base;done++;
     }
-    location.reload();
+    auDone({ok:true,base:AU_BASE,id:""},{say:"Applied "+done+" edit"+(done===1?"":"s")+" from the instruction."});
   });
   cancel.addEventListener("click",clear);
   box.append(field,auEl("div",{class:"au-row"},go),note,result,actions);
@@ -623,7 +643,7 @@ function auQuickLog(trail){
     if(!pending||busy)return;busy=true;apply.disabled=true;
     try{localStorage.setItem("${STORAGE_PREFIX}-who",pending.by);}catch(e){}
     const j=await auPost("log-decision",pending,false);busy=false;
-    if(j.ok){location.reload();return;}
+    if(j.ok){auDone(j,{focus:j.id,say:"Logged the decision.",close:()=>{what.value="";link.value="";kind.value="";picked=false;sup.value="";say();pending=null;actions.hidden=true;result.replaceChildren();}});return;}
     fail(j);
   });
   cancel.addEventListener("click",()=>{pending=null;actions.hidden=true;result.replaceChildren();});
@@ -655,7 +675,7 @@ function auUndoBox(what){
   });
   apply.addEventListener("click",async()=>{
     if(busy)return;busy=true;apply.disabled=true;const j=await auPost("undo",{},false);busy=false;
-    if(j.ok){auReload();return;}
+    if(j.ok){auDone(j,{say:auHist("Undid",j),focusSel:'.au-undo [data-au="undo"]'});return;}
     fail(j);
   });
   cancel.addEventListener("click",()=>{actions.hidden=true;result.replaceChildren();});
@@ -664,7 +684,8 @@ function auUndoBox(what){
 }
 // One change, checked then written: the dry run's diff (or the server's refusal), then Apply. Shared by the inline
 // editor, Delete and the record picker. write() skips the preview, for a change with nothing to warn about.
-function auProposer(){
+function auProposer(o){
+  o=o||{};
   const result=auEl("div",{"aria-live":"polite"});
   const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"}),cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
   const actions=auEl("div",{class:"au-row"},apply,cancel);actions.hidden=true;
@@ -677,23 +698,24 @@ function auProposer(){
     result.replaceChildren(box);
   };
   const clear=()=>{pending=null;actions.hidden=true;result.replaceChildren();};
-  async function propose(op,args){
+  async function propose(op,args,focusApply){
     if(busy)return;busy=true;
     result.replaceChildren(auEl("p",{class:"au-note",text:"Checking..."}));
     const j=await auPost(op,args,true);busy=false;
     if(!j.ok){fail(j);return;}
     pending={op,args};actions.hidden=false;apply.disabled=false;
     result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(j.diff));
+    if(focusApply)apply.focus();
   }
   async function write(op,args){
     if(busy)return;busy=true;
     const j=await auPost(op,args,false);busy=false;
-    if(j.ok){location.reload();return;}
+    if(j.ok){auDone(j,Object.assign({say:auSaid(op,j.id)},o.done?o.done(j):{}));return;}
     fail(j);
   }
   apply.addEventListener("click",()=>{if(!pending||busy)return;apply.disabled=true;const p=pending;return write(p.op,p.args);});
   cancel.addEventListener("click",clear);
-  return {result,actions,propose,write,clear,note:(t)=>{result.replaceChildren(auEl("p",{class:"au-note",text:t}));}};
+  return {result,actions,propose,write,clear,apply,ready:()=>!!pending&&!busy,note:(t)=>{result.replaceChildren(auEl("p",{class:"au-note",text:t}));}};
 }
 // What Edit changes on a record: its text, or for a drawing the source it is drawn from. null: nothing to edit in place.
 function auInlineKey(rec){
@@ -713,7 +735,7 @@ function auInline(rec,btn){
   ta.value=start;
   const save=auEl("button",{type:"button",class:"au-do au-go",text:"Save"}),cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
   const keep=auEl("input",{type:"checkbox","data-au":"keep"});
-  const px=auProposer();
+  const px=auProposer({done:()=>({focus:id})});
   const approved=rec.dataset.status==="approved",backed=(typeof GD==="object"?GD.recs:[]).some(r=>r.for===id);
   const risky=key!=="text"||approved||backed||["problem","options","figure","impact"].includes(rec.dataset.type);
   const shut=()=>{box.remove();rec.classList.remove("au-editing");btn.setAttribute("aria-expanded","false");btn.focus();};
@@ -735,6 +757,11 @@ function auInline(rec,btn){
   ta.addEventListener("keydown",(e)=>{
     if(e.key==="Escape"){e.preventDefault();close();}
     else if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();save.click();}
+    // / at the start of an empty line opens the menu to add a record after this one.
+    else if(e.key==="/"&&key==="text"&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.isComposing&&ta.selectionStart===ta.selectionEnd){
+      const v=ta.value,i=ta.selectionStart;
+      if((i===0||v.charAt(i-1)==="\\n")&&(i===v.length||v.charAt(i)==="\\n")){e.preventDefault();auSlashAt(rec,ta,ta);}
+    }
   });
   // A preview is of the text as it was then: typing on drops it, so Apply can only write what was shown.
   ta.addEventListener("input",()=>px.clear());
@@ -762,12 +789,12 @@ function auDeleteBox(rec){
 const AU_LABEL={note:"Text"};
 const AU_PICK=["note","claim","evidence","decision","risk","term","goal","problem","impact","options","figure","chart","flow","sequence","timeline","diagram","mock"];
 // The record picker: choose a type, fill its fields, preview, apply. The record lands at the end of the section.
-function auPicker(section,title){
+function auPicker(section,title,after){
   const panel=auEl("div",{class:"au-panel au-pick",role:"group","aria-label":"Add a record to "+title,"data-au-pick":section});
   const types=auEl("div",{class:"au-types",role:"group","aria-label":"Record type"});
   const fields=auEl("div",{class:"au-row","data-au":"fields"});
   const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});preview.hidden=true;
-  const px=auProposer();
+  const px=auProposer({done:(j)=>({focus:j.id,close:after})});
   let build=null,check=null;
   for(const k of AU_PICK){
     const b=auEl("button",{type:"button",class:"au-do au-type","aria-pressed":"false","data-kind":k,text:AU_LABEL[k]||k});
@@ -839,7 +866,7 @@ function auBar(){
     const sel=auEl("select",{"data-au":"add-section"});
     for(const sc of GD.sections)sel.append(auEl("option",{value:sc.id,text:sc.title}));
     const slot=auEl("div");
-    const put=()=>{const sc=GD.sections.find(x=>x.id===sel.value);slot.replaceChildren(...(sc?[auPicker(sc.id,sc.title)]:[auEl("p",{class:"au-note",text:"This doc has no sections yet."})]));};
+    const put=()=>{const sc=GD.sections.find(x=>x.id===sel.value);slot.replaceChildren(...(sc?[auPicker(sc.id,sc.title,()=>{if(open&&open.btn===add)add.click();})]:[auEl("p",{class:"au-note",text:"This doc has no sections yet."})]));};
     sel.addEventListener("change",put);put();
     wrap.append(auEl("div",{class:"au-row"},auEl("label",{},"Section",sel)),slot);
     return wrap;
@@ -936,6 +963,16 @@ function auHandle(rec,foot,more,rm,ed){
   if(conns)item("Connections",()=>{shown();rec.classList.add("conns-on");conns.setAttribute("open","");const sm=conns.querySelector("summary");if(sm)sm.focus();},{small:String(conns.querySelectorAll("li").length)});
   const ask=foot.querySelector(".ask-rec");
   if(ask)item("Ask",()=>{if(typeof openRecordAsk==="function")openRecordAsk(rec,h);else ask.click();});
+  item("Add below",()=>{shown();auSlashAt(rec,h);},{small:"/"});
+  item("Duplicate",()=>{
+    shown();
+    let bx=rec.querySelector(":scope > .rbody > .au-inline[data-au-dup]");
+    if(!bx){
+      bx=auDupBox(rec);foot.parentElement.insertBefore(bx,foot);
+      const x=auEl("button",{type:"button",class:"au-do au-dclose",text:"Close"});x.addEventListener("click",()=>{bx.remove();h.focus();});bx.append(x);
+    }
+    bx.auGo();
+  });
   menu.append(auEl("hr"));
   item("Delete",()=>{
     shown();
@@ -1005,75 +1042,518 @@ function auHandle(rec,foot,more,rm,ed){
   pop.addEventListener("focusout",(e)=>{const to=e.relatedTarget;if(to&&!pop.contains(to)&&to!==h)closeMenu(false);});
   sum.append(h);rec.append(pop,scrim);
 }
-function authorWire(){
-  if(!AU_TOKEN)return;
-  const undone=document.querySelector('meta[name="${META_UNDO}"]');
-  if(undone)main.prepend(auUndoBox(undone.content||"an edit"));
-  // Nothing approved yet: say how to approve, until the author puts the note away.
+// What the live region says after a write, in words: "Added c-1, pending review."
+function auSaid(op,id){
+  if(/^add-/.test(op)||op==="log-decision")return "Added "+id+", pending review.";
+  if(op==="duplicate")return "Copied to "+id+", pending review.";
+  if(op==="delete")return "Deleted "+id+".";
+  if(op==="move-visible"||op==="move-record")return "Moved "+id+".";
+  return "Saved "+id+".";
+}
+function auHist(word,j){
+  return word+": "+(typeof j.what==="string"&&j.what?j.what:"the last change")+"."+(typeof j.diff==="string"&&j.diff.indexOf("approval comes only from Approve")>=0?" An approval is never brought back: that record is pending.":"");
+}
+// One polite live region for everything the author does: it speaks after a swap, an undo, a redo.
+let auLive=null;
+function auSay(t){
+  if(!auLive){auLive=auEl("div",{id:"au-live",class:"vh",role:"status","aria-live":"polite"});document.body.append(auLive);}
+  auLive.textContent="";
+  setTimeout(()=>{auLive.textContent=t;},30);
+}
+// A write worked. Draw again only what changed, on the page that is already open; if that cannot be done, reload (with a word about why).
+function auCanSwap(){return typeof DOMParser==="function"&&typeof lensFragment==="function"&&typeof fetch==="function";}
+async function auDone(j,o){
+  o=o||{};
+  if(typeof j.base==="string"){AU_BASE=j.base;const mb=document.querySelector('meta[name="${META_BASE}"]');if(mb)mb.setAttribute("content",j.base);}
+  if(AU_SLASH)AU_SLASH.close(false);
+  if(!auCanSwap()){auReload();return false;}
+  let how=false;
+  try{how=await auRefresh(j,o);}catch(e){how=false;}
+  if(how===true){
+    if(o.close)o.close();
+    if(o.say)auSay(o.say);
+    return true;
+  }
+  auReload(how==="conflict"?"The file also changed outside this page, so the page was loaded again to show it. What you typed is kept.":how==="shape"?"This change adds a part of the page that only a fresh load can draw, so the page was loaded again. Your change is saved.":"");
+  return false;
+}
+// The parts of the page that carry their own wiring: swapped only when both pages have them.
+const AU_WIRED_PARTS=["why-btn","why","contra-btn","contra","dstrip","trail"];
+let auUndoText=null;
+async function auRefresh(j,o){
+  let r;
+  try{r=await fetch("/author/page",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:"{}"});}catch(e){return false;}
+  let pg;try{pg=await r.json();}catch(e){return false;}
+  if(!r.ok||!pg||!pg.ok||typeof pg.html!=="string")return false;
+  // The file moved again after this write (another tool, another tab): what the page would show is not what was just written.
+  if(typeof j.base==="string"&&pg.base!==j.base)return "conflict";
+  const nd=new DOMParser().parseFromString(pg.html,"text/html");
+  const nmain=nd.getElementById("doc");
+  if(!nmain||!LENSES.every(l=>nd.getElementById("lens-"+l)))return false;
+  for(const id of AU_WIRED_PARTS)if(!document.getElementById(id)!==!nd.getElementById(id))return "shape";
+  if(!document.getElementById("pend")&&nd.getElementById("pend"))return "shape";
+  const lens=main.getAttribute("data-lens")||LENS0;
+  const skip=new Set([j.id||""]);
+  // Where the reader is: the first record on screen and how far down it sits, and what has focus.
+  const barB=(()=>{const b=document.querySelector(".bar");return b?b.getBoundingClientRect().bottom:0;})();
+  let anchor=null;
+  for(const rc of main.querySelectorAll(".rec")){const b=rc.getBoundingClientRect();if(b.height>0&&b.bottom>barB+1&&b.top<innerHeight){anchor={id:rc.dataset.recordId,top:b.top};break;}}
+  const y=scrollY,act=document.activeElement;
+  const actRec=act&&act!==document.body&&main.contains(act)&&act.closest?act.closest(".rec"):null;
+  const lost=[];
+  if(actRec){for(const dir of ["nextElementSibling","previousElementSibling"]){let n=actRec[dir];while(n&&!(n.classList&&n.classList.contains("rec")))n=n[dir];if(n)lost.push(n.dataset.recordId);}}
+  const stash=auCollect(skip);
+  // What the lens was, and what it is now, each as its template draws it: only what differs is touched.
+  const oldF=lensFragment(lens);
+  for(const l of LENSES){
+    const t=document.getElementById("lens-"+l);
+    if(!t||!t.content)continue;
+    const kids=l===LENS0?[...nmain.childNodes].filter(n=>!(n.nodeType===1&&n.id==="${FIGS_ID}")):[...nd.getElementById("lens-"+l).content.childNodes];
+    t.content.replaceChildren(...kids.map(n=>document.importNode(n,true)));
+  }
+  for(const k of Object.keys(heldIx))delete heldIx[k];
+  nd.querySelectorAll("[data-fig] img[src]").forEach(i=>{const fg=i.closest("[data-fig]");if(fg&&fg.dataset.fig)FIGS[fg.dataset.fig]=i.src;});
+  const store=(id)=>{const e=nd.getElementById(id);try{return JSON.parse((e&&e.textContent)||"{}");}catch(x){return {};}};
+  AU_BODIES=store("${BODIES_ID}");AU_VALS=store("${VALS_ID}");
+  GD=Object.assign({steps:[],sections:[],recs:[],meter:{done:0,total:0,steps:[]},hidden:[],ai:0},store("${GUIDE_ID}"));
+  const um=nd.querySelector('meta[name="${META_UNDO}"]');
+  auUndoText=um?(um.getAttribute("content")||"an edit"):null;
+  const newF=lensFragment(lens);
+  const added=[],gone=[],replaced=new Set();
+  auReconcile(main,[...oldF.children],[...newF.children],added,gone,replaced);
+  auPeri(nd);
+  if(gone.some(n=>n.querySelector&&n.querySelector(".pb"))&&typeof playbackReset==="function")playbackReset();
+  for(const n of added)auWireTree(n);
+  auMainExtras();
+  main.querySelectorAll(".doc-section").forEach(applyDepth);
+  pendSync();syncDoc();buildJump();
+  if(matchMedia("(min-width:1280px)").matches)added.forEach(n=>{if(n.querySelectorAll)n.querySelectorAll(".conns").forEach(d=>{d.open=true;});});
+  auWireMedia(added);
+  graphDepth();fillFigs();applyAsks();readSync();
+  // What was being typed in a record that was drawn again comes back.
+  stash.panels=stash.panels.filter(p=>replaced.has(p.id));
+  if(stash.inline)stash.inline=stash.inline.filter(p=>replaced.has(p.id));
+  const back=auRestore(stash,"This is what you had typed here. Nothing was written: preview it again against the file as it is now.");
+  // Focus and place: the new record, or where focus was, or the nearest record when that one is gone.
+  const recOf=(id)=>id?[...main.querySelectorAll(".rec")].find(x=>x.dataset.recordId===id):null;
+  let target=null;
+  if(o.focus){
+    target=recOf(o.focus);
+    if(target&&target.closest("[hidden]")&&typeof flashRecord==="function"){flashRecord(o.focus,null);target=null;}
+  }else if(o.focusSel){target=document.querySelector(o.focusSel);}
+  else if(actRec&&act&&!act.isConnected){target=recOf(actRec.dataset.recordId)||recOf(lost[0])||recOf(lost[1]);}
+  else if(act&&act!==document.body&&!act.isConnected){target=main;}
+  if(target){
+    if(target.classList&&target.classList.contains("rec")){
+      const sm=target.querySelector(":scope > summary");
+      if(sm){sm.focus({preventScroll:true});if(typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});}
+    }else{
+      if(target===main)main.setAttribute("tabindex","-1");
+      target.focus({preventScroll:true});
+    }
+  }else{
+    const nr=anchor?recOf(anchor.id):null;
+    if(nr&&anchor){const d=nr.getBoundingClientRect().top-anchor.top;if(Math.abs(d)>1)scrollBy(0,d);}
+    else if(Math.abs(scrollY-y)>1)scrollTo(0,y);
+  }
+  return true;
+}
+// A node's place in its list: a record by its id, a section by its name, a row of tiles by its records, anything else by its tag and turn.
+function auKeyed(list){
+  const seen={},out=[];
+  for(const n of list){
+    if(!n||n.nodeType!==1)continue;
+    const c=n.classList;
+    let k;
+    if(c.contains("rec"))k="r:"+n.getAttribute("data-record-id");
+    else if(c.contains("doc-section"))k="s:"+n.getAttribute("data-section");
+    else if(c.contains("lens-summary"))k="sum";
+    else if(c.contains("graph-panel"))k="graph";
+    else if(c.contains("tiles"))k="t:"+[...n.querySelectorAll(":scope > .rec")].map(x=>x.getAttribute("data-record-id")).join(",");
+    else{const t=n.tagName;seen[t]=(seen[t]||0)+1;k="n:"+t+seen[t];}
+    out.push([k,n]);
+  }
+  return out;
+}
+// Makes the live children of box what newKids are, touching only what differs between oldKids (the same lens before the
+// change, drawn the same way) and newKids. A node that is the same stays the same node: focus, an open editor, a playing
+// walk and a mock frame are not disturbed. added: nodes put in (they need wiring); gone: nodes taken out.
+function auReconcile(box,oldKids,newKids,added,gone,replaced){
+  const was=new Map(auKeyed(oldKids)),want=auKeyed(newKids);
+  const live=new Map();
+  for(const e of auKeyed([...box.children].filter(c=>!c.matches(".au-addrow,#au-bar,.au-ins,.au-hint,.au-undo,.au-flash"))))if(was.has(e[0]))live.set(e[0],e[1]);
+  const wantKeys=new Set(want.map(e=>e[0]));
+  // The node after the last of ours: new nodes that find no place before it go there (the section's add row stays last).
+  let end=null;
+  {const mine=[...live.values()];if(mine.length)end=mine[mine.length-1].nextSibling;else end=[...box.children].find(c=>c.classList&&c.classList.contains("au-addrow"))||null;}
+  const keep=new Set(),finals=[];
+  for(const e of want){
+    const k=e[0],fresh=e[1],have=live.get(k),old=was.get(k);
+    if(have&&old&&old.outerHTML===fresh.outerHTML){keep.add(have);finals.push(have);continue;}
+    if(have&&old&&(k==="sum"||k.charAt(0)==="s")){
+      // The same section with something changed inside: go in, record by record.
+      auReconcile(have,[...old.children],[...fresh.children],added,gone,replaced);
+      keep.add(have);finals.push(have);continue;
+    }
+    if(have){
+      // Drawn again: what the reader had opened stays open.
+      const open=new Map();
+      [have,...have.querySelectorAll(".rec")].forEach(x=>{if(x.classList&&x.classList.contains("rec")){open.set(x.dataset.recordId,x.hasAttribute("open"));replaced.add(x.dataset.recordId);}});
+      [fresh,...fresh.querySelectorAll(".rec")].forEach(x=>{if(x.classList&&x.classList.contains("rec")&&open.has(x.dataset.recordId)){if(open.get(x.dataset.recordId))x.setAttribute("open","");else x.removeAttribute("open");}});
+      gone.push(have);
+      if(end===have)end=have.nextSibling;
+      have.remove();
+    }
+    finals.push(fresh);added.push(fresh);
+  }
+  for(const e of live){if(!wantKeys.has(e[0])){e[1].querySelectorAll&&e[1].querySelectorAll(".rec").forEach(x=>replaced.add(x.dataset.recordId));gone.push(e[1]);if(end===e[1])end=e[1].nextSibling;e[1].remove();}}
+  // Put them in order, moving only what is out of place.
+  const nextKept=(n)=>{let c=n?n.nextSibling:null;while(c&&!keep.has(c))c=c.nextSibling;return c;};
+  let cur=[...box.children].find(c=>keep.has(c))||null;
+  for(const n of finals){
+    if(n===cur){cur=nextKept(n);continue;}
+    box.insertBefore(n,cur||end);
+  }
+}
+// The wiring a part of the page gets once, for everything the author's page puts on a record or a section.
+const AU_WIRED=new WeakSet();
+function auWireTree(node){
+  if(!node||node.nodeType!==1)return;
+  const has=(x,c)=>x.classList&&x.classList.contains(c);
+  [node,...node.querySelectorAll(".rec")].filter(x=>has(x,"rec")).forEach(auWireRec);
+  [node,...node.querySelectorAll(".doc-section")].filter(x=>has(x,"doc-section")).forEach(auWireSection);
+}
+// Flows, sequences and walks wire only what they have not wired; the mock wiring starts over, so the frames it already
+// knew are put back after it.
+function auWireMedia(added){
+  const mocks=added.some(n=>n.querySelector&&(n.querySelector("figure.mock,a.mock-open")||(n.matches&&n.matches("figure.mock"))));
+  if(mocks&&typeof wireMocks==="function"){
+    const keep=typeof mockFrames==="object"&&mockFrames?[...mockFrames]:[];
+    wireMocks();
+    for(const kv of keep)if(kv[1]&&kv[1].isConnected)mockFrames.set(kv[0],kv[1]);
+  }
+  if(typeof wireFlows==="function")wireFlows(main);
+  if(typeof wireSequences==="function")wireSequences(main);
+  if(typeof wirePlayback==="function")wirePlayback(main);
+}
+// The header and the panels that are not the doc itself: counts, the decision list, the trail.
+function auPeri(nd){
+  const both=(id)=>{const a=document.getElementById(id),b=nd.getElementById(id);return a&&b?[a,b]:null;};
+  const imp=(n)=>document.importNode(n,true);
+  const lp=document.getElementById("pend"),np=nd.getElementById("pend");
+  if(lp&&!np){
+    lp.remove();
+    if(typeof approvedOnly==="function"&&approvedOnly()&&typeof setApprovedOnly==="function")setApprovedOnly(false);
+  }else if(lp&&np){const a=lp.querySelector(".pend-n"),b=np.querySelector(".pend-n");if(a&&b&&a.textContent!==b.textContent)a.textContent=b.textContent;}
+  const wb=both("why-btn");
+  if(wb){const a=wb[0].querySelector(".why-c"),b=wb[1].querySelector(".why-c");if(a&&b)a.textContent=b.textContent;}
+  const cb=both("contra-btn");
+  if(cb&&cb[0].textContent!==cb[1].textContent)cb[0].textContent=cb[1].textContent;
+  const ds=both("dstrip");
+  if(ds)ds[0].replaceWith(imp(ds[1]));
+  const wh=both("why");
+  if(wh){
+    const a=wh[0].querySelector("ol.why"),b=wh[1].querySelector("ol.why");
+    if(a&&b)a.replaceWith(imp(b));
+    const ta=wh[0].querySelector(".trail-n"),tb=wh[1].querySelector(".trail-n");
+    if(ta&&tb)ta.textContent=tb.textContent;
+  }
+  const cx=both("contra");
+  if(cx)cx[0].replaceChildren(...[...cx[1].childNodes].map(imp));
+  const tr=both("trail");
+  if(tr){
+    const q=tr[0].querySelector(".qlog");
+    const dirty=!!q&&[...q.querySelectorAll('input[data-au="q-what"],input[data-au="q-link"]')].some(i=>i.value.trim());
+    if(q)q.remove();
+    tr[0].replaceChildren(...[...tr[1].childNodes].map(imp));
+    const dd=tr[1].getAttribute("data-decisions");
+    if(dd!==null)tr[0].setAttribute("data-decisions",dd);
+    // A form with words in it is the same form; an empty one is drawn again so its list of earlier decisions is current.
+    tr[0].append(dirty?q:auQuickLog(tr[0]));
+  }
+}
+// What sits at the top of the doc besides the records: the note that nothing is approved yet, and the last change (undo).
+function auMainExtras(){
+  main.querySelectorAll(":scope > .au-undo,:scope > .au-hint").forEach(x=>x.remove());
+  const nodes=[];
   const all=[...main.querySelectorAll(".rec")].filter(r=>r.dataset.status);
   let hintOff=false;try{hintOff=sessionStorage.getItem("${STORAGE_PREFIX}-hint-off")==="1";}catch(e){}
   if(all.length&&all.every(r=>r.dataset.status==="pending")&&!hintOff){
     const hide=auEl("button",{type:"button",class:"au-do",text:"Hide"});
     const box=auEl("div",{class:"au-panel au-hint",role:"note"},auEl("p",{text:${JSON.stringify(pendingHint({ records: [{ status: "pending" }] } as never))}.replace("<file.md>",document.querySelector('meta[name="${META_DOC}"]')?.content||"<file.md>")}),hide);
     hide.addEventListener("click",()=>{try{sessionStorage.setItem("${STORAGE_PREFIX}-hint-off","1");}catch(e){}box.remove();});
-    main.prepend(box);
+    nodes.push(box);
   }
+  if(auUndoText!==null)nodes.push(auUndoBox(auUndoText));
+  const first=[...main.children].find(c=>!c.matches("#au-bar,.au-ins,.au-flash"));
+  for(const n of nodes)main.insertBefore(n,first||null);
+}
+// What the doc was reloaded for, said once on the page that loads next.
+function auFlash(){
+  let note=null;
+  try{note=sessionStorage.getItem(AU_NOTE_KEY);if(note)sessionStorage.removeItem(AU_NOTE_KEY);}catch(e){}
+  if(!note)return;
+  const ok=auEl("button",{type:"button",class:"au-do",text:"Dismiss"});
+  const box=auEl("div",{class:"au-panel au-flash",role:"status"},auEl("p",{text:note}),ok);
+  ok.addEventListener("click",()=>box.remove());
+  main.prepend(box);
+}
+// Cmd or Ctrl+Z undoes the last change the author made, Cmd or Ctrl+Shift+Z (or Ctrl+Y) puts it back. Never while a text
+// field has focus: the field's own undo is the one the person means.
+function auTyping(t){
+  if(!t||t.nodeType!==1)return false;
+  const tag=t.tagName;
+  if(tag==="TEXTAREA"||tag==="SELECT"||t.isContentEditable===true)return true;
+  if(tag==="INPUT")return !/^(button|checkbox|radio|submit|reset|range|color|file|image)$/i.test(t.type||"text");
+  return !!(t.closest&&t.closest('[contenteditable="true"],[role="textbox"],[role="combobox"]'));
+}
+let auHistBusy=false;
+async function auHistory(which){
+  if(auHistBusy)return;auHistBusy=true;
+  try{
+    const j=await auPost(which,{},false);
+    if(j.ok){await auDone(j,{say:auHist(which==="undo"?"Undid":"Redid",j)});return;}
+    if(j.status===409){auReload("The file changed outside this page, so it was loaded again. Nothing was "+(which==="undo"?"undone":"redone")+": press it again if you still want that.");return;}
+    const m=(j.errors&&j.errors[0])?String(j.errors[0]):"";
+    auSay(/^nothing to /i.test(m)?"Nothing to "+which+".":"Could not "+which+". Use Undo last change under the doc to see why.");
+  }finally{auHistBusy=false;}
+}
+let auHistWired=false;
+function auHistoryWire(){
+  if(auHistWired)return;
+  auHistWired=true;
+  document.addEventListener("keydown",(e)=>{
+    if(e.defaultPrevented||e.isComposing||!(e.metaKey||e.ctrlKey)||e.altKey)return;
+    const k=String(e.key||"").toLowerCase();
+    const redo=(k==="z"&&e.shiftKey)||(k==="y"&&!e.shiftKey&&e.ctrlKey&&!e.metaKey);
+    const undo=k==="z"&&!e.shiftKey;
+    if(!undo&&!redo)return;
+    if(auTyping(e.target))return;
+    e.preventDefault();
+    auHistory(redo?"redo":"undo");
+  });
+}
+// The slash menu. Type to filter the record types, arrows to move, Enter to pick, Esc to close. Picking one opens the same
+// fields the Add record panel has, in place; the change is previewed and then applied like every other.
+const AU_SLASH_KINDS=[["note","Text","Plain writing: paragraphs, lists, quotes","text paragraph write note"],["claim","Claim","A statement evidence can back",""],["decision","Decision","What was decided, and by whom",""],["risk","Risk","Something that could go wrong",""],["chart","Chart","Bars or points from a few rows","graph bars"],["flow","Flow","Boxes and arrows to follow","diagram boxes"],["mock","Mock","A screen you can click through","screen ui prototype"],["figure","Figure","An image beside the doc","image picture screenshot"],["term","Term","A word, defined once","definition glossary"],["goal","Goal","What we are trying to do",""],["evidence","Evidence","A source behind a claim","source"],["problem","Problem","A customer's words, as said","quote"],["impact","Impact","A number: who, how many","stat"],["options","Options","A comparison table","compare"],["sequence","Sequence","Who sends what to whom",""],["timeline","Timeline","Dated rows","dates"],["diagram","Diagram","A Mermaid drawing","mermaid"],["summary","Summary","The short version for one audience",""],["conflict","Conflict","Two records that disagree","contradiction"]];
+let AU_SLASH=null,auSlashN=0;
+// o: anchor (where it opens, and where focus goes back to), field (a textarea it was typed in), place(panel) (where the form goes), ctx {section, after, forId, title}.
+function auSlash(o){
+  if(AU_SLASH)AU_SLASH.close(false);
+  const uid="au-sl"+(++auSlashN);
+  const pop=auEl("div",{class:"au-slash",role:"group","aria-label":"Add a record"});
+  const input=auEl("input",{type:"text",role:"combobox","aria-label":"Add a record. Type to filter the list","aria-expanded":"true","aria-controls":uid+"-l","aria-autocomplete":"list","aria-haspopup":"listbox",autocomplete:"off",spellcheck:"false","data-au":"slash"});
+  const list=auEl("ul",{id:uid+"-l",role:"listbox","aria-label":"Record types"});
+  const none=auEl("p",{class:"au-sl-none",text:"No record type matches."});none.hidden=true;
+  const live=auEl("p",{class:"vh",role:"status","aria-live":"polite"});
+  pop.append(input,list,none,live);
+  let shown=[],at=0,closed=false;
+  const optId=(k)=>uid+"-"+k;
+  const draw=()=>{
+    const q=input.value.trim().toLowerCase();
+    shown=AU_SLASH_KINDS.filter(x=>!q||x[1].toLowerCase().indexOf(q)>=0||x[0].indexOf(q)>=0||x[3].indexOf(q)>=0);
+    shown.sort((a,b)=>{const sa=!q?0:(a[1].toLowerCase().indexOf(q)===0||a[0].indexOf(q)===0)?0:1,sb=!q?0:(b[1].toLowerCase().indexOf(q)===0||b[0].indexOf(q)===0)?0:1;return sa-sb;});
+    list.replaceChildren();
+    for(const x of shown){
+      const li=auEl("li",{id:optId(x[0]),role:"option","aria-selected":"false","data-kind":x[0]},x[1],auEl("small",{text:x[2]}));
+      li.addEventListener("mousedown",(e)=>{e.preventDefault();});
+      li.addEventListener("click",()=>pick(x[0]));
+      list.append(li);
+    }
+    none.hidden=shown.length>0;list.hidden=!shown.length;
+    at=0;mark();
+    live.textContent=shown.length?shown.length+(shown.length===1?" record type":" record types")+", "+shown[0][1]+" first":"No record type matches";
+  };
+  const mark=()=>{
+    [...list.children].forEach((li,i)=>li.setAttribute("aria-selected",String(i===at)));
+    const cur=list.children[at];
+    if(cur){input.setAttribute("aria-activedescendant",cur.id);if(cur.scrollIntoView)cur.scrollIntoView({block:"nearest"});}else input.removeAttribute("aria-activedescendant");
+  };
+  const place=()=>{
+    pop.style.left="";pop.style.top="";
+    if(typeof matchMedia==="function"&&matchMedia("(max-width:699px)").matches)return;
+    const a=o.anchor;if(!a||!a.getBoundingClientRect)return;
+    const r=a.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight;
+    const left=Math.max(8,Math.min(r.left,innerWidth-w-8));
+    const below=innerHeight-r.bottom-8,above=r.top-8;
+    const top=h<=below||below>=above?r.bottom+4:Math.max(8,r.top-h-4);
+    pop.style.left=left+"px";pop.style.top=Math.max(8,Math.min(top,innerHeight-h-8))+"px";
+  };
+  // back: put focus where it came from. literal: the person wanted the slash itself, so it goes into the field as typed.
+  const close=(back,literal)=>{
+    if(closed)return;closed=true;
+    pop.remove();if(AU_SLASH===api)AU_SLASH=null;
+    document.removeEventListener("click",outside,true);
+    if(o.field&&literal){
+      const f=o.field,i=f.selectionStart,t="/"+(literal===true?input.value:"");
+      f.value=f.value.slice(0,i)+t+f.value.slice(f.selectionEnd);
+      const c=i+t.length;if(f.setSelectionRange)f.setSelectionRange(c,c);
+      if(typeof Event==="function")f.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+    if(back){const b=o.field||o.anchor;if(b&&b.isConnected&&b.focus)b.focus({preventScroll:true});}
+  };
+  const outside=(e)=>{if(!pop.contains(e.target))close(false);};
+  const pick=(kind)=>{
+    close(false);
+    auSlashForm(kind,o);
+  };
+  input.addEventListener("input",()=>{
+    const v=input.value;
+    // Nothing matches and a space follows: it was not a command, it was text.
+    if(!shown.length&&/\\s$/.test(v)){close(true,true);return;}
+    draw();
+  });
+  input.addEventListener("keydown",(e)=>{
+    const k=e.key;
+    if(k==="ArrowDown"||k==="ArrowUp"||k==="Home"||k==="End"){
+      e.preventDefault();
+      if(!shown.length)return;
+      at=k==="Home"?0:k==="End"?shown.length-1:k==="ArrowDown"?(at+1)%shown.length:(at-1+shown.length)%shown.length;
+      mark();
+    }else if(k==="Enter"){
+      e.preventDefault();
+      if(shown[at])pick(shown[at][0]);
+    }else if(k==="Escape"){
+      e.preventDefault();e.stopPropagation();close(true,o.field?true:false);
+    }else if(k==="Backspace"&&!input.value){
+      e.preventDefault();close(true,false);
+    }else if(k==="Tab"){
+      close(false);
+    }
+  });
+  const api={close,input,pop};
+  AU_SLASH=api;
+  document.body.append(pop);
+  draw();place();
+  document.addEventListener("click",outside,true);
+  input.focus({preventScroll:true});
+  return api;
+}
+// The record a slash menu opened on a record adds after: its section, and (for evidence) the claim or decision it hangs under.
+function auSlashAt(rec,back,field){
+  const sec=rec.closest(".doc-section");
+  if(!sec)return;
+  const id=rec.dataset.recordId,t=rec.dataset.type;
+  const ctx={section:sec.dataset.section,after:id,forId:t==="claim"||t==="decision"?id:undefined,title:(sec.querySelector("h2")||{}).textContent||sec.dataset.section};
+  if(!rec.hasAttribute("open"))rec.setAttribute("open","");
+  return auSlash({anchor:back||rec.querySelector(":scope > summary")||rec,field,ctx,place:(panel)=>{
+    const foot=rec.querySelector(":scope > .rbody > .rec-foot");
+    if(foot)foot.parentElement.insertBefore(panel,foot);else rec.append(panel);
+  }});
+}
+// The fields of the picked type, in place under the record, with the same preview and Apply as Add record.
+function auSlashForm(kind,o){
+  const ctx=o.ctx;
+  const f=auKindForm(kind,{section:ctx.section,after:ctx.after,forId:ctx.forId});
+  const word=(AU_LABEL[kind]||kind).toLowerCase();
+  const panel=auEl("div",{class:"au-panel au-slashform",role:"group","aria-label":"Add "+word+(ctx.after?" after "+ctx.after:" to "+ctx.title),"data-au-slash":kind});
+  const back=()=>{const b=o.field||o.anchor;if(b&&b.isConnected&&b.focus)b.focus({preventScroll:true});};
+  const px=auProposer({done:(j)=>({focus:j.id,close:()=>panel.remove()})});
+  const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
+  const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
+  const go=()=>{
+    const miss=f.check();
+    if(miss){px.clear();auMissing(px.result,miss);return;}
+    const b=f.build();
+    return px.propose(b.op,b.args,true);
+  };
+  preview.addEventListener("click",go);
+  cancel.addEventListener("click",()=>{panel.remove();back();});
+  panel.addEventListener("keydown",(e)=>{
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();panel.remove();back();}
+    else if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();if(px.ready())px.apply.click();else go();}
+  });
+  // A preview is of the fields as they were then: typing on drops it, so Apply can only write what was shown.
+  panel.addEventListener("input",()=>px.clear());
+  panel.append(auEl("p",{class:"au-note",text:"A new "+word+" goes "+(ctx.after?"after "+ctx.after:"at the end of "+ctx.title)+" as Pending review. You see the change before it is written."}),auEl("div",{class:"au-row","data-au":"fields"},...f.nodes),auEl("div",{class:"au-row"},preview,cancel),px.result,px.actions);
+  o.place(panel);
+  const first=panel.querySelector("textarea,input,select");
+  if(first)first.focus();
+}
+// Copy: a preview first, like every change; the copy is pending and takes none of the record's evidence or approval.
+function auDupBox(rec){
+  const id=rec.dataset.recordId;
+  const box=auEl("div",{class:"au-inline",role:"group","aria-label":"Duplicate "+id,"data-au-dup":id});
+  const px=auProposer({done:(j)=>({focus:j.id,close:()=>box.remove()})});
+  box.append(px.result,px.actions);
+  box.auGo=()=>px.propose("duplicate",{id},true);
+  return box;
+}
+function auWireRec(rec){
+  if(AU_WIRED.has(rec))return;
+  const foot=rec.querySelector(":scope > .rbody > .rec-foot");if(!foot)return;
+  AU_WIRED.add(rec);
+  const btn=auEl("button",{type:"button",class:"au-btn","aria-expanded":"false",text:"More","aria-label":"More for "+rec.dataset.recordId+": depth, status, audience, move, fields"});
+  let panel=null;
+  btn.addEventListener("click",()=>{
+    if(panel){panel.remove();panel=null;btn.setAttribute("aria-expanded","false");return;}
+    panel=auBuild(rec);foot.parentElement.insertBefore(panel,foot);btn.setAttribute("aria-expanded","true");
+    const shutP=auEl("button",{type:"button",class:"au-do au-pclose",text:"Close"});shutP.addEventListener("click",()=>{btn.click();btn.focus();});panel.append(shutP);
+  });
+  foot.append(btn);
+  const id=rec.dataset.recordId;
+  let boxDel=null;
+  if(auInlineKey(rec)){
+    const ed=auEl("button",{type:"button",class:"au-lnk au-ed","aria-expanded":"false","aria-label":"Edit "+id,text:"Edit"});
+    ed.addEventListener("click",()=>{
+      const have=[...foot.parentElement.children].find(c=>c.classList&&c.classList.contains("au-inline")&&c.hasAttribute("data-au-inline"));
+      if(have){have.auClose();return;}
+      const x=auInline(rec,ed);
+      foot.parentElement.insertBefore(x.box,foot);rec.classList.add("au-editing");ed.setAttribute("aria-expanded","true");x.ta.focus();
+    });
+    foot.append(ed);
+  }
+  const rm=auEl("button",{type:"button",class:"au-lnk au-rm","aria-label":"Delete "+id,text:"Delete"});
+  rm.addEventListener("click",()=>{
+    if(boxDel){boxDel.remove();boxDel=null;return;}
+    boxDel=auDeleteBox(rec);foot.parentElement.insertBefore(boxDel,foot);
+    const shutD=auEl("button",{type:"button",class:"au-do au-dclose",text:"Close"});shutD.addEventListener("click",()=>{rm.click();rm.focus();});boxDel.append(shutD);
+    return boxDel.auGo();
+  });
+  foot.append(rm);
+  auHandle(rec,foot,btn,rm,foot.querySelector(".au-ed"));
+  // On a record's own row, / opens the menu to add after it.
+  const sum=rec.querySelector(":scope > summary");
+  if(sum)sum.addEventListener("keydown",(e)=>{
+    if(e.key==="/"&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&e.target===sum){e.preventDefault();auSlashAt(rec,sum);}
+  });
+}
+function auWireSection(sec){
+  if(AU_WIRED.has(sec))return;
+  AU_WIRED.add(sec);
+  const h2=sec.querySelector("h2"),title=h2?h2.textContent:sec.dataset.section;
+  const b=auEl("button",{type:"button",class:"au-do au-add","aria-expanded":"false","aria-keyshortcuts":"/",text:"Add to "+title});
+  const row=auEl("div",{class:"au-addrow"},b);
+  let p=null;
+  b.addEventListener("click",()=>{
+    if(p){p.remove();p=null;b.setAttribute("aria-expanded","false");return;}
+    p=auPicker(sec.dataset.section,title,()=>{if(p)b.click();});row.append(p);b.setAttribute("aria-expanded","true");
+  });
+  // On this button, / opens the menu to add at the end of the section.
+  b.addEventListener("keydown",(e)=>{
+    if(e.key==="/"&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){e.preventDefault();auSlash({anchor:b,ctx:{section:sec.dataset.section,title},place:(panel)=>row.append(panel)});}
+  });
+  const sb=auEl("button",{type:"button",class:"au-do au-sec","aria-expanded":"false",text:"Rename or delete section","aria-label":"Rename or delete section "+title});
+  let sp=null;
+  sb.addEventListener("click",()=>{
+    if(sp){sp.remove();sp=null;sb.setAttribute("aria-expanded","false");return;}
+    sp=auSectionPanel(sec.dataset.section,title);row.append(sp);sb.setAttribute("aria-expanded","true");
+  });
+  row.append(sb);
+  sec.append(row);
+}
+function authorWire(){
+  if(!AU_TOKEN)return;
+  if(auUndoText===null){const undone=document.querySelector('meta[name="${META_UNDO}"]');if(undone)auUndoText=undone.content||"an edit";}
+  auMainExtras();
   const trail=document.getElementById("trail");
   if(trail&&!trail.querySelector(".qlog"))trail.append(auQuickLog(trail));
   ${on("main.prepend(auInstructBox());")}
-  main.querySelectorAll(".rec").forEach(rec=>{
-    const foot=rec.querySelector(":scope > .rbody > .rec-foot");if(!foot)return;
-    const btn=auEl("button",{type:"button",class:"au-btn","aria-expanded":"false",text:"More","aria-label":"More for "+rec.dataset.recordId+": depth, status, audience, move, fields"});
-    let panel=null;
-    btn.addEventListener("click",()=>{
-      if(panel){panel.remove();panel=null;btn.setAttribute("aria-expanded","false");return;}
-      panel=auBuild(rec);foot.parentElement.insertBefore(panel,foot);btn.setAttribute("aria-expanded","true");
-      const shutP=auEl("button",{type:"button",class:"au-do au-pclose",text:"Close"});shutP.addEventListener("click",()=>{btn.click();btn.focus();});panel.append(shutP);
-    });
-    foot.append(btn);
-    const id=rec.dataset.recordId;
-    let boxDel=null;
-    if(auInlineKey(rec)){
-      const ed=auEl("button",{type:"button",class:"au-lnk au-ed","aria-expanded":"false","aria-label":"Edit "+id,text:"Edit"});
-      ed.addEventListener("click",()=>{
-        const have=[...foot.parentElement.children].find(c=>c.classList&&c.classList.contains("au-inline")&&c.hasAttribute("data-au-inline"));
-        if(have){have.auClose();return;}
-        const x=auInline(rec,ed);
-        foot.parentElement.insertBefore(x.box,foot);rec.classList.add("au-editing");ed.setAttribute("aria-expanded","true");x.ta.focus();
-      });
-      foot.append(ed);
-    }
-    const rm=auEl("button",{type:"button",class:"au-lnk au-rm","aria-label":"Delete "+id,text:"Delete"});
-    rm.addEventListener("click",()=>{
-      if(boxDel){boxDel.remove();boxDel=null;return;}
-      boxDel=auDeleteBox(rec);foot.parentElement.insertBefore(boxDel,foot);
-      const shutD=auEl("button",{type:"button",class:"au-do au-dclose",text:"Close"});shutD.addEventListener("click",()=>{rm.click();rm.focus();});boxDel.append(shutD);
-      return boxDel.auGo();
-    });
-    foot.append(rm);
-    auHandle(rec,foot,btn,rm,foot.querySelector(".au-ed"));
-  });
-  // A record picker at the end of every section.
-  main.querySelectorAll(".doc-section").forEach(sec=>{
-    const h2=sec.querySelector("h2"),title=h2?h2.textContent:sec.dataset.section;
-    const b=auEl("button",{type:"button",class:"au-do au-add","aria-expanded":"false",text:"Add to "+title});
-    const row=auEl("div",{class:"au-addrow"},b);
-    let p=null;
-    b.addEventListener("click",()=>{
-      if(p){p.remove();p=null;b.setAttribute("aria-expanded","false");return;}
-      p=auPicker(sec.dataset.section,title);row.append(p);b.setAttribute("aria-expanded","true");
-    });
-    const sb=auEl("button",{type:"button",class:"au-do au-sec","aria-expanded":"false",text:"Rename or delete section","aria-label":"Rename or delete section "+title});
-    let sp=null;
-    sb.addEventListener("click",()=>{
-      if(sp){sp.remove();sp=null;sb.setAttribute("aria-expanded","false");return;}
-      sp=auSectionPanel(sec.dataset.section,title);row.append(sp);sb.setAttribute("aria-expanded","true");
-    });
-    row.append(sb);
-    sec.append(row);
-  });
+  auWireTree(main);
+  auFlash();
   main.prepend(auBar());
   auTopWire();
+  auHistoryWire();
   guideWire();
 }
 ${guideScript(instruct)}

@@ -1,4 +1,4 @@
-import { applyUndo, planUndo, writeWithUndo } from "./undo.js";
+import { applyRedo, applyUndo, planRedo, planUndo, writeWithUndo, type RedoPlan } from "./undo.js";
 import { DOC_NAME, WIN_RESERVED } from "./doc-types.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -6,7 +6,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
-import { BODY_KEYS, previewChange, previewDiff, runOp } from "./edit.js";
+import { BODY_KEYS, previewChange, previewDiff, runOp, withoutRevivedApprovals } from "./edit.js";
 import { planInstruct } from "./instruct.js";
 import { approvalLeak } from "./approval-leak.js";
 import { MAX_BATCH, MAX_NOTES_CHARS, draftGuard, draftInstruction, draftOutcome, guideStep, guidedDoc, guidedRenameNote, runBatch, type BatchOp } from "./guide.js";
@@ -542,13 +542,21 @@ export function createLdocServer(opts: ServeOptions): Server {
     return { token: authorToken as string, instruct: instructOn, base: sha(source), ...(plan.ok ? { undo: plan.what } : {}) };
   }
 
+  /** The author's page as it stands now, with the hash of the file it was drawn from (one read, so the two agree). */
+  async function authorHtml(): Promise<{ html: string; base: string }> {
+    const source = await readFile(cur.file, "utf8");
+    const { doc, errors } = parseDoc(source, cur.file);
+    if (errors.length) throw new HttpError(500, errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("\n"));
+    return { html: renderDoc(doc, authorPage(source), { figures: loadFigures(doc, cur.file), docId: docName() }), base: sha(source) };
+  }
+
   async function authorEdit(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
     checkAuthorToken(req);
     const body = (await readBody(req)) as { op?: unknown; args?: unknown; dry?: unknown; base?: unknown; includeTemplates?: unknown; instruct?: unknown };
     if (typeof body !== "object" || body === null || typeof body.op !== "string") throw new HttpError(400, "body needs an op");
     // An edit that removes or rewrites text must say which version of the file it was planned against.
     const a = (typeof body.args === "object" && body.args !== null ? body.args : {}) as Record<string, unknown>;
-    const destructive = body.op === "undo" || body.op === "delete" || body.op === "move-section" || body.op === "rename-section" || body.op === "delete-section" || (body.op === "set" && typeof a.key === "string" && BODY_KEYS.includes(a.key));
+    const destructive = body.op === "undo" || body.op === "redo" || body.op === "delete" || body.op === "move-section" || body.op === "rename-section" || body.op === "delete-section" || (body.op === "set" && typeof a.key === "string" && BODY_KEYS.includes(a.key));
     // So must every write: only a preview of a change that removes nothing may come without one.
     if ((destructive || body.dry !== true) && typeof body.base !== "string") throw new HttpError(400, `${body.op} needs base (the hash of the file this change was planned against)`);
     const run = async () => {
@@ -556,14 +564,20 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (typeof body.base === "string" && body.base !== sha(source)) {
         return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
       }
-      if (body.op === "undo") {
+      if (body.op === "undo" || body.op === "redo") {
         // The kept copy goes back only onto the file it was kept ahead of: the page's base and the copy's own record must both match.
-        const plan = planUndo(cur.file, source);
+        const undoing = body.op === "undo";
+        const plan = undoing ? planUndo(cur.file, source) : planRedo(cur.file, source);
         if (!plan.ok) return { status: 422, body: { ok: false, errors: plan.errors } };
-        const diff = `${previewChange(source, plan.source)}\nUndo: ${plan.what}`;
-        if (body.dry === true) return { status: 200, body: { ok: true, id: "", diff, written: false, base: sha(source) } };
-        applyUndo(cur.file, plan);
-        return { status: 200, body: { ok: true, id: "", diff, written: true, base: sha(plan.source) } };
+        // Whatever comes back, no record is approved by it: an approval that a later write dropped does not return, it comes back pending.
+        const safe = withoutRevivedApprovals(source, plan.source, cur.file);
+        if (!safe.ok) return { status: 422, body: { ok: false, errors: safe.errors } };
+        plan.source = safe.source;
+        const diff = `${previewChange(source, plan.source)}\n${undoing ? "Undo" : "Redo"}: ${plan.what}${safe.notes.length ? `\n${safe.notes.join("\n")}` : ""}`;
+        if (body.dry === true) return { status: 200, body: { ok: true, id: "", diff, what: plan.what, written: false, base: sha(source) } };
+        if (undoing) applyUndo(cur.file, plan as Extract<typeof plan, { files: unknown }>, { redo: true });
+        else applyRedo(cur.file, source, plan as Extract<RedoPlan, { ok: true }>);
+        return { status: 200, body: { ok: true, id: "", diff, what: plan.what, written: true, base: sha(plan.source) } };
       }
       // Who approves is the person running the server, and the day is the server's: the page cannot say either.
       // An instruct replay (the page says so, and the plan was already refused for any of this) can never approve or keep an approval: no stamp is built for it at all.
@@ -676,6 +690,16 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (method !== "POST") throw new HttpError(405, "method not allowed");
       const out = await authorEdit(req);
       send(res, out.status, out.body);
+      return;
+    }
+
+    if (path === "/author/page") {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      checkAuthorToken(req);
+      // After a change the page asks for itself again and swaps in what differs, instead of reloading.
+      const out = await authorHtml();
+      send(res, 200, { ok: true, ...out });
       return;
     }
 

@@ -68,3 +68,4 @@ Light values are L .45, chroma .06 to .13.
 - Never colour alone: every tab carries its label, every state its status text.
 - Not covered asks render as a record, not a toast.
 - Render-check at 390 and 1440, light and dark, before any viewer change is done.
+- **Slash menu (`.au-slash`):** a fixed popover (no move of the page): a 44px filter field (role combobox) over a listbox of 44px options, selected option a brand tint with a 3px brand rule, tokens only. Under 700px it is a sheet at the foot with a 2px ink border. Its form is an `.au-panel` in place under the record. A write redraws only what changed; the live region `#au-live` says what happened.

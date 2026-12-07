@@ -9,6 +9,8 @@ import { CMD } from "./brand.js";
 
 /** How many versions back undo can go. */
 export const UNDO_KEEP = 5;
+/** How many undone changes redo can put back. Any new write clears them all. */
+export const REDO_KEEP = 5;
 export const UNDO_HOME = `.${CMD}`;
 const sha = (s: string) => createHash("sha1").update(s).digest("hex");
 
@@ -89,7 +91,7 @@ export function writeDocFile(file: string, text: string, expect?: { dev: number;
 const docMode = (file: string): number | undefined => { try { return statSync(file).mode & 0o7777; } catch { return undefined; } };
 
 export interface Kept { ok: boolean; /** Said once, when the folder is first made. */ hint?: string; /** Why no copy was kept. */ warning?: string }
-export interface KeepOpts { /** The file the caller read (device and inode): the write is refused if the path now leads elsewhere. */ expect?: { dev: number; ino: number }; now?: Date; /** Review files the same edit rewrote, by absolute path. */ extra?: { path: string; before: string; after: string }[] }
+export interface KeepOpts { /** Redo itself: the redo list is kept (every other write clears it). */ keepRedo?: boolean; /** The file the caller read (device and inode): the write is refused if the path now leads elsewhere. */ expect?: { dev: number; ino: number }; now?: Date; /** Review files the same edit rewrote, by absolute path. */ extra?: { path: string; before: string; after: string }[] }
 
 /**
  * Keep `before` (what the doc was) as the newest undo copy. Call it after the doc was written as `after`: an edit
@@ -101,6 +103,8 @@ export interface KeepOpts { /** The file the caller read (device and inode): the
 export function keepUndo(file: string, before: string, after: string, what: string, o: KeepOpts = {}): Kept {
   if (before === after) return { ok: true };
   let tmp: string | undefined, tmpSide: string | undefined;
+  // Any new write ends what redo could put back: it was written over a doc that is no longer the one that was undone.
+  if (!o.keepRedo) clearRedo(file);
   try {
     const bad = unsafe(file);
     if (bad) return { ok: false, warning: `no undo copy kept: ${bad}` };
@@ -144,6 +148,55 @@ export function writeWithUndo(file: string, before: string, after: string, what:
   return keepUndo(file, before, after, what, o);
 }
 
+/**
+ * Redo: what an undo took out, newest first, in one file (redo.json) written whole, so it is there or it is not.
+ * An entry holds the doc as it was before that undo and the hash of the doc the undo left; redo applies only while
+ * the doc still reads that way. Undoing a change that rewrote review files (rename-id) offers no redo.
+ */
+interface RedoEntry { /** sha1 of the doc the undo left. */ target: string; /** The doc as it was before that undo: what redo puts back. */ text: string; /** sha1 of text. */ textSha: string; what: string; at: string }
+const redoPath = (file: string) => join(place(file).dir, "redo.json");
+
+function readRedo(file: string): RedoEntry[] {
+  if (unsafe(file)) return [];
+  try {
+    const raw = JSON.parse(readFileSync(redoPath(file), "utf8")) as { entries?: unknown };
+    if (!Array.isArray(raw.entries)) return [];
+    return raw.entries.filter((e): e is RedoEntry => typeof e === "object" && e !== null && typeof (e as RedoEntry).target === "string" && typeof (e as RedoEntry).text === "string" && typeof (e as RedoEntry).textSha === "string" && sha((e as RedoEntry).text) === (e as RedoEntry).textSha).slice(0, REDO_KEEP);
+  } catch {
+    return [];
+  }
+}
+function writeRedo(file: string, entries: RedoEntry[]): void {
+  if (!entries.length) { rmSync(redoPath(file), { force: true }); return; }
+  atomic(redoPath(file), `${JSON.stringify({ entries })}\n`);
+}
+/** Forget everything redo could put back. Never throws. */
+export function clearRedo(file: string): void {
+  try { if (!unsafe(file)) rmSync(redoPath(file), { force: true }); } catch { /* nothing to clear */ }
+}
+
+export type RedoPlan = { ok: true; source: string; what: string; left: number } | { ok: false; errors: string[] };
+
+/** What redo would put back, given the doc as it is now. Writes nothing. */
+export function planRedo(file: string, current: string): RedoPlan {
+  const bad = unsafe(file);
+  if (bad) return { ok: false, errors: [`cannot redo: ${bad}`] };
+  const list = readRedo(file);
+  const top = list[0];
+  if (!top) return { ok: false, errors: ["nothing to redo: no undone change is kept (a new change clears them)"] };
+  if (sha(current) !== top.target) return { ok: false, errors: [`nothing to redo: the doc has changed since "${top.what}" was undone`] };
+  return { ok: true, source: top.text, what: top.what, left: list.length - 1 };
+}
+
+/** Put the newest undone change back (the doc is written, what it was is kept for undo, the entry leaves the list). */
+export function applyRedo(file: string, current: string, plan: Extract<RedoPlan, { ok: true }>, o: { expect?: { dev: number; ino: number } } = {}): Kept {
+  const list = readRedo(file);
+  writeDocFile(file, plan.source, o.expect);
+  const kept = keepUndo(file, current, plan.source, `redo ${plan.what}`, { keepRedo: true, ...(o.expect ? { expect: o.expect } : {}) });
+  try { writeRedo(file, list.slice(1)); } catch { /* the entry no longer matches the doc, so it reads as nothing to redo */ }
+  return kept;
+}
+
 export interface UndoEntry extends UndoVersion { n: number; lines: number }
 
 /** The copies there are, newest first. A copy that is missing or no longer what was kept ends the list. */
@@ -161,7 +214,7 @@ export function listUndo(file: string): UndoEntry[] {
 }
 
 export type UndoPlan =
-  | { ok: true; source: string; what: string; left: number; /** Review files that go back with the doc, by absolute path. */ files: { path: string; before: string; now: string }[]; /** The doc as it is now, when undo is about to discard a change made by hand (--force). */ discards?: string }
+  | { ok: true; source: string; what: string; left: number; /** The doc as it is now: redo puts it back. */ current: string; /** Review files that go back with the doc, by absolute path. */ files: { path: string; before: string; now: string }[]; /** The doc as it is now, when undo is about to discard a change made by hand (--force). */ discards?: string }
   | { ok: false; errors: string[] };
 
 /** A review file a kept entry may put back: reviews/<name>.json or reviews/jobs/<name>.json in the doc's folder, a plain file. */
@@ -206,7 +259,7 @@ export function planUndo(file: string, current: string, o: { force?: boolean } =
     // All or nothing: the reviews go back with the doc, so one that moved on since stops the whole undo.
     if (moved.length) return { ok: false, errors: [`cannot undo ${top.what}: ${moved.length} review file${moved.length === 1 ? "" : "s"} it changed ${moved.length === 1 ? "has" : "have"} changed again since (${moved.slice(0, 5).join(", ")}), and they would have to go back together with the doc. Nothing was changed. To reverse a rename, run rename-id the other way (${CMD} rename-id ${file} <new-id> <old-id>)`] };
   }
-  return { ok: true, source: readFileSync(copyPath(p, 0), "utf8"), what: top.what, left: list.length - 1, files, ...(changed ? { discards: current } : {}) };
+  return { ok: true, source: readFileSync(copyPath(p, 0), "utf8"), what: top.what, left: list.length - 1, current, files, ...(changed ? { discards: current } : {}) };
 }
 
 /** Where --force leaves the file as it was just before it was replaced. */
@@ -216,7 +269,7 @@ export const discardedPath = (file: string) => join(place(file).dir, `${basename
  * Put the newest copy back as the doc, with the review files kept beside it, and drop it from the list.
  * All or nothing: if a write fails, the files already written are put back as they were and the error is thrown.
  */
-export function applyUndo(file: string, plan: Extract<UndoPlan, { ok: true }>): void {
+export function applyUndo(file: string, plan: Extract<UndoPlan, { ok: true }>, o: { /** Keep what the undo took out, for redo (the page does; the terminal has no redo). */ redo?: boolean } = {}): void {
   const p = place(file);
   const versions = readMeta(p);
   if (plan.discards !== undefined) atomic(discardedPath(file), plan.discards, docMode(file));
@@ -230,6 +283,15 @@ export function applyUndo(file: string, plan: Extract<UndoPlan, { ok: true }>): 
   }
   // The list first: from here on the entry that was just used is gone, whatever happens to the files below.
   writeMeta(p, versions.slice(1));
+  // What the undo took out can be put back: the doc as it was, and the hash of the doc the undo left.
+  try {
+    if (!o.redo) { /* the terminal has no redo */ }
+    else if (plan.files.length) clearRedo(file);
+    else {
+      const entry: RedoEntry = { target: sha(plan.source), text: plan.current, textSha: sha(plan.current), what: plan.what.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120), at: new Date().toISOString() };
+      writeRedo(file, [entry, ...readRedo(file)].slice(0, REDO_KEEP));
+    }
+  } catch { /* undo itself is done; redo is a convenience */ }
   for (let n = 0; n < UNDO_KEEP; n++) {
     for (const at of [copyPath, sidePath]) {
       if (n + 1 < versions.length && existsSync(at(p, n + 1))) renameSync(at(p, n + 1), at(p, n));

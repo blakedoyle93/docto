@@ -102,7 +102,7 @@ describe("the record handle (author view)", () => {
     await p.press(handle(p, "c2"));
     expect(handle(p, "c2").getAttribute("aria-expanded")).toBe("true");
     const names = (id: string) => menu(p, id).querySelectorAll('[role="menuitem"]').map((b) => b.textContent.replace(/\s+/g, " ").trim());
-    expect(names("c2").map((n) => n.split(" ")[0])).toEqual(["Approve", "Edit", "Move", "Move", "Set", "Ask", "Delete", "Close"]);
+    expect(names("c2").map((n) => n.split(" ")[0])).toEqual(["Approve", "Edit", "Move", "Move", "Set", "Ask", "Add", "Duplicate", "Delete", "Close"]);
     await p.press(handle(p, "r1"));
     expect(names("r1").some((n) => n.startsWith("Connections"))).toBe(true);
     await p.press(handle(p, "c1"));

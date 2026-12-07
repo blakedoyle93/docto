@@ -57,7 +57,7 @@ Text with many lines comes from a file or from stdin: `--text-file note.txt`, or
 On a chart, `x=`, `y=` and `csv=` in one `docto set` are checked as one result, and `note="46 | A dip"` sets its annotations after it was made.
 A chart with `unit="%"` (or `percent`) is drawn 0 to 100% and refuses a value outside it. A csv column called `n` (or `n=COL`) is each row's sample size, shown as `n=42` under the label; `min-n=30` hatches the bars under it.
 
-Leave `--id` out and the id is generated and printed. Every edit is parsed before it is written, `--dry-run` shows the change first, and `docto undo holds.md` takes the last one back.
+Leave `--id` out and the id is generated and printed. Every edit is parsed before it is written, `--dry-run` shows the change first, and `docto undo holds.md` takes the last one back. In the author page, `/` on a record opens a menu to add after it, a write redraws only what changed (no reload), Cmd/Ctrl+Z undoes and Cmd/Ctrl+Shift+Z redoes (an approval is never brought back), and a record's menu can Duplicate it.
 
 **4. Approve.** Every new record starts as `status=pending`: it is in the page, drawn with a dashed tab and a "Pending review" chip, and it does not count as backing for anything yet (pending evidence does not raise a claim's confidence, a pending decision replaces nothing). That is why the build in step 3 printed "Everything here is pending review". Approving is the author saying "I have checked this":
 

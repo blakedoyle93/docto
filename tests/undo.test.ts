@@ -10,7 +10,7 @@ import { request, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { applyUndo, discardedPath, keepUndo, listUndo, planUndo, writeWithUndo, UNDO_KEEP } from "../src/undo.js";
+import { applyRedo, applyUndo, discardedPath, keepUndo, listUndo, planRedo, planUndo, writeWithUndo, REDO_KEEP, UNDO_KEEP } from "../src/undo.js";
 import { startServer } from "../src/server.js";
 import { parseDoc } from "../src/parse.js";
 import { askPage } from "./ask-page.js";
@@ -270,11 +270,12 @@ describe("undo in the browser uses the same copies", () => {
     expect(run("set", f, "c1", "confidence=4").status).toBe(0);
     expect(meta(await page(), "docto-undo")).toBe("set c1");
     expect((await post({ op: "undo", args: {} })).status).toBe(200);
-    expect(read(f)).toBe(DOC);
+    // The edit took c1's approval away (a record with no status written reads as approved); undo does not bring it back: the text returns, the record is pending.
+    expect(read(f)).toBe(DOC.replace("c1 section=a}", "c1 section=a status=pending}"));
     expect((await post({ op: "add-claim", args: { section: "a", text: "From the page." } })).status).toBe(200);
     expect(parseDoc(read(f), f).doc.records).toHaveLength(2);
     expect(run("undo", f).status).toBe(0);
-    expect(read(f)).toBe(DOC);
+    expect(read(f)).toBe(DOC.replace("c1 section=a}", "c1 section=a status=pending}"));
   });
   it("a file edited by hand after the change: the page is not offered an undo, and the server refuses one", async () => {
     await post({ op: "set", args: { id: "c1", key: "depth", value: "summary" } });
@@ -314,5 +315,74 @@ describe("the Undo button on the author's page", () => {
     await p.press(btn(box, "Undo last change"));
     expect(box.querySelector(".au-err")!.textContent).toContain("the file changed since you loaded it");
     expect(btn(box, "Reload page")).toBeDefined();
+  });
+});
+
+describe("redo: a bounded stack that any new write clears", () => {
+  const edit = (f: string, before: string, text: string, what: string) => { const after = before.replace(/(:::claim\{id=c1 section=a\}\n)[^\n]*/, `$1${text}`); writeWithUndo(f, before, after, what); return after; };
+  const undoNow = (f: string) => { const plan = planUndo(f, read(f)); if (!plan.ok) throw new Error(plan.errors.join(";")); applyUndo(f, plan, { redo: true }); return plan; };
+  it("undo then redo puts the change back, and undo works on it again", () => {
+    const { f } = fresh();
+    const v1 = edit(f, DOC, "Holds expire after 10 minutes.", "set c1");
+    expect(planRedo(f, read(f))).toMatchObject({ ok: false });
+    undoNow(f);
+    expect(read(f)).toBe(DOC);
+    const plan = planRedo(f, read(f));
+    expect(plan).toMatchObject({ ok: true, what: "set c1", left: 0 });
+    if (!plan.ok) return;
+    applyRedo(f, read(f), plan);
+    expect(read(f)).toBe(v1);
+    expect(planRedo(f, read(f))).toMatchObject({ ok: false });
+    undoNow(f);
+    expect(read(f)).toBe(DOC);
+  });
+  it("two undos are two redos, newest undone comes back first", () => {
+    const { f } = fresh();
+    const v1 = edit(f, DOC, "One.", "first");
+    const v2 = edit(f, v1, "Two.", "second");
+    undoNow(f); undoNow(f);
+    expect(read(f)).toBe(DOC);
+    for (const [want, what] of [[v1, "first"], [v2, "second"]] as const) {
+      const plan = planRedo(f, read(f));
+      expect(plan).toMatchObject({ ok: true, what });
+      if (plan.ok) applyRedo(f, read(f), plan);
+      expect(read(f)).toBe(want);
+    }
+  });
+  it("any new write clears the redo stack, by this tool or the terminal's own writes", () => {
+    const { f } = fresh();
+    const v1 = edit(f, DOC, "One.", "first");
+    undoNow(f);
+    expect(planRedo(f, read(f)).ok).toBe(true);
+    writeWithUndo(f, read(f), read(f).replace("Holds expire.", "Other."), "other");
+    expect(planRedo(f, read(f))).toMatchObject({ ok: false });
+    expect(v1).not.toBe(read(f));
+  });
+  it("a doc changed by hand after the undo is not overwritten by redo", () => {
+    const { f } = fresh();
+    edit(f, DOC, "One.", "first");
+    undoNow(f);
+    writeFileSync(f, `${read(f)}\nBy hand.\n`);
+    const plan = planRedo(f, read(f));
+    expect(plan.ok).toBe(false);
+    expect(!plan.ok && plan.errors[0]).toContain("has changed since");
+  });
+  it("is bounded: only the last REDO_KEEP undone changes come back", () => {
+    const { f } = fresh();
+    let cur = DOC;
+    for (let i = 1; i <= UNDO_KEEP; i++) cur = edit(f, cur, `V${i}.`, `e${i}`);
+    for (let i = 0; i < UNDO_KEEP; i++) undoNow(f);
+    let n = 0;
+    for (;;) { const plan = planRedo(f, read(f)); if (!plan.ok) break; applyRedo(f, read(f), plan); n++; }
+    expect(n).toBe(REDO_KEEP);
+    expect(read(f)).toBe(cur);
+  });
+  it("a redo file that was changed on disk is not trusted", () => {
+    const { f, undo } = fresh();
+    edit(f, DOC, "One.", "first");
+    undoNow(f);
+    const p = join(undo, "redo.json");
+    writeFileSync(p, readFileSync(p, "utf8").replace("One.", "Evil."));
+    expect(planRedo(f, read(f)).ok).toBe(false);
   });
 });
