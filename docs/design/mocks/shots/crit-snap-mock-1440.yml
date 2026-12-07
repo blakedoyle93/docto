@@ -1,0 +1,666 @@
+- generic [active] [ref=f15e1] [box=0,0,1440,8808]:
+  - link "Skip to the doc" [ref=f15e2] [cursor=pointer] [box=8,-80,133,44]:
+    - /url: "#doc"
+  - banner [ref=f15e3] [box=0,0,1440,56]:
+    - generic [ref=f15e4] [box=130,0,1180,56]:
+      - generic [ref=f15e5] [box=170,16,103,24]: doctopus
+      - group "Pull for" [ref=f15e417] [box=944,10,230,36]:
+        - generic [ref=f15e419] [box=944,10,230,36]:
+          - radio "PO" [checked] [box=951,15,13,13]
+          - generic [ref=f15e420] [cursor=pointer] [box=946,12,72,32]: PO
+          - radio "Engineer" [box=951,15,13,13]
+          - generic [ref=f15e422] [cursor=pointer] [box=1018,12,82,32]: Engineer
+          - radio "Visual" [box=951,15,13,13]
+          - generic [ref=f15e424] [cursor=pointer] [box=1100,12,72,32]: Visual
+      - generic [ref=f15e427] [box=1190,6,80,44]:
+        - button "Menu, 35 pending review" [ref=f15e428] [cursor=pointer] [box=1190,6,80,44]:
+          - generic [ref=f15e429] [box=1198,21,38,14]: Menu
+        - text: + +
+  - heading "How artist profiles turn views into bookings (demo, synthetic data)" [level=1] [ref=f15e433] [box=170,88,720,88]
+  - generic [ref=f15e435] [box=166,188,1108,40]:
+    - generic "Records the author has not approved yet. They are drawn with a dashed tab." [ref=f15e437] [box=170,192,186,32]: 35 of 48 pending review
+    - generic [ref=f15e438] [box=372,197,127,22]: Created 7 Dec 2026
+    - generic [ref=f15e439] [box=515,197,37,22]: 7 min
+  - paragraph [ref=f15e440] [box=0,224,1,1]:
+    - text: PO pull
+    - generic [ref=f15e441] [box=57,229,284,17]: Showing 45 of 46 blocks, about 7 min
+  - main [ref=f15e442] [box=130,224,1180,8118]:
+    - region "Summary" [ref=f15e443] [box=170,224,1100,202]:
+      - group [ref=f15e444] [box=170,224,1100,154]:
+        - generic "Summary:" [box=170,224,1100,0]
+        - paragraph [ref=f15e448] [box=170,224,575,154]: "Over 12 weeks (synthetic) about 54,000 profile views became 2,238 bookings and 1,623 paid deposits. The biggest drop is the first one: only about 14 in 100 viewers start the booking form. The second most costly moment was a single bad week in November when bookings halved."
+    - generic [ref=f15e449] [box=170,474,1100,155]:
+      - heading "Problem" [level=2] [ref=f15e451] [box=170,474,122,53]
+      - group [ref=f15e452] [box=170,543,1100,87]:
+        - generic "Problem:" [box=170,543,1100,0]
+        - blockquote [ref=f15e456] [box=170,543,575,87]:
+          - paragraph [ref=f15e457] [box=170,543,575,87]: "Artists ask why so many people look at a profile and so few book. Where do we lose them, and is there one fix worth doing first? SYNTHETIC DATA: every number on this page is invented for a demo; nothing was read from a database."
+      - text: +
+    - generic [ref=f15e458] [box=170,677,1100,3250]:
+      - generic [ref=f15e459] [box=170,677,1100,53]:
+        - heading "The numbers" [level=2] [ref=f15e460] [box=170,677,189,53]
+        - generic "Records in this section that disagree" [ref=f15e461] [box=375,692,83,24]: 1 conflict
+      - group "Impact" [ref=f15e462] [box=170,746,1100,141]:
+        - group [ref=f15e463] [box=170,746,460,141]:
+          - generic "Impact:" [box=187,763,426,0]
+          - group "Profile views, 12 weeks" [ref=f15e465] [box=187,763,426,119]:
+            - paragraph [ref=f15e466] [box=187,763,426,16]: Profile views, 12 weeks
+            - paragraph [ref=f15e467] [box=187,785,426,60]:
+              - generic [ref=f15e468] [box=187,785,132,40]: 54,450
+              - generic [ref=f15e469] [box=187,827,426,18]: views
+            - paragraph [ref=f15e470] [box=187,851,426,31]:
+              - generic [ref=f15e471] [box=187,863,311,16]: "Synthetic: weekly sum of PROFILE_VIEW-shaped events"
+              - img "Confidence 2 of 5" [ref=f15e472] [box=566,860,47,22]:
+                - generic [aria-hidden] [ref=f15e476] [box=593,865,20,12]: 2/5
+      - group [ref=f15e477] [box=170,911,1100,209]:
+        - 'generic "Claim: Pending review" [ref=f15e478] [cursor=pointer] [box=170,911,1100,20]':
+          - generic [ref=f15e479] [box=170,920,1,1]: "Claim:"
+          - generic [ref=f15e480] [box=170,911,113,20]: Pending review
+        - generic [ref=f15e482] [box=170,935,1100,186]:
+          - paragraph [ref=f15e484] [box=170,935,575,82]: Views and bookings rose together for six weeks, jumped in the week of 19 Oct (a featured-artists email), and bookings halved in the week of 9 Nov while views stayed normal.
+          - group "Pending evidence" [ref=f15e485] [box=156,1024,506,80]:
+            - paragraph [ref=f15e486] [box=170,1036,492,17]: 1 pending
+            - group [ref=f15e487] [box=170,1053,492,51]:
+              - generic "Evidence:" [box=170,1053,492,0]
+              - generic [ref=f15e489] [box=170,1053,492,51]:
+                - paragraph [ref=f15e491] [box=170,1053,492,22]: Synthetic weekly table behind both charts
+                - paragraph [ref=f15e492] [box=170,1083,492,22]:
+                  - generic [ref=f15e493] [box=170,1083,218,22]: weekly.csv, 19 Oct and 9 Nov rows
+      - group [ref=f15e494] [box=170,1144,1100,78]:
+        - generic "Risk Pending review" [ref=f15e495] [cursor=pointer] [box=170,1144,1100,20]:
+          - generic [ref=f15e496] [box=170,1144,169,20]:
+            - generic [ref=f15e497] [box=170,1144,43,20]: Risk
+            - generic [ref=f15e498] [box=225,1144,113,20]: Pending review
+        - paragraph [ref=f15e501] [box=170,1168,575,54]: All figures are synthetic. The registry has no form-step or deposit event today, so step-level drop-off cannot be measured without adding them.
+      - group "Impact" [ref=f15e502] [box=170,1246,1100,159]:
+        - group [ref=f15e503] [box=170,1246,359,159]:
+          - generic "Impact:" [box=187,1263,325,0]
+          - group "Booking forms started" [ref=f15e505] [box=187,1263,325,137]:
+            - paragraph [ref=f15e506] [box=187,1263,325,16]: Booking forms started
+            - paragraph [ref=f15e507] [box=187,1285,325,60]:
+              - generic [ref=f15e508] [box=187,1285,107,40]: 7,705
+              - generic [ref=f15e509] [box=302,1301,76,20]: of 54,450
+              - generic [ref=f15e510] [box=187,1327,325,18]: views that became a form start
+            - paragraph [ref=f15e511] [box=187,1351,325,12]:
+              - generic [ref=f15e514] [box=486,1351,25,12]: 14%
+            - paragraph [ref=f15e515] [box=187,1369,325,31]:
+              - generic [ref=f15e516] [box=187,1381,53,16]: Synthetic
+              - img "Confidence 2 of 5" [ref=f15e517] [box=465,1378,47,22]:
+                - generic [aria-hidden] [ref=f15e521] [box=492,1383,20,12]: 2/5
+        - group [ref=f15e522] [box=541,1246,359,159]:
+          - generic "Impact:" [box=558,1263,325,0]
+          - group "Bookings sent" [ref=f15e524] [box=558,1263,325,137]:
+            - paragraph [ref=f15e525] [box=558,1263,325,16]: Bookings sent
+            - paragraph [ref=f15e526] [box=558,1285,325,60]:
+              - generic [ref=f15e527] [box=558,1285,107,40]: 2,238
+              - generic [ref=f15e528] [box=673,1301,66,20]: of 7,705
+              - generic [ref=f15e529] [box=558,1327,325,18]: form starts that were sent
+            - paragraph [ref=f15e530] [box=558,1351,325,12]:
+              - generic [ref=f15e533] [box=857,1351,25,12]: 29%
+            - paragraph [ref=f15e534] [box=558,1369,325,31]:
+              - generic [ref=f15e535] [box=558,1381,53,16]: Synthetic
+              - img "Confidence 2 of 5" [ref=f15e536] [box=835,1378,47,22]:
+                - generic [aria-hidden] [ref=f15e540] [box=862,1383,20,12]: 2/5
+        - group [ref=f15e541] [box=911,1246,359,159]:
+          - generic "Impact:" [box=928,1263,325,0]
+          - group "Deposits paid" [ref=f15e543] [box=928,1263,325,137]:
+            - paragraph [ref=f15e544] [box=928,1263,325,16]: Deposits paid
+            - paragraph [ref=f15e545] [box=928,1285,325,60]:
+              - generic [ref=f15e546] [box=928,1285,107,40]: 1,623
+              - generic [ref=f15e547] [box=1044,1301,66,20]: of 2,238
+              - generic [ref=f15e548] [box=928,1327,325,18]: bookings with a deposit
+            - paragraph [ref=f15e549] [box=928,1351,325,12]:
+              - generic [ref=f15e552] [box=1228,1351,25,12]: 73%
+            - paragraph [ref=f15e553] [box=928,1369,325,31]:
+              - generic [ref=f15e554] [box=928,1381,53,16]: Synthetic
+              - img "Confidence 2 of 5" [ref=f15e555] [box=1206,1378,47,22]:
+                - generic [aria-hidden] [ref=f15e559] [box=1233,1383,20,12]: 2/5
+      - group [ref=f15e560] [box=170,1429,1100,405]:
+        - 'generic "Chart: Pending review Profile views by week (synthetic)" [ref=f15e561] [cursor=pointer] [box=170,1429,1100,47]':
+          - generic [ref=f15e562] [box=170,1452,1,1]: "Chart:"
+          - generic [ref=f15e563] [box=170,1429,113,20]: Pending review
+          - generic [ref=f15e565] [box=170,1453,1064,23]: Profile views by week (synthetic)
+        - 'group "Profile views by week (synthetic). 7 Sep: 3,800 views; 14 Sep: 3,950 views; 21 Sep: 4,100 views; 28 Sep: 4,000 views; 5 Oct: 4,250 views; 12 Oct: 4,400 views; 19 Oct: 6,100 views; 26 Oct: 5,200 views; 2 Nov: 4,600 views; 9 Nov: 4,500 views; 16 Nov: 4,700 views; 23 Nov: 4,850 views" [ref=f15e567] [box=170,1480,1100,354]':
+          - generic [ref=f15e568] [box=170,1480,720,261]:
+            - generic [aria-hidden] [ref=f15e569] [box=170,1480,29,240]:
+              - generic [ref=f15e570] [box=170,1520,29,11]: 6,100
+              - generic [ref=f15e571] [box=170,1714,29,11]: "0"
+            - generic [ref=f15e572] [box=207,1480,675,240]:
+              - 'group "7 Sep: 3,800 views" [ref=f15e573] [box=207,1526,56,193]'
+              - 'group "14 Sep: 3,950 views" [ref=f15e575] [box=264,1526,56,193]'
+              - 'group "21 Sep: 4,100 views" [ref=f15e577] [box=320,1526,56,193]'
+              - 'group "28 Sep: 4,000 views" [ref=f15e579] [box=376,1526,56,193]'
+              - 'group "5 Oct: 4,250 views" [ref=f15e581] [box=432,1526,56,193]'
+              - 'group "12 Oct: 4,400 views" [ref=f15e583] [box=489,1526,56,193]'
+              - 'group "19 Oct: 6,100 views" [ref=f15e585] [box=545,1526,56,193]'
+              - 'group "26 Oct: 5,200 views" [ref=f15e587] [box=601,1526,56,193]'
+              - 'group "2 Nov: 4,600 views" [ref=f15e589] [box=657,1526,56,193]'
+              - 'group "9 Nov: 4,500 views" [ref=f15e591] [box=713,1526,56,193]'
+              - 'group "16 Nov: 4,700 views" [ref=f15e593] [box=770,1526,56,193]'
+              - 'group "23 Nov: 4,850 views" [ref=f15e595] [box=826,1526,56,193]'
+            - generic [aria-hidden] [ref=f15e597] [box=207,1720,675,21]:
+              - generic [ref=f15e598] [box=207,1727,112,14]: 7 Sep
+              - generic [ref=f15e599] [box=320,1727,112,14]: 21 Sep
+              - generic [ref=f15e600] [box=432,1727,112,14]: 5 Oct
+              - generic [ref=f15e601] [box=545,1727,112,14]: 19 Oct
+              - generic [ref=f15e602] [box=657,1727,112,14]: 2 Nov
+              - generic [ref=f15e603] [box=770,1727,112,14]: 16 Nov
+          - group [ref=f15e604] [box=170,1752,1100,29]:
+            - generic "Data table" [ref=f15e605] [cursor=pointer] [box=170,1752,68,29]
+          - generic [ref=f15e606] [box=170,1793,491,41]:
+            - text: Profile views by week (synthetic)
+            - generic [ref=f15e607] [box=170,1814,491,20]: "Source: d-claim"
+      - group [ref=f15e608] [box=170,1858,1100,465]:
+        - 'generic "Chart: Pending review Bookings by week (synthetic). Note the dip in the week of 9 Nov" [ref=f15e609] [cursor=pointer] [box=170,1858,1100,47]':
+          - generic [ref=f15e610] [box=170,1881,1,1]: "Chart:"
+          - generic [ref=f15e611] [box=170,1858,113,20]: Pending review
+          - generic [ref=f15e613] [box=170,1881,1064,23]: Bookings by week (synthetic). Note the dip in the week of 9 Nov
+        - 'group "Bookings by week (synthetic). Note the dip in the week of 9 Nov. 7 Sep: 168 bookings; 14 Sep: 175 bookings; 21 Sep: 181 bookings; 28 Sep: 176 bookings; 5 Oct: 188 bookings; 12 Oct: 197 bookings; 19 Oct: 205 bookings, note: Featured-artists email: views up 39% but bookings barely moved; 26 Oct: 214 bookings; 2 Nov: 203 bookings; 9 Nov: 112 bookings, note: Deposit step failed for most of 3 days: bookings and deposits fell by half; 16 Nov: 205 bookings; 23 Nov: 214 bookings" [ref=f15e615] [box=170,1908,1100,415]':
+          - generic [ref=f15e616] [box=170,1908,720,261]:
+            - generic [aria-hidden] [ref=f15e617] [box=170,1908,20,240]:
+              - generic [ref=f15e618] [box=170,1949,20,11]: "214"
+              - generic [ref=f15e619] [box=170,2143,20,11]: "0"
+            - generic [ref=f15e620] [box=198,1908,684,240]:
+              - 'group "7 Sep: 168 bookings" [ref=f15e621] [box=198,1954,57,193]'
+              - 'group "14 Sep: 175 bookings" [ref=f15e623] [box=255,1954,57,193]'
+              - 'group "21 Sep: 181 bookings" [ref=f15e625] [box=312,1954,57,193]'
+              - 'group "28 Sep: 176 bookings" [ref=f15e627] [box=369,1954,57,193]'
+              - 'group "5 Oct: 188 bookings" [ref=f15e629] [box=426,1954,57,193]'
+              - 'group "12 Oct: 197 bookings" [ref=f15e631] [box=483,1954,57,193]'
+              - 'group "19 Oct: 205 bookings · Featured-artists email: views up 39% but bookings barely moved" [ref=f15e633] [box=540,1954,57,193]':
+                - generic [ref=f15e635] [box=558,1929,20,20]: "1"
+              - 'group "26 Oct: 214 bookings" [ref=f15e636] [box=597,1954,57,193]'
+              - 'group "2 Nov: 203 bookings" [ref=f15e638] [box=654,1954,57,193]'
+              - 'group "9 Nov: 112 bookings · Deposit step failed for most of 3 days: bookings and deposits fell by half" [ref=f15e640] [box=711,1954,57,193]':
+                - generic [ref=f15e642] [box=729,2012,20,20]: "2"
+              - 'group "16 Nov: 205 bookings" [ref=f15e643] [box=768,1954,57,193]'
+              - 'group "23 Nov: 214 bookings" [ref=f15e645] [box=825,1954,57,193]'
+            - generic [aria-hidden] [ref=f15e647] [box=198,2148,684,21]:
+              - generic [ref=f15e648] [box=198,2155,114,14]: 7 Sep
+              - generic [ref=f15e649] [box=312,2155,114,14]: 21 Sep
+              - generic [ref=f15e650] [box=426,2155,114,14]: 5 Oct
+              - generic [ref=f15e651] [box=540,2155,114,14]: 19 Oct
+              - generic [ref=f15e652] [box=654,2155,114,14]: 2 Nov
+              - generic [ref=f15e653] [box=768,2155,114,14]: 16 Nov
+          - list [ref=f15e654] [box=170,2183,720,47]:
+            - listitem [ref=f15e655] [box=170,2183,720,20]:
+              - generic [ref=f15e656] [box=170,2184,20,20]: "1"
+              - text: "19 Oct Featured-artists email: views up 39% but bookings barely moved"
+            - listitem [ref=f15e657] [box=170,2209,720,20]:
+              - generic [ref=f15e658] [box=170,2210,20,20]: "2"
+              - text: "9 Nov Deposit step failed for most of 3 days: bookings and deposits fell by half"
+          - group [ref=f15e659] [box=170,2242,1100,29]:
+            - generic "Data table" [ref=f15e660] [cursor=pointer] [box=170,2242,68,29]
+          - generic [ref=f15e661] [box=170,2283,491,41]:
+            - text: Bookings by week (synthetic). Note the dip in the week of 9 Nov
+            - generic [ref=f15e662] [box=170,2303,491,20]: "Source: d-claim"
+      - group [ref=f15e663] [box=170,2347,1100,381]:
+        - 'generic "Chart: Where viewers drop out, 12 weeks (synthetic)" [ref=f15e664] [cursor=pointer] [box=170,2347,1100,23]':
+          - generic [ref=f15e665] [box=170,2358,1,1]: "Chart:"
+          - generic [ref=f15e666] [box=170,2347,1064,23]: Where viewers drop out, 12 weeks (synthetic)
+        - 'group "Where viewers drop out, 12 weeks (synthetic). Profile views: 54,450 events; Form started: 7,705 events; Booking sent: 2,238 events; Deposit paid: 1,623 events" [ref=f15e668] [box=170,2374,1100,354]':
+          - generic [ref=f15e669] [box=170,2374,720,261]:
+            - generic [aria-hidden] [ref=f15e670] [box=170,2374,36,240]:
+              - generic [ref=f15e671] [box=170,2415,36,11]: 54,450
+              - generic [ref=f15e672] [box=170,2609,36,11]: "0"
+            - generic [ref=f15e673] [box=214,2374,668,240]:
+              - 'group "Profile views: 54,450 events" [ref=f15e674] [box=214,2420,167,193]':
+                - generic [aria-hidden] [ref=f15e676] [box=214,2403,167,12]: 54,450
+              - 'group "Form started: 7,705 events" [ref=f15e677] [box=381,2420,167,193]':
+                - generic [aria-hidden] [ref=f15e679] [box=381,2568,167,12]: 7,705
+              - 'group "Booking sent: 2,238 events" [ref=f15e680] [box=548,2420,167,193]':
+                - generic [aria-hidden] [ref=f15e682] [box=548,2588,167,12]: 2,238
+              - 'group "Deposit paid: 1,623 events" [ref=f15e683] [box=715,2420,167,193]':
+                - generic [aria-hidden] [ref=f15e685] [box=715,2590,167,12]: 1,623
+            - generic [aria-hidden] [ref=f15e686] [box=214,2614,668,21]:
+              - generic [ref=f15e687] [box=214,2621,167,14]: Profile views
+              - generic [ref=f15e688] [box=381,2621,167,14]: Form started
+              - generic [ref=f15e689] [box=548,2621,167,14]: Booking sent
+              - generic [ref=f15e690] [box=715,2621,167,14]: Deposit paid
+          - group [ref=f15e691] [box=170,2647,1100,29]:
+            - generic "Data table" [ref=f15e692] [cursor=pointer] [box=170,2647,68,29]
+          - generic [ref=f15e693] [box=170,2688,491,41]:
+            - text: Where viewers drop out, 12 weeks (synthetic)
+            - generic [ref=f15e694] [box=170,2708,491,20]: "Source: d-claim"
+      - group [ref=f15e695] [box=170,2752,1100,106]:
+        - generic "Claim:" [box=170,2752,1100,0]
+        - generic [ref=f15e697] [box=170,2752,1100,106]:
+          - paragraph [ref=f15e699] [box=170,2752,575,82]: "The first step is the leak: about 14% of profile views start the form, against 29% of starts that become a booking and 73% of bookings that pay a deposit."
+          - button "▸ 1 source" [ref=f15e700] [cursor=pointer] [box=170,2826,63,44]:
+            - text: ▸
+            - generic [ref=f15e701] [box=180,2837,53,22]: 1 source
+      - group [ref=f15e702] [box=170,2882,1100,181]:
+        - 'generic "Claim: Pending review" [ref=f15e703] [cursor=pointer] [box=170,2882,1100,20]':
+          - generic [ref=f15e704] [box=170,2891,1,1]: "Claim:"
+          - generic [ref=f15e705] [box=170,2882,113,20]: Pending review
+        - generic [ref=f15e707] [box=170,2905,1100,158]:
+          - paragraph [ref=f15e709] [box=170,2905,575,54]: "The 19 Oct bump is traffic, not intent: views rose 39% but the share that started the form fell from 14.5% to 13%."
+          - group "Pending evidence" [ref=f15e710] [box=156,2968,506,79]:
+            - paragraph [ref=f15e711] [box=170,2980,492,17]: 1 pending
+            - group [ref=f15e712] [box=170,2997,492,51]:
+              - generic "Evidence:" [box=170,2997,492,0]
+              - generic [ref=f15e714] [box=170,2997,492,51]:
+                - paragraph [ref=f15e716] [box=170,2997,492,22]: PROFILE_VIEW is an event in the registry; referrer is not split in this demo
+                - paragraph [ref=f15e717] [box=170,3026,492,21]:
+                  - code [ref=f15e718] [box=170,3026,313,21]: tattoo/src/lib/analytics/registry.ts:10
+      - group [ref=f15e719] [box=170,3087,1100,182]:
+        - 'generic "Claim: Pending review" [ref=f15e720] [cursor=pointer] [box=170,3087,1100,20]':
+          - generic [ref=f15e721] [box=170,3097,1,1]: "Claim:"
+          - generic [ref=f15e722] [box=170,3087,113,20]: Pending review
+        - generic [ref=f15e724] [box=170,3111,1100,159]:
+          - paragraph [ref=f15e726] [box=170,3111,575,54]: "The 9 Nov dip was a deposit-step failure, not a demand change: form starts held at 640 while deposits fell from 150 to 61."
+          - group "Pending evidence" [ref=f15e727] [box=156,3173,506,80]:
+            - paragraph [ref=f15e728] [box=170,3185,492,17]: 1 pending
+            - group [ref=f15e729] [box=170,3202,492,51]:
+              - generic "Evidence:" [box=170,3202,492,0]
+              - generic [ref=f15e731] [box=170,3202,492,51]:
+                - paragraph [ref=f15e733] [box=170,3202,492,22]: "Synthetic table: form starts 640, deposits 61 (previous week 150)"
+                - paragraph [ref=f15e734] [box=170,3232,492,22]:
+                  - generic [ref=f15e735] [box=170,3232,139,22]: weekly.csv, 9 Nov row
+      - group [ref=f15e736] [box=170,3293,1100,200]:
+        - 'generic "Claim: Pending review" [ref=f15e737] [cursor=pointer] [box=170,3293,1100,20]':
+          - generic [ref=f15e738] [box=170,3303,1,1]: "Claim:"
+          - generic [ref=f15e739] [box=170,3293,113,20]: Pending review
+        - generic [ref=f15e741] [box=170,3317,1100,177]:
+          - paragraph [ref=f15e743] [box=170,3317,575,54]: Most form starts come from phones, so the form is where mobile viewers give up.
+          - group "Pending evidence" [ref=f15e744] [box=156,3379,506,98]:
+            - paragraph [ref=f15e745] [box=170,3391,492,17]: 1 pending
+            - group [ref=f15e746] [box=170,3408,492,69]:
+              - generic "Evidence:" [box=170,3408,492,0]
+              - generic [ref=f15e748] [box=170,3408,492,69]:
+                - paragraph [ref=f15e750] [box=170,3408,492,22]: The public form component the mobile claim is about
+                - paragraph [ref=f15e751] [box=170,3438,492,40]:
+                  - code [ref=f15e752] [box=170,3438,492,40]: tattoo/src/app/components/booking/PublicBookingFormContent.tsx
+      - group [ref=f15e753] [box=170,3518,1100,308]:
+        - generic "Conflict Pending review" [ref=f15e754] [cursor=pointer] [box=170,3518,1100,20]:
+          - generic [ref=f15e755] [box=170,3518,192,20]:
+            - generic [ref=f15e756] [box=170,3518,67,20]: Conflict
+            - generic [ref=f15e757] [box=249,3518,113,20]: Pending review
+        - generic [ref=f15e758] [box=170,3541,1100,284]:
+          - generic [ref=f15e759] [box=170,3541,575,161]:
+            - generic [ref=f15e760] [box=171,3542,267,159]:
+              - generic [ref=f15e761] [box=183,3555,243,17]: Claim c-start-gap
+              - 'link "The first step is the leak: about 14% of profile views start the form, against 29% of starts that become a booking and 73% of bookings that…" [ref=f15e762] [cursor=pointer] [box=183,3576,243,115]':
+                - /url: "#rec-c-start-gap"
+            - generic "versus" [ref=f15e763] [box=438,3542,40,159]: vs
+            - generic [ref=f15e764] [box=478,3542,267,159]:
+              - generic [ref=f15e765] [box=490,3555,243,17]: Claim c-mobile
+              - link "Most form starts come from phones, so the form is where mobile viewers give up." [ref=f15e766] [cursor=pointer] [box=490,3576,243,69]:
+                - /url: "#rec-c-mobile"
+          - paragraph [ref=f15e767] [box=170,3712,575,22]:
+            - generic [ref=f15e768] [box=170,3712,54,22]: Open
+          - paragraph [ref=f15e770] [box=170,3744,575,82]: "The funnel says the leak is before the form starts (14%). The mobile claim says the leak is inside the form. The data here cannot separate them: form starts have no step-level event."
+      - group [ref=f15e771] [box=170,3849,1100,78]:
+        - 'generic "Claim: Pending review" [ref=f15e772] [cursor=pointer] [box=170,3849,1100,20]':
+          - generic [ref=f15e773] [box=170,3859,1,1]: "Claim:"
+          - generic [ref=f15e774] [box=170,3849,113,20]: Pending review
+        - paragraph [ref=f15e778] [box=170,3873,575,54]: "Draft: artists with 5 or more portfolio pieces convert views to form starts at twice the rate of artists with fewer."
+      - text: +
+    - generic [ref=f15e779] [box=170,3975,1100,3335]:
+      - heading "The booking path" [level=2] [ref=f15e781] [box=170,3975,253,53]
+      - group [ref=f15e782] [box=170,4044,615,304]:
+        - generic "Flow:" [box=170,4044,615,0]
+        - figure "How a client gets from a profile to a paid deposit. Press Play" [ref=f15e785] [box=170,4044,615,304]:
+          - generic [ref=f15e786] [box=170,4044,615,139]:
+            - generic [ref=f15e787] [box=171,4045,613,41]:
+              - button "Zoom in" [ref=f15e788] [cursor=pointer] [box=664,4049,36,32]: +
+              - button "Zoom out" [ref=f15e789] [cursor=pointer] [box=704,4049,36,32]: −
+              - button "Fit" [ref=f15e790] [cursor=pointer] [box=744,4049,36,32]
+            - group "How a client gets from a profile to a paid deposit. Press Play" [ref=f15e791] [box=171,4086,613,96]:
+              - 'button "Profile view to Booking form: taps Book" [ref=f15e792] [box=247,4112,57,8]':
+                - generic [ref=f15e793] [box=261,4112,28,6]: taps Book
+              - 'button "Booking form to Booking request: fills and sends" [ref=f15e794] [box=372,4117,77,11]':
+                - generic [ref=f15e797] [box=391,4117,40,6]: fills and sends
+              - 'button "Booking request to Deposit page: artist accepts" [ref=f15e798] [box=517,4123,74,8]':
+                - generic [ref=f15e799] [box=535,4123,38,6]: artist accepts
+              - 'button "Deposit page to Deposit paid: pays" [ref=f15e800] [box=658,4129,61,10]':
+                - generic [ref=f15e803] [box=682,4129,13,6]: pays
+              - 'button "Booking form to Left: gives up" [ref=f15e804] [box=372,4103,357,15]':
+                - generic [ref=f15e807] [box=539,4103,23,6]: gives up
+              - 'button "Deposit page to Left: card fails" [ref=f15e808] [box=658,4107,71,16]':
+                - generic [ref=f15e811] [box=681,4108,26,6]: card fails
+              - button "Profile view, open record c-start-gap" [ref=f15e812] [cursor=pointer] [box=179,4110,68,18]:
+                - generic [box=199,4117,36,7]: Profile view
+              - button "Booking form, open record c-mobile" [ref=f15e814] [cursor=pointer] [box=304,4110,68,18]:
+                - generic [box=321,4117,42,7]: Booking form
+              - button "Booking request" [ref=f15e816] [cursor=pointer] [box=449,4122,68,18]
+              - button "Deposit page, open record c-dip" [ref=f15e818] [cursor=pointer] [box=591,4122,68,18]:
+                - generic [box=609,4128,39,7]: Deposit page
+              - button "Deposit paid" [ref=f15e820] [cursor=pointer] [box=719,4133,57,18]
+              - button "Left" [ref=f15e822] [cursor=pointer] [box=730,4094,36,18]
+          - 'group "Step through: How a client gets from a profile to a paid deposit. Press Play" [ref=f15e824] [box=170,4193,615,98]':
+            - paragraph [ref=f15e825] [box=170,4193,615,44]:
+              - generic [ref=f15e826] [box=184,4204,55,19]: 7 steps
+              - generic [ref=f15e827] [box=251,4203,520,20]: Play it, or step through with the arrows. Point at a box to trace its path.
+            - generic [ref=f15e828] [box=170,4247,615,44]:
+              - button "Play" [ref=f15e829] [cursor=pointer] [box=170,4247,84,44]
+              - button "Previous step" [disabled] [ref=f15e830] [box=262,4247,44,44]: ‹
+              - button "Next step" [ref=f15e831] [cursor=pointer] [box=314,4247,44,44]: ›
+              - generic [ref=f15e832] [box=370,4257,110,24]:
+                - button "Step 1" [ref=f15e833] [cursor=pointer] [box=370,4257,14,24]
+                - button "Step 2" [ref=f15e834] [cursor=pointer] [box=386,4257,14,24]
+                - button "Step 3" [ref=f15e835] [cursor=pointer] [box=402,4257,14,24]
+                - button "Step 4" [ref=f15e836] [cursor=pointer] [box=418,4257,14,24]
+                - button "Step 5" [ref=f15e837] [cursor=pointer] [box=434,4257,14,24]
+                - button "Step 6" [ref=f15e838] [cursor=pointer] [box=450,4257,14,24]
+                - button "Step 7" [ref=f15e839] [cursor=pointer] [box=466,4257,14,24]
+          - group [ref=f15e841] [box=170,4301,615,19]:
+            - generic "List view" [ref=f15e842] [cursor=pointer] [box=170,4301,615,19]
+      - group [ref=f15e844] [box=817,4044,453,812]:
+        - 'generic "Mock: Pending review Click through: profile, booking form, deposit (invented screens)" [ref=f15e845] [cursor=pointer] [box=817,4044,451,69]':
+          - generic [ref=f15e846] [box=817,4078,1,1]: "Mock:"
+          - generic [ref=f15e847] [box=817,4044,113,20]: Pending review
+          - generic [ref=f15e849] [box=817,4068,415,46]: "Click through: profile, booking form, deposit (invented screens)"
+        - 'figure "Click through: profile, booking form, deposit (invented screens)" [ref=f15e851] [box=817,4118,451,808]':
+          - generic [ref=f15e852] [box=817,4118,451,44]:
+            - generic [ref=f15e853] [box=817,4130,139,20]: Mock, not built
+            - generic [ref=f15e854] [box=1014,4118,254,44]:
+              - group "Screen size" [ref=f15e855] [box=1014,4118,163,44]:
+                - button "Phone" [pressed] [ref=f15e856] [cursor=pointer] [box=1014,4118,74,44]
+                - button "Desktop" [ref=f15e857] [cursor=pointer] [box=1087,4118,90,44]
+              - link "Skip mock" [ref=f15e858] [cursor=pointer] [box=1189,4118,79,44]:
+                - /url: "#after-m-path"
+          - iframe [ref=f15e862] [box=849,4195,388,442]:
+            - generic [ref=f16e2] [box=16,16,356,151]:
+              - heading "Mara Voss, fine-line artist" [level=1] [ref=f16e3] [box=16,16,356,32]
+              - paragraph [ref=f16e4] [box=16,64,356,46]: Lisbon. Books open for January. 38 pieces in portfolio.
+              - button "Book Mara" [ref=f16e5] [cursor=pointer] [box=16,126,106,41]
+          - paragraph [ref=f15e863] [box=817,4670,451,44]:
+            - generic [ref=f15e864] [box=831,4681,80,19]: Step 1 of 4
+            - text: Mara Voss, fine-line artist
+          - list "Steps of this mock" [ref=f15e865] [box=817,4722,451,176]:
+            - listitem [ref=f15e866] [box=817,4722,451,44]:
+              - button "1 Mara Voss, fine-line artist" [ref=f15e867] [cursor=pointer] [box=817,4722,451,44]:
+                - generic [ref=f15e868] [box=829,4731,17,19]: "1"
+                - text: Mara Voss, fine-line artist
+            - listitem [ref=f15e869] [box=817,4766,451,44]:
+              - button "2 Book Mara" [ref=f15e870] [cursor=pointer] [box=817,4766,451,44]:
+                - generic [ref=f15e871] [box=829,4775,17,19]: "2"
+                - text: Book Mara
+            - listitem [ref=f15e872] [box=817,4810,451,44]:
+              - button "3 Mara accepted. Pay your deposit" [ref=f15e873] [cursor=pointer] [box=817,4810,451,44]:
+                - generic [ref=f15e874] [box=829,4819,17,19]: "3"
+                - text: Mara accepted. Pay your deposit
+            - listitem [ref=f15e875] [box=817,4854,451,44]:
+              - button "4 Deposit paid" [ref=f15e876] [cursor=pointer] [box=817,4854,451,44]:
+                - generic [ref=f15e877] [box=829,4863,17,19]: "4"
+                - text: Deposit paid
+      - group [ref=f15e879] [box=170,4373,615,1210]:
+        - 'generic "Mock: Pending review Click through in the product''s own look: profile, shorter form, request sent, deposit, failed payment, paid (mock, not built)" [ref=f15e880] [cursor=pointer] [box=170,4373,613,69]':
+          - generic [ref=f15e881] [box=170,4407,1,1]: "Mock:"
+          - generic [ref=f15e882] [box=170,4373,113,20]: Pending review
+          - generic [ref=f15e884] [box=170,4396,577,46]: "Click through in the product's own look: profile, shorter form, request sent, deposit, failed payment, paid (mock, not built)"
+        - 'figure "Click through in the product''s own look: profile, shorter form, request sent, deposit, failed payment, paid (mock, not built)" [ref=f15e886] [box=170,4446,613,1137]':
+          - generic [ref=f15e887] [box=170,4446,613,44]:
+            - generic [ref=f15e888] [box=170,4458,139,20]: Mock, not built
+            - generic [ref=f15e889] [box=529,4446,254,44]:
+              - group "Screen size" [ref=f15e890] [box=529,4446,163,44]:
+                - button "Phone" [pressed] [ref=f15e891] [cursor=pointer] [box=529,4446,74,44]
+                - button "Desktop" [ref=f15e892] [cursor=pointer] [box=602,4446,90,44]
+              - link "Skip mock" [ref=f15e893] [cursor=pointer] [box=704,4446,79,44]:
+                - /url: "#after-m-path-v2"
+          - iframe [ref=f15e897] [box=283,4523,388,664]:
+            - generic [ref=f17e3] [box=0,0,388,662]:
+              - generic [ref=f17e4] [box=16,16,356,175]:
+                - generic [ref=f17e5] [box=154,24,80,80]: M
+                - heading "Mara Voss" [level=1] [ref=f17e6] [box=145,116,97,25]
+                - paragraph [ref=f17e7] [box=157,145,74,21]: "@maravoss"
+                - paragraph [ref=f17e8] [box=122,170,144,21]: Fine-line artist, Lisbon
+              - generic [ref=f17e9] [box=16,207,356,39]:
+                - generic [ref=f17e10] [box=54,207,182,39]: Books open for January
+                - generic [ref=f17e11] [box=244,207,91,39]: 38 pieces
+              - button "Book Mara" [ref=f17e12] [cursor=pointer] [box=16,262,356,50]
+              - generic [ref=f17e13] [box=16,328,356,276]:
+                - heading "Portfolio" [level=2] [ref=f17e14] [box=37,345,314,21]
+                - generic [ref=f17e15] [box=33,374,322,213]:
+                  - generic [ref=f17e16] [box=33,374,105,105]: Wave, inner wrist
+                  - generic [ref=f17e17] [box=142,374,105,105]: Fern, forearm
+                  - generic [ref=f17e18] [box=250,374,105,105]: Swallow, collarbone
+                  - generic [ref=f17e19] [box=33,483,105,105]: Moon phases, spine
+                  - generic [ref=f17e20] [box=142,483,105,105]: Olive branch, ankle
+                  - generic [ref=f17e21] [box=250,483,105,105]: 33 more
+              - paragraph [ref=f17e22] [box=16,620,356,18]:
+                - text: Powered by
+                - strong [ref=f17e23] [box=212,622,33,14]: REAP
+          - paragraph [ref=f15e898] [box=170,5218,613,44]:
+            - generic [ref=f15e899] [box=184,5229,80,19]: Step 1 of 6
+            - text: Mara Voss
+          - list "Steps of this mock" [ref=f15e900] [box=170,5270,613,264]:
+            - listitem [ref=f15e901] [box=170,5270,613,44]:
+              - button "1 Mara Voss" [ref=f15e902] [cursor=pointer] [box=170,5270,613,44]:
+                - generic [ref=f15e903] [box=182,5280,17,19]: "1"
+                - text: Mara Voss
+            - listitem [ref=f15e904] [box=170,5314,613,44]:
+              - button "2 Book Mara Voss" [ref=f15e905] [cursor=pointer] [box=170,5314,613,44]:
+                - generic [ref=f15e906] [box=182,5324,17,19]: "2"
+                - text: Book Mara Voss
+            - listitem [ref=f15e907] [box=170,5358,613,44]:
+              - button "3 Request sent to Mara" [ref=f15e908] [cursor=pointer] [box=170,5358,613,44]:
+                - generic [ref=f15e909] [box=182,5368,17,19]: "3"
+                - text: Request sent to Mara
+            - listitem [ref=f15e910] [box=170,5402,613,44]:
+              - button "4 Pay your deposit" [ref=f15e911] [cursor=pointer] [box=170,5402,613,44]:
+                - generic [ref=f15e912] [box=182,5412,17,19]: "4"
+                - text: Pay your deposit
+            - listitem [ref=f15e913] [box=170,5446,613,44]:
+              - button "5 Payment did not go through" [ref=f15e914] [cursor=pointer] [box=170,5446,613,44]:
+                - generic [ref=f15e915] [box=182,5456,17,19]: "5"
+                - text: Payment did not go through
+            - listitem [ref=f15e916] [box=170,5490,613,44]:
+              - button "6 Deposit paid" [ref=f15e917] [cursor=pointer] [box=170,5490,613,44]:
+                - generic [ref=f15e918] [box=182,5500,17,19]: "6"
+                - text: Deposit paid
+      - group [ref=f15e920] [box=170,5607,615,1295]:
+        - 'generic "Claim: Pending review" [ref=f15e921] [cursor=pointer] [box=170,5607,615,20]':
+          - generic [ref=f15e922] [box=170,5616,1,1]: "Claim:"
+          - generic [ref=f15e923] [box=170,5607,113,20]: Pending review
+        - generic [ref=f15e925] [box=170,5630,615,1272]:
+          - paragraph [ref=f15e927] [box=170,5630,615,82]: The second mock is drawn with the tattoo app's own colours, type, corner radius and components, read from the repo, so it looks like the product and not like a wireframe.
+          - group "Pending evidence" [ref=f15e928] [box=156,5724,506,1162]:
+            - paragraph [ref=f15e929] [box=170,5724,492,17]: 13 pending
+            - group [ref=f15e930] [box=170,5741,492,72]:
+              - generic "Evidence:" [box=170,5741,492,0]
+              - generic [ref=f15e932] [box=170,5741,492,72]:
+                - paragraph [ref=f15e934] [box=170,5741,492,43]: "The palette every screen uses: brand background, surface, text, accent, secondary, border, muted text, button and input colours"
+                - paragraph [ref=f15e935] [box=170,5792,492,21]:
+                  - code [ref=f15e936] [box=170,5792,337,21]: tattoo, tailwind.config.ts, lines 23 to 57
+            - group [ref=f15e937] [box=170,5825,492,72]:
+              - generic "Evidence:" [box=170,5825,492,0]
+              - generic [ref=f15e939] [box=170,5825,492,72]:
+                - paragraph [ref=f15e941] [box=170,5825,492,43]: "Body font is Space Grotesk, page titles Oswald. The mock names Space Grotesk and falls back to the system font: a mock cannot load a font"
+                - paragraph [ref=f15e942] [box=170,5876,492,21]:
+                  - code [ref=f15e943] [box=170,5876,337,21]: tattoo, tailwind.config.ts, lines 19 to 22
+            - group [ref=f15e944] [box=170,5909,492,72]:
+              - generic "Evidence:" [box=170,5909,492,0]
+              - generic [ref=f15e946] [box=170,5909,492,72]:
+                - paragraph [ref=f15e948] [box=170,5909,492,43]: The page background and text come from the tailwind brand colours, not from the dark CSS variables in globals.css
+                - paragraph [ref=f15e949] [box=170,5961,492,21]:
+                  - code [ref=f15e950] [box=170,5961,352,21]: tattoo, src/app/layout.tsx, lines 165 to 167
+            - group [ref=f15e951] [box=170,5994,492,72]:
+              - generic "Evidence:" [box=170,5994,492,0]
+              - generic [ref=f15e953] [box=170,5994,492,72]:
+                - paragraph [ref=f15e955] [box=170,5994,492,43]: "Primary and outline buttons: accent fill with white text, 8px radius, 2px accent focus ring, hover at 90 percent"
+                - paragraph [ref=f15e956] [box=170,6045,492,21]:
+                  - code [ref=f15e957] [box=170,6045,446,21]: tattoo, src/app/components/ui/Button.tsx, lines 13 to 49
+            - group [ref=f15e958] [box=170,6078,492,51]:
+              - generic "Evidence:" [box=170,6078,492,0]
+              - generic [ref=f15e960] [box=170,6078,492,51]:
+                - paragraph [ref=f15e962] [box=170,6078,492,22]: "Cards: surface fill, 1px border, rounded corners"
+                - paragraph [ref=f15e963] [box=170,6108,492,21]:
+                  - code [ref=f15e964] [box=170,6108,430,21]: tattoo, src/app/components/ui/Card.tsx, lines 12 to 18
+            - group [ref=f15e965] [box=170,6141,492,72]:
+              - generic "Evidence:" [box=170,6141,492,0]
+              - generic [ref=f15e967] [box=170,6141,492,72]:
+                - paragraph [ref=f15e969] [box=170,6141,492,43]: "Inputs: 56px high, 16px side padding, 12px radius, background colour fill, accent border on focus"
+                - paragraph [ref=f15e970] [box=170,6192,492,21]:
+                  - code [ref=f15e971] [box=170,6192,485,21]: tattoo, src/app/components/ui/AuthInput.tsx, lines 109 to 114
+            - group [ref=f15e972] [box=170,6225,492,91]:
+              - generic "Evidence:" [box=170,6225,492,0]
+              - generic [ref=f15e974] [box=170,6225,492,91]:
+                - paragraph [ref=f15e976] [box=170,6225,492,43]: "Profile avatar: 80px, 16px radius, accent to secondary gradient with the initial when there is no photo"
+                - paragraph [ref=f15e977] [box=170,6276,492,40]:
+                  - code [ref=f15e978] [box=170,6276,492,40]: tattoo, src/app/components/artist/ArtistPublicProfile.tsx, lines 443 to 466
+            - group [ref=f15e979] [box=170,6328,492,69]:
+              - generic "Evidence:" [box=170,6328,492,0]
+              - generic [ref=f15e981] [box=170,6328,492,69]:
+                - paragraph [ref=f15e983] [box=170,6328,492,22]: "The Book button on a profile: full width, bold, 12px radius"
+                - paragraph [ref=f15e984] [box=170,6358,492,40]:
+                  - code [ref=f15e985] [box=170,6358,492,40]: tattoo, src/app/components/artist/ArtistPublicProfile.tsx, lines 618 to 632
+            - group [ref=f15e986] [box=170,6409,492,110]:
+              - generic "Evidence:" [box=170,6409,492,0]
+              - generic [ref=f15e988] [box=170,6409,492,110]:
+                - paragraph [ref=f15e990] [box=170,6409,492,43]: "Booking page: 672px centred column, header card with avatar, name, handle and a View Profile link"
+                - paragraph [ref=f15e991] [box=170,6461,492,59]:
+                  - code [ref=f15e992] [box=170,6461,492,59]: tattoo, src/app/components/booking/PublicBookingFormContent.tsx, lines 75 to 133
+            - group [ref=f15e993] [box=170,6531,492,88]:
+              - generic "Evidence:" [box=170,6531,492,0]
+              - generic [ref=f15e995] [box=170,6531,492,88]:
+                - paragraph [ref=f15e997] [box=170,6531,492,22]: Form card with its intro line, and the Powered by REAP footer
+                - paragraph [ref=f15e998] [box=170,6561,492,59]:
+                  - code [ref=f15e999] [box=170,6561,492,59]: tattoo, src/app/components/booking/PublicBookingFormContent.tsx, lines 137 to 169
+            - group [ref=f15e1000] [box=170,6632,492,69]:
+              - generic "Evidence:" [box=170,6632,492,0]
+              - generic [ref=f15e1002] [box=170,6632,492,69]:
+                - paragraph [ref=f15e1004] [box=170,6632,492,22]: The tinted accent banner the mock reuses for the option A note
+                - paragraph [ref=f15e1005] [box=170,6661,492,40]:
+                  - code [ref=f15e1006] [box=170,6661,492,40]: tattoo, src/app/components/booking/BookingFormDisplay.tsx, lines 401 to 406
+            - group [ref=f15e1007] [box=170,6713,492,69]:
+              - generic "Evidence:" [box=170,6713,492,0]
+              - generic [ref=f15e1009] [box=170,6713,492,69]:
+                - paragraph [ref=f15e1011] [box=170,6713,492,22]: "Field labels: 16px semibold with a red star when required"
+                - paragraph [ref=f15e1012] [box=170,6743,492,40]:
+                  - code [ref=f15e1013] [box=170,6743,492,40]: tattoo, src/app/components/booking/BookingFormDisplay.tsx, lines 439 to 444
+            - group [ref=f15e1014] [box=170,6795,492,91]:
+              - generic "Evidence:" [box=170,6795,492,0]
+              - generic [ref=f15e1016] [box=170,6795,492,91]:
+                - paragraph [ref=f15e1018] [box=170,6795,492,43]: "Error box: pale red fill, red border, dark red text (tailwind default reds, not in the config)"
+                - paragraph [ref=f15e1019] [box=170,6846,492,40]:
+                  - code [ref=f15e1020] [box=170,6846,492,40]: tattoo, src/app/components/ui/FormErrorMessage.tsx, lines 9 to 12
+      - group [ref=f15e1021] [box=170,6926,615,268]:
+        - generic "Risk Pending review" [ref=f15e1022] [cursor=pointer] [box=170,6926,615,20]:
+          - generic [ref=f15e1023] [box=170,6926,169,20]:
+            - generic [ref=f15e1024] [box=170,6926,43,20]: Risk
+            - generic [ref=f15e1025] [box=225,6926,113,20]: Pending review
+        - paragraph [ref=f15e1028] [box=170,6949,615,245]: "The product's own colours miss the contrast lines (4.5 to 1 for text, 3 to 1 for the edge of a control and for a focus ring). Text: white on the accent button is 3.05 to 1, muted text on the page 3.72 to 1, accent links on the page 2.78 to 1, the red required star on a card 3.03 to 1. Edges: the input and card border is 1.42 to 1 on the page and 1.25 to 1 on a card, so an empty input is hard to see. Focus: the product's accent focus ring is 2.78 to 1 on the page and 2.46 to 1 on a card. The mock keeps the text and edge colours so it looks like the product, and draws the focus ring in the product's dark grey instead (8.69 to 1). All numbers are computed from tailwind.config.ts."
+      - group [ref=f15e1029] [box=170,7218,615,68]:
+        - 'generic "Claim: Pending review" [ref=f15e1030] [cursor=pointer] [box=170,7218,615,20]':
+          - generic [ref=f15e1031] [box=170,7228,1,1]: "Claim:"
+          - generic [ref=f15e1032] [box=170,7218,113,20]: Pending review
+        - paragraph [ref=f15e1035] [box=170,7242,615,44]:
+          - button "Show 42 words" [ref=f15e1036] [cursor=pointer] [box=170,7242,615,44]:
+            - generic [ref=f15e1037] [box=170,7250,496,27]: A search for the word deposit in the tattoo repo's src/app/components finds nothing, so the three deposit screens in the mock are composed from existing parts (card, button, input, error box), not cop
+      - text: +
+    - generic [ref=f15e1039] [box=170,7358,1100,331]:
+      - heading "Ways to raise form completion" [level=2] [ref=f15e1041] [box=170,7358,433,53]
+      - group [ref=f15e1042] [box=170,7427,1100,262]:
+        - 'generic "Options: Pending review Three ways to raise form completion" [ref=f15e1043] [cursor=pointer] [box=170,7427,1100,47]':
+          - generic [ref=f15e1044] [box=170,7450,1,1]: "Options:"
+          - generic [ref=f15e1045] [box=170,7427,113,20]: Pending review
+          - generic [ref=f15e1047] [box=170,7450,1064,23]: Three ways to raise form completion
+        - table [ref=f15e1050] [box=171,7478,1098,209]:
+          - rowgroup [ref=f15e1051] [box=171,7478,1098,33]:
+            - row [ref=f15e1052] [box=171,7478,1098,33]:
+              - columnheader "Option" [ref=f15e1053] [box=171,7478,461,33]
+              - columnheader "effort" [ref=f15e1054] [box=632,7478,115,33]
+              - columnheader "risk" [ref=f15e1055] [box=747,7478,265,33]
+              - columnheader "undo" [ref=f15e1056] [box=1013,7478,256,33]
+          - rowgroup [ref=f15e1057] [box=171,7511,1098,177]:
+            - row [ref=f15e1058] [box=171,7511,1098,79]:
+              - rowheader "A Shorter form (5 fields to 3) Chosen" [ref=f15e1059] [box=171,7511,461,79]:
+                - generic [ref=f15e1060] [box=185,7524,433,24]:
+                  - generic [ref=f15e1061] [box=185,7524,24,24]: A
+                  - generic [ref=f15e1062] [box=219,7524,399,20]: Shorter form (5 fields to 3)
+                - generic [ref=f15e1063] [box=219,7556,75,22]: Chosen
+              - cell "3 days" [ref=f15e1064] [box=632,7511,115,79]
+              - cell "Fewer details for the artist" [ref=f15e1065] [box=747,7511,265,79]
+              - cell "Easy, flag" [ref=f15e1066] [box=1013,7511,256,79]
+            - row [ref=f15e1067] [box=171,7590,1098,49]:
+              - rowheader "B Save progress and email a resume link" [ref=f15e1068] [box=171,7590,461,49]:
+                - generic [ref=f15e1069] [box=185,7603,433,24]:
+                  - generic [ref=f15e1070] [box=185,7603,24,24]: B
+                  - generic [ref=f15e1071] [box=219,7603,399,20]: Save progress and email a resume link
+              - cell "2 weeks" [ref=f15e1072] [box=632,7590,115,49]
+              - cell "Needs email consent" [ref=f15e1073] [box=747,7590,265,49]
+              - cell "Medium, remove the link" [ref=f15e1074] [box=1013,7590,256,49]
+            - row [ref=f15e1075] [box=171,7639,1098,49]:
+              - rowheader "C Ask for the deposit inside the form" [ref=f15e1076] [box=171,7639,461,49]:
+                - generic [ref=f15e1077] [box=185,7652,433,24]:
+                  - generic [ref=f15e1078] [box=185,7652,24,24]: C
+                  - generic [ref=f15e1079] [box=219,7652,399,20]: Ask for the deposit inside the form
+              - cell "3 weeks" [ref=f15e1080] [box=632,7639,115,49]
+              - cell "Money flow change" [ref=f15e1081] [box=747,7639,265,49]
+              - cell "Hard, payments rework" [ref=f15e1082] [box=1013,7639,256,49]
+      - text: +
+    - generic [ref=f15e1083] [box=170,7737,1100,541]:
+      - heading "Decide" [level=2] [ref=f15e1085] [box=170,7737,99,53]
+      - group [ref=f15e1086] [box=170,7806,1100,233]:
+        - generic "Proposed Pending review" [ref=f15e1087] [cursor=pointer] [box=170,7806,1100,20]:
+          - generic [ref=f15e1088] [box=170,7806,201,20]:
+            - generic [ref=f15e1089] [box=170,7806,76,20]: Proposed
+            - generic [ref=f15e1090] [box=258,7806,113,20]: Pending review
+        - generic [ref=f15e1091] [box=170,7829,1100,210]:
+          - paragraph [ref=f15e1093] [box=170,7829,575,22]:
+            - generic [ref=f15e1094] [box=170,7829,89,22]: Proposed
+          - paragraph [ref=f15e1096] [box=167,7863,565,46]: Try option A first for four weeks as an A/B on half of artists, and add form-step events so the next report can say where inside the form people stop.
+          - group "Pending evidence" [ref=f15e1097] [box=156,7922,506,101]:
+            - paragraph [ref=f15e1098] [box=170,7934,492,17]: 1 pending
+            - group [ref=f15e1099] [box=170,7950,492,72]:
+              - generic "Evidence:" [box=170,7950,492,0]
+              - generic [ref=f15e1101] [box=170,7950,492,72]:
+                - paragraph [ref=f15e1103] [box=170,7950,492,43]: Events are sent through this hook, so steps can be logged the same way as PROFILE_VIEW
+                - paragraph [ref=f15e1104] [box=170,8002,492,21]:
+                  - code [ref=f15e1105] [box=170,8002,258,21]: tattoo/src/hooks/useAnalytics.ts
+      - group [ref=f15e1106] [box=170,8063,1100,215]:
+        - generic "Decision" [ref=f15e1107] [cursor=pointer] [box=170,8063,1100,20]
+        - generic [ref=f15e1110] [box=170,8086,1100,192]:
+          - paragraph [ref=f15e1112] [box=170,8086,575,26]:
+            - time [ref=f15e1113] [box=170,8090,75,18]: 7 Dec 2026
+            - generic [ref=f15e1114] [box=255,8088,120,22]:
+              - generic [aria-hidden] [ref=f15e1115] [box=255,8088,22,22]: DE
+              - text: Demo decided
+            - generic [ref=f15e1116] [box=385,8086,99,26]: Verbal
+            - generic [ref=f15e1120] [box=495,8088,58,22]: Made
+          - paragraph [ref=f15e1122] [box=167,8124,558,46]: Add form-step and deposit events to the analytics registry before the next report.
+          - group "Pending evidence" [ref=f15e1123] [box=156,8183,506,79]:
+            - paragraph [ref=f15e1124] [box=170,8195,492,17]: 1 pending
+            - group [ref=f15e1125] [box=170,8211,492,51]:
+              - generic "Evidence:" [box=170,8211,492,0]
+              - generic [ref=f15e1127] [box=170,8211,492,51]:
+                - paragraph [ref=f15e1129] [box=170,8211,492,22]: Single place events are written
+                - paragraph [ref=f15e1130] [box=170,8241,492,21]:
+                  - code [ref=f15e1131] [box=170,8241,290,21]: tattoo/src/lib/analytics/logEvent.ts
+      - text: +
+  - region "Decision trail" [ref=f15e1132] [box=130,8342,1180,466]:
+    - generic [ref=f15e1133] [box=170,8342,1100,53]:
+      - heading "Decision trail" [level=2] [ref=f15e1134] [box=170,8342,190,53]
+      - generic [ref=f15e1135] [box=376,8371,248,18]: 0 of 1 entry is after the doc was created
+    - paragraph [ref=f15e1136] [box=170,8411,712,42]: A doc is one stop on the way. Slack threads, tickets, Notion pages and hallway calls keep deciding things after it. This is the dated record, oldest first.
+    - list [ref=f15e1137] [box=170,8475,860,162]:
+      - listitem [ref=f15e1138] [box=170,8475,860,101]:
+        - time [ref=f15e1139] [box=170,8475,56,77]:
+          - text: 7 Dec
+          - generic [ref=f15e1140] [box=170,8495,56,16]: "2026"
+        - generic [ref=f15e1141] [box=240,8475,790,77]:
+          - generic [ref=f15e1142] [box=268,8477,762,17]: Decision
+          - paragraph [ref=f15e1143] [box=268,8494,762,24]: Add form-step and deposit events to the analytics registry before the next report.
+          - paragraph [ref=f15e1144] [box=268,8525,762,26]:
+            - generic [ref=f15e1145] [box=268,8527,120,22]:
+              - generic [aria-hidden] [ref=f15e1146] [box=268,8527,22,22]: DE
+              - text: Demo decided
+            - generic [ref=f15e1147] [box=398,8525,99,26]: Verbal
+            - generic [ref=f15e1151] [box=507,8527,58,22]: Made
+            - generic [ref=f15e1152] [box=575,8529,68,18]: 1 evidence
+            - link "Open record" [ref=f15e1153] [cursor=pointer] [box=653,8529,81,18]:
+              - /url: "#rec-d-events"
+      - listitem [ref=f15e1154] [box=170,8575,860,61]:
+        - time [ref=f15e1155] [box=170,8575,56,37]:
+          - text: 7 Dec
+          - generic [ref=f15e1156] [box=170,8596,56,16]: "2026"
+        - generic [ref=f15e1157] [box=240,8575,790,37]:
+          - paragraph [ref=f15e1158] [box=268,8575,762,19]: Doc created
+          - paragraph [ref=f15e1159] [box=268,8595,762,18]: Nothing is dated after this yet.
+    - generic [ref=f15e1160] [box=170,8647,551,65]:
+      - paragraph [ref=f15e1161] [box=170,8647,551,21]: 1 more decision has no date, so it is not on the trail.
+      - group [ref=f15e1162] [box=170,8668,551,44]:
+        - generic "Show the 1 undated" [ref=f15e1163] [cursor=pointer] [box=170,8668,137,44]
+  - status [ref=f15e1164] [box=0,8808,1,1]

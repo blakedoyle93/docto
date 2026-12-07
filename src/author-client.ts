@@ -24,8 +24,8 @@ html[data-author] .rec .rid,html[data-author] .rec .pulls{display:none}
 html[data-author] .rec>summary{padding-right:44px}
 html[data-author] .rec>summary::after{display:none}
 html[data-author] .rec-foot>.appr,html[data-author] .rec-foot>.au-btn,html[data-author] .rec-foot>.au-lnk,html[data-author] .rec-foot>.ask-rec{display:none}
-html[data-author] .rec>.rbody>.conns{display:none}
-html[data-author] .rec.conns-on>.rbody>.conns{display:block}
+html[data-author] .rec>.rbody>.rail>.conns{display:none}
+html[data-author] .rec.conns-on>.rbody>.rail>.conns{display:block}
 .au-handle{position:absolute;top:-8px;right:-8px;z-index:1;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;background:none;border:0;border-radius:var(--r);color:var(--brand-pink);font:700 20px/1 var(--sans);cursor:pointer;opacity:0;transition:opacity 120ms var(--ease)}
 .rec:hover:not(:has(.rec:hover))>summary .au-handle,.rec:focus-within:not(:has(.rec:focus-within))>summary .au-handle,.au-handle[aria-expanded="true"],.au-handle:focus-visible{opacity:1}
 @media (hover:none){.au-handle{opacity:.85}}
@@ -75,7 +75,7 @@ html[data-author] .rec.conns-on>.rbody>.conns{display:block}
 .au-ins,.au-hint{margin:0 0 16px}
 /* Undo is a toast: fixed at the foot of the screen, out of the page's flow, so nothing sits above the first line. Same box, same buttons, same preview and live region; it takes no focus when it appears. */
 html[data-author]{scroll-padding-bottom:var(--toast-h,0px)}
-.au-undo{position:fixed;left:max(var(--pad),calc((100% - 1180px)/2 + var(--pad)));bottom:var(--s4);z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
+.au-undo{position:fixed;font-size:17px;left:var(--edge);bottom:var(--s4);z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
 .au-undo .au-why{flex:1 1 auto;margin:0}
 .au-undo .au-result,.au-undo .au-actions{flex:1 1 100%}
 @media print{.au-undo{display:none!important}}
@@ -1019,7 +1019,7 @@ function auHandle(rec,foot,more,rm,ed){
   },{small:" "})]);};
   mv("Move up");mv("Move down");
   item("Set depth and audience",()=>{const p=panelOf();const s=p&&p.querySelector("select");if(s)s.focus();},{small:(rec.dataset.depth||"")+" \\u00B7 "+(rec.dataset.audience||"").split(",").join(", ")});
-  const conns=rec.querySelector(":scope > .rbody > .conns");
+  const conns=rec.querySelector(":scope > .rbody > .rail > .conns");
   if(conns)item("Connections",()=>{shown();rec.classList.add("conns-on");conns.setAttribute("open","");const sm=conns.querySelector("summary");if(sm)sm.focus();},{small:String(conns.querySelectorAll("li").length)});
   const ask=foot.querySelector(".ask-rec");
   if(ask)item("Ask",()=>{if(typeof openRecordAsk==="function")openRecordAsk(rec,h);else ask.click();});
@@ -1320,6 +1320,7 @@ function auPeri(nd){
   const mb=document.getElementById("more-btn"),nmb=nd.getElementById("more-btn");
   if(mb&&nmb){
     const l=nmb.getAttribute("aria-label");if(l)mb.setAttribute("aria-label",l);else mb.removeAttribute("aria-label");
+    const mt=mb.querySelector(".m-t"),nmt=nmb.querySelector(".m-t");if(mt&&nmt&&mt.innerHTML!==nmt.innerHTML)mt.innerHTML=nmt.innerHTML;
     const dot=mb.querySelector(".menu-dot"),ndot=nmb.querySelector(".menu-dot");
     if(dot&&!ndot)dot.remove();else if(!dot&&ndot)mb.append(imp(ndot));
   }

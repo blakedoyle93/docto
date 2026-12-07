@@ -320,8 +320,10 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
       ? `<div class="ev-pending" role="group" aria-label="Pending evidence"><p class="ev-pend-h">${[nPend ? `${nPend} pending` : "", nConf ? `${nConf} in conflict` : ""].filter(Boolean).join(", ")}</p>${waitKids.map(pick).join("")}</div>`
       : "");
   // Review state is information for every reader: a record nobody has approved says so, in every view and lens. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
+  // A pending record says so to a screen reader and to the eye through its dashed amber rule (see .rec[data-status="pending"]) and its section's "N pending"; the row of words is not drawn again on every record.
+  const pendMark = r.status === "pending" && !par ? `<span class="status status-pending vh">${STATUS_LABELS.pending}</span>` : "";
   const status =
-    (r.status === "approved" || par ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`) +
+    (r.status === "approved" || par || r.status === "pending" ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`) +
     // An approved claim whose only support is not approved yet is not settled: it keeps a mark of its own.
     (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence pending</span>` : "");
   const hash = recordHash(r);
@@ -331,17 +333,19 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const label = typeLabel(r, dstate === "proposed", secTitle);
   // Written in every lens (so a record that reads the same is still stored once) and shown in the Engineer lens only, by CSS.
   const noSource = r.type === "claim" && children.length === 0 && !r.refs?.length;
-  const marks0 = `${status}${driftChip(r)}${changedChip(ctx.decisions, r.id)}`;
+  // A top-level record's code-changed note is a margin note (in the rail); a nested one keeps its place in its own row.
+  const drift = driftChip(r);
+  const marks0 = `${status}${par ? drift : ""}${changedChip(ctx.decisions, r.id)}`;
   const marks = `${marks0}${noSource ? `<span class="nosrc">No source</span>` : ""}`;
   const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
   const quiet = !label && !marks0 && !conf && autoTitle;
   const head =
     `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${MV}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
-    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
+    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span>${ctx.simple ? "" : pulls(r)}</summary>` +
-    `<div class="rbody">${body}${inline ? refsHtml(r) : ""}${ctx.simple ? "" : connectionsHtml(graph, r.id)}`;
+    `<div class="rbody">${body}${inline ? refsHtml(r) : ""}`;
   // The footer: Ask (not in the calm view), and who approved it. The author page keeps the stamp's node, hidden: the author's menu reads it. A reader sees it in a closed disclosure, Engineer lens only (by CSS: the markup is the same in every lens).
   const foot =
     `<div class="rec-foot">${appr && ctx.author ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}` +
@@ -350,13 +354,17 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const mv = par ? 1 : (ctx.groups.get(r.id) ?? 1);
   const put = (h: string) => h.replace(MV, String(mv));
   // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
-  const key = `${head}${foot}${nested((d) => d.key)}</div></details>`;
-  const full = `${put(head)}${foot}${nested((d) => d.full)}</div></details>`;
+  // The margin notes of the record: connections, sources, pending evidence and (added by the page script) comments. One block, so the rail can stack them beside the record.
+  const conns = ctx.simple ? "" : connectionsHtml(graph, r.id);
+  const railNote = par || !drift ? "" : `<p class="rail-note">${drift}</p>`;
+  const rail = (inner: string) => (railNote || conns || inner ? `<div class="rail">${railNote}${conns}${inner}</div>` : "");
+  const key = `${head}${foot}${rail(nested((d) => d.key))}</div></details>`;
+  const full = `${put(head)}${foot}${rail(nested((d) => d.full))}</div></details>`;
   // The same bytes as in a lens already written, listing group aside: one copy in the page is enough.
   const held = ctx.base?.find((b) => b.keys.get(r.id) === key);
   if (held) return { full, key, thin: sameRef(r.id, mv, held.lens) };
   ctx.drawn.set(r.id, key);
-  return { full, key, thin: ctx.base ? `${put(head)}${foot}${nested((d) => d.thin)}</div></details>` : full };
+  return { full, key, thin: ctx.base ? `${put(head)}${foot}${rail(nested((d) => d.thin))}</div></details>` : full };
 }
 
 /** Stands for the listing group while a record is compared across lenses. Control characters never reach the page from a doc (escapeHtml output and attribute values hold none), so it cannot collide. */
@@ -436,8 +444,11 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
     const sw = depths.size > 1 ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">${levelButtons()}<span class="depth-note" aria-live="polite"></span></div>` : "";
     const nConf = inSec.filter((r) => r.type === "conflict").length;
     const conf = nConf ? `<span class="sec-conf" title="Records in this section that disagree">${nConf} conflict${nConf === 1 ? "" : "s"}</span>` : "";
+    // One count of what is waiting for approval in this section, in place of a row on every record (each pending record keeps its dashed amber rule).
+    const nPendSec = inSec.filter((r) => r.status === "pending").length;
+    const pendSec = nPendSec ? `<span class="sec-pend">${nPendSec} pending</span>` : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div><p class="sec-empty" hidden></p>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${pendSec}${conf}${sw}</div><p class="sec-empty" hidden></p>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
     );
   }
   if (only !== undefined) return { html: parts.join("\n"), drawn: ctx.drawn };
@@ -486,7 +497,10 @@ const CSS = `
 /* Type scale 12/14/17/22/32/40 (DESIGN.md), spacing 4/8/12/16/24/32/48, radius 4. One face (Newsreader) for text and labels (direction D6). */
 :root{--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;--t6:40px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
 --serif:"Newsreader","Iowan Old Style",Georgia,serif;--sans:var(--serif);
---r:4px;--round:999px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px;--measure:58ch}
+--r:4px;--round:999px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px;--measure:58ch;
+/* The page grid: text, a gap, a rail, centred as one block. Under 1100px it is the text alone. --edge is the margin either side of that block (never under --pad): the bar, title, meta line, sections and figures all start on it, so there is one left edge. */
+--gap:40px;--rail:clamp(220px,22vw,280px);--wide:calc(var(--measure) + var(--gap) + var(--rail));--comp:var(--measure);--edge:max(var(--pad),calc((100% - var(--comp))/2))}
+@media (min-width:1100px){:root{--comp:var(--wide)}}
 :root,[data-theme="light"]{${LIGHT_PALETTE}}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_PALETTE}}}
 [data-theme="dark"]{${DARK_PALETTE}}
@@ -506,8 +520,13 @@ button,input{font:inherit;color:inherit}
 /* Viewer bar: one quiet 56px row on the page's left edge (the bar and the page share the board and the padding), no rule until the page has moved under it. */
 .bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:0}
 .bar.stuck{box-shadow:0 1px 0 var(--hair)}
-.bar-in{max-width:1180px;height:56px;margin:0 auto;padding:0 var(--pad);display:flex;align-items:center;gap:var(--s4)}
+.bar-in{height:56px;margin:0;padding:0 var(--edge);display:flex;align-items:center;gap:var(--s4)}
 .brand{display:flex;align-items:center;gap:var(--s2);flex:none;margin-right:auto}
+/* The crumb: the title and the section being read, in the bar once the h1 has left the screen. A duplicate for the eye, so a screen reader does not hear it. */
+.crumb{display:none;flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--graphite);font:500 var(--t2)/1.2 var(--serif);opacity:0;visibility:hidden;transition:opacity 120ms var(--ease),visibility 0s linear 120ms}
+.crumb[data-on]{opacity:1;visibility:visible;transition:opacity 120ms var(--ease)}
+.crumb b{color:var(--ink);font-weight:600}
+@media (min-width:700px){.crumb{display:block}}
 .mark{display:block;width:24px;height:24px;flex:none}.mark svg{display:block;width:100%;height:100%}
 .wm{font:600 var(--t3)/1 var(--serif);letter-spacing:-.01em;color:var(--brand)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
@@ -541,18 +560,22 @@ button,input{font:inherit;color:inherit}
 .lens label{min-width:56px;padding:0 var(--s2)}
 }
 /* The title, once, in the page: the bar does not repeat it. */
-.doc-head{max-width:1180px;margin:0 auto;padding:var(--s6) var(--pad) 0}
+.doc-head{margin:0;padding:var(--s6) var(--edge) 0}
 .doc-head h1{max-width:18em;font:500 var(--t6)/1.1 var(--serif);letter-spacing:-.015em;text-wrap:balance;overflow-wrap:anywhere}
 @media (max-width:699px){.doc-head{padding-top:var(--s5)}.doc-head h1{font-size:var(--t5);line-height:1.15}}
 
-main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
+main{margin:0;padding:0 var(--edge) 96px}
 
-/* Sections: no rule. Space, then a 24 by 3 brand-pink tick over the heading (decoration, it means nothing). */
+/* Sections: no rule and no decoration. A small ordinal in the left margin at 1440 and up (graphite, ink on the current one), nothing at narrower widths. Pink is for decided or proposed only. */
+body{counter-reset:sec}
+.doc-section,.trail-sec{counter-increment:sec}
 .doc-section{border-top:0;padding:0;margin-top:var(--s7);scroll-margin-top:calc(var(--bar-h,56px) + var(--s4))}
 .doc-section:first-of-type{margin-top:var(--s6)}
 .sec-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:var(--s4)}
-.sec-head>h2{position:relative;margin:0;padding-top:var(--s4);font:500 var(--t5)/1.15 var(--serif);letter-spacing:-.01em;text-wrap:balance}
-.sec-head>h2::before{content:"";position:absolute;top:0;left:0;width:24px;height:3px;background:var(--brand-pink)}
+.sec-head>h2{position:relative;margin:0;font:500 var(--t5)/1.15 var(--serif);letter-spacing:-.01em;text-wrap:balance}
+@media (min-width:1440px){.sec-head>h2::before{content:counter(sec);position:absolute;right:calc(100% + var(--s4));top:.5em;font:500 var(--t2)/1 var(--serif);font-variant-numeric:lining-nums tabular-nums;letter-spacing:0;color:var(--graphite)}
+.why-sec>.sec-head>h2::before{content:none}}
+@media print{.sec-head>h2::before{content:none!important}}
 .depth{display:inline-flex;align-items:center;gap:0}
 .depth button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .depth button:first-of-type{margin-left:0}
@@ -620,7 +643,7 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .pulls .in::before{background:var(--ink);border-color:var(--ink)}
 .rec:hover>summary .pulls,.rec:focus-within>summary .pulls{opacity:1}
 .rbody{padding:0;max-width:var(--measure)}
-.rec[data-type="flow"]>.rbody,.rec[data-type="sequence"]>.rbody,.rec[data-type="timeline"]>.rbody,.rec[data-type="mock"]>.rbody,.rec[data-type="chart"]>.rbody,.rec[data-type="diagram"]>.rbody,.rec[data-type="figure"]>.rbody,.rec[data-type="options"]>.rbody,.rec[data-type="impact"]>.rbody{max-width:none}
+.rec[data-type="flow"]>.rbody,.rec[data-type="sequence"]>.rbody,.rec[data-type="timeline"]>.rbody,.rec[data-type="mock"]>.rbody,.rec[data-type="chart"]>.rbody,.rec[data-type="diagram"]>.rbody,.rec[data-type="figure"]>.rbody,.rec[data-type="options"]>.rbody,.rec[data-type="impact"]>.rbody{max-width:var(--comp)}
 .rbody>.body>:first-child{margin-top:0}
 .rbody p{margin:var(--s3) 0 0}
 .rbody>.body>p:first-child{margin-top:0}
@@ -681,6 +704,9 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
 /* Diagrams */
 .chart{margin:0}
 .ch-src{display:block}
+/* One caption per figure: the record's title row above already says it, so under the chart only the source line is drawn (the caption stays in the page for the ask script, but is not shown or read twice). */
+.chart figcaption .fc-t{display:none}
+.chart figcaption:not(:has(.ch-src)){display:none}
 .ch-rows{display:grid;gap:10px}
 .ch-row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 7.5em;align-items:center;gap:4px 12px;font:500 var(--t2)/1.3 var(--sans)}
 .ch-track{position:relative;height:14px;background:var(--hair);display:block}
@@ -715,13 +741,39 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 .rec>summary>.rid{background:var(--paper)}
 /* The author handle (44px, in the same corner) never sits on the id or the pulls: they step in by its width. */
 html[data-author] .rec>summary>.rid,html[data-author] .rec>summary>.pulls{right:44px}
-/* Wide screens: Connections moves to the right gutter beside the text. Drawn records keep their full width. */
-@media (min-width:1280px){
-main>.doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"])>.rbody,.lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) 220px;column-gap:32px;max-width:none;align-content:start}
+/* The rail: from 1100px a record is text on the measure and, beside it, its margin notes (sources, pending evidence, comments, connections, a code-changed note): one .rail block, top aligned to the record. Drawn records (a chart, a flow, a table of options, a stat row) are WIDE: text, gap and rail across, one left edge, and their notes sit under them. Under 1100px the notes follow their record at 14px. */
+.rail{margin:var(--s2) 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
+.rail>.evidence,.rail>.ev-pending{margin:0 0 var(--s3);max-width:none}
+.rail>.ev-chip{margin:0 0 var(--s2)}
+.rail>.query{margin:0 0 var(--s3);max-width:none}
+.rail-note{margin:0 0 var(--s2)}
+.rail .conns{margin-top:0}
+@media (min-width:1100px){
+main .doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"]):not([data-type="figure"])>.rbody,main .lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(0,1fr);column-gap:0;row-gap:0;max-width:none;align-content:start}
 .rec>.rbody>*{grid-column:1}
-.rec>.rbody>.conns{grid-column:2;grid-row:1/span 4;align-self:start;margin-top:0}
-.rec>.rbody>.conns>summary{min-height:28px;font-size:var(--t1)}
-.rec>.rbody>.conns li{font-size:var(--t1);line-height:1.35;padding:2px 0}
+.rec>.rbody>.rail{grid-column:3;grid-row:1/span 30;align-self:start;margin:0}
+.rec>.rbody>.rail>.conns>summary{min-height:28px;font-size:var(--t1)}
+.rec>.rbody>.rail>.conns li{font-size:var(--t1);line-height:1.35;padding:2px 0}
+}
+/* The approval wall: every pending record carries a dashed amber rule hanging in the gutter, in every lens, depth, the calm view, print and with script off. The section counts them once ("N pending"); the record says it to a screen reader. */
+.doc-section>.rec[data-status="pending"],.lens-summary>.rec[data-status="pending"],.tiles>.rec[data-status="pending"]{margin-left:-14px;padding-left:12px;border-left:2px dashed var(--warn)}
+.sec-pend{margin-right:auto;color:var(--warn);font:600 var(--t2)/1.4 var(--serif);font-variant-numeric:lining-nums;white-space:nowrap}
+.sec-pend::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:currentColor;vertical-align:.12em}
+/* The section's own Summary, Detail, All: quiet until the heading is hovered or has focus, or this section's level is not the document's. Still in the tab order. A tap on the heading shows it (no hover on touch). */
+.sec-head>.depth{opacity:0;transition:opacity 120ms var(--ease)}
+.sec-head:focus-within>.depth,.sec-head[data-reveal]>.depth,.doc-section[data-diff]>.sec-head>.depth{opacity:1}
+@media (hover:hover){.sec-head:hover>.depth{opacity:1}}
+.sec-head>.depth-note{margin-left:0}
+/* The outline: the sections, in the left margin from 1440px, the current one in ink with a rule. Under 1440px the crumb in the bar and the Menu's Jump to do the same job. */
+.outline{display:none}
+@media (min-width:1440px){
+.outline:not([hidden]){display:block;position:sticky;top:calc(var(--bar-h,56px) + var(--s6));height:0;z-index:1;padding:0 0 0 var(--edge)}
+.outline ol{position:relative;left:-232px;width:192px;max-height:calc(100dvh - var(--bar-h,56px) - var(--s7) - var(--s6));overflow-y:auto;overscroll-behavior:contain;counter-reset:ol;font:500 var(--t2)/1.35 var(--serif)}
+.outline a{display:block;padding:var(--s2) 0 var(--s2) var(--s3);margin-left:-2px;border-left:2px solid transparent;color:var(--graphite);text-decoration:none}
+.outline a::before{counter-increment:ol;content:counter(ol);display:inline-block;min-width:1.6em;font-variant-numeric:lining-nums tabular-nums}
+.outline a:hover{color:var(--ink)}
+.outline a[aria-current]{border-left-color:var(--ink);color:var(--ink);font-weight:600}
+.doc-section[data-cur]>.sec-head>h2::before,.trail-sec[data-cur]>.sec-head>h2::before{color:var(--ink)}
 }
 @media (prefers-reduced-motion:reduce){
 *,*::before,*::after{animation:none!important;transition:none!important}
@@ -850,6 +902,8 @@ function showLens(lens){
   main.replaceChildren(lensFragment(lens));
 }
 document.addEventListener("click",(e)=>{
+  const hh=e.target.closest(".sec-head > h2");
+  if(hh){const sh=hh.parentElement;if(sh.hasAttribute("data-reveal"))sh.removeAttribute("data-reveal");else sh.setAttribute("data-reveal","");}
   const d=e.target.closest(".doc-depth button");
   if(d){
     dropRaised();for(const k of Object.keys(levels))delete levels[k];docLevel=d.dataset.level;saveLevels();
@@ -882,6 +936,8 @@ function applyDepth(sec){
   const only=main.getAttribute("data-approved-only")==="1";
   const hid=[...sec.querySelectorAll(".rec")].filter(r=>r.hidden&&!r.hasAttribute("data-evh")&&!(only&&r.dataset.status!=="approved")).length;
   sec.querySelectorAll(".depth button").forEach(b=>{setAttr(b,"aria-pressed",String(b.dataset.level===lv));});
+  // The section's own switch is quiet until its level is not the document's (or the heading is hovered, focused or tapped).
+  if(sw){const dl=validLevel(docLevel)?docLevel:DEFAULT_LEVEL;setAttr(sec,"data-diff",lv!==dl?"":null);}
   const n=sec.querySelector(".depth-note");if(n)setText(n,hid?hid+" hidden":"");
   sec.querySelectorAll(".tiles").forEach(t=>{setHid(t,[...t.children].every(r=>r.hidden));});
   // A section whose decisions are all folded behind the "N decisions" line still shows that line: decisions never vanish with the depth.
@@ -889,6 +945,9 @@ function applyDepth(sec){
   // With the filter on, a section that holds nothing approved says so instead of going blank or missing.
   const tops=[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")];
   const pend=tops.filter(r=>r.dataset.status!=="approved").length;
+  // The section's one count of what is waiting for approval follows what is drawn at this level.
+  const pc=sec.querySelector(".sec-pend");
+  if(pc){const np=tops.filter(r=>r.dataset.status==="pending"&&!r.hidden).length;setText(pc,np+" pending");setHid(pc,!np);}
   const none=only&&tops.length>0&&pend===tops.length;
   const empty=[...sec.children].find(c=>c.classList.contains("sec-empty"));
   if(empty){setHid(empty,!none);setText(empty,none?"Nothing approved in this section yet ("+pend+" pending review).":"");}
@@ -968,6 +1027,64 @@ function applyLens(to){
   applyAsks();
 }
 `;
+/**
+ * The outline in the left margin (1440 and up) and the crumb in the bar: both follow the section being read. The outline is the
+ * Jump to list again, drawn beside the page; the crumb is "Title, Section" and shows once the h1 has left the screen.
+ * One scroll listener, one frame at a time. Needs main, root and the jump list in scope.
+ */
+export const OUTLINE_JS = `
+const outline=document.querySelector("nav.outline"),outlineList=document.getElementById("outline-list"),crumb=document.querySelector(".bar .crumb");
+let spyCur=null,spyQueued=false;
+function outlineBuild(){
+  if(!outline||!outlineList)return;
+  outlineList.replaceChildren();
+  jumpList.querySelectorAll("a").forEach(a=>{const li=document.createElement("li"),b=document.createElement("a");b.href=a.getAttribute("href");b.textContent=a.textContent;li.appendChild(b);outlineList.appendChild(li);});
+  outline.hidden=!outlineList.children.length;
+  spyCur=null;spyRun();
+}
+if(outlineList)outlineList.addEventListener("click",(e)=>{
+  const a=e.target.closest("a");if(!a)return;
+  e.preventDefault();
+  if(typeof setWhy==="function"&&whyOn())setWhy(false);
+  const el=document.getElementById(a.getAttribute("href").slice(1));
+  if(!el)return;
+  if(el.id==="trail"){trailGo("trail");return;}
+  const id=el.getAttribute("data-section");
+  if(navSection(id))navTarget("s",id);
+});
+function spyRun(){
+  spyQueued=false;
+  const bar=parseFloat(getComputedStyle(root).getPropertyValue("--bar-h"))||56;
+  const h1=document.querySelector("h1");
+  const secs=[...document.querySelectorAll("main .doc-section:not([hidden]),#trail")].filter(s=>s.getBoundingClientRect().height>0);
+  const limit=bar+innerHeight*.15;
+  let cur=null;
+  for(const s of secs){if(s.getBoundingClientRect().top<=limit)cur=s;}
+  if(secs.length&&scrollY+innerHeight>=document.documentElement.scrollHeight-2)cur=secs[secs.length-1];
+  const id=cur?cur.id:null;
+  if(id!==spyCur){
+    spyCur=id;
+    if(outlineList)outlineList.querySelectorAll("a").forEach(a=>{if(cur&&a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current");});
+    document.querySelectorAll("[data-cur]").forEach(e=>e.removeAttribute("data-cur"));
+    if(cur)cur.setAttribute("data-cur","");
+  }
+  if(crumb){
+    const gone=!!h1&&h1.getBoundingClientRect().bottom<bar;
+    const name=cur?(cur.querySelector("h2")||{textContent:""}).textContent:"";
+    const title=h1?h1.textContent:"";
+    const key=title+"|"+name;
+    if(crumb.getAttribute("data-k")!==key){
+      crumb.setAttribute("data-k",key);
+      const b=document.createElement("b");b.textContent=title;
+      crumb.replaceChildren(b);
+      if(name)crumb.append(" \\u00b7 "+name);
+    }
+    if(gone!==crumb.hasAttribute("data-on")){if(gone)crumb.setAttribute("data-on","");else crumb.removeAttribute("data-on");}
+  }
+}
+function spyQueue(){if(spyQueued)return;spyQueued=true;requestAnimationFrame(spyRun);}
+addEventListener("scroll",spyQueue,{passive:true});addEventListener("resize",spyQueue);
+`;
 const SCRIPT = `
 const LENSES=${JSON.stringify(AUDIENCES)};
 const LABELS=${JSON.stringify(LENS_LABELS)};
@@ -1000,7 +1117,9 @@ function buildJump(){
   if(tr){const li=document.createElement("li"),a=document.createElement("a");a.href="#trail";a.textContent=tr.querySelector("h2").textContent;li.appendChild(a);jumpList.appendChild(li);}
   // With no sections the list is empty, but the menu still holds the theme button at 390, so only the list goes.
   jumpState(jump,jumpList.children.length);
+  outlineBuild();
 }
+${OUTLINE_JS}
 jumpWire(jump);
 jumpList.addEventListener("click",(e)=>{
   const a=e.target.closest("a");if(!a)return;
@@ -1144,6 +1263,7 @@ ${CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span>` +
+    `<span class="crumb" aria-hidden="true"></span>` +
     `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset>` +
     // One Menu in every mode. The author's bar keeps its one solid button, Add record, beside it.
     `<div class="tools">${author ? `<span class="bar-br" aria-hidden="true"></span><button type="button" class="btn btn-primary" id="top-add" aria-expanded="false" aria-controls="au-bar">Add record</button>` : ""}` +
@@ -1158,6 +1278,7 @@ ${SKIP_HTML}
     `</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
 ${docMetaHtml(doc, model, reviewStateHtml(doc, simple), author ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+<nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
 <main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>

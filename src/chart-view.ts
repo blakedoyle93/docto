@@ -160,7 +160,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
       )
       .join("") +
     `</tbody></table></div></details>`;
-  return `<figure class="chart" role="group" aria-label="${esc(alt)}">${key}${plot}${notes}${table}<figcaption>${esc(r.caption ?? "")}${c.source ? ` <span class="ch-src">Source: ${esc(c.source)}</span>` : ""}</figcaption></figure>`;
+  return `<figure class="chart" role="group" aria-label="${esc(alt)}">${key}${plot}${notes}${table}<figcaption><span class="fc-t">${esc(r.caption ?? "")}</span>${c.source ? ` <span class="ch-src">Source: ${esc(c.source)}</span>` : ""}</figcaption></figure>`;
 }
 
 /** Paper has no hover and no details to open: every chart prints its data table, and closes it again after. */

@@ -103,8 +103,8 @@ describe("D6 colour stays inside the palette", () => {
 
 /** Rules whose declarations read a pink or an amber token, with the words that say what they are for. */
 const PINK = /var\(--(wash|accent)\b/, AMBER = /var\(--(w-amber|hatch|warn|warn-tint|amber|amber-soft|k-conflict)\b/;
-const PINK_FOR = /\.ds-decided|\.opt-on|\[data-type="decision"\]/;
-const AMBER_FOR = /\.noted|\.lown|\.gd-(step|q|gap)|\.fchip-attn|\.pend\b|\.conf\b|\.card-a|\.contra|\.cx-|\.conf-disputed|\.ev-src-flag|\.ev-pend|\[data-status="pending"\]|^mark$|\[data-type="conflict"\]|\[data-tone="warn"\]|\.status\b|\.sec-conf|\.cf-vs|\.menu-dot/;
+const PINK_FOR = /\.dstate-(made|proposed)|\.ds-decided|\.opt-on|\[data-type="decision"\]/;
+const AMBER_FOR = /\.dstate-pending|\.sec-pend|\.noted|\.lown|\.gd-(step|q|gap)|\.fchip-attn|\.pend\b|\.conf\b|\.card-a|\.contra|\.cx-|\.conf-disputed|\.ev-src-flag|\.ev-pend|\[data-status="pending"\]|^mark$|\[data-type="conflict"\]|\[data-tone="warn"\]|\.status\b|\.sec-conf|\.cf-vs|\.menu-dot/;
 const rules = () => files.flatMap(([f, text]) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ f, sel: m[1]!.trim().split("\n").pop()!.trim(), body: m[2]! })));
 
 describe("D6: pink and amber only for their two meanings", () => {
@@ -149,7 +149,7 @@ describe("D6 on a page", () => {
     expect(html).toMatch(/\.wm\{[^}]*color:var\(--brand\)/);
     expect(html).not.toMatch(/\.bar\{[^}]*border-bottom:3px/);
     expect(html).not.toMatch(/\.doc-section\{border-top:2px/);
-    expect(html).toMatch(/\.sec-head>h2::before\{[^}]*background:var\(--brand-pink\)/);
+    expect(html).not.toMatch(/\.sec-head>h2::before\{[^}]*brand-pink/);
     expect(html).toMatch(/:focus-visible\{outline:2px solid var\(--brand-pink\)/);
     expect(html).toMatch(/\.chip\{[^}]*color:var\(--brand\)/);
   });

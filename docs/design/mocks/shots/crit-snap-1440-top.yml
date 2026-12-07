@@ -1,0 +1,271 @@
+- generic [active] [ref=f11e1] [box=0,0,1440,14777]:
+  - link "Skip to the doc" [ref=f11e2] [cursor=pointer] [box=8,-80,133,44]:
+    - /url: "#doc"
+  - banner [ref=f11e3] [box=0,0,1440,56]:
+    - generic [ref=f11e4] [box=130,0,1180,56]:
+      - generic [ref=f11e5] [box=170,16,103,24]: doctopus
+      - group "Pull for" [ref=f11e417] [box=944,10,230,36]:
+        - generic [ref=f11e419] [box=944,10,230,36]
+      - generic [ref=f11e427] [box=1190,6,80,44]:
+        - button "Menu, 8 pending review" [ref=f11e428] [cursor=pointer] [box=1190,6,80,44]
+        - text: On + +
+  - 'heading "Charged, but no seat: slow card payments on busy summer sailings" [level=1] [ref=f11e433] [box=170,88,720,88]'
+  - generic [ref=f11e435] [box=166,188,1108,40]:
+    - generic "Records the author has not approved yet. They are drawn with a dashed tab." [ref=f11e437] [box=170,192,186,32]: 8 of 100 pending review
+    - generic [ref=f11e438] [box=372,197,131,22]: Shared 21 Aug 2026
+    - generic [ref=f11e439] [box=518,197,45,22]: 11 min
+    - link "2 decisions since, 1 of them changes this doc" [ref=f11e440] [cursor=pointer] [box=580,192,285,32]:
+      - /url: "#trail"
+  - paragraph [ref=f11e442] [box=0,224,1,1]:
+    - text: PO pull
+    - generic [ref=f11e443] [box=57,229,294,17]: Showing 61 of 80 blocks, about 11 min
+  - main [ref=f11e444] [box=130,224,1180,12955]:
+    - region "Summary" [ref=f11e445] [box=170,224,1100,171]:
+      - group [ref=f11e446] [box=170,224,1100,123]:
+        - generic "Summary:" [box=170,224,1100,0]
+        - paragraph [ref=f11e450] [box=170,224,575,123]: On busy summer Saturdays some customers pay, are told the payment failed, and find their seats sold to someone else. Our card processor, Brinepay, answers slowly and we stop waiting too soon.
+    - generic [ref=f11e451] [box=170,443,1100,1670]:
+      - heading "The problem" [level=2] [ref=f11e453] [box=170,443,184,53]
+      - group [ref=f11e454] [box=170,512,1100,550]:
+        - generic "Problem:" [box=170,512,1100,0]
+        - generic [ref=f11e457] [box=154,512,591,550]
+      - group [ref=f11e488] [box=170,1086,1100,106]:
+        - generic "Claim:" [box=170,1086,1100,0]
+        - generic [ref=f11e490] [box=170,1086,1100,106]
+      - group [ref=f11e495] [box=170,1216,1100,588]:
+        - generic "Flow:" [box=170,1216,1100,0]
+        - figure "One booking on a busy Saturday. Press Play to walk it" [ref=f11e498] [box=170,1216,880,588]
+      - group [ref=f11e559] [box=170,1828,1100,105]:
+        - generic "Term" [ref=f11e560] [cursor=pointer] [box=170,1828,1100,20]
+        - paragraph [ref=f11e565] [box=170,1852,575,82]
+      - group [ref=f11e567] [box=170,1957,1100,78]:
+        - generic "Term" [ref=f11e568] [cursor=pointer] [box=170,1957,1100,20]
+        - paragraph [ref=f11e573] [box=170,1981,575,54]
+      - group [ref=f11e575] [box=170,2059,1100,54]:
+        - generic "Goal:" [box=170,2059,1100,0]
+        - paragraph [ref=f11e579] [box=170,2059,575,54]: No customer is charged without a seat. Counted every Monday from the reconciliation report, starting with the weekend of 22 August.
+      - text: +
+    - generic [ref=f11e580] [box=170,2162,1100,2403]:
+      - generic [ref=f11e581] [box=170,2162,1100,53]:
+        - heading "How big is it" [level=2] [ref=f11e582] [box=170,2162,177,53]
+        - generic "Records in this section that disagree" [ref=f11e583] [box=363,2176,83,24]: 1 conflict
+      - group [ref=f11e584] [box=170,2230,1100,77]:
+        - generic "Summary:" [box=170,2230,1100,0]
+        - paragraph [ref=f11e588] [box=170,2230,575,77]: 143 bookings were charged without a seat between 6 June and 21 August, about 1 in 130, nearly all on holiday Saturday mornings. We refunded £11,870. Support heard from only a third of them.
+      - group "Impact" [ref=f11e589] [box=170,2331,1100,216]:
+        - group [ref=f11e590] [box=170,2331,266,216]
+        - group [ref=f11e609] [box=448,2331,266,216]
+        - group [ref=f11e628] [box=726,2331,266,216]
+        - group [ref=f11e643] [box=1004,2331,266,216]
+      - group [ref=f11e657] [box=170,2571,1100,785]:
+        - 'generic "Chart: Bookings charged without a seat, by week (week ending Saturday)" [ref=f11e658] [cursor=pointer] [box=170,2571,1100,23]'
+        - generic [ref=f11e661] [box=170,2598,1100,758]
+      - group [ref=f11e725] [box=170,3380,1100,106]:
+        - generic "Claim:" [box=170,3380,1100,0]
+        - generic [ref=f11e727] [box=170,3380,1100,106]
+      - group [ref=f11e732] [box=170,3510,1100,78]:
+        - generic "Claim:" [box=170,3510,1100,0]
+        - generic [ref=f11e734] [box=170,3510,1100,78]
+      - group [ref=f11e739] [box=170,3612,1100,343]:
+        - generic "Conflict" [ref=f11e740] [cursor=pointer] [box=170,3612,1100,20]
+        - generic [ref=f11e743] [box=170,3636,1100,320]
+      - group [ref=f11e757] [box=170,3979,1100,78]:
+        - generic "Claim:" [box=170,3979,1100,0]
+        - generic [ref=f11e759] [box=170,3979,1100,78]
+      - group [ref=f11e764] [box=170,4082,1100,381]:
+        - 'generic "Chart: Where it hurts: bookings charged without a seat per 1,000 paid, by route" [ref=f11e765] [cursor=pointer] [box=170,4082,1100,23]'
+        - 'group "Where it hurts: bookings charged without a seat per 1,000 paid, by route. Marrow Point to Saltwick: 14.2 per 1,000 paid bookings; Marrow Point to Greywether: 9.8 per 1,000 paid bookings; Saltwick to Cinder Rock: 3.1 per 1,000 paid bookings; Harbour loop: 0.9 per 1,000 paid bookings" [ref=f11e769] [box=170,4109,1100,354]'
+      - group [ref=f11e800] [box=170,4487,1100,78]:
+        - 'generic "Claim: Pending review" [ref=f11e801] [cursor=pointer] [box=170,4487,1100,20]'
+        - paragraph [ref=f11e807] [box=170,4511,575,54]: Customers who were charged without a seat are less likely to book with us again next season.
+      - text: +
+    - generic [ref=f11e808] [box=170,4613,1100,1365]:
+      - heading "What the booking code does" [level=2] [ref=f11e810] [box=170,4613,402,53]
+      - group [ref=f11e811] [box=170,4682,1100,77]:
+        - generic "Summary:" [box=170,4682,1100,0]
+        - paragraph [ref=f11e815] [box=170,4682,575,77]: Three small things line up. We stop waiting for the bank after 12 seconds, we treat no answer as a decline and free the seats, and the late "paid" message never checks the seats are still there.
+      - group [ref=f11e816] [box=170,4782,1100,106]:
+        - generic "Claim:" [box=170,4782,1100,0]
+        - generic [ref=f11e818] [box=170,4782,1100,106]
+      - group [ref=f11e823] [box=170,4912,1100,88]:
+        - generic "Evidence:" [box=170,4912,1100,0]
+        - generic [ref=f11e825] [box=170,4912,1100,88]
+      - group [ref=f11e830] [box=170,5024,1100,78]:
+        - generic "Claim:" [box=170,5024,1100,0]
+        - generic [ref=f11e832] [box=170,5024,1100,78]
+      - group [ref=f11e837] [box=170,5126,1100,78]:
+        - generic "Claim:" [box=170,5126,1100,0]
+        - generic [ref=f11e839] [box=170,5126,1100,78]
+      - group [ref=f11e844] [box=170,5229,1100,491]:
+        - 'generic "Chart: How long Brinepay takes to answer, by hour of day: July Saturdays against weekdays" [ref=f11e845] [cursor=pointer] [box=170,5229,1100,23]'
+        - group [ref=f11e849] [box=170,5256,1100,464]
+      - group [ref=f11e916] [box=170,5743,1100,105]:
+        - generic "Risk" [ref=f11e917] [cursor=pointer] [box=170,5743,1100,20]
+        - paragraph [ref=f11e922] [box=170,5767,575,82]: 17 customers paid twice because "Payment failed. Please try again" was wrong. Until the charge call carries an idempotency key, any retry can charge the card again.
+      - group [ref=f11e923] [box=170,5873,1100,105]:
+        - generic "Term" [ref=f11e924] [cursor=pointer] [box=170,5873,1100,20]
+        - paragraph [ref=f11e929] [box=170,5896,575,82]
+      - text: +
+    - generic [ref=f11e931] [box=170,6026,1100,963]:
+      - generic [ref=f11e932] [box=170,6026,1100,53]:
+        - heading "What others do" [level=2] [ref=f11e933] [box=170,6026,220,53]
+        - generic "Records in this section that disagree" [ref=f11e934] [box=406,6040,83,24]: 1 conflict
+      - group [ref=f11e935] [box=170,6095,1100,77]:
+        - generic "Summary:" [box=170,6095,1100,0]
+        - paragraph [ref=f11e939] [box=170,6095,575,77]: "Brinepay's own guide says a payment with no answer is unknown, not failed, and that seats should wait for the result. Rail and event ticketing do the same. Brinepay disputes our speed figures: still open."
+      - group [ref=f11e940] [box=170,6195,1100,106]:
+        - generic "Claim:" [box=170,6195,1100,0]
+        - generic [ref=f11e942] [box=170,6195,1100,106]
+      - group [ref=f11e947] [box=170,6325,1100,78]:
+        - generic "Claim:" [box=170,6325,1100,0]
+        - generic [ref=f11e949] [box=170,6325,1100,78]
+      - group [ref=f11e954] [box=170,6427,1100,303]:
+        - generic "Conflict" [ref=f11e955] [cursor=pointer] [box=170,6427,1100,20]
+        - generic [ref=f11e958] [box=170,6451,1100,280]
+      - group [ref=f11e971] [box=170,6755,1100,106]:
+        - generic "Claim:" [box=170,6755,1100,0]
+        - generic [ref=f11e973] [box=170,6755,1100,106]
+      - group [ref=f11e978] [box=170,6884,1100,104]:
+        - 'generic "Claim: Changed 27 Aug" [ref=f11e979] [cursor=pointer] [box=170,6884,1100,22]'
+        - generic [ref=f11e983] [box=170,6910,1100,78]
+      - text: +
+    - generic [ref=f11e988] [box=170,7036,1100,1506]:
+      - heading "Options" [level=2] [ref=f11e990] [box=170,7036,115,53]
+      - group [ref=f11e991] [box=170,7105,1100,77]:
+        - generic "Summary:" [box=170,7105,1100,0]
+        - paragraph [ref=f11e995] [box=170,7105,575,77]: Three fixes compared. Waiting longer still fails on the worst days. Charging only after the seat is confirmed takes a month we do not have. We chose to hold the seats until the bank answers.
+      - group [ref=f11e996] [box=170,7206,1100,268]:
+        - 'generic "Options: Three ways to stop charging customers who have no seat" [ref=f11e997] [cursor=pointer] [box=170,7206,1100,23]'
+        - table [ref=f11e1002] [box=171,7234,1098,239]
+      - group [ref=f11e1036] [box=170,7498,1100,139]:
+        - generic "Decision" [ref=f11e1037] [cursor=pointer] [box=170,7498,1100,20]
+        - generic [ref=f11e1040] [box=170,7522,1100,116]
+      - group [ref=f11e1053] [box=170,7661,1100,163]:
+        - generic "Decision" [ref=f11e1054] [cursor=pointer] [box=170,7661,1100,20]
+        - generic [ref=f11e1057] [box=170,7685,1100,140]
+      - group [ref=f11e1072] [box=170,7848,1100,108]:
+        - generic "Proposed Pending review" [ref=f11e1073] [cursor=pointer] [box=170,7848,1100,20]
+        - generic [ref=f11e1077] [box=170,7872,1100,84]
+      - group [ref=f11e1085] [box=170,7980,1100,330]:
+        - generic "Risk" [ref=f11e1086] [cursor=pointer] [box=170,7980,1100,20]
+        - generic [ref=f11e1089] [box=170,8004,1100,307]
+      - group [ref=f11e1105] [box=170,8335,1100,129]:
+        - generic "Risk" [ref=f11e1106] [cursor=pointer] [box=170,8335,1100,20]
+        - generic [ref=f11e1109] [box=170,8359,1100,106]
+      - group [ref=f11e1114] [box=170,8488,1100,54]:
+        - generic "Goal:" [box=170,8488,1100,0]
+        - paragraph [ref=f11e1118] [box=170,8488,575,54]: Any payment that still ends up without a seat is found and refunded within 15 minutes, without the customer having to contact us.
+      - text: +
+    - generic [ref=f11e1119] [box=170,8590,1100,1741]:
+      - heading "What the customer sees" [level=2] [ref=f11e1121] [box=170,8590,336,53]
+      - group [ref=f11e1122] [box=170,8659,615,77]:
+        - generic "Summary:" [box=170,8659,615,0]
+        - paragraph [ref=f11e1126] [box=170,8659,615,77]: Today the page says "Payment failed. Please try again", which is wrong and makes people pay twice. The new page says we are checking with the bank, the seats are safe, and not to pay again.
+      - group [ref=f11e1127] [box=817,8659,453,812]:
+        - 'generic "Mock: The booking screens with the fix. Click through them" [ref=f11e1128] [cursor=pointer] [box=817,8659,451,46]'
+        - figure "The booking screens with the fix. Click through them" [ref=f11e1132] [box=817,8709,451,896]
+      - group [ref=f11e1166] [box=170,8760,615,771]:
+        - generic "Figure:" [box=170,8760,615,0]
+        - figure "What the customer saw on 1 August (rebuilt from a customer's phone photo)" [ref=f11e1169] [box=170,8764,615,767]
+      - group [ref=f11e1180] [box=170,9554,615,515]:
+        - generic "Figure:" [box=170,9554,615,0]
+        - figure "The 10:15 on 1 August, thirteen minutes before departure" [ref=f11e1183] [box=170,9558,615,511]
+      - group [ref=f11e1194] [box=170,10094,615,78]:
+        - generic "Claim:" [box=170,10094,615,0]
+        - generic [ref=f11e1196] [box=170,10094,615,78]
+      - group [ref=f11e1201] [box=170,10196,615,112]:
+        - generic "Decision" [ref=f11e1202] [cursor=pointer] [box=170,10196,615,20]
+        - generic [ref=f11e1205] [box=170,10220,615,88]
+      - text: +
+    - generic [ref=f11e1218] [box=170,10380,1100,1493]:
+      - heading "Rollout" [level=2] [ref=f11e1220] [box=170,10380,105,53]
+      - group [ref=f11e1221] [box=170,10449,1100,77]:
+        - generic "Summary:" [box=170,10449,1100,0]
+        - paragraph [ref=f11e1225] [box=170,10449,575,77]: Everyone was refunded first. A stopgap went in on 7 August, the real fix was piloted on the Saltwick route for two Saturdays, and it goes to every route on 5 September.
+      - group [ref=f11e1226] [box=170,10549,1100,874]:
+        - generic "Timeline:" [box=170,10549,1100,0]
+        - figure "From the first complaint to every route" [ref=f11e1229] [box=170,10549,720,874]
+      - group [ref=f11e1276] [box=170,11448,1100,194]:
+        - 'generic "Claim: Pending review" [ref=f11e1277] [cursor=pointer] [box=170,11448,1100,20]'
+        - generic [ref=f11e1281] [box=170,11471,1100,170]
+      - group [ref=f11e1296] [box=170,11665,1100,78]:
+        - 'generic "Goal: Pending review" [ref=f11e1297] [cursor=pointer] [box=170,11665,1100,20]'
+        - paragraph [ref=f11e1303] [box=170,11689,575,54]: Checkout completion on sold-out Saturdays does not fall by more than one percentage point once the waiting screen is live.
+      - group [ref=f11e1304] [box=170,11767,1100,105]:
+        - generic "Risk Pending review" [ref=f11e1305] [cursor=pointer] [box=170,11767,1100,20]
+        - paragraph [ref=f11e1311] [box=170,11791,575,82]: The August bank holiday weekend (29 to 31 August) is the busiest of the year and only the Saltwick route has the fix. The other three routes run on the 30 second stopgap.
+      - text: +
+    - generic [ref=f11e1312] [box=170,11921,1100,1031]:
+      - heading "Decisions" [level=2] [ref=f11e1314] [box=170,11921,137,53]
+      - group [ref=f11e1315] [box=170,11989,1100,77]:
+        - generic "Summary:" [box=170,11989,1100,0]
+        - paragraph [ref=f11e1319] [box=170,11989,575,77]: "The main decision: hold seats until we know what the bank said. Two came after this doc went out: the wait went from 90 to 180 seconds, and the fix goes to every route on 5 September."
+      - group [ref=f11e1320] [box=170,12090,1100,116]:
+        - generic "Decision:" [box=170,12090,1100,0]
+        - generic [ref=f11e1322] [box=170,12090,1100,116]
+      - group [ref=f11e1335] [box=170,12229,1100,116]:
+        - generic "Decision:" [box=170,12229,1100,0]
+        - generic [ref=f11e1337] [box=170,12229,1100,116]
+      - group [ref=f11e1351] [box=170,12370,1100,160]:
+        - 'generic "Decision: Changed 27 Aug" [ref=f11e1352] [cursor=pointer] [box=170,12370,1100,22]'
+        - generic [ref=f11e1356] [box=170,12396,1100,134]
+      - group [ref=f11e1371] [box=170,12554,1100,88]:
+        - generic "Decision:" [box=170,12554,1100,0]
+        - generic [ref=f11e1373] [box=170,12554,1100,88]
+      - group [ref=f11e1386] [box=170,12666,1100,145]:
+        - generic "Decision:" [box=170,12666,1100,0]
+        - generic [ref=f11e1388] [box=170,12666,1100,145]
+      - group [ref=f11e1405] [box=170,12835,1100,116]:
+        - generic "Decision:" [box=170,12835,1100,0]
+        - generic [ref=f11e1407] [box=170,12835,1100,116]
+      - text: +
+    - generic [ref=f11e1421] [box=170,13000,1100,115]:
+      - heading "Reference" [level=2] [ref=f11e1423] [box=170,13000,142,53]
+      - group [ref=f11e1424] [box=170,13069,1100,47]:
+        - generic "Term Load factor. Seats sold divided by seats on the vessel for one sailing. \"Sold out\" in this doc means 90% or more." [ref=f11e1425] [cursor=pointer] [box=170,13069,1100,47]
+      - text: +
+  - region "Decisions since this doc" [ref=f11e1429] [box=130,13179,1180,1598]:
+    - generic [ref=f11e1430] [box=170,13179,1100,53]:
+      - heading "Decisions since this doc" [level=2] [ref=f11e1431] [box=170,13179,335,53]
+      - generic [ref=f11e1432] [box=521,13208,272,18]: 2 of 10 entries are after the doc was shared
+    - paragraph [ref=f11e1433] [box=170,13248,712,42]: A doc is one stop on the way. Slack threads, tickets, Notion pages and hallway calls keep deciding things after it. This is the dated record, oldest first.
+    - list [ref=f11e1434] [box=170,13312,860,1294]:
+      - listitem [ref=f11e1435] [box=170,13312,860,124]:
+        - time [ref=f11e1436] [box=170,13312,56,100]
+        - generic [ref=f11e1438] [box=240,13312,790,100]
+      - listitem [ref=f11e1450] [box=170,13436,860,124]:
+        - time [ref=f11e1451] [box=170,13436,56,100]
+        - generic [ref=f11e1453] [box=240,13436,790,100]
+      - listitem [ref=f11e1466] [box=170,13561,860,124]:
+        - time [ref=f11e1467] [box=170,13561,56,100]
+        - generic [ref=f11e1469] [box=240,13561,790,100]
+      - listitem [ref=f11e1481] [box=170,13685,860,124]:
+        - time [ref=f11e1482] [box=170,13685,56,100]
+        - generic [ref=f11e1484] [box=240,13685,790,100]
+      - listitem [ref=f11e1497] [box=170,13809,860,142]:
+        - time [ref=f11e1498] [box=170,13809,56,118]
+        - generic [ref=f11e1500] [box=240,13809,790,118]
+      - listitem [ref=f11e1517] [box=170,13951,860,101]:
+        - time [ref=f11e1518] [box=170,13951,56,77]
+        - generic [ref=f11e1520] [box=240,13951,790,77]
+      - listitem [ref=f11e1533] [box=170,14052,860,101]:
+        - time [ref=f11e1534] [box=170,14052,56,77]
+        - generic [ref=f11e1536] [box=240,14052,790,77]
+      - listitem [ref=f11e1548] [box=170,14152,860,124]:
+        - time [ref=f11e1549] [box=170,14152,56,100]
+        - generic [ref=f11e1551] [box=240,14152,790,100]
+      - listitem [ref=f11e1563] [box=170,14277,860,61]:
+        - time [ref=f11e1564] [box=170,14277,56,37]
+        - generic [ref=f11e1566] [box=240,14277,790,37]
+      - listitem [ref=f11e1569] [box=170,14338,860,143]:
+        - time [ref=f11e1570] [box=170,14338,56,119]
+        - generic [ref=f11e1572] [box=240,14338,790,119]
+      - listitem [ref=f11e1587] [box=170,14481,860,124]:
+        - time [ref=f11e1588] [box=170,14481,56,100]
+        - generic [ref=f11e1590] [box=240,14481,790,100]
+    - generic [ref=f11e1603] [box=170,14616,551,65]:
+      - paragraph [ref=f11e1604] [box=170,14616,551,21]: 1 more decision has no date, so it is not on the trail.
+      - group [ref=f11e1605] [box=170,14637,551,44]:
+        - generic "Show the 1 undated" [ref=f11e1606] [cursor=pointer] [box=170,14637,137,44]
+  - text: “”
+  - status [ref=f11e1607] [box=0,14777,1,1]

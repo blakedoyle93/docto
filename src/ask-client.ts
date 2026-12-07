@@ -907,7 +907,10 @@ function applyAsks(){
         }
       }
       const body=rec.querySelector(":scope > .rbody");
-      body.insertBefore(buildCard(a,n,outdated),body.querySelector(":scope > .rec-foot"));
+      // A comment is a margin note: it goes in the record's rail (made here when the record has none), ahead of the other notes.
+      let rail=body.querySelector(":scope > .rail");
+      if(!rail){rail=document.createElement("div");rail.className="rail";body.appendChild(rail);}
+      rail.insertBefore(buildCard(a,n,outdated),[...rail.children].find(c=>!c.classList.contains("query"))||null);
     }
     items.push({a:a,n:n,inLens:!!rec,outdated:outdated});
     }catch(e){undrawn++;}

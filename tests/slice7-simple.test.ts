@@ -15,8 +15,8 @@ const author = renderDoc(d, { token: "t", base: "b" }, { simple: true });
 
 describe("simple mode removes", () => {
   it("confidence rings (the pending mark stays: a reader must see what nobody has approved)", () => {
-    expect(full).toContain('class="status status-pending"');
-    expect(simple).toContain('class="status status-pending"');
+    expect(full).toContain('class="status status-pending vh"');
+    expect(simple).toContain('class="status status-pending vh"');
     expect(simple).not.toMatch(/<span class="conf[ "]/);
     expect(simple).not.toContain('id="pend-btn"');
   });
@@ -69,7 +69,7 @@ describe("lens and depth are one quiet control", () => {
 
 describe("author mode and a bare render keep the full view", () => {
   it("author sees pending, rings, graph and the rest", () => {
-    expect(author).toContain('class="status status-pending"');
+    expect(author).toContain('class="status status-pending vh"');
     expect(author).toContain('id="why-btn"');
     // The author has the same level control (in the Menu), for the level only: the lens stays a segmented control in the bar.
     expect(/<div class="view" id="view">[\s\S]*?<\/div><\/div>/.exec(author)![0]).not.toContain("fieldset");

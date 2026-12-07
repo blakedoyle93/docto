@@ -54,15 +54,10 @@ const undatedTitle = (r: DocRecord) => decisionTitle(r).replace(/^\d{4}-\d{2}-\d
 
 const stateChip = (s: DecisionState) => `<span class="dstate dstate-${s}">${STATE_LABELS[s]}</span>`;
 
-function initials(name: string): string {
-  const words = name.split(/[\s,.-]+/).filter((w) => /^\p{L}/u.test(w));
-  return (words.length > 1 ? `${[...(words[0] as string)][0]}${[...(words[words.length - 1] as string)][0]}` : [...(words[0] ?? "?")].slice(0, 2).join("")).toUpperCase();
-}
-
 function who(t: TrailItem): string {
   const by = t.r.decision?.by;
   if (!by) return "";
-  return `<span class="tr-who"><span class="av" aria-hidden="true">${esc(initials(by))}</span>${esc(by)} ${STATE_VERB[t.state]}</span>`;
+  return `<span class="tr-who">${esc(by)} ${STATE_VERB[t.state]}</span>`;
 }
 
 // Ids are "trail:<record id>" and "why:<record id>": the colon keeps them clear of the fixed ids (trail-h, why-btn).
@@ -234,7 +229,7 @@ export function decisionMetaHtml(m: DecisionModel, r: DocRecord): string {
 
 export const TRAIL_CSS = `
 /* The meta line: one flex row under the title, 14px graphite. Each item is on one line and carries its own separator dot, drawn in the gap before it, so a dot never ends a line; a dot that would start a line falls outside the clip and is not seen. */
-.doc-meta{max-width:1180px;margin:0 auto;padding:var(--s4) var(--pad) 0}
+.doc-meta{margin:0;padding:var(--s4) calc(var(--edge) + var(--comp) - var(--measure)) var(--s5) var(--edge)}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s4);margin:-12px -4px;padding:12px 4px;overflow:clip;font:500 var(--t2)/1.55 var(--serif);color:var(--graphite)}
 .meta>*{position:relative;white-space:nowrap}
 .meta>*+*::before{content:"\\00b7" / "";position:absolute;left:-10px;color:var(--graphite)}
@@ -252,7 +247,7 @@ export const TRAIL_CSS = `
 .dstrip:hover{color:var(--ink);text-decoration-color:var(--ink)}
 .dstrip b{color:var(--ink);font-weight:600}
 main.has-trail{padding-bottom:40px}
-.trail-sec,.why-sec{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px;scroll-margin-top:calc(var(--bar-h,56px) + var(--s4))}
+.trail-sec,.why-sec{margin:0;padding:0 var(--edge) 96px;scroll-margin-top:calc(var(--bar-h,56px) + var(--s4))}
 .trail-sec>.sec-head,.why-sec>.sec-head{justify-content:flex-start;align-items:baseline}
 .trail-n{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .trail-lede{max-width:84ch;margin-top:6px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
@@ -282,7 +277,6 @@ main.has-trail{padding-bottom:40px}
 .tr-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.3 var(--sans)}
 .tr-meta>time{font-weight:700;font-variant-numeric:lining-nums}
 .tr-who{display:inline-flex;align-items:center;gap:7px}
-.av{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;flex:none;border-radius:50%;background:var(--ink);color:var(--paper);font:700 10px/1 var(--sans);letter-spacing:.02em}
 .src-chip{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:26px;max-width:100%;padding:2px 10px;border:1px solid var(--hair);border-radius:var(--round);color:var(--ink);font:500 var(--t2)/1.2 var(--sans);text-decoration:none}
 a.src-chip:hover{border-color:var(--ink)}
 a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset:-9px 0}
@@ -339,6 +333,17 @@ body.view-why #doc,body.view-why #slugline,body.view-why #trail,body.view-why #d
 .trail-sec>.sec-head,.why-sec>.sec-head{flex-direction:column;align-items:flex-start;gap:4px}
 }
 @media print{.why-btn,.dstrip .go,.tr-open{display:none}.why-sec[hidden]{display:none!important}}
+/* A decision row says its state, who and where in plain words: no outlined pill, no avatar. A pink dot marks decided or proposed (its meaning); a pending decision keeps its dashed amber tag (the approval wall). */
+.tr-meta .dstate,.why-top .dstate{min-height:0;padding:0;border:0;border-radius:0;color:var(--graphite);font:500 var(--t2)/1.3 var(--serif);letter-spacing:0;text-transform:none}
+.tr-meta .dstate-made::before,.tr-meta .dstate-proposed::before,.why-top .dstate-made::before,.why-top .dstate-proposed::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--accent);vertical-align:.05em}
+.tr-meta .dstate-proposed::before{background:transparent;border:1.5px solid var(--accent);width:6px;height:6px}
+.tr-meta .dstate-pending,.why-top .dstate-pending{padding:0 8px;border:1px dashed var(--warn);border-radius:var(--r);color:var(--warn);font-weight:600}
+.tr-meta .src-chip{min-height:0;padding:0;border:0;border-radius:0;color:var(--graphite);font:500 var(--t2)/1.3 var(--serif)}
+.tr-meta .src-chip svg{display:none}
+.tr-meta .src-k{color:inherit;font:inherit;letter-spacing:0;text-transform:none}
+.tr-meta a.src-chip{text-decoration:underline;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
+.tr-meta a.src-chip:hover{color:var(--ink)}
+.tr-who{gap:0}
 `;
 
 /** Page script. Uses main, findRec, flashRecord, say and reducedMotion from the scripts before it. */

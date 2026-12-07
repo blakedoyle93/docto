@@ -159,9 +159,9 @@ export const INTAKE_CSS = `
 `;
 
 export const IMPACT_CSS = `
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,232px),1fr));gap:12px;margin:8px 0 12px}
-.tiles>.rec{max-width:460px}
-.tiles>.rec{position:relative;display:flex;flex-direction:column;min-width:0;padding:14px 16px 4px;border:1px solid var(--hair);border-top:3px solid var(--k);border-radius:var(--r)}
+/* A stat is a figure on the left edge, not a card: a hairline above, the label, the number, the unit. No box, no rule in a colour, no radius. A row of them runs the width of text, gap and rail. */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,232px),1fr));gap:var(--s5) var(--s5);margin:var(--s2) 0 var(--s4);max-width:var(--comp)}
+.tiles>.rec{position:relative;display:flex;flex-direction:column;min-width:0;max-width:340px;padding:var(--s3) 0 0;border:0;border-top:1px solid var(--hair);border-radius:0}
 .tiles>.rec>summary{display:flex;flex-wrap:wrap;justify-content:flex-end;min-height:16px;margin:-8px -6px 4px 0;padding:0;pointer-events:none;grid-template-columns:none}
 .tiles>.rec>summary::after{display:none}
 .tiles>.rec>summary .chip,.tiles>.rec>summary .rtitle,.tiles>.rec>summary .pulls{display:none}
@@ -171,7 +171,7 @@ export const IMPACT_CSS = `
 .tiles>.rec>.rbody>.rec-foot{margin-top:0}
 .tile{display:flex;flex-direction:column;gap:6px;min-width:0}
 .rbody .tile p{margin:0}
-.rbody .tile-w{padding-right:8px;color:var(--graphite);font:700 var(--t1)/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.rbody .tile-w{padding-right:8px;color:var(--graphite);font:500 var(--t2)/1.3 var(--serif);letter-spacing:0;text-transform:none}
 .rbody .tile-v{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
 .tile-n{font:600 var(--t6)/1 var(--serif);letter-spacing:-.02em;font-variant-numeric:lining-nums tabular-nums}
 .tile-of{color:var(--graphite);font:500 var(--t3)/1.2 var(--sans);font-variant-numeric:lining-nums}
@@ -181,13 +181,13 @@ export const IMPACT_CSS = `
 .tile-bar>span{display:block;height:100%;min-width:2px;background:var(--k);border-radius:var(--round)}
 .tile-pct{color:var(--graphite);font:700 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums;white-space:nowrap}
 .rbody .tile-note{color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
-.rbody .tile-f{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:8px;border-top:1px solid var(--hair);color:var(--graphite);font:500 var(--t1)/1.35 var(--sans)}
+.rbody .tile-f{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:var(--s1);color:var(--graphite);font:500 var(--t2)/1.4 var(--serif)}
 .tile-s{min-width:0}
 .ring{display:inline-flex;align-items:center;gap:5px;margin-left:auto;flex:none;color:var(--ink);font:700 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums}
 .ring svg{width:22px;height:22px;flex:none}
 .ring-t{fill:none;stroke:var(--hair);stroke-width:3}
 .ring-v{fill:none;stroke:var(--k,var(--ink));stroke-width:3;stroke-linecap:butt}
-@media (max-width:699px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tiles>.rec{padding:12px 12px 2px}.tiles>.rec{max-width:none}.tiles>.rec:first-child:nth-last-child(odd){grid-column:1/-1}.tile-n{font-size:var(--t5)}}
+@media (max-width:699px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4) var(--s4)}.tiles>.rec{max-width:none}.tiles>.rec:first-child:nth-last-child(odd){grid-column:1/-1}.tile-n{font-size:var(--t5)}}
 `;
 
 export const OPTIONS_CSS = `

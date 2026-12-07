@@ -9,7 +9,11 @@ export const FORCED_CSS = `
 .tile-bar{outline:1px solid CanvasText}
 .lens input:checked+label{forced-color-adjust:none;background:Canvas;color:CanvasText;font-weight:700;outline:2px solid Highlight;outline-offset:-2px}
 .lens label{border:1px solid ButtonBorder}
-.sec-head>h2::before{forced-color-adjust:none;background:CanvasText}
+.sec-head>h2::before{color:CanvasText}
+.outline a[aria-current]{border-left-color:Highlight}
+.rec[data-status="pending"]{border-left-color:CanvasText}
+.sec-pend{color:CanvasText}
+.sec-pend::before{forced-color-adjust:none;background:CanvasText}
 .pend-n{border:1px dashed CanvasText;color:CanvasText}
 .depth button[aria-pressed="true"],.doc-depth button[aria-pressed="true"],.btn[aria-pressed="true"],.why-btn[aria-pressed="true"],.asks-f button[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
 .chip,.pb-cap,.jump-pop,.nav-note,.src-chip{border:1px solid CanvasText}

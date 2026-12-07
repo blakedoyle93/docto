@@ -215,12 +215,12 @@ export const MOCK_CSS = FLOW_CSS + `
 .hop-label{color:var(--graphite);font-style:italic}
 .mock figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
 /* Beside the text: a section with a live mock is two columns, the prose on the measure and one left edge, the mock a sticky panel
-   (fixed height, so opening a trace scrolls inside it and never makes the page taller). Under 1100px everything stacks. */
-@media (min-width:1100px){
-${SIDE}{display:grid;grid-template-columns:minmax(0,62ch) minmax(414px,1fr);column-gap:var(--s6);align-items:start}
+   (fixed height, so opening a trace scrolls inside it and never makes the page taller). From 1200px: the prose keeps the measure and the one left edge, the panel starts after the gap and runs on past the rail to the page padding. Under 1200px everything stacks. */
+@media (min-width:1200px){
+${SIDE}{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(360px,1fr);column-gap:0;align-items:start;margin-right:calc(-1 * max(0px, (100vw - var(--comp)) / 2 - var(--pad)))}
 ${SIDE}>*{grid-column:1}
 ${SIDE}>:is(.sec-head,.sec-empty,.sec-more,.dec-stub){grid-column:1/-1}
-${SIDE}>.rec[data-type="mock"]{grid-column:2;grid-row:2/span 80;position:sticky;top:calc(var(--bar-h,64px) + var(--s4));margin-bottom:0}
+${SIDE}>.rec[data-type="mock"]{grid-column:3;grid-row:2/span 80;position:sticky;top:calc(var(--bar-h,64px) + var(--s4));margin-bottom:0}
 ${SIDE}>.rec[data-type="mock"][open]{--mock-h:clamp(360px,calc(100dvh - var(--bar-h,64px) - 400px),844px);height:calc(100dvh - var(--bar-h,64px) - 2*var(--s4));max-height:1000px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
 ${SIDE}>.rec[data-type="mock"] .mock-screen{height:var(--mock-h)}
 ${SIDE}>.rec[data-type="mock"] .mock-trace{max-height:none;overflow:visible}
@@ -229,7 +229,7 @@ ${SIDE}>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"]{grid-colum
 ${SIDE}>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"] .mock-screen{height:auto}
 ${SIDE}>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"] .mock-trace{max-height:min(70dvh,560px);overflow:auto}
 /* Connections sit under the text here: the right gutter is the mock's. */
-${SIDE}>.rec:not([data-type="mock"])>.rbody{display:block!important;max-width:62ch}
+${SIDE}>.rec:not([data-type="mock"])>.rbody{display:block!important;max-width:var(--measure)}
 }
 `;
 

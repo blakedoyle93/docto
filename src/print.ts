@@ -26,7 +26,12 @@ h1,h2,h3,summary{break-after:avoid}
 .rec>summary+.rbody>.body>p:first-child{break-before:avoid}
 .rbody .body,.body,.tr-t{max-height:none!important;-webkit-line-clamp:none!important;line-clamp:none!important;overflow:visible!important;display:block}
 .chip,.pend-n,.dstate,.src-chip,.conf,.tr-k,.sec-head>h2::before{print-color-adjust:exact;-webkit-print-color-adjust:exact}
-.pend-n,.dstate{border:1px dashed currentColor}
+.pend-n,.dstate-pending{border:1px dashed currentColor}
+.outline,.crumb{display:none!important}
+.rec>.rbody{display:block!important;max-width:none!important}
+.rbody>.body{max-width:none}
+.rail{margin-top:var(--s2);padding-left:var(--s3);border-left:2px solid var(--hair);break-inside:avoid}
+.rec[data-status="pending"],.sec-pend{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .chart,.chart *,.fig *,.tl *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .ch-data tbody th,.ch-data thead th:first-child{white-space:nowrap}
 #doc a[href^="http"]::after,.trail-sec a[href^="http"]::after,.why-sec a[href^="http"]::after{content:" (" attr(href) ")";font:500 .82em/1.3 var(--sans);color:var(--graphite);word-break:break-all;overflow-wrap:anywhere;text-decoration:none}

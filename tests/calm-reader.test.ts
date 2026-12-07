@@ -98,11 +98,11 @@ describe("approval stamp", () => {
 describe("sources chip and evidence", () => {
   it("a claim with approved evidence has a chip that names the count, controls its group and is off until the script runs", () => {
     const po = lens("po");
-    const chip = body(po, "c-ev").children.find((c) => c.classList.contains("ev-chip"))!;
+    const chip = body(po, "c-ev").querySelectorAll(".rail > .ev-chip")[0]!;
     expect(chip.textContent).toBe("2 sources");
     expect(chip.getAttribute("aria-expanded")).toBe("false");
     expect(chip.hasAttribute("hidden")).toBe(true);
-    const group = body(po, "c-ev").children.find((c) => c.classList.contains("evidence"))!;
+    const group = body(po, "c-ev").querySelectorAll(".rail > .evidence")[0]!;
     expect(chip.getAttribute("aria-controls")).toBe(group.getAttribute("id"));
     expect(group.getAttribute("role")).toBe("group");
     expect(group.getAttribute("aria-label")).toBe("Sources for this claim");
@@ -112,10 +112,10 @@ describe("sources chip and evidence", () => {
   it("pending evidence is a separate group, never inside the tucked one, and says pending in words", () => {
     const po = lens("po");
     const b = body(po, "c-ev");
-    const pend = b.children.find((c) => c.classList.contains("ev-pending"))!;
+    const pend = b.querySelectorAll(".rail > .ev-pending")[0]!;
     expect(pend.querySelector(".ev-pend-h")!.textContent).toBe("1 pending");
     expect(pend.querySelectorAll(".rec").map((e) => e.getAttribute("data-record-id"))).toEqual(["e-pend"]);
-    expect(b.children.find((c) => c.classList.contains("evidence"))!.querySelector('[data-record-id="e-pend"]')).toBeNull();
+    expect(b.querySelectorAll(".rail > .evidence")[0]!.querySelector('[data-record-id="e-pend"]')).toBeNull();
     // The group heading says it once; the item carries no second label.
     expect(pend.textContent).not.toContain("Pending review");
     expect(pend.hasAttribute("hidden")).toBe(false);
@@ -228,12 +228,12 @@ describe("what is not approved is marked in every view", () => {
   });
   it("docPass (the share page's own entry) draws the mark", () => {
     const html = docPass(mk(pend), "p.md").html!;
-    expect(html).toContain('<span class="status status-pending">Pending review</span>');
+    expect(html).toContain('<span class="status status-pending vh">Pending review</span>');
     expect(html).not.toContain('class="doc-appr"');
   });
   it("the mark is plain text in the markup, so it prints and shows without the script", () => {
     const html = renderDoc(D(pend), undefined, { simple: true });
-    expect(html).toContain('<span class="status status-pending">Pending review</span>');
+    expect(html).toContain('<span class="status status-pending vh">Pending review</span>');
     expect(css()).not.toMatch(/\.status[^{]*\{[^}]*display:none/);
   });
   it("an approved claim backed only by pending evidence keeps a mark, in simple and full", () => {

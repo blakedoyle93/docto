@@ -34,9 +34,9 @@ export interface MenuParts {
 /** The one Menu. Every page has it; what is in it depends on the page. Items keep the ids they had before they moved in here. */
 export function menuHtml(p: MenuParts): string {
   const n = p.pending ?? 0;
-  const label = n ? ` aria-label="Menu, ${n} pending review"` : "";
+  const label = n ? ` aria-label="Menu, ${n} pending"` : "";
   return (
-    `<div class="hm-host hm-more" id="more"><button type="button" class="menu-btn hm-btn hm-more-btn" id="more-btn" aria-expanded="false" aria-controls="more-pop"${label}><span class="m-t">Menu</span><span class="m-ic" aria-hidden="true"></span>${n ? `<span class="menu-dot" aria-hidden="true"></span>` : ""}</button>` +
+    `<div class="hm-host hm-more" id="more"><button type="button" class="menu-btn hm-btn hm-more-btn" id="more-btn" aria-expanded="false" aria-controls="more-pop"${label}><span class="m-t">Menu${n ? `<span class="m-n"> \u00b7 ${n} pending</span>` : ""}</span><span class="m-ic" aria-hidden="true"></span>${n ? `<span class="menu-dot" aria-hidden="true"></span>` : ""}</button>` +
     `<div class="hm-pop hm-more-pop" id="more-pop" role="group" aria-label="Menu" hidden>` +
     (p.view ?? "") + p.share +
     `<div class="jump" id="jump"><button type="button" class="hm-i keep jump-b" id="jump-b" aria-expanded="false" aria-controls="jump-pop">Jump to</button>` +
@@ -67,6 +67,8 @@ export const CHROME_CSS = `
 .menu-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-height:44px;min-width:44px;padding:0 var(--s2);border:0;border-radius:var(--r);background:none;color:var(--graphite);font:500 var(--t2)/1 var(--serif);letter-spacing:0;cursor:pointer;flex:none}
 .menu-btn:hover{color:var(--ink)}
 .m-ic{display:block;width:4px;height:4px;margin:0 7px;border-radius:50%;background:currentColor;box-shadow:7px 0 currentColor,-7px 0 currentColor}
+.m-n{display:none}
+@media (min-width:1100px){.m-n{display:inline}.menu-btn{padding:0 var(--s2) 0 var(--s3)}}
 .menu-dot{position:absolute;top:8px;right:0;width:8px;height:8px;border-radius:50%;background:var(--warn)}
 .hm-btn:hover,.hm-btn[aria-expanded="true"]{background:var(--brand-tint);color:var(--ink)}
 .hm-note{margin:0;padding:2px 14px 6px 0;color:var(--graphite);font-size:var(--t1);line-height:1.3}

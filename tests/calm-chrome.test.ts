@@ -56,7 +56,8 @@ describe("sections: no rule, one tick", () => {
   it("no section, heading or trail rule is a pink or hair border; the tick is a 24 by 3 pink block above each h2", () => {
     expect(html).not.toMatch(/\.doc-section\{border-top:(1px solid var\(--hair\)|2px solid var\(--brand-pink\))/);
     expect(html).not.toContain(".trail-sec>.sec-head,.why-sec>.sec-head{border-top");
-    expect(html).toMatch(/\.sec-head>h2::before\{content:"";position:absolute;top:0;left:0;width:24px;height:3px;background:var\(--brand-pink\)\}/);
+    // Commit 2: the tick is gone (pink is for decided or proposed); a margin ordinal replaces it (tests/calm-grid.test.ts).
+    expect(html).not.toMatch(/\.sec-head>h2::before\{[^}]*brand-pink/);
   });
   it("links are underlined 1px at 45% brand, not 2px pink", () => {
     expect(html).toContain("text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent)");
@@ -83,7 +84,7 @@ describe("the meta line", () => {
   it("any pending record dots the Menu and says so to a screen reader", () => {
     const html = render(FRONT("status: decided\n") + MIXED);
     expect(headerOf(html)).toContain('class="menu-dot"');
-    expect(headerOf(html)).toMatch(/id="more-btn"[^>]*aria-label="Menu, 1 pending review"/);
+    expect(headerOf(html)).toMatch(/id="more-btn"[^>]*aria-label="Menu, 1 pending"/);
   });
   it("'Decided' is not said while anything is pending, and is said once everything is approved", () => {
     expect(metaOf(render(FRONT("status: decided\n") + MIXED))).not.toMatch(/Decided/);
@@ -250,7 +251,8 @@ describe.skipIf(!canRun)("no heading rule remains; the tick is the only pink on 
       expect(r.n).toBeGreaterThan(2);
       expect(r.borders).toBe(0);
       expect(r.ticks.length).toBeGreaterThan(2);
-      for (const t of r.ticks) expect(t, JSON.stringify(t)).toMatchObject({ w: "24px", h: "3px", pos: "absolute", top: "0px" });
+      // Commit 2: no pink tick; the h2's ::before is the margin ordinal (graphite text, no fill).
+      for (const t of r.ticks) expect(t.bg, JSON.stringify(t)).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
     } finally { await ctx.close(); }
   }, 60000);
 });
@@ -323,7 +325,7 @@ describe.skipIf(!canRun)("approval wall in the meta line: pending is first, visi
       const r = await page.evaluate(() => { const d = document.querySelector(".menu-dot") as HTMLElement; const cs = getComputedStyle(d); return { bg: cs.backgroundColor, w: cs.width, label: document.getElementById("more-btn")!.getAttribute("aria-label") }; });
       expect(r.bg).toBe("rgb(138, 82, 0)");
       expect(r.w).toBe("8px");
-      expect(r.label).toMatch(/^Menu, \d+ pending review$/);
+      expect(r.label).toMatch(/^Menu, \d+ pending$/);
     } finally { await ctx.close(); }
   }, 60000);
 });
@@ -532,7 +534,7 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
       await page.goto(`http://127.0.0.1:${(sv.address() as { port: number }).port}/`);
       await page.waitForTimeout(500);
       expect(await page.locator(".menu-dot").count()).toBe(1);
-      expect(await page.locator("#more-btn").getAttribute("aria-label")).toBe("Menu, 1 pending review");
+      expect(await page.locator("#more-btn").getAttribute("aria-label")).toBe("Menu, 1 pending");
       await page.locator("[data-record-id=c1] .au-handle").first().click();
       await page.getByText("Approve", { exact: true }).first().click();
       const apply = page.getByRole("button", { name: "Apply" });
