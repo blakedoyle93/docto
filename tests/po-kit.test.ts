@@ -1,7 +1,7 @@
 // The PO kit: action, assumption and requirement records, their lint, and the doc's status line.
 // The approval wall holds here as everywhere: a new record is pending and unstamped, and no edit makes one approved.
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -353,5 +353,36 @@ describe("round 1, finding 2: the approval backstop reads the new fields", () =>
   });
   it("an unchanged approved record is not a leak (the check is not tripped by the new fields themselves)", () => {
     for (const [, before] of pairs) expect(approvalLeak(before, before, "d.md")).toBeUndefined();
+  });
+});
+
+import { pinnedDay } from "../src/decisions.js";
+
+describe("round 1, finding 3: DOCTO_NOW is read as the day it says, in any time zone", () => {
+  const f = join(mkdtempSync(join(tmpdir(), "docto-now-")), "k.md");
+  writeFileSync(f, HEAD + ACT("owner=Sam due=2026-12-19 status=pending"));
+  const check = (now: string, tz = "America/New_York") => spawnSync("node", [cli, "check", f], { encoding: "utf8", env: { ...process.env, DOCTO_NOW: now, TZ: tz } });
+  it("a bare day is that day: overdue the day after, in New York and in Auckland, never a day early", () => {
+    for (const tz of ["America/New_York", "Pacific/Auckland", "UTC"]) {
+      expect(check("2026-12-20", tz).stdout + check("2026-12-20", tz).stderr, tz).toMatch(/action-overdue|was due 2026-12-19/);
+      const same = check("2026-12-19", tz);
+      expect(same.stdout + same.stderr, `${tz}: due today is not overdue`).not.toMatch(/was due/);
+    }
+  });
+  it("a full ISO time is converted; garbage and impossible days are refused with an error, not read as a clock", () => {
+    expect(check("2026-12-21T12:00:00Z", "UTC").stdout + "").toMatch(/action-overdue|was due 2026-12-19/);
+    for (const bad of ["garbage", "2026-02-30", "2026-12-2", "12/20/2026", "2026-12-20 junk"]) {
+      const r = check(bad);
+      expect(r.status, bad).not.toBe(0);
+      expect(r.stderr, bad).toMatch(/DOCTO_NOW/);
+    }
+  });
+  it("pinnedDay: a bare day is returned as written, with no Date involved", () => {
+    expect(pinnedDay("2026-12-20", new Date("2030-01-01T00:00:00Z"))).toEqual({ day: "2026-12-20" });
+    expect(pinnedDay(undefined, new Date(2030, 0, 5))).toEqual({ day: "2030-01-05" });
+    expect(pinnedDay("", new Date(2030, 0, 5))).toEqual({ day: "2030-01-05" });
+    expect(pinnedDay("2026-12-20T10:00:00Z")).toHaveProperty("day");
+    expect(pinnedDay("nope")).toHaveProperty("error");
+    expect(pinnedDay("2026-13-01")).toHaveProperty("error");
   });
 });

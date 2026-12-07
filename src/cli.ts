@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSchema, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, CHART_KEYS, setChart, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
-import { badName, decisionModel, staleSuperseded, today } from "./decisions.js";
+import { badName, decisionModel, pinnedDay, staleSuperseded, today } from "./decisions.js";
 import { approver, pendingHint } from "./approval.js";
 import { nothingLine, planBase, planApprove, previewApprove } from "./approve-many.js";
 import { LIMITS } from "./limits.js";
@@ -111,8 +111,8 @@ ${REVIEWS_HELP}${LIBRARY_HELP}  ${CMD} --help            Show this help
   ${CMD} --version         Show version
 `;
 
-/** Today for the overdue lint: the system clock, or DOCTO_NOW when it is set (the same pin the other dates use). Read here, never in a pass. */
-const lintDay = (): string => today(envVar("NOW") ? new Date(envVar("NOW") as string) : new Date());
+/** Today for the overdue lint: the system clock, or DOCTO_NOW when it is set (a bare day as written, or an ISO time). Read here, never in a pass. */
+const lintDay = (): { day: string } | { error: string } => pinnedDay(envVar("NOW"));
 
 function check(args: string[]): number {
   const strict = args.includes("--strict");
@@ -129,7 +129,12 @@ function check(args: string[]): number {
     return 1;
   }
   // The same pass build runs (parse, check, draw) under the same deadline: a doc check accepts is a doc build writes.
-  const pass = docPass(source, file, { today: lintDay(), assets: (d) => ({ figures: loadFigures(d, file), docId: docIdOf(file) }) });
+  const clock = lintDay();
+  if ("error" in clock) {
+    process.stderr.write(`${clock.error}\n`);
+    return 1;
+  }
+  const pass = docPass(source, file, { today: clock.day, assets: (d) => ({ figures: loadFigures(d, file), docId: docIdOf(file) }) });
   const { doc, errors } = pass;
   if (errors.length > 0) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
@@ -288,7 +293,12 @@ function build(args: string[]): number {
   let figures: ReturnType<typeof loadFigures> = new Map();
   // Cited code goes into the page only when the person asked: --excerpts (excerpt.ts). The front matter key switches nothing on.
   let excerptRun: ReturnType<typeof excerptsFor> | undefined;
-  const pass = docPass(source, file, { today: lintDay(), assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}), ...(lens ? { defaultLens: lens } : {}) }) });
+  const clock = lintDay();
+  if ("error" in clock) {
+    process.stderr.write(`${clock.error}\n`);
+    return 1;
+  }
+  const pass = docPass(source, file, { today: clock.day, assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}), ...(lens ? { defaultLens: lens } : {}) }) });
   const { errors } = pass;
   if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
