@@ -32,6 +32,8 @@ export interface ExcerptReport {
   skipped: { id: string; why: string }[];
   /** Citations past the cap. */
   over: number;
+  /** Excerpts whose code held a path on this machine, replaced in a shared copy. */
+  scrubbed?: string[];
 }
 
 const EXT: Record<string, string> = { ts: "ts", tsx: "tsx", mts: "ts", cts: "ts", js: "js", jsx: "jsx", mjs: "js", cjs: "js", json: "json", jsonc: "json", sql: "sql", py: "py", sh: "sh", bash: "bash", zsh: "sh", yml: "yaml", yaml: "yaml", css: "css", html: "html", htm: "html", xml: "xml", svg: "xml", diff: "diff", patch: "diff" };
@@ -55,17 +57,43 @@ function keyBefore(line: string, at: number): string {
   return line.slice(s, e);
 }
 
+/** Characters that hide inside a word: zero-width, soft hyphen, bidi marks. Taken out before a line is read for secrets. */
+const INVISIBLE = new RegExp("[\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2060-\\u206f\\ufeff]", "g");
+/** Values a login-named key may hold that are a type or a plain word, not a login: `password: string`. */
+const TYPE_WORDS = new Set(["string", "number", "boolean", "any", "unknown", "void", "never", "null", "undefined", "true", "false", "str", "int", "bytes", "none", "object", "required", "optional"]);
+const tailLen = (line: string, from: number, ok: (c: string) => boolean): number => { let k = from; while (k < line.length && ok(line[k] as string)) k++; return k - from; };
+const urlChar = (c: string): boolean => alnum(c) || c === "_" || c === "-";
+
 /**
- * Does this line look like it holds a secret? A well-known key shape (sk_live, ghp_, AKIA, eyJ, Bearer ...), a private
- * key header, a long unbroken run of letters and digits (a token or an inlined blob), or a login-named key (password,
- * api_key, client_secret ...) set to a literal. Refusing is the rule, not masking: one such line and the excerpt is not shown.
- * It errs towards refusing: a long hash in a comment refuses too. Linear in the line.
+ * Does this line look like it holds a secret? A well-known key shape (sk_live, sk-, sk-ant-, ghp_, AKIA, AIza, SG., eyJ,
+ * Bearer ...), a private key header, an address with a user and password in it (scheme://user:pass@host), a command that
+ * gives one (curl -u user:pw), a long unbroken run of letters and digits, or a login-named key (password, api_key,
+ * secret ...) set to anything that is not a type name, in code or in a comment. Zero-width characters are taken out
+ * first. Refusing is the rule, not masking: one such line and the excerpt is not shown. It errs towards refusing: a long
+ * hash in a comment refuses too. Linear in the line (a line over 4,000 characters is refused unread).
  */
-export function secretLine(line: string): boolean {
-  if (line.length > 4000) return true;
+export function secretLine(raw: string): boolean {
+  if (raw.length > 4000) return true;
+  const line = raw.replace(INVISIBLE, "");
   if (line.includes("-----BEGIN ") || keyLike(line)) return true;
-  const b = line.toLowerCase().indexOf("bearer ");
+  const low = line.toLowerCase();
+  const b = low.indexOf("bearer ");
   if (b >= 0 && line.slice(b + 7).trimStart().split(" ")[0]!.length >= 6) return true;
+  // scheme://user:pass@host
+  for (let at = line.indexOf("://"); at >= 0; at = line.indexOf("://", at + 3)) {
+    let e = at + 3, colon = false;
+    while (e < line.length && !"/?# \t\"'`)".includes(line[e] as string)) { if (line[e] === ":") colon = true; if (line[e] === "@") break; e++; }
+    if (line[e] === "@" && colon) return true;
+  }
+  // Key shapes with - or _ in their tail.
+  for (let at = line.indexOf("AIza"); at >= 0; at = line.indexOf("AIza", at + 4)) if (tailLen(line, at + 4, urlChar) >= 10) return true;
+  for (let at = line.indexOf("SG."); at >= 0; at = line.indexOf("SG.", at + 3)) { const a = tailLen(line, at + 3, urlChar); if (a >= 8 && line[at + 3 + a] === "." && tailLen(line, at + 4 + a, urlChar) >= 8) return true; }
+  for (let at = low.indexOf("sk-"); at >= 0; at = low.indexOf("sk-", at + 3)) if ((at === 0 || !alnum(line[at - 1] as string)) && tailLen(line, at + 3, urlChar) >= 16) return true;
+  // curl -u user:pw, --user user:pw
+  for (const flag of [" -u ", " --user ", " --user="]) for (let at = low.indexOf(flag); at >= 0; at = low.indexOf(flag, at + flag.length)) {
+    const w = line.slice(at + flag.length).trimStart().split(" ")[0] as string;
+    if (w.indexOf(":") > 0 && w.indexOf(":") < w.length - 1) return true;
+  }
   let run = 0, hasDigit = false, hasLetter = false;
   for (let i = 0; i <= line.length; i++) {
     const c = line[i] ?? " ";
@@ -75,12 +103,11 @@ export function secretLine(line: string): boolean {
       if (run >= 32 && hasDigit && hasLetter) return true;
     } else { run = 0; hasDigit = false; hasLetter = false; }
   }
-  let seen = 0;
-  for (let i = 0; i < line.length && seen < 20; i++) {
+  // A login-named key set to something: `password: x`, `secret = "x"`, in a comment too. Every separator is looked at (the work is linear: the word before one stops at the previous separator).
+  for (let i = 0; i < line.length; i++) {
     const c = line[i] as string;
     if (c !== "=" && c !== ":") continue;
-    seen++;
-    if (c === ":" && line[i + 1] === ":") { i++; continue; }
+    if (c === ":" && (line[i + 1] === ":" || line[i + 1] === "/")) { i++; continue; }
     const key = keyBefore(line, i);
     if (key === "" || !credentialKey(key)) continue;
     let v = i + 1;
@@ -88,13 +115,20 @@ export function secretLine(line: string): boolean {
     const q = line[v];
     if (q === '"' || q === "'" || q === "`") {
       const close = line.indexOf(q, v + 1);
-      if ((close < 0 ? line.length : close) - v - 1 >= 6) return true;
+      if ((close < 0 ? line.length : close) - v - 1 >= 1) return true;
     } else {
       let e = v;
       while (e < line.length && line[e] !== " " && line[e] !== ";" && line[e] !== ",") e++;
       const word = line.slice(v, e);
-      if (word.length >= 8 && ![...word].some((x) => "([{.$<>".includes(x)) && word !== "undefined") return true;
+      if (word.length >= 3 && ![...word].some((x) => "([{.$<>*".includes(x)) && !TYPE_WORDS.has(word.toLowerCase())) return true;
     }
+  }
+  // Prose: "the password is hunter2".
+  const ws = line.split(/[^A-Za-z0-9_-]+/).filter(Boolean);
+  for (let k = 0; k + 1 < ws.length && ws.length < 400; k++) {
+    if (!credentialKey(ws[k] as string)) continue;
+    const next = (ws[k + 1] === "is" || ws[k + 1] === "was" ? ws[k + 2] : ws[k + 1]) as string | undefined;
+    if (next !== undefined && next.length >= 6 && /\d/.test(next) && /[A-Za-z]/.test(next)) return true;
   }
   return false;
 }
@@ -165,6 +199,7 @@ export function excerptLines(report: ExcerptReport, label = ""): { say: string[]
     warn.push(`WARNING: this page now contains source code from your repos. Anyone who gets the page can read it. Do not share it if that code is private.`);
   }
   for (const s of report.skipped) warn.push(`warning: excerpt for ${tidy(s.id).slice(0, 60)} not embedded${at}: ${tidy(s.why).slice(0, 200)}`);
+  for (const id of report.scrubbed ?? []) warn.push(`warning: excerpt for ${tidy(id).slice(0, 60)}${at}: local path replaced in the shared copy of this code (the source file is not changed)`);
   if (report.over) warn.push(`warning: ${report.over} more cited excerpt${report.over === 1 ? "" : "s"} not embedded${at} (at most ${EXCERPTS_MAX} a page)`);
   return { say, warn };
 }
@@ -188,4 +223,15 @@ export function takeRepos(args: string[], i: number, given: Record<string, strin
     took++;
   }
   return took ? i : `--repos needs name=path (usage: ${CMD} build <doc> --excerpts --repos name=path)`;
+}
+
+/** A shared copy takes machine paths out of the excerpt code with the scrubber the doc source goes through (library.ts scrubLocalPaths, passed in). */
+export function scrubExcerpts(run: { excerpts: Map<string, Excerpt>; report: ExcerptReport }, scrub: (t: string) => { text: string; lines: number[] }): void {
+  for (const [id, x] of run.excerpts) {
+    if (!x.ok) continue;
+    const r = scrub(x.code);
+    if (r.lines.length === 0) continue;
+    run.excerpts.set(id, { ...x, code: r.text });
+    (run.report.scrubbed ??= []).push(id);
+  }
 }

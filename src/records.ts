@@ -263,7 +263,7 @@ export interface Doc {
   repos?: Record<string, string>;
   /** Frontmatter `repos:` entries written `{ path, url }`: a validated https template for a link to the cited code (cite-shape.ts repoUrlTemplate). */
   repoUrls?: Record<string, string>;
-  /** Frontmatter `excerpts: true`: `build` shows the cited code in the page (excerpt.ts). Off unless set; `share` and `library` ignore it. */
+  /** Frontmatter `excerpts: true`: records that the doc expects its cited code in the page. It switches nothing on: only `--excerpts` on the command does (excerpt.ts); build and share print a hint when the flag is missing. */
   excerpts?: boolean;
   /** Frontmatter values the parser ignored (bad status, bad date). Shown by lint, never block a build. */
   warnings?: DocWarning[];

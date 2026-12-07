@@ -10,7 +10,7 @@ import { parse as parseYaml } from "yaml";
 import { CMD, ENV_PREFIX, NAME } from "./brand.js";
 import { decisionModel, decisionTitle, today } from "./decisions.js";
 import { loadFigures } from "./figure.js";
-import { excerptsFor, type ExcerptReport } from "./excerpt.js";
+import { excerptsFor, scrubExcerpts, type ExcerptReport } from "./excerpt.js";
 import { LIMITS, commandBudget } from "./limits.js";
 import type { Passage } from "./library-search.js";
 import { renderLibrary } from "./library-view.js";
@@ -523,7 +523,7 @@ function unreached(f: FoundFile, ms: number): DocFacts {
 
 /** One doc through the one pass (parse, check, draw) under the command's deadline, as a library page. */
 export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined; lens?: Audience | undefined; /** --excerpts: cited code goes into the page; called with what went in. Only the library build sets it, never --serve. */ excerpts?: ((r: ExcerptReport) => void) | undefined } = {}): DocPass {
-  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => { const ex = o.excerpts ? excerptsFor(d, abs) : undefined; if (ex) o.excerpts?.(ex.report); return { figures: loadFigures(d, abs), docId: docIdOf(abs), library: true, ...(ex ? { excerpts: ex.excerpts } : {}), ...(o.lens ? { defaultLens: o.lens } : {}) }; } });
+  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => { const ex = o.excerpts ? excerptsFor(d, abs) : undefined; if (ex) { scrubExcerpts(ex, scrubLocalPaths); o.excerpts?.(ex.report); } return { figures: loadFigures(d, abs), docId: docIdOf(abs), library: true, ...(ex ? { excerpts: ex.excerpts } : {}), ...(o.lens ? { defaultLens: o.lens } : {}) }; } });
 }
 
 /**
@@ -894,7 +894,7 @@ export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no
   const scrubbed = scrubLocalPaths(source);
   const docId = docIdOf(file);
   let excerptRun: ReturnType<typeof excerptsFor> | undefined;
-  const draw = (text: string) => { excerptRun = undefined; return docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId, saved: embeddedComments(d, file), ...(opts.excerpts ? { excerpts: (excerptRun = excerptsFor(d, file, opts.excerpts.given)).excerpts } : {}), ...(opts.lens ? { defaultLens: opts.lens } : {}) }) }); };
+  const draw = (text: string) => { excerptRun = undefined; return docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId, saved: embeddedComments(d, file), ...(opts.excerpts ? { excerpts: (() => { excerptRun = excerptsFor(d, file, opts.excerpts?.given); scrubExcerpts(excerptRun, scrubLocalPaths); return excerptRun.excerpts; })() } : {}), ...(opts.lens ? { defaultLens: opts.lens } : {}) }) }); };
   let pass = draw(scrubbed.text);
   if (pass.errors.length > 0 && scrubbed.lines.length > 0) {
     // Either the doc is broken anyway (say so with its own errors), or taking a path out broke it (then nothing is shared).
@@ -907,6 +907,7 @@ export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no
   if (refused) return { ok: false, error: refused };
   const warnings = scrubbed.lines.map((line, i) => `${file}:${line}: warning: local path replaced in the shared copy: ${pathSwap(scrubbed.found[i] as string, scrubbed.replaced[i] as string)}`);
   for (const w of pass.warnings) if (w.rule === "local-path-in-src") warnings.push(`${file}:${w.line}: warning: ${w.message}`);
+  if (pass.doc.excerpts === true && !opts.excerpts) warnings.push(`${file}: hint: this doc says excerpts: true, so it expects its cited code in the page; no code was put in this copy. Pass --excerpts to share it with the code`);
   const picked = shareableReviews(pass.doc, loadReviews(file).mine);
   const reviews = picked.reviews.map((r) => scrubDeep(r, (f, b) => warnings.push(`review ${String(r.id)}: warning: local path replaced in the shared copy of this comment: ${pathSwap(f, b)}`)));
   const summary = shareSummary(picked.counts);

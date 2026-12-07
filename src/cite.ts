@@ -5,7 +5,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { citationText, deniedSegment, inSystemSecrets, parseCitation, type Citation } from "./cite-shape.js";
 import { evidenceSource } from "./reader.js";
 import type { Doc } from "./records.js";
@@ -83,6 +83,7 @@ export function repoResolver(o: ResolverOptions): (name: string | undefined) => 
       try {
         const root = realpathSync(isAbsolute(raw) ? raw : resolve(o.baseDir, raw));
         if (!statSync(root).isDirectory()) out = refuse(`repo "${key}" maps to something that is not a folder`);
+        else if (root === parse(root).root || ((h) => h !== undefined && inside(h, root))(homeReal())) out = refuse(`repo "${key}" maps to the home folder, one of its parents or the root of the disk: name the repo's own folder`);
         else if (deniedSegment(basename(root))) out = refuse(`repo "${key}" maps to a folder that holds secrets or internals: not read`);
         else {
           const within = !fromGiven && confine ? confine.find((c) => inside(root, c)) : undefined;

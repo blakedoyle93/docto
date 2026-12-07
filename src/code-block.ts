@@ -5,7 +5,7 @@
 import { HL_MAX_BYTES, HL_MAX_LINES, cleanLang, langLabel, tokenize, type Kind, type Tokens } from "./highlight.js";
 
 /** Characters that never reach the page raw: the markup characters, and control, bidi and invisible characters (shown as their code point, so a reader can see what a pasted line hides, and Copy never carries them). */
-const ESC_RE = new RegExp("[&<>\"'\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb]", "g");
+const ESC_RE = new RegExp("[&<>\"'\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b\\u200e\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb]", "g");
 const NAMED: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 function escOne(ch: string): string {
   const named = NAMED[ch];
@@ -13,6 +13,9 @@ function escOne(ch: string): string {
   const hex = (ch.codePointAt(0) as number).toString(16).toUpperCase().padStart(4, "0");
   return `<span class="tk-x" title="U+${hex}">‹U+${hex}›</span>`;
 }
+/** Plain text for an attribute: markup characters escaped, control and invisible characters dropped. */
+const ESC_ONE = new RegExp(ESC_RE.source);
+export const attrText = (s: string): string => [...s].filter((ch) => !ESC_ONE.test(ch) || NAMED[ch] !== undefined).map((ch) => NAMED[ch] ?? ch).join("");
 export const escCode = (s: string): string => s.replace(ESC_RE, escOne);
 
 export interface BlockOptions {
@@ -108,7 +111,7 @@ export function codeBlockHtml(o: BlockOptions): string {
   return (
     `<div class="codeblock${numbers ? " cb-n" : ""}${small ? "" : " cb-plain"}" data-lang="${word || "code"}"${style}>` +
     `<div class="cb-head"><span class="cb-lang">${escCode(label)}</span>${note}` +
-    `<button type="button" class="cb-copy" aria-label="${o.title !== undefined ? `Copy code from ${escCode(label)}` : label === "Code" ? "Copy code" : `Copy ${escCode(label)} code`}"><span class="cb-copy-t">Copy</span></button><span class="cb-live" role="status"></span></div>` +
+    `<button type="button" class="cb-copy" aria-label="${o.title !== undefined ? `Copy code from ${attrText(label)}` : label === "Code" ? "Copy code" : `Copy ${attrText(label)} code`}"><span class="cb-copy-t">Copy</span></button><span class="cb-live" role="status"></span></div>` +
     `<div class="cb-scroll" tabindex="-1"><pre><code>${body}</code></pre></div></div>`
   );
 }

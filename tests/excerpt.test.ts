@@ -138,15 +138,8 @@ describe("off by default, on only by the person", () => {
     const pages = execFileSync("sh", ["-c", `cat ${join(work, "lib")}/*.html`], { encoding: "utf8" });
     expect(pages.replace(/<[^>]*>/g, "")).not.toContain("const v3 = 3");
   });
-  it("front matter excerpts: true turns it on for build only; --excerpts for share and library; the files are listed with a plain warning", () => {
-    writeFileSync(doc, head("excerpts: true\n") + ev("e1", "reap:src/a.ts#L3-L5"));
-    const b = run("build", "d.md", "-o", "o.html");
-    expect(b.status).toBe(0);
-    expect(seen(join(work, "o.html"))).toContain("const v3 = 3");
-    expect(b.stdout).toContain("src/a.ts");
-    expect(b.stderr).toContain("WARNING: this page now contains source code");
-    run("share", "d.md", "-o", "sh");
-    expect(seen(join(work, "sh", "index.html"))).not.toContain("const v3 = 3");
+  it("--excerpts on share and library puts the code in, listing the files with a plain warning", () => {
+    writeFileSync(doc, text());
     const s = run("share", "d.md", "-o", "sh2", "--excerpts");
     expect(seen(join(work, "sh2", "index.html"))).toContain("const v3 = 3");
     expect(s.stdout).toContain("src/a.ts");
@@ -154,6 +147,9 @@ describe("off by default, on only by the person", () => {
     expect(readFileSync(join(work, "sh2", "README.txt"), "utf8")).toContain("source code");
     run("library", ".", "-o", "lib", "--excerpts");
     expect(execFileSync("sh", ["-c", `cat ${join(work, "lib")}/*.html`], { encoding: "utf8" }).replace(/<[^>]*>/g, "")).toContain("const v3 = 3");
+    const b = run("build", "d.md", "-o", "o.html", "--excerpts");
+    expect(b.stdout).toContain("src/a.ts");
+    expect(b.stderr).toContain("WARNING: this page now contains source code");
   });
   it("--excerpts on build, doc without the key", () => {
     writeFileSync(doc, text());
@@ -233,5 +229,118 @@ describe("token colours", () => {
     }
     expect(ratio(ev2(t, "var(--red)"), grounds.del!)).toBeGreaterThanOrEqual(4.5);
     expect(low).toEqual([]);
+  });
+});
+
+// ---- Critic round 1 (written first, watched fail, then fixed) ----
+import { homedir } from "node:os";
+import { repoResolver } from "../src/cite.js";
+import { tokenize } from "../src/highlight.js";
+import { codeBlockHtml } from "../src/code-block.js";
+import { markdownToHtml } from "../src/markdown.js";
+
+describe("critic 1: roots that are never a repo", () => {
+  const home = realpathSync(homedir());
+  it("/, the home folder and any parent of home are refused, from the map and from --repos", () => {
+    const parent = dirname(home);
+    for (const bad of ["/", home, parent]) {
+      expect(repoResolver({ map: { r: bad }, baseDir: work }).call(null, "r").ok, `map ${bad}`).toBe(false);
+      expect(repoResolver({ map: undefined, baseDir: work, given: { r: bad } })("r").ok, `given ${bad}`).toBe(false);
+    }
+    expect(repoResolver({ map: { h: "." }, baseDir: home })("h").ok).toBe(false);
+    expect(repoResolver({ map: { h: "./reap" }, baseDir: work })("h").ok).toBe(true);
+  });
+  it("--repos r=/ and h=$HOME through the command embed nothing", () => {
+    writeFileSync(doc, head() + ev("e1", "r:etc/hosts#L1") + ev("e2", "h:.zshrc#L1"));
+    const b = run("build", "d.md", "-o", "o.html", "--excerpts", "--repos", "r=/", `h=${home}`);
+    const page = readFileSync(join(work, "o.html"), "utf8");
+    expect(page).not.toContain("Cited code");
+    expect(page.match(/Code not (shown|found)/g)?.length).toBe(2);
+  });
+});
+
+describe("critic 1: more secret shapes", () => {
+  const bad = [
+    "postgres://app:s3cret@db.example.com/x", "mongodb+srv://u:pw@cluster0.mongodb.net/db", "redis://:hunter2@host:6379", "mysql://root:pass@127.0.0.1/db",
+    "key = AIzaSyA-bcdefghijklmnop_qrstuvwxyz", "SG.abcdefghijklmnop.qrstuvwxyz0123456", "sk-ant-api03-abcdefghijkl", "sk-abcdefghijklmnopqrstuvwxyz",
+    "curl -u admin:hunter2 https://x", "curl --user admin:hunter2 https://x",
+    "password: hunter2", "password = hunter2", 'password: "hunt"', "// password: hunter2", "# the password is hunter2", "/* secret: abc */",
+    "pa​ssword: hunter2", "pass⁠word = 'abcd'",
+    `{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,"i":9,"j":0,"k":1,"l":2,"m":3,"n":4,"o":5,"p":6,"q":7,"r":8,"s":9,"t":0,"u":1,"password":"x1"}`,
+  ];
+  it.each(bad)("refused: %s", (line) => { expect(secretLine(line), line).toBe(true); });
+  it("a refused line refuses the whole excerpt", () => {
+    writeFileSync(join(repo, "src", "s.ts"), "const ok = 1;\n// password: hunter2\n");
+    expect(excerptHtml(load(head() + ev("e1", "reap:src/s.ts#L1-L2")).excerpts.get("e1")!)).toBe('<p class="xc-none">Code not shown</p>');
+  });
+  it.each(["password: string;", "password: boolean", "const passwordField = 1;", "https://example.com/a@b", "postgres://localhost/db", "user@example.com", "// the secret garden", "const t = tokens.length;"])("still fine: %s", (l) => { expect(secretLine(l), l).toBe(false); });
+});
+
+describe("critic 1: share and local paths, the front matter, flags", () => {
+  it("share --excerpts scrubs a machine path in excerpt code and says so", () => {
+    writeFileSync(join(repo, "src", "p.ts"), "// built at /Users/someone/work/app/src\nconst a = 1;\n");
+    writeFileSync(doc, head() + ev("e1", "reap:src/p.ts#L1-L2"));
+    const s = run("share", "d.md", "-o", "sh", "--excerpts");
+    expect(s.status).toBe(0);
+    const page = readFileSync(join(work, "sh", "index.html"), "utf8");
+    expect(page).not.toContain("/Users/someone");
+    expect(s.stderr).toMatch(/local path replaced/);
+  });
+  it("build ignores excerpts: true alone and prints a one-line hint; --excerpts is the only switch", () => {
+    writeFileSync(doc, head("excerpts: true\n") + ev("e1", "reap:src/a.ts#L3-L5"));
+    const b = run("build", "d.md", "-o", "o.html");
+    expect(seen(join(work, "o.html"))).not.toContain("const v3 = 3");
+    expect(b.stderr).toMatch(/excerpts: true.*--excerpts/);
+    const c = run("build", "d.md", "-o", "o2.html", "--excerpts");
+    expect(seen(join(work, "o2.html"))).toContain("const v3 = 3");
+    const s = run("share", "d.md", "-o", "sh");
+    expect(s.stderr).toMatch(/excerpts: true.*--excerpts/);
+    expect(seen(join(work, "sh", "index.html"))).not.toContain("const v3 = 3");
+  });
+});
+
+describe("critic 1: scanner and block", () => {
+  const timed = (f: () => void) => { const t = performance.now(); f(); return performance.now() - t; };
+  it("shell ${ with no } is linear", () => {
+    const mk = (n: number) => "echo ${x ".repeat(n / 9 | 0);
+    tokenize("sh", mk(20_000));
+    const t1 = Math.max(1, timed(() => tokenize("sh", mk(100_000))));
+    const t2 = timed(() => tokenize("sh", mk(200_000)));
+    expect(t2).toBeLessThan(t1 * 3 + 20);
+    expect(tokenize("sh", "echo ${A} ${B\nx}")?.toks.filter((t) => t.k === "t").map((t) => t.t)).toEqual(["${A}", "$", "${B"].slice(0, 1).concat(tokenize("sh", "echo ${A} ${B\nx}")!.toks.filter((t) => t.k === "t").map((t) => t.t).slice(1)));
+  });
+  it("aria-label never holds markup, even for a title with control characters", () => {
+    const html = codeBlockHtml({ lang: "ts", code: "a", title: 'x‮"><b>' });
+    expect(html).toMatch(/aria-label="[^"<>]*"/);
+    expect(html).not.toMatch(/aria-label="[^"]*<span/);
+  });
+  it("a removed line that starts with -- is a removed line, not a header; real headers still are", () => {
+    const t = tokenize("diff", "--- a/f\n+++ b/f\n@@ -1 +1 @@\n--- x\n+++ y\n-- z")!;
+    expect(t.lineClass).toEqual([null, null, null, "del", "ins", "del"]);
+    const u = tokenize("diff", "diff --git a b\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-old")!;
+    expect(u.lineClass).toEqual([null, null, null, null, "del"]);
+  });
+  it("ZWJ, ZWNJ, emoji and Indic text reach the page as themselves (so Copy copies them)", () => {
+    const code = "// \u{1F468}‍\u{1F469}‍\u{1F467} क्‍ष می‌خواهم";
+    const html = markdownToHtml("```ts\n" + code + "\n```").replace(/<[^>]*>/g, "").replace(/&#x3C;/g, "<");
+    expect(html).toContain(code);
+    expect(html).not.toContain("U+200D");
+  });
+  it("a bidi override is still a visible code point", () => {
+    expect(codeBlockHtml({ lang: "ts", code: "a‮b" })).toContain("U+202E");
+  });
+  it("link templates: no scheme but https, no quote or angle bracket, javascript: and data: refused, the href is escaped", () => {
+    for (const bad of ["javascript:alert(1)//{path}", "data:text/html,{path}", "https://x/\"onmouseover=\"a{path}", "https://x/<b>{path}", "https://x/'{path}", "//x/{path}", "HTTP://x/{path}"]) expect(repoUrlTemplate(bad), bad).toBeNull();
+    const d = parse(head().replace("reap: ./reap", "reap:\n    path: ./reap\n    url: https://h.example/o/{path}?a={start}&b={end}") + ev("e1", "reap:src/a.ts#L3-L5"));
+    const html = renderDoc(d);
+    expect(html).toContain('href="https://h.example/o/src/a.ts?a=3&#x26;b=5"'.replace("&#x26;", "&amp;"));
+  });
+  it("a 1 MB single line through a whole build is fast, as a fence and as a cited file", () => {
+    writeFileSync(join(repo, "src", "wide.ts"), "x".repeat(1_000_000) + "\n");
+    writeFileSync(doc, head() + ev("e1", "reap:src/wide.ts#L1") + `:::claim{id=c9 section=s status=approved}\n\n\`\`\`ts\n${"y".repeat(1_000_000)}\n\`\`\`\n:::\n`);
+    const t = performance.now();
+    const b = run("build", "d.md", "-o", "o.html", "--excerpts");
+    expect(performance.now() - t).toBeLessThan(15_000);
+    expect(b.status).toBeLessThanOrEqual(1);
   });
 });

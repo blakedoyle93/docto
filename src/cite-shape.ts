@@ -146,7 +146,7 @@ export function repoUrlTemplate(raw: unknown): string | null {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > URL_TEMPLATE_MAX || !raw.startsWith("https://")) return null;
   let rest = raw;
   for (const p of PLACEHOLDERS) rest = rest.split(p).join("");
-  if (rest.includes("{") || rest.includes("}") || !raw.includes("{path}")) return null;
+  if (rest.includes("{") || rest.includes("}") || !raw.includes("{path}") || /["'<>`]/.test(raw)) return null;
   const probe = fillUrl(raw, { path: "a/b.ts", start: 1, end: 2 });
   return safeUrl(probe) !== null && probe.startsWith("https://") ? raw : null;
 }

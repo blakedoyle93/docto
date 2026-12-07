@@ -91,6 +91,8 @@ function scanGeneric(code: string, cfg: Cfg): Tokens {
   const n = code.length;
   let i = 0;
   let depth = 0;
+  let brace = -1;
+  let nl = -1;
   let def: Kind | null = null;
   const quotes = cfg.quotes ?? "";
   while (i < n) {
@@ -179,7 +181,12 @@ function scanGeneric(code: string, cfg: Cfg): Tokens {
     // Shell variables ($NAME, ${NAME}) and python decorators (@name.attr).
     if (cfg.var && c === "$" && (isAlpha(code[i + 1] ?? " ") || code[i + 1] === "{")) {
       let j = i + 1;
-      if (code[j] === "{") { const e = code.indexOf("}", j); j = e < 0 || code.slice(j, e).includes("\n") ? j + 1 : e + 1; }
+      if (code[j] === "{") {
+        // The next } and the next line break, each searched for once and kept: a run of ${ with no } is not rescanned.
+        if (brace < j) brace = code.indexOf("}", j) < 0 ? n + 1 : code.indexOf("}", j);
+        if (nl < j) nl = code.indexOf("\n", j) < 0 ? n + 1 : code.indexOf("\n", j);
+        j = brace < nl && brace < n ? brace + 1 : j + 1;
+      }
       else while (j < n && (isAlpha(code[j] as string) || isDigit(code[j] as string))) j++;
       out.push("t", code.slice(i, j));
       i = j;
@@ -284,6 +291,8 @@ function scanDiff(code: string): Tokens {
   const lineClass: (string | null)[] = [];
   let i = 0;
   const n = code.length;
+  // `--- ` and `+++ ` are a file header only as a pair, the minus line first; a removed line whose text starts with `-- ` is a removed line.
+  let afterMinus = false;
   while (i <= n) {
     let j = code.indexOf("\n", i);
     const last = j < 0;
@@ -291,8 +300,16 @@ function scanDiff(code: string): Tokens {
     const line = code.slice(i, j);
     let cls: string | null = null;
     let kind: Kind | null = null;
-    if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ") || line.startsWith("index ")) kind = "h";
-    else if (line.startsWith("@@")) kind = "h";
+    let header = false;
+    if (line.startsWith("diff ") || line.startsWith("index ") || line.startsWith("@@")) header = true;
+    else if (line.startsWith("+++ ") && afterMinus) header = true;
+    else if (line.startsWith("--- ") && code.startsWith("+++ ", j + 1)) {
+      // Only when a hunk follows the pair: `--- x` then `+++ y` could be a removed and an added line.
+      const k = code.indexOf("\n", j + 1);
+      header = k >= 0 && code.startsWith("@@", k + 1);
+    }
+    afterMinus = header && line.startsWith("--- ");
+    if (header) kind = "h";
     else if (line[0] === "+") cls = "ins";
     else if (line[0] === "-") cls = "del";
     lineClass.push(cls);
