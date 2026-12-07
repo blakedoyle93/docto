@@ -8,6 +8,7 @@ import rehypeStringify from "rehype-stringify";
 import { isExternal, safeUrl } from "./url-policy.js";
 import { LIMITS, markdownProblem, withBudget } from "./limits.js";
 import { hasSlackToken, slackParts } from "./slack.js";
+import { pipeTables } from "./md-table.js";
 
 // Loose node shapes so we need no mdast or hast type packages.
 interface MdNode { type: string; value?: string; url?: string; alt?: string | null; identifier?: string; label?: string; referenceType?: string; children?: MdNode[] }
@@ -56,6 +57,25 @@ const TAGS = new Set(["p", "a", "em", "strong", "del", "code", "pre", "blockquot
 /** Properties kept on a tag other than a link: the language class of a code block, the first number of a list. */
 const KEPT_PROPS = new Set(["className", "start"]);
 
+const ALIGN_CLASS: Record<string, string> = { left: "ta-l", center: "ta-c", right: "ta-r" };
+
+const textOf = (n: HNode): string => (n.type === "text" ? n.value ?? "" : (n.children ?? []).map(textOf).join(""));
+/** The region's name: "Table: " and the header cells that hold a word or a number, plain text (no control or bidi characters, no markup), 80 characters at most; "Table" when no header cell has a word. */
+function tableLabel(table: HNode): string {
+  const cells: string[] = [];
+  (function find(n: HNode) {
+    if (n.tagName === "th") {
+      const t = textOf(n).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff<>"]/g, " ").replace(/\s+/g, " ").trim();
+      if (/[\p{L}\p{N}]/u.test(t)) cells.push(t);
+      return;
+    }
+    for (const c of n.children ?? []) find(c);
+  })(table);
+  if (!cells.length) return "Table";
+  const t = [...`Table: ${cells.join(", ")}`];
+  return t.length > 80 ? `${t.slice(0, 79).join("")}\u2026` : t.join("");
+}
+
 /**
  * The URL policy, applied to the finished HTML tree: by now reference links are resolved against their definitions and
  * autolinks are plain <a> elements, so one check covers every way markdown can write a link. A link whose address is
@@ -88,7 +108,21 @@ function urlPolicy() {
       }
       const props: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(n.properties ?? {})) if (KEPT_PROPS.has(k)) props[k] = v;
-      out.push({ type: "element", tagName: tag, properties: props, children: kids });
+      if (tag === "th" || tag === "td") {
+        // Alignment is a class, never an inline style. A header cell names its column for a screen reader.
+        const cls = ALIGN_CLASS[String(n.properties?.align ?? "")];
+        if (cls) props.className = [cls];
+        if (tag === "th") props.scope = "col";
+      }
+      const el: HNode = { type: "element", tagName: tag, properties: props, children: kids };
+      if (tag === "table") {
+        // A wide table scrolls inside its own region, which a keyboard can reach and a screen reader can name.
+        const label = tableLabel(el);
+        // No tab stop here: the page script gives one only to a table that really scrolls and is on show (md-table.ts TABLE_JS).
+        out.push({ type: "element", tagName: "div", properties: { className: ["md-table"], role: "region", ariaLabel: label }, children: [el] });
+        continue;
+      }
+      out.push(el);
     }
     return out;
   };
@@ -97,12 +131,14 @@ function urlPolicy() {
  };
 }
 
-const processor = unified().use(remarkParse).use(literalHtmlAndImages).use(remarkRehype).use(urlPolicy).use(rehypeStringify);
+const processor = unified().use(remarkParse).use(pipeTables).use(literalHtmlAndImages).use(remarkRehype).use(urlPolicy).use(rehypeStringify);
 
 export interface Converted {
   html: string;
   /** Addresses the URL policy refused in this text (their links are shown as plain text), as the HTML step saw them. */
   refused: string[];
+  /** Tables shown as plain text because they were over a limit: which limit. For `check`. */
+  tableLimits: string[];
 }
 
 /** A page draws each record once per lens, and check reads the same text: it is converted once. */
@@ -115,7 +151,7 @@ const RAW_MAX = 20_000;
 /** Text the parser is not given (over a limit, or it failed): shown as it was written, escaped, never as markup. */
 function rawText(md: string): Converted {
   const shown = md.length > RAW_MAX ? `${md.slice(0, RAW_MAX)}\n... (${(md.length - RAW_MAX).toLocaleString("en-US")} more characters)` : md;
-  return { html: `<pre class="md-raw">${shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`, refused: [] };
+  return { html: `<pre class="md-raw">${shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`, refused: [], tableLimits: [] };
 }
 
 /** Work the markdown parser was given, counted: how many texts and how many characters. Tests budget on it instead of on a clock. */
@@ -125,7 +161,7 @@ function run(md: string): Converted {
   mdWork.runs++; mdWork.chars += md.length;
   const file = processor.processSync(md);
   const refused = (file.data as { refused?: string[] }).refused ?? [];
-  return { html: String(file), refused };
+  return { html: String(file), refused, tableLimits: (file.data as { tableLimits?: string[] }).tableLimits ?? [] };
 }
 
 /**
@@ -153,4 +189,7 @@ export function convertMarkdown(md: string): Converted {
 export const markdownToHtml = (md: string): string => convertMarkdown(md).html;
 
 /** Link and image addresses in a body that the URL policy refuses (they are shown as plain text). For `check`. */
+/** Why a table in this text is shown as plain text (a limit it is over). For `check`. */
+export const tableProblems = (md: string): string[] => convertMarkdown(md).tableLimits;
+
 export const refusedLinks = (md: string): string[] => convertMarkdown(md).refused;

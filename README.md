@@ -99,6 +99,8 @@ The author bar is one row: the lens (PO, Engineer, Visual), View (Summary, Detai
 
 ## Import an existing document
 
+Record bodies take GitHub-style pipe tables (a header row, an alignment row like `|---|:--:|--:|`, then rows): up to 50 rows by 12 columns by 500 characters a cell, drawn as a table that scrolls sideways on a phone. Over a limit, or with no alignment row, it stays text.
+
 `docto import` turns a document you already have into a Doctopus doc, so you can put real work docs (Notion, Confluence, Google Docs exported as Markdown) side by side in the library and compare them. No network, no AI, no tokens, no API: it reads files on this machine and applies rules.
 
 ```sh

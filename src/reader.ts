@@ -3,6 +3,7 @@
 import { withoutFences } from "./fences.js";
 import { plainInline, recordTitle, type Audience, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { URL_MAX, safeUrl } from "./url-policy.js";
+import { plainTableText } from "./md-table.js";
 import { citationWords, parseCitation } from "./cite-shape.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -17,7 +18,7 @@ export const TEASER_VISUALS: readonly RecordType[] = ["chart", "diagram", "flow"
 /** Markdown as the words a reader sees: fenced code dropped, links and images reduced to their text, marks removed. Not HTML: escape it. */
 export function plainText(md: string): string {
   // Block marks at the start of a line (heading, quote, list item), then the inline marks as plainInline reads them.
-  return plainInline(withoutFences(md).replace(/^[ \t]*(?:[#>]+|[-*+]|\d+[.)])[ \t]+/gm, ""))
+  return plainInline(plainTableText(withoutFences(md)).replace(/^[ \t]*(?:[#>]+|[-*+]|\d+[.)])[ \t]+/gm, ""))
     .replace(/\s+/g, " ")
     .trim();
 }

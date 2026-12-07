@@ -6,14 +6,14 @@ import { CMD } from "./brand.js";
 import { citeDrift, parseCitation } from "./cite-shape.js";
 import { srcTooLong } from "./src-limit.js";
 import { claimConfidenceByLens, evidenceSource, localPathSrc, type Confidence } from "./reader.js";
-import { refusedLinks } from "./markdown.js";
+import { refusedLinks, tableProblems } from "./markdown.js";
 import { drawDiagram } from "./diagram.js";
 import { ASK_KINDS } from "./ask-core.js";
 import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos";
   message: string;
 }
 
@@ -71,6 +71,10 @@ export function lintDoc(doc: Doc): LintWarning[] {
     // The page shows such a link as plain text (url-policy.ts): say so here, where the author can fix it.
     if (r.body && /[\]<]/.test(r.body) && !FENCED.includes(r.type)) {
       for (const u of refusedLinks(r.body)) out.push({ line: r.line, rule: "link-refused", message: `${r.id}: the link to "${u.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 60)}" is shown as plain text: a link may be http, https, mailto or #record-id` });
+    }
+    // A pipe table over a limit is shown as plain text (md-table.ts): say which limit, where the author can fix it.
+    if (r.body && r.body.includes("|") && !FENCED.includes(r.type)) {
+      for (const why of tableProblems(r.body)) out.push({ line: r.line, rule: "table-over-limit", message: `${r.id}: a table is shown as plain text: ${why}` });
     }
     if (r.type === "diagram" && r.mermaid) {
       const d = drawDiagram(r.mermaid);
