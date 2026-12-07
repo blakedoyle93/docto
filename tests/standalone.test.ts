@@ -126,7 +126,7 @@ describe("comments in the built file", () => {
     await box.querySelector(".ap-download")!.fire("click");
     expect(p.downloads).toHaveLength(1);
     expect(JSON.parse(p.downloads[0]!.text)).toEqual(block);
-    expect(p.downloads[0]!.name).toBe("one-comments.json");
+    expect(p.downloads[0]!.name).toMatch(/^one-comments-\d{4}-\d{2}-\d{2}\.json$/);
   });
   it("two built files with the same file name do not share comments or drafts: the storage key carries the title", async () => {
     // Both were built from a file called one.md, in different folders, and are opened from disk: one file:// storage.

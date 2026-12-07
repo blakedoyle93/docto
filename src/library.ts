@@ -860,7 +860,7 @@ export function shareableReviews(doc: Doc, reviews: Review[]): { reviews: Record
     if (!shown.has(r.anchor.recordId) || r.status === "discarded") { counts.dropped++; continue; }
     const approved = (r.reply?.records ?? []).filter((x) => x.status === "approved").map((x) => ({ type: x.type, body: x.body, cites: x.cites.filter((id) => shown.has(id)), status: x.status, ...(x.source !== undefined ? { source: x.source } : {}) }));
     out.push({
-      id: r.id, doc: r.doc, created: r.created, reader: nameOnly(r.reader), lens: r.lens, kind: r.kind, text: r.text, status: r.status,
+      id: r.id, doc: r.doc, created: r.created,  reader: nameOnly(r.reader), lens: r.lens, kind: r.kind, text: r.text, status: r.status,
       ...(r.outdated ? { outdated: true } : {}),
       ...(r.replies?.length ? { replies: r.replies.map((x) => ({ ts: x.ts, by: nameOnly(x.by), text: x.text })) } : {}),
       ...(approved.length ? { reply: { outcome: "answered", records: approved } } : {}),
@@ -869,6 +869,12 @@ export function shareableReviews(doc: Doc, reviews: Review[]): { reviews: Record
     if (r.kind === "comment") counts.comments++; else counts.asks++;
   }
   return { reviews: out, counts };
+}
+
+/** The comments a shared page carries read-only (the same set `build` embeds: comments, not asks), with local paths taken out like the export file. */
+function embeddedComments(doc: Doc, file: string): unknown[] {
+  const comments = loadReviews(file).mine.filter((r) => r.kind === "comment");
+  return shareableReviews(doc, comments).reviews.map((r) => scrubDeep(r, () => {}));
 }
 
 export const shareSummary = (c: ShareCounts): string => `${plural(c.comments, "comment")}, ${plural(c.asks, "ask")} (answers approved only), ${n(c.dropped)} dropped`;
@@ -883,7 +889,7 @@ export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no
   try { source = readFileSync(file, "utf8"); } catch (e) { return { ok: false, error: `Cannot read ${file}: ${(e as Error).message}` }; }
   const scrubbed = scrubLocalPaths(source);
   const docId = docIdOf(file);
-  const draw = (text: string) => docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId, ...(opts.lens ? { defaultLens: opts.lens } : {}) }) });
+  const draw = (text: string) => docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId, saved: embeddedComments(d, file), ...(opts.lens ? { defaultLens: opts.lens } : {}) }) });
   let pass = draw(scrubbed.text);
   if (pass.errors.length > 0 && scrubbed.lines.length > 0) {
     // Either the doc is broken anyway (say so with its own errors), or taking a path out broke it (then nothing is shared).

@@ -101,6 +101,7 @@ export function authorScript(instruct = false): string {
   return `
 ${on("const AU_INSTRUCT=true;")}
 const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_STATUS=${JSON.stringify(STATUSES)},AU_TPL=${JSON.stringify(MOCK_TEMPLATES)},AU_SOURCE=${JSON.stringify(SOURCE_KINDS)},AU_DSTATE=${JSON.stringify(DECISION_STATES)},AU_PSOURCE=${JSON.stringify(PROBLEM_SOURCES)};
+const AU_HDR="${AUTHOR_HEADER}";
 const AU_TOKEN=document.querySelector('meta[name="${META_AUTHOR}"]')?.content;
 let AU_BASE=document.querySelector('meta[name="${META_BASE}"]')?.content;
 let AU_BODIES={};try{AU_BODIES=JSON.parse(document.getElementById("${BODIES_ID}")?.textContent||"{}");}catch(e){}
