@@ -860,7 +860,7 @@ export function shareableReviews(doc: Doc, reviews: Review[]): { reviews: Record
     if (!shown.has(r.anchor.recordId) || r.status === "discarded") { counts.dropped++; continue; }
     const approved = (r.reply?.records ?? []).filter((x) => x.status === "approved").map((x) => ({ type: x.type, body: x.body, cites: x.cites.filter((id) => shown.has(id)), status: x.status, ...(x.source !== undefined ? { source: x.source } : {}) }));
     out.push({
-      id: r.id, doc: r.doc, created: r.created, reader: nameOnly(r.reader), lens: r.lens, kind: r.kind, text: r.text, status: r.status,
+      id: r.id, doc: r.doc, created: r.created,  reader: nameOnly(r.reader), lens: r.lens, kind: r.kind, text: r.text, status: r.status,
       ...(r.outdated ? { outdated: true } : {}),
       ...(r.replies?.length ? { replies: r.replies.map((x) => ({ ts: x.ts, by: nameOnly(x.by), text: x.text })) } : {}),
       ...(approved.length ? { reply: { outcome: "answered", records: approved } } : {}),

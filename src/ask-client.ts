@@ -268,9 +268,15 @@ function savedLoad(){
 // embedded thread and the local copy marked Not sent. Same reader, same date, same words means the same comment, so the
 // local copy is dropped (the thread has the author's answer); one that is not in the saved set stays.
 function reconcileLocal(saved,local){
-  const key=(a)=>JSON.stringify([a.reader,a.created,a.text,a.kind,a.anchor.recordId]);
+  // The id this page gave the comment travels in the export and into the imported file (clientId) but a shared copy never carries it, so the match is: the
+  // same reader, date and words, with the words cleaned as the import cleans them (unseen characters out) and the name
+  // without an email address, as a shared copy carries them.
+  const clean=(t)=>String(t).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,"").trim();
+  const nm=(t)=>clean(t).replace(/\S+@\S+/g," ").replace(/\s+/g," ").trim();
+  const key=(a)=>JSON.stringify([nm(a.reader),a.created,clean(a.text),a.kind,a.anchor.recordId]);
+  const ids=new Set(saved.map(a=>a.clientId).filter(Boolean));
   const have=new Set(saved.map(key));
-  return saved.concat(local.filter(a=>!have.has(key(a))));
+  return saved.concat(local.filter(a=>!ids.has(a.id)&&!have.has(key(a))));
 }
 function localSave(){
   try{
@@ -291,7 +297,7 @@ function exportText(){
   return JSON.stringify({format:"${CMD}-reviews",version:1,doc:DOC_ID,title:DOC_TITLE,exported:new Date().toISOString(),reviews:mine.map(a=>{
     const an={recordId:a.anchor.recordId,quote:a.anchor.quote,prefix:a.anchor.prefix,suffix:a.anchor.suffix,scope:a.anchor.scope,recordHash:a.anchor.recordHash};
     if(a.anchor.element)an.element=a.anchor.element;
-    return {kind:a.kind,lens:a.lens,reader:a.reader,created:a.created,text:a.text,anchor:an};
+    return {kind:a.kind,lens:a.lens,reader:a.reader,created:a.created,text:a.text,anchor:an,clientId:a.id};
   })},null,2);
 }
 // Text typed and not yet sent, kept across a reload the page itself asks for (the author's "Reload page" after a
@@ -1149,9 +1155,9 @@ asksPanel.querySelector(".ap-copy").addEventListener("click",async(e)=>{
 // nothing, and applied only on a second click. Its words are shown as text, never as markup.
 const impBox=document.getElementById("asks-import"),impFile=document.getElementById("imp-file"),impPrev=document.getElementById("imp-prev");
 const impSum=document.getElementById("imp-sum"),impList=document.getElementById("imp-list"),impSay=document.getElementById("imp-say");
-const IMP_MAX=2*1024*1024;
+const IMP_MAX=6*1024*1024;
 let impData=null,impForce=false;
-function impReset(){impData=null;impForce=false;impPrev.hidden=true;impList.replaceChildren();impSum.textContent="";impFile.value="";}
+function impReset(){const ap=impBox&&impBox.querySelector(".imp-apply");if(ap)ap.disabled=false;impData=null;impForce=false;impPrev.hidden=true;impList.replaceChildren();impSum.textContent="";impFile.value="";}
 function impAuthorOn(){return isAuthor()&&location.protocol==="http:"&&typeof AU_TOKEN==="string"&&!!AU_TOKEN;}
 async function impPost(dry,force){
   const r=await fetch("/author/import",{method:"POST",headers:Object.assign({[AU_HDR]:AU_TOKEN},JSON_HDR),body:JSON.stringify({export:impData,dry:dry,force:!!force})});
@@ -1162,13 +1168,13 @@ async function impPost(dry,force){
 function impFail(lines,force){
   impPrev.hidden=false;impList.replaceChildren();
   impSum.className="imp-err";impSum.textContent="Nothing was imported. "+lines.slice(0,3).join(" ");
-  impBox.querySelector(".imp-apply").hidden=!force;impBox.querySelector(".imp-apply").textContent="Import anyway";
+  const ap=impBox.querySelector(".imp-apply");ap.hidden=!force;ap.disabled=false;ap.textContent="Import anyway";
   say("The file could not be imported");
 }
 async function impLoad(f){
   impReset();
   if(!f)return;
-  if(f.size>IMP_MAX){impData=null;impFail(["That file is over 2 MB: it is not a comments file."],false);return;}
+  if(f.size>IMP_MAX){impData=null;impFail(["That file is over 6 MB. Import it from a terminal with ${CMD} reviews import <doc.md> <file.json>."],false);return;}
   let text="";
   try{text=await f.text();}catch(e){impFail(["The file could not be read."],false);return;}
   try{impData=JSON.parse(text.replace(/^\uFEFF/,""));}catch(e){impData=null;impFail(["That is not a JSON file."],false);return;}
@@ -1183,7 +1189,7 @@ async function impPreview(force){
   const b=res.body,items=Array.isArray(b.items)?b.items:[];
   impPrev.hidden=false;impList.replaceChildren();
   const names=(Array.isArray(b.authors)?b.authors:[]).join(", ");
-  impSum.textContent=b.count?(b.count+(b.count===1?" new comment":" new comments")+" from "+names+(b.duplicates?". "+b.duplicates+" already imported, skipped":"")+(b.stale?". "+b.stale+" written on an earlier version of the record":"")+"."):"Nothing new: "+(b.duplicates||0)+" already imported.";
+  impSum.textContent=b.count?(b.count+(b.count===1?" new comment":" new comments")+" from "+names+(b.duplicates?". "+b.duplicates+" already imported, skipped":"")+(b.stale?". "+b.stale+" written on an earlier version of the record":"")+(b.skipped?". "+b.skipped+(b.skipped===1?" ask":" asks")+" left out: only comments are imported":"")+"."):"Nothing new: "+(b.duplicates||0)+" already imported.";
   items.slice(0,50).forEach(it=>{
     const li=el("li"),w=fmtWhen(it.created||"",Date.now());
     li.append(el("span","imp-by",it.reader||"No name"),el("span","imp-on"," on "+(it.element||it.recordId)+(w?", "+w.abs:"")),el("span","imp-t",it.text||it.quote||""));
@@ -1201,11 +1207,24 @@ async function impApply(){
   if(impSum.className==="imp-err"){await impPreview(true);return;}
   try{
     const res=await impPost(false,force);
-    if(!res.ok){impFail(Array.isArray(res.body.errors)?res.body.errors:["Refused."],false);return;}
+    if(!res.ok){
+      const k=res.body.imported||0;
+      if(k>0){
+        // Some were written before the failure: the list is refreshed and the author is told how many.
+        impReset();await probe();
+        impPrev.hidden=false;impSum.className="imp-err";apply.hidden=true;
+        impSum.textContent=k+" of "+(res.body.total||k)+" imported. Import the file again for the rest.";
+        impSum.tabIndex=-1;impSum.focus({preventScroll:true});
+        say(impSum.textContent);return;
+      }
+      impFail(Array.isArray(res.body.errors)?res.body.errors:["Refused."],false);return;
+    }
     const n=res.body.imported||0;
     impReset();
     await probe();
-    impSum.textContent="";impPrev.hidden=false;impSum.className="";impSum.textContent="Imported "+n+(n===1?" comment.":" comments.");impBox.querySelector(".imp-apply").hidden=true;
+    impPrev.hidden=false;impSum.className="";impSum.textContent="Imported "+n+(n===1?" comment.":" comments.");apply.hidden=true;
+    // The button that was pressed is gone: focus goes to the result, which is announced.
+    impSum.tabIndex=-1;impSum.focus({preventScroll:true});
     say("Imported "+n+(n===1?" comment":" comments"));
   }catch(e){apply.disabled=false;impFail(["Not imported: "+e.message],false);}
 }
@@ -1213,7 +1232,7 @@ if(impBox){
   impBox.querySelector(".imp-pick").addEventListener("click",()=>impFile.click());
   impFile.addEventListener("change",()=>{impLoad(impFile.files&&impFile.files[0]);});
   impBox.querySelector(".imp-apply").addEventListener("click",impApply);
-  impBox.querySelector(".imp-cancel").addEventListener("click",()=>{impReset();say("Import cancelled");});
+  impBox.querySelector(".imp-cancel").addEventListener("click",()=>{impReset();say("Import cancelled");impBox.querySelector(".imp-pick").focus({preventScroll:true});});
   ["dragenter","dragover"].forEach(t=>impBox.addEventListener(t,(e)=>{e.preventDefault();impBox.dataset.drag="1";}));
   ["dragleave","drop"].forEach(t=>impBox.addEventListener(t,(e)=>{e.preventDefault();delete impBox.dataset.drag;}));
   impBox.addEventListener("drop",(e)=>{const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)impLoad(f);});

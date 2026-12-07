@@ -147,8 +147,9 @@ describe("C7: Import comments in author mode", () => {
     expect(bidi.json.items[0].text).toBe("abc");
     const many = await a.call("POST", "/author/import", { export: exportOf(Array.from({ length: 501 }, (_, i) => theirs(`c${i}`))) });
     expect(many.status).toBe(422);
-    const huge = await a.call("POST", "/author/import", undefined, {}, JSON.stringify({ export: exportOf([theirs("x".repeat(3 * 1024 * 1024))]) }));
+    const huge = await a.call("POST", "/author/import", undefined, {}, JSON.stringify({ export: exportOf([theirs("x".repeat(7 * 1024 * 1024))]) }));
     expect(huge.status).toBe(413);
+    expect(JSON.stringify(huge.json)).toContain("reviews import");
     expect(existsSync(join(dir, "reviews"))).toBe(false);
     // Not an author server: no route at all.
     const plain = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
@@ -304,6 +305,144 @@ describe.skipIf(!canRun)("the round trip in real Chrome (C2, C3, C7)", () => {
       const texts = await page.locator(".query .qtext").allTextContents();
       expect(texts.sort()).toEqual(["A new thought", "Why ten minutes?"]);
       expect(await page.locator("#asks-import:not([hidden])").count()).toBe(0);
+    } finally { await ctx.close(); }
+  }, 60_000);
+});
+
+// ---- critic round: items 2, 4, 5, 6, 7, 8, 9, 10 (server side) ----
+import { chmodSync, mkdirSync, symlinkSync } from "node:fs";
+import { applyImport, planImport } from "../src/reviews-import.js";
+const ZWJ = String.fromCharCode(0x200d), ZWSP = String.fromCharCode(0x200b), HI = String.fromCharCode(0xd83d), FAMILY = `${String.fromCodePoint(0x1f469)}${ZWJ}${String.fromCodePoint(0x1f4bb)}`;
+const docOf = (dir: string) => parseDoc(readFileSync(join(dir, "one.md"), "utf8"), "one.md").doc;
+
+describe("critic round: the import path", () => {
+  it("4: the same comment is not imported twice when its text had unseen characters or no date", async () => {
+    const dir = folder(["one.md"]);
+    const a = await author(join(dir, "one.md"));
+    const dirty = theirs(`a${ZWSP}b`);
+    const file = exportOf([dirty]);
+    expect((await a.call("POST", "/author/import", { export: file })).json.imported).toBe(1);
+    expect((await a.call("POST", "/author/import", { export: file })).json).toMatchObject({ imported: 0, duplicates: 1 });
+    // No date: two files with the same comment in a different place are the same comment.
+    const { created: _c, ...nodate } = theirs("no date here") as any;
+    expect((await a.call("POST", "/author/import", { export: exportOf([nodate]) })).json.imported).toBe(1);
+    expect((await a.call("POST", "/author/import", { export: exportOf([theirs("other", { created: undefined }), nodate]) })).json).toMatchObject({ imported: 1, duplicates: 1 });
+    // The key is ISO-normalised: the same instant written another way is a duplicate.
+    expect((await a.call("POST", "/author/import", { export: exportOf([theirs("a b", { created: "2026-12-05T09:00:00Z" })]) })).json.imported).toBe(1);
+    expect((await a.call("POST", "/author/import", { export: exportOf([theirs("a b", { created: "2026-12-05T09:00:00.000Z" })]) })).json.imported).toBe(0);
+  });
+  it("5/8: a joiner inside an emoji stays, other zero-widths and a lone surrogate go; clientId is kept in the file but not shared", async () => {
+    const dir = folder(["one.md"]);
+    const a = await author(join(dir, "one.md"));
+    const text = `${FAMILY} x${ZWJ}${ZWSP} y${HI}z`;
+    const r = await a.call("POST", "/author/import", { export: exportOf([theirs(text, { clientId: "local-abc-0-xyz" })]), dry: true });
+    expect(r.json.items[0].text).toBe(`${FAMILY} x yz`);
+    await a.call("POST", "/author/import", { export: exportOf([theirs("cid", { clientId: "local-abc-0-xyz" })]) });
+    const saved1 = JSON.parse(readFileSync(join(dir, "reviews", readdirSync(join(dir, "reviews"))[0]!), "utf8"));
+    expect(saved1.clientId).toBe("local-abc-0-xyz");
+    const out = join(mkdtempSync(join(tmpdir(), "docto-share-")), "one");
+    expect(shareDoc(join(dir, "one.md"), out).ok).toBe(true);
+    // A shared copy never carries the ids a browser gave (the page matches on reader, date and words instead).
+    expect(readFileSync(join(out, "index.html"), "utf8")).not.toContain("local-abc-0-xyz");
+  });
+  it("6: a legal 500-comment export (about 3 MB) is accepted", async () => {
+    const dir = folder(["one.md"]);
+    const a = await author(join(dir, "one.md"));
+    const big = Array.from({ length: 500 }, (_, i) => theirs(`${i}-` + String.fromCharCode(0x2603).repeat(1990), { reader: "R".repeat(60), anchor: { recordId: "c-window", quote: "q".repeat(270), prefix: "", suffix: "", scope: "passage", recordHash: HASH } }));
+    const body = JSON.stringify({ export: exportOf(big), dry: true });
+    expect(Buffer.byteLength(body)).toBeGreaterThan(2.5 * 1024 * 1024);
+    const r = await a.call("POST", "/author/import", undefined, {}, body);
+    expect(r.status).toBe(200);
+    expect(r.json.count).toBe(500);
+  });
+  it("7: the preview runs the room check, so Apply cannot be refused after N new", async () => {
+    const dir = folder(["one.md"]);
+    const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null, author: true, limits: { maxReviews: 1 } });
+    servers.push(server);
+    const port = (server.address() as { port: number }).port;
+    const page = await new Promise<string>((res) => { import("node:http").then((h) => h.get({ host: "127.0.0.1", port, path: "/" }, (r) => { const c: Buffer[] = []; r.on("data", (d) => c.push(d)); r.on("end", () => res(Buffer.concat(c).toString())); })); });
+    const token = /name="docto-author" content="([^"]+)"/.exec(page)![1]!;
+    const post = (body: unknown) => new Promise<{ status: number; json: any }>((resolve) => { const s = JSON.stringify(body); const rq = request({ host: "127.0.0.1", port, method: "POST", path: "/author/import", headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(s)), "x-docto-author": token } }, (x) => { const c: Buffer[] = []; x.on("data", (d) => c.push(d)); x.on("end", () => resolve({ status: x.statusCode ?? 0, json: JSON.parse(Buffer.concat(c).toString()) })); }); rq.end(s); });
+    const two = exportOf([theirs("one"), theirs("two")]);
+    expect((await post({ export: two, dry: true })).status).toBe(507);
+    expect((await post({ export: two })).status).toBe(507);
+    expect((await post({ export: exportOf([theirs("one")]), dry: true })).status).toBe(200);
+  });
+  it("2: a failure part-way says how many were written; importing again adds the rest", () => {
+    const dir = folder(["one.md"]);
+    const file = join(dir, "one.md");
+    const plan = planImport(docOf(dir), file, exportOf([theirs("a"), theirs("b"), theirs("c")]), { from: "x", commentsOnly: true });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    let n = 0;
+    const flaky = (f: string, r: any) => { if (++n === 3) throw new Error("EACCES: permission denied, open '/Users/me/secret/reviews/x.json'"); writeFileSync(join(dir, `w${n}.txt`), r.id); };
+    const res = applyImport(file, plan, flaky);
+    expect(res.written).toBe(2);
+    expect(res.error).toBeTruthy();
+    expect(res.error).not.toContain("/Users");
+  });
+  it("2: a reviews folder the server cannot write is a clear error with nothing written", async () => {
+    if (process.getuid?.() === 0) return;
+    const dir = folder(["one.md"]);
+    mkdirSync(join(dir, "reviews"));
+    chmodSync(join(dir, "reviews"), 0o555);
+    try {
+      const a = await author(join(dir, "one.md"));
+      const r = await a.call("POST", "/author/import", { export: exportOf([theirs("a")]) });
+      expect(r.status).toBe(500);
+      expect(r.json).toMatchObject({ ok: false, imported: 0 });
+      expect(JSON.stringify(r.json)).not.toContain(dir);
+    } finally { chmodSync(join(dir, "reviews"), 0o755); }
+  });
+  it("9: a reviews folder that is a symbolic link is never written into (CLI and server)", async () => {
+    const dir = folder(["one.md"]);
+    const elsewhere = mkdtempSync(join(tmpdir(), "docto-elsewhere-"));
+    symlinkSync(elsewhere, join(dir, "reviews"));
+    const a = await author(join(dir, "one.md"));
+    const r = await a.call("POST", "/author/import", { export: exportOf([theirs("a")]) });
+    expect(r.status).toBe(500);
+    expect(readdirSync(elsewhere)).toEqual([]);
+    const f = join(dir, "x.json"); writeFileSync(f, JSON.stringify(exportOf([theirs("a")])));
+    const cliRun = run("reviews", "import", join(dir, "one.md"), f);
+    expect(cliRun.status).toBe(1);
+    expect(readdirSync(elsewhere)).toEqual([]);
+  });
+  it("10: a file from the page imports comments only; asks are left out and counted (the CLI keeps every kind)", async () => {
+    const dir = folder(["one.md"]);
+    const a = await author(join(dir, "one.md"));
+    const r = await a.call("POST", "/author/import", { export: exportOf([theirs("c1"), theirs("q1", { kind: "research" })]), dry: true });
+    expect(r.json).toMatchObject({ count: 1, skipped: 1 });
+    expect(r.json.items.map((i: any) => i.kind)).toEqual(["comment"]);
+  });
+});
+
+describe.skipIf(!canRun)("critic round: the import box in real Chrome (items 1, 3)", () => {
+  it("Import anyway is usable after an earlier import; focus lands on the result after Apply and on the picker after Cancel", async () => {
+    const dir = folder(["one.md"]);
+    const a = await author(join(dir, "one.md"));
+    const tmp = mkdtempSync(join(tmpdir(), "docto-imp-"));
+    const good = join(tmp, "good.json"), wrong = join(tmp, "wrong.json");
+    writeFileSync(good, JSON.stringify(exportOf([theirs("Why ten minutes?")])));
+    writeFileSync(wrong, JSON.stringify(exportOf([theirs("From another doc")], { doc: "other.md" })));
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      await page.goto(`http://127.0.0.1:${a.port}/`);
+      await page.waitForTimeout(500);
+      await openAsks(page);
+      await page.setInputFiles("#imp-file", good);
+      await page.waitForSelector("#imp-prev:not([hidden])");
+      await page.locator(".imp-apply").click();
+      await page.waitForFunction(() => /Imported 1/.test(document.getElementById("imp-sum")!.textContent || ""));
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe("imp-sum");
+      await page.setInputFiles("#imp-file", wrong);
+      await page.waitForFunction(() => /Nothing was imported/.test(document.getElementById("imp-sum")!.textContent || ""));
+      const any = page.locator(".imp-apply");
+      expect(await any.isVisible()).toBe(true);
+      expect(await any.textContent()).toBe("Import anyway");
+      expect(await any.isDisabled()).toBe(false);
+      await page.locator(".imp-cancel").click();
+      expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.className)).toContain("imp-pick");
     } finally { await ctx.close(); }
   }, 60_000);
 });

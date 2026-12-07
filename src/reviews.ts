@@ -1,6 +1,6 @@
 // The reviews/ folder next to a doc: which doc a review belongs to, reading the folder without letting one bad file
 // hide the rest, and the changes the server and the CLI make to a review. Nothing here rewrites a file it only reads.
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { restatus, type Reply } from "./answer.js";
@@ -309,9 +309,12 @@ export function loadJobs(file: string, set: ReviewSet = loadReviews(file)): Job[
 export function writeReview(file: string, review: Review): void {
   const dir = reviewsDirOf(file);
   mkdirSync(dir, { recursive: true });
+  // A reviews folder that is a link could send the write anywhere: refused. The temp file is created new and never through a link.
+  if (lstatSync(dir).isSymbolicLink()) throw new Error("the reviews folder is a symbolic link: not writing into it");
   const target = join(dir, `${review.id}.json`);
   const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(review, null, 2)}\n`, { flag: "wx" });
+  const fd = openSync(tmp, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW, 0o644);
+  try { writeSync(fd, `${JSON.stringify(review, null, 2)}\n`); } finally { closeSync(fd); }
   renameSync(tmp, target);
 }
 

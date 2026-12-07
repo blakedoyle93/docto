@@ -20,7 +20,7 @@ import { answererFromEnv } from "./anthropic.js";
 import { envVar } from "./env.js";
 import { MAX_IMPORT_BYTES, applyImport, planImport } from "./reviews-import.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
-import { AUTHOR_HEADER, DOC_HEADER } from "./brand.js";
+import { AUTHOR_HEADER, CMD, DOC_HEADER } from "./brand.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
 import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, writeReview, type Review } from "./reviews.js";
@@ -58,8 +58,25 @@ export const ASK_PER_MINUTE = 30;
 
 /** Names and replies are shown to other people: control and text-direction characters are taken out (a new line and a tab stay in a reply). */
 const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
-export const plainName = (v: string) => v.replace(UNSEEN, "").replace(/[\t\n\r]+/g, " ").trim();
-export const plainText = (v: string) => v.replace(UNSEEN, "").trim();
+// Unpaired surrogates (half an emoji) are not text and break JSON consumers: taken out too.
+const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+/** Zero-width joiner stays only between two visible characters (an emoji sequence); every other unseen character goes. */
+function unseen(v: string): string {
+  const s = v.replace(LONE, "");
+  const hidden = /[\s\u200b-\u200f\u2028\u2029\ufeff]/;
+  const one = new RegExp(UNSEEN.source);
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i] as string;
+    if (c === "\u200d") {
+      const before = s[i - 1], after = s[i + 1];
+      if (before !== undefined && after !== undefined && !hidden.test(before) && !hidden.test(after)) out += c;
+    } else if (!one.test(c)) out += c;
+  }
+  return out;
+}
+export const plainName = (v: string) => unseen(v).replace(/[\t\n\r]+/g, " ").trim();
+export const plainText = (v: string) => unseen(v).trim();
 
 type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -198,7 +215,7 @@ function send(res: ServerResponse, status: number, body: unknown, type = "applic
   res.end(payload);
 }
 
-function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
+function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES, tooBig = ""): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const type = (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase();
     if (type !== "application/json") {
@@ -207,7 +224,7 @@ function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unkn
     }
     const declared = Number(req.headers["content-length"] ?? 0);
     if (declared > maxBytes) {
-      reject(new HttpError(413, `that is too much to send at once (over ${maxBytes / 1024} KB): shorten the text, or apply it in smaller parts`));
+      reject(new HttpError(413, tooBig || `that is too much to send at once (over ${maxBytes / 1024} KB): shorten the text, or apply it in smaller parts`));
       return;
     }
     const chunks: Buffer[] = [];
@@ -218,7 +235,7 @@ function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unkn
       size += c.length;
       if (size > maxBytes) {
         done = true;
-        reject(new HttpError(413, `that is too much to send at once (over ${maxBytes / 1024} KB): shorten the text, or apply it in smaller parts`));
+        reject(new HttpError(413, tooBig || `that is too much to send at once (over ${maxBytes / 1024} KB): shorten the text, or apply it in smaller parts`));
         return;
       }
       chunks.push(c);
@@ -580,22 +597,24 @@ export function createLdocServer(opts: ServeOptions): Server {
    */
   async function authorImport(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
     checkAuthorToken(req);
-    const body = (await readBody(req, MAX_IMPORT_BYTES)) as { export?: unknown; dry?: unknown; force?: unknown };
+    const body = (await readBody(req, MAX_IMPORT_BYTES, `that file is over ${MAX_IMPORT_BYTES / 1024 / 1024} MB: import it from a terminal with ${CMD} reviews import <doc.md> <file.json>`)) as { export?: unknown; dry?: unknown; force?: unknown };
     if (typeof body !== "object" || body === null || typeof body.export !== "object" || body.export === null) throw new HttpError(400, "body needs export (the comments file)");
     const run = async () => {
       const doc = await loadDoc();
-      const plan = planImport(doc, cur.file, body.export, { force: body.force === true, from: "this file" });
+      const plan = planImport(doc, cur.file, body.export, { force: body.force === true, from: "this file", commentsOnly: true });
       if (!plan.ok) return { status: 422, body: { ok: false, errors: plan.errors.slice(0, 20), ...(plan.force ? { force: true } : {}) } };
       const authors = [...new Set(plan.fresh.map((r) => r.reader))];
-      const common = { ok: true, duplicates: plan.dup, stale: plan.stale, total: plan.total };
+      const common = { ok: true, duplicates: plan.dup, stale: plan.stale, total: plan.total, skipped: plan.skipped };
+      // The room check runs for a preview too, so Apply cannot be refused after "N new".
+      if (loadReviewsCached(cur.file).mine.length + plan.fresh.length > maxReviews) return { status: 507, body: { ok: false, errors: [`this doc would pass ${maxReviews} reviews; resolve and clear some out of reviews/ before importing more`] } };
+      if (reviewsFolderSize(cur.file).bytes >= maxBytes) return { status: 507, body: { ok: false, errors: ["the reviews folder is full; clear some out before adding more"] } };
       if (body.dry === true) {
         const items = plan.fresh.map((r) => ({ kind: r.kind, recordId: r.anchor.recordId, element: r.anchor.element ?? "", reader: r.reader, created: r.created, text: r.text, quote: r.anchor.quote }));
         return { status: 200, body: { ...common, count: plan.fresh.length, authors, items } };
       }
-      if (loadReviewsCached(cur.file).mine.length + plan.fresh.length > maxReviews) return { status: 507, body: { ok: false, errors: [`this doc would pass ${maxReviews} reviews; resolve and clear some out of reviews/ before importing more`] } };
-      if (reviewsFolderSize(cur.file).bytes >= maxBytes) return { status: 507, body: { ok: false, errors: ["the reviews folder is full; clear some out before adding more"] } };
-      applyImport(cur.file, plan);
-      return { status: 200, body: { ...common, imported: plan.fresh.length, authors } };
+      const done = applyImport(cur.file, plan);
+      if (done.error) return { status: 500, body: { ok: false, imported: done.written, total: plan.fresh.length, errors: [`${done.written} of ${plan.fresh.length} imported (${done.error}); import the file again for the rest`] } };
+      return { status: 200, body: { ...common, imported: done.written, authors } };
     };
     const next = editChain.then(run, run);
     editChain = next.catch(() => undefined);

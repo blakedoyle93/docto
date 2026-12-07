@@ -11,20 +11,23 @@ import { newReviewId, plainText, validateRequest } from "./server.js";
 
 export const EXPORT_FORMAT = `${CMD}-reviews`;
 export const MAX_IMPORT = 500;
-/** The most an import file may be when it arrives over HTTP: 500 comments at their longest fit well inside. */
-export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+/**
+ * The most an import file may be when it arrives over HTTP. 500 comments at their longest (2,000 characters of text,
+ * 280 of quote, 64 of prefix and suffix, each up to 4 bytes, plus the names) come to under 5 MB, so a legal export fits.
+ */
+export const MAX_IMPORT_BYTES = 6 * 1024 * 1024;
 
 export const cleanLine = (v: string, max: number) => v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 export type ImportPlan =
   | { ok: false; errors: string[]; /** true when a flag could still import it (a wrong doc, or no comment that matches). */ force?: boolean }
-  | { ok: true; me: string; total: number; fresh: Review[]; dup: number; stale: number; theirTitle: string };
+  | { ok: true; me: string; total: number; fresh: Review[]; dup: number; stale: number; theirTitle: string; /** Asks and other kinds left out when only comments are taken in. */ skipped: number };
 
 /**
  * Check an export against a doc without writing. `from` names the file in messages ("the file" over HTTP). Every
  * comment goes through the same check a new comment gets; one failure means none is imported.
  */
-export function planImport(doc: Doc, file: string, data: unknown, opts: { force?: boolean; from: string }): ImportPlan {
+export function planImport(doc: Doc, file: string, data: unknown, opts: { force?: boolean; from: string; /** Take in only kind "comment" (a reader file from the page); the CLI keeps every kind. */ commentsOnly?: boolean }): ImportPlan {
   const { from } = opts;
   const force = Boolean(opts.force);
   const d = data as { format?: unknown; version?: unknown; doc?: unknown; title?: unknown; reviews?: unknown };
@@ -45,6 +48,7 @@ export function planImport(doc: Doc, file: string, data: unknown, opts: { force?
   const fresh: Review[] = [];
   let dup = 0;
   let matched = 0;
+  let skipped = 0;
   const hashes = new Map(doc.records.map((r) => [r.id, recordHash(r)]));
   const now = new Date();
   d.reviews.forEach((raw, i) => {
@@ -57,31 +61,51 @@ export function planImport(doc: Doc, file: string, data: unknown, opts: { force?
     const valid = typeof given === "string" && !Number.isNaN(Date.parse(given));
     // A date from the future (a wrong clock, or a made-up export) is brought back to now.
     const created = valid && Date.parse(given as string) <= now.getTime() ? new Date(given as string).toISOString() : now.toISOString();
+    if (opts.commentsOnly && c.value.kind !== "comment") {
+      skipped++;
+      return;
+    }
     if (hashes.get(c.value.anchor.recordId) === c.value.anchor.recordHash) matched++;
-    // What makes it the same comment if the export is imported again: what the file says, never a value filled in
-    // here (a date defaulted to "now" would differ on every run). With no date in the file, its place in the file.
-    const imported = createHash("sha1").update(JSON.stringify([me, c.value.reader, typeof given === "string" ? given : `#${i}`, c.value.kind, c.value.anchor, c.value.text])).digest("hex").slice(0, 16);
-    if (have.has(imported)) {
+    // Text shown to other people loses control and direction characters (a new line and a tab stay).
+    const v = c.value;
+    const value = { ...v, text: plainText(v.text), anchor: { ...v.anchor, quote: plainText(v.anchor.quote), prefix: plainText(v.anchor.prefix), suffix: plainText(v.anchor.suffix) } };
+    // What makes it the same comment if the file is imported again: the value that is stored (cleaned text, the date as
+    // ISO). With no date the key is the reader, anchor and words, never the place in the file. The older key (what the
+    // file said, with its place in the file for a missing date) is still checked so an earlier import is not repeated.
+    const iso = valid ? new Date(given as string).toISOString() : "";
+    const sha = (parts: unknown[]) => createHash("sha1").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
+    const imported = sha(["v2", me, value.reader, iso, value.kind, value.anchor, value.text]);
+    const legacy = sha([me, v.reader, typeof given === "string" ? given : `#${i}`, v.kind, v.anchor, v.text]);
+    if (have.has(imported) || have.has(legacy)) {
       dup++;
       return;
     }
     have.add(imported);
     let id = newReviewId(now);
     while (fresh.some((r) => r.id === id) || set.mine.some((r) => r.id === id)) id = newReviewId(now);
-    // Text shown to other people loses control and direction characters (a new line and a tab stay).
-    const v = c.value;
-    const value = { ...v, text: plainText(v.text), anchor: { ...v.anchor, quote: plainText(v.anchor.quote), prefix: plainText(v.anchor.prefix), suffix: plainText(v.anchor.suffix) } };
-    fresh.push({ id, doc: me, created, ...value, status: "pending", imported });
+    // The id the writer's browser gave the comment is kept, so a page can tell its own copy from the imported one.
+    const cid = (raw as { clientId?: unknown }).clientId;
+    const clientId = typeof cid === "string" && /^[a-z0-9-]{1,64}$/.test(cid) ? cid : undefined;
+    fresh.push({ id, doc: me, created, ...value, status: "pending", imported, ...(clientId ? { clientId } : {}) });
   });
   if (errors.length > 0) return { ok: false, errors: [...errors, `${errors.length} of ${d.reviews.length} reviews failed the check, nothing imported`] };
   const total = d.reviews.length;
   if (matched === 0 && !force) {
     return { ok: false, force: true, errors: [`none of the ${total} review${total === 1 ? "" : "s"} matches ${me} as it is now: every record they point at has changed since they were written, or this export${theirTitle} is from a different doc with the same file name. Nothing imported. --force imports them anyway; they will show as written on an earlier version`] };
   }
-  return { ok: true, me, total, fresh, dup, stale: total - matched, theirTitle };
+  return { ok: true, me, total, fresh, dup, stale: total - skipped - matched, theirTitle, skipped };
 }
 
-/** Write a checked plan: one file per comment, each through a temp file and a rename. */
-export function applyImport(file: string, plan: Extract<ImportPlan, { ok: true }>): void {
-  for (const r of plan.fresh) writeReview(file, r);
+/**
+ * Write a checked plan: one file per comment, each through a temp file and a rename. Each file is whole or absent but
+ * the batch is not atomic: on a failure it says how many were written, and importing the file again adds the rest
+ * (the ones already written are skipped as duplicates).
+ */
+export function applyImport(file: string, plan: Extract<ImportPlan, { ok: true }>, write: (file: string, r: Review) => void = writeReview): { written: number; error?: string } {
+  let written = 0;
+  for (const r of plan.fresh) {
+    try { write(file, r); } catch (e) { return { written, error: (e as Error).message.replace(/\/[^\s:]*/g, "[path]").slice(0, 160) }; }
+    written++;
+  }
+  return { written };
 }

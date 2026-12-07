@@ -95,8 +95,9 @@ function importCmd(args: string[]): number {
     for (const r of fresh) out(`would import: ${say(r)}`);
     return out(`dry run: ${fresh.length} review${fresh.length === 1 ? "" : "s"} for ${me}${skipped}, nothing written`), 0;
   }
-  applyImport(file, plan);
-  for (const r of fresh) out(`  ${r.id}  ${say(r)}`);
+  const done = applyImport(file, plan);
+  for (const r of fresh.slice(0, done.written)) out(`  ${r.id}  ${say(r)}`);
+  if (done.error) return err(`only ${done.written} of ${fresh.length} reviews were written (${done.error}); run the same import again for the rest`), 1;
   out(`Imported ${fresh.length} review${fresh.length === 1 ? "" : "s"} for ${me}${skipped}`);
   return 0;
 }
