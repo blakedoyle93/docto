@@ -13,7 +13,7 @@ import { loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-unmapped-repo";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "markdown-image-blocked" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-unmapped-repo" | "local-path-in-repos";
   message: string;
 }
 
@@ -57,6 +57,9 @@ export function lintDoc(doc: Doc): LintWarning[] {
   for (const d of danglingRefs(doc)) {
     if (d.kind !== "ref") continue;
     out.push({ line: d.line, rule: "link-dead", message: `${d.from}: the link to #${d.to.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "").slice(0, 80)} goes nowhere: no record has that id` });
+  }
+  for (const [name, path] of Object.entries(doc.repos ?? {})) {
+    if (localPathSrc(path)) out.push({ line: 1, rule: "local-path-in-repos", message: `repos: ${name} is a path on one machine (${path.length > 40 ? `${path.slice(0, 39)}\u2026` : path}): anyone else, and any agent server, cannot find it. Use a path relative to the doc (../${name}), and pass --repos ${name}=<path> where it differs` });
   }
   const supported = new Set(doc.records.filter((r) => r.type === "evidence" && r.for).map((r) => r.for));
   const bare = doc.records.filter((r) => r.type === "claim" && r.extra?.notes !== undefined && !supported.has(r.id) && !r.refs?.length);

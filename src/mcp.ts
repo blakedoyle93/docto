@@ -304,9 +304,9 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     if (!d.ok) return refuse(d.error);
     const { doc, errors } = parseDoc(d.source, d.abs);
     if (errors.length) return refuse("the doc has errors, fix them first:", ...errors.map(formatError));
-    const { results, skipped } = checkCites(doc, repoResolver({ map: doc.repos, baseDir: dirname(d.abs), confine: allowedRepoRoots }));
+    const { results, skipped } = checkCites(doc, repoResolver({ map: doc.repos, baseDir: dirname(d.abs), confine: allowedRepoRoots }), { quiet: true });
     const by = (...s: string[]) => results.filter((r) => s.includes(r.status)).length;
-    return data({ path: d.rel, base: sha(d.source), citations: results.map(({ cite: _c, ...r }) => r), skipped, summary: { ok: by("ok"), unrecorded: by("unrecorded"), drifted: by("drifted"), broken: by("missing", "out-of-range", "refused", "bad"), noRepo: by("unmapped", "unresolved") } });
+    return data({ path: d.rel, base: sha(d.source), citations: results.map(({ cite: _c, salt: _s, hash, ...r }) => (r.status === "unrecorded" ? r : { ...r, ...(hash !== undefined ? { hash } : {}) })), skipped, summary: { ok: by("ok"), unrecorded: by("unrecorded"), drifted: by("drifted"), broken: by("missing", "out-of-range", "refused", "bad"), noRepo: by("unmapped", "unresolved") } });
   });
 
   server.registerTool("build", { title: "Build a doc", annotations: { readOnlyHint: false, destructiveHint: true }, description: `Write the doc as one HTML file under <folder>/out/. Only replaces a page ${CMD} wrote before.`, inputSchema: { path } }, ({ path: p }) => {

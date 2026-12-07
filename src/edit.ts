@@ -1,5 +1,6 @@
 // Deterministic doc edits: insert records, add sections. Pure text in, text out; every edit is
 // re-parsed before it is returned, so a result that would fail `docto check` is never produced.
+import { attrTokens } from "./attr-tokens.js";
 import { validateDiagram } from "./answer.js";
 import { nextFreeId, parseDoc } from "./parse.js";
 import { targets } from "./graph.js";
@@ -1269,25 +1270,6 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   return keepsApproval(rec.type, o.key) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
 }
 
-/** The attributes of an opening line's braces: where each key=value (value quoted or not) starts and ends, and its key. A bare word is a token too. */
-function attrTokens(inner: string): { key: string; start: number; end: number }[] {
-  const out: { key: string; start: number; end: number }[] = [];
-  let i = 0;
-  while (i < inner.length) {
-    if (/\s/.test(inner[i] as string)) { i++; continue; }
-    const start = i;
-    while (i < inner.length && !/[\s=]/.test(inner[i] as string)) i++;
-    const key = inner.slice(start, i);
-    if (inner[i] === "=") {
-      i++;
-      if (inner[i] === '"') { const q = inner.indexOf('"', i + 1); i = q < 0 ? inner.length : q + 1; }
-      else while (i < inner.length && !/\s/.test(inner[i] as string)) i++;
-    }
-    out.push({ key, start, end: i });
-  }
-  return out;
-}
-
 /** The same records in the same order, each of the same type: what every edit of one record must leave true. */
 function sameRecords(a: { records: DocRecord[] }, b: { records: DocRecord[] }): boolean {
   return a.records.length === b.records.length && a.records.every((r, i) => r.id === b.records[i]?.id && r.type === b.records[i]?.type);
@@ -1907,4 +1889,44 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     case "delete":
       return deleteRecord(src, file, { id: a.id as string, ...(ctx.attached ? { attached: ctx.attached(a.id as string) } : {}) });
   }
+}
+
+/**
+ * Write the cite_hash and cite_on attributes on many evidence records in ONE pass: the opening lines are edited by line,
+ * then the doc is read once and checked (same records, same statuses, and every value reads back as written). The one-at-a-time
+ * path reads the whole doc twice per record, which is quadratic. Approval is untouched.
+ */
+export function setCiteBaselines(src: string, file: string, edits: { id: string; hash: string; on: string }[]): EditResult {
+  const loaded = load(src, file);
+  if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
+  const byId = new Map(loaded.doc.records.map((r) => [r.id, r]));
+  const nl = eol(src);
+  const lines = src.split(/\r?\n/);
+  for (const e of edits) {
+    const rec = byId.get(e.id);
+    if (!rec || rec.type !== "evidence") return fail(`no evidence record "${e.id}"`);
+    const first = lines[rec.line - 1] as string;
+    const open = first.indexOf("{");
+    const close = first.lastIndexOf("}");
+    if (open < 0 || close < open) return fail(`cannot find attributes on the opening line of ${e.id}`);
+    let inner = first.slice(open + 1, close);
+    for (const [k, v] of [["cite_hash", e.hash], ["cite_on", e.on]] as const) {
+      const a = attr(k, v);
+      if (a === null) return fail("quotes and newlines are not allowed in a value");
+      const hit = attrTokens(inner).find((t) => t.key === k);
+      inner = hit ? `${inner.slice(0, hit.start)}${a}${inner.slice(hit.end)}` : `${inner} ${a}`;
+    }
+    lines[rec.line - 1] = `${first.slice(0, open + 1)}${inner}${first.slice(close)}`;
+  }
+  const next = lines.join(nl);
+  const check = load(next, file);
+  if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+  if (!sameRecords(loaded.doc, check.doc)) return fail("the value would not stay inside its attribute, nothing written");
+  if (!check.doc.records.every((r, i) => r.status === loaded.doc.records[i]?.status)) return fail("the edit would change a record's status, nothing written");
+  const now = new Map(check.doc.records.map((r) => [r.id, r]));
+  for (const e of edits) {
+    const x = now.get(e.id);
+    if (x?.extra?.cite_hash !== e.hash || x?.extra?.cite_on !== e.on) return fail(`${e.id}: the recorded value does not read back as written, nothing written`);
+  }
+  return { ok: true, source: next, id: edits[0]?.id ?? "", at: byId.get(edits[0]?.id ?? "")?.line ?? 1 };
 }

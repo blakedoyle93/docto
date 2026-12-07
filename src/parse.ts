@@ -35,6 +35,7 @@ import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { fenceMap } from "./fences.js";
 import { REPO_NAME_MAX, isRepoName } from "./cite-shape.js";
+import { attrTokens } from "./attr-tokens.js";
 import { BudgetError, LIMITS, markdownProblem, treeProblem, withBudget, type TreeNode } from "./limits.js";
 
 // Minimal structural types for the mdast nodes used here, so we do not depend on
@@ -424,6 +425,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
   if (deep) return NOTHING(file, deep.line, `${deep.record ? `${deep.record}: ` : ""}${deep.message}`);
   if (masked !== body) unmask(tree);
 
+  let bodyLines: string[] | undefined;
   const records: DocRecord[] = [];
   const dups: { id: string; line: number; first: number }[] = [];
   const seen = new Map<string, number>();
@@ -449,6 +451,18 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       if (v !== null && v !== undefined) attrs[k] = v;
     }
 
+    // The same key twice on the opening line: the markdown reader keeps the last, an edit changes the first. Neither is what was meant.
+    const open = (bodyLines ??= body.split("\n"))[line - 1] ?? "";
+    const lb = open.indexOf("{");
+    const rb = open.lastIndexOf("}");
+    if (lb >= 0 && rb > lb) {
+      const keys = new Set<string>();
+      for (const t of attrTokens(open.slice(lb + 1, rb))) {
+        if (t.key === "" || t.key[0] === "#" || t.key[0] === ".") continue;
+        if (keys.has(t.key)) { err(line, `${attrs.id ?? type}: the attribute ${t.key.slice(0, 40)} is written more than once on the opening line: keep one`); break; }
+        keys.add(t.key);
+      }
+    }
     const id = attrs.id;
     if (!id) {
       err(line, `${type} is missing required attribute "id"`);

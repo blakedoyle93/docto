@@ -2,10 +2,10 @@
 // no AI. A citation names a repo (from the doc's frontmatter `repos`, or --repos), a path inside it and a line range; the
 // check proves the file is there, the range is in it, and hashes the cited lines. The first check records the hash and the
 // day on the evidence record (cite_hash, cite_on); a later check says which excerpts no longer hash the same (drift).
-import { createHash } from "node:crypto";
-import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, resolve, sep } from "node:path";
-import { citationText, parseCitation, type Citation } from "./cite-shape.js";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { citationText, deniedSegment, parseCitation, type Citation } from "./cite-shape.js";
 import { evidenceSource } from "./reader.js";
 import type { Doc } from "./records.js";
 
@@ -25,8 +25,10 @@ export interface CiteResult {
   status: CiteStatus;
   /** The parsed citation, when the src had the shape. */
   cite?: Citation;
-  /** Hash of the cited lines as the file is now. */
+  /** Salted hash of the cited lines as the file is now (the salt is the record's, or a new one for a first check). */
   hash?: string;
+  /** The salt a first check would store with the hash. */
+  salt?: string;
   /** What an earlier check recorded. */
   was?: { hash: string; on: string };
   detail: string;
@@ -45,10 +47,13 @@ export interface ResolverOptions {
   baseDir: string;
   /** Names the person gave on the command line: they win over the map and may point anywhere. */
   given?: Record<string, string>;
-  /** When set, a repo's real path must be one of these folders or inside one (the MCP server's wall). */
+  /** When set, a repo the MAP names must have a real path inside one of these folders (the MCP server's wall; the command's doc folder). */
   confine?: string[];
+  /** What to tell a person whose map entry is outside `confine`. Without it every refusal reads the same and says nothing about the machine. */
+  help?: (name: string) => string;
 }
 
+const QUIET = "repo is not available here";
 const has = (o: object | undefined, k: string): boolean => o !== undefined && Object.hasOwn(o, k);
 const inside = (child: string, parent: string): boolean => child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
 
@@ -65,17 +70,21 @@ export function repoResolver(o: ResolverOptions): (name: string | undefined) => 
     }
     const hit = cache.get(key);
     if (hit) return hit;
-    const raw = has(o.given, key) ? (o.given as Record<string, string>)[key] : has(o.map, key) ? (o.map as Record<string, string>)[key] : undefined;
+    const fromGiven = has(o.given, key);
+    const raw = fromGiven ? (o.given as Record<string, string>)[key] : has(o.map, key) ? (o.map as Record<string, string>)[key] : undefined;
+    const quiet = !o.help;
+    const refuse = (why: string): RepoResolve => ({ ok: false, status: "refused", why: quiet ? QUIET : why });
     let out: RepoResolve;
-    if (raw === undefined) out = { ok: false, status: "unmapped", why: `repo "${key}" is not mapped: add it to repos: in the frontmatter${o.confine ? "" : " or pass --repos " + key + "=<path>"}` };
+    if (raw === undefined) out = { ok: false, status: "unmapped", why: `repo "${key}" is not mapped: add it to repos: in the frontmatter${quiet ? "" : ` or pass --repos ${key}=<path>`}` };
     else {
       try {
         const root = realpathSync(isAbsolute(raw) ? raw : resolve(o.baseDir, raw));
-        if (!statSync(root).isDirectory()) out = { ok: false, status: "refused", why: `repo "${key}" maps to something that is not a folder` };
-        else if (confine && !confine.some((c) => inside(root, c))) out = { ok: false, status: "refused", why: `repo "${key}" maps outside the folder this server serves and the allowed repo roots (start the server with --repo-root <folder> to allow one)` };
+        if (!statSync(root).isDirectory()) out = refuse(`repo "${key}" maps to something that is not a folder`);
+        else if (deniedSegment(basename(root))) out = refuse(`repo "${key}" maps to a folder that holds secrets or git internals: not read`);
+        else if (!fromGiven && confine && !confine.some((c) => inside(root, c))) out = refuse(o.help ? o.help(key) : QUIET);
         else out = { ok: true, root };
       } catch {
-        out = { ok: false, status: "unmapped", why: `repo "${key}" maps to a folder that does not exist` };
+        out = refuse(`repo "${key}" maps to a folder that does not exist`);
       }
     }
     cache.set(key, out);
@@ -83,54 +92,65 @@ export function repoResolver(o: ResolverOptions): (name: string | undefined) => 
   };
 }
 
-const sha256 = (t: string): string => createHash("sha256").update(t).digest("hex").slice(0, 16);
 const shaCite = (c: Citation): string => createHash("sha1").update(citationText(c)).digest("hex").slice(0, 8);
+/** Hash of the cited lines, keyed by a salt stored beside it: a doc's reader cannot test guesses at a low-entropy line against it. */
+const mac = (salt: string, excerpt: string): string => createHmac("sha256", salt).update(excerpt).digest("hex").slice(0, 16);
+export const newSalt = (): string => randomBytes(4).toString("hex");
 
-/** The cited lines of one file under a repo root, hashed. Never follows a link out of the root. */
-export function readCited(root: string, c: Citation): { ok: true; hash: string; lines: number } | { ok: false; status: CiteStatus; why: string } {
+const GENERIC = "not found, not readable, or the lines are out of range";
+
+/** The cited lines of one file under a repo root. Never follows a link out of the root, never opens anything but a regular file. */
+export function readCited(root: string, c: Citation, quiet = false): { ok: true; excerpt: string; lines: number } | { ok: false; status: CiteStatus; why: string } {
+  const no = (status: CiteStatus, why: string): { ok: false; status: CiteStatus; why: string } => (quiet ? { ok: false, status: "refused", why: GENERIC } : { ok: false, status, why });
   const abs = join(root, ...c.path.split("/"));
   let real: string;
-  try { real = realpathSync(abs); } catch { return { ok: false, status: "missing", why: `${c.path} is not in the repo` }; }
-  if (!inside(real, root) || real === root) return { ok: false, status: "refused", why: `${c.path} leads outside the repo (a link): not read` };
+  try { real = realpathSync(abs); } catch { return no("missing", `${c.path} is not in the repo`); }
+  if (!inside(real, root) || real === root) return no("refused", `${c.path} leads outside the repo (a link): not read`);
+  // Every part of where the file really is, after links: a link to a key file is still a key file.
+  if (relative(root, real).split(sep).some(deniedSegment)) return no("refused", `${c.path} is a secret, key or credentials file: not read`);
   let fd: number | undefined;
   let text: string;
   try {
-    fd = openSync(real, "r");
+    // Look before opening: opening a pipe or a device can wait forever. Then open without waiting or following, and make sure it is the same file.
+    const before = statSync(real);
+    if (!before.isFile()) return no("refused", `${c.path} is not a regular file`);
+    fd = openSync(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
     const st = fstatSync(fd);
-    if (!st.isFile()) return { ok: false, status: "refused", why: `${c.path} is not a regular file` };
-    if (st.size > CITE_FILE_MAX) return { ok: false, status: "refused", why: `${c.path} is over ${CITE_FILE_MAX / 1024 / 1024} MB: not read` };
+    if (!st.isFile() || st.dev !== before.dev || st.ino !== before.ino) return no("refused", `${c.path} changed while it was read`);
+    if (st.size > CITE_FILE_MAX) return no("refused", `${c.path} is over ${CITE_FILE_MAX / 1024 / 1024} MB: not read`);
     const buf = Buffer.alloc(st.size);
     let got = 0;
     while (got < st.size) { const n = readSync(fd, buf, got, st.size - got, got); if (n <= 0) break; got += n; }
-    if (buf.subarray(0, Math.min(got, 8000)).includes(0)) return { ok: false, status: "refused", why: `${c.path} is not a text file` };
+    if (buf.subarray(0, Math.min(got, 8000)).includes(0)) return no("refused", `${c.path} is not a text file`);
     text = buf.subarray(0, got).toString("utf8");
-  } catch (e) {
-    return { ok: false, status: "refused", why: `${c.path} could not be read: ${(e as Error).message.slice(0, 80)}` };
+  } catch {
+    return no("refused", `${c.path} could not be read`);
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
   const lines = text.split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
-  if (c.end > lines.length) return { ok: false, status: "out-of-range", why: `${c.path} has ${lines.length} line${lines.length === 1 ? "" : "s"}, the citation goes to ${c.end}` };
+  if (c.end > lines.length) return no("out-of-range", "out of range");
   // Trailing spaces and CRLF are not a change in what the code says.
-  const excerpt = lines.slice(c.start - 1, c.end).map((l) => l.trimEnd()).join("\n");
-  return { ok: true, hash: sha256(excerpt), lines: lines.length };
+  return { ok: true, excerpt: lines.slice(c.start - 1, c.end).map((l) => l.trimEnd()).join("\n"), lines: lines.length };
 }
 
-/** What an earlier check recorded on the record, if it is well formed and for this very citation. */
-export function recorded(extra: Record<string, string> | undefined, c: Citation): { hash: string; on: string } | null {
+/** What an earlier check recorded on the record, if it is well formed and for this very citation: salt-mac-citation, hex. */
+export function recorded(extra: Record<string, string> | undefined, c: Citation): { salt: string; mac: string; on: string } | null {
   const v = extra?.[CITE_HASH];
   const on = extra?.[CITE_ON];
-  if (typeof v !== "string" || typeof on !== "string" || v.length !== 25 || v[16] !== "-" || !/^[0-9a-f]{16}$/.test(v.slice(0, 16)) || !/^[0-9a-f]{8}$/.test(v.slice(17))) return null;
-  if (v.slice(17) !== shaCite(c)) return null;
-  return { hash: v.slice(0, 16), on };
+  if (typeof v !== "string" || typeof on !== "string" || v.length !== 34 || v[8] !== "-" || v[25] !== "-") return null;
+  const [salt, m, src] = [v.slice(0, 8), v.slice(9, 25), v.slice(26)];
+  if (![salt, m, src].every((x) => /^[0-9a-f]+$/.test(x))) return null;
+  if (src !== shaCite(c)) return null;
+  return { salt, mac: m, on };
 }
 
-/** The value to write as cite_hash: the excerpt hash, then which citation it was taken for (so a changed src starts again). */
-export const baselineValue = (hash: string, c: Citation): string => `${hash}-${shaCite(c)}`;
+/** The value to write as cite_hash: salt, keyed hash of the excerpt, which citation it was taken for (so a changed src starts again). */
+export const baselineValue = (salt: string, hash: string, c: Citation): string => `${salt}-${hash}-${shaCite(c)}`;
 
-/** Check every cited evidence record of a doc. Reads files, never writes. */
-export function checkCites(doc: Doc, resolveRepo: (name: string | undefined) => RepoResolve): { results: CiteResult[]; skipped: number } {
+/** Check every cited evidence record of a doc. Reads files, never writes. `quiet` (the MCP server) keeps every file refusal to one sentence. */
+export function checkCites(doc: Doc, resolveRepo: (name: string | undefined) => RepoResolve, opts: { quiet?: boolean } = {}): { results: CiteResult[]; skipped: number } {
   const results: CiteResult[] = [];
   let skipped = 0;
   for (const r of doc.records) {
@@ -139,18 +159,23 @@ export function checkCites(doc: Doc, resolveRepo: (name: string | undefined) => 
     const p = parseCitation(src);
     if (p.kind === "plain") continue;
     if (results.length >= CITES_MAX) { skipped++; continue; }
-    const shown = src.length > 120 ? `${src.slice(0, 119)}…` : src;
+    const shown = src.length > 120 ? `${src.slice(0, 119)}\u2026` : src;
     const base = { id: r.id, line: r.line, src: shown };
     if (p.kind === "bad") { results.push({ ...base, status: "bad", detail: p.why }); continue; }
     const b2 = { ...base, cite: p.cite };
     const where = resolveRepo(p.cite.repo);
     if (!where.ok) { results.push({ ...b2, status: where.status, detail: where.why }); continue; }
-    const read = readCited(where.root, p.cite);
+    const read = readCited(where.root, p.cite, opts.quiet);
     if (!read.ok) { results.push({ ...b2, status: read.status, detail: read.why }); continue; }
     const was = recorded(r.extra, p.cite);
-    if (!was) results.push({ ...b2, status: "unrecorded", hash: read.hash, detail: "no earlier check recorded this excerpt" });
-    else if (was.hash === read.hash) results.push({ ...b2, status: "ok", hash: read.hash, was, detail: `same as when recorded on ${was.on}` });
-    else results.push({ ...b2, status: "drifted", hash: read.hash, was, detail: `the cited lines changed since ${was.on} (was ${was.hash}, now ${read.hash}): read the code again and re-check the claim` });
+    if (!was) {
+      const salt = newSalt();
+      results.push({ ...b2, status: "unrecorded", hash: mac(salt, read.excerpt), salt, detail: "no earlier check recorded this excerpt" });
+      continue;
+    }
+    const now = mac(was.salt, read.excerpt);
+    if (was.mac === now) results.push({ ...b2, status: "ok", hash: now, was: { hash: was.mac, on: was.on }, detail: `same as when recorded on ${was.on}` });
+    else results.push({ ...b2, status: "drifted", hash: now, was: { hash: was.mac, on: was.on }, detail: `the cited lines changed since ${was.on} (was ${was.mac}, now ${now}): read the code again and re-check the claim` });
   }
   return { results, skipped };
 }

@@ -10,7 +10,7 @@ You read code and file what you found as typed records a PO or engineer can foll
 ## Before you read code
 
 1. `outline` the doc, then `read_doc` the problem record and any goal or open question. The problem says what the research is for. If the doc has no problem record, say so and ask for one rather than guessing.
-2. Check the doc's frontmatter for `repos:` (name to a local path). A citation can only be checked for a repo named there. If a repo you need is missing, tell the person: they add it (`docto set-doc` or by hand). You cannot.
+2. Check the doc's frontmatter for `repos:` (name to a local path). A citation can only be checked for a repo named there. If a repo you need is missing, tell the person: they add it by hand in the doc's front matter. You cannot.
 3. Note what is already filed. Do not file the same claim twice; add evidence to the existing claim.
 
 ## The method
@@ -34,7 +34,7 @@ You read code and file what you found as typed records a PO or engineer can foll
 
 `cite_check` (read-only) checks each citation: the file exists under the repo, the lines are in range, and it prints a hash of the cited lines. It writes nothing. Read the result:
 - `unrecorded`: found, not yet baselined. The person runs `docto cite-check <doc>` to record the hash; you cannot.
-- `drifted`: the code under a citation changed since it was recorded. Re-read those lines. If the claim still holds, tell the person to re-check and accept; if not, say the claim is stale, file a conflict or a corrected claim, and do not delete the old one.
+- `drifted`: the code under a citation changed since it was recorded. Re-read those lines. If the claim still holds, tell the person to delete that record's `cite_hash` and `cite_on` and run `docto cite-check <doc>` again to take the new lines as the baseline; if not, say the claim is stale, file a conflict or a corrected claim, and do not delete the old one.
 - `missing`, `out-of-range`, `refused`, `bad`: fix the citation (you may `set_record` its `src`).
 - `unmapped`, `unresolved`: the repo is not in `repos:`. Tell the person.
 You cannot set the recorded hash or date; `set_record` refuses them.

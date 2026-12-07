@@ -3,9 +3,10 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { CMD } from "./brand.js";
-import { CITE_HASH, CITE_ON, HARD, SOFT, baselineValue, checkCites, repoResolver, type CiteResult } from "./cite.js";
+import { HARD, SOFT, baselineValue, checkCites, repoResolver, type CiteResult } from "./cite.js";
+import type { Citation } from "./cite-shape.js";
 import { today } from "./decisions.js";
-import { setAttr } from "./edit.js";
+import { setCiteBaselines } from "./edit.js";
 import { LIMITS } from "./limits.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
@@ -55,28 +56,31 @@ export function citeCheckCmd(args: string[], out: (s: string) => void = (s) => p
     return 1;
   }
   const abs = resolve(file);
-  const { results, skipped } = checkCites(doc, repoResolver({ map: doc.repos, baseDir: dirname(abs), given }));
-  let next = source;
+  const treeRoot = dirname(abs);
+  const { results, skipped } = checkCites(doc, repoResolver({ map: doc.repos, baseDir: treeRoot, given, confine: [treeRoot], help: (n) => `repo "${n}" is outside this doc's folder: pass --repos ${n}=<path> to say you mean it` }));
   const day = today();
-  const final: CiteResult[] = [];
-  for (const r of results) {
-    if (r.status !== "unrecorded" || r.hash === undefined) { final.push(r); continue; }
-    const rec = doc.records.find((x) => x.id === r.id);
-    if (!rec || !r.cite || dry) { final.push(dry ? { ...r, detail: "would record this excerpt (dry run: nothing written)" } : r); continue; }
-    const a = setAttr(next, file, { id: r.id, key: CITE_HASH, value: baselineValue(r.hash, r.cite), noSync: true });
-    const b = a.ok ? setAttr(a.source, file, { id: r.id, key: CITE_ON, value: day, noSync: true }) : a;
-    if (!b.ok) { final.push({ ...r, detail: `could not record: ${b.errors.join(" ")}` }); continue; }
-    next = b.source;
-    final.push({ ...r, status: "recorded", detail: `first check: recorded ${r.hash} on ${day}` });
+  const todo = results.filter((r) => r.status === "unrecorded" && r.hash !== undefined && r.salt !== undefined && r.cite !== undefined);
+  let failed: string | null = null;
+  let next = source;
+  if (todo.length && !dry) {
+    const res = setCiteBaselines(source, file, todo.map((r) => ({ id: r.id, hash: baselineValue(r.salt as string, r.hash as string, r.cite as Citation), on: day })));
+    if (res.ok) next = res.source;
+    else failed = res.errors.join(" ");
   }
-  if (next !== source && !dry) {
+  const final: CiteResult[] = results.map((r) => {
+    if (!todo.includes(r)) return r;
+    if (dry) return { ...r, detail: "would record this excerpt (dry run: nothing written)" };
+    if (failed) return { ...r, detail: `could not record: ${failed}` };
+    return { ...r, status: "recorded" as const, detail: `first check: recorded ${r.hash} on ${day}` };
+  });
+  if (next !== source) {
     try { writeWithUndo(file, source, next, "cite check (record hashes)"); } catch (e) { err(`could not write ${file}: ${(e as Error).message}\n`); return 1; }
   }
   for (const r of final) out(`${r.status.padEnd(12)} ${r.id}  ${clean(r.src)}${r.hash ? `  ${r.hash}` : ""}${r.status === "ok" || r.status === "recorded" ? "" : `\n             ${clean(r.detail)}`}\n`);
   if (skipped) out(`${skipped} more citation${skipped === 1 ? "" : "s"} not checked (at most 500 a run)\n`);
   const count = (...s: string[]) => final.filter((r) => s.includes(r.status)).length;
   out(`${final.length} citation${final.length === 1 ? "" : "s"}: ${count("ok")} unchanged, ${count("recorded")} recorded, ${count("drifted")} drifted, ${count(...HARD)} broken, ${count("unmapped", "unresolved")} with no repo\n`);
-  const hard = final.some((r) => HARD.includes(r.status));
+  const hard = failed !== null || final.some((r) => HARD.includes(r.status));
   const soft = final.some((r) => SOFT.includes(r.status));
   return hard || (strict && (soft || skipped > 0)) ? 1 : 0;
 }

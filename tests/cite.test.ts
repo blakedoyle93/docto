@@ -31,10 +31,10 @@ describe("citation shape", () => {
   });
   it("calls a malformed citation bad, with a reason", () => {
     const bad: [string, RegExp][] = [
-      ["reap:src/a.ts", /needs lines/], ["reap:src/a.ts#L", /line part/], ["reap:src/a.ts#Lx", /line part/], ["reap:src/a.ts#L10-", /line part/],
+      ["reap:src/a.ts#L10-", /line part/],
       ["reap:src/a.ts#L0", /from 1/], ["reap:src/a.ts#L9-L3", /ends before/], ["reap:src/a.ts#L1-L99999999", /seven digits/],
       [`reap:src/a.ts#L1-L${CITE_MAX_LINES + 1}`, /more than/], ["reap:../x.ts#L1", /no \. or \.\./], ["reap:src/../../x.ts#L1", /no \. or \.\./], ["reap:src//x.ts#L1", /empty part/],
-      ["reap:src\\x.ts#L1", /character/], ["reap:src/x%2e.ts#L1", /character/], ["reap:.git/config#L1", /git or environment/], ["reap:app/.env.local#L1", /git or environment/],
+      ["reap:src\\x.ts#L1", /character/], ["reap:src/x%2e.ts#L1", /character/], ["reap:.git/config#L1", /secret, key/], ["reap:app/.env.local#L1", /secret, key/],
       ["reap:src/a b.ts#L1", /character/], ["reap:src/\u0000x.ts#L1", /character/], ["reap:src/x.ts#L1#L2", /line part|character/], ["src/a.ts:12#L3", /character/],
     ];
     for (const [s, why] of bad) { const r = cite(s); expect([s, r.kind, r.kind === "bad" ? why.test(r.why) : null]).toEqual([s, "bad", true]); }
@@ -81,7 +81,7 @@ describe("reading the cited lines", () => {
   const c = (path: string, start = 1, end = 2) => ({ path, start, end });
   it("hashes the lines and ignores trailing spaces and CRLF", () => {
     const a = readCited(repo, c("src/a.ts", 3, 5));
-    expect(a.ok && a.hash).toMatch(/^[0-9a-f]{16}$/);
+    expect(a.ok && a.excerpt).toBe("line 3\nline 4\nline 5");
     writeFileSync(join(repo, "src", "b.ts"), LINES.replace(/\n/g, "  \r\n"));
     const b = readCited(repo, c("src/b.ts", 3, 5));
     expect(b).toEqual(a);
@@ -121,7 +121,7 @@ describe("drift", () => {
     expect(first.status).toBe(0);
     expect(first.stdout).toMatch(/recorded\s+e1/);
     const written = readFileSync(f, "utf8");
-    expect(written).toMatch(/cite_hash=[0-9a-f]{16}-[0-9a-f]{8}/);
+    expect(written).toMatch(/cite_hash=[0-9a-f]{8}-[0-9a-f]{16}-[0-9a-f]{8}/);
     expect(written).toMatch(/cite_on=\d{4}-\d{2}-\d{2}/);
     expect(written).toContain("status=pending");
     const same = run(["--strict"]);
@@ -215,7 +215,7 @@ describe("resolving repos", () => {
 describe("lint", () => {
   const rules = (src: string[], repos: string | null) => lintDoc(parseDoc(doc(repos, src), "x.md").doc).filter((w) => /^cite-/.test(w.rule)).map((w) => w.rule);
   it("warns on a malformed citation and on an unmapped repo", () => {
-    expect(rules(["reap:src/a.ts"], "repos:\n  reap: ./reap\n")).toEqual(["cite-bad-shape"]);
+    expect(rules(["reap:src/a.ts#L3x"], "repos:\n  reap: ./reap\n")).toEqual(["cite-bad-shape"]);
     expect(rules(["reap:../a.ts#L1"], "repos:\n  reap: ./reap\n")).toEqual(["cite-bad-shape"]);
     expect(rules(["web:src/a.ts#L1"], "repos:\n  reap: ./reap\n")).toEqual(["cite-unmapped-repo"]);
     expect(rules(["reap:src/a.ts#L1-L3"], null)).toEqual(["cite-unmapped-repo"]);

@@ -29,6 +29,14 @@ export const isRepoName = (s: string): boolean => s.length > 0 && s.length <= RE
 const SEG_PUNCT = "_.@+~-()[]$,";
 const segChar = (c: string): boolean => nameChar(c) || SEG_PUNCT.includes(c);
 
+const DENY_EXACT = new Set([".git", ".gitconfig", ".git-credentials", ".ssh", ".aws", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".docker", ".kube", ".htpasswd", ".bash_history", ".zsh_history", "known_hosts", "authorized_keys", "credentials", "credentials.json", "secrets.yml", "secrets.yaml", "secrets.json", "shadow", "passwd"]);
+const DENY_END = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".kdbx", ".ovpn"];
+/** A file or folder name nobody should be able to cite or hash: keys, tokens, credentials, git internals, shell history. */
+export function deniedSegment(seg: string): boolean {
+  const low = seg.toLowerCase();
+  return DENY_EXACT.has(low) || low.startsWith(".env") || low.startsWith("id_") || DENY_END.some((x) => low.endsWith(x));
+}
+
 /** Why a path inside a repo is not acceptable, or null. Used for the cited path and nothing else. */
 export function pathProblem(path: string): string | null {
   if (path === "") return "the path is empty";
@@ -38,8 +46,7 @@ export function pathProblem(path: string): string | null {
     if (seg === "") return "the path has an empty part";
     if (seg === "." || seg === "..") return "the path must stay inside the repo: no . or ..";
     if (![...seg].every(segChar)) return "the path has a character a source path does not (spaces, quotes, backslashes and colons are refused)";
-    const low = seg.toLowerCase();
-    if (low === ".git" || low.startsWith(".env")) return "the path names a git or environment file: not citable";
+    if (deniedSegment(seg)) return "the path names a secret, key or credentials file: not citable";
   }
   return null;
 }
@@ -68,36 +75,35 @@ function lineRange(tail: string): { start: number; end: number } | { error: stri
 export function parseCitation(src: string): Parsed {
   const s = src.trim();
   const plain: Parsed = { kind: "plain" };
-  if (s === "") return plain;
-  const hash = s.lastIndexOf("#L");
-  // Words with spaces are words, unless they start like a repo citation and end in a line number.
-  if (/\s/.test(s) && !(s.indexOf(":") > 0 && isRepoName(s.slice(0, s.indexOf(":"))) && hash > s.indexOf(":") && isDigit(s[hash + 2] ?? ""))) return plain;
-  let repo: string | undefined;
-  let rest = s;
+  // Not a citation unless it says lines: `#L` and a digit. Everything else (docs/guide.md#Limits, Notion:Roadmap.md, a link) is the author's own source text.
+  const hashAt = lastLineMark(s);
+  if (hashAt < 0) return plain;
   const colon = s.indexOf(":");
-  if (colon > 0) {
-    const name = s.slice(0, colon);
-    const after = s.slice(colon + 1);
-    const scheme = name.toLowerCase();
-    if (SCHEMES.has(scheme)) return plain;
-    // name:path, where the part after it looks like a path (has a slash or a dot) and is not just a line number
-    if (isRepoName(name) && after !== "" && !after.startsWith("//") && (after.includes("/") || after.includes(".")) && !allDigits(after.replace("-", ""))) {
-      repo = name;
-      rest = after;
-    } else if (hash < 0) return plain;
-  } else if (hash < 0) return plain;
-  if (rest.includes("://")) return plain;
+  if (colon > 0 && SCHEMES.has(s.slice(0, colon).toLowerCase())) return plain;
+  if (s.includes("://")) return plain;
   // An absolute or home path is the local-path lint's to say, not this one's.
   if (/^(\/(?!\/)|~[/\\]|[A-Za-z]:[/\\]|\\\\)/.test(s)) return plain;
+  const named = colon > 0 && colon < hashAt && isRepoName(s.slice(0, colon)) && !s.startsWith("//", colon + 1);
+  // Words with spaces are words, unless they start like a repo citation.
+  if (/\s/.test(s) && !named) return plain;
+  const repo = named ? s.slice(0, colon) : undefined;
+  const rest = named ? s.slice(colon + 1) : s;
   if (s.length > CITE_MAX_CHARS) return { kind: "bad", why: `a citation is at most ${CITE_MAX_CHARS} characters` };
-  const at = rest.lastIndexOf("#L");
-  if (at < 0) return { kind: "bad", why: `a repo citation needs lines: ${repo}:path#L10-L24` };
+  const at = lastLineMark(rest);
   const path = rest.slice(0, at);
+  // A web address without its scheme (github.com/o/r/blob/main/a.ts#L10) is a link, not a repo path.
+  if (repo === undefined && path.split("/")[0]?.includes(".") && /\/(blob|tree|blame|raw)\//.test(path)) return plain;
   const pp = pathProblem(path);
   if (pp) return { kind: "bad", why: pp };
   const r = lineRange(rest.slice(at + 2));
   if ("error" in r) return { kind: "bad", why: r.error };
   return { kind: "cite", cite: { ...(repo !== undefined ? { repo } : {}), path, start: r.start, end: r.end } };
+}
+
+/** Index of the last `#L` that is followed by a digit, or -1. */
+function lastLineMark(s: string): number {
+  for (let i = s.length - 3; i >= 0; i--) if (s[i] === "#" && s[i + 1] === "L" && isDigit(s[i + 2] as string)) return i;
+  return -1;
 }
 
 /** The canonical src for a citation. */
