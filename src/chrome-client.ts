@@ -45,7 +45,7 @@ export const CHROME_CSS = `
 .hm-pop{position:fixed;z-index:8;left:0;top:0;display:block;min-width:200px;width:max-content;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 0;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.3 var(--sans)}
 .hm-pop[hidden]{display:none}
 .hm-share-pop{width:280px}
-.hm-btn[aria-expanded="true"]{background:var(--brand-tint);color:var(--ink)}
+.hm-btn:hover,.hm-btn[aria-expanded="true"]{background:var(--brand-tint);color:var(--ink)}
 .hm-note{margin:0;padding:2px 14px 6px;color:var(--graphite);font-size:var(--t1);line-height:1.3}
 .hm-h{margin:0;padding:6px 14px 4px;color:var(--graphite);font-size:var(--t1)}
 .hm-i,.hm-more-pop .contra-btn,.hm-more-pop .why-btn,.hm-more-pop .asks-btn,.hm-more-pop .theme-btn{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:44px;margin:0;padding:4px 14px;border:0;border-radius:0;background:none;color:var(--ink);font:500 var(--t2)/1.3 var(--sans);letter-spacing:0;text-align:left;text-decoration:none;cursor:pointer;box-sizing:border-box}
@@ -69,6 +69,7 @@ export const CHROME_CSS = `
 .btn-primary{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .btn-primary:hover{background:var(--brand);border-color:var(--brand);color:var(--paper)}
 .bar-br{display:none}
+body[data-simple] .view>summary{border-color:var(--graphite);color:var(--ink)}
 html[data-author] .bar-in{gap:8px 12px}
 html[data-author] .bar .lens legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);float:none}
 html[data-author] .view{position:relative}
@@ -96,7 +97,7 @@ html[data-author] .view-pop{position:fixed;left:var(--pad);right:var(--pad);top:
 }
 @media (max-width:479px){html:not([data-author]) body:not([data-simple]) .wm{display:none}}
 @media (max-width:379px){html body[data-simple] .bar-in{gap:4px}html body[data-simple] .bar .btn{padding:0 6px}html[data-author] .bar-in{gap:6px 4px}html[data-author] .view-pop .dd-l{display:none}html[data-author] .view-pop{padding:8px}html[data-author] .view-pop .doc-depth button{padding:0 10px}}
-@media print{.hm-host,.bar-br{display:none!important}}
+@media print{.hm-host,.bar-br,.why-back{display:none!important}}
 `;
 
 /** Needs main, root and the page's own say/jump pieces in scope. Safe to run where there is no Share or More. */
@@ -186,19 +187,19 @@ if(chShare){
   }
   // A file or a loopback address opens nowhere else; the author's page is the author view, not what a reader gets.
   function placeNote(){
-    const h=location.hostname,local=location.href.indexOf("file:")===0||h==="localhost"||h==="[::1]"||h==="::1"||/^127\./.test(h);
+    const h=location.hostname,local=location.href.indexOf("file:")===0||h==="localhost"||/\.localhost$/.test(h)||h==="[::1]"||h==="::1"||h==="[::]"||h==="::"||h==="0.0.0.0"||/^127\./.test(h);
     const au=root.hasAttribute("data-author");
     const t=au?"This opens the author page and only works on this computer. To send a reader link, share the built page.":local?"This link only opens on this computer.":"";
     note.textContent=t;note.hidden=!t;
   }
-  chShare.onOpen=placeNote;
+  chShare.onOpen=()=>{url.value="";fb.hidden=true;placeNote();};
   // The Clipboard API where the page may use it; else a text field the link is selected in and copied from.
   function copyText(text,done){
     const field=()=>{
+      if(!chShare.open)return;
       url.value=text;fb.hidden=false;chShare.place();
       let ok=false;
       try{url.focus();url.select();url.setSelectionRange(0,text.length);ok=!!document.execCommand("copy");}catch(e){}
-      if(!chShare.open)return;
       if(ok){fb.hidden=true;chShare.place();}
       done(ok);
     };
@@ -233,9 +234,14 @@ if(chMore){
   const graphOf=()=>main.querySelector(".graph-panel");
   chMore.onOpen=()=>{const g=graphOf();graphI.hidden=!g;if(g){if(!g.id)g.id="graph-panel";graphI.setAttribute("aria-expanded",String(g.open));}};
   // A redrawn page takes an open panel (and the focus in it) away: focus goes back to More.
-  let inPanel=false;
-  document.addEventListener("focusin",(e)=>{inPanel=!!(e.target.closest&&e.target.closest(".au-bar,.graph-panel"));});
-  const lost=()=>setTimeout(()=>{const a=document.activeElement;if(inPanel&&(!a||a===document.body)){inPanel=false;chMore.btn.focus();}},0);
+  let inPanel=false,opener=null;
+  document.addEventListener("focusin",(e)=>{
+    inPanel=!!(e.target.closest&&e.target.closest(".au-bar,.graph-panel"));
+    // The button that opened the panel the focus is in: Add record when it is the one pressed, else More.
+    const top=document.getElementById("top-add");
+    opener=e.target.closest&&e.target.closest(".au-bar")&&top&&top.getAttribute("aria-expanded")==="true"?top:chMore.btn;
+  });
+  const lost=()=>setTimeout(()=>{const a=document.activeElement;if(inPanel&&(!a||a===document.body)){inPanel=false;(opener||chMore.btn).focus();}},0);
   addEventListener("hashchange",lost);addEventListener("popstate",lost);
   graphI.addEventListener("click",()=>{
     const g=graphOf();if(!g)return;

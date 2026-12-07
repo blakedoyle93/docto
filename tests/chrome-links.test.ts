@@ -77,20 +77,20 @@ const serve = async (author: boolean) => {
 const dir = mkdtempSync(join(tmpdir(), "docto-chrome-links-"));
 const fileUrl = (name: string, html: string) => { const f = join(dir, name); writeFileSync(f, html); return "file://" + f; };
 
-async function withPage(w: number, o: { touch?: boolean; scheme?: "light" | "dark"; init?: string }, url: () => Promise<string>, body: (page: any) => Promise<void>) {
+async function withPage(w: number, o: { touch?: boolean; scheme?: "light" | "dark"; init?: string }, url: () => Promise<string>, body: (page: any) => Promise<void>, route?: (ctx: any) => Promise<void>, body2?: (page: any) => Promise<void>) {
   const target = await url();
   const browser = await pw.chromium.launch(chrome ? { executablePath: chrome } : { channel: "chrome" });
   try {
     const ctx = await browser.newContext({ viewport: { width: w, height: w < 700 ? 800 : 900 }, colorScheme: o.scheme ?? "light", reducedMotion: "reduce", hasTouch: !!o.touch, isMobile: !!o.touch });
     if (o.init) await ctx.addInitScript(o.init);
+    if (route) await route(ctx);
     const page = await ctx.newPage();
     const errs: string[] = [];
     page.on("pageerror", (e: Error) => errs.push(String(e)));
     await page.goto(target);
-    await page.evaluate(() => { try { localStorage.clear(); } catch { /* file:// may refuse */ } });
-    await page.goto(target);
+    if (!route) { await page.evaluate(() => { try { localStorage.clear(); } catch { /* file:// may refuse */ } }); await page.goto(target); }
     await page.waitForTimeout(400);
-    await body(page);
+    await (body2 ?? body)(page);
     expect(errs).toEqual([]);
   } finally { await browser.close(); }
 }
@@ -541,6 +541,72 @@ describe.skipIf(!canRun)("Why, Share honesty, order and focus on the author page
       await page.evaluate(() => { location.hash = "#lens=eng"; });
       await page.waitForTimeout(400);
       expect(await page.evaluate(() => document.activeElement!.id)).toBe("more-btn");
+    });
+  }, 60000);
+});
+
+// ---- Last round ----
+describe.skipIf(!canRun)("last round, in Chrome", () => {
+  it("a clipboard refusal that lands after Esc does not fill or show the fallback", async () => {
+    const LATE = `(() => { Object.defineProperty(navigator, "clipboard", { value: { writeText: () => new Promise((_, no) => setTimeout(() => no(new Error("no")), 400)) }, configurable: true }); })();`;
+    await withPage(1440, { init: LATE }, reader, async (page) => {
+      await page.locator("#share-btn").click();
+      await page.locator("#share-pop button", { hasText: "PO view" }).click();
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(800);
+      await page.locator("#share-btn").click();
+      expect(await page.locator("#share-fb").isVisible()).toBe(false);
+      expect(await page.locator("#share-url").inputValue()).toBe("");
+      expect(await page.locator("#share-pop").innerText()).not.toMatch(/\/(Users|var|tmp|private)\//);
+    });
+  }, 60000);
+  it("print: Back to the doc and the reader's View button are not on paper", async () => {
+    await withPage(1440, {}, author, async (page) => {
+      await page.locator("#more-btn").click(); await page.locator("#why-btn").click();
+      expect(await page.locator("#why-back").isVisible()).toBe(true);
+      await page.emulateMedia({ media: "print" });
+      expect(await page.locator("#why-back").isVisible()).toBe(false);
+    });
+    await withPage(1440, {}, reader, async (page) => {
+      expect(await page.locator("#view").isVisible()).toBe(true);
+      await page.emulateMedia({ media: "print" });
+      expect(await page.locator("#view").isVisible()).toBe(false);
+    });
+  }, 60000);
+  for (const scheme of ["light", "dark"] as const) {
+    it(`${scheme}: hovering Share or More is a tint, never a second solid beside Add record; the reader View edge is 3:1`, async () => {
+      await withPage(1440, { scheme }, author, async (page) => {
+        await page.evaluate(CONTRAST);
+        for (const sel of ["#share-btn", "#more-btn"]) {
+          await page.locator(sel).hover(); await page.waitForTimeout(300);
+          expect(await page.locator(sel).evaluate((e: Element) => getComputedStyle(e).backgroundColor), sel).toMatch(/rgba\(.*, 0\.\d+\)$/);
+          expect(await page.locator(sel).evaluate((e: Element) => (window as any).__ratio(e)), sel).toBeGreaterThanOrEqual(4.5);
+        }
+        await page.locator("#top-add").hover(); await page.waitForTimeout(300);
+        expect(await page.locator("#top-add").evaluate((e: Element) => getComputedStyle(e).backgroundColor)).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+      });
+      await withPage(1440, { scheme }, reader, async (page) => {
+        await page.evaluate(CONTRAST);
+        expect(await page.locator("#view > summary").evaluate((e: Element) => (window as any).__edge(e))).toBeGreaterThanOrEqual(3);
+      });
+    }, 90000);
+  }
+  for (const host of ["a.localhost", "0.0.0.0", "[::]", "localhost", "127.0.0.1", "[::1]"]) {
+    it(`${host}: the Share note says the link only opens on this computer`, async () => {
+      const url = `http://${host}:9/`;
+      await withPage(1440, {}, async () => url, async () => {}, async (ctx: any) => { await ctx.route("**/*", (r: any) => r.fulfill({ contentType: "text/html", body: READER })); }, async (page) => {
+        await page.locator("#share-btn").click();
+        expect(await page.locator("#share-note").textContent()).toBe("This link only opens on this computer.");
+      });
+    }, 60000);
+  }
+  it("after a redraw, focus goes back to Add record when that opened the panel", async () => {
+    await withPage(1440, {}, author, async (page) => {
+      await page.locator("#top-add").click();
+      expect(await page.evaluate(() => !!document.activeElement!.closest(".au-bar"))).toBe(true);
+      await page.evaluate(() => { location.hash = "#lens=eng"; });
+      await page.waitForTimeout(400);
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("top-add");
     });
   }, 60000);
 });
