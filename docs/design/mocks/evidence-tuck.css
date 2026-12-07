@@ -1,0 +1,63 @@
+/* Mock-only stylesheet. Token values: DESIGN.md (dark paper #111835, surface #1A2248, ink #F2EEE6, pink #FF8DB6, brand #A9B9F0, light ink #141A38).
+   Light paper, graphite, hair and amber are approximated from the 4747 render; the builder must use LIGHT_PALETTE / DARK_PALETTE in src/render.ts, not these. */
+[data-theme=light]{--paper:#FAFAFA;--surface:#EDEDEE;--ink:#141A38;--graphite:#555B70;--hair:#B9BCC8;--brand:#1F2F86;--pink:#C2306B;--amber:#8A5A00;--amber-wash:#F6E9C8}
+[data-theme=dark]{--paper:#111835;--surface:#1A2248;--ink:#F2EEE6;--graphite:#B4B8CC;--hair:#4A5280;--brand:#A9B9F0;--pink:#FF8DB6;--amber:#FFB347;--amber-wash:#3A2F18}
+*{box-sizing:border-box}
+body{margin:0;background:#888;font:400 14px/1.5 Newsreader,Georgia,serif}
+h1.m{font:600 22px/1.2 Newsreader,Georgia,serif;margin:24px 16px 4px;color:#111}
+p.m{margin:0 16px 12px;max-width:90ch;color:#111}
+.scroll{overflow-x:auto;padding:0 16px 24px}
+.frame{background:var(--paper);color:var(--ink);font:400 17px/1.7 Newsreader,Georgia,serif;margin:0 0 16px;position:relative;font-variant-numeric:oldstyle-nums}
+.frame.desk{width:1440px;padding:24px 170px 40px}
+.frame.phone{width:390px;padding:20px 20px 32px;display:inline-block;vertical-align:top;margin-right:16px}
+.tag{position:absolute;top:4px;right:8px;font:500 12px/1 sans-serif;color:var(--graphite)}
+/* grid: ONE left edge. Body column 62ch; hanging rules live in the gutter and never move text. */
+.sec{border-top:2px solid var(--pink);padding-top:16px}
+.sec h2{font:400 32px/1.15 Newsreader,Georgia,serif;margin:0 0 16px;text-wrap:balance}
+.col{max-width:62ch}
+.blk{margin:0 0 24px}
+.blk p{margin:0}
+.grid2{display:grid;grid-template-columns:62ch 330px;column-gap:48px}
+.wide{max-width:1100px}
+/* evidence tuck */
+.chip{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0;margin-left:4px;background:none;border:0;color:var(--graphite);font:500 14px/1 Newsreader,Georgia,serif;cursor:pointer;vertical-align:baseline}
+.chip .t{border-bottom:1px solid var(--hair)}
+.chip:hover .t{border-color:var(--ink);color:var(--ink)}
+.chip:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+.chip .c{display:inline-block;transition:transform 120ms var(--ease,ease)}
+.chip[aria-expanded=true] .c{transform:rotate(90deg)}
+.chip.pend{color:var(--amber)}
+.chip.pend .t{border-bottom:1px dashed var(--amber)}
+.ev{margin:4px 0 0 -14px;padding:0 0 0 12px;border-left:2px solid var(--hair);font-size:14px;line-height:1.55;color:var(--graphite);max-width:62ch}
+.ev .it{margin:0 0 12px}
+.ev .it:last-child{margin:0}
+.ev .src{display:block;font-size:14px;margin-top:2px}
+.ev code{font:500 13px/1.4 ui-monospace,Menlo,monospace;background:var(--surface);padding:0 4px;color:var(--ink)}
+.ev .it.pending{border-left:2px dashed var(--amber);margin-left:-14px;padding-left:12px}
+.ev .st{font:700 12px/1 Newsreader,serif;text-transform:uppercase;letter-spacing:.06em;color:var(--amber);display:block;margin-bottom:2px}
+.ev a,.ev u{color:var(--brand);text-decoration:underline;text-underline-offset:.2em}
+.mk{background:none;border-bottom:1px solid var(--hair)}
+.mk.pencil{border-bottom:2px solid var(--amber)}
+/* quote: hanging rule, text on the edge */
+.quote{margin:0 0 24px -16px;padding-left:13px;border-left:3px solid var(--hair);font-style:italic;max-width:62ch}
+.quote .by{display:block;font:500 14px/1.5 Newsreader,serif;font-style:normal;color:var(--graphite);margin-top:8px}
+.quote .by a{color:var(--brand)}
+/* labels kept only where type changes meaning */
+.lab{display:block;font:700 12px/1.2 Newsreader,serif;letter-spacing:.08em;text-transform:uppercase;color:var(--graphite);margin:0 0 4px}
+.lab.risk{color:var(--amber)}
+.fig{border:1px solid var(--hair);height:150px;display:grid;place-items:center;color:var(--graphite);font-size:14px;margin:0 0 24px}
+/* option B rail */
+.rail{font-size:14px;line-height:1.55;color:var(--graphite)}
+.rail .n{border-top:1px solid var(--hair);padding-top:8px;margin-bottom:16px}
+.rail .n b{color:var(--ink);font-weight:600}
+sup.fn{font:600 12px/1 Newsreader,serif;color:var(--brand);margin-left:2px}
+/* option C drawer */
+details.drawer{margin:0 0 24px;border-top:1px solid var(--hair)}
+details.drawer>summary{min-height:44px;display:flex;align-items:center;gap:8px;font:500 14px/1 Newsreader,serif;color:var(--graphite);cursor:pointer;list-style:none}
+details.drawer>summary:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+details.drawer>summary::before{content:"\25B8"}
+details.drawer[open]>summary::before{content:"\25BE"}
+.guide{position:absolute;top:0;bottom:0;left:170px;border-left:1px dashed #e0245e;pointer-events:none}
+.phone .guide{left:20px}
+@media (prefers-reduced-motion:reduce){.chip .c{transition:none}}
+@media print{.chip{display:none}.ev,details.drawer>*{display:block!important}}

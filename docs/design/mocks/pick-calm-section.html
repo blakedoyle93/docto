@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Pick: the calmer section, end to end</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="evidence-tuck.css">
+<body>
+<!-- NOT RENDERED by the designer (no served URL). One real section (harbour-ferries "What the booking does"), option A chip, labels only where type changes meaning, no approval stamp, no ring in PO, one left edge. -->
+<h1 class="m">Pick: A, the source chip. One section, PO lens, 1440 and 390, light and dark.</h1>
+<p class="m">Removed vs today: type labels on summary, claim, evidence, problem; "THE CUSTOMER'S WORDS"; the confidence ring; "Approved by X on date"; the right-hand source rail; the 150px and 24px and 128px indents; the centred "Show all". Kept: Decision and Risk labels, the pending chip, the dashed pending rule, the pencil underline on a claim with an open query.</p>
+<div id="out"></div>
+<script>
+const S=(open,phone)=>`<div class="sec"><h2>What the booking does</h2>
+<div class="col blk"><p style="font-size:22px;line-height:1.45">When a payment is slow, the booking API gives up at 12 seconds and frees the seats. Brinepay finishes the charge anyway.</p></div>
+<blockquote class="quote">“Third Saturday running: family of four at the Marrow Point gate, £84.00 taken at 09:41, no booking on the manifest.”<span class="by">Ines Calder, Customer Support Lead · 1 Aug 2026 · <a href="#">Slack</a></span></blockquote>
+<div class="col blk"><p>We wait 12 seconds for Brinepay to answer. On peak Saturdays it often takes 30 to 45. We then tell the customer the payment failed and put the seats back on sale, but <span class="mk pencil">Brinepay finishes the charge anyway</span>.<button class="chip" aria-expanded="${open}" aria-controls="e1"><span class="c" aria-hidden="true">▸</span><span class="t">2 sources</span></button></p>
+${open?`<div class="ev" id="e1" role="group" aria-label="Sources for this claim"><div class="it"><code>timeoutMs: 12_000</code> on the charge request. The catch block maps every thrown error to <code>PaymentResult.declined</code>.<span class="src"><code>brinepay-client.ts:88</code></span></div><div class="it">09:41:07 charge sent, 09:41:19 timeout, 09:41:38 webhook <code>charge.succeeded</code> for £84.00.<span class="src"><a href="#">Request trace, booking HF-48213</a></span></div></div>`:''}</div>
+<div class="col blk"><p>Phone bookings from the harbour office may share the same path.<button class="chip pend" aria-expanded="false"><span class="c" aria-hidden="true">▸</span><span class="t">1 pending</span></button></p></div>
+<div class="col blk"><p>Support is hearing about these cases a week after they happen. That is why the count keeps growing.</p></div>
+<div class="fig ${phone?'':'wide'}">Flow figure: full measure, same left edge</div>
+<div class="col blk"><span class="lab">Decision</span><p>Raise the wait to 45 seconds and confirm with Brinepay before releasing the hold.</p></div>
+<div class="col blk"><span class="lab risk">Risk</span><p>Holding seats longer lowers availability on sold-out sailings.</p></div></div>`;
+let h='<div class="scroll">';
+for(const [t,o] of [['light',0],['light',1],['dark',0]]) h+=`<div class="frame desk" data-theme="${t}">${t==='light'&&!o?'<i class="guide"></i>':''}<span class="tag">1440 ${t} ${o?'chip expanded':'collapsed'}</span>${S(o,false)}</div>`;
+h+='<div>';
+for(const [t,o] of [['light',0],['light',1],['dark',0],['dark',1]]) h+=`<div class="frame phone" data-theme="${t}"><span class="tag">390 ${t} ${o?'expanded':'collapsed'}</span>${S(o,true)}</div>`;
+document.getElementById('out').innerHTML=h+'</div></div>';
+</script>
+</body></html>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Evidence tuck: three options</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="evidence-tuck.css">
+<body>
+<!-- NOT RENDERED by the designer (file:// blocked by role guard, no served URL). Static mock: a tiny script only clones the same markup into theme/width/state frames. -->
+<h1 class="m">Evidence tuck: A chip, B margin rail, C section drawer</h1>
+<p class="m">Each option at 1440 and 390, light and dark, collapsed and expanded. Same left edge in every frame (dashed red guide, light desktop only). Approved evidence is tucked. Pending evidence is never tucked: its chip is amber text with a dashed underline and says "1 pending" in words.</p>
+<div id="out"></div>
+<script>
+const claimA='We wait 12 seconds for Brinepay to answer. On peak Saturdays it often takes 30 to 45. We then tell the customer the payment failed and put the seats back on sale, but <span class="mk">Brinepay finishes the charge anyway</span>.';
+const claimB='Phone bookings from the harbour office may go through the same payment path, so the same gap could apply there.';
+const evItems=`<div class="it"><code>timeoutMs: 12_000</code> on the charge request. The catch block maps every thrown error, timeouts included, to <code>PaymentResult.declined</code>.<span class="src">Source <code>services/booking/src/payments/brinepay-client.ts:88</code></span></div>
+<div class="it">09:41:07 charge request sent. 09:41:19 client timeout, hold H-7731 released. 09:41:38 Brinepay webhook <code>charge.succeeded</code> for £84.00.<span class="src">Source <a href="#">Request trace for booking HF-48213, Sat 1 Aug</a></span></div>`;
+const evPend=`<div class="it pending"><span class="st">Pending review</span>Harbour office takes card payments through a separate terminal, per Ines.<span class="src">Source <a href="#">Slack thread, 3 Dec</a></span></div>`;
+function chip(id,label,open,pend){return `<button class="chip${pend?' pend':''}" aria-expanded="${open}" aria-controls="${id}"><span class="c" aria-hidden="true">▸</span><span class="t">${label}</span></button>`}
+function build(opt,open,phone){
+ if(opt==='a') return `<div class="sec"><h2>What the booking does</h2><div class="col blk"><p>${claimA}${chip('a1','2 sources',open)}</p>${open?`<div class="ev" id="a1" role="group" aria-label="Sources for this claim">${evItems}</div>`:''}</div>
+ <div class="col blk"><p>${claimB}${chip('a2','1 pending',open,true)}</p>${open?`<div class="ev" id="a2" role="group" aria-label="Sources for this claim">${evPend}</div>`:''}</div></div>`;
+ if(opt==='b'){ if(phone) return build('a',open,true).replace('Evidence tuck','');
+  const note=(n,t,s)=>`<div class="n"><b>${n}</b> ${t}<br>${s}</div>`;
+  const rail=open?note(1,'<code>timeoutMs: 12_000</code> on the charge request.','brinepay-client.ts:88')+note(2,'Request trace, booking HF-48213.','Sat 1 Aug')+note('!','<span style="color:var(--amber);font-weight:700">PENDING</span> Harbour office uses a separate terminal.','Slack thread, 3 Dec'):note(1,'2 sources','')+note('!','<span style="color:var(--amber);font-weight:700">1 pending</span>','');
+  return `<div class="sec"><h2>What the booking does</h2><div class="grid2"><div><div class="blk"><p>${claimA}<sup class="fn">1 2</sup></p></div><div class="blk"><p>${claimB}<sup class="fn" style="color:var(--amber)">!</sup></p></div></div><div class="rail">${rail}</div></div></div>`;}
+ if(opt==='c') return `<div class="sec"><h2>What the booking does</h2><div class="col blk"><p>${claimA}</p></div><div class="col blk"><p>${claimB}</p></div>
+ <details class="drawer col"${open?' open':''}><summary>Evidence · 2 sources · <span style="color:var(--amber)">1 pending</span></summary><div class="ev">${evItems}${evPend}</div></details></div>`;
+}
+const names={a:'A. Source chip, expands inline under its claim',b:'B. Margin rail (desktop) that falls back to the chip (phone)',c:'C. One Evidence drawer per section'};
+let h='';
+for(const opt of ['a','b','c']){
+ h+=`<h1 class="m">${names[opt]}</h1><div class="scroll">`;
+ for(const [theme,open] of [['light',0],['light',1],['dark',1]]) h+=`<div class="frame desk" data-theme="${theme}">${theme==='light'&&!open?'<i class="guide"></i>':''}<span class="tag">1440 ${theme} ${open?'expanded':'collapsed'}</span>${build(opt,open,false)}</div>`;
+ h+=`<div>`;
+ for(const [theme,open] of [['light',0],['light',1],['dark',0],['dark',1]]) h+=`<div class="frame phone" data-theme="${theme}"><span class="tag">390 ${theme} ${open?'expanded':'collapsed'}</span>${build(opt==='b'?'a':opt,open,true)}</div>`;
+ h+=`</div></div>`;
+}
+document.getElementById('out').innerHTML=h;
+</script>
+</body></html>

@@ -1,0 +1,805 @@
+- generic [active] [ref=f7e1] [box=0,0,1440,10684]:
+  - link "Skip to the doc" [ref=f7e2] [cursor=pointer] [box=8,-80,140,44]:
+    - /url: "#doc"
+  - banner [ref=f7e3] [box=0,0,1440,73]:
+    - generic [ref=f7e4] [box=130,0,1180,70]:
+      - generic [ref=f7e5] [box=170,19,153,32]: doctopus
+      - 'heading "Charged, but no seat: slow card payments on busy summer sailings" [level=1] [ref=f7e417] [box=335,10,298,50]'
+      - group "Pull for" [ref=f7e418] [box=645,12,251,46]:
+        - generic [ref=f7e420] [box=645,12,251,46]:
+          - radio "PO" [checked] [box=651,16,13,13]
+          - generic [ref=f7e421] [cursor=pointer] [box=646,13,76,44]: PO
+          - radio "Engineer" [box=651,16,13,13]
+          - generic [ref=f7e422] [cursor=pointer] [box=722,13,97,44]: Engineer
+          - radio "Visual" [box=651,16,13,13]
+          - generic [ref=f7e423] [cursor=pointer] [box=819,13,76,44]: Visual
+      - generic [ref=f7e424] [box=908,13,362,44]:
+        - group [ref=f7e425] [box=908,13,70,44]:
+          - generic "View" [ref=f7e426] [cursor=pointer] [box=908,13,70,44]
+        - button "Add record" [ref=f7e427] [cursor=pointer] [box=987,13,117,44]
+        - button "Share" [ref=f7e429] [cursor=pointer] [box=1112,13,77,44]
+        - generic [ref=f7e430] [box=1196,13,74,44]:
+          - button "More" [ref=f7e431] [cursor=pointer] [box=1196,13,74,44]
+          - text: +
+  - paragraph [aria-hidden] [ref=f7e432] [box=130,73,1180,35]: "Charged, but no seat: slow card payments on busy summer sailings"
+  - generic [ref=f7e433] [box=130,109,1180,110]:
+    - generic [ref=f7e434] [box=170,121,1100,44]:
+      - generic "Where this doc is in its life" [ref=f7e435] [box=170,129,110,28]: Decided
+      - generic [ref=f7e437] [box=294,133,140,20]: Shared 21 Aug 2026
+      - generic [ref=f7e438] [box=448,121,397,44]:
+        - generic "Records the author has not approved yet. They are drawn with a dashed tab." [ref=f7e439] [box=448,129,229,28]: 8 of 100 pending review
+        - button "Show only approved" [ref=f7e440] [cursor=pointer] [box=687,121,158,44]
+    - link "2 decisions since this doc. Latest 1 Sep. 1 of them changes what the doc says. See the trail ↓" [ref=f7e441] [cursor=pointer] [box=170,175,1100,44]:
+      - /url: "#trail"
+      - generic [ref=f7e444] [box=215,186,930,22]: 2 decisions since this doc. Latest 1 Sep. 1 of them changes what the doc says.
+      - generic [ref=f7e445] [box=1157,186,98,22]: See the trail ↓
+  - paragraph [ref=f7e446] [box=130,219,1180,44]:
+    - generic [ref=f7e447] [box=170,233,64,18]: PO pull
+    - generic [ref=f7e448] [box=242,233,328,18]: ·Showing 20 of 80 blocks, about 5 min
+  - main [ref=f7e449] [box=130,263,1180,8213]:
+    - group "Undo" [ref=f7e450] [box=170,263,1100,112]:
+      - paragraph [ref=f7e451] [box=185,276,1072,18]: "Last change: set e-fleet-sheet."
+      - button "Undo last change" [ref=f7e452] [cursor=pointer] [box=185,306,161,44]
+    - region "Summary" [ref=f7e453] [box=170,391,1100,137]:
+      - group [ref=f7e454] [box=170,391,1100,131]:
+        - generic "Summary Actions for sum-problem-po" [ref=f7e455] [cursor=pointer] [box=170,393,1100,34]:
+          - generic [ref=f7e456] [box=170,396,118,19]: Summary
+          - button "Actions for sum-problem-po" [ref=f7e458] [box=1035,388,44,44]: ⋯
+        - paragraph [ref=f7e461] [box=320,427,683,87]: On busy summer Saturdays some customers pay, are told the payment failed, and find their seats sold to someone else. Our card processor, Brinepay, answers slowly and we stop waiting too soon.
+    - text: +
+    - generic [ref=f7e463] [box=170,528,1100,2226]:
+      - generic [ref=f7e464] [box=170,546,1100,44]:
+        - heading "The problem" [level=2] [ref=f7e465] [box=170,546,162,43]
+        - group "Detail level for The problem" [ref=f7e466] [box=970,546,300,44]:
+          - button "Summary" [pressed] [ref=f7e467] [cursor=pointer] [box=970,546,102,44]
+          - button "Detail" [ref=f7e468] [cursor=pointer] [box=1071,546,76,44]
+          - button "All" [ref=f7e469] [cursor=pointer] [box=1145,546,52,44]
+          - generic [ref=f7e2083] [box=1210,560,60,15]: 2 hidden
+      - group [ref=f7e470] [box=170,600,1100,662]:
+        - generic "Problem Actions for p-slack" [ref=f7e471] [cursor=pointer] [box=170,602,1100,34]:
+          - generic [ref=f7e472] [box=170,605,118,19]: Problem
+          - button "Actions for p-slack" [ref=f7e474] [box=1035,597,44,44]: ⋯
+        - generic [ref=f7e476] [box=320,636,683,626]:
+          - paragraph [ref=f7e477] [box=344,661,638,16]: The customer’s words
+          - blockquote [ref=f7e478] [box=344,676,638,310]:
+            - paragraph [ref=f7e479] [box=344,676,638,179]:
+              - strong [ref=f7e480] [box=344,680,234,21]: Third Saturday running
+              - text: ":rotating_light: @user family of four at the Marrow Point gate this morning with a banking app showing"
+              - strong [ref=f7e481] [box=344,710,614,51]: £84.00 taken at 09:41
+              - text: for the 10:15 to Saltwick, and no booking on the manifest. Seats 14A to 14D belong to someone who booked at 09:43. The 10:15 was full so they waited for the 13:40.
+              - deletion [ref=f7e482] [box=771,800,182,21]: We offered a voucher
+              - text: We refunded them, comped the crossing and I walked them on myself.
+            - paragraph [ref=f7e483] [box=344,867,638,119]:
+              - text: That makes
+              - emphasis [ref=f7e484] [box=452,871,41,21]: nine
+              - text: "this month that I know of. All on sold-out sailings, all say the site told them \"Payment failed\" and their bank says paid. Two of them paid twice. Brinepay says all green:"
+              - link "Brinepay status history" [ref=f7e485] [cursor=pointer] [box=708,930,206,21]:
+                - /url: https://status.brinepay.example/history
+              - text: ". Can someone in #booking-eng tell me what is going on before next weekend?"
+          - paragraph [ref=f7e486] [box=344,1000,638,52]:
+            - generic [ref=f7e487] [box=344,1000,253,20]: Ines Calder, Customer Support Lead
+            - time [ref=f7e488] [box=611,1000,80,20]: 1 Aug 2026
+            - link "Slack harbourferries.slack.com/archives/C04SU…" [ref=f7e489] [cursor=pointer] [box=344,1025,376,26]:
+              - /url: https://harbourferries.slack.com/archives/C04SUPPORT/p1785578520000300
+              - generic [ref=f7e490] [box=355,1032,51,13]: Slack
+              - generic [ref=f7e491] [box=412,1029,297,18]: harbourferries.slack.com/archives/C04SU…
+          - generic [ref=f7e492] [box=344,1065,638,180]:
+            - paragraph [ref=f7e493] [box=344,1078,638,16]:
+              - text: Follow-up questions
+              - generic [ref=f7e494] [box=540,1078,56,16]: 1 open
+            - list [ref=f7e495] [box=344,1100,638,145]:
+              - listitem [ref=f7e496] [box=344,1100,638,52]:
+                - generic [ref=f7e498] [box=344,1105,1,1]: "Answered:"
+                - text: How many paid bookings lost their seats this season, not only the ones support heard about?
+              - listitem [ref=f7e499] [box=344,1152,638,31]:
+                - generic [ref=f7e501] [box=344,1157,1,1]: "Answered:"
+                - text: Is it only sold-out sailings, or any sailing while Brinepay is slow?
+              - listitem [ref=f7e502] [box=344,1183,638,31]:
+                - generic [ref=f7e504] [box=344,1188,1,1]: "Answered:"
+                - text: Why did two customers pay twice?
+              - listitem [ref=f7e505] [box=344,1214,638,31]:
+                - generic [ref=f7e507] [box=344,1219,1,1]: "Open:"
+                - text: Do phone bookings taken by the harbour office go through the same payment path?
+      - group [ref=f7e508] [box=170,1262,1100,699]:
+        - 'generic "Claim Confidence 4 of 5: 2 approved evidence in this lens (2 name a source) Actions for c-window" [ref=f7e509] [cursor=pointer] [box=170,1264,1100,35]':
+          - generic [ref=f7e510] [box=170,1267,118,19]: Claim
+          - 'img "Confidence 4 of 5: 2 approved evidence in this lens (2 name a source)" [ref=f7e512] [box=1035,1268,28,28]':
+            - generic [aria-hidden] [ref=f7e516] [box=1035,1268,28,28]: "4"
+          - button "Actions for c-window" [ref=f7e517] [box=1035,1259,44,44]: ⋯
+        - generic [ref=f7e518] [box=170,1299,1100,660]:
+          - paragraph [ref=f7e520] [box=320,1299,683,86]:
+            - text: We wait 12 seconds for Brinepay to answer. On peak Saturdays it often takes 30 to 45. We then tell the customer the payment failed and put the seats back on sale, but
+            - mark [ref=f7e2084] [cursor=pointer] [box=320,1362,289,18]: Brinepay finishes the charge anyway
+            - link "Query 2" [ref=f7e2085] [cursor=pointer] [box=613,1360,34,20]:
+              - /url: "#q-ask-20261206T193606-4a93f2"
+              - text: Q2
+            - text: .
+          - button "Show all" [ref=f7e2086] [cursor=pointer] [box=320,1385,683,44]
+          - generic [ref=f7e521] [box=1043,1299,224,119]:
+            - link "Linear BOOK-604 In progress" [ref=f7e522] [cursor=pointer] [box=1043,1299,224,52]:
+              - /url: https://linear.app/harbour-ferries/issue/BOOK-604/charged-without-a-seat
+              - generic [ref=f7e523] [box=1055,1305,56,18]: Linear
+              - generic [ref=f7e524] [box=1119,1303,80,21]: BOOK-604
+              - generic [ref=f7e525] [box=1055,1326,85,21]: In progress
+            - link "Slack harbourferries.slack.com/archives/C04SUPPORT/p17" [ref=f7e526] [cursor=pointer] [box=1043,1355,224,63]:
+              - /url: https://harbourferries.slack.com/archives/C04SUPPORT/p1785578520000300
+          - complementary "Query 2, Evidence, approved, by Jude Marlowe" [ref=f7e2087] [box=344,1439,403,471]:
+            - generic [ref=f7e2088] [box=344,1450,403,42]:
+              - link "Q2" [ref=f7e2089] [cursor=pointer] [box=344,1450,36,20]:
+                - /url: "#m-ask-20261206T193606-4a93f2"
+              - generic [ref=f7e2090] [box=390,1451,80,18]: Evidence
+              - generic [ref=f7e2091] [box=480,1451,90,18]: Approved
+              - generic [ref=f7e2092] [box=344,1474,403,18]:
+                - generic [ref=f7e2093] [box=344,1474,86,18]: Jude Marlowe
+                - time [ref=f7e2094] [box=438,1474,173,18]: Aug 25, 21:05 · 3 months ago
+            - button "Brinepay finishes the charge anyway" [ref=f7e2095] [cursor=pointer] [box=344,1497,229,44]
+            - paragraph [ref=f7e2096] [box=344,1545,403,65]: Did the money really leave the customer's account in these cases, or was it only a pending authorisation that would have dropped off by itself?
+            - generic [ref=f7e2098] [box=344,1618,403,221]:
+              - paragraph [ref=f7e2099] [box=344,1618,403,18]: answer
+              - paragraph [ref=f7e2100] [box=344,1638,403,109]: "It really left. All 143 are settled charges, not authorisations: the count comes from Brinepay's settlement file, which only lists money that has moved, and finance refunded each one by booking reference. In the traced case the webhook was charge.succeeded for £84.00, 31 seconds after the request."
+              - paragraph [ref=f7e2101] [box=344,1751,403,88]:
+                - text: Cites
+                - button "e-window-trace" [ref=f7e2102] [cursor=pointer] [box=382,1751,123,44]
+                - button "e-ledger-query" [ref=f7e2103] [cursor=pointer] [box=509,1751,117,44]
+                - button "e-ledger-finance" [ref=f7e2104] [cursor=pointer] [box=344,1795,130,44]
+            - paragraph [ref=f7e2105] [box=344,1843,403,22]: Approved. Now part of the doc.
+            - button "Discard" [ref=f7e2107] [cursor=pointer] [box=344,1867,65,44]
+          - button "+ 2 evidence" [ref=f7e2108] [cursor=pointer] [box=320,1923,131,30]
+      - group [ref=f7e554] [box=170,1961,1100,628]:
+        - generic "Flow Actions for f-booking" [ref=f7e555] [cursor=pointer] [box=170,1963,1100,34]:
+          - generic [ref=f7e556] [box=170,1966,118,19]: Flow
+          - button "Actions for f-booking" [ref=f7e558] [box=1035,1958,44,44]: ⋯
+        - figure "One booking on a busy Saturday. Press Play to walk it" [ref=f7e560] [box=320,1997,880,592]:
+          - generic [ref=f7e561] [box=320,1997,880,423]:
+            - generic [ref=f7e562] [box=321,1998,878,41]:
+              - button "Zoom in" [ref=f7e563] [cursor=pointer] [box=1079,2002,36,32]: +
+              - button "Zoom out" [ref=f7e564] [cursor=pointer] [box=1119,2002,36,32]: −
+              - button "Fit" [ref=f7e565] [cursor=pointer] [box=1159,2002,36,32]
+            - group "One booking on a busy Saturday. Press Play to walk it" [ref=f7e566] [box=321,2039,878,380]:
+              - button "Group Our back office, collapse" [expanded] [ref=f7e569] [cursor=pointer] [box=620,2299,212,13]:
+                - generic [box=625,2303,74,7]: ▾ Our back office
+              - 'button "Customer to Booking API: picks 4 seats and pays" [ref=f7e571] [box=685,2070,74,38]':
+                - generic [ref=f7e572] [box=685,2080,74,8]: picks 4 seats and pays
+              - 'button "Booking API to Brinepay: holds seats, charges the card" [ref=f7e573] [box=675,2130,95,38]':
+                - generic [ref=f7e574] [box=675,2140,95,8]: holds seats, charges the card
+              - 'button "Brinepay to Answer in time?: no reply in 12 s" [ref=f7e575] [box=696,2190,52,38]':
+                - generic [ref=f7e576] [box=696,2200,52,8]: no reply in 12 s
+              - 'button "Answer in time? to Seat inventory: no: released" [ref=f7e577] [box=729,2261,40,53]':
+                - generic [ref=f7e580] [box=729,2278,40,8]: "no: released"
+              - 'button "Answer in time? to Email queue: yes: tickets" [ref=f7e581] [box=677,2261,37,53]':
+                - generic [ref=f7e584] [box=677,2278,37,8]: "yes: tickets"
+              - 'button "Seat inventory to Paid, no seat: resold before the charge lands" [ref=f7e585] [box=722,2335,101,53]':
+                - generic [ref=f7e586] [box=722,2352,101,8]: resold before the charge lands
+              - button "Seat inventory, open record c-release" [ref=f7e587] [cursor=pointer] [box=727,2313,90,22]:
+                - generic [box=750,2322,54,8]: Seat inventory
+              - button "Email queue" [ref=f7e589] [cursor=pointer] [box=634,2313,76,22]
+              - button "Customer" [ref=f7e591] [cursor=pointer] [box=691,2048,63,22]
+              - button "Booking API, open record c-timeout" [ref=f7e593] [cursor=pointer] [box=684,2108,76,22]:
+                - generic [box=704,2116,47,8]: Booking API
+              - button "Brinepay, open record c-latency" [ref=f7e595] [cursor=pointer] [box=691,2168,63,22]:
+                - generic [box=710,2176,33,8]: Brinepay
+              - button "Answer in time?, open record c-window" [ref=f7e597] [cursor=pointer] [box=666,2228,113,32]:
+                - generic [box=693,2242,59,8]: Answer in time?
+              - button "Paid, no seat, open record t-orphan" [ref=f7e599] [cursor=pointer] [box=736,2388,72,22]:
+                - generic [box=749,2396,46,8]: Paid, no seat
+          - 'group "Step through: One booking on a busy Saturday. Press Play to walk it" [ref=f7e601] [box=320,2430,880,98]':
+            - paragraph [ref=f7e602] [box=320,2430,880,44]:
+              - generic [ref=f7e603] [box=334,2441,60,21]: 7 steps
+              - generic [ref=f7e604] [box=406,2440,780,22]: Play it, or step through with the arrows. Point at a box to trace its path.
+            - generic [ref=f7e605] [box=320,2484,880,44]:
+              - button "Play" [ref=f7e606] [cursor=pointer] [box=320,2484,84,44]
+              - button "Previous step" [disabled] [ref=f7e607] [box=412,2484,44,44]: ‹
+              - button "Next step" [ref=f7e608] [cursor=pointer] [box=464,2484,44,44]: ›
+              - generic [ref=f7e609] [box=520,2494,110,24]:
+                - button "Step 1" [ref=f7e610] [cursor=pointer] [box=520,2494,14,24]
+                - button "Step 2" [ref=f7e611] [cursor=pointer] [box=536,2494,14,24]
+                - button "Step 3" [ref=f7e612] [cursor=pointer] [box=552,2494,14,24]
+                - button "Step 4" [ref=f7e613] [cursor=pointer] [box=568,2494,14,24]
+                - button "Step 5" [ref=f7e614] [cursor=pointer] [box=584,2494,14,24]
+                - button "Step 6" [ref=f7e615] [cursor=pointer] [box=600,2494,14,24]
+                - button "Step 7" [ref=f7e616] [cursor=pointer] [box=616,2494,14,24]
+          - group [ref=f7e618] [box=320,2538,880,21]:
+            - generic "List view" [ref=f7e619] [cursor=pointer] [box=320,2538,880,21]
+      - button "+ 1 more record" [ref=f7e2109] [cursor=pointer] [box=170,2598,164,30]
+      - generic [ref=f7e650] [box=170,2640,1100,96]:
+        - button "Add to The problem" [ref=f7e651] [cursor=pointer] [box=170,2640,182,44]
+        - button "Rename or delete section The problem" [ref=f7e652] [cursor=pointer] [box=170,2692,219,44]: Rename or delete section
+    - generic [ref=f7e653] [box=170,2754,1100,1142]:
+      - generic [ref=f7e654] [box=170,2772,1100,44]:
+        - heading "How big is it" [level=2] [ref=f7e655] [box=170,2773,157,43]
+        - generic "Records in this section that disagree" [ref=f7e656] [box=343,2782,112,24]: 1 conflict
+        - group "Detail level for How big is it" [ref=f7e657] [box=961,2772,309,44]:
+          - button "Summary" [pressed] [ref=f7e658] [cursor=pointer] [box=961,2772,102,44]
+          - button "Detail" [ref=f7e659] [cursor=pointer] [box=1062,2772,76,44]
+          - button "All" [ref=f7e660] [cursor=pointer] [box=1136,2772,52,44]
+          - generic [ref=f7e2110] [box=1200,2787,70,15]: 14 hidden
+      - group [ref=f7e661] [box=170,2826,1100,125]:
+        - generic "Summary Actions for sum-impact-po" [ref=f7e662] [cursor=pointer] [box=170,2828,1100,34]:
+          - generic [ref=f7e663] [box=170,2831,118,19]: Summary
+          - button "Actions for sum-impact-po" [ref=f7e665] [box=1035,2823,44,44]: ⋯
+        - paragraph [ref=f7e668] [box=320,2862,683,81]: 143 bookings were charged without a seat between 6 June and 21 August, about 1 in 130, nearly all on holiday Saturday mornings. We refunded £11,870. Support heard from only a third of them.
+      - group [ref=f7e738] [box=170,2951,1100,819]:
+        - generic "Chart Bookings charged without a seat, by week (week ending Saturday) Actions for ch-weekly" [ref=f7e739] [cursor=pointer] [box=170,2953,1100,34]:
+          - generic [ref=f7e740] [box=170,2956,118,19]: Chart
+          - generic [ref=f7e742] [box=320,2956,683,24]: Bookings charged without a seat, by week (week ending Saturday)
+          - button "Actions for ch-weekly" [ref=f7e743] [box=1035,2948,44,44]: ⋯
+        - generic [ref=f7e744] [box=170,2987,833,781]:
+          - 'group "Bookings charged without a seat, by week (week ending Saturday). 6 Jun: 2 bookings charged without a seat; 13 Jun: 3 bookings charged without a seat; 20 Jun: 4 bookings charged without a seat; 27 Jun: 6 bookings charged without a seat; 4 Jul: 9 bookings charged without a seat; 11 Jul: 14 bookings charged without a seat; 18 Jul: 22 bookings charged without a seat, note: School holidays start: every Saturday morning sailing sells out; 25 Jul: 27 bookings charged without a seat; 1 Aug: 31 bookings charged without a seat; 8 Aug: 19 bookings charged without a seat, note: Stopgap goes live on the Friday: we wait 30 s instead of 12 s; 15 Aug: 6 bookings charged without a seat" [ref=f7e745] [box=320,2987,683,422]':
+            - generic [ref=f7e746] [box=320,2987,683,261]:
+              - generic [aria-hidden] [ref=f7e747] [box=320,2987,13,240]:
+                - generic [ref=f7e748] [box=320,3028,13,11]: "31"
+                - generic [ref=f7e749] [box=320,3222,13,11]: "0"
+              - generic [ref=f7e750] [box=341,2987,653,240]:
+                - 'group "6 Jun: 2 bookings charged without a seat" [ref=f7e751] [box=341,3033,59,193]'
+                - 'group "13 Jun: 3 bookings charged without a seat" [ref=f7e753] [box=401,3033,59,193]'
+                - 'group "20 Jun: 4 bookings charged without a seat" [ref=f7e755] [box=460,3033,59,193]'
+                - 'group "27 Jun: 6 bookings charged without a seat" [ref=f7e757] [box=520,3033,59,193]'
+                - 'group "4 Jul: 9 bookings charged without a seat" [ref=f7e759] [box=579,3033,59,193]'
+                - 'group "11 Jul: 14 bookings charged without a seat" [ref=f7e761] [box=638,3033,59,193]'
+                - 'group "18 Jul: 22 bookings charged without a seat · School holidays start: every Saturday morning sailing sells out" [ref=f7e763] [box=698,3033,59,193]':
+                  - generic [ref=f7e765] [box=717,3055,20,20]: "1"
+                - 'group "25 Jul: 27 bookings charged without a seat" [ref=f7e766] [box=757,3033,59,193]'
+                - 'group "1 Aug: 31 bookings charged without a seat" [ref=f7e768] [box=816,3033,59,193]':
+                  - 'button "1 comment on Bar · 1 Aug: 31 bookings charged without a seat" [ref=f7e2111] [cursor=pointer] [box=834,3199,24,22]': "1"
+                - 'group "8 Aug: 19 bookings charged without a seat · Stopgap goes live on the Friday: we wait 30 s instead of 12 s" [ref=f7e770] [box=876,3033,59,193]':
+                  - generic [ref=f7e772] [box=896,3074,20,20]: "2"
+                - 'group "15 Aug: 6 bookings charged without a seat" [ref=f7e773] [box=935,3033,59,193]'
+              - generic [aria-hidden] [ref=f7e775] [box=341,3227,653,21]:
+                - generic [ref=f7e776] [box=341,3234,119,14]: 6 Jun
+                - generic [ref=f7e777] [box=460,3234,119,14]: 20 Jun
+                - generic [ref=f7e778] [box=579,3234,119,14]: 4 Jul
+                - generic [ref=f7e779] [box=698,3234,119,14]: 18 Jul
+                - generic [ref=f7e780] [box=816,3234,119,14]: 1 Aug
+                - generic [ref=f7e781] [box=935,3234,59,14]: 15 Aug
+            - list [ref=f7e782] [box=320,3262,683,50]:
+              - listitem [ref=f7e783] [box=320,3262,683,22]:
+                - generic [ref=f7e784] [box=320,3263,20,20]: "1"
+                - text: "18 Jul School holidays start: every Saturday morning sailing sells out"
+              - listitem [ref=f7e785] [box=320,3290,683,22]:
+                - generic [ref=f7e786] [box=320,3291,20,20]: "2"
+                - text: "8 Aug Stopgap goes live on the Friday: we wait 30 s instead of 12 s"
+            - group [ref=f7e787] [box=320,3323,683,30]:
+              - generic "Data table" [ref=f7e788] [cursor=pointer] [box=320,3323,73,30]
+            - generic [ref=f7e789] [box=320,3366,563,44]:
+              - text: Bookings charged without a seat, by week (week ending Saturday)
+              - generic [ref=f7e790] [box=320,3387,563,22]: "Source: i-bookings"
+          - complementary "Query 1, Comment, open, by Hollis Arkwright" [ref=f7e2112] [box=344,3419,403,345]:
+            - generic [ref=f7e2113] [box=344,3430,403,42]:
+              - link "Q1" [ref=f7e2114] [cursor=pointer] [box=344,3430,36,20]:
+                - /url: "#m-ask-20261206T193606-8e8984"
+              - generic [ref=f7e2115] [box=390,3431,83,18]: Comment
+              - generic [ref=f7e2116] [box=483,3431,52,18]: Open
+              - generic [ref=f7e2117] [box=344,3454,403,18]:
+                - generic [ref=f7e2118] [box=344,3454,103,18]: Hollis Arkwright
+                - time [ref=f7e2119] [box=455,3454,173,18]: Aug 24, 19:12 · 3 months ago
+            - 'button "Bar · 1 Aug: 31 bookings charged without a seat" [ref=f7e2120] [cursor=pointer] [box=344,3478,321,32]'
+            - paragraph [ref=f7e2121] [box=344,3514,403,87]: 1 Aug was the weekend our two-for-one Saltwick email went out (Thursday 30 July, 21,000 sends). Did marketing make the worst week worse? If so I would rather stagger sends than find out again at the bank holiday.
+            - paragraph [ref=f7e2123] [box=354,3609,393,105]:
+              - generic [ref=f7e2124] [box=354,3609,393,18]:
+                - generic [ref=f7e2125] [box=354,3609,86,18]: Priyanka Voss
+                - time [ref=f7e2126] [box=448,3609,134,18]: Dec 7, 06:36 · 11 h ago
+              - text: "Partly. The email lifted bookings that Saturday by about 9%, but the cases follow Brinepay's answer time, not our volume: see the two charts in the audit section. Staggering sends is still worth doing and costs nothing."
+            - generic [ref=f7e2127] [box=344,3720,403,44]:
+              - button "Reply" [ref=f7e2128] [cursor=pointer] [box=344,3720,51,44]
+              - button "Resolve" [ref=f7e2129] [cursor=pointer] [box=395,3720,65,44]
+              - button "Discard" [ref=f7e2130] [cursor=pointer] [box=460,3720,65,44]
+      - text: + + + +
+      - generic [ref=f7e955] [box=170,3782,1100,96]:
+        - button "Add to How big is it" [ref=f7e956] [cursor=pointer] [box=170,3782,181,44]
+        - button "Rename or delete section How big is it" [ref=f7e957] [cursor=pointer] [box=170,3834,219,44]: Rename or delete section
+    - generic [ref=f7e958] [box=170,3896,1100,425]:
+      - generic [ref=f7e959] [box=170,3914,1100,44]:
+        - heading "What the booking code does" [level=2] [ref=f7e960] [box=170,3915,355,43]
+        - group "Detail level for What the booking code does" [ref=f7e961] [box=970,3914,300,44]:
+          - button "Summary" [pressed] [ref=f7e962] [cursor=pointer] [box=970,3914,102,44]
+          - button "Detail" [ref=f7e963] [cursor=pointer] [box=1071,3914,76,44]
+          - button "All" [ref=f7e964] [cursor=pointer] [box=1145,3914,52,44]
+          - generic [ref=f7e2131] [box=1210,3929,60,15]: 8 hidden
+      - group [ref=f7e965] [box=170,3968,1100,125]:
+        - generic "Summary Actions for sum-audit-po" [ref=f7e966] [cursor=pointer] [box=170,3970,1100,34]:
+          - generic [ref=f7e967] [box=170,3973,118,19]: Summary
+          - button "Actions for sum-audit-po" [ref=f7e969] [box=1035,3965,44,44]: ⋯
+        - paragraph [ref=f7e972] [box=320,4004,683,81]: Three small things line up. We stop waiting for the bank after 12 seconds, we treat no answer as a decline and free the seats, and the late "paid" message never checks the seats are still there.
+      - text: + +
+      - group [ref=f7e1135] [box=170,4093,1100,102]:
+        - generic "Risk Actions for r-double-charge" [ref=f7e1136] [cursor=pointer] [box=170,4095,1100,34]:
+          - generic [ref=f7e1137] [box=170,4098,118,19]: Risk
+          - button "Actions for r-double-charge" [ref=f7e1139] [box=1035,4090,44,44]: ⋯
+        - paragraph [ref=f7e1142] [box=320,4129,683,58]: 17 customers paid twice because "Payment failed. Please try again" was wrong. Until the charge call carries an idempotency key, any retry can charge the card again.
+      - text: +
+      - generic [ref=f7e1154] [box=170,4207,1100,96]:
+        - button "Add to What the booking code does" [ref=f7e1155] [cursor=pointer] [box=170,4207,296,44]
+        - button "Rename or delete section What the booking code does" [ref=f7e1156] [cursor=pointer] [box=170,4259,219,44]: Rename or delete section
+    - generic [ref=f7e1157] [box=170,4321,1100,633]:
+      - generic [ref=f7e1158] [box=170,4339,1100,44]:
+        - heading "What others do" [level=2] [ref=f7e1159] [box=170,4339,195,43]
+        - generic "Records in this section that disagree" [ref=f7e1160] [box=381,4349,112,24]: 1 conflict
+        - group "Detail level for What others do" [ref=f7e1161] [box=961,4339,309,44]:
+          - button "Summary" [pressed] [ref=f7e1162] [cursor=pointer] [box=961,4339,102,44]
+          - button "Detail" [ref=f7e1163] [cursor=pointer] [box=1062,4339,76,44]
+          - button "All" [ref=f7e1164] [cursor=pointer] [box=1136,4339,52,44]
+          - generic [ref=f7e2132] [box=1200,4354,70,15]: 10 hidden
+      - group [ref=f7e1165] [box=170,4393,1100,125]:
+        - generic "Summary Actions for sum-research-po" [ref=f7e1166] [cursor=pointer] [box=170,4395,1100,34]:
+          - generic [ref=f7e1167] [box=170,4398,118,19]: Summary
+          - button "Actions for sum-research-po" [ref=f7e1169] [box=1035,4390,44,44]: ⋯
+        - paragraph [ref=f7e1172] [box=320,4429,683,81]: "Brinepay's own guide says a payment with no answer is unknown, not failed, and that seats should wait for the result. Rail and event ticketing do the same. Brinepay disputes our speed figures: still open."
+      - text: + +
+      - group [ref=f7e1237] [box=170,4518,1100,310]:
+        - generic "Conflict Actions for x-latency" [ref=f7e1238] [cursor=pointer] [box=170,4520,1100,34]:
+          - generic [ref=f7e1239] [box=170,4523,118,19]: Conflict
+          - button "Actions for x-latency" [ref=f7e1241] [box=1035,4515,44,44]: ⋯
+        - generic [ref=f7e1242] [box=170,4554,1100,272]:
+          - generic [ref=f7e1243] [box=320,4554,683,166]:
+            - generic [ref=f7e1244] [box=321,4555,320,164]:
+              - generic [ref=f7e1245] [box=333,4568,296,16]: Claim c-sla
+              - link "Brinepay's account manager told us their charge calls answer in under 10 seconds 99% of the time, and that nothing unusual happened in July." [ref=f7e1246] [cursor=pointer] [box=333,4588,296,121]:
+                - /url: "#rec-c-sla"
+            - generic "versus" [ref=f7e1247] [box=641,4555,42,164]: vs
+            - generic [ref=f7e1248] [box=682,4555,320,164]:
+              - generic [ref=f7e1249] [box=694,4568,296,16]: Claim c-latency
+              - link "On July Saturdays Brinepay's charge call took 41 seconds at the 95th percentile between 10:00 and 12:00. On weekdays it never passed 8…" [ref=f7e1250] [cursor=pointer] [box=694,4588,296,121]:
+                - /url: "#rec-c-latency"
+          - paragraph [ref=f7e1251] [box=320,4730,683,22]:
+            - generic [ref=f7e1252] [box=320,4730,54,22]: Open
+          - paragraph [ref=f7e1254] [box=320,4762,683,58]: Brinepay says 99% of charge calls answer in under 10 seconds. Our logs show 41 seconds at the 95th percentile on July Saturdays.
+      - text: + + +
+      - generic [ref=f7e1321] [box=170,4840,1100,96]:
+        - button "Add to What others do" [ref=f7e1322] [cursor=pointer] [box=170,4840,202,44]
+        - button "Rename or delete section What others do" [ref=f7e1323] [cursor=pointer] [box=170,4892,219,44]: Rename or delete section
+    - generic [ref=f7e1324] [box=170,4954,1100,886]:
+      - generic [ref=f7e1325] [box=170,4972,1100,44]:
+        - heading "Options" [level=2] [ref=f7e1326] [box=170,4972,102,43]
+        - group "Detail level for Options" [ref=f7e1327] [box=970,4972,300,44]:
+          - button "Summary" [pressed] [ref=f7e1328] [cursor=pointer] [box=970,4972,102,44]
+          - button "Detail" [ref=f7e1329] [cursor=pointer] [box=1071,4972,76,44]
+          - button "All" [ref=f7e1330] [cursor=pointer] [box=1145,4972,52,44]
+          - generic [ref=f7e2133] [box=1210,4986,60,15]: 5 hidden
+      - group [ref=f7e1331] [box=170,5026,1100,125]:
+        - generic "Summary Actions for sum-options-po" [ref=f7e1332] [cursor=pointer] [box=170,5028,1100,34]:
+          - generic [ref=f7e1333] [box=170,5031,118,19]: Summary
+          - button "Actions for sum-options-po" [ref=f7e1335] [box=1035,5023,44,44]: ⋯
+        - paragraph [ref=f7e1338] [box=320,5062,683,81]: Three fixes compared. Waiting longer still fails on the worst days. Charging only after the seat is confirmed takes a month we do not have. We chose to hold the seats until the bank answers.
+      - group [ref=f7e1401] [box=170,5151,1100,200]:
+        - generic "Decision Actions for d-hold-outcome" [ref=f7e1402] [cursor=pointer] [box=170,5153,1100,34]:
+          - generic [ref=f7e1403] [box=170,5156,118,19]: Decision
+          - button "Actions for d-hold-outcome" [ref=f7e1405] [box=1035,5148,44,44]: ⋯
+        - generic [ref=f7e1406] [box=170,5187,1100,162]:
+          - paragraph [ref=f7e1408] [box=320,5187,683,26]:
+            - time [ref=f7e1409] [box=320,5190,92,20]: 12 Aug 2026
+            - generic [ref=f7e1410] [box=422,5189,181,22]:
+              - generic [aria-hidden] [ref=f7e1411] [box=422,5189,22,22]: PV
+              - text: Priyanka Voss decided
+            - generic [ref=f7e1412] [box=613,5187,116,26]: Meeting
+            - generic [ref=f7e1416] [box=739,5189,58,22]: Made
+          - paragraph [ref=f7e1418] [box=317,5225,678,77]: "Keep the seats held until we know the payment outcome (option B). A timeout means \"unknown\": the hold stays, we ask Brinepay for the result, and only a decline or the end of the waiting window releases the seats."
+          - button "+ 1 evidence" [ref=f7e2134] [cursor=pointer] [box=320,5313,131,30]
+      - group [ref=f7e1447] [box=170,5351,1100,363]:
+        - generic "Risk Actions for r-held-seats" [ref=f7e1448] [cursor=pointer] [box=170,5353,1100,34]:
+          - generic [ref=f7e1449] [box=170,5356,118,19]: Risk
+          - button "Actions for r-held-seats" [ref=f7e1451] [box=1035,5348,44,44]: ⋯
+        - generic [ref=f7e1452] [box=170,5387,1100,325]:
+          - paragraph [ref=f7e1454] [box=320,5387,683,86]:
+            - text: On a sold-out sailing, seats waiting on a payment outcome
+            - mark [ref=f7e2135] [cursor=pointer] [box=320,5392,652,47]: cannot be sold for up to 180 seconds
+            - link "Query 3" [ref=f7e2136] [cursor=pointer] [box=423,5419,34,20]:
+              - /url: "#q-ask-20261206T193606-f3e48a"
+              - text: Q3
+            - text: . If many payments are pending at once, the standby queue at the gate sees "full" when a few seats will come back.
+          - complementary "Query 3, Comment, open, by Marek Dunmore" [ref=f7e2137] [box=344,5484,403,216]:
+            - generic [ref=f7e2138] [box=344,5495,403,42]:
+              - link "Q3" [ref=f7e2139] [cursor=pointer] [box=344,5495,36,20]:
+                - /url: "#m-ask-20261206T193606-f3e48a"
+              - generic [ref=f7e2140] [box=390,5495,83,18]: Comment
+              - generic [ref=f7e2141] [box=483,5495,52,18]: Open
+              - generic [ref=f7e2142] [box=344,5519,403,18]:
+                - generic [ref=f7e2143] [box=344,5519,101,18]: Marek Dunmore
+                - time [ref=f7e2144] [box=453,5519,173,18]: Aug 29, 02:40 · 3 months ago
+            - button "cannot be sold for up to 180 seconds" [ref=f7e2145] [cursor=pointer] [box=344,5541,226,44]
+            - paragraph [ref=f7e2146] [box=344,5589,403,65]: Three minutes is a long time at the gate on a full 10:15. Can the terminal manifest screen show these seats as 'pending' so my staff do not tell standby passengers the boat is full?
+            - generic [ref=f7e2147] [box=344,5656,403,44]:
+              - button "Reply" [ref=f7e2148] [cursor=pointer] [box=344,5656,51,44]
+              - button "Resolve" [ref=f7e2149] [cursor=pointer] [box=395,5656,65,44]
+              - button "Discard" [ref=f7e2150] [cursor=pointer] [box=460,5656,65,44]
+      - text: +
+      - generic [ref=f7e1480] [box=170,5726,1100,96]:
+        - button "Add to Options" [ref=f7e1481] [cursor=pointer] [box=170,5726,148,44]
+        - button "Rename or delete section Options" [ref=f7e1482] [cursor=pointer] [box=170,5778,219,44]: Rename or delete section
+    - generic [ref=f7e1483] [box=170,5840,1100,784]:
+      - generic [ref=f7e1484] [box=170,5858,1100,44]:
+        - heading "What the customer sees" [level=2] [ref=f7e1485] [box=170,5858,298,43]
+        - group "Detail level for What the customer sees" [ref=f7e1486] [box=970,5858,300,44]:
+          - button "Summary" [pressed] [ref=f7e1487] [cursor=pointer] [box=970,5858,102,44]
+          - button "Detail" [ref=f7e1488] [cursor=pointer] [box=1071,5858,76,44]
+          - button "All" [ref=f7e1489] [cursor=pointer] [box=1145,5858,52,44]
+          - generic [ref=f7e2151] [box=1210,5872,60,15]: 4 hidden
+      - group [ref=f7e1490] [box=170,5912,1100,125]:
+        - generic "Summary Actions for sum-screen-po" [ref=f7e1491] [cursor=pointer] [box=170,5914,1100,34]:
+          - generic [ref=f7e1492] [box=170,5917,118,19]: Summary
+          - button "Actions for sum-screen-po" [ref=f7e1494] [box=1035,5909,44,44]: ⋯
+        - paragraph [ref=f7e1497] [box=320,5948,683,81]: Today the page says "Payment failed. Please try again", which is wrong and makes people pay twice. The new page says we are checking with the bank, the seats are safe, and not to pay again.
+      - group [ref=f7e1499] [box=170,6037,1100,413]:
+        - generic "Mock The booking screens with the fix. Click through them Actions for m-booking" [ref=f7e1500] [cursor=pointer] [box=170,6039,1100,34]:
+          - generic [ref=f7e1501] [box=170,6042,118,19]: Mock
+          - generic [ref=f7e1503] [box=320,6042,683,24]: The booking screens with the fix. Click through them
+          - button "Actions for m-booking" [ref=f7e1504] [box=1035,6034,44,44]: ⋯
+        - figure "The booking screens with the fix. Click through them" [ref=f7e1506] [box=320,6073,683,377]:
+          - generic [ref=f7e1507] [box=320,6073,683,21]:
+            - generic [ref=f7e1508] [box=320,6073,150,21]: Mock, not built
+            - link "Skip mock" [ref=f7e1509] [cursor=pointer] [box=917,6077,86,13]:
+              - /url: "#after-m-booking"
+          - iframe [ref=f7e1510] [box=320,6100,520,320]:
+            - generic [ref=f8e2] [box=16,16,486,167]:
+              - heading "Saltwick Island, Sat 22 Aug, 10:15" [level=1] [ref=f8e3] [box=16,16,486,32]
+              - paragraph [ref=f8e4] [box=16,64,486,23]:
+                - text: MV Kittiwake, upper deck. Seats
+                - strong [ref=f8e5] [box=254,66,147,19]: 14A, 14B, 14C, 14D
+              - paragraph [ref=f8e6] [box=16,103,486,23]:
+                - text: 2 adults, 2 children. Total
+                - strong [ref=f8e7] [box=202,105,57,19]: £84.00
+              - button "Continue to payment" [ref=f8e8] [cursor=pointer] [box=16,142,179,41]
+      - text: +
+      - button "1 decision, latest 18 Aug 2026. Show" [ref=f7e2152] [cursor=pointer] [box=170,6454,273,44]
+      - text: +
+      - generic [ref=f7e1593] [box=170,6510,1100,96]:
+        - button "Add to What the customer sees" [ref=f7e1594] [cursor=pointer] [box=170,6510,263,44]
+        - button "Rename or delete section What the customer sees" [ref=f7e1595] [cursor=pointer] [box=170,6562,219,44]: Rename or delete section
+    - generic [ref=f7e1596] [box=170,6624,1100,1354]:
+      - generic [ref=f7e1597] [box=170,6642,1100,44]:
+        - heading "Rollout" [level=2] [ref=f7e1598] [box=170,6642,94,43]
+        - group "Detail level for Rollout" [ref=f7e1599] [box=970,6642,300,44]:
+          - button "Summary" [pressed] [ref=f7e1600] [cursor=pointer] [box=970,6642,102,44]
+          - button "Detail" [ref=f7e1601] [cursor=pointer] [box=1071,6642,76,44]
+          - button "All" [ref=f7e1602] [cursor=pointer] [box=1145,6642,52,44]
+          - generic [ref=f7e2153] [box=1210,6656,60,15]: 3 hidden
+      - group [ref=f7e1603] [box=170,6696,1100,98]:
+        - generic "Summary Actions for sum-rollout-po" [ref=f7e1604] [cursor=pointer] [box=170,6698,1100,34]:
+          - generic [ref=f7e1605] [box=170,6701,118,19]: Summary
+          - button "Actions for sum-rollout-po" [ref=f7e1607] [box=1035,6693,44,44]: ⋯
+        - paragraph [ref=f7e1610] [box=320,6732,683,54]: Everyone was refunded first. A stopgap went in on 7 August, the real fix was piloted on the Saltwick route for two Saturdays, and it goes to every route on 5 September.
+      - group [ref=f7e1612] [box=170,6794,1100,913]:
+        - generic "Timeline Actions for tl-incident" [ref=f7e1613] [cursor=pointer] [box=170,6796,1100,34]:
+          - generic [ref=f7e1614] [box=170,6799,118,19]: Timeline
+          - button "Actions for tl-incident" [ref=f7e1616] [box=1035,6791,44,44]: ⋯
+        - figure "From the first complaint to every route" [ref=f7e1618] [box=320,6830,683,877]:
+          - list "From the first complaint to every route" [ref=f7e1619] [box=326,6830,677,847]:
+            - listitem [ref=f7e1620] [box=346,6830,657,78]:
+              - time [ref=f7e1621] [box=360,6830,120,60]: 6 Jun 2026
+              - generic [ref=f7e1622] [box=494,6830,509,60]:
+                - text: Summer timetable starts
+                - paragraph [ref=f7e1623] [box=494,6868,509,23]: First two bookings charged without a seat. Nobody notices.
+            - listitem [ref=f7e1624] [box=346,6908,657,78]:
+              - time [ref=f7e1625] [box=360,6908,120,60]: 11 Jul 2026
+              - generic [ref=f7e1626] [box=494,6908,509,60]:
+                - text: First complaint reaches support
+                - paragraph [ref=f7e1627] [box=494,6946,509,23]: Logged as a one-off bank error and refunded.
+            - listitem [ref=f7e1628] [box=346,6986,657,78]:
+              - time [ref=f7e1629] [box=360,6986,120,60]: 18 Jul 2026
+              - generic [ref=f7e1630] [box=494,6986,509,60]:
+                - text: School holidays start
+                - paragraph [ref=f7e1631] [box=494,7024,509,23]: Saturday morning sailings sell out. 22 cases that week.
+            - listitem [ref=f7e1632] [box=346,7065,657,78]:
+              - time [ref=f7e1633] [box=360,7065,120,60]: 1 Aug 2026
+              - generic [ref=f7e1634] [box=494,7065,509,60]:
+                - text: Ines raises it in Slack
+                - paragraph [ref=f7e1635] [box=494,7102,509,23]: "Worst week: 31 cases. A family of four waits three hours at Marrow Point."
+            - listitem [ref=f7e1636] [box=346,7143,657,78]:
+              - time [ref=f7e1637] [box=360,7143,120,60]: 5 Aug 2026
+              - generic [ref=f7e1638] [box=494,7143,509,60]:
+                - text: Everyone affected is refunded
+                - paragraph [ref=f7e1639] [box=494,7181,509,23]: Full refund plus a free return crossing, without waiting to be asked.
+            - listitem [ref=f7e1640] [box=346,7221,657,78]:
+              - time [ref=f7e1641] [box=360,7221,120,60]: 7 Aug 2026
+              - generic [ref=f7e1642] [box=494,7221,509,60]:
+                - text: Stopgap live
+                - paragraph [ref=f7e1643] [box=494,7259,509,23]: Client timeout raised from 12 s to 30 s. Cases fall but do not stop.
+            - listitem [ref=f7e1644] [box=346,7300,657,78]:
+              - time [ref=f7e1645] [box=360,7300,120,60]: 12 Aug 2026
+              - generic [ref=f7e1646] [box=494,7300,509,60]:
+                - text: Fix chosen
+                - paragraph [ref=f7e1647] [box=494,7337,509,23]: Hold seats until the payment outcome is known.
+            - listitem [ref=f7e1648] [box=346,7378,657,78]:
+              - time [ref=f7e1649] [box=360,7378,120,60]: 21 Aug 2026
+              - generic [ref=f7e1650] [box=494,7378,509,60]:
+                - text: This doc shared
+                - paragraph [ref=f7e1651] [box=494,7416,509,23]: Sent to engineering, product, operations and marketing.
+            - listitem [ref=f7e1652] [box=346,7456,657,78]:
+              - time [ref=f7e1653] [box=360,7456,120,60]: 22 Aug 2026
+              - generic [ref=f7e1654] [box=494,7456,509,60]:
+                - text: Pilot starts on the Saltwick route
+                - paragraph [ref=f7e1655] [box=494,7494,509,23]: Flag on for one route, two Saturdays.
+            - listitem [ref=f7e1656] [box=346,7534,657,78]:
+              - time [ref=f7e1657] [box=360,7534,120,60]: 27 Aug 2026
+              - generic [ref=f7e1658] [box=494,7534,509,60]:
+                - text: Waiting window raised to 180 s
+                - paragraph [ref=f7e1659] [box=494,7572,509,23]: After the first pilot Saturday showed slower webhooks than planned for.
+            - listitem [ref=f7e1660] [box=346,7613,657,64]:
+              - time [ref=f7e1661] [box=360,7613,120,60]: 5 Sep 2026
+              - generic [ref=f7e1662] [box=494,7613,509,60]:
+                - text: All routes
+                - paragraph [ref=f7e1663] [box=494,7650,509,23]: Flag on everywhere. Reconciliation job every 15 minutes.
+      - text: +
+      - group [ref=f7e1706] [box=170,7707,1100,145]:
+        - generic "Risk Pending review Actions for r-bank-holiday" [ref=f7e1707] [cursor=pointer] [box=170,7709,1100,48]:
+          - generic [ref=f7e1708] [box=170,7712,118,42]:
+            - generic [ref=f7e1709] [box=170,7713,41,18]: Risk
+            - generic [ref=f7e1710] [box=170,7736,110,18]: Pending review
+          - button "Actions for r-bank-holiday" [ref=f7e1711] [box=1035,7704,44,44]: ⋯
+        - paragraph [ref=f7e1714] [box=320,7757,683,86]: The August bank holiday weekend (29 to 31 August) is the busiest of the year and only the Saltwick route has the fix. The other three routes run on the 30 second stopgap.
+      - text: +
+      - generic [ref=f7e1716] [box=170,7864,1100,96]:
+        - button "Add to Rollout" [ref=f7e1717] [cursor=pointer] [box=170,7864,143,44]
+        - button "Rename or delete section Rollout" [ref=f7e1718] [cursor=pointer] [box=170,7916,219,44]: Rename or delete section
+    - generic [ref=f7e1719] [box=170,7978,1100,459]:
+      - generic [ref=f7e1720] [box=170,7996,1100,44]:
+        - heading "Decisions" [level=2] [ref=f7e1721] [box=170,7996,122,43]
+        - group "Detail level for Decisions" [ref=f7e1722] [box=970,7996,300,44]:
+          - button "Summary" [pressed] [ref=f7e1723] [cursor=pointer] [box=970,7996,102,44]
+          - button "Detail" [ref=f7e1724] [cursor=pointer] [box=1071,7996,76,44]
+          - button "All" [ref=f7e1725] [cursor=pointer] [box=1145,7996,52,44]
+          - generic [ref=f7e2154] [box=1210,8010,60,15]: 5 hidden
+      - group [ref=f7e1726] [box=170,8050,1100,125]:
+        - generic "Summary Actions for sum-decisions-po" [ref=f7e1727] [cursor=pointer] [box=170,8052,1100,34]:
+          - generic [ref=f7e1728] [box=170,8055,118,19]: Summary
+          - button "Actions for sum-decisions-po" [ref=f7e1730] [box=1035,8047,44,44]: ⋯
+        - paragraph [ref=f7e1733] [box=320,8086,683,81]: "The main decision: hold seats until we know what the bank said. Two came after this doc went out: the wait went from 90 to 180 seconds, and the fix goes to every route on 5 September."
+      - group [ref=f7e1735] [box=170,8175,1100,136]:
+        - generic "Decision Actions for d-refund" [ref=f7e1736] [cursor=pointer] [box=170,8177,1100,34]:
+          - generic [ref=f7e1737] [box=170,8180,118,19]: Decision
+          - button "Actions for d-refund" [ref=f7e1739] [box=1035,8172,44,44]: ⋯
+        - generic [ref=f7e1740] [box=170,8211,1100,98]:
+          - paragraph [ref=f7e1742] [box=320,8211,683,26]:
+            - time [ref=f7e1743] [box=320,8214,82,20]: 5 Aug 2026
+            - generic [ref=f7e1744] [box=412,8213,199,22]:
+              - generic [aria-hidden] [ref=f7e1745] [box=412,8213,22,22]: MD
+              - text: Marek Dunmore decided
+            - generic [ref=f7e1746] [box=621,8211,94,26]: Email
+            - generic [ref=f7e1750] [box=725,8213,58,22]: Made
+          - paragraph [ref=f7e1752] [box=317,8249,675,49]: Refund every affected booking in full and add a free return crossing, without waiting for the customer to ask. Finance works from the ledger list, not from support tickets.
+      - text: +
+      - generic [ref=f7e1858] [box=170,8322,1100,96]:
+        - button "Add to Decisions" [ref=f7e1859] [cursor=pointer] [box=170,8322,160,44]
+        - button "Rename or delete section Decisions" [ref=f7e1860] [cursor=pointer] [box=170,8374,219,44]: Rename or delete section
+    - text: + +
+  - region "Decisions since this doc" [ref=f7e1878] [box=130,8476,1180,2208]:
+    - generic [ref=f7e1879] [box=170,8476,1100,52]:
+      - heading "Decisions since this doc" [level=2] [ref=f7e1880] [box=170,8493,307,35]
+      - generic [ref=f7e1881] [box=493,8504,291,20]: 2 of 10 entries are after the doc was shared
+    - paragraph [ref=f7e1882] [box=170,8538,763,45]: A doc is one stop on the way. Slack threads, tickets, Notion pages and hallway calls keep deciding things after it. This is the dated record, oldest first.
+    - list [ref=f7e1883] [box=170,8605,860,1441]:
+      - listitem [ref=f7e1884] [box=170,8605,860,129]:
+        - time [ref=f7e1885] [box=170,8605,56,105]:
+          - text: 5 Aug
+          - generic [ref=f7e1886] [box=170,8626,56,17]: "2026"
+        - generic [ref=f7e1887] [box=240,8605,790,105]:
+          - generic [ref=f7e1888] [box=268,8607,762,18]: Decision
+          - paragraph [ref=f7e1889] [box=268,8625,762,50]: Refund every affected booking in full and add a free return crossing, without waiting for the customer to ask. Finance works from the ledger…
+          - paragraph [ref=f7e1890] [box=268,8683,762,26]:
+            - generic [ref=f7e1891] [box=268,8685,199,22]:
+              - generic [aria-hidden] [ref=f7e1892] [box=268,8685,22,22]: MD
+              - text: Marek Dunmore decided
+            - generic [ref=f7e1893] [box=477,8683,94,26]: Email
+            - generic [ref=f7e1897] [box=581,8685,58,22]: Made
+            - link "Open record" [ref=f7e1898] [cursor=pointer] [box=649,8686,87,20]:
+              - /url: "#rec-d-refund"
+      - listitem [ref=f7e1899] [box=170,8733,860,154]:
+        - time [ref=f7e1900] [box=170,8733,56,130]:
+          - text: 7 Aug
+          - generic [ref=f7e1901] [box=170,8755,56,17]: "2026"
+        - generic [ref=f7e1902] [box=240,8733,790,130]:
+          - generic [ref=f7e1903] [box=268,8735,762,18]: Decision
+          - paragraph [ref=f7e1904] [box=268,8753,762,50]: Raise the Brinepay client timeout from 12 to 30 seconds today as a stopgap, while the real fix is designed.
+          - paragraph [ref=f7e1905] [box=268,8812,762,52]:
+            - generic [ref=f7e1906] [box=268,8814,176,22]:
+              - generic [aria-hidden] [ref=f7e1907] [box=268,8814,22,22]: TR
+              - text: Tobias Reyne decided
+            - link "Slack harbourferries.slack.com/archives/C04BOOKIN…" [ref=f7e1908] [cursor=pointer] [box=454,8812,439,26]:
+              - /url: https://harbourferries.slack.com/archives/C04BOOKING/p1786096800000200
+              - generic [ref=f7e1911] [box=485,8818,51,13]: Slack
+              - generic [ref=f7e1912] [box=543,8816,339,18]: harbourferries.slack.com/archives/C04BOOKIN…
+            - generic [ref=f7e1913] [box=903,8814,58,22]: Made
+            - link "Open record" [ref=f7e1914] [cursor=pointer] [box=268,8844,87,20]:
+              - /url: "#rec-d-stopgap"
+      - listitem [ref=f7e1915] [box=170,8887,860,129]:
+        - time [ref=f7e1916] [box=170,8887,56,105]:
+          - text: 12 Aug
+          - generic [ref=f7e1917] [box=170,8909,56,17]: "2026"
+        - generic [ref=f7e1918] [box=240,8887,790,105]:
+          - generic [ref=f7e1919] [box=268,8889,762,18]: Decision
+          - paragraph [ref=f7e1920] [box=268,8907,762,50]: Do not fix this by waiting longer. A 90 second timeout still fails on the worst Saturdays, and it makes every customer stare at a spinner…
+          - paragraph [ref=f7e1921] [box=268,8966,762,26]:
+            - generic [ref=f7e1922] [box=268,8968,177,22]:
+              - generic [aria-hidden] [ref=f7e1923] [box=268,8968,22,22]: TR
+              - text: Tobias Reyne rejected
+            - generic [ref=f7e1924] [box=455,8966,104,26]: Verbal
+            - generic [ref=f7e1928] [box=569,8968,86,22]: Rejected
+            - link "Open record" [ref=f7e1929] [cursor=pointer] [box=666,8969,87,20]:
+              - /url: "#rec-d-timeout"
+      - listitem [ref=f7e1930] [box=170,9016,860,129]:
+        - time [ref=f7e1931] [box=170,9016,56,105]:
+          - text: 12 Aug
+          - generic [ref=f7e1932] [box=170,9037,56,17]: "2026"
+        - generic [ref=f7e1933] [box=240,9016,790,105]:
+          - generic [ref=f7e1934] [box=268,9018,762,18]: Decision
+          - paragraph [ref=f7e1935] [box=268,9036,762,50]: "Keep the seats held until we know the payment outcome (option B). A timeout means \"unknown\": the hold stays, we ask Brinepay for the result…"
+          - paragraph [ref=f7e1936] [box=268,9094,762,26]:
+            - generic [ref=f7e1937] [box=268,9096,181,22]:
+              - generic [aria-hidden] [ref=f7e1938] [box=268,9096,22,22]: PV
+              - text: Priyanka Voss decided
+            - generic [ref=f7e1939] [box=459,9094,116,26]: Meeting
+            - generic [ref=f7e1943] [box=585,9096,58,22]: Made
+            - generic [ref=f7e1944] [box=653,9098,73,20]: 1 evidence
+            - link "Open record" [ref=f7e1945] [cursor=pointer] [box=736,9098,87,20]:
+              - /url: "#rec-d-hold-outcome"
+      - listitem [ref=f7e1946] [box=170,9144,860,147]:
+        - time [ref=f7e1947] [box=170,9144,56,123]:
+          - text: 12 Aug
+          - generic [ref=f7e1948] [box=170,9166,56,17]: "2026"
+        - generic [ref=f7e1949] [box=240,9144,790,123]:
+          - generic [ref=f7e1950] [box=268,9146,762,18]: Decision
+          - paragraph [ref=f7e1951] [box=268,9165,762,69]:
+            - generic [ref=f7e1952] [box=268,9165,616,25]: A seat waits at most 90 seconds for the payment outcome before it is released.
+            - generic [ref=f7e1953] [box=268,9192,762,42]:
+              - generic [aria-hidden] [ref=f7e1954] [box=268,9193,18,18]: →
+              - generic [ref=f7e1955] [box=268,9192,1,1]: replaced by
+              - 'link "A seat waits up to 180 seconds, not 90: the slowest webhooks take 95 seconds, and one on the first pilot Saturday took 97." [ref=f7e1956] [cursor=pointer] [box=294,9192,736,42]':
+                - /url: "#trail:d-window-180"
+          - paragraph [ref=f7e1957] [box=268,9242,762,26]:
+            - generic [ref=f7e1958] [box=268,9244,176,22]:
+              - generic [aria-hidden] [ref=f7e1959] [box=268,9244,22,22]: TR
+              - text: Tobias Reyne decided
+            - generic [ref=f7e1960] [box=454,9242,116,26]: Meeting
+            - generic [ref=f7e1964] [box=580,9244,105,22]: Superseded
+            - link "Open record" [ref=f7e1965] [cursor=pointer] [box=695,9245,87,20]:
+              - /url: "#rec-d-window-90"
+      - listitem [ref=f7e1966] [box=170,9292,860,129]:
+        - time [ref=f7e1967] [box=170,9292,56,105]:
+          - text: 13 Aug
+          - generic [ref=f7e1968] [box=170,9313,56,17]: "2026"
+        - generic [ref=f7e1969] [box=240,9292,790,105]:
+          - generic [ref=f7e1970] [box=268,9294,762,18]: Decision
+          - paragraph [ref=f7e1971] [box=268,9312,762,25]: Build option B behind the flag hold_until_outcome, switchable per route.
+          - paragraph [ref=f7e1972] [box=268,9345,762,52]:
+            - generic [ref=f7e1973] [box=268,9347,154,22]:
+              - generic [aria-hidden] [ref=f7e1974] [box=268,9347,22,22]: YF
+              - text: Yara Fenn decided
+            - link "Ticket harbourferries.atlassian.net/browse/BOOK-618" [ref=f7e1975] [cursor=pointer] [box=432,9345,434,26]:
+              - /url: https://harbourferries.atlassian.net/browse/BOOK-618
+              - generic [ref=f7e1978] [box=463,9352,59,13]: Ticket
+              - generic [ref=f7e1979] [box=528,9349,327,18]: harbourferries.atlassian.net/browse/BOOK-618
+            - generic [ref=f7e1980] [box=876,9347,58,22]: Made
+            - link "Open record" [ref=f7e1981] [cursor=pointer] [box=268,9377,87,20]:
+              - /url: "#rec-d-flag"
+      - listitem [ref=f7e1982] [box=170,9421,860,103]:
+        - time [ref=f7e1983] [box=170,9421,56,79]:
+          - text: 14 Aug
+          - generic [ref=f7e1984] [box=170,9442,56,17]: "2026"
+        - generic [ref=f7e1985] [box=240,9421,790,79]:
+          - generic [ref=f7e1986] [box=268,9423,762,18]: Decision
+          - paragraph [ref=f7e1987] [box=268,9441,762,25]: Pilot on the Marrow Point to Saltwick route for two Saturdays before any other route.
+          - paragraph [ref=f7e1988] [box=268,9474,762,26]:
+            - generic [ref=f7e1989] [box=268,9476,199,22]:
+              - generic [aria-hidden] [ref=f7e1990] [box=268,9476,22,22]: MD
+              - text: Marek Dunmore decided
+            - generic [ref=f7e1991] [box=477,9474,116,26]: Meeting
+            - generic [ref=f7e1995] [box=603,9476,58,22]: Made
+            - link "Open record" [ref=f7e1996] [cursor=pointer] [box=671,9477,87,20]:
+              - /url: "#rec-d-pilot"
+      - listitem [ref=f7e1997] [box=170,9524,860,129]:
+        - time [ref=f7e1998] [box=170,9524,56,105]:
+          - text: 18 Aug
+          - generic [ref=f7e1999] [box=170,9546,56,17]: "2026"
+        - generic [ref=f7e2000] [box=240,9524,790,105]:
+          - generic [ref=f7e2001] [box=268,9526,762,18]: Decision
+          - paragraph [ref=f7e2002] [box=268,9544,762,50]: The waiting screen says "Checking with your bank. Your seats are still held. Please do not pay again." No error colour, no retry button…
+          - paragraph [ref=f7e2003] [box=268,9603,762,26]:
+            - generic [ref=f7e2004] [box=268,9605,201,22]:
+              - generic [aria-hidden] [ref=f7e2005] [box=268,9605,22,22]: HA
+              - text: Hollis Arkwright decided
+            - generic [ref=f7e2006] [box=479,9603,104,26]: Verbal
+            - generic [ref=f7e2010] [box=593,9605,58,22]: Made
+            - link "Open record" [ref=f7e2011] [cursor=pointer] [box=661,9606,87,20]:
+              - /url: "#rec-d-copy"
+      - listitem [ref=f7e2012] [box=170,9653,860,64]:
+        - time [ref=f7e2013] [box=170,9653,56,40]:
+          - text: 21 Aug
+          - generic [ref=f7e2014] [box=170,9674,56,17]: "2026"
+        - generic [ref=f7e2015] [box=240,9653,790,40]:
+          - paragraph [ref=f7e2016] [box=268,9653,762,21]: Doc shared
+          - paragraph [ref=f7e2017] [box=268,9674,762,20]: Everything below was decided after this.
+      - listitem [ref=f7e2018] [box=170,9717,860,174]:
+        - time [ref=f7e2019] [box=170,9717,56,150]:
+          - text: 27 Aug
+          - generic [ref=f7e2020] [box=170,9739,56,17]: "2026"
+        - generic [ref=f7e2021] [box=240,9717,790,150]:
+          - generic [ref=f7e2022] [box=268,9719,762,18]: Decision
+          - paragraph [ref=f7e2023] [box=268,9737,762,18]:
+            - text: Replaces
+            - link "A seat waits at most 90 seconds for the payment outcome before it is released." [ref=f7e2024] [cursor=pointer] [box=329,9740,496,13]:
+              - /url: "#trail:d-window-90"
+          - paragraph [ref=f7e2025] [box=268,9757,762,50]: "A seat waits up to 180 seconds, not 90: the slowest webhooks take 95 seconds, and one on the first pilot Saturday took 97."
+          - paragraph [ref=f7e2026] [box=268,9816,762,52]:
+            - generic [ref=f7e2027] [box=268,9818,154,22]:
+              - generic [aria-hidden] [ref=f7e2028] [box=268,9818,22,22]: YF
+              - text: Yara Fenn decided
+            - link "Slack harbourferries.slack.com/archives/C04BOOKIN…" [ref=f7e2029] [cursor=pointer] [box=432,9816,439,26]:
+              - /url: https://harbourferries.slack.com/archives/C04BOOKING/p1787824800000500
+              - generic [ref=f7e2032] [box=463,9822,51,13]: Slack
+              - generic [ref=f7e2033] [box=520,9820,339,18]: harbourferries.slack.com/archives/C04BOOKIN…
+            - generic [ref=f7e2034] [box=881,9818,58,22]: Made
+            - link "Open record" [ref=f7e2035] [cursor=pointer] [box=268,9848,87,20]:
+              - /url: "#rec-d-window-180"
+      - listitem [ref=f7e2036] [box=170,9891,860,154]:
+        - time [ref=f7e2037] [box=170,9891,56,130]:
+          - text: 1 Sep
+          - generic [ref=f7e2038] [box=170,9913,56,17]: "2026"
+        - generic [ref=f7e2039] [box=240,9891,790,130]:
+          - generic [ref=f7e2040] [box=268,9893,762,18]: Decision
+          - paragraph [ref=f7e2041] [box=268,9911,762,50]: Turn the fix on for every route from Saturday 5 September, and run the reconciliation job every 15 minutes instead of nightly.
+          - paragraph [ref=f7e2042] [box=268,9970,762,52]:
+            - generic [ref=f7e2043] [box=268,9972,181,22]:
+              - generic [aria-hidden] [ref=f7e2044] [box=268,9972,22,22]: PV
+              - text: Priyanka Voss decided
+            - link "Slack harbourferries.slack.com/archives/C04BOOKIN…" [ref=f7e2045] [cursor=pointer] [box=459,9970,439,26]:
+              - /url: https://harbourferries.slack.com/archives/C04BOOKING/p1788256800000100
+              - generic [ref=f7e2048] [box=490,9976,51,13]: Slack
+              - generic [ref=f7e2049] [box=547,9974,339,18]: harbourferries.slack.com/archives/C04BOOKIN…
+            - generic [ref=f7e2050] [box=908,9972,58,22]: Made
+            - link "Open record" [ref=f7e2051] [cursor=pointer] [box=268,10002,87,20]:
+              - /url: "#rec-d-all-routes"
+    - generic [ref=f7e2052] [box=170,10055,590,89]:
+      - paragraph [ref=f7e2053] [box=170,10055,590,45]:
+        - text: 1 more decision has no date, so it is not on the trail.
+        - generic [ref=f7e2054] [box=170,10078,590,23]: "Date one to put it on the trail: docto set <file> <id> date=YYYY-MM-DD"
+      - group [ref=f7e2055] [box=170,10100,590,44]:
+        - generic "Show the 1 undated" [ref=f7e2056] [cursor=pointer] [box=170,10100,147,44]
+    - form "Quick-log a decision" [ref=f7e2057] [box=170,10162,860,426]:
+      - heading "Quick-log a decision" [level=3] [ref=f7e2058] [box=187,10179,826,22]
+      - generic [ref=f7e2059] [box=187,10213,826,290]:
+        - generic [ref=f7e2060] [box=187,10213,826,64]:
+          - generic [ref=f7e2061] [box=187,10213,826,16]: What was decided
+          - textbox "What was decided" [ref=f7e2062] [box=187,10233,826,44]:
+            - /placeholder: e.g. Pilot starts with five organisers
+        - generic [ref=f7e2063] [box=187,10289,826,64]:
+          - generic [ref=f7e2064] [box=187,10289,826,16]:
+            - text: Where it happened
+            - emphasis [ref=f7e2065] [box=943,10289,70,16]: Verbal note
+          - textbox "Where it happened Verbal note" [ref=f7e2066] [box=187,10308,826,44]:
+            - /placeholder: Paste a Slack, ticket or Notion link. Leave empty if it was said out loud.
+        - generic [ref=f7e2067] [box=187,10364,267,64]:
+          - generic [ref=f7e2068] [box=187,10364,267,16]: Who decided
+          - textbox "Who decided" [ref=f7e2069] [box=187,10384,267,44]:
+            - /placeholder: Name
+        - generic [ref=f7e2070] [box=466,10364,267,64]:
+          - generic [ref=f7e2071] [box=466,10364,267,16]: When
+          - textbox "When" [ref=f7e2072] [box=466,10384,267,44]: 2026-12-07
+        - generic [ref=f7e2073] [box=746,10364,267,64]:
+          - generic [ref=f7e2074] [box=746,10364,267,16]: Source
+          - combobox "Source" [ref=f7e2075] [box=746,10384,267,44]:
+            - option "Auto" [selected] [box=0,0,0,0]
+            - option "slack" [box=0,0,0,0]
+            - option "ticket" [box=0,0,0,0]
+            - option "notion" [box=0,0,0,0]
+            - option "verbal" [box=0,0,0,0]
+            - option "meeting" [box=0,0,0,0]
+            - option "email" [box=0,0,0,0]
+        - generic [ref=f7e2076] [box=187,10440,826,64]:
+          - generic [ref=f7e2077] [box=187,10440,826,16]: Changes an earlier one?
+          - combobox "Changes an earlier one?" [ref=f7e2078] [box=187,10459,826,44]:
+            - option "No, it is new" [selected] [box=0,0,0,0]
+            - 'option "2026-08-12: Do not fix this by waiting longer. A 90 second timeout still fails on" [box=0,0,0,0]'
+            - 'option "2026-08-12: Keep the seats held until we know the payment outcome (option B). A ti" [box=0,0,0,0]'
+            - option "Move to authorise first, capture only after the seat is confirmed (opt" [box=0,0,0,0]
+            - 'option "2026-08-18: The waiting screen says \"Checking with your bank. Your seats are still" [box=0,0,0,0]'
+            - 'option "2026-08-05: Refund every affected booking in full and add a free return crossing," [box=0,0,0,0]'
+            - 'option "2026-08-07: Raise the Brinepay client timeout from 12 to 30 seconds today as a sto" [box=0,0,0,0]'
+            - 'option "2026-08-12: A seat waits at most 90 seconds for the payment outcome before it is r" [box=0,0,0,0]'
+            - 'option "2026-08-13: Build option B behind the flag hold_until_outcome, switchable per rout" [box=0,0,0,0]'
+            - 'option "2026-08-14: Pilot on the Marrow Point to Saltwick route for two Saturdays before a" [box=0,0,0,0]'
+            - 'option "2026-08-27: A seat waits up to 180 seconds, not 90: the slowest webhooks take 95 s" [box=0,0,0,0]'
+            - 'option "2026-09-01: Turn the fix on for every route from Saturday 5 September, and run the" [box=0,0,0,0]'
+      - generic [ref=f7e2079] [box=187,10515,826,44]:
+        - generic [ref=f7e2080] [box=187,10527,368,21]: No AI involved. A sentence, a source, a name and a date.
+        - button "Preview log" [ref=f7e2081] [cursor=pointer] [box=893,10515,120,44]
+  - text: in in in in in in in in in in in “” “”
+  - status [ref=f7e2082] [box=0,10684,1,1]
