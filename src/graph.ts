@@ -68,6 +68,16 @@ export function bodyRefs(body: string): string[] {
 /** Body links with a dot, [text](#mock-id.3), outside code: the raw text after the # and its two sides. Valid or not, so the parse can say why a bad one is refused. */
 export function stepLinks(r: DocRecord): { raw: string; mock: string; step: string }[] {
   if (r.problem || r.impact || r.options || r.figure) return [];
+  // Cheap guard for the common body: one linear look for a link whose address holds a dot, before the full scan.
+  let dotted = false;
+  for (let i = r.body.indexOf("](#"); i >= 0 && !dotted; i = r.body.indexOf("](#", i + 3)) {
+    for (let k = i + 3, n = 0; k < r.body.length && n < 200; k++, n++) {
+      const c = r.body[k];
+      if (c === ")" || c === " " || c === "\n" || c === "\t") break;
+      if (c === ".") { dotted = true; break; }
+    }
+  }
+  if (!dotted) return [];
   const out: { raw: string; mock: string; step: string }[] = [];
   for (const raw of bodyRefs(r.body)) {
     const dot = raw.indexOf(".");
