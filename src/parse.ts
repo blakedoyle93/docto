@@ -842,15 +842,25 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
   const diagramIds = new Set(records.filter((r) => r.type === "diagram").map((r) => r.id));
   const recById = new Map(records.map((r) => [r.id, r]));
   for (const r of records) {
-    // A link to a step of a mock, [text](#mock-id.3): the mock and the step must exist. The line is the link's own.
+    // A link to a step of a mock, [text](#mock-id.3): the mock and the step must exist. The line is each link's own.
+    const seenAt = new Map<string, number>();
     for (const l of stepLinks(r)) {
-      const target = recById.get(l.mock);
-      if (!target) continue; // no record has that id: the link-dead warning says so
-      const at = r.body.indexOf(`](#${l.raw})`);
+      const nth = (seenAt.get(l.raw) ?? 0) + 1;
+      seenAt.set(l.raw, nth);
+      let at = -1;
+      for (let k = 0; k < nth; k++) at = r.body.indexOf(`](#${l.raw})`, at + 1);
       const where = r.line + 1 + (at < 0 ? 0 : r.body.slice(0, at).split("\n").length - 1);
-      const safe = l.step.replace(/[^\w-]/g, "?").slice(0, 40);
-      if (!target.mock) err(where, `${r.id}: the link to #${l.raw.replace(/[^\w.-]/g, "?").slice(0, 80)} is not a mock: only a mock record has steps`);
-      else if (!stepNumber(target.mock, l.step)) err(where, `${r.id}: the link to step "${safe}" is not a step of mock ${l.mock} (it has ${target.mock.screens.length} step${target.mock.screens.length === 1 ? "" : "s"}: 1 to ${target.mock.screens.length}, or a screen id: ${target.mock.screens.map((s) => s.id).join(", ")})`);
+      const show = (t: string) => t.replace(/[^\w.-]/g, "?").slice(0, 80);
+      const exact = recById.get(l.mock);
+      const loose = exact ?? [...recById.values()].find((x) => x.id.toLowerCase() === l.mock.toLowerCase() && l.mock !== "");
+      if (l.mock === "") { err(where, `${r.id}: the link to #${show(l.raw)} needs a mock id before the dot, like #m1.2`); continue; }
+      if (!exact && loose) { err(where, `${r.id}: the link to #${show(l.raw)}: mock ids are case sensitive, the mock is ${loose.id}`); continue; }
+      if (!exact) continue; // no record has that id: the link-dead warning says so
+      if (exact.type !== "mock") { err(where, `${r.id}: the link to #${show(l.raw)} is not a mock: only a mock record has steps`); continue; }
+      if (!exact.mock) continue; // the mock itself failed to parse: its own error is the one to fix
+      const n = exact.mock.screens.length;
+      if (l.step === "") err(where, `${r.id}: the link to #${show(l.raw)} needs a step after the dot (1 to ${n}, or a screen id: ${exact.mock.screens.map((s) => s.id).join(", ")})`);
+      else if (!/^[\w-]+$/.test(l.step) || !stepNumber(exact.mock, l.step)) err(where, `${r.id}: the link to step "${show(l.step)}" is not a step of mock ${l.mock} (it has ${n} step${n === 1 ? "" : "s"}: 1 to ${n}, or a screen id: ${exact.mock.screens.map((s) => s.id).join(", ")})`);
     }
     if (r.mock) {
       for (const t of externalSends(r.mock)) {

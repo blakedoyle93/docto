@@ -250,7 +250,9 @@ function graphClick(e){
   const id=graphLinkId(a);
   if(id===null){say("Not in this lens");return;}
   // (#mock-id.3): a step of a mock moves the mock, not the page.
-  if(id.indexOf(".")>0&&typeof mockStepLink==="function"&&mockStepLink(id))return;
+  // The step is read as written: a percent-encoded one is no step (the parse refuses it too).
+  const raw=a.getAttribute("href")?a.getAttribute("href").slice(1):"";
+  if(raw.indexOf(".")>0&&raw.indexOf("%")<0&&typeof mockStepLink==="function"&&mockStepLink(raw))return;
   flashRecord(id,a);
 }
 main.addEventListener("click",graphClick);

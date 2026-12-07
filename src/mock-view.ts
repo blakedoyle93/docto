@@ -221,9 +221,13 @@ ${SIDE}{display:grid;grid-template-columns:minmax(0,62ch) minmax(414px,1fr);colu
 ${SIDE}>*{grid-column:1}
 ${SIDE}>:is(.sec-head,.sec-empty,.sec-more,.dec-stub){grid-column:1/-1}
 ${SIDE}>.rec[data-type="mock"]{grid-column:2;grid-row:2/span 80;position:sticky;top:calc(var(--bar-h,64px) + var(--s4));margin-bottom:0}
-${SIDE}>.rec[data-type="mock"][open]{--mock-h:clamp(360px,calc(100dvh - var(--bar-h,64px) - 400px),844px);height:calc(100dvh - var(--bar-h,64px) - var(--s5));max-height:1000px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+${SIDE}>.rec[data-type="mock"][open]{--mock-h:clamp(360px,calc(100dvh - var(--bar-h,64px) - 400px),844px);height:calc(100dvh - var(--bar-h,64px) - 2*var(--s4));max-height:1000px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
 ${SIDE}>.rec[data-type="mock"] .mock-screen{height:var(--mock-h)}
 ${SIDE}>.rec[data-type="mock"] .mock-trace{max-height:none;overflow:visible}
+/* Only the first live mock of a section goes beside the text; a later one stacks in the prose column, as it does on a phone. */
+${SIDE}>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"]{grid-column:1;grid-row:auto;position:static;height:auto;max-height:none;overflow:visible;margin-bottom:var(--s5)}
+${SIDE}>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"] .mock-screen{height:auto}
+${SIDE}>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"] .mock-trace{max-height:min(70dvh,560px);overflow:auto}
 /* Connections sit under the text here: the right gutter is the mock's. */
 ${SIDE}>.rec:not([data-type="mock"])>.rbody{display:block!important;max-width:62ch}
 }
@@ -242,6 +246,9 @@ function mockOpenClick(a,e){
   flashRecord(id,null);
 }
 function mockSide(){return typeof matchMedia==="function"&&matchMedia("(min-width:1100px)").matches;}
+// This mock is the one beside the text: wide enough, and its record is the sticky panel (a second mock in a section is not).
+function mockSided(fig){const r=fig.closest(".rec");return mockSide()&&!!r&&getComputedStyle(r).position==="sticky";}
+function mockBar(){const b=document.querySelector(".bar");if(b)document.documentElement.style.setProperty("--bar-h",Math.round(b.getBoundingClientRect().height)+"px");}
 // A link in the text to a step of a mock: (#mock-id.3) or (#mock-id.screen-id). True when it was handled here.
 function mockStepLink(ref){
   const dot=String(ref).indexOf(".");
@@ -294,7 +301,7 @@ function mockDots(body){
   const clear=()=>{halt();if(dot){dot.remove();dot=null;}if(chip){chip.hidden=true;chip.textContent="";}};
   const walk=(edge)=>{
     const path=edge.querySelector("path"),lab=edge.querySelector(".fl-elabel");
-    if(chip){const t=lab?lab.textContent:"";chip.textContent=t.length>140?t.slice(0,139)+"…":t;chip.hidden=!t;}
+    if(chip){let t=lab?lab.textContent:"";t=t.replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]/g,"");chip.textContent=t.length>140?t.slice(0,139)+"…":t;chip.hidden=!t;}
     if(!path||typeof path.getTotalLength!=="function")return;
     if(!dot){dot=document.createElementNS("http://www.w3.org/2000/svg","circle");dot.setAttribute("r","6");dot.setAttribute("class","mock-dot");svg.appendChild(dot);}
     halt();
@@ -311,7 +318,7 @@ function mockDots(body){
   }).observe(svg,{attributes:true,subtree:true,attributeFilter:["class"]});
 }
 function wireMocks(){
-  mockFrames.clear();
+  mockFrames.clear();mockBar();
   if(mockObs){mockObs.disconnect();mockObs=null;}
   main.querySelectorAll("a.mock-open").forEach(a=>a.addEventListener("click",e=>mockOpenClick(a,e)));
   main.querySelectorAll(".mock-flat-shadow").forEach(h=>{const t=h.querySelector("template[data-flat]");if(t&&!h.shadowRoot){h.attachShadow({mode:"open"}).appendChild(t.content.cloneNode(true));t.remove();}});
@@ -334,11 +341,11 @@ function wireMocks(){
       const k=device==="desktop"?Math.min(1,wrap.clientWidth/1024):1;
       frame.style.width=device==="desktop"?"1024px":"100%";
       frame.style.transform=k<1?"scale("+k+")":"";
-      if(mockSide()){wrap.style.height="";frame.style.height=Math.round(wrap.clientHeight/k)+"px";}
+      if(mockSided(fig)){wrap.style.height="";frame.style.height=Math.round(wrap.clientHeight/k)+"px";}
       else{const h=Math.min(1200,Math.max(200,Math.ceil(contentH)+2));frame.style.height=h+"px";wrap.style.height=Math.ceil(h*k)+"px";}
     };
     let key="";
-    new ResizeObserver(()=>{const n=wrap.clientWidth+"x"+(mockSide()?wrap.clientHeight:0);if(n!==key){key=n;layout();}}).observe(wrap);
+    new ResizeObserver(()=>{mockBar();const n=wrap.clientWidth+"x"+(mockSided(fig)?wrap.clientHeight:0);if(n!==key){key=n;layout();}}).observe(wrap);
     const hideTrace=()=>{
       if(panel.hidden)return;
       const p=body.querySelector(".pb-play");if(p&&p.getAttribute("aria-pressed")==="true")p.click();
@@ -386,7 +393,7 @@ function wireMocks(){
         panel.hidden=false;wireFlows(body);wirePlayback(body);mockDots(body);panel.focus({preventScroll:true});
         // Beside the text the panel scrolls, not the page: bring the trace into the panel's view.
         const rec=fig.closest(".rec");
-        if(mockSide()&&rec&&rec.scrollHeight>rec.clientHeight)rec.scrollTop+=panel.getBoundingClientRect().top-rec.getBoundingClientRect().top-8;
+        if(mockSided(fig)&&rec&&rec.scrollHeight>rec.clientHeight)rec.scrollTop+=panel.getBoundingClientRect().top-rec.getBoundingClientRect().top-8;
       }
     }};
   });

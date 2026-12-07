@@ -87,7 +87,7 @@ async function open(w: number, scheme: "light" | "dark", opts: { reduced?: boole
   page.on("console", (m: any) => { if (m.type() === "error") errs.push(m.text()); });
   await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/#lens=eng&depth=all`);
   await page.locator(".mock-frame").first().waitFor();
-  await page.frameLocator(".mock-frame").locator("h1:visible").waitFor();
+  await page.frameLocator(".mock-frame").first().locator("h1:visible").waitFor();
   await page.waitForTimeout(400);
   if (opts.print) { await page.emulateMedia({ media: "print" }); await page.waitForTimeout(200); }
   return { ctx, page, errs };
@@ -386,6 +386,78 @@ describe.skipIf(!canRun)("mock beside the doc, hostile text", () => {
       expect(chip.h).toBeLessThan(140);
       expect(chip.sw).toBeLessThanOrEqual(chip.cw);
       expect(errs).toEqual([]);
+    } finally { await ctx.close(); }
+  });
+});
+
+describe.skipIf(!canRun)("mock beside the doc, review round", () => {
+  const two = () => { const a = src(); return a.replace(":::claim{id=c-three", mock().replace("id=m1", "id=m2").replace('caption="Book a tattoo"', 'caption="Cancel a booking"') + "\n:::claim{id=c-three"); };
+  it("1440px: two mocks in one section do not overlap, the first is beside the text, the second stacks in the prose column, each answers a click", async () => {
+    const { ctx, page } = await open(1440, "light", { s: two() });
+    try {
+      const g = await page.evaluate(() => {
+        const r = (id: string) => document.querySelector(`[data-record-id="${id}"]`)!.getBoundingClientRect();
+        const a = r("m1"), b = r("m2"), p = r("c-one");
+        return { a: [a.left, a.top, a.right, a.bottom], b: [b.left, b.top, b.right, b.bottom], pl: p.left, pr: p.right, pos2: getComputedStyle(document.querySelector('[data-record-id="m2"]')!).position };
+      });
+      const [al, at, ar, ab] = g.a as number[], [bl, bt, br, bb] = g.b as number[];
+      const overlap = !(ar <= bl || br <= al || ab <= bt || bb <= at);
+      expect(overlap).toBe(false);
+      expect(al).toBeGreaterThan(g.pr);
+      expect(Math.abs(bl - g.pl)).toBeLessThan(2);
+      expect(g.pos2).not.toBe("sticky");
+      // Each one answers: the second's own frame and step list.
+      await page.locator('[data-record-id="m2"]').scrollIntoViewIfNeeded();
+      await page.locator('[data-record-id="m2"] .mock-step').nth(1).click();
+      expect(await page.frameLocator('[data-record-id="m2"] .mock-frame').locator("h1:visible").innerText()).toBe("Request sent");
+      expect(await page.frameLocator('[data-record-id="m1"] .mock-frame').locator("h1:visible").innerText()).toBe("Pick a time");
+      await page.frameLocator('[data-record-id="m2"] .mock-frame').getByRole("button", { name: "Back" }).click();
+      await page.frameLocator('[data-record-id="m2"] .mock-frame').getByRole("button", { name: "Send request" }).click();
+      await page.waitForTimeout(300);
+      expect(await page.locator('[data-record-id="m2"] .mock-trace').isVisible()).toBe(true);
+      expect(await page.locator('[data-record-id="m1"] .mock-trace').isHidden()).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      await shot(page, "mock-side-two-1440-light.png", true);
+    } finally { await ctx.close(); }
+  });
+
+  for (const h of [900, 800, 500]) {
+    it(`1440x${h}: the sticky panel's bottom is inside the window`, async () => {
+      const { ctx, page } = await open(1440, "light", { h });
+      try {
+        await page.evaluate(() => window.scrollBy(0, 500));
+        await page.waitForTimeout(200);
+        const m = await page.evaluate(() => { const b = document.querySelector('[data-record-id="m1"]')!.getBoundingClientRect(); const bar = (document.querySelector(".bar") as HTMLElement).getBoundingClientRect(); return { top: b.top, bottom: b.bottom, vh: innerHeight, bar: bar.bottom, cssBar: getComputedStyle(document.documentElement).getPropertyValue("--bar-h") }; });
+        expect(m.bottom).toBeLessThanOrEqual(m.vh);
+        expect(m.top).toBeGreaterThanOrEqual(m.bar - 1);
+        expect(parseInt(m.cssBar)).toBe(Math.round(m.bar));
+      } finally { await ctx.close(); }
+    });
+  }
+
+  it("a percent-encoded step in a link is not read as a step: the mock does not move", async () => {
+    const s = src().replace("[see step 1](#m1.1)", "[see step 1](#m1.1) [odd](#m1.%32)");
+    // The parser refuses it; the page script must agree, so build the page from a source without it and add the link by hand.
+    const { ctx, page } = await open(1440, "light");
+    try {
+      expect(s).toContain("%32");
+      await page.evaluate(() => { const a = document.createElement("a"); a.href = "#m1.%32"; a.id = "odd"; a.textContent = "odd"; document.querySelector('[data-record-id="c-one"] .body')!.append(a); });
+      await page.locator("#odd").click();
+      expect(await page.frameLocator(".mock-frame").locator("h1:visible").innerText()).toBe("Pick a time");
+    } finally { await ctx.close(); }
+  });
+
+  it("the payload chip drops control and bidi characters", async () => {
+    const { ctx, page } = await open(1440, "light", { s: src({ label: "pay\u202Eload\u200Bzw\u0007x" }) });
+    try {
+      await page.frameLocator(".mock-frame").getByRole("button", { name: "Send request" }).click();
+      await page.waitForTimeout(300);
+      const pb = page.locator(".mock-trace .pb");
+      await pb.locator(".pb-next").click();
+      await pb.locator(".pb-next").click();
+      await page.waitForTimeout(900);
+      const t = await page.locator(".mock-payload").textContent();
+      expect(t).toBe("payloadzwx");
     } finally { await ctx.close(); }
   });
 });

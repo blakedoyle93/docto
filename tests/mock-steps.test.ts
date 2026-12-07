@@ -143,3 +143,38 @@ describe("mock markup", () => {
     expect(MOCK_SCRIPT).not.toMatch(/insertAdjacentHTML/);
   });
 });
+
+describe("step link errors, review round", () => {
+  const lines = (src: string) => parseDoc(src, "a.md").errors.map((e) => ({ line: e.line, message: e.message }));
+  const lineOf = (src: string, needle: string, nth = 1) => { let n = 0; return src.split("\n").findIndex((l) => l.includes(needle) && ++n === nth) + 1; };
+  it("a mock that failed to parse gives its own error only, not 'is not a mock'", () => {
+    const broken = doc("", claim("[x](#m1.2)")).replace("start=login", "start=zzz");
+    const m = msgs(broken);
+    expect(m).toEqual(['m1: start "zzz" is not a screen']);
+  });
+  it("the same bad step twice in one record reports each link's own line", () => {
+    const src = doc("", claim("First [a](#m1.9) here.\nthen\nagain [b](#m1.9) there."));
+    const e = lines(src);
+    expect(e.map((x) => x.line)).toEqual([lineOf(src, "#m1.9", 1), lineOf(src, "#m1.9", 2)]);
+  });
+  it("refuses a percent-encoded step, a second dot, an empty step, an empty mock id and a wrong-case mock id, each at its line", () => {
+    for (const [link, re] of [
+      ["#m1.%32", /step "\?\?\?"|not a step/],
+      ["#m1.1.2", /not a step/],
+      ["#m1.", /needs a step/],
+      ["#.1.2", /needs a mock id/],
+      ["#M1.1", /ids are case sensitive.*m1/],
+    ] as [string, RegExp][]) {
+      const src = doc("", claim(`one\n[x](${link})`));
+      const e = lines(src);
+      expect(e.length, link).toBe(1);
+      expect(e[0]!.line, link).toBe(lineOf(src, `(${link})`));
+      expect(e[0]!.message, link).toMatch(re);
+    }
+  });
+  it("the page script reads a step link as written: no decoding before mockStepLink, and the chip drops control and bidi characters", async () => {
+    const { GRAPH_SCRIPT } = await import("../src/graph-view.js");
+    expect(GRAPH_SCRIPT).toMatch(/getAttribute\("href"\)\.slice\(1\)/);
+    expect(MOCK_SCRIPT).toContain("u202e");
+  });
+});

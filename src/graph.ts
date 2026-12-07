@@ -65,13 +65,13 @@ export function bodyRefs(body: string): string[] {
   return [...proseOf(body).matchAll(BODY_LINK)].map((m) => m[1] as string);
 }
 
-/** Body links that name a step of a mock, [text](#mock-id.3), outside code: the raw text after the # and its parts. */
+/** Body links with a dot, [text](#mock-id.3), outside code: the raw text after the # and its two sides. Valid or not, so the parse can say why a bad one is refused. */
 export function stepLinks(r: DocRecord): { raw: string; mock: string; step: string }[] {
   if (r.problem || r.impact || r.options || r.figure) return [];
   const out: { raw: string; mock: string; step: string }[] = [];
   for (const raw of bodyRefs(r.body)) {
-    const s = splitStepRef(raw);
-    if (s) out.push({ raw, ...s });
+    const dot = raw.indexOf(".");
+    if (dot >= 0) out.push({ raw, mock: raw.slice(0, dot), step: raw.slice(dot + 1) });
   }
   return out;
 }
