@@ -163,7 +163,7 @@ Priorities follow Blake's three asks (Notion-like writing, interactive visuals, 
 - Whether TSV pasted into the chart CSV box is accepted, and whether browser Ctrl+F finds text folded behind "Show N words".
 - Visual lens of the mock and charts; mock trace label truncation and iframe height at 390 after a taller screen (FRICTION items 1 and 3); I only measured the profile screen at 390.
 - Printing and PDF output: the print stylesheet was read, not rendered.
-- The shipped `harbour-ferries.html` in supdoc-docs is an older build (it shows the pre-simple-mode record chrome), so I measured a fresh build, not that file.
+- The shipped `harbour-ferries.html` in the demo docs folder is an older build (it shows the pre-simple-mode record chrome), so I measured a fresh build, not that file.
 - Collaboration: the round trip ran once, with one comment, in Chrome on file:// pages (not a hosted origin). I did not test several comments, resolve in both directions, a second colleague, emoji or unread (none exist), element comments on the round trip, or a different browser's localStorage rules for file:// pages (Safari and Firefox may isolate differently, which would change C2). Whether the reply renders on the thread card (C3) was not confirmed. Scratch files are under the scratchpad `rt/` folder; the repo example was copied, never written.
 - Cost and size numbers are measured on one demo doc each; no timing, performance or 2,000-record author-page test was run.
 - `npm test` was not run. Environment note: the Playwright MCP tools wrote an untracked `.playwright-mcp/` folder into the repo root (my snapshots and screenshots); `docs/design/mocks/shots/` was also untracked at the end and I did not create it. Neither is staged.
