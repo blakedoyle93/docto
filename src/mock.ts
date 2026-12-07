@@ -4,7 +4,9 @@ import { parseFlow, type Flow } from "./flow.js";
 
 export interface MockScreen { id: string; html: string }
 export interface MockTrace { id: string; source: string; flow: Flow }
-export interface MockData { start: string; screens: MockScreen[]; traces: MockTrace[] }
+export const DEVICES = ["phone", "desktop"] as const;
+export type MockDevice = (typeof DEVICES)[number];
+export interface MockData { start: string; screens: MockScreen[]; traces: MockTrace[]; /** The frame the mock opens in. Absent: phone. */ device?: MockDevice }
 
 export const MAX_SCREENS = 6;
 export const MAX_SCREEN_BYTES = 4096;
@@ -96,8 +98,9 @@ export function externalSends(mock: MockData): string[] {
 }
 
 /** With deferExternal, a data-sends target that is not a flow is left for the caller to check against the doc's diagram records. */
-export function parseMock(fences: FenceIn[], start: string | undefined, deferExternal = false): MockResult {
+export function parseMock(fences: FenceIn[], start: string | undefined, deferExternal = false, device?: string): MockResult {
   const errors: string[] = [];
+  if (device !== undefined && !(DEVICES as readonly string[]).includes(device)) errors.push(`device must be "phone" or "desktop"`);
   const screens: MockScreen[] = [];
   const traces: MockTrace[] = [];
   for (const f of fences) {
@@ -137,5 +140,42 @@ export function parseMock(fences: FenceIn[], start: string | undefined, deferExt
       if (!deferExternal && !traces.some((x) => x.id === t)) errors.push(`screen ${s.id}: data-sends "${t}" is not a flow in this mock`);
     }
   }
-  return errors.length ? { ok: false, errors } : { ok: true, mock: { start: start as string, screens, traces } };
+  return errors.length ? { ok: false, errors } : { ok: true, mock: { start: start as string, screens, traces, ...(device ? { device: device as MockDevice } : {}) } };
+}
+
+const LABEL_MAX = 60;
+// Control, bidi, zero-width and line-separator characters: never shown in a step name or caption.
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+
+/** The words that name a screen as a step: its first heading as plain text (tags gone, five named entities decoded, nothing else), else its id. Never HTML: callers escape it. */
+export function screenLabel(sc: MockScreen): string {
+  const low = sc.html.toLowerCase();
+  let at = low.indexOf("<h1");
+  while (at >= 0 && !/[\s>/]/.test(low[at + 3] ?? ">")) at = low.indexOf("<h1", at + 3);
+  let text = "";
+  if (at >= 0) {
+    const open = low.indexOf(">", at);
+    if (open >= 0) {
+      const close = low.indexOf("</h1", open);
+      text = sc.html.slice(open + 1, close < 0 ? undefined : close);
+    }
+  }
+  const plain = text.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(UNSEEN, (c) => (c === "\u2028" ? " " : "")).replace(/\s+/g, " ").trim();
+  if (!plain) return sc.id;
+  return plain.length > LABEL_MAX ? `${plain.slice(0, LABEL_MAX - 1)}\u2026` : plain;
+}
+
+/** A step as a link names it: "2" (1-based, no leading zero) or a screen id. The step number, or 0 when the mock has no such step. */
+export function stepNumber(mock: MockData, token: string): number {
+  if (/^[1-9]\d{0,2}$/.test(token)) return Number(token) <= mock.screens.length ? Number(token) : 0;
+  const i = mock.screens.findIndex((s) => s.id === token);
+  return i < 0 ? 0 : i + 1;
+}
+
+/** `m1.3` as a link to a step: the mock id and the step token. Null for anything else (a record id has no dot). */
+export function splitStepRef(ref: string): { mock: string; step: string } | null {
+  const dot = ref.indexOf(".");
+  if (dot < 1 || ref.indexOf(".", dot + 1) >= 0) return null;
+  const mock = ref.slice(0, dot), step = ref.slice(dot + 1);
+  return ID.test(mock) && /^[\w-]{1,200}$/.test(step) ? { mock, step } : null;
 }

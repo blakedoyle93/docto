@@ -203,7 +203,7 @@ const cli = join(root, "dist", "cli.js");
         check(`${name} at ${w}: asks its own server for reviews (${r.reqs.filter((x) => x !== "/").join(" ")})`, r.reqs.some((x) => x.startsWith("/reviews")));
         check(`${name} at ${w}: zero console errors, zero violations, mock frame runs`, r.errors.length === 0 && r.violations.length === 0 && r.shown === 1, JSON.stringify({ e: r.errors, v: r.violations, shown: r.shown }));
       }
-      // The selection toolbar and the comments panel (the page script's Ask half) run under the hashed-script policy.
+      // The selection toolbar and the comments panel (the page script's Ask half) run under the hashed-script policy. The calm reader's toolbar has one action, Comment; the author page keeps the fuller set.
       for (const w of [1440, 390]) {
         const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
         const page = await ctx.newPage();
@@ -217,9 +217,9 @@ const cli = join(root, "dist", "cli.js");
         await page.waitForTimeout(600);
         await page.evaluate(() => { const p = document.querySelector(".rec .body p"); p.scrollIntoView({ block: "center" }); const t = document.createTreeWalker(p, NodeFilter.SHOW_TEXT).nextNode(); const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, Math.min(30, t.length)); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); });
         await page.waitForTimeout(700);
-        const bar = await page.evaluate(() => { const pop = document.getElementById("ask-pop"); const b = pop.getBoundingClientRect(); return { hidden: pop.hidden, buttons: pop.querySelectorAll(".slots button").length, inside: b.left >= 0 && b.right <= document.documentElement.clientWidth }; });
+        const bar = await page.evaluate(() => { const pop = document.getElementById("ask-pop"); const b = pop.getBoundingClientRect(); return { hidden: pop.hidden, buttons: pop.querySelectorAll(".slots button").length, comment: !!pop.querySelector('.slots button[data-slot="comment"]'), inside: b.left >= 0 && b.right <= document.documentElement.clientWidth }; });
         const name = author ? "author page" : "served page";
-        check(`${name} at ${w}: selecting text shows the toolbar (${bar.buttons} buttons)`, !bar.hidden && bar.buttons >= 3 && bar.inside, JSON.stringify(bar));
+        check(`${name} at ${w}: selecting text shows the toolbar (${bar.buttons} buttons)`, !bar.hidden && bar.buttons >= (author ? 3 : 1) && bar.comment && bar.inside, JSON.stringify(bar));
         await page.screenshot({ path: join(out, `csp-${author ? "author" : "serve"}-toolbar-${w}.png`) });
         // Leave a comment through the toolbar (it is posted to the page's own server), then open the list.
         await page.locator('button[data-slot="comment"]').click();
@@ -229,6 +229,8 @@ const cli = join(root, "dist", "cli.js");
         const saved = await page.evaluate(() => document.querySelectorAll(".query").length);
         check(`${name} at ${w}: a comment is posted and shown on the page (${saved})`, saved >= 1);
         await page.evaluate(() => { getSelection().removeAllRanges(); scrollTo(0, 0); });
+        // The author page keeps the list under More; the reader's bar shows it once there is a comment.
+        if (await page.evaluate(() => !!document.querySelector("#more-pop #asks-btn"))) await page.locator("#more-btn").click();
         await page.locator("#asks-btn").click();
         await page.waitForTimeout(400);
         const panel = await page.evaluate(() => { const e = document.querySelector(".asks-panel, #asks-panel"); return e ? { hidden: e.hidden, text: e.textContent.trim().slice(0, 60) } : null; });
@@ -250,7 +252,7 @@ const cli = join(root, "dist", "cli.js");
   for (const w of [1440, 390]) {
     const { page, done } = await open(join(dir, "slack.html"), w, 844);
     const q = await page.evaluate(() => { const b = document.querySelector("#doc .pq blockquote"); const c = document.querySelector('#doc [data-record-id="c1"] .body'); return b && c ? { text: b.textContent, links: [...b.querySelectorAll("a")].map((a) => a.getAttribute("href")), strong: b.querySelectorAll("strong").length, em: b.querySelectorAll("em").length, del: b.querySelectorAll("del").length, wide: document.documentElement.scrollWidth > innerWidth, claim: c.textContent.trim(), claimLinks: c.querySelectorAll("a").length } : null; });
-    check(`quote at ${w}: one link (the allowed one), bold, italic, strike, no angle markup, no sideways scroll`, !!q && q.links.length === 1 && q.links[0] === "https://chat.example.com/archives/C04/p1764" && q.strong === 1 && q.em === 1 && q.del === 1 && !/<https|<@|<!here|\|the thread/.test(q.text) && /HOLD_TTL_SECONDS=600/.test(q.text) && /:rotating_light:/.test(q.text) && !q.wide, JSON.stringify(q));
+    check(`quote at ${w}: one link (the allowed one), bold, italic, strike, no angle markup, no sideways scroll`, !!q && q.links.length === 1 && q.links[0] === "https://chat.example.com/archives/C04/p1764" && q.strong === 1 && q.em === 1 && q.del === 1 && !/<https|<@|<!here|\|the thread/.test(q.text) && /HOLD_TTL_SECONDS=600/.test(q.text) && /\u{1F6A8}/u.test(q.text) && !q.wide, JSON.stringify(q));
     check(`claim at ${w}: Slack link is a link, mention is text`, !!q && q.claimLinks === 1 && q.claim === "See the runbook and cc @user.", JSON.stringify(q && q.claim));
     await page.locator("#doc .pq").first().screenshot({ path: join(out, `slack-quote-${w}.png`) });
     const seen = await done();
