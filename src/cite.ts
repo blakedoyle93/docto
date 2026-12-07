@@ -108,7 +108,7 @@ export function repoResolver(o: ResolverOptions): (name: string | undefined) => 
 
 const shaCite = (c: Citation): string => createHash("sha1").update(citationText(c)).digest("hex").slice(0, 8);
 /** Checksum of the cited lines for drift detection. The salt sits beside it, so it is not a secret: a short line can be guessed from it. What keeps secrets out is the deny list, not this value. */
-const mac = (salt: string, excerpt: string): string => createHmac("sha256", salt).update(excerpt).digest("hex").slice(0, 16);
+export const mac = (salt: string, excerpt: string): string => createHmac("sha256", salt).update(excerpt).digest("hex").slice(0, 16);
 export const newSalt = (): string => randomBytes(4).toString("hex");
 
 const GENERIC = "not found, not readable, or the lines are out of range";
@@ -131,6 +131,8 @@ export function readCited(root: string, c: Citation, quiet = false): { ok: true;
     fd = openSync(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
     const st = fstatSync(fd);
     if (!st.isFile() || st.dev !== before.dev || st.ino !== before.ino) return no("refused", `${c.path} changed while it was read`);
+    // A second name for the same file (a hard link) could point a harmless-looking path at a key file: refused.
+    if (st.nlink !== 1) return no("refused", `${c.path} has more than one link: not read`);
     if (st.size > CITE_FILE_MAX) return no("refused", `${c.path} is over ${CITE_FILE_MAX / 1024 / 1024} MB: not read`);
     const buf = Buffer.alloc(st.size);
     let got = 0;

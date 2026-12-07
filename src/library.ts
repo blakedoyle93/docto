@@ -10,6 +10,7 @@ import { parse as parseYaml } from "yaml";
 import { CMD, ENV_PREFIX, NAME } from "./brand.js";
 import { decisionModel, decisionTitle, today } from "./decisions.js";
 import { loadFigures } from "./figure.js";
+import { excerptsFor, type ExcerptReport } from "./excerpt.js";
 import { LIMITS, commandBudget } from "./limits.js";
 import type { Passage } from "./library-search.js";
 import { renderLibrary } from "./library-view.js";
@@ -436,6 +437,8 @@ export interface CollectOpts {
   noApprovers?: boolean | undefined;
   /** --lens: the pages open in this lens (data-default-lens). */
   lens?: Audience | undefined;
+  /** --excerpts: cited code goes into every page; called per doc with what went in. Off unless the caller sets it. */
+  onExcerpts?: ((rel: string, r: ExcerptReport) => void) | undefined;
   staleDays?: number;
   maxDocs?: number;
   /** Called with each page as it is built: the caller writes or keeps it. The library itself holds no page. */
@@ -519,8 +522,8 @@ function unreached(f: FoundFile, ms: number): DocFacts {
 }
 
 /** One doc through the one pass (parse, check, draw) under the command's deadline, as a library page. */
-export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined; lens?: Audience | undefined } = {}): DocPass {
-  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => ({ figures: loadFigures(d, abs), docId: docIdOf(abs), library: true, ...(o.lens ? { defaultLens: o.lens } : {}) }) });
+export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined; lens?: Audience | undefined; /** --excerpts: cited code goes into the page; called with what went in. Only the library build sets it, never --serve. */ excerpts?: ((r: ExcerptReport) => void) | undefined } = {}): DocPass {
+  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => { const ex = o.excerpts ? excerptsFor(d, abs) : undefined; if (ex) o.excerpts?.(ex.report); return { figures: loadFigures(d, abs), docId: docIdOf(abs), library: true, ...(ex ? { excerpts: ex.excerpts } : {}), ...(o.lens ? { defaultLens: o.lens } : {}) }; } });
 }
 
 /**
@@ -546,7 +549,7 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
     else if (!facts) {
       let source: string;
       try { source = readFileSync(f.abs, "utf8"); } catch { skipped.push({ rel: f.rel, reason: "cannot be read" }); continue; }
-      const pass = passFile(f.abs, source, { noApprovers: opts.noApprovers, lens: opts.lens });
+      const pass = passFile(f.abs, source, { noApprovers: opts.noApprovers, lens: opts.lens, ...(opts.onExcerpts ? { excerpts: (r: ExcerptReport) => opts.onExcerpts?.(f.rel, r) } : {}) });
       if (!opts.noApprovers && pass.html !== null && hasApprovers(pass.doc)) named = true;
       facts = factsOf(f, source, pass);
       html = pass.html;
@@ -764,7 +767,7 @@ const pathSwap = (found: string, became: string): string => `"${clip(oneLine(fou
 export const SHARE_FILES = ["index.html", "reviews-export.json", "README.txt"] as const;
 const README_MARK = `This folder was written by ${CMD} share.`;
 
-function readmeText(title: string, docId: string, summary: string, day: string, approvers = ""): string {
+function readmeText(title: string, docId: string, summary: string, day: string, approvers = "", code = ""): string {
   return `${README_MARK}
 
 Doc: ${oneLine(title)}
@@ -775,7 +778,7 @@ What is here
   index.html           The doc, as one self-contained page. It loads nothing from the network.
   reviews-export.json  What readers have said so far, as a read-only copy: ${summary}.
   README.txt           This file.
-${approvers ? `\nWho approved\n  ${approvers}\n` : ""}
+${approvers ? `\nWho approved\n  ${approvers}\n` : ""}${code ? `\nSource code\n  ${code}\n` : ""}
 What reviews-export.json holds, exactly
   Comments and asks that are open, approved or resolved, on records that are in index.html.
   Of an answer to an ask: only the parts the author approved.
@@ -840,7 +843,7 @@ export function shareRefusal(out: string): string | null {
 }
 
 export interface ShareCounts { comments: number; asks: number; dropped: number }
-export type ShareResult = { ok: true; written: string[]; warnings: string[]; /** The page shows who approved records. */ approvers: boolean; title: string; reviews: number; counts: ShareCounts; /** "2 comments, 1 ask (answers approved only), 0 dropped". */ summary: string } | { ok: false; error: string };
+export type ShareResult = { ok: true; written: string[]; warnings: string[]; /** The page shows who approved records. */ approvers: boolean; title: string; reviews: number; counts: ShareCounts; /** "2 comments, 1 ask (answers approved only), 0 dropped". */ summary: string; /** What went into the page when --excerpts was given. */ excerpts?: ExcerptReport } | { ok: false; error: string };
 
 const EMAIL = /<?[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,24}>?/g;
 /** A name as the shared copy carries it: what the person wrote, without any email address. */
@@ -885,12 +888,13 @@ export const shareSummary = (c: ShareCounts): string => `${plural(c.comments, "c
  * author's machine are taken out of the copy (never out of the source) and each one is a warning. Nothing is written
  * unless the doc parses and the folder is free or ours.
  */
-export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no-approvers: leave the names on approval stamps out of the copy. */ noApprovers?: boolean; /** --lens: the page opens in this lens. */ lens?: Audience } = {}): ShareResult {
+export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no-approvers: leave the names on approval stamps out of the copy. */ noApprovers?: boolean; /** --lens: the page opens in this lens. */ lens?: Audience; /** --excerpts: cited code goes into the copy (never from the doc's own front matter), --repos name=path as for build. */ excerpts?: { given?: Record<string, string> } } = {}): ShareResult {
   let source: string;
   try { source = readFileSync(file, "utf8"); } catch (e) { return { ok: false, error: `Cannot read ${file}: ${(e as Error).message}` }; }
   const scrubbed = scrubLocalPaths(source);
   const docId = docIdOf(file);
-  const draw = (text: string) => docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId, saved: embeddedComments(d, file), ...(opts.lens ? { defaultLens: opts.lens } : {}) }) });
+  let excerptRun: ReturnType<typeof excerptsFor> | undefined;
+  const draw = (text: string) => { excerptRun = undefined; return docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId, saved: embeddedComments(d, file), ...(opts.excerpts ? { excerpts: (excerptRun = excerptsFor(d, file, opts.excerpts.given)).excerpts } : {}), ...(opts.lens ? { defaultLens: opts.lens } : {}) }) }); };
   let pass = draw(scrubbed.text);
   if (pass.errors.length > 0 && scrubbed.lines.length > 0) {
     // Either the doc is broken anyway (say so with its own errors), or taking a path out broke it (then nothing is shared).
@@ -910,7 +914,7 @@ export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no
   const files: Record<(typeof SHARE_FILES)[number], string> = {
     "index.html": pass.html,
     "reviews-export.json": `${JSON.stringify({ format: EXPORT_FORMAT, version: 1, doc: docId, title: pass.doc.title, exported: now.toISOString(), shared: true, reviews }, null, 2)}\n`,
-    "README.txt": readmeText(pass.doc.title, docId, summary, today(now), opts.noApprovers ? NO_APPROVERS_NOTE : hasApprovers(pass.doc) ? `${approversNote("the shared page")} Share again with --no-approvers to leave the names out.` : ""),
+    "README.txt": readmeText(pass.doc.title, docId, summary, today(now), opts.noApprovers ? NO_APPROVERS_NOTE : hasApprovers(pass.doc) ? `${approversNote("the shared page")} Share again with --no-approvers to leave the names out.` : "", excerptRun?.report.embedded.length ? "This page contains source code from the author's repos (cited excerpts). Share it only with people who may read that code." : ""),
   };
   try { mkdirSync(out, { recursive: true }); } catch (e) { return { ok: false, error: writeProblem(out, e) }; }
   const written: string[] = [];
@@ -918,7 +922,7 @@ export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no
     const target = join(out, name);
     try { writeFileSync(target, files[name]); written.push(target); } catch (e) { return { ok: false, error: writeProblem(target, e) }; }
   }
-  return { ok: true, written, warnings: [...new Set(warnings)], approvers: !opts.noApprovers && hasApprovers(pass.doc), title: pass.doc.title, reviews: reviews.length, counts: picked.counts, summary };
+  return { ok: true, written, warnings: [...new Set(warnings)], approvers: !opts.noApprovers && hasApprovers(pass.doc), title: pass.doc.title, reviews: reviews.length, counts: picked.counts, summary, ...(excerptRun ? { excerpts: excerptRun.report } : {}) };
 }
 
 /** Does this path exist as a folder? */

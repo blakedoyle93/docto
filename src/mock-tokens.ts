@@ -559,7 +559,7 @@ function keyWords(k: string): string[] {
   }
   return words;
 }
-function credentialKey(k: string): boolean {
+export function credentialKey(k: string): boolean {
   if (k.length > 80) return false;
   const words = keyWords(k);
   if (words.some((w) => CRED_WORDS.has(w))) return true;

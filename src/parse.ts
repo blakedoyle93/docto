@@ -35,7 +35,7 @@ import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { fenceMap } from "./fences.js";
-import { REPO_NAME_MAX, isRepoName } from "./cite-shape.js";
+import { REPO_NAME_MAX, URL_TEMPLATE_MAX, isRepoName, repoUrlTemplate } from "./cite-shape.js";
 import { plainMsg } from "./records.js";
 import { attrBraces, attrTokens } from "./attr-tokens.js";
 import { BudgetError, LIMITS, markdownProblem, treeProblem, withBudget, type TreeNode } from "./limits.js";
@@ -378,6 +378,8 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
   let declaredSections: DocSection[] | null = null;
   let docStatus: DocStatus | undefined;
   let repos: Record<string, string> | undefined;
+  let repoUrls: Record<string, string> | undefined;
+  let excerpts: boolean | undefined;
   const docDates: { created?: string; shared?: string } = {};
   // A bad lifecycle value is ignored with a warning: it must never stop the doc building.
   const docWarnings: DocWarning[] = [];
@@ -414,12 +416,24 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
           else {
             const entries = Object.entries(obj.repos as Record<string, unknown>);
             if (entries.length > REPOS_MAX) bad(`has ${entries.length} entries: only the first ${REPOS_MAX} are used`);
-            for (const [name, path] of entries.slice(0, REPOS_MAX)) {
+            for (const [name, entry] of entries.slice(0, REPOS_MAX)) {
+              // A repo is a path, or `{ path, url }` where url is a link template for its citations (https, with {path} {start} {end}).
+              const obj2 = entry !== null && typeof entry === "object" && !Array.isArray(entry) ? (entry as Record<string, unknown>) : undefined;
+              const path = obj2 ? obj2.path : entry;
+              if (obj2 && obj2.url !== undefined) {
+                const t = repoUrlTemplate(obj2.url);
+                if (t && isRepoName(name)) (repoUrls ??= {})[name] = t;
+                else bad(`entry "${shown(name)}" url ignored: write an https address with {path}, and {start} or {end} if you want them (at most ${URL_TEMPLATE_MAX} characters)`);
+              }
               if (!isRepoName(name)) bad(`entry "${shown(name)}" ignored: a repo name is letters, digits, - and _ (at most ${REPO_NAME_MAX})`);
               else if (typeof path !== "string" || path.trim() === "" || path.length > 500 || /[\u0000-\u001f\u007f]/.test(path)) bad(`entry "${name}" ignored: its path must be one line of text, at most 500 characters`);
               else (repos ??= {})[name] = path.trim();
             }
           }
+        }
+        if (obj.excerpts !== undefined) {
+          if (typeof obj.excerpts === "boolean") excerpts = obj.excerpts;
+          else docWarnings.push({ line: fmLine("excerpts"), message: `frontmatter excerpts "${shown(obj.excerpts)}" ignored, write true or false` });
         }
         if (Array.isArray(obj.sections)) {
           declaredSections = [];
@@ -956,6 +970,6 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     err(d.line, `duplicate id "${d.id}": line ${d.first} and line ${d.line} both use it. Give the second its own id: ${CMD} rename-id ${file} ${d.id} ${free} --line ${d.line}`);
   }
   errors.sort((a, b) => a.line - b.line);
-  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...docDates, ...(repos ? { repos } : {}), ...(docWarnings.length ? { warnings: docWarnings } : {}) };
+  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...docDates, ...(repos ? { repos } : {}), ...(repoUrls ? { repoUrls } : {}), ...(excerpts !== undefined ? { excerpts } : {}), ...(docWarnings.length ? { warnings: docWarnings } : {}) };
   return { doc, errors };
 }

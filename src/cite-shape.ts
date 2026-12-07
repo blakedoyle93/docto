@@ -1,6 +1,7 @@
 // The shape of a code citation in an evidence record's src: `repo:path#L10-L24`, or `path#L10` with no repo named.
 // Pure text work, no files. Read by the parser's lint, the reader (to show it as words), `docto cite-check` and the
 // MCP cite_check tool. Written with plain scans, never a backtracking pattern over user text.
+import { safeUrl } from "./url-policy.js";
 
 /** Longest src read as a citation: past it the shape is refused, not scanned. */
 export const CITE_MAX_CHARS = 300;
@@ -129,4 +130,28 @@ export function citeDrift(r: { type: string; extra?: Record<string, string> }): 
   const on = r.extra?.cite_on;
   const real = typeof on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(on) && !Number.isNaN(Date.parse(`${on}T00:00:00Z`)) && new Date(`${on}T00:00:00Z`).toISOString().slice(0, 10) === on;
   return { since: real ? on : null };
+}
+
+/** Longest link template a repo may carry. */
+export const URL_TEMPLATE_MAX = 300;
+/** The only placeholders a template may hold. */
+const PLACEHOLDERS = ["{path}", "{start}", "{end}"];
+
+/**
+ * A link template for a repo's citations (`https://host/o/r/blob/main/{path}#L{start}-L{end}`), or null. https only, one
+ * line, {path} required, no other braces. It is proved by filling it in with a sample and running the result through the
+ * URL policy, so what is accepted here is a link the page may write.
+ */
+export function repoUrlTemplate(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > URL_TEMPLATE_MAX || !raw.startsWith("https://")) return null;
+  let rest = raw;
+  for (const p of PLACEHOLDERS) rest = rest.split(p).join("");
+  if (rest.includes("{") || rest.includes("}") || !raw.includes("{path}")) return null;
+  const probe = fillUrl(raw, { path: "a/b.ts", start: 1, end: 2 });
+  return safeUrl(probe) !== null && probe.startsWith("https://") ? raw : null;
+}
+
+/** The template filled in for a citation: each path segment percent-encoded, the line numbers as digits. */
+export function fillUrl(template: string, c: { path: string; start: number; end: number }): string {
+  return template.split("{path}").join(c.path.split("/").map(encodeURIComponent).join("/")).split("{start}").join(String(c.start)).split("{end}").join(String(c.end));
 }
