@@ -99,15 +99,16 @@ export function parseCsv(text: string): string[][] {
     if (q) {
       if (c === '"' && t[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c;
     } else if (c === '"') q = true;
-    else if (c === delim) { row.push(cur); cur = ""; } else if (c === "\n" || c === "\r") {
+    else if (c === delim) { if (row.length <= 2 * IMPORT_LIMITS.csvCols) row.push(cur); cur = ""; } else if (c === "\n" || c === "\r") {
       if (c === "\r" && t[i + 1] === "\n") i++;
-      row.push(cur); cur = "";
+      if (row.length <= 2 * IMPORT_LIMITS.csvCols) row.push(cur);
+      cur = "";
       if (row.length > 1 || row[0] !== "") rows.push(row);
       row = [];
       if (rows.length > IMPORT_LIMITS.csvRows + 2_000) break;
     } else cur += c;
   }
-  if (cur !== "" || row.length) { row.push(cur); if (row.length > 1 || row[0] !== "") rows.push(row); }
+  if (cur !== "" || row.length) { if (row.length <= 2 * IMPORT_LIMITS.csvCols) row.push(cur); if (row.length > 1 || row[0] !== "") rows.push(row); }
   return rows;
 }
 
@@ -149,8 +150,10 @@ const csvField = (s: string): string => (s.includes(",") || s.includes('"') ? `"
 /** A csv as a chart when a column of dates or labels and a column of numbers fit, else as a table. Says why not, naming column and row. */
 export function planCsv(name: string, all: string[][]): CsvPlan {
   const notes: string[] = [];
-  const head = (all[0] ?? []).map((h, i) => oneLine(h) || `Column ${i + 1}`);
-  const body = all.slice(1);
+  // Cut to the column cap first, so nothing below works on columns x rows of a hostile header.
+  if ((all[0]?.length ?? 0) > IMPORT_LIMITS.csvCols) notes.push(`${name}: more than ${IMPORT_LIMITS.csvCols} columns, only the first ${IMPORT_LIMITS.csvCols} kept`);
+  const head = (all[0] ?? []).slice(0, IMPORT_LIMITS.csvCols).map((h, i) => oneLine(h) || `Column ${i + 1}`);
+  const body = all.slice(1).map((r) => (r.length > IMPORT_LIMITS.csvCols ? r.slice(0, IMPORT_LIMITS.csvCols) : r));
   const asTable = (): CsvPlan => ({ kind: "table", head: head.slice(0, IMPORT_LIMITS.csvCols), rows: body.slice(0, IMPORT_LIMITS.csvRows).map((r) => r.slice(0, IMPORT_LIMITS.csvCols)), cut: Math.max(0, body.length - IMPORT_LIMITS.csvRows), notes });
   if (head.length < 2 || body.length === 0) { notes.push(`${name}: ${body.length === 0 ? "no data rows" : "one column"}, kept as a table`); return asTable(); }
   const cols = head.length;
@@ -262,12 +265,25 @@ export function importDocs(inp: ImportInput): ImportResult {
     if (recs.length >= L.records) { overflow ??= `more than ${n(L.records)} records`; return; }
     recs.push({ ...r, id: `i-${recs.length + 1}`, section: section() });
   };
+  /** Lines of a claim that would open or close a record (a :: start, a code fence in a quote or list) made text. Claims only: never code, titles or attributes. */
+  const guard = (text: string, at: string): string => {
+    if (!text.includes("::") && !text.includes("```") && !text.includes("~~~")) return text;
+    let hit = 0;
+    const out = text.split("\n").map((line) => {
+      const c = core(line);
+      if (opensDirective(c)) { const k = line.indexOf("::"); hit++; return `${line.slice(0, k)}&#58;${line.slice(k + 1)}`; }
+      if (c.startsWith("```") || c.startsWith("~~~")) { hit++; const k = Math.min(...["```", "~~~"].map((m) => { const x = line.indexOf(m); return x < 0 ? 1e9 : x; })); return `${line.slice(0, k)}\\${line.slice(k)}`; }
+      return line;
+    });
+    if (hit) note(`colon:${page}`, (c) => `${page}: ${c} block${c === 1 ? "" : "s"} with a line starting with :: (or a code fence inside a quote or list) made plain text, so it cannot open or close a record (first near ${at})`);
+    return out.join("\n");
+  };
   const claim = (text: string, at: string, depth = "detail", extra = ""): void => {
     const t = text.trim();
     if (!t) return;
     const parts = chunkText(t, L.recordChars);
     if (parts.length > 1) note(`long:${page}`, (c) => `${page}: ${c} piece${c === 1 ? "" : "s"} over ${n(L.recordChars)} characters split into claims at a space`);
-    for (const p of parts) { add({ type: "claim", attrs: `depth=${depth} notes=1${extra}`, body: p, want: (r) => r.type === "claim" && r.body.trim() === p, at }); bump("claims"); }
+    for (const part of parts) { const p = guard(part, at); add({ type: "claim", attrs: `depth=${depth} notes=1${extra}`, body: p, want: (r) => r.type === "claim" && r.body.trim() === p, at }); bump("claims"); }
   };
   const codeClaim = (lines: string[], at: string): void => {
     let max = 3;
@@ -452,7 +468,7 @@ export function importDocs(inp: ImportInput): ImportResult {
       }
       const trimmed = t.trim();
       if (fence) {
-        const isClose = trimmed.startsWith(fence.ch.repeat(fence.len)) && [...trimmed].every((ch) => ch === fence!.ch);
+        const isClose = t.length - t.trimStart().length <= 3 && trimmed.startsWith(fence.ch.repeat(fence.len)) && [...trimmed].every((ch) => ch === fence!.ch);
         if (isClose) { ls.push({ t: "", n: no, code: true, close: true }); fence = null; } else ls.push({ t: t.slice(Math.min(fence.k, t.length - t.trimStart().length)), n: no, code: true });
         continue;
       }
@@ -490,20 +506,15 @@ export function importDocs(inp: ImportInput): ImportResult {
       const at = `${p.rel} line ${no}`;
       let line = trimmed ? t.slice(0, t.length - t.trimStart().length) + inline(t.trimStart(), at).trim() : "";
       if (trimmed && !line.trim()) line = "";
-      if (line && opensDirective(core(line))) {
-        const k = line.indexOf("::");
-        line = `${line.slice(0, k)}&#58;${line.slice(k + 1)}`;
-        note(`colon:${p.rel}`, (c) => `${p.rel}: ${c} line${c === 1 ? "" : "s"} starting with :: made plain text (first at line ${no}), so they cannot open or close a record`);
-      }
-      if (line) {
-        const c = core(line);
-        if (c.startsWith("```") || c.startsWith("~~~")) { const k = Math.min(...["```", "~~~"].map((m) => { const x = line.indexOf(m); return x < 0 ? 1e9 : x; })); line = `${line.slice(0, k)}\\${line.slice(k)}`; }
-      }
       ls.push({ t: line, n: no });
     }
     if (fence) { ls.push({ t: "", n: src.length, code: true, close: true }); note(`unclosed:${p.rel}`, () => `${p.rel}: a code block was never closed and runs to the end of the page`); }
 
     const run = (xs: Line[], depth: number): void => {
+      // The next line that is not blank, for every position, found once: a run of blank lines is never scanned twice.
+      const nb = new Int32Array(xs.length + 1);
+      nb[xs.length] = xs.length;
+      for (let q = xs.length - 1; q >= 0; q--) { const x = xs[q] as Line; nb[q] = x.t.trim() || x.code ? q : (nb[q + 1] as number); }
       let para: Line[] = [];
       const flush = (): void => {
         if (!para.length) return;
@@ -548,9 +559,19 @@ export function importDocs(inp: ImportInput): ImportResult {
         if (tt.includes("|") && i + 1 < xs.length && isDelimRow((xs[i + 1] as Line).t) && indent < 4) {
           flush();
           let j = i + 2;
+          // Rows are counted all the way but kept only up to the caps, and cut to the column cap as they are read.
           const rows: string[][] = [];
-          while (j < xs.length && (xs[j] as Line).t.includes("|") && !(xs[j] as Line).code) { rows.push(rowCells((xs[j] as Line).t)); j++; }
-          table(rowCells(t), rows, `${p.rel} line ${l.n}`, p.rel);
+          const headCells = rowCells(t);
+          let total = 0;
+          let widest = headCells.length;
+          while (j < xs.length && (xs[j] as Line).t.includes("|") && !(xs[j] as Line).code) {
+            const cells = rowCells((xs[j] as Line).t);
+            total++;
+            if (cells.length > widest) widest = cells.length;
+            if (rows.length < L.csvRows) rows.push(cells.length > L.csvCols ? cells.slice(0, L.csvCols) : cells);
+            j++;
+          }
+          table(headCells.slice(0, L.csvCols), rows, `${p.rel} line ${l.n}`, p.rel, total, widest);
           i = j;
           continue;
         }
@@ -575,7 +596,7 @@ export function importDocs(inp: ImportInput): ImportResult {
           while (j < xs.length) {
             const x = xs[j] as Line;
             if (x.open || x.close) break;
-            if (!x.t.trim()) { let k = j; while (k < xs.length && !(xs[k] as Line).t.trim()) k++; if (k < xs.length && !(xs[k] as Line).open && (xs[k] as Line).t.length - (xs[k] as Line).t.trimStart().length >= 4) { code.push(""); j++; continue; } break; }
+            if (!x.t.trim()) { const k = nb[j] as number; if (k < xs.length && !(xs[k] as Line).open && (xs[k] as Line).t.length - (xs[k] as Line).t.trimStart().length >= 4) { code.push(""); j++; continue; } break; }
             if (x.t.length - x.t.trimStart().length < 4) break;
             code.push(x.t.slice(4));
             j++;
@@ -597,8 +618,7 @@ export function importDocs(inp: ImportInput): ImportResult {
             if (inCode) { body.push(x); if (x.close) inCode = false; continue; }
             if (x.open) { if (!((x.ind ?? 0) > indent)) break; inCode = true; hasCode = true; body.push(x); continue; }
             if (!x.t.trim()) {
-              let k = j;
-              while (k < xs.length && !(xs[k] as Line).t.trim() && !(xs[k] as Line).code) k++;
+              const k = nb[j] as number;
               if (k < xs.length && (((xs[k] as Line).t.length - (xs[k] as Line).t.trimStart().length > indent) || ((xs[k] as Line).open && ((xs[k] as Line).ind ?? 0) > indent))) { body.push(x); continue; }
               break;
             }
@@ -652,8 +672,9 @@ export function importDocs(inp: ImportInput): ImportResult {
     const quote = (qs: string[], at: string, rel: string): void => {
       const bodyText = qs.join("\n").replace(/^\n+|\n+$/g, "");
       const s = settle(bodyText);
-      const body = s.text.replace(/\n{3,}/g, "\n\n").trim();
-      if (!body) return;
+      const plainBody = s.text.replace(/\n{3,}/g, "\n\n").trim();
+      if (!plainBody) return;
+      const body = guard(plainBody, at);
       bump("quotes");
       if (!hasProblem) {
         const pre = parseProblem({ source: "other" }, body);
@@ -669,11 +690,13 @@ export function importDocs(inp: ImportInput): ImportResult {
       if (quoted.length > L.recordChars) { for (const part of chunkText(body, L.recordChars - 4)) claim(`> ${part.split("\n").join("\n> ")}`, at); } else claim(quoted, at);
       for (const f of s.figs) figure(f, rel);
     };
-    const table = (headRaw: string[], rowsRaw: string[][], at: string, rel: string): void => {
+    const table = (headRaw: string[], rowsRaw: string[][], at: string, rel: string, total: number, widest: number): void => {
+      if (widest > L.csvCols) note(`widetable:${at}`, () => `${at}: table with ${n(widest)} columns, only the first ${L.csvCols} kept`);
       const width = Math.max(headRaw.length, ...rowsRaw.map((r) => r.length));
       const fix = (r: string[]) => { const x = r.map((c) => settle(c).text.replace(/\|/g, "/").trim()); while (x.length < width) x.push(""); return x; };
       const head = fix(headRaw).map((c, i) => c || `Column ${i + 1}`);
       const rows = rowsRaw.map(fix);
+      const allRows = total;
       // Options: 2 to 4 rows, a title column and 1 to 6 criteria, short cells.
       if (rows.length >= 2 && rows.length <= 4 && width >= 2 && width <= 7) {
         const criteria = head.slice(1);
@@ -702,8 +725,8 @@ export function importDocs(inp: ImportInput): ImportResult {
       flushT();
       bump("claims", parts);
       bump("tables");
-      if (rows.length > L.csvRows) note(`bigtable:${at}`, () => `${at}: table of ${n(rows.length)} rows, only the first ${n(L.csvRows)} kept; ${n(rows.length - L.csvRows)} rows not imported`);
-      else if (parts > 1 || rows.length > 50) note(`bigtable:${at}`, () => `${at}: table of ${n(rows.length)} rows kept as ${parts} claims, the header repeated in each`);
+      if (allRows > L.csvRows) note(`bigtable:${at}`, () => `${at}: table of ${n(allRows)} rows, only the first ${n(L.csvRows)} kept; ${n(allRows - L.csvRows)} rows not imported`);
+      else if (parts > 1 || allRows > 50) note(`bigtable:${at}`, () => `${at}: table of ${n(allRows)} rows kept as ${parts} claims, the header repeated in each`);
     };
     run(ls, 0);
   };
@@ -768,7 +791,14 @@ export function importDocs(inp: ImportInput): ImportResult {
   const out = `${withSource.replace(/\s+$/, "")}\n\n${blocks.join("\n\n")}\n`;
   if (out.length > LIMITS.docChars) return { ok: false, errors: ["the import would make a doc over the size limit: nothing written"] };
   const back = parseDoc(out, "import.md");
-  if (back.errors.length) return { ok: false, errors: ["the import would leave the doc with errors, nothing written:", ...back.errors.slice(0, 8).map((e) => `line ${e.line}: ${e.message}`)] };
+  if (back.errors.length) {
+    // The doc's own line numbers mean nothing to the person: say where in their pages the text came from.
+    const starts: { line: number; at: string }[] = [];
+    let line = withSource.replace(/\s+$/, "").split("\n").length + 2;
+    all.forEach((r, k) => { starts.push({ line, at: r.id === SOURCE_ID ? "the import's own source note" : r.at }); line += (blocks[k] as string).split("\n").length + 1; });
+    const where = (ln: number): string => { let at = "the front matter"; for (const x of starts) if (x.line <= ln) at = x.at; else break; return at; };
+    return { ok: false, errors: ["the import would leave the doc with errors, nothing written:", ...back.errors.slice(0, 8).map((e) => `near ${where(e.line)}: ${e.message}`)] };
+  }
   const got = back.doc.records;
   if (got.length !== all.length) return { ok: false, errors: [`the import made ${all.length} records but the doc reads back with ${got.length}: nothing written`] };
   for (let k = 0; k < all.length; k++) {

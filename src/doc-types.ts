@@ -119,10 +119,10 @@ export type Intake = { ok: true; items: IntakeItem[]; headings: string[] } | { o
 const BULLET = /^(?:[-*+]|\d{1,3}[.)])\s+(.*)$/;
 const QUOTED = /^["\u201c](.{3,})["\u201d]$/;
 
-/** A list number at the start of a text: 1 to 3 digits, then . or ) and white space. Its length, or 0. */
+/** A list number at the start of a text: 1 to 9 digits (as markdown reads one), then . or ) and white space. Its length, or 0. */
 function numberMarker(x: string): number {
   let i = 0;
-  while (i < x.length && i < 3 && /[0-9]/.test(x[i] as string)) i++;
+  while (i < x.length && i < 9 && /[0-9]/.test(x[i] as string)) i++;
   if (i === 0 || (x[i] !== "." && x[i] !== ")")) return 0;
   return i + 1 < x.length && /\s/.test(x[i + 1] as string) ? i + 1 : 0;
 }

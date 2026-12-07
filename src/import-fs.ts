@@ -1,7 +1,8 @@
 // `docto import`, the disk half: find the pages, csv files and images, confine every path, run the converter
 // (import.ts), then write the doc and copy the images. Read-only on the input: the original is never opened for writing.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync, writeSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { importFigure } from "./figure.js";
 import { IMPORT_LIMITS, importDocs, reportText, type ImageFound, type ImportPage } from "./import.js";
 
@@ -23,6 +24,13 @@ const fail = (...errors: string[]): ImportOutcome => ({ ok: false, errors });
 const MD = /\.(md|markdown|mdx)$/i;
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 const inside = (dir: string, p: string): boolean => p === dir || p.startsWith(dir + sep);
+const real = (p: string): string => realpathSync.native(p);
+const idOf = (p: string): string => { const st = lstatSync(p); return `${st.dev}:${st.ino}`; };
+/** What the doc records as its source: never an absolute path (the doc may be shared). Relative to the folder, else to where the command ran, else the name alone. */
+function shownSource(abs: string, root: string | undefined, cwdReal: string): string {
+  const rel = relative(root ?? cwdReal, abs);
+  return rel && !rel.startsWith("..") && !rel.startsWith(sep) ? rel.split(sep).join("/") : basename(abs);
+}
 const WALK = { entries: 3_000, depth: 6 };
 
 /** A regular file read through one descriptor, never followed through a link at the end, at most `max` bytes. */
@@ -85,26 +93,35 @@ function walk(root: string): Walked {
 /** Import a document into a new doc. The converter does the reading of text; this checks every path and does the writing. */
 export function importDoc(o: ImportOptions): ImportOutcome {
   let from: string;
-  try { from = realpathSync(resolve(o.from)); } catch { return fail(`${o.from} is not there`); }
+  try { from = real(resolve(o.from)); } catch { return fail(`${o.from} is not there`); }
   let rootReal: string | undefined;
   if (o.root !== undefined) {
-    try { rootReal = realpathSync(o.root); } catch { return fail("the folder cannot be read"); }
+    try { rootReal = real(o.root); } catch { return fail("the folder cannot be read"); }
     if (!inside(rootReal, from) || (o.from !== from && resolve(o.from) !== from)) return fail("the input must stay inside the folder: a link along its path is not followed");
   }
   let st;
   try { st = lstatSync(from); } catch { return fail(`${o.from} cannot be read`); }
   const isDir = st.isDirectory();
   if (!isDir && !st.isFile()) return fail(`${o.from} is not a file or a folder`);
+  if (!isDir && st.nlink > 1) return fail(`${o.from} has more than one hard link: not read`);
+  const inputId = idOf(from);
   const base = isDir ? from : dirname(from);
   if (!o.out.toLowerCase().endsWith(".md")) return fail("--out must be a .md file");
 
   // The doc's path: its folder must exist (never made), nothing may be written inside the input, never over the original.
   const outAbs = resolve(o.out);
   let outDir: string;
-  try { outDir = realpathSync(dirname(outAbs)); } catch { return fail(`the folder for ${o.out} does not exist: import does not make folders`); }
+  try { outDir = real(dirname(outAbs)); } catch { return fail(`the folder for ${o.out} does not exist: import does not make folders`); }
   const outPath = join(outDir, basename(outAbs));
   if (rootReal && !inside(rootReal, outDir)) return fail("the doc must be written inside the folder");
   if (outPath === from || (isDir && inside(from, outPath))) return fail("the doc cannot be written over or inside the input: the original is never changed. Pick another --out");
+  // By identity, not spelling: a folder above the doc that is the input (another case, a link) puts the doc and assets/ inside it.
+  if (isDir) {
+    for (let d = outDir; ; d = dirname(d)) {
+      if (idOf(d) === inputId) return fail("the doc cannot be written over or inside the input: the original is never changed. Pick another --out");
+      if (dirname(d) === d) break;
+    }
+  }
   let exists = false;
   try {
     const ost = lstatSync(outPath);
@@ -146,20 +163,30 @@ export function importDoc(o: ImportOptions): ImportOutcome {
     else return fail(`${o.from} is not a Markdown (.md) or csv file, or a folder of them`);
   }
 
+  if (exists) {
+    const outId = idOf(outPath);
+    const ids = new Set<string>([inputId]);
+    const reads = isDir ? [...pages, ...csvs].map((p) => join(from, ...p.rel.split("/"))) : [];
+    for (const f of reads) { try { ids.add(idOf(f)); } catch { /* gone: nothing to protect */ } }
+    if (ids.has(outId)) return fail("the doc cannot be written over or inside the input: the original is never changed. Pick another --out");
+  }
+  const home = (() => { try { return real(homedir()); } catch { return ""; } })();
+
   // Images: only a path inside the input folder with no link along it, a regular file of one name, copied by figure.ts's checks.
   const planned: { src: string; write: () => boolean; undo: () => void }[] = [];
   let bytes = 0;
   const image = (ref: string, fromRel: string): ImageFound | string => {
     if (!ref || ref.includes("\0") || ref.includes("\\")) return "the path is not usable";
+    if (!isDir && (base === home || base === dirname(base))) return "the file is directly in your home folder (or the top of a disk), so no images are copied from there: put the page in its own folder";
     if (!IMAGE.test(ref)) return "not a png, jpg, gif or webp file";
     const abs = join(base, dirname(fromRel), ref);
-    let real: string;
-    try { real = realpathSync(abs); } catch { return "the file is not in the export"; }
-    if (!inside(base, real) || real !== resolve(abs)) return "outside the export or behind a link";
+    let rl: string;
+    try { rl = real(abs); } catch { return "the file is not in the export"; }
+    if (!inside(base, rl) || rl !== resolve(abs)) return "outside the export or behind a link";
     let ist;
-    try { ist = lstatSync(real); } catch { return "the file cannot be read"; }
+    try { ist = lstatSync(rl); } catch { return "the file cannot be read"; }
     if (!ist.isFile() || ist.nlink > 1) return "not a plain file";
-    const plan = importFigure(outPath, real);
+    const plan = importFigure(outPath, rl);
     if (!plan.ok) return plan.error;
     if (!planned.some((p) => p.src === plan.src)) {
       bytes += ist.size;
@@ -170,7 +197,7 @@ export function importDoc(o: ImportOptions): ImportOutcome {
   };
 
   const now = o.now ? { now: o.now } : {};
-  const res = importDocs({ pages, csvs, source: o.from, ...(o.title ? { title: o.title } : {}), image, ...now });
+  const res = importDocs({ pages, csvs, source: shownSource(rootReal ? from : from, rootReal, (() => { try { return real(process.cwd()); } catch { return ""; } })()), ...(o.title ? { title: o.title } : {}), image, ...now });
   if (!res.ok) return fail(...res.errors);
   const used2 = new Set(res.source.split("\n").filter((l) => l.startsWith(":::figure{")).map((l) => (/ src="([^"]+)"/.exec(l)?.[1]) ?? ""));
   const copies = planned.filter((p) => used2.has(p.src));

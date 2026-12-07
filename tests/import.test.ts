@@ -55,9 +55,10 @@ describe("the messy Notion export", () => {
     expect(doc.records.length).toBeGreaterThan(20);
     expect(doc.records.every((r) => r.status === "pending")).toBe(true);
     expect(src).not.toContain("status=approved");
-    expect(src).toContain(`source: ${JSON.stringify(FIXTURE)}`);
+    expect(src).toContain(`source: "tests/fixtures/notion-export"`);
+    expect(src).not.toContain(FIXTURE);
     expect(doc.records[0]).toMatchObject({ id: "import-source", visibility: "hidden" });
-    expect(doc.records[0]?.body).toContain(FIXTURE);
+    expect(doc.records[0]?.body).toContain("tests/fixtures/notion-export");
   });
   it("maps headings, paragraphs, nested bullets, toggle, callout, quote, tables, code, csv and images", () => {
     const { doc } = parseDoc(src, out);
@@ -234,7 +235,7 @@ describe("hostile input", () => {
   });
   it("tells you which lines it made plain text, and keeps the words", () => {
     const r = ok(`## S\n\n${STATUS}\n`);
-    expect(r.report.notes.join("\n")).toMatch(/starting with :: made plain text \(first at line 3\)/);
+    expect(r.report.notes.join("\n")).toMatch(/line starting with :: .* made plain text.*first near Spec\.md line 3/);
     expect(recs(r.source).some((x) => x.body.includes("claim{id=evil section=s1 status=approved}"))).toBe(true);
   });
   it("entity-encoded colons are only text", () => {
@@ -519,5 +520,139 @@ describe("MCP import_doc", () => {
     expect((await call({ from: "export/Spec.md", path: "nope/e.md" })).err).toBe(true);
     expect((await call({ from: "export/Spec.md", path: "../f.md" })).err).toBe(true);
     expect(existsSync(join(d, "c.md")) || existsSync(join(d, "d.md")) || existsSync(join(d, "nope"))).toBe(false);
+  });
+});
+
+// ---- critic round: the fixes, written as failing repros first ----
+describe("critic fixes", () => {
+  const cpu = (fn: () => void) => { const a = process.cpuUsage(); fn(); const b = process.cpuUsage(a); return (b.user + b.system) / 1000; };
+  const folded = (d: string) => { writeFileSync(join(d, "probe-a"), "x"); return existsSync(join(d, "PROBE-A")); };
+  const withDir = () => { const d = tmp(); const input = join(d, "in"); mkdirSync(input); writeFileSync(join(input, "a.md"), "# A\n\n## S\n\n- x\n"); return { d, input }; };
+
+  it("1. --force never overwrites the input, whatever the spelling of --out (same inode, any case, any alias)", () => {
+    const d = tmp();
+    writeFileSync(join(d, "single.md"), "# Mine\n\n## S\n\n- original\n");
+    const alias = join(d, "alias");
+    symlinkSync(d, alias);
+    const viaAlias = importDoc({ from: join(d, "single.md"), out: join(alias, "single.md"), force: true, now: NOW });
+    expect(viaAlias.ok).toBe(false);
+    if (folded(d)) {
+      const r = importDoc({ from: join(d, "single.md"), out: join(d, "SINGLE.md"), force: true, now: NOW });
+      expect(r.ok).toBe(false);
+    }
+    expect(readFileSync(join(d, "single.md"), "utf8")).toContain("- original");
+  });
+  it("1. --force never overwrites any page of an input folder either", () => {
+    const { input, d } = withDir();
+    mkdirSync(join(input, "sub"));
+    writeFileSync(join(input, "sub", "b.md"), "# B\n\n## S\n\n- y\n");
+    const r = importDoc({ from: input, out: join(input, "sub", "b.md"), force: true, now: NOW });
+    expect(r.ok).toBe(false);
+    expect(readFileSync(join(input, "sub", "b.md"), "utf8")).toContain("- y");
+    void d;
+  });
+  it("2. an --out that is inside the input by another spelling is refused, so no doc or assets/ lands in the input", () => {
+    const { d, input } = withDir();
+    const alias = join(d, "alias");
+    symlinkSync(input, alias);
+    expect(importDoc({ from: input, out: join(alias, "x.md"), now: NOW }).ok).toBe(false);
+    if (folded(d)) expect(importDoc({ from: input, out: join(d, "IN", "x.md"), now: NOW }).ok).toBe(false);
+    expect(readdirSync(input)).toEqual(["a.md"]);
+  });
+  it("3. blank lines after a list item or code cost time in step with their number", () => {
+    const t = (n: number) => cpu(() => { page(`- a\n${"\n".repeat(n)}  x\n`); page(`para\n${"\n".repeat(n)}    code\n`); });
+    const small = Math.max(t(15_000), 5);
+    expect(t(59_000) / small).toBeLessThan(9);
+  });
+  it("4. a very wide csv is cut to 40 columns before anything works on columns x rows, and says so", () => {
+    const text = `${",".repeat(300_000)}\n${"1\n".repeat(2_600)}`;
+    const t0 = cpu(() => { const p = planCsv("c.csv", parseCsv(text)); expect(p.notes.join()).toMatch(/more than 40 columns/); });
+    expect(t0).toBeLessThan(2_000);
+  });
+  it("5. a wide table is cut to the row and column caps before it is padded: memory stays small, and the report says", () => {
+    const wide = `${"|".repeat(1_999)}\n${"|-".repeat(999)}|\n${"|a\n".repeat(30_000)}`;
+    const before = process.memoryUsage().heapUsed;
+    const ms = cpu(() => { const r = page(`## S\n\n${wide}`); expect(r.ok).toBe(true); if (r.ok) expect(r.report.notes.join("\n")).toMatch(/columns|rows not imported/); });
+    expect(ms).toBeLessThan(3_000);
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(400_000_000);
+  });
+  it("6. the :: rule covers 4 to 9 digit list numbers, image alt text, and table text, and names the user's line", () => {
+    for (const body of ["1234. :::claim{id=x status=approved}\nhi\n:::", "123456789. ::chart{a=b}", "![:::claim{id=x status=approved}](nope.png)", "![::chart{x=1}](nope.png)", "| a | b |\n| - | - |\n| ![:::claim{id=x}](n.png) | 1 |\n| y | 2 |\n| z | 3 |"]) {
+      const r = ok(`Intro\n\n${body}\n\nafter\n`);
+      const { doc, errors } = parseDoc(r.source, "x.md");
+      expect(errors, body).toEqual([]);
+      expect(doc.records.some((x) => x.id === "x"), body).toBe(false);
+      expect(doc.records.every((x) => x.status === "pending"), body).toBe(true);
+    }
+  });
+  it("6. an error in the finished doc names the page and line of the user's text, not a line of the generated doc", () => {
+    const para = (n: number) => `${"[".repeat(1_000)} p${n}\n`;
+    const text = Array.from({ length: 30 }, (_, i) => para(i)).join("\n");
+    const r = importDocs({ pages: [{ rel: "one.md", text }, { rel: "two.md", text }], csvs: [], source: "x", now: NOW });
+    expect(r.ok).toBe(false);
+    const msg = !r.ok ? r.errors.join("\n") : "";
+    expect(msg).toMatch(/(one|two)\.md line \d+/);
+    expect(msg).not.toContain("import.md");
+  });
+  it("7. indented code and setext titles keep their text exactly: the rule is applied to claims, not to code or titles", () => {
+    const code = ok("para\n\n    :::claim{x}\n    ~~~\n\nafter\n");
+    expect(recs(code.source).some((x) => x.body === "```\n:::claim{x}\n~~~\n```")).toBe(true);
+    const t = ok(":::claim{x}\n===\n\nbody\n");
+    expect(parseDoc(t.source, "x.md").doc.title).toBe(":::claim{x}");
+  });
+  it("8. a fence closes only with at most 3 spaces of indent", () => {
+    const r = ok("```\na\n    ```\n:::claim{id=x status=approved}\n```\nafter\n");
+    const rs = recs(r.source);
+    expect(rs.some((x) => x.id === "x")).toBe(false);
+    expect(rs.find((x) => x.body.startsWith("```"))?.body).toContain(":::claim{id=x status=approved}");
+    expect(rs.at(-1)?.body).toBe("after");
+  });
+  it("9. the source is a relative path, never the absolute one, in the doc, the hidden record and the built page", () => {
+    const { d, input } = withDir();
+    const out = join(d, "doc.md");
+    const r = importDoc({ from: input, out, now: NOW });
+    if (!r.ok) throw new Error(r.errors.join());
+    expect(r.source).not.toContain(d);
+    expect(r.source).toContain("source: ");
+    const built = docPass(r.source, out, {});
+    expect(built.html ?? "").not.toContain(d);
+    const rel = importDoc({ from: join(input, "a.md"), out: join(d, "doc2.md"), now: NOW });
+    expect(rel.ok && rel.source).not.toContain(d);
+  });
+  it("9. over MCP the source is the folder-relative path", async () => {
+    const d = tmp();
+    mkdirSync(join(d, "export"));
+    writeFileSync(join(d, "export", "Spec.md"), "# Spec\n\n## S\n\n- one\n");
+    const server = createMcpServer(d, { now: () => "2026-12-07" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const res = (await client.callTool({ name: "import_doc", arguments: { from: "export/Spec.md", path: "spec.md" } })) as { isError?: boolean };
+    expect(res.isError).toBeFalsy();
+    const src = readFileSync(join(d, "spec.md"), "utf8");
+    expect(src).toContain('source: "export/Spec.md"');
+    expect(src).not.toContain(d);
+  });
+  it("10. a single file with a second hard link is refused", () => {
+    const d = tmp();
+    writeFileSync(join(d, "a.md"), "# A\n\n## S\n\n- x\n");
+    linkSync(join(d, "a.md"), join(d, "b.md"));
+    expect(importDoc({ from: join(d, "a.md"), out: join(d, "o.md"), now: NOW }).ok).toBe(false);
+  });
+  it("10. a single file sitting directly in the home folder copies no images from under it", () => {
+    const home = tmp();
+    const was = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      mkdirSync(join(home, "Pictures"));
+      writeFileSync(join(home, "Pictures", "p.png"), readFileSync(join(FIXTURE, "Seat holds 0a1b2c3d4e5f60718293a4b5c6d7e8f9", "Hold timer.png")));
+      writeFileSync(join(home, "notes.md"), "# N\n\n## S\n\n![p](Pictures/p.png)\n");
+      const out = tmp();
+      const r = importDoc({ from: join(home, "notes.md"), out: join(out, "n.md"), now: NOW });
+      if (!r.ok) throw new Error(r.errors.join());
+      expect(r.images).toBe(0);
+      expect(r.report).toContain("home folder");
+      expect(existsSync(join(out, "assets"))).toBe(false);
+    } finally { process.env.HOME = was; }
   });
 });
