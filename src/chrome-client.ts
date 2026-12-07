@@ -1,17 +1,17 @@
-// The header's two small menus: Share (copy a link that opens in one lens) and, in the author's page, More (what used to
-// crowd the top bar). Both are one pattern: a button, a popover of plain buttons and links, Esc and arrow keys, focus
-// back on the button, and nothing in a closed popover reachable by Tab. The popover is fixed over the page, so opening
-// it moves nothing. Design: DESIGN.md "Header".
+// The header's one Menu: View (the level for the whole doc, where the page has no row of its own for it), Share (copy a
+// link that opens in one lens), Jump to, Contradictions, Why we chose this, the asks, the author's own items and the
+// theme. A button, a popover of plain buttons and links, Esc and arrow keys, focus back on the button, and nothing in a
+// closed popover reachable by Tab. The popover is fixed over the page, so opening it moves nothing. Design: DESIGN.md "Header".
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export interface ShareOption { lens: string; label: string; depth: string }
 
-/** The Share control: a button and its popover. Every option copies one link: this page plus #lens=..&depth=.. */
+/** Share, inside the Menu: a button that opens its three options inline (like Jump to). Every option copies one link: this page plus #lens=..&depth=.. */
 export function shareHtml(options: ShareOption[]): string {
   const items = options.map((o) => `<button type="button" class="hm-i keep" data-share="${escapeHtml(o.lens)}" data-depth="${escapeHtml(o.depth)}">${escapeHtml(o.label)}</button>`).join("");
   return (
-    `<div class="hm-host hm-share" id="share"><button type="button" class="btn hm-btn hm-share-btn" id="share-btn" aria-expanded="false" aria-controls="share-pop">Share</button>` +
-    `<div class="hm-pop hm-share-pop" id="share-pop" role="group" aria-label="Copy a link" hidden>` +
+    `<div class="hm-share" id="share"><button type="button" class="hm-i keep hm-share-btn" id="share-btn" aria-expanded="false" aria-controls="share-pop">Share</button>` +
+    `<div class="hm-share-pop" id="share-pop" role="group" aria-label="Copy a link" hidden>` +
     `<p class="hm-h">Copy link that opens as</p>${items}<p class="hm-note" id="share-note" hidden></p>` +
     `<p class="hm-say" id="share-say" role="status" aria-live="polite"></p>` +
     `<div class="hm-share-fb" id="share-fb" hidden><label for="share-url">Copy this link (Ctrl+C or Cmd+C)</label><input type="text" id="share-url" readonly spellcheck="false"></div>` +
@@ -19,84 +19,97 @@ export function shareHtml(options: ShareOption[]): string {
   );
 }
 
-/** The author's More menu. `contra` and `why` are the existing header buttons' markup (empty when the doc has none). */
-export function moreHtml(contra: string, why: string): string {
+export interface MenuParts {
+  /** The detail level for the whole doc (already HTML), for a page with no row of its own for it. */
+  view?: string;
+  share: string;
+  contra: string;
+  why: string;
+  /** The author's own items: Guided steps, New doc, Record graph. */
+  author?: boolean;
+  /** Records nobody has approved: the Menu carries an amber dot, and says so to a screen reader. */
+  pending?: number;
+}
+
+/** The one Menu. Every page has it; what is in it depends on the page. Items keep the ids they had before they moved in here. */
+export function menuHtml(p: MenuParts): string {
+  const n = p.pending ?? 0;
+  const label = n ? ` aria-label="Menu, ${n} pending review"` : "";
   return (
-    `<div class="hm-host hm-more" id="more"><button type="button" class="btn hm-btn hm-more-btn" id="more-btn" aria-expanded="false" aria-controls="more-pop">More</button>` +
-    `<div class="hm-pop hm-more-pop" id="more-pop" role="group" aria-label="More" hidden>` +
+    `<div class="hm-host hm-more" id="more"><button type="button" class="menu-btn hm-btn hm-more-btn" id="more-btn" aria-expanded="false" aria-controls="more-pop"${label}><span class="m-t">Menu</span><span class="m-ic" aria-hidden="true"></span>${n ? `<span class="menu-dot" aria-hidden="true"></span>` : ""}</button>` +
+    `<div class="hm-pop hm-more-pop" id="more-pop" role="group" aria-label="Menu" hidden>` +
+    (p.view ?? "") + p.share +
     `<div class="jump" id="jump"><button type="button" class="hm-i keep jump-b" id="jump-b" aria-expanded="false" aria-controls="jump-pop">Jump to</button>` +
     `<div class="jump-pop" id="jump-pop" role="navigation" aria-label="Sections" hidden><ol id="jump-list"></ol></div></div>` +
-    contra + why +
-    `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
-    `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
-    `<button type="button" class="hm-i" id="mi-graph" aria-expanded="false" aria-controls="graph-panel" hidden>Record graph</button>` +
+    p.contra + p.why +
+    (p.author
+      ? `<button type="button" class="hm-i" id="mi-undo" hidden>Undo last change</button>` +
+        `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
+        `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
+        `<button type="button" class="hm-i" id="mi-graph" aria-expanded="false" aria-controls="graph-panel" hidden>Record graph</button>`
+      : "") +
     `<button type="button" class="hm-i theme-btn" id="theme">Dark</button>` +
     `</div></div>`
   );
 }
 
-/** The author's View control: the detail level for the whole document, the one place it is chosen. */
-export function authorViewHtml(levels: string): string {
-  return `<details class="view" id="view"><summary class="btn view-btn">View</summary><div class="view-pop"><div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levels}</div></div></details>`;
+/** The detail level for the whole document, the one place it is chosen where a page has no row of its own. In the Menu. */
+export function menuViewHtml(levels: string): string {
+  return `<div class="view" id="view"><div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span>${levels}</div></div>`;
 }
 
 export const CHROME_CSS = `
 .hm-host{position:relative}
 .hm-pop{position:fixed;z-index:8;left:0;top:0;display:block;min-width:200px;width:max-content;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 0;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.3 var(--sans)}
 .hm-pop[hidden]{display:none}
-.hm-share-pop{width:280px}
+.hm-more-pop{width:280px}
+/* The Menu button: the word and three dots, no box. Open is a brand tint. A pending record puts an amber dot on it. */
+.menu-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-height:44px;min-width:44px;padding:0 var(--s2);border:0;border-radius:var(--r);background:none;color:var(--graphite);font:500 var(--t2)/1 var(--serif);letter-spacing:0;cursor:pointer;flex:none}
+.menu-btn:hover{color:var(--ink)}
+.m-ic{display:block;width:4px;height:4px;margin:0 7px;border-radius:50%;background:currentColor;box-shadow:7px 0 currentColor,-7px 0 currentColor}
+.menu-dot{position:absolute;top:8px;right:0;width:8px;height:8px;border-radius:50%;background:var(--warn)}
 .hm-btn:hover,.hm-btn[aria-expanded="true"]{background:var(--brand-tint);color:var(--ink)}
-.hm-note{margin:0;padding:2px 14px 6px;color:var(--graphite);font-size:var(--t1);line-height:1.3}
-.hm-h{margin:0;padding:6px 14px 4px;color:var(--graphite);font-size:var(--t1)}
+.hm-note{margin:0;padding:2px 14px 6px 0;color:var(--graphite);font-size:var(--t1);line-height:1.3}
+.hm-h{margin:0;padding:6px 14px 4px 0;color:var(--graphite);font-size:var(--t1)}
 .hm-i,.hm-more-pop .contra-btn,.hm-more-pop .why-btn,.hm-more-pop .asks-btn,.hm-more-pop .theme-btn{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:44px;margin:0;padding:4px 14px;border:0;border-radius:0;background:none;color:var(--ink);font:500 var(--t2)/1.3 var(--sans);letter-spacing:0;text-align:left;text-decoration:none;cursor:pointer;box-sizing:border-box}
-.hm-more-pop button:hover,.hm-more-pop a:hover,.hm-share-pop button:hover{background:var(--brand-tint);color:var(--ink)}
+.hm-more-pop button:hover,.hm-more-pop a:hover{background:var(--brand-tint);color:var(--ink)}
 .hm-i:focus-visible,.hm-pop a:focus-visible,.hm-more-pop button:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
-.hm-more-pop [aria-expanded="true"]:not(.jump-b),.hm-more-pop [aria-pressed="true"]{background:none;color:var(--ink);font-weight:700}
-.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn)::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
-.jump-b::after{content:"+";margin-left:auto;color:var(--graphite)}
-.jump-b[aria-expanded="true"]::after{content:"\\2212"}
-.hm-more-pop .jump-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:3px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
+.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn),.hm-more-pop [aria-pressed="true"]{background:none;color:var(--ink);font-weight:700}
+.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn)::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
+.jump-b::after,.hm-share-btn::after{content:"+";margin-left:auto;color:var(--graphite)}
+.jump-b[aria-expanded="true"]::after,.hm-share-btn[aria-expanded="true"]::after{content:"\\2212"}
+.hm-more-pop .jump-pop,.hm-more-pop .hm-share-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:3px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
 .hm-more-pop .jump-pop ol{margin:0;padding:0;list-style:none}
 .hm-more-pop .jump a{padding:4px 12px}
 .hm-more-pop .jump.nosec{display:none}
 .hm-more-pop .why-c{margin-left:auto}
 .hm-more-pop .why-btn[aria-pressed="true"] .why-c{display:none}
+.hm-more-pop .view{padding:6px 14px 8px;border-bottom:1px solid var(--hair);margin-bottom:6px}
+.hm-more-pop .view .doc-depth{flex-wrap:wrap;padding:0}
+.hm-more-pop .view button,.hm-more-pop .view .dd-l{white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
+.hm-more-pop .view button:hover{background:var(--brand);color:var(--paper)}
 .why-back{margin-left:auto}
-.hm-say{margin:0;padding:6px 14px;min-height:calc(1.3em + 12px);color:var(--ink);font-weight:700;font-size:var(--t1)}
-.hm-share-fb{display:grid;gap:4px;padding:0 14px 8px}
+.hm-say{margin:0;padding:6px 14px 6px 0;min-height:calc(1.3em + 12px);color:var(--ink);font-weight:700;font-size:var(--t1)}
+.hm-share-fb{display:grid;gap:4px;padding:0 14px 8px 0}
 .hm-share-fb label{font-size:var(--t1);color:var(--graphite)}
 .hm-share-fb input{min-height:44px;padding:0 8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1 var(--sans)}
 .btn-primary{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .btn-primary:hover{background:var(--brand);border-color:var(--brand);color:var(--paper)}
 .bar-br{display:none}
-body[data-simple] .view>summary{border-color:var(--graphite);color:var(--ink)}
-html[data-author] .bar-in{gap:8px 12px}
-html[data-author] .bar .lens legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);float:none}
-html[data-author] .view{position:relative}
-html[data-author] .view>summary{white-space:nowrap;list-style:none;border-color:var(--graphite);color:var(--ink);font-weight:500}
-html[data-author] .view>summary:hover,html[data-author] .view[open]>summary{background:var(--brand-tint);color:var(--ink)}
-html[data-author] .lens input:checked+label{background:var(--brand-tint);color:var(--ink);box-shadow:inset 0 -2px 0 var(--brand)}
-html[data-author] .view>summary::-webkit-details-marker{display:none}
-html[data-author] .view-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:7;display:grid;gap:10px;width:max-content;max-width:calc(100vw - 2*var(--pad));padding:12px;background:var(--paper);border:1px solid var(--hair);border-radius:8px;box-shadow:var(--shadow)}
-html[data-author] .view-pop .doc-depth{flex-wrap:nowrap;padding:0}
-html[data-author] .view-pop button,html[data-author] .view-pop .dd-l{white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
 html[data-author] .graph-panel:not([open]){display:none}
 html[data-author] .graph-panel{scroll-margin-top:var(--bar-h,80px)}
 html[data-author] .au-bar{scroll-margin-top:var(--bar-h,80px)}
+/* The author's bar keeps Add record, so on a phone it is two short rows in reading order: wordmark and lens, then Add record and the Menu. */
 @media (max-width:699px){
-.hm-share-btn,.hm-more-btn,html[data-author] .bar .btn{padding:0 10px;min-width:0}
-html[data-author] .bar-in{flex-wrap:wrap;gap:6px 8px}
+html[data-author] .bar-in{flex-wrap:wrap;height:auto;padding-top:6px;padding-bottom:6px;gap:6px 8px}
 html[data-author] .tools{display:contents}
-html[data-author] .wm{display:none}
-html[data-author] .brand{padding:0;border:0}
+html[data-author] .brand{margin-right:0}
 html[data-author] .bar-br{display:block;flex:0 0 100%;height:0}
 html[data-author] #top-add{flex:1 1 0}
-html[data-author] .view{position:static}
-html[data-author] .view-pop{position:fixed;left:var(--pad);right:var(--pad);top:calc(var(--bar-h,60px) + 4px);width:auto}
 .hm-pop{max-width:calc(100vw - 16px)}
 }
-@media (max-width:479px){html:not([data-author]) body:not([data-simple]) .wm{display:none}}
-@media (max-width:379px){html body[data-simple] .bar-in{gap:4px}html body[data-simple] .bar .btn{padding:0 6px}html[data-author] .bar-in{gap:6px 4px}html[data-author] .view-pop .dd-l{display:none}html[data-author] .view-pop{padding:8px}html[data-author] .view-pop .doc-depth button{padding:0 10px}}
+@media (max-width:359px){.menu-btn .m-t{display:none}.menu-btn{padding:0}.hm-more-pop{width:min(280px,calc(100vw - 16px))}.hm-more-pop .view .dd-l{display:none}.hm-more-pop .view .doc-depth button{padding:0 10px}}
+@media (forced-colors:active){.menu-dot{forced-color-adjust:none;background:Canvas;border:2px solid CanvasText;box-sizing:border-box}.menu-btn[aria-expanded="true"]{outline:1px solid CanvasText}}
 @media print{.hm-host,.bar-br,.why-back{display:none!important}}
 `;
 
@@ -168,17 +181,28 @@ function chPop(host){
 }
 document.addEventListener("click",(e)=>{chPops.forEach(p=>{if(p.open&&!p.host.contains(e.target))p.close(false);});});
 addEventListener("resize",()=>{chPops.forEach(p=>{if(p.open)p.place();});});
-// The sticky header's height, for what hangs from it on a phone.
+// The sticky header's height, for what hangs from it on a phone, and the hairline it gets once the page has moved under it.
 function chBar(){const b=document.querySelector(".bar");if(b)root.style.setProperty("--bar-h",Math.round(b.getBoundingClientRect().height)+"px");}
-chBar();addEventListener("resize",chBar);
+function chStuck(){const b=document.querySelector(".bar");if(b)b.classList.toggle("stuck",(typeof scrollY==="number"?scrollY:0)>0);}
+chBar();chStuck();addEventListener("resize",chBar);addEventListener("scroll",chStuck,{passive:true});
 if(document.fonts&&document.fonts.ready&&typeof document.fonts.ready.then==="function")document.fonts.ready.then(chBar);
 
-// Share: one link per lens. The address is this page's, the lens and level are the ones the link opens at.
-const chShare=chPop(document.getElementById("share"));
-if(chShare){
+// The one Menu: Share, Jump to, the doc's own buttons and (on the author's page) the author's items. The buttons that moved in keep their own panels and their own wiring.
+const chMore=chPop(document.getElementById("more"));
+if(chMore){
+  const jb=document.getElementById("jump-b"),jp=document.getElementById("jump-pop"),graphI=document.getElementById("mi-graph");
+  const sb=document.getElementById("share-btn"),sp=document.getElementById("share-pop");
+  // A moved button that closed with its panel puts focus back on the button; while the menu is shut that is the Menu.
+  for(const id of ["contra-btn","why-btn","asks-btn"]){
+    const el=document.getElementById(id);if(!el)continue;
+    const own=el.focus.bind(el);
+    el.focus=(o)=>{if(chMore.open)own(o);else chMore.btn.focus(o);};
+  }
+  jb.addEventListener("click",()=>{const on=jp.hidden;jp.hidden=!on;jb.setAttribute("aria-expanded",String(on));chMore.place();});
+  // Share: one link per lens, opened inline. The address is this page's, the lens and level are the ones the link opens at.
   const say=document.getElementById("share-say"),fb=document.getElementById("share-fb"),url=document.getElementById("share-url");
   const note=document.getElementById("share-note");
-  chShare.onClose=()=>{say.textContent="";fb.hidden=true;url.value="";};
+  function shareClear(){say.textContent="";fb.hidden=true;url.value="";}
   // This page's address with no query and the lens and level the link opens at.
   function linkFor(b){
     let base=location.href.split("#")[0];
@@ -187,28 +211,30 @@ if(chShare){
   }
   // A file or a loopback address opens nowhere else; the author's page is the author view, not what a reader gets.
   function placeNote(){
-    const h=location.hostname,local=location.href.indexOf("file:")===0||h==="localhost"||/\.localhost$/.test(h)||h==="[::1]"||h==="::1"||h==="[::]"||h==="::"||h==="0.0.0.0"||/^127\./.test(h);
+    const h=location.hostname,local=location.href.indexOf("file:")===0||h==="localhost"||/\\.localhost$/.test(h)||h==="[::1]"||h==="::1"||h==="[::]"||h==="::"||h==="0.0.0.0"||/^127\\./.test(h);
     const au=root.hasAttribute("data-author");
     const t=au?"This opens the author page and only works on this computer. To send a reader link, share the built page.":local?"This link only opens on this computer.":"";
     note.textContent=t;note.hidden=!t;
   }
-  chShare.onOpen=()=>{url.value="";fb.hidden=true;placeNote();};
+  sb.addEventListener("click",()=>{const on=sp.hidden;sp.hidden=!on;sb.setAttribute("aria-expanded",String(on));if(on)placeNote();else shareClear();chMore.place();});
+  chMore.onClose=()=>{jp.hidden=true;jb.setAttribute("aria-expanded","false");sp.hidden=true;sb.setAttribute("aria-expanded","false");shareClear();};
   // The Clipboard API where the page may use it; else a text field the link is selected in and copied from.
   function copyText(text,done){
+    const live=()=>chMore.open&&!sp.hidden;
     const field=()=>{
-      if(!chShare.open)return;
-      url.value=text;fb.hidden=false;chShare.place();
+      if(!live())return;
+      url.value=text;fb.hidden=false;chMore.place();
       let ok=false;
       try{url.focus();url.select();url.setSelectionRange(0,text.length);ok=!!document.execCommand("copy");}catch(e){}
-      if(ok){fb.hidden=true;chShare.place();}
+      if(ok){fb.hidden=true;chMore.place();}
       done(ok);
     };
     if(typeof navigator!=="undefined"&&navigator.clipboard&&typeof navigator.clipboard.writeText==="function"){
       let p;try{p=navigator.clipboard.writeText(text);}catch(e){field();return;}
-      if(p&&typeof p.then==="function")p.then(()=>{if(chShare.open)done(true);},field);else done(true);
+      if(p&&typeof p.then==="function")p.then(()=>{if(live())done(true);},field);else done(true);
     }else field();
   }
-  chShare.pop.addEventListener("click",(e)=>{
+  sp.addEventListener("click",(e)=>{
     const b=e.target.closest&&e.target.closest("[data-share]");if(!b)return;
     const what=b.textContent;
     say.textContent="";
@@ -217,33 +243,19 @@ if(chShare){
       if(ok)b.focus();
     });
   });
-}
-
-// More (the author's page): the buttons that moved in keep their own panels and their own wiring.
-const chMore=chPop(document.getElementById("more"));
-if(chMore){
-  const jb=document.getElementById("jump-b"),jp=document.getElementById("jump-pop"),graphI=document.getElementById("mi-graph");
-  // A moved button that closed with its panel puts focus back on the button; while the menu is shut that is More.
-  for(const id of ["contra-btn","why-btn","asks-btn"]){
-    const el=document.getElementById(id);if(!el)continue;
-    const own=el.focus.bind(el);
-    el.focus=(o)=>{if(chMore.open)own(o);else chMore.btn.focus(o);};
-  }
-  jb.addEventListener("click",()=>{const on=jp.hidden;jp.hidden=!on;jb.setAttribute("aria-expanded",String(on));chMore.place();});
-  chMore.onClose=()=>{jp.hidden=true;jb.setAttribute("aria-expanded","false");};
   const graphOf=()=>main.querySelector(".graph-panel");
-  chMore.onOpen=()=>{const g=graphOf();graphI.hidden=!g;if(g){if(!g.id)g.id="graph-panel";graphI.setAttribute("aria-expanded",String(g.open));}};
-  // A redrawn page takes an open panel (and the focus in it) away: focus goes back to More.
+  chMore.onOpen=()=>{const g=graphOf();if(graphI){graphI.hidden=!g;if(g){if(!g.id)g.id="graph-panel";graphI.setAttribute("aria-expanded",String(g.open));}}};
+  // A redrawn page takes an open panel (and the focus in it) away: focus goes back to the Menu.
   let inPanel=false,opener=null;
   document.addEventListener("focusin",(e)=>{
     inPanel=!!(e.target.closest&&e.target.closest(".au-bar,.graph-panel"));
-    // The button that opened the panel the focus is in: Add record when it is the one pressed, else More.
+    // The button that opened the panel the focus is in: Add record when it is the one pressed, else the Menu.
     const top=document.getElementById("top-add");
     opener=e.target.closest&&e.target.closest(".au-bar")&&top&&top.getAttribute("aria-expanded")==="true"?top:chMore.btn;
   });
   const lost=()=>setTimeout(()=>{const a=document.activeElement;if(inPanel&&(!a||a===document.body)){inPanel=false;(opener||chMore.btn).focus();}},0);
   addEventListener("hashchange",lost);addEventListener("popstate",lost);
-  graphI.addEventListener("click",()=>{
+  if(graphI)graphI.addEventListener("click",()=>{
     const g=graphOf();if(!g)return;
     g.open=!g.open;
     if(g.open){g.scrollIntoView({block:"start"});const s=g.querySelector("summary");if(s)s.focus({preventScroll:true});}

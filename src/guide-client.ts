@@ -6,7 +6,7 @@ import { PROBLEM_SOURCES } from "./records.js";
 import { AUTHOR_HEADER, CMD, GUIDE_ID, STORAGE_PREFIX } from "./brand.js";
 
 export const GUIDE_CSS = `
-html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.title-m){display:none!important}
+html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head){display:none!important}
 .au-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;padding:8px 12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);font:400 var(--t2)/1.4 var(--sans)}
 .au-bar>b{margin-right:auto;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
 .au-bar .au-panel{flex:1 1 100%;margin:0}

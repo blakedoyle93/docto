@@ -13,9 +13,8 @@ export function printCss(light: string): string {
 :root:root,:root:root[data-theme]{${light};--paper:#fff;--shadow:none}
 html,body{background:#fff!important}
 body{font-size:11pt}
-.bar{position:static!important;border-bottom:1px solid var(--ink)}
-.bar h1{position:static;width:auto;height:auto;clip-path:none;white-space:normal;overflow:visible}
-.bar .lens,.bar .lens-sel,.bar .tools,.view,.why-back,.title-m,.doc-meta button,.depth,.doc-depth,.sec-more,.rec-foot,.ask-rec,.q-acts,.q-act,.graph-panel:not([open]),.graph-panel>summary::after,.gp-tools,.slugline .rl,.skip,.toast,.say,.tr-open,.hop-link::after{display:none!important}
+.bar{display:none!important}
+.bar .lens,.bar .tools,.view,.why-back,.doc-meta button,.depth,.doc-depth,.sec-more,.rec-foot,.ask-rec,.q-acts,.q-act,.graph-panel:not([open]),.graph-panel>summary::after,.gp-tools,.slugline .rl,.skip,.toast,.say,.tr-open,.hop-link::after{display:none!important}
 .rec>summary::after{display:none!important}
 .rec>summary{cursor:default;padding-right:0!important}
 .hops-alt:not([open]),.ch-data:not([open]),.conns:not([open]){display:none!important}
@@ -26,8 +25,8 @@ h1,h2,h3,summary{break-after:avoid}
 .rec:not(:has(.rec)),.rec>summary,.tr,.why-i,figure,table,tr,.opt-card,.hs,.imp-tile,blockquote,li{break-inside:avoid}
 .rec>summary+.rbody>.body>p:first-child{break-before:avoid}
 .rbody .body,.body,.tr-t{max-height:none!important;-webkit-line-clamp:none!important;line-clamp:none!important;overflow:visible!important;display:block}
-.chip,.pend,.dstate,.src-chip,.conf,.tr-k{print-color-adjust:exact;-webkit-print-color-adjust:exact}
-.pend,.dstate{border:1px solid currentColor}
+.chip,.pend-n,.dstate,.src-chip,.conf,.tr-k,.sec-head>h2::before{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.pend-n,.dstate{border:1px dashed currentColor}
 .chart,.chart *,.fig *,.tl *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .ch-data tbody th,.ch-data thead th:first-child{white-space:nowrap}
 #doc a[href^="http"]::after,.trail-sec a[href^="http"]::after,.why-sec a[href^="http"]::after{content:" (" attr(href) ")";font:500 .82em/1.3 var(--sans);color:var(--graphite);word-break:break-all;overflow-wrap:anywhere;text-decoration:none}

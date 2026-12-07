@@ -169,16 +169,17 @@ describe("the ring and the No source marker", () => {
 });
 
 describe("one left edge, one measure, one scale (stylesheet)", () => {
-  it("type scale is DESIGN.md's 12/14/17/22/32/40 and body is 17px at 1.7", () => {
+  it("type scale is DESIGN.md's 12/14/17/22/32/40 and body is 17px at 1.6 (calm pass 2)", () => {
     const c = css();
     expect(c).toContain("--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;--t6:40px");
-    expect(c).toMatch(/body\{[^}]*font:400 var\(--t3\)\/1\.7/);
+    expect(c).toMatch(/body\{[^}]*font:400 var\(--t3\)\/1\.6/);
     expect(c).toContain("--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px");
   });
-  it("no 150px or 128px indent, text measure is 62ch", () => {
+  it("no 150px or 128px indent, text measure is 58ch via --measure", () => {
     const c = css();
     expect(c).not.toMatch(/padding-left:150px|padding-left:128px|calc\(150px/);
-    expect(c).toMatch(/\.rbody\{[^}]*max-width:62ch/);
+    expect(c).toContain("--measure:58ch");
+    expect(c).toMatch(/\.rbody\{[^}]*max-width:var\(--measure\)/);
     expect(c).not.toContain("max-width:65ch;margin:0}");
   });
   it("evidence links break anywhere rather than run out of the column", () => {

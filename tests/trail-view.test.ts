@@ -63,13 +63,14 @@ describe("decisionTitle", () => {
 describe("the strip under the title", () => {
   it("counts decisions since the doc was shared and says how many change it", () => {
     const html = renderDoc(doc(SHARED, BODY));
-    expect(html).toMatch(/<a class="dstrip" id="dstrip" href="#trail" data-goto="trail">/);
-    expect(html).toMatch(/<b>2 decisions since this doc\.<\/b> Latest 6 Dec\. 1 of them changes what the doc says\./);
+    expect(html).toMatch(/<a class="dstrip" id="dstrip" href="#trail" data-goto="trail" title="[^"]*">/);
+    expect(html).toMatch(/<span class="ds-t">2 decisions since, <b>1 of them changes this doc<\/b><\/span>/);
+    expect(html).toContain("2 decisions since this doc. Latest 6 Dec. 1 of them changes what the doc says.");
     expect(html).toMatch(/class="doc-status ds-decided"/);
     expect(html).toContain("Shared 4 Dec 2026");
   });
   it("is singular for one, and absent when nothing was decided since", () => {
-    expect(renderDoc(doc("shared: 2026-12-06\n", BODY))).toMatch(/<b>1 decision since this doc\.<\/b>/);
+    expect(renderDoc(doc("shared: 2026-12-06\n", BODY))).toMatch(/<span class="ds-t">1 decision since<\/span>/);
     const none = renderDoc(doc("shared: 2026-12-31\n", BODY));
     expect(none).not.toContain('class="dstrip"');
     expect(none).toMatch(/<h2 id="trail-h">Decision trail<\/h2>/);
@@ -86,7 +87,7 @@ describe("the strip under the title", () => {
   it("a decision dated on the shared day counts, sits below the Doc shared marker and marks what it replaces", () => {
     const d = doc("shared: 2026-12-05\n", BODY);
     const html = renderDoc(d);
-    expect(html).toMatch(/<b>2 decisions since this doc\.<\/b>/);
+    expect(html).toMatch(/<span class="ds-t">2 decisions since/);
     const trail = section(html, "trail");
     const order = [...trail.matchAll(/<li class="tr[^"]*"(?: id="trail:([\w-]+)")?/g)].map((m) => m[1] ?? "BASE");
     expect(order).toEqual(["d-a", "BASE", "d-b", "d-c"]);
@@ -98,7 +99,7 @@ describe("the strip under the title", () => {
   });
   it("a doc with no decisions has no strip, trail, why view or why button", () => {
     const html = renderDoc(doc("", `\n:::claim{id=c1 section=s}\nx\n:::\n`));
-    for (const s of ['id="trail"', 'id="why"', 'id="why-btn"', 'id="dstrip"', 'class="doc-meta"']) expect(html, s).not.toContain(s);
+    for (const s of ['id="trail"', 'id="why"', 'id="why-btn"', 'id="dstrip"']) expect(html, s).not.toContain(s);
   });
 });
 

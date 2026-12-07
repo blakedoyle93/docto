@@ -272,13 +272,11 @@ describe("critic round: calm view fixes", () => {
     writeFileSync(join(dir, "reviews", "ask-20261206T193606-bbbbbb.json"), JSON.stringify(mk("ask-20261206T193606-bbbbbb", "clarify")));
     expect(savedForBuild(file, parseDoc(readFileSync(file, "utf8"), file).doc).map((r) => r.kind)).toEqual(["comment"]);
   });
-  it("the View menu closes on a choice, on Escape and on a click elsewhere", () => {
+  it("calm pass 2: the level lives in the one Menu, which closes on a choice and on Escape (the chrome pattern), and the bar fits a 320 phone", () => {
     const page = renderDoc(doc(":::claim{id=c1 section=s status=approved}\nx\n:::"), undefined, { simple: true });
-    expect(page).toContain("viewEl.open=false");
-    expect(page).toContain('e.key==="Escape"&&viewEl.open');
-  });
-  it("the View button never wraps and the bar fits a 320 phone", () => {
-    expect(SIMPLE_CSS).toMatch(/\.view>summary\{white-space:nowrap/);
-    expect(SIMPLE_CSS).toMatch(/max-width:479px\)\{body\[data-simple\] \.wm\{display:none\}/);
+    expect(page).not.toContain("viewEl");
+    expect(page).toContain('e.key==="Escape"&&api.open');
+    expect(page).toMatch(/@media \(max-width:359px\)\{[^}]*\.menu-btn \.m-t\{display:none\}/);
+    expect(page).toMatch(/\.menu-btn\{[^}]*white-space|\.lens label\{[^}]*white-space:nowrap/);
   });
 });

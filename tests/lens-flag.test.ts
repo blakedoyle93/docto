@@ -145,7 +145,7 @@ describe.skipIf(!canRun)("the page, in Chrome", () => {
       const target = url("f-saved.html", "po");
       const { page } = await fresh(ctx, target);
       expect((await state(page)).level).toEqual(["summary"]);
-      await page.locator("#view summary").click();
+      await page.locator("#more-btn").click();
       await page.locator('.doc-depth button[data-level="all"]').click();
       await page.goto(target);
       await page.reload();
@@ -160,7 +160,7 @@ describe.skipIf(!canRun)("the page, in Chrome", () => {
       await page.evaluate(() => { (window as any).__copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: (t: string) => { (window as any).__copied.push(t); return Promise.resolve(); } }, configurable: true }); });
       const want: Record<string, string> = { "PO view": "po&depth=summary", "Engineer view": "eng&depth=detail", "Visual view": "vis&depth=detail" };
       for (const [label, tail] of Object.entries(want)) {
-        if (!(await page.locator("#share-pop").isVisible())) await page.locator("#share-btn").click();
+        if (!(await page.locator("#share-pop").isVisible())) { if (!(await page.locator("#more-pop").isVisible())) await page.locator("#more-btn").click(); await page.locator("#share-btn").click(); }
         await page.locator("#share-pop button", { hasText: label }).click();
         await page.waitForTimeout(100);
         const copied: string[] = await page.evaluate(() => (window as any).__copied);

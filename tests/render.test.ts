@@ -357,20 +357,19 @@ describe("collapsed title clamp", () => {
 describe("narrow header", () => {
   const page = renderDoc(doc);
   const narrow = page.slice(page.indexOf("@media (max-width:699px){\n"));
-  it("has a lens select and a menu holding the theme button, with Dark and Light copy", () => {
-    expect(page).toContain('<select class="lens-sel" id="lens-sel"');
-    expect(page).toMatch(/<div class="jump-pop" role="navigation" aria-label="Sections"><ol id="jump-list"><\/ol><button class="btn theme-btn theme-m"/);
+  it("has the lens as a segmented control and one Menu holding the theme button, with Dark and Light copy (calm pass 2: no select, no second theme button)", () => {
+    expect(page).not.toContain("lens-sel");
+    expect(page).toMatch(/<button type="button" class="hm-i theme-btn" id="theme">Dark<\/button>/);
+    expect(page.match(/class="[^"]*theme-btn/g)).toHaveLength(1);
     expect(page).toContain('"Light":"Dark"');
     expect(page).not.toContain("Night proof");
     expect(page).not.toContain("Day proof");
   });
-  it("under 700px shows one row: no wrap, title and radio lens hidden, select and menu shown", () => {
-    expect(cssDecls(page, ".bar-in", "@media (max-width:699px){\n")).toContain("flex-wrap:nowrap");
-    expect(cssDecls(page, ".lens", "@media (max-width:699px){\n")).toContain("display:none");
-    // The header h1 is clipped, not removed: it stays the page's one h1 for a screen reader (the visible copy is .title-m).
-    expect(page).toMatch(/@media \(max-width:699px\)\{\n[^@]*?\.bar h1\{[^}]*clip-path:inset\(50%\)/);
-    expect(cssDecls(page, ".lens-sel", "@media (max-width:699px){\n")).toContain("display:block");
-    expect(cssDecls(page, ".theme-m", "@media (max-width:699px){\n")).toContain("display:flex");
+  it("under 700px the bar stays one row: the lens is the same segmented control, the wordmark text goes, the Menu stays", () => {
+    expect(cssDecls(page, ".bar-in", "@media (max-width:699px){\n")).toContain("gap:var(--s2)");
+    expect(cssDecls(page, ".lens", "@media (max-width:699px){\n")).not.toContain("display:none");
+    expect(cssDecls(page, ".brand .wm", "@media (max-width:699px){\n")).toContain("display:none");
+    expect(page).not.toContain(".title-m");
     expect(narrow.length).toBeGreaterThan(0);
   });
 });
@@ -582,6 +581,6 @@ describe("menu with no sections", () => {
   it("never hides the menu itself, and the page still carries its theme button and the rule that shows it", () => {
     const html = renderDoc(parseDoc(`---\ntitle: T\nsections: []\n---\n:::claim{id=c1 section=x}\nA\n:::\n`, "a.md").doc);
     expect(html).not.toContain("jump.hidden=");
-    expect(html).toContain('class="btn theme-btn theme-m"');
+    expect(html).toContain('class="hm-i theme-btn" id="theme"');
   });
 });
