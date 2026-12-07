@@ -282,3 +282,175 @@ describe.skipIf(!canRun)("pinned tooltip and jump to the data table, in Chrome",
     } finally { await p2.ctx.close(); }
   });
 });
+
+export const STACK_SRC = `---
+title: Stacked and area
+sections:
+  - id: s
+    title: Orders by channel
+---
+
+:::chart{id=st-bar section=s depth=detail kind=stacked x=week y=web unit=orders series="app,store,phone" source=src caption="Orders a week by channel" status=approved}
+\`\`\`csv
+week,web,app,store,phone
+20 Oct,110,50,20,10
+27 Oct,310,80,,30
+3 Nov,240,120,40,15
+10 Nov,180,150,60,25
+17 Nov,220,210,80,40
+\`\`\`
+\`\`\`annotations
+27 Oct | Bank mandate goes live
+\`\`\`
+:::
+
+:::chart{id=st-area section=s depth=detail kind=area x=week y=web unit=orders series="app,store" caption="Orders a week, as an area" status=approved}
+\`\`\`csv
+week,web,app,store
+W1,110,50,20
+W2,310,80,30
+W3,240,120,40
+W4,180,150,60
+W5,220,210,80
+W6,260,230,90
+W7,300,240,70
+W8,280,250,60
+\`\`\`
+:::
+
+:::chart{id=st-pct section=s depth=detail kind=stacked x=team y=done unit="%" series="doing,todo" n=size min-n=30 caption="Work by state" status=approved}
+\`\`\`csv
+team,done,doing,todo,size
+Core,50,30,20,120
+Web,20,30,50,18
+Pay,70,10,20,60
+\`\`\`
+:::
+
+:::chart{id=st-rows section=s depth=detail kind=stacked x=team y=a unit=points series="b,c" caption="Points by team" status=approved}
+\`\`\`csv
+team,a,b,c
+Team 1,10,5,3
+Team 2,12,4,
+Team 3,8,9,1
+Team 4,15,2,2
+Team 5,9,9,9
+Team 6,3,3,3
+Team 7,20,1,1
+Team 8,11,6,2
+Team 9,7,7,7
+Team 10,6,2,12
+Team 11,14,3,3
+Team 12,9,4,5
+Team 13,10,10,2
+Team 14,5,5,5
+\`\`\`
+:::
+
+:::chart{id=st-one section=s depth=detail kind=area x=week y=orders unit=orders overlay=rate overlay-label=Refunds overlay-unit="%" caption="Orders as one area" status=approved}
+\`\`\`csv
+week,orders,rate
+W1,110,1.5
+W2,310,4
+W3,240,3
+W4,180,2
+W5,220,2.5
+\`\`\`
+:::
+
+:::evidence{id=src section=s for=st-bar src="orders.csv"}
+Export.
+:::
+`;
+
+describe("stack fixture", () => {
+  it("parses", () => { expect(parseDoc(STACK_SRC, "c.md").errors).toEqual([]); });
+});
+
+describe.skipIf(!canRun)("stacked and area charts, in Chrome", () => {
+  for (const w of [320, 390, 1440]) for (const scheme of ["light", "dark"] as const) {
+    it(`${w}px ${scheme}: nothing scrolls sideways, layers stack up to their total, a hidden layer goes and the chart stays put`, async () => {
+      const { ctx, page, errs } = await open(STACK_SRC, w, scheme, { reducedMotion: "reduce" });
+      try {
+        expect(await page.locator("figure.chart").count()).toBe(5);
+        const m = await page.evaluate(() => {
+          const out = [...document.querySelectorAll("figure.chart *")].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && !e.closest(".ch-data-wrap, .chp-tip")).map((e) => e.className || e.tagName).slice(0, 5);
+          return { sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, out };
+        });
+        expect(m.out).toEqual([]);
+        expect(m.sw).toBeLessThanOrEqual(m.cw);
+        // Layers: the stacked bar's second layer starts where the first ends, and the stack's top is at its total.
+        const fig = page.locator("#rec-st-bar figure.chart");
+        const col = fig.locator(".chp-col").nth(2);
+        const boxes = await col.locator(".chp-seg").evaluateAll((l: Element[]) => l.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top * 10) / 10, Math.round(r.bottom * 10) / 10]; }));
+        expect(boxes).toHaveLength(4);
+        for (let i = 1; i < boxes.length; i++) expect(Math.abs(boxes[i]![1]! - boxes[i - 1]![0]!)).toBeLessThan(0.6);
+        // The total label sits above the stack's top, not on it.
+        const v = await col.locator(".chp-v").evaluate((e: Element) => e.getBoundingClientRect().bottom);
+        expect(v).toBeLessThanOrEqual(boxes[3]![0]! + 1);
+        // Hide a layer: its boxes go, the total goes (it is no longer the total), the chart does not change size.
+        const h0 = await fig.evaluate((f: Element) => Math.round(f.getBoundingClientRect().height));
+        await fig.locator('.ch-key button[data-ser="s1"]').click();
+        expect(await col.locator(".chp-seg").evaluateAll((l: Element[]) => l.map((e) => getComputedStyle(e).display))).toEqual(["block", "none", "block", "block"]);
+        expect(await col.locator(".chp-v").evaluate((e: Element) => getComputedStyle(e).visibility)).toBe("hidden");
+        await col.hover();
+        const tip = await col.locator(".chp-tip").innerText();
+        expect(tip).toContain("Total");
+        expect(tip).toContain("web:");
+        expect(tip).not.toContain("app:");
+        expect(await fig.evaluate((f: Element) => Math.round(f.getBoundingClientRect().height))).toBe(h0);
+        // The area chart: its layers are hidden the same way, the lines with them.
+        const area = page.locator("#rec-st-area figure.chart");
+        await area.locator('.ch-key button[data-ser="s2"]').click();
+        expect(await area.locator(".chp-area").nth(2).evaluate((e: Element) => getComputedStyle(e).display)).toBe("none");
+        expect(await area.locator(".chp-l-s2").evaluate((e: Element) => getComputedStyle(e).display)).toBe("none");
+        expect(await area.locator(".chp-area").nth(1).evaluate((e: Element) => getComputedStyle(e).display)).toBe("block");
+        // The rows layout: a layer's boxes go, the row keeps its place.
+        const rows = page.locator("#rec-st-rows figure.chart");
+        const r0 = await rows.evaluate((f: Element) => Math.round(f.getBoundingClientRect().height));
+        await rows.locator('.ch-key button[data-ser="s1"]').click();
+        expect(await rows.locator(".ch-seg.chs-1").first().evaluate((e: Element) => getComputedStyle(e).display)).toBe("none");
+        expect(await rows.evaluate((f: Element) => Math.round(f.getBoundingClientRect().height))).toBe(r0);
+        // A bar is still pinned and jumped to with the same press, and its table row says the layers and the total.
+        await col.click();
+        const row = fig.locator('.ch-data tr[data-ci="2"]');
+        expect((await row.innerText()).replace(/\s+/g, " ").trim()).toBe("3 Nov 240 120 40 15 415");
+        // 1 and 2 layers of the % stack stay inside the plot (100% at the top, never above it).
+        const pct = page.locator("#rec-st-pct figure.chart");
+        const top = await pct.locator(".chp-plot").evaluate((p: Element) => p.getBoundingClientRect().top + 46);
+        for (const t of await pct.locator(".chp-col").all()) {
+          const first = await t.locator(".chp-seg").first().evaluate((e: Element) => e.getBoundingClientRect().bottom);
+          const last = await t.locator(".chp-seg").last().evaluate((e: Element) => e.getBoundingClientRect().top);
+          expect(last).toBeGreaterThanOrEqual(top - 1);
+          expect(first).toBeGreaterThan(last);
+        }
+        expect(errs).toEqual([]);
+        if (process.env.DOCTO_SHOTS) {
+          await page.reload();
+          await page.waitForTimeout(300);
+          await page.locator('#rec-st-bar .ch-key button[data-ser="s2"]').click();
+          await page.screenshot({ path: join(process.env.DOCTO_SHOTS, `chart-stack-${w}-${scheme}.png`), fullPage: true });
+        }
+      } finally { await ctx.close(); }
+    });
+  }
+
+  it("forced colours: each layer has its own system colour and a pattern; print keeps every layer on paper", async () => {
+    const { ctx, page } = await open(STACK_SRC, 1440, "light", { forcedColors: "active" });
+    try {
+      const col = page.locator("#rec-st-bar .chp-col").nth(2);
+      const fills = await col.locator(".chp-seg").evaluateAll((l: Element[]) => l.map((e) => getComputedStyle(e).backgroundColor));
+      expect(new Set(fills).size).toBe(4);
+      const area = await page.locator("#rec-st-area .chp-area").first().evaluate((e: Element) => getComputedStyle(e).backgroundColor);
+      expect(area).not.toBe("rgba(0, 0, 0, 0)");
+    } finally { await ctx.close(); }
+    const p2 = await open(STACK_SRC, 1440, "light");
+    try {
+      await p2.page.locator('#rec-st-bar .ch-key button[data-ser="s1"]').click();
+      await p2.page.emulateMedia({ media: "print" });
+      const col = p2.page.locator("#rec-st-bar .chp-col").nth(2);
+      expect(await col.locator(".chp-seg").evaluateAll((l: Element[]) => l.map((e) => getComputedStyle(e).display))).toEqual(["block", "block", "block", "block"]);
+      expect(await col.locator(".chp-v").evaluate((e: Element) => getComputedStyle(e).visibility)).toBe("visible");
+    } finally { await p2.ctx.close(); }
+  });
+});

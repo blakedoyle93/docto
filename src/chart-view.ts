@@ -25,8 +25,19 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
   const minN = c.n?.min;
   const low = (x: { n?: number }) => minN !== undefined && x.n !== undefined && x.n < minN;
   const ofmt = (v: number) => `${num(v)} ${c.overlay?.unit ?? ""}`.trim();
+  // kind=stacked, and kind=area with series=, stack y and the series columns in order. An empty cell adds nothing.
+  const sCols = c.series ?? [];
+  const stack = sCols.length > 0;
+  const isStacked = c.kind === "stacked";
+  const isArea = c.kind === "area";
+  const SER = ["m", "s1", "s2", "s3"];
+  const layerName = (j: number) => (j === 0 ? c.y : sCols[j - 1]!.column);
+  const layers = (x: { value: number; series?: (number | undefined)[] }): (number | undefined)[] => [x.value, ...sCols.map((_, j) => x.series?.[j])];
+  const total = (x: { value: number; series?: (number | undefined)[] }) => layers(x).reduce<number>((a, v) => a + (v ?? 0), 0);
+  /** Where each layer starts and ends on the value axis: a layer sits on the one before it. */
+  const bands = (x: { value: number; series?: (number | undefined)[] }): [number, number][] => { let lo = 0; return layers(x).map((v) => { const b: [number, number] = [lo, lo + (v ?? 0)]; lo = b[1]; return b; }); };
   // One scale for the series and its comparison: they are the same unit. The overlay has its own.
-  const all = c.rows.flatMap((x) => (x.compare === undefined ? [x.value] : [x.value, x.compare]));
+  const all = stack ? c.rows.map(total) : c.rows.flatMap((x) => (x.compare === undefined ? [x.value] : [x.value, x.compare]));
   const max = percent ? 100 : Math.max(...all, 0) || 1;
   const min = percent ? 0 : Math.min(...all, 0);
   const pct = (v: number) => (((v - min) / (max - min || 1)) * 100).toFixed(2);
@@ -38,6 +49,8 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
     const p = Number(pct(v));
     return `${from}:${Math.min(p, zero).toFixed(2)}%;${size}:${Math.abs(p - zero).toFixed(2)}%`;
   };
+  /** The size of a layer from `lo` to `hi`, as a percentage of the axis (worked from the values, so rounding is not added up). */
+  const gap = (lo: number, hi: number) => (((hi - lo) / (max - min || 1)) * 100).toFixed(2);
   const neg = (v: number) => (v < 0 ? " neg" : "");
   const zeroLine = (cls: string, from: "bottom" | "left") => (min < 0 ? `<span class="${cls}" style="${from}:${zero.toFixed(2)}%"></span>` : "");
   const ov = c.rows.flatMap((x) => (x.overlay === undefined ? [] : [x.overlay]));
@@ -59,7 +72,9 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
 
   /** Every fact about one row, most important first. `ser` is the legend series it belongs to ("" for the row itself). */
   const facts = (x: Row): { ser: string; t: string }[] => [
-    { ser: "m", t: fmt(x.value) },
+    ...(stack
+      ? [{ ser: "", t: `Total ${fmt(total(x))}` }, ...layers(x).flatMap((v, j) => (v === undefined ? [] : [{ ser: SER[j]!, t: `${layerName(j)}: ${fmt(v)}` }]))]
+      : [{ ser: "m", t: fmt(x.value) }]),
     ...(c.compare && x.compare !== undefined ? [{ ser: "c", t: `${c.compare.label}: ${fmt(x.compare)}` }] : []),
     ...(c.overlay && x.overlay !== undefined ? [{ ser: "o", t: `${c.overlay.label}: ${ofmt(x.overlay)}` }] : []),
     ...(x.n !== undefined ? [{ ser: "", t: low(x) ? `${nTxt(x.n)}, under ${num(minN!)}` : nTxt(x.n) }] : []),
@@ -71,7 +86,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
 
   // The legend: one button a series. Pressed means shown; the page script hides and shows it (nothing is stored).
   const legend: { id: string; sw: string; label: string }[] = [
-    { id: "m", sw: `ch-k-main ch-k-${c.kind}`, label: c.unit },
+    ...(stack ? [0, ...sCols.map((_, j) => j + 1)].map((j) => ({ id: SER[j]!, sw: `chs-${j}`, label: layerName(j) })) : [{ id: "m", sw: `ch-k-main ch-k-${c.kind}`, label: c.unit }]),
     ...(c.compare ? [{ id: "c", sw: "ch-k-cmp", label: c.compare.label }] : []),
     ...(c.overlay ? [{ id: "o", sw: "ch-k-ov", label: `${c.overlay.label}${c.overlay.unit ? ` (${c.overlay.unit})` : ""}` }] : []),
   ];
@@ -82,16 +97,25 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
   const ovNote = c.overlay && ov.length ? `<p class="chp-ovnote"${ser("o")}>Line: ${esc(c.overlay.label)}, on its own scale (${esc(num(omin))} to ${esc(ofmt(omax))})</p>` : "";
 
   let plot: string;
-  if (c.kind === "line" || n <= PLOT_MAX_COLUMNS) {
+  if (c.kind === "line" || isArea || n <= PLOT_MAX_COLUMNS) {
     // A line is drawn only between neighbours that both have a value: an empty cell is a gap, not a slope across it.
     const line = (cls: string, k: string, pick: (x: Row) => number | undefined, at: (v: number) => number) => {
       const runs: string[][] = [[]];
       rows.forEach((x, i) => { const v = pick(x); if (v === undefined) runs.push([]); else runs[runs.length - 1]!.push(`${i + 0.5},${(100 - at(v)).toFixed(2)}`); });
       return runs.filter((r) => r.length > 1).map((r) => `<polyline class="${cls}"${ser(k)} points="${r.join(" ")}"/>`).join("");
     };
+    // An area is a clipped box (so its pattern is drawn in pixels, not stretched with the viewBox) under a line along its top.
+    const area = (j: number, k: string, lower: (x: Row) => number, upper: (x: Row) => number) => {
+      const X = (i: number) => (((i + 0.5) / n) * 100).toFixed(3);
+      const Y = (v: number) => (100 - Number(pct(v))).toFixed(2);
+      const pts = [...rows.map((x, i) => `${X(i)}% ${Y(upper(x))}%`), ...rows.map((x, i) => `${X(i)}% ${Y(lower(x))}%`).reverse()];
+      return `<div class="chp-area ${stack ? `chs-${j}` : "chp-area-one"}"${ser(k)} style="clip-path:polygon(${pts.join(",")})"></div>`;
+    };
+    const areas = !isArea ? "" : stack ? layers(rows[0]!).map((_, j) => area(j, SER[j]!, (x) => bands(x)[j]![0], (x) => bands(x)[j]![1])).join("") : area(0, "m", () => 0, (x) => x.value);
     const lines =
       (c.kind === "line" && c.compare ? line("chp-l-cmp", "c", (x) => x.compare, (v) => Number(pct(v))) : "") +
-      (c.kind === "line" ? line("chp-l-main", "m", (x) => x.value, (v) => Number(pct(v))) : "") +
+      (c.kind === "line" || (isArea && !stack) ? line("chp-l-main", "m", (x) => x.value, (v) => Number(pct(v))) : "") +
+      (isArea && stack ? layers(rows[0]!).map((_, j) => line(`chp-l-s${j}`, SER[j]!, (x) => bands(x)[j]![1], (v) => Number(pct(v)))).join("") : "") +
       (c.overlay && ov.length ? line("chp-l-ov", "o", (x) => x.overlay, opct) : "");
     const svg = lines ? `<svg class="chp-lines" viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>` : "";
     const showValues = n <= PLOT_VALUES_MAX;
@@ -100,16 +124,17 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
     const cols = rows
       .map((x, i) => {
         const p = pct(x.value);
-        const top = pct(Math.max(x.value, x.compare ?? x.value, c.kind === "bar" || c.kind === "dot" ? Math.min(0, max) : x.value));
+        const top = stack ? pct(total(x)) : pct(Math.max(x.value, x.compare ?? x.value, c.kind === "bar" || c.kind === "dot" ? Math.min(0, max) : x.value));
+        const segs = () => bands(x).map(([lo, hi], j) => (layers(x)[j] ? `<span class="chp-seg chs-${j}${j ? " up" : ""}${x.note ? " noted" : ""}${low(x) ? " lown" : ""}"${ser(SER[j]!)} style="bottom:${pct(lo)}%;height:${gap(lo, hi)}%"></span>` : "")).join("");
         const side = i < n / 3 ? " chp-lt" : i >= (2 * n) / 3 ? " chp-rt" : "";
         const tip = `<span class="chp-tip" aria-hidden="true"><b>${esc(x.label)}</b>${facts(x).map((f) => `<span${ser(f.ser)}>${esc(f.t)}</span>`).join("")}${x.note ? `<span class="chp-tip-note">${esc(x.note.text)}</span>` : ""}</span>`;
         return (
           `<div class="chp-col${side}" role="group" aria-label="${esc(said(x, " · "))}" data-ci="${i}"${elAttr(x.label)}>` +
           (x.compare === undefined ? "" : c.kind === "bar" ? `<span class="chp-cmp${neg(x.compare)}"${ser("c")} style="${span(x.compare, "height", "bottom")}"></span>` : `<span class="chp-cpt"${ser("c")} style="bottom:${pct(x.compare)}%"></span>`) +
-          (c.kind === "bar" ? `<span class="chp-bar${neg(x.value)}${x.note ? " noted" : ""}${low(x) ? " lown" : ""}"${ser("m")} style="${span(x.value, "height", "bottom")}"></span>` : `${c.kind === "dot" ? `<span class="chp-stem"${ser("m")} style="${span(x.value, "height", "bottom")}"></span>` : ""}<span class="chp-pt${low(x) ? " lown" : ""}"${ser("m")} style="bottom:${p}%"></span>`) +
+          (isStacked ? segs() : stack ? "" : c.kind === "bar" ? `<span class="chp-bar${neg(x.value)}${x.note ? " noted" : ""}${low(x) ? " lown" : ""}"${ser("m")} style="${span(x.value, "height", "bottom")}"></span>` : `${c.kind === "dot" ? `<span class="chp-stem"${ser("m")} style="${span(x.value, "height", "bottom")}"></span>` : ""}<span class="chp-pt${low(x) ? " lown" : ""}"${ser("m")} style="bottom:${p}%"></span>`) +
           (x.overlay === undefined ? "" : `<span class="chp-ov"${ser("o")} style="bottom:${opct(x.overlay).toFixed(2)}%"></span>`) +
-          (showValues ? `<span class="chp-v"${ser("m")} style="bottom:${top}%" aria-hidden="true">${esc(num(x.value))}</span>` : "") +
-          (x.note ? `<span class="chp-flag"${ser("m")} style="--at:${top}%">${x.note.n}</span>` : "") +
+          (showValues ? `<span class="chp-v"${stack ? "" : ser("m")} style="bottom:${top}%" aria-hidden="true">${esc(num(stack ? total(x) : x.value))}</span>` : "") +
+          (x.note ? `<span class="chp-flag"${stack ? "" : ser("m")} style="--at:${top}%">${x.note.n}</span>` : "") +
           tip +
           `</div>`
         );
@@ -117,26 +142,26 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
       .join("");
     const xs = rows.map((x, i) => (i % every === 0 ? `<span style="grid-column:${i + 1}/span ${Math.min(every, n - i)}">${esc(x.label)}${x.n === undefined ? "" : `<small class="chp-xn">${esc(nTxt(x.n))}</small>`}</span>` : "")).join("");
     plot =
-      `<div class="chp chp-k-${c.kind}${showValues ? " chp-vals" : ""}${n > 24 ? " chp-dense" : ""}" style="--n:${n}">` +
+      `<div class="chp chp-k-${c.kind}${stack ? " ch-stk" : ""}${showValues ? " chp-vals" : ""}${n > 24 ? " chp-dense" : ""}" style="--n:${n}">` +
       (percent
         ? `<div class="chp-ax chp-ax-pct" aria-hidden="true">${[100, 75, 50, 25, 0].map((t) => `<span style="--k:${(100 - t) / 100}">${t}%</span>`).join("")}</div>`
         : `<div class="chp-ax" aria-hidden="true"><span>${esc(num(max))}</span><span>${esc(num(min))}</span></div>`) +
-      `<div class="chp-plot">${percent ? [25, 50, 75].map((t) => `<span class="chp-gl" style="--k:${(100 - t) / 100}"></span>`).join("") : ""}${c.kind === "line" ? "" : zeroLine("chp-zero", "bottom")}${svg}${cols}</div>` +
+      `<div class="chp-plot">${percent ? [25, 50, 75].map((t) => `<span class="chp-gl" style="--k:${(100 - t) / 100}"></span>`).join("") : ""}${c.kind === "line" || isArea ? "" : zeroLine("chp-zero", "bottom")}${areas}${svg}${cols}</div>` +
       (c.overlay && ov.length ? `<div class="chp-ax chp-ax2"${ser("o")} aria-hidden="true"><span>${esc(ofmt(omax))}</span><span>${esc(ofmt(omin))}</span></div>` : "") +
       `<div class="chp-x${every > 1 ? " chp-x-some" : ""}" aria-hidden="true">${xs}</div>` +
       `</div>${ovNote}${lowNote}`;
   } else {
     plot =
-      `<div class="ch-rows">` +
+      `<div class="ch-rows${stack ? " ch-stk" : ""}">` +
       rows
         .map(
           (x, i) =>
             `<div class="ch-row" role="group" aria-label="${esc(said(x, " · "))}" title="${esc(said(x, " · "))}" data-ci="${i}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}${x.n === undefined ? "" : `<small class="ch-n">${esc(nTxt(x.n))}</small>`}</span>` +
             `<span class="ch-track">${c.kind === "bar" ? zeroLine("ch-zero", "left") : ""}` +
             (x.compare === undefined ? "" : `<span class="ch-cmp${neg(x.compare)}"${ser("c")} style="${span(x.compare, "width", "left")}"></span>`) +
-            `<span class="${c.kind === "bar" ? `ch-bar${x.note ? " noted" : ""}${low(x) ? " lown" : ""}` : `ch-dot${low(x) ? " lown" : ""}`}"${ser("m")} style="${c.kind === "bar" ? span(x.value, "width", "left") : `left:${pct(x.value)}%`}"></span>` +
+            (isStacked ? bands(x).map(([lo, hi], j) => (layers(x)[j] ? `<span class="ch-seg chs-${j}${j ? " up" : ""}${x.note ? " noted" : ""}${low(x) ? " lown" : ""}"${ser(SER[j]!)} style="left:${pct(lo)}%;width:${gap(lo, hi)}%"></span>` : "")).join("") : `<span class="${c.kind === "bar" ? `ch-bar${x.note ? " noted" : ""}${low(x) ? " lown" : ""}` : `ch-dot${low(x) ? " lown" : ""}`}"${ser("m")} style="${c.kind === "bar" ? span(x.value, "width", "left") : `left:${pct(x.value)}%`}"></span>`) +
             (x.overlay === undefined ? "" : `<span class="ch-ov"${ser("o")} style="left:${opct(x.overlay).toFixed(2)}%"></span>`) +
-            `</span><span class="ch-val"${ser("m")}>${esc(fmt(x.value))}</span></div>`,
+            `</span><span class="ch-val"${stack ? "" : ser("m")}>${esc(fmt(stack ? total(x) : x.value))}</span></div>`,
         )
         .join("") +
       `</div>${c.overlay && ov.length ? `<p class="chp-ovnote"${ser("o")}>Mark: ${esc(c.overlay.label)}, on its own scale (${esc(num(omin))} to ${esc(ofmt(omax))})</p>` : ""}${lowNote}`;
@@ -148,6 +173,8 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
   const unit = (u: string) => (u ? ` (${esc(u)})` : "");
   const table =
     `<details class="ch-data"><summary>Data table</summary><div class="ch-data-wrap"><table><thead><tr><th scope="col">${esc(c.x)}</th><th scope="col">${esc(c.y)}${unit(c.unit)}</th>` +
+    sCols.map((s) => `<th scope="col">${esc(s.column)}${unit(c.unit)}</th>`).join("") +
+    (stack ? `<th scope="col">Total${unit(c.unit)}</th>` : "") +
     (c.compare ? `<th scope="col">${esc(c.compare.label)}${unit(c.unit)}</th>` : "") +
     (c.overlay ? `<th scope="col">${esc(c.overlay.label)}${unit(c.overlay.unit)}</th>` : "") +
     (c.n ? `<th scope="col">n</th>` : "") +
@@ -157,6 +184,8 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
       .map(
         (x, i) =>
           `<tr data-ci="${i}"><th scope="row">${esc(x.label)}</th><td>${esc(num(x.value))}</td>` +
+          sCols.map((_, j) => `<td>${x.series?.[j] === undefined ? "" : esc(num(x.series[j]!))}</td>`).join("") +
+          (stack ? `<td>${esc(num(total(x)))}</td>` : "") +
           (c.compare ? `<td>${x.compare === undefined ? "" : esc(num(x.compare))}</td>` : "") +
           (c.overlay ? `<td>${x.overlay === undefined ? "" : esc(num(x.overlay))}</td>` : "") +
           (c.n ? `<td>${x.n === undefined ? "" : esc(num(x.n))}</td>` : "") +
@@ -256,7 +285,24 @@ const OFF_CSS =
   `}`;
 
 export const CHART_CSS = `
-.chart{--ch-main:var(--bar);--ch-cmp:var(--brand-pink);--ch-ov:var(--graphite);--ch-note:var(--ink)}
+.chart{--ch-main:var(--bar);--ch-cmp:var(--brand-pink);--ch-ov:var(--graphite);--ch-note:var(--ink);--ch-s0:var(--ch-main);--ch-s1:var(--brand-pink);--ch-s2:var(--graphite);--ch-s3:color-mix(in oklch,var(--brand) 38%,var(--paper))}
+/* Stacked and area layers: four fills that differ by pattern as well as colour (solid, stripes, dots, rules), so no layer rests on hue alone. */
+.chs-0{background:var(--ch-s0)}
+.chs-1{background:var(--ch-s1) repeating-linear-gradient(135deg,var(--paper) 0 1.5px,transparent 1.5px 6px)}
+.chs-2{background:var(--ch-s2) radial-gradient(circle,var(--paper) 1.1px,transparent 1.6px) 0 0/6px 6px}
+.chs-3{background:var(--ch-s3) repeating-linear-gradient(0deg,var(--ch-s0) 0 1.5px,transparent 1.5px 5px)}
+.chp-seg{position:absolute;left:50%;transform:translateX(-50%);width:min(58%,44px);box-sizing:border-box;min-height:1px}
+.chp-seg.up{border-top:1.5px solid var(--paper)}
+.ch-seg{position:absolute;top:0;bottom:0;box-sizing:border-box;min-width:1px}
+.ch-seg.up{border-left:1.5px solid var(--paper)}
+.chp-seg.noted,.ch-seg.noted,.chp-seg.lown,.ch-seg.lown{background-image:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.chp-area{position:absolute;left:0;right:0;top:46px;bottom:0;pointer-events:none}
+.chp-area-one{background:color-mix(in oklch,var(--ch-main) 26%,transparent)}
+.chp-l-s0{stroke:var(--ch-s0);stroke-width:2}.chp-l-s1{stroke:var(--ch-s1);stroke-width:2}.chp-l-s2{stroke:var(--ch-s2);stroke-width:2}.chp-l-s3{stroke:var(--ch-s3);stroke-width:2}
+.chp-k-area:not(.ch-stk) .chp-v{margin-bottom:11px}
+.ch-k-area{height:12px;border-top:2.5px solid var(--ch-main);border-radius:0;background:color-mix(in oklch,var(--ch-main) 26%,transparent)}
+/* A stack with a layer hidden is not a total any more: its total and flag go until the layer is back. */
+@media screen{.ch-some-off .ch-stk .chp-v,.ch-some-off .ch-stk .chp-flag,.ch-some-off .ch-stk .ch-val{visibility:hidden}}
 /* A bar with a note on it is a flagged bar: amber hatch plus an ink outline, so it never rests on hue alone. */
 .chp-bar.noted,.ch-bar.noted,.chp-bar.lown,.ch-bar.lown{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1.5px var(--ink)}
 /* A point under min-n: the same amber hatch on the dot, with an ink ring. */

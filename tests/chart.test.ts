@@ -755,3 +755,109 @@ describe("stacked and area charts: series=", () => {
     expect(elementsOf(parse("kind=area series=app", SC).doc.records[0]!)[2]!.label).toBe("Point · 3 Nov: 27 orders");
   });
 });
+
+describe("stacked and area drawing", () => {
+  const SC = "week,n,app,store\n20 Oct,10,5,2\n27 Oct,20,8,\n3 Nov,15,12,4";
+  const style = (e: El) => e.getAttribute("style");
+  it("a stacked bar is its layers one on the next, on a scale that fits the tallest stack", () => {
+    const d = draw("kind=stacked series=app,store", SC);
+    const cols = d.querySelectorAll(".chp-col");
+    // The tallest stack is 3 Nov, 31 high: 10 is 32.26% of the way up, 17 is 54.84%.
+    expect(cols[0]!.querySelectorAll(".chp-seg").map(style)).toEqual(["bottom:0.00%;height:32.26%", "bottom:32.26%;height:16.13%", "bottom:48.39%;height:6.45%"]);
+    // An empty cell draws nothing: two layers, not three.
+    expect(cols[1]!.querySelectorAll(".chp-seg").map(style)).toEqual(["bottom:0.00%;height:64.52%", "bottom:64.52%;height:25.81%"]);
+    expect(cols[2]!.querySelectorAll(".chp-seg").map((e) => e.getAttribute("data-ser"))).toEqual(["m", "s1", "s2"]);
+    expect(cols[2]!.querySelectorAll(".chp-seg").map((e) => e.className)).toEqual(["chp-seg chs-0", "chp-seg chs-1 up", "chp-seg chs-2 up"]);
+    expect(d.querySelectorAll(".chp-bar")).toHaveLength(0);
+    expect(d.querySelector(".chp-ax")!.textContent).toBe("310");
+    // The total is written over the stack, not y alone, and it is tied to no one layer.
+    expect(cols.map((c) => c.querySelector(".chp-v")!.textContent)).toEqual(["17", "28", "31"]);
+    expect(cols[0]!.querySelector(".chp-v")!.hasAttribute("data-ser")).toBe(false);
+  });
+  it("the legend has a button for every layer, named by its column, and the overlay after them", () => {
+    const d = draw("kind=stacked series=app,store overlay=rate overlay-label=Refunds", "week,n,app,store,rate\na,1,2,3,4\nb,2,3,4,5");
+    expect(d.querySelectorAll(".ch-key button").map((b) => [b.getAttribute("data-ser"), b.textContent])).toEqual([["m", "n"], ["s1", "app"], ["s2", "store"], ["o", "Refunds"]]);
+    expect(d.querySelectorAll(".ch-key i").map((i) => i.className)).toEqual(["ch-k chs-0", "ch-k chs-1", "ch-k chs-2", "ch-k ch-k-ov"]);
+  });
+  it("the tooltip and the name say the total and each layer; an empty cell is left out", () => {
+    const d = draw("kind=stacked series=app,store", SC, "27 Oct | A launch");
+    const cols = d.querySelectorAll(".chp-col");
+    expect(cols[0]!.querySelector(".chp-tip")!.children.map((k) => k.textContent)).toEqual(["20 Oct", "Total 17 orders", "n: 10 orders", "app: 5 orders", "store: 2 orders"]);
+    expect(cols[1]!.getAttribute("aria-label")).toBe("27 Oct: Total 28 orders · n: 20 orders · app: 8 orders · A launch");
+    expect(cols[1]!.querySelectorAll(".chp-tip > span").map((k) => k.getAttribute("data-ser"))).toEqual([null, "m", "s1", null]);
+    expect(d.querySelector("figure")!.getAttribute("aria-label")).toContain("27 Oct: Total 28 orders, n: 20 orders, app: 8 orders, note: A launch");
+    // The flag sits at the top of the stack.
+    expect(style(cols[1]!.querySelector(".chp-flag")!)).toBe("--at:90.32%");
+  });
+  it("the data table has a column for each layer and the total", () => {
+    const d = draw("kind=stacked series=app,store", SC);
+    expect(d.querySelectorAll(".ch-data thead th").map((t) => t.textContent)).toEqual(["week", "n (orders)", "app (orders)", "store (orders)", "Total (orders)"]);
+    expect(d.querySelectorAll(".ch-data tbody tr").map((r) => r.children.map((c) => c.textContent))).toEqual([["20 Oct", "10", "5", "2", "17"], ["27 Oct", "20", "8", "", "28"], ["3 Nov", "15", "12", "4", "31"]]);
+  });
+  it("more than 12 stacked bars are rows, each a stack of boxes left to right with the total at the end", () => {
+    const csv = "week,n,app\n" + Array.from({ length: PLOT_MAX_COLUMNS + 1 }, (_, i) => `w${i},${i + 1},${i % 3}`).join("\n");
+    const d = draw("kind=stacked series=app", csv);
+    expect(d.querySelectorAll(".chp-col")).toHaveLength(0);
+    const rows = d.querySelectorAll(".ch-row");
+    expect(rows).toHaveLength(PLOT_MAX_COLUMNS + 1);
+    // The tallest stack is w11, 12 + 2 = 14: w1 is 2 and 1 of it.
+    expect(rows[1]!.querySelectorAll(".ch-seg").map(style)).toEqual(["left:0.00%;width:14.29%", "left:14.29%;width:7.14%"]);
+    expect(rows[1]!.querySelector(".ch-val")!.textContent).toBe("3 orders");
+    expect(rows[12]!.querySelectorAll(".ch-seg")).toHaveLength(1);
+  });
+  it("an area is a filled box per layer under a line along its top; there are no bars", () => {
+    const d = draw("kind=area series=app,store", SC);
+    const areas = d.querySelectorAll(".chp-area");
+    expect(areas.map((a) => a.className)).toEqual(["chp-area chs-0", "chp-area chs-1", "chp-area chs-2"]);
+    expect(areas.map((a) => a.getAttribute("data-ser"))).toEqual(["m", "s1", "s2"]);
+    // y: three points along the top, then the same x back along the bottom (zero), as percentages of the plot.
+    expect(style(areas[0]!)).toBe("clip-path:polygon(16.667% 67.74%,50.000% 35.48%,83.333% 51.61%,83.333% 100.00%,50.000% 100.00%,16.667% 100.00%)");
+    expect(d.querySelectorAll(".chp-lines polyline").map((l) => l.className)).toEqual(["chp-l-s0", "chp-l-s1", "chp-l-s2"]);
+    expect(d.querySelectorAll(".chp-bar, .chp-seg, .chp-pt")).toHaveLength(0);
+    expect(d.querySelectorAll(".chp-col")).toHaveLength(3);
+    // An area of any length is a plot, as a line is.
+    const csv = "week,n,app\n" + Array.from({ length: 30 }, (_, i) => `w${i},${i},1`).join("\n");
+    expect(draw("kind=area series=app", csv).querySelectorAll(".chp-col")).toHaveLength(30);
+  });
+  it("an area with no series is a filled line: one fill, a line, a point on each column", () => {
+    const d = draw("kind=area", "week,n\na,1\nb,3\nc,2");
+    expect(d.querySelectorAll(".chp-area-one")).toHaveLength(1);
+    expect(d.querySelectorAll(".chp-l-main")).toHaveLength(1);
+    expect(d.querySelectorAll(".chp-pt")).toHaveLength(3);
+    expect(d.querySelectorAll(".ch-key")).toHaveLength(0);
+  });
+  it("min-n hatches a stacked bar over its colours, and a note does too; neither hides the layers", () => {
+    const d = draw("kind=stacked series=app min-n=30 n=size", "week,n,app,size\na,1,2,10\nb,2,3,50", "b | Launch");
+    const cols = d.querySelectorAll(".chp-col");
+    expect(cols[0]!.querySelectorAll(".chp-seg").map((e) => e.classList.contains("lown"))).toEqual([true, true]);
+    expect(cols[1]!.querySelectorAll(".chp-seg").map((e) => e.classList.contains("lown"))).toEqual([false, false]);
+    expect(cols[1]!.querySelectorAll(".chp-seg").map((e) => e.classList.contains("noted"))).toEqual([true, true]);
+    expect(cols[0]!.querySelector(".chp-tip")!.textContent).toContain("n=10, under 30");
+  });
+  it("a layer's legend button hides its boxes and its tooltip line, and a stack with a layer hidden gives up its total", async () => {
+    const { fig, btn } = chartPage("kind=stacked series=app,store", SC);
+    await btn("s1").fire("click");
+    expect(fig.classList.contains("ch-off-s1")).toBe(true);
+    expect(fig.classList.contains("ch-some-off")).toBe(true);
+    expect(fig.querySelectorAll(".ch-key button").map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "true"]);
+    await btn("s1").fire("click");
+    expect(fig.classList.contains("ch-some-off")).toBe(false);
+    // The rules that do the hiding are there for every layer, on screen only (paper shows them all).
+    const css = chartCssOf();
+    for (const k of ["m", "s1", "s2", "s3"]) expect(css).toContain(`.ch-off-${k} [data-ser="${k}"]:not(.ch-kb){display:none}`);
+    expect(css).toMatch(/@media screen\{\.ch-some-off \.ch-stk/);
+  });
+  it("the layers' fills differ by pattern too, not by hue alone", () => {
+    const css = chartCssOf();
+    const fills = [0, 1, 2, 3].map((j) => new RegExp(`\\.chs-${j}\\{background:([^}]*)\\}`).exec(css)![1]!);
+    expect(fills[0]).not.toContain("gradient");
+    for (const f of fills.slice(1)) expect(f).toMatch(/gradient/);
+    expect(new Set(fills).size).toBe(4);
+  });
+  it("hostile column names and labels are escaped in every place a stack draws them", () => {
+    const { doc, errors } = parse("kind=stacked series=app", "week,n,app\n\"<img src=x onerror=alert(1)>\",1,2");
+    expect(errors).toEqual([]);
+    const html = renderLens(doc, "po");
+    expect(html).not.toContain("<img");
+  });
+});
