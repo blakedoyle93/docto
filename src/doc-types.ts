@@ -131,7 +131,7 @@ function numberMarker(x: string): number {
  * A line with its quote marks, list bullets, list numbers and opening quotation marks taken off, repeatedly until
  * none is left: what the line would start with once filed. Backticks stay, so a `::` in a code span is not a start.
  */
-function core(line: string): string {
+export function core(line: string): string {
   let x = line.trim();
   for (let guard = 0; guard < 60; guard++) {
     const c = x[0];
@@ -145,10 +145,10 @@ function core(line: string): string {
 
 /** Does this (stripped) line open or close a record block, or start a leaf directive? ::name followed by [, { or the end. Plain "::before pseudo" is text. */
 const LEAF = /^::[A-Za-z][\w-]*(?:[[{]|\s*$)/;
-const opensDirective = (x: string): boolean => x.startsWith(":::") || LEAF.test(x);
+export const opensDirective = (x: string): boolean => x.startsWith(":::") || LEAF.test(x);
 
 /** A heading line: 1 to 6 # then a space, the text with closing #s and spaces taken off. No regex, so no backtracking. */
-function headingOf(line: string): string | null {
+export function headingOf(line: string): string | null {
   let n = 0;
   while (n < line.length && line[n] === "#") n++;
   if (n < 1 || n > 6 || n >= line.length || (line[n] !== " " && line[n] !== "\t")) return null;

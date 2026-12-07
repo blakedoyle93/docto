@@ -171,6 +171,14 @@ export const COMMANDS: CommandDoc[] = [
     exit: ["0  the doc was created (with --guided: and is being served until you stop it)", "1  refused: the file exists, the title is missing, or the flags do not go together. Nothing is overwritten"],
   },
   {
+    name: "import", group: "Start", summary: "turn an existing document or export folder into a doc",
+    usage: ["import <file.md|folder> --out <doc.md> [--title T] [--force] [--dry-run]"],
+    flags: [["--out FILE", "Where the new doc goes (required, a .md in a folder that exists). Never over or inside the input"], ["--title T", "The doc's title (default: the first # heading, else the file's name)"], ["--force", "Replace a doc already at --out (a regular file, never a link)"], DRY],
+    examples: ["import spec.md --out spec-doc.md", 'import "Notion Export" --out seats.md --title "Seat holds"', "import spec.md --out spec-doc.md --dry-run"],
+    exit: ["0  the doc was written (or, with --dry-run, planned): the report says what mapped and what did not", "1  refused: the input is over the limits or has a line that would break a record, --out exists, or a path is not safe. Nothing is written"],
+    notes: () => ["Input: a Markdown file, or a folder of .md pages with their images and .csv files (a Notion export). Links are not followed, nothing is fetched, nothing is sent anywhere.", "Every record is pending review: nothing is approved. Notion comments and page mentions are not in the export, so they are not imported (the report says so)."],
+  },
+  {
     name: "serve", group: "Start", summary: "open the doc in the browser, with comments, and editing in author mode",
     usage: ["serve <file.md> [--port N] [--author [--instruct]]"],
     flags: [["--port N", "The port on 127.0.0.1 (default 4747; 0 picks a free one)"], ["--author", "Let the page edit the file: Edit, Add, Delete, Move, Approve and Undo on every record. Loopback only, token-gated"], ["--instruct", "With --author: a box that turns a typed instruction into a reviewable edit, using your own signed-in claude -p"]],

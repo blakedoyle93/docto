@@ -26,6 +26,7 @@ import { importFigure, lintFigures, loadFigure, loadFigures } from "./figure.js"
 import { isBuiltPage } from "./page-marker.js";
 import { LIBRARY_HELP, libraryCmd, shareCmd } from "./library-cli.js";
 import { mcpCmd } from "./mcp.js";
+import { importDoc } from "./import-fs.js";
 import { ADD_FLAGS, ADD_REQUIRED, COMMANDS, commandHelp, overview } from "./help.js";
 /** The full reference. --help prints the grouped overview (help.ts) and then this; one command's own help is <command> --help. */
 const HELP = `Reference, every command and flag:
@@ -34,6 +35,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
   ${CMD} new <file.md> --title T --template problem [--dry-run]   A doc that starts from a customer problem: sections Problem, Impact, Options and Decide, with a placeholder problem, impact, options table, risk and proposed decision, all status=pending and marked template=1 until their content is first edited (a marked record does not count as a guided step done). Replace their text with set, edit, or Edit in author mode
   ${CMD} new <file.md> --title T --guided [--port N] [--instruct] [--dry-run]   Create the eight-section skeleton (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) and serve it in author mode on the guided steps: the address it prints ends ?guide=1. Each step asks 3 to 5 questions and says what good looks like; an answer becomes a pending record under an id of its own, so coming back to a step edits that record. A step is previewed as one diff and applied in one write (a stale file is refused and what you typed stays in the tab). Pasted text is saved as the problem's excerpt or as evidence; a dropped file gives only its name, as a path next to the doc, and is never uploaded. The meter counts steps that have a pending or approved record, not how good they are. No AI: "Draft with my AI" is on the page only with --instruct, says about how many tokens of your signed-in claude CLI it uses before it runs, and its draft is a diff you apply
+  ${CMD} import <file.md|folder> --out <doc.md> [--title T] [--force] [--dry-run]   Turn an existing document (a Markdown file, or a Notion, Confluence or Google Docs export folder with its images and csv files) into a new doc, with no network, no AI and no tokens: headings become sections, paragraphs and bullets claims, block quotes the customer's words, tables an options record when they fit (else a table inside a claim), csv files with a date or number column charts, images figures copied to assets/. Every record is pending. The original is never changed and its path is the doc's source. Prints what did not map. Refuses to overwrite without --force
   ${CMD} build <file.md> [-o out.html]   Write one self-contained HTML file (default out/<name>.html)
   ${CMD} serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only): Edit on a record changes its text in place (Save, Cancel, Esc; a change to an approved record, to one with evidence or to a drawing's source is shown as a diff first; an approved record goes back to pending unless Keep approved is ticked), Delete (refused while other records depend on it, and it lists them), "Add to <section>" picks a record type and its fields, "Undo last change" puts the kept copy back, More holds depth, status, audience, move and every other field, and the author bar opens the guided steps (see new --guided), a new doc, or a record for any section. Every write names the version of the file it was planned against. --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
   Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). The viewer opens a doc at Detail: every record but the appendix, each one open. Summary is one click (one lead a section), and so is All, which adds the appendix and opens visibility=collapsed records too (collapsed means a closed title row at Summary and Detail, not at All). Leaving All closes those again. The reader's choice is kept per doc. At Summary a section's lead is cut to five lines with "Show all".
@@ -619,6 +621,33 @@ function create(args: string[]): number | Promise<number> {
   }
   const hand = template !== undefined && isDocType(template) ? `\nHand to Claude: ${handToClaude(template, file)}\n` : "";
   process.stdout.write(`Created ${file} with ${n} section${n === 1 ? "" : "s"}${counts(made.records)}\n${hand}`);
+  return 0;
+}
+
+/** `docto import <file-or-folder> --out doc.md [--title T] [--force] [--dry-run]`: an existing document as a new, all-pending doc. */
+function importCmd(args: string[]): number {
+  let from: string | undefined;
+  let out: string | undefined;
+  let title: string | undefined;
+  let force = false;
+  let dry = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--force") force = true;
+    else if (a === "--dry-run") dry = true;
+    else if (a === "--out" || a === "--title") {
+      const v = args[++i];
+      if (v === undefined) { process.stderr.write(`${a} needs a value\n`); return 1; }
+      if (a === "--out") out = v; else title = v;
+    } else if (a.startsWith("--")) { process.stderr.write(`unknown flag ${a}\n`); return 1; }
+    else if (from === undefined) from = a;
+    else { process.stderr.write(`${CMD} import needs exactly one file or folder\n`); return 1; }
+  }
+  if (!from || !out) { process.stderr.write(`usage: ${CMD} import <file.md|folder> --out <doc.md> [--title T] [--force] [--dry-run]\n`); return 1; }
+  const now = envVar("NOW") ? { now: new Date(envVar("NOW") as string) } : {};
+  const res = importDoc({ from, out, force, dry, ...(title !== undefined ? { title } : {}), ...now });
+  if (!res.ok) { for (const e of res.errors) process.stderr.write(`${e}\n`); return 1; }
+  process.stdout.write(`${res.report}\n${res.written ? "" : `\ndry run: ${out} not written\n`}`);
   return 0;
 }
 
@@ -1290,6 +1319,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   Promise.resolve(create(process.argv.slice(3))).then((code) => {
     if (code !== 0) process.exitCode = code;
   });
+} else if (arg === "import") {
+  process.exitCode = importCmd(process.argv.slice(3));
 } else if (arg === "move") {
   process.exitCode = move(process.argv.slice(3));
 } else if (arg === "log") {

@@ -12,6 +12,7 @@ import { approver, gitUserName } from "./approval.js";
 import { CMD } from "./brand.js";
 import { today } from "./decisions.js";
 import { previewChange, previewDiff, runOp } from "./edit.js";
+import { importDoc } from "./import-fs.js";
 import { DOC_TYPES, DOC_TYPE_INFO, addNotes, handToClaude, isDocType, newPathProblem, typedDoc } from "./doc-types.js";
 import { loadFigures } from "./figure.js";
 import { LIMITS } from "./limits.js";
@@ -212,6 +213,22 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     }
     const next = readFileSync(where.abs, "utf8");
     return data({ ok: true, path: where.rel, type, records: after.doc.records.length, base: sha(next), status: "every record is pending and the template ones are marked: a write never approves", next: handToClaude(type, where.rel) });
+  });
+
+  server.registerTool("import_doc", {
+    title: "Import a document", annotations: { readOnlyHint: false, destructiveHint: false },
+    description: "Turn an existing Markdown file or an exported folder (Notion, Confluence, Google Docs as Markdown, with its images and csv files) inside the folder into a NEW doc, by rules: no network, no AI. from is the file or folder, path is where the new doc goes. Every record is pending and nothing is approved. Never overwrites, never makes folders, never changes the original; refuses input over the limits or with links along its path. The answer carries the report of what mapped and what did not.",
+    inputSchema: { from: z.string().max(300).describe("the file or folder to import, inside the folder, for example export/Seats.md"), path: z.string().max(300).describe("where the new doc goes inside the folder, for example seats.md"), title: z.string().max(200).optional() },
+  }, ({ from, path: p, title }) => {
+    if (/[\u0000-\u001f\u007f\\]/.test(from) || isAbsolute(from) || /^[a-z]:/i.test(from)) return refuse("from must be relative to the folder, with forward slashes");
+    const parts = from.split("/");
+    if (parts.some((x) => x === "" || x === "." || x === ".." || x.startsWith("."))) return refuse("from must stay inside the folder: no .., no empty parts, no dot folders");
+    const where = locateNew(rootReal, p);
+    if (!where.ok) return refuse(where.error);
+    const res = importDoc({ from: join(rootReal, ...parts), out: where.abs, root: rootReal, ...(title !== undefined && title.trim() ? { title } : {}), now: new Date(`${day()}T12:00:00Z`) });
+    if (!res.ok) return refuse(...res.errors);
+    const next = readFileSync(where.abs, "utf8");
+    return data({ ok: true, path: where.rel, records: res.records, sections: res.sections, images: res.images, base: sha(next), report: res.report, status: "every record is pending: a write never approves" });
   });
 
   server.registerTool("read_doc", { title: "Read a doc", annotations: { readOnlyHint: true }, description: "The doc's full source and its base hash. Pass that hash with every write.", inputSchema: { path } }, ({ path: p }) => {

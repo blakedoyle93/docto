@@ -1,0 +1,810 @@
+// `docto import`: an existing document (Markdown, or a Notion-style export folder) as a Doctopus doc. Rules only: no
+// network, no AI, no tokens. This file is the pure half (text in, doc text and a report out); import-fs.ts reads and
+// writes the disk. Every record comes in pending. Nothing is dropped without the report saying so.
+// Parsing is by single passes over lines and characters. The only patterns run on user text are anchored and bounded
+// (a line is cut to INTAKE_LIMITS.recordChars before anything reads it), so the time is linear in the input.
+import { INTAKE_LIMITS, core, headingOf, opensDirective } from "./doc-types.js";
+import { newDoc } from "./edit.js";
+import { LIMITS, markdownProblem } from "./limits.js";
+import { parseDoc } from "./parse.js";
+import { parseOptions, parseProblem } from "./intake.js";
+import { safeUrl } from "./url-policy.js";
+import { CMD } from "./brand.js";
+
+export const IMPORT_LIMITS = {
+  /** Characters of Markdown in all, over every page. */
+  chars: 1_000_000,
+  files: 60,
+  sections: 200,
+  records: 1_500,
+  /** Longer pieces are split at a space, and the report says how many. */
+  recordChars: INTAKE_LIMITS.recordChars,
+  /** Rows of a csv or table kept as a table; the rest are named in the report, not written. */
+  csvRows: 500,
+  csvCols: 40,
+  figures: 12,
+  /** A chart record holds 50 rows (parse.ts). */
+  chartRows: 50,
+} as const;
+
+export const SOURCE_ID = "import-source";
+const n = (x: number) => x.toLocaleString("en-US");
+const IMG = "\u0001";
+
+export interface ImportPage { rel: string; text: string }
+export interface ImageFound { /** Where the copy will sit, relative to the doc (assets/<hash>.png). */ src: string }
+export interface ImportInput {
+  /** Pages in reading order; the first is the main one. */
+  pages: ImportPage[];
+  csvs: ImportPage[];
+  /** The path to record as the doc's source, as the person gave it. */
+  source: string;
+  title?: string;
+  now?: Date;
+  /** Finds the image a page names (a path in the page, from the page's own rel path). A reason string when it cannot be used. */
+  image?: (ref: string, fromRel: string) => ImageFound | string;
+}
+export interface ImportReport {
+  counts: Record<string, number>;
+  /** Plain lines: what mapped with a note, what did not. */
+  notes: string[];
+}
+export type ImportResult = { ok: true; source: string; title: string; report: ImportReport; records: number; sections: number } | { ok: false; errors: string[] };
+
+/** Words for a file name: no extension, no Notion id (a space and 32 hex digits) after it. */
+export function cleanName(name: string): string {
+  const base = (name.split("/").pop() ?? name).replace(/\.(md|markdown|mdx|csv)$/i, "");
+  const i = base.lastIndexOf(" ");
+  const tail = i >= 0 ? base.slice(i + 1) : "";
+  const hex = tail.length === 32 && [...tail].every((c) => (c >= "0" && c <= "9") || (c >= "a" && c <= "f") || (c >= "A" && c <= "F"));
+  return (hex ? base.slice(0, i) : base).trim() || "Untitled";
+}
+
+const clip = (s: string, k: number): string => (s.length > k ? `${s.slice(0, k - 1)}…` : s);
+const oneLine = (s: string): string => s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim();
+/** Text for a quoted attribute value: no quote, brace, angle bracket or backslash, one line. */
+const attrText = (s: string, k: number): string => clip(oneLine(s).replace(/["{}<>\\]/g, "'"), k);
+
+/** Cut a long piece at spaces so each part is at most `max`. Linear: each cut looks back at most `max` characters. */
+export function chunkText(s: string, max: number): string[] {
+  const out: string[] = [];
+  let rest = s;
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf(" ", max);
+    if (cut < max / 2) cut = max;
+    else cut += 1;
+    const hi = rest.charCodeAt(cut - 1);
+    if (hi >= 0xd800 && hi <= 0xdbff) cut -= 1;
+    out.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
+// ---- csv ----
+
+/** Rows of a csv text: quoted fields may hold commas, quotes ("") and line breaks. One pass. */
+export function parseCsv(text: string): string[][] {
+  const t = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const first = t.slice(0, t.indexOf("\n") < 0 ? t.length : t.indexOf("\n"));
+  const count = (c: string) => { let k = 0; let q = false; for (const ch of first) { if (ch === '"') q = !q; else if (!q && ch === c) k++; } return k; };
+  const delim = [",", ";", "\t"].reduce((best, c) => (count(c) > count(best) ? c : best), ",");
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cur = "";
+  let q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i] as string;
+    if (q) {
+      if (c === '"' && t[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === delim) { row.push(cur); cur = ""; } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && t[i + 1] === "\n") i++;
+      row.push(cur); cur = "";
+      if (row.length > 1 || row[0] !== "") rows.push(row);
+      row = [];
+      if (rows.length > IMPORT_LIMITS.csvRows + 2_000) break;
+    } else cur += c;
+  }
+  if (cur !== "" || row.length) { row.push(cur); if (row.length > 1 || row[0] !== "") rows.push(row); }
+  return rows;
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const digits = (s: string): boolean => s.length > 0 && [...s].every((c) => c >= "0" && c <= "9");
+/** 2026-12-07 (with an optional time), or "December 7, 2026" as Notion writes a date. */
+export function isDateCell(raw: string): boolean {
+  const s = raw.trim();
+  if (s.length >= 10 && digits(s.slice(0, 4)) && s[4] === "-" && digits(s.slice(5, 7)) && s[7] === "-" && digits(s.slice(8, 10)) && (s.length === 10 || s[10] === "T" || s[10] === " ")) {
+    const m = Number(s.slice(5, 7)); const d = Number(s.slice(8, 10));
+    return m >= 1 && m <= 12 && d >= 1 && d <= 31;
+  }
+  const sp = s.indexOf(" ");
+  if (sp < 3 || s.length > 20) return false;
+  if (!MONTHS.includes(s.slice(0, 3).toLowerCase())) return false;
+  const rest = s.slice(sp + 1);
+  const comma = rest.indexOf(",");
+  return comma > 0 && digits(rest.slice(0, comma)) && rest.slice(0, comma).length <= 2 && digits(rest.slice(comma + 1).trim()) && rest.slice(comma + 1).trim().length === 4;
+}
+/** A number as people write one in a sheet: $1,200.50 or 12% or -3. NaN when it is not. */
+export function numberCell(raw: string): number {
+  let s = raw.trim();
+  if (!s || s.length > 30) return NaN;
+  if (s[0] === "$" || s[0] === "\u00a3" || s[0] === "\u20ac") s = s.slice(1);
+  if (s.endsWith("%")) s = s.slice(0, -1);
+  s = s.split(",").join("").trim();
+  if (!s || ![...s].every((c) => (c >= "0" && c <= "9") || c === "." || c === "-" || c === "+" || c === "e" || c === "E")) return NaN;
+  const v = Number(s);
+  return Number.isFinite(v) ? v : NaN;
+}
+
+export type CsvPlan =
+  | { kind: "chart"; x: string; y: string; unit: string; line: boolean; csv: string; rows: number; notes: string[] }
+  | { kind: "table"; head: string[]; rows: string[][]; cut: number; notes: string[] };
+
+const plainCol = (s: string, fallback: string): string => attrText(s.split("`").join("'").replace(/,/g, " "), 40) || fallback;
+const csvField = (s: string): string => (s.includes(",") || s.includes('"') ? `"${s.replace(/"/g, '""')}"` : s);
+
+/** A csv as a chart when a column of dates or labels and a column of numbers fit, else as a table. Says why not, naming column and row. */
+export function planCsv(name: string, all: string[][]): CsvPlan {
+  const notes: string[] = [];
+  const head = (all[0] ?? []).map((h, i) => oneLine(h) || `Column ${i + 1}`);
+  const body = all.slice(1);
+  const asTable = (): CsvPlan => ({ kind: "table", head: head.slice(0, IMPORT_LIMITS.csvCols), rows: body.slice(0, IMPORT_LIMITS.csvRows).map((r) => r.slice(0, IMPORT_LIMITS.csvCols)), cut: Math.max(0, body.length - IMPORT_LIMITS.csvRows), notes });
+  if (head.length < 2 || body.length === 0) { notes.push(`${name}: ${body.length === 0 ? "no data rows" : "one column"}, kept as a table`); return asTable(); }
+  const cols = head.length;
+  let yi = -1;
+  let failed = "";
+  const dateAt = new Set<number>();
+  for (let c = 0; c < cols; c++) {
+    const cells = body.map((r) => (r[c] ?? "").trim());
+    const filled = cells.filter((x) => x !== "");
+    if (filled.length && filled.every(isDateCell)) { dateAt.add(c); continue; }
+    if (filled.length && isDateCell(filled[0] as string)) {
+      const bad = cells.findIndex((x) => x !== "" && !isDateCell(x));
+      notes.push(`${name}: column "${head[c]}" row ${bad + 1} ("${clip(cells[bad] as string, 30)}") is not a date, so the column is read as labels`);
+      continue;
+    }
+    if (yi >= 0) continue;
+    const firstNum = cells.findIndex((x) => x !== "");
+    if (firstNum < 0 || Number.isNaN(numberCell(cells[firstNum] as string))) continue;
+    const bad = cells.findIndex((x) => x === "" || Number.isNaN(numberCell(x)));
+    if (bad < 0) yi = c;
+    else if (!failed) failed = `column "${head[c]}" row ${bad + 1} ("${clip(cells[bad] as string, 30)}") is not a number`;
+  }
+  if (yi < 0) {
+    notes.push(failed ? `${name}: no chart, ${failed}; kept as a table` : `${name}: no date or number column, kept as a table`);
+    return asTable();
+  }
+  if (body.length > IMPORT_LIMITS.chartRows) {
+    notes.push(`${name}: ${n(body.length)} rows is over the chart limit of ${IMPORT_LIMITS.chartRows}; kept as a table`);
+    return asTable();
+  }
+  const xi = [...dateAt][0] ?? head.findIndex((_, c) => c !== yi);
+  const xName = plainCol(head[xi] as string, "label");
+  let yName = plainCol(head[yi] as string, "value");
+  if (yName === xName) yName = `${yName} (value)`;
+  const label = (r: string[]) => attrText((r[xi] ?? "").split("`").join("'"), 60) || "(blank)";
+  const lines = [`${csvField(xName)},${csvField(yName)}`, ...body.map((r) => `${csvField(label(r))},${numberCell(r[yi] as string)}`)];
+  const sample = (body[0]?.[yi] ?? "").trim();
+  const unit = sample.startsWith("$") ? "USD" : sample.endsWith("%") ? "%" : clip(yName, 20);
+  return { kind: "chart", x: xName, y: yName, unit, line: dateAt.has(xi), csv: lines.join("\n"), rows: body.length, notes };
+}
+
+// ---- tables ----
+
+/** The cells of a table row: split at | unless written \|, outer pipes dropped. */
+export function rowCells(line: string): string[] {
+  const t = line.trim();
+  const cells: string[] = [];
+  let cur = "";
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i] as string;
+    if (c === "\\" && t[i + 1] === "|") { cur += "|"; i++; } else if (c === "|") { cells.push(cur.trim()); cur = ""; } else cur += c;
+  }
+  cells.push(cur.trim());
+  if (t.startsWith("|")) cells.shift();
+  if (t.endsWith("|") && !t.endsWith("\\|") && cells.length) cells.pop();
+  return cells;
+}
+function isDelimRow(line: string): boolean {
+  if (!line.includes("-")) return false;
+  const cells = rowCells(line);
+  return cells.length > 0 && cells.every((c) => { const x = c.replace(/^:/, "").replace(/:$/, ""); return x.length > 0 && [...x].every((ch) => ch === "-"); });
+}
+const KEYS = ["A", "B", "C", "D"];
+
+// ---- the converter ----
+
+interface Line { t: string; /** 1-based line in its page. */ n: number; /** Part of a fenced code block. */ code?: boolean; open?: boolean; close?: boolean; /** Indent of the line that opened the fence. */ ind?: number }
+interface Rec { id: string; type: "claim" | "problem" | "options" | "figure" | "chart"; section: string; attrs: string; body: string; want: (r: import("./records.js").DocRecord) => boolean; at: string }
+interface Pic { alt: string; dest: string; at: string }
+
+const DROP_TAGS = new Set(["script", "style", "iframe", "embed", "object", "video", "audio", "source", "svg", "canvas", "form", "input", "button", "select", "textarea", "noscript"]);
+
+export function importDocs(inp: ImportInput): ImportResult {
+  const L = IMPORT_LIMITS;
+  const counts: Record<string, number> = {};
+  const bump = (k: string, by = 1) => { counts[k] = (counts[k] ?? 0) + by; };
+  const notes: string[] = [];
+  const noted = new Map<string, number>();
+  /** A note that repeats is written once with a count. */
+  const note = (key: string, text: (c: number) => string) => { const c = (noted.get(key) ?? 0) + 1; noted.set(key, c); if (c === 1) notes.push(key); notesText.set(key, text); };
+  const notesText = new Map<string, (c: number) => string>();
+  const tagCounts = new Map<string, number>();
+  const sections: { id: string; title: string }[] = [];
+  const recs: Rec[] = [];
+  const pics: Pic[] = [];
+  const figures = new Map<string, string>();
+  let cur: { id: string } | null = null;
+  let implicit = "";
+  let docTitle = inp.title?.trim() ?? "";
+  let titleFromH1 = false;
+  let hasProblem = false;
+  let overflow: string | null = null;
+  let page = "";
+  let firstPage = true;
+
+  const total = inp.pages.reduce((a, p) => a + p.text.length, 0) + inp.csvs.reduce((a, p) => a + p.text.length, 0);
+  if (total > L.chars) return { ok: false, errors: [`the input is ${n(total)} characters, over the limit of ${n(L.chars)}: nothing written. Import fewer pages, or a part of the folder`] };
+  if (!inp.pages.length && !inp.csvs.length) return { ok: false, errors: ["nothing to import: no Markdown page and no csv file"] };
+
+  const newSection = (title: string): { id: string } => {
+    if (sections.length >= L.sections) { overflow ??= `more than ${L.sections} sections`; return cur ?? { id: "sec-1" }; }
+    const s = { id: `sec-${sections.length + 1}`, title: clip(oneLine(title) || "Untitled section", 120) };
+    sections.push(s);
+    bump("sections");
+    return s;
+  };
+  const section = (): string => (cur ??= newSection(implicit)).id;
+  const add = (r: Omit<Rec, "id" | "section">): void => {
+    if (recs.length >= L.records) { overflow ??= `more than ${n(L.records)} records`; return; }
+    recs.push({ ...r, id: `i-${recs.length + 1}`, section: section() });
+  };
+  const claim = (text: string, at: string, depth = "detail", extra = ""): void => {
+    const t = text.trim();
+    if (!t) return;
+    const parts = chunkText(t, L.recordChars);
+    if (parts.length > 1) note(`long:${page}`, (c) => `${page}: ${c} piece${c === 1 ? "" : "s"} over ${n(L.recordChars)} characters split into claims at a space`);
+    for (const p of parts) { add({ type: "claim", attrs: `depth=${depth} notes=1${extra}`, body: p, want: (r) => r.type === "claim" && r.body.trim() === p, at }); bump("claims"); }
+  };
+  const codeClaim = (lines: string[], at: string): void => {
+    let max = 3;
+    for (const l of lines) { let run = 0; for (const ch of l) { run = ch === "`" ? run + 1 : 0; if (run >= max) max = run + 1; } }
+    const fence = "`".repeat(max);
+    let chunk: string[] = [];
+    let size = 0;
+    const flush = () => {
+      if (!chunk.length) return;
+      const body = [fence, ...chunk, fence].join("\n");
+      add({ type: "claim", attrs: "depth=detail notes=1", body, want: (r) => r.type === "claim" && r.body.trim() === body, at });
+      bump("code blocks");
+      chunk = []; size = 0;
+    };
+    for (const l of lines) { if (size + l.length + 1 > L.recordChars && chunk.length) { flush(); note(`codesplit:${page}`, (c) => `${page}: ${c} code block${c === 1 ? "" : "s"} over ${n(L.recordChars)} characters split into several claims`); } chunk.push(l); size += l.length + 1; }
+    flush();
+  };
+
+  // --- inline: html tags, images, links ---
+  const countTag = (name: string) => { if (tagCounts.size < 40 || tagCounts.has(name)) tagCounts.set(name, (tagCounts.get(name) ?? 0) + 1); };
+  const tagAt = (s: string, i: number): { end: number; name: string; closing: boolean; keep: boolean } | null => {
+    const c = s[i + 1];
+    if (c === undefined || !(/[A-Za-z/!]/.test(c))) return null;
+    const gt = s.indexOf(">", i + 1);
+    if (gt < 0 || gt - i > 300) return null;
+    const inner = s.slice(i + 1, gt);
+    const low = inner.slice(0, 8).toLowerCase();
+    if (low.startsWith("http://") || low.startsWith("https:/") || low.startsWith("mailto:")) return { end: gt + 1, name: "", closing: false, keep: true };
+    const closing = inner[0] === "/";
+    let j = closing ? 1 : 0;
+    let name = "";
+    while (j < inner.length && /[A-Za-z0-9-]/.test(inner[j] as string)) name += inner[j++];
+    return { end: gt + 1, name: name.toLowerCase(), closing, keep: false };
+  };
+  /** `[text](dest "title")` starting at the [ at i: its parts and where it ends, or null. Every scan is bounded. */
+  const bracket = (s: string, i: number): { text: string; dest: string; end: number } | null => {
+    let depth = 0;
+    let j = i;
+    const stop = Math.min(s.length, i + 400);
+    for (; j < stop; j++) {
+      const c = s[j];
+      if (c === "\\") { j++; continue; }
+      if (c === "[") depth++;
+      else if (c === "]" && --depth === 0) break;
+    }
+    if (j >= stop || s[j] !== "]" || s[j + 1] !== "(") return null;
+    let k = j + 2;
+    while (s[k] === " ") k++;
+    let dest = "";
+    if (s[k] === "<") {
+      const gt = s.indexOf(">", k);
+      if (gt < 0 || gt - k > 2100) return null;
+      dest = s.slice(k + 1, gt); k = gt + 1;
+    } else {
+      let d = 0;
+      const lim = Math.min(s.length, k + 2200);
+      for (; k < lim; k++) {
+        const c = s[k] as string;
+        if (c === " " || c === "\t") break;
+        if (c === "(") d++;
+        else if (c === ")") { if (d === 0) break; d--; }
+        dest += c;
+      }
+    }
+    while (s[k] === " ") k++;
+    if (s[k] === '"' || s[k] === "'") { const close = s.indexOf(s[k] as string, k + 1); if (close < 0 || close - k > 400) return null; k = close + 1; while (s[k] === " ") k++; }
+    if (s[k] !== ")") return null;
+    return { text: s.slice(i + 1, j), dest, end: k + 1 };
+  };
+  const inline = (s: string, at: string, depth = 0): string => {
+    if (!s.includes("[") && !s.includes("<")) return s;
+    let out = "";
+    let i = 0;
+    while (i < s.length) {
+      const c = s[i] as string;
+      if ((c === "!" && s[i + 1] === "[") || c === "[") {
+        const img = c === "!";
+        const b = bracket(s, img ? i + 1 : i);
+        if (b && depth < 6) {
+          i = b.end;
+          if (img) { pics.push({ alt: b.text, dest: b.dest, at }); out += IMG + (pics.length - 1) + IMG; continue; }
+          const text = inline(b.text, at, depth + 1);
+          const href = safeUrl(b.dest);
+          if (href !== null) { out += `[${text.trim() || href}](${href.includes("(") || href.includes(")") ? `<${href}>` : href})`; bump("links kept"); continue; }
+          bump("links to pages or files");
+          out += text;
+          continue;
+        }
+      }
+      if (c === "<") {
+        const t = tagAt(s, i);
+        if (t) {
+          const start = i;
+          i = t.end;
+          if (t.keep) { out += s.slice(start, i); }
+          else { countTag(t.name || "comment"); if (t.name === "details" && !t.closing) bump("toggles"); if (t.name === "aside" && !t.closing) bump("callouts"); if (t.name === "br" || t.name === "summary" || t.name === "details" || t.name === "aside" || t.name === "p" || t.name === "div") out += " "; }
+          continue;
+        }
+      }
+      out += c; i++;
+    }
+    return out;
+  };
+
+  /** Text of a piece with image markers resolved: the alt text stays in the text, a figure follows when the file could be used. */
+  const settle = (text: string): { text: string; figs: Pic[] } => {
+    if (!text.includes(IMG)) return { text, figs: [] };
+    const figs: Pic[] = [];
+    let out = "";
+    const parts = text.split(IMG);
+    for (let k = 0; k < parts.length; k++) {
+      if (k % 2 === 0) { out += parts[k]; continue; }
+      const p = pics[Number(parts[k])];
+      if (!p) continue;
+      figs.push(p);
+      out += oneLine(p.alt) || "image";
+    }
+    return { text: out, figs };
+  };
+  const figure = (p: Pic, fromRel: string): boolean => {
+    const dest = p.dest;
+    const remote = dest.includes("://");
+    if (remote) { note("remote", (c) => `${c} image${c === 1 ? "" : "s"} on the web not copied (nothing is fetched): the alt text stays in the claim`); return false; }
+    let ref = dest;
+    try { ref = decodeURIComponent(dest.split("#")[0]?.split("?")[0] ?? dest); } catch { /* keep as written */ }
+    const found = inp.image ? inp.image(ref, fromRel) : "no image folder was given";
+    if (typeof found === "string") {
+      bump("images not imported");
+      const k = counts["images not imported"] as number;
+      if (k <= 10) note(`img:${page}:${ref}`, () => `${page}: image "${clip(ref, 80)}" not imported (${found}); the alt text stays`);
+      else note("img:more", () => `${k - 10} more images not imported (the reasons are as above)`);
+      return false;
+    }
+    if (!figures.has(found.src) && figures.size >= L.figures) { note("figs", (c) => `${c} image${c === 1 ? "" : "s"} over the limit of ${L.figures} per doc not imported; the alt text stays`); bump("images not imported"); return false; }
+    figures.set(found.src, found.src);
+    const alt = attrText(p.alt, 300) || `Image from ${attrText(cleanName(page), 80)}`;
+    const body = "";
+    add({ type: "figure", attrs: `depth=detail src="${found.src}" alt="${alt}"`, body, want: (r) => r.type === "figure" && r.figure?.src === found.src, at: p.at });
+    bump("figures");
+    return true;
+  };
+  /** A claim from composed text; its images follow it. */
+  const text = (raw: string, at: string, fromRel: string, depth = "detail"): void => {
+    const s = settle(raw);
+    const t = s.text.trim();
+    const lone = s.figs.length === 1 && t === (oneLine(s.figs[0]?.alt ?? "") || "image");
+    // A picture on its own line is a figure; when it cannot be, its alt text stays as a claim.
+    if (lone) { if (!figure(s.figs[0] as Pic, fromRel)) claim(t, at, depth); return; }
+    claim(t, at, depth);
+    for (const f of s.figs) figure(f, fromRel);
+  };
+
+  // --- one page ---
+  const convertPage = (p: ImportPage): void => {
+    page = p.rel;
+    implicit = cleanName(p.rel);
+    cur = null;
+    let raw = p.text.charCodeAt(0) === 0xfeff ? p.text.slice(1) : p.text;
+    raw = raw.replace(/\r\n?/g, "\n");
+    const stripped = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
+    if (stripped.length !== raw.length) note(`ctl:${p.rel}`, () => `${p.rel}: ${n(raw.length - stripped.length)} control or hidden direction characters removed`);
+    const prob = markdownProblem(stripped, p.rel);
+    if (prob) { overflow ??= `${p.rel} line ${prob.line}: ${prob.message}`; return; }
+    const src = stripped.split("\n");
+    let from = 0;
+    if (src[0]?.trim() === "---") {
+      const end = src.findIndex((l, i) => i > 0 && (l.trim() === "---" || l.trim() === "...") );
+      if (end > 0 && end < 80) { from = end + 1; note(`fm:${p.rel}`, () => `${p.rel}: ${end - 1} frontmatter line${end === 2 ? "" : "s"} left out (properties are not records)`); }
+    }
+    // Pass 1: lines. Long ones are cut, fences marked, embeds dropped, tags, images and links settled, and a line that
+    // would open or close a record block is made text.
+    const ls: Line[] = [];
+    let fence: { ch: string; len: number; k: number } | null = null;
+    for (let i = from; i < src.length; i++) {
+      let t = src[i] as string;
+      const no = i + 1;
+      if (t.length > L.recordChars) {
+        const parts = chunkText(t, L.recordChars);
+        note(`longline:${p.rel}`, (c) => `${p.rel}: ${c} line${c === 1 ? "" : "s"} over ${n(L.recordChars)} characters cut at a space`);
+        for (const part of parts.slice(0, -1)) ls.push({ t: part, n: no, ...(fence ? { code: true } : {}) });
+        t = parts[parts.length - 1] ?? "";
+      }
+      const trimmed = t.trim();
+      if (fence) {
+        const isClose = trimmed.startsWith(fence.ch.repeat(fence.len)) && [...trimmed].every((ch) => ch === fence!.ch);
+        if (isClose) { ls.push({ t: "", n: no, code: true, close: true }); fence = null; } else ls.push({ t: t.slice(Math.min(fence.k, t.length - t.trimStart().length)), n: no, code: true });
+        continue;
+      }
+      const fc = trimmed[0];
+      if ((fc === "`" || fc === "~") && trimmed.startsWith(fc.repeat(3))) {
+        let len = 0;
+        while (trimmed[len] === fc) len++;
+        const info = trimmed.slice(len);
+        if (!(fc === "`" && info.includes("`")) && t.length - t.trimStart().length <= 3) {
+          fence = { ch: fc, len, k: t.length - t.trimStart().length };
+          ls.push({ t: "", n: no, code: true, open: true, ind: fence.k });
+          continue;
+        }
+      }
+      // Embeds: dropped, with the lines up to their closing tag.
+      if (trimmed[0] === "<") {
+        const tag = tagAt(trimmed, 0);
+        if (tag && !tag.closing && DROP_TAGS.has(tag.name)) {
+          const srcAt = trimmed.toLowerCase().indexOf("src=");
+          const where = srcAt >= 0 ? ` (${oneLine(trimmed.slice(srcAt + 4, srcAt + 90).replace(/^["']/, "").split(/["' >]/)[0] ?? "")})` : "";
+          let end = i;
+          const close = `</${tag.name}`;
+          if (!trimmed.toLowerCase().includes(close) && !trimmed.endsWith("/>") && !deadTags.has(tag.name)) {
+            let j = i + 1;
+            while (j < src.length && !(src[j] as string).toLowerCase().includes(close)) j++;
+            if (j < src.length) end = j; else deadTags.add(tag.name);
+          }
+          bump("embeds dropped");
+          note(`embed:${p.rel}:${tag.name}`, (c) => `${p.rel}: dropped ${c} <${tag.name}> embed${c === 1 ? "" : "s"}${where} (an embed is not text; open the original for it)`);
+          i = end;
+          ls.push({ t: "", n: no });
+          continue;
+        }
+      }
+      const at = `${p.rel} line ${no}`;
+      let line = trimmed ? t.slice(0, t.length - t.trimStart().length) + inline(t.trimStart(), at).trim() : "";
+      if (trimmed && !line.trim()) line = "";
+      if (line && opensDirective(core(line))) {
+        const k = line.indexOf("::");
+        line = `${line.slice(0, k)}&#58;${line.slice(k + 1)}`;
+        note(`colon:${p.rel}`, (c) => `${p.rel}: ${c} line${c === 1 ? "" : "s"} starting with :: made plain text (first at line ${no}), so they cannot open or close a record`);
+      }
+      if (line) {
+        const c = core(line);
+        if (c.startsWith("```") || c.startsWith("~~~")) { const k = Math.min(...["```", "~~~"].map((m) => { const x = line.indexOf(m); return x < 0 ? 1e9 : x; })); line = `${line.slice(0, k)}\\${line.slice(k)}`; }
+      }
+      ls.push({ t: line, n: no });
+    }
+    if (fence) { ls.push({ t: "", n: src.length, code: true, close: true }); note(`unclosed:${p.rel}`, () => `${p.rel}: a code block was never closed and runs to the end of the page`); }
+
+    const run = (xs: Line[], depth: number): void => {
+      let para: Line[] = [];
+      const flush = (): void => {
+        if (!para.length) return;
+        text(para.map((l) => l.t.trim()).join(" "), `${p.rel} line ${para[0]?.n}`, p.rel);
+        para = [];
+      };
+      const heading = (level: number, title: string, no: number): void => {
+        flush();
+        const t = settle(title).text.trim();
+        if (firstPage && level === 1 && !docTitle && !titleFromH1 && !sections.length && !recs.length) { docTitle = t; titleFromH1 = true; cur = null; return; }
+        if (level >= 3) bump("headings below level 2");
+        cur = newSection(t);
+      };
+      let i = 0;
+      while (i < xs.length) {
+        if (overflow) return;
+        const l = xs[i] as Line;
+        const t = l.t;
+        if (l.open) {
+          flush();
+          const body: string[] = [];
+          let j = i + 1;
+          while (j < xs.length && !(xs[j] as Line).close) { body.push((xs[j] as Line).t); j++; }
+          codeClaim(body, `${p.rel} line ${l.n}`);
+          i = j + 1;
+          continue;
+        }
+        if (!t.trim()) { flush(); i++; continue; }
+        const indent = t.length - t.trimStart().length;
+        const tt = t.trim();
+        if (para.length && indent < 4 && (tt.split("").every((c) => c === "=") || (tt.length >= 2 && tt.split("").every((c) => c === "-")))) {
+          const head = para.map((x) => x.t.trim()).join(" ");
+          para = [];
+          heading(tt[0] === "=" ? 1 : 2, head, l.n);
+          i++;
+          continue;
+        }
+        const h = indent < 4 ? headingOf(tt) : null;
+        if (h !== null) { let lv = 0; while (tt[lv] === "#") lv++; heading(lv, h, l.n); i++; continue; }
+        const bare = tt.split(" ").join("");
+        if (indent < 4 && bare.length >= 3 && (bare[0] === "-" || bare[0] === "*" || bare[0] === "_") && [...bare].every((c) => c === bare[0])) { flush(); bump("dividers left out"); i++; continue; }
+        if (tt.includes("|") && i + 1 < xs.length && isDelimRow((xs[i + 1] as Line).t) && indent < 4) {
+          flush();
+          let j = i + 2;
+          const rows: string[][] = [];
+          while (j < xs.length && (xs[j] as Line).t.includes("|") && !(xs[j] as Line).code) { rows.push(rowCells((xs[j] as Line).t)); j++; }
+          table(rowCells(t), rows, `${p.rel} line ${l.n}`, p.rel);
+          i = j;
+          continue;
+        }
+        if (indent < 4 && tt.startsWith(">")) {
+          flush();
+          const qs: string[] = [];
+          let j = i;
+          while (j < xs.length && (xs[j] as Line).t.trim().startsWith(">") && !(xs[j] as Line).code) {
+            let q = (xs[j] as Line).t.trim();
+            for (let g = 0; g < 32 && q.startsWith(">"); g++) q = q.slice(1).replace(/^ /, "");
+            qs.push(q.trimEnd());
+            j++;
+          }
+          quote(qs, `${p.rel} line ${l.n}`, p.rel);
+          i = j;
+          continue;
+        }
+        if (indent >= 4 && !para.length) {
+          flush();
+          const code: string[] = [];
+          let j = i;
+          while (j < xs.length) {
+            const x = xs[j] as Line;
+            if (x.open || x.close) break;
+            if (!x.t.trim()) { let k = j; while (k < xs.length && !(xs[k] as Line).t.trim()) k++; if (k < xs.length && !(xs[k] as Line).open && (xs[k] as Line).t.length - (xs[k] as Line).t.trimStart().length >= 4) { code.push(""); j++; continue; } break; }
+            if (x.t.length - x.t.trimStart().length < 4) break;
+            code.push(x.t.slice(4));
+            j++;
+          }
+          codeClaim(code, `${p.rel} line ${l.n}`);
+          i = j;
+          continue;
+        }
+        const b = bulletOf(tt);
+        if (indent < 4 && b !== null) {
+          flush();
+          // The item: its own line, then every line after it that is blank or indented deeper, and any code block opened inside it.
+          const body: Line[] = [{ ...l, t: b }];
+          let j = i + 1;
+          let inCode = false;
+          let hasCode = false;
+          for (; j < xs.length; j++) {
+            const x = xs[j] as Line;
+            if (inCode) { body.push(x); if (x.close) inCode = false; continue; }
+            if (x.open) { if (!((x.ind ?? 0) > indent)) break; inCode = true; hasCode = true; body.push(x); continue; }
+            if (!x.t.trim()) {
+              let k = j;
+              while (k < xs.length && !(xs[k] as Line).t.trim() && !(xs[k] as Line).code) k++;
+              if (k < xs.length && (((xs[k] as Line).t.length - (xs[k] as Line).t.trimStart().length > indent) || ((xs[k] as Line).open && ((xs[k] as Line).ind ?? 0) > indent))) { body.push(x); continue; }
+              break;
+            }
+            if (x.t.length - x.t.trimStart().length > indent) { body.push(x); continue; }
+            break;
+          }
+          while (body.length > 1 && !(body[body.length - 1] as Line).t.trim() && !(body[body.length - 1] as Line).code) body.pop();
+          item(body, indent, hasCode, depth, p.rel);
+          i = j;
+          continue;
+        }
+        para.push(l);
+        i++;
+      }
+      flush();
+    };
+    /** A list item with its nested lines: one claim when it fits, else its own line and then the nested lines as blocks. */
+    const item = (body: Line[], baseIndent: number, hasCode: boolean, depth: number, rel: string): void => {
+      const first = body[0] as Line;
+      const rest = body.slice(1);
+      let min = 1e9;
+      for (const x of rest) if (x.t.trim() && !x.code) min = Math.min(min, x.t.length - x.t.trimStart().length);
+      const cut = min === 1e9 ? 0 : min;
+      const dedented = rest.map((x) => (x.code ? x : { ...x, t: x.t.slice(Math.min(cut, x.t.length - x.t.trimStart().length)) }));
+      const nested = rest.some((x) => x.t.trim() && bulletOf(x.t.trim()) !== null);
+      const joined = [first.t, ...dedented.map((x) => x.t)].join("\n");
+      const at = `${rel} line ${first.n}`;
+      if (!hasCode && depth < 30 && joined.length <= L.recordChars) {
+        if (nested) bump("nested bullets kept inside their parent");
+        const s = settle(joined);
+        const lone = s.figs.length === 1 && s.text.trim() === (oneLine(s.figs[0]?.alt ?? "") || "image");
+        const body2 = s.text.trim().replace(/^[ \t]*\n/, "");
+        if (lone) { if (!figure(s.figs[0] as Pic, rel)) claim(body2, at); return; }
+        claim(body2, at);
+        for (const f of s.figs) figure(f, rel);
+        return;
+      }
+      if (first.t.trim()) text(first.t, at, rel);
+      if (depth >= 30) { text(dedented.map((x) => x.t.trim()).join(" "), at, rel); return; }
+      note(`flat:${rel}`, (c) => `${rel}: ${c} list item${c === 1 ? "" : "s"} too long or holding a code block were split: the item's own line, then its nested lines, each a claim`);
+      run(dedented, depth + 1);
+    };
+    const bulletOf = (tt: string): string | null => {
+      const c = tt[0];
+      if ((c === "-" || c === "*" || c === "+") && (tt.length === 1 || tt[1] === " " || tt[1] === "\t")) return tt.slice(1).trim();
+      let k = 0;
+      while (k < tt.length && k < 9 && tt[k] !== undefined && (tt[k] as string) >= "0" && (tt[k] as string) <= "9") k++;
+      if (k > 0 && (tt[k] === "." || tt[k] === ")") && (tt.length === k + 1 || tt[k + 1] === " " || tt[k + 1] === "\t")) return tt.slice(k + 1).trim();
+      return null;
+    };
+    const quote = (qs: string[], at: string, rel: string): void => {
+      const bodyText = qs.join("\n").replace(/^\n+|\n+$/g, "");
+      const s = settle(bodyText);
+      const body = s.text.replace(/\n{3,}/g, "\n\n").trim();
+      if (!body) return;
+      bump("quotes");
+      if (!hasProblem) {
+        const pre = parseProblem({ source: "other" }, body);
+        if (!pre.errors.length && pre.data?.quote === body) {
+          hasProblem = true;
+          add({ type: "problem", attrs: "depth=summary source=other", body, want: (r) => r.type === "problem" && r.problem?.quote === body && Object.keys(r.extra ?? {}).length === 0, at });
+          bump("problems");
+          for (const f of s.figs) figure(f, rel);
+          return;
+        }
+      }
+      const quoted = body.split("\n").map((x) => (x ? `> ${x}` : ">")).join("\n");
+      if (quoted.length > L.recordChars) { for (const part of chunkText(body, L.recordChars - 4)) claim(`> ${part.split("\n").join("\n> ")}`, at); } else claim(quoted, at);
+      for (const f of s.figs) figure(f, rel);
+    };
+    const table = (headRaw: string[], rowsRaw: string[][], at: string, rel: string): void => {
+      const width = Math.max(headRaw.length, ...rowsRaw.map((r) => r.length));
+      const fix = (r: string[]) => { const x = r.map((c) => settle(c).text.replace(/\|/g, "/").trim()); while (x.length < width) x.push(""); return x; };
+      const head = fix(headRaw).map((c, i) => c || `Column ${i + 1}`);
+      const rows = rowsRaw.map(fix);
+      // Options: 2 to 4 rows, a title column and 1 to 6 criteria, short cells.
+      if (rows.length >= 2 && rows.length <= 4 && width >= 2 && width <= 7) {
+        const criteria = head.slice(1);
+        const lines = [`criteria: ${criteria.join(" | ")}`, ...rows.map((r, k) => [KEYS[k], r[0] || `Option ${KEYS[k]}`, ...r.slice(1)].join(" | "))];
+        const body = lines.join("\n");
+        const pre = parseOptions({}, body);
+        if (!pre.errors.length && pre.data && !/\bdecision=/.test(body)) {
+          add({ type: "options", attrs: "depth=detail", body, want: (r) => r.type === "options" && r.options?.rows.length === rows.length && r.options.criteria.length === criteria.length, at });
+          bump("options");
+          return;
+        }
+      }
+      const cellOut = (r: string[]) => `| ${r.map((c) => c.replace(/\|/g, "\\|")).join(" | ")} |`;
+      const header = [cellOut(head), `| ${head.map(() => "---").join(" | ")} |`];
+      let chunk: string[] = [];
+      let size = header.join("\n").length;
+      let parts = 0;
+      const flushT = () => {
+        if (!chunk.length) return;
+        const body = [...header, ...chunk].join("\n");
+        add({ type: "claim", attrs: "depth=detail notes=1", body, want: (r) => r.type === "claim" && r.body.trim() === body, at });
+        parts++;
+        chunk = []; size = header.join("\n").length;
+      };
+      for (const r of rows.slice(0, L.csvRows)) { const o = cellOut(r); if (size + o.length + 1 > L.recordChars && chunk.length) flushT(); chunk.push(o); size += o.length + 1; }
+      flushT();
+      bump("claims", parts);
+      bump("tables");
+      if (rows.length > L.csvRows) note(`bigtable:${at}`, () => `${at}: table of ${n(rows.length)} rows, only the first ${n(L.csvRows)} kept; ${n(rows.length - L.csvRows)} rows not imported`);
+      else if (parts > 1 || rows.length > 50) note(`bigtable:${at}`, () => `${at}: table of ${n(rows.length)} rows kept as ${parts} claims, the header repeated in each`);
+    };
+    run(ls, 0);
+  };
+  const deadTags = new Set<string>();
+
+  for (const p of inp.pages) {
+    if (overflow) break;
+    convertPage(p);
+    firstPage = false;
+  }
+  for (const c of inp.csvs) {
+    if (overflow) break;
+    page = c.rel;
+    implicit = cleanName(c.rel);
+    cur = newSection(implicit);
+    const rows = parseCsv(c.text);
+    if (rows.length < 1) { note(`csv0:${c.rel}`, () => `${c.rel}: empty, nothing imported`); continue; }
+    const plan = planCsv(c.rel, rows);
+    for (const x of plan.notes) note(x, () => x);
+    if (plan.kind === "chart") {
+      const csv = plan.csv;
+      add({
+        type: "chart", attrs: `depth=detail kind=${plan.line ? "line" : "bar"} x="${plan.x}" y="${plan.y}" unit="${attrText(plan.unit, 20) || "value"}" source=${SOURCE_ID} caption="${attrText(`${implicit}: ${plan.y} by ${plan.x}`, 160)}"`,
+        body: csv, want: (r) => r.type === "chart" && r.chart?.rows.length === plan.rows, at: c.rel,
+      });
+      bump("charts");
+    } else {
+      const head = plan.head.map((h) => oneLine(h).replace(/\|/g, "/") || "-");
+      const cellOut = (r: string[]) => `| ${head.map((_, k) => oneLine(r[k] ?? "").replace(/\|/g, "\\|")).join(" | ")} |`;
+      const header = [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`];
+      let chunk: string[] = [];
+      let size = header.join("\n").length;
+      let parts = 0;
+      const flushT = () => { if (!chunk.length) return; const body = [...header, ...chunk].join("\n"); add({ type: "claim", attrs: "depth=detail notes=1", body, want: (r) => r.type === "claim" && r.body.trim() === body, at: c.rel }); parts++; chunk = []; size = header.join("\n").length; };
+      for (const r of plan.rows) { const o = cellOut(r); if (size + o.length + 1 > L.recordChars && chunk.length) flushT(); chunk.push(o); size += o.length + 1; }
+      flushT();
+      bump("claims", parts); bump("csv tables", 1);
+      if (plan.cut) note(`csvcut:${c.rel}`, () => `${c.rel}: ${n(plan.cut + plan.rows.length)} rows, only the first ${n(plan.rows.length)} kept; ${n(plan.cut)} rows not imported`);
+      else if (parts > 1) note(`csvbig:${c.rel}`, () => `${c.rel}: ${n(plan.rows.length)} rows kept as ${parts} claims, the header repeated in each`);
+    }
+  }
+  if (overflow) return { ok: false, errors: [`${overflow}: nothing written. Import a smaller part, or split the page`] };
+  if (!recs.length) return { ok: false, errors: ["nothing in the input could be imported (only headings, blank lines or dropped embeds)"] };
+
+  // --- the doc ---
+  const title = docTitle || cleanName(inp.pages[0]?.rel ?? inp.csvs[0]?.rel ?? "Imported");
+  const made = newDoc({ title: clip(title, 200), sections: sections.map((s) => `${s.id}:${s.title}`), ...(inp.now ? { now: inp.now } : {}) });
+  if (!made.ok) return { ok: false, errors: made.errors };
+  const day = (inp.now ?? new Date()).toISOString().slice(0, 10);
+  const from = oneLine(inp.source);
+  const withSource = made.source.replace("\nsections:", `\nsource: ${JSON.stringify(from)}\nsections:`);
+  const srcRec: Rec = {
+    id: SOURCE_ID, type: "claim", section: (sections[0] as { id: string }).id, attrs: "depth=detail visibility=hidden notes=1",
+    body: `Imported from ${from} on ${day} by ${CMD} import. The original file was not changed. Every record from the import is pending review.`, want: () => true, at: "import",
+  };
+  const all = [srcRec, ...recs];
+  const attrOf = (r: Rec) => `id=${r.id} section=${r.section} audience=po,eng,vis ${r.attrs} status=pending`;
+  const blocks = all.map((r) => {
+    if (r.type === "chart") return `:::chart{${attrOf(r)}}\n\`\`\`csv\n${r.body}\n\`\`\`\n:::`;
+    return `:::${r.type}{${attrOf(r)}}${r.body ? `\n${r.body}` : ""}\n:::`;
+  });
+  const out = `${withSource.replace(/\s+$/, "")}\n\n${blocks.join("\n\n")}\n`;
+  if (out.length > LIMITS.docChars) return { ok: false, errors: ["the import would make a doc over the size limit: nothing written"] };
+  const back = parseDoc(out, "import.md");
+  if (back.errors.length) return { ok: false, errors: ["the import would leave the doc with errors, nothing written:", ...back.errors.slice(0, 8).map((e) => `line ${e.line}: ${e.message}`)] };
+  const got = back.doc.records;
+  if (got.length !== all.length) return { ok: false, errors: [`the import made ${all.length} records but the doc reads back with ${got.length}: nothing written`] };
+  for (let k = 0; k < all.length; k++) {
+    const w = all[k] as Rec;
+    const r = got[k] as import("./records.js").DocRecord;
+    if (r.id !== w.id || r.status !== "pending" || !w.want(r)) return { ok: false, errors: [`the text near ${w.at} would not stay inside its record (check for stray ::: or code fences): nothing written`] };
+  }
+
+  // --- the report ---
+  const tagged = [...tagCounts].filter(([k]) => !["details", "summary", "aside", "br"].includes(k)).slice(0, 8).map(([k, c]) => `${k} x${c}`);
+  const lines: string[] = [];
+  for (const k of notes) lines.push((notesText.get(k) ?? (() => k))(noted.get(k) ?? 1));
+  if (tagged.length) lines.push(`HTML tags removed, their text kept: ${tagged.join(", ")}`);
+  if (counts["toggles"]) lines.push(`${counts["toggles"]} toggle${counts["toggles"] === 1 ? "" : "s"} kept as plain claims (the heading line, then what was inside)`);
+  if (counts["callouts"]) lines.push(`${counts["callouts"]} callout${counts["callouts"] === 1 ? "" : "s"} kept as plain claims`);
+  if (counts["links to pages or files"]) lines.push(`${n(counts["links to pages or files"] as number)} link${counts["links to pages or files"] === 1 ? "" : "s"} to other pages or files in the export kept as text (only http, https and mailto links are written)`);
+  if (counts["dividers left out"]) lines.push(`${counts["dividers left out"]} divider line${counts["dividers left out"] === 1 ? "" : "s"} left out`);
+  if (counts["headings below level 2"]) lines.push(`${counts["headings below level 2"]} heading${counts["headings below level 2"] === 1 ? "" : "s"} below level 2 became ordinary sections (sections are one flat list)`);
+  if (counts["nested bullets kept inside their parent"]) lines.push(`${counts["nested bullets kept inside their parent"]} bullet${counts["nested bullets kept inside their parent"] === 1 ? "" : "s"} with nested bullets kept as one claim each, the nested list inside it`);
+  if (counts["tables"]) lines.push(`${counts["tables"]} table${counts["tables"] === 1 ? "" : "s"} kept as a table inside a claim (the shape did not fit an options record)`);
+  return { ok: true, source: out, title, records: all.length, sections: sections.length, report: { counts, notes: lines } };
+}
+
+/** The report as plain lines. */
+export function reportText(r: ImportReport, o: { from: string; out: string; images: number }): string {
+  const c = r.counts;
+  const part = (k: string, one: string, many = `${one}s`) => (c[k] ? [`${n(c[k] as number)} ${c[k] === 1 ? one : many}`] : []);
+  const mapped = [...part("sections", "section"), ...part("claims", "claim"), ...part("problems", "customer-words record", "customer-words records"), ...part("options", "options record"), ...part("charts", "chart"), ...part("figures", "figure"), ...part("code blocks", "code block")];
+  const lines = [
+    `Imported ${o.from} to ${o.out}`,
+    `  Made: ${mapped.join(", ") || "nothing"}`,
+    ...(o.images ? [`  ${o.images} image${o.images === 1 ? "" : "s"} copied beside the doc (assets/)`] : []),
+    "  Every record is pending review: nothing is approved. The original was not changed; its path is the doc's source.",
+  ];
+  if (r.notes.length) lines.push("", "Not mapped, or mapped with a change:", ...r.notes.map((x) => `  - ${x}`));
+  else lines.push("", "Nothing was left out or changed.");
+  lines.push("", "Not in a Notion export, so not imported: comments and page mentions (links to other pages are kept as text). Fetching them needs Notion's API, which this tool does not use.");
+  return lines.join("\n");
+}
