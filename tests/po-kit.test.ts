@@ -410,3 +410,13 @@ describe("round 1, finding 4 and 5: an owner holds no invisible character, raw o
     expect(parse(`:::decision{id=d1 section=a decided_by="Da\u2060na" status=pending}\nX.\n:::\n`).errors.length).toBeGreaterThan(0);
   });
 });
+
+describe("round 1, finding 6: --help says which kit fields drop an approval", () => {
+  it("the set line names owner, due, state and priority on the new types", () => {
+    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" }).stdout;
+    const line = help.split("\n").find((l) => l.includes("An approval is of what the record said")) ?? "";
+    expect(line).toMatch(/an action's owner, due or state/);
+    expect(line).toMatch(/an assumption's state/);
+    expect(line).toMatch(/a requirement's priority or state/);
+  });
+});
