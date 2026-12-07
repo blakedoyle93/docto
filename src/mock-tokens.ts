@@ -3,7 +3,7 @@
 // prints them as JSON, each with the file and line it came from (ready to cite as `repo:path#L12`).
 // Deterministic: local files only, no network, no AI, nothing in the folder is run or imported. Same walls as
 // cite-check: no `..`, no link followed, secret names never opened (deniedSegment), size caps, single-pass scans.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync, statSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,7 +84,9 @@ const customName = (s: string): boolean => {
  * line; plus the family of each @font-face. One pass over the text, no backtracking. Broken CSS gives fewer tokens,
  * never an error.
  */
-export function cssTokens(input: string): RawToken[] {
+export function cssTokens(input: string): RawToken[] { return cssScan(input).tokens; }
+/** cssTokens, plus whether the token cap stopped it before the end of the text. */
+export function cssScan(input: string): { tokens: RawToken[]; capped: boolean } {
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
   const n = text.length;
   const out: RawToken[] = [];
@@ -182,7 +184,7 @@ export function cssTokens(input: string): RawToken[] {
     add(c);
     i++;
   }
-  return out;
+  return { tokens: out, capped: i < n };
 }
 
 /** Theme keys worth a mock's while, and what kind of token each holds. */
@@ -195,9 +197,12 @@ interface Lexeme { t: "str" | "id" | "num" | "p" | "x" | "end"; v: string; line:
  * `theme.extend`. The file is read as text and never run: a value that is computed (a call, a spread, a template with
  * `${}`) is left out. One pass.
  */
-export function tailwindTokens(text: string): RawToken[] {
+export function tailwindTokens(text: string): RawToken[] { return tailwindScan(text).tokens; }
+/** tailwindTokens, plus whether the token cap cut the theme short. */
+export function tailwindScan(text: string): { tokens: RawToken[]; capped: boolean } {
   const n = text.length;
   const out: RawToken[] = [];
+  let capped = false;
   let i = 0;
   let line = 1;
   const lex = (): Lexeme => {
@@ -265,6 +270,7 @@ export function tailwindTokens(text: string): RawToken[] {
   const emit = (path: string[], v: string, at: number, scope: string): void => {
     const parts = path[path.length - 1] === "DEFAULT" && path.length > 1 ? path.slice(0, -1) : path;
     if (out.length < TOKEN_LIMITS.tokens) out.push({ name: parts.join(".").slice(0, TOKEN_LIMITS.nameChars), value: tidy(v, TOKEN_LIMITS.valueChars), scope, line: at });
+    else capped = true;
   };
   /** Just after `[`: the literal strings and numbers at the top of the list. Leaves the stream after the `]`. */
   const list = (): string[] => {
@@ -314,7 +320,7 @@ export function tailwindTokens(text: string): RawToken[] {
   };
   for (;;) {
     const l = next();
-    if (l.t === "end") return out;
+    if (l.t === "end") return { tokens: out, capped };
     if (l.t !== "id" && l.t !== "str") continue;
     if (l.v !== "theme") continue;
     const colon = peek();
@@ -324,15 +330,79 @@ export function tailwindTokens(text: string): RawToken[] {
     if (!(open.t === "p" && open.v === "{")) continue;
     next();
     object([], "theme", 0);
-    return out;
+    return { tokens: out, capped };
   }
 }
 
+const NAMED_COLORS_HAS = (v: string): boolean => v.length < 20 && NAMED_COLORS.has(v.toLowerCase());
 const HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const COLOR_FN = ["rgb(", "rgba(", "hsl(", "hsla(", "oklch(", "oklab(", "lab(", "lch(", "hwb(", "color(", "color-mix("];
-const isColor = (v: string): boolean => HEX.test(v) || COLOR_FN.some((f) => v.toLowerCase().startsWith(f));
+const isColor = (v: string): boolean => HEX.test(v) || COLOR_FN.some((f) => v.toLowerCase().startsWith(f)) || NAMED_COLORS_HAS(v);
 const DIMENSION = /^-?(?:\d{1,12}(?:\.\d{1,12})?|\.\d{1,12})(?:px|rem|em|%|vh|vw|dvh|svh|pt|ms|s|ch|deg|fr)?$/;
 const ALIAS = /^\{[\w.$-]{1,160}\}$/;
+
+/** A character that can redraw a terminal, reorder text or hide: C0 and C1 controls, bidi marks, zero-width marks, line separators. */
+export function oddChar(c: number): boolean {
+  return c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) || c === 0x2028 || c === 0x2029 || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c === 0xfeff;
+}
+const hasOdd = (s: string): boolean => { for (let i = 0; i < s.length; i++) if (oddChar(s.charCodeAt(i))) return true; return false; };
+
+const FUNCS = new Set(["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "var", "calc", "min", "max", "clamp", "minmax", "env", "cubic-bezier", "steps", "linear", "linear-gradient", "radial-gradient", "conic-gradient", "repeating-linear-gradient", "drop-shadow"]);
+const NAMED_COLORS = new Set(["transparent", "currentcolor", "black", "white", "red", "green", "blue", "gray", "grey", "yellow", "orange", "purple", "pink", "brown", "cyan", "magenta", "navy", "teal", "silver", "gold", "maroon", "olive", "lime", "aqua", "fuchsia", "beige", "ivory", "coral", "salmon", "tan", "khaki", "indigo", "violet", "crimson"]);
+const KEYWORDS = new Set([...NAMED_COLORS, "none", "auto", "inherit", "initial", "unset", "normal", "bold", "bolder", "lighter", "italic", "solid", "dashed", "dotted", "double", "inset", "ease", "ease-in", "ease-out", "ease-in-out", "step-start", "step-end", "uppercase", "lowercase", "capitalize", "hidden", "visible", "infinite", "thin", "medium", "thick", "to", "at", "in", "from", "top", "right", "bottom", "left", "center", "srgb", "!important"]);
+const NUMBER = /^[+-]?(?:\d{1,12}(?:\.\d{0,12})?|\.\d{1,12})(?:px|rem|em|ex|ch|vh|vw|vmin|vmax|dvh|svh|lvh|dvw|svw|lvw|cqw|cqh|pt|pc|in|cm|mm|ms|s|deg|rad|turn|fr|dpi|dppx|x|%)?$/i;
+const FAMILY = /^[A-Za-z][A-Za-z-]{0,39}$/;
+/** The start of a well-known key or token, at the start of a word. */
+const KEY_START = ["sk_", "pk_", "rk_", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xox", "akia", "asia", "eyj", "aiza", "glpat", "bearer", "basic "];
+const BANNED = ["<", ">", "\\", "@", "://", "javascript:", "{", "}", ";", "`", "$", "url(", "expression("];
+
+/**
+ * Does this read as a design value and nothing else: a colour, a number with or without a unit, a known CSS function
+ * (var, calc, rgb, a gradient, an easing) with balanced brackets, a CSS keyword, or (when `font` is true) a list of
+ * plain family names? Everything else is refused: a link, a `user:pass@host`, a known key prefix, a long unbroken run,
+ * a control or bidi character, anything that could close a style block (`<`, `;`, `}`, a backslash, `url(`, `@import`).
+ * A token file is copied into docs and prompts, so what is not plainly a design value is left out. One pass.
+ */
+export function designValue(value: string, font: boolean): boolean {
+  if (value.length === 0 || value.length > TOKEN_LIMITS.valueChars || hasOdd(value) || longRun(value)) return false;
+  const low = value.toLowerCase();
+  if (BANNED.some((b) => low.includes(b))) return false;
+  for (const k of KEY_START) {
+    for (let at = low.indexOf(k); at >= 0; at = low.indexOf(k, at + 1)) {
+      const before = at === 0 ? " " : (low[at - 1] as string);
+      if (!((before >= "a" && before <= "z") || isDigit(before))) return false;
+    }
+  }
+  const word = (w: string): boolean => w === "" || HEX.test(w) || NUMBER.test(w) || KEYWORDS.has(w.toLowerCase()) || (font && FAMILY.test(w));
+  let depth = 0;
+  let w = "";
+  let words = 0;
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i] as string;
+    if (c === "\"" || c === "'") {
+      if (!font || depth > 0 || w !== "") return false;
+      const end = value.indexOf(c, i + 1);
+      if (end < 0 || end - i > 60) return false;
+      for (let k = i + 1; k < end; k++) { const q = value[k] as string; if (!(isNameChar(q) && q <= "z") && q !== " ") return false; }
+      i = end;
+      continue;
+    }
+    if (c === "(") {
+      if (depth === 0) { if (!FUNCS.has(w.toLowerCase())) return false; w = ""; }
+      depth++;
+      continue;
+    }
+    if (c === ")") { if (--depth < 0) return false; continue; }
+    if (depth > 0) {
+      if (!(isNameChar(c) && c <= "z") && !" .,%+*/#".includes(c)) return false;
+      continue;
+    }
+    if (c === " " || c === "," || c === "/") { if (!word(w) || ++words > 40) return false; w = ""; continue; }
+    if (!(isNameChar(c) && c <= "z") && !".%+#!".includes(c)) return false;
+    w += c;
+  }
+  return depth === 0 && word(w);
+}
 
 /** What a value is for, from its value first (a colour is a colour) and then its name. */
 export function tokenKind(name: string, value: string): TokenKind {
@@ -348,13 +418,23 @@ export function tokenKind(name: string, value: string): TokenKind {
   return "other";
 }
 
-const CRED_KEYS = new Set(["accesstoken", "refreshtoken", "idtoken", "clientsecret", "apikey", "privatekey", "secretkey", "password", "passwd", "authorization", "secret", "bearer", "sessiontoken"]);
-const CRED_ENDS = ["secret", "password", "apikey", "privatekey", "accesstoken", "refreshtoken"];
+const CRED_WORDS = new Set(["token", "key", "apikey", "auth", "oauth", "authorization", "dsn", "secret", "password", "passwd", "pwd", "bearer", "credential", "credentials", "cookie", "session"]);
+/** A key any of whose words (split at _ - . space and camelCase humps) names a login: accessToken, api_key, sentry-dsn, auth. `tokens` and `keyboard` are not. */
 function credentialKey(k: string): boolean {
-  if (k.length > 60) return false;
-  let low = "";
-  for (const c of k.toLowerCase()) if (c !== "_" && c !== "-" && c !== ".") low += c;
-  return CRED_KEYS.has(low) || CRED_ENDS.some((e) => low.endsWith(e));
+  if (k.length > 80) return false;
+  let word = "";
+  let prev = "";
+  for (const c of `${k} `) {
+    const upper = c >= "A" && c <= "Z";
+    const letter = upper || (c >= "a" && c <= "z");
+    if (!letter || (upper && prev >= "a" && prev <= "z")) {
+      if (CRED_WORDS.has(word)) return true;
+      word = "";
+    }
+    if (letter) word += c.toLowerCase();
+    prev = c;
+  }
+  return false;
 }
 const plain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -364,11 +444,14 @@ const plain = (v: unknown): v is Record<string, unknown> => typeof v === "object
  * `"credentials"` for a file with a key such as access_token or client_secret anywhere in it: that is somebody's login,
  * not a palette, and nothing from it is returned.
  */
-export function jsonTokens(text: string): JsonToken[] | "invalid" | "credentials" | "own" {
+export function jsonTokens(text: string): JsonToken[] | "invalid" | "credentials" | "own" { const r = jsonScan(text); return typeof r === "string" ? r : r.tokens; }
+/** jsonTokens, plus whether the token cap cut the file short. */
+export function jsonScan(text: string): { tokens: JsonToken[]; capped: boolean } | "invalid" | "credentials" | "own" {
   let data: unknown;
   try { data = JSON.parse(text); } catch { return "invalid"; }
-  if (!plain(data)) return [];
+  if (!plain(data)) return { tokens: [], capped: false };
   if (data["generator"] === GENERATOR) return "own";
+  let capped = false;
   // Every key, however deep, before anything is kept. Own stack: depth is the file's to choose.
   const todo: unknown[] = [data];
   let seen = 0;
@@ -388,7 +471,7 @@ export function jsonTokens(text: string): JsonToken[] | "invalid" | "credentials
   const designLike = (path: string[], v: string): boolean => v.length <= 200 && (isColor(v) || DIMENSION.test(v) || ALIAS.test(v) || v.startsWith("var(--") || path.some((p) => p.length < 60 && p.toLowerCase().includes("font")));
   const walk = (node: Record<string, unknown>, path: string[], depth: number): void => {
     for (const k of Object.keys(node)) {
-      if (out.length >= TOKEN_LIMITS.tokens) return;
+      if (out.length >= TOKEN_LIMITS.tokens) { capped = true; return; }
       if (k.startsWith("$")) continue;
       const v = node[k];
       const here = [...path, k];
@@ -397,9 +480,14 @@ export function jsonTokens(text: string): JsonToken[] | "invalid" | "credentials
         const key = Object.hasOwn(v, "$value") ? "$value" : Object.hasOwn(v, "value") && !plain(v["value"]) ? "value" : Object.hasOwn(v, "value") && typeof v["type"] === "string" ? "value" : null;
         if (key) {
           const raw = v[key];
-          const val = text1(raw) ?? (typeof raw === "object" && raw !== null ? JSON.stringify(raw) : null);
           const type = v[key === "$value" ? "$type" : "type"];
-          if (val !== null) out.push({ name, value: val.slice(0, TOKEN_LIMITS.valueChars), ...(typeof type === "string" && type.length <= 40 ? { type } : {}) });
+          const typed = typeof type === "string" && type.length <= 40 ? { type } : {};
+          // A composite value (typography, shadow) is its parts, one token each.
+          const parts: [string, unknown][] = plain(raw) ? Object.keys(raw).slice(0, 20).map((pk) => [`${name}.${pk}`.slice(0, TOKEN_LIMITS.nameChars), raw[pk]]) : [[name, raw]];
+          for (const [pn, pv] of parts) {
+            const val = text1(pv);
+            if (val !== null && out.length < TOKEN_LIMITS.tokens) out.push({ name: pn, value: val.slice(0, TOKEN_LIMITS.valueChars), ...typed });
+          }
         } else if (depth < TOKEN_LIMITS.nesting) walk(v, here, depth + 1);
         continue;
       }
@@ -408,12 +496,14 @@ export function jsonTokens(text: string): JsonToken[] | "invalid" | "credentials
     }
   };
   walk(data, [], 0);
-  return out;
+  return { tokens: out, capped };
 }
 
 const JSON_TYPES: Record<string, TokenKind> = { color: "color", fontfamily: "font", fontweight: "font", fontsize: "font", typography: "font", shadow: "shadow", boxshadow: "shadow", borderradius: "radius", spacing: "space" };
 
 const SKIP_DIRS = new Set(["node_modules", "bower_components", "vendor", "dist", "build", "out", "coverage"]);
+/** Folder names that say what is in them. */
+const SECRET_DIRS = new Set(["secrets", "secret", "private", "certs", "keys"]);
 const CSS_ENDS = [".css", ".pcss", ".scss", ".less"];
 const TAILWIND = new Set(["js", "cjs", "mjs", "ts", "cts", "mts"].map((e) => `tailwind.config.${e}`));
 const TOKEN_DIRS = new Set(["tokens", "design-tokens", "design-system", "style-dictionary"]);
@@ -453,6 +543,8 @@ function safeRoot(arg: string, cwd: string): { ok: true; root: string } | { ok: 
   } catch { return no("that folder does not exist or cannot be read"); }
   let home: string | undefined;
   try { home = realpathSync(homedir()); } catch { home = undefined; }
+  if (dirname(root) === root) return no("that is the whole disk: give the product's folder");
+  if (home !== undefined && inside(home, root)) return no("that is the home folder or a folder above it: give the product's folder");
   const above = home !== undefined && inside(root, home) ? relative(home, root).split(sep) : root.split(sep);
   if (inSystemSecrets(root) || above.some(deniedSegment)) return no("that folder holds secrets or internals, or sits inside one that does: not read");
   return { ok: true, root };
@@ -465,10 +557,12 @@ function readSafe(root: string, real: string): { ok: true; text: string; bytes: 
     if (realpathSync(real) !== real || !inside(real, root)) return { ok: false, why: "link" };
     const before = lstatSync(real);
     if (!before.isFile()) return { ok: false, why: "not a regular file" };
+    // A second name for the file may be outside the folder: the file could be anything.
+    if (before.nlink > 1) return { ok: false, why: "hard link" };
     if (before.size > TOKEN_LIMITS.fileBytes) return { ok: false, why: "too big" };
     fd = openSync(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
     const st = fstatSync(fd);
-    if (!st.isFile() || st.dev !== before.dev || st.ino !== before.ino) return { ok: false, why: "changed while it was read" };
+    if (!st.isFile() || st.dev !== before.dev || st.ino !== before.ino || st.nlink > 1) return { ok: false, why: "changed while it was read" };
     if (st.size > TOKEN_LIMITS.fileBytes) return { ok: false, why: "too big" };
     const buf = Buffer.alloc(st.size);
     let got = 0;
@@ -503,9 +597,10 @@ export function extractTokens(arg: string, opts: { cwd?: string; maxFiles?: numb
     for (const e of list) {
       if (++entries > TOKEN_LIMITS.entries) { res.truncated = true; break; }
       const path = rel ? `${rel}/${e.name}` : e.name;
+      if (hasOdd(e.name) || e.name.includes("<") || e.name.includes(">")) { skip(clean(path), "odd name"); continue; }
       if (e.link) { skip(path, "link"); continue; }
       if (e.dir) {
-        if (deniedSegment(e.name)) skip(path, "secret name");
+        if (deniedSegment(e.name) || SECRET_DIRS.has(e.name.toLowerCase()) || inSystemSecrets(dir + sep + e.name)) skip(path, "secret name");
         else if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
         else if (depth >= TOKEN_LIMITS.depth) skip(path, "too deep");
         else dirs.push([dir + sep + e.name, path, depth + 1]);
@@ -520,22 +615,27 @@ export function extractTokens(arg: string, opts: { cwd?: string; maxFiles?: numb
       if (!got.ok) { skip(path, got.why); continue; }
       bytes += got.bytes;
       const citable = pathProblem(path) === null;
-      let found: { name: string; value: string; scope?: string; line?: number; type?: string }[];
-      if (source === "css") found = cssTokens(got.text);
-      else if (source === "tailwind") found = tailwindTokens(got.text);
+      let scan: { tokens: { name: string; value: string; scope?: string; line?: number; type?: string }[]; capped: boolean };
+      if (source === "css") scan = cssScan(got.text);
+      else if (source === "tailwind") scan = tailwindScan(got.text);
       else {
-        const j = jsonTokens(got.text);
+        const j = jsonScan(got.text);
         if (typeof j === "string") { skip(path, j === "credentials" ? "looks like credentials" : j === "own" ? "written by this command" : "not valid JSON"); continue; }
-        found = j;
+        scan = j;
       }
+      const found = scan.tokens;
+      if (scan.capped) res.truncated = true;
       let kept = 0;
       for (const t of found) {
         if (res.tokens.length >= TOKEN_LIMITS.tokens) { res.truncated = true; break; }
-        if (longRun(t.value) || longRun(t.name)) { res.dropped++; continue; }
         const root0 = t.name.split(".")[0] as string;
         const typed = t.type !== undefined ? JSON_TYPES[t.type.toLowerCase()] : undefined;
-        const kind: TokenKind = isColor(t.value) ? "color" : source === "tailwind" ? (THEME_KEYS[root0] ?? "other") : (typed ?? tokenKind(t.name, t.value));
-        res.tokens.push({ name: t.name, value: t.value, kind, source, file: path, ...(t.line !== undefined ? { line: t.line } : {}), ...(t.scope ? { scope: t.scope } : {}), ...(citable ? { cite: t.line !== undefined ? `${path}#L${t.line}` : path } : {}) });
+        // The kind comes from the value where the value says (a colour is a colour); a key that says "colors" over a value that is not one says nothing.
+        const byKey: TokenKind = source === "tailwind" ? (THEME_KEYS[root0] ?? "other") : t.name === "@font-face" ? "font" : (typed ?? tokenKind(t.name, t.value));
+        const kind: TokenKind = isColor(t.value) ? "color" : byKey === "color" ? "other" : byKey;
+        if (!designValue(t.value, kind === "font") || longRun(t.name) || hasOdd(t.name) || t.name.includes("<") || t.name.includes(">")) { res.dropped++; continue; }
+        const scope = t.scope ? clean(t.scope).replace(/[<>]/g, "?") : "";
+        res.tokens.push({ name: t.name, value: t.value, kind, source, file: path, ...(t.line !== undefined ? { line: t.line } : {}), ...(scope ? { scope } : {}), ...(citable ? { cite: t.line !== undefined ? `${path}#L${t.line}` : path } : {}) });
         kept++;
       }
       res.files.push({ path, source, tokens: kept });
@@ -545,10 +645,10 @@ export function extractTokens(arg: string, opts: { cwd?: string; maxFiles?: numb
   return res;
 }
 
-const clean = (s: string): string => [...s.slice(0, 300)].map((ch) => { const c = ch.charCodeAt(0); return c < 32 || (c >= 127 && c <= 159) || c === 0x2028 || c === 0x2029 || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) ? "?" : ch; }).join("");
+function clean(s: string): string { return [...s.slice(0, 300)].map((ch) => (oddChar(ch.charCodeAt(0)) ? "?" : ch)).join(""); }
 
 /** Where --out may go: a .json file that is not a link, not a secret name, in a folder that exists and is not the folder being read. */
-function safeOut(arg: string, cwd: string, readRoot: string): { ok: true; path: string } | { ok: false; error: string } {
+function safeOut(arg: string, cwd: string, readRoot: string): { ok: true; path: string; fresh: boolean } | { ok: false; error: string } {
   const no = (error: string): { ok: false; error: string } => ({ ok: false, error });
   if (arg === "" || arg.includes("\u0000") || dotDot(arg)) return no("--out must be a file path with no ..");
   const abs = isAbsolute(arg) ? arg : resolve(cwd, arg);
@@ -560,8 +660,14 @@ function safeOut(arg: string, cwd: string, readRoot: string): { ok: true; path: 
   if (inSystemSecrets(parent) || parent.split(sep).some(deniedSegment)) return no("--out is in a folder that holds secrets or internals: not written");
   if (inside(parent, readRoot)) return no("--out is inside the folder being read: write it beside the doc instead (nothing is ever written into the folder that is read)");
   const path = parent + sep + name;
-  try { if (!lstatSync(path).isFile()) return no("--out is a link or a folder: not written"); } catch { /* not there yet */ }
-  return { ok: true, path };
+  let st: ReturnType<typeof lstatSync> | undefined;
+  try { st = lstatSync(path); } catch { return { ok: true, path, fresh: true }; }
+  if (!st.isFile()) return no("--out is a link or a folder: not written");
+  if (st.nlink > 1) return no("--out has a second name (a hard link): not written");
+  // Only this command's own earlier output is replaced: any other file there is somebody's.
+  const own = st.size <= 64 * 1024 * 1024 && (() => { try { const j: unknown = JSON.parse(readFileSync(path, "utf8")); return plain(j) && j["generator"] === GENERATOR; } catch { return false; } })();
+  if (!own) return no("--out is a file that was not written by this command: not overwritten. Give another name, or remove it yourself");
+  return { ok: true, path, fresh: false };
 }
 
 export function mockTokensCmd(args: string[], out: (s: string) => void = (s) => process.stdout.write(s), err: (s: string) => void = (s) => process.stderr.write(s), cwd: string = process.cwd()): number {
@@ -582,16 +688,20 @@ export function mockTokensCmd(args: string[], out: (s: string) => void = (s) => 
   if (folder === undefined) { err(usage); return 1; }
   const res = extractTokens(folder, { cwd });
   if (!res.ok) { err(`Cannot read ${clean(folder)}: ${res.error}\n`); return 1; }
-  const json = `${JSON.stringify(res, null, 2)}\n`;
+  // Belt and braces: nothing odd is kept above, and anything that still got here is written as an escape, never raw.
+  const json = `${[...JSON.stringify(res, null, 2)].map((ch) => (ch !== "\n" && oddChar(ch.charCodeAt(0)) ? `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}` : ch)).join("")}\n`;
   if (outArg !== undefined) {
     const safe = safeRoot(folder, cwd);
     const where = safeOut(outArg, cwd, safe.ok ? safe.root : "");
     if (!where.ok) { err(`${where.error}\n`); return 1; }
     let fd: number | undefined;
     try {
-      fd = openSync(where.path, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0), 0o644);
-      if (!fstatSync(fd).isFile()) throw new Error("not a regular file");
-      writeSync(fd, json);
+      // A new file is made only if nothing is there (not even a dangling link); an old one is opened without making or following anything, checked, then emptied.
+      fd = openSync(where.path, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0) | (where.fresh ? constants.O_CREAT | constants.O_EXCL : 0), 0o644);
+      const st = fstatSync(fd);
+      if (!st.isFile() || st.nlink > 1) throw new Error("not a plain file");
+      if (!where.fresh) ftruncateSync(fd, 0);
+      writeSync(fd, json, 0);
     } catch { err(`could not write ${clean(outArg)}\n`); return 1; }
     finally { if (fd !== undefined) closeSync(fd); }
   } else out(json);
