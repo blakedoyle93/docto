@@ -64,6 +64,48 @@ describe("shared copies: robots and description", () => {
   });
 });
 
+describe("the description: decoded once, filtered after, approved text only", () => {
+  const sum = (body: string, attrs = "status=approved", title = "Plain title") => `---\ntitle: ${JSON.stringify(title)}\nsections:\n  - id: s\n    title: Findings\n---\n\n:::summary{id=sum section=s audience=po,eng,vis depth=summary ${attrs}}\n${body}\n:::\n`;
+  const desc = (src: string) => /<meta name="description" content="([^"]*)">/.exec(renderDoc(parseDoc(src, "d.md").doc, undefined, { standalone: true }))![1]!;
+  it("a path written as entities is a path: it is left out, whatever the entity form", () => {
+    for (const p of ["&#47;Users&#47;blake", "&#x2F;Users&#x2f;blake", "&sol;Users&sol;blake", "~&#47;notes", "C&#58;&#92;Users&#92;x"]) {
+      expect(desc(sum(`Before ${p} after`)), p).toBe("Before after");
+    }
+  });
+  it("entities are decoded once and escaped once: no &amp;quot; in the attribute", () => {
+    expect(desc(sum("a &quot; b &lt;x&gt; c &amp; d"))).toBe("a b x c &amp; d");
+    expect(desc(sum("a &amp;quot; b"))).toBe("a &amp;quot; b");
+    expect(desc(sum("fish &amp; chips"))).toBe("fish &amp; chips");
+  });
+  it("emails, git remotes, addresses, key-like and long random words are left out; ordinary long words stay", () => {
+    const d = desc(sum("keep blake@example.com git@host:x https://u:p@h/p sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA ghp_abcdefghijklmnop123456 QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0 0123456789abcdef0123456789abcdef javascript:alert(1) $HOME and internationalization of characteristically counterrevolutionary text. Note: ratio 3:1"));
+    expect(d).toBe("keep and internationalization of characteristically counterrevolutionary text. Note: ratio 3:1");
+  });
+  it("only an approved, shown summary feeds it; anything else gives the title", () => {
+    for (const a of ["status=pending", "status=draft", "status=approved visibility=hidden", "status=approved visibility=collapsed"]) {
+      expect(desc(sum("Unreviewed secret words", a, "The title")), a).toBe("The title");
+    }
+    expect(desc(sum("Reviewed words", "status=approved", "The title"))).toBe("Reviewed words");
+  });
+  it("the longest description is 160 characters with its ellipsis, and a cut never splits an emoji", () => {
+    const words = desc(sum("word ".repeat(100)));
+    expect([...words].length).toBeLessThanOrEqual(160);
+    expect(words.endsWith("…")).toBe(true);
+    const one = desc(sum("😀".repeat(400)));
+    expect([...one].length).toBe(160);
+    expect(one.endsWith("😀…")).toBe(true);
+    const exact = "abcd ".repeat(31) + "abcde";
+    expect([...exact].length).toBe(160);
+    expect(desc(sum(exact))).toBe(exact);
+    expect([...desc(sum(exact + "x"))].length).toBeLessThanOrEqual(160);
+  });
+  it("a very large summary is read in a bounded slice", () => {
+    const t0 = Date.now();
+    desc(sum("word ".repeat(400_000)));
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
+});
+
 describe("markup that the page script does not touch", () => {
   it("flow and sequence figures are labelled groups, not images, and keep their text equivalent", () => {
     const html = build("doctopus-research.md");
@@ -402,6 +444,18 @@ describe.skipIf(!canRun)("A-03 in the author's page the Why view is reached from
       await page.waitForTimeout(250);
       expect(await page.evaluate(() => !!document.activeElement!.closest("#doc"))).toBe(true);
       expect(await page.getByRole("main").count()).toBe(1);
+    });
+  }, 60000);
+});
+
+describe.skipIf(!canRun)("the title prints on a phone", () => {
+  it("390px under print emulation: the one h1 is drawn, not clipped", async () => {
+    await withPage(PROB(), { w: 390 }, async (page) => {
+      await page.emulateMedia({ media: "print" });
+      const r = await page.evaluate(() => { const h = document.querySelector(".bar h1") as HTMLElement; const b = h.getBoundingClientRect(); return { w: b.width, h: b.height, clip: getComputedStyle(h).clipPath }; });
+      expect(r.clip).toBe("none");
+      expect(r.w).toBeGreaterThan(50);
+      expect(r.h).toBeGreaterThan(10);
     });
   }, 60000);
 });

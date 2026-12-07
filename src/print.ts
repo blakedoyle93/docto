@@ -14,6 +14,7 @@ export function printCss(light: string): string {
 html,body{background:#fff!important}
 body{font-size:11pt}
 .bar{position:static!important;border-bottom:1px solid var(--ink)}
+.bar h1{position:static;width:auto;height:auto;clip-path:none;white-space:normal;overflow:visible}
 .bar .lens,.bar .lens-sel,.bar .tools,.view,.why-back,.title-m,.doc-meta button,.depth,.doc-depth,.sec-more,.rec-foot,.ask-rec,.q-acts,.q-act,.graph-panel:not([open]),.graph-panel>summary::after,.gp-tools,.slugline .rl,.skip,.toast,.say,.tr-open,.hop-link::after{display:none!important}
 .rec>summary::after{display:none!important}
 .rec>summary{cursor:default;padding-right:0!important}
