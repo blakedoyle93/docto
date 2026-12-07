@@ -42,6 +42,22 @@ export function approvalLine(r: Pick<DocRecord, "status" | "extra">): string {
   return by ? `Approved by ${by}${day}` : day ? `Approved${day}` : "";
 }
 
+/**
+ * The one line the doc's header says in place of a stamp on every record: "Approved by NAME, 7 Dec 2026". Only when every
+ * approved record (hidden ones aside) has the same approver; the day is the latest of them. With no names at all (a copy
+ * made with --no-approvers) it is the day alone. Mixed names, or some named and some not: "".
+ */
+export function docApprovalLine(doc: Pick<Doc, "records">, fmt: (iso: string) => string): string {
+  const live = doc.records.filter((r) => r.status === "approved" && r.visibility !== "hidden");
+  const names = new Set(live.map((r) => r.extra?.[APPROVED_BY] ?? ""));
+  if (!live.length || names.size !== 1) return "";
+  const days = live.map((r) => r.extra?.[APPROVED_ON] ?? "").filter((d) => d && isDate(d)).sort();
+  const day = days.length ? fmt(days[days.length - 1] as string) : "";
+  const by = [...names][0] as string;
+  if (by) return `Approved by ${by}${day ? `, ${day}` : ""}`;
+  return day ? `Approved ${day}` : "";
+}
+
 /** What share and library say about the names in the copies they write. `where`: "the shared page" or "the library's pages". */
 export const approversNote = (where: string): string => `Approval stamps (approved by NAME on DAY, the name taken from --by, git user.name or $USER) are included in ${where}.`;
 export const NO_APPROVERS_NOTE = "Approval stamps in the shared page give the day only: the names were left out (--no-approvers).";

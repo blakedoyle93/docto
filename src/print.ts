@@ -46,10 +46,14 @@ a.src-chip::after,a.ref-ticket::after{display:block;position:static!important;in
  * a "+"; afterwards the ones this opened are closed again. Needs `main`.
  */
 export const PRINT_SCRIPT = `
-let printOpened=null;
+let printOpened=null,printEv=[];
+// A closed sources group is paper too: the page opens each for the print and puts the reader's own choice back.
+function printEvidence(){if(typeof applyDepth==="function")main.querySelectorAll(".doc-section").forEach(applyDepth);}
 function printOn(){
   if(printOpened)return;
-  printOpened=[];
+  printOpened=[];printEv=[];
+  main.querySelectorAll('.ev-chip[aria-expanded="false"]').forEach(c=>{const r=c.closest(".rec");if(!r||r.closest("[hidden]"))return;printEv.push([r,r.getAttribute("data-evo")]);r.setAttribute("data-evo","1");});
+  if(printEv.length)printEvidence();
   main.querySelectorAll("details.rec").forEach(d=>{
     if(d.open||d.closest("[hidden]"))return;
     d.open=true;printOpened.push(d);
@@ -59,6 +63,7 @@ function printOff(){
   if(!printOpened)return;
   printOpened.forEach(d=>{d.open=false;});
   printOpened=null;
+  if(printEv.length){printEv.forEach(([r,v])=>{if(v===null)r.removeAttribute("data-evo");else r.setAttribute("data-evo",v);});printEv=[];printEvidence();}
 }
 addEventListener("beforeprint",printOn);addEventListener("afterprint",printOff);
 try{const pm=matchMedia("print");if(pm&&pm.addEventListener)pm.addEventListener("change",e=>{if(e.matches)printOn();else printOff();});}catch(e){}

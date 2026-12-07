@@ -297,7 +297,8 @@ describe.skipIf(!canRun)("the badge, in Chrome", () => {
         const page = await ctx.newPage();
         const errs: string[] = [];
         page.on("pageerror", (e: Error) => errs.push(String(e)));
-        await page.goto(`file://${out}`);
+        // Evidence is tucked behind its source chip at every level but All (the calm reader): the badge is read with the sources open.
+        await page.goto(`file://${out}#lens=po&depth=all`);
         await page.waitForTimeout(300);
         const badge = page.locator(".status-drift");
         expect(await badge.count()).toBe(1);
@@ -343,13 +344,13 @@ describe.skipIf(!canRun)("collapsed evidence still tells you, in Chrome", () => 
       await page.waitForTimeout(300);
       const chip = page.locator(".ev-chip").first();
       expect(await chip.isVisible()).toBe(true);
-      expect((await chip.textContent())!).toMatch(/2 evidence, code changed/);
+      expect((await chip.textContent())!).toMatch(/2 sources, code changed/);
       await chip.focus();
       expect(await chip.evaluate((e: Element) => e === document.activeElement)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
       await page.goto(`file://${b}#lens=po&depth=summary`);
       await page.waitForTimeout(300);
-      expect((await page.locator(".ev-chip").first().textContent())!).toBe("2 evidence");
+      expect((await page.locator(".ev-chip").first().textContent())!).toBe("2 sources");
     } finally { await ctx.close(); }
   });
 });

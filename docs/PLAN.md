@@ -356,5 +356,17 @@ SPEC-product-journey slice 6, the skill half ("Design-system mock skill"). Side-
   - Figma and Mobbin steps are written from the tool descriptions and were not exercised on a real file.
   - The example's citations were checked with `cite-check --dry-run` (13 found, none recorded): baselines are the person's to record. The example doc maps `tattoo: ../tattoo`; pass `--repos tattoo=<path>`.
 
+## Calm reader (feat/calm-reader, 2026-12-07, option A of the evidence-and-readability spec)
+
+Source chip, one left edge, quiet labels, no approval stamp in the body. See DESIGN.md "Calm reader" for the rules. Tests: `tests/calm-reader.test.ts` (markup, CSS, page script), `tests/calm-reader-chrome.test.ts` (real Chrome: left edges at 1440 and 390, chip by keyboard, pending never tucked, print, 320), screenshots `docs/render-check/calm-*.png` from `scripts/render-check-calm.cjs`. The approval wall is untouched (nothing here changes what approve, set or serve accepts).
+
+- **Cut or open:**
+  - The Engineer lens does not show the confidence as text ("4 of 5") in the sources header: the brief said ring at 1 or 2 or disputed only.
+  - The pencil underline on an approved query still reads amber in ask-client (another builder's file); only `.status-approved` is fixed.
+  - A record with its type label removed is named by a visually hidden "Claim: " in its summary, not by `aria-label`.
+  - Pending evidence shows in the calm reader even though that view hides a record's own status; the group says "N pending" in words.
+  - Slack emoji: about 35 common codes show as the emoji; others stay text.
+  - A faint 1px tick sits left of the chip and quote rule in screenshots (not traced).
+
 ## Not inspected
 Costs (research 05 pending), Notion options, local model quality, MCP-based reader surface.

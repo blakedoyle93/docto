@@ -34,7 +34,8 @@ describe("slackHtml: the customer's words, as pasted from Slack", () => {
     expect(html).toContain("<em>four</em> seats");
     expect(html).toContain("<del>not yet</del>");
     expect(html).toContain("@user @here can someone in #support look?"); // wave E 7: an id names nobody, so it reads "@user"
-    expect(html).toContain(":rotating_light:");
+    // Changed with the calm reader: the emoji code shows as the emoji.
+    expect(html).toContain("\u{1F6A8}");
   });
 
   it("what is not Slack markup is left exactly as written, escaped", () => {

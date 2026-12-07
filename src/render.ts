@@ -2,7 +2,7 @@ import { markdownToHtml } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
 import { citeDrift } from "./cite-shape.js";
 import { AUDIENCES, REVIEW_LABELS, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
-import { decisionModel, type DecisionModel } from "./decisions.js";
+import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyButtonHtml, whyHtml } from "./decisions-view.js";
 import { CHROME_CSS, CHROME_SCRIPT, authorViewHtml, moreHtml, shareHtml } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
@@ -26,7 +26,7 @@ import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
-import { approvalLine } from "./approval.js";
+import { approvalLine, docApprovalLine } from "./approval.js";
 import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewStateHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
@@ -130,7 +130,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { /** The lenses already written, first lens first: the records each holds in full. A record that comes out the same here is written as a reference to the first of them that has it. */ base?: LensBase[] | undefined; /** Filled as records are drawn: the ones this lens writes in full, id to compare key. */ drawn: Map<string, string>; /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined }
+interface LensCtx { /** The lenses already written, first lens first: the records each holds in full. A record that comes out the same here is written as a reference to the first of them that has it. */ base?: LensBase[] | undefined; /** Filled as records are drawn: the ones this lens writes in full, id to compare key. */ drawn: Map<string, string>; /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -165,6 +165,8 @@ export interface RenderAssets {
   library?: boolean;
   /** The detail level for the whole document is chosen in the header (the author's View control), so the lens does not draw its own row. Set by renderDoc for the author page. */
   headerDepth?: boolean;
+  /** The page is the author's: set by renderDoc. The approval stamp keeps its node in each record's footer (hidden by CSS) because the author's menu reads it. */
+  author?: boolean;
 }
 
 /** Two-sided card: the records a conflict sets against each other. A side outside this lens is named, not linked. */
@@ -218,6 +220,17 @@ function driftChip(r: DocRecord): string {
   return d ? `<span class="status status-drift"><span>Code changed ${d.since ? `<span class="nb">since ${d.since}</span>` : "since the last check"}</span></span>` : "";
 }
 
+/** The types whose label changes what a reader does with the block. Every other type is told by its place and shape. */
+const LABELLED: readonly RecordType[] = ["decision", "risk", "term", "conflict"];
+
+/** The visible type label of a record, or "": only on a decision, risk, term or conflict, and never when the section's own title already says it. A proposed decision always says Proposed (that is a state, not a type). */
+function typeLabel(r: DocRecord, proposed: boolean, secTitle: string): string {
+  if (proposed) return "Proposed";
+  if (!LABELLED.includes(r.type)) return "";
+  const word = TYPE_LABELS[r.type];
+  return secTitle.toLowerCase().includes(word.toLowerCase()) ? "" : word;
+}
+
 function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: DocRecord, sec: string = r.section): Drawn {
   const { byParent, graph, lens } = ctx;
   // The one summary at the top of a lens is the doc's lede: it is never folded.
@@ -263,34 +276,70 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     // Where the evidence comes from: outside the capped text, so it is never cut off or folded away.
     if (r.type === "evidence") body += evidenceSourceLine(r);
   }
-  const conf = r.type === "claim" && !ctx.simple ? confidenceHtml(claimConfidence(ctx.doc, r, lens, ctx.confidence)) : "";
+  // The ring says something only when it is low (1 or 2 of 5) or the claim is disputed: a row of 4s and 5s is noise.
+  const cc = r.type === "claim" && !ctx.simple ? claimConfidence(ctx.doc, r, lens, ctx.confidence) : undefined;
+  const conf = cc && (cc.disputed > 0 || (cc.level >= 1 && cc.level <= 2)) ? confidenceHtml(cc) : "";
   // Author toolbar: the confidence the author wrote, if any.
   const cf = r.type === "claim" ? r.confidence : r.impact?.confidence;
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
   const kids = children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx, r, sec));
-  const nested = (pick: (d: Drawn) => string) => kids.length
-    ? `<button type="button" class="ev-chip" aria-expanded="false" hidden>${kids.length} evidence${children.some((c) => citeDrift(c)) ? ", code changed" : ""}</button><div class="evidence">${kids.map(pick).join("")}</div>`
-    : "";
-  // Review state is information for every reader: a record nobody has approved says so.
-  const status = r.status === "approved" || ctx.simple ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`;
+  // Evidence the reader can lean on is tucked behind one quiet chip. Evidence nobody approved, or that an open conflict names, is never tucked: it is its own group, in amber, always on the page.
+  const inConflict = (id: string) => ctx.confidence.open.some((x) => x.between?.includes(id));
+  const settled = (c: DocRecord) => c.status === "approved" && !inConflict(c.id);
+  const okKids = kids.filter((_, i) => settled(children[i]!));
+  const waitKids = kids.filter((_, i) => !settled(children[i]!));
+  const nPend = children.filter((c) => c.status !== "approved").length;
+  const nConf = children.filter((c) => c.status === "approved" && inConflict(c.id)).length;
+  // A record's own links (ticket, GitHub, Slack) are sources too: they sit in the group, not in a rail beside the claim. Evidence nested under a claim keeps its links under its own text.
+  const inline = !!par || r.type === "evidence";
+  const nRefs = inline ? 0 : (r.refs?.length ?? 0);
+  const nSrc = okKids.length + nRefs;
+  const evId = `ev-${escapeHtml(r.id)}`;
+  const nested = (pick: (d: Drawn) => string) =>
+    (nSrc
+      ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}" hidden>${nSrc} ${nSrc === 1 ? "source" : "sources"}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}</button>` +
+        `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.map(pick).join("")}${inline ? "" : refsHtml(r)}</div>`
+      : "") +
+    (waitKids.length
+      ? `<div class="ev-pending" role="group" aria-label="Pending evidence"><p class="ev-pend-h">${[nPend ? `${nPend} pending` : "", nConf ? `${nConf} in conflict` : ""].filter(Boolean).join(", ")}</p>${waitKids.map(pick).join("")}</div>`
+      : "");
+  // Review state is information for every reader: a record nobody has approved says so. In the calm reader view a record's own status stays quiet, but evidence under a claim says it: a reader must see what is not settled.
+  const status =
+    (r.status === "approved" || (ctx.simple && !par) ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`) +
+    (par && r.status === "approved" && inConflict(r.id) ? `<span class="status status-conflict">In conflict</span>` : "");
   const hash = recordHash(r);
   // Who approved it and when, where the record says (written by set status=approved).
   const appr = approvalLine(r);
+  const secTitle = ctx.doc.sections.find((x) => x.id === sec)?.title ?? sec;
+  const label = typeLabel(r, dstate === "proposed", secTitle);
+  // Written in every lens (so a record that reads the same is still stored once) and shown in the Engineer lens only, by CSS.
+  const noSource = r.type === "claim" && children.length === 0 && !r.refs?.length;
+  const marks0 = `${status}${driftChip(r)}${changedChip(ctx.decisions, r.id)}`;
+  const marks = `${marks0}${noSource ? `<span class="nosrc">No source</span>` : ""}`;
+  const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
+  // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
+  const quiet = !label && !marks0 && !conf && autoTitle;
   const head =
-    `<details class="rec record type-${r.type}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${MV}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
-    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}><span class="slug"><span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${dstate === "proposed" ? "Proposed" : TYPE_LABELS[r.type]}</span>` +
-    `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${status}${driftChip(r)}${changedChip(ctx.decisions, r.id)}</span>${conf}` +
-    `<span class="rtitle${r.label || r.type === "diagram" || r.type === "chart" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption) ? "" : " auto"}">${escapeHtml(title(r))}</span>${ctx.simple ? "" : pulls(r)}</summary>` +
-    `<div class="rbody">${body}${refsHtml(r)}${ctx.simple ? "" : connectionsHtml(graph, r.id)}<div class="rec-foot">${appr ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Ask about ${escapeHtml(`${r.type} ${r.id}`)}">Ask</button>`}</div>`;
+    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}" data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${MV}" data-hash="${hash}"${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
+    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}>${label ? "" : `<span class="vh">${TYPE_LABELS[r.type]}: </span>`}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
+    `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
+    `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span>${ctx.simple ? "" : pulls(r)}</summary>` +
+    `<div class="rbody">${body}${inline ? refsHtml(r) : ""}${ctx.simple ? "" : connectionsHtml(graph, r.id)}`;
+  // The footer: Ask (not in the calm view), and who approved it. The author page keeps the stamp's node, hidden: the author's menu reads it. A reader sees it in a closed disclosure, Engineer lens only (by CSS: the markup is the same in every lens).
+  const foot =
+    `<div class="rec-foot">${appr && ctx.author ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}` +
+    `${appr && !ctx.author && !par ? `<details class="appr-d"><summary>Approval</summary><p class="appr">${escapeHtml(appr)}</p></details>` : ""}` +
+    `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Ask about ${escapeHtml(`${r.type} ${r.id}`)}">Ask</button>`}</div>`;
   const mv = par ? 1 : (ctx.groups.get(r.id) ?? 1);
   const put = (h: string) => h.replace(MV, String(mv));
-  const key = `${head}${nested((d) => d.key)}</div></details>`;
-  const full = `${put(head)}${nested((d) => d.full)}</div></details>`;
+  // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
+  const key = `${head}${foot}${nested((d) => d.key)}</div></details>`;
+  const full = `${put(head)}${foot}${nested((d) => d.full)}</div></details>`;
   // The same bytes as in a lens already written, listing group aside: one copy in the page is enough.
   const held = ctx.base?.find((b) => b.keys.get(r.id) === key);
   if (held) return { full, key, thin: sameRef(r.id, mv, held.lens) };
   ctx.drawn.set(r.id, key);
-  return { full, key, thin: ctx.base ? `${put(head)}${nested((d) => d.thin)}</div></details>` : full };
+  return { full, key, thin: ctx.base ? `${put(head)}${foot}${nested((d) => d.thin)}</div></details>` : full };
 }
 
 /** Stands for the listing group while a record is compared across lenses. Control characters never reach the page from a doc (escapeHtml output and attribute values hold none), so it cannot collide. */
@@ -342,7 +391,7 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
   // Where the page pins a record or groups it, for the author's Move buttons (order.ts).
   const groups = new Map<string, number>();
   for (const id of lede) groups.set(id, 0);
-  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, figureRefs: assets?.figureRefs, base, drawn: new Map(), simple: assets?.simple };
+  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, figureRefs: assets?.figureRefs, base, drawn: new Map(), simple: assets?.simple, author: assets?.author };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx).thin;
 
   const summaries = top.filter((r) => lede.has(r.id));
@@ -412,17 +461,14 @@ a:not(.btn){text-decoration-color:var(--brand-pink);text-decoration-thickness:2p
 .rec[data-status="pending"][data-type="claim"]>.rbody>.body>p:first-child{text-decoration:underline;text-decoration-color:var(--w-amber);text-decoration-thickness:.3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
 mark{text-decoration:underline solid var(--w-amber) .3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
 mark.inked{text-decoration:underline solid var(--hair) 1px;text-underline-offset:.22em}
-.evidence{padding-left:0;border-left:0}
-.evidence>.rec{border-top:1px solid var(--hair)}
-@media (min-width:1180px){.rec>.rbody{position:relative}.rec>.rbody>.refs{position:absolute;left:calc(65ch + 2.5rem);top:0;width:14rem;flex-direction:column;align-items:flex-start;margin:0}}
 `;
 
 /** Inline code: a monospace face a little under the text size, upright. (It was the text face in italic.) */
 export const CODE_CSS_RULE = `code{font:500 .88em/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-style:normal;padding:.08em .3em;border-radius:3px;background:color-mix(in oklch,var(--ink) 7%,var(--paper));overflow-wrap:anywhere}`;
 
 const CSS = `
-/* Type scale 13/15/18/21/30/40, radius 4. One face (Newsreader) for text and labels (direction D6). */
-:root{--t1:13px;--t2:15px;--t3:18px;--t4:21px;--t5:30px;--t6:40px;
+/* Type scale 12/14/17/22/32/40 (DESIGN.md), spacing 4/8/12/16/24/32/48, radius 4. One face (Newsreader) for text and labels (direction D6). */
+:root{--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;--t6:40px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
 --serif:"Newsreader","Iowan Old Style",Georgia,serif;--sans:var(--serif);
 --r:4px;--round:999px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px}
 :root,[data-theme="light"]{${LIGHT_PALETTE}}
@@ -430,7 +476,7 @@ const CSS = `
 [data-theme="dark"]{${DARK_PALETTE}}
 *,*::before,*::after{box-sizing:border-box}
 html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.6 var(--serif);font-variant-numeric:oldstyle-nums;overflow-wrap:anywhere}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.7 var(--serif);font-variant-numeric:oldstyle-nums;overflow-wrap:anywhere}
 ::selection{background:var(--blue-tint);color:var(--ink)}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
@@ -492,8 +538,8 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .slugline{max-width:1180px;margin:0 auto;font:500 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--graphite);padding:14px var(--pad) 12px}
 
 /* Sections: hairline, large regular heading */
-.doc-section{border-top:1px solid var(--hair);padding:16px 0 18px;scroll-margin-top:40px}
-.sec-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:10px}
+.doc-section{border-top:1px solid var(--hair);padding:var(--s4) 0 var(--s7);scroll-margin-top:40px}
+.sec-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:var(--s4)}
 .sec-head>h2{margin-bottom:0}
 .depth{display:inline-flex;align-items:center;gap:0}
 .depth button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
@@ -507,28 +553,48 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .sec-empty{margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .depth-note{margin-left:12px;color:var(--graphite);font:500 var(--t2)/1 var(--sans)}
 .rec[hidden]{display:none}
-.doc-section>h2{font-size:var(--t5);font-weight:400;line-height:1.15;letter-spacing:-.01em;margin-bottom:10px;text-wrap:balance}
-.lens-summary{padding-bottom:6px}
+.doc-section>h2{font-size:var(--t5);font-weight:400;line-height:1.15;letter-spacing:-.01em;margin-bottom:var(--s4);text-wrap:balance}
+.lens-summary{padding-bottom:var(--s5)}
 
 /* Record: slug row (tab, id), title, pull register; body beneath */
-.rec{position:relative;padding:2px 0}
-.rec>summary{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:44px;padding:3px 36px 3px 0;cursor:pointer;list-style:none}
+.rec{position:relative;padding:0}
+.doc-section>.rec,.doc-section>.tiles,.lens-summary>.rec{margin-bottom:var(--s5)}
+.rec>summary{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);padding:0 36px 0 0;cursor:pointer;list-style:none}
+.rec:not([open])>summary{min-height:44px}
+.rec[open]>summary{margin-bottom:var(--s1)}
+/* A quiet record has no label, no status and no ring: its summary row is kept for the keyboard (Tab, Enter, a jump) and takes no room until it has focus. */
+.rec.q[open]>summary{position:static;height:0;min-height:0;margin:0;padding:0;overflow:visible}
+.rec.q[open]>summary>:where(:not(.rid):not(.pulls):not(.au-handle):not(.vh)){display:none}
+.rec.q[open]>summary::after{display:none}
+.rec.q[open]>summary:focus-visible::after{display:block}
+.rec.q[open]>summary:focus-visible{height:auto;min-height:32px;margin-bottom:var(--s1);padding:0 36px 0 0;display:flex;align-items:center}
+.rec.q[open]>summary:focus-visible>.rtitle{display:block}
 .rec>summary::-webkit-details-marker{display:none}
 .rec>summary::after{content:"+";position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;text-align:center;color:var(--graphite);font:700 var(--t3)/1 var(--sans)}
 .rec[open]>summary::after{content:"\\2212"}
-.slug{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font:600 var(--t1)/1.4 var(--sans);letter-spacing:.02em;color:var(--graphite);min-width:0}
+.slug{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);font:600 var(--t1)/1.4 var(--sans);letter-spacing:.02em;color:var(--graphite);min-width:0}
 .chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;background:none;color:var(--brand);font:600 var(--t1)/1.4 var(--sans);font-variant-caps:all-small-caps;letter-spacing:.08em;text-transform:none;white-space:nowrap}
 .chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--k)}
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
 [data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--ink)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}[data-type="figure"]{--k:var(--k-evidence)}
-.rid{overflow-wrap:anywhere}
-.appr{align-self:center;margin-right:auto;padding-right:12px;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);overflow-wrap:anywhere;min-width:0}
-@media (hover:hover){.rec:not(:hover):not(:focus-within) .rid{visibility:hidden}}
+.rid{position:absolute;right:0;top:0;display:none;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);overflow-wrap:anywhere}
+@media (hover:hover){.rec:hover>summary .rid,.rec:focus-within>summary .rid{display:block}}
+.appr{align-self:center;margin-right:auto;padding-right:12px;font:500 var(--t2)/1.55 var(--sans);color:var(--graphite);overflow-wrap:anywhere;min-width:0}
+.appr-d{margin:0}.appr-d>summary{display:flex;align-items:center;min-height:44px;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);cursor:pointer;list-style:none;text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.25em}
+.appr-d>summary::-webkit-details-marker{display:none}
+.appr-d>.appr{margin:0 0 var(--s2);padding:0}
+.nosrc,.appr-d{display:none}
+main[data-lens="eng"] .nosrc{display:inline}main[data-lens="eng"] .appr-d{display:block}
+.nosrc{font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
+/* A quiet claim that has no source says so in the Engineer lens: its row is then drawn. */
+main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc){position:relative;height:auto;min-height:0;margin:0 0 var(--s1);overflow:visible}
+main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .rec>summary .status{display:inline-flex}
 .status{display:inline-flex;align-items:center;gap:6px;font:600 var(--t1)/1.4 var(--sans);letter-spacing:.02em;color:var(--warn);white-space:nowrap}
 .status::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
 .status-flagged,.status-error,.status-rejected{color:var(--red)}
+.status-approved{color:var(--ink)}
 .status-drift{white-space:normal;overflow-wrap:anywhere}
 .status-drift{align-items:flex-start}
 .status-drift::before{margin-top:.5em}
@@ -542,16 +608,17 @@ main{max-width:1180px;margin:0 auto;padding:0 var(--pad) 96px}
 .pulls .in{color:var(--ink)}
 .pulls .in::before{background:var(--ink);border-color:var(--ink)}
 .rec:hover>summary .pulls,.rec:focus-within>summary .pulls{opacity:1}
-.rbody{padding:0 0 6px;max-width:65ch}
+.rbody{padding:0;max-width:62ch}
+.rec[data-type="flow"]>.rbody,.rec[data-type="sequence"]>.rbody,.rec[data-type="timeline"]>.rbody,.rec[data-type="mock"]>.rbody,.rec[data-type="chart"]>.rbody,.rec[data-type="diagram"]>.rbody,.rec[data-type="figure"]>.rbody,.rec[data-type="options"]>.rbody,.rec[data-type="impact"]>.rbody{max-width:none}
 .rbody>.body>:first-child{margin-top:0}
-.rbody p{margin:.6em 0 0}
+.rbody p{margin:var(--s3) 0 0}
 .rbody>.body>p:first-child{margin-top:0}
 .rec[data-type="summary"] .rbody>.body{font-size:var(--t4);line-height:1.38}
 .doc-section>.rec[data-type="summary"]>.rbody>.body{font-size:var(--t3);line-height:1.5}
 .rec[open]>summary .rtitle.auto{display:none}
-.rbody>.rec-foot{margin-top:-8px}
-.refs{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px}
-.ref{font:500 var(--t2)/1.4 var(--sans);color:var(--blue);text-decoration:underline;text-underline-offset:.2em}
+.rbody>.rec-foot{margin-top:0}
+.refs{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);margin-top:var(--s2)}
+.ref{font:500 var(--t2)/1.55 var(--sans);color:var(--blue);text-decoration:underline;text-underline-offset:.2em}
 .ref-k{color:var(--graphite);text-transform:uppercase;letter-spacing:.06em;font-size:.85em}
 .refs{align-items:center}
 .ref-ticket{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:28px;padding:3px 11px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--ink);text-decoration:none;max-width:100%}
@@ -569,8 +636,6 @@ a.cf-t:hover{text-decoration-color:var(--ink)}
 .cf-note{font:500 var(--t1)/1.3 var(--sans);color:var(--graphite)}
 .cf-vs{display:flex;align-items:center;padding:0 10px;border-left:1px solid var(--hair);border-right:1px solid var(--hair);color:var(--k-conflict);font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase}
 @media (max-width:699px){.conflict{grid-template-columns:minmax(0,1fr)}.cf-vs{justify-content:center;padding:4px 0;border:0;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}}
-.evidence{margin-top:12px;padding-left:14px;border-left:1px solid var(--ink)}
-.evidence .rec{padding:0}
 
 /* Marks and margin queries (hooks for the ask flow): pencil until approved, then ink */
 mark{background:none;color:inherit;text-decoration:underline solid var(--blue) 2px;text-underline-offset:.22em}
@@ -602,7 +667,7 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
 @media (max-width:699px){.ch-row{grid-template-columns:minmax(0,1fr) 7.5em}.ch-label{grid-column:1/-1}.ch-track{grid-column:1}}
 .diagram{margin:0}
 .rec[data-type="diagram"]>.rbody{max-width:none}
-.diagram-src{white-space:pre-wrap;background:transparent;border:1px solid var(--hair);padding:.6rem;border-radius:var(--r);font:500 var(--t2)/1.4 var(--sans);max-width:65ch}
+.diagram-src{white-space:pre-wrap;background:transparent;border:1px solid var(--hair);padding:.6rem;border-radius:var(--r);font:500 var(--t2)/1.4 var(--sans);max-width:62ch}
 .diagram-err{color:var(--red);font:500 var(--t2)/1.4 var(--sans);margin:.4rem 0}
 figcaption{color:var(--graphite);font:500 var(--t2)/1.45 var(--sans);margin-top:12px;max-width:62ch}
 pre{overflow-x:auto;max-width:100%}
@@ -615,21 +680,14 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 
 @media (min-width:1000px){
 :root{--pad:40px}
-.rec>summary{display:grid;grid-template-columns:118px minmax(0,65ch) minmax(160px,1fr);column-gap:32px;align-items:start;padding-right:0}
 .rec>summary::after{display:none}
-.rec[open]>summary{min-height:30px}
-.slug{grid-column:1;grid-row:1;flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:5px;padding-top:1px}
-.rtitle{grid-column:2;grid-row:1;flex:none;order:0}
-.pulls{grid-column:3;grid-row:1;margin-left:0;padding-top:6px}
-.rbody{padding-left:150px;max-width:calc(150px + 65ch)}
-.evidence{margin-left:0}
-.evidence .rec>summary{grid-template-columns:104px minmax(0,1fr);column-gap:24px}
-.evidence .pulls{grid-column:2;grid-row:2;padding-top:2px}
-.evidence .rbody{padding-left:128px;max-width:none}
 }
+/* The register and the id are a hover hint in the corner of the record, never a column that moves the text. */
+.rec>summary>.pulls{position:absolute;right:0;top:var(--s5);margin:0;padding:0;background:var(--paper)}
+.rec>summary>.rid{background:var(--paper)}
 /* Wide screens: Connections moves to the right gutter beside the text. Drawn records keep their full width. */
 @media (min-width:1280px){
-main>.doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"])>.rbody,.lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,65ch) 220px;column-gap:32px;max-width:none;align-content:start}
+main>.doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"])>.rbody,.lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,62ch) 220px;column-gap:32px;max-width:none;align-content:start}
 .rec>.rbody>*{grid-column:1}
 .rec>.rbody>.conns{grid-column:2;grid-row:1/span 4;align-self:start;margin-top:0}
 .rec>.rbody>.conns>summary{min-height:28px;font-size:var(--t1)}
@@ -1047,7 +1105,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
   const share = shareHtml(AUDIENCES.map((l) => ({ lens: l, label: `${LENS_LABELS[l]} view`, depth: l === "po" ? "summary" : "detail" })));
   const hasDepths = new Set(doc.records.filter((r) => r.visibility !== "hidden").map((r) => r.depth)).size > 1;
   if (assets && assets.simple && author) assets = { ...assets, simple: false };
-  if (author) assets = { ...assets, headerDepth: true };
+  if (author) assets = { ...assets, headerDepth: true, author: true };
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
   // The first lens is in the page once, in <main>: its template is empty and the page script fills it from <main>
@@ -1088,7 +1146,7 @@ ${SKIP_HTML}
         `<button class="btn theme-btn" id="theme" type="button">Dark</button></div></div></header>`) +
 `
 <p class="title-m" aria-hidden="true">${escapeHtml(doc.title)}</p>
-${docMetaHtml(doc, model, simple ? "" : reviewStateHtml(doc) + (author ? "" : contraButtonHtml(doc)), !simple && !author)}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+${docMetaHtml(doc, model, simple ? "" : reviewStateHtml(doc) + (author ? "" : contraButtonHtml(doc)), !simple && !author, author ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>

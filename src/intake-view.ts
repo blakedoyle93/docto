@@ -29,9 +29,10 @@ export function problemHtml(r: DocRecord): string {
   // The quote is the customer's words, usually pasted: Slack links and emphasis are shown as such, nothing else is markup.
   const paras = slackQuoteHtml(p.quote);
   const kind = `<span class="src-k">${PROBLEM_SOURCE_LABELS[p.source]}</span>`;
+  // A pill that says only "Source" says nothing: with no link and no named kind, there is no pill.
   const chip = p.url
     ? `<a class="src-chip pq-src" href="${esc(safeUrl(p.url) ?? "#")}" target="_blank" rel="noopener noreferrer">${kind}<span class="src-l">${esc(linkLabel(p.url))}</span></a>`
-    : `<span class="src-chip pq-src">${kind}</span>`;
+    : p.source === "other" ? "" : `<span class="src-chip pq-src">${kind}</span>`;
   const who = p.from ? `<b>${esc(p.from)}</b>` : "";
   const when = p.date ? `<time datetime="${p.date}">${shortDate(p.date, true)}</time>` : "";
   const open = p.questions.filter((q) => !q.done).length;
@@ -40,7 +41,7 @@ export function problemHtml(r: DocRecord): string {
       p.questions.map((q) => `<li class="pq-q${q.done ? " pq-done" : ""}"><span class="pq-box" aria-hidden="true"></span><span class="vh">${q.done ? "Answered" : "Open"}: </span>${esc(q.text)}</li>`).join("") +
       `</ul></div>`
     : "";
-  return `<div class="pq"><p class="pq-k">The customer’s words</p><blockquote>${paras}</blockquote><p class="pq-foot">${who}${when}${chip}</p>${ask}</div>`;
+  return `<div class="pq"><blockquote>${paras}</blockquote>${who || when || chip ? `<p class="pq-foot">${who}${when}${chip}</p>` : ""}${ask}</div>`;
 }
 
 /** Confidence as a ring: n fifths of the circle drawn, the number inside. */
@@ -137,26 +138,24 @@ document.addEventListener("click",(e)=>{
 `;
 
 export const INTAKE_CSS = `
-.pq{position:relative;padding:16px 20px 16px 23px;border:1px solid var(--hair);border-radius:var(--r);background:var(--hair-soft)}
-.pq::before{content:"";position:absolute;left:-1px;top:-1px;bottom:-1px;width:4px;background:var(--ink);border-radius:var(--r) 0 0 var(--r)}
-.pq-k{margin:0 0 8px;color:var(--ink);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
-.pq blockquote{margin:0;font:italic 400 var(--t4)/1.42 var(--serif);text-wrap:pretty}
-.pq blockquote p{margin:0}.pq blockquote p+p{margin-top:.55em}
+/* The customer's words: a quote, not a card. The rule hangs in the gutter so the text keeps the page's one left edge. */
+.pq{position:relative;margin:0 0 0 -16px;padding:0 0 0 13px;border:0;border-left:3px solid var(--hair);border-radius:0;background:none}
+.pq blockquote{margin:0;font:italic 400 var(--t3)/1.7 var(--serif);text-wrap:pretty}
+.pq blockquote p{margin:0}.pq blockquote p+p{margin-top:var(--s3)}
 .pq blockquote strong{font-weight:700;font-style:normal}.pq blockquote em{font-style:normal}
 .pq blockquote code{font:400 .82em/1.3 ui-monospace,Menlo,monospace;font-style:normal;padding:1px 5px;border:1px solid var(--hair);border-radius:4px;overflow-wrap:anywhere}
 .pq blockquote .pq-q{margin:.45em 0;padding-left:12px;border-left:3px solid var(--hair);font-size:.9em}
-.rbody .pq-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:14px 0 0;color:var(--graphite);font:500 var(--t2)/1.3 var(--sans)}
+.rbody .pq-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:var(--s2) 0 0;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans)}
 .pq-foot b{color:var(--ink);font-weight:700}
 .pq-src{background:var(--paper)}
-.pq-ask{margin-top:14px;padding-top:12px;border-top:1px dashed var(--hair)}
-.rbody .pq-ask-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 6px;font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
+.pq-ask{margin-top:var(--s4);padding-top:var(--s3);border-top:1px dashed var(--hair)}
+.rbody .pq-ask-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s3);margin:0 0 var(--s2);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
 .pq-n{color:var(--ink)}
 .pq-q{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;align-items:start;padding:5px 0;font:500 var(--t2)/1.4 var(--sans)}
 .pq-box{width:16px;height:16px;margin-top:2px;border:1.5px solid var(--ink);border-radius:var(--r);background:var(--paper)}
 .pq-done{color:var(--graphite);text-decoration:line-through}
 .pq-done .pq-box{border-color:var(--graphite);background:var(--graphite) linear-gradient(135deg,transparent 0 100%);position:relative}
 .pq-done .pq-box::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid var(--paper);border-width:0 2px 2px 0;transform:rotate(45deg)}
-@media (max-width:699px){.pq{padding:14px 14px 14px 18px}.pq blockquote{font-size:19px}}
 `;
 
 export const IMPACT_CSS = `
@@ -208,7 +207,6 @@ a.opt-t:hover{text-decoration-color:var(--ink)}
 .opt-on>*{background:var(--wash)}
 .opt-on>th{box-shadow:inset 4px 0 0 var(--k-evidence)}
 .opt-on .opt-k{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
-@media (min-width:1000px){.rec[data-type="options"]>.rbody{max-width:calc(150px + 860px)}}
 @media (max-width:699px){
 .opts-wrap{overflow-x:visible}
 .rbody table.opts,.opts tbody,.opts tr,.opts th,.opts td{display:block;width:auto}

@@ -129,7 +129,8 @@ describe("the viewer shows who approved a record", () => {
     const a = ok(setAttr(DOC, "d.md", { id: "c1", key: "status", value: "approved", approval: WHO }));
     const b = ok(setAttr(a.source, "d.md", { id: "r1", key: "status", value: "approved" }));
     const doc = page(b.source);
-    const line = el(doc, "c1").querySelector(".rec-foot > .appr")!;
+    // Changed with the calm reader: the stamp is not a bare line in the record's footer any more, it is in a closed disclosure (Engineer lens, by CSS).
+    const line = el(doc, "c1").querySelector(".rec-foot > .appr-d > .appr")!;
     expect(line.textContent).toBe("Approved by Dana Lee on 2026-12-07");
     expect(el(doc, "c1").querySelector("summary .rid")!.getAttribute("title")).toBe("Approved by Dana Lee on 2026-12-07");
     expect(el(doc, "r1").querySelector(".appr")).toBeNull();
@@ -222,6 +223,7 @@ describe("a doc where everything is pending tells its author how to approve", ()
     const s = await serveDoc(ok(setAttr(DOC, "d.md", { id: "c1", key: "status", value: "approved", approval: WHO })).source);
     const p = await openPage(s, { guide: false });
     expect(p.document.querySelector(".au-hint")).toBeNull();
-    expect(p.rec("c1").querySelector(".rec-foot > .appr")!.textContent).toBe("Approved by Dana Lee on 2026-12-07");
+    // (This served page is the reader's: the stamp is in the closed Engineer-lens disclosure now, not a bare line.)
+    expect(p.rec("c1").querySelector(".rec-foot .appr")!.textContent).toBe("Approved by Dana Lee on 2026-12-07");
   });
 });

@@ -87,9 +87,10 @@ describe("the header count and the approved-only filter", () => {
   it("at Summary the evidence count is of approved evidence while the filter is on", async () => {
     const p = honestPage(parse(BODY), { level: "summary" });
     const chip = p.rec("c-ok")!.querySelector(".ev-chip")!;
-    expect(chip.textContent).toBe("2 evidence");
+    // Changed with the calm reader: the chip counts settled evidence only. Pending evidence is its own group beside it, so the count is 1 with the filter off and on.
+    expect(chip.textContent).toBe("1 source");
     await p.click(p.document.getElementById("pend-btn"));
-    expect(chip.textContent).toBe("1 evidence");
+    expect(chip.textContent).toBe("1 source");
     await p.click(chip);
     expect(p.shown()).toEqual(["c-ok", "e-ok"]);
   });

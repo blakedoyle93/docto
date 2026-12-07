@@ -167,7 +167,8 @@ describe("chips on records", () => {
     expect(eng).toMatch(/id="rec-d-b"[^>]*data-dstate="made"/);
   });
   it("nests a decision's evidence under it", () => {
-    expect(eng).toMatch(/id="rec-d-a"[\s\S]*?<div class="evidence"><details class="rec record type-evidence" id="rec-e-a"/);
+    // Changed with the calm reader: the group is the "Sources for this claim" region that a chip controls.
+    expect(eng).toMatch(/id="rec-d-a"[\s\S]*?<div class="evidence" id="ev-d-a" role="group" aria-label="Sources for this claim"><details class="rec record type-evidence[ q]*" id="rec-e-a"/);
   });
 });
 
@@ -184,7 +185,7 @@ describe("Why we chose this", () => {
     const a = /<li class="why-i" id="why:d-a"[\s\S]*?<\/li><li|<li class="why-i" id="why:d-a"[\s\S]*$/.exec(why)![0];
     expect(a).toContain('data-state="superseded"');
     expect(a).toMatch(/Replaced by <a href="#why:d-b" data-goto="why:d-b">/);
-    expect(a).toMatch(/<span class="why-ev-k">Evidence<\/span>Smallest change\.<p class="ev-src"><span class="ev-src-k">Source<\/span><span class="ev-src-t">options table<\/span><\/p>/);
+    expect(a).toMatch(/<span class="why-ev-k">Evidence<\/span>Smallest change\.<p class="ev-src"><span class="ev-src-t">options table<\/span><\/p>/);
     expect(why).toMatch(/<a href="#c1">the claim<\/a>/);
     expect(why).not.toContain("<img");
   });

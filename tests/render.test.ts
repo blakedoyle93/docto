@@ -108,8 +108,12 @@ describe("renderLens", () => {
     expect(eng.indexOf("<h2>Alpha</h2>")).toBeLessThan(eng.indexOf("<h2>Beta</h2>"));
   });
 
-  it("gives every record element a type chip", () => {
-    expect(renderLens(doc, "eng")).toContain('class="chip chip-diagram"');
+  // Changed with the calm reader: a visible type chip only where the type changes what you do (decision, risk, term, conflict); every record still names its type for a screen reader and in data-type.
+  it("labels only a decision, risk, term or conflict with a type chip, and names every other type for a screen reader", () => {
+    const eng = renderLens(doc, "eng");
+    expect(eng).not.toContain('class="chip chip-diagram"');
+    expect(eng).toContain('<span class="vh">Diagram: </span>');
+    expect(eng).toContain('data-type="diagram"');
   });
 });
 

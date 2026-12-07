@@ -18,7 +18,8 @@ describe("a mention says who, or says 'user': never a bare id", () => {
     expect(slackHtml("<@U123ABC> and <@U9ZZ|mara>")).toBe("@user and @mara");
     expect(slackHtml("<#C0FFEE> and <#C04SUPPORT|support>")).toBe("#channel and #support");
     expect(slackHtml("<!here> <!channel> <!everyone>")).toBe("@here @channel @everyone");
-    expect(slackHtml("ship it :rocket: :+1:")).toBe("ship it :rocket: :+1:");
+    // Changed with the calm reader: a common emoji code shows as the emoji; a code that is not known stays the text it is.
+    expect(slackHtml("ship it :rocket: :+1: :no_such_emoji:")).toBe("ship it \u{1F680} \u{1F44D} :no_such_emoji:");
   });
   it("P1 M5 repro: the problem card reads as a person wrote it", () => {
     const r = addProblem(HEAD, "d.md", { section: "a", text: PASTE, source: "slack", from: "Dana" });
@@ -31,7 +32,8 @@ describe("a mention says who, or says 'user': never a bare id", () => {
     expect(q.querySelectorAll("del").map((e) => e.textContent)).toEqual(["maybe five"]);
     const text = q.textContent;
     expect(text).toContain("@user @mara @here @channel @everyone can someone in #support or #channel look?");
-    expect(text).toContain(":rotating_light:");
+    expect(text).toContain("\u{1F6A8}");
+    expect(text).not.toContain(":rotating_light:");
     expect(text).toContain("<b>urgent</b>"); // shown as the text it is: no element was made from it
     expect(q.querySelectorAll("b")).toEqual([]);
     expect(text).not.toMatch(/U123ABC|C0FFEE|<@|<#|<!/);
