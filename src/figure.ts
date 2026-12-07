@@ -162,7 +162,11 @@ export function lintOrphanAssets(doc: Doc, docFile: string): LintWarning[] {
   try {
     const dir = join(realpathSync(dirname(resolve(docFile))), "assets");
     if (lstatSync(dir).isSymbolicLink()) return [];
-    names = readdirSync(dir).filter((n) => /\.(png|jpe?g|webp|gif)$/i.test(n) && lstatSync(join(dir, n)).isFile());
+    // Each entry on its own: one that vanished since the listing must not hide every other orphan.
+    names = readdirSync(dir).filter((n) => {
+      if (!/\.(png|jpe?g|webp|gif)$/i.test(n)) return false;
+      try { return lstatSync(join(dir, n)).isFile(); } catch { return false; }
+    });
   } catch {
     return [];
   }

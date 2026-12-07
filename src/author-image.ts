@@ -2,13 +2,14 @@
 // name (content hash plus an extension taken from the sniffed type), checks the bytes whole (not only the first ones),
 // and writes through a descriptor it opened itself (O_EXCL, O_NOFOLLOW) into an assets folder that is a real folder
 // inside the doc's own. Nothing the client called the file, or where it came from, is read, stored or echoed.
-import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, unlinkSync, writeSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { crc32 } from "node:zlib";
 import { FIGURES_TOTAL_BYTES, FIGURE_MAX_BYTES, FIGURE_MAX_PIXELS, FIGURE_MAX_SIDE, imageSize, sniffImage, type ImageKind } from "./figure.js";
 
-export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/** One number with the embed limit, so an image that is accepted is an image the page can show. */
+export const IMAGE_MAX_BYTES = FIGURE_MAX_BYTES;
 export const ASSETS_MAX_BYTES = 20 * 1024 * 1024;
 const EXT: Record<ImageKind, string> = { png: "png", jpeg: "jpg", gif: "gif", webp: "webp" };
 
@@ -68,9 +69,7 @@ function webpWhole(b: Buffer): boolean {
 }
 
 function jpegWhole(b: Buffer): boolean {
-  let end = b.length;
-  while (end > 2 && b[end - 1] === 0) end--;
-  return end > 4 && b[end - 2] === 0xff && b[end - 1] === 0xd9 && end === b.length;
+  return b.length > 4 && b[b.length - 2] === 0xff && b[b.length - 1] === 0xd9;
 }
 
 /** Is this one whole PNG, JPEG, WebP or GIF of sane size, and nothing else? The name never comes into it. */
@@ -91,7 +90,33 @@ export function checkImage(b: Buffer): ImageCheck {
 
 export interface Stored { src: string; /** True when this call made the file (a repeat of the same image reuses it). */ created: boolean; /** Removes the file this call made. */ rollback: () => void; /** Said to the author when the page cannot show it. */ notes: string[] }
 
-/** Put the checked bytes at assets/<hash>.<ext> next to the doc. Throws a plain Error (no path) when it must refuse. */
+/** "same": a plain file with exactly these bytes is at the name. "absent": nothing is. Anything else there is refused. */
+function atName(path: string, name: string, data: Buffer): "same" | "absent" {
+  // A file already under that name must be a plain file holding these bytes: the name is a promise about the content.
+  let rd = -1;
+  try {
+    rd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+    throw new Error(`assets/${name} already exists and is not this image (or is linked from elsewhere), so nothing was saved`);
+  }
+  try {
+    const s = fstatSync(rd);
+    const have = Buffer.alloc(Math.min(s.size, data.length + 1));
+    let got = 0;
+    while (got < have.length) { const n = readSync(rd, have, got, have.length - got, got); if (n <= 0) break; got += n; }
+    if (!s.isFile() || s.nlink !== 1 || s.size !== data.length || !have.subarray(0, got).equals(data)) throw new Error("x");
+  } catch {
+    throw new Error(`assets/${name} already exists and is not this image (or is linked from elsewhere), so nothing was saved`);
+  } finally { closeSync(rd); }
+  return "same";
+}
+
+/**
+ * Put the checked bytes at assets/<hash>.<ext> next to the doc. Throws a plain Error (no path) when it must refuse.
+ * The bytes go to a hidden temp file in the same folder first (O_EXCL, O_NOFOLLOW), are flushed to disk, and only then
+ * linked to their name: a crash leaves at worst a stray `.tmp`, never a short file under a name that promises the whole image.
+ */
 export function storeImage(docFile: string, data: Buffer, kind: ImageKind): Stored {
   const dir = realpathSync(dirname(resolve(docFile)));
   const assets = join(dir, "assets");
@@ -105,41 +130,36 @@ export function storeImage(docFile: string, data: Buffer, kind: ImageKind): Stor
   const name = `${createHash("sha256").update(data).digest("hex").slice(0, 16)}.${EXT[kind]}`;
   const path = join(assets, name);
   const notes: string[] = [];
-  if (data.length > FIGURE_MAX_BYTES) notes.push(`This image is over ${FIGURE_MAX_BYTES / 1024 / 1024} MB, so the page will say "Image not shown" instead of embedding it.`);
+  const reused = (): Stored => ({ src: `assets/${name}`, created: false, rollback: () => {}, notes });
+  if (atName(path, name, data) === "same") return reused();
   let used = 0;
   for (const f of readdirSync(assets)) {
     try { const s = lstatSync(join(assets, f)); if (s.isFile()) used += s.size; } catch { /* gone since the listing */ }
   }
-  let fd: number;
+  if (used + data.length > ASSETS_MAX_BYTES) throw new Error(`the assets folder would pass ${ASSETS_MAX_BYTES / 1024 / 1024} MB, so nothing was saved`);
+  const tmp = join(assets, `.${randomBytes(8).toString("hex")}.tmp`);
+  let made: ReturnType<typeof fstatSync>;
   try {
-    fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw new Error("the image could not be saved");
-    // A file already under that name must be a plain file holding these bytes: the name is a promise about the content.
-    let rd = -1;
+    const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
     try {
-      rd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
-      const s = fstatSync(rd);
-      const have = Buffer.alloc(Math.min(s.size, data.length + 1));
-      let got = 0;
-      while (got < have.length) { const n = readSync(rd, have, got, have.length - got, got); if (n <= 0) break; got += n; }
-      if (!s.isFile() || s.nlink !== 1 || s.size !== data.length || !have.subarray(0, got).equals(data)) throw new Error("x");
-    } catch {
-      throw new Error(`assets/${name} already exists and is not this image (or is linked from elsewhere), so nothing was saved`);
-    } finally { if (rd >= 0) closeSync(rd); }
-    return { src: `assets/${name}`, created: false, rollback: () => {}, notes };
+      let at = 0;
+      while (at < data.length) at += writeSync(fd, data, at, data.length - at);
+      fsyncSync(fd);
+      made = fstatSync(fd);
+    } finally { closeSync(fd); }
+  } catch {
+    try { unlinkSync(tmp); } catch { /* never made, or already gone */ }
+    throw new Error("the image could not be saved");
   }
-  const made = fstatSync(fd);
   try {
-    if (used + data.length > ASSETS_MAX_BYTES) throw new Error(`the assets folder would pass ${ASSETS_MAX_BYTES / 1024 / 1024} MB, so nothing was saved`);
-    let at = 0;
-    while (at < data.length) at += writeSync(fd, data, at, data.length - at);
+    linkSync(tmp, path);
   } catch (e) {
-    closeSync(fd);
-    try { unlinkSync(path); } catch { /* already gone */ }
-    throw e instanceof Error && /^the assets folder/.test(e.message) ? e : new Error("the image could not be saved");
+    try { unlinkSync(tmp); } catch { /* already gone */ }
+    // Someone made the name between the look above and the link: fine when it is these bytes, refused when it is not.
+    if ((e as NodeJS.ErrnoException).code === "EEXIST" && atName(path, name, data) === "same") return reused();
+    throw new Error("the image could not be saved");
   }
-  closeSync(fd);
+  try { unlinkSync(tmp); } catch { /* the name is made; a stray temp file is only clutter */ }
   if (used + data.length > FIGURES_TOTAL_BYTES) notes.push(`With this image the embedded figures pass ${FIGURES_TOTAL_BYTES / 1024 / 1024} MB, so the page will say so on the ones that do not fit.`);
   return {
     src: `assets/${name}`,

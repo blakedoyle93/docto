@@ -3,6 +3,19 @@ import { wholePage } from "./whole-page.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 
+// A seam on lstatSync only: a name in `gone.names` answers ENOENT, as an entry that vanished between readdir and lstat would. Everything else passes through.
+const gone = vi.hoisted(() => ({ names: new Set<string>() }));
+vi.mock("node:fs", async (orig) => {
+  const a = await orig<typeof import("node:fs")>();
+  return {
+    ...a,
+    lstatSync: ((p: unknown, ...rest: unknown[]) => {
+      if (gone.names.has(String(p).split("/").pop() ?? "")) throw Object.assign(new Error("ENOENT: no such file or directory"), { code: "ENOENT" });
+      return (a.lstatSync as (...x: unknown[]) => unknown)(p, ...rest);
+    }) as typeof a.lstatSync,
+  };
+});
+
 // This file spawns the built CLI; under a parallel run the default 5 s per test is too tight.
 vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
@@ -14,7 +27,7 @@ import { parseDoc } from "../src/parse.js";
 import { lintDoc } from "../src/lint.js";
 import { OPS, addFigure, runOp } from "../src/edit.js";
 import { renderDoc, renderLens } from "../src/render.js";
-import { FIGURE_MAX_BYTES, importFigure, lintFigures, loadFigure, loadFigures, sniffImage } from "../src/figure.js";
+import { FIGURE_MAX_BYTES, importFigure, lintFigures, lintOrphanAssets, loadFigure, loadFigures, sniffImage } from "../src/figure.js";
 import { recordTitle } from "../src/records.js";
 import { SYSTEM } from "../src/instruct.js";
 import { authorScript } from "../src/author-client.js";
@@ -183,6 +196,20 @@ describe("figure: lint", () => {
     expect(check.stdout).toContain("warning: f0: figure has no alt text");
     expect(check.stdout).toContain("warning: f1: big.png is 2,097,227 bytes");
     expect(spawnSync("node", [cli, "check", s.file, "--strict"], { encoding: "utf8", timeout: 15000 }).status).toBe(1);
+  });
+});
+
+describe("figure: orphan assets", () => {
+  it("one entry that vanishes while the folder is read does not hide the other orphans", () => {
+    const s = sandbox();
+    for (const n of ["b.png", "vanishes.png", "c.gif"]) writeFileSync(join(s.dir, "assets", n), PNG);
+    const d = parseDoc(HEAD + ":::figure{id=f0 section=s src=assets/b.png alt=A}\n:::\n", s.file).doc;
+    const orphans = () => lintOrphanAssets(d, s.file).map((w) => w.message);
+    expect(orphans().map((m) => m.split(" ")[0])).toEqual(["assets/c.gif", "assets/shot.png", "assets/vanishes.png"]);
+    gone.names.add("vanishes.png");
+    try {
+      expect(orphans().map((m) => m.split(" ")[0])).toEqual(["assets/c.gif", "assets/shot.png"]);
+    } finally { gone.names.clear(); }
   });
 });
 

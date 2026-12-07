@@ -200,18 +200,21 @@ class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Answer with `connection: close`, then tear the socket down: the rest of the request body is not wanted. */
+    readonly closeAfter = false,
   ) {
     super(message);
   }
 }
 
-function send(res: ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8"): void {
+function send(res: ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8", closeAfter = false): void {
   const payload = typeof body === "string" ? body : JSON.stringify(body);
   res.writeHead(status, {
     "content-type": type,
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
+    ...(closeAfter ? { connection: "close" } : {}),
   });
   res.end(payload);
 }
@@ -259,21 +262,26 @@ function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES, tooBig = ""):
   });
 }
 
-function readRawBody(req: IncomingMessage, maxBytes: number, tooBig: string): Promise<Buffer> {
+/** A client that stops sending for this long is cut off. */
+const BODY_IDLE_MS = 15_000;
+
+function readRawBody(req: IncomingMessage, maxBytes: number, tooBig: string, idleMs = BODY_IDLE_MS): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const type = (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase();
     if (type !== "application/octet-stream") { reject(new HttpError(415, "content-type must be application/octet-stream")); return; }
-    if (Number(req.headers["content-length"] ?? 0) > maxBytes) { reject(new HttpError(413, tooBig)); return; }
+    if (Number(req.headers["content-length"] ?? 0) > maxBytes) { reject(new HttpError(413, tooBig, true)); return; }
     const chunks: Buffer[] = [];
     let size = 0;
     let done = false;
+    // The socket going quiet mid-body (a slow or stalled sender) ends the wait; the answer closes the connection.
+    req.setTimeout(idleMs, () => { if (!done) { done = true; reject(new HttpError(408, "the image took too long to arrive, nothing was saved", true)); } });
     req.on("data", (c: Buffer) => {
       if (done) return;
       size += c.length;
-      if (size > maxBytes) { done = true; reject(new HttpError(413, tooBig)); return; }
+      if (size > maxBytes) { done = true; reject(new HttpError(413, tooBig, true)); return; }
       chunks.push(c);
     });
-    req.on("end", () => { if (!done) { done = true; resolve(Buffer.concat(chunks)); } });
+    req.on("end", () => { if (!done) { done = true; req.setTimeout(0); resolve(Buffer.concat(chunks)); } });
     req.on("error", (e) => { if (!done) { done = true; reject(e); } });
   });
 }
@@ -299,7 +307,7 @@ export interface ServeOptions {
   /** Where a failed answer is written. Defaults to stderr. */
   log?: (line: string) => void;
   /** Test seam for the caps: see MAX_REVIEWS, MAX_REVIEWS_BYTES, ASK_PER_MINUTE. */
-  limits?: { maxReviews?: number; maxBytes?: number; askPerMinute?: number };
+  limits?: { maxReviews?: number; maxBytes?: number; askPerMinute?: number; bodyIdleMs?: number };
 }
 
 /** Builds the server without listening. Tests listen on port 0. */
@@ -644,7 +652,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (!base) throw new HttpError(400, "image needs base (the hash of the file this change was planned against)");
     if (!section) throw new HttpError(400, "image needs a section");
     if (!alt.trim()) throw new HttpError(400, "say what the image shows (alt text is required)");
-    const data = await readRawBody(req, MAX_IMPORT_BYTES, `that is over ${MAX_IMPORT_BYTES / 1024 / 1024} MB, the limit for one image is ${IMAGE_MAX_BYTES / 1024 / 1024} MB`);
+    const data = await readRawBody(req, IMAGE_MAX_BYTES, `that is over ${IMAGE_MAX_BYTES / 1024 / 1024} MB, the limit for one image`, opts.limits?.bodyIdleMs ?? BODY_IDLE_MS);
     const checked = checkImage(data);
     if (!checked.ok) return { status: 422, body: { ok: false, errors: [checked.error] } };
     const run = async () => {
@@ -924,7 +932,9 @@ export function createLdocServer(opts: ServeOptions): Server {
     const port = typeof addr === "object" && addr ? addr.port : 0;
     handle(req, res, port).catch((e: unknown) => {
       if (e instanceof HttpError) {
-        send(res, e.status, { error: e.message });
+        send(res, e.status, { error: e.message }, undefined, e.closeAfter);
+        // The answer is out; do not keep reading what the client is still sending.
+        if (e.closeAfter) res.once("finish", () => req.destroy());
       } else {
         send(res, 500, { error: "internal error" });
       }
