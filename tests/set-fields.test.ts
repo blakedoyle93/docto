@@ -143,7 +143,7 @@ describe("set changes what an author wrote with add", () => {
     s = ok(set(s, "evidence-audit-1", "for", "claim-audit-2")).source;
     expect(rec(s, "evidence-audit-1").for).toBe("claim-audit-2");
     expect((set(DOC, "evidence-audit-1", "for", "nope") as { errors: string[] }).errors).toEqual(['for: no record "nope"']);
-    expect((set(DOC, "evidence-audit-1", "for", "flow-a-1") as { errors: string[] }).errors.join()).toMatch(/evidence must support a claim or a decision/);
+    expect((set(DOC, "evidence-audit-1", "for", "flow-a-1") as { errors: string[] }).errors.join()).toMatch(/evidence must support a claim, a decision or an assumption/);
     expect((set(DOC, "evidence-audit-1", "for", "") as { errors: string[] }).errors.join()).toMatch(/for needs a value/);
   });
   it("figure: alt, caption, hotspots", () => {

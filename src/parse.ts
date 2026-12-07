@@ -21,7 +21,7 @@ import {
   type RecordType,
   type Ref,
 } from "./records.js";
-import { CONFLICT_NOTE_MAX, CONFLICT_STATES, DECISION_STATES, DOC_STATUSES, NOTE_TONES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocWarning } from "./records.js";
+import { ACTION_STATES, ASSUMPTION_STATES, CONFLICT_NOTE_MAX, CONFLICT_STATES, DECISION_STATES, DOC_STATUSES, DOC_TYPE_IDS, NOTE_TONES, REQ_PRIORITIES, REQ_STATES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocTypeId, type DocWarning } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 import { externalSends, parseMock, stepNumber } from "./mock.js";
 import { stepLinks } from "./graph.js";
@@ -409,6 +409,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
   let title = "Untitled";
   let declaredSections: DocSection[] | null = null;
   let docStatus: DocStatus | undefined;
+  let docType: DocTypeId | undefined;
   let repos: Record<string, string> | undefined;
   let repoUrls: Record<string, string> | undefined;
   let excerpts: boolean | undefined;
@@ -432,6 +433,10 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
         if (obj.status !== undefined) {
           if (typeof obj.status === "string" && oneOf(DOC_STATUSES, obj.status)) docStatus = obj.status;
           else docWarnings.push({ line: fmLine("status"), message: `frontmatter status "${shown(obj.status)}" ignored, use one of ${DOC_STATUSES.join(", ")}` });
+        }
+        if (obj.type !== undefined) {
+          if (typeof obj.type === "string" && oneOf(DOC_TYPE_IDS, obj.type)) docType = obj.type;
+          else docWarnings.push({ line: fmLine("type"), message: `frontmatter type "${shown(obj.type)}" ignored, use one of ${DOC_TYPE_IDS.join(", ")}` });
         }
         for (const k of ["created", "shared"] as const) {
           const v = obj[k];
@@ -765,6 +770,41 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       delete record.extra.resolved;
       delete record.extra.note;
     }
+    // The PO kit. Each needs its text (the task, the assumption, the requirement); the state words are the record's own and never the review status.
+    if (type === "action" || type === "assumption" || type === "requirement") {
+      if (!text) err(line, `${id}: ${type} needs text saying ${type === "action" ? "the task" : type === "assumption" ? "what is being assumed" : "what the work must do"}`);
+      const states: readonly string[] = type === "action" ? ACTION_STATES : type === "assumption" ? ASSUMPTION_STATES : REQ_STATES;
+      let state: string = type === "assumption" ? "unchecked" : "open";
+      if (attrs.state !== undefined) {
+        if (!states.includes(attrs.state)) err(line, `${id}: invalid state "${plainMsg(attrs.state).slice(0, 40)}" (use ${states.join(", ")})`);
+        else state = attrs.state;
+      }
+      if (type === "action") {
+        const a: NonNullable<DocRecord["action"]> = { state: state as (typeof ACTION_STATES)[number] };
+        if (attrs.owner !== undefined) {
+          const bad = badName(attrs.owner);
+          if (bad) err(line, `${id}: owner ${bad}`);
+          else a.owner = attrs.owner;
+        }
+        if (attrs.due !== undefined) {
+          if (!isDate(attrs.due)) err(line, `${id}: due "${plainMsg(attrs.due).slice(0, 40)}" is not a real date written YYYY-MM-DD`);
+          else a.due = attrs.due;
+        }
+        record.action = a;
+        for (const k of ["owner", "due", "state"]) delete record.extra[k];
+      } else if (type === "assumption") {
+        record.assumption = { state: state as (typeof ASSUMPTION_STATES)[number] };
+        delete record.extra.state;
+      } else {
+        const q: NonNullable<DocRecord["requirement"]> = { state: state as (typeof REQ_STATES)[number] };
+        if (attrs.priority !== undefined) {
+          if (!oneOf(REQ_PRIORITIES, attrs.priority)) err(line, `${id}: invalid priority "${plainMsg(attrs.priority).slice(0, 40)}" (use ${REQ_PRIORITIES.join(", ")})`);
+          else q.priority = attrs.priority;
+        }
+        record.requirement = q;
+        for (const k of ["priority", "state"]) delete record.extra[k];
+      }
+    }
     if (type === "diagram") {
       const code = bodyKids.find((c) => c.type === "code" && c.lang === "mermaid");
       if (!code || !code.value) err(line, `${id}: diagram needs a fenced \`\`\`mermaid block`);
@@ -1032,6 +1072,6 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     err(d.line, `duplicate id "${d.id}": line ${d.first} and line ${d.line} both use it. Give the second its own id: ${CMD} rename-id ${file} ${d.id} ${free} --line ${d.line}`);
   }
   errors.sort((a, b) => a.line - b.line);
-  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...docDates, ...(repos ? { repos } : {}), ...(repoUrls ? { repoUrls } : {}), ...(excerpts !== undefined ? { excerpts } : {}), ...(docWarnings.length ? { warnings: docWarnings } : {}) };
+  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...(docType ? { type: docType } : {}), ...docDates, ...(repos ? { repos } : {}), ...(repoUrls ? { repoUrls } : {}), ...(excerpts !== undefined ? { excerpts } : {}), ...(docWarnings.length ? { warnings: docWarnings } : {}) };
   return { doc, errors };
 }

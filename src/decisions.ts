@@ -20,8 +20,23 @@ export function today(now = new Date()): string {
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
+const FULL_ISO = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
+
+/**
+ * The day a command works from: `raw` (the DOCTO_NOW pin) when it is set, else `now`. A bare YYYY-MM-DD is that day as
+ * written (no Date is built, so no time zone can move it); a full ISO time is converted to the local day; anything else
+ * is an error, never a guess (an unreadable pin used to become "NaN-NaN-NaN" and quietly switch checks off).
+ */
+export function pinnedDay(raw: string | undefined, now = new Date()): { day: string } | { error: string } {
+  if (raw === undefined || raw === "") return { day: today(now) };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return isDate(raw) ? { day: raw } : { error: `DOCTO_NOW "${raw.slice(0, 40)}" is not a real day: write YYYY-MM-DD` };
+  const t = raw.length <= 40 && FULL_ISO.test(raw) ? new Date(raw) : undefined;
+  if (t && !Number.isNaN(t.getTime())) return { day: today(t) };
+  return { error: `DOCTO_NOW "${raw.replace(/[^\x20-\x7e]/g, "?").slice(0, 40)}" is not a day or a time: write YYYY-MM-DD, or an ISO time such as 2026-12-20T12:00:00Z` };
+}
+
 // Markup, quoting and invisible direction or control characters have no place in a name.
-export const NAME_BAD = new RegExp("[<>\"`\\[\\]{}*\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]");
+export const NAME_BAD = new RegExp("[<>\"`\\[\\]{}*\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff]");
 
 /** Who decided: plain text. Returns an error message, or null when fine. */
 export function badName(s: string): string | null {

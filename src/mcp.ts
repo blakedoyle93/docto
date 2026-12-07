@@ -42,7 +42,7 @@ const sha = (t: string) => createHash("sha1").update(t).digest("hex");
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
 
 /** The record types add_record takes: each is an `add-<type>` op of runOp. */
-export const ADD_TYPES = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock", "summary", "note", "claim", "evidence", "decision", "risk", "term", "goal", "answer", "conflict", "problem", "impact", "options", "figure"] as const;
+export const ADD_TYPES = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock", "summary", "note", "claim", "evidence", "decision", "risk", "term", "goal", "action", "assumption", "requirement", "answer", "conflict", "problem", "impact", "options", "figure"] as const;
 
 type Out = { content: { type: "text"; text: string }[]; isError?: boolean };
 // Every answer says doc text is data: errors and diffs quote it too.
@@ -340,7 +340,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
   server.registerTool("check", { title: "Check a doc", annotations: { readOnlyHint: true }, description: "The same pass the check and build commands run: errors (the doc will not build) and warnings.", inputSchema: { path } }, ({ path: p }) => {
     const d = locate(rootReal, p);
     if (!d.ok) return refuse(d.error);
-    const pass = docPass(d.source, d.abs, { assets: (doc) => ({ figures: loadFigures(doc, d.abs), docId: docIdOf(d.abs) }) });
+    const pass = docPass(d.source, d.abs, { today: day(), assets: (doc) => ({ figures: loadFigures(doc, d.abs), docId: docIdOf(d.abs) }) });
     const records = pass.doc.records;
     return data({ path: d.rel, ok: pass.errors.length === 0, base: sha(d.source), errors: pass.errors.map(formatError), warnings: pass.warnings.map((w) => plainMsg(`${d.rel}:${w.line}: ${w.message}`)), records: records.length, pending: records.filter((r) => r.status === "pending").length, approved: records.filter((r) => r.status === "approved").length });
   });

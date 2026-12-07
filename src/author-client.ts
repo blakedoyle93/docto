@@ -334,9 +334,11 @@ function auKindForm(kind,ctx){
     fields.append(b.wrap,t.wrap);
     need.push([b.i,"Name the record it disagrees with first."],[t.i,"Write what disagrees first."]);
     build=()=>({op:"add-conflict",args:{section,after:id,between:(id?id+",":"")+b.i.value.trim(),text:t.i.value}});
-  }else if(kind==="note"||kind==="claim"||kind==="evidence"||kind==="risk"||kind==="term"||kind==="goal"){
+  }else if(kind==="note"||kind==="claim"||kind==="evidence"||kind==="risk"||kind==="term"||kind==="goal"||kind==="action"||kind==="assumption"||kind==="requirement"){
     const t=auField(kind==="note"?"New text (plain writing: paragraphs, lists, quotes, tables)":"New "+kind+" text","textarea"),tn=kind==="note"?auSelect(["plain","info","warn","tip"],"plain","Callout style (warn is for a caution)",()=>{}):null,sr=kind==="evidence"?auField("Source","input","docs/file.md#heading"):null;
     fields.append(t.wrap);if(sr)fields.append(sr.wrap);if(tn)fields.append(tn);
+    const ow=kind==="action"?auField("Owner (optional)","input","Name"):null,du=kind==="action"?auField("Due, YYYY-MM-DD (optional)","input","2026-12-31"):null,pr=kind==="requirement"?auSelect(["not set","must","should","could"],"not set","Priority",()=>{}):null;
+    if(ow)fields.append(ow.wrap,du.wrap);if(pr)fields.append(pr);
     need.push([t.i,kind==="note"?"Write the text first.":"Write the "+kind+" text first."]);
     // Evidence from a section's picker has no record to hang under: it says which claim or decision it supports.
     let pickFor=null;
@@ -346,7 +348,7 @@ function auKindForm(kind,ctx){
       fields.append(auEl("label",{},"Supports (a claim or decision in this section)",pickFor));
       need.push([pickFor,"This section has no claim or decision for the evidence to support: add one first."]);
     }
-    build=()=>{const args={text:t.i.value};if(id)args.after=id;if(kind==="evidence"){args.for=ctx.forId||(pickFor?pickFor.value:"");if(sr.i.value)args.src=sr.i.value;}else args.section=section;if(tn&&tn.querySelector("select").value!=="plain")args.tone=tn.querySelector("select").value;return {op:"add-"+kind,args};};
+    build=()=>{const args={text:t.i.value};if(id)args.after=id;if(kind==="evidence"){args.for=ctx.forId||(pickFor?pickFor.value:"");if(sr.i.value)args.src=sr.i.value;}else args.section=section;if(tn&&tn.querySelector("select").value!=="plain")args.tone=tn.querySelector("select").value;if(ow&&ow.i.value.trim())args.owner=ow.i.value.trim();if(du&&du.i.value.trim())args.due=du.i.value.trim();if(pr&&pr.querySelector("select").value!=="not set")args.priority=pr.querySelector("select").value;return {op:"add-"+kind,args};};
   }else{
     const l=auSelect(AU_AUD,AU_AUD[0],"Lens",()=>{}),t=auField("New summary text","textarea");
     fields.append(l,t.wrap);
@@ -513,7 +515,7 @@ function auBuild(rec){
   }
   // add after
   if(top){
-    const kinds=["note","chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","conflict","problem","impact","options","figure"];
+    const kinds=["note","chart","diagram","flow","sequence","timeline","mock","summary","claim","evidence","decision","risk","term","goal","action","assumption","requirement","conflict","problem","impact","options","figure"];
     const form=auEl("div",{class:"au-panel"});form.hidden=true;form.style.borderLeftColor="var(--hair)";
     const fields=auEl("div",{class:"au-row","data-au":"fields"});
     const preview=auEl("button",{type:"button",class:"au-do",text:"Preview add"});
@@ -853,7 +855,7 @@ function auDeleteBox(rec){
 }
 // What a type is called on a button: a note is plain text to the person writing it.
 const AU_LABEL={note:"Text"};
-const AU_PICK=["note","claim","evidence","decision","risk","term","goal","problem","impact","options","figure","chart","flow","sequence","timeline","diagram","mock"];
+const AU_PICK=["note","claim","evidence","decision","risk","term","goal","action","assumption","requirement","problem","impact","options","figure","chart","flow","sequence","timeline","diagram","mock"];
 // The record picker: choose a type, fill its fields, preview, apply. The record lands at the end of the section.
 function auPicker(section,title,after){
   const panel=auEl("div",{class:"au-panel au-pick",role:"group","aria-label":"Add a record to "+title,"data-au-pick":section});
@@ -1427,7 +1429,7 @@ function auHistoryWire(){
 }
 // The slash menu. Type to filter the record types, arrows to move, Enter to pick, Esc to close. Picking one opens the same
 // fields the Add record panel has, in place; the change is previewed and then applied like every other.
-const AU_SLASH_KINDS=[["note","Text","Plain writing: paragraphs, lists, quotes","text paragraph write note"],["claim","Claim","A statement evidence can back",""],["decision","Decision","What was decided, and by whom",""],["risk","Risk","Something that could go wrong",""],["chart","Chart","Bars or points from a few rows","graph bars"],["flow","Flow","Boxes and arrows to follow","diagram boxes"],["mock","Mock","A screen you can click through","screen ui prototype"],["figure","Figure","An image beside the doc","image picture screenshot"],["term","Term","A word, defined once","definition glossary"],["goal","Goal","What we are trying to do",""],["evidence","Evidence","A source behind a claim","source"],["problem","Problem","A customer's words, as said","quote"],["impact","Impact","A number: who, how many","stat"],["options","Options","A comparison table","compare"],["sequence","Sequence","Who sends what to whom",""],["timeline","Timeline","Dated rows","dates"],["diagram","Diagram","A Mermaid drawing","mermaid"],["summary","Summary","The short version for one audience",""],["conflict","Conflict","Two records that disagree","contradiction"]];
+const AU_SLASH_KINDS=[["note","Text","Plain writing: paragraphs, lists, quotes","text paragraph write note"],["claim","Claim","A statement evidence can back",""],["decision","Decision","What was decided, and by whom",""],["risk","Risk","Something that could go wrong",""],["chart","Chart","Bars or points from a few rows","graph bars"],["flow","Flow","Boxes and arrows to follow","diagram boxes"],["mock","Mock","A screen you can click through","screen ui prototype"],["figure","Figure","An image beside the doc","image picture screenshot"],["term","Term","A word, defined once","definition glossary"],["goal","Goal","What we are trying to do",""],["action","Action","A task with an owner and a day","task todo owner due"],["assumption","Assumption","Something we take as true","assume check"],["requirement","Requirement","What the work must do","must should could need"],["evidence","Evidence","A source behind a claim","source"],["problem","Problem","A customer's words, as said","quote"],["impact","Impact","A number: who, how many","stat"],["options","Options","A comparison table","compare"],["sequence","Sequence","Who sends what to whom",""],["timeline","Timeline","Dated rows","dates"],["diagram","Diagram","A Mermaid drawing","mermaid"],["summary","Summary","The short version for one audience",""],["conflict","Conflict","Two records that disagree","contradiction"]];
 let AU_SLASH=null,auSlashN=0;
 // o: anchor (where it opens, and where focus goes back to), field (a textarea it was typed in), place(panel) (where the form goes), ctx {section, after, forId, title}.
 function auSlash(o){

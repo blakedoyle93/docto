@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSchema, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, CHART_KEYS, setChart, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
-import { badName, decisionModel, staleSuperseded, today } from "./decisions.js";
+import { badName, decisionModel, pinnedDay, staleSuperseded, today } from "./decisions.js";
 import { approver, pendingHint } from "./approval.js";
 import { nothingLine, planBase, planApprove, previewApprove } from "./approve-many.js";
 import { LIMITS } from "./limits.js";
@@ -54,7 +54,7 @@ const HELP = `Reference, every command and flag:
       [--n COL --min-n N]   Sample size per row: a csv column called n is read without --n; the size shows as n=42 under the label and in the bar's name. --min-n hatches a bar (amber) whose n is under N. A unit of % or percent draws the axis 0 to 100% and refuses a value outside it.
       [--annotations "x-label | text\\nx-label | text"]   Up to 6 numbered notes, each on one row of the chart (the x label must match a row; text up to 120 characters).
   ${CMD} add summary <file.md> --section S --lens po|eng|vis (--text T | --text-file F) [--after ID | --first] [--id ID] [--dry-run]
-  ${CMD} add note|claim|decision|risk|term|goal|answer <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
+  ${CMD} add note|claim|decision|risk|term|goal|action|assumption|requirement|answer <file.md> --section S (--text T | --text-file F) [--audience po,eng,vis] [--depth D] [--after ID | --first] [--id ID] [--dry-run]
                            Ids are generated. A claim's or evidence's id is taken from its text (claim-S-ab3f: a letter and three more characters), so two people adding different claims on two git branches get different ids and the branches merge (about 1.2 million possible ids per section: a chance clash is rare, and check reports it as a duplicate id with the rename-id that fixes it); the same text added twice is refused as a duplicate (give --id to add it anyway). Every other type is numbered (risk-S-1). --id ID names any new record yourself (refused if in use). Ids already in a doc are never rewritten. status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
   ${CMD} add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit. A source over 200 characters that is not a link is written with a note, and check warns (src-too-long): keep it to a link, a path or a few words
   ${CMD} add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
@@ -89,7 +89,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} set <file.md> --id a,b,c key=value ...   Same, ids by flag
   ${CMD} set <file.md> <id> source="..." | --source-file F   Replace the fenced source of a flow, sequence, timeline or diagram in place (fix a typo in a label). Same checks as the add command; links to record ids must still exist; the id, its comments and what links to it stay. A chart takes csv= (--csv-file) and annotations= ; a mock takes body= (--body-file) and start= ; an options table criteria= and rows= ("A | Title | v | v\\nB | ...") and chosen= ; a figure alt=, caption=, hotspots= ("x,y,label\\nx,y,label"). key= with no value takes an optional field off (of=, source=, alt=, chosen=)
   ${CMD} edit <file.md> <record-id> [--keep-status] [--dry-run]   Open that one record's body (its text, or its fenced source) in $EDITOR and write it back through the same checks as set. Refused when $EDITOR is not set. If the text does not pass, it is kept in a temporary file and the message names it
-  ${CMD} set <file.md> <id> text="New body" | --text-file F [--keep-status] [--dry-run]   An approval is of what the record said: changing an approved record's text, or what it states (confidence, between, a decision's state, decided_by, source, url, supersedes), puts it back to status=pending in the same edit and says so (in the dry run too). Where it is placed (audience, depth, visibility, section, lens), what files it (date, refs, ticket-status, a caption on a claim or decision) and a conflict's resolved and note do not. An approved conflict that is reworded stays in the rings and the Contradictions list until approved again or resolved. --keep-status keeps the approval
+  ${CMD} set <file.md> <id> text="New body" | --text-file F [--keep-status] [--dry-run]   An approval is of what the record said: changing an approved record's text, or what it states (confidence, between, a decision's state, decided_by, source, url, supersedes; an action's owner, due or state; an assumption's state; a requirement's priority or state), puts it back to status=pending in the same edit and says so (in the dry run too). Where it is placed (audience, depth, visibility, section, lens), what files it (date, refs, ticket-status, a caption on a claim or decision) and a conflict's resolved and note do not. An approved conflict that is reworded stays in the rings and the Contradictions list until approved again or resolved. --keep-status keeps the approval
                            text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). A chart, diagram, flow, sequence, timeline or mock takes source=, csv= or body= instead (above)
                            Keys set takes, by record type (a refusal prints the list for that record):
 ${settableHelp().map((l) => `                             ${l}`).join("\n")}
@@ -111,6 +111,9 @@ ${REVIEWS_HELP}${LIBRARY_HELP}  ${CMD} --help            Show this help
   ${CMD} --version         Show version
 `;
 
+/** Today for the overdue lint: the system clock, or DOCTO_NOW when it is set (a bare day as written, or an ISO time). Read here, never in a pass. */
+const lintDay = (): { day: string } | { error: string } => pinnedDay(envVar("NOW"));
+
 function check(args: string[]): number {
   const strict = args.includes("--strict");
   const file = args.find((a) => !a.startsWith("--"));
@@ -126,7 +129,12 @@ function check(args: string[]): number {
     return 1;
   }
   // The same pass build runs (parse, check, draw) under the same deadline: a doc check accepts is a doc build writes.
-  const pass = docPass(source, file, { assets: (d) => ({ figures: loadFigures(d, file), docId: docIdOf(file) }) });
+  const clock = lintDay();
+  if ("error" in clock) {
+    process.stderr.write(`${clock.error}\n`);
+    return 1;
+  }
+  const pass = docPass(source, file, { today: clock.day, assets: (d) => ({ figures: loadFigures(d, file), docId: docIdOf(file) }) });
   const { doc, errors } = pass;
   if (errors.length > 0) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
@@ -285,7 +293,12 @@ function build(args: string[]): number {
   let figures: ReturnType<typeof loadFigures> = new Map();
   // Cited code goes into the page only when the person asked: --excerpts (excerpt.ts). The front matter key switches nothing on.
   let excerptRun: ReturnType<typeof excerptsFor> | undefined;
-  const pass = docPass(source, file, { assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}), ...(lens ? { defaultLens: lens } : {}) }) });
+  const clock = lintDay();
+  if ("error" in clock) {
+    process.stderr.write(`${clock.error}\n`);
+    return 1;
+  }
+  const pass = docPass(source, file, { today: clock.day, assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}), ...(lens ? { defaultLens: lens } : {}) }) });
   const { errors } = pass;
   if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
@@ -526,7 +539,7 @@ function add(args: string[]): number {
   } else if (kind === "conflict") {
     res = addConflict(source, file, opt({ between: f.between as string, text: text as string, section: f.section, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
   } else if (isText) {
-    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, cites: f.cites, tone: f.tone, src: f.src, evidence: f.evidence, date: f.date, by: f.by, state: f.state, source: f.source, url: f.url, supersedes: f.supersedes, evidenceSource: f["evidence-source"], evidenceText: f["evidence-text"], ...(rawText ? { raw: true } : {}) }));
+    res = addText(kind as TextType, source, file, opt({ section: f.section, after: f.after, id: f.id, text: text as string, depth: f.depth, audience: f.audience, for: f.for, cites: f.cites, tone: f.tone, src: f.src, evidence: f.evidence, owner: f.owner, due: f.due, priority: f.priority, date: f.date, by: f.by, state: f.state, source: f.source, url: f.url, supersedes: f.supersedes, evidenceSource: f["evidence-source"], evidenceText: f["evidence-text"], ...(rawText ? { raw: true } : {}) }));
   } else {
     res = addSection(source, file, opt({ id: f.id as string, title: f.title as string, after: f.after }));
   }

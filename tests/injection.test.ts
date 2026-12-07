@@ -66,6 +66,10 @@ const TARGETS: { op: string; arg: string; args: Record<string, string>; adds: nu
   { op: "add-risk", arg: "text", args: { section: "a" }, adds: 1 },
   { op: "add-term", arg: "text", args: { section: "a" }, adds: 1 },
   { op: "add-goal", arg: "text", args: { section: "a" }, adds: 1 },
+  { op: "add-action", arg: "text", args: { section: "a" }, adds: 1 },
+  { op: "add-action", arg: "owner", args: { section: "a", text: "ok" }, adds: 1 },
+  { op: "add-assumption", arg: "text", args: { section: "a" }, adds: 1 },
+  { op: "add-requirement", arg: "text", args: { section: "a" }, adds: 1 },
   { op: "add-answer", arg: "text", args: { section: "a" }, adds: 1 },
   { op: "add-summary", arg: "text", args: { section: "a", lens: "po" }, adds: 1 },
   { op: "add-conflict", arg: "text", args: { between: "c0,c1" }, adds: 1 },
@@ -135,7 +139,7 @@ describe("every op that takes free text keeps it inside one record", () => {
   }
 
   it("a valid call to each target still works (the guards refuse the payload, not the op)", () => {
-    const good: Record<string, string> = { text: "Plain text.", evidence: "log|It happened.", src: "run 12", questions: "Why?", rows: "A | One | low | low\nB | Two | high | high", criteria: "effort | risk", hotspots: "10,10,Here", csv: "k,v\na,1", annotations: "a | note", body: SCREEN, caption: "A caption", title: "Zed" };
+    const good: Record<string, string> = { owner: "Sam", text: "Plain text.", evidence: "log|It happened.", src: "run 12", questions: "Why?", rows: "A | One | low | low\nB | Two | high | high", criteria: "effort | risk", hotspots: "10,10,Here", csv: "k,v\na,1", annotations: "a | note", body: SCREEN, caption: "A caption", title: "Zed" };
     const sources: Record<string, string> = { "add-diagram": "flowchart LR\nA-->B", "add-flow": "flowchart LR\nA-->B", "add-sequence": "participants A, B\nA->>B: hi", "add-timeline": "2026-01-15 | start | go", "add-schema": "table t\n  id uuid pk" };
     const values: Record<string, string> = { text: "New body.", caption: "", decided_by: "Sam", status: "decided" };
     for (const t of TARGETS) {

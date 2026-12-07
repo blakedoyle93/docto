@@ -22,14 +22,14 @@ const EMPTY: Doc = { title: "Untitled", sections: [], records: [] };
  * `assets` loads what the page embeds (figure files) once the doc is parsed; it runs inside the deadline too.
  * Never throws on any text: over the deadline, or out of stack, is one error.
  */
-export function docPass(source: string, file: string, opts: { budgetMs?: number; assets?: (doc: Doc) => RenderAssets } = {}): DocPass {
+export function docPass(source: string, file: string, opts: { budgetMs?: number; assets?: (doc: Doc) => RenderAssets; /** Today as YYYY-MM-DD, for the overdue lint. The caller reads the clock: a pass never does. */ today?: string } = {}): DocPass {
   const ms = opts.budgetMs ?? commandBudget();
   const stopped = (message: string): DocPass => ({ doc: EMPTY, errors: [{ file, line: 1, message }], warnings: [], html: null });
   try {
     return withBudget(() => {
       const { doc, errors } = parseDoc(source, file);
       if (errors.length > 0) return { doc, errors, warnings: [], html: null };
-      const warnings = lintDoc(doc);
+      const warnings = lintDoc(doc, opts.today);
       const html = renderDoc(doc, undefined, { ...(opts.assets?.(doc) ?? {}), standalone: true, simple: true });
       return { doc, errors, warnings, html };
     }, ms);
