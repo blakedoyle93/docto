@@ -92,6 +92,8 @@ docto serve holds.md --author                    # viewer and editor on 127.0.0.
 docto new plan.md --title "Plan" --guided        # or start a doc from guided steps in the browser
 ```
 
+The author bar is one row: the lens (PO, Engineer, Visual), View (Summary, Detail, All), **Add record**, **Share** and **More** (jump to a section, contradictions, why we chose this, guided steps, new doc, record graph, asks, dark mode). **Share** copies a link that opens as a chosen lens and level (`#lens=po&depth=summary`). On the built file or the served page it says when the link only opens on this computer. Send a reader the built page (`docto build`, `docto share`), not the author address.
+
 `docto --help` lists the commands in groups, and `docto <command> --help` has each one's flags and examples. The examples in `examples/` are full docs: `docto serve examples/doctopus-research.md`.
 
 ## Import an existing document
@@ -186,7 +188,7 @@ Add `"--allow-approve"` to `args` (or the flag to the command) only when you wan
 
 `skills/doctopus/SKILL.md` tells the agent how to use the tools (outline first, dry run before a write, always pass the base hash, never approve unasked). Copy it into `~/.claude/skills/doctopus/` or the project's `.claude/skills/doctopus/`.
 
-`docto mock-tokens <repo-or-folder> [--out file.json]` lists the design tokens a product repo writes out (CSS custom properties, a tailwind theme, JSON token files) as JSON, each with its file and line as a ready citation. Local and read-only; the mock skill uses it.
+`docto mock-tokens <repo-or-folder> [--out file.json]` lists the design tokens a product repo writes out (CSS custom properties, a tailwind theme, JSON token files) as JSON, each with its file and line as a ready citation. Local and read-only; it keeps only design-shaped values (colours, lengths, font lists) and never reads secret files. `skills/doctopus-mock/SKILL.md` is the method for Claude building a click-through mock that uses those tokens, so a mock looks like the real product (the mock record has no JavaScript and no web fonts, so it shows the system font). `examples/reap-mock/` is a worked example. Copy the skill next to the `doctopus` skill.
 
 ## Researching code: citations and `cite-check`
 
