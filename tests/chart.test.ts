@@ -3,8 +3,8 @@ import { describe, it, expect } from "vitest";
 import { parseDoc } from "../src/parse.js";
 import { renderLens } from "../src/render.js";
 import { addChart, runOp } from "../src/edit.js";
-import { MAX_ANNOTATIONS, PLOT_MAX_COLUMNS } from "../src/chart-view.js";
-import { parseHtml, type El } from "./fake-dom.js";
+import { CHART_SCRIPT, MAX_ANNOTATIONS, PLOT_MAX_COLUMNS } from "../src/chart-view.js";
+import { Doc, h, parseHtml, type El } from "./fake-dom.js";
 
 const HEAD = "---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n";
 const CSV = "week,n,last,rate\n20 Oct,11,9,1.5\n27 Oct,31,12,4\n3 Nov,44,10,5.25";
@@ -423,5 +423,91 @@ describe("chart: per-point n", () => {
     expect(e("kind=bar", "week,rate,n\nA,1,1e999")).toContain("csv row 1");
     expect(e("kind=bar", "week,rate,n\nA,1,\u0007")).toContain("csv row 1");
     expect(drawN("kind=bar", "week,rate,n\nA,-5,3\nB,5,0").querySelectorAll(".chp-col")).toHaveLength(2);
+  });
+});
+
+/** The chart's own page script run on the renderer's own HTML (fake DOM): what a click or a key does. */
+function chartPage(attrs: string, csv = CSV, notes?: string) {
+  const p = parse(attrs, csv, notes);
+  expect(p.errors).toEqual([]);
+  const document = new Doc();
+  const main = h("main", { id: "doc" });
+  main.append(...parseHtml(renderLens(p.doc, "po")).kids);
+  document.body.append(main);
+  const said: string[] = [];
+  const on: Record<string, (e?: unknown) => void> = {};
+  new Function("document", "addEventListener", "say", "reducedMotion", CHART_SCRIPT)(document, (n: string, f: () => void) => { on[n] = f; }, (t: string) => said.push(t), () => false);
+  const fig = main.querySelector("figure.chart")!;
+  const btn = (s: string) => fig.querySelector(`.ch-key button[data-ser="${s}"]`)!;
+  return { document, main, fig, said, on, btn };
+}
+
+describe("legend toggle", () => {
+  it("every series in the legend is a button, pressed while it is shown, named by its label", () => {
+    const { fig } = chartPage(FULL);
+    const bs = fig.querySelectorAll(".ch-key button");
+    expect(bs.map((b) => b.getAttribute("data-ser"))).toEqual(["m", "c", "o"]);
+    expect(bs.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "true", "true"]);
+    expect(bs.map((b) => b.getAttribute("type"))).toEqual(["button", "button", "button"]);
+    expect(bs.map((b) => b.textContent)).toEqual(["orders", "Last year", "Refund rate (%)"]);
+    // A chart with one series has nothing to toggle.
+    expect(chartPage("kind=bar").fig.querySelectorAll(".ch-key")).toHaveLength(0);
+  });
+  it("every mark, value, axis and tooltip line of a series carries its key, so one rule can hide it", () => {
+    const { fig } = chartPage(FULL);
+    const of = (sel: string) => [...new Set(fig.querySelectorAll(sel).map((e) => e.getAttribute("data-ser")))];
+    expect(of(".chp-bar")).toEqual(["m"]);
+    expect(of(".chp-v")).toEqual(["m"]);
+    expect(of(".chp-cmp")).toEqual(["c"]);
+    expect(of(".chp-ov")).toEqual(["o"]);
+    expect(of(".chp-ax2")).toEqual(["o"]);
+    expect(of(".chp-tip > span[data-ser]")).toEqual(["m", "c", "o"]);
+    const line = chartPage("kind=line compare=last overlay=rate").fig;
+    expect(line.querySelector(".chp-l-main")!.getAttribute("data-ser")).toBe("m");
+    expect(line.querySelector(".chp-l-cmp")!.getAttribute("data-ser")).toBe("c");
+    expect(line.querySelector(".chp-l-ov")!.getAttribute("data-ser")).toBe("o");
+    const rowsCsv = "week,n,last\n" + Array.from({ length: PLOT_MAX_COLUMNS + 1 }, (_, i) => `w${i},${i + 1},${i}`).join("\n");
+    const rows = chartPage("kind=bar compare=last", rowsCsv.replace(/\\n/g, "\n")).fig;
+    expect(rows.querySelector(".ch-bar")!.getAttribute("data-ser")).toBe("m");
+    expect(rows.querySelector(".ch-cmp")!.getAttribute("data-ser")).toBe("c");
+    expect(rows.querySelector(".ch-val")!.getAttribute("data-ser")).toBe("m");
+  });
+  it("a click hides a series (the figure says which, the button is not pressed) and the next shows it again", async () => {
+    const { fig, btn } = chartPage(FULL);
+    await btn("c").fire("click");
+    expect(fig.classList.contains("ch-off-c")).toBe(true);
+    expect(btn("c").getAttribute("aria-pressed")).toBe("false");
+    expect(btn("m").getAttribute("aria-pressed")).toBe("true");
+    expect(fig.classList.contains("ch-off-m")).toBe(false);
+    await btn("c").fire("click");
+    expect(fig.classList.contains("ch-off-c")).toBe(false);
+    expect(btn("c").getAttribute("aria-pressed")).toBe("true");
+  });
+  it("one chart's toggle leaves another chart alone", async () => {
+    const two = parseDoc(`${HEAD}${src(FULL).slice(HEAD.length)}\n${src(FULL).slice(HEAD.length).replace("id=ch ", "id=ch2 ")}`, "a.md");
+    expect(two.errors).toEqual([]);
+    const document = new Doc();
+    const main = h("main", { id: "doc" });
+    main.append(...parseHtml(renderLens(two.doc, "po")).kids);
+    document.body.append(main);
+    new Function("document", "addEventListener", CHART_SCRIPT)(document, () => {});
+    const [a, b] = main.querySelectorAll("figure.chart");
+    await a!.querySelector('.ch-key button[data-ser="o"]')!.fire("click");
+    expect(a!.classList.contains("ch-off-o")).toBe(true);
+    expect(b!.classList.contains("ch-off-o")).toBe(false);
+  });
+  it("the last series on show cannot be hidden: the click is refused and the button says so", async () => {
+    const { fig, btn, said } = chartPage("kind=bar compare=last");
+    await btn("c").fire("click");
+    expect(btn("m").getAttribute("aria-disabled")).toBe("true");
+    await btn("m").fire("click");
+    expect(fig.classList.contains("ch-off-m")).toBe(false);
+    expect(btn("m").getAttribute("aria-pressed")).toBe("true");
+    expect(said.join(" ")).toMatch(/at least one/i);
+    await btn("c").fire("click");
+    expect(btn("m").hasAttribute("aria-disabled")).toBe(false);
+  });
+  it("nothing is stored: no storage, no cookie, no hash, no network in the script", () => {
+    expect(CHART_SCRIPT).not.toMatch(/localStorage|sessionStorage|cookie|location|history|fetch|XMLHttp/);
   });
 });

@@ -6,6 +6,8 @@ export const FORCED_CSS = `
 .chp-bar,.ch-k-main,.tile-bar span,.doc-status i,.chp-pt,.chp-ov,.ch-ov,.ch-flag,.chp-flag,.chp-flag::after,.chp-stem{forced-color-adjust:none;background:CanvasText;color:Canvas}
 .chp-pt{border-color:CanvasText}
 .chp-cpt,.ch-cmp{forced-color-adjust:none;background:Canvas;border-color:CanvasText}
+.ch-kb:hover{outline:1px solid Highlight}
+.ch-kb[aria-pressed="false"]>.ch-k{opacity:.4}
 .tile-bar{outline:1px solid CanvasText}
 .lens input:checked+label{forced-color-adjust:none;background:Canvas;color:CanvasText;font-weight:700;outline:2px solid Highlight;outline-offset:-2px}
 .lens label{border:1px solid ButtonBorder}

@@ -57,37 +57,42 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
   const rows = c.rows.map((x) => ({ ...x, note: note(x.label) }));
   type Row = (typeof rows)[number];
 
-  /** Every fact about one row, most important first. */
-  const facts = (x: Row): string[] => [
-    fmt(x.value),
-    ...(c.compare && x.compare !== undefined ? [`${c.compare.label}: ${fmt(x.compare)}`] : []),
-    ...(c.overlay && x.overlay !== undefined ? [`${c.overlay.label}: ${ofmt(x.overlay)}`] : []),
-    ...(x.n !== undefined ? [low(x) ? `${nTxt(x.n)}, under ${num(minN!)}` : nTxt(x.n)] : []),
+  /** Every fact about one row, most important first. `ser` is the legend series it belongs to ("" for the row itself). */
+  const facts = (x: Row): { ser: string; t: string }[] => [
+    { ser: "m", t: fmt(x.value) },
+    ...(c.compare && x.compare !== undefined ? [{ ser: "c", t: `${c.compare.label}: ${fmt(x.compare)}` }] : []),
+    ...(c.overlay && x.overlay !== undefined ? [{ ser: "o", t: `${c.overlay.label}: ${ofmt(x.overlay)}` }] : []),
+    ...(x.n !== undefined ? [{ ser: "", t: low(x) ? `${nTxt(x.n)}, under ${num(minN!)}` : nTxt(x.n) }] : []),
   ];
-  const said = (x: Row, sep: string) => [`${x.label}: ${facts(x)[0]}`, ...facts(x).slice(1), ...(x.note ? [x.note.text] : [])].join(sep);
-  const alt = `${r.caption ?? ""}. ${rows.map((x) => [`${x.label}: ${facts(x)[0]}`, ...facts(x).slice(1), ...(x.note ? [`note: ${x.note.text}`] : [])].join(", ")).join("; ")}`;
+  const said = (x: Row, sep: string) => [`${x.label}: ${facts(x)[0]!.t}`, ...facts(x).slice(1).map((f) => f.t), ...(x.note ? [x.note.text] : [])].join(sep);
+  const alt = `${r.caption ?? ""}. ${rows.map((x) => [`${x.label}: ${facts(x)[0]!.t}`, ...facts(x).slice(1).map((f) => f.t), ...(x.note ? [`note: ${x.note.text}`] : [])].join(", ")).join("; ")}`;
+  /** The attribute that ties a mark to its legend entry: the legend toggle hides everything that carries it. */
+  const ser = (k: string) => (k ? ` data-ser="${k}"` : "");
 
-  const key = c.compare || c.overlay
-    ? `<ul class="ch-key"><li><i class="ch-k ch-k-main ch-k-${c.kind}"></i>${esc(c.unit)}</li>` +
-      (c.compare ? `<li><i class="ch-k ch-k-cmp"></i>${esc(c.compare.label)}</li>` : "") +
-      (c.overlay ? `<li><i class="ch-k ch-k-ov"></i>${esc(c.overlay.label)}${c.overlay.unit ? ` (${esc(c.overlay.unit)})` : ""}</li>` : "") +
-      `</ul>`
+  // The legend: one button a series. Pressed means shown; the page script hides and shows it (nothing is stored).
+  const legend: { id: string; sw: string; label: string }[] = [
+    { id: "m", sw: `ch-k-main ch-k-${c.kind}`, label: c.unit },
+    ...(c.compare ? [{ id: "c", sw: "ch-k-cmp", label: c.compare.label }] : []),
+    ...(c.overlay ? [{ id: "o", sw: "ch-k-ov", label: `${c.overlay.label}${c.overlay.unit ? ` (${c.overlay.unit})` : ""}` }] : []),
+  ];
+  const key = legend.length > 1
+    ? `<ul class="ch-key" aria-label="Series: press one to hide or show it">${legend.map((l) => `<li><button type="button" class="ch-kb" data-ser="${l.id}" aria-pressed="true"><i class="ch-k ${l.sw}"></i><span>${esc(l.label)}</span></button></li>`).join("")}</ul>`
     : "";
   const lowNote = minN !== undefined ? `<p class="chp-lown-note">Hatched: n under ${esc(num(minN))}</p>` : "";
-  const ovNote = c.overlay && ov.length ? `<p class="chp-ovnote">Line: ${esc(c.overlay.label)}, on its own scale (${esc(num(omin))} to ${esc(ofmt(omax))})</p>` : "";
+  const ovNote = c.overlay && ov.length ? `<p class="chp-ovnote"${ser("o")}>Line: ${esc(c.overlay.label)}, on its own scale (${esc(num(omin))} to ${esc(ofmt(omax))})</p>` : "";
 
   let plot: string;
   if (c.kind === "line" || n <= PLOT_MAX_COLUMNS) {
     // A line is drawn only between neighbours that both have a value: an empty cell is a gap, not a slope across it.
-    const line = (cls: string, pick: (x: Row) => number | undefined, at: (v: number) => number) => {
+    const line = (cls: string, k: string, pick: (x: Row) => number | undefined, at: (v: number) => number) => {
       const runs: string[][] = [[]];
       rows.forEach((x, i) => { const v = pick(x); if (v === undefined) runs.push([]); else runs[runs.length - 1]!.push(`${i + 0.5},${(100 - at(v)).toFixed(2)}`); });
-      return runs.filter((r) => r.length > 1).map((r) => `<polyline class="${cls}" points="${r.join(" ")}"/>`).join("");
+      return runs.filter((r) => r.length > 1).map((r) => `<polyline class="${cls}"${ser(k)} points="${r.join(" ")}"/>`).join("");
     };
     const lines =
-      (c.kind === "line" && c.compare ? line("chp-l-cmp", (x) => x.compare, (v) => Number(pct(v))) : "") +
-      (c.kind === "line" ? line("chp-l-main", (x) => x.value, (v) => Number(pct(v))) : "") +
-      (c.overlay && ov.length ? line("chp-l-ov", (x) => x.overlay, opct) : "");
+      (c.kind === "line" && c.compare ? line("chp-l-cmp", "c", (x) => x.compare, (v) => Number(pct(v))) : "") +
+      (c.kind === "line" ? line("chp-l-main", "m", (x) => x.value, (v) => Number(pct(v))) : "") +
+      (c.overlay && ov.length ? line("chp-l-ov", "o", (x) => x.overlay, opct) : "");
     const svg = lines ? `<svg class="chp-lines" viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>` : "";
     const showValues = n <= PLOT_VALUES_MAX;
     // With many columns only some x labels are written: each then has the room of `every` columns.
@@ -97,14 +102,14 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
         const p = pct(x.value);
         const top = pct(Math.max(x.value, x.compare ?? x.value, c.kind === "bar" || c.kind === "dot" ? Math.min(0, max) : x.value));
         const side = i < n / 3 ? " chp-lt" : i >= (2 * n) / 3 ? " chp-rt" : "";
-        const tip = `<span class="chp-tip" aria-hidden="true"><b>${esc(x.label)}</b>${facts(x).map((f) => `<span>${esc(f)}</span>`).join("")}${x.note ? `<span class="chp-tip-note">${esc(x.note.text)}</span>` : ""}</span>`;
+        const tip = `<span class="chp-tip" aria-hidden="true"><b>${esc(x.label)}</b>${facts(x).map((f) => `<span${ser(f.ser)}>${esc(f.t)}</span>`).join("")}${x.note ? `<span class="chp-tip-note">${esc(x.note.text)}</span>` : ""}</span>`;
         return (
           `<div class="chp-col${side}" role="group" aria-label="${esc(said(x, " · "))}"${elAttr(x.label)}>` +
-          (x.compare === undefined ? "" : c.kind === "bar" ? `<span class="chp-cmp${neg(x.compare)}" style="${span(x.compare, "height", "bottom")}"></span>` : `<span class="chp-cpt" style="bottom:${pct(x.compare)}%"></span>`) +
-          (c.kind === "bar" ? `<span class="chp-bar${neg(x.value)}${x.note ? " noted" : ""}${low(x) ? " lown" : ""}" style="${span(x.value, "height", "bottom")}"></span>` : `${c.kind === "dot" ? `<span class="chp-stem" style="${span(x.value, "height", "bottom")}"></span>` : ""}<span class="chp-pt${low(x) ? " lown" : ""}" style="bottom:${p}%"></span>`) +
-          (x.overlay === undefined ? "" : `<span class="chp-ov" style="bottom:${opct(x.overlay).toFixed(2)}%"></span>`) +
-          (showValues ? `<span class="chp-v" style="bottom:${top}%" aria-hidden="true">${esc(num(x.value))}</span>` : "") +
-          (x.note ? `<span class="chp-flag" style="--at:${top}%">${x.note.n}</span>` : "") +
+          (x.compare === undefined ? "" : c.kind === "bar" ? `<span class="chp-cmp${neg(x.compare)}"${ser("c")} style="${span(x.compare, "height", "bottom")}"></span>` : `<span class="chp-cpt"${ser("c")} style="bottom:${pct(x.compare)}%"></span>`) +
+          (c.kind === "bar" ? `<span class="chp-bar${neg(x.value)}${x.note ? " noted" : ""}${low(x) ? " lown" : ""}"${ser("m")} style="${span(x.value, "height", "bottom")}"></span>` : `${c.kind === "dot" ? `<span class="chp-stem"${ser("m")} style="${span(x.value, "height", "bottom")}"></span>` : ""}<span class="chp-pt${low(x) ? " lown" : ""}"${ser("m")} style="bottom:${p}%"></span>`) +
+          (x.overlay === undefined ? "" : `<span class="chp-ov"${ser("o")} style="bottom:${opct(x.overlay).toFixed(2)}%"></span>`) +
+          (showValues ? `<span class="chp-v"${ser("m")} style="bottom:${top}%" aria-hidden="true">${esc(num(x.value))}</span>` : "") +
+          (x.note ? `<span class="chp-flag"${ser("m")} style="--at:${top}%">${x.note.n}</span>` : "") +
           tip +
           `</div>`
         );
@@ -117,7 +122,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
         ? `<div class="chp-ax chp-ax-pct" aria-hidden="true">${[100, 75, 50, 25, 0].map((t) => `<span style="--k:${(100 - t) / 100}">${t}%</span>`).join("")}</div>`
         : `<div class="chp-ax" aria-hidden="true"><span>${esc(num(max))}</span><span>${esc(num(min))}</span></div>`) +
       `<div class="chp-plot">${percent ? [25, 50, 75].map((t) => `<span class="chp-gl" style="--k:${(100 - t) / 100}"></span>`).join("") : ""}${c.kind === "line" ? "" : zeroLine("chp-zero", "bottom")}${svg}${cols}</div>` +
-      (c.overlay && ov.length ? `<div class="chp-ax chp-ax2" aria-hidden="true"><span>${esc(ofmt(omax))}</span><span>${esc(ofmt(omin))}</span></div>` : "") +
+      (c.overlay && ov.length ? `<div class="chp-ax chp-ax2"${ser("o")} aria-hidden="true"><span>${esc(ofmt(omax))}</span><span>${esc(ofmt(omin))}</span></div>` : "") +
       `<div class="chp-x${every > 1 ? " chp-x-some" : ""}" aria-hidden="true">${xs}</div>` +
       `</div>${ovNote}${lowNote}`;
   } else {
@@ -128,13 +133,13 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
           (x) =>
             `<div class="ch-row" role="group" aria-label="${esc(said(x, " · "))}" title="${esc(said(x, " · "))}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}${x.n === undefined ? "" : `<small class="ch-n">${esc(nTxt(x.n))}</small>`}</span>` +
             `<span class="ch-track">${c.kind === "bar" ? zeroLine("ch-zero", "left") : ""}` +
-            (x.compare === undefined ? "" : `<span class="ch-cmp${neg(x.compare)}" style="${span(x.compare, "width", "left")}"></span>`) +
-            `<span class="${c.kind === "bar" ? `ch-bar${x.note ? " noted" : ""}${low(x) ? " lown" : ""}` : `ch-dot${low(x) ? " lown" : ""}`}" style="${c.kind === "bar" ? span(x.value, "width", "left") : `left:${pct(x.value)}%`}"></span>` +
-            (x.overlay === undefined ? "" : `<span class="ch-ov" style="left:${opct(x.overlay).toFixed(2)}%"></span>`) +
-            `</span><span class="ch-val">${esc(fmt(x.value))}</span></div>`,
+            (x.compare === undefined ? "" : `<span class="ch-cmp${neg(x.compare)}"${ser("c")} style="${span(x.compare, "width", "left")}"></span>`) +
+            `<span class="${c.kind === "bar" ? `ch-bar${x.note ? " noted" : ""}${low(x) ? " lown" : ""}` : `ch-dot${low(x) ? " lown" : ""}`}"${ser("m")} style="${c.kind === "bar" ? span(x.value, "width", "left") : `left:${pct(x.value)}%`}"></span>` +
+            (x.overlay === undefined ? "" : `<span class="ch-ov"${ser("o")} style="left:${opct(x.overlay).toFixed(2)}%"></span>`) +
+            `</span><span class="ch-val"${ser("m")}>${esc(fmt(x.value))}</span></div>`,
         )
         .join("") +
-      `</div>${c.overlay && ov.length ? `<p class="chp-ovnote">Mark: ${esc(c.overlay.label)}, on its own scale (${esc(num(omin))} to ${esc(ofmt(omax))})</p>` : ""}${lowNote}`;
+      `</div>${c.overlay && ov.length ? `<p class="chp-ovnote"${ser("o")}>Mark: ${esc(c.overlay.label)}, on its own scale (${esc(num(omin))} to ${esc(ofmt(omax))})</p>` : ""}${lowNote}`;
   }
 
   const notes = noteOf.size
@@ -163,7 +168,11 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
   return `<figure class="chart" role="group" aria-label="${esc(alt)}">${key}${plot}${notes}${table}<figcaption><span class="fc-t">${esc(r.caption ?? "")}</span>${c.source ? ` <span class="ch-src">Source: ${esc(c.source)}</span>` : ""}</figcaption></figure>`;
 }
 
-/** Paper has no hover and no details to open: every chart prints its data table, and closes it again after. */
+/**
+ * Paper has no hover and no details to open: every chart prints its data table, and closes it again after.
+ * The legend buttons hide and show a series (a class on the figure, a pressed state on the button, nothing stored).
+ * Needs only `document` and `addEventListener`; `say` is used when the page has it.
+ */
 export const CHART_SCRIPT = `
 let chartOpened=[];
 function chartPrint(on){
@@ -171,7 +180,35 @@ function chartPrint(on){
   else{chartOpened.forEach(d=>{d.open=false;});chartOpened=[];}
 }
 if(typeof addEventListener==="function"){addEventListener("beforeprint",()=>chartPrint(true));addEventListener("afterprint",()=>chartPrint(false));}
+// A legend entry hides or shows its series. At least one series stays on show: the last one is marked aria-disabled.
+function chToggle(b){
+  const fig=b.closest("figure.chart"),s=b.getAttribute("data-ser");
+  if(!fig||!s||!/^[a-z][a-z0-9]{0,2}$/.test(s))return;
+  const all=[...fig.querySelectorAll(".ch-key button.ch-kb")];
+  const hide=b.getAttribute("aria-pressed")==="true";
+  if(hide&&all.filter(x=>x.getAttribute("aria-pressed")==="true").length<2){
+    if(typeof say==="function")say("At least one series stays shown");
+    return;
+  }
+  b.setAttribute("aria-pressed",hide?"false":"true");
+  fig.classList.toggle("ch-off-"+s,hide);
+  const on=all.filter(x=>x.getAttribute("aria-pressed")==="true");
+  all.forEach(x=>{if(on.length===1&&x===on[0])x.setAttribute("aria-disabled","true");else x.removeAttribute("aria-disabled");});
+  fig.classList.toggle("ch-some-off",on.length<all.length);
+}
+document.addEventListener("click",(e)=>{
+  const t=e.target,b=t&&t.closest?t.closest("button.ch-kb"):null;
+  if(b)chToggle(b);
+});
 `;
+
+/** A series the reader hid is not drawn: its marks, its values, its line in the tooltip. Screen only: paper shows every series. */
+const SERIES = ["m", "c", "o", "s1", "s2", "s3"];
+const OFF_CSS =
+  `@media screen{` +
+  SERIES.map((k) => `.ch-off-${k} [data-ser="${k}"]:not(.ch-kb){display:none}`).join("") +
+  SERIES.map((k) => `.ch-off-${k} .ch-val[data-ser="${k}"]:not(.ch-kb){display:block;visibility:hidden}`).join("") +
+  `}`;
 
 export const CHART_CSS = `
 .chart{--ch-main:var(--bar);--ch-cmp:var(--brand-pink);--ch-ov:var(--graphite);--ch-note:var(--ink)}
@@ -182,7 +219,15 @@ export const CHART_CSS = `
 .chp-k-dot .chp-pt.lown{border:2px solid var(--ink)}
 .ch-key{list-style:none;display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 12px;padding:0;font:600 var(--t1)/1.4 var(--sans);color:var(--graphite)}
 .ch-key li{display:inline-flex;align-items:center;gap:7px}
-.ch-k{display:inline-block;width:14px;height:12px;box-sizing:border-box;border-radius:3px 3px 0 0}
+/* A legend entry is a button: the swatch and the name, quiet until pointed at. Hidden is shown three ways that are not hue: the swatch fades, the name is struck through, aria-pressed is false. */
+.ch-kb{display:inline-flex;align-items:center;gap:7px;min-height:28px;margin:-4px -6px;padding:4px 6px;border:0;border-radius:var(--r);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ch-kb:hover{background:var(--brand-tint)}
+.ch-kb[aria-pressed="false"]>span{text-decoration:line-through;text-decoration-thickness:1px}
+.ch-kb[aria-pressed="false"]>.ch-k{opacity:.35}
+.ch-kb[aria-disabled="true"]{cursor:default}
+.ch-kb[aria-disabled="true"]:hover{background:none}
+@media (max-width:699px),(pointer:coarse){.ch-kb{min-height:44px;min-width:44px;margin:0 -6px}.ch-key{margin-bottom:4px}}
+.ch-k{display:inline-block;width:14px;height:12px;box-sizing:border-box;border-radius:3px 3px 0 0;flex:none}
 .ch-k-main{background:var(--ch-main)}
 .ch-k-line{height:0;width:18px;background:none;border-top:2.5px solid var(--ch-main);border-radius:0}
 .ch-k-dot{width:11px;height:11px;border-radius:50%}
@@ -264,5 +309,5 @@ export const CHART_CSS = `
 .rec[data-type="chart"][open]>summary .rtitle{display:none}
 .rec[data-type="chart"] .chp{max-width:none}
 }
-@media print{.chp-tip{display:none!important}.ch-data[open] summary{display:none}}
-`;
+@media print{.chp-tip{display:none!important}.ch-data[open] summary{display:none}.ch-kb{pointer-events:none}.ch-kb[aria-pressed="false"]>span{text-decoration:none}.ch-kb[aria-pressed="false"]>.ch-k{opacity:1}}
+${OFF_CSS}`;
