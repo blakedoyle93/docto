@@ -36,21 +36,25 @@ export interface UndoVersion {
 /** A file the edit rewrote besides the doc: where (relative to the doc's folder), what it held, and the hash of what the edit left. */
 interface SideFile { path: string; before: string; after: string }
 
-interface Place { home: string; dir: string; meta: string }
-/** One folder per doc, named after it, so two docs' copies can never be taken for each other's. */
-const place = (file: string): Place => {
+export interface Place { home: string; dir: string; meta: string }
+/** One folder per doc, named after it, so two docs' copies can never be taken for each other's. `sub` is the kind of copy kept: undo here, versions (versions.ts) beside it. */
+export const place = (file: string, sub = "undo"): Place => {
   const home = join(dirname(file), UNDO_HOME);
-  const dir = join(home, "undo", basename(file));
+  const dir = join(home, sub, basename(file));
   return { home, dir, meta: join(dir, "meta.json") };
 };
+/** The folder ignores itself in git. wx: never through a link (a dangling one would create its target), and an existing file is left as it is. */
+export function ensureIgnore(p: Place): void {
+  try { writeFileSync(join(p.home, ".gitignore"), "*\n", { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
+}
 /** The copy n steps back: 0.md is the newest. */
 const copyPath = (p: Place, n: number) => join(p.dir, `${n}.md`);
 const sidePath = (p: Place, n: number) => join(p.dir, `${n}.files.json`);
 
 /** Why the undo folder cannot be used, or null. Each level must be a real folder, not a link. */
-function unsafe(file: string): string | null {
-  const p = place(file);
-  for (const d of [p.home, join(p.home, "undo"), p.dir]) {
+export function unsafe(file: string, sub = "undo"): string | null {
+  const p = place(file, sub);
+  for (const d of [p.home, join(p.home, sub), p.dir]) {
     let st;
     try { st = lstatSync(d); } catch { continue; }
     if (st.isSymbolicLink()) return `${d} is a link to somewhere else`;
@@ -65,7 +69,7 @@ const BOOK_MAX = 64 * 1024 * 1024;
  * A file the undo folder keeps, read without ever blocking or following a link: opened O_NONBLOCK|O_NOFOLLOW, then it
  * must be a regular file with one name and a sane size. Anything else (a FIFO, a link, a hard link) reads as missing.
  */
-function readBook(path: string): string | null {
+export function readBook(path: string): string | null {
   let fd: number | undefined;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
@@ -94,7 +98,7 @@ function readMeta(p: Place): UndoVersion[] {
   }
 }
 /** Written beside the target and renamed over it: a reader sees the old file or the new one, never half. */
-function atomic(target: string, text: string, mode?: number): void {
+export function atomic(target: string, text: string, mode?: number): void {
   const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
   try {
     writeFileSync(tmp, text, { flag: "wx", ...(mode !== undefined ? { mode } : {}) });
@@ -123,7 +127,7 @@ export function writeDocFile(file: string, text: string, expect?: DocStamp): voi
   accessSync(real, constants.W_OK);
   atomic(real, text, statSync(real).mode & 0o7777);
 }
-const docMode = (file: string): number | undefined => { try { return statSync(file).mode & 0o7777; } catch { return undefined; } };
+export const docMode = (file: string): number | undefined => { try { return statSync(file).mode & 0o7777; } catch { return undefined; } };
 
 export interface Kept { ok: boolean; /** Said once, when the folder is first made. */ hint?: string; /** Why no copy was kept. */ warning?: string }
 export interface KeepOpts { /** Redo itself: the redo list is kept (every other write clears it). */ keepRedo?: boolean; /** The file the caller read (device and inode): the write is refused if the path now leads elsewhere. */ expect?: DocStamp; now?: Date; /** Review files the same edit rewrote, by absolute path. */ extra?: { path: string; before: string; after: string }[]; /** The write is an agent's (MCP): tagged in the list so MCP undo can tell it from a person's. */ agent?: boolean }
@@ -146,9 +150,7 @@ export function keepUndo(file: string, before: string, after: string, what: stri
     const p = place(file);
     const fresh = !existsSync(p.home);
     mkdirSync(p.dir, { recursive: true });
-    const ignore = join(p.home, ".gitignore");
-    // wx: never through a link (a dangling one would create its target), and an existing file is left as it is.
-    try { writeFileSync(ignore, "*\n", { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
+    ensureIgnore(p);
     const versions = readMeta(p);
     const mode = docMode(file);
     const side: SideFile[] = (o.extra ?? []).map((x) => ({ path: relative(dirname(file), x.path).split(sep).join("/"), before: x.before, after: sha(x.after) }));
