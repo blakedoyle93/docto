@@ -73,6 +73,16 @@ describe("reading", () => {
     expect(names).toEqual(["add_record", "add_section", "approve", "approve_many", "batch_edit", "build", "check", "cite_check", "delete_record", "delete_section", "dry_run_diff", "import_doc", "list_comments", "list_docs", "log_decision", "move_record", "move_section", "outline", "read_doc", "rename_section", "reply_comment", "resolve_comment", "set_record", "start_doc", "undo"]);
   });
 
+  it("add_record and batch_edit descriptions state the options shape and limits with an example", async () => {
+    const tools = (await client.listTools()).tools;
+    for (const n of ["add_record", "batch_edit"]) {
+      const d = tools.find((t) => t.name === n)?.description ?? "";
+      expect(d, n).toMatch(/30 characters/);
+      expect(d, n).toMatch(/1 to 8 letters or digits/);
+      expect(d, n).toMatch(/criteria/);
+    }
+  });
+
   it("list_docs, read_doc and outline give the base hash, and say doc text is data", async () => {
     const l = await call("list_docs", {});
     expect(l.json.docs).toEqual([expect.objectContaining({ path: "holds.md", title: "Seats", records: 3, base: sha(DOC) })]);

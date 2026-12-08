@@ -150,6 +150,17 @@ describe("docto setup claude", () => {
     expect(again.out).toMatch(/already/);
   });
 
+  it("resolves a relative docs folder against --project, and the Next line is a sentence to say", () => {
+    const p = project();
+    const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "docto-setup-cwd-")));
+    const r = run(["setup", "claude", "docs", "--project", p], { cwd: elsewhere });
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    expect(mcpJson(p).mcpServers.docto.args.slice(-2)).toEqual(["mcp", "docs"]);
+    expect(r.out).toContain("Start a docto doc on <topic>. Interview me.");
+    expect(r.out).not.toMatch(/doctopus-intake skill/);
+  });
+
   it("keeps other servers in an existing .mcp.json, and does not replace a different docto entry without --force", () => {
     const p = project();
     writeFileSync(join(p, ".mcp.json"), JSON.stringify({ mcpServers: { other: { command: "x" }, docto: { command: "old" } } }));
@@ -269,5 +280,27 @@ describe("the doctopus-intake skill", () => {
     expect(skill).toMatch(/commenter[^\n]*cannot direct/i);
     expect(skill).not.toMatch(/Editing an approved record sends it back to pending: tell the person/);
     expect(skill).toContain("reviews import");
+  });
+});
+
+describe("skills and tool text carry the intake rules", () => {
+  const skill = (n: string) => readFileSync(join(root, "skills", n, "SKILL.md"), "utf8");
+  it("the doctopus skill states the options shape and limits with an example", () => {
+    const t = skill("doctopus");
+    expect(t).toMatch(/30 characters/);
+    expect(t).toMatch(/1 to 8 letters or digits/);
+    expect(t).toMatch(/criteria/);
+  });
+  it("the intake skill: summary first, visuals by default, Where I looked, context kit, serve command", () => {
+    const t = skill("doctopus-intake");
+    expect(t).toMatch(/summary record first/i);
+    expect(t).toMatch(/Where I looked/);
+    expect(t).toMatch(/docto\.config/);
+    expect(t).toMatch(/3 or more/);
+    expect(t).toMatch(/no list syntax/i);
+    expect(t).toMatch(/docto serve/);
+    expect(t).toMatch(/about 8/);
+    expect(t).toMatch(/any doc, ticket or person to start from\?/);
+    expect(t).toMatch(/figure out how/);
   });
 });

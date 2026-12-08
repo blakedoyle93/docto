@@ -138,7 +138,7 @@ export function setupCmd(args: string[]): number {
   const force = Boolean(f["--force"]), dry = Boolean(f["--dry-run"]);
   const project = safeFolder(f["--project"] ?? process.cwd(), "the project folder");
   if (!project.ok) return err(project.error), 1;
-  const docs = safeFolder(pos[1] as string, "the docs folder");
+  const docs = safeFolder(resolve(project.real, pos[1] as string), "the docs folder"); // a relative folder is the project's, not the shell's
   if (!docs.ok) return err(docs.error), 1;
 
   const plan: { path: string; text: string; say: string }[] = [];
@@ -206,6 +206,6 @@ export function setupCmd(args: string[]): number {
   } catch (e) {
     return err(`could not write: ${(e as NodeJS.ErrnoException).code ?? "error"}${plan.length > 1 ? " (some files may be written: run setup again)" : ""}`), 1;
   }
-  out(`Next: start Claude Code in ${shown(project.real)} (restart it if it is open), approve the ${CMD} server when asked, then say: use the ${INTAKE_SKILL} skill to write a doc in ${shown(relative(project.real, docs.real) || ".")}. Approving records stays yours: the server starts without --allow-approve.`);
+  out(`Next: start Claude Code in ${shown(project.real)} (restart it if it is open), approve the ${CMD} server when asked, then say: Start a ${CMD} doc on <topic>. Interview me. Approving records stays yours: the server starts without --allow-approve.`);
   return 0;
 }
