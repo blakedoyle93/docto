@@ -91,6 +91,35 @@ export function signNote(key: Buffer, r: Signed): string {
   return h.digest("hex");
 }
 
+interface SignedWalkthrough {
+  id: string;
+  doc: string;
+  created: string;
+  durationMs: number;
+  mime: string;
+  media: string;
+  bytes: number;
+  hasVideo: boolean;
+  hasAudio: boolean;
+  eventCount: number;
+}
+
+/** The same kind of signature for a finished walkthrough: every field `docto listen` prints is in it, under its own version tag (so a note's signature never fits a walkthrough). */
+export function signWalkthrough(key: Buffer, m: SignedWalkthrough): string {
+  const h = createHmac("sha256", key);
+  for (const f of [`${CMD}-listen-walkthrough-v2`, m.id, m.doc, m.created, m.durationMs, m.mime, m.media, m.bytes, m.hasVideo, m.hasAudio, m.eventCount]) {
+    const b = Buffer.from(String(f ?? ""), "utf8");
+    h.update(`${b.length}:`);
+    h.update(b);
+  }
+  return h.digest("hex");
+}
+
+export function verifyWalkthrough(key: Buffer, m: SignedWalkthrough, sig: unknown): boolean {
+  if (typeof sig !== "string" || !/^[0-9a-f]{64}$/.test(sig)) return false;
+  return timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(signWalkthrough(key, m), "hex"));
+}
+
 export function verifyNote(key: Buffer, r: Signed, sig: unknown): boolean {
   if (typeof sig !== "string" || !/^[0-9a-f]{64}$/.test(sig)) return false;
   return timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(signNote(key, r), "hex"));
