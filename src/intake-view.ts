@@ -81,7 +81,7 @@ const OPTION_STATE: Record<DecisionState, string> = { proposed: "Proposed", made
  * one-word column is not squeezed to nothing and one long sentence does not take the table.
  */
 export function optionColumnWeights(o: NonNullable<DocRecord["options"]>): number[] {
-  const len = (s: string) => Math.min(Math.max([...s].length, 10), 64);
+  const len = (n: number) => Math.min(Math.max(n, 10), 64);
   const raw = [Math.max(...o.rows.map((r) => [...r.key].length + 1 + [...r.title].length), [..."Option"].length), ...o.criteria.map((c, i) => Math.max([...c].length, ...o.rows.map((r) => [...(r.values[i] ?? "")].length)))].map(len);
   const total = raw.reduce((a, b) => a + b, 0);
   const pct = raw.map((x) => Math.max(10, Math.floor((x / total) * 100)));

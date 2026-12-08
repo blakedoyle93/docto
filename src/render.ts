@@ -1309,8 +1309,8 @@ ${SKIP_HTML}
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span>` +
     `<span class="crumb" aria-hidden="true"></span>` +
     `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset>` +
-    // One Menu in every mode. The author's bar keeps its one solid button, Add record, beside it.
-    `<div class="tools">${reviewButtonHtml(doc)}${author ? `<span class="bar-br" aria-hidden="true"></span><button type="button" class="btn btn-primary" id="top-add" aria-expanded="false" aria-controls="au-bar">Add record</button>` : ""}` +
+    // One Menu in every mode. The author's page adds no button to the bar: records are edited by clicking them.
+    `<div class="tools">${reviewButtonHtml(doc)}` +
     menuHtml({
       view: (simple || author) && hasDepths ? menuViewHtml(levelButtons()) : "",
       share,
