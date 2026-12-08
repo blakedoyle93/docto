@@ -288,17 +288,17 @@ describe("batch_edit over MCP", () => {
   });
 
   it("refuses approving, keeping an approval and doc-level edits", async () => {
-    const tries = [
-      { op: "set", args: { id: "r1", key: "status", value: "approved" } },
-      { op: "set", args: { id: "r1", key: "status", value: "&#97;pproved" } },
-      { op: "set", args: { id: "c1", key: "text", value: "Changed.", "keep-status": "1" } },
-      { op: "set-doc", args: { key: "title", value: "New" } },
-      { op: "set", args: { id: "c1", key: "approved_by", value: "Eve" } },
+    const tries: [Record<string, unknown>, RegExp][] = [
+      [{ op: "set", args: { id: "r1", key: "status", value: "approved" } }, /an agent write is never an approval/],
+      [{ op: "set", args: { id: "r1", key: "status", value: "&#97;pproved" } }, /an agent write is never an approval/],
+      [{ op: "set", args: { id: "c1", key: "text", value: "Changed.", "keep-status": "1" } }, /cannot keep an approval/],
+      [{ op: "set-doc", args: { key: "title", value: "New" } }, /does not take set-doc/],
+      [{ op: "set", args: { id: "c1", key: "approved_by", value: "Eve" } }, /cannot set "approved_by" on c1: a claim has no such field/],
     ];
-    for (const o of tries) {
+    for (const [o, want] of tries) {
       const r = await call("batch_edit", { path: "holds.md", base: sha(DOC), ops: [o] });
       expect(r.isError, JSON.stringify(o)).toBe(true);
-      expect(r.text, JSON.stringify(o)).toMatch(/approv|doc-level|cannot set/);
+      expect(r.json.errors.join(" "), JSON.stringify(o)).toMatch(want);
     }
     expect(read()).toBe(DOC);
   });
