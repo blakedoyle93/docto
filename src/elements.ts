@@ -542,8 +542,11 @@ function wholeTarget(e){
 main.addEventListener("click",(e)=>{
   const w=wholeTarget(e);if(!w)return;
   elHide();
+  // The popover opens at the click point, kept as an offset inside the box so it follows scroll (and a flow's own pan).
+  const b0=w.box.getBoundingClientRect(),ox=e.clientX-b0.left,oy=e.clientY-b0.top;
   cur={recordId:w.rec.getAttribute("data-record-id"),recordHash:w.rec.getAttribute("data-hash")||"",quote:"",prefix:"",suffix:"",scope:"record",
-    recordLabel:w.label,back:w.box,rect:()=>w.box.getBoundingClientRect()};
+    recordLabel:w.label,back:w.box,point:true,
+    rect:()=>{const b=w.box.getBoundingClientRect(),x=b.left+ox,y=b.top+oy;return {left:x,right:x,top:y,bottom:y};}};
   showPop();
   showMore("comment");
 });

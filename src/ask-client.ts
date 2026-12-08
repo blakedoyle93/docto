@@ -30,7 +30,6 @@ ${pill}
 <label for="ask-text" id="ask-label">Your comment</label>
 <textarea id="ask-text" rows="3" maxlength="2000"></textarea>
 <label class="ask-needs" id="ask-needs-l" hidden><input type="checkbox" id="ask-needs"><span>Needs a reply or action</span></label>
-<p class="ask-needs-h" id="ask-needs-h" hidden></p>
 <button class="go" type="submit" disabled>Comment</button>
 </form>
 <div class="msg" id="ask-msg" role="alert" hidden><p></p><button type="button" id="ask-retry">Check again</button></div>
@@ -73,34 +72,34 @@ ${pill}
 }
 
 export const ASK_CSS = `
-/* Ask flow: inverse pill, pencil cards */
-.pop{position:fixed;z-index:20;left:var(--px,0);top:var(--py,0);width:max-content;max-width:calc(100vw - 16px);background:var(--ink);color:var(--paper);border-radius:var(--r);box-shadow:var(--shadow);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;overflow-wrap:normal}
+/* Ask flow: a paper popover (the part menu's and the Menu's look), pencil cards */
+.pop{position:fixed;z-index:20;left:var(--px,0);top:var(--py,0);width:max-content;max-width:calc(100vw - 16px);background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:var(--r);box-shadow:var(--shadow);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;overflow-wrap:normal}
 .pop button{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px;min-width:44px;padding:0 14px}
-/* The popup is an ink fill, so the ring is paper (17:1 on it in both themes). A button with no fill of its own wears the ring inside; a control with a paper fill of its own wears it outside, on the ink around it. */
-.pop button:focus-visible{outline:3px solid var(--paper);outline-offset:-3px;box-shadow:none}
-.pop .go:focus-visible,.pop input:focus-visible,.pop textarea:focus-visible{outline:3px solid var(--paper);outline-offset:2px;box-shadow:none}
+/* The popover is paper, so the ring is ink (high contrast on it in both themes). A button with no fill of its own wears the ring inside; a control with a fill of its own wears it outside. */
+.pop button:focus-visible{outline:3px solid var(--ink);outline-offset:-3px;box-shadow:none}
+.pop .go:focus-visible,.pop input:focus-visible,.pop textarea:focus-visible{outline:3px solid var(--ink);outline-offset:2px;box-shadow:none}
 .pop button:disabled{opacity:.55;cursor:default}
 /* A label is never broken: on a narrow window whole buttons go to a second row. */
 .slots{display:flex;flex-wrap:wrap}
 .slots button{flex:1 0 auto;min-width:64px;white-space:nowrap}
-.slots button+button{box-shadow:-1px 0 0 color-mix(in oklch,var(--paper) 30%,transparent)}
+.slots button+button{box-shadow:-1px 0 0 var(--hair)}
 .slots button+button:focus-visible{box-shadow:none}
-.slots button:not(:disabled):hover,.stubs button:not(:disabled):hover{background:var(--blue);color:var(--paper)}
+.slots button:not(:disabled):hover,.stubs button:not(:disabled):hover{background:var(--blue-tint);color:var(--ink)}
 .more{display:block;padding:12px;width:min(340px,calc(100vw - 16px))}
 .more[hidden]{display:none}
 .more label{display:block;margin-bottom:6px}
-.more input[type=text]{width:100%;min-height:44px;font:500 var(--t2)/1.4 var(--sans);padding:8px;background:var(--paper);color:var(--ink);border:1px solid var(--paper);border-radius:var(--r)}
-.who-h,.ask-as{margin:6px 0 0;font-weight:500;color:color-mix(in oklch,var(--paper) 80%,transparent)}
+.more input[type=text]{width:100%;min-height:44px;font:500 var(--t2)/1.4 var(--sans);padding:8px;background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:var(--r)}
+.who-h,.ask-as{margin:6px 0 0;font-weight:500;color:var(--graphite)}
 .ask-as{margin:0 0 8px}
 .pop .ask-as button{min-height:24px;min-width:0;padding:0 2px;text-decoration:underline;text-underline-offset:.2em}
-.more textarea{width:100%;resize:vertical;font:500 var(--t2)/1.4 var(--sans);padding:8px;background:var(--paper);color:var(--ink);border:1px solid var(--paper);border-radius:var(--r)}
-.more .go{display:block;margin:8px 0 0;background:var(--paper);color:var(--ink);border-radius:var(--r)}
+.more textarea{width:100%;resize:vertical;font:500 var(--t2)/1.4 var(--sans);padding:8px;background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:var(--r)}
+.more .go{display:block;margin:8px 0 0;background:var(--ink);color:var(--paper);border-radius:var(--r)}
 .more .go:disabled{opacity:.55}
 .msg{padding:10px 14px 4px}
 .msg p{margin:0 0 4px;font-weight:500}
 .msg button{padding:0;min-width:0;text-decoration:underline;text-underline-offset:.2em}
 .slots[hidden],.msg[hidden]{display:none}
-.pop-hint{margin:0;padding:8px 14px 10px;max-width:420px;font-weight:500;border-top:1px solid color-mix(in oklch,var(--paper) 30%,transparent)}
+.pop-hint{margin:0;padding:8px 14px 10px;max-width:420px;font-weight:500;border-top:1px solid var(--hair)}
 .pop-hint code{font:600 .95em ui-monospace,Menlo,monospace;white-space:nowrap}
 .query[data-state="local"]{border-top-style:dashed}
 @media (pointer:coarse){
@@ -209,11 +208,11 @@ mark[data-ask]{cursor:pointer}
 .status-fyi{color:var(--graphite)}
 .status-fyi::before{background:transparent;border:1.5px solid currentColor;box-sizing:border-box}
 .ai-fyi{padding:0 6px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:600 var(--t1)/1.4 var(--sans)}
-.ask-needs{display:flex;align-items:center;gap:10px;min-height:44px;margin:8px 0 0;cursor:pointer}
-.ask-needs[hidden],.ask-needs-h[hidden]{display:none}
-.ask-needs input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--paper)}
-.pop .ask-needs input:focus-visible{outline:3px solid var(--paper);outline-offset:2px}
-.ask-needs-h{margin:0;font-weight:500;color:color-mix(in oklch,var(--paper) 80%,transparent)}
+/* .more label (display:block) is more specific than .ask-needs, so the row is set on .more .ask-needs: box and words share one centre line. */
+.more .ask-needs{display:flex;align-items:center;gap:10px;min-height:44px;margin:8px 0 0;cursor:pointer}
+.more .ask-needs[hidden]{display:none}
+.ask-needs input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--ink)}
+.pop .ask-needs input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 .q-act .q-fyi{font-weight:600}
 /* The top-bar count: always there, opens the panel. */
 .cm-chip{white-space:nowrap;min-height:44px;min-width:44px;padding:0 14px}
@@ -398,7 +397,7 @@ function restoreDraft(){
       // Shown without the on-screen test: the record may be below the fold right after a reload.
       popState="more";pop.hidden=false;
       showMore("comment");
-      moreText.value=c.text;moreForm.querySelector(".go").disabled=!c.text.trim();needsBox.checked=c.needs===true;needsHint();
+      moreText.value=c.text;moreForm.querySelector(".go").disabled=!c.text.trim();needsBox.checked=c.needs===true;
       back++;
     }
   }
@@ -622,7 +621,9 @@ function position(){
   // Never on top of what it is about. From a record's Ask button it opens below the button, clear of the record;
   // on a selection or a part of a drawing it opens above, and either flips when there is no room.
   const box=pop.getBoundingClientRect();
-  const at=placePop(r,box.width,box.height,innerWidth,innerHeight,bar+m,cur.scope==="record"&&!cur.element?"below":"above");
+  // A click on a drawing's background: the popover's left edge sits just right of the pointer (placePop centres on the anchor, so the anchor is as wide as the popover), and it opens below, flipping above at the foot of the window.
+  const a=cur.point?{left:r.left+6,right:r.left+6+box.width,top:r.top,bottom:r.bottom}:r;
+  const at=placePop(a,box.width,box.height,innerWidth,innerHeight,bar+m,cur.scope==="record"&&!cur.element?"below":"above");
   pop.dataset.side=at.side;
   pop.style.setProperty("--px",at.left+"px");pop.style.setProperty("--py",at.top+"px");
 }
@@ -638,13 +639,9 @@ function showPop(){
   position();
 }
 let moreMode="comment";
-const needsBox=document.getElementById("ask-needs"),needsLab=document.getElementById("ask-needs-l"),needsSay=document.getElementById("ask-needs-h");
-function needsHint(){
-  needsSay.hidden=needsLab.hidden;
-  needsSay.textContent=needsBox.checked?"On: this stays open until someone resolves it.":"Off: a remark, marked FYI. It is not counted as open.";
-}
+const needsBox=document.getElementById("ask-needs"),needsLab=document.getElementById("ask-needs-l");
 let needsTouched=false;
-needsBox.addEventListener("change",()=>{needsTouched=true;needsHint();});
+needsBox.addEventListener("change",()=>{needsTouched=true;});
 function showMore(mode,keep){
   moreMode="comment";
   popState="more";
@@ -660,7 +657,7 @@ function showMore(mode,keep){
   }
   // A comment says whether it needs a reply or action. Off is the default: a highlight with a remark is read, not chased.
   if(!keep){needsBox.checked=false;needsTouched=false;}
-  needsLab.hidden=moreMode!=="comment";needsHint();
+  needsLab.hidden=moreMode!=="comment";
   moreForm.hidden=false;renderSlots();
   position();
   moreText.focus();
@@ -1304,7 +1301,7 @@ moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.val
 moreText.addEventListener("input",()=>{
   moreForm.querySelector(".go").disabled=!moreText.value.trim();
   // A question is something to answer: ticked once, until the writer chooses.
-  if(moreMode==="comment"&&!needsTouched&&!needsBox.checked&&moreText.value.includes("?")){needsBox.checked=true;needsHint();}
+  if(moreMode==="comment"&&!needsTouched&&!needsBox.checked&&moreText.value.includes("?")){needsBox.checked=true;}
 });
 whoName.addEventListener("input",()=>{whoForm.querySelector(".go").disabled=!whoName.value.trim();});
 whoForm.addEventListener("submit",(e)=>{
