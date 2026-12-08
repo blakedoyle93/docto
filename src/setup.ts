@@ -1,9 +1,9 @@
 // Getting an agent going on a doc: the next step an empty doc's check prints, and `docto setup claude`, which writes
 // the MCP config and installs the skills into a project. Local files only: no network, no keys, no credentials.
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CMD } from "./brand.js";
 import { deniedSegment, inSystemSecrets } from "./cite-shape.js";
@@ -93,16 +93,30 @@ function plainDirs(base: string, parts: string[]): string | null {
   return null;
 }
 
-/** Written beside the target (created new, never through a link) and renamed over it. */
+/** Written beside the target (created new, never through a link) and renamed over it. A file it replaces keeps its mode. */
 function writeAtomic(target: string, text: string): void {
   mkdirSync(dirname(target), { recursive: true });
+  let mode = 0o644;
+  try { const st = lstatSync(target); if (st.isFile()) mode = st.mode & 0o7777; } catch { /* a new file */ }
   const tmp = join(dirname(target), `.${basename(target)}.${randomBytes(4).toString("hex")}.tmp`);
-  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o644);
-  try { writeSync(fd, text); } finally { closeSync(fd); }
+  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), mode);
+  // The umask may have taken bits off at create: set the mode exactly.
+  try { fchmodSync(fd, mode); writeSync(fd, text); } finally { closeSync(fd); }
   try { renameSync(tmp, target); } catch (e) { rmSync(tmp, { force: true }); throw e; }
 }
 
-export const SETUP_USAGE = `usage: ${CMD} setup claude <docs-folder> [--project DIR] [--force] [--dry-run]`;
+/** Whether `docto` on the PATH is this very build (npm link makes it a link to dist/cli.js). */
+function onPath(): boolean {
+  let me: string;
+  try { me = realpathSync.native(CLI_JS); } catch { return false; }
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    if (!dir || !isAbsolute(dir)) continue;
+    try { if (realpathSync.native(join(dir, CMD)) === me) return true; } catch { /* not there */ }
+  }
+  return false;
+}
+
+export const SETUP_USAGE =`usage: ${CMD} setup claude <docs-folder> [--project DIR] [--force] [--dry-run]`;
 
 /**
  * `docto setup claude <docs-folder>`: in the project folder (the current one, or --project), add a `docto` server to
@@ -133,7 +147,15 @@ export function setupCmd(args: string[]): number {
 
   // .mcp.json: the docto entry, every other key kept as it was.
   const mcpPath = join(project.real, ".mcp.json");
-  const entry = { type: "stdio", command: process.execPath, args: [CLI_JS, "mcp", docs.real] };
+  // The docs folder relative to the project root: `mcp` reads a relative folder against CLAUDE_PROJECT_DIR, which
+  // Claude Code sets for the server, so the file holds no /Users/<name>/ path for the docs.
+  const rel = relative(project.real, docs.real);
+  if (rel.startsWith("..") || isAbsolute(rel)) return err(`the docs folder must be inside the project folder (${shown(project.real)}), so .mcp.json can name it relative to the project. Nothing was written`), 1;
+  const docsArg = rel === "" ? "." : rel.split(sep).join("/");
+  // docto on the PATH (npm link) when it is this build: the entry is then the same on every machine. Otherwise node and
+  // this build by their full paths, and the person is told.
+  const portable = onPath();
+  const entry = portable ? { type: "stdio", command: CMD, args: ["mcp", docsArg] } : { type: "stdio", command: process.execPath, args: [CLI_JS, "mcp", docsArg] };
   const cur = readTarget(mcpPath, ".mcp.json");
   if (!cur.ok) problems.push(cur.error);
   else {
@@ -177,6 +199,7 @@ export function setupCmd(args: string[]): number {
   if (problems.length) { for (const p of problems) err(p); err("nothing was written"); return 1; }
   for (const p of plan) out(dry ? `would write ${p.say}` : p.say);
   if (same.length) out(`already set up: ${same.join(", ")}`);
+  if (!portable) out(`Note: ${CMD} is not on your PATH, so the entry runs node and this build by their full paths on this machine (${shown(process.execPath)}, ${shown(CLI_JS)}). For an entry that works on any machine, run npm link in the ${CMD} repo, then ${CMD} setup claude ${shellWord(docsArg)} --force.`);
   if (dry) return out(`dry run: nothing written in ${shown(project.real)}`), 0;
   try {
     for (const p of plan) writeAtomic(p.path, p.text);

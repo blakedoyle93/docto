@@ -537,6 +537,17 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
 
 const isLink = (p: string): boolean => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
 
+/**
+ * The folder `mcp` serves: an absolute one as given; a relative one against CLAUDE_PROJECT_DIR when Claude Code set it
+ * (an absolute path) for the server, so a project's .mcp.json can name its docs folder relative to the project; else
+ * against the working folder.
+ */
+export function servedFolder(folder: string, env: Record<string, string | undefined>, cwd: string): string {
+  if (isAbsolute(folder)) return folder;
+  const proj = env.CLAUDE_PROJECT_DIR;
+  return join(proj && isAbsolute(proj) ? proj : cwd, folder);
+}
+
 /** `docto mcp <folder>`: serve on stdio until the client goes away. stdout is the protocol, so nothing else is written to it. */
 export async function mcpCmd(args: string[]): Promise<number> {
   const allowApprove = args.includes("--allow-approve");
@@ -555,7 +566,7 @@ export async function mcpCmd(args: string[]): Promise<number> {
   }
   let server: McpServer;
   try {
-    server = createMcpServer(folder, { allowApprove, repoRoots });
+    server = createMcpServer(servedFolder(folder, process.env, process.cwd()), { allowApprove, repoRoots });
   } catch (e) {
     process.stderr.write(`Cannot serve ${folder}: ${(e as Error).message}\n`);
     return 1;

@@ -3,6 +3,8 @@
 // config and installs the skills, and an empty doc's check says what to do next.
 import { describe, it, expect, vi } from "vitest";
 import { spawnSync } from "node:child_process";
+import { chmodSync, statSync } from "node:fs";
+import { servedFolder } from "../src/mcp.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -18,7 +20,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
 const run = (args: string[], o: { input?: string | Buffer; cwd?: string; env?: Record<string, string> } = {}) => {
-  const r = spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 20000, input: o.input ?? "", cwd: o.cwd, env: { ...process.env, ...(o.env ?? {}) } });
+  const r = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", timeout: 20000, input: o.input ?? "", cwd: o.cwd, env: { ...process.env, ...(o.env ?? {}) } });
   return { status: r.status, out: r.stdout, err: r.stderr };
 };
 const HASH = recordHash(parseDoc(DOC("one.md"), "one.md").doc.records.find((r) => r.id === "c-window")!);
@@ -137,7 +139,9 @@ describe("docto setup claude", () => {
     expect(r.status).toBe(0);
     const server = mcpJson(p).mcpServers.docto;
     expect(server.type).toBe("stdio");
-    expect(server.args.slice(-2)).toEqual(["mcp", join(p, "docs")]);
+    // The docs folder is written relative to the project (docto mcp reads it against CLAUDE_PROJECT_DIR), never as /Users/<name>/...
+    expect(server.args.slice(-2)).toEqual(["mcp", "docs"]);
+    expect(readFileSync(join(p, ".mcp.json"), "utf8")).not.toContain(join(p, "docs"));
     for (const s of ["doctopus", "doctopus-research", "doctopus-intake"]) {
       expect(readFileSync(join(p, ".claude", "skills", s, "SKILL.md"), "utf8")).toBe(readFileSync(join(root, "skills", s, "SKILL.md"), "utf8"));
     }
@@ -178,6 +182,54 @@ describe("docto setup claude", () => {
     expect(dry.status).toBe(0);
     expect(existsSync(join(d, ".mcp.json"))).toBe(false);
     expect(existsSync(join(d, ".claude"))).toBe(false);
+  });
+});
+
+describe("docto setup claude, portable entry and file modes", () => {
+  const project = () => { const p = realpathSync(mkdtempSync(join(tmpdir(), "docto-setup-"))); mkdirSync(join(p, "docs")); writeFileSync(join(p, "docs", "one.md"), DOC("One")); return p; };
+  const mcpJson = (p: string) => JSON.parse(readFileSync(join(p, ".mcp.json"), "utf8"));
+
+  it("runs docto by name when docto on PATH is this build; otherwise says the entry holds this machine's paths", () => {
+    const p = project();
+    const bin = mkdtempSync(join(tmpdir(), "docto-bin-"));
+    symlinkSync(cli, join(bin, "docto"));
+    expect(run(["setup", "claude", "docs"], { cwd: p, env: { PATH: `${bin}:${process.env.PATH}` } }).status).toBe(0);
+    expect(mcpJson(p).mcpServers.docto).toEqual({ type: "stdio", command: "docto", args: ["mcp", "docs"] });
+    expect(readFileSync(join(p, ".mcp.json"), "utf8")).not.toContain(p);
+    const q = project();
+    const plain = run(["setup", "claude", "docs"], { cwd: q, env: { PATH: "/usr/bin:/bin" } });
+    expect(plain.status).toBe(0);
+    expect(mcpJson(q).mcpServers.docto.args).toEqual([cli, "mcp", "docs"]);
+    expect(plain.out).toMatch(/npm link/);
+  });
+
+  it("refuses a docs folder outside the project", () => {
+    const p = project();
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "docto-other-")));
+    const r = run(["setup", "claude", other], { cwd: p });
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(/inside the project/);
+    expect(existsSync(join(p, ".mcp.json"))).toBe(false);
+  });
+
+  it("keeps the mode of a file it replaces", () => {
+    const p = project();
+    writeFileSync(join(p, ".mcp.json"), JSON.stringify({ mcpServers: { other: { command: "x" } } }), { mode: 0o600 });
+    chmodSync(join(p, ".mcp.json"), 0o600);
+    mkdirSync(join(p, ".claude", "skills", "doctopus"), { recursive: true });
+    writeFileSync(join(p, ".claude", "skills", "doctopus", "SKILL.md"), "old");
+    chmodSync(join(p, ".claude", "skills", "doctopus", "SKILL.md"), 0o640);
+    expect(run(["setup", "claude", "docs", "--force"], { cwd: p }).status).toBe(0);
+    expect(statSync(join(p, ".mcp.json")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(p, ".claude", "skills", "doctopus", "SKILL.md")).mode & 0o777).toBe(0o640);
+    expect(mcpJson(p).mcpServers.other).toEqual({ command: "x" });
+  });
+
+  it("docto mcp reads a relative folder against CLAUDE_PROJECT_DIR when Claude Code sets it", () => {
+    expect(servedFolder("docs", { CLAUDE_PROJECT_DIR: "/proj" }, "/elsewhere")).toBe(join("/proj", "docs"));
+    expect(servedFolder("docs", {}, "/here")).toBe(join("/here", "docs"));
+    expect(servedFolder("/abs/docs", { CLAUDE_PROJECT_DIR: "/proj" }, "/here")).toBe("/abs/docs");
+    expect(servedFolder("docs", { CLAUDE_PROJECT_DIR: "relative" }, "/here")).toBe(join("/here", "docs"));
   });
 });
 
