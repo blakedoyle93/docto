@@ -64,9 +64,14 @@ export interface AskKind {
 
 /**
  * The one list of ask kinds. The popup, shortcuts and labels are built from it. Since wave 2 the page makes no AI
- * calls, so a person's only action on a highlight is Comment; the server still saves any well-formed kind.
+ * calls, so a reader's only action on a highlight is Comment. The author page also shows Simpler and More detail:
+ * one click files the note with no text box (text: false); the author's agent reads it. The server saves any well-formed kind.
  */
-export const ASK_KINDS: AskKind[] = [{ id: "comment", label: "Comment", stub: true, pill: true, key: "c", text: true }];
+export const ASK_KINDS: AskKind[] = [
+  { id: "comment", label: "Comment", stub: true, pill: true, key: "c", text: true },
+  { id: "simpler", label: "Simpler", stub: true, pill: true, key: "s", text: false },
+  { id: "more-detail", label: "More detail", stub: true, pill: true, key: "d", text: false },
+];
 
 /** Kind to send for a picked id. A kind with `longer` switches to it past term scope. "ask" is free text: a comment. */
 export function kindFor(slot: string, scope: string): string {

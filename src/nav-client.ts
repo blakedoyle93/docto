@@ -1,14 +1,14 @@
-// Where the reader is, in the address: lens, detail level and the thing last jumped to. Every in-doc jump writes it
-// and adds a history entry, so Back and Forward work and a copied address opens the same view on another machine.
-//   #lens=eng&depth=detail&r=<record id>     (also s=<section id>, t=<trail entry>, a=<comment id>, view=why)
-// The old form #rec-<id> is still read. Nothing here is stored: with storage blocked the address alone carries the view.
+// Where the reader is, in the address: the thing last jumped to. Every in-doc jump writes it and adds a history entry,
+// so Back and Forward work and a copied address opens the same place on another machine.
+//   #r=<record id>     (also s=<section id>, t=<trail entry>, a=<comment id>, view=why)
+// The old forms #rec-<id> and #lens=..&depth=..&r=.. are still read; the lens and the level are ignored. Nothing here is stored: with storage blocked the address alone carries the view.
 
 /** Reading and writing the address. Plain JS, no DOM: shared by the page script and the tests. */
 export const NAV_JS = `
-const NAV_LEVELS={summary:1,detail:1,all:1},NAV_KEYS={r:1,s:1,t:1,a:1},NAV_MAX=4096;
+const NAV_KEYS={r:1,s:1,t:1,a:1},NAV_MAX=4096;
 const navOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 function navParse(hash){
-  const out={lens:null,depth:null,why:false,r:null,s:null,t:null,a:null};
+  const out={why:false,r:null,s:null,t:null,a:null};
   let h=String(hash||"");if(h.charAt(0)==="#")h=h.slice(1);
   if(!h||h.length>NAV_MAX)return out;
   const dec=(v)=>{try{return decodeURIComponent(v);}catch(e){return null;}};
@@ -17,14 +17,13 @@ function navParse(hash){
     const i=part.indexOf("=");if(i<1)continue;
     const k=part.slice(0,i),v=dec(part.slice(i+1));
     if(v===null||v==="")continue;
-    if(k==="lens")out.lens=v;
-    else if(k==="depth"){if(navOwn(NAV_LEVELS,v))out.depth=v;}
-    else if(k==="view")out.why=v==="why";
+    // An old address's lens and level are read past and dropped: the page is one view.
+    if(k==="view")out.why=v==="why";
     else if(navOwn(NAV_KEYS,k))out[k]=v;
   }
   return out;
 }
-// One view: the address carries no lens and no level (an old one is read and dropped). S4 finishes this file.
+// One view: the address carries no lens and no level.
 function navBuild(st){
   const p=[];
   if(st.why)p.push("view=why");
@@ -134,7 +133,6 @@ function navApply(initial){
   navSeen=location.hash;
   navQuiet();
   let note="",keep=false;
-  // A lens or a level in the address (an old link) is read and dropped: the page is one view.
   if(initial)wirePage();
   else if(typeof trailSync==="function")trailSync();
   navT={r:st.r,s:st.s,t:st.t,a:st.a};

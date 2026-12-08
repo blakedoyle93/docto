@@ -235,7 +235,7 @@ function graphDepth(){
     p.querySelectorAll(".fl-edge").forEach(x=>x.classList.toggle("dgone",gone.has(x.dataset.from)||gone.has(x.dataset.to)));
     // What took them out is said: the depth switch, or the reader's "Show only approved".
     const only=typeof approvedOnly==="function"&&approvedOnly();
-    const note=p.querySelector(".gp-hidden");if(note)note.textContent=gone.size?gone.size+" of "+p.querySelectorAll(".fl-node").length+" hidden by the detail level"+(only?" or the approved-only filter":""):"";
+    const note=p.querySelector(".gp-hidden");if(note)note.textContent=gone.size?gone.size+" of "+p.querySelectorAll(".fl-node").length+" hidden"+(only?" by the approved-only filter":""):"";
   });
 }
 function graphLinkId(a){
