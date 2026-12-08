@@ -16,6 +16,7 @@ import { CMD } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
 import { applyUndo, discardedPath, listUndo, planUndo, writeWithUndo } from "./undo.js";
 import { LISTEN_HELP, listenCmd } from "./listen.js";
+import { SAY_HELP, sayCmd } from "./say-cli.js";
 import { REVIEWS_HELP, reviewRenames, reviewsCmd, writeAll } from "./reviews-cli.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
@@ -50,6 +51,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} build <file.md> [-o out.html] [--excerpts [--repos name=path ...]]   Write one self-contained HTML file (default out/<name>.html); --excerpts puts the cited code (evidence src=repo:path#L10-L24) into the page, collapsed, up to 60 lines each and 40 a page: it reads your repos and the page then contains source code, so it is off by default (excerpts: true in the front matter only records that the doc expects it and prints a hint), says which files went in, and share and library embed nothing unless given --excerpts too; --lens is no longer used (one view): it is accepted and ignored
   ${CMD} serve <file.md> [--port N] [--author]   Serve the viewer on 127.0.0.1 (default 4747) and save comments to reviews/. The page makes no AI calls: an agent reads the comments over MCP or the CLI. --author lets the viewer edit the file (token-gated, loopback only): Edit on a record changes its text in place (Save, Cancel, Esc; a change to an approved record, to one with evidence or to a drawing's source is shown as a diff first; an approved record goes back to pending unless Keep approved is ticked), Delete (refused while other records depend on it, and it lists them), "Add to <section>" picks a record type and its fields, "Undo last change" puts the kept copy back, More holds depth, status, audience, move and every other field, and the author bar opens the guided steps (see new --guided), a new doc, or a record for any section. Every write names the version of the file it was planned against
   ${LISTEN_HELP}
+  ${SAY_HELP}
   Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). --depth is an author attribute: summary, detail or appendix; detail folds next to what it explains. There is one view. --audience is an old attribute: still read from old files, ignored by the viewer, and not written unless given.
   ${CMD} add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot|stacked|area] [--source ID] [--after ID] [--id ID] [--dry-run]
       [--compare COL --compare-label L]   A second series from the same csv, in the same unit, drawn as dashed outlines behind the first.
@@ -1585,6 +1587,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = shareCmd(process.argv.slice(3));
 } else if (arg === "listen") {
   process.exitCode = listenCmd(process.argv.slice(3));
+} else if (arg === "say") {
+  process.exitCode = sayCmd(process.argv.slice(3));
 } else if (arg === "serve") {
   serve(process.argv.slice(3)).then((code) => {
     if (code !== 0) process.exitCode = code;

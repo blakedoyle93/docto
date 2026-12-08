@@ -19,6 +19,7 @@ import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
+import { liveWatchDir, newestSay, presenceAgeMs, realFolder, watchTicks } from "./live.js";
 import { loadKey, signNote } from "./listen-key.js";
 import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, sweepOldMedia } from "./walkthrough.js";
 import { loadDocConfig } from "./doc-config.js";
@@ -653,8 +654,24 @@ export function createLdocServer(opts: ServeOptions): Server {
   // is pushed as "changed" with the new hash. No page listening, no watcher. Reader mode never gets here.
   const MAX_STREAMS = 8;
   const streams = new Set<ServerResponse>();
-  let watched: { file: string; w: DocWatch } | null = null;
-  const stopWatch = () => { watched?.w.close(); watched = null; };
+  let watched: { file: string; w: DocWatch; live: { close(): void }[] } | null = null;
+  const stopWatch = () => { watched?.w.close(); for (const l of watched?.live ?? []) l.close(); watched = null; };
+  const sendAll = (event: string, data: string) => { for (const r of streams) r.write(`event: ${event}\ndata: ${data}\n\n`); };
+  /** Agent status (`.docto/live/<doc>.jsonl`) and the reviews folder, watched while a page listens. A new newest line is pushed as `agent`; any change to a review file as a bare `reviews` tick. */
+  function watchLive(file: string): { close(): void }[] {
+    const lw = liveWatchDir(file);
+    let last = JSON.stringify(newestSay(file));
+    const a = watchTicks(lw.dir, lw.safe, (n) => n.toLowerCase() === lw.name.toLowerCase(), () => {
+      const now = newestSay(file);
+      const s = JSON.stringify(now);
+      if (now === null || s === last) return;
+      last = s;
+      sendAll("agent", s);
+    });
+    const rdir = reviewsDirOf(file);
+    const r = watchTicks(rdir, () => realFolder(rdir), (n) => n.endsWith(".json"), () => sendAll("reviews", "{}"));
+    return [a, r];
+  }
   /** Ends every open stream, so each page reconnects (and gets a watcher on the doc now served). */
   const endStreams = () => { for (const r of streams) r.end(); streams.clear(); };
   const beat = setInterval(() => { for (const r of streams) r.write(": keep\n\n"); }, 25_000);
@@ -668,7 +685,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       const file = cur.file;
       const w = watchDoc(file, (hash) => { for (const r of streams) r.write(`event: changed\ndata: ${JSON.stringify({ hash })}\n\n`); }, { onError: () => { if (watched?.file === file) stopWatch(); endStreams(); } });
       if (!w) throw new HttpError(503, "this doc's folder cannot be watched");
-      watched = { file, w };
+      watched = { file, w, live: watchLive(file) };
     }
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", connection: "keep-alive" });
     res.write("retry: 3000\n\n");
@@ -698,6 +715,15 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       openEvents(req, res);
+      return;
+    }
+
+    // Presence and the newest agent line, for the author's page only (a reader's page never asks, and has no token).
+    if (path === "/author/live") {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "GET") throw new HttpError(405, "method not allowed");
+      checkAuthorToken(req);
+      send(res, 200, { ok: true, listenAgeMs: presenceAgeMs(dirname(cur.file)), agent: newestSay(cur.file) });
       return;
     }
 

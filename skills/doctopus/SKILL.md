@@ -22,6 +22,7 @@ To start or fill a doc with the person, or to work through its comments, follow 
 - **Several edits at once:** `batch_edit` takes up to 16 runOp edits (`add-claim`, `add-section`, `set`, `move-record`, ...) and writes them as one change and one undo step; one failing edit writes nothing. `dry_run` previews.
 - **Sections:** `add_section`, `rename_section` (records move with it, approvals stay), `move_section`, `delete_section` (`move_to` files its records elsewhere).
 - **Undo:** `undo` puts back the version before the last change, with the base. A record approved in that version comes back pending.
+- **Say where you are:** when you work on a note or a walkthrough from `docto listen`, call `say` (`path`, `to` the note or walkthrough id, `stage`, optional short `text`) at each stage so the person's page shows it: `heard` when the line arrives, `transcribing`, `reading`, `editing`, `done` when your reply is written. The text is shown as plain words: no links, no paths, nothing to click. `say` changes nothing in the doc and approves nothing. Terminal: `docto say <folder> --doc <doc.md> --to <id> --stage <stage> [--text T]`.
 - **Comments:** `list_comments` (open ones; `all` for the rest), `reply_comment` and `resolve_comment` (signed `<agent> (agent)`). Resolving never approves.
 
 ## Rules
