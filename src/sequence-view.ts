@@ -197,7 +197,7 @@ function wireSequences(root){
       p.addEventListener("click",()=>flashRecord(p.dataset.jump,p));
       p.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flashRecord(p.dataset.jump,p);}});
     });
-    sq.querySelector("svg").addEventListener("click",e=>{if(pinned&&!e.target.closest(".sq-msg")){pinned=null;hl(null);}});
+    sq.querySelector("svg").addEventListener("click",e=>{if(pinned&&!e.target.closest(".sq-msg")){e.preventDefault();pinned=null;hl(null);}});
   });
 }
 `;

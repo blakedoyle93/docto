@@ -337,16 +337,20 @@ function openElementComment(t){
 }
 // A click on the empty background or frame of a drawing, or on an image, comments on the record as a whole: record
 // scope, no element, the chip says which ("Whole flow"). Parts, links, buttons, rows, cells and selections keep their own behaviour.
-const WHOLE_LABEL={flow:"Whole flow",chart:"Whole chart",diagram:"Whole diagram",sequence:"Whole sequence",timeline:"Whole timeline",schema:"Whole schema",mock:"Whole mock",options:"Whole options",impact:"Whole impact",table:"Whole table",figure:"Whole image"};
-const WHOLE_SKIP="[data-el],a,button,input,select,textarea,summary,label,th,td,tr,figcaption,.el-n,.fl-node,.fl-gtoggle,.sq-msg,.sq-link,[role=button],[data-jump],[contenteditable]";
+const WHOLE_LABEL={flow:"Whole flow",chart:"Whole chart",diagram:"Whole diagram",sequence:"Whole sequence",timeline:"Whole timeline",schema:"Whole schema",mock:"Whole mock",figure:"Whole image"};
+// Not here yet: options and table are full-bleed tables (every click lands on a cell), impact is a tile with no frame (S8).
+const WHOLE_SKIP="[data-el],a,button,input,select,textarea,summary,label,th,td,tr,figcaption,.el-n,.fl-node,.fl-gtoggle,.sq-msg,.sq-link,[role=button],[data-jump],[contenteditable],.pb,.tl-row,.tl-text,.sch-sum,.ch-label,.ch-key,.chp-col,.ch-row,.tile,.fl-tools,.mock-trace";
 let wholeDown=null;
-main.addEventListener("pointerdown",(e)=>{wholeDown={x:e.clientX,y:e.clientY};},true);
+// The press target is kept too: a pan that captures the pointer retargets the click to the svg, so a click on an edge reads as background.
+main.addEventListener("pointerdown",(e)=>{wholeDown={x:e.clientX,y:e.clientY,t:e.target};},true);
 function wholeTarget(e){
   const t=e.target;
-  if(!t||!t.closest||e.button>0||e.detail===0||e.defaultPrevented)return null;
+  // detail>1: the second click of a double-click selects a word, it does not open a comment.
+  if(!t||!t.closest||e.button>0||e.detail!==1||e.defaultPrevented)return null;
   const rec=recOf(t);if(!rec)return null;
   const label=WHOLE_LABEL[rec.getAttribute("data-type")||""];if(!label)return null;
   if(t.closest(WHOLE_SKIP))return null;
+  if(wholeDown&&wholeDown.t&&wholeDown.t.closest&&wholeDown.t.closest(WHOLE_SKIP))return null;
   // Pointer travel: a drag that pans a flow or ends a selection is not a click.
   if(wholeDown&&(Math.abs(e.clientX-wholeDown.x)>4||Math.abs(e.clientY-wholeDown.y)>4))return null;
   const sel=typeof getSelection==="function"?getSelection():null;

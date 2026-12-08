@@ -351,7 +351,8 @@ function wireFlows(root){
       t.addEventListener("click",flip);
       t.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flip();}});
     });
-    svg.addEventListener("click",e=>{if(pinned&&!e.target.closest(".fl-node")){pinned=null;hl(null);}});
+    // A background click that lets a pin go is only that: preventDefault tells the whole-record comment to stay shut.
+    svg.addEventListener("click",e=>{if(pinned&&!e.target.closest(".fl-node")){e.preventDefault();pinned=null;hl(null);}});
     // Pan and zoom need a measured width; a flow inside a closed record has none yet, so wait until it is shown.
     const init=()=>{
       // A narrow frame may be taller, so a top-to-bottom drawing shows whole and the page scrolls past it under a finger.
