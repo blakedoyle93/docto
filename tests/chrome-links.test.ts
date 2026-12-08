@@ -329,7 +329,7 @@ describe.skipIf(!canRun)("the More menu, in Chrome", () => {
         expect(await label(page)).toBe("Summary");
         const names: string[] = [];
         for (let i = 0; i < 16; i++) { const l = await label(page); if (names.includes(l)) break; names.push(l); await page.keyboard.press("ArrowDown"); }
-        expect(names.map((n) => n.replace(/\d+$|\s*\(.*\)$/g, "").trim())).toEqual(["Summary", "Detail", "All", "Share", "Jump to", "Contradictions", "Why we chose this", "Guided steps", "New doc", "Record", "Record graph", "Comments", "Dark"]);
+        expect(names.map((n) => n.replace(/\d+$|\s*\(.*\)$/g, "").trim())).toEqual(["Summary", "Detail", "All", "Share", "Jump to", "Contradictions", "Why we chose this", "Guided steps", "New doc", "Record", "Voice note", "Record graph", "Comments", "Dark"]);
         for (const e of await page.locator("#more-pop button, #more-pop a").all()) if (await e.isVisible()) expect((await e.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         await page.keyboard.press("Home"); expect(await label(page)).toBe("Summary");
         await page.keyboard.press("End"); expect(await label(page)).toBe("Dark");
