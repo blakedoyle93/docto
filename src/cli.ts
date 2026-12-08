@@ -1507,6 +1507,18 @@ async function serve(args: string[], /** new --guided: the doc to create once th
       }
       process.stdout.write(fresh.created);
     }
+    // Ctrl-C or a kill: close the server, which stops the agent runner (its turn is answered "Stopped." and its process group killed).
+    // The loop then drains on its own; the timer is only a backstop and does not keep the process alive.
+    const shutdown = (): void => {
+      try { server.close(); server.closeAllConnections(); } catch { /* already closed */ }
+      setTimeout(() => process.exit(0), 7000).unref();
+    };
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+    server.once("close", () => {
+      process.off("SIGINT", shutdown);
+      process.off("SIGTERM", shutdown);
+    });
     const addr = server.address();
     const bound = typeof addr === "object" && addr ? addr.port : port;
     process.stdout.write(`Serving ${file} at http://${BIND_HOST}:${bound}/${guide ? "?guide=1" : ""} (reviews in ${join(dirname(file), "reviews")})${author ? " AUTHOR MODE: the viewer can edit this file" : ""}\n`);

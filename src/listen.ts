@@ -91,6 +91,14 @@ export interface Unanswered {
   /** The reply signatures this line covers: for a note every reply on it as read, for a reply its own. */
   sigs: string[];
   line: Record<string, unknown>;
+  /** For a review item: the note as parsed in this same pass, and whether it is the author's own signed note (a reply on such a note counts too). */
+  review?: Review;
+  authorNote?: boolean;
+}
+
+export interface UnansweredOptions {
+  /** Do not let say lines settle an item (the runner asks this to find follow-ups sent while its own turn was saying things). */
+  ignoreSay?: boolean;
 }
 
 /**
@@ -103,7 +111,7 @@ export interface Unanswered {
  * oldest say line kept (the log keeps only its newest lines, so whether it was answered is not known).
  * The same lines `listen` prints, as data. Exported: the runner takes its queue from here.
  */
-export function unanswered(folder: string, key: Buffer, now: number = Date.now()): Unanswered[] {
+export function unanswered(folder: string, key: Buffer, now: number = Date.now(), opts: UnansweredOptions = {}): Unanswered[] {
   const dir = join(folder, "reviews");
   let names: string[] = [];
   try {
@@ -119,6 +127,7 @@ export function unanswered(folder: string, key: Buffer, now: number = Date.now()
   const hist = new Map<string, SayHistory>();
   /** Whether the say log settles id since t: said done after it, an agent on it now, or t older than what the log still holds. */
   const settledBySay = (doc: string, id: string, t: number): boolean => {
+    if (opts.ignoreSay === true) return false;
     let h = hist.get(doc);
     if (!h) { h = sayHistory(join(folder, doc)); hist.set(doc, h); }
     const d = h.done.get(id);
@@ -144,7 +153,7 @@ export function unanswered(folder: string, key: Buffer, now: number = Date.now()
       const thread = r.to !== undefined ? reviews.get(r.to) : undefined;
       const answered = agentReplied(r, -Infinity) || settledBySay(r.doc, r.id, created)
         || (r.to !== undefined && ((thread !== undefined && agentReplied(thread, created)) || settledBySay(r.doc, r.to, created)));
-      if (!answered) out.push({ at: created, kind: "review", name, sigs: sigsOf(r), line: { ...noteLine(r), backlog: true } });
+      if (!answered) out.push({ at: created, kind: "review", name, sigs: sigsOf(r), line: { ...noteLine(r), backlog: true }, review: r, authorNote: true });
     }
     for (const x of r.replies ?? []) {
       const t = when(x.ts);
@@ -152,7 +161,7 @@ export function unanswered(folder: string, key: Buffer, now: number = Date.now()
       // Dated ahead of now (a clock that jumped back): any agent answer on the note counts, or a real one dated before it would never.
       const since = Date.parse(x.ts) > now ? -Infinity : t;
       if (!verifyReply(key, r.id, r.doc, x, x.sig) || agentReplied(r, since) || settledBySay(r.doc, r.id, since)) continue;
-      out.push({ at: t, kind: "review", name, sigs: [x.sig], line: { ...replyLine(r, x, author), backlog: true } });
+      out.push({ at: t, kind: "review", name, sigs: [x.sig], line: { ...replyLine(r, x, author), backlog: true }, review: r, authorNote: author });
     }
   }
   const root = loadDocConfig(folder).root;
@@ -403,7 +412,7 @@ export function listenCmd(args: string[]): number {
   // One answerer per folder: while the runner's beat is fresh, listen stays out (it would answer the same notes twice).
   const other = beatInfo(real);
   if (other && other.by === "runner" && other.ageMs < BEAT_FRESH_MS && other.pid !== process.pid) {
-    process.stderr.write(`${CMD} listen: the Doctopus agent is already answering this folder (started from the page): stop it there first\n`);
+    process.stderr.write(`${CMD} listen: the Doctopus agent is already answering this folder: stop the runner first\n`);
     return 1;
   }
   const l = startListen(real, (s) => void process.stdout.write(`${s}\n`), (s) => void process.stderr.write(`${s}\n`));
