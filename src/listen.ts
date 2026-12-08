@@ -125,8 +125,12 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
   };
   for (const n of names()) seen.add(n);
   // Recordings are where docto.config says (`recordings:`), else walkthroughs/ here: the same answer the server saves to.
-  const wdir = loadDocConfig(folder, err).root;
+  // Read again on every scan, so an edited `recordings:` is followed the moment the server saves there. Only the first read logs.
+  let wdirLogged = false;
+  const wdirNow = (): string => { const r = loadDocConfig(folder, wdirLogged ? undefined : err).root; wdirLogged = true; return r; };
+  let wdir = wdirNow();
   const walkNames = (): string[] => {
+    wdir = wdirNow();
     try {
       if (!lstatSync(wdir).isDirectory()) return [];
       return readdirSync(wdir).filter((n) => WT_ID.test(n));

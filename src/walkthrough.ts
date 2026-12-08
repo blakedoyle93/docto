@@ -106,13 +106,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function sweepOldMedia(root: string, days: number, now: number, log?: (line: string) => void): number {
   if (days <= 0) return 0;
   let names: string[];
-  try { names = readdirSync(root); } catch { return 0; }
+  // A link in place of the folder is not ours (save and listen refuse it too): an archive linked there is never swept.
+  try { if (!lstatSync(root).isDirectory()) return 0; names = readdirSync(root); } catch { return 0; }
   let removed = 0;
   for (const n of names) {
     if (!WT_ID.test(n)) continue;
     const dir = join(root, n);
     try {
-      if (!lstatSync(dir).isDirectory()) continue;
+      const dst = lstatSync(dir);
+      if (!dst.isDirectory()) continue;
       const mf = join(dir, "manifest.json");
       const mst = lstatSync(mf);
       if (!mst.isFile()) continue;
@@ -131,6 +133,9 @@ export function sweepOldMedia(root: string, days: number, now: number, log?: (li
         if (!MEDIA_EXT.some((x) => f.endsWith(x)) || f.length > 80) continue;
         try {
           if (!lstatSync(join(dir, f)).isFile()) continue;
+          // The folder must still be the one checked above, not a link swapped in since.
+          const again = lstatSync(dir);
+          if (!again.isDirectory() || again.ino !== dst.ino || again.dev !== dst.dev) break;
           unlinkSync(join(dir, f));
           removed++;
           log?.(`recordings: removed ${plainMsg(f)} from ${n} (older than ${days} days)`);
@@ -159,13 +164,18 @@ export class WalkthroughStore {
   private ensureRoot(root: string): void {
     try {
       const st = lstatSync(root);
-      if (!st.isDirectory()) throw new WtError(500, "walkthroughs/ is not a folder: move it aside");
+      if (!st.isDirectory()) throw new WtError(500, "the recordings folder is not a folder: move it aside");
+      // An existing folder that already holds other work (no .gitignore, no recordings) would have its files hidden from git
+      // by our `*` .gitignore: refuse it, so `recordings: assets` cannot quietly untrack a project folder.
+      let names: string[] = [];
+      try { names = readdirSync(root); } catch { /* unreadable: the writes below will say so */ }
+      if (names.length && !names.includes(".gitignore") && !names.some((n) => WT_ID.test(n))) throw new WtError(500, "the recordings folder already holds other files: name a new or empty folder in docto.config");
     } catch (e) {
       if (e instanceof WtError) throw e;
-      try { mkdirSync(root, { mode: 0o700, recursive: true }); } catch { throw new WtError(500, "could not make the walkthroughs folder"); }
+      try { mkdirSync(root, { mode: 0o700, recursive: true }); } catch { throw new WtError(500, "could not make the recordings folder"); }
     }
     // Recordings are the person's, and large: never committed by accident. wx: never through a link, and an existing file is left as it is.
-    try { writeFileSync(join(root, ".gitignore"), "*\n", { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw new WtError(500, "could not make the walkthroughs folder"); }
+    try { writeFileSync(join(root, ".gitignore"), "*\n", { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw new WtError(500, "could not make the recordings folder"); }
   }
 
   /** Removes folders with no manifest that are over a day old (a tab that never finished), and returns the bytes the rest hold. */
@@ -207,7 +217,7 @@ export class WalkthroughStore {
       const { root, dir } = this.dirOf(docFile, id);
       this.ensureRoot(root);
       const maxAll = this.opts.maxAll ?? WT_ALL_MAX;
-      if (this.sweep(root) >= maxAll) throw new WtError(413, `walkthroughs/ holds ${Math.round(maxAll / 1024 / 1024 / 1024)} GB already: delete some and start again`);
+      if (this.sweep(root) >= maxAll) throw new WtError(413, `the recordings folder holds ${Math.round(maxAll / 1024 / 1024 / 1024)} GB already: delete some and start again`);
       try { mkdirSync(dir, { mode: 0o700 }); } catch (e) { throw new WtError((e as NodeJS.ErrnoException).code === "EEXIST" ? 409 : 500, "could not make the recording folder"); }
       s = { next: 0, bytes: 0, doc: docName, dir, started: t, last: t, chain: Promise.resolve(), failed: false };
       this.live.set(id, s);

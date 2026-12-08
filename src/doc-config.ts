@@ -135,7 +135,8 @@ export function loadDocConfig(docDir: string, log?: (line: string) => void): Doc
   const cfg: DocConfig = { ...def, from: join(found.dir, CONFIG_NAME), keepDays: keepDaysOf(keys.keepRecordingsDays, log) };
   const v = keys.recordings;
   if (v === undefined) return cfg;
-  if (v === "" || v.length > MAX_VALUE || hasOddChar(v)) {
+  // "~/x" and "x" in quotes are taken literally by nothing else here: refuse them rather than make a folder named ~ or "x".
+  if (v === "" || v.length > MAX_VALUE || hasOddChar(v) || v.startsWith("~") || /["'`]/.test(v)) {
     log?.(`${CONFIG_NAME}: recordings must be a folder name or path: using ${DEFAULT_RECORDINGS}/`);
     return cfg;
   }

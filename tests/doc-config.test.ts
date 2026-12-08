@@ -275,6 +275,31 @@ describe("keepRecordingsDays: the sweep", () => {
     expect(sweepOldMedia(join(root, "missing"), 30, Date.now())).toBe(0);
   });
 
+  it("never sweeps through a link in place of the recordings folder (an archive linked there keeps its media)", () => {
+    const archive = tmp();
+    const old = putRec(archive, "wt-20261101T100000-eeeeee", 31);
+    const docDir = tmp();
+    symlinkSync(archive, join(docDir, "walkthroughs"));
+    expect(sweepOldMedia(join(docDir, "walkthroughs"), 30, Date.now())).toBe(0);
+    expect(existsSync(join(old, "media.webm"))).toBe(true);
+  });
+
+  it("refuses an existing folder that holds other files, so its files are never hidden by our .gitignore", async () => {
+    const p = project("recordings: assets\n");
+    mkdirSync(join(p.root, "assets"), { recursive: true });
+    writeFileSync(join(p.root, "assets", "logo.svg"), "<svg/>");
+    const store = new WalkthroughStore({ log: () => {} });
+    await expect(store.chunk(join(p.docs, "d.md"), "d.md", newId(), 0, Buffer.from("AAAA"))).rejects.toThrow(/already holds other files/);
+    expect(existsSync(join(p.root, "assets", ".gitignore"))).toBe(false);
+  });
+
+  it("refuses ~ and quoted values for recordings", () => {
+    const p = project('recordings: ~/Movies\n');
+    expect(loadDocConfig(p.docs).root).toBe(join(p.docs, "walkthroughs"));
+    writeFileSync(join(p.root, "docto.config"), 'recordings: "rec"\n');
+    expect(loadDocConfig(p.docs).root).toBe(join(p.docs, "walkthroughs"));
+  });
+
   it("runs when serve starts, in the configured folder, with the configured days", async () => {
     const p = project("recordings: rec\nkeepRecordingsDays: 10\n");
     const rec = join(p.root, "rec");
