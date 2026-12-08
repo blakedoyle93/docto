@@ -420,11 +420,12 @@ function auVerDraw(){
   auVerRows=next;
   if(had&&!box.contains(document.activeElement))box.focus();
 }
+// A 409 here means the file moved since this row's preview, not that the page is old: preview again, no reload.
 function auVerErr(j){
-  const e=auEl("ul");for(const m of j.errors||[])e.append(auEl("li",{text:m}));
-  const err=auEl("div",{class:"au-err",role:"alert"},e);
-  if(j.status===409)auStale(err);
-  return err;
+  const e=auEl("ul");
+  if(j.status===409)e.append(auEl("li",{text:"The file changed since this preview, so nothing was written. Revert again to preview it as it is now."}));
+  else for(const m of j.errors||[])e.append(auEl("li",{text:m}));
+  return auEl("div",{class:"au-err",role:"alert"},e);
 }
 function auVerRow(ref,it){
   const name=typeof it.title==="string"&&it.title?it.title:it.id;
@@ -475,7 +476,7 @@ function auVerRow(ref,it){
         return;
       }
       apply.disabled=false;cancel.disabled=false;
-      if(!li.isConnected)return;
+      if(!li.isConnected){auSay("Nothing was written: "+name+" changed again before it was saved.");return;}
       pv=auVerErr(w);redraw();rev.focus();
     });
   });
