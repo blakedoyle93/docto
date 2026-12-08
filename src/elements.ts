@@ -334,7 +334,11 @@ function elPlaceWhole(){
   const rb=elAt.getBoundingClientRect(),w=typeof innerWidth==="number"?innerWidth:1e4,h=typeof innerHeight==="number"?innerHeight:1e4;
   const bar=document.querySelector(".bar"),barB=bar&&bar.getBoundingClientRect?Math.max(0,bar.getBoundingClientRect().bottom):0;
   if(rb.width<=0||rb.bottom<=barB+4||rb.top>=h){elHide();return;}
-  const obs=[...elAt.querySelectorAll(".fl-tools,.mock,.mock-frame,.mock-device,.mock-bar,.mock-trace,button,a,th,summary>*")]
+  // A nested record (evidence under its claim) sits just under the parent's own buttons, such as "Show 48 words": those count too.
+  const up=elAt.parentElement&&elAt.parentElement.closest?elAt.parentElement.closest(".rec"):null;
+  const own=[...elAt.querySelectorAll(".fl-tools,.mock,.mock-frame,.mock-device,.mock-bar,.mock-trace,button,a,th,summary>*")];
+  const par=up?[...up.querySelectorAll("button,a")].filter(o=>!elAt.contains(o)):[];
+  const obs=own.concat(par)
     .filter(o=>!o.classList.contains("ask-rec")).map(o=>o.getBoundingClientRect()).filter(b=>b.width>0&&b.height>0);
   const hit=(px,py)=>obs.find(b=>px<b.right+4&&px+28>b.left-4&&py<b.bottom+4&&py+28>b.top-4);
   const x0=rb.right-28;
