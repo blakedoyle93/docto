@@ -4,6 +4,7 @@
 // the callback fires only when the bytes differ from what was last seen: one call per real change.
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, watch, type FSWatcher } from "node:fs";
 import { createHash } from "node:crypto";
+import { homedir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { deniedSegment, inSystemSecrets } from "./cite-shape.js";
 
@@ -34,17 +35,19 @@ export function readRegular(path: string, cap = WATCH_MAX_BYTES): Buffer | null 
   }
 }
 
-export const hashBytes = (b: Buffer): string => createHash("sha1").update(b).digest("hex");
+/** The one hash of a doc: sha1 of its text as UTF-8. The page's `base` and the watcher's "changed" both come from here, so they agree on every file (CRLF, a BOM, bytes that are not UTF-8). */
+export const hashText = (text: string): string => createHash("sha1").update(text, "utf8").digest("hex");
 
 export interface DocWatch {
   close(): void;
 }
 
 /** Whether a folder is one docto will watch: not `/`, `$HOME`'s parents or itself, and no secret-named or system segment. */
-function watchable(real: string): boolean {
+export function watchable(real: string): boolean {
   if (inSystemSecrets(real)) return false;
-  const home = process.env.HOME;
-  if (real === sep || (home && (real === home || home.startsWith(`${real}${sep}`)))) return false;
+  const homes = [process.env.HOME, homedir()].filter((h): h is string => !!h);
+  for (const h of [...homes]) { try { homes.push(realpathSync.native(h)); } catch { /* a home that is not there */ } }
+  if (real === sep || homes.some((h) => real === h || h.startsWith(`${real}${sep}`))) return false;
   return !real.split(sep).some((seg) => seg !== "" && deniedSegment(seg));
 }
 
@@ -52,7 +55,7 @@ function watchable(real: string): boolean {
  * Calls `onChange(hash)` once for each change to the doc's bytes. Returns null when the doc or its folder cannot be
  * watched (denied folder, missing file, no watch support). Nothing is read until an event arrives.
  */
-export function watchDoc(file: string, onChange: (hash: string) => void, opts: { debounceMs?: number } = {}): DocWatch | null {
+export function watchDoc(file: string, onChange: (hash: string) => void, opts: { debounceMs?: number; onError?: () => void } = {}): DocWatch | null {
   let dir: string;
   let name: string;
   try {
@@ -65,7 +68,7 @@ export function watchDoc(file: string, onChange: (hash: string) => void, opts: {
   }
   const first = readRegular(join(dir, name));
   if (!first) return null;
-  let last = hashBytes(first);
+  let last = hashText(first.toString("utf8"));
   let timer: NodeJS.Timeout | null = null;
   let closed = false;
   const debounce = opts.debounceMs ?? 120;
@@ -74,7 +77,7 @@ export function watchDoc(file: string, onChange: (hash: string) => void, opts: {
     if (closed) return;
     const b = readRegular(join(dir, name));
     if (!b) return;
-    const h = hashBytes(b);
+    const h = hashText(b.toString("utf8"));
     if (h === last) return;
     last = h;
     onChange(h);
@@ -87,7 +90,13 @@ export function watchDoc(file: string, onChange: (hash: string) => void, opts: {
       if (timer) clearTimeout(timer);
       timer = setTimeout(check, debounce);
     });
-    w.on("error", () => {});
+    w.on("error", () => {
+      // A watch that failed is dead: close it, so the owner can drop it and start a fresh one.
+      closed = true;
+      if (timer) clearTimeout(timer);
+      w.close();
+      opts.onError?.();
+    });
   } catch {
     return null;
   }

@@ -28,6 +28,8 @@ export interface Review {
   clientId?: string;
   /** "author" when the note was filed from the author's own page (author token on the POST). `docto listen` reports only these. */
   via?: string;
+  /** HMAC of the note under the key in ~/.docto: without a valid one, `via` is only a claim. */
+  via_sig?: string;
   /** Set on a review brought in with `reviews import`: a hash of what was imported, so the same export is not added twice. */
   imported?: string;
   /** Only on the copy the server sends an author: this review has no doc field and the folder holds several docs. */
@@ -125,7 +127,7 @@ export function readReview(raw: unknown, id: string): Review | string {
   if (!isObj(raw.anchor)) return "no anchor";
   if (typeof raw.anchor.recordId !== "string" || !raw.anchor.recordId) return "the anchor names no record";
   const text = (o: Record<string, unknown>, k: string, where = ""): string | null => (o[k] === undefined || typeof o[k] === "string" ? null : `${where}${k} is not text`);
-  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported", "answerError", "clientId", "via"]) {
+  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported", "answerError", "clientId", "via", "via_sig"]) {
     const bad = text(raw, k);
     if (bad) return bad;
   }

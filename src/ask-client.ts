@@ -796,7 +796,7 @@ async function syncLocal(){
   try{
     for(const a of mine){
       const an=Object.assign({},a.anchor);
-      const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify({kind:a.kind,lens:a.lens,reader:a.reader,text:a.text,anchor:an,clientId:a.id})});
+      const r=await fetch("/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify({kind:a.kind,lens:a.lens,reader:a.reader,text:a.text,anchor:an,clientId:a.id})});
       // Refused (the record is gone, say): it stays on the page, still exportable. Others are still tried.
       if(!r.ok)continue;
       const data=cleanAsk(await r.json().catch(()=>null));

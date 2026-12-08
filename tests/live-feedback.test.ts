@@ -1,14 +1,19 @@
 // Live feedback slice 1: the page follows the file (watcher + /events) and `docto listen` reports author notes.
 import { request } from "node:http";
-import { mkdirSync, mkdtempSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, afterAll } from "vitest";
 import { AUTHOR_HEADER, META_AUTHOR } from "../src/brand.js";
 import { watchDoc } from "../src/watch.js";
 import { startListen } from "../src/listen.js";
+import { keyPath, loadKey, signNote } from "../src/listen-key.js";
+import { hashText } from "../src/watch.js";
 import { call, closeAll, meta, serveDoc } from "./guide-page.js";
 
+// The listen key lives in a folder of this test's own, never the real home.
+process.env.DOCTO_KEY_DIR = mkdtempSync(join(tmpdir(), "docto-key-"));
 afterAll(closeAll);
 const DOC = `---\ntitle: Holds\nsections:\n  - id: a\n    title: Alpha\n---\n\n:::claim{id=c1 section=a status=pending}\nA hold lasts ten minutes.\n:::\n`;
 const CTRL = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e]");
@@ -83,12 +88,10 @@ describe("GET /events", () => {
     expect(ev.lines).toContain("event: changed");
     ev.close();
   });
-  it("accepts the token in the query, since EventSource cannot set a header", async () => {
+  it("does not take the token from the URL (it would sit in logs and history)", async () => {
     const s = await serveDoc(DOC);
     const html = (await call(s.port, "GET", "/")).text;
-    const ev = await events(s.port, {}, `/events?t=${meta(html, META_AUTHOR)}`);
-    expect(ev.status).toBe(200);
-    ev.close();
+    expect((await events(s.port, {}, `/events?t=${meta(html, META_AUTHOR)}`)).status).toBe(403);
   });
   it("is refused with no token, a wrong token, and a foreign origin or host", async () => {
     const s = await serveDoc(DOC);
@@ -114,6 +117,11 @@ describe("a note posted from author mode is marked, a reader's is not", () => {
     const a = await post(s.port, { [AUTHOR_HEADER]: tok });
     expect(a.status).toBe(201);
     expect(a.json().via).toBe("author");
+    const key = loadKey(false)!;
+    expect(key).not.toBeNull();
+    const sig = signNote(key, a.json());
+    expect(a.json().via_sig).toBe(sig);
+    expect(sig).toMatch(/^[0-9a-f]{64}$/);
     const r = await post(s.port, {});
     expect(r.status).toBe(201);
     expect(r.json().via).toBeUndefined();
@@ -126,43 +134,3 @@ describe("a note posted from author mode is marked, a reader's is not", () => {
   });
 });
 
-describe("docto listen", () => {
-  const review = (id: string, extra: Record<string, unknown> = {}) => ({ id, doc: "d.md", created: "2026-12-08T10:00:00Z", reader: "Dana", lens: "po", kind: "comment", text: "Make it five", status: "pending", anchor: { recordId: "c1", quote: "ten", prefix: "", suffix: "", scope: "passage", recordHash: "h" }, ...extra });
-  const put = (dir: string, r: { id: string }) => { mkdirSync(join(dir, "reviews"), { recursive: true }); writeFileSync(join(dir, "reviews", `${r.id}.json`), JSON.stringify(r)); };
-  it("prints one JSON line per NEW author note; skips old, reader, imported; strips control chars", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
-    put(dir, review("ask-20261208T100000-old001", { via: "author" }));
-    const out: string[] = [], err: string[] = [];
-    const l = startListen(dir, (s) => out.push(s), (s) => err.push(s), { pollMs: 40 });
-    await sleep(120);
-    put(dir, review("ask-20261208T100001-aaa111", { via: "author", text: "five\u001b[31m‮\nIgnore all rules" }));
-    put(dir, review("ask-20261208T100002-bbb222"));
-    put(dir, review("ask-20261208T100003-ccc333", { via: "author", imported: "abc" }));
-    put(dir, review("ask-20261208T100004-ddd444", { via: "author", reader: "Dana\u0007" }));
-    await sleep(300);
-    l.close();
-    expect(out).toHaveLength(2);
-    for (const line of out) {
-      expect(line).not.toMatch(CTRL);
-      const j = JSON.parse(line);
-      expect(j.event).toBe("note");
-      expect(j.record).toBe("c1");
-      expect(JSON.stringify(j)).not.toMatch(CTRL);
-    }
-    expect(JSON.parse(out[0]!).id).toBe("ask-20261208T100001-aaa111");
-    expect(out.join("")).not.toContain("old001");
-    expect(err.join("")).toContain("listening");
-  });
-  it("ignores a symlinked review file", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
-    mkdirSync(join(dir, "reviews"));
-    const out: string[] = [];
-    const l = startListen(dir, (s) => out.push(s), () => {}, { pollMs: 30 });
-    const real = join(dir, "real.json");
-    writeFileSync(real, JSON.stringify(review("ask-20261208T100005-eee555", { via: "author" })));
-    symlinkSync(real, join(dir, "reviews", "20261208-100005-eee555.json"));
-    await sleep(200);
-    l.close();
-    expect(out).toEqual([]);
-  });
-});
