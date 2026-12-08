@@ -299,10 +299,17 @@ document.addEventListener("keydown",(e)=>{
   if(!c||c!==t)return;
   e.preventDefault();chSelect(c);
 });
+// A press inside the same chart that lets the pin go is only that: its click is marked (preventDefault) so the
+// whole-record comment stays shut. Links and fields keep their default.
+let chLetGo=null;
 document.addEventListener("pointerdown",(e)=>{
-  const t=e.target;
-  if(chPin&&!(t&&chPin.contains&&chPin.contains(t)))chUnpin();
+  const t=e.target;chLetGo=null;
+  if(chPin&&!(t&&chPin.contains&&chPin.contains(t))){const f=chPin.closest("figure.chart");if(f&&t&&f.contains(t))chLetGo=f;chUnpin();}
 });
+document.addEventListener("click",(e)=>{
+  const f=chLetGo,t=e.target;chLetGo=null;
+  if(f&&t&&t.closest&&f.contains(t)&&!t.closest("a,input,select,textarea,summary,label"))e.preventDefault();
+},true);
 document.addEventListener("pointerover",(e)=>{if(chHush.length)chUnhush(c=>e.target&&c.contains&&c.contains(e.target));});
 document.addEventListener("focusout",(e)=>{if(chHush.length)chUnhush(c=>c!==e.target);});
 `;

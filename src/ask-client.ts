@@ -367,7 +367,7 @@ function stashDraft(extra){
   if(draftDone)return;
   const d=Object.assign({},extra||{});
   if(cur&&(popState==="more"||popState==="who")&&moreText.value.trim()){
-    d.composer={text:moreText.value,mode:moreMode,needs:needsBox.checked,recordId:cur.recordId,recordHash:cur.recordHash,quote:cur.quote,prefix:cur.prefix,suffix:cur.suffix,element:cur.element||""};
+    d.composer={text:moreText.value,mode:moreMode,needs:needsBox.checked,recordId:cur.recordId,recordHash:cur.recordHash,quote:cur.quote,prefix:cur.prefix,suffix:cur.suffix,element:cur.element||"",recordLabel:cur.recordLabel||""};
   }
   const replies=[];
   main.querySelectorAll(".reply-form").forEach(f=>{
@@ -392,6 +392,7 @@ function restoreDraft(){
       const s=(v)=>typeof v==="string"?v:"";
       cur={recordId:c.recordId,recordHash:s(c.recordHash),quote:s(c.quote),prefix:s(c.prefix),suffix:s(c.suffix),scope:scopeOf(s(c.quote)),back:at,rect:()=>at.getBoundingClientRect()};
       if(c.element&&at.getAttribute("data-el")===c.element){cur.element=c.element;cur.elementLabel=elLabel(at);}
+      if(!c.element&&!c.quote&&typeof c.recordLabel==="string"&&c.recordLabel&&c.recordLabel.length<40)cur.recordLabel=c.recordLabel;
       // Shown without the on-screen test: the record may be below the fold right after a reload.
       popState="more";pop.hidden=false;
       showMore("comment");
@@ -645,7 +646,8 @@ function showMore(mode,keep){
   moreMode="comment";
   popState="more";
   // An element comment says what it is about: the chip is the anchor.
-  askChip.hidden=!(cur&&cur.element);askChip.textContent=cur&&cur.element?cur.elementLabel||cur.element:"";
+  // A whole-record comment on a drawing or image names it the same way ("Whole flow").
+  askChip.hidden=!(cur&&(cur.element||cur.recordLabel));askChip.textContent=cur&&cur.element?cur.elementLabel||cur.element:cur&&cur.recordLabel?cur.recordLabel:"";
   slotsEl.hidden=true;showMsg("");document.getElementById("ask-hint").hidden=true;
   whoForm.hidden=true;
   askAs.replaceChildren();askAs.hidden=!me();
