@@ -85,6 +85,13 @@ describe("comments over MCP", () => {
     expect(all.json.comments.map((c: any) => c.id).sort()).toEqual([A, B]);
   });
 
+  it("list_comments answers with control and direction characters taken out of a hand-edited review file", async () => {
+    put(A, review(A, { reader: "Ma‮ra\u0007", text: "Why⁦ ten?", anchor: { recordId: "c1‮", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" } }));
+    const r = await call("list_comments", { path: "holds.md" });
+    expect(r.json.comments[0]).toMatchObject({ reader: "Mara", text: "Why ten?", record: "c1" });
+    expect(r.text).not.toMatch(/[‮⁦\u0007]/);
+  });
+
   it("reply_comment adds a reply signed with the agent's name, marked as an agent, and leaves it open", async () => {
     const r = await call("reply_comment", { path: "holds.md", id: A, agent: "Claude", text: "The bank sets‮ ten minutes." });
     expect(r.isError).toBe(false);

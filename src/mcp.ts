@@ -432,7 +432,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     const shown = listedReviews(set, all === true);
     const status = (s: string, fyi?: boolean) => (s === "pending" ? (fyi ? "fyi" : "open") : s);
     const comments = shown.map((r) => ({
-      id: r.id, status: status(r.status, r.fyi), kind: r.kind, record: r.anchor.recordId, ...(r.anchor.element ? { element: plainName(r.anchor.element) } : {}),
+      id: r.id, status: status(r.status, r.fyi), kind: plainName(r.kind), record: plainName(r.anchor.recordId), ...(r.anchor.element ? { element: plainName(r.anchor.element) } : {}),
       reader: plainName(r.reader), created: r.created, text: plainText(r.text), quote: plainText(r.anchor.quote),
       replies: (r.replies ?? []).map((x) => ({ by: plainName(x.by), ts: x.ts, text: plainText(x.text) })),
       ...(hashes.has(r.anchor.recordId) ? { stale: r.anchor.recordHash !== "" && hashes.get(r.anchor.recordId) !== r.anchor.recordHash } : { record_gone: true }),
