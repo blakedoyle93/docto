@@ -49,10 +49,10 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .au-undo .au-why{flex:1 1 auto;margin:0}
 .au-undo .au-result,.au-undo .au-actions{flex:1 1 100%}
 @media print{.au-undo,.au-ren,.au-changes{display:none!important}}
-.au-changes{position:fixed;left:var(--edge);bottom:calc(var(--s4) + var(--lift,0px));z-index:9;margin:0;width:min(520px,calc(100vw - 2*var(--pad)));max-height:min(70dvh,560px);overflow:auto;background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow);box-sizing:border-box}
+.au-changes{position:fixed;left:var(--edge);bottom:calc(var(--toast-h,0px) + var(--s4) + var(--lift,0px));z-index:9;margin:0;width:min(520px,calc(100vw - 2*var(--pad)));max-height:min(70dvh,560px);overflow:auto;background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow);box-sizing:border-box}
 .au-changes h3{margin:0;font:700 var(--t3)/1.2 var(--sans)}
-.au-changes ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
-.au-changes li{display:grid;gap:8px;min-width:0;padding-top:12px;border-top:1px solid var(--hair)}
+.au-changes ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.au-changes li{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;padding-top:12px;border-top:1px solid var(--hair)}
 .au-changes li:first-child{padding-top:0;border-top:0}
 .au-changes .au-ct{font:700 var(--t2)/1.3 var(--sans);overflow-wrap:anywhere;color:var(--ink)}
 .au-changes .au-cs{color:var(--graphite);font:400 var(--t1)/1.3 var(--sans);text-transform:uppercase;letter-spacing:.06em}
@@ -343,8 +343,8 @@ function auUndoSync(){
   if(mu){mu.hidden=auUndoText===null;if(!mu.dataset.wired){mu.dataset.wired="1";mu.addEventListener("click",()=>auToastShow());}}
 }
 // Changes: what differs from the newest saved version, one row per record. Shown only when there is something. Every row's text
-// goes in through textContent. Revert is a dry run first, then Apply; the page's base goes with it (auPostNow). Keep hides a row
-// for this visit only, nothing is stored.
+// goes in through textContent. Revert is a dry run first, then Apply; the page's base goes with it (auPostNow). A row put back
+// is hidden for this visit until the next report drops it, nothing is stored.
 let auVer=null,auVerSeq=0,auVerPanel=null,auVerKept=new Set();
 function auVerKey(ref,it){return ref.id+":"+it.id+":"+it.state;}
 function auVerItems(){
@@ -412,11 +412,9 @@ function auVerRow(ref,it){
   a.addEventListener("click",()=>auVerClose(false));
   const head=auEl("div",{class:"au-row"},a,auEl("span",{class:"au-cs",text:AU_VER_WORD[it.state]||String(it.state)}));
   const show=auEl("button",{type:"button",class:"au-do",text:"Show","aria-expanded":"false"});
-  const keep=auEl("button",{type:"button",class:"au-do",text:"Keep"});
   const btns=auEl("div",{class:"au-row"},show);
   let rev=null;
   if(it.revertable){rev=auEl("button",{type:"button",class:"au-do",text:"Revert"});btns.append(rev);}
-  btns.append(keep);
   const out=auEl("div",{class:"au-result","aria-live":"polite"});
   li.append(head);
   if(!it.revertable&&typeof it.why==="string"&&it.why)li.append(auEl("p",{class:"au-why",text:it.why}));
@@ -433,7 +431,6 @@ function auVerRow(ref,it){
     else{diff=auDiffNode(typeof it.diff==="string"?it.diff:"");show.setAttribute("aria-expanded","true");}
     redraw();
   });
-  keep.addEventListener("click",()=>{auVerKept.add(auVerKey(ref,it));auVerSync();if(auVerPanel)auVerDraw();});
   if(rev)rev.addEventListener("click",async()=>{
     if(busy)return;busy=true;
     const j=await auPost("revert",{version:ref.id,id:it.id},true);
