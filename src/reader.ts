@@ -275,9 +275,10 @@ export function confidenceHtml(c: Confidence): string {
 }
 
 /** Records a reader can meet (not hidden), and how many of them are waiting for a yes: pending only, a draft is not asking yet. */
-export function reviewCounts(doc: Doc): { total: number; pending: number } {
+export function reviewCounts(doc: Doc): { total: number; pending: number; unapproved: number } {
   const live = doc.records.filter((r) => r.visibility !== "hidden");
-  return { total: live.length, pending: live.filter((r) => r.status === "pending").length };
+  // pending: what the readout counts. unapproved: pending and draft, what "Decided" waits on.
+  return { total: live.length, pending: live.filter((r) => r.status === "pending").length, unapproved: live.filter((r) => r.status !== "approved").length };
 }
 
 /**

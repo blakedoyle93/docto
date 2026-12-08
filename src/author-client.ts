@@ -643,9 +643,12 @@ async function auRefresh(j,o,n){
   }else if(o.focusSel){target=document.querySelector(o.focusSel);}
   else if(actRec&&act&&!act.isConnected){
     target=recOf(actRec.dataset.recordId)||recOf(lost[0])||recOf(lost[1]);
-    // Focus was on a Yes or Fix it that the redraw replaced: the same button on the new record.
+    // Focus was on a Yes or Fix it that the redraw replaced: the same button on the same record, never a neighbour's.
     const rk=act.getAttribute?act.getAttribute("data-rv"):null;
-    if(rk&&target&&target.classList.contains("rec")&&rvAsk(target)){const nb=rvAsk(target).querySelector('[data-rv="'+rk+'"]');if(nb)target=nb;}
+    if(rk&&target&&target.classList.contains("rec")){
+      if(target.dataset.recordId===actRec.dataset.recordId){if(rvAsk(target)){const nb=rvAsk(target).querySelector('[data-rv="'+rk+'"]');if(nb)target=nb;}}
+      else auSay("The record you were on changed, so focus moved to a neighbouring one.");
+    }
   }
   else if(act&&act!==document.body&&!act.isConnected){target=main;}
   if(target){
@@ -657,7 +660,7 @@ async function auRefresh(j,o,n){
     }else{
       if(target===main)main.setAttribute("tabindex","-1");
       target.focus({preventScroll:true});
-      if(target.hasAttribute&&target.hasAttribute("data-rv")&&typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});
+      if(target.hasAttribute&&target.hasAttribute("data-rv")){rvFocusEl=target;rvFocusAt=Date.now();if(typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});}
     }
   }else{
     const nr=anchor?recOf(anchor.id):null;
@@ -925,6 +928,14 @@ function rvPend(){
   main.querySelectorAll('.rec[data-status="pending"]').forEach(r=>{const id=r.dataset.recordId;if(!id||seen.has(id)||!rvAsk(r))return;seen.add(id);out.push(r);});
   return out;
 }
+// Where a record stands on screen: a record inside a closed fold has no box, so its nearest rendered ancestor (the fold's row) is measured.
+function rvTop(r){let e=r;while(e&&e!==document.body&&!e.getClientRects().length)e=e.parentElement;return e?e.getBoundingClientRect().top:0;}
+// A record whose text is open for editing is not approved or fixed from the keyboard until that is closed.
+function rvEditing(rec){return rec.classList.contains("au-editing")||!!rec.querySelector(":scope > .rbody > .au-inline");}
+// The button the page itself just focused (after a save or a redraw): a held Enter on Save would otherwise click it again.
+let rvFocusEl=null,rvFocusAt=0;
+// Records whose text is not what Fix it should open a plain editor on: it is a drawing's source or a structured body.
+const RV_NOEDIT=["problem","options","figure","impact"];
 function rvIdx(list,id){return list.findIndex(r=>r.dataset.recordId===id);}
 // The one to step to: after (or before) the current one, wrapping; with no current one, the first below the top bar.
 function rvPick(dir){
@@ -937,8 +948,8 @@ function rvPick(dir){
     return {rec:list[i],wrapped:false};
   }
   const bar=document.querySelector(".bar"),barB=bar?bar.getBoundingClientRect().bottom:0;
-  if(dir>0){const f=list.find(r=>r.getBoundingClientRect().top>barB+1);return f?{rec:f,wrapped:false}:{rec:list[0],wrapped:true};}
-  for(let i=list.length-1;i>=0;i--)if(list[i].getBoundingClientRect().top<barB-1)return {rec:list[i],wrapped:false};
+  if(dir>0){const f=list.find(r=>rvTop(r)>barB+1);return f?{rec:f,wrapped:false}:{rec:list[0],wrapped:true};}
+  for(let i=list.length-1;i>=0;i--)if(rvTop(list[i])<barB-1)return {rec:list[i],wrapped:false};
   return {rec:list[list.length-1],wrapped:true};
 }
 // Opens what holds it (folds, closed records, the sources group), scrolls it clear of the bar, flashes it, focuses its summary row. No history entry.
@@ -969,7 +980,7 @@ function rvToReview(){
 async function rvYes(rec){
   const id=rec.dataset.recordId;
   // Set before any await: a second press (double click, held key, two tabs of the same press) finds it and does nothing.
-  if(!id||rvBusy.has(id)||rec.dataset.status!=="pending"||!rvAsk(rec))return;
+  if(!id||rvBusy.has(id)||rec.dataset.status!=="pending"||!rvAsk(rec)||rvEditing(rec))return;
   rvBusy.add(id);
   const ask=rvAsk(rec),yes=ask.querySelector('[data-rv="yes"]'),err=ask.querySelector(".rv-err");
   if(yes)yes.disabled=true;
@@ -1002,8 +1013,8 @@ async function rvYes(rec){
 // Fix it: a text record opens its editor; a drawing or structured record files a whole-record comment (the author's note for docto listen).
 function rvFix(rec){
   const ask=rvAsk(rec);
-  if(!ask||ask.querySelector('[data-rv="fixed"]'))return;
-  if(auInlineKey(rec)){auEditRec(rec);return;}
+  if(!ask||ask.querySelector('[data-rv="fixed"]')||rvEditing(rec))return;
+  if(auInlineKey(rec)&&RV_NOEDIT.indexOf(rec.dataset.type)<0){auEditRec(rec);return;}
   const btn=ask.querySelector('[data-rv="fix"]');
   if(btn&&typeof openWholeComment==="function")openWholeComment(rec,btn);
 }
@@ -1033,6 +1044,8 @@ function rvWire(){
     const b=t.closest("[data-rv]");
     if(!b||!main.contains(b))return;
     const rec=b.closest(".rec");if(!rec)return;
+    // A button the page just focused (after a save or a redraw) ignores a click that is a held key repeating.
+    if(b===rvFocusEl&&Date.now()-rvFocusAt<600)return;
     const k=b.getAttribute("data-rv");
     if(k==="yes")rvYes(rec);else if(k==="fix")rvFix(rec);
   });
@@ -1045,7 +1058,7 @@ function rvWire(){
     if(auTyping(t)||(t&&t.closest&&t.closest(".au-inline,#ask-pop,.au-undo,.au-rename,.au-ren")))return;
     if(k==="j"||k==="k"){e.preventDefault();rvStep(k==="j"?1:-1);return;}
     const rec=t&&t.closest?t.closest(".rec"):null;
-    if(!rec||!main.contains(rec)||!rvAsk(rec))return;
+    if(!rec||!main.contains(rec)||!rvAsk(rec)||rvEditing(rec))return;
     e.preventDefault();
     if(k==="y")rvYes(rec);else rvFix(rec);
   });

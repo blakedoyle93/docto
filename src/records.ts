@@ -44,7 +44,7 @@ export type Visibility = (typeof VISIBILITIES)[number];
 export const STATUSES = ["draft", "approved", "pending"] as const;
 export type Status = (typeof STATUSES)[number];
 /** What a reader is shown beside a record that is not approved, on every page that shows one. */
-export const REVIEW_LABELS: Record<Status, string> = { pending: "Needs your review", draft: "Draft", approved: "" };
+export const REVIEW_LABELS: Record<Status, string> = { pending: "Not reviewed yet", draft: "Draft", approved: "" };
 
 /** Note only: how a callout reads. No `tone` is plain body text. */
 export const NOTE_TONES = ["info", "warn", "tip"] as const;
