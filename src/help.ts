@@ -357,6 +357,14 @@ export const COMMANDS: CommandDoc[] = [
     exit: ["0  serving on stdio until the client disconnects", "1  the folder cannot be read or the arguments are wrong"],
   },
   {
+    name: "setup", group: "Share", summary: `set up Claude Code in a project: the ${CMD} MCP server and the skills`,
+    usage: ["setup claude <docs-folder> [--project DIR] [--force] [--dry-run]"],
+    flags: [["--project DIR", "The project folder Claude Code runs in (default: the current folder). .mcp.json and .claude/skills/ are written there"], ["--force", `Replace a ${CMD} server entry or an installed skill that differs from this build's`], DRY],
+    examples: ["setup claude docs/", "setup claude docs/ --project ~/code/shop --dry-run"],
+    exit: ["0  written, or already set up (or the dry run was shown)", "1  refused: a home or secrets folder, a .mcp.json that is not JSON or is a link, or a different entry or skill without --force. Nothing is written"],
+    notes: () => [`Adds a ${CMD} entry to the project's .mcp.json (other servers are kept) that runs this build's mcp <docs-folder> with node, without --allow-approve, and copies the skills (skills/*/SKILL.md) into .claude/skills/. No key, no token, no network. Then ask Claude Code to use the ${CMD}pus-intake skill.`],
+  },
+  {
     name: "share", group: "Share", summary: "write one doc as a folder to hand over: the page, its comments export and a README",
     usage: ["share <file.md> [-o <folder>] [--lens po|eng|vis] [--no-approvers] [--changelog]"],
     flags: [["-o PATH", "Where to write the folder (default out/share/<name>/)"], ["--lens po|eng|vis", "Open the page in this lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address names no #lens=. A reader's saved level and a #lens= link still win"], ["--no-approvers", "Leave the names on approval stamps out of the copy (the day stays; the source doc is not changed). Without it the page shows who approved each record, and the command and README.txt say so"], ["--changelog", "Put the git change log in the page (as build --changelog): commit hashes, days and subjects, off unless given"]],

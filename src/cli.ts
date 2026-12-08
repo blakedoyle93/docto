@@ -33,6 +33,7 @@ import { LIBRARY_HELP, libraryCmd, shareCmd } from "./library-cli.js";
 import { excerptLines, excerptsFor, takeRepos } from "./excerpt.js";
 import { mcpCmd } from "./mcp.js";
 import { readCapped } from "./read-capped.js";
+import { emptyDocNext, setupCmd, shellWord } from "./setup.js";
 import { citeCheckCmd } from "./cite-cli.js";
 import { mockTokensCmd } from "./mock-tokens.js";
 import { importDoc } from "./import-fs.js";
@@ -155,6 +156,8 @@ function check(args: string[]): number {
     return 1;
   }
   process.stdout.write(`OK: ${doc.records.length} records in ${doc.sections.length} sections\n`);
+  const next = emptyDocNext(doc, "person", file);
+  if (next) process.stdout.write(`${next}\n`);
   const rv = reviewTally(doc);
   if (rv.total) process.stdout.write(`Review: ${rv.pending} pending${rv.draft || rv.hidden ? ` (${[...(rv.draft ? [`${rv.draft} draft`] : []), ...(rv.hidden ? [`${rv.hidden} hidden, so the viewer's header counts ${rv.pending - rv.hidden}`] : [])].join(", ")})` : ""}, ${rv.approved} approved${rv.pending ? ` (a pending record is shown to readers as "Pending review" and counts for nothing in a confidence ring)` : ""}\n`);
   const stale = staleSuperseded(decisionModel(doc));
@@ -1138,8 +1141,7 @@ function set(args: string[]): number {
   return finishEdit(file, original, res, p.dry, previewChange, all);
 }
 
-/** Shell-safe words for the command a dry run tells the author to run next. */
-const shellWord = (w: string): string => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+// shellWord (shell-safe words for a command the author is told to run) comes from setup.ts.
 
 /**
  * approve: several records in one command. A dry run by default (what would change, and the line to run with --yes);
@@ -1592,6 +1594,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   mcpCmd(process.argv.slice(3)).then((code) => {
     if (code !== 0) process.exitCode = code;
   });
+} else if (arg === "setup") {
+  process.exitCode = setupCmd(process.argv.slice(3));
 } else if (arg === "share") {
   process.exitCode = shareCmd(process.argv.slice(3));
 } else if (arg === "serve") {
