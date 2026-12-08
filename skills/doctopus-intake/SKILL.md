@@ -111,6 +111,8 @@ Work through what the doc lacks, a few questions per turn, in this order. Skip w
 3. **Where I looked.** Every doc has one `note` record titled "Where I looked" (id `where-i-looked`, `audience=eng`, `depth=appendix`) holding a table, one row per search you ran: `| Source | Query | Result |`, Result being `used` (and what) or `nothing found`. Include the web, the repo and the person's paste. Update it each pass. Never log a search you did not run.
 4. **End every pass by building and showing the doc.** Run `build`, then give the person the command as one line: `docto serve <folder>/<doc>.md --author` (add `--author` only if they want to edit), and say they can highlight any sentence to comment. A summary in chat is not the doc.
 
+When the person says "watch me" or "I'll comment live", run `docto listen <folder>` under Monitor and act on each line.
+
 ## 6. Answer every comment
 
 1. Comments pasted into a PR or issue: `gh pr view <n> --json comments --jq '.comments[].body' | docto reviews import <doc.md> --stdin` (the same for `gh issue view`). Docto stores no token; `gh` does the fetching.
