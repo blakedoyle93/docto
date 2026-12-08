@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// DRAFT, NOT RUN: move to scripts/e2e-voice.cjs (the frontend role could not write scripts/ or run node).
 // End to end check of a voice note (not part of the suite): `say` speaks a known sentence to a wav, headless Chrome
 // records a voice note against `docto serve --author` using that wav as the fake microphone, `docto listen` prints
 // the signed line, then the docto skill's ffmpeg + whisper-cli steps turn it into a transcript. Needs: macOS `say`,
