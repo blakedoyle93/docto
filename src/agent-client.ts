@@ -29,8 +29,11 @@ body:has(#rec-pill:not([hidden])) .ag-pill,body:has(#rec-pill:not([hidden])) .ag
 .ag-rm{display:block;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
 .ag-b{min-height:44px;min-width:44px;margin:0;padding:0 10px;border:0;background:transparent;color:var(--ink);font:600 var(--t2)/1 var(--sans);cursor:pointer}
 .ag-b:focus-visible,.ag-retry:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
-.ag-off{flex:1 0 100%;margin:0;padding:0 8px 8px 0;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
-.ag-off[hidden]{display:none}
+.ag-off{flex:1 0 100%;display:flex;align-items:center;gap:8px;margin:0;padding:0 0 0 0;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
+.ag-off[hidden],.ag-off [hidden]{display:none}
+.ag-off-t{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+.ag-off-b{flex:none;margin-left:auto}
+.ag-off-b:disabled{opacity:.55;cursor:default}
 .ag-log{flex:1 1 auto;min-height:72px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:12px;overflow-wrap:anywhere}
 .ag-m{margin:0;white-space:pre-wrap;font:400 var(--t2)/1.45 var(--sans)}
 .ag-me{align-self:flex-end;max-width:88%;padding:6px 10px;background:var(--brand-tint);border-radius:var(--r)}
@@ -61,7 +64,7 @@ export function agentScript(): string {
 const AG_WORD={heard:"heard you",transcribing:"transcribing",reading:"reading",editing:"editing",asking:"asks",done:"done"};
 const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=60,AG_LIVE=900000;
 // local: messages sent from this sheet that the server has not confirmed (or could not take). ready: the composer's Send state.
-const ag={lines:new Map(),to:"",view:"",at:0,stage:"",timer:0,sel:false,open:false,told:false,pres:false,probing:false,again:false,busy:false,local:[],off:false,force:false,ready:null,hooked:false,poll:0,alive:false,list:false,dots:new Set(),counts:new Map(),vseq:0};
+const ag={lines:new Map(),to:"",view:"",at:0,stage:"",timer:0,sel:false,open:false,told:false,pres:false,probing:false,again:false,busy:false,local:[],off:false,known:false,rt:{running:false,busy:null},act:false,err:"",errKind:"",force:false,ready:null,hooked:false,poll:0,alive:false,list:false,dots:new Set(),counts:new Map(),vseq:0};
 // A new conversation's id, the same shape the server makes (live.ts newThreadId): c-<YYYYMMDDHHmmss UTC>-<6 hex>.
 function agNewId(){
   const a=new Uint8Array(3);crypto.getRandomValues(a);
@@ -204,7 +207,7 @@ function agLines(){
   // Being shown in the log is being seen.
   if(!ag.list)ag.dots.delete(ag.view);
   agDot();
-  const of=document.getElementById("ag-off");if(of)of.hidden=!ag.off;
+  agStatus();
 }
 // The dot after the title button: news in a conversation other than the one shown.
 function agDot(){
@@ -303,9 +306,41 @@ async function agAlive(){
     if(!r.ok)return;
     const j=await r.json();
     ag.off=!j||typeof j.listenAgeMs!=="number"||j.listenAgeMs>AG_STALE;
-    const of=document.getElementById("ag-off");if(of)of.hidden=!ag.off;
+    const rt=j&&j.runner&&typeof j.runner==="object"?j.runner:null;
+    ag.rt={running:!!rt&&rt.running===true,busy:rt&&rt.busy?String(rt.busy):null};
+    ag.known=true;
+    agStatus();
   }catch(e){}
   finally{ag.alive=false;}
+}
+// The one status row in the sheet's head (#ag-off). Runner on: Waiting (or nothing while it works, the stage lines say what) and Stop.
+// Runner off and nobody listening: "Agent is off" and Start. Runner off but a listener is fresh (Monitor): Waiting, no button.
+function agStatus(){
+  const row=document.getElementById("ag-off"),tx=document.getElementById("ag-off-t"),bt=document.getElementById("ag-off-b");
+  if(!row||!tx||!bt)return;
+  let kind="",text="";
+  if(ag.rt.running){kind="stop";text=ag.rt.busy?"":"Waiting";}
+  else if(ag.off){kind="start";text="Agent is off";}
+  else if(ag.known)text="Waiting";
+  if(ag.errKind!==kind)ag.err="";
+  if(ag.err)text=ag.err;
+  tx.textContent=text;
+  bt.hidden=!kind;bt.disabled=ag.act;
+  if(kind){bt.textContent=kind==="stop"?"Stop":"Start";bt.setAttribute("data-act",kind);}else bt.removeAttribute("data-act");
+  row.hidden=!text&&!kind;
+}
+async function agRun(kind){
+  if(ag.act||typeof fetch!=="function")return;
+  ag.act=true;ag.err="";agStatus();
+  const bad="Could not "+kind+" the agent.";
+  try{
+    const r=await fetch("/author/agent",{method:"POST",headers:{"content-type":"application/json",[AU_HDR]:AU_TOKEN},body:JSON.stringify({action:kind})});
+    let j=null;
+    try{j=await r.json();}catch(e){}
+    if(!r.ok||!j||j.ok!==true){ag.err=j&&typeof j.error==="string"&&j.error?j.error.slice(0,200):bad;ag.errKind=kind;}
+  }catch(e){ag.err=bad;ag.errKind=kind;}
+  finally{ag.act=false;agStatus();}
+  agAlive();
 }
 // The Menu popover keeps the octopus's aria-expanded for the sheet, and More's own for the menu.
 function agHooks(){
@@ -367,7 +402,11 @@ function agOpen(from){
       if(chMore.open)chMore.close(false);else chMore.show(true);
     });
     const x=el("button","ag-b","Close");x.type="button";x.addEventListener("click",()=>agClose(true));
-    const off=el("p","ag-off","Agent is off");off.id="ag-off";off.hidden=true;
+    const off=el("div","ag-off");off.id="ag-off";off.hidden=true;
+    const offT=el("span","ag-off-t");offT.id="ag-off-t";
+    const offB=el("button","ag-b ag-off-b");offB.type="button";offB.id="ag-off-b";offB.hidden=true;
+    offB.addEventListener("click",()=>{const k=offB.getAttribute("data-act");if(k)agRun(k);});
+    off.append(offT,offB);
     head.append(tw,more,x,off);
     const lines=el("div","ag-log");lines.id="ag-lines";lines.setAttribute("role","log");lines.setAttribute("aria-live","polite");
     const list=el("ul","ag-list");list.id="ag-list";list.hidden=true;

@@ -203,6 +203,14 @@ export const COMMANDS: CommandDoc[] = [
     notes: () => ["Input: a Markdown file, or a folder of .md pages with their images and .csv files (a Notion export). Links are not followed, nothing is fetched, nothing is sent anywhere.", "Every record is pending review: nothing is approved. Notion comments and page mentions are not in the export, so they are not imported (the report says so)."],
   },
   {
+    name: "start", group: "Start", summary: "open the newest doc in a folder in the browser, with the agent on",
+    usage: ["start [folder] [--port N] [--no-open]"],
+    flags: [["--port N", "The port on 127.0.0.1 (default 4747; if that is taken, a free one is used. A port you name that is taken is an error)"], ["--no-open", "Do not open the browser; the address is printed either way"]],
+    notes: () => ["The newest doc is the most recently changed .md in the folder or one folder down (reviews, .docto, node_modules and dot folders are skipped) that has no errors. It is served as serve <file> --author does, and the agent runner starts with it: each note you write is answered by your own signed-in Claude Code, one claude -p per message. The conversation sheet's Stop turns the agent off, Start turns it on. If the agent cannot start (Claude Code not found, or another agent already answering this folder) the reason is printed and the page still serves."],
+    examples: ["start", "start docs/research", "start --no-open --port 5000"],
+    exit: ["0  serving (the command keeps running: stop it with Ctrl-C, which also stops the agent)", "1  no doc in the folder, the folder is not a folder, or a port you named is taken"],
+  },
+  {
     name: "serve", group: "Start", summary: "open the doc in the browser, with comments, and editing in author mode",
     usage: ["serve <file.md> [--port N] [--author]"],
     flags: [["--port N", "The port on 127.0.0.1 (default 4747; 0 picks a free one)"], ["--author", "Let the page edit the file: Edit, Add, Delete, Move, Approve and Undo on every record. Loopback only, token-gated. The page also hears when the file changes on disk (GET /events); reader mode runs no watcher"]],

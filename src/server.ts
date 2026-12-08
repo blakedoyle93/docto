@@ -311,6 +311,8 @@ export interface ServeOptions {
   file: string;
   /** Allow the viewer to edit the doc file (POST /author/edit). Off by default. */
   author?: boolean;
+  /** With author: start the agent runner once the server is listening, through the same function POST /author/agent start uses (docto start). A refusal is logged and the server keeps serving with the runner off. */
+  runner?: boolean;
   /** Where a note for the person running the server is written. Defaults to stderr. */
   log?: (line: string) => void;
   /** Test seam for the caps: see MAX_REVIEWS, MAX_REVIEWS_BYTES. */
@@ -725,6 +727,14 @@ export function createLdocServer(opts: ServeOptions): Server {
   let watched: { file: string; w: DocWatch; live: { close(): void }[] } | null = null;
   let checkpoints: Checkpoints | null = null;
   let runner: Runner | null = null;
+  /** The one place the runner is started: POST /author/agent start and the `runner` option both come here. */
+  const startAgent = (): { ok: true } | { ok: false; error: string } => {
+    if (runner) return { ok: true };
+    const started = startRunner(dirname(cur.file), { log });
+    if (!started.ok) return { ok: false, error: started.error };
+    runner = started.runner;
+    return { ok: true };
+  };
   const stopWatch = () => { watched?.w.close(); for (const l of watched?.live ?? []) l.close(); watched = null; };
   const sendAll = (event: string, data: string) => { for (const r of streams) r.write(`event: ${event}\ndata: ${data}\n\n`); };
   /** Agent status (`.docto/live/<doc>.jsonl`) and the reviews folder, watched while a page listens. A new newest line is pushed as `agent`; any change to a review file as a bare `reviews` tick. */
@@ -829,13 +839,12 @@ export function createLdocServer(opts: ServeOptions): Server {
         send(res, 200, { ok: true, runner: { running: true, busy: runner.state().busy } });
         return;
       }
-      const started = startRunner(dirname(cur.file), { log });
+      const started = startAgent();
       if (!started.ok) {
         send(res, 422, { ok: false, error: started.error });
         return;
       }
-      runner = started.runner;
-      send(res, 200, { ok: true, runner: { running: true, busy: runner.state().busy } });
+      send(res, 200, { ok: true, runner: { running: true, busy: (runner as Runner | null)?.state().busy ?? null } });
       return;
     }
 
@@ -1026,6 +1035,12 @@ export function createLdocServer(opts: ServeOptions): Server {
       }
     });
   });
+  if (opts.runner && authorToken) {
+    server.once("listening", () => {
+      const r = startAgent();
+      if (!r.ok) log(`Agent is off: ${r.error} The page still works; Start in the conversation sheet tries again.`);
+    });
+  }
   const closeServer = server.close.bind(server);
   server.close = ((cb?: (err?: Error) => void) => {
     clearInterval(beat);
