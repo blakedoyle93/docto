@@ -533,7 +533,7 @@ function auSay(t){
   setTimeout(()=>{auLive.textContent=t;},30);
 }
 // A write worked. Draw again only what changed, on the page that is already open; if that cannot be done, reload (with a word about why).
-function auCanSwap(){return typeof DOMParser==="function"&&typeof lensFragment==="function"&&typeof fetch==="function";}
+function auCanSwap(){return typeof DOMParser==="function"&&typeof fetch==="function";}
 let auSeq=0;
 async function auDone(j,o){
   o=o||{};
@@ -552,7 +552,22 @@ async function auDone(j,o){
 // The parts of the page that carry their own wiring: swapped only when both pages have them.
 const AU_WIRED_PARTS=["why-btn","why","contra-btn","contra","dstrip","trail"];
 let auUndoText=null;
+// What the doc's children were as the server drew them (the figures store is not one): the "before" a swap compares the new page to. The live nodes are not that, they carry wiring.
+function auKids(box){return [...box.children].filter(n=>n.id!=="${FIGS_ID}");}
+// The live doc is not that at load: the table and code scripts have already changed it. So the first "before" is the served page itself, asked for once at load and kept only if the file has not moved since.
+let AU_SNAP=null,AU_SNAP_P=null,AU_SWAPPED=false;
+AU_SNAP_P=(async()=>{
+  try{
+    const r0=await fetch("/author/page",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:"{}"});
+    const p0=await r0.json();
+    if(!r0.ok||!p0||!p0.ok||typeof p0.html!=="string"||p0.base!==AU_BASE)return;
+    const m0=new DOMParser().parseFromString(p0.html,"text/html").getElementById("doc");
+    // A swap that finished first already set the newer "before": this one never overwrites it.
+    if(m0&&AU_SNAP===null&&!AU_SWAPPED)AU_SNAP=auKids(m0);
+  }catch(e){}
+})();
 async function auRefresh(j,o,n){
+  if(AU_SNAP_P)await AU_SNAP_P;
   let r;
   try{r=await fetch("/author/page",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:"{}"});}catch(e){return false;}
   let pg;try{pg=await r.json();}catch(e){return false;}
@@ -563,10 +578,9 @@ async function auRefresh(j,o,n){
   if(typeof j.base==="string"&&pg.base!==j.base)return "conflict";
   const nd=new DOMParser().parseFromString(pg.html,"text/html");
   const nmain=nd.getElementById("doc");
-  if(!nmain||!LENSES.every(l=>nd.getElementById("lens-"+l)))return false;
+  if(!nmain)return false;
   for(const id of AU_WIRED_PARTS)if(!document.getElementById(id)!==!nd.getElementById(id))return "shape";
   if(!document.getElementById("review-btn")&&nd.getElementById("review-btn"))return "shape";
-  const lens=main.getAttribute("data-lens")||LENS0;
   const skip=new Set([j.id||""]);
   // Where the reader is: the first record on screen and how far down it sits, and what has focus.
   const barB=(()=>{const b=document.querySelector(".bar");return b?b.getBoundingClientRect().bottom:0;})();
@@ -577,15 +591,14 @@ async function auRefresh(j,o,n){
   const lost=[];
   if(actRec){for(const dir of ["nextElementSibling","previousElementSibling"]){let n=actRec[dir];while(n&&!(n.classList&&n.classList.contains("rec")))n=n[dir];if(n)lost.push(n.dataset.recordId);}}
   const stash=auCollect(skip);
-  // What the lens was, and what it is now, each as its template draws it: only what differs is touched.
-  const oldF=lensFragment(lens);
-  for(const l of LENSES){
-    const t=document.getElementById("lens-"+l);
-    if(!t||!t.content)continue;
-    const kids=l===LENS0?[...nmain.childNodes].filter(n=>!(n.nodeType===1&&n.id==="${FIGS_ID}")):[...nd.getElementById("lens-"+l).content.childNodes];
-    t.content.replaceChildren(...kids.map(n=>document.importNode(n,true)));
-  }
-  for(const k of Object.keys(heldIx))delete heldIx[k];
+  // What the doc was, and what it is now, each as the server draws it: only what differs is touched.
+  const oldKids=AU_SNAP||auKids(main);
+  const newKids=auKids(nmain).map(n=>document.importNode(n,true));
+  const nextSnap=newKids.map(n=>n.cloneNode(true));
+  // Folds the author had open stay open; a fold that gained a record opens, so the new record is seen.
+  const openIds=new Set(),oldIds=new Set();
+  main.querySelectorAll("details.fold[open] .rec").forEach(x=>openIds.add(x.dataset.recordId));
+  for(const k of oldKids){if(k.matches&&k.matches(".rec"))oldIds.add(k.dataset.recordId);if(k.querySelectorAll)k.querySelectorAll(".rec").forEach(x=>oldIds.add(x.dataset.recordId));}
   nd.querySelectorAll("[data-fig] img[src]").forEach(i=>{const fg=i.closest("[data-fig]");if(fg&&fg.dataset.fig)FIGS[fg.dataset.fig]=i.src;});
   const store=(id)=>{const e=nd.getElementById(id);try{return JSON.parse((e&&e.textContent)||"{}");}catch(x){return {};}};
   AU_BODIES=store("${BODIES_ID}");AU_VALS=store("${VALS_ID}");
@@ -593,16 +606,21 @@ async function auRefresh(j,o,n){
   const um=nd.querySelector('meta[name="${META_UNDO}"]');
   auUndoText=um?(um.getAttribute("content")||"an edit"):null;
   auToastOff=false;
-  const newF=lensFragment(lens);
   const added=[],gone=[],replaced=new Set();
-  auReconcile(main,[...oldF.children],[...newF.children],added,gone,replaced);
+  auReconcile(main,oldKids,newKids,added,gone,replaced);
+  // Only now is the "before" what is on the page: if the swap threw, the snapshot was not moved ahead of the DOM.
+  AU_SNAP=nextSnap;AU_SWAPPED=true;
+  main.querySelectorAll("details.fold").forEach(f=>{
+    const ids=[...f.querySelectorAll(".rec")].map(x=>x.dataset.recordId);
+    if(ids.some(id=>openIds.has(id)||!oldIds.has(id)))f.open=true;
+  });
   auSetBase(pg.base);
   auPeri(nd);
   if(gone.some(n=>n.querySelector&&n.querySelector(".pb"))&&typeof playbackReset==="function")playbackReset();
   for(const n of added)auWireTree(n);
   auMainExtras();
-  main.querySelectorAll(".doc-section").forEach(applyDepth);
-  pendSync();syncDoc();buildJump();
+  main.querySelectorAll(".doc-section").forEach(secSync);
+  pendSync();buildJump();
   if(matchMedia("(min-width:1280px)").matches)added.forEach(n=>{if(n.querySelectorAll)n.querySelectorAll(".conns").forEach(d=>{d.open=true;});});
   auWireMedia(added);
   graphDepth();fillFigs();applyAsks();readSync();
@@ -628,6 +646,8 @@ async function auRefresh(j,o,n){
   else if(act&&act!==document.body&&!act.isConnected){target=main;}
   if(target){
     if(target.classList&&target.classList.contains("rec")){
+      // A record inside a closed fold cannot take focus: open the folds around it first.
+      for(let d=target.parentElement?target.parentElement.closest("details.fold,details.rec"):null;d;d=d.parentElement?d.parentElement.closest("details.fold,details.rec"):null)d.open=true;
       const sm=target.querySelector(":scope > summary");
       if(sm){sm.focus({preventScroll:true});if(typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});}
     }else{
@@ -651,6 +671,7 @@ function auKeyed(list){
     if(c.contains("rec"))k="r:"+n.getAttribute("data-record-id");
     else if(c.contains("doc-section"))k="s:"+n.getAttribute("data-section");
     else if(c.contains("lens-summary"))k="sum";
+    else if(c.contains("fold")){const f0=n.querySelector(".rec");k="f:"+(f0?f0.getAttribute("data-record-id"):"");}
     else if(c.contains("graph-panel"))k="graph";
     else if(c.contains("tiles"))k="t:"+[...n.querySelectorAll(":scope > .rec")].map(x=>x.getAttribute("data-record-id")).join(",");
     else{const t=n.tagName;seen[t]=(seen[t]||0)+1;k="n:"+t+seen[t];}
@@ -658,7 +679,13 @@ function auKeyed(list){
   }
   return out;
 }
-// Makes the live children of box what newKids are, touching only what differs between oldKids (the same lens before the
+// Every server draw puts a fresh CSP nonce in a frame's srcdoc. Two draws that differ only by that nonce are the same content: the frame is not reloaded. The page's CSP is not touched.
+// Only the 16 characters mock-view.ts makes (base64 of 12 bytes), only inside a srcdoc value: prose and code that say "nonce-" are left alone.
+function auNoNonce(s){return s.replace(/srcdoc="[^"]*"/g,m=>m.replace(/nonce-[A-Za-z0-9+/]{16}/g,"nonce-").replace(/nonce=(?:&quot;|")[A-Za-z0-9+/]{16}(?:&quot;|")/g,"nonce="));}
+function auSame(a,b){return a===b||auNoNonce(a)===auNoNonce(b);}
+// A record as drawn with the records nested inside it left out, and its own Connections list (it names them).
+function auShell(n){const c=n.cloneNode(true);c.querySelectorAll(".rec").forEach(x=>x.remove());c.querySelectorAll(".conns").forEach(x=>x.remove());return c.outerHTML;}
+// Makes the live children of box what newKids are, touching only what differs between oldKids (the doc before the
 // change, drawn the same way) and newKids. A node that is the same stays the same node: focus, an open editor, a playing
 // walk and a mock frame are not disturbed. added: nodes put in (they need wiring); gone: nodes taken out.
 function auReconcile(box,oldKids,newKids,added,gone,replaced){
@@ -672,11 +699,34 @@ function auReconcile(box,oldKids,newKids,added,gone,replaced){
   const keep=new Set(),finals=[];
   for(const e of want){
     const k=e[0],fresh=e[1],have=live.get(k),old=was.get(k);
-    if(have&&old&&old.outerHTML===fresh.outerHTML){keep.add(have);finals.push(have);continue;}
+    if(have&&old&&auSame(old.outerHTML,fresh.outerHTML)){keep.add(have);finals.push(have);continue;}
     if(have&&old&&(k==="sum"||k.charAt(0)==="s")){
       // The same section with something changed inside: go in, record by record.
       auReconcile(have,[...old.children],[...fresh.children],added,gone,replaced);
       keep.add(have);finals.push(have);continue;
+    }
+    if(have&&old&&k.charAt(0)==="r"){
+      // Evidence is drawn inside its claim: when only the nested records differ, the claim stays (its table keeps its sort) and they are swapped in place.
+      const own=(x)=>[...x.querySelectorAll(".evidence,.ev-pending")].filter(c=>c.closest(".rec")===x);
+      const hc=own(have),oc=own(old),fc=own(fresh);
+      const cn=(x)=>[...x.querySelectorAll(".conns")].filter(c=>c.closest(".rec")===x)[0]||null;
+      const hn=cn(have),on=cn(old),fn=cn(fresh);
+      if(hc.length&&hc.length===oc.length&&oc.length===fc.length&&!hn===!fn&&!on===!fn&&auSame(auShell(old),auShell(fresh))){
+        // Its own "Connections" list names the nested records, so it changes with them: patched alone, its open state kept (the links are delegated, no wiring).
+        if(hn&&on&&fn&&!auSame(on.outerHTML,fn.outerHTML)){if(hn.open)fn.open=true;else fn.removeAttribute("open");hn.replaceWith(fn);}
+        for(let i=0;i<hc.length;i++)auReconcile(hc[i],[...oc[i].children],[...fc[i].children],added,gone,replaced);
+        keep.add(have);finals.push(have);continue;
+      }
+    }
+    if(have&&old&&k.charAt(0)==="f"){
+      // A fold keeps its place and its open state: the label is patched, and the records inside go record by record.
+      const hb=have.querySelector(":scope > .fold-body"),ob=old.querySelector(":scope > .fold-body"),fb=fresh.querySelector(":scope > .fold-body");
+      if(hb&&ob&&fb){
+        const hl=have.querySelector(":scope > summary .fold-l"),fl=fresh.querySelector(":scope > summary .fold-l");
+        if(hl&&fl&&hl.textContent!==fl.textContent)hl.textContent=fl.textContent;
+        auReconcile(hb,[...ob.children],[...fb.children],added,gone,replaced);
+        keep.add(have);finals.push(have);continue;
+      }
     }
     if(have){
       // Drawn again: what the reader had opened stays open.
@@ -689,7 +739,7 @@ function auReconcile(box,oldKids,newKids,added,gone,replaced){
     }
     finals.push(fresh);added.push(fresh);
   }
-  for(const e of live){if(!wantKeys.has(e[0])){e[1].querySelectorAll&&e[1].querySelectorAll(".rec").forEach(x=>replaced.add(x.dataset.recordId));gone.push(e[1]);if(end===e[1])end=e[1].nextSibling;e[1].remove();}}
+  for(const e of live){if(!wantKeys.has(e[0])){if(e[1].classList&&e[1].classList.contains("rec"))replaced.add(e[1].dataset.recordId);e[1].querySelectorAll&&e[1].querySelectorAll(".rec").forEach(x=>replaced.add(x.dataset.recordId));gone.push(e[1]);if(end===e[1])end=e[1].nextSibling;e[1].remove();}}
   // Put them in order, moving only what is out of place.
   const nextKept=(n)=>{let c=n?n.nextSibling:null;while(c&&!keep.has(c))c=c.nextSibling;return c;};
   let cur=[...box.children].find(c=>keep.has(c))||null;
@@ -919,7 +969,7 @@ async function auLivePump(){
   try{
     const how=await auRefresh({},{live:true},++auSeq);
     if(how==="shape")auReload("The file changed and gained a part that only a fresh load can draw, so the page was loaded again.");
-  }catch(e){}
+  }catch(e){auReload("The file changed, so the page was loaded again to show it.");}
   finally{auLiveRun=false;if(auLiveWant)auLivePump();}
 }
 async function auLiveOpen(){
