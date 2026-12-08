@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NAME, WORDMARK } from "../src/brand.js";
-import { DARK_OUTLINE, DOCTOPUS_16, DOCTOPUS_32, LOGO_DARK_CSS, PALETTE, PICO8, faviconLink, faviconSvg, logoFile, logoSvg, outlinePixels } from "../src/logo.js";
+import { DARK_OUTLINE, DOCTOPUS_16, DOCTOPUS_32, LOGO_DARK_CSS, PALETTE, PICO8, faviconLink, faviconSvg, logoFile, logoSvg, logoUse, outlinePixels } from "../src/logo.js";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 
@@ -50,7 +50,10 @@ describe("the Docto mark", () => {
 
   it("the viewer shows the 32px mark beside the lowercase wordmark, and the 16px one as an inline favicon", () => {
     const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n", "x.md").doc);
-    expect(html).toContain(`<span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">docto</span></span>`);
+    expect(html).toContain(`<span class="brand"><span class="mark" aria-hidden="true">${logoSvg(undefined, "docto-mark")}</span><span class="wm">docto</span></span>`);
+    // The launcher draws the same mark again from that one, not a second 24 KB copy.
+    expect(html).toContain(`<span class="mark lc-i" aria-hidden="true">${logoUse("docto-mark", 40)}</span>`);
+    expect(html.match(/<rect /g)!.length).toBe(logoSvg().match(/<rect /g)!.length);
     expect(html).toContain(faviconLink());
     expect(faviconLink()).toContain(`href="data:image/svg+xml,${encodeURIComponent(faviconSvg())}"`);
     expect(html).toContain("<title>T · Docto</title>");
@@ -102,9 +105,11 @@ describe("the Docto mark", () => {
     it("the lighter colour is from the same palette and applies in dark only", () => {
       expect(PICO8 as readonly string[]).toContain(DARK_OUTLINE);
       expect(DARK_OUTLINE).not.toBe(PICO8[1]);
-      expect(LOGO_DARK_CSS).toContain(`@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mark .fo{fill:${DARK_OUTLINE}}}`);
-      expect(LOGO_DARK_CSS).toContain(`[data-theme="dark"] .mark .fo{fill:${DARK_OUTLINE}}`);
-      expect(LOGO_DARK_CSS).not.toMatch(/^\.mark \.fo/m);
+      // Through a custom property, so the launcher's <use> copy (where `.mark .fo` cannot match) turns too.
+      expect(LOGO_DARK_CSS).toContain(`.fo{fill:var(--logo-fo,${PICO8[1]})}`);
+      // Light by default: the page goes dark only on the reader's choice, never on the system setting.
+      expect(LOGO_DARK_CSS).not.toContain("prefers-color-scheme");
+      expect(LOGO_DARK_CSS).toContain(`[data-theme="dark"] .mark{--logo-fo:${DARK_OUTLINE}}`);
       const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n", "x.md").doc);
       expect(html).toContain(LOGO_DARK_CSS);
     });

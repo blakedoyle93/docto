@@ -130,7 +130,9 @@ describe("markdown and page", () => {
     const page = renderDoc(doc);
     expect(page).not.toMatch(/jsdelivr|mermaid@|\bimport\s*\(|<script[^>]+src=/);
     expect(page).toContain("lens=");
-    expect(page).toContain("prefers-color-scheme");
+    // Light by default: dark is the reader's choice (data-theme), not the system setting.
+    expect(page).not.toMatch(/@media \(prefers-color-scheme:dark\)\{:root/);
+    expect(page).toContain('[data-theme="dark"]');
     expect(page).not.toMatch(/<link[^>]+stylesheet/);
   });
 

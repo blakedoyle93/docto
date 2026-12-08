@@ -41,7 +41,7 @@ import { KIT_CSS, kitMetaHtml, needsAttention, statusLineHtml } from "./po-kit-v
 import { A11Y_CSS, A11Y_SCRIPT, SKIP_HTML } from "./a11y.js";
 import { guideData } from "./guide.js";
 import { ROBOTS_META, descriptionMeta } from "./seo-meta.js";
-import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID, TITLE_SUFFIX, WORDMARK } from "./brand.js";
+import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID, TITLE_SUFFIX, WORDMARK, MARK_ID } from "./brand.js";
 
 export { markdownToHtml };
 
@@ -531,7 +531,6 @@ const CSS = `
 --gap:40px;--rail:clamp(220px,22vw,280px);--wide:calc(var(--measure) + var(--gap) + var(--rail));--comp:var(--measure);--edge:max(var(--pad),calc((100% - var(--comp))/2))}
 @media (min-width:1100px){:root{--comp:var(--wide)}}
 :root,[data-theme="light"]{${LIGHT_PALETTE}}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_PALETTE}}}
 [data-theme="dark"]{${DARK_PALETTE}}
 *,*::before,*::after{box-sizing:border-box}
 html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
@@ -1128,8 +1127,8 @@ const LABELS=${JSON.stringify(LENS_LABELS)};
 const main=document.getElementById("doc");
 const root=document.documentElement;
 function lensFromHash(){const m=/lens=(\\w+)/.exec(location.hash);return m&&LENSES.includes(m[1])?m[1]:LENSES[0];}
-const dark=matchMedia("(prefers-color-scheme: dark)");
-function isDark(){return root.dataset.theme?root.dataset.theme==="dark":dark.matches;}
+// Light by default, whatever the system says: dark is only ever the reader's own choice (the Dark button).
+function isDark(){return root.dataset.theme==="dark";}
 const jump=document.getElementById("jump");
 
 const jumpList=document.getElementById("jump-list");
@@ -1178,7 +1177,6 @@ ${APPLY_DEPTH_JS}${FIGURE_JS}${APPLY_LENS_JS}${NAV_JS}document.querySelectorAll(
 const themeBtns=document.querySelectorAll(".theme-btn");
 function syncTheme(){themeBtns.forEach(b=>{b.textContent=isDark()?"Light":"Dark";});}
 themeBtns.forEach(b=>b.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();mockTheme();}));
-dark.addEventListener("change",()=>{syncTheme();mockTheme();});
 /*ASK*//*AUTHOR*/
 syncTheme();
 // Whatever an address does to the page, the rest of the script runs: the comments are read, the page is usable.
@@ -1304,19 +1302,11 @@ ${tidyCss(`${CSS}${KIT_CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}$
 </head>
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}
-<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span>` +
+<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg(undefined, MARK_ID)}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span>` +
     `<span class="crumb" aria-hidden="true"></span>` +
     `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset>` +
-    // One Menu in every mode. The author's page adds no button to the bar: records are edited by clicking them.
-    `<div class="tools">${reviewButtonHtml(doc)}` +
-    menuHtml({
-      view: (simple || author) && hasDepths ? menuViewHtml(levelButtons()) : "",
-      share,
-      contra: simple ? "" : contraButtonHtml(doc),
-      why: simple ? "" : whyButtonHtml(model),
-      author: !!author,
-    }) +
-    `</div></div></header>
+    // The bar keeps the wordmark, the lens and Review. The one Menu is the floating logo at the foot of the page (below).
+    `<div class="tools">${reviewButtonHtml(doc)}</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
 ${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
@@ -1327,6 +1317,13 @@ ${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml, !!author) + contraPa
 ${templates}
 ${askHtml(simple)}
 ${navNoteHtml()}
+${menuHtml({
+    view: (simple || author) && hasDepths ? menuViewHtml(levelButtons()) : "",
+    share,
+    contra: simple ? "" : contraButtonHtml(doc),
+    why: simple ? "" : whyButtonHtml(model),
+    author: !!author,
+  })}
 ${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : ""}<script type="module">${script}</script>
 </body>
 </html>

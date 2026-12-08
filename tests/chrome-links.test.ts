@@ -20,10 +20,13 @@ const PLAIN_S = renderDoc(doc(), undefined, { standalone: true });
 const AUTHOR = renderDoc(doc(), { token: "t", base: "http://127.0.0.1:1" }, {});
 const header = (html: string) => /<header class="bar">[\s\S]*?<\/header>/.exec(html)![0];
 
+// The Menu is the floating launcher at the foot of the page, not in the header (tests/launcher.test.ts).
+const menuOf = (html: string) => { const i = html.indexOf('id="more"'); return html.slice(i, html.indexOf("<script", i)); };
+
 describe("the markup", () => {
-  it("every header has one Share control (inside the Menu) with PO, Engineer and Visual options, PO at summary and the others at detail", () => {
+  it("every page has one Share control (inside the Menu) with PO, Engineer and Visual options, PO at summary and the others at detail", () => {
     for (const html of [READER, PLAIN, AUTHOR]) {
-      const h = header(html);
+      const h = menuOf(html);
       expect(h.match(/id="share-btn"/g)).toHaveLength(1);
       expect(/id="more-pop"[\s\S]*id="share-btn"/.test(h)).toBe(true);
       const opts = [...h.matchAll(/data-share="(\w+)" data-depth="(\w+)">([^<]+)</g)].map((m) => m.slice(1));
@@ -31,16 +34,17 @@ describe("the markup", () => {
       expect(h).toMatch(/id="share-say"[^>]*role="status"[^>]*aria-live="polite"/);
     }
   });
-  it("the reader header is the wordmark, the lens and one Menu: no Add record, no select", () => {
-    const h = header(READER);
+  it("the reader header is the wordmark and the lens, and the one Menu is the launcher: no Add record, no select", () => {
+    expect(header(READER)).not.toContain('id="more-btn"');
+    const h = menuOf(READER);
     expect(h).toContain('id="more-btn"');
     expect(h).not.toContain('id="top-add"');
     expect(h).not.toContain("lens-sel");
     expect(h).toContain('class="view" id="view"');
     expect(h).toContain('id="jump"');
   });
-  it("the author header is the lens and one Menu, no Add record; View, Share and everything else is inside the Menu", () => {
-    const h = header(AUTHOR);
+  it("the author header is the lens and the launcher is the one Menu, no Add record; View, Share and everything else is inside the Menu", () => {
+    const h = menuOf(AUTHOR);
     expect(h).toContain('id="more-btn"');
     expect(h).not.toContain('id="top-add"');
     const more = /id="more-pop"[\s\S]*$/.exec(h)![0];
@@ -53,7 +57,7 @@ describe("the markup", () => {
     expect(/<main[\s\S]*?<\/main>/.exec(AUTHOR)![0]).not.toContain("doc-depth");
   });
   it("the plain build has the same one Menu (Jump to, Dark and Share inside it)", () => {
-    const h = header(PLAIN);
+    const h = menuOf(PLAIN);
     expect(h).toContain('class="jump" id="jump"');
     expect(h).toContain('id="theme"');
     expect(h).toContain('id="more-btn"');
@@ -267,12 +271,13 @@ const bar = (page: any) => page.evaluate(() => {
 
 describe.skipIf(!canRun)("the author's top bar, in Chrome", () => {
   for (const w of [1440, 390, 320]) {
-    it(`${w}: the bar shows only the lens and the Menu, targets are 44px on a phone, nothing scrolls sideways`, async () => {
+    it(`${w}: the bar shows only the lens (the Menu is the launcher), targets are 44px on a phone, nothing scrolls sideways`, async () => {
       await withPage(w, { touch: w < 700 }, author, async (page) => {
         const b = await bar(page);
         expect(b.over).toBe(false);
         const ids = b.shown.join(" ");
-        expect(ids).toMatch(/more-btn/);
+        expect(ids).not.toMatch(/more-btn/);
+        expect(await page.locator("#more-btn").isVisible()).toBe(true);
         for (const never of ["top-add", "share-btn", "view-btn", "contra-btn", "why-btn", "mi-guide", "mi-new", "mi-graph", "theme", "asks-btn", "au-do"]) expect(ids, never).not.toContain(never);
         expect(await page.locator(".au-bar").isVisible()).toBe(false);
         expect(await page.locator("main .doc-depth").count()).toBe(0);
@@ -415,13 +420,13 @@ describe.skipIf(!canRun)("every bar control reads in every state, both themes", 
       await withPage(1440, { scheme }, author, async (page) => {
         await page.evaluate(CONTRAST);
         const ratio = (sel: string) => page.locator(sel).first().evaluate((e: Element) => (window as any).__ratio(e));
-        const sels = ['.lens input[value="po"] + label', '.lens input[value="eng"] + label', "#more-btn"];
+        // The Menu is the logo launcher now: it has no text to read, so only its open fill is checked (a tint over paper, never a solid).
+        const sels = ['.lens input[value="po"] + label', '.lens input[value="eng"] + label'];
         for (const sel of sels) expect(await ratio(sel), `rest ${sel}`).toBeGreaterThanOrEqual(4.5);
         for (const sel of sels) { await page.locator(sel).first().hover(); await page.waitForTimeout(300); expect(await ratio(sel), `hover ${sel}`).toBeGreaterThanOrEqual(4.5); }
         await page.mouse.move(5, 400); await page.waitForTimeout(300);
         await page.locator("#more-btn").click(); await page.waitForTimeout(300);
-        expect(await ratio("#more-btn"), "open #more-btn").toBeGreaterThanOrEqual(4.5);
-        expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundColor), "open Menu is a tint, not a solid fill").toMatch(/rgba\(.*, 0\.\d+\)$/);
+        expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundImage), "open Menu is a tint, not a solid fill").toMatch(/linear-gradient\(rgba\(.*, 0\.\d+\), rgba\(.*, 0\.\d+\)\)/);
         await page.keyboard.press("Escape");
         expect(await page.locator(".lens input:checked + label").evaluate((e: Element) => getComputedStyle(e).fontWeight)).toBe("600");
       });
@@ -512,14 +517,14 @@ describe.skipIf(!canRun)("Why, Share honesty, order and focus on the author page
       expect(await page.locator("#share-say").textContent()).toBe("");
     });
   }, 60000);
-  it("390: Tab order is reading order (lens, then the comments count, then the Menu)", async () => {
+  it("390: Tab order is reading order (lens, then the comments count; the launcher is last in the page, as it is last on screen)", async () => {
     await withPage(390, { touch: false }, author, async (page) => {
       await page.locator('.lens input:checked').focus();
-      const seq: string[] = [];
-      for (let i = 0; i < 2; i++) { await page.keyboard.press("Tab"); seq.push(await page.evaluate(() => document.activeElement!.id)); }
-      expect(seq).toEqual(["cm-chip", "more-btn"]);
-      const pos = await page.evaluate(() => [".lens .opts", "#cm-chip", "#more-btn"].map((s) => { const b = document.querySelector(s)!.getBoundingClientRect(); return [b.y, b.x]; }));
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("cm-chip");
+      const pos = await page.evaluate(() => [".lens .opts", "#cm-chip"].map((s) => { const b = document.querySelector(s)!.getBoundingClientRect(); return [b.y, b.x]; }));
       for (let i = 1; i < pos.length; i++) { const [ay, ax] = pos[i - 1]!, [by, bx] = pos[i]!; expect(by > ay + 10 || (Math.abs(by - ay) <= 10 && bx > ax), `step ${i}`).toBe(true); }
+      expect(await page.evaluate(() => !!(document.querySelector("main")!.compareDocumentPosition(document.getElementById("more-btn")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
     });
   }, 60000);
   it("the buttons that open panels name them, and a redraw hands focus back to More", async () => {
@@ -570,8 +575,7 @@ describe.skipIf(!canRun)("last round, in Chrome", () => {
       await withPage(1440, { scheme }, author, async (page) => {
         await page.evaluate(CONTRAST);
         await page.locator("#more-btn").hover(); await page.waitForTimeout(300);
-        expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundColor)).toMatch(/rgba\(.*, 0\.\d+\)$/);
-        expect(await page.locator("#more-btn").evaluate((e: Element) => (window as any).__ratio(e))).toBeGreaterThanOrEqual(4.5);
+        expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundImage)).toMatch(/linear-gradient\(rgba\(.*, 0\.\d+\), rgba\(.*, 0\.\d+\)\)/);
       });
     }, 90000);
   }

@@ -45,11 +45,13 @@ export async function askPage(o: PageOpts) {
   const full = renderDoc(doc, o.edit ? { token: o.authorPage?.token ?? "tok", base: o.authorPage?.base ?? "base0", ...(o.undo !== undefined ? { undo: o.undo } : {}) } : undefined, o.docId ? { docId: o.docId } : undefined);
   if (o.edit) document.documentElement.setAttribute("data-author", "");
   const header = /<header class="bar">[\s\S]*?<\/header>/.exec(full)![0];
-  const metas = [...full.matchAll(/<meta name="[^"]+" content="[^"]*">/g)].map((m) => m[0]).join("");
+  // The Menu is the floating launcher at the foot of the page, outside the header: the one line after the ask markup.
+  const launcher = /<div class="hm-host hm-more launcher"[^\n]*/.exec(full)![0];
+  const metas =[...full.matchAll(/<meta name="[^"]+" content="[^"]*">/g)].map((m) => m[0]).join("");
   document.head.append(...parseHtml(metas).kids);
   const main = h("main", { id: "doc", "data-lens": o.lens ?? "po" });
   main.append(...parseHtml(renderLens(doc, o.lens ?? "po")).kids);
-  document.body.append(...parseHtml(header).kids, main, ...parseHtml(askHtml()).kids);
+  document.body.append(...parseHtml(header).kids, main, ...parseHtml(askHtml()).kids, ...parseHtml(launcher).kids);
   // The record bodies the author's text editor starts from, as the page carries them.
   for (const data of full.matchAll(/<script type="application\/json" id="([\w-]+)">([\s\S]*?)<\/script>/g)) document.body.append(h("script", { type: "application/json", id: data[1] as string }, data[2] as string));
   const local = o.local ?? new FakeStorage(o.name === "" ? {} : { [`${STORAGE_PREFIX}-name`]: o.name ?? "Mara" });

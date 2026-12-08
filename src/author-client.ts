@@ -45,8 +45,8 @@ html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .au-inline button.au-del{margin-left:auto;color:var(--red);border-color:var(--red)}
 /* Undo is a toast: fixed at the foot of the screen, out of the page's flow, so nothing sits above the first line. Same box, same buttons, same preview and live region; it takes no focus when it appears. */
 html[data-author]{scroll-padding-bottom:var(--toast-h,0px)}
-html[data-author] body{padding-bottom:var(--toast-h,0px)}
-.au-undo{position:fixed;font-size:17px;left:var(--edge);bottom:var(--s4);z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
+html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56px) + 2*var(--s4) + env(safe-area-inset-bottom,0px))}
+.au-undo{position:fixed;font-size:17px;left:var(--edge);bottom:calc(var(--s4) + var(--lift,0px));z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
 .au-undo .au-why{flex:1 1 auto;margin:0}
 .au-undo .au-result,.au-undo .au-actions{flex:1 1 100%}
 @media print{.au-undo,.au-ren{display:none!important}}
@@ -100,7 +100,7 @@ let auMsgTimer=0;
 function auMsg(t){
   auSay(t);
   let m=document.getElementById("au-msg");
-  if(!m){m=auEl("p",{id:"au-msg",class:"au-err",role:"alert"});m.style.cssText="position:fixed;z-index:13;left:var(--edge);bottom:calc(var(--toast-h,0px) + var(--s4));max-width:min(440px,calc(100vw - 2*var(--pad)));margin:0;background:var(--paper)";document.body.append(m);}
+  if(!m){m=auEl("p",{id:"au-msg",class:"au-err",role:"alert"});m.style.cssText="position:fixed;z-index:13;left:var(--edge);bottom:calc(var(--toast-h,0px) + var(--s4) + var(--lift,0px));max-width:min(440px,calc(100vw - 2*var(--pad)));margin:0;background:var(--paper)";document.body.append(m);}
   m.textContent=t;m.hidden=false;
   clearTimeout(auMsgTimer);auMsgTimer=setTimeout(()=>{m.hidden=true;},7000);
 }

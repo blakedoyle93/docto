@@ -94,7 +94,6 @@ export const LIBRARY_CSS = `
 --serif:"Newsreader","Iowan Old Style",Georgia,serif;--sans:var(--serif);
 --r:4px;--round:999px;--pad:20px}
 :root,[data-theme="light"]{${LIGHT_PALETTE}}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_PALETTE}}}
 [data-theme="dark"]{${DARK_PALETTE}}
 *,*::before,*::after{box-sizing:border-box}
 html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%;scroll-padding-top:calc(var(--bar-h,72px) + 8px)}
@@ -222,8 +221,9 @@ a{color:inherit;text-decoration:none}
 /** The page's script. Needs LIB_JS in scope. Holds no backtick, so tidyScript can trim it. */
 export const LIBRARY_SCRIPT = `
 const D=document,$=(id)=>D.getElementById(id);
-const root=D.documentElement,dark=matchMedia("(prefers-color-scheme:dark)");
-function isDark(){return root.dataset.theme?root.dataset.theme==="dark":dark.matches;}
+const root=D.documentElement;
+// Light by default, whatever the system says.
+function isDark(){return root.dataset.theme==="dark";}
 // The sticky bar's height, so a result scrolled to with the arrow keys stops below it.
 function barH(){const b=D.querySelector?D.querySelector(".bar"):null;if(b)root.style.setProperty("--bar-h",Math.round(b.getBoundingClientRect().height)+"px");}
 barH();if(typeof addEventListener==="function")addEventListener("resize",barH);

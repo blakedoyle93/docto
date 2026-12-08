@@ -26,6 +26,8 @@ export const META_DOC_KEY = `${CMD}-doc-key`;
 export const META_DOC_TITLE = `${CMD}-doc-title`;
 export const AUTHOR_HEADER = `x-${CMD}-author`;
 /** Sent by the page on every reviews and ask call: the id of the doc the page shows (URI-encoded). The server refuses a call for another doc than the one it serves. */
+/** Element id of the header mark, which the launcher draws again with <use>. */
+export const MARK_ID = `${CMD}-mark`;
 export const DOC_HEADER = `x-${CMD}-doc`;
 /** Element ids for the data blocks a built page carries. */
 export const FIGS_ID = `${CMD}-figs`;
