@@ -12,12 +12,13 @@ import { docIdOf, findReview, isDocId, isReviewFileId, loadJobs, loadReviews, pa
 import { newReviewId, plainName, plainText, validateRequest } from "./server.js";
 import { elementKeys } from "./elements.js";
 import { recordHash } from "./render.js";
-import { EXPORT_FORMAT, MAX_PASTE_BYTES, applyImport, exportBlocks, planImport } from "./reviews-import.js";
+import { EXPORT_FORMAT, MAX_PASTE_BYTES, applyImport, cleanLine, exportBlocks, planImport } from "./reviews-import.js";
+import { shellWord } from "./setup.js";
 import { readCapped } from "./read-capped.js";
 
 export const REVIEWS_HELP = `  ${CMD} reviews list <file.md> [--all]   This doc's open comments and asks, one per line with its id (--all: resolved and discarded too). Reviews of other docs in the folder are never listed
   ${CMD} reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]   Mark a comment or ask resolved. --note adds a closing reply first (signed --by, default "author"). The id may be shortened to its ending when that is unique
-  ${CMD} reviews import <file.md> (<export.json> | --stdin) [--dry-run] [--force]   Take in comments a reader wrote in the built HTML file (its asks list offers them as a block to copy or a JSON file). The export names its doc and must match this one; every comment is checked against the doc's records first, and none is written if one fails. Refused when no comment matches the doc as it is now (the records changed, or it is another doc of the same name); --force imports anyway, into this doc. Importing the same export twice adds nothing. --stdin reads pasted text instead (a PR or issue comment body, several from gh) and takes every export block out of it, bare or in a fence; blocks for another doc are left out: gh pr view 12 --json comments --jq '.comments[].body' | ${CMD} reviews import doc.md --stdin. ${CMD} stores no token: gh does the fetching
+  ${CMD} reviews import <file.md> (<export.json> | --stdin) [--dry-run] [--force]   Take in comments a reader wrote in the built HTML file (its asks list offers them as a block to copy or a JSON file). The export names its doc and must match this one; every comment is checked against the doc's records first, and none is written if one fails. Refused when no comment matches the doc as it is now (the records changed, or it is another doc of the same name); --force imports anyway, into this doc. Importing the same export twice adds nothing. --stdin reads pasted text instead (a PR or issue comment body, several from gh) and takes every export block out of it, bare or in a fence. Blocks written on another doc are always left out, with --force too (with --stdin, --force only lets in comments on records that changed since): gh pr view 12 --json comments --jq '.comments[].body' | ${CMD} reviews import doc.md --stdin. ${CMD} stores no token: gh does the fetching
   ${CMD} reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]   Re-attach reviews to this doc after it was renamed: --from names the old file name they are filed under (check prints it). With no --from, takes the reviews that have no doc field. Refuses a doc id whose file is still in the folder. Lists every review it moves; --dry-run writes nothing
   ${CMD} reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]   Add a reply to the thread; the reader sees it in the viewer. Replying takes it off the check inbox, resolving closes it
 `;
@@ -79,17 +80,20 @@ function importCmd(args: string[]): number {
   if (stdin) {
     // Pasted text: a PR or issue comment body (gh prints them), an email. The export blocks are taken out of it.
     from = "the pasted text";
-    if (process.stdin.isTTY) return err(`--stdin reads piped text, for example: gh pr view 12 --json comments --jq '.comments[].body' | ${CMD} reviews import ${file} --stdin`), 1;
+    if (process.stdin.isTTY) return err(`--stdin reads piped text, for example: gh pr view 12 --json comments --jq '.comments[].body' | ${CMD} reviews import ${shellWord(file)} --stdin`), 1;
     const r = readCapped("-", MAX_PASTE_BYTES + 1);
     if ("over" in r) return err(`the pasted text is over ${MAX_PASTE_BYTES.toLocaleString("en-US")} bytes: not read`), 1;
     if ("error" in r) return err(`cannot read stdin: ${r.error}`), 1;
     const blocks = exportBlocks(r.text) as { doc?: unknown; reviews?: unknown }[];
     if (blocks.length === 0) return err(`no ${EXPORT_FORMAT} export block in the pasted text: paste the whole block the page's comments list offers (it starts {"format": "${EXPORT_FORMAT}")`), 1;
+    // Only blocks written on this doc, --force or not: --force only lets in comments on records that changed since.
     const me = docIdOf(file);
-    const mine = force ? blocks : blocks.filter((b) => b.doc === me);
+    const mine = blocks.filter((b) => b.doc === me);
     const others = blocks.length - mine.length;
-    if (mine.length === 0) data = blocks[0];
-    else {
+    if (mine.length === 0) {
+      const ids = [...new Set(blocks.map((b) => cleanLine(String(b.doc ?? "(no doc)"), 60)))];
+      return err(`the pasted text holds ${blocks.length} export block${blocks.length === 1 ? "" : "s"}, all written on another doc (${ids.slice(0, 5).join(", ")}), not ${cleanLine(me, 80)}: import ${blocks.length === 1 ? "it" : "them"} into the doc ${blocks.length === 1 ? "it was" : "they were"} written on. Nothing imported`), 1;
+    } else {
       data = { ...mine[0], doc: (mine[0] as { doc?: unknown }).doc, reviews: mine.flatMap((b) => (Array.isArray(b.reviews) ? b.reviews : [])) };
       if (others) leftOut = `; ${others} block${others === 1 ? "" : "s"} for another doc left out`;
     }

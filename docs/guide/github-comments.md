@@ -21,9 +21,9 @@ docto reviews list docs/holds.md
 
 For an issue, use `gh issue view 34 --json comments --jq '.comments[].body'`. For review comments left on lines of the diff, use `gh api repos/{owner}/{repo}/pulls/12/comments --jq '.[].body'`.
 
-- `--stdin` takes every export block out of the text, bare or fenced. Blocks written on another doc are left out and counted.
+- `--stdin` takes every export block out of the text, bare or fenced, even after a stray `{` in the prose. Blocks written on another doc are left out and counted.
 - Importing the same text twice adds nothing, so you can rerun it after new comments arrive.
-- `--dry-run` lists what would come in and writes nothing. `--force` imports blocks whose records have changed, or blocks for this doc under its old name.
+- `--dry-run` lists what would come in and writes nothing. `--force` lets in comments on records that changed since they were written. It never imports a block written on another doc: blocks are always matched to the doc by name.
 - A block a reader wrote can only set the comment's reader, date, kind, anchor and text. It cannot set a status, an approval or a reply.
 
 ## Answering them over MCP

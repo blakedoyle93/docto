@@ -28,7 +28,18 @@ export const MAX_PASTE_BYTES = 2 * MAX_IMPORT_BYTES;
 export function exportBlocks(text: string): unknown[] {
   const found: unknown[] = [];
   const seen = new Set<string>();
-  const scan = (from: number, to: number) => {
+  /** A whole object's text: kept once if it parses as an export. */
+  const keep = (slice: string) => {
+    if (!slice.includes(EXPORT_FORMAT)) return;
+    try {
+      const v = JSON.parse(slice) as { format?: unknown };
+      if (v && typeof v === "object" && v.format === EXPORT_FORMAT) {
+        const key = JSON.stringify(v);
+        if (!seen.has(key)) { seen.add(key); found.push(v); }
+      }
+    } catch { /* not JSON: keep looking after it */ }
+  };
+  const scan =(from: number, to: number) => {
     let depth = 0, start = -1, inStr = false, esc = false;
     for (let i = from; i < to; i++) {
       const c = text.charCodeAt(i);
@@ -43,20 +54,36 @@ export function exportBlocks(text: string): unknown[] {
       }
       if (c === 34) inStr = true;
       else if (c === 123) depth++;
-      else if (c === 125 && --depth === 0) {
-        const slice = text.slice(start, i + 1);
-        if (!slice.includes(EXPORT_FORMAT)) continue;
-        try {
-          const v = JSON.parse(slice) as { format?: unknown };
-          if (v && typeof v === "object" && v.format === EXPORT_FORMAT) {
-            const key = JSON.stringify(v);
-            if (!seen.has(key)) { seen.add(key); found.push(v); }
-          }
-        } catch { /* not JSON: keep looking after it */ }
-      }
+      else if (c === 125 && --depth === 0) keep(text.slice(start, i + 1));
     }
   };
   scan(0, text.length);
+  // Each place an export can start ({ then "format", white space between allowed), read on its own from there: a stray
+  // "{" or quote in the prose before a bare block cannot hide it. Each read stops at the next such place, so the reads
+  // never overlap and the whole is linear.
+  const starts: number[] = [];
+  for (let k = text.indexOf('"format"'); k >= 0; k = text.indexOf('"format"', k + 8)) {
+    let b = k - 1;
+    while (b >= 0 && k - b <= 16 && (text[b] === " " || text[b] === "\t" || text[b] === "\n" || text[b] === "\r")) b--;
+    if (b >= 0 && text[b] === "{" && starts[starts.length - 1] !== b) starts.push(b);
+  }
+  for (const [n, s] of starts.entries()) {
+    const stop = starts[n + 1] ?? text.length;
+    let depth = 0, inStr = false, esc = false;
+    for (let i = s; i < stop; i++) {
+      const c = text.charCodeAt(i);
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === 92) esc = true;
+        else if (c === 34) inStr = false;
+        else if (c === 10 || c === 13) break;
+        continue;
+      }
+      if (c === 34) inStr = true;
+      else if (c === 123) depth++;
+      else if (c === 125 && --depth === 0) { keep(text.slice(s, i + 1)); break; }
+    }
+  }
   // Each fence's content on its own, so an open brace or quote in the prose before it does not swallow it.
   let at = 0, fence = "", body = -1;
   while (at <= text.length) {

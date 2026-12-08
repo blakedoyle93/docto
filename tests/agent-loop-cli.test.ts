@@ -17,7 +17,7 @@ import { parseDoc } from "../src/parse.js";
 vi.setConfig({ testTimeout: 30_000 });
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
-const run = (args: string[], o: { input?: string; cwd?: string; env?: Record<string, string> } = {}) => {
+const run = (args: string[], o: { input?: string | Buffer; cwd?: string; env?: Record<string, string> } = {}) => {
   const r = spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 20000, input: o.input ?? "", cwd: o.cwd, env: { ...process.env, ...(o.env ?? {}) } });
   return { status: r.status, out: r.stdout, err: r.stderr };
 };
@@ -45,6 +45,52 @@ describe("reviews import --stdin", () => {
     expect(again.status).toBe(0);
     expect(again.out).toContain("2 already imported");
     expect(reviewsOf(dir)).toHaveLength(2);
+  });
+
+  it("a stray { or quote in the prose does not hide a later bare block", () => {
+    const block = exportFor("one.md", "x");
+    for (const lead of ["see {this\n", "use {braces} and {one more\n", 'He said "hi {', "{ {\n\"", "{\"format\": 1, "]) {
+      expect(exportBlocks(lead + JSON.stringify(block)), JSON.stringify(lead)).toHaveLength(1);
+      expect(exportBlocks(lead + JSON.stringify(block, null, 2)), JSON.stringify(lead)).toHaveLength(1);
+    }
+    // 80,000 open candidates with no end still run in linear time.
+    const t0 = Date.now();
+    expect(exportBlocks(`{"format":`.repeat(80_000) + JSON.stringify(block))).toHaveLength(1);
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
+
+  it("--force never imports a block written on another doc; it only lets in changed records", () => {
+    const dir = folder(["one.md", "two.md"]);
+    const mixed = `${JSON.stringify(exportFor("one.md", "Mine"))}\n${JSON.stringify(exportFor("two.md", "Theirs"))}`;
+    const r = run(["reviews", "import", join(dir, "one.md"), "--stdin", "--force"], { input: mixed });
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/1 block for another doc left out/);
+    expect(reviewsOf(dir).map((x) => x.text)).toEqual(["Mine"]);
+    const only = run(["reviews", "import", join(dir, "one.md"), "--stdin", "--force"], { input: JSON.stringify(exportFor("two.md", "Theirs again")) });
+    expect(only.status).toBe(1);
+    expect(only.err).toMatch(/two\.md/);
+    expect(reviewsOf(dir).map((x) => x.text)).toEqual(["Mine"]);
+    const changed = JSON.stringify({ ...exportFor("one.md", "Old version"), reviews: [{ ...exportFor("one.md", "Old version").reviews[0], anchor: { ...exportFor("one.md", "x").reviews[0]!.anchor, recordHash: "0000" } }] });
+    expect(run(["reviews", "import", join(dir, "one.md"), "--stdin"], { input: changed }).status).toBe(1);
+    expect(run(["reviews", "import", join(dir, "one.md"), "--stdin", "--force"], { input: changed }).status).toBe(0);
+  });
+
+  it("refuses stdin over the cap, text that is not UTF-8, and a terminal", () => {
+    const dir = folder(["one.md"]);
+    const big = run(["reviews", "import", join(dir, "one.md"), "--stdin"], { input: "x".repeat(12 * 1024 * 1024 + 2) });
+    expect(big.status).toBe(1);
+    expect(big.err).toMatch(/over 12,582,912 bytes/);
+    const bad = run(["reviews", "import", join(dir, "one.md"), "--stdin"], { input: Buffer.from([0x7b, 0xff, 0xfe, 0x7d]) });
+    expect(bad.status).toBe(1);
+    expect(bad.err).toMatch(/UTF-8/);
+    expect(reviewsOf(dir)).toHaveLength(0);
+    // A pseudo-terminal as stdin (python's os.openpty), where python3 is there to make one.
+    const py = "import os,subprocess,sys\nm,s=os.openpty()\nr=subprocess.run(sys.argv[1:],stdin=s,capture_output=True,text=True)\nsys.stdout.write(r.stdout+r.stderr+'exit '+str(r.returncode))";
+    const tty = spawnSync("python3", ["-c", py, "node", cli, "reviews", "import", join(dir, "one.md"), "--stdin"], { encoding: "utf8", timeout: 20000 });
+    if (tty.error === undefined && tty.status === 0) {
+      expect(tty.stdout).toMatch(/--stdin reads piped text/);
+      expect(tty.stdout).toMatch(/exit 1$/);
+    }
   });
 
   it("leaves out blocks written on another doc, and says so", () => {
@@ -75,7 +121,7 @@ describe("reviews import --stdin", () => {
       const t0 = Date.now();
       const found = exportBlocks(ch.repeat(80_000) + block);
       expect(Date.now() - t0, JSON.stringify(ch)).toBeLessThan(2000);
-      if (ch !== "{" && ch !== "\"") expect(found, JSON.stringify(ch)).toHaveLength(1);
+      expect(found, JSON.stringify(ch)).toHaveLength(1);
     }
   });
 });
