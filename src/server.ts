@@ -21,6 +21,7 @@ import { answererFromEnv } from "./anthropic.js";
 import { envVar } from "./env.js";
 import { MAX_IMPORT_BYTES, applyImport, planImport } from "./reviews-import.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
+import { readChangelog, type Changelog } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER } from "./brand.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
@@ -572,6 +573,14 @@ export function createLdocServer(opts: ServeOptions): Server {
     return { token: authorToken as string, instruct: instructOn, base: sha(source), ...(plan.ok ? { undo: plan.what } : {}) };
   }
 
+  /** The git change log of the served doc, read at most once in 20 seconds (it runs git; the page is drawn on every load). */
+  let changesAt = 0, changesFor = "", changesCache: Changelog | undefined;
+  function gitChanges(): Changelog {
+    if (changesCache && changesFor === cur.file && Date.now() - changesAt < 20_000) return changesCache;
+    changesCache = readChangelog(cur.file); changesFor = cur.file; changesAt = Date.now();
+    return changesCache;
+  }
+
   /** The author's page as it stands now, with the hash of the file it was drawn from (one read, so the two agree). */
   async function authorHtml(): Promise<{ html: string; base: string }> {
     const source = await readFile(cur.file, "utf8");
@@ -747,7 +756,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (path === "/" || path === "/index.html") {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       const doc = await loadDoc();
-      const assets = { figures: loadFigures(doc, cur.file), docId: docName() };
+      const assets = { figures: loadFigures(doc, cur.file), docId: docName(), changes: gitChanges() };
       const html = authorToken ? renderDoc(doc, authorPage(await readFile(cur.file, "utf8")), assets) : renderDoc(doc, undefined, { ...assets, simple: true });
       send(res, 200, html, "text/html; charset=utf-8");
       return;

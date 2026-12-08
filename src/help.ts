@@ -212,7 +212,7 @@ export const COMMANDS: CommandDoc[] = [
   {
     name: "build", group: "Start", summary: "write the doc as one self-contained HTML file",
     usage: ["build <file.md> [-o out.html] [--lens po|eng|vis] [--excerpts [--repos name=path ...]]"],
-    flags: [["-o PATH", "Where to write the page (default out/<name>.html). Never a markdown file, never the doc itself"], ["--lens po|eng|vis", "Open the page in this lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address names no #lens=. A reader's saved level and a #lens= link still win"], ["--excerpts", "Put the code that evidence cites (src=repo:path#L10-L24) into the page, collapsed under the source line: at most 60 lines each and 40 a page, never a secret or key file, a line that looks like a secret refuses that excerpt. It READS YOUR REPOS and the page then contains source code, so it is off unless you pass the flag (excerpts: true in the doc's front matter only records that it expects it, and prints a hint when the flag is missing); the command lists the files that went in. share and library embed nothing unless given --excerpts too"], ["--repos name=path", "With --excerpts: where a repo is when it is outside the doc's folder (as for cite-check)"]],
+    flags: [["-o PATH", "Where to write the page (default out/<name>.html). Never a markdown file, never the doc itself"], ["--lens po|eng|vis", "Open the page in this lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address names no #lens=. A reader's saved level and a #lens= link still win"], ["--no-changelog", "Leave out the git change log (the \"Edited\" chips and the What changed panel, which hold short commit hashes, days and subjects). Without git there is none either way"], ["--excerpts", "Put the code that evidence cites (src=repo:path#L10-L24) into the page, collapsed under the source line: at most 60 lines each and 40 a page, never a secret or key file, a line that looks like a secret refuses that excerpt. It READS YOUR REPOS and the page then contains source code, so it is off unless you pass the flag (excerpts: true in the doc's front matter only records that it expects it, and prints a hint when the flag is missing); the command lists the files that went in. share and library embed nothing unless given --excerpts too"], ["--repos name=path", "With --excerpts: where a repo is when it is outside the doc's folder (as for cite-check)"]],
     examples: ["build holds.md", "build holds.md -o ~/Desktop/holds.html", "build holds.md --lens eng", "build holds.md --excerpts"],
     notes: () => [`While every record is still pending review the command says so and prints the command that approves them (${CMD} approve <file.md> --all-pending: it previews first and prints the line that applies it).`],
     exit: ["0  the page was written", "1  the doc has errors (they are listed) or the page cannot be written there: nothing is built"],
@@ -276,6 +276,14 @@ export const COMMANDS: CommandDoc[] = [
     usage: ['set-doc <file.md> [title="New title"] [status=researching|decided|built|shipped|archived] [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]'],
     flags: [DRY],
     examples: ["set-doc holds.md status=decided shared=2026-12-07"],
+  },
+  {
+    name: "log-changes", group: "Check and read", summary: "which records changed in which commit, read from git",
+    usage: ["log-changes <file.md> [--last N] [--since SHA]"],
+    flags: [["--last N", "Only the newest N commits that touched the doc"], ["--since SHA", "Only commits newer than this one (the start of its sha, 4 characters or more)"]],
+    examples: ["log-changes holds.md", "log-changes holds.md --last 3", "log-changes holds.md --since 3f9c2ab"],
+    exit: ["0  listed, or there is no git history for the doc (nothing is printed)", "1  a flag is wrong or --since names a commit that did not touch the doc"],
+    notes: () => ["stdout is one line per change: <sha7> <day> added|changed|removed <id>. The commits (short sha, day, subject, at most 80 characters) go to stderr. Never an author or an email; the doc, the repository and every approval are only read.", "A change is a record's content: an approval, a status or a stamp is not one. At most 200 commits and 10 seconds; past either, the list says it is cut."],
   },
   {
     name: "undo", group: "Write", summary: "put the doc back as it was before the last change",
