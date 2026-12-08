@@ -94,7 +94,7 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
       const ref = keyed.has(key) ? undefined : decor.elements?.get(key);
       keyed.add(key);
       // A commentable arrow is a tab stop with a name, and a wide invisible stroke to point at.
-      const el = ref ? `${elAttrs(ref, { at: { x: e.lx, y: e.ly + 12 } })} role="button" aria-label="${esc(`${label.get(e.from)} to ${label.get(e.to)}${e.label ? `: ${e.label}` : ""}`)}"` : "";
+      const el = ref ? `${elAttrs(ref, { at: { x: e.lx, y: e.ly + 12 } })} role="group" aria-label="${esc(`${label.get(e.from)} to ${label.get(e.to)}${e.label ? `: ${e.label}` : ""}`)}"` : "";
       return `<g class="fl-edge fl-${e.style}${decor.edgeClass?.[i] ? " " + esc(decor.edgeClass[i] as string) : ""}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"${el}><path d="${e.d}" marker-end="url(#${esc(arrow)})"/>${ref ? `<path class="fl-ehit" d="${e.d}"/>` : ""}${lab}</g>`;
     })
     .join("");
@@ -106,7 +106,7 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
       const ref = decor.elements?.get(n.id);
       const jump = n.link
         ? ` role="button" tabindex="0" data-jump="${esc(n.link)}" aria-label="${esc(n.label.replace(/\n/g, ", "))}, open record ${esc(n.link)}"`
-        : ref ? ` role="button" aria-label="${esc(n.label.replace(/\n/g, ", "))}"` : "";
+        : ref ? ` role="group" aria-label="${esc(n.label.replace(/\n/g, ", "))}"` : "";
       const el = elAttrs(ref, { at: { x: n.x + n.w - 4, y: n.y + 4 }, tab: !n.link });
       return `<g class="fl-node${n.link ? " fl-link" : ""}${decor.nodeClass?.[n.id] ? " " + esc(decor.nodeClass[n.id] as string) : ""}" data-id="${esc(n.id)}" data-above="${esc(chain(groupOf.get(n.id)))}"${jump}${el}>${decor.nodeTitle?.[n.id] ? `<title>${esc(decor.nodeTitle[n.id] as string)}</title>` : ""}${shapeEl(n)}${kindIcon(n)}<text text-anchor="middle">${text}</text></g>`;
     })

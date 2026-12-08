@@ -377,12 +377,14 @@ function tsOrder(cells,dir){
  */
 const TABLE_SORT_PAGE_JS = `
 const TS=new WeakMap();
+function tsCellText(c){let t="";for(const n of c.childNodes)if(!(n.nodeType===1&&n.classList.contains("el-n")))t+=n.textContent;return t;}
 function tsPlace(body,rows){const f=document.createDocumentFragment();for(const r of rows)f.appendChild(r);body.appendChild(f);}
 function tsApply(reg){
   const s=TS.get(reg),body=reg.querySelector("table").tBodies[0];
   let rows=s.src;
   if(s.dir){
-    const cells=s.src.map((r)=>{const c=r.cells[s.col];return c?c.textContent:"";});
+    // A comment count badge sits inside a row's first cell or a cell: its digit is not part of the value.
+    const cells=s.src.map((r)=>{const c=r.cells[s.col];return c?tsCellText(c):"";});
     rows=tsOrder(cells,s.dir).map((i)=>s.src[i]);
   }
   tsPlace(body,rows);

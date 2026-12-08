@@ -7,6 +7,11 @@ import { colWords, schemaSummary, schemaView } from "./schema.js";
 import type { Flow, FlowEdge, FlowEdgeStyle } from "./flow.js";
 import { layoutFlow } from "./flow-layout.js";
 import { evidenceSourceHtml } from "./reader.js";
+import { elAttrs, type ElementRef } from "./elements.js";
+
+/** The comment-part attributes for a key (empty when the record has no such part). The same key sits on the part in every panel that draws it. */
+type Ea = (key: string, opts?: { at?: { x: number; y: number }; tab?: boolean }) => string;
+const relKey = (table: string, col: string, to: { table: string; col: string }) => `relation ${table}.${col} > ${to.table}.${to.col}`;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
@@ -25,7 +30,8 @@ function tableMark(t: SchemaTable): Mark {
   return t.cols.some((c) => c.mark) ? "~" : "";
 }
 
-const keysHtml = (c: ColDef) => [...(c.pk ? ["PK"] : []), ...(c.fk ? [`FK &rarr; ${esc(`${c.fk.table}.${c.fk.col}`)}`] : [])].join(", ");
+/** The Keys cell: PK, and the foreign key, which is a part (a relation) when `rel` gives its attributes. */
+const keysHtml = (c: ColDef, rel = "") => [...(c.pk ? ["PK"] : []), ...(c.fk ? [`${rel ? `<span${rel}>` : ""}FK &rarr; ${esc(`${c.fk.table}.${c.fk.col}`)}${rel ? "</span>" : ""}`] : [])].join(", ");
 const noteWords = (c: ColDef) => [...(c.nulls ? [c.nulls] : []), ...(c.default !== undefined ? [`default ${c.default}`] : [])];
 const sameWords = (a: ColDef, b: ColDef) => a.type === b.type && colWords(a).join("|") === colWords(b).join("|");
 
@@ -43,22 +49,22 @@ function regionOpen(table: string, panel: string): string {
 }
 
 /** One table of the Changes panel: marks and was: on the columns. */
-function changesTable(t: SchemaTable, withChange: boolean): string {
+function changesTable(t: SchemaTable, withChange: boolean, ea: Ea): string {
   const tm = tableMark(t);
   const name = t.mark === "-" ? `<s class="sch-gone">${esc(t.name)}</s>` : esc(t.name);
-  const cap = `<caption><span class="sch-tn">${name}</span>${tm ? ` <span class="sch-tm ${CLS[tm]}">${mark(tm)}</span>` : ""}</caption>`;
+  const cap = `<caption${ea(`table ${t.name}`)}><span class="sch-tn">${name}</span>${tm ? ` <span class="sch-tm ${CLS[tm]}">${mark(tm)}</span>` : ""}</caption>`;
   const rows = t.cols.map((c: SchemaCol) => {
     const cn = c.mark === "-" ? `<code class="sch-c"><s class="sch-gone">${esc(c.name)}</s></code>` : `<code class="sch-c">${esc(c.name)}</code>`;
     const notes = [...noteWords(c).map(esc), ...(c.was && !sameWords(c, c.was) ? [wasHtml(c, c.was)] : [])].join(", ");
-    return `<tr${c.mark ? ` class="${CLS[c.mark]}"` : ""}>${withChange ? `<td class="sch-m">${c.mark ? mark(c.mark) : ""}</td>` : ""}<td>${cn}</td><td>${code(c.type)}</td><td>${keysHtml(c)}</td><td>${notes}</td></tr>`;
+    return `<tr${c.mark ? ` class="${CLS[c.mark]}"` : ""}${ea(`column ${t.name}.${c.name}`)}>${withChange ? `<td class="sch-m">${c.mark ? mark(c.mark) : ""}</td>` : ""}<td>${cn}</td><td>${code(c.type)}</td><td>${keysHtml(c, c.fk ? ea(relKey(t.name, c.name, c.fk), { tab: false }) : "")}</td><td>${notes}</td></tr>`;
   });
   return `${regionOpen(t.name, "changes")}<table class="sch-t">${cap}${HEAD(withChange)}<tbody>${rows.join("")}</tbody></table></div>`;
 }
 
 /** One table of the Before or After panel: no marks, the columns as they stood. */
-function plainTable(t: ViewTable, panel: string): string {
-  const rows = t.cols.map((c) => `<tr><td><code class="sch-c">${esc(c.name)}</code></td><td>${code(c.type)}</td><td>${keysHtml(c)}</td><td>${noteWords(c).map(esc).join(", ")}</td></tr>`);
-  return `${regionOpen(t.name, panel)}<table class="sch-t"><caption><span class="sch-tn">${esc(t.name)}</span></caption>${HEAD(false)}<tbody>${rows.join("")}</tbody></table></div>`;
+function plainTable(t: ViewTable, panel: string, ea: Ea): string {
+  const rows = t.cols.map((c) => `<tr${ea(`column ${t.name}.${c.name}`)}><td><code class="sch-c">${esc(c.name)}</code></td><td>${code(c.type)}</td><td>${keysHtml(c, c.fk ? ea(relKey(t.name, c.name, c.fk), { tab: false }) : "")}</td><td>${noteWords(c).map(esc).join(", ")}</td></tr>`);
+  return `${regionOpen(t.name, panel)}<table class="sch-t"><caption${ea(`table ${t.name}`)}><span class="sch-tn">${esc(t.name)}</span></caption>${HEAD(false)}<tbody>${rows.join("")}</tbody></table></div>`;
 }
 
 /** What the ERD draws for one table: the columns it shows and how many it leaves to the table view. */
@@ -76,8 +82,9 @@ function pickCols<T extends { name: string; pk: boolean; fk?: unknown; mark?: Ma
 }
 const colLine = (c: { name: string; type: string; pk: boolean; fk?: { table: string } }, m: Mark, table: string) => clip(`${m || " "} ${c.name} ${c.type}${c.pk ? " PK" : c.fk ? (c.fk.table === table ? " FK self" : " FK") : ""}`);
 
-function boxesOf(s: Schema, shown: Shown): { boxes: Box[]; edges: { from: string; to: string; style: FlowEdgeStyle; text: string }[] } {
-  const edges: { from: string; to: string; style: FlowEdgeStyle; text: string }[] = [];
+interface ErdEdge { from: string; to: string; style: FlowEdgeStyle; text: string; /** The comment part this line is (see elements.ts). */ rel: string }
+function boxesOf(s: Schema, shown: Shown): { boxes: Box[]; edges: ErdEdge[] } {
+  const edges: ErdEdge[] = [];
   const boxes: Box[] = [];
   const names = new Set<string>();
   const plain: ViewTable[] | null = shown === "changes" ? null : schemaView(s, shown);
@@ -86,7 +93,7 @@ function boxesOf(s: Schema, shown: Shown): { boxes: Box[]; edges: { from: string
       const { shown: sc, more } = pickCols(t.cols);
       boxes.push({ name: t.name, mark: "", cols: sc.map((c) => ({ text: colLine(c, "", t.name), mark: "" as Mark })), more, count: t.cols.length });
       names.add(t.name);
-      for (const c of t.cols) if (c.fk && c.fk.table !== t.name) edges.push({ from: t.name, to: c.fk.table, style: "solid", text: `${t.name}.${c.name} references ${c.fk.table}.${c.fk.col}` });
+      for (const c of t.cols) if (c.fk && c.fk.table !== t.name) edges.push({ from: t.name, to: c.fk.table, style: "solid", text: `${t.name}.${c.name} references ${c.fk.table}.${c.fk.col}`, rel: relKey(t.name, c.name, c.fk) });
     }
   } else {
     for (const t of s.tables) {
@@ -94,9 +101,9 @@ function boxesOf(s: Schema, shown: Shown): { boxes: Box[]; edges: { from: string
       boxes.push({ name: t.name, mark: tableMark(t), cols: sc.map((c) => ({ text: colLine(c, c.mark, t.name), mark: c.mark })), more, count: t.cols.length });
       names.add(t.name);
       for (const c of t.cols) {
-        if (c.fk && c.fk.table !== t.name) edges.push({ from: t.name, to: c.fk.table, style: c.mark === "-" ? "dotted" : c.mark === "+" ? "thick" : "solid", text: `${t.name}.${c.name} references ${c.fk.table}.${c.fk.col}` });
+        if (c.fk && c.fk.table !== t.name) edges.push({ from: t.name, to: c.fk.table, style: c.mark === "-" ? "dotted" : c.mark === "+" ? "thick" : "solid", text: `${t.name}.${c.name} references ${c.fk.table}.${c.fk.col}`, rel: relKey(t.name, c.name, c.fk) });
         // An fk that moved: the old line is drawn dotted beside the new one.
-        if (c.was?.fk && (c.was.fk.table !== c.fk?.table || c.was.fk.col !== c.fk?.col) && c.was.fk.table !== t.name) edges.push({ from: t.name, to: c.was.fk.table, style: "dotted", text: `${t.name}.${c.name} referenced ${c.was.fk.table}.${c.was.fk.col}` });
+        if (c.was?.fk && (c.was.fk.table !== c.fk?.table || c.was.fk.col !== c.fk?.col) && c.was.fk.table !== t.name) edges.push({ from: t.name, to: c.was.fk.table, style: "dotted", text: `${t.name}.${c.name} referenced ${c.was.fk.table}.${c.was.fk.col}`, rel: relKey(t.name, c.name, c.was.fk) });
       }
     }
   }
@@ -105,7 +112,7 @@ function boxesOf(s: Schema, shown: Shown): { boxes: Box[]; edges: { from: string
 
 const BOX_HEAD = 30;
 
-function erd(s: Schema, shown: Shown, uid: string): string {
+function erd(s: Schema, shown: Shown, uid: string, ea: Ea): string {
   const { boxes, edges } = boxesOf(s, shown);
   const flow: Flow = {
     dir: "LR",
@@ -120,7 +127,9 @@ function erd(s: Schema, shown: Shown, uid: string): string {
   const edgeEls = L.edges.map((e, i) => {
     const src = edges[i] as (typeof edges)[number];
     const cls = src.style === "dotted" ? " sch-e-del" : src.style === "thick" ? " sch-e-add" : "";
-    return `<g class="sch-edge${cls}" data-from="${esc(src.from)}" data-to="${esc(src.to)}"><title>${esc(src.text)}</title><path d="${e.d}" marker-end="url(#${arrow})"/></g>`;
+    // A line is a relation part: a wide invisible stroke over it is what a pointer lands on.
+    const part = ea(src.rel, { at: { x: e.lx, y: e.ly + 12 }, tab: false });
+    return `<g class="sch-edge${cls}" data-from="${esc(src.from)}" data-to="${esc(src.to)}"${part}${part ? ` role="group" aria-label="${esc(src.text)}"` : ""}><title>${esc(src.text)}</title><path d="${e.d}" marker-end="url(#${arrow})"/>${part ? `<path class="fl-ehit" d="${e.d}"/>` : ""}</g>`;
   }).join("");
   const boxEls = L.nodes.map((n) => {
     const b = idx.get(n.id) as Box;
@@ -129,30 +138,31 @@ function erd(s: Schema, shown: Shown, uid: string): string {
     const head = `${b.mark ? `${b.mark} ` : ""}${clip(b.name)}${b.mark ? ` (${WORD[b.mark]})` : ""}`;
     const lines = b.cols.map((c, k) => `<text class="sch-col${c.mark ? " " + CLS[c.mark] : ""}" x="${n.x + 10}" y="${n.y + BOX_HEAD + 13 + k * 18}">${esc(c.text)}</text>`).join("");
     const more = b.more ? `<text class="sch-col sch-more" x="${n.x + 10}" y="${n.y + BOX_HEAD + 13 + b.cols.length * 18}">${esc(`+ ${b.more} more columns`)}</text>` : "";
-    return `<g class="sch-box${cls}" tabindex="0" role="group" aria-label="${esc(said)}" data-t="${esc(b.name)}"><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="2"/><path class="sch-rule" d="M${n.x} ${n.y + BOX_HEAD}H${n.x + n.w}"/><text class="sch-name" x="${n.x + 10}" y="${n.y + 20}">${esc(head)}</text>${lines}${more}</g>`;
+    return `<g class="sch-box${cls}" tabindex="0" role="group" aria-label="${esc(said)}" data-t="${esc(b.name)}"${ea(`table ${b.name}`, { at: { x: n.x + n.w - 4, y: n.y + 4 }, tab: false })}><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="2"/><path class="sch-rule" d="M${n.x} ${n.y + BOX_HEAD}H${n.x + n.w}"/><text class="sch-name" x="${n.x + 10}" y="${n.y + 20}">${esc(head)}</text>${lines}${more}</g>`;
   }).join("");
   return `<svg class="sch-svg" width="${L.width}" height="${L.height}" viewBox="0 0 ${L.width} ${L.height}" role="group" aria-label="Entity relationship diagram, ${STATE_NAME[shown].toLowerCase()}, ${boxes.length} table${boxes.length === 1 ? "" : "s"}">` +
     `<defs><marker id="${arrow}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>${edgeEls}${boxEls}</svg>`;
 }
 
-export interface SchemaViewOptions { id: string; caption: string; /** The migration attribute as written. */ migration?: string; urls?: Record<string, string> }
+export interface SchemaViewOptions { id: string; caption: string; /** The migration attribute as written. */ migration?: string; urls?: Record<string, string>; /** The comment parts of this record (elements.ts elementMap), looked up by key. */ elements?: Map<string, ElementRef> }
 
 export function schemaRecordHtml(s: Schema, o: SchemaViewOptions): string {
+  const ea: Ea = (key, opts) => elAttrs(o.elements?.get(key), opts);
   const states: Shown[] = s.changed ? ["changes", "before", "after"] : ["changes"];
   const panel = (state: Shown, view: "tables" | "erd", inner: string, label: string): string =>
     `<div class="sch-p" role="group" aria-label="${esc(label)}" data-state="${state}" data-view="${view}">${s.changed && (view === "tables" || state === "changes") ? `<p class="sch-ph">${esc(view === "erd" ? "ERD" : STATE_NAME[state])}</p>` : ""}${inner}</div>`;
   const panels: string[] = [];
   for (const st of states) {
-    const tables = st === "changes" ? s.tables.map((t) => changesTable(t, s.changed && t.mark !== "+" && t.mark !== "-")).join("") : schemaView(s, st).map((t) => plainTable(t, STATE_NAME[st].toLowerCase())).join("");
+    const tables = st === "changes" ? s.tables.map((t) => changesTable(t, s.changed && t.mark !== "+" && t.mark !== "-", ea)).join("") : schemaView(s, st).map((t) => plainTable(t, STATE_NAME[st].toLowerCase(), ea)).join("");
     panels.push(panel(st, "tables", tables, `${STATE_NAME[st]}, tables`));
-    const wrap = `<div class="md-table sch-erd" role="region" aria-label="${esc(`ERD, ${STATE_NAME[st].toLowerCase()}${o.caption ? `: ${o.caption.length > 40 ? `${o.caption.slice(0, 39)}\u2026` : o.caption}` : ""}`)}">${erd(s, st, o.id)}</div>`;
+    const wrap = `<div class="md-table sch-erd" role="region" aria-label="${esc(`ERD, ${STATE_NAME[st].toLowerCase()}${o.caption ? `: ${o.caption.length > 40 ? `${o.caption.slice(0, 39)}\u2026` : o.caption}` : ""}`)}">${erd(s, st, o.id, ea)}</div>`;
     panels.push(panel(st, "erd", wrap, `${STATE_NAME[st]}, ERD`));
   }
   const btn = (set: string, text: string, on: boolean) => `<button type="button" class="sch-b" data-set="${set}" aria-pressed="${on}">${text}</button>`;
   const ctl = `<div class="sch-ctl" role="group" aria-label="Schema display">` +
     (s.changed ? `<div class="sch-seg" role="group" aria-label="Show">${btn("state:changes", "Changes", true)}${btn("state:before", "Before", false)}${btn("state:after", "After", false)}</div>` : "") +
     `<div class="sch-seg" role="group" aria-label="View">${btn("view:tables", "Tables", true)}${btn("view:erd", "ERD", false)}</div></div>`;
-  const mig = o.migration ? `<div class="sch-mig"><span class="sch-k">Migration</span>${evidenceSourceHtml(o.migration, o.urls)}</div>` : "";
+  const mig = o.migration ? `<div class="sch-mig"${ea("migration")}><span class="sch-k">Migration</span>${evidenceSourceHtml(o.migration, o.urls)}</div>` : "";
   return `<figure class="sch" data-state="changes" data-view="tables"><p class="sch-sum">${esc(schemaSummary(s))}</p>${mig}${ctl}${panels.join("")}<figcaption class="vh">${esc(o.caption)}</figcaption></figure>`;
 }
 

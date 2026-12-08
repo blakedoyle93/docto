@@ -1,4 +1,4 @@
-import { markdownToHtml } from "./markdown.js";
+import { markdownToHtml, markdownToHtmlParts } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
 import { citeDrift } from "./cite-shape.js";
 import { REVIEW_LABELS, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
@@ -24,7 +24,7 @@ import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-vi
 import { SCHEMA_CSS, SCHEMA_SCRIPT, schemaRecordHtml } from "./schema-view.js";
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
 import { PLAYBACK_CSS, PLAYBACK_SCRIPT } from "./playback.js";
-import { ELEMENTS_CSS, elAttrs, elementMap } from "./elements.js";
+import { ELEMENTS_CSS, elAttrs, elementMap, tableAttrs } from "./elements.js";
 import { CHART_CSS, CHART_SCRIPT, chartHtml } from "./chart-view.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
 import { GRAPH_CSS, GRAPH_SCRIPT, relationsHtml, graphPanelHtml } from "./graph-view.js";
@@ -248,6 +248,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const used = new Set<string>();
   // HTML parts: a key goes on the first element that has it (two chart rows can share a label).
   const elAttr = (key: string) => { if (used.has(key)) return ""; used.add(key); return elAttrs(els.get(key)); };
+  // A text body: the rows and cells of its markdown tables are parts too (the markers the converter leaves are filled in, or dropped).
+  const bodyHtml = () => tableAttrs(markdownToHtmlParts(r.body), els);
   if (r.type === "diagram") {
     body = diagramHtml(r);
   } else if (r.type === "flow" && r.flow) {
@@ -257,14 +259,14 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   } else if (r.type === "timeline" && r.timeline) {
     body = timelineRecordHtml(r.timeline, r.caption ?? "", r.depth, r.id, elAttr);
   } else if (r.type === "schema" && r.schema) {
-    body = schemaRecordHtml(r.schema, { id: r.id, caption: r.caption ?? "", ...(r.extra.migration ? { migration: r.extra.migration } : {}), ...(ctx.doc.repoUrls ? { urls: ctx.doc.repoUrls } : {}) });
+    body = schemaRecordHtml(r.schema, { id: r.id, caption: r.caption ?? "", elements: els, ...(r.extra.migration ? { migration: r.extra.migration } : {}), ...(ctx.doc.repoUrls ? { urls: ctx.doc.repoUrls } : {}) });
   } else if (r.type === "chart" && r.chart) {
     body = chartHtml(r, elAttr, (id) => {
       const s = ctx.doc.records.find((x) => x.id === id && x.visibility !== "hidden");
       return s ? title(s) : undefined;
     });
   } else if (r.type === "mock" && r.mock) {
-    body = mockHtml(r);
+    body = mockHtml(r, els);
   } else if (r.type === "figure" && r.figure) {
     body = figureHtml(r, ctx.figures?.get(r.id), !!ctx.figureRefs, (key) => elAttrs(els.get(key), { tab: false }));
   } else if (r.type === "options" && r.options) {
@@ -277,15 +279,15 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   } else if (r.type === "problem" && r.problem) {
     body = problemHtml(r);
   } else if (r.type === "conflict" && r.between) {
-    body = `${conflictHtml(r, ctx)}${conflictStateHtml(r)}<div class="body">${markdownToHtml(r.body)}</div>`;
+    body = `${conflictHtml(r, ctx)}${conflictStateHtml(r)}<div class="body">${bodyHtml()}</div>`;
   } else if (r.type === "note") {
-    body = `<div class="body">${demoteHeadings(markdownToHtml(r.body))}</div>`;
+    body = `<div class="body">${demoteHeadings(bodyHtml())}</div>`;
   } else if (r.type === "decision") {
-    body = `${decisionMetaHtml(ctx.decisions, r)}<div class="body">${markdownToHtml(r.body)}</div>`;
+    body = `${decisionMetaHtml(ctx.decisions, r)}<div class="body">${bodyHtml()}</div>`;
   } else if (r.type === "action" || r.type === "assumption" || r.type === "requirement") {
-    body = `${kitMetaHtml(r)}<div class="body">${markdownToHtml(r.body)}</div>`;
+    body = `${kitMetaHtml(r)}<div class="body">${bodyHtml()}</div>`;
   } else {
-    body = teased ? `${teaserHtml(r)}<div class="body" id="${escapeHtml(teaserBodyId(r.id))}">${markdownToHtml(r.body)}</div>` : `<div class="body">${markdownToHtml(r.body)}</div>`;
+    body = teased ? `${teaserHtml(r)}<div class="body" id="${escapeHtml(teaserBodyId(r.id))}">${bodyHtml()}</div>` : `<div class="body">${bodyHtml()}</div>`;
     // Nested evidence: a tall card is capped at Summary and Detail, and this opens it.
     // The same button for a section's lead, which Summary cuts to a few lines. It shows only where text is cut.
     if (par || LEAD_TYPES.includes(r.type)) body += `<button type="button" class="ev-more" aria-expanded="false" hidden>Show all</button>`;
