@@ -33,6 +33,7 @@ export function menuHtml(p: MenuParts): string {
     `<div class="jump-pop" id="jump-pop" role="navigation" aria-label="Sections" hidden><ol id="jump-list"></ol></div></div>` +
     (p.author
       ? `<button type="button" class="hm-i" id="mi-undo" hidden>Undo last change</button>` +
+        `<button type="button" class="hm-i" id="mi-versions" hidden>Changes</button>` +
         `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
         `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
         `<button type="button" class="hm-i" id="mi-record">Record</button>`
