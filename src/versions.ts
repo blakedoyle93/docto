@@ -3,7 +3,7 @@
 // A person can then see which records changed since a checkpoint and put one record back. Nothing here reads or writes
 // outside the doc's own folder: a versions folder that is a link elsewhere is refused. Undo keeps its own copies (undo.ts);
 // this keeps the longer, coarser history, and a revert is written through writeWithUndo so Undo takes it back too.
-import { mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { approvalLeak, says } from "./approval-leak.js";
 import { APPROVED_BY, APPROVED_ON } from "./approval.js";
@@ -22,6 +22,9 @@ export const MAX_WAIT_MS = 10 * 60_000;
 const DIFF_MAX = 20_000;
 const ITEMS_MAX = 200;
 const SUB = "versions";
+/** A copy or temp file the index does not list is left this long: a second author server on the same doc may be between its write and its index. */
+const STRAY_GRACE_MS = 60_000;
+const SAME_AS_NEWEST = "the doc is the same as the newest saved version";
 
 /** page: the author's own edit in the browser. outside: anything else (an agent, the terminal, an editor). */
 export type Who = "page" | "outside";
@@ -191,7 +194,7 @@ export function takeVersion(file: string, text: string, who: Who, o: TakeOpts = 
     if (bad) return { ok: false, reason: bad };
     const sha = hashText(text);
     let list = listVersions(file);
-    if (list[0]?.sha === sha) return { ok: false, reason: "the doc is the same as the newest saved version" };
+    if (list[0]?.sha === sha) return { ok: false, reason: SAME_AS_NEWEST };
     const p = place(file, SUB);
     mkdirSync(p.dir, { recursive: true });
     ensureIgnore(p);
@@ -214,11 +217,18 @@ export function takeVersion(file: string, text: string, who: Who, o: TakeOpts = 
       rmSync(versionPath(file, id), { force: true });
       throw e;
     }
-    // The index is the truth: any copy it does not list (a duplicate, one past the cap, one a racing server or a corrupt index left) and any stray temp file goes.
+    // The index is the truth: the copies this call dropped (duplicates, ones past the cap) go now. Any other copy it does not list, and any
+    // temp file, goes once it is a minute old: a second author server on the same doc may have just written it and not indexed it yet.
     try {
       const listed = new Set(next.map((v) => `${v.id}.md`));
+      const dropped = new Set([...dups, ...list.filter((v) => !next.includes(v))].map((v) => `${v.id}.md`));
+      const now = Date.now();
       for (const name of readdirSync(p.dir)) {
-        if (name.endsWith(".tmp") || (name.endsWith(".md") && ID_SHAPE.test(name.slice(0, -3)) && !listed.has(name))) rmSync(join(p.dir, name), { force: true });
+        const stray = name.endsWith(".tmp") || (name.endsWith(".md") && ID_SHAPE.test(name.slice(0, -3)) && !listed.has(name));
+        if (!stray) continue;
+        let old = false;
+        try { old = now - lstatSync(join(p.dir, name)).mtimeMs > STRAY_GRACE_MS; } catch { continue; }
+        if (dropped.has(name) || old) rmSync(join(p.dir, name), { force: true });
       }
     } catch {
       for (const dup of dups) rmSync(versionPath(file, dup.id), { force: true });
@@ -267,8 +277,8 @@ export function startCheckpoints(file: string, o: CheckpointOpts = {}): Checkpoi
     const text = b.toString("utf8");
     const r = takeVersion(file, text, who ?? pending ?? "outside");
     if (r.ok) o.onVersion?.(r.entry);
-    pending = null;
-    first = 0;
+    // A checkpoint that failed (too big, index write error) leaves the changes waiting, so who made them is still known.
+    if (r.ok || r.reason === SAME_AS_NEWEST) { pending = null; first = 0; }
     return r;
   };
   const fire = () => { timer = null; if (!closed) snap(); };
@@ -291,8 +301,13 @@ export function startCheckpoints(file: string, o: CheckpointOpts = {}): Checkpoi
     const t = setTimeout(() => {
       if (closed) return;
       begin();
-      if (w) restarts = 0;
-      else retry();
+      if (!w) return retry();
+      restarts = 0;
+      // The new watcher starts from the text as it reads now: an edit made in the gap would otherwise never be kept.
+      try {
+        const b = readRegular(realpathSync.native(file), VERSION_MAX_BYTES);
+        if (b && listVersions(file)[0]?.sha !== hashText(b.toString("utf8"))) snap();
+      } catch { /* the next edit is seen by the watcher */ }
     }, 1000);
     t.unref();
   };
@@ -318,11 +333,12 @@ export interface VersionsReport { ref: { id: string; at: string; who: Who } | nu
 export function versionsReport(file: string, current: string, pendingWho: Who | null = null): VersionsReport {
   const cur = hashText(current);
   const list = listVersions(file);
-  // The edits since a checkpoint are described by the checkpoints after it: the newest one's who when it is the doc now, else what is waiting for the next one.
-  const who: Who = list[0]?.sha === cur ? (list[0] as VersionEntry).who : pendingWho ?? "outside";
   // The newest differing checkpoint that reads back (one unreadable copy does not hide the rest).
-  for (const ref of list) {
+  for (const [i, ref] of list.entries()) {
     if (ref.sha === cur) continue;
+    // The edits since it are the steps into every checkpoint after it, plus what waits for the next one: "page" only when all were.
+    const steps: Who[] = [...list.slice(0, i).map((v) => v.who), ...(list[0]?.sha === cur ? [] : [pendingWho ?? "outside"])];
+    const who: Who = steps.length && steps.every((x) => x === "page") ? "page" : "outside";
     const text = readVersion(file, ref.id);
     if (text === null) continue;
     const c = compareDocs(file, text, current);

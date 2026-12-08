@@ -1,5 +1,5 @@
 // S15a: doc checkpoints and per-record revert (src/versions.ts, POST /author/versions, op "revert").
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -237,15 +237,22 @@ describe("the store", () => {
 });
 
 describe("the store: orphans and renames", () => {
-  it("a copy the index does not list and a stray temp file are swept after a good write", () => {
+  it("a copy the index does not list and a stray temp file are swept after a good write, once a minute old", () => {
     const file = tmpFile("x\n");
     takeVersion(file, "text 0\n", "outside", { now: new Date(Date.parse("2026-12-09T10:00:00.000Z")) });
     const dir = join(file, "..", ".docto", "versions", "d.md");
+    const old = new Date(Date.now() - 120_000);
     writeFileSync(join(dir, "20200101T000000.000Z-deadbeef.md"), "orphan");
     writeFileSync(join(dir, "index.json.abcd1234.tmp"), "half");
+    utimesSync(join(dir, "20200101T000000.000Z-deadbeef.md"), old, old);
+    utimesSync(join(dir, "index.json.abcd1234.tmp"), old, old);
+    // A fresh one may be a second server's copy between its write and its index: it stays.
+    writeFileSync(join(dir, "20200101T000001.000Z-cafebabe.md"), "racing");
     expect(takeVersion(file, "text 1\n", "outside", { now: new Date(Date.parse("2026-12-09T10:00:01.000Z")) }).ok).toBe(true);
-    expect(readdirSync(dir)).toHaveLength(3);
     expect(existsSync(join(dir, "20200101T000000.000Z-deadbeef.md"))).toBe(false);
+    expect(existsSync(join(dir, "index.json.abcd1234.tmp"))).toBe(false);
+    expect(existsSync(join(dir, "20200101T000001.000Z-cafebabe.md"))).toBe(true);
+    expect(readdirSync(dir)).toHaveLength(4);
   });
 
   it("an added record is not revertable when a record of its type was removed (maybe a rename and an edit)", () => {
