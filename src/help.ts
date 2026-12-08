@@ -205,9 +205,15 @@ export const COMMANDS: CommandDoc[] = [
   {
     name: "serve", group: "Start", summary: "open the doc in the browser, with comments, and editing in author mode",
     usage: ["serve <file.md> [--port N] [--author]"],
-    flags: [["--port N", "The port on 127.0.0.1 (default 4747; 0 picks a free one)"], ["--author", "Let the page edit the file: Edit, Add, Delete, Move, Approve and Undo on every record. Loopback only, token-gated"]],
+    flags: [["--port N", "The port on 127.0.0.1 (default 4747; 0 picks a free one)"], ["--author", "Let the page edit the file: Edit, Add, Delete, Move, Approve and Undo on every record. Loopback only, token-gated. The page also hears when the file changes on disk (GET /events); reader mode runs no watcher"]],
     examples: ["serve holds.md", "serve holds.md --author", "serve holds.md --author --port 5000"],
     exit: ["0  serving (the command keeps running: stop it with Ctrl-C)", "1  the doc has errors, the port is taken, or the file cannot be read"],
+  },
+  {
+    name: "listen", group: "Start", summary: "print each new note you file from the page in author mode, for your own agent to act on",
+    usage: ["listen <folder>"],
+    examples: ["listen docs/"],
+    exit: ["0  stopped with Ctrl-C", "1  no folder given"],
   },
   {
     name: "build", group: "Start", summary: "write the doc as one self-contained HTML file",

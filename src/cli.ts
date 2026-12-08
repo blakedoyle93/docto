@@ -15,6 +15,7 @@ import { claimConfidenceByLens } from "./reader.js";
 import { CMD } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
 import { applyUndo, discardedPath, listUndo, planUndo, writeWithUndo } from "./undo.js";
+import { LISTEN_HELP, listenCmd } from "./listen.js";
 import { REVIEWS_HELP, reviewRenames, reviewsCmd, writeAll } from "./reviews-cli.js";
 import { envVar } from "./env.js";
 import { parseDoc } from "./parse.js";
@@ -49,6 +50,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} import <file.md|folder> --out <doc.md> [--title T] [--force] [--dry-run]   Turn an existing document (a Markdown file, or a Notion, Confluence or Google Docs export folder with its images and csv files) into a new doc, with no network, no AI and no tokens: headings become sections, paragraphs and bullets claims, block quotes the customer's words, tables an options record when they fit (else a table inside a claim), csv files with a date or number column charts, images figures copied to assets/. Every record is pending. The original is never changed and its path is the doc's source. Prints what did not map. Refuses to overwrite without --force
   ${CMD} build <file.md> [-o out.html] [--lens po|eng|vis] [--excerpts [--repos name=path ...]]   Write one self-contained HTML file (default out/<name>.html); --excerpts puts the cited code (evidence src=repo:path#L10-L24) into the page, collapsed, up to 60 lines each and 40 a page: it reads your repos and the page then contains source code, so it is off by default (excerpts: true in the front matter only records that the doc expects it and prints a hint), says which files went in, and share and library embed nothing unless given --excerpts too; --lens opens the page in that lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address has no #lens=. share and library take --lens too
   ${CMD} serve <file.md> [--port N] [--author]   Serve the viewer on 127.0.0.1 (default 4747) and save comments to reviews/. The page makes no AI calls: an agent reads the comments over MCP or the CLI. --author lets the viewer edit the file (token-gated, loopback only): Edit on a record changes its text in place (Save, Cancel, Esc; a change to an approved record, to one with evidence or to a drawing's source is shown as a diff first; an approved record goes back to pending unless Keep approved is ticked), Delete (refused while other records depend on it, and it lists them), "Add to <section>" picks a record type and its fields, "Undo last change" puts the kept copy back, More holds depth, status, audience, move and every other field, and the author bar opens the guided steps (see new --guided), a new doc, or a record for any section. Every write names the version of the file it was planned against
+  ${LISTEN_HELP}
   Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). The viewer opens a doc at Detail: every record but the appendix, each one open. Summary is one click (one lead a section), and so is All, which adds the appendix and opens visibility=collapsed records too (collapsed means a closed title row at Summary and Detail, not at All). Leaving All closes those again. The reader's choice is kept per doc. At Summary a section's lead is cut to five lines with "Show all".
   ${CMD} add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot|stacked|area] [--source ID] [--after ID] [--id ID] [--dry-run]
       [--compare COL --compare-label L]   A second series from the same csv, in the same unit, drawn as dashed outlines behind the first.
@@ -1594,6 +1596,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = setupCmd(process.argv.slice(3));
 } else if (arg === "share") {
   process.exitCode = shareCmd(process.argv.slice(3));
+} else if (arg === "listen") {
+  process.exitCode = listenCmd(process.argv.slice(3));
 } else if (arg === "serve") {
   serve(process.argv.slice(3)).then((code) => {
     if (code !== 0) process.exitCode = code;

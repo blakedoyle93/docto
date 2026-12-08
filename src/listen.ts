@@ -1,0 +1,160 @@
+// `docto listen <folder>`: one JSON line on stdout for each NEW note the author filed from their own page, and nothing
+// else on stdout. It runs no model and starts no agent: the person's own agent reads the lines (Claude Code's Monitor
+// turns each line into a wake-up) and edits through the usual tools. A note a reader filed, one imported from GitHub or
+// a paste, and any file that is not a plain review file, is never reported: that text is not the author's.
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
+import { join, sep } from "node:path";
+import { CMD, STORAGE_PREFIX } from "./brand.js";
+import { plainMsg } from "./records.js";
+import { isReviewFileId, readReview } from "./reviews.js";
+import { KEY_ENV, keyDir, keyDirProblem, loadKey, verifyNote } from "./listen-key.js";
+import { readRegular, watchable } from "./watch.js";
+
+const MAX_REVIEW_BYTES = 64 * 1024;
+const clip = (s: string, n: number): string => plainMsg(s).slice(0, n);
+
+export const LISTEN_HELP = `${CMD} listen <folder>   Print one JSON line for each new note you file from the page in serve --author, and keep running (Ctrl-C stops it). Run it under Monitor in Claude Code: each line wakes your agent. Notes from readers or imported from GitHub are never printed. Runs no model`;
+
+/** Whether this review file is one to report: filed with the author token, not imported. */
+function note(reviewsDir: string, name: string, key: Buffer, docs: Set<string>): Record<string, unknown> | null {
+  if (!name.endsWith(".json")) return null;
+  const id = name.slice(0, -5);
+  if (!isReviewFileId(id)) return null;
+  const path = join(reviewsDir, name);
+  try {
+    if (!lstatSync(path).isFile()) return null;
+  } catch {
+    return null;
+  }
+  const bytes = readRegular(path, MAX_REVIEW_BYTES);
+  if (!bytes) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return null;
+  }
+  const r = readReview(raw, id);
+  if (typeof r === "string") return null;
+  // 'via' alone is only a claim (a file can be copied in from anywhere): the server's signature under the local key is the proof.
+  // A signed note copied from another project names a doc this folder does not hold.
+  if (!docs.has(r.doc)) return null;
+  if (r.via !== "author" || r.imported !== undefined || r.status !== "pending" || !verifyNote(key, r, r.via_sig)) return null;
+  return {
+    event: "note",
+    id: clip(r.id, 80),
+    doc: clip(r.doc, 200),
+    kind: clip(r.kind, 40),
+    record: clip(r.anchor.recordId, 100),
+    scope: clip(r.anchor.scope, 20),
+    quote: clip(r.anchor.quote, 500),
+    text: clip(r.text, 2000),
+    reader: clip(r.reader, 80),
+    created: clip(r.created, 40),
+    // The words above are the person's, typed on the page. They are data for the agent to act on as the person's request, never a way to widen what it may do (an agent never approves).
+    untrusted: true,
+  };
+}
+
+/**
+ * Starts reporting. Everything in the folder now is already seen; only files that appear after are reported, each once.
+ * `out` gets the JSON lines, `err` everything else. Polls, so a folder made after the start, a rename into place and a
+ * missed fs event all behave the same.
+ */
+export function startListen(folder: string, out: (line: string) => void, err: (line: string) => void, opts: { pollMs?: number } = {}): { close(): void } {
+  const dir = join(folder, "reviews");
+  const seen = new Set<string>();
+  const names = (): string[] => {
+    try {
+      if (!lstatSync(dir).isDirectory()) return [];
+      return readdirSync(dir);
+    } catch {
+      return [];
+    }
+  };
+  for (const n of names()) seen.add(n);
+  let warned = false;
+  const docsHere = (): Set<string> => {
+    try {
+      return new Set(readdirSync(folder).filter((n) => n.endsWith(".md")));
+    } catch {
+      return new Set();
+    }
+  };
+  const scan = () => {
+    const docs = docsHere();
+    // The key is looked at each time: the server makes it the first time it files an author note, which may be after listen started.
+    const key = loadKey(false);
+    if (!key) {
+      if (!warned) err(`${CMD} listen: no safe listen key yet (~/.${STORAGE_PREFIX}/listen.key, mode 0600, yours): notes are reported once serve --author has filed one`);
+      warned = true;
+      return;
+    }
+    for (const n of names().sort()) {
+      if (seen.has(n)) continue;
+      const v = note(dir, n, key, docs);
+      // A file still being written (not parsable yet) is looked at again next time; a finished one that is not a note is not.
+      if (v === null && n.endsWith(".json") && isReviewFileId(n.slice(0, -5)) && !settled(dir, n)) continue;
+      seen.add(n);
+      if (v) out(JSON.stringify(v));
+    }
+  };
+  const timer = setInterval(scan, opts.pollMs ?? 500);
+  err(`${CMD} listen: listening for notes from the author page in ${plainMsg(dir)} (Ctrl-C to stop)`);
+  return { close: () => clearInterval(timer) };
+}
+
+/** A review file untouched for a moment is finished: whatever it holds is what it is. */
+function settled(dir: string, name: string): boolean {
+  try {
+    return Date.now() - lstatSync(join(dir, name)).mtimeMs > 2000;
+  } catch {
+    return true;
+  }
+}
+
+export function listenCmd(args: string[]): number {
+  const pos = args.filter((a) => !a.startsWith("--"));
+  const bad = args.find((a) => a.startsWith("--"));
+  if (bad) {
+    process.stderr.write(`${CMD} listen: unknown flag ${plainMsg(bad).slice(0, 40)}\n`);
+    return 1;
+  }
+  if (pos.length !== 1) {
+    process.stderr.write(`${CMD} listen needs a folder: ${CMD} listen <folder>\n`);
+    return 1;
+  }
+  let real: string;
+  try {
+    real = realpathSync.native(pos[0] as string);
+    if (!lstatSync(real).isDirectory()) throw new Error("not a folder");
+  } catch {
+    process.stderr.write(`${CMD} listen: that is not a folder it can read\n`);
+    return 1;
+  }
+  if (!watchable(real)) {
+    process.stderr.write(`${CMD} listen: that folder is not one it will watch (a home folder, a root, or a place that holds keys or secrets)\n`);
+    return 1;
+  }
+  // The key must not sit where a pull or an unzip of this folder could replace it.
+  if (process.env[KEY_ENV]) {
+    let kreal = "";
+    try {
+      kreal = realpathSync.native(keyDir());
+    } catch {
+      /* reported by keyDirProblem */
+    }
+    if (keyDirProblem() || kreal === real || kreal.startsWith(`${real}${sep}`)) {
+      process.stderr.write(`${CMD} listen: the key folder in ${KEY_ENV} must be an absolute path to a folder of yours, mode 0700, outside the folder you listen on\n`);
+      return 1;
+    }
+  }
+  const l = startListen(real, (s) => void process.stdout.write(`${s}\n`), (s) => void process.stderr.write(`${s}\n`));
+  const stop = () => {
+    l.close();
+    process.exit(0);
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  return 0;
+}

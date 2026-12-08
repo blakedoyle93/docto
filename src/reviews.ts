@@ -26,6 +26,10 @@ export interface Review {
   answerError?: string;
   /** The id a page gave a comment it kept while the server was away: sending it again with the same id saves nothing new. */
   clientId?: string;
+  /** "author" when the note was filed from the author's own page (author token on the POST). `docto listen` reports only these. */
+  via?: string;
+  /** HMAC of the note under the key in ~/.docto: without a valid one, `via` is only a claim. */
+  via_sig?: string;
   /** Set on a review brought in with `reviews import`: a hash of what was imported, so the same export is not added twice. */
   imported?: string;
   /** Only on the copy the server sends an author: this review has no doc field and the folder holds several docs. */
@@ -123,7 +127,7 @@ export function readReview(raw: unknown, id: string): Review | string {
   if (!isObj(raw.anchor)) return "no anchor";
   if (typeof raw.anchor.recordId !== "string" || !raw.anchor.recordId) return "the anchor names no record";
   const text = (o: Record<string, unknown>, k: string, where = ""): string | null => (o[k] === undefined || typeof o[k] === "string" ? null : `${where}${k} is not text`);
-  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported", "answerError", "clientId"]) {
+  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported", "answerError", "clientId", "via", "via_sig"]) {
     const bad = text(raw, k);
     if (bad) return bad;
   }
@@ -438,7 +442,7 @@ export function patchReview(current: Review, patch: ReviewPatch, now = new Date(
 export function savedForBuild(file: string, doc: { records: { id: string; visibility?: string }[] }, commentsOnly = true): Review[] {
   const shown = new Set(doc.records.filter((r) => r.visibility !== "hidden").map((r) => r.id));
   return loadReviews(file).mine.filter((one) => !commentsOnly || one.kind === "comment").map((one) => {
-    const { answerError: _a, ...r } = one as Review & { answerError?: unknown };
+    const { answerError: _a, via: _v, via_sig: _s, ...r } = one as Review & { answerError?: unknown };
     if (shown.has(r.anchor.recordId)) return r as Review;
     const { element: _e, ...anchor } = r.anchor;
     return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } } as Review;
