@@ -233,7 +233,7 @@ const later=()=>{if(!cf)cf=raf(()=>{cf=0;codeFit();});};
 codeFit();addEventListener("resize",later);
 if(document.fonts&&document.fonts.ready&&typeof document.fonts.ready.then==="function")document.fonts.ready.then(later);
 const m=document.getElementById("doc");
-if(m&&typeof MutationObserver==="function")new MutationObserver(later).observe(m,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden","open","data-level","data-uncap","data-tzc","data-lead","class"]});
+if(m&&typeof MutationObserver==="function")new MutationObserver(later).observe(m,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden","open","data-uncap","data-tzc","data-lead","class"]});
 document.addEventListener("toggle",later,true);}catch(e){}
 function codeCopy(btn){
   const box=btn.closest(".codeblock"),code=box&&box.querySelector("code");

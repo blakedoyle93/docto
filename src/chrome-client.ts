@@ -4,11 +4,8 @@
 import { logoUse } from "./logo.js";
 import { MARK_ID, NAME } from "./brand.js";
 
-/** Kept so a caller that still passes options compiles; the one view has one link, so they are ignored. */
-export interface ShareOption { lens?: string; label?: string; depth?: string }
-
 /** Share, inside the Menu: a button that opens one item inline (like Jump to). Copy link copies this page's address, plus the record the reader is on. */
-export function shareHtml(_options?: ShareOption[]): string {
+export function shareHtml(): string {
   const items = `<button type="button" class="hm-i keep" data-share="link">Copy link</button>`;
   return (
     `<div class="hm-share" id="share"><button type="button" class="hm-i keep hm-share-btn" id="share-btn" aria-expanded="false" aria-controls="share-pop">Share</button>` +
@@ -21,12 +18,7 @@ export function shareHtml(_options?: ShareOption[]): string {
 }
 
 export interface MenuParts {
-  /** Not drawn: the one view has no detail level in the Menu. */
-  view?: string;
   share: string;
-  /** Not drawn: Contradictions and Why we chose this are not in the Menu. */
-  contra?: string;
-  why?: string;
   /** The author's own items: Guided steps, New doc. */
   author?: boolean;
 }
@@ -48,11 +40,6 @@ export function menuHtml(p: MenuParts): string {
     `<button type="button" class="hm-i theme-btn" id="theme">Dark</button>` +
     `</div></div>`
   );
-}
-
-/** The detail level for the whole document, the one place it is chosen where a page has no row of its own. In the Menu. */
-export function menuViewHtml(levels: string): string {
-  return `<div class="view" id="view"><div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span><span class="dd-b">${levels}</span></div></div>`;
 }
 
 export const CHROME_CSS = `
@@ -108,7 +95,7 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .hm-more-pop button:hover,.hm-more-pop a:hover{background:var(--brand-tint);color:var(--ink)}
 .hm-i:focus-visible,.hm-pop a:focus-visible,.hm-more-pop button:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 .hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn),.hm-more-pop [aria-pressed="true"]{background:none;color:var(--ink);font-weight:700}
-.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn):not([data-level])::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
+.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn)::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
 .jump-b::after,.hm-share-btn::after{content:"+";margin-left:auto;color:var(--graphite)}
 .jump-b[aria-expanded="true"]::after,.hm-share-btn[aria-expanded="true"]::after{content:"\\2212"}
 .hm-more-pop .jump-pop,.hm-more-pop .hm-share-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:2px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
@@ -117,14 +104,6 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .hm-more-pop .jump.nosec{display:none}
 .hm-more-pop .why-c{margin-left:auto}
 .hm-more-pop .why-btn[aria-pressed="true"] .why-c{display:none}
-.hm-more-pop .view{padding:6px 14px 8px;border-bottom:1px solid var(--hair);margin-bottom:6px}
-.hm-more-pop .view .doc-depth{flex-wrap:wrap;padding:0}
-.hm-more-pop .view button,.hm-more-pop .view .dd-l{white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
-.hm-more-pop .view .dd-b{padding:0;gap:2px;background:none}
-.hm-more-pop .view .dd-b button{min-height:44px;min-width:56px;background:var(--brand-tint)}
-.hm-more-pop .view .dd-b button[aria-pressed="true"]{background:var(--surface)}
-.hm-more-pop .view .dd-b button::before{inset:0}
-.hm-more-pop .view button:not([data-level]):hover{background:var(--brand);color:var(--paper)}
 .why-back{margin-left:auto}
 .hm-say{margin:0;padding:6px 14px 6px 0;min-height:calc(1.3em + 12px);color:var(--ink);font-weight:700;font-size:var(--t1)}
 .hm-share-fb{display:grid;gap:4px;padding:0 14px 8px 0}
@@ -136,7 +115,7 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 html[data-author] .graph-panel:not([open]){display:none}
 html[data-author] .graph-panel{scroll-margin-top:var(--bar-h,80px)}
 html[data-author] .au-bar{scroll-margin-top:var(--bar-h,80px)}
-/* The author's bar keeps Add record, so on a phone it is two short rows in reading order: wordmark and lens, then Add record and the Menu. */
+/* The author's bar keeps Add record, so on a phone it is two short rows in reading order: wordmark, then Add record and the Menu. */
 @media (max-width:699px){
 html[data-author] .bar-in{flex-wrap:wrap;height:auto;padding-top:6px;padding-bottom:6px;gap:6px 8px}
 html[data-author] .tools{display:contents}
@@ -144,7 +123,7 @@ html[data-author] .brand{margin-right:0}
 html[data-author] .bar-br{display:block;flex:0 0 100%;height:0}
 .hm-pop{max-width:calc(100vw - 16px)}
 }
-@media (max-width:359px){.hm-more-pop{width:min(280px,calc(100vw - 16px))}.hm-more-pop .view .dd-l{display:none}.hm-more-pop .view .doc-depth button{padding:0 10px}}
+@media (max-width:359px){.hm-more-pop{width:min(280px,calc(100vw - 16px))}}
 @media (forced-colors:active){.launcher-btn::before,.launcher-btn::after{display:none}.launcher-btn .lc-i{filter:none}.launcher-btn:focus-visible{outline-color:CanvasText}.launcher-btn[aria-expanded="true"]{outline:2px solid CanvasText}.review-btn{border-color:CanvasText;color:CanvasText}}
 @media print{.hm-host,.bar-br,.why-back{display:none!important}body{padding-bottom:0!important}}
 `;

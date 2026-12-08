@@ -1,7 +1,7 @@
 // The order the one view lists records in. The renderer draws from this and the author's Move up / Move down are
 // worked out against it, so "up" means up on the page: not up in the file, which the page reorders (a section's
 // summary and lead first, then drawings, then the rest). Which records fold is decided here too (foldPlan).
-import type { Audience, Doc, DocRecord, RecordType } from "./records.js";
+import type { Doc, DocRecord, RecordType } from "./records.js";
 
 /** Record types that are drawings. The page lists them straight after the lead, and they never fold. */
 export const VISUAL_TYPES: readonly RecordType[] = ["problem", "impact", "options", "figure", "chart", "flow", "diagram", "mock", "sequence", "timeline", "schema"];
@@ -58,9 +58,8 @@ export function viewTop(doc: Doc): ViewTop {
 /**
  * One section's top-level records (evidence already split out), in the order the page lists them: the section's
  * summary, its lead (the first depth=summary record), the drawings in file order, then everything else in file order.
- * `lens` is the pre-one-view argument: with one, the old per-lens order is kept until render.ts stops passing it.
  */
-export function sectionOrder(inSec: DocRecord[], lens?: Audience): Shown[] {
+export function sectionOrder(inSec: DocRecord[]): Shown[] {
   const lead = inSec.find((r) => r.depth === "summary");
   const allSums = inSec.filter((r) => r.type === "summary");
   const sums = lead && lead.type === "summary" ? [lead, ...allSums.filter((r) => r !== lead)] : allSums;
@@ -70,11 +69,6 @@ export function sectionOrder(inSec: DocRecord[], lens?: Audience): Shown[] {
   ];
   const held = new Set(pinned.map((p) => p.r));
   const rest = inSec.filter((r) => !held.has(r));
-  if (lens === "po" || lens === "eng") return [...pinned, ...rest.map((r) => ({ r, group: 1 }))];
-  if (lens === "vis") {
-    const out = [...pinned, ...rest.map((r) => ({ r, group: 1 }))];
-    return [...out.filter((x) => isVisual(x.r)), ...out.filter((x) => !isVisual(x.r)).map((x) => (x.group ? { ...x, group: 2 } : x))];
-  }
   return [...pinned, ...rest.filter(isVisual).map((r) => ({ r, group: 1 })), ...rest.filter((r) => !isVisual(r)).map((r) => ({ r, group: 2 }))];
 }
 
@@ -135,16 +129,4 @@ export function foldPlan(
     else items.push({ kind: "fold", shown: [s], pending: pend });
   }
   return { items, folded };
-}
-
-// ---- The pre-one-view lens functions, kept until render.ts stops calling them (S3a). New code uses viewTop. ----
-
-/** @deprecated Use viewTop. Records visible in a lens: not hidden, audience includes the lens, other lenses' summaries dropped. */
-export function recordsForLens(doc: Doc, lens: Audience): DocRecord[] {
-  return doc.records.filter((r) => r.visibility !== "hidden" && r.audience.includes(lens) && (r.type !== "summary" || r.lens === lens));
-}
-
-/** @deprecated Use viewTop. */
-export function lensTop(doc: Doc, lens: Audience): ViewTop {
-  return split(recordsForLens(doc, lens));
 }

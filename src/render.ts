@@ -1,9 +1,9 @@
 import { markdownToHtml } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
 import { citeDrift } from "./cite-shape.js";
-import { AUDIENCES, REVIEW_LABELS, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { REVIEW_LABELS, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
-import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyButtonHtml, whyHtml } from "./decisions-view.js";
+import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
 import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
@@ -34,7 +34,7 @@ import { excerptHtml, type Excerpt } from "./excerpt.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewButtonHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraPanelHtml, evidenceSourceLine, reviewButtonHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
@@ -440,7 +440,7 @@ function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
 
   const parts: string[] = [];
   const ledes = only === undefined ? summaries : summaries.filter((r) => r.section === only);
-  if (ledes.length) parts.push(`<section class="lens-summary" aria-label="Summary">${ledes.map(render).join("")}</section>`);
+  if (ledes.length) parts.push(`<section class="view-lede" aria-label="Summary">${ledes.map(render).join("")}</section>`);
 
   const panel = only === undefined && !assets?.simple ? graphPanelHtml(graph) : "";
   if (panel) parts.push(panel);
@@ -583,7 +583,7 @@ body{counter-reset:sec}
 @media print{.sec-head>h2::before{content:none!important}}
 .sec-empty{margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .rec[hidden]{display:none}
-.lens-summary{padding-bottom:0;margin-top:var(--s6)}
+.view-lede{padding-bottom:0;margin-top:var(--s6)}
 /* A fold: the run of records the author put behind one row, right under the drawing it explains. A plain row, a chevron, 44px to hit; no hint text. Open, the records keep the section's own rhythm. */
 .fold{margin:0 0 var(--s5)}
 .fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
@@ -598,7 +598,7 @@ body{counter-reset:sec}
 .rec{position:relative;padding:0}
 /* A record that scrolls to the top (a jump, a link, a pending count) clears the sticky bar and its hung pending rule: the bar height as margin, on top of the page's scroll-padding. */
 .rec{scroll-margin-top:var(--bar-h,56px)}
-.doc-section>.rec,.doc-section>.tiles,.lens-summary>.rec,.fold-body>.rec{margin-bottom:var(--s5)}
+.doc-section>.rec,.doc-section>.tiles,.view-lede>.rec,.fold-body>.rec{margin-bottom:var(--s5)}
 .rec>summary{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);padding:0 36px 0 0;cursor:pointer;list-style:none}
 .rec:not([open])>summary{min-height:44px}
 .rec[open]>summary{margin-bottom:var(--s1)}
@@ -753,7 +753,7 @@ html[data-author] .rec>summary>.rid{right:44px}
 .rail-note{margin:0 0 var(--s2)}
 .rail .conns{margin-top:0}
 @media (min-width:1100px){
-main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="schema"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"]):not([data-type="figure"])>.rbody,main .lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(0,1fr);column-gap:0;row-gap:0;max-width:none;align-content:start}
+main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="schema"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"]):not([data-type="figure"])>.rbody,main .view-lede>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(0,1fr);column-gap:0;row-gap:0;max-width:none;align-content:start}
 .rec>.rbody>*{grid-column:1}
 .rec>.rbody>.rail{grid-column:3;grid-row:1/span 30;align-self:start;margin:0}
 /* Every comment sits in the margin column: under a wide record (and under a row of stat tiles) it keeps to the right, as beside text. */
@@ -762,7 +762,7 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .rec>.rbody>.rail>.conns li{font-size:var(--t1);line-height:1.35;padding:2px 0}
 }
 /* The approval wall: every pending record carries a dashed amber rule hanging in the gutter, in the calm view, print and with script off. The section counts them once ("N pending"); the record says it to a screen reader. */
-.doc-section>.rec[data-status="pending"],.lens-summary>.rec[data-status="pending"],.tiles>.rec[data-status="pending"]{margin-left:-14px;padding-left:12px;border-left:2px dashed var(--warn)}
+.doc-section>.rec[data-status="pending"],.view-lede>.rec[data-status="pending"],.tiles>.rec[data-status="pending"]{margin-left:-14px;padding-left:12px;border-left:2px dashed var(--warn)}
 .sec-pend{margin-right:auto;color:var(--warn);font:600 var(--t2)/1.4 var(--serif);font-variant-numeric:lining-nums;white-space:nowrap}
 .sec-pend::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:currentColor;vertical-align:.12em}
 /* The outline: the sections, in the left margin from 1440px, the current one in ink with a rule. Under 1440px the crumb in the bar and the Menu's Jump to do the same job. */
@@ -798,7 +798,6 @@ function setText(el,t){if(el.textContent!==t)el.textContent=t;}
 
 /** The page's small state: the address is rewritten after a change, and a click on a section heading reveals its tools. Needs main in scope. */
 export const PAGE_STATE_JS = `
-function navSync(){if(typeof navWrite==="function"){if(typeof navTrim==="function")navTrim();navWrite(false);}}
 document.addEventListener("click",(e)=>{
   const hh=e.target.closest(".sec-head > h2");
   if(hh){const sh=hh.parentElement;if(sh.hasAttribute("data-reveal"))sh.removeAttribute("data-reveal");else sh.setAttribute("data-reveal","");}
@@ -1053,8 +1052,7 @@ const LIBRARY_LINK_CSS = `.lib-back{display:inline-flex;align-items:center;min-h
 
 export function renderDoc(doc: Doc, author?: { token: string; base: string; undo?: string }, assets?: RenderAssets): string {
   const simple = !!assets?.simple && !author;
-  // One link to the page. (chrome-client.ts still writes the old address parts; the clients slice drops them.)
-  const share = shareHtml([{ lens: AUDIENCES[0]!, label: "This page", depth: "detail" }]);
+  const share = shareHtml();
   if (assets && assets.simple && author) assets = { ...assets, simple: false };
   if (author) assets = { ...assets, author: true };
   const model = decisionModel(doc);
@@ -1091,8 +1089,6 @@ ${askHtml(!!author)}
 ${navNoteHtml()}
 ${menuHtml({
     share,
-    contra: simple ? "" : contraButtonHtml(doc),
-    why: simple ? "" : whyButtonHtml(model),
     author: !!author,
   })}
 ${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : ""}<script type="module">${script}</script>

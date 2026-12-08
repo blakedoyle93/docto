@@ -678,7 +678,7 @@ function auKeyed(list){
     let k;
     if(c.contains("rec"))k="r:"+n.getAttribute("data-record-id");
     else if(c.contains("doc-section"))k="s:"+n.getAttribute("data-section");
-    else if(c.contains("lens-summary"))k="sum";
+    else if(c.contains("view-lede"))k="sum";
     else if(c.contains("fold")){const f0=n.querySelector(".rec");k="f:"+(f0?f0.getAttribute("data-record-id"):"");}
     else if(c.contains("graph-panel"))k="graph";
     else if(c.contains("tiles"))k="t:"+[...n.querySelectorAll(":scope > .rec")].map(x=>x.getAttribute("data-record-id")).join(",");

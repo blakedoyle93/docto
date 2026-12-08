@@ -466,7 +466,7 @@ const later=()=>{if(!tf)tf=raf(()=>{tf=0;tableFit();});};
 tableFit();addEventListener("resize",later);
 if(document.fonts&&document.fonts.ready&&typeof document.fonts.ready.then==="function")document.fonts.ready.then(later);
 const m=document.getElementById("doc");
-if(m&&typeof MutationObserver==="function")new MutationObserver(later).observe(m,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden","open","data-level","data-uncap","data-tzc","data-lead","class"]});}catch(e){}
+if(m&&typeof MutationObserver==="function")new MutationObserver(later).observe(m,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden","open","data-uncap","data-tzc","data-lead","class"]});}catch(e){}
 `;
 
 /** Table styling: one left edge, hairline row rules, no zebra, a scrolling region on a narrow screen, borders kept in print. */
