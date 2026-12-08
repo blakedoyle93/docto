@@ -230,7 +230,7 @@ function confidenceFacts(c: Confidence, none: string): string {
   return [
     c.evidence ? `${c.evidence} approved evidence ${where} (${c.sourced ? `${c.sourced} ${c.sourced === 1 ? "names" : "name"} a source` : "none names a source"})` : none,
     ...(c.disputed ? [`${c.disputed} disputed`] : []),
-    ...(c.pending ? [`${c.pending} ${c.pending === 1 ? "needs" : "need"} your review`] : []),
+    ...(c.pending ? [`${c.pending} not reviewed yet`] : []),
     ...(c.elsewhere ? [`+${c.elsewhere} hidden in this lens`] : []),
   ].join(", ");
 }
@@ -252,7 +252,7 @@ export function confidenceLabel(c: Confidence): string {
 export function confidenceNote(c: Confidence): string {
   if (c.unsupported) return "Author-set";
   if (c.level > 0) return "";
-  if (c.pending) return "Evidence needs your review";
+  if (c.pending) return "Evidence not reviewed yet";
   return c.lens ? "No evidence yet in this lens" : "No evidence yet";
 }
 
@@ -274,21 +274,24 @@ export function confidenceHtml(c: Confidence): string {
   );
 }
 
-/** Records a reader can meet (not hidden), and how many of them nobody has approved yet. */
-export function reviewCounts(doc: Doc): { total: number; pending: number } {
+/** Records a reader can meet (not hidden), and how many of them are waiting for a yes: pending only, a draft is not asking yet. */
+export function reviewCounts(doc: Doc): { total: number; pending: number; unapproved: number } {
   const live = doc.records.filter((r) => r.visibility !== "hidden");
-  return { total: live.length, pending: live.filter((r) => r.status !== "approved").length };
+  // pending: what the readout counts. unapproved: pending and draft, what "Decided" waits on.
+  return { total: live.length, pending: live.filter((r) => r.status === "pending").length, unapproved: live.filter((r) => r.status !== "approved").length };
 }
 
 /**
- * The one review readout: "Review 3" in the top bar, in every mode. It carries the records that need review (not
- * approved, not hidden) in doc order; a click goes to the next one and wraps. Empty when every record is approved.
+ * The one review readout: "6 to review" in the author's top bar, and only there (a reader's page has none). It carries the
+ * records that wait for a yes (pending, not hidden; a draft is not counted) in doc order; a click goes to the next one and
+ * wraps. Empty when none is pending: the page script puts "All reviewed" there when the last one is approved in this visit.
  */
-export function reviewButtonHtml(doc: Doc): string {
-  const ids = doc.records.filter((r) => r.visibility !== "hidden" && r.status !== "approved").map((r) => r.id);
+export function reviewButtonHtml(doc: Doc, author = false): string {
+  if (!author) return "";
+  const ids = doc.records.filter((r) => r.visibility !== "hidden" && r.status === "pending").map((r) => r.id);
   if (!ids.length) return "";
   const n = ids.length;
-  return `<button type="button" class="review-btn" id="review-btn" data-ids="${esc(ids.join(" "))}" aria-label="Review: ${n} ${n === 1 ? "record needs" : "records need"} your review. Go to the next one"><span class="rv-w">Review</span> <span class="rv-n">${n}</span></button>`;
+  return `<button type="button" class="review-btn" id="review-btn" data-ids="${esc(ids.join(" "))}" aria-label="${n} to review. Go to the next one"><span class="rv-n">${n}</span> <span class="rv-w">to review</span></button>`;
 }
 
 const CONFLICT_LABELS: Record<ConflictState, string> = { open: "Open", explained: "Explained", resolved: "Resolved" };
@@ -381,12 +384,29 @@ export const READER_CSS = `
 .evidence[data-chip]{display:block!important}
 .sec-more:not([hidden]){display:block;min-height:0;padding:0;border:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
 .sec-more::before,.sec-more::after{content:none}}
-/* Review N: the one pending readout, in the top bar. The same dashed amber as the rule on each record it goes to. */
-.review-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 var(--s3);border:1px dashed var(--warn);border-radius:var(--r);background:none;color:var(--warn);font:600 var(--t2)/1 var(--serif);letter-spacing:0;font-variant-numeric:lining-nums;white-space:nowrap;cursor:pointer}
+/* N to review: the one pending readout, in the author's top bar, the same words at every width. The same dashed amber as the rule on each record it goes to. */
+.review-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;min-width:44px;padding:0 var(--s3);border:1px dashed var(--warn);border-radius:var(--r);background:none;color:var(--warn);font:600 var(--t2)/1 var(--serif);letter-spacing:0;font-variant-numeric:lining-nums;white-space:nowrap;cursor:pointer}
 .review-btn:hover{border-style:solid}
-/* Under 1000px the count stands alone in its dashed box: the word is still in the button's name. */
-@media (max-width:999px){.review-btn{min-width:44px;justify-content:center;padding:0 10px}.review-btn .rv-w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
+.review-btn[data-done]{border-style:solid;color:var(--graphite);border-color:var(--hair)}
+@media (max-width:419px){.review-btn{padding:0 10px;gap:4px}}
 @media print{.review-btn{display:none}}
+/* The question a pending record asks the author, with Yes and Fix it. Drawn by the server on the author's page only. */
+.rv-ask{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:var(--s3) 0 0;padding:var(--s2) 0 0;border-top:1px dashed var(--warn);max-width:62ch}
+.rv-q{margin:0;flex:1 1 100%;color:var(--ink);font:700 var(--t2)/1.4 var(--sans)}
+.rv-about{margin:0;flex:1 1 100%;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans);overflow-wrap:anywhere}
+.rv-acts{display:flex;gap:8px}
+.rv-btn{min-height:44px;min-width:44px;padding:0 var(--s4);border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.rv-yes{background:var(--ink);color:var(--paper)}
+.rv-btn:hover:not(:disabled){background:var(--ink);color:var(--paper)}
+.rv-yes:hover:not(:disabled){background:transparent;color:var(--ink)}
+.rv-btn:disabled{opacity:.4;cursor:default}
+.rv-err{margin:0;flex:1 1 100%}
+.rv-fixed{margin:0;color:var(--graphite);font:700 var(--t2)/1.4 var(--sans)}
+.rec.au-editing>.rbody>.rv-ask{display:none}
+/* Wide: the question and its two buttons share one line on the reading measure. Narrow: the question has its own line. */
+@media (min-width:700px){.rv-q{flex:0 1 auto}}
+@media (max-width:699px){.rv-acts{flex:1 1 100%}.rv-btn{flex:1 1 0}}
+@media print{.rv-ask{display:none!important}}
 .conf{position:relative;display:inline-flex;flex:none;width:28px;height:28px;color:var(--ink);order:1;margin-left:auto}
 .conf svg{width:28px;height:28px}
 .conf .ring-v{stroke:var(--k-claim)}
@@ -490,15 +510,6 @@ function setApprovedOnly(on){
   pendSync();
   buildJump();graphDepth();readSync();
 }
-// Review N: each click goes to the next record that needs review, in doc order, and wraps. After an edit the list
-// can shrink: the record that was next keeps its place.
-let rvLast=null,rvPos=0;
-document.addEventListener("click",(e)=>{
-  const b=e.target&&e.target.closest?e.target.closest("#review-btn"):null;if(!b)return;
-  const ids=(b.getAttribute("data-ids")||"").split(" ").filter(Boolean);if(!ids.length)return;
-  const at=ids.indexOf(rvLast);let i=at>=0?at+1:rvPos;if(i>=ids.length)i=0;
-  rvPos=i;rvLast=ids[i];flashRecord(rvLast);
-});
 // The sources group opens when the reader opened it by hand, and by default at All; data-evo="0" is the reader closing it again at All.
 function ownBtn(el,sel){const b=el.querySelector(sel);return b&&b.closest(".rec")===el?b:null;}
 // What the reader opened by hand is kept on the element only: a lens change or a reload starts folded again.

@@ -26,7 +26,7 @@ Evidence: from code (reader.ts, author-client.ts, render.ts, approval.ts, record
 | figure | Is this the right image? |
 | flow, diagram, sequence, timeline, chart, schema, mock | Does this look right? |
 
-Always yes/no, never an open question. Buttons `Yes`, `Fix it`; accessible names "Approve: <short title>" / "Fix: <short title>"; the group is labelled with the question.
+Always yes/no, never an open question. Buttons `Yes`, `Fix it`; accessible names "Yes, approve: <short title>" / "Fix it: <short title>" (they start with the visible word, label-in-name); the group is labelled with the question.
 
 ## 3. Count and step
 - Wording `N to review` at every width; button name "N to review. Go to the next one". Check 320 for overflow.

@@ -190,7 +190,7 @@ export function sinceText(since: number, changing: number): string {
 export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 (Review N is in the bar); kept so callers need not change. */ pend = "", /** "Approved by NAME, DAY" (approval.ts docApprovalLine), said once here instead of on every record. */ approval = ""): string {
   const row: string[] = [];
   if (pend) row.push(pend);
-  const pending = reviewCounts(doc).pending;
+  const pending = reviewCounts(doc).unapproved;
   if (doc.status && !(doc.status === "decided" && pending)) row.push(`<span class="doc-status ds-${doc.status}" title="Where this doc is in its life"><i aria-hidden="true"></i>${DOC_STATUS_LABELS[doc.status]}</span>`);
   if (doc.shared) row.push(`<span class="doc-date">Shared ${shortDate(doc.shared, true)}</span>`);
   else if (doc.created) row.push(`<span class="doc-date">Created ${shortDate(doc.created, true)}</span>`);

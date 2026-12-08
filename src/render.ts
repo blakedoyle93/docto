@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
 import { AUTHOR_CSS, authorScript } from "./author-client.js";
 import { currentValues } from "./edit.js";
+import { askFor, shortTitle } from "./review-ask.js";
 import { VISUAL_TYPES, foldPlan, viewTop, type PlanItem } from "./order.js";
 export { VISUAL_TYPES };
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
@@ -300,7 +301,6 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const settled = (c: DocRecord) => c.status === "approved" && !inConflict(c.id);
   const okKids = kids.filter((_, i) => settled(children[i]!));
   const waitKids = kids.filter((_, i) => !settled(children[i]!));
-  const nPend = children.filter((c) => c.status !== "approved").length;
   const nConf = children.filter((c) => c.status === "approved" && inConflict(c.id)).length;
   // A record's own links (ticket, GitHub, Slack) are sources too: they sit in the group, not in a rail beside the claim. Evidence nested under a claim keeps its links under its own text.
   const inline = !!par || r.type === "evidence";
@@ -313,17 +313,19 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
         `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r)}</div>`
       : "") +
     (waitKids.length
-      ? `<div class="ev-pending" role="group" aria-label="Evidence that needs your review"><p class="ev-pend-h">${[nPend ? `${nPend} ${nPend === 1 ? "needs" : "need"} your review` : "", nConf ? `${nConf} in conflict` : ""].filter(Boolean).join(", ")}</p>${waitKids.join("")}</div>`
+      ? `<div class="ev-pending" role="group" aria-label="Evidence not reviewed yet">${nConf ? `<p class="ev-pend-h">${nConf} in conflict</p>` : ""}${waitKids.join("")}</div>`
       : "");
   // Review state is information for every reader: a record nobody has approved says so, in every view. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
   // A pending record says so to a screen reader and to the eye through its dashed amber rule (see .rec[data-status="pending"]) and its section's "N pending"; the row of words is not drawn again on every record.
   // The lede sits under no section heading, so it has no "N pending" to lean on: it keeps its visible row.
   const isLede = ctx.lede.has(r.id);
-  const pendMark = r.status === "pending" && !par && !isLede ? `<span class="status status-pending vh">${STATUS_LABELS.pending}</span>` : "";
+  // Readers get that and nothing more: no count, no question. The author's page draws the question and Yes / Fix it (reviewAskHtml); the word "Needs your review" is not shown there either.
+  const NOT_REVIEWED = "Not reviewed yet";
+  const pendMark = r.status === "pending" && (!isLede || ctx.author) ? `<span class="status status-pending vh">${NOT_REVIEWED}</span>` : "";
   const status =
-    (r.status === "approved" || par || (r.status === "pending" && !isLede) ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`) +
+    (r.status === "approved" || par || (r.status === "pending" && (!isLede || ctx.author)) ? "" : `<span class="status status-${r.status}">${r.status === "pending" ? NOT_REVIEWED : STATUS_LABELS[r.status]}</span>`) +
     // An approved claim whose only support is not approved yet is not settled: it keeps a mark of its own.
-    (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence needs your review</span>` : "");
+    (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence not reviewed yet</span>` : "");
   const hash = recordHash(r);
   // Who approved it and when, where the record says (written by set status=approved).
   const appr = approvalLine(r);
@@ -339,7 +341,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const quiet = !label && !marks0 && !conf && autoTitle;
   const head =
     `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
-    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
+    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}${r.status === "pending" ? ` title="${NOT_REVIEWED}"` : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
     `<div class="rbody">${body}${inline ? refsHtml(r) : ""}`;
@@ -353,7 +355,26 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const conns = ctx.simple ? "" : connectionsHtml(graph, r.id);
   const railNote = par || !drift ? "" : `<p class="rail-note">${drift}</p>`;
   const rail = (inner: string) => (railNote || conns || inner ? `<div class="rail">${railNote}${conns}${inner}</div>` : "");
-  return `${head}${foot}${rail(nested())}</div></details>`;
+  return `${head}${ctx.author && r.status === "pending" ? reviewAskHtml(r, ctx.doc) : ""}${foot}${rail(nested())}</div></details>`;
+}
+
+/**
+ * The author's question on a pending record, drawn by the server so it is the file's own state and survives every in-place redraw
+ * (a record that is drawn again brings its ask with it). Yes and Fix it are wired by the page script (author-client.ts).
+ * A draft asks nothing: it is not waiting for a yes yet.
+ */
+function reviewAskHtml(r: DocRecord, doc: Doc): string {
+  const a = askFor(r, doc);
+  const id = escapeHtml(r.id);
+  const t = escapeHtml(shortTitle(r));
+  return (
+    `<div class="rv-ask" role="group" aria-labelledby="rvq-${id}" data-rv-ask="${id}">` +
+    `<p class="rv-q" id="rvq-${id}">${escapeHtml(a.q)}</p>` +
+    (a.about ? `<p class="rv-about">About: ${escapeHtml(a.about)}</p>` : "") +
+    `<div class="rv-acts"><button type="button" class="rv-btn rv-yes" data-rv="yes" aria-label="Yes, approve: ${t}" aria-keyshortcuts="y" title="Yes (y)">Yes</button>` +
+    `<button type="button" class="rv-btn rv-fix" data-rv="fix" aria-label="Fix it: ${t}" aria-keyshortcuts="f" title="Fix it (f)">Fix it</button></div>` +
+    `<p class="au-err rv-err" role="alert" hidden></p></div>`
+  );
 }
 
 /** Records in order, with each run of consecutive impact records wrapped as one row of tiles. */
@@ -1058,7 +1079,7 @@ ${SKIP_HTML}
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg(undefined, MARK_ID)}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span>` +
     `<span class="crumb" aria-hidden="true"></span>` +
     // The bar keeps the wordmark and Review. The one Menu is the floating logo at the foot of the page (below).
-    `<div class="tools">${reviewButtonHtml(doc)}</div></div></header>
+    `<div class="tools">${reviewButtonHtml(doc, !!author)}</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
 ${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
 <nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
