@@ -426,7 +426,7 @@ describe.skipIf(!canRun)("every bar control reads in every state, both themes", 
         for (const sel of sels) { await page.locator(sel).first().hover(); await page.waitForTimeout(300); expect(await ratio(sel), `hover ${sel}`).toBeGreaterThanOrEqual(4.5); }
         await page.mouse.move(5, 400); await page.waitForTimeout(300);
         await page.locator("#more-btn").click(); await page.waitForTimeout(300);
-        expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundImage), "open Menu is a tint, not a solid fill").toMatch(/linear-gradient\(rgba\(.*, 0\.\d+\), rgba\(.*, 0\.\d+\)\)/);
+        expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundImage), "open Menu is the mark held large, no fill").toBe("none");
         await page.keyboard.press("Escape");
         expect(await page.locator(".lens input:checked + label").evaluate((e: Element) => getComputedStyle(e).fontWeight)).toBe("600");
       });
@@ -571,11 +571,11 @@ describe.skipIf(!canRun)("last round, in Chrome", () => {
     });
   }, 60000);
   for (const scheme of ["light", "dark"] as const) {
-    it(`${scheme}: hovering the Menu is a tint, never a solid`, async () => {
+    it(`${scheme}: hovering the Menu brings back no fill, border or shadow`, async () => {
       await withPage(1440, { scheme }, author, async (page) => {
         await page.evaluate(CONTRAST);
         await page.locator("#more-btn").hover(); await page.waitForTimeout(300);
-        expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundImage)).toMatch(/linear-gradient\(rgba\(.*, 0\.\d+\), rgba\(.*, 0\.\d+\)\)/);
+        expect(await page.locator("#more-btn").evaluate((e: Element) => { const c = getComputedStyle(e); return [c.backgroundImage, c.backgroundColor, c.borderTopWidth, c.boxShadow].join("|"); })).toBe("none|rgba(0, 0, 0, 0)|0px|none");
       });
     }, 90000);
   }
