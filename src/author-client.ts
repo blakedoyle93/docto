@@ -75,6 +75,8 @@ export function authorScript(): string {
   return `
 const AU_SOURCE=${JSON.stringify(SOURCE_KINDS)};
 const AU_TOKEN=document.querySelector('meta[name="${META_AUTHOR}"]')?.content;
+// The comments script (ask-client) sends the token under this header on its PATCH calls.
+const AU_HDR="${AUTHOR_HEADER}";
 let AU_BASE=document.querySelector('meta[name="${META_BASE}"]')?.content;
 let AU_BODIES={};try{AU_BODIES=JSON.parse(document.getElementById("${BODIES_ID}")?.textContent||"{}");}catch(e){}
 let AU_VALS={};try{AU_VALS=JSON.parse(document.getElementById("${VALS_ID}")?.textContent||"{}");}catch(e){}
