@@ -11,6 +11,7 @@ import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { chromeContext, closeChrome } from "./chrome-launch.js";
 import { CALM_SRC } from "./calm-fixture.js";
+import { CHROME_CSS } from "../src/chrome-client.js";
 
 const render = (author?: { token: string; base: string }) => renderDoc(parseDoc(CALM_SRC, "d.md").doc, author, author ? {} : { standalone: true });
 const READER = render();
@@ -103,21 +104,96 @@ describe.skipIf(!canRun)("the launcher in Chrome", () => {
     const { ctx, page } = await open(READER, 390, "light");
     try { expect((await rect(page, ".bar-in")).h).toBeLessThanOrEqual(56); } finally { await ctx.close(); }
   }, 60000);
-  it("a slow bob and a hover wiggle, none under reduced motion; hidden in print", async () => {
-    const anim = (page: any) => page.evaluate(() => getComputedStyle(document.querySelector("#more-btn .lc-i")!).animationName);
-    const moving = await open(READER, 1440, "light", { reduced: false });
-    try {
-      expect(await anim(moving.page)).toBe("lc-bob");
-      await moving.page.locator("#more-btn").hover();
-      expect(await anim(moving.page)).toBe("lc-wiggle");
-    } finally { await moving.ctx.close(); }
-    const still = await open(READER, 1440, "light");
-    try {
-      expect(await anim(still.page)).toBe("none");
-      await still.page.locator("#more-btn").hover();
-      expect(await anim(still.page)).toBe("none");
-      await still.page.emulateMedia({ media: "print" });
-      expect(await still.page.evaluate(() => getComputedStyle(document.getElementById("more")!).display)).toBe("none");
-    } finally { await still.ctx.close(); }
+  const mark = (page: any, prop: string) => page.evaluate((p: string) => (getComputedStyle(document.querySelector("#more-btn .lc-i")!) as any)[p], prop);
+  it("the logo alone: no border, background or shadow on the button; a 44px mark (36px on a phone) with a paper edge and one ground shadow", async () => {
+    for (const [w, size] of [[1440, 44], [390, 36]] as const) {
+      const { ctx, page } = await open(READER, w, "light");
+      try {
+        const cs = await page.evaluate(() => { const c = getComputedStyle(document.getElementById("more-btn")!); return { b: c.borderTopWidth, s: c.boxShadow, bg: c.backgroundColor, bi: c.backgroundImage }; });
+        expect(cs).toEqual({ b: "0px", s: "none", bg: "rgba(0, 0, 0, 0)", bi: "none" });
+        const r = await rect(page, "#more-btn .lc-i");
+        expect(r.w).toBe(size); expect(r.h).toBe(size);
+        const f = await mark(page, "filter");
+        expect((f.match(/drop-shadow/g) || []).length, "four paper edges and one ground shadow").toBe(5);
+        // Hover does not bring a fill back (the open state in chrome-links is the mark held large, not a tint).
+        await page.locator("#more-btn").hover({ force: true });
+        expect(await page.evaluate(() => getComputedStyle(document.getElementById("more-btn")!).backgroundImage)).toBe("none");
+      } finally { await ctx.close(); }
+    }
   }, 60000);
+  it("idle: a slow float and a 24 second hop on their own properties; hover grows and tilts; open holds still and never hops", async () => {
+    const { ctx, page } = await open(READER, 1440, "light", { reduced: false });
+    try {
+      expect(await mark(page, "animationName")).toBe("lc-float, lc-hop");
+      expect(await mark(page, "animationDuration")).toBe("6s, 24s");
+      await page.locator("#more-btn").hover();
+      await page.waitForTimeout(400);
+      expect(await mark(page, "transform"), "scale 1.18 and -6deg").toMatch(/^matrix\(1\.17\d*, -0\.12\d*, 0\.12\d*, 1\.17\d*/);
+      expect(await mark(page, "animationPlayState")).toBe("paused");
+      await page.locator("#more-btn").click();
+      await page.mouse.move(5, 5);
+      await page.waitForTimeout(400);
+      expect(await mark(page, "animationName")).toBe("none");
+      expect(await mark(page, "transform"), "open: held at 1.1").toBe("matrix(1.1, 0, 0, 1.1, 0, 0)");
+      const spark = await page.evaluate(() => getComputedStyle(document.getElementById("more-btn")!, "::before").animationName);
+      expect(spark).toBe("none");
+    } finally { await ctx.close(); }
+  }, 60000);
+  it("hover and focus show two four-point sparkles in brand colours, once", async () => {
+    const { ctx, page } = await open(READER, 1440, "light", { reduced: false });
+    try {
+      const sp = () => page.evaluate(() => ["::before", "::after"].map((p) => { const c = getComputedStyle(document.getElementById("more-btn")!, p); return { n: c.animationName, i: c.animationIterationCount, bg: c.backgroundColor, clip: c.clipPath !== "none" }; }));
+      expect((await sp()).map((s) => s.n)).toEqual(["none", "none"]);
+      await page.locator("#more-btn").hover();
+      const on = await sp();
+      expect(on.map((s) => s.n)).toEqual(["lc-spark", "lc-spark"]);
+      expect(on.map((s) => s.i)).toEqual(["1", "1"]);
+      expect(on.every((s) => s.clip)).toBe(true);
+      expect(on[0].bg).toBe("rgb(216, 63, 139)"); // --brand-pink
+      expect(on[1].bg).toBe("rgb(29, 43, 83)"); // --brand
+    } finally { await ctx.close(); }
+  }, 60000);
+  it("reduced motion: nothing animates or transitions; the sparkles show still on hover; no tuck", async () => {
+    const { ctx, page } = await open(READER, 1440, "light");
+    try {
+      expect(await mark(page, "animationName")).toBe("none");
+      expect(await mark(page, "transitionDuration")).toBe("0s");
+      await page.locator("#more-btn").hover();
+      expect(await mark(page, "transform")).toBe("none");
+      expect(await page.evaluate(() => ["::before", "::after"].map((p) => { const c = getComputedStyle(document.getElementById("more-btn")!, p); return c.content + "/" + c.opacity + "/" + c.animationName; }))).toEqual(['""/1/none', '""/1/none']);
+    } finally { await ctx.close(); }
+    const ph = await open(READER, 390, "light");
+    try {
+      await ph.page.evaluate(() => scrollTo(0, 600)); await ph.page.waitForTimeout(250);
+      expect(await ph.page.evaluate(() => getComputedStyle(document.getElementById("more")!).translate)).toBe("none");
+    } finally { await ph.ctx.close(); }
+  }, 60000);
+  it("phone tuck: sliding 55% off the right edge at 70% opacity while scrolling down, back at once on scroll up and 400ms after it stops", async () => {
+    const { ctx, page } = await open(READER, 390, "light", { reduced: false });
+    try {
+      const st = () => page.evaluate(() => { const e = document.getElementById("more")!, c = getComputedStyle(e); return { tuck: e.hasAttribute("data-tuck"), t: c.translate, o: c.opacity }; });
+      expect((await st()).tuck).toBe(false);
+      await page.evaluate(() => scrollTo(0, 500)); await page.waitForTimeout(300);
+      expect(await st()).toEqual({ tuck: true, t: "55%", o: "0.7" });
+      await page.waitForTimeout(700);
+      expect((await st()).tuck, "back after scrolling stops").toBe(false);
+      await page.evaluate(() => scrollTo(0, 1000)); await page.waitForTimeout(300);
+      expect((await st()).tuck).toBe(true);
+      await page.evaluate(() => scrollTo(0, 400)); await page.waitForTimeout(250);
+      expect((await st()).tuck, "scroll up returns it at once").toBe(false);
+      await page.screenshot({ path: join(SHOTS, "wave3-tuck-ref.png") });
+    } finally { await ctx.close(); }
+    const desk = await open(READER, 1440, "light", { reduced: false });
+    try {
+      await desk.page.evaluate(() => scrollTo(0, 800)); await desk.page.waitForTimeout(300);
+      expect(await desk.page.evaluate(() => document.getElementById("more")!.hasAttribute("data-tuck")), "desktop never tucks").toBe(false);
+      await desk.page.emulateMedia({ media: "print" });
+      expect(await desk.page.evaluate(() => getComputedStyle(document.getElementById("more")!).display)).toBe("none");
+    } finally { await desk.ctx.close(); }
+  }, 60000);
+  it("sparkle colours are brand tokens, never accent, wash, warn or hatch", () => {
+    const css = CHROME_CSS.slice(CHROME_CSS.indexOf(".launcher-btn::before"), CHROME_CSS.indexOf("@keyframes lc-spark"));
+    expect(css).toContain("var(--brand-pink)"); expect(css).toContain("var(--brand)");
+    expect(css).not.toMatch(/--accent|--wash|--warn|--hatch/);
+  });
 });
