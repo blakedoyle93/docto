@@ -277,7 +277,7 @@ const SVGNS="http://www.w3.org/2000/svg";
 const elDot=el("button","el-dot");elDot.type="button";elDot.hidden=true;
 elDot.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8h-6l-3 2.5V11h-2z"/></svg>';
 document.body.append(elDot);
-let elAt=null,elTimer=0;
+let elAt=null,elTimer=0,elWhole=false,elTouch=false;
 function elOwn(t){return t&&t.closest?t.closest("[data-el]"):null;}
 // A drawing and its list view carry the same keys. elAll: every element of the record with the key.
 // elFind: the one on screen (under 480px a sequence shows its list, not its drawing), else the first.
@@ -328,8 +328,28 @@ function elFind(rec,key){
   return elOnScreen(elAll(rec,key));
 }
 function elLabel(t){return t.getAttribute("data-el-label")||t.getAttribute("data-el")||"";}
+// Whole-record mode: elAt is the record itself. The dot sits just outside its top right corner, like a part's; held under the sticky bar and inside the record's height
+// (a tall record scrolled past its top keeps its dot at the bar); and stepped left, then down, off anything at that edge that has a use of its own.
+function elPlaceWhole(){
+  const rb=elAt.getBoundingClientRect(),w=typeof innerWidth==="number"?innerWidth:1e4,h=typeof innerHeight==="number"?innerHeight:1e4;
+  const bar=document.querySelector(".bar"),barB=bar&&bar.getBoundingClientRect?Math.max(0,bar.getBoundingClientRect().bottom):0;
+  if(rb.width<=0||rb.bottom<=barB+4||rb.top>=h){elHide();return;}
+  const obs=[...elAt.querySelectorAll(".fl-tools,.mock,.mock-frame,.mock-device,.mock-bar,.mock-trace,button,a,th,summary>*")]
+    .filter(o=>!o.classList.contains("ask-rec")).map(o=>o.getBoundingClientRect()).filter(b=>b.width>0&&b.height>0);
+  const hit=(px,py)=>obs.find(b=>px<b.right+4&&px+28>b.left-4&&py<b.bottom+4&&py+28>b.top-4);
+  const x0=rb.right-28;
+  let px=x0,py=Math.min(Math.max(rb.top-26,barB+4),rb.bottom-28);
+  for(let i=0;i<16;i++){
+    const o=hit(px,py);if(!o)break;
+    if(o.left-32>=rb.left){px=o.left-32;}
+    else{px=x0;py=Math.min(Math.max(py,o.bottom+4),rb.bottom-28);if(py>=rb.bottom-28)break;}
+  }
+  elDot.style.setProperty("--ex",Math.max(4,Math.min(w-32,px))+"px");
+  elDot.style.setProperty("--ey",Math.max(barB+4,Math.min(h-32,py))+"px");
+}
 function elPlace(){
   if(!elAt||elDot.hidden)return;
+  if(elWhole){elPlaceWhole();return;}
   const r=elAt.getBoundingClientRect(),w=typeof innerWidth==="number"?innerWidth:1e4,h=typeof innerHeight==="number"?innerHeight:1e4;
   // Just outside the top right corner of the element, so it never covers what a click on the element is aimed at; kept on the page. A chart column has its value, note flag and tooltip
   // up there, so its dot sits at the foot; a chart row has its value at the right end, so the dot sits past it.
@@ -348,8 +368,6 @@ function elPlace(){
   const clash=(px,py)=>{
     if(!rec||!rec.querySelectorAll)return false;
     const others=[...rec.querySelectorAll(".fl-tools")];
-    const ri=rec.querySelector(":scope > .rbody > .rec-foot > .ask-rec");
-    if(ri)others.push(ri);
     return others.some(o=>{const b=o.getBoundingClientRect();return b.width>0&&px<b.right+4&&px+28>b.left-4&&py<b.bottom+4&&py+28>b.top-4;});
   };
   let x=row?r.right+4:r.right-6,y=col?r.bottom+2:row?r.top+r.height/2-14:r.top-22;
@@ -359,17 +377,31 @@ function elPlace(){
   elDot.style.setProperty("--ex",p[0]+"px");
   elDot.style.setProperty("--ey",p[1]+"px");
 }
-function elShow(t){
+// The record icon's own button (one a record, for the keyboard): it names the whole record.
+function elRecBtn(rec){return rec?rec.querySelector(":scope > .rbody > .rec-foot > .ask-rec"):null;}
+function elShow(t,whole){
   clearTimeout(elTimer);
   if(!recOf(t))return;
-  elAt=t;elDot.hidden=false;
-  elDot.setAttribute("aria-label","Comment on "+elLabel(t));elDot.title="Comment on this";
+  const same=elAt===t&&elWhole===!!whole&&!elDot.hidden;
+  elAt=t;elWhole=!!whole;elDot.hidden=false;
+  if(!same){
+    const b=whole?elRecBtn(t):null;
+    elDot.setAttribute("aria-label",whole?(b&&b.getAttribute("aria-label"))||"Comment on this record":"Comment on "+elLabel(t));elDot.title="Comment on this";
+  }
   elPlace();
 }
-function elHide(){clearTimeout(elTimer);elAt=null;elDot.hidden=true;}
-// Leaving the element starts a short wait, so the pointer can cross the gap to the dot.
-function elLeave(){clearTimeout(elTimer);elTimer=setTimeout(elHide,700);}
-main.addEventListener("pointerover",(e)=>{const t=elOwn(e.target);if(t)elShow(t);else if(elAt)elLeave();});
+function elHide(){clearTimeout(elTimer);elAt=null;elWhole=false;elDot.hidden=true;}
+// Leaving the element starts a short wait, so the pointer can cross the gap to the dot. A touch screen has no leaving: the dot stays on the last record or part tapped.
+function elLeave(){clearTimeout(elTimer);if(elTouch)return;elTimer=setTimeout(elHide,700);}
+// A record with its own comment button (the calm view has none) gets the whole-record dot when the pointer is in it and not on one of its parts.
+function elRecOf(x){const r=recOf(x);return r&&elRecBtn(r)?r:null;}
+main.addEventListener("pointerover",(e)=>{
+  elTouch=e.pointerType==="touch";
+  const t=elOwn(e.target);
+  if(t){elShow(t,false);return;}
+  const r=elRecOf(e.target);
+  if(r)elShow(r,true);else if(elAt){if(elTouch)elHide();else elLeave();}
+});
 main.addEventListener("pointerleave",()=>{if(elAt)elLeave();});
 main.addEventListener("focusin",(e)=>{const t=elOwn(e.target);if(t&&t===e.target){elShow(t);elStop(t);}});
 // One tab stop a drawing: Tab goes to the drawing, the arrow keys go from part to part inside it.
@@ -523,7 +555,12 @@ function openWholeComment(rec,anchor){
   needsBox.checked=true;needsTouched=false;
   showMore("comment",true);
 }
-elDot.addEventListener("click",()=>{const t=elAt;if(!t)return;elHide();openElementComment(t);});
+elDot.addEventListener("click",()=>{
+  const t=elAt;if(!t)return;
+  // Whole-record mode: the record's own ask (the same one its keyboard button opens), anchored to the dot, which stays where it is.
+  if(elWhole){openRecordAsk(t,elDot);return;}
+  elHide();openElementComment(t);
+});
 // The keyboard way in: c on a focused element. Enter and Space keep what they already do there (open a link, pin, toggle).
 main.addEventListener("keydown",(e)=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
