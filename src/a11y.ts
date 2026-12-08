@@ -15,9 +15,8 @@ html{scroll-padding-top:calc(var(--bar-h,72px) + 8px)}
 .hops-alt>summary,.ch-data>summary{display:flex;align-items:center;min-height:44px;min-width:44px;width:max-content;max-width:100%;padding:0}
 .hops li{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
 .hop-link{min-height:44px;min-width:44px}
-.conns>summary{min-height:44px}
-.conns li{padding:0}
-.conns li>a{display:inline-block;padding:13px 0}
+.rel-list li{padding:0}
+.rel-list li>a{padding:13px 0}
 .tr-to>a,.tr-from>a{display:inline-block;padding:4px 0;min-height:44px;box-sizing:border-box}
 .ref-ticket,.ref-github{min-height:44px;display:inline-flex;align-items:center}
 .opt-t,.tr-open,.chg,.tl-toggle,.mock-skip{position:relative}
