@@ -20,7 +20,7 @@ import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
-import { planRevert, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
+import { listVersions, planRevert, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
 import { liveWatchDir, newestSay, presenceAgeMs, readSays, realFolder, watchTicks } from "./live.js";
 import { loadKey, signNote, signReply } from "./listen-key.js";
 import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, sweepOldMedia } from "./walkthrough.js";
@@ -832,7 +832,9 @@ export function createLdocServer(opts: ServeOptions): Server {
       checkAuthorToken(req);
       checkDoc(req);
       const source = await readFile(cur.file, "utf8");
-      send(res, 200, { ok: true, base: sha(source), ...versionsReport(cur.file, source, checkpoints?.pendingWho() ?? null) });
+      // The checkpoint rows too (when and which records), so the conversation list can say what each talk changed.
+      const versions = listVersions(cur.file).map(({ at, added, changed, removed }) => ({ at, added, changed, removed }));
+      send(res, 200, { ok: true, base: sha(source), ...versionsReport(cur.file, source, checkpoints?.pendingWho() ?? null), versions });
       return;
     }
 
