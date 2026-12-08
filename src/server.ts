@@ -20,7 +20,7 @@ import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
 import { loadKey, signNote } from "./listen-key.js";
-import { WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone } from "./walkthrough.js";
+import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone } from "./walkthrough.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
 import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review } from "./reviews.js";
@@ -739,7 +739,8 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (method !== "POST") throw new HttpError(405, "method not allowed");
       const id = wt[1] as string;
       checkAuthorToken(req);
-      if (!/^wt-\d{8}T\d{6}-[0-9a-f]{6}$/.test(id)) throw new HttpError(400, "invalid walkthrough id");
+      checkDoc(req);
+      if (!WT_ID.test(id)) throw new HttpError(400, "invalid walkthrough id");
       const out = await authorWalkthrough(req, id, wt[2] as "chunk" | "done");
       send(res, out.status, out.body);
       return;

@@ -5,7 +5,7 @@
 // is cancelled, the voice and the log are still recorded. Runs inside authorScript. Docto transcribes nothing: the
 // person's agent does (see the docto skill).
 import { AUTHOR_HEADER } from "./brand.js";
-import { WT_MAX_EVENTS } from "./walkthrough.js";
+import { WT_MAX_EVENTS, WT_MAX_MS } from "./walkthrough.js";
 
 export const WALK_CSS = `
 .rec-pill{position:fixed;z-index:6;right:calc(max(var(--s4),env(safe-area-inset-right,0px)) + var(--launch,56px) + var(--s3));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + (var(--launch,56px) - 36px) / 2);display:flex;align-items:center;gap:8px;min-height:36px;margin:0;padding:0 12px;box-sizing:border-box;max-width:calc(100vw - var(--launch,56px) - 3 * var(--s4));border:1px solid var(--hair);border-radius:var(--round);background:var(--paper);color:var(--ink);box-shadow:var(--shadow);font:500 var(--t1)/1.2 var(--sans)}
@@ -21,7 +21,11 @@ export function walkScript(): string {
 // ---- Record a walkthrough.
 const WK_UP="/author/walkthrough/";
 const WK_MAX=${WT_MAX_EVENTS};
-const wk={busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:""};
+const WK_MAX_MS=${WT_MAX_MS};
+const wk={busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null};
+const wkHdr=(h)=>Object.assign({"${AUTHOR_HEADER}":AU_TOKEN},typeof DOC_HDR!=="undefined"?DOC_HDR:{},h);
+// What the server said when it refused: its words, plain.
+async function wkWhy(r){try{const j=await r.json();return String(j.error||(j.errors&&j.errors[0])||"").slice(0,200);}catch(e){return "";}}
 function wkId(){
   const d=new Date(),p=(n)=>String(n).padStart(2,"0"),b=new Uint8Array(3);
   crypto.getRandomValues(b);
@@ -55,10 +59,10 @@ async function wkPostChunk(id,seq,blob){
   if(wk.fail)return;
   for(let n=0;n<4;n++){
     try{
-      const r=await fetch(WK_UP+id+"/chunk?seq="+seq,{method:"POST",headers:{"content-type":"application/octet-stream","${AUTHOR_HEADER}":AU_TOKEN},body:blob});
+      const r=await fetch(WK_UP+id+"/chunk?seq="+seq,{method:"POST",headers:wkHdr({"content-type":"application/octet-stream"}),body:blob});
       if(r.ok)return;
       // A refusal (another recording running, over the size cap, wrong order) will not change on a second try.
-      if(r.status<500&&r.status!==408&&r.status!==429){let m="";try{m=(await r.json()).error||"";}catch(e){}wkFail(m);return;}
+      if(r.status<500&&r.status!==408&&r.status!==429){wkFail(await wkWhy(r));return;}
     }catch(e){}
     await new Promise((res)=>setTimeout(res,500*Math.pow(2,n)));
   }
@@ -114,11 +118,14 @@ async function wkStart(){
   if(!mic&&!disp){wk.busy=false;wkSay("Recording needs a microphone or a screen.");return;}
   const video=!!disp;
   const stream=new MediaStream([...(disp?disp.getVideoTracks():[]),...(mic?mic.getAudioTracks():[])]);
+  const stopAll=()=>{for(const s of [disp,mic])if(s)s.getTracks().forEach((x)=>x.stop());};
+  // A share ended while the picker or the microphone prompt was open leaves a dead track: nothing to record.
+  if(stream.getTracks().some((x)=>x.readyState!=="live")){stopAll();wk.busy=false;wkSay("The recording could not start.");return;}
   const mime=wkMime(video);
   let rec;
   try{rec=new MediaRecorder(stream,Object.assign({audioBitsPerSecond:64000},video?{videoBitsPerSecond:1000000}:{},mime?{mimeType:mime}:{}));}
-  catch(e){for(const s of [disp,mic])if(s)s.getTracks().forEach((x)=>x.stop());wk.busy=false;wkSay("This browser cannot record.");return;}
-  wk.id=wkId();wk.seq=0;wk.q=Promise.resolve();wk.fail=false;wk.failWhy="";wk.log=[];wk.stopping=false;wk.fin=false;
+  catch(e){stopAll();wk.busy=false;wkSay("This browser cannot record.");return;}
+  wk.id=wkId();wk.seq=0;wk.q=Promise.resolve();wk.fail=false;wk.failWhy="";wk.log=[];wk.stopping=false;wk.fin=false;wk.capped=false;wk.audio=!!mic;
   wk.rec=rec;wk.disp=disp;wk.mic=mic;
   const st=disp?disp.getVideoTracks()[0].getSettings().displaySurface:"";
   wk.surface=disp?(st==="browser"||st==="window"||st==="monitor"?st:"window"):"none";
@@ -133,15 +140,23 @@ async function wkStart(){
   // The browser's own "stop sharing" ends the screen track: that is Stop too.
   if(disp)disp.getVideoTracks()[0].addEventListener("ended",()=>{wkStop();});
   wk.t0=performance.now();wk.t1=wk.t0;
+  // start() can throw (a track that ended in the meantime, an encoder that will not open): nothing is left running if it does.
+  try{rec.start(1000);}
+  catch(e){stopAll();wk.rec=null;wk.disp=null;wk.mic=null;wk.busy=false;wkSay("The recording could not start.");return;}
   wkLogOn();
-  rec.start(1000);
   wk.mime=rec.mimeType||mime||(video?"video/webm":"audio/webm");
   wk.on=true;wk.busy=false;
   wkLabel();
   // One quiet line beside the Menu: the time, and (only when the screen was not shared) that it is the voice and the log that are recorded.
-  const what=disp?"Recording":"Recording voice only";
+  const what=!disp?"Recording voice only":!mic?"Recording screen only, no microphone":"Recording";
   wkPill(what+" 0:00",true,0);
   auSay(what+".");
+  // Closing the tab mid-recording would lose it: the browser asks first.
+  wk.guard=(e)=>{e.preventDefault();e.returnValue="";};
+  addEventListener("beforeunload",wk.guard);
+  // The hour limit: the recording stops itself and says so.
+  clearTimeout(wk.cap);
+  wk.cap=setTimeout(()=>{if(wk.on){wk.capped=true;wkStop();}},WK_MAX_MS);
   clearInterval(wk.tick);
   wk.tick=setInterval(()=>{const t=document.querySelector("#rec-pill .rec-t");if(t&&wk.on)t.textContent=what+" "+wkFmt(performance.now()-wk.t1);},1000);
 }
@@ -155,22 +170,27 @@ async function wkFinish(){
   wk.fin=true;
   const ms=Math.max(0,Math.round(performance.now()-wk.t0));
   if(wk.off){wk.off();wk.off=null;}
-  clearInterval(wk.tick);
+  clearInterval(wk.tick);clearTimeout(wk.cap);
+  if(wk.guard){removeEventListener("beforeunload",wk.guard);wk.guard=null;}
   for(const s of [wk.disp,wk.mic])if(s)s.getTracks().forEach((x)=>x.stop());
   wk.log.push({t:ms,kind:"stop"});
   wkPill("Saving the recording",false,0);
   await wk.q;
   let ok=false;
-  if(!wk.fail&&wk.seq>0){
+  // Sent after a failure too: it frees the server's place (and keeps what was written up to the failure).
+  if(wk.seq>0){
     try{
-      const r=await fetch(WK_UP+wk.id+"/done",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify({mime:wk.mime,surface:wk.surface,durationMs:ms,log:wk.log})});
+      const r=await fetch(WK_UP+wk.id+"/done",{method:"POST",headers:wkHdr({"content-type":"application/json"}),body:JSON.stringify({mime:wk.mime,surface:wk.surface,hasAudio:wk.audio,durationMs:ms,log:wk.log})});
       ok=r.ok;
+      if(!ok&&!wk.failWhy)wk.failWhy=await wkWhy(r);
     }catch(e){}
   }
+  const capped=wk.capped,failed=wk.fail,why=wk.failWhy;
   wk.on=false;wk.stopping=false;wk.busy=false;wk.rec=null;wk.disp=null;wk.mic=null;wk.log=[];
   wkLabel();
-  if(ok)wkSay("Walkthrough saved.");
-  else wkSay("The walkthrough could not be saved"+(wk.failWhy?": "+wk.failWhy:"."),9000);
+  if(ok&&!failed)wkSay(capped?"Walkthrough saved. It stopped at the 60 minute limit.":"Walkthrough saved.",capped?9000:0);
+  else if(ok)wkSay("Walkthrough saved, but it stopped early"+(why?": "+why:"."),9000);
+  else wkSay("The walkthrough could not be saved"+(why?": "+why:"."),9000);
 }
 function walkWire(){
   const b=document.getElementById("mi-record");

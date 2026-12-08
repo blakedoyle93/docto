@@ -100,13 +100,14 @@ interface SignedWalkthrough {
   media: string;
   bytes: number;
   hasVideo: boolean;
+  hasAudio: boolean;
   eventCount: number;
 }
 
 /** The same kind of signature for a finished walkthrough: every field `docto listen` prints is in it, under its own version tag (so a note's signature never fits a walkthrough). */
 export function signWalkthrough(key: Buffer, m: SignedWalkthrough): string {
   const h = createHmac("sha256", key);
-  for (const f of [`${CMD}-listen-walkthrough-v1`, m.id, m.doc, m.created, m.durationMs, m.mime, m.media, m.bytes, m.hasVideo, m.eventCount]) {
+  for (const f of [`${CMD}-listen-walkthrough-v2`, m.id, m.doc, m.created, m.durationMs, m.mime, m.media, m.bytes, m.hasVideo, m.hasAudio, m.eventCount]) {
     const b = Buffer.from(String(f ?? ""), "utf8");
     h.update(`${b.length}:`);
     h.update(b);

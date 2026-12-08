@@ -4,14 +4,14 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { request, type Server } from "node:http";
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../src/server.js";
 import { startListen } from "../src/listen.js";
 import { loadKey, signWalkthrough, verifyWalkthrough } from "../src/listen-key.js";
-import { WT_ID, cleanDone, cleanEvent } from "../src/walkthrough.js";
+import { WT_ID, WT_MAX_MS, WalkthroughStore, cleanDone, cleanEvent } from "../src/walkthrough.js";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { CALM_SRC } from "./calm-fixture.js";
@@ -81,7 +81,7 @@ const LOG = [
   { t: 1500, kind: "scroll", y: 640 },
   { t: 2000, kind: "stop" },
 ];
-const DONE = { mime: "video/webm;codecs=vp9,opus", surface: "browser", durationMs: 2000, log: LOG };
+const DONE = { mime: "video/webm;codecs=vp9,opus", surface: "browser", hasAudio: true, durationMs: 2000, log: LOG };
 
 describe("walkthrough upload routes", () => {
   it("need the author token, and exist only in author mode", async () => {
@@ -138,7 +138,7 @@ describe("walkthrough upload routes", () => {
     expect(readFileSync(join(r.dir, "walkthroughs", id, "media.part"), "utf8")).toBe("abcdef");
     const other = await chunk(r, newId(), 0, "zzz");
     expect(other.status).toBe(409);
-    expect(other.json().error).toMatch(/another recording/);
+    expect(other.json().error).toMatch(/wait a minute/);
     // Finishing the first frees the place.
     expect((await done(r, id, DONE)).status).toBe(200);
     expect((await chunk(r, newId(), 0, "zzz")).status).toBe(200);
@@ -158,7 +158,7 @@ describe("walkthrough upload routes", () => {
     const lines = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(lines).toEqual(LOG);
     const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
-    expect(m).toMatchObject({ id, doc: "d.md", mime: "video/webm", media: "media.webm", bytes: 8, hasVideo: true, surface: "browser", durationMs: 2000, eventCount: 5 });
+    expect(m).toMatchObject({ id, doc: "d.md", mime: "video/webm", media: "media.webm", bytes: 8, hasVideo: true, hasAudio: true, surface: "browser", durationMs: 2000, eventCount: 5 });
     expect(verifyWalkthrough(key, m, m.sig)).toBe(true);
     // A done for a recording that is not running, or twice, is refused.
     expect((await done(r, id, DONE)).status).toBe(404);
@@ -178,7 +178,96 @@ describe("walkthrough upload routes", () => {
     const dir = join(r.dir, "walkthroughs", id);
     const lines = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(lines.slice(5)).toEqual([{ t: 6, kind: "move", x: 1, y: 2 }, { t: 7, kind: "select", quote: "a?[31mb?" }]);
-    expect(JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"))).toMatchObject({ media: "media.webm", hasVideo: false, surface: "none" });
+    expect(JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"))).toMatchObject({ media: "media.webm", hasVideo: false, hasAudio: true, surface: "none" });
+  });
+
+  it("keeps hasAudio as the page says it (screen only, no microphone is false) and clamps a clock past the hour limit", async () => {
+    const r = await rig();
+    const id = newId();
+    await chunk(r, id, 0, "AAAA");
+    expect((await done(r, id, { ...DONE, hasAudio: false, durationMs: WT_MAX_MS + 30_000 })).status).toBe(200);
+    const m = JSON.parse(readFileSync(join(r.dir, "walkthroughs", id, "manifest.json"), "utf8"));
+    expect(m).toMatchObject({ hasVideo: true, hasAudio: false, durationMs: WT_MAX_MS });
+    expect(verifyWalkthrough(key, m, m.sig)).toBe(true);
+    expect(verifyWalkthrough(key, { ...m, hasAudio: true }, m.sig)).toBe(false);
+  });
+
+  it("a page open on another doc is told so, like the other author routes", async () => {
+    const r = await rig();
+    const res = await chunk(r, newId(), 0, "abc", { "x-docto-doc": "other.md" });
+    expect(res.status).toBe(409);
+  });
+});
+
+describe("the walkthroughs folder", () => {
+  const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), "docto-wst-")));
+
+  it("holds a .gitignore of * (made once, never over an existing one)", async () => {
+    const r = await rig();
+    await chunk(r, newId(), 0, "abc");
+    expect(readFileSync(join(r.dir, "walkthroughs", ".gitignore"), "utf8")).toBe("*\n");
+    const dir = tmp();
+    mkdirSync(join(dir, "walkthroughs"));
+    writeFileSync(join(dir, "walkthroughs", ".gitignore"), "mine\n");
+    await new WalkthroughStore().chunk(join(dir, "d.md"), "d.md", newId(), 0, Buffer.from("x"));
+    expect(readFileSync(join(dir, "walkthroughs", ".gitignore"), "utf8")).toBe("mine\n");
+  });
+
+  it("a new chunk 0 replaces a recording that went idle, and is told to wait while one is still sending", async () => {
+    const dir = tmp();
+    let t = 1_000_000;
+    const store = new WalkthroughStore({ idleMs: 60_000, now: () => t });
+    const f = join(dir, "d.md");
+    await store.chunk(f, "d.md", newId(), 0, Buffer.from("x"));
+    t += 30_000;
+    await expect(store.chunk(f, "d.md", newId(), 0, Buffer.from("x"))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/wait a minute/) });
+    t += 40_000;
+    await expect(store.chunk(f, "d.md", newId(), 0, Buffer.from("x"))).resolves.toMatchObject({ bytes: 1 });
+  });
+
+  it("removes abandoned folders (no manifest, over a day old) and keeps finished and recent ones", async () => {
+    const dir = tmp();
+    const old = new Date(Date.now() - 2 * 86_400_000);
+    const mk = (id: string, manifest: boolean, when: Date) => {
+      const wd = join(dir, "walkthroughs", id);
+      mkdirSync(wd, { recursive: true });
+      writeFileSync(join(wd, "media.part"), "AA");
+      if (manifest) writeFileSync(join(wd, "manifest.json"), "{}");
+      utimesSync(wd, when, when);
+    };
+    mk("wt-20261201T100000-aaaaaa", false, old);
+    mk("wt-20261201T100001-bbbbbb", true, old);
+    mk("wt-20261208T100002-cccccc", false, new Date());
+    const fresh = newId();
+    await new WalkthroughStore().chunk(join(dir, "d.md"), "d.md", fresh, 0, Buffer.from("x"));
+    expect(readdirSync(join(dir, "walkthroughs")).filter((n) => WT_ID.test(n)).sort()).toEqual(["wt-20261201T100001-bbbbbb", "wt-20261208T100002-cccccc", fresh].sort());
+    expect(existsSync(join(dir, "walkthroughs", "wt-20261201T100000-aaaaaa"))).toBe(false);
+  });
+
+  it("refuses a new recording once walkthroughs/ holds its total cap, checked on chunk 0 only", async () => {
+    const dir = tmp();
+    const store = new WalkthroughStore({ maxAll: 1000 });
+    const f = join(dir, "d.md");
+    const fin = { mime: "video/webm", ext: "webm", hasVideo: true, hasAudio: true, surface: "browser", durationMs: 1, events: [] };
+    const a = newId(), b = newId(), c = newId();
+    expect(await store.chunk(f, "d.md", a, 0, Buffer.alloc(600))).toMatchObject({ bytes: 600 });
+    await store.finish(f, a, fin, null);
+    // 600 bytes and a manifest are under the cap: the second starts, and its later chunks are not checked again.
+    expect(await store.chunk(f, "d.md", b, 0, Buffer.alloc(600))).toMatchObject({ bytes: 600 });
+    expect(await store.chunk(f, "d.md", b, 1, Buffer.alloc(600))).toMatchObject({ bytes: 1200 });
+    await store.finish(f, b, fin, null);
+    await expect(store.chunk(f, "d.md", c, 0, Buffer.alloc(10))).rejects.toMatchObject({ status: 413, message: expect.stringMatching(/already/) });
+    expect(existsSync(join(dir, "walkthroughs", c))).toBe(false);
+  });
+
+  it("closes a recording that runs past the hour limit", async () => {
+    const dir = tmp();
+    let t = 5_000_000;
+    const store = new WalkthroughStore({ now: () => t, idleMs: 10 * 3_600_000 });
+    const f = join(dir, "d.md"), id = newId();
+    await store.chunk(f, "d.md", id, 0, Buffer.from("x"));
+    t += WT_MAX_MS + 61_000;
+    await expect(store.chunk(f, "d.md", id, 1, Buffer.from("x"))).rejects.toMatchObject({ status: 413, closeAfter: true });
   });
 });
 
@@ -199,7 +288,7 @@ describe("the pointer log shape", () => {
 });
 
 const sign = (m: Record<string, unknown>) => ({ ...m, sig: signWalkthrough(key, m as never) });
-const manifest = (id: string, extra: Record<string, unknown> = {}) => ({ id, doc: "d.md", created: "2026-12-08T10:00:00.000Z", durationMs: 2000, mime: "video/webm", media: "media.webm", bytes: 4, hasVideo: true, surface: "browser", events: "events.jsonl", eventCount: 1, ...extra });
+const manifest = (id: string, extra: Record<string, unknown> = {}) => ({ id, doc: "d.md", created: "2026-12-08T10:00:00.000Z", durationMs: 2000, mime: "video/webm", media: "media.webm", bytes: 4, hasVideo: true, hasAudio: true, surface: "browser", events: "events.jsonl", eventCount: 1, ...extra });
 function putWalk(dir: string, m: Record<string, unknown>, media = "AAAA") {
   const wd = join(dir, "walkthroughs", m.id as string);
   mkdirSync(wd, { recursive: true });
@@ -249,6 +338,22 @@ describe("docto listen: a finished walkthrough", () => {
       putWalk(dir, g);
     });
     expect(out.map((l) => JSON.parse(l).id)).toEqual(["wt-20261208T100010-aaaaaa"]);
+  });
+
+  it("reports a recording whose folder already existed (no manifest yet) when listen started, once it is finished", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-wl-"));
+    writeFileSync(join(dir, "d.md"), "x");
+    const m = sign(manifest("wt-20261208T100030-aaaaaa"));
+    const wd = join(dir, "walkthroughs", m.id as string);
+    mkdirSync(wd, { recursive: true });
+    writeFileSync(join(wd, "media.part"), "AA");
+    const out: string[] = [];
+    const l = startListen(dir, (s) => out.push(s), () => {}, { pollMs: 30 });
+    await sleep(100);
+    putWalk(dir, m);
+    await sleep(300);
+    l.close();
+    expect(out.map((s) => JSON.parse(s))).toMatchObject([{ id: m.id, hasAudio: true }]);
   });
 
   it("reports a recording that was running when listen started once it is finished, however long it took", async () => {
@@ -305,7 +410,7 @@ async function openAuthor(w: number, init?: string) {
   await page.waitForTimeout(300);
   return { r, ctx, page };
 }
-const walkDirs = (r: Rig) => (existsSync(join(r.dir, "walkthroughs")) ? readdirSync(join(r.dir, "walkthroughs")) : []);
+const walkDirs = (r: Rig) => (existsSync(join(r.dir, "walkthroughs")) ? readdirSync(join(r.dir, "walkthroughs")).filter((n) => WT_ID.test(n)) : []);
 async function waitFor(fn: () => boolean, ms = 15_000) { const t = Date.now(); while (!fn() && Date.now() - t < ms) await sleep(100); }
 
 describe.skipIf(!canRun)("recording in Chrome", () => {
@@ -384,6 +489,22 @@ describe.skipIf(!canRun)("recording in Chrome", () => {
       expect(m.media).toMatch(/^media\.(webm|mp4|ogg)$/);
       expect(m.mime).toMatch(/^audio\//);
       expect(m.eventCount).toBeGreaterThanOrEqual(2);
+    } finally { await ctx.close(); }
+  });
+
+  it("a denied microphone with the screen shared says so, records the screen, and writes hasAudio false", async () => {
+    const { r, ctx, page } = await openAuthor(1440, `navigator.mediaDevices.getUserMedia=()=>Promise.reject(new DOMException("denied","NotAllowedError"));`);
+    try {
+      await page.locator("#more-btn").click();
+      await page.locator("#mi-record").click();
+      await page.waitForSelector("#rec-pill .rec-dot", { timeout: 15_000 });
+      expect(await page.locator("#rec-pill").textContent()).toMatch(/^Recording screen only, no microphone \d+:\d\d$/);
+      await page.waitForTimeout(1500);
+      await page.locator("#more-btn").click();
+      await page.locator("#mi-record").click();
+      await page.waitForFunction(() => /saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 15_000 });
+      const [id] = walkDirs(r);
+      expect(JSON.parse(readFileSync(join(r.dir, "walkthroughs", id!, "manifest.json"), "utf8"))).toMatchObject({ hasVideo: true, hasAudio: false });
     } finally { await ctx.close(); }
   });
 

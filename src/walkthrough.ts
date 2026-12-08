@@ -2,7 +2,7 @@
 // log. Everything lands in walkthroughs/<id>/ next to the doc: media.<ext>, events.jsonl and a manifest.json signed with
 // the local listen key, which is what `docto listen` reports. Docto only stores bytes here: it never transcribes, never
 // runs a model. The agent does that from the files (see the docto skill).
-import { closeSync, constants, lstatSync, mkdirSync, openSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { plainMsg } from "./records.js";
@@ -13,6 +13,10 @@ export const WT_ID = /^wt-\d{8}T\d{6}-[0-9a-f]{6}$/;
 export const WT_DIR = "walkthroughs";
 export const WT_CHUNK_MAX = 8 * 1024 * 1024;
 export const WT_TOTAL_MAX = 1024 * 1024 * 1024;
+/** Everything under walkthroughs/ together: a new recording is refused past this. */
+export const WT_ALL_MAX = 5 * 1024 * 1024 * 1024;
+/** A folder with no manifest this old is an abandoned recording and is removed. */
+export const WT_STALE_MS = 24 * 60 * 60 * 1000;
 export const WT_LOG_MAX_BYTES = 8 * 1024 * 1024;
 export const WT_MAX_MS = 60 * 60 * 1000;
 export const WT_MAX_EVENTS = 100_000;
@@ -66,7 +70,7 @@ export function cleanEvent(raw: unknown): Record<string, unknown> | null {
   }
 }
 
-export interface WtDone { mime: string; ext: string; hasVideo: boolean; surface: string; durationMs: number; events: Record<string, unknown>[] }
+export interface WtDone { mime: string; ext: string; hasVideo: boolean; hasAudio: boolean; surface: string; durationMs: number; events: Record<string, unknown>[] }
 
 /** The body of the finishing call, checked. Events that do not fit the shape are dropped, not an error. */
 export function cleanDone(body: unknown): { ok: true; value: WtDone } | { ok: false; error: string } {
@@ -74,7 +78,9 @@ export function cleanDone(body: unknown): { ok: true; value: WtDone } | { ok: fa
   const o = body as Record<string, unknown>;
   const m = typeof o.mime === "string" ? MIME.exec(o.mime.trim()) : null;
   if (!m) return { ok: false, error: "mime must be a video or audio webm, mp4 or ogg" };
-  const durationMs = num(o.durationMs, 0, WT_MAX_MS + 60_000);
+  // A clock that ran past the hour limit is clamped to it, not refused: the recording is still worth keeping.
+  const rawMs = num(o.durationMs, 0, Number.MAX_SAFE_INTEGER);
+  const durationMs = rawMs === null ? null : Math.min(rawMs, WT_MAX_MS);
   if (durationMs === null) return { ok: false, error: "durationMs must be a number of milliseconds" };
   if (!Array.isArray(o.log)) return { ok: false, error: "log must be a list" };
   if (o.log.length > WT_MAX_EVENTS) return { ok: false, error: `the log has more than ${WT_MAX_EVENTS} events` };
@@ -85,15 +91,15 @@ export function cleanDone(body: unknown): { ok: true; value: WtDone } | { ok: fa
   }
   const surface = typeof o.surface === "string" && (SURFACES as readonly string[]).includes(o.surface) ? o.surface : "none";
   const kind = (m[1] as string).toLowerCase();
-  return { ok: true, value: { mime: `${kind}/${(m[2] as string).toLowerCase()}`, ext: (m[2] as string).toLowerCase(), hasVideo: kind === "video", surface, durationMs, events } };
+  return { ok: true, value: { mime: `${kind}/${(m[2] as string).toLowerCase()}`, ext: (m[2] as string).toLowerCase(), hasVideo: kind === "video", hasAudio: o.hasAudio === true, surface, durationMs, events } };
 }
 
-interface Session { next: number; bytes: number; doc: string; dir: string; last: number; chain: Promise<void>; failed: boolean }
+interface Session { next: number; bytes: number; doc: string; dir: string; started: number; last: number; chain: Promise<void>; failed: boolean }
 
 /** Which recordings are under way, and the files they write. One at a time. */
 export class WalkthroughStore {
   private live = new Map<string, Session>();
-  constructor(private opts: { maxChunk?: number; maxTotal?: number; idleMs?: number; now?: () => number } = {}) {}
+  constructor(private opts: { maxChunk?: number; maxTotal?: number; maxAll?: number; idleMs?: number; now?: () => number } = {}) {}
   private now = () => (this.opts.now ?? Date.now)();
 
   private dirOf(docFile: string, id: string): { root: string; dir: string } {
@@ -110,6 +116,31 @@ export class WalkthroughStore {
       if (e instanceof WtError) throw e;
       try { mkdirSync(root, { mode: 0o700 }); } catch { throw new WtError(500, "could not make the walkthroughs folder"); }
     }
+    // Recordings are the person's, and large: never committed by accident. wx: never through a link, and an existing file is left as it is.
+    try { writeFileSync(join(root, ".gitignore"), "*\n", { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw new WtError(500, "could not make the walkthroughs folder"); }
+  }
+
+  /** Removes folders with no manifest that are over a day old (a tab that never finished), and returns the bytes the rest hold. */
+  private sweep(root: string): number {
+    let total = 0;
+    const t = this.now();
+    let names: string[] = [];
+    try { names = readdirSync(root); } catch { return 0; }
+    for (const n of names) {
+      if (!WT_ID.test(n) || this.live.has(n)) continue;
+      const dir = join(root, n);
+      try {
+        const st = lstatSync(dir);
+        if (!st.isDirectory()) continue;
+        let finished = false;
+        try { finished = lstatSync(join(dir, "manifest.json")).isFile(); } catch { /* no manifest */ }
+        if (!finished && t - st.mtimeMs > WT_STALE_MS) { rmSync(dir, { recursive: true, force: true }); continue; }
+        for (const f of readdirSync(dir)) {
+          try { const fs = lstatSync(join(dir, f)); if (fs.isFile()) total += fs.size; } catch { /* gone */ }
+        }
+      } catch { /* not ours to size */ }
+    }
+    return total;
   }
 
   /** Appends chunk `seq` of recording `id`. Chunks arrive in order: 0 first, then each next one. */
@@ -124,16 +155,19 @@ export class WalkthroughStore {
       if (s) throw new WtError(409, "this recording has started already");
       const t = this.now(), idle = this.opts.idleMs ?? WT_IDLE_MS;
       for (const [k, v] of this.live) if (t - v.last > idle) this.live.delete(k);
-      if (this.live.size > 0) throw new WtError(409, "another recording is running: stop it first");
+      if (this.live.size > 0) throw new WtError(409, "the last recording is still being saved: wait a minute and try again");
       const { root, dir } = this.dirOf(docFile, id);
       this.ensureRoot(root);
+      const maxAll = this.opts.maxAll ?? WT_ALL_MAX;
+      if (this.sweep(root) >= maxAll) throw new WtError(413, `walkthroughs/ holds ${Math.round(maxAll / 1024 / 1024 / 1024)} GB already: delete some and start again`);
       try { mkdirSync(dir, { mode: 0o700 }); } catch (e) { throw new WtError((e as NodeJS.ErrnoException).code === "EEXIST" ? 409 : 500, "could not make the recording folder"); }
-      s = { next: 0, bytes: 0, doc: docName, dir, last: t, chain: Promise.resolve(), failed: false };
+      s = { next: 0, bytes: 0, doc: docName, dir, started: t, last: t, chain: Promise.resolve(), failed: false };
       this.live.set(id, s);
     }
     if (!s) throw new WtError(404, "no such recording is running: start again");
     if (s.failed) throw new WtError(500, "the recording could not be written");
     if (seq !== s.next) throw new WtError(409, `expected chunk ${s.next}, got ${seq}`);
+    if (this.now() - s.started > WT_MAX_MS + 60_000) throw new WtError(413, `a recording is limited to ${WT_MAX_MS / 60_000} minutes: stop and start a new one`, true);
     if (s.bytes + data.length > maxTotal) throw new WtError(413, `a recording is limited to ${Math.round(maxTotal / 1024 / 1024)} MB: stop and start a new one`, true);
     // Reserved before the first await, so two chunks arriving together cannot both take the same place.
     s.next++;
@@ -162,7 +196,7 @@ export class WalkthroughStore {
     renameSync(join(s.dir, "media.part"), join(s.dir, media));
     const events = join(s.dir, "events.jsonl");
     writeFileSync(events, done.events.map((e) => JSON.stringify(e)).join("\n") + (done.events.length ? "\n" : ""), { flag: "wx", mode: 0o600 });
-    const manifest: Record<string, unknown> = { id, doc: s.doc, created: new Date().toISOString(), durationMs: done.durationMs, mime: done.mime, media, bytes: s.bytes, hasVideo: done.hasVideo, surface: done.surface, events: "events.jsonl", eventCount: done.events.length };
+    const manifest: Record<string, unknown> = { id, doc: s.doc, created: new Date().toISOString(), durationMs: done.durationMs, mime: done.mime, media, bytes: s.bytes, hasVideo: done.hasVideo, hasAudio: done.hasAudio, surface: done.surface, events: "events.jsonl", eventCount: done.events.length };
     if (key) manifest.sig = signWalkthrough(key, manifest as never);
     const tmp = join(s.dir, `manifest.json.${process.pid}.tmp`);
     const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);

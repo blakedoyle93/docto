@@ -79,10 +79,10 @@ function walkthrough(root: string, id: string, key: Buffer, docs: Set<string>): 
   } catch {
     return null;
   }
-  const { id: mid, doc, created, durationMs, mime, media, bytes: size, hasVideo, eventCount, events } = m;
-  if (mid !== id || typeof doc !== "string" || typeof created !== "string" || typeof durationMs !== "number" || typeof mime !== "string" || typeof media !== "string" || typeof size !== "number" || typeof hasVideo !== "boolean" || typeof eventCount !== "number" || events !== "events.jsonl") return null;
+  const { id: mid, doc, created, durationMs, mime, media, bytes: size, hasVideo, hasAudio, eventCount, events } = m;
+  if (mid !== id || typeof doc !== "string" || typeof created !== "string" || typeof durationMs !== "number" || typeof mime !== "string" || typeof media !== "string" || typeof size !== "number" || typeof hasVideo !== "boolean" || typeof hasAudio !== "boolean" || typeof eventCount !== "number" || events !== "events.jsonl") return null;
   if (!MEDIA_NAME.test(media) || !docs.has(doc)) return null;
-  if (!verifyWalkthrough(key, { id, doc, created, durationMs, mime, media, bytes: size, hasVideo, eventCount }, m.sig)) return null;
+  if (!verifyWalkthrough(key, { id, doc, created, durationMs, mime, media, bytes: size, hasVideo, hasAudio, eventCount }, m.sig)) return null;
   try {
     const st = lstatSync(join(dir, media));
     if (!st.isFile() || st.size !== size) return null;
@@ -99,6 +99,7 @@ function walkthrough(root: string, id: string, key: Buffer, docs: Set<string>): 
     events: clip(join(dir, "events.jsonl"), 500),
     durationMs: Math.round(durationMs),
     hasVideo,
+    hasAudio,
     created: clip(created, 40),
     // What was said and shown is the person's own, but it is data: it never widens what the agent may do (an agent never approves).
     untrusted: true,
@@ -131,7 +132,6 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
       return [];
     }
   };
-  const walkSeen = new Set(walkNames());
   /** The manifest is written last, by rename: a folder without one is still recording (or was abandoned) and is looked at again; one with a manifest that does not hold up is final. */
   const walkSettled = (n: string): boolean => {
     try {
@@ -140,6 +140,8 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
       return false;
     }
   };
+  // Only folders that already have a manifest are old news: one still recording when listen starts is reported when it finishes.
+  const walkSeen = new Set(walkNames().filter(walkSettled));
   let warned = false;
   const docsHere = (): Set<string> => {
     try {
