@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseDoc, } from "../src/parse.js";
 import { formatError } from "../src/records.js";
+import { lintDoc } from "../src/lint.js";
 
 const FM = `---
 title: Cache design
@@ -69,14 +70,25 @@ p95 was 180 ms.
     ]);
   });
 
-  it("rejects invalid enum values", () => {
+  it("rejects invalid visibility and status, but only warns on audience and depth", () => {
     const src = `:::claim{id=c1 section=s audience=boss depth=huge visibility=secret status=done}\nx\n:::\n`;
     const { errors } = parseDoc(src);
     const msgs = errors.map((e) => e.message).join("\n");
-    expect(msgs).toContain("invalid audience");
-    expect(msgs).toContain("invalid depth");
+    expect(msgs).not.toContain("invalid audience");
+    expect(msgs).not.toContain("invalid depth");
     expect(msgs).toContain("invalid visibility");
     expect(msgs).toContain("invalid status");
+  });
+
+  it("depth=bogus and an unknown audience are check warnings, not parse errors; the record reads as the defaults", () => {
+    const { doc, errors } = parseDoc(`:::claim{id=c1 section=s audience=boss,po depth=bogus}\nx\n:::\n`);
+    expect(errors).toEqual([]);
+    expect(doc.records[0]).toMatchObject({ depth: "detail", audience: ["po"] });
+    const w = lintDoc(doc).filter((x) => x.rule === "attribute-bad-value").map((x) => x.message);
+    expect(w).toHaveLength(2);
+    expect(w.join("\n")).toContain('unknown depth "bogus"');
+    expect(w.join("\n")).toContain('unknown audience "boss,po"');
+    expect(parseDoc(`:::claim{id=c1 section=s audience=boss}\nx\n:::\n`).doc.records[0]!.audience).toEqual(["po", "eng", "vis"]);
   });
 
   it("flags evidence pointing at an unknown record", () => {
@@ -98,8 +110,15 @@ p95 was 180 ms.
     expect(good.doc.records[0]!.caption).toBe("Read path");
   });
 
-  it("requires a lens on summaries", () => {
-    expect(parseDoc(`:::summary{id=s1 section=s}\nx\n:::\n`).errors[0]!.message).toContain("lens=");
+  it("a summary without a lens parses; an unknown lens warns and is ignored; a good one is kept", () => {
+    const none = parseDoc(`:::summary{id=s1 section=s}\nx\n:::\n`);
+    expect(none.errors).toEqual([]);
+    expect(none.doc.records[0]!.lens).toBeUndefined();
+    expect(none.doc.warnings ?? []).toEqual([]);
+    const bad = parseDoc(`:::summary{id=s1 section=s lens=boss}\nx\n:::\n`);
+    expect(bad.errors).toEqual([]);
+    expect(bad.doc.records[0]!.lens).toBeUndefined();
+    expect(bad.doc.warnings?.[0]).toMatchObject({ rule: "attribute-bad-value" });
     expect(parseDoc(`:::summary{id=s1 section=s lens=po}\nx\n:::\n`).errors).toEqual([]);
   });
 

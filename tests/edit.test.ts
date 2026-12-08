@@ -71,6 +71,16 @@ describe("addSummary", () => {
     expect(s?.lens).toBe("po");
     expect(s?.body).toBe("Cheap to run.\nAbout $5 a month.");
   });
+  it("takes no lens: the summary is written for po, the one the page draws", () => {
+    const r = okSrc(addSummary(example, "d.md", { section: "costs", text: "Cheap to run." }));
+    expect(parseDoc(r.source, "d.md").doc.records.find((x) => x.id === r.id)?.lens).toBe("po");
+    expect(runOp(example, "d.md", "add-summary", { section: "costs", text: "Cheap to run." }).ok).toBe(true);
+  });
+  it("set refuses a bad audience or lens, as it does a bad depth, though the parser would only warn", () => {
+    const rec = parseDoc(example, "d.md").doc.records.find((x) => x.type === "claim")!;
+    expect(setAttr(example, "d.md", { id: rec.id, key: "audience", value: "boss" }).ok).toBe(false);
+    expect(setAttr(example, "d.md", { id: rec.id, key: "audience", value: "po,eng" }).ok).toBe(true);
+  });
   it("rejects a bad lens or depth", () => {
     expect(addSummary(example, "d.md", { section: "costs", lens: "ceo", text: "x" }).ok).toBe(false);
     expect(addSummary(example, "d.md", { section: "costs", lens: "po", text: "x", depth: "huge" }).ok).toBe(false);

@@ -559,20 +559,18 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     const section = attrs.section;
     if (!section) err(line, `${id}: missing required attribute "section"`);
 
-    // Evidence backs a claim in words, so it does not pull into the Visual lens unless the audience says vis.
+    // audience, depth and lens no longer decide who sees a record, so an unknown value is a check warning, never a parse error.
+    const warnAttr = (message: string) => docWarnings.push({ line, message: `${id}: ${plainMsg(message).slice(0, 200)}`, rule: "attribute-bad-value" });
     let audience: Audience[] = type === "evidence" ? AUDIENCES.filter((l) => l !== "vis") : [...AUDIENCES];
     if (attrs.audience !== undefined) {
       const parts = attrs.audience.split(",").map((s) => s.trim()).filter(Boolean);
-      const bad = parts.filter((p) => !oneOf(AUDIENCES, p));
-      if (bad.length > 0 || parts.length === 0) {
-        err(line, `${id}: invalid audience "${attrs.audience}" (use ${AUDIENCES.join(", ")}, comma separated)`);
-      } else {
-        audience = parts as Audience[];
-      }
+      const good = parts.filter((p) => oneOf(AUDIENCES, p)) as Audience[];
+      if (good.length !== parts.length || parts.length === 0) warnAttr(`unknown audience "${attrs.audience}" read as the default (use ${AUDIENCES.join(", ")}, comma separated)`);
+      if (good.length > 0) audience = [...new Set(good)];
     }
 
     const depthRaw = attrs.depth ?? "detail";
-    if (!oneOf(DEPTHS, depthRaw)) err(line, `${id}: invalid depth "${depthRaw}" (use ${DEPTHS.join(", ")})`);
+    if (!oneOf(DEPTHS, depthRaw)) warnAttr(`unknown depth "${depthRaw}" read as detail (use ${DEPTHS.join(", ")})`);
     const visRaw = attrs.visibility ?? "shown";
     if (!oneOf(VISIBILITIES, visRaw)) err(line, `${id}: invalid visibility "${visRaw}" (use ${VISIBILITIES.join(", ")})`);
     const statusRaw = attrs.status ?? "approved";
@@ -664,7 +662,8 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       else record.for = attrs.for;
     }
     if (type === "summary") {
-      if (!oneOf(AUDIENCES, attrs.lens)) err(line, `${id}: summary needs lens=${AUDIENCES.join("|")}`);
+      if (attrs.lens === undefined) { /* a summary without lens= is the one view's summary */ }
+      else if (!oneOf(AUDIENCES, attrs.lens)) warnAttr(`unknown lens "${attrs.lens}" ignored (use ${AUDIENCES.join(", ")})`);
       else record.lens = attrs.lens;
     }
     if (type === "decision") {

@@ -5,7 +5,7 @@ import { elementKeys, legacyElementKeys } from "./elements.js";
 import { CMD } from "./brand.js";
 import { citeDrift, parseCitation } from "./cite-shape.js";
 import { srcTooLong } from "./src-limit.js";
-import { claimConfidenceByLens, evidenceSource, localPathSrc, type Confidence } from "./reader.js";
+import { claimConfidence, confidenceIndex, evidenceSource, localPathSrc } from "./reader.js";
 import { refusedLinks, tableProblems } from "./markdown.js";
 import { drawDiagram } from "./diagram.js";
 import { ASK_KINDS } from "./ask-core.js";
@@ -14,7 +14,7 @@ import { isAgentReply, loadJobs, loadReviews, type ReviewSet } from "./reviews.j
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos" | "action-no-owner" | "action-overdue" | "assumption-no-evidence" | "requirement-no-priority";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "attribute-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos" | "action-no-owner" | "action-overdue" | "assumption-no-evidence" | "requirement-no-priority";
   message: string;
 }
 
@@ -52,7 +52,8 @@ export const FLOW_SOFT_NODES = 12;
 const FENCED: readonly string[] = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock", "problem", "options", "figure"];
 
 export function lintDoc(doc: Doc, /** Today as YYYY-MM-DD. Passed in by the command, never read here: without it no action is called overdue. */ today?: string): LintWarning[] {
-  const out: LintWarning[] = (doc.warnings ?? []).map((w) => ({ line: w.line, rule: "frontmatter-bad-value" as const, message: w.message }));
+  const out: LintWarning[] = (doc.warnings ?? []).map((w) => ({ line: w.line, rule: w.rule ?? ("frontmatter-bad-value" as const), message: w.message }));
+  const ci = confidenceIndex(doc);
   // What the shared scan (graph.targets) finds pointing at no record. The parser already refuses every kind but a
   // link written in text, so in a doc that parses this is the dead [text](#id).
   for (const d of danglingRefs(doc)) {
@@ -108,12 +109,10 @@ export function lintDoc(doc: Doc, /** Today as YYYY-MM-DD. Passed in by the comm
     }
     if (citeDrift(r)) out.push({ line: r.line, rule: "cite-drifted", message: `${r.id}: the code it cites changed since the last ${CMD} cite-check; read the code again and re-check what this evidence says` });
     if (r.type === "claim" && r.confidence !== undefined) {
-      // Asked of each lens that shows the claim, as the viewer does: an override backed only by evidence another lens holds is unsupported where it is read.
-      const by = claimConfidenceByLens(doc, r);
-      if (by.unsupportedIn.length) {
-        const c = by.unsupportedIn.map((l) => by.lenses[l] as Confidence).reduce((a, b) => (b.derived < a.derived ? b : a));
-        const where = by.unsupportedIn.length === r.audience.length ? "" : ` in the ${by.unsupportedIn.join(" and ")} lens${by.unsupportedIn.length === 1 ? "" : "es"}`;
-        out.push({ line: r.line, rule: "confidence-unsupported", message: `${r.id}: confidence=${r.confidence} is set by hand, but${where} ${c.evidence ? `its approved evidence supports ${c.derived}` : `it has no approved evidence${c.pending ? ` (${c.pending} pending review)` : ""}${c.elsewhere ? ` (${c.elsewhere} only another lens shows)` : ""}`}; the viewer shows "Author-set ${r.confidence}" with a dashed ring${where ? " there" : ""}. Add or approve evidence${c.elsewhere ? ", give the evidence the claim's audience" : ""}, or take the override off (confidence=)` });
+      // One view: the ring counts the doc's approved evidence, so an override above it is unsupported.
+      const c = claimConfidence(doc, r, undefined, ci);
+      if (c.unsupported) {
+        out.push({ line: r.line, rule: "confidence-unsupported", message: `${r.id}: confidence=${r.confidence} is set by hand, but ${c.evidence ? `its approved evidence supports ${c.derived}` : `it has no approved evidence${c.pending ? ` (${c.pending} pending review)` : ""}`}; the viewer shows "Author-set ${r.confidence}" with a dashed ring. Add or approve evidence, or take the override off (confidence=)` });
       }
     }
     if (r.type !== "claim" && r.type !== "impact" && r.extra.confidence !== undefined) {

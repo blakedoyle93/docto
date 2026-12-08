@@ -152,46 +152,45 @@ export function counted(r: DocRecord): boolean {
 export interface Confidence {
   /** What the ring draws, 0 (nothing behind the claim) to 5: the author's number when there is one, else `derived`. */
   level: number;
-  /** What the records support, by the rule below, counting only what `lens` shows. */
+  /** What the records support, by the rule below, counting the doc's evidence. */
   derived: number;
-  /** Approved evidence records for the claim that this lens shows (every lens when none is given). */
+  /** Approved evidence records for the claim. */
   evidence: number;
-  /** Evidence for the claim, in this lens, that is not approved yet: shown in the tooltip, worth nothing. */
+  /** Evidence for the claim that is not approved yet: shown in the tooltip, worth nothing. */
   pending: number;
   /** Of the approved, those saying where they come from. */
   sourced: number;
-  /** Open conflicts, shown in this lens, that name the claim or one of its evidence records. */
+  /** Open conflicts that name the claim or one of its evidence records. */
   disputed: number;
   /** The author set the level with confidence=. */
   override: boolean;
-  /** Approved evidence for the claim that only another lens shows. Counted for nothing here, and said: "+N hidden in this lens". */
+  /** Legacy (per-lens draw only): approved evidence only another lens shows. Always 0 with no lens. */
   elsewhere: number;
   /** The author's number is above what the evidence on the page supports. Drawn dashed, and check warns. */
   unsupported: boolean;
-  /** The lens (the doc, with no lens) has at least one evidence record a reader can meet. Without any, no ring is drawn: thirty empty rings say nothing. */
+  /** The doc has at least one evidence record a reader can meet. Without any, no ring is drawn: thirty empty rings say nothing. */
   docHasEvidence: boolean;
-  /** The lens the count was made for. */
+  /** Legacy: the lens the count was made for. Unset in one view. */
   lens?: Audience;
 }
 
 /**
  * How sure a reader can be of a claim, from the records alone (no model). The rule, in order:
- * 1. Only what the reader can reach counts: evidence in the lens being drawn. Approved evidence that only another
- *    lens shows is worth nothing here and is reported as `elsewhere` ("+N hidden in this lens"), so the ring never
- *    implies support the reader cannot open. The "N evidence" chip beside it counts the same records, approved or not.
+ * 1. The doc's evidence counts, whoever it was written for (one view: audience does not hide a record). Hidden records
+ *    (visibility=hidden) do not. The "N evidence" chip beside the ring counts the same records, approved or not.
  * 2. Only approved records count (see counted): evidence and conflicts that are pending or draft are left out.
  *    No approved evidence for the claim: 0, an empty ring labelled "No evidence yet".
  * 3. Evidence is sourced when it says where it comes from (src=, source= or refs=).
  *    No sourced evidence: 1. Otherwise 2 plus the number sourced, at most 5.
- * 4. Each open conflict record, shown in the lens, that names the claim or one of its evidence takes 1 off, never below 1.
+ * 4. Each open conflict record that names the claim or one of its evidence takes 1 off, never below 1.
  *    A conflict marked explained or resolved no longer counts against the claim.
  * 5. An author's `confidence=1..5` is what the ring shows, but it does not hide the rule: when it is above what the
  *    evidence supports the ring is dashed and reads "Author-set 5 (no evidence on the page)".
  * Records with visibility=hidden are left out throughout: the ring must not leak that they exist.
- * Without a lens (check, the graph command) every lens counts.
+ * `lens` is a legacy argument the one-view page no longer passes; check and the graph command never did.
  */
 /** A doc's evidence by claim and its open conflicts, read once for a whole page instead of once per claim. */
-export interface ConfidenceIndex { evidence: Map<string, DocRecord[]>; open: DocRecord[]; /** Lenses that show at least one evidence record. */ lenses: Set<Audience>; /** The doc has an evidence record a reader can meet. */ any: boolean }
+export interface ConfidenceIndex { evidence: Map<string, DocRecord[]>; open: DocRecord[]; /** Legacy: lenses that show at least one evidence record. */ lenses: Set<Audience>; /** The doc has an evidence record a reader can meet. */ any: boolean }
 
 export function confidenceIndex(doc: Doc): ConfidenceIndex {
   const evidence = new Map<string, DocRecord[]>();
@@ -226,9 +225,8 @@ export function claimConfidence(doc: Doc, claim: DocRecord, lens?: Audience, ind
 }
 
 /**
- * What check and graph --json say about a claim: the ring of every lens that shows the claim, since those are the
- * rings a reader meets, beside the doc-wide count. `unsupportedIn` lists the lenses where the author's number is
- * above what that lens shows.
+ * @deprecated One view has one ring. Kept only so cli.ts's graph --json compiles until its by_lens and unsupported_in
+ * are dropped (lint no longer calls it); use claimConfidence(doc, claim).
  */
 export function claimConfidenceByLens(doc: Doc, claim: DocRecord): { doc: Confidence; lenses: Partial<Record<Audience, Confidence>>; unsupportedIn: Audience[] } {
   const lenses: Partial<Record<Audience, Confidence>> = {};

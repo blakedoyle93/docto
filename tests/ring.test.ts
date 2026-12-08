@@ -97,18 +97,13 @@ describe("(b) an author's number above the evidence is shown as the author's", (
     expect(r.querySelector(".ring-v")).not.toBeNull();
     expect(lintDoc(d).filter((w) => w.rule === "confidence-unsupported")).toEqual([]);
   });
-  it("check asks each lens that shows the claim, as the viewer does: evidence the Visual lens does not show backs nothing there", () => {
-    // Evidence defaults to the PO and Engineer lenses; the claim is in all three.
+  it("check counts the doc's approved evidence, with no lens: evidence for po and eng backs the claim, whatever its audience", () => {
     const d = parse([`:::claim{id=c1 section=s confidence=3}\nA.\n:::`, ev("e1", "src=a status=approved")].join("\n\n"));
-    const label = (l: "po" | "eng" | "vis") => ring(rings(`:::claim{id=c1 section=s confidence=3}\nA.\n:::\n\n${ev("e1", "src=a status=approved")}`, l), "c1")!.getAttribute("aria-label");
-    expect(label("po")).toBe("Confidence 3 of 5: set by the author (1 approved evidence in this lens (1 names a source))");
-    expect(label("vis")).toBe("Author-set 3 (no approved evidence on the page, +1 hidden in this lens)");
-    expect(lintDoc(d).filter((w) => w.rule === "confidence-unsupported").map((w) => w.message)).toEqual([
-      'c1: confidence=3 is set by hand, but in the vis lens it has no approved evidence (1 only another lens shows); the viewer shows "Author-set 3" with a dashed ring there. Add or approve evidence, give the evidence the claim\'s audience, or take the override off (confidence=)',
-    ]);
-    // The claim kept to the lenses its evidence is in: every ring a reader meets is backed, and check is quiet.
-    const kept = parse([`:::claim{id=c1 section=s confidence=3 audience=po,eng}\nA.\n:::`, ev("e1", "src=a status=approved")].join("\n\n"));
-    expect(lintDoc(kept).filter((w) => w.rule === "confidence-unsupported")).toEqual([]);
+    expect(lintDoc(d).filter((w) => w.rule === "confidence-unsupported")).toEqual([]);
+    const over = parse([`:::claim{id=c1 section=s confidence=5}\nA.\n:::`, ev("e1", "src=a status=approved")].join("\n\n"));
+    const msg = lintDoc(over).filter((w) => w.rule === "confidence-unsupported").map((w) => w.message);
+    expect(msg).toEqual(['c1: confidence=5 is set by hand, but its approved evidence supports 3; the viewer shows "Author-set 5" with a dashed ring. Add or approve evidence, or take the override off (confidence=)']);
+    expect(msg.join()).not.toMatch(/lens/);
   });
   it("a dispute the lens does not show takes nothing off its ring", () => {
     const d = parse([`:::claim{id=c1 section=s}\nA.\n:::`, ev("e1", "src=a status=approved"), `:::claim{id=c2 section=s}\nB.\n:::`, `:::conflict{id=x1 section=s between=c1,c2 audience=eng status=approved}\nThey disagree.\n:::`].join("\n\n"));
