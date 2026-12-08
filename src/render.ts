@@ -594,7 +594,7 @@ body{counter-reset:sec}
 .doc-section:first-of-type{margin-top:var(--s6)}
 .sec-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:var(--s4)}
 .sec-head>h2{position:relative;margin:0;font:500 var(--t5)/1.15 var(--serif);letter-spacing:-.01em;text-wrap:balance}
-@media (min-width:1440px){.sec-head>h2::before{content:counter(sec);position:absolute;right:calc(100% + var(--s4));top:calc(.5em + 8px);font:500 var(--t2)/1 var(--serif);font-variant-numeric:lining-nums tabular-nums;letter-spacing:0;color:var(--graphite)}
+@media (min-width:1440px){.sec-head>h2::before{content:counter(sec);position:absolute;right:calc(100% + var(--s4));top:calc(.5em + 8px);font:500 var(--t2)/1 var(--serif);font-variant-numeric:lining-nums tabular-nums;letter-spacing:0;white-space:nowrap;color:var(--graphite)}
 .why-sec>.sec-head>h2::before{content:none}}
 @media print{.sec-head>h2::before{content:none!important}}
 .sec-empty{margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
@@ -791,14 +791,14 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 @keyframes fade-r{from{--fr:36px}to{--fr:0px}}
 @supports (animation-timeline:scroll()){
 .doc-section>.rec[data-type="mock"],.outline ol{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - var(--fb)),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - var(--fb)),transparent);animation:fade-b linear both;animation-timeline:scroll(self block);animation-range:calc(100% - 36px) 100%}
-.cb-scroll,.opts-wrap{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fr)),transparent);mask-image:linear-gradient(to right,#000 calc(100% - var(--fr)),transparent);animation:fade-r linear both;animation-timeline:scroll(self inline);animation-range:calc(100% - 36px) 100%}
+.opts-wrap{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fr)),transparent);mask-image:linear-gradient(to right,#000 calc(100% - var(--fr)),transparent);animation:fade-r linear both;animation-timeline:scroll(self inline);animation-range:calc(100% - 36px) 100%}
 }
 @media print{.doc-section>.rec[data-type="mock"],.outline ol,.cb-scroll,.opts-wrap{-webkit-mask-image:none!important;mask-image:none!important;animation:none!important}}
-/* The outline: the sections, in the left margin from 1440px, the current one in ink with a rule. Under 1440px the crumb in the bar and the Menu's Jump to do the same job. In a short window the list fits under the bar and scrolls inside itself. */
+/* The outline: the sections, in the left margin from 1440px, the current one in ink with a rule. Under 1440px the crumb in the bar and the Menu's Jump to do the same job. In a short window the list (under its 44px toggle) fits under the bar and scrolls inside itself. */
 .outline{display:none}
 @media (min-width:1440px){
 .outline:not([hidden]){display:block;position:sticky;top:calc(var(--bar-h,56px) + var(--s6));height:0;z-index:1;padding:0 0 0 var(--edge)}
-.outline ol{position:relative;left:-234px;box-sizing:border-box;width:194px;padding-left:2px;max-height:calc(100dvh - var(--bar-h,56px) - var(--s6) - var(--s4));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;counter-reset:ol;font:500 var(--t2)/1.35 var(--serif)}
+.outline ol{position:relative;left:-234px;box-sizing:border-box;width:194px;padding-left:2px;max-height:calc(100dvh - var(--bar-h,56px) - var(--s6) - 44px - var(--s4));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;counter-reset:ol;font:500 var(--t2)/1.35 var(--serif)}
 .outline[data-off] ol{display:none}
 .ol-tog{position:relative;left:-232px;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0 0 0 -8px;padding:0;border:0;border-radius:var(--r);background:none;color:var(--graphite);font:500 var(--t2)/1 var(--sans);cursor:pointer}
 .ol-tog::before{content:"\\2039"}
@@ -922,25 +922,12 @@ if(outlineList)outlineList.addEventListener("click",(e)=>{
   const id=el.getAttribute("data-section");
   if(navSection(id))navTarget("s",id);
 });
-// The section list, when taller than the window, must still be reachable by page scroll alone: it scrolls with the page until its bottom is in view, then pins.
-// The stylesheet reads --stick-room (window height less the list's) as the lower bound of its sticky top. (A side mock scrolls on its own instead: mock-view.ts.)
-let stickQueued=false;
-const stickRo=typeof ResizeObserver==="function"?new ResizeObserver(()=>stickQ()):null;
-function stickFit(){
-  stickQueued=false;
-  const room=(el,h)=>el.style.setProperty("--stick-room",Math.round(innerHeight-h)+"px");
-  // The outline box is height 0: measure from its top to the list's bottom (the toggle sits above the list), plus a little air.
-  if(outline&&outlineList){room(outline,Math.max(0,outlineList.getBoundingClientRect().bottom-outline.getBoundingClientRect().top)+16);if(stickRo)stickRo.observe(outlineList);}
-}
-function stickQ(){if(stickQueued)return;stickQueued=true;requestAnimationFrame(stickFit);}
-addEventListener("resize",stickQ);addEventListener("load",stickQ);stickQ();
 // One quiet control folds the section list away. Not stored: every load starts open.
 const outlineTog=document.getElementById("outline-tog");
 if(outlineTog&&outline)outlineTog.addEventListener("click",()=>{
   const off=!outline.hasAttribute("data-off");
   outline.toggleAttribute("data-off",off);
   outlineTog.setAttribute("aria-expanded",off?"false":"true");
-  stickQ();
 });
 function spyRun(){
   spyQueued=false;
