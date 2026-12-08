@@ -216,6 +216,12 @@ export const COMMANDS: CommandDoc[] = [
     exit: ["0  stopped with Ctrl-C", "1  no folder given"],
   },
   {
+    name: "say", group: "Start", summary: "tell the author's page which stage you are at (heard, transcribing, reading, editing, done)",
+    usage: ["say <folder> --doc F --to <note-or-walkthrough-id> --stage heard|transcribing|reading|editing|done [--text T]"],
+    examples: ["say docs/ --doc holds.md --to wt-20261208T101500-ab12cd --stage reading"],
+    exit: ["0  the line was added", "1  a bad stage, id or doc, or the folder cannot be used"],
+  },
+  {
     name: "build", group: "Start", summary: "write the doc as one self-contained HTML file",
     usage: ["build <file.md> [-o out.html] [--changelog] [--excerpts [--repos name=path ...]]"],
     flags: [["-o PATH", "Where to write the page (default out/<name>.html). Never a markdown file, never the doc itself"], ["--changelog", "Put the git change log in the page: an \"Edited\" chip on records changed in the last 5 commits and a What changed panel with short commit hashes, days and subjects (never an author or email; an address-like word in a subject is replaced). It READS the doc's git history and the page then holds commit subjects, so it is off unless you pass the flag. serve shows it (local only)"], ["--excerpts", "Put the code that evidence cites (src=repo:path#L10-L24) into the page, collapsed under the source line: at most 60 lines each and 40 a page, never a secret or key file, a line that looks like a secret refuses that excerpt. It READS YOUR REPOS and the page then contains source code, so it is off unless you pass the flag (excerpts: true in the doc's front matter only records that it expects it, and prints a hint when the flag is missing); the command lists the files that went in. share and library embed nothing unless given --excerpts too"], ["--repos name=path", "With --excerpts: where a repo is when it is outside the doc's folder (as for cite-check)"]],

@@ -22,6 +22,7 @@ import { applyUndo, planUndo } from "./undo.js";
 import { emptyDocNext } from "./setup.js";
 import { planApprove, planBase, type ApproveMany, type ApprovePlan } from "./approve-many.js";
 import { importDoc } from "./import-fs.js";
+import { LIVE_STAGES, SAY_TEXT_MAX, appendSay, makeSay } from "./live.js";
 import { DOC_TYPES, DOC_TYPE_INFO, addNotes, handToClaude, isDocType, newPathProblem, typedDoc } from "./doc-types.js";
 import { loadFigures } from "./figure.js";
 import { LIMITS } from "./limits.js";
@@ -475,6 +476,23 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     description: "Mark a comment resolved, with an optional closing note added to its thread first (signed '<agent> (agent)'). Resolve only once the comment is answered or the doc is changed to meet it. Resolving never approves a record.",
     inputSchema: { path, id: short.describe("the comment id from list_comments (or its unique ending)"), agent: agentName, note: z.string().max(2000).optional() },
   }, ({ path: p, id, agent, note }) => reviewTool("resolve", p, id, agent, note));
+
+  server.registerTool("say", {
+    title: "Say what stage you are at", annotations: { readOnlyHint: false, destructiveHint: false },
+    description: `Tell the author's page which stage you are at, for the note or walkthrough id the work is for (the same as the say command). stage is one of ${LIVE_STAGES.join(", ")}. text is an optional short line (cut to ${SAY_TEXT_MAX} characters), shown as plain text. It changes nothing in the doc and approves nothing.`,
+    inputSchema: { path, to: z.string().max(200).describe("the note or walkthrough id this is for"), stage: z.enum(LIVE_STAGES), text: z.string().max(2000).optional() },
+  }, ({ path: p, to, stage, text }) => {
+    const d = locate(rootReal, p);
+    if (!d.ok) return refuse(d.error);
+    const m = makeSay({ to, stage, ...(text !== undefined ? { text } : {}) });
+    if (!m.ok) return refuse(m.error);
+    try {
+      appendSay(d.abs, m.line);
+    } catch (e) {
+      return refuse(scrub((e as Error).message));
+    }
+    return data({ ok: true, to: m.line.to, stage: m.line.stage });
+  });
 
   server.registerTool("approve", { title: "Approve a record", annotations: { readOnlyHint: false, destructiveHint: true }, description: `Approve one record. Only call this when the person you work for has said to approve that record: approval is their word, stamped with the name of whoever runs this server and today's date. Writing never approves.`, inputSchema: { path, id: short, base } }, ({ path: p, id, base: b }) => change(p, { op: "set", args: { id, key: "status", value: "approved" } }, b, false, true));
 

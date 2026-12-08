@@ -1,0 +1,227 @@
+// Live agent status, server half. Two small files under <doc folder>/.docto/live/ (self-ignored like undo):
+//   listen.json     {at}  written every ~5 s by `docto listen`: the page reads its age to know an agent is there.
+//   <doc-stem>.jsonl      one line per `docto say` / MCP `say`: {at, to, stage, text}. Display text only: never a link, never an action.
+// Nothing here reads or writes outside the doc's own folder, a link in the way is refused, and what is read back is
+// checked again (a forged line is still shown only as text, from the fixed stage list).
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { basename, dirname, join } from "node:path";
+import { UNDO_HOME } from "./undo.js";
+import { plainMsg } from "./records.js";
+import { readRegular } from "./watch.js";
+
+export const LIVE_STAGES = ["heard", "transcribing", "reading", "editing", "done"] as const;
+export type LiveStage = (typeof LIVE_STAGES)[number];
+export const SAY_TO_MAX = 80;
+export const SAY_TEXT_MAX = 280;
+/** Lines kept in a doc's jsonl: the newest. */
+export const LIVE_KEEP = 200;
+/** How often listen writes its heartbeat. */
+export const BEAT_MS = 5000;
+const LIVE_READ_MAX = 512 * 1024;
+const TO_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+
+export interface SayLine { at: string; to: string; stage: LiveStage; text: string }
+
+const isStage = (s: unknown): s is LiveStage => typeof s === "string" && (LIVE_STAGES as readonly string[]).includes(s);
+
+const BREAKS = new Set(["\r", "\n", "\t", String.fromCharCode(0x2028), String.fromCharCode(0x2029)]);
+
+/** Display text: control and bidi characters become "?", line breaks become spaces, a word that starts like an absolute path is not kept, and the result is capped by characters. */
+export function cleanSay(s: string, max: number): string {
+  const flat = plainMsg(Array.from(s, (ch) => (BREAKS.has(ch) ? " " : ch)).join(""));
+  const words: string[] = [];
+  for (const w of flat.split(" ")) {
+    if (w === "") continue;
+    words.push(w.length > 1 && (w.startsWith("/") || w.startsWith("~/") || /^[A-Za-z]:[\\/]/.test(w.slice(0, 3))) ? "[path]" : w);
+  }
+  return Array.from(words.join(" ")).slice(0, max).join("").trim();
+}
+
+/** A line to store, or why not. Nothing about the caller's folder appears in the reason. */
+export function makeSay(input: { to: unknown; stage: unknown; text?: unknown }, now: Date = new Date()): { ok: true; line: SayLine } | { ok: false; error: string } {
+  if (!isStage(input.stage)) return { ok: false, error: `stage must be one of ${LIVE_STAGES.join(", ")}` };
+  if (typeof input.to !== "string" || !TO_SHAPE.test(input.to)) return { ok: false, error: `to must be a note or walkthrough id: letters, digits, . _ -, at most ${SAY_TO_MAX} characters` };
+  if (input.text !== undefined && typeof input.text !== "string") return { ok: false, error: "text must be a string" };
+  return { ok: true, line: { at: now.toISOString(), to: input.to, stage: input.stage, text: cleanSay(input.text ?? "", SAY_TEXT_MAX) } };
+}
+
+/** The live folder is a real folder in the doc's own folder, never a link. */
+function liveDirChecked(docDir: string, make: boolean): string | null {
+  const home = join(docDir, UNDO_HOME);
+  const dir = join(home, "live");
+  for (const d of [home, dir]) {
+    let st;
+    try { st = lstatSync(d); } catch {
+      if (!make) return null;
+      try { mkdirSync(d); } catch { return null; }
+      continue;
+    }
+    if (st.isSymbolicLink() || !st.isDirectory()) return null;
+  }
+  if (make) {
+    try { writeFileSync(join(home, ".gitignore"), "*\n", { flag: "wx" }); } catch { /* there already, or a link: left as it is */ }
+  }
+  return dir;
+}
+
+function atomic(target: string, text: string): void {
+  const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
+    renameSync(tmp, target);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+const stemOf = (docFile: string): string => basename(docFile).replace(/\.(md|markdown|mdx)$/i, "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 100) || "doc";
+/** Where a doc's lines live: beside the doc. */
+export const sayFile = (docFile: string, make = false): string | null => {
+  const dir = liveDirChecked(dirname(docFile), make);
+  return dir ? join(dir, `${stemOf(docFile)}.jsonl`) : null;
+};
+
+/** Append one line, keeping the newest LIVE_KEEP. Throws a plain Error (no path) when the folder cannot be used. */
+export function appendSay(docFile: string, line: SayLine): void {
+  const file = sayFile(docFile, true);
+  if (!file) throw new Error("the live folder cannot be used (a link or a file is in its place)");
+  const mine = `${JSON.stringify(line)}\n`;
+  const old = readRegular(file, LIVE_READ_MAX);
+  let exists = true;
+  try { lstatSync(file); } catch { exists = false; }
+  if (exists && !old) throw new Error("the live file is not a plain file it can use");
+  const lines = old ? old.toString("utf8").split("\n").filter((l) => l !== "") : [];
+  if (lines.length < LIVE_KEEP) {
+    // O_NOFOLLOW + O_APPEND: never through a link, and two writers add to the end rather than over each other.
+    const fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600);
+    try {
+      const st = fstatSync(fd);
+      if (!st.isFile() || st.nlink !== 1) throw new Error("the live file is not a plain file it can use");
+      writeSync(fd, mine);
+    } finally { closeSync(fd); }
+    return;
+  }
+  atomic(file, `${[...lines.slice(lines.length - (LIVE_KEEP - 1)), mine.trimEnd()].join("\n")}\n`);
+}
+
+/** The newest line that holds up, or null. Read again as untrusted: stage from the list, `to` of the id shape, text cleaned and capped. */
+export function newestSay(docFile: string): SayLine | null {
+  const file = sayFile(docFile);
+  if (!file) return null;
+  const b = readRegular(file, LIVE_READ_MAX);
+  if (!b) return null;
+  const lines = b.toString("utf8").split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i] as string;
+    if (l === "" || l.length > 4000) continue;
+    try {
+      const o = JSON.parse(l) as Record<string, unknown>;
+      if (typeof o !== "object" || o === null || !isStage(o.stage) || typeof o.to !== "string" || !TO_SHAPE.test(o.to) || typeof o.at !== "string") continue;
+      return { at: cleanSay(o.at, 40), to: o.to, stage: o.stage, text: cleanSay(typeof o.text === "string" ? o.text : "", SAY_TEXT_MAX) };
+    } catch { /* a half-written or foreign line: look further back */ }
+  }
+  return null;
+}
+
+// ---- presence ----
+
+const listenFile = (docDir: string, make: boolean): string | null => {
+  const dir = liveDirChecked(docDir, make);
+  return dir ? join(dir, "listen.json") : null;
+};
+
+/** One heartbeat: {at} in epoch milliseconds, written whole by rename. Never throws. */
+export function writeBeat(docDir: string, now: number = Date.now()): boolean {
+  try {
+    const f = listenFile(docDir, true);
+    if (!f) return false;
+    atomic(f, `${JSON.stringify({ at: now })}\n`);
+    return true;
+  } catch { return false; }
+}
+
+/** How long ago listen last wrote, in ms, or null when it never did (or the file is not one it can believe: not plain, no time, a time in the future). */
+export function presenceAgeMs(docDir: string, now: number = Date.now()): number | null {
+  const f = listenFile(docDir, false);
+  if (!f) return null;
+  const b = readRegular(f, 1024);
+  if (!b) return null;
+  try {
+    const at = (JSON.parse(b.toString("utf8")) as { at?: unknown }).at;
+    if (typeof at !== "number" || !Number.isFinite(at)) return null;
+    if (at > now + 60_000) return null;
+    return Math.max(0, Math.round(now - at));
+  } catch { return null; }
+}
+
+/** listen's heartbeat: now, then every BEAT_MS. close() stops it and takes the file away. */
+export function startBeat(docDir: string, every: number = BEAT_MS): { close(): void } {
+  writeBeat(docDir);
+  const t = setInterval(() => void writeBeat(docDir), every);
+  return {
+    close() {
+      clearInterval(t);
+      try { const f = listenFile(docDir, false); if (f) rmSync(f, { force: true }); } catch { /* gone already */ }
+    },
+  };
+}
+
+// ---- watching ----
+
+/**
+ * Calls `onTick()` (debounced) when a file whose name passes `match` changes in `dir`. The folder may not exist yet, or
+ * may be replaced: it is looked for again every second until it can be watched. A link in place of the folder is not watched.
+ */
+export function watchTicks(dir: string, safe: () => boolean, match: (name: string) => boolean, onTick: () => void, debounceMs = 120): { close(): void } {
+  let w: FSWatcher | null = null;
+  let timer: NodeJS.Timeout | null = null;
+  let retry: NodeJS.Timeout | null = null;
+  let closed = false;
+  const later = () => {
+    if (!closed && !retry) { retry = setInterval(() => attach(true), 1000); retry.unref(); }
+  };
+  const drop = () => {
+    if (w) { try { w.close(); } catch { /* closed */ } w = null; }
+    later();
+  };
+  function attach(late = false): void {
+    if (closed || w) return;
+    try {
+      if (!safe()) return later();
+      w = watch(dir, { persistent: false }, (_ev, name) => {
+        if (closed) return;
+        if (name !== null && name !== undefined && !match(String(name))) return;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => { timer = null; if (!closed) onTick(); }, debounceMs);
+      });
+      w.on("error", drop);
+      if (retry) { clearInterval(retry); retry = null; }
+      // The folder appeared after the page started listening: whatever was written before the watch began is looked at once.
+      if (late) timer = setTimeout(() => { timer = null; if (!closed) onTick(); }, debounceMs);
+    } catch {
+      w = null;
+      later();
+    }
+  }
+  attach();
+  return {
+    close() {
+      closed = true;
+      if (timer) clearTimeout(timer);
+      if (retry) clearInterval(retry);
+      if (w) { try { w.close(); } catch { /* closed */ } w = null; }
+    },
+  };
+}
+
+/** True when `dir` is a real folder, not a link. */
+export const realFolder = (dir: string): boolean => { try { const st = lstatSync(dir); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; } };
+
+/** The live folder of a doc, for watching: only while it exists as real folders. */
+export const liveWatchDir = (docFile: string): { dir: string; safe: () => boolean; name: string } => {
+  const home = join(dirname(docFile), UNDO_HOME);
+  const dir = join(home, "live");
+  return { dir, safe: () => realFolder(home) && realFolder(dir), name: `${stemOf(docFile)}.jsonl` };
+};

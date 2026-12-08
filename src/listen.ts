@@ -11,6 +11,7 @@ import { KEY_ENV, keyDir, keyDirProblem, loadKey, verifyNote, verifyWalkthrough 
 import { loadDocConfig } from "./doc-config.js";
 import { WT_ID } from "./walkthrough.js";
 import { readRegular, watchable } from "./watch.js";
+import { startBeat } from "./live.js";
 
 const MAX_REVIEW_BYTES = 64 * 1024;
 const clip = (s: string, n: number): string => plainMsg(s).slice(0, n);
@@ -233,7 +234,10 @@ export function listenCmd(args: string[]): number {
     }
   }
   const l = startListen(real, (s) => void process.stdout.write(`${s}\n`), (s) => void process.stderr.write(`${s}\n`));
+  // Presence: the author's page reads how old this file is. Written every ~5 s, removed on a clean stop.
+  const beat = startBeat(real);
   const stop = () => {
+    beat.close();
     l.close();
     process.exit(0);
   };
