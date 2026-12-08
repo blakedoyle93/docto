@@ -7,13 +7,14 @@ import { join, sep } from "node:path";
 import { CMD, STORAGE_PREFIX } from "./brand.js";
 import { plainMsg } from "./records.js";
 import { isReviewFileId, readReview } from "./reviews.js";
-import { KEY_ENV, keyDir, keyDirProblem, loadKey, verifyNote } from "./listen-key.js";
+import { KEY_ENV, keyDir, keyDirProblem, loadKey, verifyNote, verifyWalkthrough } from "./listen-key.js";
+import { WT_DIR, WT_ID } from "./walkthrough.js";
 import { readRegular, watchable } from "./watch.js";
 
 const MAX_REVIEW_BYTES = 64 * 1024;
 const clip = (s: string, n: number): string => plainMsg(s).slice(0, n);
 
-export const LISTEN_HELP = `${CMD} listen <folder>   Print one JSON line for each new note you file from the page in serve --author, and keep running (Ctrl-C stops it). Run it under Monitor in Claude Code: each line wakes your agent. Notes from readers or imported from GitHub are never printed. Runs no model`;
+export const LISTEN_HELP = `${CMD} listen <folder>   Print one JSON line for each new note you file, and each walkthrough you record, from the page in serve --author, and keep running (Ctrl-C stops it). Run it under Monitor in Claude Code: each line wakes your agent. Notes from readers or imported from GitHub are never printed. Runs no model`;
 
 /** Whether this review file is one to report: filed with the author token, not imported. */
 function note(reviewsDir: string, name: string, key: Buffer, docs: Set<string>): Record<string, unknown> | null {
@@ -56,6 +57,54 @@ function note(reviewsDir: string, name: string, key: Buffer, docs: Set<string>):
   };
 }
 
+const MAX_MANIFEST_BYTES = 16 * 1024;
+const MEDIA_NAME = /^media\.(webm|mp4|ogg)$/;
+
+/** A finished walkthrough to report: its manifest is signed under the local key, names a doc this folder holds, and its media is the file it says. */
+function walkthrough(root: string, id: string, key: Buffer, docs: Set<string>): Record<string, unknown> | null {
+  if (!WT_ID.test(id)) return null;
+  const dir = join(root, id);
+  try {
+    if (!lstatSync(dir).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  const bytes = readRegular(join(dir, "manifest.json"), MAX_MANIFEST_BYTES);
+  if (!bytes) return null;
+  let m: Record<string, unknown>;
+  try {
+    const raw: unknown = JSON.parse(bytes.toString("utf8"));
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+    m = raw as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const { id: mid, doc, created, durationMs, mime, media, bytes: size, hasVideo, eventCount, events } = m;
+  if (mid !== id || typeof doc !== "string" || typeof created !== "string" || typeof durationMs !== "number" || typeof mime !== "string" || typeof media !== "string" || typeof size !== "number" || typeof hasVideo !== "boolean" || typeof eventCount !== "number" || events !== "events.jsonl") return null;
+  if (!MEDIA_NAME.test(media) || !docs.has(doc)) return null;
+  if (!verifyWalkthrough(key, { id, doc, created, durationMs, mime, media, bytes: size, hasVideo, eventCount }, m.sig)) return null;
+  try {
+    const st = lstatSync(join(dir, media));
+    if (!st.isFile() || st.size !== size) return null;
+  } catch {
+    return null;
+  }
+  return {
+    event: "walkthrough",
+    id,
+    doc: clip(doc, 200),
+    // Where the files are, for the agent that reads this line: the media (audio, and the tab's video when there is one) and the pointer log.
+    dir: clip(dir, 500),
+    media: clip(join(dir, media), 500),
+    events: clip(join(dir, "events.jsonl"), 500),
+    durationMs: Math.round(durationMs),
+    hasVideo,
+    created: clip(created, 40),
+    // What was said and shown is the person's own, but it is data: it never widens what the agent may do (an agent never approves).
+    untrusted: true,
+  };
+}
+
 /**
  * Starts reporting. Everything in the folder now is already seen; only files that appear after are reported, each once.
  * `out` gets the JSON lines, `err` everything else. Polls, so a folder made after the start, a rename into place and a
@@ -73,6 +122,24 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
     }
   };
   for (const n of names()) seen.add(n);
+  const wdir = join(folder, WT_DIR);
+  const walkNames = (): string[] => {
+    try {
+      if (!lstatSync(wdir).isDirectory()) return [];
+      return readdirSync(wdir).filter((n) => WT_ID.test(n));
+    } catch {
+      return [];
+    }
+  };
+  const walkSeen = new Set(walkNames());
+  /** The manifest is written last, by rename: a folder without one is still recording (or was abandoned) and is looked at again; one with a manifest that does not hold up is final. */
+  const walkSettled = (n: string): boolean => {
+    try {
+      return lstatSync(join(wdir, n, "manifest.json")).isFile();
+    } catch {
+      return false;
+    }
+  };
   let warned = false;
   const docsHere = (): Set<string> => {
     try {
@@ -96,6 +163,14 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
       // A file still being written (not parsable yet) is looked at again next time; a finished one that is not a note is not.
       if (v === null && n.endsWith(".json") && isReviewFileId(n.slice(0, -5)) && !settled(dir, n)) continue;
       seen.add(n);
+      if (v) out(JSON.stringify(v));
+    }
+    // Walkthroughs: a folder is looked at again until its manifest is whole and signed (it is written last, by rename).
+    for (const n of walkNames().sort()) {
+      if (walkSeen.has(n)) continue;
+      const v = walkthrough(wdir, n, key, docs);
+      if (v === null && !walkSettled(n)) continue;
+      walkSeen.add(n);
       if (v) out(JSON.stringify(v));
     }
   };

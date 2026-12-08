@@ -1,0 +1,183 @@
+// Record a walkthrough from the Menu (author pages only). One MediaRecorder gets the tab (getDisplayMedia, this tab
+// offered first, cursor drawn) and the microphone (getUserMedia); chunks go to the server every second. Next to the
+// media the page keeps a pointer log: where the mouse is (about 10 a second) and which record is under it, what text is
+// selected, how far the page is scrolled, all with milliseconds from the start of the recording. If the screen picker
+// is cancelled, the voice and the log are still recorded. Runs inside authorScript. Docto transcribes nothing: the
+// person's agent does (see the docto skill).
+import { AUTHOR_HEADER } from "./brand.js";
+import { WT_MAX_EVENTS } from "./walkthrough.js";
+
+export const WALK_CSS = `
+.rec-pill{position:fixed;z-index:6;right:calc(max(var(--s4),env(safe-area-inset-right,0px)) + var(--launch,56px) + var(--s3));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + (var(--launch,56px) - 36px) / 2);display:flex;align-items:center;gap:8px;min-height:36px;margin:0;padding:0 12px;box-sizing:border-box;max-width:calc(100vw - var(--launch,56px) - 3 * var(--s4));border:1px solid var(--hair);border-radius:var(--round);background:var(--paper);color:var(--ink);box-shadow:var(--shadow);font:500 var(--t1)/1.2 var(--sans)}
+.rec-pill[hidden]{display:none}
+.rec-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--brand-pink)}
+.rec-t{font-variant-numeric:tabular-nums}
+@media (forced-colors:active){.rec-pill{border-color:CanvasText}.rec-dot{background:CanvasText}}
+@media print{.rec-pill{display:none!important}}
+`;
+
+export function walkScript(): string {
+  return `
+// ---- Record a walkthrough.
+const WK_UP="/author/walkthrough/";
+const WK_MAX=${WT_MAX_EVENTS};
+const wk={busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:""};
+function wkId(){
+  const d=new Date(),p=(n)=>String(n).padStart(2,"0"),b=new Uint8Array(3);
+  crypto.getRandomValues(b);
+  return "wt-"+d.getUTCFullYear()+p(d.getUTCMonth()+1)+p(d.getUTCDate())+"T"+p(d.getUTCHours())+p(d.getUTCMinutes())+p(d.getUTCSeconds())+"-"+[...b].map((x)=>p(x.toString(16))).join("");
+}
+function wkMime(video){
+  const c=video?["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm","video/mp4"]:["audio/webm;codecs=opus","audio/mp4","audio/ogg;codecs=opus"];
+  if(typeof MediaRecorder.isTypeSupported!=="function")return "";
+  for(const m of c)if(MediaRecorder.isTypeSupported(m))return m;
+  return "";
+}
+function wkFmt(ms){const s=Math.floor(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");}
+// One quiet line beside the Menu button. While recording it shows the time; otherwise it says one thing and goes.
+function wkPill(text,rec,ms){
+  let p=document.getElementById("rec-pill");
+  if(!p){p=auEl("p",{id:"rec-pill",class:"rec-pill"});document.body.append(p);}
+  p.textContent="";
+  if(rec)p.append(auEl("span",{class:"rec-dot","aria-hidden":"true"}));
+  p.append(auEl("span",{class:"rec-t",text:text}));
+  p.hidden=false;
+  clearTimeout(wk.note);
+  if(ms)wk.note=setTimeout(()=>{if(!wk.on)p.hidden=true;},ms);
+}
+function wkLabel(){const b=document.getElementById("mi-record");if(b)b.textContent=wk.on?"Stop recording":"Record";}
+function wkSay(t,ms){wkPill(t,false,ms||6000);auSay(t);}
+function wkSend(blob){
+  const seq=wk.seq++,id=wk.id;
+  wk.q=wk.q.then(()=>wkPostChunk(id,seq,blob));
+}
+async function wkPostChunk(id,seq,blob){
+  if(wk.fail)return;
+  for(let n=0;n<4;n++){
+    try{
+      const r=await fetch(WK_UP+id+"/chunk?seq="+seq,{method:"POST",headers:{"content-type":"application/octet-stream","${AUTHOR_HEADER}":AU_TOKEN},body:blob});
+      if(r.ok)return;
+      // A refusal (another recording running, over the size cap, wrong order) will not change on a second try.
+      if(r.status<500&&r.status!==408&&r.status!==429){let m="";try{m=(await r.json()).error||"";}catch(e){}wkFail(m);return;}
+    }catch(e){}
+    await new Promise((res)=>setTimeout(res,500*Math.pow(2,n)));
+  }
+  wkFail("");
+}
+function wkFail(why){wk.fail=true;wk.failWhy=why;wkStop();}
+// The pointer log. Times are milliseconds from the recorder's start event, so they line up with the media and the words.
+function wkLogOn(){
+  const T=()=>Math.round(performance.now()-wk.t0);
+  const push=(o)=>{if(wk.log.length<WK_MAX)wk.log.push(o);};
+  const recOf=(n)=>{const e=n&&n.nodeType===1?n:n&&n.parentElement;const r=e&&e.closest?e.closest("[data-record-id]"):null;return r?r.getAttribute("data-record-id"):"";};
+  push({t:0,kind:"start",viewport:{w:innerWidth,h:innerHeight,dpr:window.devicePixelRatio||1},lens:(main&&main.dataset&&main.dataset.lens)||undefined});
+  let lx=-1,ly=-1,lm=-1000;
+  const onMove=(e)=>{
+    const n=T();if(n-lm<100)return;
+    const x=Math.round(e.clientX),y=Math.round(e.clientY);if(x===lx&&y===ly)return;
+    lm=n;lx=x;ly=y;
+    const o={t:n,kind:"move",x:x,y:y},r=recOf(e.target);if(r)o.recordId=r;push(o);
+  };
+  let selT=0,lq="";
+  const onSel=()=>{
+    const at=T();clearTimeout(selT);
+    selT=setTimeout(()=>{
+      const s=typeof getSelection==="function"?getSelection():null,q=s?String(s).trim():"";
+      if(!q||q===lq)return;
+      lq=q;
+      const o={t:at,kind:"select",quote:q.slice(0,500)},r=recOf(s.anchorNode);if(r)o.recordId=r;push(o);
+    },300);
+  };
+  let scT=0;
+  const onScroll=()=>{if(scT)return;scT=setTimeout(()=>{scT=0;push({t:T(),kind:"scroll",y:Math.round(scrollY)});},250);};
+  addEventListener("pointermove",onMove,{passive:true,capture:true});
+  document.addEventListener("selectionchange",onSel);
+  addEventListener("scroll",onScroll,{passive:true});
+  wk.off=()=>{removeEventListener("pointermove",onMove,{capture:true});document.removeEventListener("selectionchange",onSel);removeEventListener("scroll",onScroll);clearTimeout(selT);clearTimeout(scT);};
+}
+async function wkStart(){
+  // Set before any await: a second click while the picker is open starts nothing.
+  if(wk.busy||wk.on)return;
+  wk.busy=true;
+  const md=navigator.mediaDevices;
+  if(!md||typeof MediaRecorder==="undefined"||typeof md.getUserMedia!=="function"){wk.busy=false;wkSay("This browser cannot record.");return;}
+  // The screen first: the picker needs the click that opened it. Chrome offers this tab first; Safari and Firefox offer windows and screens.
+  let disp=null;
+  if(typeof md.getDisplayMedia==="function"){
+    try{disp=await md.getDisplayMedia({video:{displaySurface:"browser",cursor:"always"},audio:false,preferCurrentTab:true,selfBrowserSurface:"include"});}
+    catch(e){
+      if(!(e&&(e.name==="NotAllowedError"||e.name==="AbortError"))){try{disp=await md.getDisplayMedia({video:true});}catch(e2){}}
+    }
+  }
+  let mic=null;
+  try{mic=await md.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}catch(e){}
+  if(!mic&&!disp){wk.busy=false;wkSay("Recording needs a microphone or a screen.");return;}
+  const video=!!disp;
+  const stream=new MediaStream([...(disp?disp.getVideoTracks():[]),...(mic?mic.getAudioTracks():[])]);
+  const mime=wkMime(video);
+  let rec;
+  try{rec=new MediaRecorder(stream,Object.assign({audioBitsPerSecond:64000},video?{videoBitsPerSecond:1000000}:{},mime?{mimeType:mime}:{}));}
+  catch(e){for(const s of [disp,mic])if(s)s.getTracks().forEach((x)=>x.stop());wk.busy=false;wkSay("This browser cannot record.");return;}
+  wk.id=wkId();wk.seq=0;wk.q=Promise.resolve();wk.fail=false;wk.failWhy="";wk.log=[];wk.stopping=false;wk.fin=false;
+  wk.rec=rec;wk.disp=disp;wk.mic=mic;
+  const st=disp?disp.getVideoTracks()[0].getSettings().displaySurface:"";
+  wk.surface=disp?(st==="browser"||st==="window"||st==="monitor"?st:"window"):"none";
+  rec.ondataavailable=(ev)=>{if(ev.data&&ev.data.size>0)wkSend(ev.data);};
+  // The log runs from the moment start() is called. The media's own time zero is the start event, a little later: what happened before it is moved back by that gap (and what falls before zero is dropped), so times line up with the media and the words.
+  rec.onstart=()=>{
+    const d=Math.round(performance.now()-wk.t0);wk.t0+=d;
+    wk.log=wk.log.map((o)=>o.kind==="start"?o:Object.assign({},o,{t:o.t-d})).filter((o)=>o.t>=0);
+  };
+  rec.onstop=()=>{wkFinish();};
+  rec.onerror=()=>{wkFail("");};
+  // The browser's own "stop sharing" ends the screen track: that is Stop too.
+  if(disp)disp.getVideoTracks()[0].addEventListener("ended",()=>{wkStop();});
+  wk.t0=performance.now();wk.t1=wk.t0;
+  wkLogOn();
+  rec.start(1000);
+  wk.mime=rec.mimeType||mime||(video?"video/webm":"audio/webm");
+  wk.on=true;wk.busy=false;
+  wkLabel();
+  // One quiet line beside the Menu: the time, and (only when the screen was not shared) that it is the voice and the log that are recorded.
+  const what=disp?"Recording":"Recording voice only";
+  wkPill(what+" 0:00",true,0);
+  auSay(what+".");
+  clearInterval(wk.tick);
+  wk.tick=setInterval(()=>{const t=document.querySelector("#rec-pill .rec-t");if(t&&wk.on)t.textContent=what+" "+wkFmt(performance.now()-wk.t1);},1000);
+}
+function wkStop(){
+  if(!wk.on||wk.stopping)return;
+  wk.stopping=true;
+  try{if(wk.rec&&wk.rec.state!=="inactive")wk.rec.stop();else wkFinish();}catch(e){wkFinish();}
+}
+async function wkFinish(){
+  if(wk.fin)return;
+  wk.fin=true;
+  const ms=Math.max(0,Math.round(performance.now()-wk.t0));
+  if(wk.off){wk.off();wk.off=null;}
+  clearInterval(wk.tick);
+  for(const s of [wk.disp,wk.mic])if(s)s.getTracks().forEach((x)=>x.stop());
+  wk.log.push({t:ms,kind:"stop"});
+  wkPill("Saving the recording",false,0);
+  await wk.q;
+  let ok=false;
+  if(!wk.fail&&wk.seq>0){
+    try{
+      const r=await fetch(WK_UP+wk.id+"/done",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify({mime:wk.mime,surface:wk.surface,durationMs:ms,log:wk.log})});
+      ok=r.ok;
+    }catch(e){}
+  }
+  wk.on=false;wk.stopping=false;wk.busy=false;wk.rec=null;wk.disp=null;wk.mic=null;wk.log=[];
+  wkLabel();
+  if(ok)wkSay("Walkthrough saved.");
+  else wkSay("The walkthrough could not be saved"+(wk.failWhy?": "+wk.failWhy:"."),9000);
+}
+function walkWire(){
+  const b=document.getElementById("mi-record");
+  if(!b)return;
+  // No recorder in this browser: no button that does nothing.
+  if(!navigator.mediaDevices||typeof MediaRecorder==="undefined"){b.hidden=true;return;}
+  b.addEventListener("click",()=>{if(wk.on)wkStop();else wkStart();});
+}
+`;
+}
