@@ -298,6 +298,8 @@ const DOC_ID=(document.querySelector('meta[name="${META_DOC}"]')||{}).content||"
 // Every reviews and ask call names the doc this page shows, so a server that has moved to another doc refuses it.
 const DOC_HDR=DOC_ID?{"${DOC_HEADER}":encodeURIComponent(DOC_ID)}:{};
 const JSON_HDR=Object.assign({"content-type":"application/json"},DOC_HDR);
+// A note filed from the author page carries the author token, so docto listen can tell it from a reader's.
+function postHdr(){const h=Object.assign({},JSON_HDR);if(typeof AU_TOKEN==="string"&&AU_TOKEN)h[AU_HDR]=AU_TOKEN;return h;}
 // With no server (the built file opened from disk) a comment is kept on the page: in memory, and in this browser's
 // storage so a reload keeps it. It leaves through the export in the asks panel.
 const metaOf=(n)=>{const m=document.querySelector('meta[name="'+n+'"]');return m?m.getAttribute("content")||"":"";};
@@ -715,7 +717,7 @@ async function save(slot,text){
   const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||"",fyi:slot==="comment"&&!needsBox.checked});
   if(picked)picked.textContent="Saving";
   try{
-    const r=await fetch("/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify(req)});
+    const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify(req)});
     const data=await r.json().catch(()=>({}));
     if(!r.ok){const er=new Error(data.error||("Server said "+r.status));er.server=true;throw er;}
     serverUp=true;
@@ -794,7 +796,7 @@ async function syncLocal(){
   try{
     for(const a of mine){
       const an=Object.assign({},a.anchor);
-      const r=await fetch("/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify({kind:a.kind,lens:a.lens,reader:a.reader,text:a.text,anchor:an,clientId:a.id})});
+      const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify({kind:a.kind,lens:a.lens,reader:a.reader,text:a.text,anchor:an,clientId:a.id})});
       // Refused (the record is gone, say): it stays on the page, still exportable. Others are still tried.
       if(!r.ok)continue;
       const data=cleanAsk(await r.json().catch(()=>null));

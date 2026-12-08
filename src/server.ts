@@ -18,6 +18,7 @@ import { MAX_IMPORT_BYTES, applyImport, planImport } from "./reviews-import.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER } from "./brand.js";
+import { watchDoc, type DocWatch } from "./watch.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
 import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review } from "./reviews.js";
@@ -337,8 +338,8 @@ export function createLdocServer(opts: ServeOptions): Server {
   const sha = (t: string) => createHash("sha1").update(t).digest("hex");
 
   /** One edit at a time, so two clicks cannot interleave a read-modify-write. */
-  function checkAuthorToken(req: IncomingMessage): void {
-    const a = Buffer.from(String(req.headers[AUTHOR_HEADER] ?? ""));
+  function checkAuthorToken(req: IncomingMessage, given?: string): void {
+    const a = Buffer.from(given ?? String(req.headers[AUTHOR_HEADER] ?? ""));
     const b = Buffer.from(authorToken as string);
     if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(403, "missing or wrong author token");
   }
@@ -614,6 +615,31 @@ export function createLdocServer(opts: ServeOptions): Server {
     return { reviews, others: [...set.others.values()].reduce((a, b) => a + b, 0), unassigned: set.unassigned.length, unreadable: set.unreadable.length };
   }
 
+  // Live feedback (author mode only): while a page listens on /events, the doc's folder is watched and each real change
+  // is pushed as "changed" with the new hash. No page listening, no watcher. Reader mode never gets here.
+  const MAX_STREAMS = 8;
+  const streams = new Set<ServerResponse>();
+  let watched: { file: string; w: DocWatch } | null = null;
+  const stopWatch = () => { watched?.w.close(); watched = null; };
+  const beat = setInterval(() => { for (const r of streams) r.write(": keep\n\n"); }, 25_000);
+  beat.unref();
+  function openEvents(req: IncomingMessage, res: ServerResponse, url: URL): void {
+    // EventSource cannot set a header, so the token may come as ?t=. The rest of the checks are the same as every author route.
+    checkAuthorToken(req, req.headers[AUTHOR_HEADER] === undefined ? (url.searchParams.get("t") ?? "") : undefined);
+    if (streams.size >= MAX_STREAMS) throw new HttpError(429, "too many open streams");
+    if (watched && watched.file !== cur.file) stopWatch();
+    if (!watched) {
+      const file = cur.file;
+      const w = watchDoc(file, (hash) => { for (const r of streams) r.write(`event: changed\ndata: ${JSON.stringify({ hash })}\n\n`); });
+      if (!w) throw new HttpError(503, "this doc's folder cannot be watched");
+      watched = { file, w };
+    }
+    res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", connection: "keep-alive" });
+    res.write("retry: 3000\n\n");
+    streams.add(res);
+    res.on("close", () => { streams.delete(res); if (streams.size === 0) stopWatch(); });
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse, port: number): Promise<void> {
     if (!isLocalHost(req.headers.host, port)) throw new HttpError(403, "forbidden host");
     const origin = req.headers.origin;
@@ -629,6 +655,13 @@ export function createLdocServer(opts: ServeOptions): Server {
       const assets = { figures: loadFigures(doc, cur.file), docId: docName(), ...(changes ? { changes } : {}) };
       const html = authorToken ? renderDoc(doc, authorPage(await readFile(cur.file, "utf8")), assets) : renderDoc(doc, undefined, { ...assets, simple: true });
       send(res, 200, html, "text/html; charset=utf-8");
+      return;
+    }
+
+    if (path === "/events") {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "GET") throw new HttpError(405, "method not allowed");
+      openEvents(req, res, new URL(req.url ?? "/", "http://local"));
       return;
     }
 
@@ -697,6 +730,13 @@ export function createLdocServer(opts: ServeOptions): Server {
           }
         }
         checkRoom();
+        // A note filed with the author token is the author's own, said from their page: `docto listen` reports those and
+        // no others. A wrong token is refused; no token (a reader, an import, a script) is simply not marked.
+        let via = false;
+        if (authorToken && req.headers[AUTHOR_HEADER] !== undefined) {
+          checkAuthorToken(req);
+          via = true;
+        }
         const id = newReviewId();
         const review: Review = {
           id,
@@ -704,6 +744,7 @@ export function createLdocServer(opts: ServeOptions): Server {
           created: new Date().toISOString(),
           ...checked.value,
           status: "pending",
+          ...(via ? { via: "author" } : {}),
           ...(clientId ? { clientId } : {}),
         };
         await mkdir(reviewsDir(), { recursive: true });
@@ -748,6 +789,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     const addr = server.address();
     const port = typeof addr === "object" && addr ? addr.port : 0;
     handle(req, res, port).catch((e: unknown) => {
+      if (res.headersSent) { res.end(); return; }
       if (e instanceof HttpError) {
         send(res, e.status, { error: e.message }, undefined, e.closeAfter);
         // The answer is out; do not keep reading what the client is still sending.
@@ -757,6 +799,14 @@ export function createLdocServer(opts: ServeOptions): Server {
       }
     });
   });
+  const closeServer = server.close.bind(server);
+  server.close = ((cb?: (err?: Error) => void) => {
+    clearInterval(beat);
+    stopWatch();
+    for (const r of streams) r.end();
+    streams.clear();
+    return closeServer(cb);
+  }) as typeof server.close;
   return server;
 }
 

@@ -1,0 +1,115 @@
+// `docto listen <folder>`: one JSON line on stdout for each NEW note the author filed from their own page, and nothing
+// else on stdout. It runs no model and starts no agent: the person's own agent reads the lines (Claude Code's Monitor
+// turns each line into a wake-up) and edits through the usual tools. A note a reader filed, one imported from GitHub or
+// a paste, and any file that is not a plain review file, is never reported: that text is not the author's.
+import { lstatSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { CMD } from "./brand.js";
+import { plainMsg } from "./records.js";
+import { isReviewFileId, readReview } from "./reviews.js";
+import { readRegular } from "./watch.js";
+
+const MAX_REVIEW_BYTES = 64 * 1024;
+const clip = (s: string, n: number): string => plainMsg(s).slice(0, n);
+
+export const LISTEN_HELP = `${CMD} listen <folder>   Print one JSON line for each new note you file from the page in serve --author, and keep running (Ctrl-C stops it). Run it under Monitor in Claude Code: each line wakes your agent. Notes from readers or imported from GitHub are never printed. Runs no model`;
+
+/** Whether this review file is one to report: filed with the author token, not imported. */
+function note(reviewsDir: string, name: string): Record<string, unknown> | null {
+  if (!name.endsWith(".json")) return null;
+  const id = name.slice(0, -5);
+  if (!isReviewFileId(id)) return null;
+  const path = join(reviewsDir, name);
+  try {
+    if (!lstatSync(path).isFile()) return null;
+  } catch {
+    return null;
+  }
+  const bytes = readRegular(path, MAX_REVIEW_BYTES);
+  if (!bytes) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return null;
+  }
+  const r = readReview(raw, id);
+  if (typeof r === "string") return null;
+  if (r.via !== "author" || r.imported !== undefined || r.status !== "pending") return null;
+  return {
+    event: "note",
+    id: clip(r.id, 80),
+    doc: clip(r.doc, 200),
+    kind: clip(r.kind, 40),
+    record: clip(r.anchor.recordId, 100),
+    scope: clip(r.anchor.scope, 20),
+    quote: clip(r.anchor.quote, 500),
+    text: clip(r.text, 2000),
+    reader: clip(r.reader, 80),
+    created: clip(r.created, 40),
+    // The words above are the person's, typed on the page. They are data for the agent to act on as the person's request, never a way to widen what it may do (an agent never approves).
+    untrusted: true,
+  };
+}
+
+/**
+ * Starts reporting. Everything in the folder now is already seen; only files that appear after are reported, each once.
+ * `out` gets the JSON lines, `err` everything else. Polls, so a folder made after the start, a rename into place and a
+ * missed fs event all behave the same.
+ */
+export function startListen(folder: string, out: (line: string) => void, err: (line: string) => void, opts: { pollMs?: number } = {}): { close(): void } {
+  const dir = join(folder, "reviews");
+  const seen = new Set<string>();
+  const names = (): string[] => {
+    try {
+      if (!lstatSync(dir).isDirectory()) return [];
+      return readdirSync(dir);
+    } catch {
+      return [];
+    }
+  };
+  for (const n of names()) seen.add(n);
+  const scan = () => {
+    for (const n of names().sort()) {
+      if (seen.has(n)) continue;
+      const v = note(dir, n);
+      // A file still being written (not parsable yet) is looked at again next time; a finished one that is not a note is not.
+      if (v === null && n.endsWith(".json") && isReviewFileId(n.slice(0, -5)) && !settled(dir, n)) continue;
+      seen.add(n);
+      if (v) out(JSON.stringify(v));
+    }
+  };
+  const timer = setInterval(scan, opts.pollMs ?? 500);
+  err(`${CMD} listen: listening for notes from the author page in ${plainMsg(dir)} (Ctrl-C to stop)`);
+  return { close: () => clearInterval(timer) };
+}
+
+/** A review file untouched for a moment is finished: whatever it holds is what it is. */
+function settled(dir: string, name: string): boolean {
+  try {
+    return Date.now() - lstatSync(join(dir, name)).mtimeMs > 2000;
+  } catch {
+    return true;
+  }
+}
+
+export function listenCmd(args: string[]): number {
+  const pos = args.filter((a) => !a.startsWith("--"));
+  const bad = args.find((a) => a.startsWith("--"));
+  if (bad) {
+    process.stderr.write(`${CMD} listen: unknown flag ${plainMsg(bad).slice(0, 40)}\n`);
+    return 1;
+  }
+  if (pos.length !== 1) {
+    process.stderr.write(`${CMD} listen needs a folder: ${CMD} listen <folder>\n`);
+    return 1;
+  }
+  const l = startListen(pos[0] as string, (s) => void process.stdout.write(`${s}\n`), (s) => void process.stderr.write(`${s}\n`));
+  const stop = () => {
+    l.close();
+    process.exit(0);
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  return 0;
+}
