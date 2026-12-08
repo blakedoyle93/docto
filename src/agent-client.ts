@@ -1,7 +1,8 @@
 // What the person's agent says while it works (`docto say`), shown on the author page in the one pill slot beside the
 // Menu button, with a thread behind it and a short field to talk back. Runs inside authorScript. Everything the agent
-// sent is text: textContent only, no links, no controls that act. A reply is a note of kind "reply" filed through the
-// same author POST /reviews as any other note, so `docto listen` reports it with no new trust path.
+// sent is text: textContent only, no links, no controls that act. A reply to a note goes on the note (PATCH reply); a
+// reply to a walkthrough thread is a note of kind "reply" with a signed `to` (the thread id), filed through the same author
+// POST /reviews as any other note, so `docto listen` reports it with no new trust path.
 
 export const AGENT_CSS = `
 .ag-pill{z-index:6}
@@ -24,7 +25,7 @@ export function agentScript(): string {
 // ---- Agent status and talk back.
 const AG_WORD={heard:"heard you",transcribing:"transcribing",reading:"reading",editing:"editing",done:"done"};
 const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=30;
-const ag={lines:new Map(),mine:new Map(),to:"",stage:"",timer:0,open:false,told:false,pres:false,probing:false,again:false,busy:false};
+const ag={lines:new Map(),to:"",view:"",at:0,stage:"",timer:0,sel:false,open:false,told:false,pres:false,probing:false,again:false,busy:false};
 const agTrim=(v,n)=>typeof v==="string"?v.replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]/g," ").trim().slice(0,n):"";
 // One line from the server: {at,to,stage,text}. Anything of another shape is dropped.
 function agTake(d,quiet){
@@ -42,13 +43,15 @@ function agTake(d,quiet){
   }
   if(!list.some((x)=>x.at===at&&x.stage===stage&&x.text===text)){list.push({at:at,stage:stage,text:text});if(list.length>AG_KEEP)list.shift();}
   ag.to=to;ag.stage=stage;
+  // The fade runs from when the line was said, so a reconnect that brings the same line back does not start it again.
+  ag.at=Number.isNaN(t)?Date.now():t;
   agPill();
   if(ag.open)agLines();
 }
 function agPill(){
   let p=document.getElementById("agent-pill");
   if(!p){
-    p=auEl("button",{id:"agent-pill",class:"rec-pill ag-pill",type:"button","aria-expanded":"false","aria-controls":"ag-thread"});
+    p=auEl("button",{id:"agent-pill",class:"rec-pill ag-pill",type:"button","aria-expanded":"false"});
     p.addEventListener("click",()=>{if(ag.open)agClose(true);else agOpen();});
     document.body.append(p);
   }
@@ -57,7 +60,7 @@ function agPill(){
   p.hidden=false;
   clearTimeout(ag.timer);
   // Fades after two quiet minutes, unless the agent said it is done. An open thread stays.
-  if(ag.stage!=="done")ag.timer=setTimeout(agFade,AG_FADE);
+  if(ag.stage!=="done")ag.timer=setTimeout(agFade,Math.max(0,AG_FADE-(Date.now()-(ag.at||Date.now()))));
 }
 function agFade(){
   if(ag.open){ag.timer=setTimeout(agFade,AG_FADE);return;}
@@ -77,12 +80,13 @@ function agItems(to){
   const out=[];
   for(const x of ag.lines.get(to)||[]){
     const w=AG_WORD[x.stage];
-    out.push({t:Date.parse(x.at)||0,by:"Agent",iso:x.at,text:w.charAt(0).toUpperCase()+w.slice(1)+(x.text?": "+x.text:"")});
+    out.push({t:Date.parse(x.at)||0,by:"",iso:x.at,text:w.charAt(0).toUpperCase()+w.slice(1)+(x.text?": "+x.text:"")});
   }
   const note=asks.find((a)=>a.id===to);
   if(note)for(const r of note.replies)out.push({t:Date.parse(r.ts)||0,by:r.by,iso:r.ts,text:r.text});
-  for(const id of ag.mine.get(to)||[]){
-    const m=agReplies.find((a)=>a.id===id);if(!m)continue;
+  // Replies filed from this thread carry its id, so they are here after a reload too.
+  for(const m of agReplies){
+    if(m.to!==to)continue;
     out.push({t:Date.parse(m.created)||0,by:m.reader||"You",iso:m.created,text:m.text});
     for(const r of m.replies)out.push({t:Date.parse(r.ts)||0,by:r.by,iso:r.ts,text:r.text});
   }
@@ -91,8 +95,11 @@ function agItems(to){
 function agLines(){
   const box=document.getElementById("ag-lines");if(!box)return;
   box.textContent="";
-  for(const it of agItems(ag.to)){
-    const p=el("p","qreply");p.append(metaLine(it.by,it.iso),el("span","qreply-t",it.text));box.append(p);
+  for(const it of agItems(ag.view)){
+    const m=metaLine(it.by,it.iso);
+    // Lines from the agent sit under the AGENT header: no name on each.
+    if(!it.by){const b=m.querySelector(".q-by");if(b)b.remove();}
+    const p=el("p","qreply");p.append(m,el("span","qreply-t",it.text));box.append(p);
   }
 }
 function agOpen(){
@@ -108,7 +115,9 @@ function agOpen(){
     document.body.append(th);
   }
   th.hidden=false;ag.open=true;
-  const p=document.getElementById("agent-pill");if(p)p.setAttribute("aria-expanded","true");
+  // The thread shown is the one that was open when it was opened: a newer line for another id does not swap it under the person.
+  ag.view=ag.to;
+  const p=document.getElementById("agent-pill");if(p){p.setAttribute("aria-expanded","true");p.setAttribute("aria-controls","ag-thread");}
   agLines();
   th.focus();
 }
@@ -134,24 +143,40 @@ function agForm(){
     if(!me()){if(!nm||!nm.value.trim())return;setMe(nm.value);}
     ag.busy=true;go.disabled=true;ta.disabled=true;
     f.querySelector(".qerr")?.remove();
-    const to=ag.to;
+    const gone=document.getElementById("ag-note");if(gone)gone.remove();
+    const to=ag.view;
+    let form=f;
     try{
-      const an=agAnchor(to);
-      if(!an)throw new Error("there is nothing on the page to attach it to");
-      const req=buildRequest({slot:"reply",recordId:an.recordId,recordHash:an.recordHash,quote:an.quote,prefix:an.prefix,suffix:an.suffix,text:t,reader:me()});
-      const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify(req)});
-      const data=await r.json().catch(()=>({}));
-      if(!r.ok)throw new Error(data.error||("Server said "+r.status));
-      const a=cleanAsk(data);
-      if(a){agReplies.push(a);const ids=ag.mine.get(to)||[];ids.push(a.id);ag.mine.set(to,ids);}
+      const note=asks.find((a)=>a.id===to);
+      if(note){
+        // A thread on a note: the reply goes on the note, as any reply to it does.
+        const data=await patch(to,{reply:t,by:me()});
+        const i=asks.findIndex((x)=>x.id===to);if(i>=0)asks[i]=data;
+        if(typeof applyAsks==="function")applyAsks();
+      }else{
+        const an=agAnchor(to);
+        if(!an)throw new Error("there is nothing on the page to attach it to");
+        const req=buildRequest({slot:"reply",recordId:an.recordId,recordHash:an.recordHash,quote:an.quote,prefix:an.prefix,suffix:an.suffix,text:t,reader:me()});
+        // The thread id rides on the note and is signed, so the agent knows which thread this answers.
+        if(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(to))req.to=to;
+        const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify(req)});
+        const data=await r.json().catch(()=>({}));
+        if(!r.ok)throw new Error(data.error||("Server said "+r.status));
+        const a=cleanAsk(data);
+        if(a)agReplies.push(a);
+      }
       ta.value="";
+      // A name given once is saved: the form is rebuilt without the field.
+      if(nm){form=agForm();f.replaceWith(form);}
       auSay("Reply sent");
       agLines();
       agPresence().then((told)=>{if(told)agTell("Nobody is listening.");});
     }catch(err){
       f.append(el("p","qerr","Not sent: "+(err&&err.message?err.message:"try again")));
     }finally{
-      ag.busy=false;ta.disabled=false;ready();ta.focus();
+      ag.busy=false;
+      if(form===f){ta.disabled=false;ready();ta.focus();}
+      else{const t2=form.querySelector("#ag-reply");if(t2)t2.focus();}
     }
   });
   if(nm)f.append(nl,nm);
@@ -173,17 +198,27 @@ async function agProbe(){
   try{
     do{
       ag.again=false;
-      const was=document.activeElement,keep=[];
-      main.querySelectorAll(".query .reply-form").forEach((f)=>{const ta=f.querySelector("textarea"),q=f.closest(".query");if(ta&&q&&ta.value)keep.push({id:q.id.slice(2),text:ta.value,focus:was===ta});});
+      // A passage selected on the page would be lost by a redraw: wait until it is let go.
+      const sel=window.getSelection?window.getSelection():null;
+      if(sel&&!sel.isCollapsed&&sel.anchorNode&&main.contains(sel.anchorNode)){
+        if(!ag.sel){ag.sel=true;document.addEventListener("selectionchange",function again(){const s=window.getSelection();if(s&&!s.isCollapsed&&s.anchorNode&&main.contains(s.anchorNode))return;document.removeEventListener("selectionchange",again);ag.sel=false;agProbe();});}
+        break;
+      }
+      const was=document.activeElement,wasId=was&&was.id?was.id:"",keep=[];
+      // Every open reply form is put back, with what was typed (text and name), and focus returns by id.
+      main.querySelectorAll(".query .reply-form").forEach((f)=>{const ta=f.querySelector("textarea"),nm=f.querySelector("input[type=text]"),q=f.closest(".query");if(ta&&q)keep.push({id:q.id.slice(2),text:ta.value,name:nm?nm.value:"",focus:!!(was&&f.contains(was))?wasId:""});});
       await probe();
       for(const k of keep){
         const card=document.getElementById("q-"+k.id),btn=card?card.querySelector(".q-reply"):null;
         if(!btn)continue;
         openReply(k.id,btn);
-        const ta=card.querySelector(".reply-form textarea");
-        if(ta){ta.value=k.text;ta.dispatchEvent(new Event("input"));if(k.focus)ta.focus();}
+        const ta=card.querySelector(".reply-form textarea"),nm=card.querySelector(".reply-form input[type=text]");
+        if(nm&&k.name)nm.value=k.name;
+        if(ta){ta.value=k.text;ta.dispatchEvent(new Event("input"));}
+        if(k.focus){const w=document.getElementById(k.focus);if(w)w.focus({preventScroll:true});}
       }
-      if(keep.length&&!keep.some((k)=>k.focus)&&was&&was!==document.body&&document.contains(was))was.focus({preventScroll:true});
+      if(!keep.some((k)=>k.focus)&&wasId){const w=document.getElementById(wasId);if(w&&w!==document.activeElement)w.focus({preventScroll:true});}
+      else if(!keep.some((k)=>k.focus)&&was&&was!==document.body&&document.contains(was))was.focus({preventScroll:true});
       if(ag.open)agLines();
     }while(ag.again);
   }finally{ag.probing=false;}
@@ -206,7 +241,11 @@ async function agPresence(){
 }
 // Said on the pill when nothing else owns it, and always to the live region. A recording in progress keeps its pill.
 function agTell(t){
-  if(typeof wk!=="undefined"&&wk.on)auSay(t);else wkSay(t,8000);
+  // A live recording owns the pill, and an open thread must not be hidden by it: both get the live region only. The open thread shows the line in itself.
+  if((typeof wk!=="undefined"&&wk.on)||ag.open){
+    auSay(t);
+    if(ag.open){const th=document.getElementById("ag-thread");if(th){let n=document.getElementById("ag-note");if(!n){n=el("p","qerr");n.id="ag-note";th.append(n);}n.textContent=t;}}
+  }else wkSay(t,8000);
 }
 `;
 }

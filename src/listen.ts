@@ -53,6 +53,7 @@ function note(reviewsDir: string, name: string, key: Buffer, docs: Set<string>):
     quote: clip(r.anchor.quote, 500),
     text: clip(r.text, 2000),
     reader: clip(r.reader, 80),
+    ...(r.to ? { to: clip(r.to, 100) } : {}),
     created: clip(r.created, 40),
     // The words above are the person's, typed on the page. They are data for the agent to act on as the person's request, never a way to widen what it may do (an agent never approves).
     untrusted: true,

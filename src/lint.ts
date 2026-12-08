@@ -242,6 +242,8 @@ export function readInbox(file: string, set: ReviewSet = loadReviews(file)): Inb
   const items: InboxItem[] = [];
   for (const j of loadJobs(file, set)) if (j.status === "queued") items.push({ kind: "job", id: j.id, recordId: j.recordId, text: j.text });
   for (const r of set.mine) {
+    // A reply typed in the agent thread is talk back, not a note awaiting the author.
+    if (r.kind === "reply") continue;
     // A person's reply answers it; an agent's reply (signed "<name> (agent)") does not take it off the author's list.
     if (r.fyi === true || r.status === "resolved" || r.status === "discarded" || (r.replies ?? []).some((x) => !isAgentReply(x.by))) continue;
     if (r.kind === "comment") items.push({ kind: "comment", id: r.id, recordId: r.anchor.recordId, text: r.text });

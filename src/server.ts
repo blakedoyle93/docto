@@ -32,6 +32,7 @@ export { MAX_REPLIES, REVIEW_STATUSES, type Review };
 export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
 const ID_SHAPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 export const SCOPES = ["term", "passage", "record"] as const;
 const RECORD_ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
 
@@ -96,7 +97,7 @@ export function validateRequest(
   knownRecordIds?: ReadonlySet<string>,
   /** record id -> the element keys that record really has. With it, an anchor.element that names no element is refused. */
   knownElements?: ReadonlyMap<string, ReadonlySet<string>>,
-): Checked<Pick<Review, "kind" | "anchor" | "text" | "lens" | "reader" | "fyi">> {
+): Checked<Pick<Review, "kind" | "anchor" | "text" | "lens" | "reader" | "fyi" | "to">> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, error: "body must be a JSON object" };
   }
@@ -116,6 +117,8 @@ export function validateRequest(
   if (!text.ok) return text;
   if (o.fyi !== undefined && typeof o.fyi !== "boolean") return { ok: false, error: "fyi must be true or false" };
   if (o.fyi === true && o.kind !== "comment") return { ok: false, error: "fyi is only for comments" };
+  // The thread a reply answers (a note id or a walkthrough id). Only a reply carries one.
+  if (o.to !== undefined && (typeof o.to !== "string" || !THREAD_ID.test(o.to) || o.kind !== "reply")) return { ok: false, error: "to must be a thread id, and only on a reply" };
   const a = o.anchor;
   if (typeof a !== "object" || a === null || Array.isArray(a)) return { ok: false, error: "anchor must be an object" };
   const ao = a as Record<string, unknown>;
@@ -155,6 +158,7 @@ export function validateRequest(
       reader: plainName(reader.value),
       text: text.value,
       ...(o.fyi === true ? { fyi: true } : {}),
+      ...(typeof o.to === "string" ? { to: o.to } : {}),
       anchor: {
         recordId: ao.recordId,
         quote: quote.value,
