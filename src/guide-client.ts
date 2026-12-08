@@ -194,7 +194,7 @@ function gdSlotOps(step,slot){
     if(slot.kind==="options")return [{op:"add-options",args:{section,id,criteria:gdT(v.criteria),rows:gdT(v.rows),raw:"1"}}];
     if(slot.kind==="problem"){const a={section,id,text:gdT(v.text),source:v.source||"other",raw:"1"};if(gdT(v.url))a.url=gdT(v.url);if(gdT(v.from))a.from=gdT(v.from);return [{op:"add-problem",args:a}];}
     if(slot.kind==="decision"){const a={section,id,text:gdT(v.text),state:"proposed",raw:"1"};if(gdT(v.by))a.by=gdT(v.by);return [{op:"add-decision",args:a}];}
-    if(slot.kind==="summary")return [{op:"add-summary",args:{section,id,lens:"po",text:gdT(v.text),raw:"1"}}];
+    if(slot.kind==="summary")return [{op:"add-summary",args:{section,id,text:gdT(v.text),raw:"1"}}];
     return [{op:"add-"+slot.kind,args:{section,id,text:gdT(v.text),raw:"1"}}];
   }
   const ops=[],changed=(f)=>gdT(v[f])!==gdT(cur[f]);
@@ -343,7 +343,7 @@ function gdRender(focus){
       return;
     }
     if(show)result.replaceChildren(auEl("p",{class:"au-note",text:"Checking..."}));
-    const j=await gdSend("/author/batch",{ops,dry:true,preview:step.id,lens:"po"});
+    const j=await gdSend("/author/batch",{ops,dry:true,preview:step.id});
     if(n!==gdSeq)return;
     if(!j.ok){
       gdPending=null;apply.hidden=true;

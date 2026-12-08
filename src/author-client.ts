@@ -533,7 +533,7 @@ function auSay(t){
   setTimeout(()=>{auLive.textContent=t;},30);
 }
 // A write worked. Draw again only what changed, on the page that is already open; if that cannot be done, reload (with a word about why).
-function auCanSwap(){return typeof DOMParser==="function"&&typeof lensFragment==="function"&&typeof fetch==="function";}
+function auCanSwap(){return typeof DOMParser==="function"&&typeof fetch==="function";}
 let auSeq=0;
 async function auDone(j,o){
   o=o||{};
@@ -552,6 +552,10 @@ async function auDone(j,o){
 // The parts of the page that carry their own wiring: swapped only when both pages have them.
 const AU_WIRED_PARTS=["why-btn","why","contra-btn","contra","dstrip","trail"];
 let auUndoText=null;
+// What the doc's children were as the server drew them (the figures store is not one): the "before" a swap compares the new page to. The live nodes are not that, they carry wiring.
+function auKids(box){return [...box.children].filter(n=>n.id!=="${FIGS_ID}");}
+let AU_SNAP=null;
+try{const m0=document.getElementById("doc");if(m0)AU_SNAP=auKids(m0).map(n=>n.cloneNode(true));}catch(e){AU_SNAP=null;}
 async function auRefresh(j,o,n){
   let r;
   try{r=await fetch("/author/page",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:"{}"});}catch(e){return false;}
@@ -563,10 +567,9 @@ async function auRefresh(j,o,n){
   if(typeof j.base==="string"&&pg.base!==j.base)return "conflict";
   const nd=new DOMParser().parseFromString(pg.html,"text/html");
   const nmain=nd.getElementById("doc");
-  if(!nmain||!LENSES.every(l=>nd.getElementById("lens-"+l)))return false;
+  if(!nmain)return false;
   for(const id of AU_WIRED_PARTS)if(!document.getElementById(id)!==!nd.getElementById(id))return "shape";
   if(!document.getElementById("review-btn")&&nd.getElementById("review-btn"))return "shape";
-  const lens=main.getAttribute("data-lens")||LENS0;
   const skip=new Set([j.id||""]);
   // Where the reader is: the first record on screen and how far down it sits, and what has focus.
   const barB=(()=>{const b=document.querySelector(".bar");return b?b.getBoundingClientRect().bottom:0;})();
@@ -577,15 +580,14 @@ async function auRefresh(j,o,n){
   const lost=[];
   if(actRec){for(const dir of ["nextElementSibling","previousElementSibling"]){let n=actRec[dir];while(n&&!(n.classList&&n.classList.contains("rec")))n=n[dir];if(n)lost.push(n.dataset.recordId);}}
   const stash=auCollect(skip);
-  // What the lens was, and what it is now, each as its template draws it: only what differs is touched.
-  const oldF=lensFragment(lens);
-  for(const l of LENSES){
-    const t=document.getElementById("lens-"+l);
-    if(!t||!t.content)continue;
-    const kids=l===LENS0?[...nmain.childNodes].filter(n=>!(n.nodeType===1&&n.id==="${FIGS_ID}")):[...nd.getElementById("lens-"+l).content.childNodes];
-    t.content.replaceChildren(...kids.map(n=>document.importNode(n,true)));
-  }
-  for(const k of Object.keys(heldIx))delete heldIx[k];
+  // What the doc was, and what it is now, each as the server draws it: only what differs is touched.
+  const oldKids=AU_SNAP||auKids(main);
+  const newKids=auKids(nmain).map(n=>document.importNode(n,true));
+  AU_SNAP=newKids.map(n=>n.cloneNode(true));
+  // Folds the author had open stay open; a fold that gained a record opens, so the new record is seen.
+  const openIds=new Set(),oldIds=new Set();
+  main.querySelectorAll("details.fold[open] .rec").forEach(x=>openIds.add(x.dataset.recordId));
+  for(const k of oldKids){if(k.matches&&k.matches(".rec"))oldIds.add(k.dataset.recordId);if(k.querySelectorAll)k.querySelectorAll(".rec").forEach(x=>oldIds.add(x.dataset.recordId));}
   nd.querySelectorAll("[data-fig] img[src]").forEach(i=>{const fg=i.closest("[data-fig]");if(fg&&fg.dataset.fig)FIGS[fg.dataset.fig]=i.src;});
   const store=(id)=>{const e=nd.getElementById(id);try{return JSON.parse((e&&e.textContent)||"{}");}catch(x){return {};}};
   AU_BODIES=store("${BODIES_ID}");AU_VALS=store("${VALS_ID}");
@@ -593,16 +595,19 @@ async function auRefresh(j,o,n){
   const um=nd.querySelector('meta[name="${META_UNDO}"]');
   auUndoText=um?(um.getAttribute("content")||"an edit"):null;
   auToastOff=false;
-  const newF=lensFragment(lens);
   const added=[],gone=[],replaced=new Set();
-  auReconcile(main,[...oldF.children],[...newF.children],added,gone,replaced);
+  auReconcile(main,oldKids,newKids,added,gone,replaced);
+  main.querySelectorAll("details.fold").forEach(f=>{
+    const ids=[...f.querySelectorAll(".rec")].map(x=>x.dataset.recordId);
+    if(ids.some(id=>openIds.has(id)||!oldIds.has(id)))f.open=true;
+  });
   auSetBase(pg.base);
   auPeri(nd);
   if(gone.some(n=>n.querySelector&&n.querySelector(".pb"))&&typeof playbackReset==="function")playbackReset();
   for(const n of added)auWireTree(n);
   auMainExtras();
-  main.querySelectorAll(".doc-section").forEach(applyDepth);
-  pendSync();syncDoc();buildJump();
+  main.querySelectorAll(".doc-section").forEach(secSync);
+  pendSync();buildJump();
   if(matchMedia("(min-width:1280px)").matches)added.forEach(n=>{if(n.querySelectorAll)n.querySelectorAll(".conns").forEach(d=>{d.open=true;});});
   auWireMedia(added);
   graphDepth();fillFigs();applyAsks();readSync();
@@ -651,6 +656,7 @@ function auKeyed(list){
     if(c.contains("rec"))k="r:"+n.getAttribute("data-record-id");
     else if(c.contains("doc-section"))k="s:"+n.getAttribute("data-section");
     else if(c.contains("lens-summary"))k="sum";
+    else if(c.contains("fold"))k="f:"+[...n.querySelectorAll(".rec")].map(x=>x.getAttribute("data-record-id")).join(",");
     else if(c.contains("graph-panel"))k="graph";
     else if(c.contains("tiles"))k="t:"+[...n.querySelectorAll(":scope > .rec")].map(x=>x.getAttribute("data-record-id")).join(",");
     else{const t=n.tagName;seen[t]=(seen[t]||0)+1;k="n:"+t+seen[t];}
@@ -658,7 +664,7 @@ function auKeyed(list){
   }
   return out;
 }
-// Makes the live children of box what newKids are, touching only what differs between oldKids (the same lens before the
+// Makes the live children of box what newKids are, touching only what differs between oldKids (the doc before the
 // change, drawn the same way) and newKids. A node that is the same stays the same node: focus, an open editor, a playing
 // walk and a mock frame are not disturbed. added: nodes put in (they need wiring); gone: nodes taken out.
 function auReconcile(box,oldKids,newKids,added,gone,replaced){
