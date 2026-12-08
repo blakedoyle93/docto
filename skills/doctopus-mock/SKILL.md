@@ -73,7 +73,7 @@ Write the body (screens, then flows) to a file beside the doc, e.g. `mock.html`,
 
 ## Step 5. Check your own work
 
-Build the page (`build`, or `docto build <doc>`) and look at it at 390 and at 1440 wide, in the Engineer or PO lens (the Visual lens shows a stand-in card with a link to the live mock). Screenshots if you can take them. Then go down this list and fix before you report:
+Build the page (`build`, or `docto build <doc>`) and look at it at 390 and at 1440 wide (the mock is live in the one view). Screenshots if you can take them. Then go down this list and fix before you report:
 
 - **Looks like the product.** Hold it against the real screens you read. Would someone from the team spot the fake at a glance? Then find what gives it away: usually radius, spacing, weight, or copy tone.
 - **On token.** Every colour, radius and size in the CSS is in `design-tokens.md`. List the tokens used.

@@ -170,7 +170,7 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   const id = o.id ?? freeId("chart", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   const a = attrs([
-    ["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
+    ["id", id], ["section", o.section], ["audience", o.audience], ["depth", o.depth ?? "detail"],
     ["kind", o.kind ?? "bar"], ["x", o.x], ["y", o.y], ["unit", o.unit],
     ["compare", o.compare], ["compare-label", o.compareLabel], ["overlay", o.overlay], ["overlay-label", o.overlayLabel], ["overlay-unit", o.overlayUnit], ["n", o.n], ["min-n", o.minN], ["series", o.series],
     ["source", o.source], ["caption", o.caption], ["status", "pending"],
@@ -476,7 +476,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
     cites = ids.join(" ") || undefined;
   }
   const a = attrs([
-    ["id", id], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"],
+    ["id", id], ["section", section], ["audience", o.audience], ["depth", o.depth ?? "detail"],
     ...(type === "evidence" ? ([["for", o.for], ["src", o.src]] as [string, string | undefined][]) : []),
     ...(type === "answer" ? ([["cites", cites]] as [string, string | undefined][]) : []),
     ...(type === "note" ? ([["tone", o.tone]] as [string, string | undefined][]) : []),
@@ -493,7 +493,7 @@ export function addText(type: TextType, src: string, file: string, o: AddText): 
   if (pair) {
     taken.add(id);
     const eid = textId("evidence", section, `${pair.text}\n${id}`, taken);
-    const ea = attrs([["id", eid], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["for", id], ["src", pair.src], ["status", "pending"]]);
+    const ea = attrs([["id", eid], ["section", section], ["audience", o.audience], ["depth", o.depth ?? "detail"], ["for", id], ["src", pair.src], ["status", "pending"]]);
     if ("error" in ea) return fail(`--evidence: ${ea.error}`);
     const r2 = insertBlock(next, file, section, id, [`:::evidence{${ea.text}}`, ...pair.text.split("\n"), ":::"], eid);
     if (!r2.ok) return r2;
@@ -583,7 +583,7 @@ export function addConflict(src: string, file: string, o: AddConflict): EditResu
   const id = o.id ?? freeId("conflict", section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
-  const a = attrs([["id", id], ["section", section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["between", ids.join(",")], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", section], ["audience", o.audience], ["depth", o.depth ?? "detail"], ["between", ids.join(",")], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const res = insertBlock(src, file, section, o.after, [`:::conflict{${a.text}}`, ...text.split("\n"), ":::"], id);
   if (!res.ok) return res;
@@ -638,7 +638,7 @@ export function addProblem(src: string, file: string, o: AddProblem): EditResult
   const id = o.id ?? freeId("problem", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "summary"], ["source", o.source], ["url", pre.data.url], ["from", o.from], ["date", o.date], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience], ["depth", o.depth ?? "summary"], ["source", o.source], ["url", pre.data.url], ["from", o.from], ["date", o.date], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const res = insertBlock(src, file, o.section, o.after ?? FIRST, [`:::problem{${a.text}}`, ...body.split("\n"), ":::"], id);
   if (!res.ok) return res;
@@ -677,7 +677,7 @@ export function addImpact(src: string, file: string, o: AddImpact): EditResult {
   const id = o.id ?? freeId("impact", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["who", o.who], ["count", o.count], ["of", o.of], ["unit", o.unit], ["source", o.source], ["confidence", o.confidence], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience], ["depth", o.depth ?? "detail"], ["who", o.who], ["count", o.count], ["of", o.of], ["unit", o.unit], ["source", o.source], ["confidence", o.confidence], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const res = insertBlock(src, file, o.section, o.after, [`:::impact{${a.text}}`, ...(text ? text.split("\n") : []), ":::"], id);
   if (!res.ok) return res;
@@ -729,7 +729,7 @@ export function addOptions(src: string, file: string, o: AddOptions): EditResult
   const id = o.id ?? freeId("options", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["chosen", o.chosen], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience], ["depth", o.depth ?? "detail"], ["chosen", o.chosen], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const res = insertBlock(src, file, o.section, o.after, [`:::options{${a.text}}`, ...body.split("\n"), ":::"], id);
   if (!res.ok) return res;
@@ -771,7 +771,7 @@ export function addFigure(src: string, file: string, o: AddFigure): EditResult {
   const id = o.id ?? freeId("figure", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience ?? AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["src", o.src], ["alt", o.alt], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience], ["depth", o.depth ?? "detail"], ["src", o.src], ["alt", o.alt], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const res = insertBlock(src, file, o.section, o.after, [`:::figure{${a.text}}`, ...(body ? body.split("\n") : []), ":::"], id);
   if (!res.ok) return res;
@@ -792,7 +792,7 @@ export function addDiagram(src: string, file: string, o: AddDiagram): EditResult
   const { doc } = load(src, file);
   const id = o.id ?? freeId("diagram", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::diagram{${a.text}}`, "```mermaid", ...mermaid.split("\n"), "```", ":::"], id);
 }
@@ -811,7 +811,7 @@ export function addFlow(src: string, file: string, o: AddFlow): EditResult {
   for (const t of Object.values(res.flow.links)) if (!taken.has(t)) return fail(`flow: link "${t}" is not a record in this doc`);
   const id = o.id ?? freeId("flow", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::flow{${a.text}}`, "```flow", ...text.split("\n"), "```", ":::"], id);
 }
@@ -830,7 +830,7 @@ export function addSequence(src: string, file: string, o: AddSequence): EditResu
   for (const t of Object.values(res.seq.links)) if (!taken.has(t)) return fail(`sequence: link "${t}" is not a record in this doc`);
   const id = o.id ?? freeId("sequence", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::sequence{${a.text}}`, "```sequence", ...text.split("\n"), "```", ":::"], id);
 }
@@ -853,7 +853,7 @@ export function addSchema(src: string, file: string, o: AddSchema): EditResult {
   const { doc } = load(src, file);
   const id = o.id ?? freeId("schema", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["migration", migration], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["migration", migration], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const done = insertBlock(src, file, o.section, o.after, [`:::schema{${a.text}}`, "```schema", ...text.split("\n"), "```", ":::"], id);
   if (done.ok && migration && parseDoc(done.source, file).doc.records.find((r) => r.id === id)?.extra.migration !== migration) return fail("the migration would not stay inside its attribute, nothing written");
@@ -872,7 +872,7 @@ export function addTimeline(src: string, file: string, o: AddTimeline): EditResu
   const { doc } = load(src, file);
   const id = o.id ?? freeId("timeline", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["depth", o.depth ?? "detail"], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   return insertBlock(src, file, o.section, o.after, [`:::timeline{${a.text}}`, "```timeline", ...text.split("\n"), "```", ":::"], id);
 }
@@ -913,7 +913,7 @@ export function addMock(src: string, file: string, o: AddMock): EditResult {
   const { doc } = load(src, file);
   const id = o.id ?? freeId("mock", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", AUDIENCES.join(",")], ["depth", o.depth ?? "detail"], ["start", o.start], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["depth", o.depth ?? "detail"], ["start", o.start], ["caption", o.caption], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const body = o.body.replace(/\r\n/g, "\n").trim();
   const bad = unsafeText(body);

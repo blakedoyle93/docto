@@ -1,12 +1,13 @@
 # Docto: MVP plan (personal use)
 
 Status: draft for approval. Date: 2026-12-05. Research: `../../docs/research/2026-12-05-doc-tool/` (01 to 04; 05 costs pending).
+Since 2026-12-08 there is one view (see "One view" in Core model). The dated "built on ..." sections below are history and still describe the lenses and depth levels as they were built.
 Tags: **[confirmed]** Blake said it or research verified it. **[inferred]** evidence-backed. **[decision]** needs Blake.
 Name: **Docto**, a sleepy octopus doctor. CLI `docto`, environment `DOCTO_*`, localStorage keys `docto-*`, all from one module, `src/brand.ts`. No aliases or fallbacks for any earlier name: the tool has one user and was never used anywhere else (Blake, 2026-12-06). npm package name `@docto/docto`: the scope, domains and trademarks were not checked, by choice (internal tool). The package stays `private`, not published. **[decision]**
 
 ## Problem and outcome
 Blake gets lost in walls of text and jargon, learns best from visuals, and writes docs that must serve a product owner, a reviewing engineer and a skimmer. **[confirmed]**
-Outcome: one feature's full research lives in a store. A rendered view shows only what a chosen lens needs. A reader highlights text and asks for what they need (simpler, a diagram, evidence, more research) and gets an answer anchored to that spot. **[confirmed]**
+Outcome: one feature's full research lives in a store. One simple view shows the shortest, most visual version of each section, with detail folding out next to what it explains. A reader highlights text and asks for what they need (simpler, a diagram, evidence, more research) and gets an answer anchored to that spot. **[confirmed]**
 Scope now: Blake only, local, own API key later. No hosting and no sign-in. Sharing is static files: `docto library` and `docto share` write folders that are copied to wherever the team already reads things (decided 2026-12-07, see "Library and sharing"). **[confirmed]**
 
 ## Eventual target (not this build) **[confirmed, Blake 2026-12-05]**
@@ -22,8 +23,15 @@ What that means for the MVP design (cheap now, costly to retrofit):
 Store everything as typed records in markdown. Render a projection. Ask reads the store.
 
 Record types **[inferred, from critic 04 section 4]**: `claim`, `evidence`, `decision`, `conflict`, `risk`, `term`, `goal`, `diagram`, `flow`, `summary`, `answer`. `flow` is a standalone `:::flow{id section caption}` with one ```` ```flow ```` fence in the `src/flow.ts` subset (`link NODE record-id` must name a record in the doc).
-Every record: `id`, `section`, `audience[]` (po, eng, vis), `depth` (summary, detail, appendix), `visibility` (shown, collapsed, hidden), `status` (draft, approved, pending), `source_hash`. `audience` defaults to all three lenses, except `evidence`, which defaults to `po,eng` (add `vis` to put it in the Visual lens).
-Lens = filter plus order over records. **Lens is emphasis, not permission** (separate `visibility`/future `access` field).
+Every record: `id`, `section`, `depth` (summary, detail, appendix; an author attribute, see "One view"), `audience[]` (old attribute, still read, never written by `docto add`), `visibility` (shown, collapsed, hidden), `status` (draft, approved, pending), `source_hash`. `audience` is read from old files and ignored by the viewer; `docto add` no longer writes it.
+
+### One view **[decided Blake, 2026-12-08; plan docs/plans/2026-12-08-one-view.md; supersedes the lens and Summary/Detail/All text below]**
+There are no lenses, no depth toggle and no View menu. One simple view for everyone: the shortest, most visual version of each section, with detail folding out in place, next to what it explains. The author decides what folds.
+- **Format.** `audience`, `depth`, `lens` and `visibility` still parse; an unknown value is a `check` warning, never a parse error. They no longer decide who sees a record. `visibility=hidden` still hides. `depth=detail` means "fold next to what it explains" (text-like records in a section that has a front: a `depth=summary` record or a visual); `depth=appendix` and `visibility=collapsed` fold too. Pending records, decisions, conflicts and visuals never fold. `add summary` takes `--lens` optionally (default po; the po summary is the one drawn). A section with no front shows its text open.
+- **CLI and addresses.** `--lens` on build, share and library is accepted and ignored (one stderr line, exit 0). `lens=` and `depth=` in an address are read and dropped. `--depth` stays as the author attribute.
+- **Menu.** Share (Copy link), Jump to, Comments, Record, Dark; author mode adds New doc and Guided steps. No View, no Contradictions panel, no Record graph, no Voice note item. `docto graph` stays.
+- **Review.** The meta line says "N to review"; each pending record asks Yes or Fix it (`j`/`k` step, `y` yes, `f` fix it). Readers see "Not reviewed yet" only. See docs/plans/2026-12-08-review-flow.md.
+- **Ask.** `lens` is optional on new requests and clients send none; stored reviews keep theirs.
 
 Format (diffable, git-friendly):
 ```
@@ -43,7 +51,7 @@ Optional attribute on any record: `refs="github:acme/app#12 github:acme/app@3f9c
 ### `docto check` author lint **[shipped 2026-12-06]**
 Parse errors still fail (exit 1). Advisory warnings print and exit 0, `--strict` makes them fail: `claim-no-evidence` (no evidence record, no refs), `chart-no-source` (a chart with no `source=` that is not approved), `ref-not-link` (bare `owner/repo#N`, `owner/repo@sha`, or github/notion/slack URL in a body, outside code and links). Also `decision-no-date` and `decision-no-source`, `comment-orphaned-anchor` (an open comment in `reviews/` anchored to a chart bar, flow box or other element the doc no longer has), and a list of open `conflict` records. Then an **Inbox** from `reviews/`: queued `not_covered` research jobs and open comments with no reply. Read-only, no network, no model call.
 
-### Per-section detail switch **[shipped 2026-12-06]**
+### Per-section detail switch **[shipped 2026-12-06; removed 2026-12-08, see "One view"]**
 Each section whose records span more than one `depth` gets a Summary / Detail / All switch. The default is Detail (wave E: it was All, and a cold reader got the longest version first). Summary shows `depth=summary` only, Detail adds `detail`, All adds `appendix`. A record is written open at every depth; only `visibility=collapsed` makes a closed title row, at Summary and Detail. All opens those too (that is what All means), and leaving All closes them again; a record the reader closes by hand at All stays closed. At Summary a section's lead text is cut to five lines with "Show all", and the read line counts it as far as the cut. Hidden records get `hidden` (still in the DOM, so Ask anchors survive) with an "N hidden" note. Choice is per section, kept in `localStorage` per doc title, survives lens switches and reloads. Client-only, no model call.
 
 ### `flow` record **[built on feat/flow-record, not merged]**
@@ -269,13 +277,13 @@ Found when authors built the demo docs. Tests: `tests/cli-gaps.test.ts`, seen fa
 - **Chrome test helper.** `tests/lens-flag.test.ts` and `tests/look-a.test.ts` now use `tests/chrome-launch.ts` (shared browser per file, deadlines, retries); no test file launches its own browser.
 
 ## What people can ask: one request shape, one response shape
-Every ask is `Request{kind, anchor(recordId + quote), text, lens, reader}`.
+Every ask is `Request{kind, anchor(recordId + quote), text, reader}` (an old request may also carry `lens`).
 Every reply is **proposed records** (`answer`, `diagram`, `evidence`, `summary`, `patch`) with `status: pending` until Blake approves. Replies cite record ids. No citation means flagged.
 
 | Kind | Example | Context it gets | Output record | Speed | MVP |
 |---|---|---|---|---|---|
 | Clarify | "what does idempotent mean here" | anchor record, neighbours, `term` records | `answer` (+ new `term`) | instant | yes |
-| Simplify / re-lens | "explain for a PO" | anchor or section, target lens | `summary` per lens | instant | yes |
+| Simplify | "explain more simply" | anchor or section | `summary` | instant | yes |
 | Visualise | "show how data flows here" | section records, diagram type map | `diagram` (Mermaid, validated) | instant | yes |
 | Evidence | "why do we believe this" | claim, its `evidence` records | `answer` with citations | instant | yes |
 | Challenge | "what is missing or risky here" | section, `risk`, `decision` | proposed `risk` or open question | instant | later |
@@ -301,8 +309,9 @@ Parallel: none. Serial: 0, 1, 2 (gate), then 3 and 4.
 Not in this plan: `/doc review` skill, approval UI per hunk, async job kinds, Notion export, hosting, auth, multi-user, rich editor, Yjs. Next after package 4.
 
 ## Decision log
-- **2026-12-06, lens gate passed (Blake):** lenses are **presets, not walls**. Keep PO, Engineer and Visual as three starting views, but an `audience` tag only sets the default view. Readers reshape the doc through asks (simplify, show a diagram, show evidence) and it should just work for them. Nothing is hard-hidden for the personal MVP. **[confirmed]**
-- **Extensibility rule:** record types, ask kinds, lens presets and diagram kinds are registries (add one entry, no schema change). Unknown kinds render generically and are saved, never rejected. Package 3 and 4 follow this. **[inferred, reversible]**
+- **2026-12-08, one view (Blake, final):** the lenses and the Summary/Detail/All switch are gone; see "One view" in Core model. Lines below dated before this describe what was built then.
+- **2026-12-06, lens gate passed (Blake; superseded 2026-12-08):** lenses are **presets, not walls**. Keep PO, Engineer and Visual as three starting views, but an `audience` tag only sets the default view. Readers reshape the doc through asks (simplify, show a diagram, show evidence) and it should just work for them. Nothing is hard-hidden for the personal MVP. **[confirmed]**
+- **Extensibility rule:** record types, ask kinds and diagram kinds are registries (add one entry, no schema change). Unknown kinds render generically and are saved, never rejected. Package 3 and 4 follow this. **[inferred, reversible]**
 - Ask kinds to ship first are the common set from the plan: clarify, simplify, visualise, evidence, plus free text. Challenge and edit come later.
 - **2026-12-07, library and sharing (decided by judgement, Blake to confirm):** no sign-in service and no hosted server. The library is static files (`docto library`, `docto share`) and a local read-only server (`docto library --serve`). A team shares by putting the built folder where it already controls access: a git repository published by a static host, or a shared folder. Reasons and cost are under "Library and sharing" in Core model. This replaces the earlier "hosted viewer and sign-in" text. **[decision]**
 - **2026-12-06, priority reset (Blake):** the product is **nicer interactive docs than Notion, where readers pick their level of detail**. AI answering is optional and secondary. Readers leave **comments**; the **author** replies and does any research, using their own Claude (`claude -p`, opt-in) or none. Nothing the reader does should cost tokens by default. Background records (hidden, not rendered) stay as the author's knowledge base. Comments shipped on feat/pkg5-providers: kind `comment` saved via /reviews, `replies[]` and status `resolved` via PATCH, no model call, no auth (local, anyone with the viewer can reply; author-only replies need auth, deferred). Typed `refs` (GitHub, Notion, Slack) and an author-side `docto check` come before more AI. **[confirmed]**
@@ -318,10 +327,10 @@ Not in this plan: `/doc review` skill, approval UI per hunk, async job kinds, No
 2. **[decision]** Hidden content: treat as de-emphasised for the personal MVP (recommended), add an `access` field before anyone else uses it.
 
 ## Verification
-Automated: parser unit tests, build snapshot test per lens, hidden-record DOM test, `/ask` fixtures with a stubbed model. Manual: Blake reads the example doc in each lens (gate after package 2), then runs three real questions through package 4.
+Automated: parser unit tests, build snapshot test, hidden-record DOM test, `/ask` fixtures with a stubbed model. Manual: Blake reads the example doc (gate after package 2), then runs three real questions through package 4.
 
 ## Risks
-- Lenses may not help real reading. Gate after package 2 tests this before any AI work.
+- (Closed 2026-12-08: the three views were dropped for one view.)
 - Hand-written records are tedious. Mitigation: package 1 also tests a `/doc` skill prompt that drafts records from a research file (later).
 - Generated diagrams can claim things the doc does not say. Mitigation: answers stay `pending`, citations required.
 - Anchors drift when text changes. Mitigation: anchor on record id first, quote as fallback, flag outdated.
