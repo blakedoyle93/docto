@@ -11,7 +11,7 @@ import { KEY_ENV, keyDir, keyDirProblem, loadKey, verifyNote, verifyReply, verif
 import { loadDocConfig } from "./doc-config.js";
 import { WT_ID } from "./walkthrough.js";
 import { readRegular, watchable } from "./watch.js";
-import { sayHistory, startBeat, type SayHistory } from "./live.js";
+import { BEAT_FRESH_MS, beatInfo, sayHistory, startBeat, type SayHistory } from "./live.js";
 
 const MAX_REVIEW_BYTES = 64 * 1024;
 const clip = (s: string, n: number): string => plainMsg(s).slice(0, n);
@@ -399,6 +399,12 @@ export function listenCmd(args: string[]): number {
       process.stderr.write(`${CMD} listen: the key folder in ${KEY_ENV} must be an absolute path to a folder of yours, mode 0700, outside the folder you listen on\n`);
       return 1;
     }
+  }
+  // One answerer per folder: while the runner's beat is fresh, listen stays out (it would answer the same notes twice).
+  const other = beatInfo(real);
+  if (other && other.by === "runner" && other.ageMs < BEAT_FRESH_MS && other.pid !== process.pid) {
+    process.stderr.write(`${CMD} listen: the Doctopus agent is already answering this folder (started from the page): stop it there first\n`);
+    return 1;
   }
   const l = startListen(real, (s) => void process.stdout.write(`${s}\n`), (s) => void process.stderr.write(`${s}\n`));
   // Presence: the author's page reads how old this file is. Written every ~5 s, removed on a clean stop.
