@@ -276,15 +276,17 @@ nav.outline .sec-n{margin-inline-start:var(--s2);align-self:center}
 #asks-list .ai-hold{padding:12px 16px;color:var(--graphite)}
 #asks-list textarea:focus-visible,#asks-list input:focus-visible,#asks-list button:focus-visible,#asks-list summary:focus-visible,.ap-tools :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 /* The bar is one row at 390: the lens takes the room it needs (never under a 44px target), and the count drops its word under 420px (it is still in the button's name). */
-@media (max-width:699px){
+@media (min-width:360px) and (max-width:699px){
 .bar .lens label{min-width:44px;padding:0 var(--s2)}
-.cm-chip{padding:0 10px}
 }
+@media (max-width:699px){.cm-chip{padding:0 10px}}
+/* Under 360px there is no room for it beside the lens and the Menu: the Menu's asks button carries the count there. */
+@media (max-width:359px){.cm-chip{display:none}}
 @media (max-width:419px){
 .cm-w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .cm-chip{padding:0 8px}
 }
-@media (max-width:389px){
+@media (min-width:360px) and (max-width:389px){
 .bar .l-f{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.bar .l-s{display:inline}
 }
 @media print{.cm-chip,.sec-n{display:none!important}}
