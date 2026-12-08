@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, afterAll } from "vitest";
 import { AUTHOR_HEADER, META_AUTHOR } from "../src/brand.js";
-import { LIVE_KEEP, LIVE_STAGES, SAY_TEXT_MAX, SAY_TO_MAX, appendSay, makeSay, newestSay, presenceAgeMs, sayFile, writeBeat, type SayLine } from "../src/live.js";
+import { LIVE_KEEP, LIVE_STAGES, SAY_TEXT_MAX, SAY_TO_MAX, appendSay, makeSay, newestSay, presenceAgeMs, sayFile, sayName, startBeat, writeBeat, type SayLine } from "../src/live.js";
 import { say } from "../src/say-cli.js";
 import { call, closeAll, meta, serveDoc } from "./guide-page.js";
 
@@ -14,7 +14,7 @@ afterAll(closeAll);
 const DOC = `---\ntitle: Holds\nsections:\n  - id: a\n    title: Alpha\n---\n\n:::claim{id=c1 section=a status=pending}\nA hold lasts ten minutes.\n:::\n`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const folder = () => { const d = mkdtempSync(join(tmpdir(), "docto-say-")); writeFileSync(join(d, "d.md"), DOC); return d; };
-const lines = (dir: string) => readFileSync(join(dir, ".docto", "live", "d.jsonl"), "utf8").split("\n").filter(Boolean);
+const lines = (dir: string) => readFileSync(join(dir, ".docto", "live", sayName("d.md")), "utf8").split("\n").filter(Boolean);
 const mk = (n: number): SayLine => ({ at: new Date(1_800_000_000_000 + n).toISOString(), to: `ask-${n}`, stage: "editing", text: `t${n}` });
 
 describe("say input", () => {
@@ -64,7 +64,7 @@ describe("say command core", () => {
     const d = folder();
     const r = say(d, "d.md", "ask-1", "approved");
     expect(r.ok).toBe(false);
-    expect(existsSync(join(d, ".docto", "live", "d.jsonl"))).toBe(false);
+    expect(existsSync(join(d, ".docto", "live", sayName("d.md")))).toBe(false);
   });
   it("refuses a doc outside the folder, a missing doc, and a folder that is not one, with no absolute path in the error", () => {
     const d = folder();
@@ -85,7 +85,7 @@ describe("say command core", () => {
     symlinkSync(away, join(d, ".docto", "live"));
     const r = say(d, "d.md", "ask-1", "heard");
     expect(r.ok).toBe(false);
-    expect(existsSync(join(away, "d.jsonl"))).toBe(false);
+    expect(existsSync(join(away, sayName("d.md")))).toBe(false);
   });
 });
 
@@ -121,6 +121,25 @@ describe("the jsonl cap", () => {
   });
 });
 
+describe("names and owners", () => {
+  it("gives docs whose names clean to the same stem their own file, and one file per doc whatever the capitals", () => {
+    expect(sayName("a b.md")).not.toBe(sayName("a_b.md"));
+    expect(sayName("x.md")).not.toBe(sayName("x.markdown"));
+    expect(sayName("Holds.md").toLowerCase()).toBe(sayName("holds.md").toLowerCase());
+  });
+  it("a listen that stops leaves another listen's heartbeat alone", () => {
+    const d = folder();
+    const b = startBeat(d, 60_000);
+    const f = join(d, ".docto", "live", "listen.json");
+    writeFileSync(f, `${JSON.stringify({ at: Date.now(), pid: 1 })}\n`);
+    b.close();
+    expect(existsSync(f)).toBe(true);
+    const own = startBeat(d, 60_000);
+    own.close();
+    expect(existsSync(f)).toBe(false);
+  });
+});
+
 describe("presence age", () => {
   it("is null with no heartbeat, small right after one, and grows", () => {
     const d = folder();
@@ -128,7 +147,7 @@ describe("presence age", () => {
     expect(writeBeat(d, 1_000_000)).toBe(true);
     expect(presenceAgeMs(d, 1_000_000)).toBe(0);
     expect(presenceAgeMs(d, 1_012_000)).toBe(12_000);
-    expect(JSON.parse(readFileSync(join(d, ".docto", "live", "listen.json"), "utf8"))).toEqual({ at: 1_000_000 });
+    expect(JSON.parse(readFileSync(join(d, ".docto", "live", "listen.json"), "utf8"))).toEqual({ at: 1_000_000, pid: process.pid });
   });
   it("does not believe a time far in the future, junk, or a link", () => {
     const d = folder();
@@ -204,7 +223,7 @@ describe("event: agent and event: reviews", () => {
     say(s.dir, "d.md", "ask-1", "done", "old");
     const a = await open(s.port, tok);
     await sleep(200);
-    writeFileSync(join(s.dir, ".docto", "live", "d.jsonl"), `${readFileSync(join(s.dir, ".docto", "live", "d.jsonl"), "utf8")}{"at":"x","to":"ask-2","stage":"approve","text":"x"}\n`);
+    writeFileSync(join(s.dir, ".docto", "live", sayName("d.md")), `${readFileSync(join(s.dir, ".docto", "live", sayName("d.md")), "utf8")}{"at":"x","to":"ask-2","stage":"approve","text":"x"}\n`);
     await sleep(700);
     expect(events(a.text(), "agent")).toEqual([]);
     a.close();
