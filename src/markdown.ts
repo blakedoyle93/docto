@@ -123,6 +123,9 @@ function tableLabel(table: HNode): string {
 function urlPolicy() {
  return (tree: HNode, file: { data: Record<string, unknown> }) => {
   const refused: string[] = [];
+  // Every table's words, header row first, in written order (before a totals row moves to the foot): comment parts are keyed from them.
+  const grids: string[][][] = [];
+  file.data.tables = grids;
   const clean = (nodes: HNode[]): HNode[] => {
     const out: HNode[] = [];
     for (const n of nodes) {
@@ -158,6 +161,21 @@ function urlPolicy() {
       if (tag === "table") {
         // A wide table scrolls inside its own region, which a keyboard can reach and a screen reader can name.
         const label = tableLabel(el);
+        // Rows and cells get a position (table.row.cell, the header row is row 0) when the caller asked for parts.
+        const grid: string[][] = [];
+        for (const sec of el.children ?? []) {
+          if (sec.tagName !== "thead" && sec.tagName !== "tbody") continue;
+          for (const tr of sec.children ?? []) {
+            if (tr.tagName !== "tr") continue;
+            const cells = (tr.children ?? []).filter((c) => c.tagName === "td" || c.tagName === "th");
+            if (file.data.parts) {
+              tr.properties = { ...tr.properties, dataTp: `${grids.length + 1}.${grid.length}` };
+              cells.forEach((c, ci) => { c.properties = { ...c.properties, dataTp: `${grids.length + 1}.${grid.length}.${ci}` }; });
+            }
+            grid.push(cells.map((c) => textOf(c).replace(/\s+/g, " ").trim()));
+          }
+        }
+        grids.push(grid);
         // No tab stop here: the page script gives one only to a table that really scrolls and is on show (md-table.ts TABLE_JS).
         // More than TABLE_TALL_ROWS body rows: a height-capped region with a sticky header (md-table.ts CSS).
         const foot = totalsToFoot(el);
@@ -183,10 +201,14 @@ export interface Converted {
   refused: string[];
   /** Tables shown as plain text because they were over a limit: which limit. For `check`. */
   tableLimits: string[];
+  /** The words of every table drawn, header row first and in written order: one grid a table, one array a row. Comment parts are keyed from them. */
+  tables: string[][][];
 }
 
 /** A page draws each record once per lens, and check reads the same text: it is converted once. */
 const cache = new Map<string, Converted>();
+/** The same texts with a position on each table row and cell (see markdownToHtmlParts). */
+const partsCache = new Map<string, Converted>();
 /** More bodies than the largest doc the limits allow is likely to hold: a page asks for each one four times (three lenses and check). */
 const CACHE_MAX = 20_000;
 
@@ -195,42 +217,49 @@ const RAW_MAX = 20_000;
 /** Text the parser is not given (over a limit, or it failed): shown as it was written, escaped, never as markup. */
 function rawText(md: string): Converted {
   const shown = md.length > RAW_MAX ? `${md.slice(0, RAW_MAX)}\n... (${(md.length - RAW_MAX).toLocaleString("en-US")} more characters)` : md;
-  return { html: `<pre class="md-raw">${shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`, refused: [], tableLimits: [] };
+  return { html: `<pre class="md-raw">${shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`, refused: [], tableLimits: [], tables: [] };
 }
 
 /** Work the markdown parser was given, counted: how many texts and how many characters. Tests budget on it instead of on a clock. */
 export const mdWork = { runs: 0, chars: 0 };
 
-function run(md: string): Converted {
+function run(md: string, parts: boolean): Converted {
   mdWork.runs++; mdWork.chars += md.length;
-  const file = processor.processSync(md);
-  const refused = (file.data as { refused?: string[] }).refused ?? [];
-  return { html: String(file), refused, tableLimits: (file.data as { tableLimits?: string[] }).tableLimits ?? [] };
+  const file = processor.processSync(parts ? { value: md, data: { parts: true } as Record<string, unknown> } : md);
+  const data = file.data as { refused?: string[]; tableLimits?: string[]; tables?: string[][][] };
+  return { html: String(file), refused: data.refused ?? [], tableLimits: data.tableLimits ?? [], tables: data.tables ?? [] };
 }
 
 /**
  * Markdown to HTML, and the links refused on the way. One run gives both, so what `check` reports and what the page
  * shows cannot disagree. Never throws: text over a limit, or that the parser fails on, comes back as escaped text.
  */
-export function convertMarkdown(md: string): Converted {
-  const hit = cache.get(md);
+export function convertMarkdown(md: string, parts = false): Converted {
+  const store = parts ? partsCache : cache;
+  const hit = store.get(md);
   if (hit !== undefined) return hit;
   let out: Converted;
   if (markdownProblem(md, "the text")) out = rawText(md);
   else {
     try {
       // A short body cannot run long; a long one gets the same time budget as a whole doc.
-      out = md.length < 5000 ? run(md) : withBudget(() => run(md), LIMITS.budgetMs);
+      out = md.length < 5000 ? run(md, parts) : withBudget(() => run(md, parts), LIMITS.budgetMs);
     } catch {
       out = rawText(md);
     }
   }
-  if (cache.size >= CACHE_MAX) cache.clear();
-  cache.set(md, out);
+  if (store.size >= CACHE_MAX) store.clear();
+  store.set(md, out);
   return out;
 }
 
 export const markdownToHtml = (md: string): string => convertMarkdown(md).html;
+
+/**
+ * The same HTML with a data-tp position on every table row and cell (" data-tp="1.2.3""), for a record body whose
+ * tables take comments (elements.ts tableAttrs turns each into its part and drops the rest). A text with no pipe has no table: it is the plain conversion.
+ */
+export const markdownToHtmlParts = (md: string): string => convertMarkdown(md, md.includes("|")).html;
 
 /** Link and image addresses in a body that the URL policy refuses (they are shown as plain text). For `check`. */
 /** Why a table in this text is shown as plain text (a limit it is over). For `check`. */

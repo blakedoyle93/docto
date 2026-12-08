@@ -4,6 +4,8 @@
 // key the page sends either names a real element or is refused. Pure, plus the page script and its styles.
 import type { Doc, DocRecord } from "./records.js";
 import { formatDate } from "./timeline-view.js";
+import { convertMarkdown } from "./markdown.js";
+import { screenLabel } from "./mock.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -29,12 +31,18 @@ export interface ElementRef {
    * made from content ("0", "1", ...). An old comment saved under it still finds its element while the record is unchanged.
    */
   legacy?: string;
+  /** A markdown table row or cell only: where the page marks it ("1.2" row 2 of table 1, "1.2.3" its cell 3). Never saved. */
+  pos?: string;
 }
 
 const STABLE_MAX = 100;
 
 const clip = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); const c = [...t]; return c.length > MAX_LABEL ? `${c.slice(0, MAX_LABEL - 1).join("")}…` : t; };
 const num = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+/** A short piece of text for a key or a label: whitespace flattened, cut to n characters. */
+const cut = (s: string, n: number) => { const t = s.replace(/\s+/g, " ").trim(); const c = [...t]; return c.length > n ? `${c.slice(0, n - 1).join("")}…` : t; };
+/** Record types whose body is not a markdown text, so a table written in it is not drawn as one. */
+const NO_TABLE_TYPES = new Set(["chart", "flow", "sequence", "timeline", "schema", "mock", "figure", "options", "impact", "diagram", "problem"]);
 
 /**
  * Every element of a record a comment can anchor to, in drawing order. Deterministic:
@@ -54,7 +62,7 @@ export function elementsOf(r: DocRecord): ElementRef[] {
   };
   const times = new Map<string, number>();
   /** A key from content: whitespace and hidden characters flattened, cut to length, numbered when it repeats. */
-  const stable = (text: string, label: string, legacy: string) => {
+  const stable = (text: string, label: string, legacy?: string, pos?: string) => {
     const flat = text.replace(new RegExp(HIDDEN.source, "g"), " ").replace(/\s+/g, " ").trim();
     const base = [...flat].slice(0, STABLE_MAX).join("").trim() || "(blank)";
     const n = (times.get(base) ?? 0) + 1;
@@ -63,7 +71,8 @@ export function elementsOf(r: DocRecord): ElementRef[] {
     // "a #2" written by hand as content could collide with the second "a": keep counting until the key is free.
     for (let k = n + 1; seen.has(key); k++) key = `${base} #${k}`;
     seen.add(key);
-    out.push({ key, label: clip(label), legacy });
+    if (!validElementKey(key)) return;
+    out.push({ key, label: clip(label), ...(legacy !== undefined ? { legacy } : {}), ...(pos !== undefined ? { pos } : {}) });
   };
   if (r.chart) {
     const kind = r.chart.kind === "bar" || r.chart.kind === "stacked" ? "Bar" : "Point";
@@ -84,6 +93,40 @@ export function elementsOf(r: DocRecord): ElementRef[] {
     r.figure.hotspots.forEach((h, i) => stable(h.label, `Spot ${i + 1} · ${h.label}`, String(i + 1)));
   } else if (r.impact) {
     add("tile", `Tile · ${r.impact.who}`);
+  } else if (r.schema) {
+    // Keys are the names: a table "refunds", a column "refunds.amount_cents", a foreign key "refunds.order_id > orders.id".
+    // Renaming one gives it a new key, so a comment on the old name no longer finds it. Nothing else about a column is in its key.
+    for (const t of r.schema.tables) {
+      add(`table ${t.name}`, `Table ${t.name}`);
+      for (const c of t.cols) {
+        add(`column ${t.name}.${c.name}`, `Column ${t.name}.${c.name}`);
+        if (c.fk) add(`relation ${t.name}.${c.name} > ${c.fk.table}.${c.fk.col}`, `Relation ${t.name}.${c.name} → ${c.fk.table}.${c.fk.col}`);
+        const was = c.was?.fk;
+        if (was && (was.table !== c.fk?.table || was.col !== c.fk?.col)) add(`relation ${t.name}.${c.name} > ${was.table}.${was.col}`, `Relation ${t.name}.${c.name} → ${was.table}.${was.col} (before)`);
+      }
+    }
+    if (r.extra.migration) add("migration", `Migration · ${r.extra.migration}`);
+  } else if (r.mock) {
+    for (const sc of r.mock.screens) add(`screen ${sc.id}`, `Screen · ${screenLabel(sc)}`);
+  }
+  // A markdown table in a text body: each row by its first cell, each other cell by its row and column. Keys come from the words,
+  // so inserting a row elsewhere moves nothing; a cell whose row or column heading is edited gets a new key.
+  if (!NO_TABLE_TYPES.has(r.type) && r.body.includes("|")) {
+    convertMarkdown(r.body).tables.forEach((grid, ti) => {
+      const head = grid[0] ?? [];
+      const name = cut(head.filter(Boolean).join(", "), 30) || "Table";
+      grid.forEach((cells, ri) => {
+        if (ri === 0) return;
+        const first = cut(cells[0] ?? "", 30) || "(blank)";
+        stable(`${name}: ${first}`, `Row · ${first}`, undefined, `${ti + 1}.${ri}`);
+        // The first cell is the row's own handle (pointing at it comments on the row).
+        cells.forEach((c, ci) => {
+          if (ci === 0) return;
+          const h = cut(head[ci] ?? "", 20) || `column ${ci + 1}`;
+          stable(`${name}: ${first} / ${h}`, `Cell · ${h}: ${cut(c, 40) || "(empty)"}`, undefined, `${ti + 1}.${ri}.${ci}`);
+        });
+      });
+    });
   }
   return out;
 }
@@ -94,7 +137,7 @@ export function elementsOf(r: DocRecord): ElementRef[] {
  * looked up by position ("0", "1", ...; hotspots from "1") and the element found carries the content key.
  */
 export function elementMap(r: DocRecord): Map<string, ElementRef> {
-  return new Map(elementsOf(r).map((e) => [e.legacy ?? e.key, e]));
+  return new Map(elementsOf(r).map((e) => [e.pos ?? e.legacy ?? e.key, e]));
 }
 
 /** record id -> its element keys. Hidden records have none: a comment must not be able to probe for them. */
@@ -112,9 +155,19 @@ export function legacyElementKeys(doc: Doc): Map<string, Set<string>> {
  * `at` is where the count badge goes inside an SVG (drawing units); HTML elements place theirs with CSS.
  * Empty when the element has no valid key.
  */
-export function elAttrs(e: ElementRef | undefined, opts: { at?: { x: number; y: number }; tab?: boolean } = {}): string {
+export function elAttrs(e: ElementRef | undefined, opts: { at?: { x: number; y: number }; tab?: boolean; cell?: boolean } = {}): string {
   if (!e) return "";
-  return ` data-el="${esc(e.key)}"${e.legacy ? ` data-el-i="${esc(e.legacy)}"` : ""} data-el-label="${esc(e.label)}"${opts.tab === false ? "" : ' tabindex="0"'} aria-keyshortcuts="c"${opts.at ? ` data-bx="${opts.at.x}" data-by="${opts.at.y}"` : ""}`;
+  // A table cell is pointed at (hover) but never a tab stop, and the arrow keys skip it: the row is the keyboard's part.
+  return ` data-el="${esc(e.key)}"${e.legacy ? ` data-el-i="${esc(e.legacy)}"` : ""} data-el-label="${esc(e.label)}"${opts.cell ? ' data-el-cell="1"' : opts.tab === false ? "" : ' tabindex="0"'}${opts.cell ? "" : ' aria-keyshortcuts="c"'}${opts.at ? ` data-bx="${opts.at.x}" data-by="${opts.at.y}"` : ""}`;
+}
+
+/**
+ * Marks the rows and cells of the markdown tables in a record's body (converted with markdownToHtmlParts, which leaves
+ * a position on each) with their parts. A position with no part (a header cell, a first cell) loses its marker.
+ */
+export function tableAttrs(html: string, els: Map<string, ElementRef>): string {
+  if (!html.includes(' data-tp="')) return html;
+  return html.replace(/ data-tp="(\d+(?:\.\d+){1,2})"/g, (_m, p: string) => elAttrs(els.get(p), { cell: p.split(".").length === 3 }));
 }
 
 export const ELEMENTS_CSS = `
@@ -127,6 +180,15 @@ export const ELEMENTS_CSS = `
 @media (max-width:699px){.ch-row[data-el]>button.el-n{left:auto;right:0;top:-4px;margin-top:0}}
 .ch-row[data-el],.chp-col[data-el],.tl-row[data-el],.tile[data-el],.hops li[data-el]{position:relative}
 .hops li[data-el]>button.el-n{position:static;margin-left:8px;vertical-align:middle}
+.mock-steps li[data-el]{position:relative}
+.mock-steps li[data-el]>button.el-n,.sch-t caption>button.el-n,.sch-mig>button.el-n,tr[data-el]>:is(th,td):first-child>button.el-n,td[data-el]>button.el-n,.sch-t span[data-el]>button.el-n{position:static;margin-left:8px;vertical-align:middle}
+.mock-steps li[data-el]:focus-visible,.sch-mig[data-el]:focus-visible,.sch-t caption[data-el]:focus-visible,.sch-t tr[data-el]:focus-visible,.md-table tr[data-el]:focus-visible,.sch-t span[data-el]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.sch-t tr[data-el]:hover>td,.md-table tr[data-el]:hover>td{background-color:color-mix(in oklch,var(--ink) 6%,transparent)}
+.md-table td[data-el]:hover{background-color:color-mix(in oklch,var(--ink) 12%,transparent)}
+.sch-t span[data-el]:hover{background-color:color-mix(in oklch,var(--ink) 14%,transparent)}
+.sch-edge[data-el]{cursor:pointer}
+.sch-edge[data-el]:focus-visible{outline:none}
+.sch-edge[data-el]:focus-visible path:not(.fl-ehit){stroke:var(--blue);stroke-width:3}
 .ch-row[data-el]:hover,.ch-row[data-el]:focus-visible,.tl-row[data-el]:hover,.opts tr[data-el]:hover>*{background-color:color-mix(in oklch,var(--ink) 10%,transparent)}
 .opts tr[data-el]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .fl-node[data-el]{cursor:pointer}
@@ -255,8 +317,9 @@ main.addEventListener("pointerover",(e)=>{const t=elOwn(e.target);if(t)elShow(t)
 main.addEventListener("pointerleave",()=>{if(elAt)elLeave();});
 main.addEventListener("focusin",(e)=>{const t=elOwn(e.target);if(t&&t===e.target){elShow(t);elStop(t);}});
 // One tab stop a drawing: Tab goes to the drawing, the arrow keys go from part to part inside it.
-const EL_GROUP=".fl-svg,.hops,.chp-plot,.ch-rows,.tl,.opts,.fig-img,.tiles";
-function elGroup(t){const g=t.closest(EL_GROUP)||recOf(t);return g?[...g.querySelectorAll("[data-el]")].filter(x=>(x.closest(EL_GROUP)||recOf(x))===g):[t];}
+// A table cell is pointed at, never walked to: its row is the keyboard's part.
+const EL_GROUP=".fl-svg,.hops,.chp-plot,.ch-rows,.tl,.opts,.fig-img,.tiles,.sch-t,.sch-svg,.mock-steps,.md-table";
+function elGroup(t){const g=t.closest(EL_GROUP)||recOf(t);return g?[...g.querySelectorAll("[data-el]")].filter(x=>(x.closest(EL_GROUP)||recOf(x))===g&&!x.hasAttribute("data-el-cell")):[t];}
 function elStop(t){elGroup(t).forEach(x=>x.setAttribute("tabindex",x===t?"0":"-1"));}
 function elRove(){
   const done=new Set();
@@ -337,9 +400,24 @@ function openElementComment(t){
 }
 // A click on the empty background or frame of a drawing, or on an image, comments on the record as a whole: record
 // scope, no element, the chip says which ("Whole flow"). Parts, links, buttons, rows, cells and selections keep their own behaviour.
-const WHOLE_LABEL={flow:"Whole flow",chart:"Whole chart",diagram:"Whole diagram",sequence:"Whole sequence",timeline:"Whole timeline",schema:"Whole schema",mock:"Whole mock",figure:"Whole image"};
-// Not here yet: options and table are full-bleed tables (every click lands on a cell), impact is a tile with no frame (S8).
-const WHOLE_SKIP="[data-el],a,button,input,select,textarea,summary,label,th,td,tr,figcaption,.el-n,.fl-node,.fl-gtoggle,.sq-msg,.sq-link,[role=button],[data-jump],[contenteditable],.pb,.tl-row,.tl-text,.sch-sum,.ch-label,.ch-key,.chp-col,.ch-row,.tile,.fl-tools,.mock-trace";
+const WHOLE_LABEL={flow:"Whole flow",chart:"Whole chart",diagram:"Whole diagram",sequence:"Whole sequence",timeline:"Whole timeline",schema:"Whole schema",mock:"Whole mock",figure:"Whole image",options:"Whole options",impact:"Whole impact"};
+// A markdown table in a text record: the click on the frame around its rows, or on a header cell, comments on the table as a whole.
+const WHOLE_TABLE="Whole table";
+const WHOLE_SKIP="[data-el],a,button,input,select,textarea,summary,label,th,td,tr,figcaption,.el-n,.fl-node,.fl-gtoggle,.sq-msg,.sq-link,[role=button],[data-jump],[contenteditable],.pb,.tl-row,.tl-text,.sch-sum,.ch-label,.ch-key,.chp-col,.ch-row,.fl-tools,.mock-trace";
+// A press or click that lands on something with a behaviour of its own (a part, a link, a button, a row, a cell) is not background.
+// Two exceptions: an impact tile is the whole record (its one part is the tile, so a click on its text is still a click on the record),
+// and the header cells of an options or text table are the table's own frame, not a row or a cell.
+function wholeSkip(x){
+  let n=x;
+  while(n&&n.closest){
+    const s=n.closest(WHOLE_SKIP);
+    if(!s)return false;
+    if(s.hasAttribute("data-el")&&s.classList.contains("tile")){n=s.parentElement;continue;}
+    if(s.matches("th,tr")&&s.closest(".opts thead,.md-table thead")){n=s.parentElement;continue;}
+    return true;
+  }
+  return false;
+}
 let wholeDown=null;
 // The press target is kept too: a pan that captures the pointer retargets the click to the svg, so a click on an edge reads as background.
 main.addEventListener("pointerdown",(e)=>{wholeDown={x:e.clientX,y:e.clientY,t:e.target};},true);
@@ -348,16 +426,21 @@ function wholeTarget(e){
   // detail>1: the second click of a double-click selects a word, it does not open a comment.
   if(!t||!t.closest||e.button>0||e.detail!==1||e.defaultPrevented)return null;
   const rec=recOf(t);if(!rec)return null;
-  const label=WHOLE_LABEL[rec.getAttribute("data-type")||""];if(!label)return null;
-  if(t.closest(WHOLE_SKIP))return null;
-  if(wholeDown&&wholeDown.t&&wholeDown.t.closest&&wholeDown.t.closest(WHOLE_SKIP))return null;
+  const type=rec.getAttribute("data-type")||"";
+  const tbl=t.closest(".md-table");
+  let label=WHOLE_LABEL[type]||"";
+  if(!label&&tbl&&recOf(tbl)===rec)label=WHOLE_TABLE;
+  if(!label)return null;
+  if(wholeSkip(t))return null;
+  if(wholeDown&&wholeDown.t&&wholeDown.t.closest&&wholeSkip(wholeDown.t))return null;
   // Pointer travel: a drag that pans a flow or ends a selection is not a click.
   if(wholeDown&&(Math.abs(e.clientX-wholeDown.x)>4||Math.abs(e.clientY-wholeDown.y)>4))return null;
   const sel=typeof getSelection==="function"?getSelection():null;
   if(sel&&!sel.isCollapsed)return null;
-  const isFig=rec.getAttribute("data-type")==="figure";
-  const box=isFig?t.closest(".fig-img"):t.closest("figure");
+  const box=type==="figure"?t.closest(".fig-img"):type==="options"?t.closest(".opts-wrap"):type==="impact"?t.closest(".tile"):WHOLE_LABEL[type]?t.closest("figure"):tbl;
   if(!box||recOf(box)!==rec)return null;
+  // A click on a scrollbar lands on the scrolling box itself: not a click on the drawing.
+  if(t===box&&(e.offsetX>box.clientWidth||e.offsetY>box.clientHeight))return null;
   return {rec:rec,label:label,box:box};
 }
 main.addEventListener("click",(e)=>{
@@ -439,7 +522,7 @@ function elBadges(list){
     b.setAttribute("aria-label",name);b.setAttribute("data-el-thread",g.ids[0]);b.setAttribute("data-el-threads",g.ids.join(" "));
     if(n>1)b.setAttribute("aria-haspopup","menu");
     // A button cannot sit inside a table row or another button: it goes in the row's heading cell, or beside the hotspot.
-    if(t.matches("tr")){const th=t.querySelector("th");(th||t).append(b);}
+    if(t.matches("tr")){const c=t.querySelector("th,td");(c||t).append(b);}
     else if(t.matches("button")){b.style.left=t.style.left;b.style.top=t.style.top;t.after(b);}
     else t.append(b);
   });
