@@ -11,4 +11,10 @@ describe("changes panel", () => {
     expect(render({ token: "t", base: "b" })).toMatch(/id="mi-versions" hidden>Changes</);
     expect(render()).not.toContain("mi-versions");
   });
+  it("S15c: rows fold open in place, no Show button, the head carries aria-expanded", () => {
+    const page = render({ token: "t", base: "b" });
+    expect(page).not.toContain('text:"Show"');
+    expect(page).toContain("au-chead");
+    expect(page).toMatch(/au-chead[^\n]*"aria-expanded"/);
+  });
 });

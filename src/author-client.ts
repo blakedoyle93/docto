@@ -57,6 +57,14 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .au-changes .au-ct{font:700 var(--t2)/1.3 var(--sans);overflow-wrap:anywhere;color:var(--ink)}
 .au-changes .au-cs{color:var(--graphite);font:400 var(--t1)/1.3 var(--sans);text-transform:uppercase;letter-spacing:.06em}
 .au-changes .au-row{align-items:center}
+.au-changes button.au-chead{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;margin:0;padding:6px 8px;border:0;border-radius:var(--r);background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.au-changes button.au-chead:hover{background:var(--hair)}
+.au-changes button.au-chead:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.au-changes .au-fold{display:grid;gap:8px;min-width:0;padding:0 8px}
+.au-changes .au-fold[hidden]{display:none}
+.au-changes a.au-golink{display:inline-flex;align-items:center;min-height:44px;color:var(--graphite);font:400 var(--t2)/1.3 var(--sans);text-decoration:underline;text-underline-offset:3px}
+.au-changes a.au-golink:hover{color:var(--ink)}
+.au-changes a.au-golink:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .au-undo button.au-do{justify-self:start}
 .au-flash{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 16px}
 .au-flash p{margin:0;flex:1 1 240px;font-size:var(--t2);overflow-wrap:anywhere}
@@ -336,6 +344,7 @@ document.addEventListener("keydown",(e)=>{
   const t=main.querySelector(".au-undo");if(!t||t.hidden)return;
   const el=e.target;
   if(el&&el.matches&&el.matches("input,textarea,select,[contenteditable]"))return;
+  if(el&&el.closest&&el.closest(".au-changes"))return;
   auToastHide(true);
 });
 function auUndoSync(){
@@ -430,22 +439,28 @@ function auVerErr(j){
 function auVerRow(ref,it){
   const name=typeof it.title==="string"&&it.title?it.title:it.id;
   const li=auEl("li");
-  const a=auEl("a",{class:"au-ct",href:"#r="+encodeURIComponent(it.id),text:name});
-  a.addEventListener("click",()=>auVerClose(false));
-  const head=auEl("div",{class:"au-row"},a,auEl("span",{class:"au-cs",text:AU_VER_WORD[it.state]||String(it.state)}));
-  const show=auEl("button",{type:"button",class:"au-do",text:"Show","aria-expanded":"false","aria-label":"Show changes to "+name});
-  const btns=auEl("div",{class:"au-row"},show);
-  let rev=null;
-  if(it.revertable){rev=auEl("button",{type:"button",class:"au-do",text:"Revert","aria-label":"Revert "+name});btns.append(rev);}
+  // The whole head is one button: title and state word. Click folds the diff open under it; nothing else is drawn until then.
+  const head=auEl("button",{type:"button",class:"au-chead","aria-expanded":"false"},auEl("span",{class:"au-ct",text:name}),auEl("span",{class:"au-cs",text:AU_VER_WORD[it.state]||String(it.state)}));
+  const fold=auEl("div",{class:"au-fold",hidden:""});
   const out=auEl("div",{class:"au-result","aria-live":"polite"});
-  li.append(head);
-  if(!it.revertable&&typeof it.why==="string"&&it.why)li.append(auEl("p",{class:"au-why",text:it.why}));
-  li.append(btns,out);
+  const acts=auEl("div",{class:"au-row"});
+  let rev=null;
+  if(it.revertable)rev=auEl("button",{type:"button",class:"au-do",text:"Revert","aria-label":"Revert "+name});
+  if(rev)acts.append(rev);
+  else if(typeof it.why==="string"&&it.why)acts.append(auEl("p",{class:"au-why",text:it.why}));
+  const go=auEl("a",{class:"au-golink",href:"#r="+encodeURIComponent(it.id),text:"Go to it"});
+  go.addEventListener("click",()=>auVerClose(false));
+  acts.append(go);
+  fold.append(out,acts);
+  li.append(head,fold);
   let diff=null,pv=null,busy=false;
-  const redraw=()=>{out.replaceChildren();if(diff)out.append(diff);if(pv)out.append(pv);};
-  show.addEventListener("click",()=>{
-    if(diff){diff=null;show.setAttribute("aria-expanded","false");}
-    else{diff=auDiffNode(typeof it.diff==="string"?it.diff:"");show.setAttribute("aria-expanded","true");}
+  // A preview takes the diff's place; Cancel brings the diff back.
+  const redraw=()=>{out.replaceChildren();if(pv)out.append(pv);else if(diff)out.append(diff);};
+  head.addEventListener("click",()=>{
+    const open=head.getAttribute("aria-expanded")!=="true";
+    head.setAttribute("aria-expanded",open?"true":"false");
+    fold.hidden=!open;
+    if(open&&!diff)diff=auDiffNode(typeof it.diff==="string"?it.diff:"");
     redraw();
   });
   if(rev)rev.addEventListener("click",async()=>{
@@ -468,6 +483,8 @@ function auVerRow(ref,it){
         const pending=typeof w.diff==="string"&&w.diff.indexOf("approval comes only from Approve")>=0;
         // Disabling Apply took focus off it: the panel takes it, or the Menu button when nothing is left to list.
         auVerDone.add(auVerKey(ref,it));
+        // An older versions report still in flight must not bring this row back.
+        auVerSeq++;
         const was=auVerPanel;
         auVerSync();
         if(auVerPanel){if(!auVerPanel.contains(document.activeElement))auVerPanel.focus();}
