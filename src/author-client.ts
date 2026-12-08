@@ -927,6 +927,12 @@ function rvMark(){
 }
 function rvAsk(rec){return rec?rec.querySelector(":scope > .rbody > .rv-ask"):null;}
 function rvAskOf(id){return rvAsk(findRec(id));}
+// A pending record that takes focus becomes the one under review, so its question stays when a click moves focus away (Safari does not focus a clicked button).
+document.addEventListener("focusin",(e)=>{
+  const r=e.target&&e.target.closest?e.target.closest(".rec"):null;
+  if(!r||r.dataset.status!=="pending"||!rvAsk(r)||r.dataset.recordId===rvCur)return;
+  rvCur=r.dataset.recordId;rvMark();
+});
 // The records waiting for a yes, in the order they stand on the page (one entry per record).
 function rvPend(){
   const seen=new Set(),out=[];
