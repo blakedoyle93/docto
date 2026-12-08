@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quiet rail mock</title>
+<style>
+/* Token values copied from src/render.ts LIGHT_PALETTE / DARK_PALETTE (451-472) and :root (489-493). Georgia stands in for Newsreader. Not rendered by the designer: no served URL. */
+:root,.light{color-scheme:light;--paper:#FBFBFA;--surface:#FFFFFF;--ink:#141A38;--graphite:#565A72;--hair:#141A382B;--hair-soft:#141A3814;--brand:#1D2B53;--brand-pink:#D83F8B;--brand-tint:#1D2B5316;--warn:#8A5200;--shadow:0 10px 28px -8px #141A3866}
+.dark{color-scheme:dark;--paper:#111835;--surface:#1A2248;--ink:#F2EEE6;--graphite:#AEB3CE;--hair:#F2EEE633;--hair-soft:#F2EEE61A;--brand:#A9B9F0;--brand-pink:#FF8DB6;--brand-tint:#A9B9F02E;--warn:#FFB547;--shadow:0 10px 28px -8px #04081Acc}
+:root{--t1:12px;--t2:14px;--t3:17px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--r:4px;--round:999px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px;--measure:58ch;--gap:40px;--rail:clamp(220px,22vw,280px);--serif:"Newsreader",Georgia,serif;--sans:var(--serif)}
+*{box-sizing:border-box}
+body{margin:0;font:400 var(--t3)/1.6 var(--serif);overflow-wrap:anywhere}
+.theme{background:var(--paper);color:var(--ink);padding:var(--s5) var(--pad) 48px}
+.wrap{max-width:calc(var(--measure) + var(--gap) + var(--rail));margin:0 auto}
+@media(min-width:1100px){.wrap{max-width:none;width:calc(58ch + 40px + 280px)}}
+h2{font:500 22px/1.2 var(--serif);margin:0 0 var(--s5)}
+.cap{margin:var(--s5) 0 var(--s2);font:600 var(--t1)/1.3 var(--sans);color:var(--graphite);letter-spacing:.04em;text-transform:uppercase}
+p{margin:0}
+a{color:var(--graphite)}
+:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
+.rec{position:relative;margin-bottom:var(--s5)}
+.rbody{max-width:var(--measure)}
+.rbody>p.t{margin:0}
+.chip-src{display:inline-flex;align-items:center;min-height:44px;color:var(--brand);font:600 var(--t2)/1 var(--sans);cursor:pointer;background:none;border:0;padding:0}
+.chip-src::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--brand);margin-right:6px}
+.pend{margin:var(--s2) 0 var(--s3);padding-left:12px;border-left:2px dashed var(--warn);font:500 var(--t2)/1.5 var(--sans)}
+.pend .src{display:block;margin-top:var(--s1);color:var(--graphite);font-size:var(--t1)}
+.pend .mk{display:inline-flex;align-items:center;gap:6px;color:var(--warn);font:600 var(--t2)/1.4 var(--sans)}
+.pend .mk::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.mk-v{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* Rail row (spec section 4) */
+.rel{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
+.rel::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--graphite)}
+.rel[data-warn]::before{background:var(--warn)}
+.rel a{flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--graphite);text-decoration-color:var(--hair);text-underline-offset:.2em}
+.rel a:hover{color:var(--ink);text-decoration-color:var(--ink)}
+.rel-w{flex:none;font:600 var(--t1)/1 var(--sans)}
+.rel[data-warn] .rel-w{color:var(--warn)}
+.rel-more>summary{display:inline-flex;align-items:center;min-height:24px;padding:0 var(--s2);border-radius:var(--round);background:var(--brand-tint);color:var(--ink);font:600 var(--t1)/1 var(--sans);list-style:none;cursor:pointer}
+.rel-more>summary::-webkit-details-marker{display:none}
+.rel-more>summary:hover{background:color-mix(in oklch,var(--ink) 8%,var(--brand-tint))}
+.rel-list{margin:var(--s2) 0 0;padding:0;list-style:none;max-height:min(320px,50vh);overflow:auto;font:500 var(--t2)/1.4 var(--sans)}
+.rel-list li{display:flex;gap:var(--s2);align-items:baseline;padding:var(--s1) 0}
+.rel-list a{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;flex:1 1 0}
+.rel-list .rel-w{color:var(--graphite)}
+.rel-list li[data-warn] .rel-w{color:var(--warn)}
+.rel-more{display:contents}
+.rail{margin-top:var(--s2)}
+.next{height:27px;border-radius:var(--r);background:var(--hair-soft);margin-bottom:var(--s5);font:500 var(--t1)/27px var(--sans);color:var(--graphite);padding:0 var(--s3)}
+@media(min-width:1100px){
+ .rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) var(--rail);max-width:none;align-content:start}
+ .rbody>*{grid-column:1}
+ .rbody>.rail{grid-column:3;grid-row:1;align-self:start;margin:0}
+ .rel{height:27px;min-height:0;position:relative}
+ .rel-more{display:block;position:static}
+ .rel-more>.rel-list{display:none}
+ .rel-more[open]>.rel-list{display:block;position:absolute;top:100%;right:0;left:auto;width:var(--rail);max-height:min(360px,60vh);margin:0;z-index:4;background:var(--surface);box-shadow:var(--shadow);border-radius:var(--r);padding:var(--s2) var(--s3)}
+ .rel-more>summary{position:relative}
+}
+@media(max-width:1099px){.rel-more{display:block;flex:none}.rel{flex-wrap:wrap}.rel-more[open]{flex:1 1 100%;order:9}}
+@media(prefers-reduced-motion:no-preference){.rel-more[open]>.rel-list{animation:in 120ms var(--ease)}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+</style></head>
+<body>
+<div class="theme light" id="light"><div class="wrap">
+<h2>Quiet rail, light</h2>
+
+<p class="cap">No relations</p>
+<div class="rec"><div class="rbody"><p class="t">Docto already has typed, sourced, approvable, linked records.</p></div></div>
+<div class="next">next record</div>
+
+<p class="cap">One approved source</p>
+<div class="rec"><div class="rbody"><p class="t">Where a component loses, it loses to the artifact parent on liveness.</p><button class="chip-src" type="button">1 source</button></div></div>
+<div class="next">next record</div>
+
+<p class="cap">Pending evidence (author and reader)</p>
+<div class="rec"><div class="rbody"><p class="t">Docto already has the steroids: typed, sourced, approvable, linked records.</p>
+<div class="pend" role="group" aria-label="Evidence that needs your review"><span class="mk-v">Pending: </span>Liveness: the mock's trace opens out of view, zoom gives no feedback, a chart has no readout. Calm: instruction paragraphs, boxed toolbars.<span class="src">fable-review.md, section North star</span></div></div></div>
+<div class="next">next record</div>
+
+<p class="cap">Conflict</p>
+<div class="rec"><div class="rbody"><p class="t">The rail should carry every related record beside the text.</p>
+<div class="rail"><div class="rel" data-warn><a href="#" title="Sets against">The rail stays silent until something needs a glance</a><span class="rel-w">Conflict</span></div></div></div></div>
+<div class="next">next record</div>
+
+<p class="cap">Five relations</p>
+<div class="rec"><div class="rbody"><p class="t">Each record shows its margin in one line.</p>
+<div class="rail"><div class="rel"><a href="#" title="Links to">Decision: one row, never taller than the text</a>
+<details class="rel-more"><summary aria-label="4 more related records">+4</summary><ul class="rel-list" aria-label="Related records"><li><a href="#">Phone layout puts the row under the text</a></li><li><a href="#">Comments keep their own cards in the margin</a></li><li><a href="#">Pending evidence stays visible to everyone</a></li><li><a href="#">Print leaves relations to the graph panel</a></li></ul></details></div></div></div></div>
+<div class="next">next record</div>
+
+<p class="cap">Fifty relations (list open, row unchanged)</p>
+<div class="rec"><div class="rbody"><p class="t">A short record with a very busy margin.</p>
+<div class="rail"><div class="rel" data-warn><a href="#" title="Sets against">A long related title that would otherwise push the whole margin column down the page and leave a gap</a><span class="rel-w">Conflict</span>
+<details class="rel-more" open><summary aria-label="49 more related records">+49</summary><ul class="rel-list" aria-label="Related records" id="fifty-l"></ul></details></div></div></div></div>
+<div class="next">next record, did not move</div>
+
+<p class="cap">Code changed</p>
+<div class="rec"><div class="rbody"><p class="t">The exporter writes one file per run.</p>
+<div class="rail"><div class="rel" data-warn><a href="#">Code changed since Dec 3</a></div></div></div></div>
+<div class="next">next record</div>
+</div></div>
+<script>
+// Mock only: fill the 50 list and clone the light theme into dark. The shipped page has no such script.
+var l=document.getElementById("fifty-l");for(var i=1;i<=49;i++){var li=document.createElement("li");li.innerHTML='<a href="#">Related record title number '+i+' with a longer name that wraps to two lines at most</a>'+(i===3?'<span class="rel-w">Replaces</span>':'');l.appendChild(li);}
+var d=document.getElementById("light").cloneNode(true);d.id="dark";d.className="theme dark";d.querySelector("h2").textContent="Quiet rail, dark";document.body.appendChild(d);
+</script>
+</body></html>
