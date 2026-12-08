@@ -494,6 +494,7 @@ async function page(opts: { reviews?: Review[]; up?: boolean; doc?: LDoc } = {})
     await dot.fire("click");
     (document.getElementById("ask-text") as El).value = text;
     await (document.getElementById("ask-text") as El).fire("input");
+    (document.getElementById("ask-needs") as El).checked = true;
     await (document.getElementById("ask-more") as El).fire("submit");
   };
   return { document, main, rec, part, dot, pop, sent, store, timers, comment, ...api };

@@ -194,6 +194,7 @@ async function colleagueComments(width: number, out1: string, saveTo: string) {
     await page.waitForTimeout(600);
     await page.locator('button[data-slot="comment"]').click();
     await page.fill("#ask-text", "Why ten minutes?");
+    await page.check("#ask-needs");
     await page.locator("#ask-more .go").click();
     await page.waitForSelector(".query");
     await openAsks(page);

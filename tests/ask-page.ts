@@ -116,11 +116,12 @@ export async function askPage(o: PageOpts) {
   /** Fire an event and wait for the requests it starts to come back. */
   const press = async (el: El, type = "click", init: Record<string, unknown> = {}) => { const e = await el.fire(type, init); await idle(); return e; };
   const type = async (el: El, text: string) => { el.value = text; await el.fire("input"); };
-  /** Ask > Comment (or More), write, send. */
-  const compose = async (id: string, text: string, how: "comment" | "more" = "comment") => {
+  /** Ask > Comment (or More), write, send. A comment is sent as needing action unless `needs` is false: the composer's own default is FYI. */
+  const compose = async (id: string, text: string, how: "comment" | "more" = "comment", needs = true) => {
     await openAsk(id);
     await slot(how).fire("click");
     await type($("ask-text"), text);
+    if (how === "comment" && needs) { $("ask-needs").checked = true; await $("ask-needs").fire("change"); }
     await press($("ask-more"), "submit");
   };
   const flush = () => { for (const t of timers.splice(0)) t(); };

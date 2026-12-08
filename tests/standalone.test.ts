@@ -224,6 +224,7 @@ describe("docto reviews import", () => {
     const bar = p.rec("ch").querySelectorAll("[data-el]").find((e) => e.getAttribute("data-el") === "27 Oct")!;
     await bar.fire("keydown", { key: "c" } as never);
     await p.type(p.$("ask-text"), "On-sale week?");
+    p.$("ask-needs").checked = true;
     await p.press(p.$("ask-more"), "submit");
     await p.$("asks-btn").fire("click");
     const file = join(dir, "from-priya.json");

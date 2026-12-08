@@ -1139,6 +1139,8 @@ function buildJump(){
   // With no sections the list is empty, but the menu still holds the theme button at 390, so only the list goes.
   jumpState(jump,jumpList.children.length);
   outlineBuild();
+  // The comment counts beside section names are drawn by the ask script, which owns them.
+  if(typeof secDecorate==="function")secDecorate();
 }
 ${OUTLINE_JS}
 jumpWire(jump);

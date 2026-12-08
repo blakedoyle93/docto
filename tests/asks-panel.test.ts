@@ -40,7 +40,7 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
     expect(p.btn.getAttribute("aria-expanded")).toBe("false");
     expect(p.btn.getAttribute("aria-controls")).toBe("asks-panel");
     // Calm pass 2: the asks button lives in the one Menu, between Jump to and the theme button.
-    expect(p.document.querySelector(".tools")!.children.map((c) => c.id)).toEqual(["more"]);
+    expect(p.document.querySelector(".tools")!.children.map((c) => c.id)).toEqual(["cm-chip", "more"]);
     expect(p.document.querySelector("#more-pop")!.children.map((c) => c.id).filter(Boolean)).toEqual(["share", "jump", "asks-btn", "theme"]);
   });
   it("the button counts what is still open, and opens the panel", async () => {
@@ -58,7 +58,8 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
   it("each row shows the author, the time, what it is anchored to, the words and the status", async () => {
     const p = await boot();
     await p.btn.fire("click");
-    const [quote, bar, done, research] = p.rows();
+    // Document order: the three on c-window by when they were written, then the one on the chart.
+    const [quote, done, research, bar] = p.rows();
     expect(quote!.querySelector(".ai-by")!.textContent).toBe("Mara");
     expect(quote!.querySelector("time")!.textContent).toBe("Dec 6, 10:00 · 4 h ago");
     expect(quote!.querySelector(".ai-quote")!.textContent).toBe("ten minutes");
@@ -95,8 +96,9 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
     await p.panel.querySelector(".ap-close")!.fire("click");
     expect(p.panel.hidden).toBe(true);
   });
-  it("choosing a row goes to its card and closes the panel", async () => {
+  it("on a phone, choosing a row goes to its card and closes the sheet", async () => {
     const p = await boot();
+    p.view.innerWidth = 390;
     await p.btn.fire("click");
     await p.rows()[0]!.querySelector("a")!.fire("click");
     expect(p.panel.hidden).toBe(true);
@@ -109,8 +111,8 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
     await p.btn.fire("click");
     const f = (name: string) => p.$("asks-filter").querySelectorAll("button").find((b) => b.getAttribute("data-f") === name)!;
     const shown = () => p.rows().filter((li) => !li.hidden).map((li) => li.querySelector(".ai-by")!.textContent);
-    expect(p.$("asks-filter").querySelectorAll("button").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["Open (3)", "true"], ["Resolved (1)", "false"], ["All (4)", "false"]]);
-    expect(shown()).toEqual(["Mara", "Jonas", "Priya"]);
+    expect(p.$("asks-filter").querySelectorAll("button").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["Needs action (3)", "true"], ["FYI (0)", "false"], ["Resolved (1)", "false"], ["All (4)", "false"]]);
+    expect(shown()).toEqual(["Mara", "Priya", "Jonas"]);
     await f("resolved").fire("click");
     expect(shown()).toEqual(["Priya"]);
     expect(p.rows().filter((li) => !li.hidden)[0]!.querySelector(".status")!.textContent).toBe("Resolved");
@@ -120,8 +122,8 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
     // Resolving one in the page moves it between the lists without a reload; the filter stays where it was put.
     await f("open").fire("click");
     await p.press(p.rec("c-window").querySelector(".q-resolve")!);
-    expect(shown()).toEqual(["Jonas", "Priya"]);
-    expect(f("open").textContent).toBe("Open (2)");
+    expect(shown()).toEqual(["Priya", "Jonas"]);
+    expect(f("open").textContent).toBe("Needs action (2)");
     expect(p.btn.textContent).toBe("2 asks");
   });
   it("with everything resolved the Open list says so instead of looking empty", async () => {
@@ -133,7 +135,7 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
     expect(p.$("asks-btn").textContent).toBe("Asks");
     await p.$("asks-btn").fire("click");
     expect(p.$("asks-empty").hidden).toBe(false);
-    expect(p.$("asks-empty").textContent).toBe("Nothing open. 1 resolved.");
+    expect(p.$("asks-empty").textContent).toBe("Nothing needs action. 1 resolved.");
   });
   it("with nothing saved there is no button at all", async () => {
     const dir = folder(["one.md"]);

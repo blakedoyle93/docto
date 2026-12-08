@@ -25,6 +25,8 @@ export interface AskRequest {
   text: string;
   lens: string;
   reader: string;
+  /** A comment that is a remark, not a request. Sent only when true. */
+  fyi?: boolean;
 }
 
 export function collapseWs(s: string): string {
@@ -191,6 +193,7 @@ export function buildRequest(p: {
   lens: string;
   reader: string;
   element?: string;
+  fyi?: boolean;
 }): AskRequest {
   const scope = scopeOf(p.quote);
   const anchor: Anchor = { recordId: p.recordId, quote: p.quote, prefix: p.prefix, suffix: p.suffix, scope, recordHash: p.recordHash };
@@ -201,6 +204,7 @@ export function buildRequest(p: {
     text: p.text,
     lens: p.lens,
     reader: p.reader,
+    ...(p.fyi === true ? { fyi: true } : {}),
   };
 }
 

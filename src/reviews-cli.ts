@@ -102,7 +102,7 @@ function importCmd(args: string[]): number {
   return 0;
 }
 
-const line = (r: Review) => `${r.id}  ${(r.status === "pending" ? "open" : r.status).padEnd(9)}  ${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}${r.created ? ` (${r.created.slice(0, 10)})` : ""}: ${clean(r.text || r.anchor.quote || "", 80)}${r.replies?.length ? ` [${r.replies.length} repl${r.replies.length === 1 ? "y" : "ies"}]` : ""}`;
+const line = (r: Review) => `${r.id}  ${(r.status === "pending" ? (r.fyi ? "fyi" : "open") : r.status).padEnd(9)}  ${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}${r.created ? ` (${r.created.slice(0, 10)})` : ""}: ${clean(r.text || r.anchor.quote || "", 80)}${r.replies?.length ? ` [${r.replies.length} repl${r.replies.length === 1 ? "y" : "ies"}]` : ""}`;
 
 function list(args: string[]): number {
   const p = parse(args, [], ["all"]);

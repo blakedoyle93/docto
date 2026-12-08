@@ -35,6 +35,8 @@ ${simple ? "" : `<button type="button" data-slot="more" aria-keyshortcuts="m">Mo
 <p class="ask-as" id="ask-as" hidden></p>
 <label for="ask-text" id="ask-label">Ask something else</label>
 <textarea id="ask-text" rows="3" maxlength="2000"></textarea>
+<label class="ask-needs" id="ask-needs-l" hidden><input type="checkbox" id="ask-needs"><span>Needs a reply or action</span></label>
+<p class="ask-needs-h" id="ask-needs-h" hidden></p>
 <button class="go" type="submit" disabled>Ask</button>
 ${!simple && live.length ? `<div class="stubs">\n${more(live)}\n</div>` : ""}
 ${!simple && stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div class="stubs">\n${more(stubs)}\n</div>` : ""}
@@ -42,10 +44,17 @@ ${!simple && stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div c
 <div class="msg" id="ask-msg" role="alert" hidden><p></p><button type="button" id="ask-retry">Check again</button></div>
 </div>
 <aside class="asks-panel" id="asks-panel" role="dialog" aria-label="Asks and comments" tabindex="-1" hidden>
-<div class="ap-head"><h2 id="asks-h">Asks and comments</h2><button type="button" class="ap-close">Close</button></div>
+<div class="ap-head"><h2 id="asks-h">Asks and comments</h2><button type="button" class="ap-next" id="asks-next">Next unresolved</button><button type="button" class="ap-close">Close</button></div>
 <div class="ap-filter" id="asks-filter" role="group" aria-label="Show">
-<button type="button" data-f="open" aria-pressed="true">Open</button><button type="button" data-f="resolved" aria-pressed="false">Resolved</button><button type="button" data-f="all" aria-pressed="false">All</button>
+<button type="button" data-f="open" aria-pressed="true">Needs action</button><button type="button" data-f="fyi" aria-pressed="false">FYI</button><button type="button" data-f="resolved" aria-pressed="false">Resolved</button><button type="button" data-f="all" aria-pressed="false">All</button>
 </div>
+<div class="ap-tools" id="asks-tools">
+<button type="button" class="ap-mine" id="asks-mine" aria-pressed="false">Mine</button>
+<select id="asks-sec" aria-label="Section"><option value="">All sections</option></select>
+<select id="asks-sort" aria-label="Sort by"><option value="doc">Document order</option><option value="new">Newest first</option></select>
+</div>
+<p class="ap-keys" id="asks-keys">Keys: j next, k previous.</p>
+<p class="ap-ro" id="asks-ro" hidden></p>
 <p class="ap-note" id="asks-note" hidden></p>
 <section class="ap-import" id="asks-import" aria-labelledby="imp-h" hidden>
 <h3 id="imp-h">Import comments</h3>
@@ -162,10 +171,10 @@ mark[data-ask]{cursor:pointer}
 .asks-panel{position:fixed;z-index:15;top:var(--ap-top,65px);inset-inline-end:0;bottom:0;width:min(400px,100vw);display:flex;flex-direction:column;background:var(--paper);border-inline-start:1px solid var(--ink);box-shadow:var(--shadow);font:500 var(--t2)/1.4 var(--sans);overflow-wrap:anywhere}
 .asks-panel:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .ap-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px;padding-inline-start:16px;border-bottom:1px solid var(--hair)}
-.ap-head h2{margin:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
+.ap-head h2{margin:0;min-width:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
 .ap-close{min-height:44px;min-width:44px;padding:0 10px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .ap-filter{flex:none;display:flex;gap:0;padding:8px 16px;border-bottom:1px solid var(--hair)}
-.ap-filter button{flex:1;min-height:44px;padding:0 8px;background:transparent;color:var(--ink);border:1px solid var(--ink);font:700 var(--t1)/1 var(--sans);letter-spacing:.03em;white-space:nowrap;cursor:pointer}
+.ap-filter button{flex:1 1 0;min-width:0;min-height:44px;padding:4px 6px;background:transparent;color:var(--ink);border:1px solid var(--ink);font:700 var(--t1)/1.15 var(--sans);letter-spacing:.02em;cursor:pointer}
 .ap-filter button+button{border-inline-start:0}
 .ap-filter button:first-child{border-start-start-radius:var(--r);border-end-start-radius:var(--r)}.ap-filter button:last-child{border-start-end-radius:var(--r);border-end-end-radius:var(--r)}
 .ap-filter button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
@@ -181,7 +190,7 @@ mark[data-ask]{cursor:pointer}
 .ap-note{flex:none;margin:0;padding:8px 16px;border-bottom:1px solid var(--hair);border-inline-start:3px solid var(--red);font:500 var(--t1)/1.4 var(--sans);color:var(--ink)}
 #asks-list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 #asks-list li{display:block;border-bottom:1px solid var(--hair)}
-#asks-list .ai{display:grid;gap:4px;min-height:44px;padding:10px 16px;color:var(--ink);text-decoration:none}
+#asks-list .ai{display:grid;gap:4px;min-height:44px;padding:12px 16px 6px;color:var(--ink);text-decoration:none}
 #asks-list a.ai:hover{background:var(--blue-tint)}
 #asks-list a.ai:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 #asks-list .off{color:var(--graphite)}
@@ -192,14 +201,11 @@ mark[data-ask]{cursor:pointer}
 .ai-un{padding:0 6px;border:1px dashed var(--graphite);border-radius:var(--round)}
 .ai-what{font-weight:700}
 .ai-chip{display:inline-block;max-width:100%;padding:1px 8px;border:1px solid var(--ink);border-radius:var(--round);background:var(--hair-soft);font:600 var(--t1)/1.4 var(--sans)}
-.ai-quote{font:italic 400 var(--t2)/1.4 var(--serif);color:var(--graphite)}
+.ai-quote{font:italic 400 var(--t2)/1.4 var(--serif);color:var(--ink);background:var(--blue-tint);box-decoration-break:clone;-webkit-box-decoration-break:clone;padding:0 3px;border-radius:2px}
 .ai-quote::before{content:"\\201C"}.ai-quote::after{content:"\\201D"}
-.ai-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .off .key{border-color:var(--graphite);color:var(--graphite)}
 .ai-reply{display:grid;gap:2px;margin-top:2px;padding-inline-start:8px;border-inline-start:2px solid var(--ink)}
 .ai-reply .q-meta{display:flex}
-.ai-reply-t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
-.ai-reply-n{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 .ap-import{flex:none;display:grid;gap:8px;padding:10px 16px;border-bottom:1px solid var(--hair);background:var(--hair-soft)}
 .ap-import h3{margin:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
 .ap-import p{margin:0;font:500 var(--t1)/1.4 var(--sans)}
@@ -216,6 +222,72 @@ mark[data-ask]{cursor:pointer}
 #imp-list .imp-on{color:var(--graphite)}
 #imp-list .imp-t{display:block;white-space:pre-wrap}
 .imp-err{color:var(--red)}
+/* Comments: a remark that needs no action says FYI in words, in graphite with a hollow dot. */
+.status-fyi{color:var(--graphite)}
+.status-fyi::before{background:transparent;border:1.5px solid currentColor;box-sizing:border-box}
+.ai-fyi{padding:0 6px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:600 var(--t1)/1.4 var(--sans)}
+.ask-needs{display:flex;align-items:center;gap:10px;min-height:44px;margin:8px 0 0;cursor:pointer}
+.ask-needs[hidden],.ask-needs-h[hidden]{display:none}
+.ask-needs input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--paper)}
+.pop .ask-needs input:focus-visible{outline:3px solid var(--paper);outline-offset:2px}
+.ask-needs-h{margin:0;font-weight:500;color:color-mix(in oklch,var(--paper) 80%,transparent)}
+.q-act .q-fyi{font-weight:600}
+/* The top-bar count: always there, opens the panel. */
+.cm-chip{white-space:nowrap;min-height:44px;min-width:44px;padding:0 14px}
+.cm-chip[aria-expanded="true"]{background:var(--brand);color:var(--paper)}
+.cm-chip[data-zero]{color:var(--graphite)}
+.cm-w{margin-inline-start:.35em}
+.sec-n{display:inline-block;flex:none;margin-inline-start:8px;min-width:1.6em;padding:0 6px;border-radius:var(--round);background:var(--brand);color:var(--paper);font:700 var(--t1)/1.5 var(--sans);text-align:center;font-variant-numeric:lining-nums tabular-nums}
+.jump .sec-n{margin-inline-start:auto}
+nav.outline a{grid-template-columns:1.6em minmax(0,1fr) auto}
+nav.outline .sec-n{margin-inline-start:var(--s2);align-self:center}
+/* The inbox: filters, a section and a sort, then threads read in place. */
+.ap-tools{flex:none;display:flex;flex-wrap:wrap;gap:8px;padding:8px 16px;border-bottom:1px solid var(--hair)}
+.ap-tools button,.ap-tools select{min-height:44px;padding:0 12px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.02em}
+.ap-tools button{cursor:pointer}
+.ap-tools select{flex:1 1 9em;min-width:0;font-weight:600}
+.ap-tools .ap-mine[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
+.ap-head .ap-next{margin-inline-start:auto;min-height:44px;padding:0 12px;border:1px solid var(--ink);border-radius:var(--r);background:var(--ink);color:var(--paper);font:700 var(--t1)/1.1 var(--sans);letter-spacing:.02em;cursor:pointer}
+.ap-keys{flex:none;margin:0;padding:4px 16px;border-bottom:1px solid var(--hair);font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
+@media (pointer:coarse),(max-width:699px){.ap-keys{display:none}}
+.ap-ro{flex:none;margin:0;padding:10px 16px;border-bottom:1px solid var(--hair);border-inline-start:3px solid var(--ink);background:var(--hair-soft)}
+.ap-ro[hidden],.ap-keys[hidden]{display:none}
+#asks-list li[data-cur]{box-shadow:inset 3px 0 0 var(--brand)}
+#asks-list .ai-where{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
+#asks-list .ai-body{display:grid;gap:8px;padding:0 16px 12px}
+#asks-list .ai-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#asks-list .ai-thread{display:grid;gap:8px;margin:0;padding:0 0 0 10px;border-inline-start:2px solid var(--ink)}
+#asks-list .ai-reply{display:grid;gap:2px;margin:0;padding:0;border:0}
+#asks-list .ai-reply-t{white-space:pre-wrap;overflow-wrap:anywhere}
+#asks-list .ai-rn{color:var(--graphite)}
+#asks-list details.ai-more>summary{display:flex;align-items:center;min-height:44px;color:var(--ink);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+#asks-list .ai-form{display:grid;gap:6px}
+#asks-list .ai-form textarea{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:500 var(--t2)/1.4 var(--sans)}
+#asks-list .ai-form input[type=text]{width:100%;box-sizing:border-box;min-height:44px;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:inherit}
+#asks-list .ai-form label{font:700 var(--t1)/1.4 var(--sans);color:var(--graphite)}
+#asks-list .ai-send{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+#asks-list .ai-hint{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
+@media (pointer:coarse){#asks-list .ai-hint{display:none}}
+#asks-list .ai-act{display:flex;flex-wrap:wrap;gap:4px 8px}
+#asks-list .ai-act button,#asks-list .ai-send button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+#asks-list .ai-send .go{background:var(--ink);color:var(--paper)}
+#asks-list button:disabled{opacity:.55;cursor:default}
+#asks-list .ai-err{margin:0;color:var(--red)}
+#asks-list .ai-hold{padding:12px 16px;color:var(--graphite)}
+#asks-list textarea:focus-visible,#asks-list input:focus-visible,#asks-list button:focus-visible,#asks-list summary:focus-visible,.ap-tools :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+/* The bar is one row at 390: the lens takes the room it needs (never under a 44px target), and the count drops its word under 420px (it is still in the button's name). */
+@media (max-width:699px){
+.bar .lens label{min-width:44px;padding:0 var(--s2)}
+.cm-chip{padding:0 10px}
+}
+@media (max-width:419px){
+.cm-w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.cm-chip{padding:0 8px}
+}
+@media (max-width:389px){
+.bar .l-f{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.bar .l-s{display:inline}
+}
+@media print{.cm-chip,.sec-n{display:none!important}}
 @media (max-width:699px){
 .asks-panel{top:auto;inset-inline:0;width:auto;max-height:70vh;border-inline-start:0;border-top:1px solid var(--ink);border-radius:12px 12px 0 0;padding-bottom:env(safe-area-inset-bottom)}
 }
@@ -297,7 +369,9 @@ function exportText(){
   return JSON.stringify({format:"${CMD}-reviews",version:1,doc:DOC_ID,title:DOC_TITLE,exported:new Date().toISOString(),reviews:mine.map(a=>{
     const an={recordId:a.anchor.recordId,quote:a.anchor.quote,prefix:a.anchor.prefix,suffix:a.anchor.suffix,scope:a.anchor.scope,recordHash:a.anchor.recordHash};
     if(a.anchor.element)an.element=a.anchor.element;
-    return {kind:a.kind,lens:a.lens,reader:a.reader,created:a.created,text:a.text,anchor:an,clientId:a.id};
+    const o={kind:a.kind,lens:a.lens,reader:a.reader,created:a.created,text:a.text,anchor:an,clientId:a.id};
+    if(a.fyi===true)o.fyi=true;
+    return o;
   })},null,2);
 }
 // Text typed and not yet sent, kept across a reload the page itself asks for (the author's "Reload page" after a
@@ -308,13 +382,14 @@ function stashDraft(extra){
   if(draftDone)return;
   const d=Object.assign({},extra||{});
   if(cur&&(popState==="more"||popState==="who")&&moreText.value.trim()){
-    d.composer={text:moreText.value,mode:moreMode,recordId:cur.recordId,recordHash:cur.recordHash,quote:cur.quote,prefix:cur.prefix,suffix:cur.suffix,element:cur.element||""};
+    d.composer={text:moreText.value,mode:moreMode,needs:needsBox.checked,recordId:cur.recordId,recordHash:cur.recordHash,quote:cur.quote,prefix:cur.prefix,suffix:cur.suffix,element:cur.element||""};
   }
   const replies=[];
   main.querySelectorAll(".reply-form").forEach(f=>{
     const ta=f.querySelector("textarea"),q=f.closest(".query");
     if(ta&&q&&ta.value.trim())replies.push({id:q.id.slice(2),text:ta.value});
   });
+  asksDraft.forEach((v,id)=>{if(v.trim()&&!replies.some(r=>r.id===id))replies.push({id:id,text:v});});
   if(replies.length)d.replies=replies;
   if(!Object.keys(d).length)return;
   try{sessionStorage.setItem(DRAFT_KEY,JSON.stringify(d));draftDone=true;}catch(e){}
@@ -335,12 +410,13 @@ function restoreDraft(){
       // Shown without the on-screen test: the record may be below the fold right after a reload.
       popState="more";pop.hidden=false;
       showMore(c.mode==="comment"?"comment":"ask");
-      moreText.value=c.text;moreForm.querySelector(".go").disabled=!c.text.trim();
+      moreText.value=c.text;moreForm.querySelector(".go").disabled=!c.text.trim();needsBox.checked=c.needs===true;needsHint();
       back++;
     }
   }
   (Array.isArray(d.replies)?d.replies:[]).forEach(r=>{
     const card=r&&typeof r.id==="string"?document.getElementById("q-"+r.id):null,btn=card?card.querySelector(".q-reply"):null;
+    if(r&&typeof r.id==="string"&&typeof r.text==="string"&&r.text.length<=2000&&asks.some(x=>x.id===r.id&&x.kind==="comment"))asksDraft.set(r.id,r.text);
     if(!btn||typeof r.text!=="string")return;
     openReply(r.id,btn);
     const f=card.querySelector(".reply-form"),ta=f.querySelector("textarea");
@@ -364,6 +440,7 @@ function cleanAsk(a){
   const out=Object.assign({},a,{text:s(a.text),reader:s(a.reader),created:s(a.created),status:s(a.status)||"pending",
     anchor:Object.assign({},an,{quote:s(an.quote),prefix:s(an.prefix),suffix:s(an.suffix),recordHash:s(an.recordHash)})});
   if(typeof an.element!=="string")delete out.anchor.element;
+  if(a.fyi===true&&a.kind==="comment")out.fyi=true;else delete out.fyi;
   out.replies=Array.isArray(a.replies)?a.replies.filter(r=>r&&typeof r==="object"&&typeof r.text==="string").map(r=>({ts:s(r.ts),by:s(r.by)||"author",text:r.text})):[];
   const rp=a.reply;
   if(rp&&typeof rp==="object"&&Array.isArray(rp.records))out.reply=Object.assign({},rp,{records:rp.records.filter(x=>x&&typeof x==="object").map(x=>Object.assign({},x,{type:s(x.type),body:s(x.body),status:s(x.status),cites:Array.isArray(x.cites)?x.cites.filter(c=>typeof c==="string"):[]}))});
@@ -384,39 +461,94 @@ asksBtn.type="button";asksBtn.className="btn asks-btn";asksBtn.id="asks-btn";ask
 asksBtn.setAttribute("aria-expanded","false");asksBtn.setAttribute("aria-controls","asks-panel");
 const asksPanel=document.getElementById("asks-panel"),asksList=document.getElementById("asks-list");
 (document.getElementById("more-pop")||document.querySelector(".tools")).insertBefore(asksBtn,document.getElementById("theme"));
-// Which rows the panel shows: what is still open (the default), what is resolved, or all of it.
-let asksFilter="open";
+// The top bar's count: always there, opens the same panel as the Menu's asks button.
+const cmChip=document.createElement("button");
+cmChip.type="button";cmChip.className="btn cm-chip";cmChip.id="cm-chip";
+cmChip.setAttribute("aria-expanded","false");cmChip.setAttribute("aria-controls","asks-panel");
+cmChip.textContent="Comments";cmChip.setAttribute("aria-label","Comments, loading");
+(document.getElementById("more")?document.getElementById("more").parentNode:document.querySelector(".tools")).insertBefore(cmChip,document.getElementById("more")||null);
+let asksOpener=asksBtn;
+// What the panel shows: a bucket (needs action, FYI, resolved, all), mine only, one section, an order.
+let asksFilter="open",asksMine=false,asksSec="",asksSort="doc",asksCurId="";
+// Reply text typed and not yet sent, by thread: it outlives closing the panel and every redraw of the list.
+const asksDraft=new Map();
+const secOpen=new Map();
+const BUCKET_NAME={open:"Needs action",fyi:"FYI",resolved:"Resolved",all:"All"};
+const narrow=()=>matchMedia("(max-width: 699px)").matches;
+function asksPass(li){return (!asksMine||li.dataset.mine==="1")&&(!asksSec||li.dataset.sec===asksSec);}
 function asksApplyFilter(){
-  let open=0,done=0,shown=0;
-  [...asksList.children].forEach(li=>{
-    const isO=li.dataset.open==="1";
-    if(isO)open++;else done++;
-    li.hidden=!(asksFilter==="all"||(asksFilter==="open")===isO);
+  const n={open:0,fyi:0,resolved:0};
+  let shown=0;
+  const rows=[...asksList.children];
+  rows.forEach(li=>{
+    const pass=asksPass(li),b=li.dataset.bucket;
+    if(pass)n[b]++;
+    li.hidden=!(pass&&(asksFilter==="all"||asksFilter===b));
     if(!li.hidden)shown++;
   });
-  const n={open:open,resolved:done,all:open+done},name={open:"Open",resolved:"Resolved",all:"All"};
+  n.all=n.open+n.fyi+n.resolved;
   document.getElementById("asks-filter").querySelectorAll("button").forEach(b=>{
     const f=b.dataset.f;
-    b.textContent=name[f]+" ("+n[f]+")";
+    b.textContent=BUCKET_NAME[f]+" ("+n[f]+")";
     b.setAttribute("aria-pressed",String(f===asksFilter));
   });
+  const mineBtn=document.getElementById("asks-mine");
+  mineBtn.setAttribute("aria-pressed",String(asksMine));
   const empty=document.getElementById("asks-empty");
   empty.hidden=shown>0;
-  empty.textContent=shown?"":asksFilter==="open"?(done?"Nothing open. "+done+" resolved.":"Nothing here yet."):asksFilter==="resolved"?"Nothing resolved yet.":"Nothing here yet.";
+  let t="";
+  if(!shown){
+    if(serverUp===null&&!rows.length)t="Loading comments.";
+    else if(!rows.length)t=location.protocol==="http:"?"No comments yet. Select words in the page and choose Comment to start one.":"No comments on this copy yet. Select words in the page and choose Comment to write one.";
+    else if(asksMine&&!me())t="Mine needs your name. It is asked for the first time you write a comment or a reply.";
+    else if(asksMine||asksSec)t="Nothing here for "+(asksMine?"you":"this section")+(asksMine&&asksSec?" in this section":"")+". Turn off Mine or pick All sections.";
+    else if(asksFilter==="open")t="Nothing needs action."+(n.fyi?" "+n.fyi+" FYI.":"")+(n.resolved?" "+n.resolved+" resolved.":"");
+    else if(asksFilter==="fyi")t="No FYI comments.";
+    else if(asksFilter==="resolved")t="Nothing resolved yet.";
+    else t="Nothing here yet.";
+  }
+  empty.textContent=t;
+}
+function asksOrder(){
+  const rows=[...asksList.children],num=(li,k)=>+li.dataset[k]||0;
+  rows.sort(asksSort==="new"?(a,b)=>num(b,"ts")-num(a,"ts")||num(b,"n")-num(a,"n"):(a,b)=>num(a,"ord")-num(b,"ord")||num(a,"n")-num(b,"n"));
+  rows.forEach(r=>asksList.append(r));
+}
+function asksMarkCur(id){
+  asksCurId=id;
+  [...asksList.children].forEach(li=>{
+    const on=li.dataset.id===id;
+    if(on)li.setAttribute("data-cur","");else li.removeAttribute("data-cur");
+    const g=li.querySelector(".ai");if(g){if(on)g.setAttribute("aria-current","true");else g.removeAttribute("aria-current");}
+  });
+}
+// Section counts beside the names in the Jump list and the outline: what still needs action in each.
+function secDecorate(){
+  [document.getElementById("jump-list"),document.getElementById("outline-list")].forEach(list=>{
+    if(!list)return;
+    list.querySelectorAll("a").forEach(a=>{
+      a.querySelectorAll(".sec-n").forEach(x=>x.remove());
+      const k=secOpen.get((a.getAttribute("href")||"").slice(1));
+      if(k){const c=el("span","sec-n",String(k));c.setAttribute("aria-label",k+" need action");c.title=k+" need action";a.append(c);}
+    });
+  });
 }
 function asksPlace(){
   const bar=document.querySelector(".bar");
   if(bar)asksPanel.style.setProperty("--ap-top",Math.max(0,Math.round(bar.getBoundingClientRect().bottom))+"px");
 }
-function asksOpen(){
+function asksOpen(from){
   asksPlace();
-  asksPanel.hidden=false;asksBtn.setAttribute("aria-expanded","true");
+  if(from)asksOpener=from;
+  asksPanel.hidden=false;asksBtn.setAttribute("aria-expanded","true");cmChip.setAttribute("aria-expanded","true");
+  // A reply begun before the panel was closed is still in its box.
+  asksList.querySelectorAll("form.ai-form").forEach(f=>{const ta=f.querySelector("textarea"),d=asksDraft.get(f.dataset.askId);if(ta&&d&&!ta.value)ta.value=d;});
   asksPanel.focus({preventScroll:true});
 }
 function asksClose(back){
   if(asksPanel.hidden)return;
-  asksPanel.hidden=true;asksBtn.setAttribute("aria-expanded","false");
-  if(back)asksBtn.focus({preventScroll:true});
+  asksPanel.hidden=true;asksBtn.setAttribute("aria-expanded","false");cmChip.setAttribute("aria-expanded","false");
+  if(back){const o=asksOpener.hidden?cmChip:asksOpener;o.focus({preventScroll:true});}
 }
 const reducedMotion=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 const coarse=matchMedia("(pointer: coarse)");
@@ -517,6 +649,12 @@ function showPop(){
   position();
 }
 let moreMode="ask";
+const needsBox=document.getElementById("ask-needs"),needsLab=document.getElementById("ask-needs-l"),needsSay=document.getElementById("ask-needs-h");
+function needsHint(){
+  needsSay.hidden=needsLab.hidden;
+  needsSay.textContent=needsBox.checked?"On: this stays open until someone resolves it.":"Off: a remark, marked FYI. It is not counted as open.";
+}
+needsBox.addEventListener("change",needsHint);
 function showMore(mode){
   moreMode=mode==="comment"?"comment":"ask";
   document.getElementById("ask-label").textContent=moreMode==="comment"?"Your comment":"Ask something else";
@@ -531,6 +669,8 @@ function showMore(mode){
     const ch=el("button","","Change");ch.type="button";ch.setAttribute("aria-label","Change your name");
     askAs.append("Posting as "+me()+" · ",ch);
   }
+  // A comment says whether it needs a reply or action. Off is the default: a highlight with a remark is read, not chased.
+  needsBox.checked=false;needsLab.hidden=moreMode!=="comment";needsHint();
   moreForm.hidden=false;renderSlots();
   position();
   moreText.focus();
@@ -591,7 +731,7 @@ async function save(slot,text){
   popState="saving";
   pop.querySelectorAll("button,textarea").forEach(b=>{b.disabled=true;});
   const picked=slotsEl.querySelector('[data-slot="'+CSS.escape(String(slot))+'"]');
-  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||""});
+  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||"",fyi:slot==="comment"&&!needsBox.checked});
   const instant=ASK_KINDS.some(k=>k.id===req.kind&&!k.stub);
   if(picked)picked.textContent=instant?"Asking":"Saving";
   try{
@@ -628,7 +768,7 @@ async function save(slot,text){
 // No server: the comment stays on the page until the reader sends it to the author (see the export in the asks panel).
 function saveLocal(slot,text){
   const c=cur;if(!c)return;
-  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||""});
+  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||"",fyi:slot==="comment"&&!needsBox.checked});
   if(req.kind!=="comment"){showPop();return;}
   const a=cleanAsk(Object.assign({id:"local-"+Date.now().toString(36)+"-"+(localSeq++)+"-"+Math.random().toString(36).slice(2,8),local:true,doc:DOC_ID,created:new Date().toISOString(),status:"pending"},req));
   asks.push(a);localSave();
@@ -722,7 +862,7 @@ function waitNote(a){
   if(instant&&hasAnswerer===false)return "Saved. No answerer is set up; the author will see it";
   return instant?"Saved. No answer yet; the author will see it":"Saved. The author will see it";
 }
-const STATE_LABEL={local:"Not sent",open:"Open",resolved:"Resolved",pending:"Pending",approved:"Approved",flagged:"Flagged",error:"Error",outdated:"Outdated"};
+const STATE_LABEL={local:"Not sent",open:"Open",fyi:"FYI",resolved:"Resolved",pending:"Pending",approved:"Approved",flagged:"Flagged",error:"Error",outdated:"Outdated"};
 function replyBlock(a){
   const r=a.reply,box=el("div","reply");
   if(r.outcome==="not_covered"){
@@ -826,9 +966,13 @@ function metaLine(by,iso){
   if(w){const t=el("time","q-when",w.abs+" · "+w.rel);t.setAttribute("datetime",iso);m.append(t);}
   return m;
 }
-function cardState(a,outdated){return a.local?"local":outdated?"outdated":a.kind==="comment"?(a.status==="resolved"?"resolved":"open"):a.status==="resolved"?"resolved":replyState(a);}
+function cardState(a,outdated){return a.local?"local":outdated?"outdated":a.kind==="comment"?(a.status==="resolved"?"resolved":a.fyi===true?"fyi":"open"):a.status==="resolved"?"resolved":replyState(a);}
 // Still waiting on someone: not resolved, not approved into the doc.
-function isOpen(a){return a.status!=="resolved"&&a.status!=="approved";}
+function isOpen(a){return a.status!=="resolved"&&a.status!=="approved"&&a.fyi!==true;}
+// Which list a thread is in: done, a remark that needs no action, or still waiting on someone.
+function bucketOf(a){return a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
+// The author, or whoever wrote the comment, can say whether it needs action.
+function canFlip(a){return a.kind==="comment"&&!a.local&&!a.saved&&serverUp===true&&a.status!=="resolved"&&a.status!=="approved"&&(isAuthor()||(!!me()&&String(a.reader||"").trim().toLowerCase()===me().toLowerCase()));}
 function buildCard(a,n,outdated){
   const label=KIND_LABEL[a.kind]||a.kind;
   const isComment=a.kind==="comment";
@@ -839,6 +983,7 @@ function buildCard(a,n,outdated){
   const head=el("header");
   const key=el("a","key","Q"+n);key.href="#m-"+a.id;key.dataset.cardKey=a.id;
   head.append(key,el("span","",label),el("span","status status-"+state,STATE_LABEL[state]),metaLine(a.reader,a.created));
+  if(a.fyi===true&&state!=="fyi"&&state!=="outdated")head.append(el("span","ai-fyi","FYI"));
   q.append(head);
   if(a.anchor.element){
     // Anchored to a part of a drawing: the chip goes to it. Its words come from the page, never from the saved comment.
@@ -868,7 +1013,8 @@ function buildCard(a,n,outdated){
   if(a.saved)return q;
   if(isComment&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
-    const rs=el("button","q-resolve",a.status==="resolved"?"Reopen":"Resolve");rs.type="button";rs.dataset.askId=a.id;act.append(rs);
+    if(a.fyi!==true||a.status==="resolved"){const rs=el("button","q-resolve",a.status==="resolved"?"Reopen":"Resolve");rs.type="button";rs.dataset.askId=a.id;act.append(rs);}
+    if(canFlip(a)){const fy=el("button","q-fyi",a.fyi===true?"Needs action":"Mark FYI");fy.type="button";fy.dataset.askId=a.id;fy.dataset.fyi=a.fyi===true?"0":"1";act.append(fy);}
   }
   if(a.reply&&a.status==="pending"&&a.reply.records.some(x=>x.status!=="error")){
     const ok=el("button","q-approve","Approve");ok.type="button";ok.dataset.askId=a.id;act.append(ok);
@@ -876,6 +1022,167 @@ function buildCard(a,n,outdated){
   const dis=el("button","q-discard","Discard");dis.type="button";dis.dataset.askId=a.id;
   act.append(dis);q.append(act);
   return q;
+}
+// A thread's title and section, as the page shows them.
+function whereOf(rec){
+  if(!rec)return "Not in this lens";
+  const sm=[...rec.children].find(c=>c.tagName==="SUMMARY"),t=sm?sm.querySelector(".rtitle"):null;
+  const sec=rec.closest(".doc-section"),h=sec?sec.querySelector("h2"):null;
+  const nm=((t&&t.textContent.trim())||rec.dataset.recordId),short=nm.length>48?nm.slice(0,45)+"...":nm;
+  return short+(h?" · "+h.textContent.trim():"");
+}
+function isMine(a){const m=me().toLowerCase();return !!m&&(String(a.reader||"").trim().toLowerCase()===m||(a.replies||[]).some(r=>String(r.by||"").trim().toLowerCase()===m));}
+function asksReplyForm(a){
+  const f=el("form","ai-form");f.dataset.askId=a.id;
+  const lab=el("label","","Reply to "+(a.reader||"this comment"));
+  const ta=el("textarea");ta.rows=2;ta.maxLength=2000;ta.id="ar-"+a.id;lab.htmlFor=ta.id;
+  const d=asksDraft.get(a.id);if(d)ta.value=d;
+  const go=el("button","go","Send");go.type="submit";
+  let nm=null;
+  if(!me()){const nl=el("label","","Your name");nm=el("input");nm.type="text";nm.maxLength=64;nm.id="an-"+a.id;nl.htmlFor=nm.id;nm.className="ai-name";f.append(nl,nm);}
+  const ready=()=>{go.disabled=!ta.value.trim()||!(me()||(nm&&nm.value.trim()));};
+  ta.addEventListener("input",()=>{if(ta.value)asksDraft.set(a.id,ta.value);else asksDraft.delete(a.id);ready();});
+  if(nm)nm.addEventListener("input",ready);
+  ready();
+  const row=el("div","ai-send");row.append(go,el("span","ai-hint","Ctrl or Cmd + Enter sends"));
+  f.append(lab,ta,row);
+  return f;
+}
+function asksRow(it,recIdx){
+  const a=it.a,li=el("li"),state=cardState(a,it.outdated),rec=it.inLens?findRec(a.anchor.recordId):null;
+  const sec=rec?rec.closest(".doc-section"):null;
+  li.dataset.id=a.id;li.dataset.state=state;li.dataset.bucket=bucketOf(a);li.dataset.open=isOpen(a)?"1":"0";
+  li.dataset.mine=isMine(a)?"1":"0";li.dataset.sec=sec&&sec.id?sec.id:"";
+  li.dataset.n=String(it.n);li.dataset.ts=String(Date.parse(a.created)||0);li.dataset.ord=String(rec&&recIdx.has(a.anchor.recordId)?recIdx.get(a.anchor.recordId):1e9);
+  if(a.id===asksCurId)li.setAttribute("data-cur","");
+  const at=a.anchor.element&&it.inLens?elFor(a).shown:null;
+  // Out of this lens the page cannot tell whether the element exists, so it says neither its key nor that it is gone.
+  const snip=a.anchor.element?(at?elLabel(at):it.inLens?a.anchor.element+(it.outdated?"":" (element no longer exists)"):"Part of a drawing"):a.anchor.quote||"Whole record";
+  const row=el(it.inLens?"a":"span","ai"+(it.inLens?"":" off"));
+  if(it.inLens){row.href="#q-"+a.id;row.dataset.jumpAsk=a.id;if(a.id===asksCurId)row.setAttribute("aria-current","true");}
+  const top=el("span","ai-top");
+  top.append(el("span","key","Q"+it.n),el("span","ai-by",a.reader||"No name"));
+  const w=fmtWhen(a.created||"",Date.now());
+  if(w){const t=el("time","",w.abs+" · "+w.rel);t.setAttribute("datetime",a.created);top.append(t);}
+  const nr=a.replies?a.replies.length:0;
+  top.append(el("span","ai-rn",nr?nr+(nr===1?" reply":" replies"):"No replies"));
+  if(a.unassigned)top.append(el("span","ai-un","Unassigned"));
+  if(a.fyi===true&&state!=="fyi"&&state!=="outdated")top.append(el("span","ai-fyi","FYI"));
+  top.append(el("span","status status-"+state,STATE_LABEL[state]));
+  const what=el("span","ai-what",(KIND_LABEL[a.kind]||a.kind)+": ");
+  what.append(el("span",a.anchor.element?"ai-chip":a.anchor.quote?"ai-quote":"ai-whole",snip.length>280?snip.slice(0,277)+"...":snip));
+  if(it.outdated)what.append(" (outdated)");
+  if(!it.inLens)what.append(" (Not in this lens)");
+  row.append(top,el("span","ai-where",whereOf(rec)),what);
+  li.append(row);
+  const body=el("div","ai-body");
+  if(a.text)body.append(el("p","ai-text",a.text));
+  if(nr){
+    const th=el("div","ai-thread");
+    a.replies.forEach(r=>{const p=el("p","ai-reply");p.append(metaLine(r.by,r.ts),el("span","ai-reply-t",r.text));th.append(p);});
+    // Done threads fold: the words are there, the replies are one tap away.
+    if(bucketOf(a)==="resolved"){const d=el("details","ai-more");d.append(el("summary","","Show thread ("+nr+(nr===1?" reply":" replies")+")"),th);body.append(d);}
+    else body.append(th);
+  }
+  const canAct=a.kind==="comment"&&!a.local&&!a.saved&&serverUp===true;
+  if(canAct&&bucketOf(a)!=="resolved")body.append(asksReplyForm(a));
+  if(canAct){
+    const act=el("div","ai-act");
+    if(bucketOf(a)==="resolved"||a.fyi!==true){const rs=el("button","ai-resolve",bucketOf(a)==="resolved"?"Reopen":"Resolve");rs.type="button";rs.dataset.askId=a.id;act.append(rs);}
+    if(canFlip(a)){const fy=el("button","ai-fyi-btn",a.fyi===true?"Needs action":"Mark FYI");fy.type="button";fy.dataset.askId=a.id;fy.dataset.fyi=a.fyi===true?"0":"1";act.append(fy);}
+    if(act.children.length)body.append(act);
+  }
+  if(body.children.length)li.append(body);
+  return li;
+}
+// Bring a thread's place in the page on screen and flash it (the flash a cite jump uses), without moving focus or history.
+function askShow(a,still){
+  const rec=typeof revealRecord==="function"?revealRecord(a.anchor.recordId):findRec(a.anchor.recordId);
+  if(!rec)return false;
+  let p=rec.parentElement?rec.parentElement.closest("details"):null;
+  while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
+  rec.open=true;
+  const at=a.anchor.element?elFor(a).shown:main.querySelector('mark[data-ask="'+CSS.escape(String(a.id))+'"]');
+  // Under the sheet on a phone only the top of the page shows: the place goes to the top, not the middle.
+  if(!still)(at||rec).scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:narrow()?"start":"center"});
+  rec.classList.remove("flash");void rec.offsetWidth;rec.classList.add("flash");
+  setTimeout(()=>rec.classList.remove("flash"),1800);
+  return true;
+}
+function asksGo(id){
+  const a=asks.find(x=>x.id===id);if(!a)return;
+  asksMarkCur(id);
+  const li=asksList.querySelector('li[data-id="'+CSS.escape(String(id))+'"]');
+  if(li&&!li.hidden)li.scrollIntoView({block:"nearest"});
+  if(!askShow(a))say("Not in this lens");
+}
+function asksStep(dir){
+  const rows=[...asksList.children].filter(li=>!li.hidden);
+  if(!rows.length){say("No comments to step through");return;}
+  const at=rows.findIndex(li=>li.dataset.id===asksCurId);
+  const to=at<0?(dir>0?0:rows.length-1):Math.max(0,Math.min(rows.length-1,at+dir));
+  asksGo(rows[to].dataset.id);
+  const g=rows[to].querySelector(".ai");if(g)g.focus({preventScroll:true});
+}
+function asksNext(){
+  if(asksFilter==="fyi"||asksFilter==="resolved"){asksFilter="open";asksApplyFilter();}
+  const rows=[...asksList.children].filter(li=>li.dataset.bucket==="open"&&asksPass(li));
+  if(!rows.length){say("Nothing needs action");return;}
+  const at=rows.findIndex(li=>li.dataset.id===asksCurId);
+  const row=rows[(at+1)%rows.length];
+  asksGo(row.dataset.id);
+  const g=row.querySelector(".ai");if(g)g.focus({preventScroll:true});
+  say((rows.length===1?"The only comment that needs action":"Next of "+rows.length+" that need action"));
+}
+// After a change the list is redrawn: focus goes to the same row, or to the panel if the row left this view.
+function asksRefocus(id,sel){
+  const li=asksList.querySelector('li[data-id="'+CSS.escape(String(id))+'"]');
+  const t=li&&!li.hidden?li.querySelector(sel)||li.querySelector(".ai"):null;
+  (t||asksPanel).focus({preventScroll:true});
+}
+function asksRowErr(id,msg){
+  const li=asksList.querySelector('li[data-id="'+CSS.escape(String(id))+'"]');if(!li)return;
+  let b=li.querySelector(".ai-body");if(!b){b=el("div","ai-body");li.append(b);}
+  b.querySelectorAll(".ai-err").forEach(x=>x.remove());b.append(el("p","ai-err",msg));
+}
+// Only two things change a status from here, and neither is approval.
+async function asksStatus(id,status,btn){
+  if(status!=="resolved"&&status!=="pending")return;
+  btn.disabled=true;
+  try{
+    const data=await patch(id,{status:status});
+    const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
+    applyAsks();say(status==="resolved"?"Resolved":"Reopened");
+    asksRefocus(id,".ai-resolve");
+  }catch(err){btn.disabled=false;asksRowErr(id,"Not saved: "+err.message);}
+}
+async function asksFyi(id,want,btn){
+  btn.disabled=true;
+  try{
+    const data=await patch(id,{fyi:!!want});
+    const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
+    applyAsks();say(want?"Marked FYI":"Marked as needing action");
+    asksRefocus(id,".ai-fyi-btn");
+  }catch(err){
+    btn.disabled=false;
+    if(asksList.contains(btn))asksRowErr(id,"Not saved: "+err.message);else btn.after(" Not saved: "+err.message);
+  }
+}
+async function asksSend(f){
+  const id=f.dataset.askId,ta=f.querySelector("textarea"),nm=f.querySelector("input[type=text]"),go=f.querySelector(".go");
+  const t=ta.value.trim();
+  if(!t||go.disabled)return;
+  if(!me()){if(!nm||!nm.value.trim())return;setMe(nm.value);}
+  go.disabled=true;ta.disabled=true;
+  try{
+    const data=await patch(id,{reply:t,by:me()});
+    const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
+    asksDraft.delete(id);applyAsks();say("Reply saved");
+    asksRefocus(id,"textarea");
+  }catch(err){
+    ta.disabled=false;go.disabled=false;
+    asksRowErr(id,"Not sent: "+err.message);
+  }
 }
 function applyAsks(){
   main.querySelectorAll("a.key[data-ask-key],.query,.query-note").forEach(x=>x.remove());
@@ -926,42 +1233,43 @@ function applyAsks(){
     const body=rec.querySelector(":scope > .rbody");
     body.insertBefore(p,body.querySelector(":scope > .rec-foot"));
   });
+  const ae=document.activeElement,keepTa=ae&&ae.tagName==="TEXTAREA"&&asksList.contains(ae)?ae.id:"";
   asksList.replaceChildren();
   let open=0;
+  const recIdx=new Map();
+  [...main.querySelectorAll("[data-record-id]")].forEach((r,i)=>{if(!recIdx.has(r.dataset.recordId))recIdx.set(r.dataset.recordId,i);});
+  secOpen.clear();
+  const secs=new Map();
   items.forEach(it=>{
-    const a=it.a,li=el("li");
-    const state=cardState(a,it.outdated);
-    if(isOpen(a))open++;
-    li.dataset.state=state;li.dataset.open=isOpen(a)?"1":"0";
-    const at=a.anchor.element&&it.inLens?elFor(a).shown:null;
-    // Out of this lens the page cannot tell whether the element exists, so it says neither its key nor that it is gone.
-    const snip=a.anchor.element?(at?elLabel(at):it.inLens?a.anchor.element+(it.outdated?"":" (element no longer exists)"):"Part of a drawing"):a.anchor.quote||"Whole record";
-    const row=el(it.inLens?"a":"span","ai"+(it.inLens?"":" off"));
-    if(it.inLens){row.href="#q-"+a.id;row.dataset.jumpAsk=a.id;}
-    const top=el("span","ai-top");
-    top.append(el("span","key","Q"+it.n),el("span","ai-by",a.reader||"No name"));
-    const w=fmtWhen(a.created||"",Date.now());
-    if(w){const t=el("time","",w.abs+" · "+w.rel);t.setAttribute("datetime",a.created);top.append(t);}
-    if(a.unassigned)top.append(el("span","ai-un","Unassigned"));
-    top.append(el("span","status status-"+state,STATE_LABEL[state]));
-    // What it is about: the kind, then the part of the drawing as a chip or the quoted words.
-    const what=el("span","ai-what",(KIND_LABEL[a.kind]||a.kind)+": ");
-    what.append(el("span",a.anchor.element?"ai-chip":a.anchor.quote?"ai-quote":"ai-whole",snip.length>60?snip.slice(0,57)+"...":snip));
-    if(it.outdated)what.append(" (outdated)");
-    if(!it.inLens)what.append(" (Not in this lens)");
-    row.append(top,what);
-    if(a.text)row.append(el("span","ai-text",a.text));
-    // The newest reply on the thread, with who and when: the answer is on the row, not only on the card.
-    if(a.replies&&a.replies.length){
-      const last=a.replies[a.replies.length-1],rb=el("span","ai-reply");
-      rb.append(metaLine(last.by,last.ts),el("span","ai-reply-t",last.text));
-      if(a.replies.length>1)rb.append(el("span","ai-reply-n","+"+(a.replies.length-1)+" earlier "+(a.replies.length===2?"reply":"replies")));
-      row.append(rb);
+    if(isOpen(it.a))open++;
+    const li=asksRow(it,recIdx);
+    if(li.dataset.sec){
+      const sec=document.getElementById(li.dataset.sec),h=sec?sec.querySelector("h2"):null;
+      const s0=secs.get(li.dataset.sec)||{title:h?h.textContent.trim():li.dataset.sec,open:0};
+      if(li.dataset.bucket==="open")s0.open++;
+      secs.set(li.dataset.sec,s0);
+      if(li.dataset.bucket==="open")secOpen.set(li.dataset.sec,s0.open);
     }
-    li.append(row);
     asksList.append(li);
   });
+  // The section choice: only sections that have threads, in the page's order.
+  const secSel=document.getElementById("asks-sec");
+  secSel.replaceChildren();
+  const o0=el("option","","All sections");o0.value="";secSel.append(o0);
+  [...main.querySelectorAll(".doc-section")].forEach(s1=>{
+    const v=secs.get(s1.id);if(!v)return;
+    const o=el("option","",v.title+" ("+v.open+" need action)");o.value=s1.id;secSel.append(o);
+  });
+  if(asksSec&&!secs.has(asksSec))asksSec="";
+  secSel.value=asksSec;
+  asksOrder();
   asksApplyFilter();
+  secDecorate();
+  if(keepTa){const t=document.getElementById(keepTa);if(t)t.focus({preventScroll:true});}
+  // The same count in the top bar and in the Menu.
+  cmChip.replaceChildren(el("span","cm-n",String(open)),el("span","cm-w","open"));
+  if(open)cmChip.removeAttribute("data-zero");else cmChip.setAttribute("data-zero","");
+  cmChip.setAttribute("aria-label",(open?open+" need action":"Nothing needs action")+(items.length-open?", "+(items.length-open)+" more":"")+". Open the comments list");
   asksBtn.textContent=open?open+(open===1?" ask":" asks"):"Asks";
   asksBtn.setAttribute("aria-label",(open?open+" open "+(open===1?"ask or comment":"asks and comments"):"Asks and comments, none open")+", show the list");
   // The author is told what the folder holds that is not shown. A reader is not: it is not theirs to fix.
@@ -981,7 +1289,10 @@ function applyAsks(){
   }
   if(impBox)impBox.hidden=!impAuthorOn();
   asksBtn.hidden=!items.length&&!lines.length&&!impAuthorOn();
-  if(asksBtn.hidden)asksClose(false);
+  // A page with no server (a built copy, or the server gone) says what it cannot do, and offers the export in its place.
+  const ro=document.getElementById("asks-ro");
+  ro.hidden=serverUp!==false;
+  if(serverUp===false)ro.textContent=location.protocol==="http:"?"The server is not answering, so Reply and Resolve are off for now. A comment you write is kept on this page.":"This is a read-only copy: you cannot reply or resolve here. "+(mine.length?"Your own comments are listed below: copy or download them to send to the author.":"To send a comment back, select words in the page, choose Comment, then copy or download it from this list.");
   elBadges(live_);
   elCache=null;
   elRove();
@@ -1101,6 +1412,8 @@ document.addEventListener("keydown",(e)=>{
   const t=e.target;
   const inField=t.closest&&t.closest("input,textarea,select,[contenteditable]");
   if(inField||(t.closest&&t.closest(".pop")))return;
+  // With the comments list open, j and k step through its threads.
+  if(!asksPanel.hidden&&!e.shiftKey&&(e.key==="j"||e.key==="k")){e.preventDefault();asksStep(e.key==="j"?1:-1);return;}
   // The toolbar is showing (a selection, say) and focus is still in the page, not in something being typed into:
   // Tab goes into the toolbar, once.
   if(e.key==="Tab"&&!e.shiftKey&&!pop.hidden&&popState==="idle"){
@@ -1120,6 +1433,8 @@ main.addEventListener("click",(e)=>{
   if(ct){flashRecord(ct.dataset.cite,ct);return;}
   const rp=t.closest(".q-reply");
   if(rp){openReply(rp.dataset.askId,rp);return;}
+  const fy=t.closest(".q-fyi");
+  if(fy){asksFyi(fy.dataset.askId,fy.dataset.fyi==="1",fy);return;}
   const rs=t.closest(".q-resolve");
   if(rs){setStatus(rs.dataset.askId,rs.textContent==="Reopen"?"pending":"resolved",rs);return;}
   const ap=t.closest(".q-approve");
@@ -1134,14 +1449,43 @@ main.addEventListener("click",(e)=>{
   if(m){const sel=getSelection();if(!sel||sel.isCollapsed)focusAsk(m.dataset.ask);}
 });
 asksList.addEventListener("click",(e)=>{
-  const a=e.target.closest("a[data-jump-ask]");if(!a)return;
-  e.preventDefault();asksClose(false);focusAsk(a.dataset.jumpAsk);
+  const t=e.target;
+  const g=t.closest("a[data-jump-ask]");
+  if(g){
+    e.preventDefault();
+    const id=g.dataset.jumpAsk;
+    // A phone shows the list as a sheet over the page: it closes and the card opens. Wider, the list stays and the page moves.
+    asksMarkCur(id);
+    if(narrow()){asksClose(false);focusAsk(id);return;}
+    // Wider, the list stays. The page goes to the card (and the address names it), and the words it is about flash.
+    focusAsk(id);const a=asks.find(x=>x.id===id);if(a)askShow(a,true);
+    return;
+  }
+  const rs=t.closest(".ai-resolve");
+  if(rs){asksStatus(rs.dataset.askId,rs.textContent==="Reopen"?"pending":"resolved",rs);return;}
+  const fy=t.closest(".ai-fyi-btn");
+  if(fy)asksFyi(fy.dataset.askId,fy.dataset.fyi==="1",fy);
 });
-asksBtn.addEventListener("click",()=>{if(asksPanel.hidden)asksOpen();else asksClose(true);});
+asksList.addEventListener("submit",(e)=>{
+  const f=e.target.closest&&e.target.closest("form.ai-form");if(!f)return;
+  e.preventDefault();asksSend(f);
+});
+asksList.addEventListener("keydown",(e)=>{
+  if(e.key!=="Enter"||!(e.ctrlKey||e.metaKey))return;
+  const f=e.target.closest&&e.target.closest("form.ai-form");if(!f||!e.target.closest("textarea"))return;
+  e.preventDefault();asksSend(f);
+});
+asksBtn.addEventListener("click",()=>{if(asksPanel.hidden)asksOpen(asksBtn);else asksClose(true);});
+cmChip.addEventListener("click",()=>{if(asksPanel.hidden)asksOpen(cmChip);else asksClose(true);});
 document.getElementById("asks-filter").addEventListener("click",(e)=>{
   const b=e.target.closest("button[data-f]");if(!b)return;
   asksFilter=b.dataset.f;asksApplyFilter();
 });
+document.getElementById("asks-mine").addEventListener("click",()=>{asksMine=!asksMine;asksApplyFilter();});
+document.getElementById("asks-sec").addEventListener("change",(e)=>{asksSec=e.target.value;asksApplyFilter();});
+document.getElementById("asks-sort").addEventListener("change",(e)=>{asksSort=e.target.value==="new"?"new":"doc";asksOrder();});
+document.getElementById("asks-next").addEventListener("click",asksNext);
+asksApplyFilter();
 asksPanel.querySelector(".ap-close").addEventListener("click",()=>asksClose(true));
 asksPanel.querySelector(".ap-copy").addEventListener("click",async(e)=>{
   const ta=document.getElementById("asks-export-text"),b=e.target.closest("button");
@@ -1250,7 +1594,7 @@ asksPanel.querySelector(".ap-download").addEventListener("click",()=>{
 });
 asksPanel.addEventListener("keydown",(e)=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();asksClose(true);}});
 document.addEventListener("pointerdown",(e)=>{
-  if(asksPanel.hidden||asksPanel.contains(e.target)||(e.target.closest&&e.target.closest("#asks-btn")))return;
+  if(asksPanel.hidden||asksPanel.contains(e.target)||(e.target.closest&&e.target.closest("#asks-btn,#cm-chip")))return;
   asksClose(false);
 });
 addEventListener("resize",asksPlace);

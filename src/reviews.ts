@@ -15,6 +15,8 @@ export interface Review {
   kind: string;
   text: string;
   status: string;
+  /** A comment that is a remark, not a request: it never counts as open. Absent (the default, and every older file) means it needs action. Only on kind comment. */
+  fyi?: boolean;
   outdated?: boolean;
   /** Thread replies from the doc author (or anyone), oldest first. */
   replies?: { ts: string; by: string; text: string }[];
@@ -121,6 +123,7 @@ export function readReview(raw: unknown, id: string): Review | string {
     const bad = text(raw, k);
     if (bad) return bad;
   }
+  if (raw.fyi !== undefined && typeof raw.fyi !== "boolean") return "fyi is not true or false";
   for (const k of ["quote", "prefix", "suffix", "scope", "recordHash", "element"]) {
     const bad = text(raw.anchor, k, "anchor.");
     if (bad) return bad;
@@ -399,6 +402,8 @@ export function updateReview(file: string, id: string, change: (current: Review)
 
 export interface ReviewPatch {
   status?: string;
+  /** true marks a comment FYI; false takes the mark off (the key is removed). Comments only. */
+  fyi?: boolean;
   outdated?: boolean;
   reply?: { by: string; text: string };
 }
@@ -407,9 +412,12 @@ export interface ReviewPatch {
 export function patchReview(current: Review, patch: ReviewPatch, now = new Date()): { ok: true; review: Review } | { ok: false; error: string } {
   if (patch.status === "approved" && !current.reply?.records.some((r) => r.status !== "error")) return { ok: false, error: "nothing to approve" };
   if (patch.reply && (current.replies?.length ?? 0) >= MAX_REPLIES) return { ok: false, error: "too many replies" };
-  const { reply, ...fields } = patch;
-  const { unassigned: _u, ...kept } = current;
+  if (patch.fyi !== undefined && current.kind !== "comment") return { ok: false, error: "fyi is only for comments" };
+  const { reply, fyi, ...fields } = patch;
+  const { unassigned: _u, fyi: _f, ...kept } = current;
   const updated: Review = { ...kept, ...fields };
+  // fyi is the one flag here that is not a status: it is set or removed, and nothing else is read from it.
+  if (fyi === undefined ? current.fyi === true : fyi) updated.fyi = true;
   if (reply) updated.replies = [...(current.replies ?? []), { ts: now.toISOString(), ...reply }];
   if (updated.reply && (patch.status === "approved" || patch.status === "pending")) {
     updated.reply = { ...updated.reply, records: restatus(updated.reply.records, patch.status === "approved" ? "approved" : "pending") };

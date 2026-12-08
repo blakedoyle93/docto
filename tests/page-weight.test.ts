@@ -120,11 +120,13 @@ describe("a record is in the page once", () => {
     // 0.76 (tables), was 0.74: the table sort script (key and order functions, header buttons, print) and its CSS, about 10 KB, fixed.
     // 0.76 (charts), was 0.74: the chart legend toggle, pinned tooltip and stacked and area drawing (about 12 KB of fixed script and CSS).
     // 0.77, was 0.76: both together measure 0.764 (tables and charts each raised it alone).
-    expect(s100).toBeLessThan(789021 * 0.77);
+    // 0.80, was 0.77: the comments inbox (top-bar count, filters, threads read in the panel, reply box, FYI flag): about 20 KB of fixed script and CSS, measured 0.793.
+    expect(s100).toBeLessThan(789021 * 0.80);
     // 0.46, was 0.45: the page script and CSS grew by a fixed amount (tables, notes, comment import, calm reader). The per-record check above is the one that guards growth with the doc.
     // 0.47, was 0.46: the code block and schema stylesheets and scripts (about 9 KB, fixed), merged with the calm header.
     // 0.475, was 0.47: the table sort and chart interaction script and CSS (about 22 KB, fixed), measured 0.472.
-    expect(s500).toBeLessThan(2633808 * 0.475);
+    // 0.485, was 0.475: the same inbox script and CSS, measured 0.481.
+    expect(s500).toBeLessThan(2633808 * 0.485);
   });
   it("a doc cannot write a reference of its own: the text of one in a body stays text", () => {
     const src = `---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim{id=c1 section=s}\nFirst.\n:::\n\n:::claim{id=c2 section=s audience=eng}\nSee <i hidden data-same="c1" data-mv="1"></i> here.\n:::\n`;
