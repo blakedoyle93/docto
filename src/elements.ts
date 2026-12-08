@@ -179,9 +179,10 @@ export const ELEMENTS_CSS = `
 .ch-row[data-el]>button.el-n{right:auto;left:calc(100% + 2px);top:50%;margin-top:-11px}
 @media (max-width:699px){.ch-row[data-el]>button.el-n{left:auto;right:0;top:-4px;margin-top:0}}
 .ch-row[data-el],.chp-col[data-el],.tl-row[data-el],.tile[data-el],.hops li[data-el]{position:relative}
-.hops li[data-el]>button.el-n{position:static;margin-left:8px;vertical-align:middle}
+/* In-line badges stay in the text flow but keep position:relative, so the 44px ::before hit area is measured from the badge and not from the table or list around it. z-index:auto keeps them under a sticky first column. */
+.hops li[data-el]>button.el-n{position:relative;inset:auto;z-index:auto;margin-left:8px;vertical-align:middle}
 .mock-steps li[data-el]{position:relative}
-.mock-steps li[data-el]>button.el-n,.sch-t caption>button.el-n,.sch-mig>button.el-n,tr[data-el]>:is(th,td):first-child>button.el-n,td[data-el]>button.el-n,.sch-t span[data-el]>button.el-n{position:static;margin-left:8px;vertical-align:middle}
+.mock-steps li[data-el]>button.el-n,.sch-t caption>button.el-n,.sch-mig>button.el-n,tr[data-el]>:is(th,td):first-child>button.el-n,td[data-el]>button.el-n,.sch-t span[data-el]>button.el-n{position:relative;inset:auto;z-index:auto;margin-left:8px;vertical-align:middle}
 .mock-steps li[data-el]:focus-visible,.sch-mig[data-el]:focus-visible,.sch-t caption[data-el]:focus-visible,.sch-t tr[data-el]:focus-visible,.md-table tr[data-el]:focus-visible,.sch-t span[data-el]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .sch-t tr[data-el]:hover>td,.md-table tr[data-el]:hover>td{background-color:color-mix(in oklch,var(--ink) 6%,transparent)}
 .md-table td[data-el]:hover{background-color:color-mix(in oklch,var(--ink) 12%,transparent)}
