@@ -26,6 +26,20 @@ To start or fill a doc with the person, or to work through its comments, follow 
 - **Backlog:** when `docto listen` starts (or is armed again after the Monitor's 30-minute limit) it first prints `{"event":"backlog","count":n}` and then the notes and replies filed while nothing listened that no agent has answered (`"backlog":true`, oldest first, newest 20, last 7 days). `"more":k` on the count line means k older ones were left out: notes are in `docto reviews list <file.md>`, walkthroughs in the recordings folder. Handle them like new lines, oldest first. A note counts as answered once you reply on it or `say` `done` to it, a walkthrough only by `say` `done`, so always end with one, or it is replayed on the next start. Something you `say` another stage to is left out for 30 minutes: if a backlog id is one you are already handling, carry on with it rather than start again.
 - **Comments:** `list_comments` (open ones; `all` for the rest), `reply_comment` and `resolve_comment` (signed `<agent> (agent)`). Resolving never approves.
 
+## Conversation
+
+A message the person types on the author page reaches an agent by one of two drivers. The page cannot tell which, and you work the same way under both.
+
+- **`docto listen` under Monitor.** An agent session already open runs `docto listen <folder>`; each message arrives as a line and you answer it from that session.
+- **`docto start`.** The person runs `docto start` and never opens a terminal again. Its runner starts one `claude -p` per message (the person's own signed-in Claude Code) and resumes the same session for the rest of that conversation, so earlier turns are remembered. The sheet's Stop and Start turn the runner off and on.
+
+Either way:
+
+- Your final message is the reply the person reads. Keep it short and plain.
+- Stage lines go through `say` (`heard`, `reading`, `editing`, `done`) as they happen. They are shown as plain words, never as links.
+- Never approve. Every edit you make lands pending, and the reply says which records changed so the person can look.
+- A refused write is told as it is, with what the person can do next. Do not look for another way around it.
+
 ## Rules
 
 - **Your writes are pending.** A new or changed record is `pending`. Editing an approved record's content sends it back to pending, and the result says so. `set_record` cannot set status to approved.

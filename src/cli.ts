@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, mkdtempSync, rmSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, readdirSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, mkdtempSync, rmSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
+import { spawn, spawnSync } from "node:child_process";
+import { homedir, tmpdir } from "node:os";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSchema, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, CHART_KEYS, setChart, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
@@ -25,6 +25,7 @@ import { docPass } from "./pass.js";
 import { savedForBuild } from "./reviews.js";
 import { changeLines, readChangelog, type Changelog } from "./changelog.js";
 import { formatError, isPlaceholder, plainMsg, type Audience } from "./records.js";
+import { deniedSegment } from "./cite-shape.js";
 import { BIND_HOST, startServer } from "./server.js";
 import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js";
 import { DOC_TYPES, addNotes, handToClaude, isDocType, typeMenu, typedDoc, INTAKE_LIMITS } from "./doc-types.js";
@@ -50,6 +51,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} new <file.md> --title T --guided [--port N] [--dry-run]   Create the eight-section skeleton (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) and serve it in author mode on the guided steps: the address it prints ends ?guide=1. Each step asks 3 to 5 questions and says what good looks like; an answer becomes a pending record under an id of its own, so coming back to a step edits that record. A step is previewed as one diff and applied in one write (a stale file is refused and what you typed stays in the tab). Pasted text is saved as the problem's excerpt or as evidence; a dropped file gives only its name, as a path next to the doc, and is never uploaded. The meter counts steps that have a pending or approved record, not how good they are. No AI: the page never calls a model
   ${CMD} import <file.md|folder> --out <doc.md> [--title T] [--force] [--dry-run]   Turn an existing document (a Markdown file, or a Notion, Confluence or Google Docs export folder with its images and csv files) into a new doc, with no network, no AI and no tokens: headings become sections, paragraphs and bullets claims, block quotes the customer's words, tables an options record when they fit (else a table inside a claim), csv files with a date or number column charts, images figures copied to assets/. Every record is pending. The original is never changed and its path is the doc's source. Prints what did not map. Refuses to overwrite without --force
   ${CMD} build <file.md> [-o out.html] [--excerpts [--repos name=path ...]]   Write one self-contained HTML file (default out/<name>.html); --excerpts puts the cited code (evidence src=repo:path#L10-L24) into the page, collapsed, up to 60 lines each and 40 a page: it reads your repos and the page then contains source code, so it is off by default (excerpts: true in the front matter only records that the doc expects it and prints a hint), says which files went in, and share and library embed nothing unless given --excerpts too; --lens is no longer used (one view): it is accepted and ignored
+  ${CMD} start [folder] [--port N] [--no-open]   Serve the newest doc in the folder (default: here) in author mode with the agent on, and open it in the browser. Same as serve <file> --author, plus the agent runner (the sheet's Stop turns it off). No doc there: it says how to make one
   ${CMD} serve <file.md> [--port N] [--author]   Serve the viewer on 127.0.0.1 (default 4747) and save comments to reviews/. The page makes no AI calls: an agent reads the comments over MCP or the CLI. --author lets the viewer edit the file (token-gated, loopback only): Edit on a record changes its text in place (Save, Cancel, Esc; a change to an approved record, to one with evidence or to a drawing's source is shown as a diff first; an approved record goes back to pending unless Keep approved is ticked), Delete (refused while other records depend on it, and it lists them), "Add to <section>" picks a record type and its fields, "Undo last change" puts the kept copy back, More holds depth, status, audience, move and every other field, and the author bar opens the guided steps (see new --guided), a new doc, or a record for any section. Every write names the version of the file it was planned against
   ${LISTEN_HELP}
   ${SAY_HELP}
@@ -1444,7 +1446,7 @@ function graph(args: string[]): number {
 
 const arg = process.argv[2];
 
-async function serve(args: string[], /** new --guided: the doc to create once the server is listening, and the line to print for it. */ fresh?: { source: string; created: string }): Promise<number> {
+async function serve(args: string[], /** new --guided: the doc to create once the server is listening, and the line to print for it. */ fresh?: { source: string; created: string }, /** docto start: the runner is on from the first moment, the browser is opened, and a taken default port falls back to a free one. */ start?: { open: boolean; retryFree: boolean }): Promise<number> {
   const guide = fresh !== undefined;
   let file: string | undefined;
   let port = 4747;
@@ -1495,7 +1497,13 @@ async function serve(args: string[], /** new --guided: the doc to create once th
     return 1;
   }
   try {
-    const server = await startServer({ file, port, author });
+    let server: Awaited<ReturnType<typeof startServer>>;
+    try {
+      server = await startServer({ file, port, author, ...(start ? { runner: true } : {}) });
+    } catch (e) {
+      if (!(start?.retryFree && (e as NodeJS.ErrnoException).code === "EADDRINUSE")) throw e;
+      server = await startServer({ file, port: 0, author, runner: true });
+    }
     if (fresh) {
       // The server is listening: only now is the file made. If that fails the server stops and nothing is left behind.
       try {
@@ -1522,11 +1530,97 @@ async function serve(args: string[], /** new --guided: the doc to create once th
     const addr = server.address();
     const bound = typeof addr === "object" && addr ? addr.port : port;
     process.stdout.write(`Serving ${file} at http://${BIND_HOST}:${bound}/${guide ? "?guide=1" : ""} (reviews in ${join(dirname(file), "reviews")})${author ? " AUTHOR MODE: the viewer can edit this file" : ""}\n`);
+    if (start?.open) openBrowser(`http://${BIND_HOST}:${bound}/`);
   } catch (e) {
     process.stderr.write(`Cannot start server: ${(e as Error).message}\n`);
     return 1;
   }
   return 0;
+}
+
+/** The browser, by the OS's own opener: argv only, no shell, detached, and a failure to open is not ours to report. */
+function openBrowser(url: string): void {
+  try {
+    const child = spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], { stdio: "ignore", detached: true });
+    child.on("error", () => { /* no opener here: the printed address is enough */ });
+    child.unref();
+  } catch { /* same */ }
+}
+
+/** The newest doc in a folder or one level down: the most recently changed .md that parses with no errors. Reviews, .docto, node_modules and dot folders are not looked in. */
+function newestDoc(folder: string): string | undefined {
+  const found: { path: string; at: number }[] = [];
+  const take = (dir: string, names: string[]): void => {
+    for (const name of names) {
+      if (!name.toLowerCase().endsWith(".md") || deniedSegment(name)) continue;
+      const path = join(dir, name);
+      try {
+        const st = lstatSync(path);
+        if (st.isFile()) found.push({ path, at: st.mtimeMs });
+      } catch { /* gone or unreadable: not a candidate */ }
+    }
+  };
+  let top;
+  try { top = readdirSync(folder, { withFileTypes: true }); } catch { return undefined; }
+  take(folder, top.filter((d) => d.isFile()).map((d) => d.name));
+  for (const d of top) {
+    if (!d.isDirectory() || d.name.startsWith(".") || d.name === "reviews" || d.name === "node_modules" || deniedSegment(d.name)) continue;
+    try { take(join(folder, d.name), readdirSync(join(folder, d.name), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name)); } catch { /* skipped */ }
+  }
+  found.sort((a, b) => b.at - a.at);
+  for (const f of found) {
+    try {
+      if (statSync(f.path).size > 5 * 1024 * 1024) continue;
+      if (parseDoc(readFileSync(f.path, "utf8"), f.path).errors.length === 0) return f.path;
+    } catch { /* not a doc */ }
+  }
+  return undefined;
+}
+
+/** docto start [folder] [--port N] [--no-open]: serve --author on the newest doc, runner on, browser opened. */
+async function startCmd(args: string[]): Promise<number> {
+  let folder: string | undefined;
+  let port: string | undefined;
+  let open = true;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--port" || a === "-p") {
+      const v = args[++i];
+      const n = Number(v);
+      if (v === undefined || v === "" || !Number.isInteger(n) || n < 0 || n > 65535) {
+        process.stderr.write("--port needs a number from 0 to 65535\n");
+        return 1;
+      }
+      port = v;
+    } else if (a === "--no-open") open = false;
+    else if (a.startsWith("-")) {
+      process.stderr.write(`${CMD} start: unknown flag ${a.replace(/[^\x21-\x7e]/g, "?").slice(0, 40)}\n`);
+      return 1;
+    } else if (folder === undefined) folder = a;
+    else {
+      process.stderr.write(`${CMD} start takes one folder\n`);
+      return 1;
+    }
+  }
+  const dir = folder ?? ".";
+  let real: string;
+  try {
+    if (!statSync(dir).isDirectory()) throw new Error("not a folder");
+    real = realpathSync.native(dir);
+  } catch {
+    process.stderr.write(`${CMD} start: ${plainMsg(dir)} is not a folder\n`);
+    return 1;
+  }
+  if (real === "/" || real === realpathSync.native(homedir())) {
+    process.stderr.write(`${CMD} start: pick a folder with your docs in it, not ${real === "/" ? "/" : "your home folder"}\n`);
+    return 1;
+  }
+  const file = newestDoc(dir);
+  if (!file) {
+    process.stderr.write(`No doc in ${plainMsg(dir)}: make one with ${CMD} new <file.md> --guided\n`);
+    return 1;
+  }
+  return serve([file, "--author", ...(port !== undefined ? ["--port", port] : [])], undefined, { open, retryFree: port === undefined });
 }
 
 // The reader of our output went away (check | head -1): that is not an error. Stop quietly.
@@ -1548,7 +1642,7 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
 const rest = process.argv.slice(3);
 const known = arg !== undefined && COMMANDS.some((c) => c.name === arg);
 // --help is help where a flag can stand. Straight after a flag that takes a value it is that value (--text "--help").
-const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--author", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--help"];
+const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--author", "--no-open", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--help"];
 const takesValue = (a: string): boolean => /^-/.test(a) && !NO_VALUE.includes(a);
 const helpAt = rest.findIndex((a, i) => a === "--help" && !(i > 0 && takesValue(rest[i - 1] as string) && !(i > 1 && takesValue(rest[i - 2] as string))));
 const asksHelp = known && arg !== "help" && (helpAt >= 0 || rest[0] === "-h" || rest[1] === "-h");
@@ -1627,6 +1721,10 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = listenCmd(process.argv.slice(3));
 } else if (arg === "say") {
   process.exitCode = sayCmd(process.argv.slice(3));
+} else if (arg === "start") {
+  startCmd(process.argv.slice(3)).then((code) => {
+    if (code !== 0) process.exitCode = code;
+  });
 } else if (arg === "serve") {
   serve(process.argv.slice(3)).then((code) => {
     if (code !== 0) process.exitCode = code;
