@@ -1281,6 +1281,7 @@ function authorWire(){
   auImgWire();
   guideWire();
   walkWire();
+  agWire();
 }
 ${imageScript()}${walkScript()}${agentScript()}${guideScript()}
 `;

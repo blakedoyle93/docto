@@ -7,17 +7,33 @@
 export const AGENT_CSS = `
 .ag-pill{z-index:6}
 body:has(#rec-pill:not([hidden])) .ag-pill,body:has(#rec-pill:not([hidden])) .ag-thread{display:none}
-.query.ag-thread{position:fixed;z-index:7;margin:0;box-sizing:border-box;right:calc(max(var(--s4),env(safe-area-inset-right,0px)));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + var(--launch,56px) + var(--s3));width:min(360px,calc(100vw - 2 * var(--s4)));max-height:min(60vh,520px);overflow:auto;padding:12px;background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow)}
+/* The conversation sheet: above the octopus, not modal (the page behind stays scrollable and selectable). A bottom sheet on a phone. */
+.query.ag-thread{position:fixed;z-index:7;margin:0;box-sizing:border-box;display:flex;flex-direction:column;right:calc(max(var(--s4),env(safe-area-inset-right,0px)));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + var(--launch,56px) + var(--s3));width:min(400px,calc(100vw - 2 * var(--s4)));max-height:min(70vh,calc(100vh - max(var(--s4),env(safe-area-inset-bottom,0px)) - var(--launch,56px) - var(--s3) - var(--s4)));overflow:hidden;padding:0;background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow)}
 .ag-thread[hidden]{display:none}
-.ag-thread header{justify-content:space-between}
-.ag-thread .ag-x{min-height:44px;min-width:44px;margin:-8px -8px -8px 0;padding:0 10px;border:0;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
-.ag-thread .ag-x:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
-.ag-thread .thread{overflow-wrap:anywhere}
-.ag-thread .qreply-t{display:block}
-.ag-thread .ag-ask{border-top:1px solid color-mix(in srgb,var(--ink) 25%,transparent);padding-top:8px}
-.ag-thread .reply-form{margin-top:10px}
-.ag-thread .reply-form .go:disabled{opacity:.55}
-.ag-thread .qerr{margin:0;color:var(--ink);font-weight:700}
+.ag-thread:focus{outline:none}
+.ag-head{display:flex;flex-wrap:wrap;align-items:center;flex:none;padding:0 4px 0 12px;border-bottom:1px solid var(--hair)}
+.ag-title{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:12px 8px 12px 0;font:700 var(--t2)/1.3 var(--sans)}
+.ag-b{min-height:44px;min-width:44px;margin:0;padding:0 10px;border:0;background:transparent;color:var(--ink);font:600 var(--t2)/1 var(--sans);cursor:pointer}
+.ag-b:focus-visible,.ag-retry:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
+.ag-off{flex:1 0 100%;margin:0;padding:0 8px 8px 0;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
+.ag-off[hidden]{display:none}
+.ag-log{flex:1 1 auto;min-height:72px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:12px;overflow-wrap:anywhere}
+.ag-m{margin:0;white-space:pre-wrap;font:400 var(--t2)/1.45 var(--sans)}
+.ag-me{align-self:flex-end;max-width:88%;padding:6px 10px;background:var(--brand-tint);border-radius:var(--r)}
+.ag-ask{border-top:1px solid color-mix(in srgb,var(--ink) 25%,transparent);padding-top:10px}
+.ag-sub{align-self:flex-end;display:flex;align-items:center;gap:8px;margin:-6px 0 0;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
+.ag-bad{color:var(--ink);font-weight:700}
+.ag-retry{min-height:44px;margin:-8px -8px -8px 0;padding:0 10px;border:0;background:transparent;color:var(--ink);font:700 var(--t1)/1 var(--sans);text-decoration:underline;cursor:pointer}
+.ag-live{margin:0;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
+.ag-form{flex:none;display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:10px 12px 12px;border-top:1px solid var(--hair)}
+.ag-form input[type=text]{flex:1 0 100%;box-sizing:border-box;min-height:44px;padding:8px;font:400 var(--t2)/1.3 var(--sans);color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:var(--r)}
+.ag-form textarea{flex:1 1 0;min-width:0;box-sizing:border-box;min-height:44px;max-height:140px;margin:0;padding:10px 8px;resize:none;font:400 var(--t2)/1.3 var(--sans);color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:var(--r)}
+.ag-form textarea:focus-visible,.ag-form input:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
+.ag-form .go{flex:none;min-height:44px;padding:0 14px;font:700 var(--t2)/1 var(--sans);background:var(--ink);color:var(--paper);border:0;border-radius:var(--r);cursor:pointer}
+.ag-form .go:disabled{opacity:.55;cursor:default}
+.ag-form .go:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
+.ag-thread .qerr{margin:0;padding:0 12px 10px;color:var(--ink);font-weight:700}
+@media (max-width:600px){.query.ag-thread{left:0;right:0;bottom:0;width:auto;max-height:85vh;max-height:85dvh;border-width:1px 0 0;border-radius:0;padding-bottom:env(safe-area-inset-bottom,0px)}}
 @media print{.ag-pill,.ag-thread{display:none!important}}
 `;
 
@@ -25,8 +41,14 @@ export function agentScript(): string {
   return `
 // ---- Agent status and talk back.
 const AG_WORD={heard:"heard you",transcribing:"transcribing",reading:"reading",editing:"editing",asking:"asks",done:"done"};
-const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=60;
-const ag={lines:new Map(),to:"",view:"",at:0,stage:"",timer:0,sel:false,open:false,told:false,pres:false,probing:false,again:false,busy:false};
+const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=60,AG_LIVE=900000;
+// local: messages sent from this sheet that the server has not confirmed (or could not take). ready: the composer's Send state.
+const ag={lines:new Map(),to:"",view:"",at:0,stage:"",timer:0,sel:false,open:false,told:false,pres:false,probing:false,again:false,busy:false,local:[],off:false,force:false,ready:null,hooked:false,poll:0,alive:false};
+// A new conversation's id, the same shape the server makes (live.ts newThreadId): c-<YYYYMMDDHHmmss UTC>-<6 hex>.
+function agNewId(){
+  const a=new Uint8Array(3);crypto.getRandomValues(a);
+  return "c-"+new Date().toISOString().slice(0,19).replace(/[-:T]/g,"")+"-"+[...a].map((b)=>b.toString(16).padStart(2,"0")).join("");
+}
 const agTrim=(v,n)=>typeof v==="string"?v.replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]/g," ").trim().slice(0,n):"";
 // One line from the server: {at,to,stage,text}. Anything of another shape is dropped.
 // seed: history from the server. The line is kept for its thread, but the pill, the fade and the current id are left alone.
@@ -65,7 +87,7 @@ function agPill(){
   let p=document.getElementById("agent-pill");
   if(!p){
     p=auEl("button",{id:"agent-pill",class:"rec-pill ag-pill",type:"button","aria-expanded":"false"});
-    p.addEventListener("click",()=>{if(ag.open)agClose(true);else agOpen();});
+    p.addEventListener("click",()=>{if(ag.open)agClose(true);else agOpen("pill");});
     document.body.append(p);
   }
   p.textContent="";
@@ -91,127 +113,248 @@ async function agFetch(){
   }catch(e){}
 }
 // The thread: this page's lines for one id, in time order, with the note's own replies when the id is a note, then the field.
+// Item flags: me (Blake's message), say (a stage line: stage, raw), ask (a question from the agent), local (a message the server has not confirmed).
 function agItems(to){
   const out=[];
   for(const x of ag.lines.get(to)||[]){
-    const w=AG_WORD[x.stage];
+    const w=AG_WORD[x.stage],t=Date.parse(x.at)||0;
     // A question is shown as the question, with no stage word before it.
-    if(x.stage==="asking")out.push({t:Date.parse(x.at)||0,by:"",iso:x.at,text:x.text,ask:true});
-    else out.push({t:Date.parse(x.at)||0,by:"",iso:x.at,text:w.charAt(0).toUpperCase()+w.slice(1)+(x.text?": "+x.text:"")});
+    if(x.stage==="asking")out.push({t:t,by:"",iso:x.at,text:x.text,ask:true});
+    else out.push({t:t,by:"",iso:x.at,text:w.charAt(0).toUpperCase()+w.slice(1)+(x.text?": "+x.text:""),say:true,stage:x.stage,raw:x.text});
   }
   const note=asks.find((a)=>a.id===to);
-  if(note)for(const r of note.replies)out.push({t:Date.parse(r.ts)||0,by:r.by,iso:r.ts,text:r.text});
+  if(note)for(const r of note.replies)out.push({t:Date.parse(r.ts)||0,by:r.by,iso:r.ts,text:r.text,me:!!me()&&r.by===me()});
   // Replies filed from this thread carry its id, so they are here after a reload too.
   for(const m of agReplies){
     if(m.to!==to)continue;
-    out.push({t:Date.parse(m.created)||0,by:m.reader||"You",iso:m.created,text:m.text});
+    out.push({t:Date.parse(m.created)||0,by:m.reader||"You",iso:m.created,text:m.text,me:true});
     for(const r of m.replies)out.push({t:Date.parse(r.ts)||0,by:r.by,iso:r.ts,text:r.text});
+  }
+  // A message sent from the sheet shows at once. Once the server's own copy is in, the local one steps aside.
+  for(const l of ag.local){
+    if(l.to!==to)continue;
+    if(l.state==="sending"&&agReplies.some((m)=>m.to===to&&m.text===l.text&&(Date.parse(m.created)||0)>=l.t-2000))continue;
+    out.push({t:l.t,by:"",iso:l.iso,text:l.text,me:true,local:l});
   }
   return out.sort((a,b)=>a.t-b.t);
 }
-// Every thread this page knows, newest last: [{id,first,last,items}]. Not drawn yet (slice 4 renders it).
+// Every thread this page knows, newest last: [{id,first,last,items}].
 function agThreads(){
   const out=[];
-  for(const id of ag.lines.keys()){
+  const ids=new Set(ag.lines.keys());
+  for(const m of agReplies)if(typeof m.to==="string"&&m.to)ids.add(m.to);
+  for(const l of ag.local)ids.add(l.to);
+  for(const id of ids){
     const items=agItems(id);
     if(!items.length)continue;
     out.push({id:id,first:items[0].t,last:items[items.length-1].t,items:items});
   }
   return out.sort((a,b)=>a.last-b.last);
 }
+// The log: Blake's messages (right, on a tint), the agent's replies and questions (plain), "Waiting" under his newest while nothing newer is
+// from the agent, and ONE live line at the foot. Older stage lines are not listed.
 function agLines(){
   const box=document.getElementById("ag-lines");if(!box)return;
+  const items=agItems(ag.view);
+  const stick=ag.force||box.scrollHeight-box.scrollTop-box.clientHeight<48;ag.force=false;
   box.textContent="";
-  for(const it of agItems(ag.view)){
-    const m=metaLine(it.by,it.iso);
-    // Lines from the agent sit under the AGENT header: no name on each.
-    if(!it.by){const b=m.querySelector(".q-by");if(b)b.remove();}
-    const p=el("p",it.ask?"qreply ag-ask":"qreply");p.append(m,el("span","qreply-t",it.text));box.append(p);
+  let lastMe=-1,lastMsgT=0,stage=null;
+  items.forEach((it,i)=>{if(it.say)stage=it;else{lastMsgT=it.t;if(it.me)lastMe=i;}});
+  const waiting=lastMe>=0&&lastMe===items.length-1;
+  items.forEach((it,i)=>{
+    if(it.say||!it.text)return;
+    box.append(el("p","ag-m"+(it.me?" ag-me":"")+(it.ask?" ag-ask":""),it.text));
+    const l=it.local;
+    if(l&&l.state==="failed"){
+      const s=el("div","ag-sub ag-bad");s.append(el("span","","Not sent"));
+      const rb=el("button","ag-retry","Retry");rb.type="button";rb.addEventListener("click",()=>agSend(l));
+      s.append(rb);box.append(s);
+    }else if(waiting&&i===lastMe&&!(l&&l.state==="sending"))box.append(el("p","ag-sub","Waiting"));
+  });
+  if(stage&&stage.stage!=="done"&&stage.t>lastMsgT&&Date.now()-stage.t<AG_LIVE){
+    const w=AG_WORD[stage.stage];
+    box.append(el("p","ag-live",w.charAt(0).toUpperCase()+w.slice(1)+(stage.raw?": "+stage.raw:"")));
   }
+  if(stick)box.scrollTop=box.scrollHeight;
+  // The title is Blake's first message here, cut to one line by the stylesheet.
+  const ti=document.getElementById("ag-title");
+  if(ti){const first=items.find((it)=>it.me&&it.text);ti.textContent=first?first.text:"New conversation";}
+  const of=document.getElementById("ag-off");if(of)of.hidden=!ag.off;
 }
-function agOpen(){
-  if(!ag.to)return;
+// Whether anything is listening: the header says "Agent is off" only when the listener's beat is stale or absent.
+async function agAlive(){
+  if(ag.alive||typeof fetch!=="function")return;
+  ag.alive=true;
+  try{
+    const r=await fetch("/author/live",{headers:{[AU_HDR]:AU_TOKEN},cache:"no-store"});
+    if(!r.ok)return;
+    const j=await r.json();
+    ag.off=!j||typeof j.listenAgeMs!=="number"||j.listenAgeMs>AG_STALE;
+    const of=document.getElementById("ag-off");if(of)of.hidden=!ag.off;
+  }catch(e){}
+  finally{ag.alive=false;}
+}
+// The Menu popover keeps the octopus's aria-expanded for the sheet, and More's own for the menu.
+function agHooks(){
+  if(ag.hooked||typeof chMore==="undefined"||!chMore)return;
+  ag.hooked=true;
+  const fix=()=>{
+    const b=document.getElementById("more-btn");if(b)b.setAttribute("aria-expanded",String(ag.open));
+    const m=document.getElementById("ag-more");if(m)m.setAttribute("aria-expanded",String(chMore.open));
+  };
+  const oo=chMore.onOpen,oc=chMore.onClose;
+  chMore.onOpen=()=>{if(oo)oo();fix();};
+  chMore.onClose=()=>{if(oc)oc();fix();};
+}
+function agBtn(on){
+  const h=document.getElementById("more"),b=document.getElementById("more-btn");
+  if(h&&b&&h.hasAttribute("data-ag"))b.setAttribute("aria-expanded",String(on));
+}
+// The octopus opens the sheet (author page). Escape from the Menu goes back to the sheet's More. Reader pages never run this.
+function agWire(){
+  const host=document.getElementById("more"),btn=document.getElementById("more-btn");
+  if(!host||!btn||host.hasAttribute("data-ag"))return;
+  host.setAttribute("data-ag","1");
+  const label=(btn.getAttribute("aria-label")||"").replace(/menu$/i,"").trim();
+  btn.setAttribute("aria-label",(label?label+" ":"")+"conversation");
+  btn.setAttribute("aria-controls","ag-thread");
+  btn.setAttribute("aria-expanded","false");
+  host.addEventListener("click",(e)=>{
+    if(!btn.contains(e.target))return;
+    e.stopPropagation();e.preventDefault();
+    const menu=typeof chMore!=="undefined"&&chMore&&chMore.open;
+    if(menu)chMore.close(false);
+    if(ag.open&&!menu)agClose(true);else agOpen("octopus");
+  },true);
+  host.addEventListener("keydown",(e)=>{
+    if(e.target===btn&&e.key==="ArrowDown"){e.preventDefault();e.stopPropagation();return;}
+    if(e.key==="Escape"&&ag.open&&typeof chMore!=="undefined"&&chMore&&chMore.open){
+      e.preventDefault();e.stopPropagation();chMore.close(false);
+      const m=document.getElementById("ag-more");if(m)m.focus();
+    }
+  },true);
+}
+function agOpen(from){
   let th=document.getElementById("ag-thread");
   if(!th){
-    th=el("aside","query ag-thread");th.id="ag-thread";th.tabIndex=-1;th.setAttribute("aria-label","Agent thread");
-    const head=el("header");const x=el("button","ag-x","Close");x.type="button";x.addEventListener("click",()=>agClose(true));
-    head.append(el("span","","Agent"),x);
-    const lines=el("div","thread");lines.id="ag-lines";lines.setAttribute("role","log");lines.setAttribute("aria-live","polite");
+    th=el("aside","query ag-thread");th.id="ag-thread";th.tabIndex=-1;th.setAttribute("aria-label","Conversation");
+    const head=el("div","ag-head");
+    const title=el("span","ag-title","New conversation");title.id="ag-title";
+    const more=el("button","ag-b","More");more.type="button";more.id="ag-more";more.setAttribute("aria-expanded","false");more.setAttribute("aria-controls","more-pop");
+    more.addEventListener("click",(e)=>{
+      e.stopPropagation();agHooks();
+      if(typeof chMore==="undefined"||!chMore)return;
+      if(chMore.open)chMore.close(false);else chMore.show(true);
+    });
+    const x=el("button","ag-b","Close");x.type="button";x.addEventListener("click",()=>agClose(true));
+    const off=el("p","ag-off","Agent is off");off.id="ag-off";off.hidden=true;
+    head.append(title,more,x,off);
+    const lines=el("div","ag-log");lines.id="ag-lines";lines.setAttribute("role","log");lines.setAttribute("aria-live","polite");
     th.append(head,lines,agForm());
-    th.addEventListener("keydown",(e)=>{if(e.key==="Escape"){e.stopPropagation();agClose(true);}});
+    th.addEventListener("keydown",(e)=>{
+      if(e.key!=="Escape")return;
+      e.stopPropagation();
+      if(typeof chMore!=="undefined"&&chMore&&chMore.open)chMore.close(false);
+      agClose(true);
+    });
     document.body.append(th);
   }
   th.hidden=false;ag.open=true;
   // A status line left from an earlier open is not news in this one.
   const old=document.getElementById("ag-note");if(old)old.remove();
-  // The thread shown is the one that was open when it was opened: a newer line for another id does not swap it under the person.
-  ag.view=ag.to;
+  // Which conversation: the pill goes to the one the agent last spoke to. Otherwise the one already in view, unless it is still empty:
+  // then the newest this page knows, else a fresh one. A newer line for another id never swaps it while the sheet is open.
+  if(from==="pill"&&ag.to)ag.view=ag.to;
+  else if(!ag.view||!agItems(ag.view).length){const all=agThreads();ag.view=all.length?all[all.length-1].id:agNewId();}
   const p=document.getElementById("agent-pill");if(p){p.setAttribute("aria-expanded","true");p.setAttribute("aria-controls","ag-thread");}
-  agLines();
-  th.focus();
+  agBtn(true);
+  ag.force=true;agLines();
+  agAlive();
+  clearInterval(ag.poll);ag.poll=setInterval(()=>{if(!document.hidden)agAlive();},5000);
+  const f=document.getElementById("ag-reply");if(f&&!f.disabled)f.focus({preventScroll:true});
   agFocusAsk();
 }
 function agClose(back){
   const th=document.getElementById("ag-thread");if(th)th.hidden=true;
-  ag.open=false;
+  ag.open=false;clearInterval(ag.poll);
   const p=document.getElementById("agent-pill");
-  if(p){p.setAttribute("aria-expanded","false");if(back)p.focus();}
+  if(p)p.setAttribute("aria-expanded","false");
+  agBtn(false);
+  if(back){const b=document.getElementById("more-btn");if(b)b.focus();}
 }
+// The composer: one field (its label is its placeholder), Send. Enter sends, Shift+Enter breaks the line. The name field shows only while me() is empty.
 function agForm(){
-  const f=el("form","reply-form");
-  const lab=el("label","","Reply");const ta=el("input");ta.type="text";ta.maxLength=2000;ta.id="ag-reply";lab.htmlFor=ta.id;ta.autocomplete="off";
+  const f=el("form","ag-form");
+  const ta=el("textarea");ta.id="ag-reply";ta.rows=1;ta.maxLength=2000;ta.placeholder="Message";ta.setAttribute("aria-label","Message");ta.setAttribute("autocomplete","off");
   const go=el("button","go","Send");go.type="submit";go.disabled=true;
-  let nm=null,nl=null;
-  if(!me()){nl=el("label","","Your name");nm=el("input");nm.type="text";nm.maxLength=64;nm.id="ag-name";nl.htmlFor=nm.id;}
-  const ready=()=>{go.disabled=!ta.value.trim()||!(me()||(nm&&nm.value.trim()));};
-  ta.addEventListener("input",ready);if(nm)nm.addEventListener("input",ready);
-  f.addEventListener("submit",async(e)=>{
+  let nm=null;
+  if(!me()){nm=el("input");nm.type="text";nm.maxLength=64;nm.id="ag-name";nm.placeholder="Your name";nm.setAttribute("aria-label","Your name");}
+  const ready=()=>{go.disabled=ag.busy||!ta.value.trim()||!(me()||(nm&&nm.value.trim()));};
+  ag.ready=ready;
+  const grow=()=>{ta.style.height="auto";ta.style.height=Math.min(ta.scrollHeight+2,140)+"px";};
+  ta.addEventListener("input",()=>{ready();grow();});
+  if(nm)nm.addEventListener("input",ready);
+  ta.addEventListener("keydown",(e)=>{
+    if(e.key!=="Enter"||e.shiftKey||e.isComposing)return;
     e.preventDefault();
-    // Set before any await: a second Send while the first is on its way files nothing.
+    if(typeof f.requestSubmit==="function")f.requestSubmit();else f.dispatchEvent(new Event("submit",{cancelable:true}));
+  });
+  f.addEventListener("submit",(e)=>{
+    e.preventDefault();
+    // ag.busy is set before any await (in agSend): a second Send while one is on its way files nothing.
     if(ag.busy)return;
     const t=ta.value.trim();if(!t)return;
-    if(!me()){if(!nm||!nm.value.trim())return;setMe(nm.value);}
-    ag.busy=true;go.disabled=true;ta.disabled=true;
-    f.querySelector(".qerr")?.remove();
+    if(!me()){if(!nm||!nm.value.trim()){if(nm)nm.focus();return;}setMe(nm.value);}
+    if(nm){nm.remove();nm=null;}
+    ta.value="";grow();
     const gone=document.getElementById("ag-note");if(gone)gone.remove();
-    const to=ag.view;
-    let form=f;
-    try{
-      const note=asks.find((a)=>a.id===to);
-      if(note){
-        // A thread on a note: the reply goes on the note, as any reply to it does.
-        const data=await patch(to,{reply:t,by:me()});
-        const i=asks.findIndex((x)=>x.id===to);if(i>=0)asks[i]=data;
-        if(typeof applyAsks==="function")applyAsks();
-      }else{
-        const an=agAnchor(to);
-        if(!an)throw new Error("there is nothing on the page to attach it to");
-        const req=buildRequest({slot:"reply",recordId:an.recordId,recordHash:an.recordHash,quote:an.quote,prefix:an.prefix,suffix:an.suffix,text:t,reader:me()});
-        // The thread id rides on the note and is signed, so the agent knows which thread this answers.
-        if(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(to))req.to=to;
-        const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify(req)});
-        const data=await r.json().catch(()=>({}));
-        if(!r.ok)throw new Error(data.error||("Server said "+r.status));
-        const a=cleanAsk(data);
-        if(a)agReplies.push(a);
-      }
-      ta.value="";
-      // A name given once is saved: the form is rebuilt without the field.
-      if(nm){form=agForm();f.replaceWith(form);}
-      auSay("Reply sent");
-      agLines();
-      agPresence().then((told)=>{if(told)agTell("Nobody is listening.");});
-    }catch(err){
-      f.append(el("p","qerr","Not sent: "+(err&&err.message?err.message:"try again")));
-    }finally{
-      ag.busy=false;
-      if(form===f){ta.disabled=false;ready();ta.focus();}
-      else{const t2=form.querySelector("#ag-reply");if(t2)t2.focus();}
-    }
+    const l={to:ag.view,text:t,t:Date.now(),iso:new Date().toISOString(),state:"sending",err:""};
+    ag.local.push(l);ag.force=true;
+    agSend(l);
+    ta.focus();
   });
-  if(nm)f.append(nl,nm);
-  f.append(lab,ta,go);
+  if(nm)f.append(nm);
+  f.append(ta,go);
   return f;
+}
+// Files one message: a reply to a note goes on the note; any other thread id is a note of kind "reply" with a signed "to", through the same POST /reviews.
+// A failure keeps the message (Not sent, Retry) and its text.
+async function agSend(l){
+  if(ag.busy)return;
+  // Set before any await.
+  ag.busy=true;l.state="sending";l.err="";
+  if(ag.ready)ag.ready();
+  agLines();
+  const to=l.to;
+  try{
+    const note=asks.find((a)=>a.id===to);
+    if(note){
+      const data=await patch(to,{reply:l.text,by:me()});
+      const i=asks.findIndex((x)=>x.id===to);if(i>=0)asks[i]=data;
+      if(typeof applyAsks==="function")applyAsks();
+    }else{
+      const an=agAnchor(to);
+      if(!an)throw new Error("there is nothing on the page to attach it to");
+      const req=buildRequest({slot:"reply",recordId:an.recordId,recordHash:an.recordHash,quote:an.quote,prefix:an.prefix,suffix:an.suffix,text:l.text,reader:me()});
+      // The thread id rides on the note and is signed, so the agent knows which thread this answers.
+      if(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(to))req.to=to;
+      const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify(req)});
+      const data=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(data.error||("Server said "+r.status));
+      const a=cleanAsk(data);
+      if(a&&!agReplies.some((x)=>x.id===a.id))agReplies.push(a);
+    }
+    ag.local=ag.local.filter((x)=>x!==l);
+    auSay("Message sent");
+    agAlive();
+  }catch(err){
+    l.state="failed";l.err=err&&err.message?err.message:"";
+    auSay("Not sent");
+  }finally{
+    ag.busy=false;
+    if(ag.ready)ag.ready();
+    agLines();
+  }
 }
 // Where the reply is filed: the note's own place when the id is a note, else the first record on the page.
 function agAnchor(to){
