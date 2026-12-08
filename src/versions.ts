@@ -3,8 +3,8 @@
 // A person can then see which records changed since a checkpoint and put one record back. Nothing here reads or writes
 // outside the doc's own folder: a versions folder that is a link elsewhere is refused. Undo keeps its own copies (undo.ts);
 // this keeps the longer, coarser history, and a revert is written through writeWithUndo so Undo takes it back too.
-import { mkdirSync, realpathSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { basename, join } from "node:path";
 import { approvalLeak, says } from "./approval-leak.js";
 import { APPROVED_BY, APPROVED_ON } from "./approval.js";
 import { previewChange, runOp, withoutRevivedApprovals } from "./edit.js";
@@ -133,6 +133,8 @@ export function compareDocs(file: string, old: string, cur: string): Compared {
     const m = removed.find((r) => !renamed.has(r.id) && r.type === a.type && says(r) === says(a));
     if (m) renamed.set(m.id, a);
   }
+  // A record gone under one id and a new one of the same type under another may be one record renamed and edited: not safe to delete the new one.
+  const lostOf = (type: string) => removed.find((r) => !renamed.has(r.id) && r.type === type);
   const renamedTo = new Set([...renamed.values()].map((r) => r.id));
   for (const [id, r] of rc) {
     const was = bo.get(id);
@@ -143,6 +145,8 @@ export function compareDocs(file: string, old: string, cur: string): Compared {
         items.push({ id, from, state: "renamed", type: r.type, title: titleOf(r), revertable: false, why: `It used to be called ${plainMsg(from)}. Putting a name back is not done here: use Undo, or rename it back.`, diff: cap(previewChange(bo.get(from) as string, now)) });
       } else if (isApproved(r)) {
         items.push({ id, state: "added", type: r.type, title: titleOf(r), revertable: false, why: "It was added and has since been approved. Removing it would drop the approval: delete it yourself if you mean to.", diff: cap(previewChange("", now)) });
+      } else if (lostOf(r.type)) {
+        items.push({ id, state: "added", type: r.type, title: titleOf(r), revertable: false, why: `It may be ${plainMsg((lostOf(r.type) as DocRecord).id)} renamed and edited, so taking it out could lose the text. Use Undo, or delete it yourself if you mean to.`, diff: cap(previewChange("", now)) });
       } else {
         items.push({ id, state: "added", type: r.type, title: titleOf(r), revertable: true, diff: cap(previewChange("", now)) });
       }
@@ -156,7 +160,7 @@ export function compareDocs(file: string, old: string, cur: string): Compared {
     if (renamed.has(r.id)) continue;
     items.push({ id: r.id, state: "removed", type: r.type, title: titleOf(r), revertable: false, why: "It was deleted. Use Undo to bring it back: putting a deleted record back is not done here.", diff: cap(previewChange(bo.get(r.id) as string, "")) });
   }
-  return { ok: true, items: items.slice(0, ITEMS_MAX), blocks: { cur: bc, old: bo }, recs: { cur: rc, old: ro } };
+  return { ok: true, items, blocks: { cur: bc, old: bo }, recs: { cur: rc, old: ro } };
 }
 
 function summarize(file: string, old: string | null, cur: string): { added: string[]; changed: string[]; removed: string[] } {
@@ -194,8 +198,8 @@ export function takeVersion(file: string, text: string, who: Who, o: TakeOpts = 
     let prev: string | null = null;
     const newest = list[0];
     if (newest) prev = readVersion(file, newest.id);
-    // The same text again: the older copy goes, the new one is the newest.
-    for (const dup of list.filter((v) => v.sha === sha)) rmSync(versionPath(file, dup.id), { force: true });
+    // The same text again: the older copy goes (once the index is written), the new one is the newest.
+    const dups = list.filter((v) => v.sha === sha);
     list = list.filter((v) => v.sha !== sha);
     const id = `${stamp(o.now ?? new Date())}-${sha.slice(0, 8)}`;
     const entry: VersionEntry = { id, at: (o.now ?? new Date()).toISOString(), sha, who, ...summarize(file, prev, text), bytes };
@@ -203,16 +207,21 @@ export function takeVersion(file: string, text: string, who: Who, o: TakeOpts = 
     let next = [entry, ...list];
     const keep = o.keep ?? VERSIONS_KEEP, maxTotal = o.maxTotal ?? VERSIONS_TOTAL_BYTES;
     const total = () => next.reduce((n, v) => n + v.bytes, 0);
-    while (next.length > 1 && (next.length > keep || total() > maxTotal)) {
-      const old = next[next.length - 1] as VersionEntry;
-      rmSync(versionPath(file, old.id), { force: true });
-      next = next.slice(0, -1);
-    }
+    while (next.length > 1 && (next.length > keep || total() > maxTotal)) next = next.slice(0, -1);
     try {
       atomic(indexPath(file), `${JSON.stringify({ versions: next }, null, 2)}\n`);
     } catch (e) {
       rmSync(versionPath(file, id), { force: true });
       throw e;
+    }
+    // The index is the truth: any copy it does not list (a duplicate, one past the cap, one a racing server or a corrupt index left) and any stray temp file goes.
+    try {
+      const listed = new Set(next.map((v) => `${v.id}.md`));
+      for (const name of readdirSync(p.dir)) {
+        if (name.endsWith(".tmp") || (name.endsWith(".md") && ID_SHAPE.test(name.slice(0, -3)) && !listed.has(name))) rmSync(join(p.dir, name), { force: true });
+      }
+    } catch {
+      for (const dup of dups) rmSync(versionPath(file, dup.id), { force: true });
     }
     return { ok: true, entry };
   } catch (e) {
@@ -223,9 +232,11 @@ export function takeVersion(file: string, text: string, who: Who, o: TakeOpts = 
 export interface Checkpoints {
   /** Keep the doc as it reads now (a named moment). Same rules as the timer. */
   checkpoint(who?: Who): Taken | null;
+  /** Who made the changes waiting for the next checkpoint (null when none are). */
+  pendingWho(): Who | null;
   close(): void;
 }
-export interface CheckpointOpts { quietMs?: number; maxWaitMs?: number; debounceMs?: number; /** Called after each checkpoint was kept. */ onVersion?: (e: VersionEntry) => void }
+export interface CheckpointOpts { quietMs?: number; maxWaitMs?: number; debounceMs?: number; /** Called after each checkpoint was kept. */ onVersion?: (e: VersionEntry) => void; /** Where to say checkpoints are off (default stderr). */ log?: (m: string) => void }
 
 /** Who made the change that left the doc reading `text`: the page when the newest undo copy is a browser edit that ended on exactly this text. */
 function whoWrote(file: string, hash: string): Who {
@@ -246,6 +257,8 @@ export function startCheckpoints(file: string, o: CheckpointOpts = {}): Checkpoi
   let pending: Who | null = null;
   let w: DocWatch | null = null;
   let restarts = 0;
+  let told = false;
+  const off = (why: string) => { if (told) return; told = true; (o.log ?? ((m: string) => process.stderr.write(`${m}\n`)))(`checkpoints are off for ${plainMsg(basename(file))}: ${why}`); };
   const snap = (who?: Who): Taken | null => {
     let real: string;
     try { real = realpathSync.native(file); } catch { return null; }
@@ -268,19 +281,27 @@ export function startCheckpoints(file: string, o: CheckpointOpts = {}): Checkpoi
       if (timer) clearTimeout(timer);
       timer = setTimeout(fire, Math.max(0, Math.min(quietMs, first + maxWaitMs - now)));
       timer.unref();
-    }, { ...(o.debounceMs !== undefined ? { debounceMs: o.debounceMs } : {}), onError: () => {
-      w = null;
-      if (closed || restarts >= 5) return;
-      restarts++;
-      const t = setTimeout(() => { if (!closed) begin(); }, 1000);
-      t.unref();
-    } });
+    }, { ...(o.debounceMs !== undefined ? { debounceMs: o.debounceMs } : {}), onError: () => { w = null; retry(); } });
+  };
+  // Try again a few times, a second apart. A watcher that began well starts the count over; one that did not is tried again.
+  const retry = () => {
+    if (closed) return;
+    if (restarts >= 5) return off("the doc could not be watched again");
+    restarts++;
+    const t = setTimeout(() => {
+      if (closed) return;
+      begin();
+      if (w) restarts = 0;
+      else retry();
+    }, 1000);
+    t.unref();
   };
   begin();
-  if (!w) return null;
+  if (!w) { off("the doc cannot be watched"); return null; }
   if (!listVersions(file).length) snap("outside");
   return {
     checkpoint: (who) => (closed ? null : snap(who)),
+    pendingWho: () => pending,
     close() {
       closed = true;
       if (timer) clearTimeout(timer);
@@ -294,15 +315,21 @@ export function startCheckpoints(file: string, o: CheckpointOpts = {}): Checkpoi
 export interface VersionsReport { ref: { id: string; at: string; who: Who } | null; items: Change[]; note?: string }
 
 /** The newest checkpoint that is not the doc as it reads now, and what differs from it. Reads only. */
-export function versionsReport(file: string, current: string): VersionsReport {
+export function versionsReport(file: string, current: string, pendingWho: Who | null = null): VersionsReport {
   const cur = hashText(current);
-  const ref = listVersions(file).find((v) => v.sha !== cur);
-  if (!ref) return { ref: null, items: [] };
-  const text = readVersion(file, ref.id);
-  if (text === null) return { ref: null, items: [] };
-  const c = compareDocs(file, text, current);
-  const r = { id: ref.id, at: ref.at, who: ref.who };
-  return c.ok ? { ref: r, items: c.items } : { ref: r, items: [], note: c.error };
+  const list = listVersions(file);
+  // The edits since a checkpoint are described by the checkpoints after it: the newest one's who when it is the doc now, else what is waiting for the next one.
+  const who: Who = list[0]?.sha === cur ? (list[0] as VersionEntry).who : pendingWho ?? "outside";
+  // The newest differing checkpoint that reads back (one unreadable copy does not hide the rest).
+  for (const ref of list) {
+    if (ref.sha === cur) continue;
+    const text = readVersion(file, ref.id);
+    if (text === null) continue;
+    const c = compareDocs(file, text, current);
+    const r = { id: ref.id, at: ref.at, who };
+    return c.ok ? { ref: r, items: c.items.slice(0, ITEMS_MAX) } : { ref: r, items: [], note: c.error };
+  }
+  return { ref: null, items: [] };
 }
 
 export type RevertPlan = { ok: true; source: string; notes: string[]; what: string; diff: string } | { ok: false; status: 400 | 422; errors: string[] };
@@ -347,9 +374,4 @@ export function planRevert(file: string, current: string, versionId: unknown, re
   if (leak) return no(422, leak);
   const notes = [...safe.notes];
   return { ok: true, source: safe.source, notes, what: `revert ${recordId}`, diff: `${previewChange(current, safe.source)}${notes.length ? `\n${notes.join("\n")}` : ""}` };
-}
-
-/** For the terminal: one line per checkpoint. */
-export function versionLines(file: string): string[] {
-  return listVersions(file).map((v) => `${v.id}  ${v.at}  ${v.who}  +${v.added.length} ~${v.changed.length} -${v.removed.length}`);
 }

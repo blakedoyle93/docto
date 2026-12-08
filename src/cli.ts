@@ -874,6 +874,10 @@ function versionsCmd(args: string[]): number {
     process.stderr.write(`usage: ${CMD} versions <file.md>\n`);
     return 1;
   }
+  if (!existsSync(file)) {
+    process.stderr.write(`Cannot read ${file}: no such file\n`);
+    return 1;
+  }
   const list = listVersions(file);
   if (!list.length) return process.stdout.write(`No saved version of ${file} yet (the author server keeps them: ${CMD} serve ${file} --author)\n`), 0;
   for (const v of list) process.stdout.write(`${localTime(v.at)}  ${v.who === "page" ? "page" : "outside"}  +${v.added.length} added, ~${v.changed.length} changed, -${v.removed.length} removed\n`);

@@ -692,7 +692,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     checkpoints = null;
     if (!authorToken) return;
     try {
-      checkpoints = startCheckpoints(cur.file, { ...(opts.limits?.quietMs !== undefined ? { quietMs: opts.limits.quietMs } : {}), ...(opts.limits?.maxWaitMs !== undefined ? { maxWaitMs: opts.limits.maxWaitMs } : {}), ...(opts.limits?.checkpointDebounceMs !== undefined ? { debounceMs: opts.limits.checkpointDebounceMs } : {}), onVersion: (e) => sendAll("versions", JSON.stringify({ id: e.id })) });
+      checkpoints = startCheckpoints(cur.file, { ...(opts.limits?.quietMs !== undefined ? { quietMs: opts.limits.quietMs } : {}), ...(opts.limits?.maxWaitMs !== undefined ? { maxWaitMs: opts.limits.maxWaitMs } : {}), ...(opts.limits?.checkpointDebounceMs !== undefined ? { debounceMs: opts.limits.checkpointDebounceMs } : {}), onVersion: (e) => sendAll("versions", JSON.stringify({ id: e.id })), log });
     } catch (e) {
       log(`checkpoints are off: ${(e as Error).message}`);
     }
@@ -766,7 +766,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       checkAuthorToken(req);
       checkDoc(req);
       const source = await readFile(cur.file, "utf8");
-      send(res, 200, { ok: true, base: sha(source), ...versionsReport(cur.file, source) });
+      send(res, 200, { ok: true, base: sha(source), ...versionsReport(cur.file, source, checkpoints?.pendingWho() ?? null) });
       return;
     }
 

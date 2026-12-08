@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { AUTHOR_HEADER, META_AUTHOR } from "../src/brand.js";
 import { startServer } from "../src/server.js";
-import { listVersions, readVersion, startCheckpoints, takeVersion, versionsReport } from "../src/versions.js";
+import { compareDocs, listVersions, readVersion, startCheckpoints, takeVersion, versionsReport } from "../src/versions.js";
 import { hashText } from "../src/watch.js";
 import { call, meta } from "./guide-page.js";
 
@@ -233,6 +233,25 @@ describe("the store", () => {
     takeVersion(file, doc(rec("c1", "One."), rec("c2", "Two.")), "outside", { now: at(0) });
     const r = takeVersion(file, doc(rec("c1", "One, changed."), rec("c3", "New.")), "page", { now: at(1) });
     expect(r.ok && r.entry).toMatchObject({ who: "page", added: ["c3"], changed: ["c1"], removed: ["c2"] });
+  });
+});
+
+describe("the store: orphans and renames", () => {
+  it("a copy the index does not list and a stray temp file are swept after a good write", () => {
+    const file = tmpFile("x\n");
+    takeVersion(file, "text 0\n", "outside", { now: new Date(Date.parse("2026-12-09T10:00:00.000Z")) });
+    const dir = join(file, "..", ".docto", "versions", "d.md");
+    writeFileSync(join(dir, "20200101T000000.000Z-deadbeef.md"), "orphan");
+    writeFileSync(join(dir, "index.json.abcd1234.tmp"), "half");
+    expect(takeVersion(file, "text 1\n", "outside", { now: new Date(Date.parse("2026-12-09T10:00:01.000Z")) }).ok).toBe(true);
+    expect(readdirSync(dir)).toHaveLength(3);
+    expect(existsSync(join(dir, "20200101T000000.000Z-deadbeef.md"))).toBe(false);
+  });
+
+  it("an added record is not revertable when a record of its type was removed (maybe a rename and an edit)", () => {
+    const c = compareDocs("d.md", doc(rec("c1", "The cache is warm at start.")), doc(rec("c9", "The cache is cold at start.")));
+    expect(c.ok && c.items.find((i) => i.id === "c9")).toMatchObject({ state: "added", revertable: false });
+    expect(c.ok && c.items.find((i) => i.id === "c9")?.why).toContain("c1");
   });
 });
 
