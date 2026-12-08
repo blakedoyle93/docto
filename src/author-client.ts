@@ -55,12 +55,14 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .au-changes li{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;padding-top:12px;border-top:1px solid var(--hair)}
 .au-changes li:first-child{padding-top:0;border-top:0}
 .au-changes .au-ct{font:700 var(--t2)/1.3 var(--sans);overflow-wrap:anywhere;color:var(--ink)}
-.au-changes .au-cs{color:var(--graphite);font:400 var(--t1)/1.3 var(--sans);text-transform:uppercase;letter-spacing:.06em}
+.au-changes .au-cs{color:var(--graphite);font:400 var(--t1)/1.3 var(--sans);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;flex:none}
+.au-changes .au-chead .au-ct{min-width:0}
 .au-changes .au-row{align-items:center}
 .au-changes button.au-chead{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;margin:0;padding:6px 8px;border:0;border-radius:var(--r);background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
 .au-changes button.au-chead:hover{background:var(--hair)}
 .au-changes button.au-chead:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.au-changes .au-fold{display:grid;gap:8px;min-width:0;padding:0 8px}
+.au-changes .au-fold{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;padding:0 8px}
+.au-changes .au-fold>*{min-width:0}
 .au-changes .au-fold[hidden]{display:none}
 .au-changes a.au-golink{display:inline-flex;align-items:center;min-height:44px;color:var(--graphite);font:400 var(--t2)/1.3 var(--sans);text-decoration:underline;text-underline-offset:3px}
 .au-changes a.au-golink:hover{color:var(--ink)}
@@ -455,7 +457,8 @@ function auVerRow(ref,it){
   li.append(head,fold);
   let diff=null,pv=null,busy=false;
   // A preview takes the diff's place; Cancel brings the diff back.
-  const redraw=()=>{out.replaceChildren();if(pv)out.append(pv);else if(diff)out.append(diff);};
+  // While a preview is up its Apply / Cancel are the only actions: Revert and Go to it come back with the diff.
+  const redraw=()=>{out.replaceChildren();if(pv)out.append(pv);else if(diff)out.append(diff);acts.style.display=pv&&pv.dataset.preview?"none":"";};
   head.addEventListener("click",()=>{
     const open=head.getAttribute("aria-expanded")!=="true";
     head.setAttribute("aria-expanded",open?"true":"false");
@@ -472,7 +475,7 @@ function auVerRow(ref,it){
     const base=j.base;
     const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
     const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
-    pv=auEl("div",{class:"au-result"},auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(typeof j.diff==="string"?j.diff:""),auEl("div",{class:"au-row"},apply,cancel));
+    pv=auEl("div",{class:"au-result","data-preview":"1"},auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(typeof j.diff==="string"?j.diff:""),auEl("div",{class:"au-row"},apply,cancel));
     redraw();apply.focus();
     cancel.addEventListener("click",()=>{if(busy)return;pv=null;redraw();rev.focus();});
     apply.addEventListener("click",async()=>{
