@@ -136,6 +136,25 @@ export function newestSay(docFile: string): SayLine | null {
   return null;
 }
 
+/** For each id, when the agent last said `done` to it (ms). Only the lines still kept (the newest LIVE_KEEP); read as untrusted, like newestSay. */
+export function saidDone(docFile: string): Map<string, number> {
+  const done = new Map<string, number>();
+  const file = sayFile(docFile);
+  if (!file) return done;
+  const b = readRegular(file, LIVE_READ_MAX);
+  if (!b) return done;
+  for (const l of b.toString("utf8").split("\n")) {
+    if (l === "" || l.length > 4000) continue;
+    try {
+      const o = JSON.parse(l) as Record<string, unknown>;
+      if (typeof o !== "object" || o === null || o.stage !== "done" || typeof o.to !== "string" || !TO_SHAPE.test(o.to) || typeof o.at !== "string") continue;
+      const at = Date.parse(o.at);
+      if (Number.isFinite(at) && at > (done.get(o.to) ?? -Infinity)) done.set(o.to, at);
+    } catch { /* a half-written or foreign line */ }
+  }
+  return done;
+}
+
 // ---- presence ----
 
 const listenFile = (docDir: string, make: boolean): string | null => {
