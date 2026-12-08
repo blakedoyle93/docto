@@ -110,12 +110,11 @@ export const ASK_CSS = `
 .more{width:auto}
 }
 .rec-foot{display:flex;min-height:0}
-/* The record's own comment icon: the part icon's look (.el-dot), fixed at the record's top right, under the sticky bar (z-index 5). Nothing at rest; shown for the one record the pointer is in, that has focus, or that was last tapped (a nested record shows its own, not its parent's). */
+/* The record's keyboard button: the part icon's look (.el-dot), out of sight and out of the pointer's way until it has keyboard focus. The pointer and touch use the page's one .el-dot, placed beside the record (elements.ts, elPlace). */
 .ask-rec{position:absolute;top:4px;right:4px;z-index:2;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;min-height:0;min-width:0;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--ink);color:var(--paper);box-shadow:var(--shadow);cursor:pointer;opacity:0;pointer-events:none}
 .ask-rec::before{content:"";position:absolute;inset:-8px}
 .ask-rec svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
-.rec:focus-within:not(:has(.rec:focus-within))>.rbody>.rec-foot>.ask-rec,.rec.touched:not(:has(.rec.touched))>.rbody>.rec-foot>.ask-rec{opacity:1;pointer-events:auto}
-@media (hover:hover){.rec:hover:not(:has(.rec:hover))>.rbody>.rec-foot>.ask-rec{opacity:1;pointer-events:auto}}
+.ask-rec:focus-visible{opacity:1;pointer-events:auto;outline:2px solid var(--blue);outline-offset:2px}
 mark[data-ask]{cursor:pointer}
 .query{margin:10px 0 6px 24px;scroll-margin-top:40px;font-family:var(--sans)}
 .query:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
@@ -1325,16 +1324,6 @@ document.addEventListener("pointerdown",(e)=>{
   if(pop.hidden||pop.contains(e.target))return;
   if(popState==="more"||popState==="who"||(cur&&cur.scope==="record"&&!e.target.closest(".ask-rec")))hide();
 });
-// No hover on a touch screen: the record last tapped (its innermost one) shows its comment icon, no other.
-let tapRec=null;
-document.addEventListener("pointerdown",(e)=>{
-  if(e.pointerType!=="touch"||!e.target||!e.target.closest)return;
-  const r=e.target.closest(".rec");
-  if(r===tapRec)return;
-  if(tapRec)tapRec.classList.remove("touched");
-  tapRec=r;
-  if(r)r.classList.add("touched");
-},true);
 function pickSlot(slot){
   if(slot==="comment")showMore("comment");
   // Simpler and More detail need no words: one click files the note.
