@@ -19,6 +19,7 @@ import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
+import { planRevert, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
 import { liveWatchDir, newestSay, presenceAgeMs, realFolder, watchTicks } from "./live.js";
 import { loadKey, signNote, signReply } from "./listen-key.js";
 import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, sweepOldMedia } from "./walkthrough.js";
@@ -311,7 +312,7 @@ export interface ServeOptions {
   /** Where a note for the person running the server is written. Defaults to stderr. */
   log?: (line: string) => void;
   /** Test seam for the caps: see MAX_REVIEWS, MAX_REVIEWS_BYTES. */
-  limits?: { maxReviews?: number; maxBytes?: number; bodyIdleMs?: number; walkthroughChunk?: number; walkthroughBytes?: number };
+  limits?: { maxReviews?: number; maxBytes?: number; bodyIdleMs?: number; walkthroughChunk?: number; walkthroughBytes?: number; /** Checkpoints (versions.ts): quiet time before one is kept, and the longest a changing doc waits. */ quietMs?: number; maxWaitMs?: number; /** How long the checkpoint watcher waits after a write before reading. */ checkpointDebounceMs?: number };
 }
 
 /** Builds the server without listening. Tests listen on port 0. */
@@ -448,6 +449,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       cur.file = target;
       stopWatch();
       endStreams();
+      startVersions();
       log(`Now serving ${target} (New doc in the browser). A page still open on the doc served before is refused; start the server on that file to go back to it.`);
       return { status: 201, body: { ok: true, name, url: "/?guide=1" } };
     };
@@ -479,7 +481,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (typeof body !== "object" || body === null || typeof body.op !== "string") throw new HttpError(400, "body needs an op");
     // An edit that removes or rewrites text must say which version of the file it was planned against.
     const a = (typeof body.args === "object" && body.args !== null ? body.args : {}) as Record<string, unknown>;
-    const destructive = body.op === "undo" || body.op === "redo" || body.op === "delete" || body.op === "move-section" || body.op === "rename-section" || body.op === "delete-section" || (body.op === "set" && typeof a.key === "string" && BODY_KEYS.includes(a.key));
+    const destructive = body.op === "undo" || body.op === "redo" || body.op === "revert" || body.op === "delete" || body.op === "move-section" || body.op === "rename-section" || body.op === "delete-section" || (body.op === "set" && typeof a.key === "string" && BODY_KEYS.includes(a.key));
     // So must every write: only a preview of a change that removes nothing may come without one.
     if ((destructive || body.dry !== true) && typeof body.base !== "string") throw new HttpError(400, `${body.op} needs base (the hash of the file this change was planned against)`);
     const run = async () => {
@@ -502,6 +504,14 @@ export function createLdocServer(opts: ServeOptions): Server {
         if (undoing) applyUndo(cur.file, plan as Extract<typeof plan, { files: unknown }>, { redo: true, ...(stamp ? { expect: stamp } : {}) });
         else applyRedo(cur.file, source, plan as Extract<RedoPlan, { ok: true }>, stamp ? { expect: stamp } : {});
         return { status: 200, body: { ok: true, id: "", diff, what: plan.what, written: true, base: sha(plan.source) } };
+      }
+      if (body.op === "revert") {
+        // One record back as a saved version had it (or a record added since taken out). The version is named by an id that must be in the index.
+        const plan = planRevert(cur.file, source, a.version, a.id, { attached: (id) => reviewItemsFor(cur.file, id) });
+        if (!plan.ok) return { status: plan.status, body: { ok: false, errors: plan.errors } };
+        if (body.dry === true) return { status: 200, body: { ok: true, id: a.id, diff: plan.diff, written: false, base: sha(source) } };
+        const kept = writeWithUndo(cur.file, source, plan.source, `${plan.what} (in the browser)`, stamp ? { expect: stamp } : {});
+        return { status: 200, body: { ok: true, id: a.id, diff: plan.diff, written: true, base: sha(plan.source), undo: kept.ok } };
       }
       // Who approves is the person running the server, and the day is the server's: the page cannot say either.
       const approval = body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() }, ...(body.includeTemplates === true ? { includeTemplates: true } : {}) } : {};
@@ -660,6 +670,7 @@ export function createLdocServer(opts: ServeOptions): Server {
   const MAX_STREAMS = 8;
   const streams = new Set<ServerResponse>();
   let watched: { file: string; w: DocWatch; live: { close(): void }[] } | null = null;
+  let checkpoints: Checkpoints | null = null;
   const stopWatch = () => { watched?.w.close(); for (const l of watched?.live ?? []) l.close(); watched = null; };
   const sendAll = (event: string, data: string) => { for (const r of streams) r.write(`event: ${event}\ndata: ${data}\n\n`); };
   /** Agent status (`.docto/live/<doc>.jsonl`) and the reviews folder, watched while a page listens. A new newest line is pushed as `agent`; any change to a review file as a bare `reviews` tick. */
@@ -679,6 +690,19 @@ export function createLdocServer(opts: ServeOptions): Server {
   }
   /** Ends every open stream, so each page reconnects (and gets a watcher on the doc now served). */
   const endStreams = () => { for (const r of streams) r.end(); streams.clear(); };
+  // Checkpoints (versions.ts), author mode only: a watcher of its own that runs whether or not a page listens. It is started
+  // again on the doc now served after New doc, and closed with the server.
+  const startVersions = () => {
+    checkpoints?.close();
+    checkpoints = null;
+    if (!authorToken) return;
+    try {
+      checkpoints = startCheckpoints(cur.file, { ...(opts.limits?.quietMs !== undefined ? { quietMs: opts.limits.quietMs } : {}), ...(opts.limits?.maxWaitMs !== undefined ? { maxWaitMs: opts.limits.maxWaitMs } : {}), ...(opts.limits?.checkpointDebounceMs !== undefined ? { debounceMs: opts.limits.checkpointDebounceMs } : {}), onVersion: (e) => sendAll("versions", JSON.stringify({ id: e.id })), log });
+    } catch (e) {
+      log(`checkpoints are off: ${(e as Error).message}`);
+    }
+  };
+  startVersions();
   const beat = setInterval(() => { for (const r of streams) r.write(": keep\n\n"); }, 25_000);
   beat.unref();
   function openEvents(req: IncomingMessage, res: ServerResponse): void {
@@ -737,6 +761,17 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (method !== "POST") throw new HttpError(405, "method not allowed");
       const out = await authorEdit(req);
       send(res, out.status, out.body);
+      return;
+    }
+
+    // What changed since the newest saved version that is not the doc as it reads now (read only).
+    if (path === "/author/versions") {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      checkAuthorToken(req);
+      checkDoc(req);
+      const source = await readFile(cur.file, "utf8");
+      send(res, 200, { ok: true, base: sha(source), ...versionsReport(cur.file, source, checkpoints?.pendingWho() ?? null) });
       return;
     }
 
@@ -902,6 +937,8 @@ export function createLdocServer(opts: ServeOptions): Server {
   server.close = ((cb?: (err?: Error) => void) => {
     clearInterval(beat);
     stopWatch();
+    checkpoints?.close();
+    checkpoints = null;
     endStreams();
     return closeServer(cb);
   }) as typeof server.close;

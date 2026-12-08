@@ -15,6 +15,7 @@ import { claimConfidence } from "./reader.js";
 import { CMD } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
 import { applyUndo, discardedPath, listUndo, planUndo, writeWithUndo } from "./undo.js";
+import { listVersions } from "./versions.js";
 import { LISTEN_HELP, listenCmd } from "./listen.js";
 import { SAY_HELP, sayCmd } from "./say-cli.js";
 import { REVIEWS_HELP, reviewRenames, reviewsCmd, writeAll } from "./reviews-cli.js";
@@ -101,6 +102,7 @@ const HELP = `Reference, every command and flag:
 ${settableHelp().map((l) => `                             ${l}`).join("\n")}
   ${CMD} log-changes <file.md> [--last N] [--since SHA]   Which records changed in which commit, from git log on the doc (read-only; nothing is approved or written). stdout is one line per change: <sha7> <day> added|changed|removed <id>; the commits and their subjects go to stderr. No git or no history lists nothing (exit 0). build and serve draw the same list as a panel and an "Edited" chip on each record (build and share draw it only with --changelog, because the page then holds commit hashes, days and subjects; serve shows it, locally only)
   ${CMD} undo <file.md> [--list] [--dry-run] [--force]   Put the doc back as it was before the last change ${CMD} made (terminal or browser). Each change keeps a copy in .${CMD}/undo/<name>/ beside the doc, the last 5; run undo again to go further back, --list shows them. Undoing a rename-id puts the reviews it repointed back too. Refused if the file was changed by anything else since (--force restores anyway and keeps the replaced file beside the copies).
+  ${CMD} versions <file.md>   List the saved versions the author server keeps in .${CMD}/versions/<name>/ (read-only): when, who made the change (page or outside) and how many records it added, changed or removed. Putting one record back is done from the author page
   ${CMD} rename-id <file.md> <old-id> <new-id> [--line N] [--dry-run]   Give a record another id and repoint all that names it: evidence for=, supersedes=, between=, cites=, a chart's source=, link lines in flows and sequences, an option row's decision=, a mock's data-sends, [text](#id) links, and the reviews and research jobs anchored to it. All of it or nothing; refused if the new id is in use. --line N renames only the record that opens on line N (and evidence straight under it): the fix for an id used twice, which check prints ready to run.
   ${CMD} delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
   ${CMD} set-doc <file.md> [title="New title"] [status=researching|decided|built|shipped|archived] [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
@@ -860,6 +862,28 @@ function undoCmd(args: string[]): number {
   return 0;
 }
 
+/** The saved versions the author server keeps, newest first (read only: putting a record back is done from the author page). */
+function versionsCmd(args: string[]): number {
+  const p = flags(args, []);
+  if (typeof p === "string") {
+    process.stderr.write(`${p}\n`);
+    return 1;
+  }
+  const [file] = p.pos;
+  if (!file || p.pos.length !== 1) {
+    process.stderr.write(`usage: ${CMD} versions <file.md>\n`);
+    return 1;
+  }
+  if (!existsSync(file)) {
+    process.stderr.write(`Cannot read ${file}: no such file\n`);
+    return 1;
+  }
+  const list = listVersions(file);
+  if (!list.length) return process.stdout.write(`No saved version of ${file} yet (the author server keeps them: ${CMD} serve ${file} --author)\n`), 0;
+  for (const v of list) process.stdout.write(`${localTime(v.at)}  ${v.who === "page" ? "page" : "outside"}  +${v.added.length} added, ~${v.changed.length} changed, -${v.removed.length} removed\n`);
+  return 0;
+}
+
 function finishEdit(file: string, source: string, res: EditResult, dry: boolean, preview: (before: string, after: string) => string = previewChange, /** What to say in place of "Updated file (id)". */ done?: string, /** Review files the same edit rewrote: kept with the undo copy. */ extra?: { path: string; before: string; after: string }[]): number {
   if (!res.ok) {
     for (const e of res.errors) process.stderr.write(`${e}\n`);
@@ -1565,6 +1589,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = logChangesCmd(process.argv.slice(3));
 } else if (arg === "undo") {
   process.exitCode = undoCmd(process.argv.slice(3));
+} else if (arg === "versions") {
+  process.exitCode = versionsCmd(process.argv.slice(3));
 } else if (arg === "rename-id") {
   process.exitCode = renameIdCmd(process.argv.slice(3));
 } else if (arg === "rename-section" || arg === "delete-section") {
