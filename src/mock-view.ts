@@ -209,6 +209,8 @@ ${SIDE}>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"] .mock-scre
 ${SIDE}>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"] .mock-trace{max-height:min(70dvh,560px);overflow:auto}
 /* Connections sit under the text here: the right gutter is the mock's. */
 ${SIDE}>.rec:not([data-type="mock"])>.rbody{display:block!important;max-width:var(--measure)}
+/* A code block here stops at the measure and scrolls inside itself (it never runs under the mock); the right-edge fade is in render.ts. */
+${SIDE}>.rec:not([data-type="mock"]) .codeblock{width:auto!important;min-width:0!important;max-width:100%!important}
 }
 `;
 

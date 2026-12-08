@@ -784,11 +784,21 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .doc-section>.rec[data-status="pending"],.view-lede>.rec[data-status="pending"],.tiles>.rec[data-status="pending"]{margin-left:-14px;padding-left:12px;border-left:2px dashed var(--warn)}
 .sec-pend{margin-right:auto;color:var(--warn);font:600 var(--t2)/1.4 var(--serif);font-variant-numeric:lining-nums;white-space:nowrap}
 .sec-pend::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:currentColor;vertical-align:.12em}
-/* The outline: the sections, in the left margin from 1440px, the current one in ink with a rule. Under 1440px the crumb in the bar and the Menu's Jump to do the same job. */
+/* Cut-off cue: a box that scrolls on its own fades out where more lies beyond its edge, and the fade is gone at the end. A CSS scroll-driven mask (Chromium 115+, Safari 26+): the fade length --fb / --fr runs to 0 over the last 36px of scrolling. Where unsupported (or not scrollable) there is no mask and nothing changes. Print is never masked. */
+@property --fb{syntax:"<length>";inherits:false;initial-value:0px}
+@property --fr{syntax:"<length>";inherits:false;initial-value:0px}
+@keyframes fade-b{from{--fb:36px}to{--fb:0px}}
+@keyframes fade-r{from{--fr:36px}to{--fr:0px}}
+@supports (animation-timeline:scroll()){
+.doc-section>.rec[data-type="mock"],.outline ol{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - var(--fb)),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - var(--fb)),transparent);animation:fade-b linear both;animation-timeline:scroll(self block);animation-range:calc(100% - 36px) 100%}
+.cb-scroll,.opts-wrap{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fr)),transparent);mask-image:linear-gradient(to right,#000 calc(100% - var(--fr)),transparent);animation:fade-r linear both;animation-timeline:scroll(self inline);animation-range:calc(100% - 36px) 100%}
+}
+@media print{.doc-section>.rec[data-type="mock"],.outline ol,.cb-scroll,.opts-wrap{-webkit-mask-image:none!important;mask-image:none!important;animation:none!important}}
+/* The outline: the sections, in the left margin from 1440px, the current one in ink with a rule. Under 1440px the crumb in the bar and the Menu's Jump to do the same job. In a short window the list fits under the bar and scrolls inside itself. */
 .outline{display:none}
 @media (min-width:1440px){
-.outline:not([hidden]){display:block;position:sticky;top:min(calc(var(--bar-h,56px) + var(--s6)),var(--stick-room,9999px));height:0;z-index:1;padding:0 0 0 var(--edge)}
-.outline ol{position:relative;left:-232px;width:192px;counter-reset:ol;font:500 var(--t2)/1.35 var(--serif)}
+.outline:not([hidden]){display:block;position:sticky;top:calc(var(--bar-h,56px) + var(--s6));height:0;z-index:1;padding:0 0 0 var(--edge)}
+.outline ol{position:relative;left:-234px;box-sizing:border-box;width:194px;padding-left:2px;max-height:calc(100dvh - var(--bar-h,56px) - var(--s6) - var(--s4));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;counter-reset:ol;font:500 var(--t2)/1.35 var(--serif)}
 .outline[data-off] ol{display:none}
 .ol-tog{position:relative;left:-232px;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0 0 0 -8px;padding:0;border:0;border-radius:var(--r);background:none;color:var(--graphite);font:500 var(--t2)/1 var(--sans);cursor:pointer}
 .ol-tog::before{content:"\\2039"}
