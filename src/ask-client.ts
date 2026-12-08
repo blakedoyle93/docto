@@ -911,6 +911,8 @@ function flipBtns(act,a,done,rc,fc){
 function buildCard(a,n,outdated){
   const label=KIND_LABEL[a.kind]||a.kind;
   const isComment=a.kind==="comment";
+  // Simpler and More detail are the author's own asks to the agent: they take a reply and Resolve like a comment.
+  const threaded=isComment||a.kind==="simpler"||a.kind==="more-detail";
   const state=cardState(a,outdated);
   const q=el("aside","query");
   q.id="q-"+a.id;q.tabIndex=-1;q.dataset.state=state;
@@ -942,10 +944,10 @@ function buildCard(a,n,outdated){
   }
   if(a.saved)q.append(el("p","qnote","Saved with this page. To reply or resolve, open the doc with ${CMD} serve."));
   else if(a.local)q.append(el("p","qnote","Only on this page so far. Send it to the author from the list."));
-  else if(!isComment||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):"Saved. The author will see it"));
+  else if(!threaded||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):"Saved. The author will see it"));
   const act=el("div","q-act");
   if(a.saved)return q;
-  if(isComment&&!a.local){
+  if(threaded&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
     flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi");
   }

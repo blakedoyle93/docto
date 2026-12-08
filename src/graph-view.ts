@@ -248,7 +248,7 @@ function graphClick(e){
   const a=e.target.closest(".conns a[data-jump],.conflict a[data-jump],.opts a[data-jump],.sec-conf[data-jump],.body a[href^='#']");if(!a)return;
   e.preventDefault();
   const id=graphLinkId(a);
-  if(id===null){say("Not in this lens");return;}
+  if(id===null){say("That record is not in this doc");return;}
   // (#mock-id.3): a step of a mock moves the mock, not the page.
   // The step is read as written: a percent-encoded one is no step (the parse refuses it too).
   const raw=a.getAttribute("href")?a.getAttribute("href").slice(1):"";

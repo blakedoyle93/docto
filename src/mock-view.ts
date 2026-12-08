@@ -228,7 +228,7 @@ function mockStepLink(ref){
   const fig=rec?rec.querySelector("figure.mock"):null;
   // No live mock to move (Visual lens shows a stand-in): the jump goes to the record, as a link to it would.
   if(rec&&fig&&!fig._mock){flashRecord(id,null);return true;}
-  if(!fig||!fig._mock){say("That step is not in this lens");return true;}
+  if(!fig||!fig._mock){say("That step is not in this doc");return true;}
   const i=fig._mock.index(tok);
   if(i<0){say("That step is not in this mock");return true;}
   fig._mock.setStep(i,{});

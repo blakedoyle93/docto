@@ -45,7 +45,11 @@ function wkFmt(ms){const s=Math.floor(ms/1000);return Math.floor(s/60)+":"+Strin
 // One quiet line beside the Menu button. While recording it is a button that stops the recording and shows the time; otherwise it says one thing and goes.
 function wkPill(text,rec,ms){
   let p=document.getElementById("rec-pill");
-  if(p&&(p.tagName==="BUTTON")!==!!rec){p.remove();p=null;}
+  if(p&&(p.tagName==="BUTTON")!==!!rec){
+    // The Stop button goes away when the recording ends: keyboard focus moves to the Menu button, not to the page.
+    const had=document.activeElement===p;p.remove();p=null;
+    if(had){const m=document.getElementById("more-btn");if(m)m.focus();}
+  }
   if(!p){
     if(rec){p=auEl("button",{id:"rec-pill",class:"rec-pill",type:"button","aria-label":"Stop recording"});p.addEventListener("click",()=>{wkStop();});}
     else p=auEl("p",{id:"rec-pill",class:"rec-pill"});
