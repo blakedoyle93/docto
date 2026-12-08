@@ -169,7 +169,7 @@ describe("click a record's words to edit them in place", () => {
     const { s, p } = await open();
     const before = s.read();
     const a = await edit(p, "c-ev");
-    expect(a.box.textContent).toContain("Evidence supports this record");
+    expect(a.box.textContent).not.toContain("Evidence supports this record");
     await p.type(a.ta, "Holds expire early under any load.");
     await p.press(a.save);
     expect(edits(p).map((x) => x.body.dry)).toEqual([true]);

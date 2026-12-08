@@ -17,11 +17,20 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .au-lnk{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .au-lnk:hover{color:var(--ink)}
 .au-rm:hover{color:var(--red)}
-.au-inline{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
-.au-inline textarea{width:100%;min-height:88px;padding:10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t3)/1.5 var(--serif,Georgia,serif);resize:vertical}
-.au-inline.au-mono textarea{font:400 var(--t1)/1.5 ui-monospace,Menlo,monospace}
+.au-inline{margin:0;padding:0;border:0;display:grid;grid-template-columns:minmax(0,1fr);gap:0;min-width:0;color:var(--ink)}
+.au-inline>:not(textarea){font:400 var(--t2)/1.4 var(--sans)}
+.au-inline textarea{display:block;box-sizing:border-box;width:calc(100% + 14px);min-height:1.6em;margin:0 0 0 -14px;padding:0 0 0 12px;border:0;border-left:2px solid var(--blue);border-radius:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;resize:none;overflow:hidden;outline:none}
+.rec[data-type="summary"] .au-inline textarea{font-size:var(--t4);line-height:1.4}
+.doc-section>.rec[data-type="summary"] .au-inline textarea{font-size:var(--t3);line-height:1.5}
 .au-inline .au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
-.au-inline label.au-keep{display:inline-flex;align-items:center;gap:6px;min-height:44px}
+.au-inline .au-qrow{gap:0 8px}
+.au-inline button.au-q{min-height:44px;min-width:44px;padding:0 8px;border:0;background:none;color:var(--graphite);font:400 var(--t2)/1 var(--sans);cursor:pointer}
+.au-inline button.au-q:first-child{padding-left:0;text-align:left}
+.au-inline button.au-qs{color:var(--ink);font-weight:700}
+.au-inline button.au-q:hover,.au-inline button.au-q:focus-visible{color:var(--ink);text-decoration:underline;text-underline-offset:.22em}
+.au-inline button.au-del{margin-left:auto;padding-right:0}
+.au-inline button.au-del:hover,.au-inline button.au-del:focus-visible{color:var(--red)}
+.au-inline label.au-keep{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--graphite)}
 .au-discard{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--ink);border-radius:var(--r);background:var(--hair-soft)}
 .au-discard p{margin:0;font-weight:700}
 .au-discard[hidden]{display:none}
