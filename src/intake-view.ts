@@ -99,7 +99,9 @@ export function optionsHtml(r: DocRecord, look: (id: string) => { state: Decisio
       `</tr>`
     );
   });
-  return `<div class="opts-wrap"><table class="opts"><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+  // The chosen row is marked by a rule on its left, and this line says so (it was a pink fill nobody could read).
+  const key = o.rows.some((row) => row.key === o.chosen) ? `<p class="opt-key"><i aria-hidden="true"></i>Marked row: the option chosen</p>` : "";
+  return `<div class="opts-wrap"><table class="opts"><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>${key}`;
 }
 
 /**
@@ -115,7 +117,8 @@ export function figureHtml(r: DocRecord, load: FigureLoad | undefined, refOnly =
     return `<figure class="fig"><div class="fig-missing" role="img" aria-label="${esc(f.alt ?? "Image")}"><b>Image not shown</b>${why}</div>${cap}</figure>`;
   }
   const id = esc(r.id);
-  const dots = f.hotspots.map((h, i) => `<button type="button" class="hs" style="left:${h.x}%;top:${h.y}%" aria-expanded="false" aria-controls="hs-${id}-${i + 1}" aria-label="Point ${i + 1}: ${esc(h.label)}"${elAttr(String(i + 1))}>${i + 1}</button>`).join("");
+  // A spot in the lower half hangs its number below it (the tick runs up): lifted, it sat on the label the spot names.
+  const dots = f.hotspots.map((h, i) => `<button type="button" class="hs${h.y >= 50 ? " hs-dn" : ""}" style="left:${h.x}%;top:${h.y}%" aria-expanded="false" aria-controls="hs-${id}-${i + 1}" aria-label="Point ${i + 1}: ${esc(h.label)}"${elAttr(String(i + 1))}>${i + 1}</button>`).join("");
   const list = f.hotspots.length ? `<ol class="hs-list">${f.hotspots.map((h, i) => `<li id="hs-${id}-${i + 1}" data-hs="${i + 1}">${esc(h.label)}</li>`).join("")}</ol>` : "";
   const img = refOnly ? `<img alt="${esc(f.alt ?? "")}" decoding="async">` : `<img src="${load.dataUri}" alt="${esc(f.alt ?? "")}" decoding="async">`;
   return `<figure class="fig" data-fig="${id}"><div class="fig-img">${img}${dots}</div>${cap}${list}</figure>`;
@@ -204,8 +207,9 @@ a.opt-t{text-decoration:underline;text-decoration-color:var(--graphite);text-und
 a.opt-t:hover{text-decoration-color:var(--ink)}
 .opt-chip{display:inline-flex;align-items:center;min-height:22px;margin:8px 0 0 34px;padding:2px 9px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
 .opt-chosen{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
-.opt-on>*{background:var(--wash)}
 .opt-on>th{box-shadow:inset 4px 0 0 var(--k-evidence)}
+.opt-key{display:flex;align-items:center;gap:8px;margin:6px 0 0;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
+.opt-key i{width:4px;height:14px;background:var(--k-evidence)}
 .opt-on .opt-k{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
 @media (max-width:699px){
 .opts-wrap{overflow-x:visible}
@@ -218,7 +222,7 @@ a.opt-t:hover{text-decoration-color:var(--ink)}
 .opts td[data-h]{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px}
 .opts td[data-h]::before{content:attr(data-h);padding-top:2px;color:var(--graphite);font:700 var(--t1)/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase;overflow-wrap:anywhere}
 .opt-on>*{background:none}.opt-on>th{box-shadow:none}
-.opts tr.opt-on{background:var(--wash);box-shadow:inset 4px 0 0 var(--k-evidence)}
+.opts tr.opt-on{box-shadow:inset 4px 0 0 var(--k-evidence)}
 }
 `;
 
@@ -231,6 +235,7 @@ export const FIGURE_CSS = `
 .hs::before{content:"";position:absolute;inset:-10px -10px -16px}
 /* The dot is lifted above the spot it names; a short tick runs down to the spot, so the spot itself stays uncovered. */
 .hs::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:8px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px var(--paper)}
+.hs-dn{transform:translate(-50%,8px)}.hs-dn::after{top:auto;bottom:100%}.hs-dn::before{inset:-16px -10px -10px}
 .hs:hover,.hs[aria-expanded="true"]{background:var(--graphite);color:var(--paper)}
 .hs:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .rbody .fig figcaption{color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}

@@ -47,6 +47,9 @@ import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UND
 export { markdownToHtml };
 
 export const LENS_LABELS: Record<Audience, string> = { po: "PO", eng: "Engineer", vis: "Visual" };
+/** What each lens is for, in one line: the lens buttons' tooltips, and the line under the doc's meta. */
+const LENS_HELP: Record<Audience, string> = { po: "PO: what went wrong, how big it is, what we decided", eng: "Engineer: how it is built, with the code and data", vis: "Visual: the charts, flows and screens first" };
+const LENS_LINE = `<p class="lens-help" id="lens-help"><span>Pick a view at the top. ${AUDIENCES.map((l) => LENS_HELP[l]).join(". ")}.</span></p>`;
 /** The value of `--lens`: exactly po, eng or vis, else null. */
 export function lensFlag(v: string | undefined): Audience | null { return v !== undefined && (AUDIENCES as readonly string[]).includes(v) ? (v as Audience) : null; }
 const LENS_SHORT: Record<Audience, string> = { po: "PO", eng: "Eng", vis: "Vis" };
@@ -458,8 +461,9 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
     const depths = new Set(doc.records.filter((r) => r.section === s.id && shown.has(r)).map((r) => r.depth));
     if (depths.size > 1) anySwitch = true;
     const sw = depths.size > 1 ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">${levelButtons()}<span class="depth-note" aria-live="polite"></span></div>` : "";
-    const nConf = inSec.filter((r) => r.type === "conflict").length;
-    const conf = nConf ? `<span class="sec-conf" title="Records in this section that disagree">${nConf} conflict${nConf === 1 ? "" : "s"}</span>` : "";
+    // Says what it means and goes to the (first) conflict record, which says how far the disagreement is settled.
+    const confs = inSec.filter((r) => r.type === "conflict"), nConf = confs.length, cid = escapeHtml(confs[0]?.id ?? "");
+    const conf = nConf ? `<a class="sec-conf" href="#rec-${cid}" data-jump="${cid}" title="Two records here say different things. Go to the conflict record: it says how far that is settled.">${nConf} conflict${nConf === 1 ? "" : "s"}</a>` : "";
     // One count of what is waiting for approval in this section, in place of a row on every record (each pending record keeps its dashed amber rule).
     const nLede = summaries.filter((r) => r.section === s.id && r.status === "pending").length;
     const nPendSec = inSec.filter((r) => r.status === "pending").length + nLede;
@@ -499,11 +503,11 @@ export const DARK_PALETTE = `color-scheme:dark;
 --k-action:var(--brand);--k-assumption:var(--brand);--k-requirement:var(--brand);
 --k-risk:var(--brand);--k-conflict:var(--warn);--k-diagram:var(--brand)`;
 
-/** Direction D6 marks, last of the page's own rules. Pink band: decided or proposed (the decision text, the chosen option). Amber underline: a draft claim or a pending comment mark. Rules, not boxes: no rule over a section (one short brand-pink tick over its heading), hairline over evidence, sources in the margin on a wide screen. */
+/** Direction D6 marks, last of the page's own rules. Pink rule: decided or proposed (a thin rule beside the decision text; its "Made" or "Proposed" dot is the key). Amber underline: a draft claim or a pending comment mark. Rules, not boxes: no rule over a section (one short brand-pink tick over its heading), hairline over evidence, sources in the margin on a wide screen. */
 export const D6_CSS = `
 a:not(.btn){text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent)}
 .ref{text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent)}
-.rec[data-type="decision"]:not([data-dstate="rejected"]):not([data-dstate="superseded"])>.rbody>.body>p:first-child{display:inline;background:var(--wash);padding:.05em .16em;margin:0 -.16em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.rec[data-type="decision"]:not([data-dstate="rejected"]):not([data-dstate="superseded"])>.rbody>.body>p:first-child{padding-left:12px;box-shadow:inset 3px 0 0 var(--accent)}
 .rec[data-status="pending"][data-type="claim"]>.rbody>.body>p:first-child{text-decoration:underline;text-decoration-color:var(--w-amber);text-decoration-thickness:.3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
 mark{text-decoration:underline solid var(--w-amber) .3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
 mark.inked{text-decoration:underline solid var(--hair) 1px;text-underline-offset:.22em}
@@ -702,7 +706,10 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .ref-ticket .ref-k{font-weight:700}
 .tk-id{font-weight:700;font-variant-numeric:lining-nums;overflow-wrap:anywhere}
 .tk-st{padding-left:8px;border-left:1px solid var(--graphite);color:var(--graphite);overflow-wrap:anywhere}
-.sec-conf{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border:1px solid var(--k-conflict);border-radius:var(--round);color:var(--k-conflict);font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap;margin-right:auto}
+.sec-conf{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border:1px solid var(--k-conflict);border-radius:var(--round);color:var(--k-conflict);font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap;margin-right:auto;text-decoration:none}.sec-conf:hover{text-decoration:underline}
+/* Every drop-down draws its own arrow, inset from the edge (the browser's sat against the border). */
+:root select:not([multiple]){appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 19px) 50%,calc(100% - 14px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+.lens-help{margin:calc(-1*var(--s4)) 0 0;padding:0 calc(var(--edge) + var(--comp) - var(--measure)) var(--s4) var(--edge);max-width:none}.lens-help>span{display:block;color:var(--graphite);font:500 var(--t1)/1.45 var(--serif)}
 .conflict{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;gap:0;margin:0 0 10px;border:1px solid var(--hair);border-radius:var(--r)}
 .cf-side{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-top:3px solid var(--k);min-width:0}
 .cf-k{font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;color:var(--graphite)}
@@ -771,12 +778,15 @@ html[data-author] .rec>summary>.rid,html[data-author] .rec>summary>.pulls{right:
 .rail>.evidence,.rail>.ev-pending{margin:0 0 var(--s3);max-width:none}
 .rail>.ev-chip{margin:0 0 var(--s2)}
 .rail>.query{margin:0 0 var(--s3);max-width:none}
+.tiles[hidden]+.tiles-rail{display:none}
 .rail-note{margin:0 0 var(--s2)}
 .rail .conns{margin-top:0}
 @media (min-width:1100px){
 main .doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="schema"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"]):not([data-type="figure"])>.rbody,main .lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(0,1fr);column-gap:0;row-gap:0;max-width:none;align-content:start}
 .rec>.rbody>*{grid-column:1}
 .rec>.rbody>.rail{grid-column:3;grid-row:1/span 30;align-self:start;margin:0}
+/* Every comment sits in the margin column: under a wide record (and under a row of stat tiles) it keeps to the right, as beside text. */
+.rail>.query,.tiles-rail{width:min(100%,var(--rail));margin-left:auto}
 .rec>.rbody>.rail>.conns>summary{min-height:28px;font-size:var(--t1)}
 .rec>.rbody>.rail>.conns li{font-size:var(--t1);line-height:1.35;padding:2px 0}
 }
@@ -1236,6 +1246,9 @@ function fileOnly(script: string): string {
  * Line breaks stay, so no two statements are ever joined, and nothing inside a line is touched. (The script holds no
  * template literal, so a line is never the inside of a string.) About a fifth of the script's bytes.
  */
+/** The page's stylesheet without its comments: they are notes for whoever edits the source, not bytes for every reader (about 10 KB). */
+export const tidyCss = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\n{2,}/g, "\n");
+
 export function tidyScript(js: string): string {
   if (js.includes("`")) return js;
   return js.split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("//")).join("\n");
@@ -1253,7 +1266,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
   // Each lens name has a short form (PO, Eng, Vis) for a 320px screen; the full name is still what a screen reader hears.
   const radios = AUDIENCES.map(
     (l) =>
-      `<input type="radio" name="lens" id="lens-in-${l}" value="${l}"${l === first ? " checked" : ""}><label for="lens-in-${l}"><span class="l-f">${LENS_LABELS[l]}</span><span class="l-s" aria-hidden="true">${LENS_LABELS[l].length > 3 ? LENS_LABELS[l].slice(0, 3) : LENS_LABELS[l]}</span></label>`,
+      `<input type="radio" name="lens" id="lens-in-${l}" value="${l}"${l === first ? " checked" : ""}><label for="lens-in-${l}" title="${LENS_HELP[l]}"><span class="l-f">${LENS_LABELS[l]}</span><span class="l-s" aria-hidden="true">${LENS_LABELS[l].length > 3 ? LENS_LABELS[l].slice(0, 3) : LENS_LABELS[l]}</span></label>`,
   ).join("");
   const simple = !!assets?.simple && !author;
   const share = shareHtml(AUDIENCES.map((l) => ({ lens: l, label: `${LENS_LABELS[l]} view`, depth: l === "po" ? "summary" : "detail" })));
@@ -1285,7 +1298,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${assets?.standalone ? ROBOTS_META + "\n" : ""}${descriptionMeta(doc) ? descriptionMeta(doc) + "\n" : ""}${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${KIT_CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${SCHEMA_CSS}${TRAIL_CSS}${assets?.changes?.commits.length ? CHANGELOG_CSS : ""}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${tidyCss(`${CSS}${KIT_CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${SCHEMA_CSS}${TRAIL_CSS}${assets?.changes?.commits.length ? CHANGELOG_CSS : ""}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}`)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}
@@ -1304,7 +1317,7 @@ ${SKIP_HTML}
     }) +
     `</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
-${statusLineHtml(doc)}${docMetaHtml(doc, model, reviewStateHtml(doc, simple), author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+${statusLineHtml(doc, reviewCounts(doc).pending > 0)}${docMetaHtml(doc, model, reviewStateHtml(doc, simple), author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}${LENS_LINE}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
 <main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}

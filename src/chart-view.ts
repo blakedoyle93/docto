@@ -83,6 +83,8 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
   const alt = `${r.caption ?? ""}. ${rows.map((x) => [`${x.label}: ${facts(x)[0]!.t}`, ...facts(x).slice(1).map((f) => f.t), ...(x.note ? [`note: ${x.note.text}`] : [])].join(", ")).join("; ")}`;
   /** The attribute that ties a mark to its legend entry: the legend toggle hides everything that carries it. */
   const ser = (k: string) => (k ? ` data-ser="${k}"` : "");
+  // A stack's layer values, so the page can stack again what is still shown when a legend entry hides a layer.
+  const vs = (x: Row) => (stack && min >= 0 ? ` data-vs="${layers(x).map((v) => v ?? "").join(",")}"` : "");
 
   // The legend: one button a series. Pressed means shown; the page script hides and shows it (nothing is stored).
   const legend: { id: string; sw: string; label: string }[] = [
@@ -129,7 +131,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
         const side = i < n / 3 ? " chp-lt" : i >= (2 * n) / 3 ? " chp-rt" : "";
         const tip = `<span class="chp-tip" aria-hidden="true"><b>${esc(x.label)}</b>${facts(x).map((f) => `<span${ser(f.ser)}>${esc(f.t)}</span>`).join("")}${x.note ? `<span class="chp-tip-note">${esc(x.note.text)}</span>` : ""}</span>`;
         return (
-          `<div class="chp-col${side}" role="group" aria-label="${esc(said(x, " · "))}" data-ci="${i}"${elAttr(x.label)}>` +
+          `<div class="chp-col${side}" role="group" aria-label="${esc(said(x, " · "))}" data-ci="${i}"${vs(x)}${elAttr(x.label)}>` +
           (x.compare === undefined ? "" : c.kind === "bar" ? `<span class="chp-cmp${neg(x.compare)}"${ser("c")} style="${span(x.compare, "height", "bottom")}"></span>` : `<span class="chp-cpt"${ser("c")} style="bottom:${pct(x.compare)}%"></span>`) +
           (isStacked ? segs() : stack ? "" : c.kind === "bar" ? `<span class="chp-bar${neg(x.value)}${x.note ? " noted" : ""}${low(x) ? " lown" : ""}"${ser("m")} style="${span(x.value, "height", "bottom")}"></span>` : `${c.kind === "dot" ? `<span class="chp-stem"${ser("m")} style="${span(x.value, "height", "bottom")}"></span>` : ""}<span class="chp-pt${low(x) ? " lown" : ""}"${ser("m")} style="bottom:${p}%"></span>`) +
           (x.overlay === undefined ? "" : `<span class="chp-ov"${ser("o")} style="bottom:${opct(x.overlay).toFixed(2)}%"></span>`) +
@@ -156,7 +158,7 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
       rows
         .map(
           (x, i) =>
-            `<div class="ch-row" role="group" aria-label="${esc(said(x, " · "))}" title="${esc(said(x, " · "))}" data-ci="${i}"${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}${x.n === undefined ? "" : `<small class="ch-n">${esc(nTxt(x.n))}</small>`}</span>` +
+            `<div class="ch-row" role="group" aria-label="${esc(said(x, " · "))}" title="${esc(said(x, " · "))}" data-ci="${i}"${vs(x)}${elAttr(x.label)}><span class="ch-label">${esc(x.label)}${x.note ? `<span class="ch-flag">${x.note.n}</span>` : ""}${x.n === undefined ? "" : `<small class="ch-n">${esc(nTxt(x.n))}</small>`}</span>` +
             `<span class="ch-track">${c.kind === "bar" ? zeroLine("ch-zero", "left") : ""}` +
             (x.compare === undefined ? "" : `<span class="ch-cmp${neg(x.compare)}"${ser("c")} style="${span(x.compare, "width", "left")}"></span>`) +
             (isStacked ? bands(x).map(([lo, hi], j) => (layers(x)[j] ? `<span class="ch-seg chs-${j}${j ? " up" : ""}${x.note ? " noted" : ""}${low(x) ? " lown" : ""}"${ser(SER[j]!)} style="left:${pct(lo)}%;width:${gap(lo, hi)}%"></span>` : "")).join("") : `<span class="${c.kind === "bar" ? `ch-bar${x.note ? " noted" : ""}${low(x) ? " lown" : ""}` : `ch-dot${low(x) ? " lown" : ""}`}"${ser("m")} style="${c.kind === "bar" ? span(x.value, "width", "left") : `left:${pct(x.value)}%`}"></span>`) +
@@ -205,6 +207,8 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
 export const CHART_SCRIPT = `
 let chartOpened=[];
 function chartPrint(on){
+  // Paper shows every layer, so a stack the reader thinned is drawn whole for print and as it was after.
+  document.querySelectorAll("figure.ch-re").forEach(f=>chRestack(f,on));
   if(on){chartOpened=[...document.querySelectorAll("details.ch-data:not([open])")];chartOpened.forEach(d=>{d.open=true;});}
   else{chartOpened.forEach(d=>{d.open=false;});chartOpened=[];}
 }
@@ -224,6 +228,33 @@ function chToggle(b){
   const on=all.filter(x=>x.getAttribute("aria-pressed")==="true");
   all.forEach(x=>{if(on.length===1&&x===on[0])x.setAttribute("aria-disabled","true");else x.removeAttribute("aria-disabled");});
   fig.classList.toggle("ch-some-off",on.length<all.length);
+  chRestack(fig);
+}
+// A hidden layer drops out of a stack: what is still shown stacks from the floor again, on a scale fitted to it, and
+// each total counts only the layers on show. (A stack with a value under zero carries no data-vs and keeps the old way.)
+function chRestack(fig,all){
+  const cs=[...fig.querySelectorAll("[data-vs]")];if(!cs.length)return;
+  fig.classList.add("ch-re");
+  const S=["m","s1","s2","s3"],on=S.map(k=>all||!fig.classList.contains("ch-off-"+k)),row=!!fig.querySelector(".ch-rows");
+  const vals=cs.map(c=>c.dataset.vs.split(",").map(v=>+v||0)),tot=vals.map(v=>v.reduce((a,x,j)=>a+(on[j]?x:0),0));
+  const max=fig.querySelector(".chp-ax-pct")?100:Math.max(...tot)||1,P=v=>(v/max*100).toFixed(2),nf=v=>v.toLocaleString("en-US",{maximumFractionDigits:2});
+  const band=(i,j)=>{let lo=0;for(let k=0;k<j;k++)if(on[k])lo+=vals[i][k];return [lo,lo+vals[i][j]];};
+  cs.forEach((c,i)=>{
+    S.forEach((k,j)=>{const s=c.querySelector('.chp-seg[data-ser="'+k+'"],.ch-seg[data-ser="'+k+'"]');if(!s||!on[j])return;const [lo,hi]=band(i,j);
+      if(row){s.style.left=P(lo)+"%";s.style.width=P(hi-lo)+"%";}else{s.style.bottom=P(lo)+"%";s.style.height=P(hi-lo)+"%";}});
+    const t=c.querySelector(".chp-v,.ch-val");if(t){t.textContent=t.textContent.replace(/^[0-9][0-9,.]*/,nf(tot[i]));if(!row)t.style.bottom=P(tot[i])+"%";}
+    const f=c.querySelector(".chp-flag");if(f)f.style.setProperty("--at",P(tot[i])+"%");
+    const tt=c.querySelector(".chp-tip > span:not([data-ser])");if(tt)tt.textContent=tt.textContent.replace(/^Total [0-9][0-9,.]*/,"Total "+nf(tot[i]));
+  });
+  const ax=fig.querySelector(".chp-ax:not(.chp-ax-pct):not(.chp-ax2) > span");if(ax)ax.textContent=nf(max);
+  // A stacked area: each layer's outline and fill, drawn again on the bands of what is shown.
+  const n=cs.length,X=i=>((i+.5)/n*100).toFixed(3)+"%",Y=v=>(100-P(v))+"%";
+  S.forEach((k,j)=>{
+    if(!on[j])return;
+    const a=fig.querySelector('.chp-area[data-ser="'+k+'"]');
+    if(a){const up=cs.map((_,i)=>X(i)+" "+Y(band(i,j)[1])),dn=cs.map((_,i)=>X(i)+" "+Y(band(i,j)[0])).reverse();a.style.clipPath="polygon("+up.concat(dn).join(",")+")";}
+    fig.querySelectorAll('polyline[data-ser="'+k+'"]').forEach(l=>l.setAttribute("points",cs.map((_,i)=>(i+.5)+","+(100-P(band(i,j)[1])).toFixed(2)).join(" ")));
+  });
 }
 // A bar (or a row of the long layout) is pressed with a click, a tap, Enter or Space: its tooltip is pinned (columns only,
 // a row has none) and its row in the data table is opened, scrolled into view and flashed like an element jump.
@@ -301,8 +332,8 @@ export const CHART_CSS = `
 .chp-l-s0{stroke:var(--ch-s0);stroke-width:2}.chp-l-s1{stroke:var(--ch-s1);stroke-width:2}.chp-l-s2{stroke:var(--ch-s2);stroke-width:2}.chp-l-s3{stroke:var(--ch-s3);stroke-width:2}
 .chp-k-area:not(.ch-stk) .chp-v{margin-bottom:11px}
 .ch-k-area{height:12px;border-top:2.5px solid var(--ch-main);border-radius:0;background:color-mix(in oklch,var(--ch-main) 26%,transparent)}
-/* A stack with a layer hidden is not a total any more: its total and flag go until the layer is back. */
-@media screen{.ch-some-off .ch-stk .chp-v,.ch-some-off .ch-stk .chp-flag,.ch-some-off .ch-stk .ch-val{visibility:hidden}}
+/* A stack the page cannot stack again (a value under zero) is not a total with a layer hidden: its total and flag go until the layer is back. */
+@media screen{.ch-some-off:not(.ch-re) .ch-stk .chp-v,.ch-some-off:not(.ch-re) .ch-stk .chp-flag,.ch-some-off:not(.ch-re) .ch-stk .ch-val{visibility:hidden}}
 /* A bar with a note on it is a flagged bar: amber hatch plus an ink outline, so it never rests on hue alone. */
 .chp-bar.noted,.ch-bar.noted,.chp-bar.lown,.ch-bar.lown{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1.5px var(--ink)}
 /* A point under min-n: the same amber hatch on the dot, with an ink ring. */

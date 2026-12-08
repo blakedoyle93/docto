@@ -390,10 +390,8 @@ function wireMocks(){
         const t=fig.querySelector('template[data-trace="'+CSS.escape(d.id)+'"]');
         body.replaceChildren(t.content.cloneNode(true));
         panel.querySelector(".mock-trace-title").textContent=t.dataset.title?"${TRACE_PREFIX}"+t.dataset.title:"${TRACE_FALLBACK}";
+        // Nothing scrolls: the trace opens under the steps and the screen the reader pressed stays where it was.
         panel.hidden=false;wireFlows(body);wirePlayback(body);mockDots(body);panel.focus({preventScroll:true});
-        // Beside the text the panel scrolls, not the page: bring the trace into the panel's view.
-        const rec=fig.closest(".rec");
-        if(mockSided(fig)&&rec&&rec.scrollHeight>rec.clientHeight)rec.scrollTop+=panel.getBoundingClientRect().top-rec.getBoundingClientRect().top-8;
       }
     }};
   });

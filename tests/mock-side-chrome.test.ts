@@ -95,6 +95,17 @@ async function open(w: number, scheme: "light" | "dark", opts: { reduced?: boole
 const shot = (page: any, name: string, full = false) => process.env.DOCTO_SHOTS ? page.screenshot({ path: join(process.env.DOCTO_SHOTS, name), fullPage: full }) : Promise.resolve();
 const docH = (page: any) => page.evaluate(() => document.documentElement.scrollHeight);
 const live = (page: any) => page.locator(".mock-live").textContent();
+// Blake's walkthrough (04:45): a button that sends opened its trace by scrolling the panel, and the screen he pressed
+// jumped away. Now nothing scrolls; the reader scrolls the panel down to the trace, as this does after checking.
+const send = async (page: any) => {
+  const at = () => page.evaluate(() => [scrollY, document.querySelector(".mock-frame")!.closest(".rec")!.scrollTop]);
+  const before = await at();
+  await page.frameLocator(".mock-frame").getByRole("button", { name: "Send request" }).click();
+  await page.waitForTimeout(300);
+  expect(await at()).toEqual(before);
+  await page.evaluate(() => { const t = document.querySelector(".mock-trace")!, r = t.closest(".rec")!; r.scrollTop += t.getBoundingClientRect().top - r.getBoundingClientRect().top - 8; });
+  await page.waitForTimeout(100);
+};
 const frameH1 = (page: any) => page.frameLocator(".mock-frame").locator("h1:visible").innerText();
 
 describe.skipIf(!canRun)("mock beside the doc, desktop", () => {
@@ -228,8 +239,7 @@ describe.skipIf(!canRun)("mock beside the doc, desktop", () => {
   it("the trace plays: Play, Pause, Step, a dot on the hop, the payload on the hop, a live caption", async () => {
     const { ctx, page } = await open(1440, "light");
     try {
-      await page.frameLocator(".mock-frame").getByRole("button", { name: "Send request" }).click();
-      await page.waitForTimeout(300);
+      await send(page);
       const pb = page.locator(".mock-trace .pb");
       expect(await pb.locator(".pb-k").innerText()).toMatch(/steps/i);
       await pb.locator(".pb-next").click();
@@ -260,8 +270,7 @@ describe.skipIf(!canRun)("mock beside the doc, desktop", () => {
   it("reduced motion: no Play button, the dot sits at the end of the hop and does not move, the step buttons work", async () => {
     const { ctx, page } = await open(1440, "light", { reduced: true });
     try {
-      await page.frameLocator(".mock-frame").getByRole("button", { name: "Send request" }).click();
-      await page.waitForTimeout(300);
+      await send(page);
       const pb = page.locator(".mock-trace .pb");
       expect(await pb.locator(".pb-play").isHidden()).toBe(true);
       await pb.locator(".pb-next").click();
@@ -379,8 +388,7 @@ describe.skipIf(!canRun)("mock beside the doc, hostile text", () => {
       expect(names.step).toContain("<script>alert(1)</script>");
       expect(names.step).toContain("&#x202E;gnp");
       expect(names.step + names.live + names.title).not.toMatch(/[‮​\u0007]/);
-      await page.frameLocator(".mock-frame").getByRole("button", { name: "Send request" }).click();
-      await page.waitForTimeout(300);
+      await send(page);
       const pb = page.locator(".mock-trace .pb");
       await pb.locator(".pb-next").click();
       await pb.locator(".pb-next").click();
@@ -454,8 +462,7 @@ describe.skipIf(!canRun)("mock beside the doc, review round", () => {
   it("the payload chip drops control and bidi characters", async () => {
     const { ctx, page } = await open(1440, "light", { s: src({ label: "pay\u202Eload\u200Bzw\u0007x" }) });
     try {
-      await page.frameLocator(".mock-frame").getByRole("button", { name: "Send request" }).click();
-      await page.waitForTimeout(300);
+      await send(page);
       const pb = page.locator(".mock-trace .pb");
       await pb.locator(".pb-next").click();
       await pb.locator(".pb-next").click();
