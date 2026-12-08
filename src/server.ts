@@ -564,7 +564,7 @@ export function createLdocServer(opts: ServeOptions): Server {
    * A recorded walkthrough, in two calls: chunks of media (raw bytes, in order, capped) while it records, then one call
    * with the pointer log when it stops. It writes only walkthroughs/<id>/ beside the doc and touches no record.
    */
-  const walkthroughs = new WalkthroughStore({ ...(opts.limits?.walkthroughChunk ? { maxChunk: opts.limits.walkthroughChunk } : {}), ...(opts.limits?.walkthroughBytes ? { maxTotal: opts.limits.walkthroughBytes } : {}) });
+  const walkthroughs = new WalkthroughStore({ log,...(opts.limits?.walkthroughChunk ? { maxChunk: opts.limits.walkthroughChunk } : {}), ...(opts.limits?.walkthroughBytes ? { maxTotal: opts.limits.walkthroughBytes } : {}) });
   async function authorWalkthrough(req: IncomingMessage, id: string, what: "chunk" | "done"): Promise<{ status: number; body: unknown }> {
     checkAuthorToken(req);
     try {

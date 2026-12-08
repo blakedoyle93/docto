@@ -239,9 +239,13 @@ describe("the walkthroughs folder", () => {
     mk("wt-20261201T100001-bbbbbb", true, old);
     mk("wt-20261208T100002-cccccc", false, new Date());
     const fresh = newId();
-    await new WalkthroughStore().chunk(join(dir, "d.md"), "d.md", fresh, 0, Buffer.from("x"));
+    const lines: string[] = [];
+    await new WalkthroughStore({ log: (l) => lines.push(l) }).chunk(join(dir, "d.md"), "d.md", fresh, 0, Buffer.from("x"));
     expect(readdirSync(join(dir, "walkthroughs")).filter((n) => WT_ID.test(n)).sort()).toEqual(["wt-20261201T100001-bbbbbb", "wt-20261208T100002-cccccc", fresh].sort());
     expect(existsSync(join(dir, "walkthroughs", "wt-20261201T100000-aaaaaa"))).toBe(false);
+    // One stderr line for the one folder it removed, naming only its id.
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("wt-20261201T100000-aaaaaa");
   });
 
   it("refuses a new recording once walkthroughs/ holds its total cap, checked on chunk 0 only", async () => {
@@ -377,6 +381,9 @@ describe("the Menu entry", () => {
     const a = html(true);
     expect(a.match(/id="mi-record"/g)).toHaveLength(1);
     expect(a).toMatch(/<button type="button" class="hm-i" id="mi-record">Record<\/button>/);
+    expect(a.match(/id="mi-voice"/g)).toHaveLength(1);
+    expect(a).toMatch(/<button type="button" class="hm-i" id="mi-voice">Voice note<\/button>/);
+    expect(html(false)).not.toContain("mi-voice");
     expect(html(false)).not.toContain("mi-record");
     expect(html(false)).not.toContain("getDisplayMedia");
   });
@@ -525,6 +532,79 @@ describe.skipIf(!canRun)("recording in Chrome", () => {
       await page.waitForFunction(() => /saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 15_000 });
       const [id] = walkDirs(r);
       expect(JSON.parse(readFileSync(join(r.dir, "walkthroughs", id!, "manifest.json"), "utf8")).hasVideo).toBe(true);
+    } finally { await ctx.close(); }
+  });
+
+  it("a voice note asks for no screen, records the mic only, and the menu says Stop voice note", async () => {
+    const { r, ctx, page } = await openAuthor(1440, `window.__gdm=0;navigator.mediaDevices.getDisplayMedia=()=>{window.__gdm++;return Promise.reject(new DOMException("no","NotAllowedError"));};`);
+    try {
+      await page.locator("#more-btn").click();
+      expect(await page.locator("#mi-voice").textContent()).toBe("Voice note");
+      await page.locator("#mi-voice").click();
+      await page.waitForSelector("#rec-pill .rec-dot", { timeout: 15_000 });
+      expect(await page.locator("#rec-pill").textContent()).toMatch(/^Recording voice note \d+:\d\d$/);
+      await page.waitForTimeout(1500);
+      await page.locator("#more-btn").click();
+      expect(await page.locator("#mi-voice").textContent()).toBe("Stop voice note");
+      await page.screenshot({ path: join(SHOTS, "voice-note-menu-1440.png") });
+      await page.locator("#mi-voice").click();
+      await page.waitForFunction(() => /Voice note saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 15_000 });
+      expect(await page.evaluate(() => (window as any).__gdm)).toBe(0);
+      expect(await page.locator("#mi-voice").textContent()).toBe("Voice note");
+      const [id] = walkDirs(r);
+      const m = JSON.parse(readFileSync(join(r.dir, "walkthroughs", id!, "manifest.json"), "utf8"));
+      expect(m).toMatchObject({ doc: "d.md", hasVideo: false, hasAudio: true, surface: "none" });
+      expect(m.mime).toMatch(/^audio\//);
+      expect(typeof m.sig).toBe("string");
+    } finally { await ctx.close(); }
+  });
+
+  it("a live reload is held while recording and runs once the recording is saved", async () => {
+    const { r, ctx, page } = await openAuthor(1440);
+    try {
+      await page.evaluate(() => { (window as any).__marker = "kept"; });
+      await page.locator("#more-btn").click();
+      await page.locator("#mi-voice").click();
+      await page.waitForSelector("#rec-pill .rec-dot", { timeout: 15_000 });
+      // A change that only a fresh load can draw (the first decision brings the decisions strip and its wiring), written from outside.
+      writeFileSync(r.file, DOC + "\n:::decision{id=c3 section=a depth=detail status=approved approved_by=Blake approved_on=2026-12-08}\nThird, a decision.\n:::\n");
+      await page.waitForTimeout(3500);
+      expect(await page.evaluate(() => (window as any).__marker), "no reload while recording").toBe("kept");
+      expect(await page.locator("#rec-pill .rec-dot").count()).toBe(1);
+      await page.locator("#more-btn").click();
+      await page.locator("#mi-voice").click();
+      await page.waitForFunction(() => (window as any).__marker === undefined, null, { timeout: 15_000 });
+      const [id] = walkDirs(r);
+      expect(existsSync(join(r.dir, "walkthroughs", id!, "manifest.json"))).toBe(true);
+      await page.waitForSelector('[data-record-id="c3"]', { timeout: 5000 });
+    } finally { await ctx.close(); }
+  });
+
+  it("a chunk refused with 413 still ends with a manifest and says it stopped early", async () => {
+    const { r, ctx, page } = await openAuthor(1440);
+    try {
+      await page.route(/\/author\/walkthrough\/[^/]+\/chunk\?seq=([1-9]\d*)$/, (route: any) => route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ error: "a recording is limited to 1 MB: stop and start a new one" }) }));
+      await page.locator("#more-btn").click();
+      await page.locator("#mi-voice").click();
+      await page.waitForSelector("#rec-pill .rec-dot", { timeout: 15_000 });
+      await page.waitForFunction(() => /stopped early/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 20_000 });
+      expect(await page.locator("#rec-pill").textContent()).toContain("limited to 1 MB");
+      const [id] = walkDirs(r);
+      expect(existsSync(join(r.dir, "walkthroughs", id!, "manifest.json"))).toBe(true);
+    } finally { await ctx.close(); }
+  });
+
+  it("stops itself at the time limit (a test sets a short one) and saves", async () => {
+    const { r, ctx, page } = await openAuthor(1440, "window.__wkMaxMs=2500;");
+    try {
+      await page.locator("#more-btn").click();
+      await page.locator("#mi-voice").click();
+      await page.waitForFunction(() => /saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 20_000 });
+      const [id] = walkDirs(r);
+      const m = JSON.parse(readFileSync(join(r.dir, "walkthroughs", id!, "manifest.json"), "utf8"));
+      expect(m.hasVideo).toBe(false);
+      expect(m.durationMs).toBeGreaterThan(2000);
+      expect(await page.locator("#mi-voice").textContent()).toBe("Voice note");
     } finally { await ctx.close(); }
   });
 
