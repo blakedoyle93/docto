@@ -51,9 +51,9 @@ describe("B labels", () => {
     expect(html).not.toMatch(/\.opt-on>\*\{background:var\(--wash\)\}/);
     expect(html).not.toMatch(/\[data-type="decision"\][^{]*>p:first-child\{[^}]*background:var\(--wash\)/);
   });
-  it("the lens buttons carry a one-line explainer", () => {
+  it("the lens buttons carry a tooltip, not a hint line", () => {
     const html = renderDoc(parseDoc(PEND, "d.md").doc, { token: "t", base: "b" });
     expect(html).toMatch(/<label for="lens-in-po" title="[^"]+">/);
-    expect(html).toMatch(/id="lens-help"/);
+    expect(html).not.toMatch(/id="lens-help"/);
   });
 });

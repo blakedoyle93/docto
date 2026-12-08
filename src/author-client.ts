@@ -18,6 +18,7 @@ html[data-author] .rec-foot>.appr,html[data-author] .rec-foot>.ask-rec{display:n
 html[data-author] .rec:not(.au-editing)>.rbody>:is(.body,.pq):hover{cursor:text;background:var(--hair-soft)}
 html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .rec-foot{flex-wrap:wrap;column-gap:8px}
+.au-apw{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}.au-apw .au-err,.au-apw .au-note{margin:0}
 .au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
 .au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
 .au-panel label,.au-panel .au-lbl{display:grid;gap:4px;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
@@ -844,8 +845,29 @@ function auWireSection(sec){
   h2.addEventListener("click",()=>{if(auSelected())return;auRename(sec);});
   h2.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&e.target===h2){e.preventDefault();auRename(sec);}});
 }
+// Review N lands on a record that needs review. In author mode that record, and only that one, carries a quiet
+// Approve in its foot. One click writes status=approved; who and when come from the server, and template text is refused there.
+function auApproveAt(id){
+  document.querySelectorAll(".au-apw").forEach(x=>x.remove());
+  const rec=id?findRec(id):null;
+  if(!rec||rec.dataset.status==="approved")return;
+  const rb=[...rec.children].find(c=>c.classList.contains("rbody"));
+  const foot=rb&&rb.querySelector(":scope > .rec-foot");
+  if(!foot)return;
+  const px=auProposer({done:()=>({focus:id,say:"Approved "+id+"."})});
+  const b=auEl("button",{type:"button",class:"au-lnk","data-au":"approve","aria-label":"Approve "+id,text:"Approve"});
+  b.addEventListener("click",()=>px.write("set",{id:id,key:"status",value:"approved"}));
+  foot.prepend(auEl("span",{class:"au-apw"},b,px.result));
+}
+function auApproveWire(){
+  // The reader's own Review N handler runs first and sets rvLast to the record it went to.
+  document.addEventListener("click",(e)=>{
+    if(e.target&&e.target.closest&&e.target.closest("#review-btn"))auApproveAt(typeof rvLast==="string"?rvLast:null);
+  });
+}
 function authorWire(){
   if(!AU_TOKEN)return;
+  auApproveWire();
   if(auUndoText===null){const undone=document.querySelector('meta[name="${META_UNDO}"]');if(undone)auUndoText=undone.content||"an edit";}
   auMainExtras();
   const trail=document.getElementById("trail");

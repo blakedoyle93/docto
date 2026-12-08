@@ -48,7 +48,6 @@ export { markdownToHtml };
 export const LENS_LABELS: Record<Audience, string> = { po: "PO", eng: "Engineer", vis: "Visual" };
 /** What each lens is for, in one line: the lens buttons' tooltips, and the line under the doc's meta. */
 const LENS_HELP: Record<Audience, string> = { po: "PO: what went wrong, how big it is, what we decided", eng: "Engineer: how it is built, with the code and data", vis: "Visual: the charts, flows and screens first" };
-const LENS_LINE = `<p class="lens-help" id="lens-help"><span>Pick a view at the top. ${AUDIENCES.map((l) => LENS_HELP[l]).join(". ")}.</span></p>`;
 /** The value of `--lens`: exactly po, eng or vis, else null. */
 export function lensFlag(v: string | undefined): Audience | null { return v !== undefined && (AUDIENCES as readonly string[]).includes(v) ? (v as Audience) : null; }
 const LENS_SHORT: Record<Audience, string> = { po: "PO", eng: "Eng", vis: "Vis" };
@@ -629,7 +628,7 @@ body{counter-reset:sec}
 .rec[open]>summary{margin-bottom:var(--s1)}
 /* A quiet record has no label, no status and no ring: its summary row is kept for the keyboard (Tab, Enter, a jump) and takes no room until it has focus. */
 .rec.q[open]>summary{position:static;height:0;min-height:0;margin:0;padding:0;overflow:visible}
-.rec.q[open]>summary>:where(:not(.rid):not(.pulls):not(.au-handle):not(.vh)){display:none}
+.rec.q[open]>summary>:where(:not(.rid):not(.pulls):not(.vh)){display:none}
 .rec.q[open]>summary::after{display:none}
 .rec.q[open]>summary:focus-visible::after{display:block}
 .rec.q[open]>summary:focus-visible{height:auto;min-height:32px;margin-bottom:var(--s1);padding:0 36px 0 0;display:flex;align-items:center}
@@ -716,7 +715,6 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .sec-conf{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border:1px solid var(--k-conflict);border-radius:var(--round);color:var(--k-conflict);font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap;margin-right:auto;text-decoration:none}.sec-conf:hover{text-decoration:underline}
 /* Every drop-down draws its own arrow, inset from the edge (the browser's sat against the border). */
 :root select:not([multiple]){appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 19px) 50%,calc(100% - 14px) 50%;background-size:5px 5px;background-repeat:no-repeat}
-.lens-help{margin:calc(-1*var(--s4)) 0 0;padding:0 calc(var(--edge) + var(--comp) - var(--measure)) var(--s4) var(--edge);max-width:none}.lens-help>span{display:block;color:var(--graphite);font:500 var(--t1)/1.45 var(--serif)}
 .conflict{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;gap:0;margin:0 0 10px;border:1px solid var(--hair);border-radius:var(--r)}
 .cf-side{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-top:3px solid var(--k);min-width:0}
 .cf-k{font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;color:var(--graphite)}
@@ -1320,7 +1318,7 @@ ${SKIP_HTML}
     }) +
     `</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
-${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}${LENS_LINE}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
 <main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
