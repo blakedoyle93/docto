@@ -982,7 +982,7 @@ async function rvYes(rec){
   try{
     if(j.ok){
       rvCur=next;
-      const o={say:()=>{const n=rvToReview();return "Approved "+ttl+". "+(n?n+" to review.":"All reviewed.");}};
+      const o={say:()=>{const n=rvToReview();return "Approved "+ttl.replace(/[.!?\u2026]+$/,"")+". "+(n?n+" to review.":"All reviewed.");}};
       if(next)o.focus=next;else o.focusSel="#review-btn";
       await auDone(j,o);
       return;

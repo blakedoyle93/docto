@@ -402,6 +402,8 @@ export const READER_CSS = `
 .rv-err{margin:0;flex:1 1 100%}
 .rv-fixed{margin:0;color:var(--graphite);font:700 var(--t2)/1.4 var(--sans)}
 .rec.au-editing>.rbody>.rv-ask{display:none}
+/* Wide: the question and its two buttons share one line on the reading measure. Narrow: the question has its own line. */
+@media (min-width:700px){.rv-q{flex:0 1 auto}}
 @media (max-width:699px){.rv-acts{flex:1 1 100%}.rv-btn{flex:1 1 0}}
 @media print{.rv-ask{display:none!important}}
 .conf{position:relative;display:inline-flex;flex:none;width:28px;height:28px;color:var(--ink);order:1;margin-left:auto}

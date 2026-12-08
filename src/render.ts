@@ -371,8 +371,8 @@ function reviewAskHtml(r: DocRecord, doc: Doc): string {
     `<div class="rv-ask" role="group" aria-labelledby="rvq-${id}" data-rv-ask="${id}">` +
     `<p class="rv-q" id="rvq-${id}">${escapeHtml(a.q)}</p>` +
     (a.about ? `<p class="rv-about">About: ${escapeHtml(a.about)}</p>` : "") +
-    `<div class="rv-acts"><button type="button" class="rv-btn rv-yes" data-rv="yes" aria-label="Approve: ${t}" aria-keyshortcuts="y" title="Yes (y)">Yes</button>` +
-    `<button type="button" class="rv-btn rv-fix" data-rv="fix" aria-label="Fix: ${t}" aria-keyshortcuts="f" title="Fix it (f)">Fix it</button></div>` +
+    `<div class="rv-acts"><button type="button" class="rv-btn rv-yes" data-rv="yes" aria-label="Yes, approve: ${t}" aria-keyshortcuts="y" title="Yes (y)">Yes</button>` +
+    `<button type="button" class="rv-btn rv-fix" data-rv="fix" aria-label="Fix it: ${t}" aria-keyshortcuts="f" title="Fix it (f)">Fix it</button></div>` +
     `<p class="au-err rv-err" role="alert" hidden></p></div>`
   );
 }
