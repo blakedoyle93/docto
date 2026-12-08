@@ -5,7 +5,8 @@ import { DEFAULT_RECENT, type Changelog } from "./changelog.js";
 import { formatDate } from "./timeline-view.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const day = (d: string) => formatDate(d).replace(/ \d{4}$/, "");
+/** 4 Dec in this year, 4 Dec 2025 in any other. */
+const day = (d: string) => (d.slice(0, 4) === String(new Date().getFullYear()) ? formatDate(d).replace(/ \d{4}$/, "") : formatDate(d));
 /** Most records listed under one commit before "and N more". */
 const PER_COMMIT = 12;
 const KIND_WORD = { added: "New", changed: "Edited", removed: "Removed" } as const;
@@ -32,7 +33,7 @@ export function changelogHtml(log: Changelog | undefined, exists: (id: string) =
   const items = log.commits.map((c, i) => {
     const shown = c.changes.slice(0, PER_COMMIT).map((x) => `<li><span class="chlog-k">${KIND_WORD[x.kind]}</span> ${x.kind !== "removed" && exists(x.id) ? `<a href="#rec-${esc(x.id)}" data-jump="${esc(x.id)}">${esc(x.id)}</a>` : `<span class="chlog-id">${esc(x.id)}</span>`}</li>`).join("");
     const more = c.changes.length > PER_COMMIT ? `<li class="chlog-more">and ${c.changes.length - PER_COMMIT} more</li>` : "";
-    const body = c.changes.length ? `<ul class="chlog-r">${shown}${more}</ul>` : `<p class="chlog-none">No record changed (a front matter or approval edit).</p>`;
+    const body = c.changes.length ? `<ul class="chlog-r">${shown}${more}</ul>` : `<p class="chlog-none">No visible record content changed.</p>`;
     return `<li class="chlog-c" data-ci="${i}"><p class="chlog-top"><code>${esc(c.sha.slice(0, 7))}</code><time datetime="${esc(c.day)}">${esc(formatDate(c.day))}</time>${c.subject ? `<span class="chlog-s">${esc(c.subject)}</span>` : ""}</p>${body}</li>`;
   }).join("");
   const cut = log.truncated ? `<p class="chlog-cut">Older history is not listed.</p>` : "";

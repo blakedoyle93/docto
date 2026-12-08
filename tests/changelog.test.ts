@@ -5,7 +5,10 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileS
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildChangelog, readChangelog, cleanSubject, changeLines, type CommitText } from "../src/changelog.js";
+import { buildChangelog, readChangelog, cleanSubject, changeLines, fileHead, type CommitText } from "../src/changelog.js";
+import { changeChip } from "../src/changelog-view.js";
+import { plainMsg } from "../src/records.js";
+import { chmodSync, existsSync, readdirSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 
@@ -212,5 +215,117 @@ describe("docto log-changes", () => {
   });
   it("changeLines is pure", () => {
     expect(changeLines(buildChangelog([ct("a".repeat(40), "2026-12-01", doc("a"))]))).toEqual(["aaaaaaa 2026-12-01 added c1", "aaaaaaa 2026-12-01 added c2"]);
+  });
+});
+
+// A stand-in for git first on PATH: writes the environment it got, then runs the real one (after an optional sleep for log).
+function fakeGit(sleepLog = 0): { bin: string; envFile: string } {
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), "docto-fakegit-")));
+  const envFile = join(bin, "env.txt");
+  writeFileSync(join(bin, "git"), `#!/bin/sh\nenv > '${envFile}'\n${sleepLog ? `case " $* " in *" log "*) sleep ${sleepLog};; esac\n` : ""}exec '${real}' "$@"\n`);
+  chmodSync(join(bin, "git"), 0o755);
+  return { bin, envFile };
+}
+const withEnv = <T>(env: Record<string, string>, f: () => T): T => { const old: Record<string, string | undefined> = {}; for (const k of Object.keys(env)) { old[k] = process.env[k]; process.env[k] = env[k]!; } try { return f(); } finally { for (const [k, v] of Object.entries(old)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } } };
+const commitAs = (dir: string, msg: string) => execFileSync("git", ["-C", dir, "-c", "user.name=x", "-c", "user.email=x@x.example", "commit", "-q", "-m", msg]);
+
+describe("critic round 1", () => {
+  it("1/8: git gets a clean environment: no inherited GIT_*, lazy fetch off", () => {
+    const { dir } = repo();
+    const { bin, envFile } = fakeGit();
+    const other = repo().dir;
+    const log = withEnv({ PATH: `${bin}:${process.env.PATH}`, GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other, GIT_CEILING_DIRECTORIES: "/", GIT_SSH_COMMAND: "false" }, () => readChangelog(join(dir, "doc.md")));
+    expect(log.commits.length).toBe(3);
+    const env = readFileSync(envFile, "utf8").split("\n");
+    expect(env).toContain("GIT_NO_LAZY_FETCH=1");
+    expect(env).toContain("GIT_OPTIONAL_LOCKS=0");
+    for (const k of ["GIT_DIR=", "GIT_WORK_TREE=", "GIT_CEILING_DIRECTORIES=", "GIT_SSH_COMMAND="]) expect(env.some((l) => l.startsWith(k))).toBe(false);
+  });
+  it("2: a subject cannot forge record separators or a commit", () => {
+    const fake = "f".repeat(40);
+    const { dir, shas } = repo(undefined, ["start", `evil\u001e${fake}\u001f2026-01-01\u001fforged`, "third"]);
+    const log = readChangelog(join(dir, "doc.md"));
+    expect(log.commits.map((c) => c.sha)).toEqual([...shas].reverse());
+    expect(log.commits.some((c) => c.sha === fake)).toBe(false);
+  });
+  it("3: the deadline reaches the parse, the byte total is capped, and the serve key is the last commit that touched the file", () => {
+    const five = [1, 2, 3, 4, 5].map((i) => ct(String(i).repeat(40), "2026-12-0" + i, doc(`v${i}`)));
+    const cut = buildChangelog(five, { deadline: Date.now() - 1 });
+    expect(cut.truncated).toBe(true);
+    expect(cut.commits.length).toBe(0);
+    const { dir, shas } = repo({ "doc.md": [doc("a"), doc("b"), doc("c")] });
+    expect(readChangelog(join(dir, "doc.md"), { maxTotalBytes: 10 }).truncated).toBe(true);
+    expect(fileHead(join(dir, "doc.md"))).toBe(shas[2]);
+    expect(fileHead(join(dir, "nope.md"))).toBeNull();
+  });
+  it("4: a version that cannot be read is skipped, never read as every record removed", () => {
+    const { dir } = repo({ "doc.md": [doc("a"), doc("b")] });
+    execFileSync("git", ["-C", dir, "rm", "-q", "doc.md"]);
+    commitAs(dir, "drop");
+    writeFileSync(join(dir, "doc.md"), doc("c"));
+    execFileSync("git", ["-C", dir, "add", "doc.md"]);
+    commitAs(dir, "back");
+    const log = readChangelog(join(dir, "doc.md"));
+    expect(log.commits.length).toBeGreaterThan(0);
+    expect(log.commits.flatMap((c) => c.changes).some((x) => x.kind === "removed")).toBe(false);
+    expect(buildChangelog([ct("b".repeat(40), "2026-12-02", doc("x")), { sha: "c".repeat(40), day: "2026-12-01", text: null }, ct("a".repeat(40), "2026-12-01", doc("y"))]).commits.flatMap((c) => c.changes.map((x) => x.kind))).toEqual(["changed", "added", "added"]);
+  });
+  it("5: the hash covers label and audience, but not status or stamps", () => {
+    const base = (attrs: string, label = "") => `---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim${label}{id=c1 section=s ${attrs}}\nBody.\n:::\n`;
+    const kinds = (a: string, b: string) => buildChangelog([ct("b".repeat(40), "2026-12-02", b), ct("a".repeat(40), "2026-12-01", a)]).commits[0]!.changes.map((x) => x.kind);
+    expect(kinds(base(""), base("", "[Name]"))).toEqual(["changed"]);
+    expect(kinds(base(""), base("audience=po"))).toEqual(["changed"]);
+    expect(kinds(base("status=pending"), base('status=approved approved_by="Dana" approved_on=2026-12-01'))).toEqual([]);
+  });
+  it("5: copy says no visible record content changed", () => {
+    const { dir } = repo({ "doc.md": [doc("a"), doc("a", "Second.", "", "approved")] });
+    const d = parseDoc(readFileSync(join(dir, "doc.md"), "utf8"), "doc.md").doc;
+    expect(renderDoc(d, undefined, { changes: readChangelog(join(dir, "doc.md")), standalone: true })).toContain("No visible record content changed");
+  });
+  it("6/7: fullwidth and small at signs, merge logins and invisible marks are removed from subjects and from plainMsg", () => {
+    for (const s of ["mail bob＠corp.com", "mail bob﹫corp.com", "mail bob@corp.com"]) expect(cleanSubject(s)).not.toMatch(/bob|corp/);
+    const merged = cleanSubject("Merge pull request #4 from alice-smith/fix-it");
+    expect(merged).not.toContain("alice");
+    expect(merged).toContain("fix-it");
+    const hidden = ["‎", "‏", "؜", "­", "⁡", "⁤", "᠎", "\u{e0041}", "\u{e007f}", "️", "\u{e0100}"];
+    for (const h of hidden) {
+      expect(cleanSubject(`a${h}b`)).toBe("a b");
+      expect(plainMsg(`a${h}b`)).toBe("a?b");
+    }
+  });
+  it("9: a log that times out is truncated; a bad baseline does not make everything New; --since applies before --last", () => {
+    const { dir, shas } = repo();
+    const { bin } = fakeGit(3);
+    const slow = withEnv({ PATH: `${bin}:${process.env.PATH}` }, () => readChangelog(join(dir, "doc.md"), { budgetMs: 800 }));
+    expect(slow.truncated).toBe(true);
+    const log = buildChangelog([ct("c".repeat(40), "2026-12-03", doc("z")), ct("b".repeat(40), "2026-12-02", doc("y")), { sha: "a".repeat(40), day: "2026-12-01", text: "not :::a doc{" }], { truncated: true });
+    expect(log.commits.map((c) => c.sha[0])).toEqual(["c"]);
+    expect(log.commits[0]!.changes.map((x) => x.kind)).toEqual(["changed"]);
+    const r = spawnSync("node", [cli, "log-changes", join(dir, "doc.md"), "--last", "1", "--since", shas[0]!.slice(0, 7)], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim().split("\n").length).toBe(1);
+  });
+  it("10: the chip keeps the year when it is not this year", () => {
+    const mk = (day: string) => ({ commits: [{ sha: "a".repeat(40), day, subject: "", changes: [{ kind: "changed" as const, id: "c1" }] }], byRecord: new Map([["c1", { index: 0, kind: "changed" as const }]]), truncated: false });
+    expect(changeChip(mk("2001-05-04"), "c1")).toContain("4 May 2001");
+    const y = new Date().getFullYear();
+    expect(changeChip(mk(`${y}-05-04`), "c1")).toMatch(/4 May</);
+  });
+  it("opt-in: build and share carry the log only with --changelog", () => {
+    const { dir } = repo();
+    const f = join(dir, "doc.md");
+    const o = (n: string) => join(dir, n);
+    spawnSync("node", [cli, "build", f, "-o", o("a.html")]);
+    spawnSync("node", [cli, "build", f, "-o", o("b.html"), "--changelog"]);
+    expect(readFileSync(o("a.html"), "utf8")).not.toContain('id="chlog"');
+    expect(readFileSync(o("b.html"), "utf8")).toContain('id="chlog"');
+    expect(spawnSync("node", [cli, "build", f, "-o", o("c.html"), "--no-changelog"]).status).toBe(1);
+    spawnSync("node", [cli, "share", f, "-o", o("sa")]);
+    spawnSync("node", [cli, "share", f, "-o", o("sb"), "--changelog"]);
+    const page = (d: string) => readFileSync(join(d, readdirSync(d).find((n) => n.endsWith(".html"))!), "utf8");
+    expect(page(o("sa"))).not.toContain('id="chlog"');
+    expect(page(o("sb"))).toContain('id="chlog"');
+    expect(existsSync(o("sb"))).toBe(true);
   });
 });

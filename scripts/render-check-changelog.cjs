@@ -31,7 +31,7 @@ const bad = (...a) => { failed++; console.log("FAIL", ...a); };
   let cur = src;
   subjects.forEach((s, i) => { cur = edits[i](cur); fs.writeFileSync(f, cur); g("add", "--", "doc.md"); g("commit", "-q", "-m", s); });
   const out = path.join(dir, "out.html");
-  execFileSync("node", [path.join(root, "dist/cli.js"), "build", f, "-o", out], { stdio: "ignore" });
+  execFileSync("node", [path.join(root, "dist/cli.js"), "build", f, "-o", out, "--changelog"], { stdio: "ignore" });
   const html = fs.readFileSync(out, "utf8");
   if (/eve\.secret|Eve Sec|jo@example/.test(html)) bad("an author or email is in the page");
   console.log("page bytes", html.length, "chips", (html.match(/class="chgl/g) || []).length);

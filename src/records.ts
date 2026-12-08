@@ -337,13 +337,15 @@ export interface ParseResult {
   errors: ParseError[];
 }
 
+/** A code point that draws nothing or changes how text reads: controls, line and bidi marks, soft hyphen, zero-width and invisible operators, tag characters, variation selectors. */
+export function isHiddenChar(c: number): boolean {
+  return c < 32 || (c >= 127 && c <= 159) || c === 0xad || c === 0x61c || c === 0x180e || c === 0x2028 || c === 0x2029 || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2064) || (c >= 0x2066 && c <= 0x2069) || c === 0xfeff || (c >= 0xfe00 && c <= 0xfe0f) || (c >= 0xe0000 && c <= 0xe007f) || (c >= 0xe0100 && c <= 0xe01ef);
+}
+
 /** Text for a terminal or a tool answer: control characters, escapes and bidi marks from a doc become "?". */
 export function plainMsg(s: string): string {
   let out = "";
-  for (const ch of s) {
-    const c = ch.codePointAt(0) as number;
-    out += c < 32 || (c >= 127 && c <= 159) || c === 0x2028 || c === 0x2029 || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c === 0x200b || c === 0xfeff ? "?" : ch;
-  }
+  for (const ch of s) out += isHiddenChar(ch.codePointAt(0) as number) ? "?" : ch;
   return out;
 }
 

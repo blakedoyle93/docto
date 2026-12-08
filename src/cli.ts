@@ -94,7 +94,7 @@ const HELP = `Reference, every command and flag:
                            text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). A chart, diagram, flow, sequence, timeline or mock takes source=, csv= or body= instead (above)
                            Keys set takes, by record type (a refusal prints the list for that record):
 ${settableHelp().map((l) => `                             ${l}`).join("\n")}
-  ${CMD} log-changes <file.md> [--last N] [--since SHA]   Which records changed in which commit, from git log on the doc (read-only; nothing is approved or written). stdout is one line per change: <sha7> <day> added|changed|removed <id>; the commits and their subjects go to stderr. No git or no history lists nothing (exit 0). build and serve draw the same list as a panel and an "Edited" chip on each record (build --no-changelog leaves it out)
+  ${CMD} log-changes <file.md> [--last N] [--since SHA]   Which records changed in which commit, from git log on the doc (read-only; nothing is approved or written). stdout is one line per change: <sha7> <day> added|changed|removed <id>; the commits and their subjects go to stderr. No git or no history lists nothing (exit 0). build and serve draw the same list as a panel and an "Edited" chip on each record (build and share draw it only with --changelog, because the page then holds commit hashes, days and subjects; serve shows it, locally only)
   ${CMD} undo <file.md> [--list] [--dry-run] [--force]   Put the doc back as it was before the last change ${CMD} made (terminal or browser). Each change keeps a copy in .${CMD}/undo/<name>/ beside the doc, the last 5; run undo again to go further back, --list shows them. Undoing a rename-id puts the reviews it repointed back too. Refused if the file was changed by anything else since (--force restores anyway and keeps the replaced file beside the copies).
   ${CMD} rename-id <file.md> <old-id> <new-id> [--line N] [--dry-run]   Give a record another id and repoint all that names it: evidence for=, supersedes=, between=, cites=, a chart's source=, link lines in flows and sequences, an option row's decision=, a mock's data-sends, [text](#id) links, and the reviews and research jobs anchored to it. All of it or nothing; refused if the new id is in use. --line N renames only the record that opens on line N (and evidence straight under it): the fix for an id used twice, which check prints ready to run.
   ${CMD} delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
@@ -256,12 +256,12 @@ function build(args: string[]): number {
   let out: string | undefined;
   let lens: Audience | undefined;
   let excerptsFlag = false;
-  let noChanges = false;
+  let withChanges = false;
   const given: Record<string, string> = {};
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (a === "--excerpts") { excerptsFlag = true; continue; }
-    if (a === "--no-changelog") { noChanges = true; continue; }
+    if (a === "--changelog") { withChanges = true; continue; }
     if (a === "--repos") {
       const took = takeRepos(args, i, given);
       if (typeof took === "string") { process.stderr.write(`${took}\n`); return 1; }
@@ -312,7 +312,7 @@ function build(args: string[]): number {
     process.stderr.write(`${clock.error}\n`);
     return 1;
   }
-  const pass = docPass(source, file, { today: clock.day, assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(noChanges ? {} : { changes: readChangelog(file) }), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}), ...(lens ? { defaultLens: lens } : {}) }) });
+  const pass = docPass(source, file, { today: clock.day, assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(withChanges ? { changes: readChangelog(file) } : {}), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}), ...(lens ? { defaultLens: lens } : {}) }) });
   const { errors } = pass;
   if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
@@ -837,16 +837,17 @@ function logChangesCmd(args: string[]): number {
     return 1;
   }
   let log: Changelog = readChangelog(file);
-  if (p.f.last !== undefined) {
-    const n = /^\d{1,4}$/.test(p.f.last) ? Number(p.f.last) : 0;
-    if (n < 1) { process.stderr.write("--last needs a number of commits, 1 or more\n"); return 1; }
-    log = { ...log, commits: log.commits.slice(0, n) };
-  }
+  // --since first (the commits newer than that one), then --last of those.
   if (p.f.since !== undefined) {
     const want = p.f.since.toLowerCase();
     const at = /^[0-9a-f]{4,40}$/.test(want) ? log.commits.findIndex((c) => c.sha.startsWith(want)) : -1;
     if (at < 0) { process.stderr.write("--since needs the start (4 or more characters) of a commit that changed this doc\n"); return 1; }
     log = { ...log, commits: log.commits.slice(0, at) };
+  }
+  if (p.f.last !== undefined) {
+    const n = /^\d{1,4}$/.test(p.f.last) ? Number(p.f.last) : 0;
+    if (n < 1) { process.stderr.write("--last needs a number of commits, 1 or more\n"); return 1; }
+    log = { ...log, commits: log.commits.slice(0, n) };
   }
   for (const l of changeLines(log)) process.stdout.write(`${l}\n`);
   for (const c of log.commits) process.stderr.write(`${plainMsg(`${c.sha.slice(0, 7)} ${c.day} ${c.subject}`)}  (${c.changes.length} change${c.changes.length === 1 ? "" : "s"})\n`);
