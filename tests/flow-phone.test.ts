@@ -122,11 +122,11 @@ describe("the page on a phone uses the phone drawing (the real page script)", ()
     await phone.click(next);
     expect(fl(phone).querySelectorAll(".pb-now").length).toBeGreaterThan(0);
   });
-  it("the hint is in the drawing's frame, hidden until the page finds the drawing does not fit", () => {
+  it("the drawing's frame carries no hint sentence, only the zoom tools", () => {
     const p = wholePage(src, { width: 390 });
-    const hint = (p.rec("f-checkout") as El).querySelector(".fl > .fl-hint") as El;
-    expect(hint.hidden).toBe(true);
-    expect(hint.textContent).toMatch(/Drag|pinch/i);
+    const f = (p.rec("f-checkout") as El).querySelector(".fl") as El;
+    expect(f.querySelector(".fl-hint")).toBeNull();
+    expect(f.querySelector(".fl-tools")).not.toBeNull();
   });
 });
 
@@ -168,9 +168,7 @@ describe("pinch and pan on a phone (the real page script, synthetic pointers)", 
     // The whole width is in the view box: nothing is cropped, the frame scrolls.
     expect(vb().x).toBeLessThanOrEqual(0);
     expect(vb().x + vb().w).toBeGreaterThanOrEqual(num(fl, "data-w"));
-    const hint = fl.querySelector(".fl-hint") as El;
-    expect(hint.hidden).toBe(false);
-    expect(hint.textContent).toBe("Swipe sideways to see the rest, or pinch to zoom.");
+    expect(fl.querySelector(".fl-hint")).toBeNull();
     // It opens on the first box.
     expect((fl as El & { scrollLeft?: number }).scrollLeft).toBe(flowScrollStart(sw, BOX.width, num(fl, "data-fx"), num(fl, "data-fw"), g.s));
     expect(g.s * small(fl)).toBeGreaterThanOrEqual(LEGIBLE);
@@ -213,7 +211,7 @@ describe("pinch and pan on a phone (the real page script, synthetic pointers)", 
     await ptr("pointerup", 1, 120, 460);
     const b = vb();
     expect([+(b.x - a.x).toFixed(3), +(b.y - a.y).toFixed(3), b.w]).toEqual([+(30 * k).toFixed(3), +(40 * k).toFixed(3), a.w]);
-    await (fl.querySelector('.fl-tools [data-z="fit"]') as El).fire("click");
+    await (fl.querySelector('.fl-tools [data-z="reset"]') as El).fire("click");
     expect(touch()).toBe("");
     // Pinched back out past the start view is not zoomed either.
     await (fl.querySelector('.fl-tools [data-z="in"]') as El).fire("click");

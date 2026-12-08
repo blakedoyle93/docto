@@ -140,6 +140,9 @@ const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 
 export const CODE_CSS = `
 .codeblock{--cb-bg:${GROUND_STYLE.code};margin:var(--s3) 0 0;max-width:100%;background:var(--cb-bg);color:var(--ink);border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}
+/* A block is the text column; from 1100px, in a record with no rail, one whose longest line does not fit takes the wide measure (up to it, then it scrolls). */
+.rbody .codeblock{width:max-content;min-width:100%}
+@media (min-width:1100px){.rec>.rbody:not(:has(>.rail)) .codeblock:not(.rail .codeblock){max-width:var(--wide)}}
 .cb-head{display:flex;align-items:center;gap:var(--s3);min-height:44px;padding-left:var(--s3);border-bottom:1px solid var(--hair);font:700 var(--t1)/1.3 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
 .cb-lang{flex:none}
 .cb-note{flex:1;min-width:0;font-weight:500;letter-spacing:0;text-transform:none;font-size:var(--t2)}
@@ -180,6 +183,7 @@ export const CODE_CSS = `
 .xc-none{margin:var(--s2) 0 0;color:var(--graphite);font:500 var(--t2)/1.45 var(--sans)}
 @media print{
 .cb-copy,.cb-live{display:none}
+.rbody .codeblock{width:auto}
 .cb-scroll{overflow:visible}
 .codeblock pre code{width:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .codeblock .cl{display:inline;min-width:0}
@@ -197,6 +201,12 @@ export const CODE_CSS = `
  * Written without a template literal and without a `<` before a letter, so the page's own script scan keeps working.
  */
 export const CODE_JS = `
+function codeEdges(r){
+  const l=r.scrollLeft>1,rt=r.scrollWidth-1>r.scrollLeft+r.clientWidth;
+  if(l!==r.hasAttribute("data-ml")){if(l)r.setAttribute("data-ml","");else r.removeAttribute("data-ml");}
+  if(rt!==r.hasAttribute("data-mr")){if(rt)r.setAttribute("data-mr","");else r.removeAttribute("data-mr");}
+}
+try{document.addEventListener("scroll",(e)=>{const t=e.target;if(t&&t.classList&&t.classList.contains("cb-scroll"))codeEdges(t);},true);}catch(e){}
 function codeFit(){
   const regs=[...document.querySelectorAll(".cb-scroll")];
   const by=new Map();
@@ -215,6 +225,7 @@ function codeFit(){
       if(r.hasAttribute("role"))r.removeAttribute("role");
       if(r.hasAttribute("aria-label"))r.removeAttribute("aria-label");
     }
+    codeEdges(r);
   }
 }
 try{let cf=0;const raf=typeof requestAnimationFrame==="function"?requestAnimationFrame:(f)=>setTimeout(f,16);

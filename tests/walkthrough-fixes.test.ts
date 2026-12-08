@@ -44,10 +44,11 @@ describe("B labels", () => {
     const html = renderLens(parseDoc(src, "d.md").doc, "po");
     expect(html).toMatch(/<a class="sec-conf" href="#rec-x" data-jump="x" title="Two records here say different things[^"]*">1 conflict<\/a>/);
   });
-  it("the chosen option is a rule with a key line, not a pink fill", () => {
+  it("the chosen option is a rule, not a pink fill, and no key line explains it", () => {
     const src = FRONT + `:::options{id=o section=story chosen=B}\ncriteria: effort\nA | Wait | 1 day\nB | Renew | 5 days\n:::\n`;
     const html = renderDoc(parseDoc(src, "d.md").doc);
-    expect(html).toContain('<p class="opt-key">');
+    expect(html).not.toContain("opt-key");
+    expect(html).not.toContain("Marked row");
     expect(html).not.toMatch(/\.opt-on>\*\{background:var\(--wash\)\}/);
     expect(html).not.toMatch(/\[data-type="decision"\][^{]*>p:first-child\{[^}]*background:var\(--wash\)/);
   });

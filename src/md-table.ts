@@ -434,6 +434,15 @@ try{
  * get "(1 of 2)". Runs on load, on resize and whenever the page changes what is shown.
  */
 export const TABLE_JS = `${TABLE_SORT_JS}${TABLE_SORT_PAGE_JS}
+// More to scroll at the left or the right edge: data-ml and data-mr (CSS draws the 24px fade, and keeps the first column's hairline). --sl is the width of the first column, which the left fade starts after.
+function tableEdges(r){
+  const l=r.scrollLeft>1,rt=r.scrollWidth-1>r.scrollLeft+r.clientWidth;
+  if(l!==r.hasAttribute("data-ml")){if(l)r.setAttribute("data-ml","");else r.removeAttribute("data-ml");}
+  if(rt!==r.hasAttribute("data-mr")){if(rt)r.setAttribute("data-mr","");else r.removeAttribute("data-mr");}
+  const c=r.querySelector("th,td");
+  if(c&&r.querySelector("table")){const w=Math.round(c.getBoundingClientRect().width)+"px";if(r.style.getPropertyValue("--sl")!==w)r.style.setProperty("--sl",w);}
+}
+try{document.addEventListener("scroll",(e)=>{const t=e.target;if(t&&t.classList&&t.classList.contains("md-table"))tableEdges(t);},true);}catch(e){}
 function tableFit(){
   tsInit();
   const regs=[...document.querySelectorAll(".md-table")];
@@ -449,6 +458,7 @@ function tableFit(){
     for(const b of r.querySelectorAll(".ts-b")){if(seen){if(b.hasAttribute("tabindex"))b.removeAttribute("tabindex");}else if(b.getAttribute("tabindex")!=="-1")b.setAttribute("tabindex","-1");}
     if(seen&&(r.scrollWidth>r.clientWidth+1||r.scrollHeight>r.clientHeight+1)){if(r.getAttribute("tabindex")!=="0")r.setAttribute("tabindex","0");}
     else if(r.getAttribute("tabindex")!=="-1"){r.setAttribute("tabindex","-1");}
+    tableEdges(r);
   }
 }
 try{let tf=0;const raf=typeof requestAnimationFrame==="function"?requestAnimationFrame:(f)=>setTimeout(f,16);
@@ -461,13 +471,25 @@ if(m&&typeof MutationObserver==="function")new MutationObserver(later).observe(m
 
 /** Table styling: one left edge, hairline row rules, no zebra, a scrolling region on a narrow screen, borders kept in print. */
 export const MD_TABLE_CSS = `
-.rbody .md-table{margin:var(--s3) 0 0;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
-.rbody .md-table:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
-.md-table table{display:table;overflow:visible;border-collapse:collapse;min-width:100%;width:max-content;max-width:none;overflow-wrap:normal;font:400 var(--t2)/1.55 var(--sans);font-variant-numeric:lining-nums}
+/* A table is as wide as its content, up to the text column. From 1100px, in a record with nothing in the margin (no rail), a table that does not fit the column takes the wide measure (text, gap and rail), as a flow or a chart does; past that it scrolls. A record with notes beside it keeps the column, so the table never lies over them. The ring is drawn inside the region, because the edge fade (a mask) would cut one outside it. */
+.rbody .md-table{margin:var(--s3) 0 0;width:max-content;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.rbody .md-table.sch-reg,.rbody .md-table.sch-erd{width:auto}
+@media (min-width:1100px){.rec>.rbody:not(:has(>.rail)) .md-table:not(.sch-reg):not(.sch-erd):not(.rail .md-table){max-width:var(--wide)}}
+.rbody .md-table:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
+.md-table table{display:table;overflow:visible;border-collapse:separate;border-spacing:0;min-width:100%;width:max-content;max-width:none;overflow-wrap:normal;font:400 var(--t2)/1.55 var(--sans);font-variant-numeric:lining-nums}
 .md-table th,.md-table td{min-height:24px;padding:var(--s2) var(--s4) var(--s2) 0;border:0;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top;background:none}
 .md-table th{border-bottom-color:var(--graphite);color:var(--graphite);font-weight:700;white-space:nowrap;vertical-align:middle}
 .md-table td{min-width:8ch;max-width:36ch}
 .md-table tr>:last-child{padding-right:0}
+/* The first column stays while the rest scrolls. It takes a paper ground and a hairline on its right only once the table has been scrolled (data-ml, set by the page script), so a table at rest looks as it always did. Borders are separate, so a row rule travels with its cell. */
+.md-table:not(.sch-reg):not(.sch-erd)[data-ml] :is(th,td):first-child{position:sticky;left:0;z-index:1;background:var(--stick-bg,var(--paper));box-shadow:1px 0 0 var(--hair)}
+.md-table:not(.sch-reg):not(.sch-erd)[data-ml] th:first-child{z-index:2}
+.rec[data-type="note"][data-tone] .md-table{--stick-bg:color-mix(in oklch,var(--ink) 8%,var(--paper))}
+@media (max-width:699px){.md-table td:first-child{max-width:45vw}}
+/* A 24px fade at each edge that has more to scroll: the region's content is masked to the page behind it (data-ml and data-mr, set by the page script). The left fade starts after the first column (--sl), which stays put. */
+.md-table:not(.sch-reg):not(.sch-erd)[data-ml],.md-table:not(.sch-reg):not(.sch-erd)[data-mr],.cb-scroll[data-ml],.cb-scroll[data-mr]{--mk-l:linear-gradient(#000,#000);--mk-r:linear-gradient(#000,#000);-webkit-mask-image:var(--mk-l),var(--mk-r);mask-image:var(--mk-l),var(--mk-r);-webkit-mask-composite:source-in;mask-composite:intersect}
+.md-table:not(.sch-reg):not(.sch-erd)[data-ml],.cb-scroll[data-ml]{--mk-l:linear-gradient(to right,#000 var(--sl,0px),transparent var(--sl,0px),#000 calc(var(--sl,0px) + 24px))}
+.md-table:not(.sch-reg):not(.sch-erd)[data-mr],.cb-scroll[data-mr]{--mk-r:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
 .md-table .ta-c{text-align:center}
 .md-table .ta-r{text-align:right;font-variant-numeric:lining-nums tabular-nums}
 .md-table tbody tr:last-child>*{border-bottom:0}
@@ -475,17 +497,18 @@ export const MD_TABLE_CSS = `
 .md-table tfoot td{border-top:1px solid var(--graphite);border-bottom:0;color:var(--ink);font-weight:700}
 /* Tall (more than 12 body rows): the region is capped so the whole of it fits between the sticky bar and the foot of the screen, and scrolls up and down inside. The header row sticks to the top of the region and a totals row to its foot. Separate borders, because a collapsed border does not travel with a sticky cell. */
 .rbody .md-table.md-tall{max-height:min(70dvh,calc(100dvh - var(--bar-h,56px) - var(--s5)));overflow-y:auto;isolation:isolate}
-.md-tall table{border-collapse:separate;border-spacing:0}
 .md-tall th{position:sticky;top:0;z-index:1;background:var(--paper)}
+.md-tall th:first-child{z-index:2}
 .md-tall tfoot td{position:sticky;bottom:0;z-index:1;background:var(--paper)}
 .rec[data-type="note"][data-tone] .md-tall :is(th,tfoot td){background:color-mix(in oklch,var(--ink) 8%,var(--paper))}
-/* Sort buttons (script only). A header with plain text is a button: 44px to hit, the table's own type, the two carets drawn in CSS (never glyphs). Unsorted: both carets, quiet. Sorted: one caret and the header in ink, so it never rests on colour. The ring sits inside the box, because the region clips an outside ring. */
+/* Sort buttons (script only). A header with plain text is a button: 44px to hit, the table's own type, the two carets drawn in CSS (never glyphs). The carets show only while the header is hovered or has focus, and on the sorted column: both when it is only offered, one once sorted, with the header in ink, so it never rests on colour. The ring sits inside the box, because the region clips an outside ring. */
 .rbody .md-table th.ts-th{padding-top:0;padding-bottom:0}
 .ts-b{display:inline-flex;align-items:center;gap:var(--s1);min-height:44px;min-width:44px;margin:0;padding:0;border:0;border-radius:var(--r);background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:inherit;white-space:nowrap;cursor:pointer;transition:color .15s var(--ease)}
 .ta-r .ts-b{flex-direction:row-reverse}
 .ts-b:hover,.md-table th[aria-sort]{color:var(--ink)}
 .ts-b:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
-.ts-i{position:relative;flex:none;width:9px;height:15px}
+.ts-i{position:relative;flex:none;width:9px;height:15px;opacity:0;transition:opacity .15s var(--ease)}
+.md-table th:hover .ts-i,.ts-b:focus-visible .ts-i,th[aria-sort] .ts-i{opacity:1}
 .ts-i::before,.ts-i::after{content:"";position:absolute;left:0;width:9px;height:6px;background:currentColor;opacity:.7;transition:opacity .15s var(--ease)}
 .ts-i::before{top:0;clip-path:polygon(50% 0,100% 100%,0 100%)}
 .ts-i::after{bottom:0;clip-path:polygon(0 0,100% 0,50% 100%)}
@@ -493,7 +516,7 @@ th[aria-sort] .ts-i::before,th[aria-sort] .ts-i::after{opacity:1}
 th[aria-sort=ascending] .ts-i::after,th[aria-sort=descending] .ts-i::before{visibility:hidden}
 th[aria-sort=ascending] .ts-i::before{top:4.5px}
 th[aria-sort=descending] .ts-i::after{bottom:4.5px}
-@media (prefers-reduced-motion:reduce){.ts-b,.ts-i::before,.ts-i::after{transition:none}}
+@media (prefers-reduced-motion:reduce){.ts-b,.ts-i,.ts-i::before,.ts-i::after{transition:none}}
 @media (forced-colors:active){.ts-i::before,.ts-i::after{forced-color-adjust:none;background:ButtonText;opacity:1}.ts-b:focus-visible{outline-color:Highlight}.md-table th{border-bottom-color:CanvasText}}
-@media print{.rbody .md-table.md-tall{max-height:none;overflow:visible}.ts-i{display:none}.rbody .md-table th.ts-th{padding-top:var(--s2);padding-bottom:var(--s2)}.ts-b{display:inline;min-height:0;min-width:0;white-space:normal}.md-tall table{border-collapse:collapse}.md-tall th,.md-tall tfoot td{position:static}.md-table tfoot{display:table-row-group}.md-table tfoot td{border-top-color:#000;border-bottom:1px solid #000}.rbody .md-table{overflow:visible;break-inside:auto}.md-table table{width:100%;max-width:100%;table-layout:fixed}.md-table th,.md-table td{min-width:0;max-width:none;border-bottom:1px solid #000;white-space:normal;overflow-wrap:anywhere}.md-table th{border-bottom-width:2px}.md-table tr{break-inside:avoid}.md-table thead{display:table-header-group}.md-table tbody tr:last-child>*{border-bottom:1px solid #000}}
+@media print{.rbody .md-table.md-tall{max-height:none;overflow:visible}.ts-i{display:none}.rbody .md-table th.ts-th{padding-top:var(--s2);padding-bottom:var(--s2)}.ts-b{display:inline;min-height:0;min-width:0;white-space:normal}.md-table table{border-collapse:collapse}.md-tall th,.md-tall tfoot td{position:static}.md-table[data-ml] :is(th,td):first-child{position:static!important;box-shadow:none!important;background:none!important}.md-table,.cb-scroll{-webkit-mask-image:none!important;mask-image:none!important}.md-table tfoot{display:table-row-group}.md-table tfoot td{border-top-color:#000;border-bottom:1px solid #000}.rbody .md-table{width:auto;max-width:100%;overflow:visible;break-inside:auto}.md-table table{width:100%;max-width:100%;table-layout:fixed}.md-table th,.md-table td{min-width:0;max-width:none;border-bottom:1px solid #000;white-space:normal;overflow-wrap:anywhere}.md-table th{border-bottom-width:2px}.md-table tr{break-inside:avoid}.md-table thead{display:table-header-group}.md-table tbody tr:last-child>*{border-bottom:1px solid #000}}
 `;

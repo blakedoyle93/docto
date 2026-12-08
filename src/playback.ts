@@ -67,7 +67,7 @@ export function playbackHtml(steps: PlayStep[], kind: "flow" | "sequence", title
   const dots = steps.length <= MAX_DOTS ? `<span class="pb-dots">${steps.map((_s, i) => `<button type="button" class="pb-dot" data-i="${i}" tabindex="-1" aria-label="Step ${i + 1}"></button>`).join("")}</span>` : "";
   return (
     `<div class="pb" data-pb="${kind}" role="group" tabindex="0" aria-label="Step through: ${esc(title)}" aria-keyshortcuts="Space ArrowLeft ArrowRight" data-steps="${esc(JSON.stringify(steps))}">` +
-    `<p class="pb-cap"><span class="pb-k">${steps.length} steps</span><span class="pb-t">Play it, or step through with the arrows.${kind === "flow" ? " Point at a box to trace its path." : ""}</span></p>` +
+    `<p class="pb-cap"><span class="pb-k">${steps.length} steps</span><span class="pb-t"></span></p>` +
     `<div class="pb-bar"><button type="button" class="pb-play" aria-pressed="false">Play</button>` +
     `<button type="button" class="pb-prev" aria-label="Previous step" disabled>‹</button>` +
     `<button type="button" class="pb-next" aria-label="Next step">›</button>${dots}</div><span class="pb-say" aria-live="polite"></span></div>`

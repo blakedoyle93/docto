@@ -117,8 +117,7 @@ export function optionsHtml(r: DocRecord, look: (id: string) => { state: Decisio
     );
   });
   // The chosen row is marked by a rule on its left, and this line says so (it was a pink fill nobody could read).
-  const key = o.rows.some((row) => row.key === o.chosen) ? `<p class="opt-key"><i aria-hidden="true"></i>Marked row: the option chosen</p>` : "";
-  return `<div class="opts-wrap"><table class="opts"><colgroup>${optionColumnWeights(o).map((w) => `<col style="width:${w}%">`).join("")}</colgroup><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>${key}`;
+  return `<div class="opts-wrap"><table class="opts"><colgroup>${optionColumnWeights(o).map((w) => `<col style="width:${w}%">`).join("")}</colgroup><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
 
 /**
@@ -227,8 +226,6 @@ a.opt-t:hover{text-decoration-color:var(--ink)}
 .opt-chip{display:inline-flex;align-items:center;min-height:22px;margin:8px 0 0 34px;padding:2px 9px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
 .opt-chosen{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
 .opt-on>th{box-shadow:inset 4px 0 0 var(--k-evidence)}
-.opt-key{display:flex;align-items:center;gap:8px;margin:6px 0 0;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
-.opt-key i{width:4px;height:14px;background:var(--k-evidence)}
 .opt-on .opt-k{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
 @media (max-width:699px){
 .opts-wrap{overflow-x:visible}
