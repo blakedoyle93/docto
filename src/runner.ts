@@ -44,7 +44,8 @@ export interface RunnerOptions {
 /** Tools the turn may use. Nothing else runs (dontAsk). */
 const ALLOWED = [`mcp__${SERVER}__*`, "Read", "Grep", "Glob", "WebFetch", "Bash(ffmpeg *)", "Bash(whisper-cli *)"];
 /** Approving stays a person's act: denied by name too, in case a docto server of the person's own is also loaded. */
-const DENIED = [`mcp__${SERVER}__approve`, `mcp__${SERVER}__approve_many`];
+// say too: the runner reports the stages itself, and a done from the agent would land before its reply.
+const DENIED = [`mcp__${SERVER}__approve`, `mcp__${SERVER}__approve_many`, `mcp__${SERVER}__say`];
 
 const DOCTO_READ = new Set(["list_docs", "read_doc", "outline", "dry_run_diff", "list_comments", "check", "cite_check"]);
 const DOCTO_WRITE = new Set(["start_doc", "import_doc", "add_record", "set_record", "move_record", "delete_record", "log_decision", "add_section", "rename_section", "delete_section", "move_section", "batch_edit", "undo", "build"]);
@@ -164,7 +165,8 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
   const docFile = (it: Item): string => join(folder, it.review.doc);
   const say = (it: Item, stage: LiveStage, text = ""): void => {
     try {
-      const m = makeSay({ to: it.review.id, stage, text });
+      // Lines go to the conversation (the sheet shows them by thread id); a note outside any thread gets its own id.
+      const m = makeSay({ to: it.review.to ?? it.review.id, stage, text });
       if (m.ok) appendSay(docFile(it), m.line);
     } catch (e) { log(`${CMD} runner: a say line was not written: ${plainMsg((e as Error).message)}`); }
   };
