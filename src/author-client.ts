@@ -343,13 +343,15 @@ function auUndoSync(){
   if(mu){mu.hidden=auUndoText===null;if(!mu.dataset.wired){mu.dataset.wired="1";mu.addEventListener("click",()=>auToastShow());}}
 }
 // Changes: what differs from the newest saved version, one row per record. Shown only when there is something. Every row's text
-// goes in through textContent. Revert is a dry run first, then Apply; the page's base goes with it (auPostNow). A row put back
-// is hidden for this visit until the next report drops it, nothing is stored.
-let auVer=null,auVerSeq=0,auVerPanel=null,auVerKept=new Set();
-function auVerKey(ref,it){return ref.id+":"+it.id+":"+it.state;}
+// goes in through textContent. Revert is a dry run first, then Apply, which carries the base that dry run read: if the file moved
+// since, the server refuses (409), so nothing the preview did not show is written. A row is kept across reports while its change
+// is the same, so an open diff, a preview, a dry run on its way and focus all survive a refresh. A row put back is hidden until
+// the next report, which is asked for straight after; nothing is stored.
+let auVer=null,auVerSeq=0,auVerPanel=null,auVerDone=new Set(),auVerRows=new Map();
+function auVerKey(ref,it){return ref.id+"\\n"+it.id+"\\n"+it.state+"\\n"+(typeof it.diff==="string"?it.diff:"");}
 function auVerItems(){
   if(!auVer||!auVer.ref)return [];
-  return auVer.items.filter(it=>!auVerKept.has(auVerKey(auVer.ref,it)));
+  return auVer.items.filter(it=>!auVerDone.has(auVerKey(auVer.ref,it)));
 }
 async function auVerLoad(){
   if(!AU_TOKEN||typeof fetch!=="function")return;
@@ -361,71 +363,85 @@ async function auVerLoad(){
     if(!r.ok||!j||!j.ok||!Array.isArray(j.items))return;
   }catch(e){return;}
   if(n!==auVerSeq)return;
+  auVerDone.clear();
   auVer={ref:j.ref&&typeof j.ref.id==="string"?j.ref:null,items:j.items.filter(it=>it&&typeof it.id==="string")};
   auVerSync();
 }
 function auVerSync(){
   const mi=document.getElementById("mi-versions");
+  const n=auVerItems().length;
   if(mi){
-    mi.hidden=auVerItems().length===0;
+    mi.hidden=n===0;
     if(!mi.dataset.wired){mi.dataset.wired="1";mi.addEventListener("click",()=>auVerOpen());}
   }
   if(auVerPanel){
-    if(auVerItems().length===0)auVerClose(false);
-    else if(!auVerPanel.querySelector("[data-pv]"))auVerDraw();
+    if(n===0)auVerClose(auVerPanel.contains(document.activeElement));
+    else auVerDraw();
   }
 }
 function auVerClose(back){
   if(!auVerPanel)return;
-  auVerPanel.remove();auVerPanel=null;
+  auVerPanel.remove();auVerPanel=null;auVerRows=new Map();
   if(back){const b=document.getElementById("more-btn");if(b)b.focus();}
 }
 function auVerOpen(){
   if(auVerPanel){auVerPanel.focus();return;}
   if(!auVerItems().length)return;
   auVerPanel=auEl("div",{class:"au-panel au-changes",role:"dialog","aria-label":"Changes",tabindex:"-1"});
+  auVerRows=new Map();
   document.body.append(auVerPanel);
   auVerDraw();
   auVerPanel.focus();
 }
-function auVerTime(at){
+// The checkpoint's time, with its day when that is not today (checkpoints outlive a server run).
+function auVerSince(at){
   const d=new Date(at);
-  if(isNaN(d.getTime()))return "";
-  return d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:false});
+  if(isNaN(d.getTime()))return "Changed since the last saved version";
+  const t=d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:false});
+  return "Changed since "+(d.toDateString()===new Date().toDateString()?t:d.toLocaleDateString([],{day:"numeric",month:"short"})+", "+t);
 }
 const AU_VER_WORD={changed:"Changed",added:"Added",removed:"Removed",renamed:"Renamed"};
 function auVerDraw(){
   const box=auVerPanel;if(!box||!auVer||!auVer.ref)return;
   const ref=auVer.ref,items=auVerItems();
-  const t=auVerTime(ref.at);
-  const close=auEl("button",{type:"button",class:"au-do",text:"Close"});
-  close.addEventListener("click",()=>auVerClose(true));
-  const ul=auEl("ul");
-  for(const it of items)ul.append(auVerRow(ref,it));
-  box.replaceChildren(auEl("h3",{text:"Changed since "+t}));
-  if(ref.who==="outside")box.append(auEl("p",{class:"au-note",text:"Some of these were made outside this page"}));
-  box.append(ul,auEl("div",{class:"au-row"},close));
+  const had=box.contains(document.activeElement);
+  if(!box.firstChild){
+    const close=auEl("button",{type:"button",class:"au-do",text:"Close"});
+    close.addEventListener("click",()=>auVerClose(true));
+    box.append(auEl("h3"),auEl("p",{class:"au-note",text:"Some of these were made outside this page"}),auEl("ul"),auEl("div",{class:"au-row"},close));
+  }
+  box.querySelector("h3").textContent=auVerSince(ref.at);
+  box.querySelector("p.au-note").hidden=ref.who!=="outside";
+  const ul=box.querySelector("ul"),next=new Map();
+  for(const it of items){const k=auVerKey(ref,it);if(!next.has(k))next.set(k,auVerRows.get(k)||auVerRow(ref,it));}
+  for(const [k,li] of auVerRows)if(!next.has(k))li.remove();
+  let at=ul.firstChild;
+  for(const li of next.values()){if(li===at)at=li.nextSibling;else ul.insertBefore(li,at);}
+  auVerRows=next;
+  if(had&&!box.contains(document.activeElement))box.focus();
+}
+function auVerErr(j){
+  const e=auEl("ul");for(const m of j.errors||[])e.append(auEl("li",{text:m}));
+  const err=auEl("div",{class:"au-err",role:"alert"},e);
+  if(j.status===409)auStale(err);
+  return err;
 }
 function auVerRow(ref,it){
+  const name=typeof it.title==="string"&&it.title?it.title:it.id;
   const li=auEl("li");
-  const a=auEl("a",{class:"au-ct",href:"#r="+encodeURIComponent(it.id),text:typeof it.title==="string"&&it.title?it.title:it.id});
+  const a=auEl("a",{class:"au-ct",href:"#r="+encodeURIComponent(it.id),text:name});
   a.addEventListener("click",()=>auVerClose(false));
   const head=auEl("div",{class:"au-row"},a,auEl("span",{class:"au-cs",text:AU_VER_WORD[it.state]||String(it.state)}));
-  const show=auEl("button",{type:"button",class:"au-do",text:"Show","aria-expanded":"false"});
+  const show=auEl("button",{type:"button",class:"au-do",text:"Show","aria-expanded":"false","aria-label":"Show changes to "+name});
   const btns=auEl("div",{class:"au-row"},show);
   let rev=null;
-  if(it.revertable){rev=auEl("button",{type:"button",class:"au-do",text:"Revert"});btns.append(rev);}
+  if(it.revertable){rev=auEl("button",{type:"button",class:"au-do",text:"Revert","aria-label":"Revert "+name});btns.append(rev);}
   const out=auEl("div",{class:"au-result","aria-live":"polite"});
   li.append(head);
   if(!it.revertable&&typeof it.why==="string"&&it.why)li.append(auEl("p",{class:"au-why",text:it.why}));
   li.append(btns,out);
   let diff=null,pv=null,busy=false;
-  const redraw=()=>{
-    out.replaceChildren();
-    if(diff)out.append(diff);
-    if(pv)out.append(pv);
-    if(pv)li.setAttribute("data-pv","1");else li.removeAttribute("data-pv");
-  };
+  const redraw=()=>{out.replaceChildren();if(diff)out.append(diff);if(pv)out.append(pv);};
   show.addEventListener("click",()=>{
     if(diff){diff=null;show.setAttribute("aria-expanded","false");}
     else{diff=auDiffNode(typeof it.diff==="string"?it.diff:"");show.setAttribute("aria-expanded","true");}
@@ -435,42 +451,42 @@ function auVerRow(ref,it){
     if(busy)return;busy=true;
     const j=await auPost("revert",{version:ref.id,id:it.id},true);
     busy=false;
-    if(!j.ok){
-      const e=auEl("ul");for(const m of j.errors||[])e.append(auEl("li",{text:m}));
-      const err=auEl("div",{class:"au-err",role:"alert"},e);
-      if(j.status===409)auStale(err);
-      pv=err;redraw();return;
-    }
+    if(!li.isConnected)return;
+    if(!j.ok||typeof j.base!=="string"){pv=auVerErr(j.ok?{errors:["The server did not say which version of the file it checked."]}:j);redraw();return;}
+    const base=j.base;
     const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
     const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
     pv=auEl("div",{class:"au-result"},auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(typeof j.diff==="string"?j.diff:""),auEl("div",{class:"au-row"},apply,cancel));
     redraw();apply.focus();
-    cancel.addEventListener("click",()=>{pv=null;redraw();rev.focus();});
+    cancel.addEventListener("click",()=>{if(busy)return;pv=null;redraw();rev.focus();});
     apply.addEventListener("click",async()=>{
-      if(busy)return;busy=true;apply.disabled=true;
-      const w=await auPost("revert",{version:ref.id,id:it.id},false);
+      if(busy)return;busy=true;apply.disabled=true;cancel.disabled=true;
+      const w=await auPost("revert",{version:ref.id,id:it.id},false,{base});
       busy=false;
       if(w.ok){
         const pending=typeof w.diff==="string"&&w.diff.indexOf("approval comes only from Approve")>=0;
-        auVerKept.add(auVerKey(ref,it));
-        pv=null;redraw();
-        await auDone(w,{say:"Put back "+(it.title||it.id)+"."+(pending?" It is now pending.":"")});
-        auVerLoad();
+        // Disabling Apply took focus off it: the panel takes it, or the Menu button when nothing is left to list.
+        auVerDone.add(auVerKey(ref,it));
+        const was=auVerPanel;
+        auVerSync();
+        if(auVerPanel){if(!auVerPanel.contains(document.activeElement))auVerPanel.focus();}
+        else if(was){const mb=document.getElementById("more-btn");if(mb)mb.focus();}
+        await auDone(w,{say:"Put back "+name+"."+(pending?" It is now pending.":"")});
         return;
       }
-      apply.disabled=false;
-      const e=auEl("ul");for(const m of w.errors||[])e.append(auEl("li",{text:m}));
-      const err=auEl("div",{class:"au-err",role:"alert"},e);
-      if(w.status===409)auStale(err);
-      pv=err;redraw();
+      apply.disabled=false;cancel.disabled=false;
+      if(!li.isConnected)return;
+      pv=auVerErr(w);redraw();rev.focus();
     });
   });
   return li;
 }
+// Escape closes the panel only from inside it: an Escape meant for a popover elsewhere on the page leaves it alone.
 document.addEventListener("keydown",(e)=>{
   if(e.key!=="Escape"||e.defaultPrevented||!auVerPanel)return;
   const el=e.target;
-  if(el&&el.matches&&el.matches("input,textarea,select,[contenteditable]"))return;
+  if(!(el instanceof Node)||!auVerPanel.contains(el))return;
+  if(el.matches&&el.matches("input,textarea,select,[contenteditable]"))return;
   e.preventDefault();auVerClose(true);
 });
 // One change, checked then written: the dry run's diff (or the server's refusal), then Apply. Shared by the in-place
