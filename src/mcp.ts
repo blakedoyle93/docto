@@ -236,7 +236,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     if (dry || (plan && plan.approve.length === 0)) return data({ ok: true, id: res.id, ...idsOut, diff, written: false, base: sha(doc.source), notes: res.notes ?? [], ...manyOut,...(plan && !dry ? { status: "nothing to approve: nothing written" } : {}) });
     let kept: boolean;
     try {
-      kept = writeWithUndo(doc.abs, doc.source, res.source, batch ? `${batch.length} edit${batch.length === 1 ? "" : "s"} in one batch (mcp)` : `${o.op.replace(/-/g, " ")} ${res.id} (mcp)`, { expect: { dev: doc.dev, ino: doc.ino } }).ok;
+      kept = writeWithUndo(doc.abs, doc.source, res.source, batch ? `${batch.length} edit${batch.length === 1 ? "" : "s"} in one batch (mcp)` : `${o.op.replace(/-/g, " ")} ${res.id} (mcp)`, { expect: { dev: doc.dev, ino: doc.ino }, agent: !approve }).ok;
     } catch (e) {
       return refuse(`could not write ${doc.rel}: ${scrub((e as Error).message)}`);
     }
@@ -383,7 +383,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
 
   server.registerTool("undo", {
     title: "Undo the last change", annotations: { readOnlyHint: false, destructiveHint: true },
-    description: `Put the doc back as it was before the last change ${CMD} made to it (by you, the CLI or the browser). Needs base, and is refused if the file changed by any other means since. A record that was approved in the restored version comes back pending: approval is only a person's. dry_run previews.`,
+    description: `Put the doc back as it was before the last change, only when that change was made through MCP (an agent's write, not an approval). A person's edit or approval is refused: only they undo it. Needs base, and is refused if the file changed by any other means since. A record that was approved in the restored version comes back pending: approval is only a person's. dry_run previews.`,
     inputSchema: { path, dry_run: z.boolean().optional(), base: base.optional() },
   }, ({ path: p, dry_run, base: b }) => {
     const dry = dry_run === true;
@@ -394,6 +394,8 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     const plan = planUndo(doc.abs, doc.source);
     const hide = (m: string) => scrub(m.split(doc.abs).join(doc.rel).split(dirname(doc.abs)).join("."));
     if (!plan.ok) return refuse(...plan.errors.map(hide));
+    // Only an agent's own change goes back over MCP: a person's edit or approval is theirs to undo.
+    if (!plan.agent) return refuse(`the last change to ${doc.rel} (${plainMsg(plan.what)}) was not made through MCP: it is a person's edit or approval, and only they can undo it (${CMD} undo, or Undo in the browser). Nothing was changed`);
     const safe = withoutRevivedApprovals(doc.source, plan.source, doc.abs);
     if (!safe.ok) return refuse(...safe.errors.map(hide));
     plan.source = safe.source;

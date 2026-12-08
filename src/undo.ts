@@ -30,6 +30,8 @@ export interface UndoVersion {
   at: string;
   /** How many review files the edit rewrote too (rename-id). */
   files?: number;
+  /** Made by an agent over MCP. Only such a change may be undone over MCP: an agent never undoes a person's edit or approval. */
+  agent?: true;
 }
 /** A file the edit rewrote besides the doc: where (relative to the doc's folder), what it held, and the hash of what the edit left. */
 interface SideFile { path: string; before: string; after: string }
@@ -124,7 +126,7 @@ export function writeDocFile(file: string, text: string, expect?: DocStamp): voi
 const docMode = (file: string): number | undefined => { try { return statSync(file).mode & 0o7777; } catch { return undefined; } };
 
 export interface Kept { ok: boolean; /** Said once, when the folder is first made. */ hint?: string; /** Why no copy was kept. */ warning?: string }
-export interface KeepOpts { /** Redo itself: the redo list is kept (every other write clears it). */ keepRedo?: boolean; /** The file the caller read (device and inode): the write is refused if the path now leads elsewhere. */ expect?: DocStamp; now?: Date; /** Review files the same edit rewrote, by absolute path. */ extra?: { path: string; before: string; after: string }[] }
+export interface KeepOpts { /** Redo itself: the redo list is kept (every other write clears it). */ keepRedo?: boolean; /** The file the caller read (device and inode): the write is refused if the path now leads elsewhere. */ expect?: DocStamp; now?: Date; /** Review files the same edit rewrote, by absolute path. */ extra?: { path: string; before: string; after: string }[]; /** The write is an agent's (MCP): tagged in the list so MCP undo can tell it from a person's. */ agent?: boolean }
 
 /**
  * Keep `before` (what the doc was) as the newest undo copy. Call it after the doc was written as `after`: an edit
@@ -166,7 +168,7 @@ export function keepUndo(file: string, before: string, after: string, what: stri
     renameSync(tmp, copyPath(p, 0));
     tmp = undefined;
     if (tmpSide) { renameSync(tmpSide, sidePath(p, 0)); tmpSide = undefined; } else rmSync(sidePath(p, 0), { force: true });
-    const entry: UndoVersion = { after: sha(after), before: sha(before), what: what.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120), at: (o.now ?? new Date()).toISOString(), ...(side.length ? { files: side.length } : {}) };
+    const entry: UndoVersion = { after: sha(after), before: sha(before), what: what.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120), at: (o.now ?? new Date()).toISOString(), ...(side.length ? { files: side.length } : {}), ...(o.agent ? { agent: true as const } : {}) };
     writeMeta(p, [entry, ...versions].slice(0, UNDO_KEEP));
     return { ok: true, ...(fresh ? { hint: `Undo: the last ${UNDO_KEEP} versions are kept in ${join(p.home, "undo")} (${CMD} undo ${file}). The folder ignores itself in git.` } : {}) };
   } catch (e) {
@@ -249,7 +251,7 @@ export function listUndo(file: string): UndoEntry[] {
 }
 
 export type UndoPlan =
-  | { ok: true; source: string; what: string; left: number; /** The doc as it is now: redo puts it back. */ current: string; /** Review files that go back with the doc, by absolute path. */ files: { path: string; before: string; now: string }[]; /** The doc as it is now, when undo is about to discard a change made by hand (--force). */ discards?: string }
+  | { ok: true; source: string; what: string; left: number; /** The change being undone was an agent's (MCP). */ agent: boolean; /** The doc as it is now: redo puts it back. */ current: string; /** Review files that go back with the doc, by absolute path. */ files: { path: string; before: string; now: string }[]; /** The doc as it is now, when undo is about to discard a change made by hand (--force). */ discards?: string }
   | { ok: false; errors: string[] };
 
 /** A review file a kept entry may put back: reviews/<name>.json or reviews/jobs/<name>.json in the doc's folder, a plain file. */
@@ -294,7 +296,7 @@ export function planUndo(file: string, current: string, o: { force?: boolean } =
     // All or nothing: the reviews go back with the doc, so one that moved on since stops the whole undo.
     if (moved.length) return { ok: false, errors: [`cannot undo ${top.what}: ${moved.length} review file${moved.length === 1 ? "" : "s"} it changed ${moved.length === 1 ? "has" : "have"} changed again since (${moved.slice(0, 5).join(", ")}), and they would have to go back together with the doc. Nothing was changed. To reverse a rename, run rename-id the other way (${CMD} rename-id ${file} <new-id> <old-id>)`] };
   }
-  return { ok: true, source: readFileSync(copyPath(p, 0), "utf8"), what: top.what, left: list.length - 1, current, files, ...(changed ? { discards: current } : {}) };
+  return { ok: true, source: readFileSync(copyPath(p, 0), "utf8"), what: top.what, left: list.length - 1, agent: top.agent === true, current, files, ...(changed ? { discards: current } : {}) };
 }
 
 /** Where --force leaves the file as it was just before it was replaced. */

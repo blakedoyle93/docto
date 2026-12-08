@@ -11,6 +11,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../src/mcp.js";
 import { readInbox } from "../src/lint.js";
 import { actOnReview } from "../src/reviews-cli.js";
+import { runOp } from "../src/edit.js";
+import { writeWithUndo } from "../src/undo.js";
 
 const sha = (t: string) => createHash("sha1").update(t).digest("hex");
 const DOC = `---
@@ -200,6 +202,23 @@ describe("undo over MCP", () => {
     expect(read()).toMatch(/:::claim\{id=c1[^\n]*status=pending/);
     expect(read()).not.toContain("approved_by=Dana");
     expect(u.json.notes.join(" ")).toMatch(/c1/);
+  });
+
+  it("never undoes a person's change: after a person approves (or edits), undo is refused and the approval stays", async () => {
+    const add = await call("add_section", { path: "holds.md", id: "risks", title: "Risks", base: sha(DOC) });
+    expect(add.isError).toBe(false);
+    // The person approves r1 the way the CLI does: through runOp and writeWithUndo, untagged.
+    const file = join(dir, "holds.md");
+    const before = read();
+    const res = runOp(before, file, "set", { id: "r1", key: "status", value: "approved" }, { approval: { by: "Blake", on: "2026-12-08" } });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    writeWithUndo(file, before, res.source, "set r1");
+    const u = await call("undo", { path: "holds.md", base: sha(read()) });
+    expect(u.isError).toBe(true);
+    expect(u.text).toMatch(/not made through MCP|a person/);
+    expect(read()).toMatch(/:::risk\{id=r1[^\n]*status=approved/);
+    expect((await call("undo", { path: "holds.md", base: sha(read()), dry_run: true })).isError).toBe(true);
   });
 
   it("nothing to undo is refused with no absolute path", async () => {
