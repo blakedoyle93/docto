@@ -1,5 +1,5 @@
 // Forced colours (Windows High Contrast). The browser replaces backgrounds with the system's page colour, so anything
-// that says something by its fill alone goes blank: chart bars, the selected lens and level, a record's type chip.
+// that says something by its fill alone goes blank: chart bars, a record's type chip.
 // Here each of those gets a system colour of its own or an outline. (User testing E2 M6 and p8.)
 export const FORCED_CSS = `
 @media (forced-colors:active){
@@ -16,12 +16,10 @@ export const FORCED_CSS = `
 .chp-col.ch-pin{outline:2px solid Highlight;outline-offset:-2px}
 .ch-kb[aria-pressed="false"]>.ch-k{opacity:.4}
 .tile-bar{outline:1px solid CanvasText}
-.lens input:checked+label{forced-color-adjust:none;background:Canvas;color:CanvasText;font-weight:700;outline:2px solid Highlight;outline-offset:-2px}
-.lens label{border:1px solid ButtonBorder}
 .sec-head>h2::before{color:CanvasText}
 .outline a[aria-current]{border-left-color:Highlight}
 .rec[data-status="pending"]{border-left-color:CanvasText}
-.depth button[aria-pressed="true"],.doc-depth button[aria-pressed="true"],.btn[aria-pressed="true"],.why-btn[aria-pressed="true"],.asks-f button[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
+.btn[aria-pressed="true"],.why-btn[aria-pressed="true"],.asks-f button[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
 .chip,.pb-cap,.jump-pop,.nav-note,.src-chip{border:1px solid CanvasText}
 .pulls .in::before{forced-color-adjust:none;background:CanvasText;border-color:CanvasText}
 .pulls span::before{border-color:CanvasText}

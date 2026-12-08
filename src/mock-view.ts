@@ -65,7 +65,7 @@ export function frameDoc(mock: MockData, nonce: string): string {
 /** Light-only copy of the frame styles for the flat print view: :root becomes :host, body becomes the wrapper. */
 const FLAT_CSS = FRAME_CSS.replace(/html\[data-theme="dark"\]\{[^}]*\}\n/, "").replace(":root{", ":host{display:block;").replace("body{margin:0;padding:16px;", ".s{margin:0;padding:16px;");
 
-/** Print and static-export fallback: every screen flat, one after another, each captioned with its id. wireMocks moves each template into a shadow root (cloneNode of a lens template drops declarative shadow DOM), which keeps a screen's <style> from leaking into the page. Screens never run script here. */
+/** Print and static-export fallback: every screen flat, one after another, each captioned with its id. wireMocks moves each template into a shadow root, which keeps a screen's <style> from leaking into the page. Screens never run script here. */
 function flatHtml(m: MockData): string {
   return (
     `<div class="mock-flat">` +
@@ -100,32 +100,9 @@ function traceHtml(r: DocRecord, t: MockTrace, m: MockData): string {
   return `<template data-trace="${esc(t.id)}"${label ? ` data-title="${esc(label)}"` : ""}>${flowSvg(f, title, "trace-" + t.id)}<p class="mock-payload" aria-hidden="true" hidden></p>${playbackHtml(flowSteps(f), "flow", title)}${flowListHtml(f)}</template>`;
 }
 
-/** The lens a reader is sent to for the live mock: Engineer first, then PO. Null when the mock is for the Visual lens alone. */
-export function mockHome(r: DocRecord): string | null {
-  return (["eng", "po"] as const).find((l) => r.audience.includes(l)) ?? null;
-}
-
-/** Visual lens: a clear stand-in (caption, screen count, link to the live mock) instead of a framed app. The flat copy stays for print. */
-function mockPlaceholder(r: DocRecord, home: string): string {
+/** A mock, live: the framed app, drawn the same wherever the page is read. */
+export function mockHtml(r: DocRecord): string {
   const m = r.mock!;
-  const cap = esc(r.caption ?? "");
-  const lensName = home === "eng" ? "Engineer" : "PO";
-  const n = m.screens.length;
-  return (
-    `<figure class="mock mock-ph" data-mock="${esc(r.id)}">` +
-    `<div class="mock-bar"><span class="mock-badge">Mock, not built</span></div>` +
-    `<div class="mock-card">` +
-    `<p class="mock-card-n">${n} screen${n === 1 ? "" : "s"}, starts at ${esc(m.start)}. The live mock is clickable in the ${lensName} lens.</p>` +
-    `<a class="mock-open" href="#lens=${esc(home)}" data-open-mock="${esc(r.id)}" data-open-lens="${esc(home)}">Open the live mock in the ${lensName} lens</a></div>` +
-    flatHtml(m) +
-    `<figcaption id="after-${esc(r.id)}">${cap}</figcaption></figure>`
-  );
-}
-
-export function mockHtml(r: DocRecord, lens?: string): string {
-  const m = r.mock!;
-  const home = lens === "vis" ? mockHome(r) : null;
-  if (home) return mockPlaceholder(r, home);
   const nonce = randomBytes(12).toString("base64");
   const cap = esc(r.caption ?? "");
   const device = m.device ?? "phone";
@@ -155,8 +132,8 @@ export function mockHtml(r: DocRecord, lens?: string): string {
   );
 }
 
-/** A section that holds a live mock (the Visual lens placeholder is not one). */
-const SIDE = `.doc-section:has(>.rec[data-type="mock"]:not([hidden]) .mock:not(.mock-ph))`;
+/** A section that holds a live mock. */
+const SIDE = `.doc-section:has(>.rec[data-type="mock"]:not([hidden]) .mock)`;
 
 export const MOCK_CSS = FLOW_CSS + `
 .hops-alt{margin:10px 0 0}.hops-alt summary{cursor:pointer;color:var(--graphite);font:600 var(--t1)/1.6 var(--sans)}.hops-alt .hops{margin-top:8px}
@@ -181,11 +158,6 @@ export const MOCK_CSS = FLOW_CSS + `
 .mock-present{margin-left:0}
 .mock-dev[aria-pressed="true"],.mock-present[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
 .mock-skip{display:inline-flex;align-items:center;min-height:44px;color:var(--blue)}
-.mock-card{max-width:520px;padding:18px 20px;border:1px dashed var(--hair);background:var(--paper)}
-.mock-card p{margin:0}
-.mock-card-n{color:var(--graphite);font-size:var(--t2)}
-.mock-open{display:inline-flex;align-items:center;min-height:44px;margin-top:12px;color:var(--blue);font:700 var(--t2)/1.2 var(--sans);text-decoration:underline;text-underline-offset:3px}
-@media print{.mock-card,.mock-ph .mock-bar{display:none}}
 /* The device: a bezel drawn in CSS, no image. Phone is 390 wide inside it and never wider than the column; desktop is a 1024 screen scaled to the panel. */
 .mock-device{margin:0 auto;width:100%}
 .mock[data-device="phone"] .mock-device{max-width:414px}

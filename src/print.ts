@@ -14,7 +14,9 @@ export function printCss(light: string): string {
 html,body{background:#fff!important}
 body{font-size:11pt}
 .bar{display:none!important}
-.bar .lens,.bar .tools,.view,.why-back,.doc-meta button,.depth,.doc-depth,.sec-more,.rec-foot,.ask-rec,.q-acts,.q-act,.graph-panel:not([open]),.graph-panel>summary::after,.gp-tools,.slugline .rl,.skip,.toast,.say,.tr-open,.hop-link::after{display:none!important}
+.bar .tools,.view,.why-back,.doc-meta button,.sec-more,.fold>summary,.rec-foot,.ask-rec,.q-acts,.q-act,.graph-panel:not([open]),.graph-panel>summary::after,.gp-tools,.slugline .rl,.skip,.toast,.say,.tr-open,.hop-link::after{display:none!important}
+.fold::details-content{content-visibility:visible!important;display:block!important;height:auto!important}
+.fold>.fold-body{display:block!important}
 .rec>summary::after{display:none!important}
 .rec>summary{cursor:default;padding-right:0!important}
 .hops-alt:not([open]),.ch-data:not([open]),.conns:not([open]){display:none!important}

@@ -58,14 +58,9 @@ const { doc, errors } = parseDoc(SRC, "t.md");
 describe("renderLens", () => {
   it("parses the fixture", () => expect(errors).toEqual([]));
 
-  it("excludes records whose audience omits the lens", () => {
-    const po = renderLens(doc, "po");
-    expect(po).toContain('data-record-id="c1"');
-    expect(po).not.toContain('data-record-id="c-eng"');
-    expect(po).not.toContain('data-record-id="d1"');
-    const eng = renderLens(doc, "eng");
-    expect(eng).toContain('data-record-id="c-eng"');
-    expect(eng).not.toContain('data-record-id="r1"');
+  it("draws every record whatever its audience (engineering-only ones folded), only visibility=hidden is left out", () => {
+    const html = renderLens(doc, "po");
+    for (const id of ["c1", "c-eng", "d1", "r1"]) expect(html, id).toContain(`data-record-id="${id}"`);
   });
 
   it("never emits hidden records, in any lens or the full page", () => {
@@ -79,11 +74,11 @@ describe("renderLens", () => {
     expect(page).not.toContain("Never shown");
   });
 
-  it("shows the lens's own summary first and drops other lenses' summaries", () => {
-    const eng = renderLens(doc, "eng");
-    expect(eng.indexOf("Eng summary")).toBeGreaterThan(-1);
-    expect(eng.indexOf("Eng summary")).toBeLessThan(eng.indexOf("Shared claim"));
-    expect(eng).not.toContain("PO summary");
+  it("shows the po summary first and draws no other lens's summary", () => {
+    const html = renderLens(doc, "po");
+    expect(html.indexOf("PO summary")).toBeGreaterThan(-1);
+    expect(html.indexOf("PO summary")).toBeLessThan(html.indexOf("Shared claim"));
+    expect(html).not.toContain("Eng summary");
   });
 
   it("nests evidence under the record it supports", () => {
@@ -160,13 +155,13 @@ describe("refs render", () => {
   });
 });
 
-describe("depth switch", () => {
+describe("depth is an author attribute, not a switch", () => {
   const src = `:::claim{id=a section=s depth=summary}\nA\n:::\n\n:::claim{id=b section=s depth=appendix}\nB\n:::\n\n:::claim{id=c section=t depth=detail}\nC\n:::\n`;
-  it("renders a switch only for sections with more than one depth", () => {
+  it("keeps data-depth on the record and draws no switch; an appendix record is folded, not hidden", () => {
     const html = renderLens(parseDoc(src, "a.md").doc, "po");
-    expect(html.match(/class="depth"/g)).toHaveLength(1);
-    expect(html).toContain('data-level="summary"');
-    expect(html).toContain('data-level="detail" aria-pressed="true"');
+    expect(html).not.toContain('class="depth"');
+    expect(html).toContain('data-depth="appendix"');
+    expect(html).toMatch(/<details class="fold"><summary><span class="fold-l">Details · 1 note<\/span><\/summary><div class="fold-body"><details class="rec[^>]*data-record-id="b"/);
   });
 });
 
@@ -247,18 +242,17 @@ describe("record graph panel", () => {
   it("draws the shared flow svg with typed nodes and a list per record, no scripts needed", () => {
     const { doc, errors } = parseDoc(many, "a.md");
     expect(errors).toEqual([]);
-    const eng = renderLens(doc, "eng");
-    expect(eng).toContain('<details class="graph-panel"');
-    expect(eng).toContain("5 records, 4 links");
-    expect(eng).toContain("fl-node fl-link gk-claim");
-    expect(eng).toContain('data-jump="c1"');
-    expect(eng).toContain("Supported by");
-    expect(eng).toContain('id="rec-c1"');
-    expect(eng).toContain('href="#rec-e1"');
-    const po = renderLens(doc, "po");
-    expect(po).toContain("Connections (3)");
-    expect(po).not.toContain('data-id="e3"');
-    expect(po).not.toContain("graph-panel");
+    const html = renderLens(doc, "po");
+    expect(html).toContain('<details class="graph-panel"');
+    expect(html).toContain("5 records, 4 links");
+    expect(html).toContain("fl-node fl-link gk-claim");
+    expect(html).toContain('data-jump="c1"');
+    expect(html).toContain("Supported by");
+    expect(html).toContain('id="rec-c1"');
+    expect(html).toContain('href="#rec-e1"');
+    // One graph, drawn once, with every record the page draws.
+    expect(html.split('<details class="graph-panel"').length - 1).toBe(1);
+    expect(html).toContain("Connections (");
   });
 
   it("is wired into the page script for depth filtering and print", () => {
@@ -302,12 +296,10 @@ describe("status badge", () => {
 });
 
 describe("order and one-line titles", () => {
-  it("puts the depth=summary lead first in a section, then file order, in every lens", () => {
+  it("puts the depth=summary lead first in a section, then file order, whatever each record's audience", () => {
     const src = `:::claim{id=a section=s audience=po,eng depth=detail}\nA\n:::\n\n:::claim{id=b section=s audience=eng depth=detail}\nB\n:::\n\n:::claim{id=lead section=s audience=po,eng depth=summary}\nL\n:::\n\n:::claim{id=c section=s audience=po,eng depth=detail}\nC\n:::\n`;
     const { doc: d } = parseDoc(src, "o.md");
-    const ids = (lens: "po" | "eng") => [...renderLens(d, lens).matchAll(/data-record-id="([^"]+)"/g)].map((m) => m[1]);
-    expect(ids("eng")).toEqual(["lead", "a", "b", "c"]);
-    expect(ids("po")).toEqual(["lead", "a", "c"]);
+    expect([...renderLens(d, "po").matchAll(/data-record-id="([^"]+)"/g)].map((m) => m[1])).toEqual(["lead", "a", "b", "c"]);
   });
   it("cuts a long first line at a word boundary with an ellipsis", () => {
     const long = "word ".repeat(60).trim();
@@ -321,7 +313,7 @@ describe("order and one-line titles", () => {
   });
 });
 
-describe("visual lens", () => {
+describe("drawings first", () => {
   const src = `:::claim{id=t1 section=s depth=summary}\nText lead.\n:::\n\n:::evidence{id=ev1 section=s for=t1}\nNo vis by default.\n:::\n\n:::evidence{id=ev2 section=s for=t1 audience=vis}\nVis evidence.\n:::\n\n:::chart{id=ch section=s depth=detail kind=bar x=n y=v unit=USD caption="Sizes"}\n\`\`\`csv\nn,v\na,1\nb,2\n\`\`\`\n:::\n`;
   const { doc: vd, errors: verrs } = parseDoc(src, "v.md");
   it("parses", () => expect(verrs).toEqual([]));
@@ -329,22 +321,12 @@ describe("visual lens", () => {
     expect(vd.records.find((r) => r.id === "ev1")!.audience).toEqual(["po", "eng"]);
     expect(vd.records.find((r) => r.id === "ev2")!.audience).toEqual(["vis"]);
   });
-  it("lists drawings first and open, even at detail depth (in every lens: a record is closed only by its author)", () => {
-    const html = renderLens(vd, "vis");
-    expect(html.indexOf('data-record-id="ch"')).toBeLessThan(html.indexOf('data-record-id="t1"'));
+  it("lists the lead, then drawings, open even at detail depth: a record is closed only by its author", () => {
+    const html = renderLens(vd, "po");
+    expect(html.indexOf('data-record-id="t1"')).toBeLessThan(html.indexOf('data-record-id="ch"'));
     expect(html).toMatch(/data-record-id="ch"[^>]*data-depth="detail"[^>]*data-hash="[0-9a-f]+" open>/);
-    expect(renderLens(vd, "po")).toMatch(/data-record-id="ch"[^>]*open>/);
   });
-  it("hides a section when every record in it is hidden by the depth level", async () => {
-    const { honestPage, parse } = await import("./honest-page.js");
-    const p = honestPage(parse(`:::claim{id=a section=s depth=summary}\nA\n:::\n\n:::claim{id=b section=t depth=detail}\nB\n:::\n\n:::claim{id=c section=t depth=appendix}\nC\n:::`));
-    const t = () => p.main.querySelectorAll(".doc-section").find((s) => s.getAttribute("data-section") === "t")!.hidden;
-    expect(t()).toBe(false);
-    await p.level("summary");
-    expect(t()).toBe(true);
-    await p.level("detail");
-    expect(t()).toBe(false);
-  });
+  it.todo("S3b: a section whose records the detail level hid is hidden (the depth switch goes with its script)");
 });
 
 describe("collapsed title clamp", () => {
@@ -359,17 +341,17 @@ describe("collapsed title clamp", () => {
 describe("narrow header", () => {
   const page = renderDoc(doc);
   const narrow = page.slice(page.indexOf("@media (max-width:699px){\n"));
-  it("has the lens as a segmented control and one Menu holding the theme button, with Dark and Light copy (calm pass 2: no select, no second theme button)", () => {
+  it("has no lens control and one Menu holding the theme button, with Dark and Light copy (calm pass 2: no select, no second theme button)", () => {
     expect(page).not.toContain("lens-sel");
+    expect(page).not.toContain('name="lens"');
     expect(page).toMatch(/<button type="button" class="hm-i theme-btn" id="theme">Dark<\/button>/);
     expect(page.match(/class="[^"]*theme-btn/g)).toHaveLength(1);
     expect(page).toContain('"Light":"Dark"');
     expect(page).not.toContain("Night proof");
     expect(page).not.toContain("Day proof");
   });
-  it("under 700px the bar stays one row: the lens is the same segmented control, the wordmark text goes, the Menu stays", () => {
+  it("under 700px the bar stays one row: the wordmark text goes, the Menu stays", () => {
     expect(cssDecls(page, ".bar-in", "@media (max-width:699px){\n")).toContain("gap:var(--s2)");
-    expect(cssDecls(page, ".lens", "@media (max-width:699px){\n")).not.toContain("display:none");
     expect(cssDecls(page, ".brand .wm", "@media (max-width:699px){\n")).toContain("display:none");
     expect(page).not.toContain(".title-m");
     expect(narrow.length).toBeGreaterThan(0);
@@ -417,17 +399,15 @@ describe("depth levels store", () => {
   });
 });
 
-describe("doc-level depth switch", () => {
+describe("no detail switch anywhere", () => {
   const src = `:::claim{id=a section=s depth=summary}\nA\n:::\n\n:::claim{id=b section=s depth=detail}\nB\n:::\n\n:::claim{id=c section=t depth=detail}\nC\n:::\n`;
-  it("renders one switch at the top when any section has a depth switch", () => {
-    const html = renderLens(parseDoc(src, "a.md").doc, "po");
-    expect(html.match(/class="doc-depth"/g)).toHaveLength(1);
-    expect(html.indexOf('class="doc-depth"')).toBeLessThan(html.indexOf('class="doc-section"'));
-    expect(html).toContain('data-level="detail"');
-  });
-  it("is absent when no section has more than one depth", () => {
-    const one = `:::claim{id=a section=s depth=detail}\nA\n:::\n`;
-    expect(renderLens(parseDoc(one, "a.md").doc, "po")).not.toContain("doc-depth");
+  it("draws no section switch and no whole-doc switch, and no View menu, whatever the depths", () => {
+    const page = renderDoc(parseDoc(src, "a.md").doc);
+    const body = page.slice(page.indexOf('<main id="doc"'), page.indexOf("</main>"));
+    expect(body).not.toContain('class="depth"');
+    expect(body).not.toContain("doc-depth");
+    expect(body).not.toContain('data-level="summary"');
+    expect(page).not.toContain('id="view"');
   });
 });
 

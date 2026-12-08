@@ -65,14 +65,14 @@ export function readAttrs(r: DocRecord, title: string, teased: boolean): string 
 }
 
 /**
- * True when the record's text folds behind a visual. `visualInSection`: the section it is drawn in has a visual in this lens.
+ * True when the record's text folds behind a visual. `visualInSection`: the section it is drawn in has a visual.
  * The length is that of the words a reader sees (plainText), not of the markdown: a long link target or a code block does not make text long.
  */
 export function isTeased(r: DocRecord, visualInSection: boolean): boolean {
   return visualInSection && TEASER_TYPES.includes(r.type) && [...plainText(r.body)].length > TEASER_MIN;
 }
 
-/** Id of a teased record's body, so the button can name what it opens. One lens is in the page at a time. */
+/** Id of a teased record's body, so the button can name what it opens. */
 export const teaserBodyId = (id: string) => `tzb-${id}`;
 const teaserLineId = (id: string) => `tzt-${id}`;
 
@@ -319,7 +319,7 @@ export function contraButtonHtml(doc: Doc): string {
   return `<button class="contra-btn" id="contra-btn" type="button" aria-expanded="false" aria-controls="contra">Contradictions (${open || `${list.length} settled`})</button>`;
 }
 
-/** The panel: one two-sided row per conflict, the same in every lens. A row shows both records. */
+/** The panel: one two-sided row per conflict, A row shows both records. */
 export function contraPanelHtml(doc: Doc): string {
   const list = contradictions(doc);
   if (!list.length) return "";
@@ -396,8 +396,8 @@ export const READER_CSS = `
 .conf-set .ring-t{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:3 2.6}
 .conf-l{order:1;color:var(--graphite);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
 .conf-set+.conf-l{color:var(--ink)}
-@media (min-width:1000px){.rec>summary>.conf{grid-column:3;grid-row:1;justify-self:start;margin:1px 0 0}.rec>summary>.conf~.pulls{padding-left:44px}
-.rec>summary>.conf-l{grid-column:3;grid-row:1;justify-self:start;margin:9px 0 0 38px}.rec>summary>.conf-l~.pulls{padding-top:34px;padding-left:0}}
+@media (min-width:1000px){.rec>summary>.conf{grid-column:3;grid-row:1;justify-self:start;margin:1px 0 0}
+.rec>summary>.conf-l{grid-column:3;grid-row:1;justify-self:start;margin:9px 0 0 38px}}
 @media print{.conf{print-color-adjust:exact}}
 .ev-src{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:var(--s2) 0 0;max-width:62ch;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans)}
 .ev-src-k{flex:none;color:var(--graphite);font:700 var(--t1)/1.45 var(--sans);letter-spacing:.08em;text-transform:uppercase}
@@ -447,7 +447,7 @@ export const READER_CSS = `
 .doc-section[data-level="summary"]>.rec[data-lead="1"]:not([data-uncap]):not([data-tzc="1"])>.rbody>.body{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${LEAD_LINES};overflow:hidden}
 @media print{.doc-section>.rec[data-lead]>.rbody>.body{display:block!important;-webkit-line-clamp:none!important;overflow:visible!important}}
 .ev-more{min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
-/* The pull line is not drawn: it is a live region for a screen reader ("Showing the PO pull") and the lens control's title. */
+/* The read line is not drawn: it is a live region for a screen reader. */
 .rl-short{display:none}
 @media (max-width:699px){.rl-long{display:none}.rl-short{display:inline}}
 @media print{.tz{display:none!important}.rec[data-tzc="1"]>.rbody>.body{display:block}}

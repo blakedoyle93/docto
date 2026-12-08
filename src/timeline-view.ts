@@ -46,7 +46,7 @@ export const TIMELINE_CSS = `
 @media(min-width:640px){.tl-row{grid-template-columns:120px 1fr;gap:14px}.tl-date{padding-top:2px}}
 @media print{.tl-toggle{display:none}.tl-text[hidden]{display:block!important}.tl-row{break-inside:avoid}}`;
 
-/** One delegated handler on the doc, so it survives lens switches (the lens swaps main's children). */
+/** One delegated handler on the doc, so it survives a redraw of main's children. */
 export const TIMELINE_SCRIPT = `
 main.addEventListener("click",(e)=>{
   const b=e.target.closest(".tl-toggle");if(!b)return;

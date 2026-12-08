@@ -18,7 +18,7 @@ export interface Shown { r: DocRecord; group: number; /** Why it is pinned, for 
 export interface ViewTop { visible: DocRecord[]; ids: Set<string>; byParent: Map<string, DocRecord[]>; top: DocRecord[]; lede: Set<string>; rest: DocRecord[] }
 
 /**
- * Per section, the summaries the page draws: those written for po (or for no lens), else the first one. The others
+ * Per section, the one summary the page draws: the po one, else one with no lens, else the first. The others
  * stay in the file and are not drawn.
  */
 function drawnSummaries(records: DocRecord[]): Set<DocRecord> {
@@ -26,8 +26,9 @@ function drawnSummaries(records: DocRecord[]): Set<DocRecord> {
   for (const r of records) if (r.type === "summary") bySection.set(r.section, [...(bySection.get(r.section) ?? []), r]);
   const drawn = new Set<DocRecord>();
   for (const sums of bySection.values()) {
-    const po = sums.filter((r) => r.lens === undefined || r.lens === "po");
-    for (const r of po.length ? po : sums.slice(0, 1)) drawn.add(r);
+    // One per section: lens=po, else one written for no lens, else the first.
+    const pick = sums.find((r) => r.lens === "po") ?? sums.find((r) => r.lens === undefined) ?? sums[0];
+    if (pick) drawn.add(pick);
   }
   return drawn;
 }
@@ -103,17 +104,22 @@ export interface FoldPlan { items: PlanItem[]; /** Ids of every record that fold
  * `children`: evidence by the id of the record it supports (a record with a pending child never folds). The result
  * lists the section in sectionOrder; each run of consecutive folded records is one `fold` item.
  *
- * A record folds when it is not pending, has no pending child, is not pinned (summary, lead) or a never-fold type, and
+ * A record folds when it is not held (not approved, or named by an open conflict), has no held child, is not pinned (summary, lead) or a never-fold type, and
  * F1 it is collapsed or depth=appendix, F2 it is detail text and the section has a front (a depth=summary record or a
  * drawing), or F3 its audience has neither po nor vis (engineering only).
  */
-export function foldPlan(inSec: DocRecord[], children: ReadonlyMap<string, DocRecord[]> = new Map()): FoldPlan {
+export function foldPlan(
+  inSec: DocRecord[],
+  children: ReadonlyMap<string, DocRecord[]> = new Map(),
+  /** A record the reader must see: by default anything not approved (pending or draft). Render adds evidence an open conflict names. */
+  held: (r: DocRecord) => boolean = (r) => r.status !== "approved",
+): FoldPlan {
   const listed = sectionOrder(inSec);
   const front = inSec.some((r) => r.depth === "summary" || isVisual(r));
   const folds = (s: Shown): boolean => {
     const r = s.r;
     if (s.group === 0 || NEVER_FOLD.includes(r.type)) return false;
-    if (r.status === "pending" || (children.get(r.id) ?? []).some((k) => k.status === "pending")) return false;
+    if (held(r) || (children.get(r.id) ?? []).some(held)) return false;
     if (r.visibility === "collapsed" || r.depth === "appendix") return true;
     if (r.depth === "detail" && front && TEXT_TYPES.includes(r.type)) return true;
     return !r.audience.includes("po") && !r.audience.includes("vis");
@@ -124,7 +130,7 @@ export function foldPlan(inSec: DocRecord[], children: ReadonlyMap<string, DocRe
     if (!folds(s)) { items.push({ kind: "rec", shown: s }); continue; }
     folded.add(s.r.id);
     const last = items[items.length - 1];
-    const pend = s.r.status === "pending" ? 1 : 0;
+    const pend = held(s.r) ? 1 : 0;
     if (last && last.kind === "fold") { last.shown.push(s); last.pending += pend; }
     else items.push({ kind: "fold", shown: [s], pending: pend });
   }

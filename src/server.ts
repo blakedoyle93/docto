@@ -387,7 +387,7 @@ export function createLdocServer(opts: ServeOptions): Server {
         let html: string | undefined;
         if (typeof body.preview === "string") {
           const { doc, errors } = parseDoc(res.source, cur.file);
-          html = errors.length ? "" : renderSection(doc, lens, body.preview, { figures: loadFigures(doc, cur.file), docId: docName() });
+          html = errors.length ? "" : renderSection(doc, body.preview, { figures: loadFigures(doc, cur.file), docId: docName() });
         }
         return { status: 200, body: { ok: true, ids: res.ids, diff, written: false, base: sha(source), ...(html !== undefined ? { html } : {}) } };
       }
