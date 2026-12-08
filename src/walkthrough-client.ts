@@ -190,7 +190,7 @@ async function wkFinish(){
   const capped=wk.capped,failed=wk.fail,why=wk.failWhy;
   wk.on=false;wk.stopping=false;wk.busy=false;wk.rec=null;wk.disp=null;wk.mic=null;wk.log=[];
   wkLabel();
-  const unsigned=signed?"":" docto listen will not report it (no listen key).";
+  const unsigned=signed?"":" Your agent will not hear about it: there is no listen key.";
   if(ok&&!failed)wkSay((capped?"Walkthrough saved. It stopped at the 60 minute limit.":"Walkthrough saved.")+unsigned,capped||!signed?9000:0);
   else if(ok)wkSay("Walkthrough saved, but it stopped early"+(why?": "+why:".")+unsigned,9000);
   else wkSay("The walkthrough could not be saved"+(why?": "+why:"."),9000);
