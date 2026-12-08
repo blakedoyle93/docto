@@ -9,7 +9,7 @@ import { ASK_KINDS } from "./ask-core.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
 import { docIdOf, findReview, isDocId, isReviewFileId, loadJobs, loadReviews, patchReview, readReview, reviewsDirOf, updateReview, writeReview, type Review } from "./reviews.js";
-import { newReviewId, validateRequest } from "./server.js";
+import { newReviewId, plainName, plainText, validateRequest } from "./server.js";
 import { elementKeys } from "./elements.js";
 import { recordHash } from "./render.js";
 import { EXPORT_FORMAT, applyImport, planImport } from "./reviews-import.js";
@@ -111,27 +111,34 @@ function list(args: string[]): number {
   if (!file || p.pos.length !== 1) return err(`usage: ${CMD} reviews list <file.md> [--all]`), 1;
   if (!docOk(file)) return 1;
   const set = loadReviews(file);
-  const shown = set.mine.filter((r) => p.f.all || (r.status !== "resolved" && r.status !== "discarded" && r.status !== "approved"));
+  const shown = listedReviews(set, Boolean(p.f.all));
   for (const r of shown) out(line(r));
   const others = [...set.others.values()].reduce((a, b) => a + b, 0);
   out(`${shown.length} of ${set.mine.length} review${set.mine.length === 1 ? "" : "s"} for ${docIdOf(file)}${p.f.all ? "" : " shown (open only, --all for the rest)"}${others ? `; ${others} belong to other docs` : ""}${set.unassigned.length ? `; ${set.unassigned.length} unassigned` : ""}${set.unreadable.length ? `; ${set.unreadable.length} could not be read (${CMD} check names them)` : ""}`);
   return 0;
 }
 
-function change(verb: "resolve" | "reply", args: string[]): number {
-  const p = parse(args, verb === "resolve" ? ["note", "by"] : ["text", "by"], ["dry-run"]);
-  if (typeof p === "string") return err(p), 1;
-  const [file, id] = p.pos;
-  const usage = verb === "resolve" ? `usage: ${CMD} reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]` : `usage: ${CMD} reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]`;
-  if (!file || !id || p.pos.length !== 2) return err(usage), 1;
-  const said = (verb === "resolve" ? p.f.note : p.f.text)?.trim();
-  if (verb === "reply" && !said) return err(`${CMD} reviews reply needs --text`), 1;
-  if (said !== undefined && said.length > 2000) return err("the text is longer than 2000 characters"), 1;
-  const by = (p.f.by ?? "").trim().slice(0, 64) || "author";
-  if (!docOk(file)) return 1;
+/** The reviews `reviews list` shows: this doc's own, open ones only unless `all`. Shared with the MCP list_comments tool. */
+export function listedReviews(set: ReturnType<typeof loadReviews>, all: boolean): Review[] {
+  return set.mine.filter((r) => all || (r.status !== "resolved" && r.status !== "discarded" && r.status !== "approved"));
+}
+
+export type ReviewAction = { ok: true; review: Review; what: string; did: string; written: boolean; /** Already resolved and nothing to add. */ unchanged?: true } | { ok: false; error: string };
+
+/**
+ * Reply to or resolve one of this doc's reviews: the one write path `reviews reply`, `reviews resolve` and the MCP
+ * reply_comment and resolve_comment tools share. Text and name lose control and direction characters before they are
+ * stored. It never approves: the only status it writes is resolved.
+ */
+export function actOnReview(file: string, verb: "resolve" | "reply", id: string, o: { text?: string; by: string; dry?: boolean }): ReviewAction {
+  const said = o.text === undefined ? undefined : plainText(o.text);
+  if (verb === "reply" && !said) return { ok: false, error: "a reply needs text" };
+  if (said !== undefined && said.length > 2000) return { ok: false, error: "the text is longer than 2000 characters" };
+  const by = plainName(o.by).slice(0, 64) || "author";
   const found = findReview(file, id);
-  if (!found.ok) return err(found.error), 1;
-  if (verb === "resolve" && found.review.status === "resolved" && !said) return out(`${found.review.id} is already resolved, no change`), 0;
+  if (!found.ok) return found;
+  const describe = (r: Review) => `${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}: ${clean(r.text || r.anchor.quote || "", 80)}`;
+  if (verb === "resolve" && found.review.status === "resolved" && !said) return { ok: true, review: found.review, what: describe(found.review), did: "nothing", written: false, unchanged: true };
   // The change, applied to whatever copy of the review it is given: the one just found for a dry run, the one on disk
   // under the lock for the real thing.
   const apply = (start: Review): { ok: true; review: Review } | { ok: false; error: string } => {
@@ -149,19 +156,35 @@ function change(verb: "resolve" | "reply", args: string[]): number {
     return { ok: true, review: cur };
   };
   const planned = apply(found.review);
-  if (!planned.ok) return err(planned.error), 1;
-  let r = planned.review;
-  const what = `${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}: ${clean(r.text || r.anchor.quote || "", 80)}`;
+  if (!planned.ok) return planned;
   const did = verb === "resolve" ? `${said ? `reply as ${by}, then ` : ""}resolve` : `reply as ${by}`;
-  if (p.f["dry-run"]) return out(`dry run: would ${did} ${r.id} (${what}); nothing written`), 0;
+  if (o.dry) return { ok: true, review: planned.review, what: describe(planned.review), did, written: false };
+  const done = updateReview(file, found.review.id, apply);
+  if (!done.ok) return done;
+  return { ok: true, review: done.review, what: describe(done.review), did, written: true };
+}
+
+function change(verb: "resolve" | "reply", args: string[]): number {
+  const p = parse(args, verb === "resolve" ? ["note", "by"] : ["text", "by"], ["dry-run"]);
+  if (typeof p === "string") return err(p), 1;
+  const [file, id] = p.pos;
+  const usage = verb === "resolve" ? `usage: ${CMD} reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]` : `usage: ${CMD} reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]`;
+  if (!file || !id || p.pos.length !== 2) return err(usage), 1;
+  const said = (verb === "resolve" ? p.f.note : p.f.text)?.trim();
+  if (verb === "reply" && !said) return err(`${CMD} reviews reply needs --text`), 1;
+  if (!docOk(file)) return 1;
+  let res: ReviewAction;
   try {
-    const done = updateReview(file, found.review.id, apply);
-    if (!done.ok) return err(done.error), 1;
-    r = done.review;
+    res = actOnReview(file, verb, id, { ...(said ? { text: said } : {}), by: p.f.by ?? "", dry: Boolean(p.f["dry-run"]) });
   } catch (e) {
     return err((e as Error).message), 1;
   }
-  out(`${verb === "resolve" ? "Resolved" : "Replied to"} ${r.id} (${what})${verb === "resolve" && said ? `, with a note from ${by}` : verb === "reply" ? ` as ${by}` : ""}`);
+  if (!res.ok) return err(res.error), 1;
+  const r = res.review;
+  if (res.unchanged) return out(`${r.id} is already resolved, no change`), 0;
+  if (!res.written) return out(`dry run: would ${res.did} ${r.id} (${res.what}); nothing written`), 0;
+  const by = plainName(p.f.by ?? "").slice(0, 64) || "author";
+  out(`${verb === "resolve" ? "Resolved" : "Replied to"} ${r.id} (${res.what})${verb === "resolve" && said ? `, with a note from ${by}` : verb === "reply" ? ` as ${by}` : ""}`);
   return 0;
 }
 
