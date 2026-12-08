@@ -111,7 +111,12 @@ export function mockHtml(r: DocRecord, elements?: Map<string, ElementRef>): stri
   const labels = m.screens.map(screenLabel);
   const at = Math.max(0, m.screens.findIndex((x) => x.id === m.start));
   const steps = m.screens
-    .map((sc, i) => `<li${elAttrs(elements?.get(`screen ${sc.id}`))}><button type="button" class="mock-step" data-i="${i}" data-s="${esc(sc.id)}"${i === at ? ' aria-current="step"' : ""}><span class="mock-step-n">${i + 1}</span>${esc(labels[i] as string)}</button></li>`)
+    .map((sc, i) => {
+      // The li is the screen's part but not a tab stop (cell: pointed at, never walked to): the step button inside it is the one stop,
+      // and c on that button comments on the screen (elements.ts). A focusable li around a button was a second, unlabelled stop.
+      const part = elements?.get(`screen ${sc.id}`);
+      return `<li${elAttrs(part, { cell: true })}><button type="button" class="mock-step"${part ? ' aria-keyshortcuts="c"' : ""} data-i="${i}" data-s="${esc(sc.id)}"${i === at ? ' aria-current="step"' : ""}><span class="mock-step-n">${i + 1}</span>${esc(labels[i] as string)}</button></li>`;
+    })
     .join("");
   const dev = (d: string, name: string) => `<button type="button" class="mock-dev" data-d="${d}" aria-pressed="${device === d}">${name}</button>`;
   return (

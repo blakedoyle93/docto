@@ -129,7 +129,7 @@ function erd(s: Schema, shown: Shown, uid: string, ea: Ea): string {
     const cls = src.style === "dotted" ? " sch-e-del" : src.style === "thick" ? " sch-e-add" : "";
     // A line is a relation part: a wide invisible stroke over it is what a pointer lands on.
     const part = ea(src.rel, { at: { x: e.lx, y: e.ly + 12 }, tab: false });
-    return `<g class="sch-edge${cls}" data-from="${esc(src.from)}" data-to="${esc(src.to)}"${part}${part ? ` role="button" aria-label="${esc(src.text)}"` : ""}><title>${esc(src.text)}</title><path d="${e.d}" marker-end="url(#${arrow})"/>${part ? `<path class="fl-ehit" d="${e.d}"/>` : ""}</g>`;
+    return `<g class="sch-edge${cls}" data-from="${esc(src.from)}" data-to="${esc(src.to)}"${part}${part ? ` role="group" aria-label="${esc(src.text)}"` : ""}><title>${esc(src.text)}</title><path d="${e.d}" marker-end="url(#${arrow})"/>${part ? `<path class="fl-ehit" d="${e.d}"/>` : ""}</g>`;
   }).join("");
   const boxEls = L.nodes.map((n) => {
     const b = idx.get(n.id) as Box;

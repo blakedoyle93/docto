@@ -126,11 +126,17 @@ function urlPolicy() {
   // Every table's words, header row first, in written order (before a totals row moves to the foot): comment parts are keyed from them.
   const grids: string[][][] = [];
   file.data.tables = grids;
+  // The words of the block just above each table (a heading or paragraph), parallel to `grids`: when two tables hold the same row,
+  // comment keys tell them apart by this text and never by their order.
+  const contexts: string[] = [];
+  file.data.tableContext = contexts;
   const clean = (nodes: HNode[]): HNode[] => {
     const out: HNode[] = [];
+    let above = "";
     for (const n of nodes) {
       if (n.type === "text") { out.push(n); continue; }
       if (n.type !== "element") continue; // raw html, comments, doctypes: never emitted
+      if (n.tagName !== "table") above = textOf(n).replace(/\s+/g, " ").trim();
       if (n.tagName === "pre") { const blk = fencedBlock(n); if (blk) { out.push(blk); continue; } }
       const kids = clean(n.children ?? []);
       const tag = n.tagName ?? "";
@@ -176,6 +182,7 @@ function urlPolicy() {
           }
         }
         grids.push(grid);
+        contexts.push(above);
         // No tab stop here: the page script gives one only to a table that really scrolls and is on show (md-table.ts TABLE_JS).
         // More than TABLE_TALL_ROWS body rows: a height-capped region with a sticky header (md-table.ts CSS).
         const foot = totalsToFoot(el);
@@ -203,6 +210,8 @@ export interface Converted {
   tableLimits: string[];
   /** The words of every table drawn, header row first and in written order: one grid a table, one array a row. Comment parts are keyed from them. */
   tables: string[][][];
+  /** The text of the block above each table in `tables` ("" when it is the first block): what tells two tables with equal rows apart. */
+  tableContext: string[];
 }
 
 /** A page draws each record once per lens, and check reads the same text: it is converted once. */
@@ -217,7 +226,7 @@ const RAW_MAX = 20_000;
 /** Text the parser is not given (over a limit, or it failed): shown as it was written, escaped, never as markup. */
 function rawText(md: string): Converted {
   const shown = md.length > RAW_MAX ? `${md.slice(0, RAW_MAX)}\n... (${(md.length - RAW_MAX).toLocaleString("en-US")} more characters)` : md;
-  return { html: `<pre class="md-raw">${shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`, refused: [], tableLimits: [], tables: [] };
+  return { html: `<pre class="md-raw">${shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`, refused: [], tableLimits: [], tables: [], tableContext: [] };
 }
 
 /** Work the markdown parser was given, counted: how many texts and how many characters. Tests budget on it instead of on a clock. */
@@ -226,8 +235,8 @@ export const mdWork = { runs: 0, chars: 0 };
 function run(md: string, parts: boolean): Converted {
   mdWork.runs++; mdWork.chars += md.length;
   const file = processor.processSync(parts ? { value: md, data: { parts: true } as Record<string, unknown> } : md);
-  const data = file.data as { refused?: string[]; tableLimits?: string[]; tables?: string[][][] };
-  return { html: String(file), refused: data.refused ?? [], tableLimits: data.tableLimits ?? [], tables: data.tables ?? [] };
+  const data = file.data as { refused?: string[]; tableLimits?: string[]; tables?: string[][][]; tableContext?: string[] };
+  return { html: String(file), refused: data.refused ?? [], tableLimits: data.tableLimits ?? [], tables: data.tables ?? [], tableContext: data.tableContext ?? [] };
 }
 
 /**

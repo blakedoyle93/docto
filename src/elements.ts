@@ -109,21 +109,44 @@ export function elementsOf(r: DocRecord): ElementRef[] {
   } else if (r.mock) {
     for (const sc of r.mock.screens) add(`screen ${sc.id}`, `Screen · ${screenLabel(sc)}`);
   }
-  // A markdown table in a text body: each row by its first cell, each other cell by its row and column. Keys come from the words,
-  // so inserting a row elsewhere moves nothing; a cell whose row or column heading is edited gets a new key.
+  // A markdown table in a text body: each row by its first cell, each other cell by its row and its own column heading. Keys come
+  // from the words, so inserting a row elsewhere moves nothing. The table's own header is not in a row key (editing one heading
+  // must not rekey every row); only that column's cells follow their heading.
   if (!NO_TABLE_TYPES.has(r.type) && r.body.includes("|")) {
-    convertMarkdown(r.body).tables.forEach((grid, ti) => {
+    // The same call (and cache entry) the page draws from; a timeout can then never leave the two disagreeing.
+    const conv = convertMarkdown(r.body, true);
+    const flatCell = (s: string) => s.replace(new RegExp(HIDDEN.source, "g"), " ").replace(/\s+/g, " ").trim();
+    // Each row's key text before any numbering. A first cell that repeats in its table is told apart by the second cell.
+    const bases = conv.tables.map((grid) => {
+      const firsts = new Map<string, number>();
+      for (const cells of grid.slice(1)) { const f = flatCell(cells[0] ?? ""); firsts.set(f, (firsts.get(f) ?? 0) + 1); }
+      return grid.slice(1).map((cells) => {
+        const f = flatCell(cells[0] ?? "");
+        return (firsts.get(f) ?? 0) > 1 && cells.length > 1 ? `${f} | ${flatCell(cells[1] ?? "")}` : f;
+      });
+    });
+    // Two tables with a row of the same key would share one key space (deleting the first would hand its comments to the second).
+    // Only those tables are qualified, by the words just above them: never by their order.
+    const owners = new Map<string, number>();
+    for (const b of bases) for (const k of new Set(b)) owners.set(k, (owners.get(k) ?? 0) + 1);
+    conv.tables.forEach((grid, ti) => {
       const head = grid[0] ?? [];
-      const name = cut(head.filter(Boolean).join(", "), 30) || "Table";
+      const clash = (bases[ti] ?? []).some((k) => (owners.get(k) ?? 0) > 1);
+      const ctx = clash ? cut(flatCell(conv.tableContext[ti] ?? ""), 30) : "";
+      const pre = ctx ? `${ctx}: ` : "";
       grid.forEach((cells, ri) => {
         if (ri === 0) return;
+        const base = bases[ti]?.[ri - 1] ?? "";
         const first = cut(cells[0] ?? "", 30) || "(blank)";
-        stable(`${name}: ${first}`, `Row · ${first}`, undefined, `${ti + 1}.${ri}`);
+        // The whole first cell goes in the key (stable() cuts at STABLE_MAX); only the chip text is shortened.
+        stable(`${pre}${base}`, `Row · ${first}`, undefined, `${ti + 1}.${ri}`);
         // The first cell is the row's own handle (pointing at it comments on the row).
         cells.forEach((c, ci) => {
           if (ci === 0) return;
           const h = cut(head[ci] ?? "", 20) || `column ${ci + 1}`;
-          stable(`${name}: ${first} / ${h}`, `Cell · ${h}: ${cut(c, 40) || "(empty)"}`, undefined, `${ti + 1}.${ri}.${ci}`);
+          // A long row name leaves room for the heading, or every column of the row would be cut to the same key.
+          const room = Math.max(10, STABLE_MAX - [...pre].length - [...h].length - 3);
+          stable(`${pre}${cut(base, room)} / ${h}`, `Cell · ${h}: ${cut(c, 40) || "(empty)"}`, undefined, `${ti + 1}.${ri}.${ci}`);
         });
       });
     });
@@ -167,7 +190,8 @@ export function elAttrs(e: ElementRef | undefined, opts: { at?: { x: number; y: 
  */
 export function tableAttrs(html: string, els: Map<string, ElementRef>): string {
   if (!html.includes(' data-tp="')) return html;
-  return html.replace(/ data-tp="(\d+(?:\.\d+){1,2})"/g, (_m, p: string) => elAttrs(els.get(p), { cell: p.split(".").length === 3 }));
+  // Only inside a real <tr>, <td> or <th> open tag: text that merely shows such a tag (inline code) is escaped by then, and must stay as written.
+  return html.replace(/<(?:tr|td|th)\b[^>]*>/g, (tag) => tag.replace(/ data-tp="(\d+(?:\.\d+){1,2})"/, (_m, p: string) => elAttrs(els.get(p), { cell: p.split(".").length === 3 })));
 }
 
 export const ELEMENTS_CSS = `
@@ -329,7 +353,8 @@ function elRove(){
     if(!g||done.has(g))return;
     done.add(g);
     // Keep the stop the reader left in this drawing, else the first part.
-    const all=elGroup(t),keep=all.find(x=>x.getAttribute("tabindex")==="0"&&x.getAttribute("data-rove")==="1")||all[0];
+    // A schema ERD draws its relation lines before its tables: the tab stop starts on a table, a line is reached by the arrow keys.
+    const all=elGroup(t),keep=all.find(x=>x.getAttribute("tabindex")==="0"&&x.getAttribute("data-rove")==="1")||all.find(x=>!x.classList.contains("sch-edge"))||all[0];
     all.forEach(x=>{x.setAttribute("tabindex",x===keep?"0":"-1");x.setAttribute("data-rove","1");});
   });
 }
@@ -427,6 +452,9 @@ function wholeTarget(e){
   // detail>1: the second click of a double-click selects a word, it does not open a comment.
   if(!t||!t.closest||e.button>0||e.detail!==1||e.defaultPrevented)return null;
   const rec=recOf(t);if(!rec)return null;
+  // The author's click on a record's words opens its text editor first (author-client.ts auWireRec, which runs before this one): one click, one thing.
+  // A click on a table's header or frame there edits; a row or a cell is a part and keeps its own comment either way.
+  if(rec.classList.contains("au-editing"))return null;
   const type=rec.getAttribute("data-type")||"";
   const tbl=t.closest(".md-table");
   let label=WHOLE_LABEL[type]||"";
@@ -469,7 +497,9 @@ elDot.addEventListener("click",()=>{const t=elAt;if(!t)return;elHide();openEleme
 main.addEventListener("keydown",(e)=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=e.target;
-  if(e.key==="c"&&t&&t.hasAttribute&&t.hasAttribute("data-el")){e.preventDefault();e.stopPropagation();elHide();openElementComment(t);return;}
+  // A mock's step button sits inside its screen part (an li that is not a tab stop): c on the button comments on the screen.
+  const part=t&&t.hasAttribute&&t.hasAttribute("data-el")?t:(t&&t.classList&&t.classList.contains("mock-step")?elOwn(t):null);
+  if(e.key==="c"&&part){e.preventDefault();e.stopPropagation();elHide();openElementComment(part);return;}
   if((e.key==="Enter"||e.key===" ")&&t&&t.classList&&t.classList.contains("el-n")&&t.tagName.toLowerCase()==="g"){e.preventDefault();elBadgeGo(t);}
 });
 main.addEventListener("click",(e)=>{
