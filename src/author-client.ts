@@ -1141,6 +1141,8 @@ async function soAll(){
   const all=document.getElementById("so-all");
   if(all)all.disabled=true;
   const sent=soShown;
+  // Each record goes through the same approve the CLI runs, about a second per dozen: say so instead of looking stuck.
+  soSay("Signing off "+sent.ids.length+(sent.ids.length===1?" record...":" records..."));
   const run=async()=>{
     try{
       const r=await fetch("/author/signoff",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify({ids:sent.ids,base:sent.base})});

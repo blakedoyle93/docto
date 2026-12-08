@@ -8,9 +8,9 @@ import { basename, dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
 import { BODY_KEYS, previewChange, previewDiff, runOp, withoutRevivedApprovals } from "./edit.js";
 import { approvalLeak } from "./approval-leak.js";
-import { planApprove, planBase } from "./approve-many.js";
+import { planApprove, planBase, safe } from "./approve-many.js";
 import { MAX_BATCH, guideStep, guidedDoc, guidedRenameNote, runBatch, type BatchOp } from "./guide.js";
-import { AUDIENCES, isPlaceholder, type Audience } from "./records.js";
+import { AUDIENCES, isPlaceholder, recordTitle, type Audience } from "./records.js";
 import { loadFigures } from "./figure.js";
 import { IMAGE_MAX_BYTES, checkImage, storeImage } from "./author-image.js";
 import { reviewItemsFor } from "./lint.js";
@@ -559,18 +559,21 @@ export function createLdocServer(opts: ServeOptions): Server {
       // Who approves is the person running the server, and the day is the server's: the page cannot say either.
       const by = approver(undefined, process.env, () => gitUserName(dirname(cur.file)));
       const approval = { by, on: today() };
+      // Only what is still waiting for a yes, is not hidden and is not template text: the list shows nothing else, and apply signs off nothing else.
+      const { doc, errors } = parseDoc(source, cur.file);
+      if (errors.length) return { status: 422, body: { ok: false, errors: ["the doc has errors: run check on it"] } };
+      const open = new Set(doc.records.filter((r) => r.visibility !== "hidden" && r.status === "pending" && !isPlaceholder(r)).map((r) => r.id));
       if (dry) {
-        // Only what is still waiting for a yes and is not template text: anything else the page showed is left out of the list.
-        const { doc, errors } = parseDoc(source, cur.file);
-        if (errors.length) return { status: 422, body: { ok: false, errors: ["the doc has errors: run check on it"] } };
-        const open = new Set(doc.records.filter((r) => r.visibility !== "hidden" && r.status === "pending" && !isPlaceholder(r)).map((r) => r.id));
         const ids = asked.filter((id) => open.has(id));
         if (!ids.length) return { status: 200, body: { ok: true, lines: [], base: planBase(source, [], by) } };
-        const plan = planApprove(source, cur.file, { ids, approval });
-        if (!plan.ok) return { status: 422, body: { ok: false, errors: plan.errors.slice(0, 5) } };
-        return { status: 200, body: { ok: true, lines: plan.approve, base: planBase(source, plan.approve.map((l) => l.id), by) } };
+        // The list only: the full plan (one setAttr per record) runs on apply. Running it here took ~7s for 92 records.
+        const byId = new Map(doc.records.map((r) => [r.id, r]));
+        const lines = ids.map((id) => { const r = byId.get(id)!; return { id, type: r.type, title: safe(recordTitle(r)) }; });
+        return { status: 200, body: { ok: true, lines, base: planBase(source, ids, by) } };
       }
       if (!asked.length) return { status: 422, body: { ok: false, errors: ["nothing to sign off"] } };
+      // planBase is plain sha1, so a token holder could compute one for any id: the open set is checked again here, not trusted from the dry run.
+      if (!asked.every((id) => open.has(id))) return { status: 409, body: { ok: false, errors: ["the list is not what is waiting any more, open it again"] } };
       if (body.base !== planBase(source, asked, by)) return { status: 409, body: { ok: false, errors: ["the file changed since this list was shown, open it again"] } };
       const plan = planApprove(source, cur.file, { ids: asked, approval });
       if (!plan.ok) return { status: 422, body: { ok: false, errors: plan.errors.slice(0, 5) } };

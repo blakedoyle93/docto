@@ -122,7 +122,8 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .so-sec{margin:0;padding:8px 8px 2px 0;color:var(--graphite);font:600 var(--t1)/1.3 var(--sans)}
 .hm-more-pop .so-row{display:block;width:100%;min-height:44px;margin:0;padding:6px 8px 6px 0;border:0;border-radius:0;background:none;color:var(--ink);font:500 var(--t2)/1.3 var(--sans);text-align:left;cursor:pointer;overflow-wrap:anywhere}
 .hm-more-pop .so-row .so-t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.hm-more-pop .so-all{font-weight:700;padding-left:0}
+.hm-more-pop .so-all{font-weight:700;padding-left:0;margin-top:4px;border-top:1px solid var(--hair)}
+#so-say:empty{min-height:0}
 .hm-more-pop .so-all:disabled{opacity:.5;cursor:default}
 .hm-more-pop .jump-pop,.hm-more-pop .hm-share-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:2px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
 .hm-more-pop .jump-pop ol{margin:0;padding:0;list-style:none}
