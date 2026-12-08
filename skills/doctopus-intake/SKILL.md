@@ -1,6 +1,6 @@
 ---
 name: doctopus-intake
-description: Guide a person through gathering what a Docto doc needs (the customer's words, numbers, code, options, a recommendation), write it as pending records through the docto MCP tools, run check and say what is still missing; then answer every reader comment. Use when asked to start, fill or finish a feature doc, or to work through a doc's comments.
+description: Guide a person through gathering what a Docto doc needs (the customer's words, numbers, code, options, a recommendation), write it as pending records through the docto MCP tools, run check and say what is still missing; then answer every reader comment. Use when the person wants to explore a problem or an idea, figure out how to do something, research a feature, or turn notes, an email, a meeting log or a thread into a doc; when asked to start, fill or finish a doc; or to work through a doc's comments.
 ---
 
 # Guided intake: from what the person knows to a good doc
@@ -9,10 +9,34 @@ You interview the person, collect their sources, and write the doc yourself thro
 
 If the docto tools are missing, the person runs `docto setup claude <docs-folder>` in the project and restarts Claude Code.
 
+## 0. Start from whatever they bring
+
+People start with whatever they have. Nothing is required up front: no repo, no customer quote, no recording. Any one of these is enough to start a doc:
+
+| They bring | Do |
+|---|---|
+| One sentence of a problem or idea | Start the doc from it now. File their sentence as the `problem` (source: the person, today), then ask the single most useful next question. |
+| An idea with no sources at all | Say so in the `problem` ("nobody has asked for this yet"). Research it (web search, the `doctopus-research` skill) and cite what you read. Guesses are `assumption` records, never claims. |
+| A meeting log (Granola, Otter, notes) | Pull out the customer's words, numbers, decisions and open questions. Each becomes a pending record with the log as its source (title and date). Ask only for what the log lacks. |
+| An email or Slack thread | Quotes stay verbatim with sender and date. Claims you infer are `claim` records with the thread as evidence. |
+| A ticket, PR or issue | Read it with their tools (`gh`, a Linear connector). The ticket is the source; its link goes in `src`. |
+| A screen recording | Only if they have one and a transcriber is installed (for example whisper). Timestamps are the source. Never ask for one. |
+| A dashboard number or query | `impact` with the query or report as the source. Ask for the denominator if missing. |
+
+Use the context they already have:
+- Before asking, see which of your own tools reach their knowledge (Notion, Slack, Linear, Figma, Google Drive connectors, a repo on disk). Tell them in one line what you can and cannot reach.
+- Search each reachable source for the topic first, and only ask for what you could not find. Note where you looked and what you found (or that you found nothing) in the gaps you report in step 5.
+
+Thin start rules:
+- Do not open with a questionnaire, and never ask more than one question per turn. File what they gave you first, then ask.
+- A repo is optional. Ask for one only when the doc is about code they have.
+- Material can keep arriving. When they paste something new, file it, say in one line what you added, and carry on.
+- Never invent a quote, a number or a source to fill a gap. Leave the gap and list it in step 5.
+
 ## 1. Orient
 
 1. `list_docs`. If the doc exists, `outline` it and read what is filed. `check` it: an empty doc's answer has a `next` line.
-2. For a new doc, ask one question: what is it for? Then pick the type and `start_doc` with it:
+2. For a new doc, pick the type from what they said; ask what it is for only if you cannot tell. Then `start_doc` with it:
    - `technical`: how does it work and what do we change?
    - `data-report`: what do the numbers say?
    - `research-brief`: what did we learn, what do we do?
@@ -56,6 +80,7 @@ Work through what the doc lacks, a few questions per turn, in this order. Skip w
 
 1. `check`. Fix every error. Read the warnings: claims with no evidence, placeholders left, actions with no owner, overdue days.
 2. Then tell the person, briefly: what you filed (counts by type), what is still missing (unanswered questions below, claims with no source, placeholders), and the two or three things only they can get. Say plainly that everything is pending until they approve it.
+3. Show them the doc: offer to open it (`docto serve <doc> --author`, then open the address it prints), and say they can highlight any sentence to comment. A summary in chat is not the doc.
 
 ## 6. Answer every comment
 

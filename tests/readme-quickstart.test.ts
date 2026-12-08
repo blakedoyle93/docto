@@ -71,9 +71,17 @@ describe("the README quickstart, run as written", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("the commands that keep running (serve, new --guided) are shown but not marked for the test", () => {
+  it("the commands that keep running (serve) are shown but not marked for the test", () => {
     for (const b of blocks) expect(b).not.toMatch(/\bserve\b|--guided/);
     expect(readme).toContain(`${CMD} serve holds.md --author`);
-    expect(readme).toContain(`${CMD} new plan.md --title "Plan" --guided`);
+  });
+
+  it("leads with the agent: setup, then a plain sentence to the agent, before the CLI by hand", () => {
+    const setup = readme.indexOf(`${CMD} setup claude docs/`);
+    const byHand = readme.indexOf("<summary><b>Without an agent");
+    expect(setup).toBeGreaterThan(0);
+    expect(byHand).toBeGreaterThan(setup);
+    expect(readme.slice(setup, byHand)).toMatch(/Start a docto doc on/);
+    expect(readme.indexOf("```sh\n# test")).toBeGreaterThan(byHand);
   });
 });

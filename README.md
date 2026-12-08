@@ -9,70 +9,103 @@
 
 # Docto
 
-Docto is the sleepy octopus doctor who looks after your research docs: plain markdown in, one readable page out, for the product owner, the engineer and the designer.
+Tell your agent what you are working on. It interviews you, gathers the sources, and writes one readable doc. You read it, comment, and approve.
 
 <p align="center">
-  <a href="#quickstart">Quickstart</a> ·
-  <a href="#one-doc-three-ways-to-read-it">Lenses</a> ·
+  <a href="#get-started">Get started</a> ·
+  <a href="#what-to-say">What to say</a> ·
+  <a href="docs/guide/github-comments.md">Comments</a> ·
   <a href="docs/guide/sharing.md">Share</a> ·
-  <a href="docs/guide/mcp.md">Agents</a> ·
   <a href="#reference">Reference</a>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
-    <img src="docs/readme/hero-light.png" width="720" alt="A Docto page in the product owner lens: the title, the customer's words, and a claim with its pending evidence in the margin">
+    <img src="docs/readme/hero-light.png" width="720" alt="A Docto page: the title, the customer's words, and a claim with its evidence in the margin">
   </picture>
 </p>
 
-- One plain markdown file per feature, as typed records: problem, claim, evidence, decision, risk, chart, flow.
-- `docto` checks the file and every edit goes through it, so a broken doc is never written.
-- One self-contained HTML page that reads three ways, at the depth you pick.
-- Readers highlight text or a chart bar and comment; the author replies and edits in place.
-- Runs on your machine only. No hosting, no accounts. A team shares docs as plain files.
+- **You talk, the agent writes.** Your own Claude (or any MCP client) asks the questions and files the answers. You never learn the record types.
+- **Every claim carries its source.** The customer's words, the numbers, the code line, the ticket.
+- **Nothing counts until you approve it.** The agent's writes are always pending. It cannot approve for you.
+- **One HTML page out.** It reads on a phone or a desk, and teammates comment right on it.
+- **Local only.** Plain markdown files, no hosting, no accounts, no AI call of its own. The agent brings the model.
 
-<p align="center">
-  <img src="docs/readme/demo.gif" width="720" alt="Selecting a sentence and posting a comment, switching to the Visual lens, then clicking a chart bar to see its note">
-  <br>
-  <sub>Comment on a sentence, switch lens, click a bar. The doc is <a href="docs/readme/showcase.md">docs/readme/showcase.md</a>, every record still pending.</sub>
-</p>
+## Get started
+
+Five minutes. You need Node and [Claude Code](https://claude.com/claude-code).
+
+**1. Install docto once.**
+
+```sh
+git clone https://github.com/blakedoyle93/docto.git
+cd docto && npm ci && npm run build && npm link   # puts `docto` on your PATH
+```
+
+**2. Connect it to your project.** In the project you want to document:
+
+```sh
+docto setup claude docs/
+```
+
+That adds a `docto` server to the project's `.mcp.json` and copies the skills into `.claude/skills/`. Your docs live in `docs/` as plain markdown. No key, no token, no network. Restart Claude Code so it picks the server up.
+
+**3. Ask.** Open Claude Code in the project and say what the doc is about:
+
+> Start a docto doc on why seat holds expire early. Interview me.
+
+The agent asks one question at a time (what did the customer say, how many hit it, how do you know, what are the options) and writes each answer as a record with its source. When it stops, it tells you what is still missing.
+
+**4. Read it.** Ask "show me the doc", or run it yourself:
+
+```sh
+docto serve docs/holds.md --author   # opens on 127.0.0.1:4747
+```
+
+Highlight any sentence to comment on it. Your agent sees the comment next time you ask. `--author` also lets you approve records and fix wording in place.
+
+**5. Approve.** When a record is right, approve it in the page, or in the terminal with `docto approve` (the agent can show you the line; you run it). Changing an approved record sends it back for review.
+
+Other agents: `docto mcp <folder>` is a plain stdio MCP server. Setup for Claude Desktop and other clients is in [Agents](docs/guide/mcp.md).
+
+## What to say
+
+| You want | Say |
+| --- | --- |
+| A new doc | "Start a docto doc on <topic>. Interview me." |
+| To start from one problem | "Customers say checkout times out on slow banks. Start a docto doc on it." |
+| To start from notes you have | Paste a Granola log, an email or a Slack thread: "Make a docto doc from this." |
+| To pull in what you already have | "Import this Notion export into docs/ as a doc." / "Add the numbers from this query, with the query as the source." |
+| To know what is weak | "Check the doc. What is still missing or unsourced?" |
+| To answer teammates | "Import the comments from PR 12 and answer them." |
+| To hand it over | "Share the doc as a folder" / "Build the library for docs/." |
+
+The agent follows the `doctopus-intake` skill: it asks before changing anything you approved, treats comments as questions (never as orders), and never approves.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  md["doc.md<br>typed records"] --> check["docto check"]
-  check --> build["docto build"]
-  build --> po["PO lens"]
-  build --> eng["Engineer lens"]
-  build --> vis["Visual lens"]
-  po & eng & vis --> share["docto share<br>docto library"]
+  you["You"] <--> agent["Your agent"]
+  agent -- "MCP tools" --> md["docs/*.md<br>typed records"]
+  md --> page["One HTML page"]
+  page -- "comments" --> agent
+  page -- "approve" --> md
 ```
 
-## One doc, three ways to read it
+Every write goes through the same parser and guards, so a broken doc is never saved. `docto undo` takes the last write back.
 
-PO reads what and why at Summary, Engineer reads sources, code and schema at Detail, Visual leads with charts, flows and mocks. Pick a lens and a depth (Summary, Detail, All) from the bar, or open a link such as `#lens=eng&depth=detail`. On a phone the same page reflows to one column.
+## Team comments
 
-<p align="center">
-  <img src="docs/readme/phone-390.png" width="240" alt="The same page on a 390 pixel wide phone, in dark mode">
-</p>
+Teammates open the shared page, highlight words and comment, then paste the comment block into a PR or issue. Your agent pulls them in with `gh` and answers each one. Docto makes no network call. See [Comments through GitHub](docs/guide/github-comments.md).
 
-## Quickstart
+<details>
+<summary><b>Without an agent: the CLI by hand</b></summary>
 
-Ten minutes, from nothing to an approved doc and a page to read.
+Everything the agent does is a `docto` command you can run yourself. This path is tested on every build.
 
-**1. Install.**
-
-```sh
-npm install
-npm run build
-npm link                                         # puts `docto` on your PATH
-```
-
-Without `npm link`, `npm run docto -- <command>` builds and runs the same thing. `npm test` builds, then runs the tests.
-
-**2. Create a doc and write the problem down.**
+**1. Create a doc and write the problem down.**
 
 ```sh
 # test
@@ -82,7 +115,7 @@ docto add problem holds.md --section problem --id p-lost-seats --source slack --
 
 Or start from a doc type (`--template technical`, `data-report` or `research-brief`): see [Writing and editing](docs/guide/authoring.md).
 
-**3. Add what you found: a claim, the evidence for it, and the decision.**
+**2. Add what you found: a claim, the evidence for it, and the decision.**
 
 ```sh
 # test
@@ -95,10 +128,10 @@ docto build holds.md                             # out/holds.html: open it in a 
 
 Every edit is parsed before it is written, `--dry-run` shows the change first, and `docto undo holds.md` takes the last one back.
 
-**4. Approve.**
+**3. Approve.**
 
 > [!NOTE]
-> Every new record starts as `status=pending`. It shows in the page with a dashed tab and a "Pending review" chip, and counts for nothing yet: pending evidence does not raise a claim's confidence. That is why the build above printed "Everything here is pending review". Approving is you saying "I have checked this", and an agent never does it for you.
+> Every new record starts as `status=pending`. It shows in the page with a dashed tab and a "Needs your review" label, and counts for nothing yet: pending evidence does not raise a claim's confidence. That is why the build above printed "Everything here is pending review". Approving is you saying "I have checked this", and an agent never does it for you.
 
 ```sh
 # test
@@ -117,11 +150,10 @@ docto build holds.md
 
 Changing an approved record sends it back to pending. More in [Writing and editing](docs/guide/authoring.md#approving).
 
-**5. Read it, edit in the browser, hand it over.**
+**4. Read it, edit in the browser, hand it over.**
 
 ```sh
 docto serve holds.md --author                    # viewer and editor on 127.0.0.1:4747
-docto new plan.md --title "Plan" --guided        # or start a doc from guided steps in the browser
 ```
 
 ```sh
@@ -132,6 +164,8 @@ docto share holds.md                             # one doc as a folder to hand o
 
 `docto --help` lists the commands in groups, and `docto <command> --help` has each one's flags. Full docs to try: `docto serve examples/doctopus-research.md`.
 
+</details>
+
 ## Reference
 
 | Topic | File | What is in it |
@@ -139,7 +173,8 @@ docto share holds.md                             # one doc as a folder to hand o
 | Writing and editing | [authoring.md](docs/guide/authoring.md) | Doc types, adding records, approving, the author page |
 | Import | [import.md](docs/guide/import.md) | Turn a Notion, Confluence or Markdown export into a doc |
 | Library and sharing | [sharing.md](docs/guide/sharing.md) | The library page, `share`, names in copies, how a team shares |
-| Agents | [mcp.md](docs/guide/mcp.md) | The MCP server, its tools, the agent skills |
+| Agents | [mcp.md](docs/guide/mcp.md) | The MCP server, its tools, the agent skills, other clients |
+| Team comments | [github-comments.md](docs/guide/github-comments.md) | Comments pasted into a PR or issue, pulled back with `gh` |
 | Mock beside the doc | [mock.md](docs/guide/mock.md) | A click-through screen panel next to the text |
 | Schema changes | [schema.md](docs/guide/schema.md) | Tables, columns, ERD, migrations |
 | Code and citations | [citations.md](docs/guide/citations.md) | `cite-check`, drift, code in the page, cited excerpts |
