@@ -767,170 +767,23 @@ body[data-simple] .rid{display:none!important}
 body[data-simple] #ask-pop .more-btn,body[data-simple] [data-slot="more"]{display:none}
 `;
 
-/** The level a doc opens at when the reader has chosen none: everything but the appendix, long text folded behind its drawing. Summary and All are one click away. */
-export const DEFAULT_LEVEL = "detail";
-
-/** Depth switch logic, shared by the page script and the tests. Plain JS, no DOM. */
-export const DEPTH_JS = `
-const DEFAULT_LEVEL="${DEFAULT_LEVEL}";
-const RANK={summary:0,detail:1,appendix:2},MAXR={summary:0,detail:1,all:2};
+/** Small DOM helpers of the page script. Writes are skipped when nothing changes, so a filter click touches only what it moves. Plain JS, no DOM. */
+export const DOM_JS = `
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
-const validLevel=(v)=>typeof v==="string"&&own(MAXR,v);
-function parseLevels(raw){
-  let o;try{o=JSON.parse(raw||"{}");}catch(e){return {};}
-  return o&&typeof o==="object"&&!Array.isArray(o)?o:{};
-}
-function depthDefault(levels,stored,ids){
-  if(validLevel(stored))return stored;
-  if(own(levels,"*")&&validLevel(levels["*"])&&ids.indexOf("*")<0)return levels["*"];
-  return null;
-}
-function depthLevel(levels,dflt,id){
-  if(own(levels,id)&&validLevel(levels[id]))return levels[id];
-  return validLevel(dflt)?dflt:DEFAULT_LEVEL;
-}
-function recHidden(hasSwitch,depth,level){return hasSwitch&&own(RANK,depth)&&RANK[depth]>MAXR[level];}
-// Writes that are skipped when nothing changes: a depth or filter click then touches only what it moves, however long the doc is.
 function setHid(el,v){if(el.hidden!==v)el.hidden=v;}
 function setAttr(el,k,v){if(v===null){if(el.hasAttribute(k))el.removeAttribute(k);}else if(el.getAttribute(k)!==v)el.setAttribute(k,v);}
 function setText(el,t){if(el.textContent!==t)el.textContent=t;}
 `;
 
-/**
- * The reader's depth choices in the page: what is stored, what a jump raised for this visit, the depth clicks and the lens swap.
- * Needs STORE_JS and DEPTH_JS before it, and main, applyDepth, syncDoc, buildJump, graphDepth and readSync in scope.
- */
-export const DEPTH_STATE_JS = `
-// Kept under the doc's own key, the one its comments are filed under (the page's meta): two docs with one title do
-// not share a level. A page with no key (the renderer used alone) keeps it under the title, as every page once did.
-const DKEY_TITLE="${STORAGE_PREFIX}-depth:"+document.title.replace(/${TITLE_SUFFIX}$/,"");
-const DKEY_META=document.querySelector('meta[name="${META_DOC_KEY}"]');
-const DKEY=DKEY_META&&DKEY_META.getAttribute("content")?"${STORAGE_PREFIX}-depth:"+DKEY_META.getAttribute("content"):DKEY_TITLE,DKEY_ALL=DKEY+"|all";
-// Once: a level an earlier build kept under the title moves to the doc's key, and the title's key is removed.
-if(DKEY!==DKEY_TITLE){try{for(const s of ["","|all"]){const v=localStorage.getItem(DKEY_TITLE+s);if(v===null)continue;if(localStorage.getItem(DKEY+s)===null)localStorage.setItem(DKEY+s,v);localStorage.removeItem(DKEY_TITLE+s);}}catch(e){}}
-const levels=parseLevels(lsGet(DKEY));
-let docLevel=null;
-docLevel=lsGet(DKEY_ALL);
-docLevel=depthDefault(levels,docLevel,[...document.querySelectorAll("template")].flatMap(t=>[...t.content.querySelectorAll(".doc-section")].map(s=>s.dataset.section)));
-// A jump to a record the depth hides raises its section for this visit. That lives here, apart from levels:
-// saveLevels never writes it, and any depth click or lens change drops it.
-const raised={};
-function dropRaised(){const n=Object.keys(raised).length;for(const k of Object.keys(raised))delete raised[k];return n>0;}
-function levelOf(sec){const id=sec.dataset.section;return own(raised,id)&&validLevel(raised[id])?raised[id]:depthLevel(levels,docLevel,id);}
-function saveLevels(){try{localStorage.setItem(DKEY,JSON.stringify(levels));if(docLevel)localStorage.setItem(DKEY_ALL,docLevel);else localStorage.removeItem(DKEY_ALL);}catch(e){}}
-// The one level the whole doc is at, for the address: null when sections differ (an address carries one level).
-// A section a jump raised for this visit counts. When every section is then at one level, that is the level (the
-// switch shows it pressed, and the address says the same). When they differ, the address keeps the reader's own level:
-// with the record it names, opening it again raises the same section and gives the same page.
-function navDepth(){
-  if(Object.keys(levels).some(k=>validLevel(levels[k])))return null;
-  const base=validLevel(docLevel)?docLevel:DEFAULT_LEVEL;
-  if(!Object.keys(raised).length)return base;
-  const set=new Set();
-  main.querySelectorAll(".doc-section").forEach(s=>{if(s.querySelector(".depth"))set.add(levelOf(s));});
-  return set.size===1?[...set][0]:base;
-}
-// A level that came with the address: used for this visit, stored only once the reader picks one.
-function depthFromLink(lv){if(!validLevel(lv))return;dropRaised();for(const k of Object.keys(levels))delete levels[k];docLevel=lv;}
-function depthRefresh(){main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();readSync();}
+/** The page's small state: the address is rewritten after a change, and a click on a section heading reveals its tools. Needs main in scope. */
+export const PAGE_STATE_JS = `
 function navSync(){if(typeof navWrite==="function"){if(typeof navTrim==="function")navTrim();navWrite(false);}}
-// The first lens is written once, in main. Its template arrives empty and is filled here, from main as it was written,
-// before anything on the page changes: that copy is what the first lens is redrawn from, and what the other lenses
-// take the records they share with it from (a template names such a record instead of repeating it).
-const LENS0=main.getAttribute("data-lens")||LENSES[0];
-const lensBase=document.getElementById("lens-"+LENS0);
-let lensFresh=false;const heldIx={};
-if(lensBase&&lensBase.content&&!lensBase.content.firstChild){
-  for(const n of [...main.childNodes]){if(n.nodeType===1&&n.id==="${FIGS_ID}")continue;lensBase.content.appendChild(n.cloneNode(true));}
-  lensFresh=true;
-}
-// The copy of a record that lens "from" holds in full.
-function heldRec(from,id){
-  if(!LENSES.includes(from))return null;
-  if(!own(heldIx,from)){
-    const ix=new Map(),t=document.getElementById("lens-"+from);
-    if(t&&t.content)t.content.querySelectorAll("[data-record-id]").forEach(r=>{ix.set(r.getAttribute("data-record-id"),r);});
-    heldIx[from]=ix;
-  }
-  return heldIx[from].get(id)||null;
-}
-// A lens as its template draws it, with the records it shares named by reference put back: what showLens puts in main.
-function lensFragment(lens){
-  const t=document.getElementById("lens-"+lens);
-  const f=t.content.cloneNode(true);
-  // A copy taken from a later lens may itself name records an earlier one holds: go round until none is left
-  // (a record nests two deep at most; the count is a stop, not a limit anyone meets).
-  for(let round=0;round<6;round++){
-    const refs=[...f.querySelectorAll("[data-same]")];
-    if(!refs.length)break;
-    refs.forEach(p=>{
-      const r=heldRec(p.getAttribute("data-from"),p.getAttribute("data-same"));
-      if(!r){p.remove();return;}
-      const c=r.cloneNode(true);
-      c.setAttribute("data-mv",p.getAttribute("data-mv")||"1");
-      p.replaceWith(c);
-    });
-  }
-  return f;
-}
-function showLens(lens){
-  dropRaised();
-  // At load main already holds the first lens, untouched: nothing to redraw.
-  if(lensFresh&&lens===LENS0){lensFresh=false;return;}
-  lensFresh=false;
-  if(!document.getElementById("lens-"+lens))return;
-  main.replaceChildren(lensFragment(lens));
-}
 document.addEventListener("click",(e)=>{
   const hh=e.target.closest(".sec-head > h2");
   if(hh){const sh=hh.parentElement;if(sh.hasAttribute("data-reveal"))sh.removeAttribute("data-reveal");else sh.setAttribute("data-reveal","");}
-  const d=e.target.closest(".doc-depth button");
-  if(d){
-    dropRaised();for(const k of Object.keys(levels))delete levels[k];docLevel=d.dataset.level;saveLevels();
-    main.querySelectorAll(".doc-section").forEach(applyDepth);syncDoc();buildJump();graphDepth();readSync();navSync();return;
-  }
-  const b=e.target.closest(".depth button");if(!b||!main.contains(b))return;
-  const sec=b.closest(".doc-section");
-  const had=dropRaised();
-  levels[sec.dataset.section]=b.dataset.level;saveLevels();
-  if(had)main.querySelectorAll(".doc-section").forEach(applyDepth);else applyDepth(sec);
-  syncDoc();buildJump();graphDepth();readSync();navSync();
 });
 `;
 
-/** What a depth level does to one section, and the whole-doc switch's pressed state. Needs DEPTH_STATE_JS and the reader script's readerDepth; shared by the page and the tests. */
-export const APPLY_DEPTH_JS = `
-function syncDoc(){
-  const set=new Set();
-  main.querySelectorAll(".doc-section").forEach(s=>{if(s.querySelector(".depth"))set.add(levelOf(s));});
-  const one=set.size===1?[...set][0]:null;
-  document.querySelectorAll(".doc-depth button").forEach(b=>{setAttr(b,"aria-pressed",String(b.dataset.level===one));});
-}
-function applyDepth(sec){
-  const lv=levelOf(sec);
-  const sw=!!sec.querySelector(".depth");
-  // readerDepth works out what the level hides (secPlan) and writes only the records whose state changes.
-  readerDepth(sec,lv,sw);
-  // Evidence folded behind its "N evidence" chip is one click away, so it is not counted as hidden.
-  // Nor is a record the reader's own "Show only approved" took out: the note is about the detail level.
-  const only=main.getAttribute("data-approved-only")==="1";
-  const hid=[...sec.querySelectorAll(".rec")].filter(r=>r.hidden&&!r.hasAttribute("data-evh")&&!(only&&r.dataset.status!=="approved")).length;
-  sec.querySelectorAll(".depth button").forEach(b=>{setAttr(b,"aria-pressed",String(b.dataset.level===lv));});
-  // The section's own switch is quiet until its level is not the document's (or the heading is hovered, focused or tapped).
-  if(sw){const dl=validLevel(docLevel)?docLevel:DEFAULT_LEVEL;setAttr(sec,"data-diff",lv!==dl?"":null);}
-  const n=sec.querySelector(".depth-note");if(n)setText(n,hid?hid+" hidden":"");
-  sec.querySelectorAll(".tiles").forEach(t=>{setHid(t,[...t.children].every(r=>r.hidden));});
-  // A section whose decisions are all folded behind the "N decisions" line still shows that line: decisions never vanish with the depth.
-  const stub=[...sec.children].find(c=>c.classList.contains("dec-stub"));
-  // With the filter on, a section that holds nothing approved says so instead of going blank or missing.
-  const tops=[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")];
-  const pend=tops.filter(r=>r.dataset.status!=="approved").length;
-  const none=only&&tops.length>0&&pend===tops.length;
-  const empty=[...sec.children].find(c=>c.classList.contains("sec-empty"));
-  if(empty){setHid(empty,!none);setText(empty,none?"Nothing approved in this section yet ("+pend+(pend===1?" needs":" need")+" your review).":"");}
-  setHid(sec,!none&&sw&&tops.every(r=>r.hidden)&&!(stub&&!stub.hidden));
-}
-`;
 
 export const JUMP_JS = `function jumpState(jump,count){jump.classList.toggle("nosec",!count);jump.open=false;}
 // Where the menu goes: hung from the button's right edge, moved sideways to stay inside the viewport (the header
@@ -971,26 +824,13 @@ function jumpWire(jump){
   });
   return fit;
 }`;
-/** The page's lens switch: everything that must be redone when the lens changes. Exported so tests run this exact text. */
-export const APPLY_LENS_JS = `let announced=null;
-function applyLens(to){
-  // The lens asked for (a jump, the lens control, Back) or, with none, the one in the address.
-  const lens=typeof to==="string"&&LENSES.includes(to)?to:lensFromHash();
-  // The lens swap replaces every drawing: end the walks playing on the old ones, and let go of the part the comment dot was on.
-  if(typeof playbackReset==="function")playbackReset();
-  if(typeof elHide==="function")elHide();
-  showLens(lens);fillFigs();
-  document.querySelectorAll(".lens input").forEach(i=>{i.checked=i.value===lens;});
-  main.dataset.lens=lens;
-  document.getElementById("slug-lens").textContent=LABELS[lens]+" pull";
-  // Said once the reader has acted (the read line goes live then too), never for the first draw or a lens left as it was.
-  const rl=document.getElementById("readline");
-  if(rl&&rl.getAttribute("aria-live")==="polite"&&typeof say==="function"&&announced!==lens)say("Showing the "+LABELS[lens]+" pull");
-  announced=lens;
-  main.querySelectorAll(".doc-section").forEach(applyDepth);
+/** The page's one wiring pass, run once at load: everything the script adds to the drawn page. Exported so tests run this exact text. */
+export const WIRE_JS = `
+function wirePage(){
+  fillFigs();
+  main.querySelectorAll(".doc-section").forEach(secSync);
   pendSync();
   readSync();
-  syncDoc();
   buildJump();
   if(matchMedia("(min-width:1280px)").matches)main.querySelectorAll(".conns").forEach(d=>{d.open=true;});
   wireMocks();
@@ -1063,11 +903,8 @@ function spyQueue(){if(spyQueued)return;spyQueued=true;requestAnimationFrame(spy
 addEventListener("scroll",spyQueue,{passive:true});addEventListener("resize",spyQueue);
 `;
 const SCRIPT = `
-const LENSES=${JSON.stringify(AUDIENCES)};
-const LABELS={po:"PO",eng:"Engineer",vis:"Visual"};
 const main=document.getElementById("doc");
 const root=document.documentElement;
-function lensFromHash(){const m=/lens=(\\w+)/.exec(location.hash);return m&&LENSES.includes(m[1])?m[1]:LENSES[0];}
 // Light by default, whatever the system says: dark is only ever the reader's own choice (the Dark button).
 function isDark(){return root.dataset.theme==="dark";}
 const jump=document.getElementById("jump");
@@ -1112,9 +949,9 @@ jumpList.addEventListener("click",(e)=>{
   const id=el.getAttribute("data-section");
   if(navSection(id))navTarget("s",id);
 });
-${STORE_JS}${DEPTH_JS}${READ_JS}
-${DEPTH_STATE_JS}
-${APPLY_DEPTH_JS}${FIGURE_JS}${APPLY_LENS_JS}${NAV_JS}document.querySelectorAll(".lens input").forEach(i=>i.addEventListener("change",()=>{if(i.checked)navLens(i.value);}));
+${STORE_JS}${DOM_JS}${READ_JS}
+${PAGE_STATE_JS}
+${FIGURE_JS}${WIRE_JS}${NAV_JS}
 const themeBtns=document.querySelectorAll(".theme-btn");
 function syncTheme(){themeBtns.forEach(b=>{b.textContent=isDark()?"Light":"Dark";});}
 themeBtns.forEach(b=>b.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();mockTheme();}));
@@ -1223,7 +1060,7 @@ ${SKIP_HTML}
     // The bar keeps the wordmark and Review. The one Menu is the floating logo at the foot of the page (below).
     `<div class="tools">${reviewButtonHtml(doc)}</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
-${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
 <nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
 <main id="doc"${trail ? ' class="has-trail"' : ""}>
 ${renderBody(doc, assets)}

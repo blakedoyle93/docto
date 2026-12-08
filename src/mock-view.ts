@@ -212,10 +212,8 @@ function mockTheme(){mockFrames.forEach((f,w)=>{try{w.postMessage({k:"theme",dar
 function mockOpenClick(a,e){
   if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
   e.preventDefault();
-  // The lens the mock is in, then the mock: one jump, one history entry (flashRecord writes it).
-  const id=a.dataset.openMock,l=a.dataset.openLens;
-  if(main.dataset.lens!==l&&LENSES.includes(l))applyLens(l);
-  flashRecord(id,null);
+  // One jump, one history entry (flashRecord writes it).
+  flashRecord(a.dataset.openMock,null);
 }
 function mockSide(){return typeof matchMedia==="function"&&matchMedia("(min-width:1100px)").matches;}
 // This mock is the one beside the text: wide enough, and its record is the sticky panel (a second mock in a section is not).
