@@ -152,6 +152,8 @@ export function readReview(raw: unknown, id: string): Review | string {
     anchor: { ...a, recordId: a.recordId, quote, prefix: s(a.prefix), suffix: s(a.suffix), scope: s(a.scope, quote ? "passage" : "record"), recordHash: s(a.recordHash) },
   } as unknown as Review;
   if (raw.replies) out.replies = (raw.replies as Record<string, unknown>[]).map((r) => ({ ...r, ts: s(r.ts), by: s(r.by, "author"), text: r.text as string }));
+  // fyi means something on a comment only: on an ask it would hide a question from the author's inbox.
+  if (out.kind !== "comment") delete out.fyi;
   return out;
 }
 

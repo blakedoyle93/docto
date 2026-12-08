@@ -243,7 +243,7 @@ export function readInbox(file: string, set: ReviewSet = loadReviews(file)): Inb
   const items: InboxItem[] = [];
   for (const j of loadJobs(file, set)) if (j.status === "queued") items.push({ kind: "job", id: j.id, recordId: j.recordId, text: j.text });
   for (const r of set.mine) {
-    if (r.status === "resolved" || r.status === "discarded" || (r.replies && r.replies.length > 0)) continue;
+    if (r.fyi === true || r.status === "resolved" || r.status === "discarded" || (r.replies && r.replies.length > 0)) continue;
     if (r.kind === "comment") items.push({ kind: "comment", id: r.id, recordId: r.anchor.recordId, text: r.text });
     // A question nobody has answered: no answerer was set up, or it failed, or the kind has none. It waits for the author.
     else if (r.status === "pending" && !r.reply) items.push({ kind: "ask", id: r.id, recordId: r.anchor.recordId, text: r.text || `${r.kind === "simplify" ? "Explain" : (ASK_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind)}${r.anchor.quote ? `: "${r.anchor.quote}"` : ""}`, ...(r.answerError ? { answerError: r.answerError } : {}) });

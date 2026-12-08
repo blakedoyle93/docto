@@ -417,8 +417,10 @@ function restoreDraft(){
     }
   }
   (Array.isArray(d.replies)?d.replies:[]).forEach(r=>{
-    const card=r&&typeof r.id==="string"?document.getElementById("q-"+r.id):null,btn=card?card.querySelector(".q-reply"):null;
-    if(r&&typeof r.id==="string"&&typeof r.text==="string"&&r.text.length<=2000&&asks.some(x=>x.id===r.id&&x.kind==="comment"))asksDraft.set(r.id,r.text);
+    // A draft belongs to a thread that is still open; a resolved or approved one has nothing waiting on a reply.
+    if(!r||typeof r.id!=="string"||!asks.some(x=>x.id===r.id&&x.kind==="comment"&&x.status!=="resolved"&&x.status!=="approved"))return;
+    const card=document.getElementById("q-"+r.id),btn=card?card.querySelector(".q-reply"):null;
+    if(typeof r.text==="string"&&r.text.length<=2000)asksDraft.set(r.id,r.text);
     if(!btn||typeof r.text!=="string")return;
     openReply(r.id,btn);
     const f=card.querySelector(".reply-form"),ta=f.querySelector("textarea");
@@ -550,7 +552,11 @@ function asksOpen(from){
 function asksClose(back){
   if(asksPanel.hidden)return;
   asksPanel.hidden=true;asksBtn.setAttribute("aria-expanded","false");cmChip.setAttribute("aria-expanded","false");
-  if(back){const o=asksOpener.hidden?cmChip:asksOpener;o.focus({preventScroll:true});}
+  if(back){
+    // The opener may be folded away at this width: the first of these that is on screen.
+    const o=[asksOpener,cmChip,document.getElementById("more-btn")].find(x=>x&&x.getClientRects().length>0);
+    if(o)o.focus({preventScroll:true});
+  }
 }
 const reducedMotion=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 const coarse=matchMedia("(pointer: coarse)");
@@ -656,8 +662,9 @@ function needsHint(){
   needsSay.hidden=needsLab.hidden;
   needsSay.textContent=needsBox.checked?"On: this stays open until someone resolves it.":"Off: a remark, marked FYI. It is not counted as open.";
 }
-needsBox.addEventListener("change",needsHint);
-function showMore(mode){
+let needsTouched=false;
+needsBox.addEventListener("change",()=>{needsTouched=true;needsHint();});
+function showMore(mode,keep){
   moreMode=mode==="comment"?"comment":"ask";
   document.getElementById("ask-label").textContent=moreMode==="comment"?"Your comment":"Ask something else";
   moreForm.querySelector(".go").textContent=moreMode==="comment"?"Comment":"Ask";
@@ -672,7 +679,8 @@ function showMore(mode){
     askAs.append("Posting as "+me()+" · ",ch);
   }
   // A comment says whether it needs a reply or action. Off is the default: a highlight with a remark is read, not chased.
-  needsBox.checked=false;needsLab.hidden=moreMode!=="comment";needsHint();
+  if(!keep){needsBox.checked=false;needsTouched=false;}
+  needsLab.hidden=moreMode!=="comment";needsHint();
   moreForm.hidden=false;renderSlots();
   position();
   moreText.focus();
@@ -782,7 +790,9 @@ function saveLocal(slot,text){
   say("Kept on this page. Send it to the author from the list.");
 }
 async function patch(id,body){
-  const r=await fetch("/reviews/"+encodeURIComponent(id),{method:"PATCH",headers:JSON_HDR,body:JSON.stringify(body)});
+  const hd=Object.assign({},JSON_HDR);
+  if(typeof AU_TOKEN==="string"&&AU_TOKEN)hd[AU_HDR]=AU_TOKEN;
+  const r=await fetch("/reviews/"+encodeURIComponent(id),{method:"PATCH",headers:hd,body:JSON.stringify(body)});
   const data=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(data.error||("Server said "+r.status));
   return data;
@@ -934,7 +944,7 @@ function openReply(id,btn){
     try{
       const data=await patch(id,{reply:t,by:me()});
       const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
-      applyAsks();say("Reply saved");
+      asksDraft.delete(id);applyAsks();say("Reply saved");
       const c=document.getElementById("q-"+id);if(c)c.focus();
     }catch(err){
       ta.disabled=false;go.disabled=false;
@@ -973,8 +983,14 @@ function cardState(a,outdated){return a.local?"local":outdated?"outdated":a.kind
 function isOpen(a){return a.status!=="resolved"&&a.status!=="approved"&&a.fyi!==true;}
 // Which list a thread is in: done, a remark that needs no action, or still waiting on someone.
 function bucketOf(a){return a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
-// The author, or whoever wrote the comment, can say whether it needs action.
-function canFlip(a){return a.kind==="comment"&&!a.local&&!a.saved&&serverUp===true&&a.status!=="resolved"&&a.status!=="approved"&&(isAuthor()||(!!me()&&String(a.reader||"").trim().toLowerCase()===me().toLowerCase()));}
+// The author can flip it either way; the writer can only take their own FYI back to needing action (the server holds the same line).
+function canFlip(a){return a.kind==="comment"&&!a.local&&!a.saved&&serverUp===true&&a.status!=="resolved"&&a.status!=="approved"&&(isAuthor()||(a.fyi===true&&!!me()&&String(a.reader||"").trim().toLowerCase()===me().toLowerCase()));}
+// Resolve (or Reopen) and the FYI flip, on a card and on a panel row. An FYI has nothing to resolve until it is done.
+function flipBtns(act,a,done,rc,fc){
+  const mk=(c,t)=>{const b=el("button",c,t);b.type="button";b.dataset.askId=a.id;act.append(b);return b;};
+  if(done||a.fyi!==true)mk(rc,done?"Reopen":"Resolve");
+  if(canFlip(a))mk(fc,a.fyi===true?"Needs action":"Mark FYI").dataset.fyi=a.fyi===true?"0":"1";
+}
 function buildCard(a,n,outdated){
   const label=KIND_LABEL[a.kind]||a.kind;
   const isComment=a.kind==="comment";
@@ -1015,8 +1031,7 @@ function buildCard(a,n,outdated){
   if(a.saved)return q;
   if(isComment&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
-    if(a.fyi!==true||a.status==="resolved"){const rs=el("button","q-resolve",a.status==="resolved"?"Reopen":"Resolve");rs.type="button";rs.dataset.askId=a.id;act.append(rs);}
-    if(canFlip(a)){const fy=el("button","q-fyi",a.fyi===true?"Needs action":"Mark FYI");fy.type="button";fy.dataset.askId=a.id;fy.dataset.fyi=a.fyi===true?"0":"1";act.append(fy);}
+    flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi");
   }
   if(a.reply&&a.status==="pending"&&a.reply.records.some(x=>x.status!=="error")){
     const ok=el("button","q-approve","Approve");ok.type="button";ok.dataset.askId=a.id;act.append(ok);
@@ -1090,8 +1105,7 @@ function asksRow(it,recIdx){
   if(canAct&&bucketOf(a)!=="resolved")body.append(asksReplyForm(a));
   if(canAct){
     const act=el("div","ai-act");
-    if(bucketOf(a)==="resolved"||a.fyi!==true){const rs=el("button","ai-resolve",bucketOf(a)==="resolved"?"Reopen":"Resolve");rs.type="button";rs.dataset.askId=a.id;act.append(rs);}
-    if(canFlip(a)){const fy=el("button","ai-fyi-btn",a.fyi===true?"Needs action":"Mark FYI");fy.type="button";fy.dataset.askId=a.id;fy.dataset.fyi=a.fyi===true?"0":"1";act.append(fy);}
+    flipBtns(act,a,bucketOf(a)==="resolved","ai-resolve","ai-fyi-btn");
     if(act.children.length)body.append(act);
   }
   if(body.children.length)li.append(body);
@@ -1237,13 +1251,14 @@ function applyAsks(){
   });
   const ae=document.activeElement,keepTa=ae&&ae.tagName==="TEXTAREA"&&asksList.contains(ae)?ae.id:"";
   asksList.replaceChildren();
-  let open=0;
+  let open=0,fyi=0;
   const recIdx=new Map();
   [...main.querySelectorAll("[data-record-id]")].forEach((r,i)=>{if(!recIdx.has(r.dataset.recordId))recIdx.set(r.dataset.recordId,i);});
   secOpen.clear();
   const secs=new Map();
   items.forEach(it=>{
     if(isOpen(it.a))open++;
+    if(bucketOf(it.a)==="fyi")fyi++;
     const li=asksRow(it,recIdx);
     if(li.dataset.sec){
       const sec=document.getElementById(li.dataset.sec),h=sec?sec.querySelector("h2"):null;
@@ -1271,7 +1286,9 @@ function applyAsks(){
   // The same count in the top bar and in the Menu.
   cmChip.replaceChildren(el("span","cm-n",String(open)),el("span","cm-w","open"));
   if(open)cmChip.removeAttribute("data-zero");else cmChip.setAttribute("data-zero","");
-  cmChip.setAttribute("aria-label",(open?open+" need action":"Nothing needs action")+(items.length-open?", "+(items.length-open)+" more":"")+". Open the comments list");
+  const cnt=(open?open+" need action":"Nothing needs action")+(fyi?", "+fyi+" FYI":"");
+  cmChip.setAttribute("title",cnt);
+  cmChip.setAttribute("aria-label",cnt+(items.length-open-fyi?", "+(items.length-open-fyi)+" more":"")+". Open the comments list");
   asksBtn.textContent=open?open+(open===1?" ask":" asks"):"Asks";
   asksBtn.setAttribute("aria-label",(open?open+" open "+(open===1?"ask or comment":"asks and comments"):"Asks and comments, none open")+", show the list");
   // The author is told what the folder holds that is not shown. A reader is not: it is not theirs to fix.
@@ -1350,7 +1367,11 @@ pop.addEventListener("click",(e)=>{
   pickSlot(b.dataset.slot,b.closest(".stubs")?moreText.value.trim():"");
 });
 moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.value.trim();if(t)save(moreMode==="comment"?"comment":"ask",t);});
-moreText.addEventListener("input",()=>{moreForm.querySelector(".go").disabled=!moreText.value.trim();});
+moreText.addEventListener("input",()=>{
+  moreForm.querySelector(".go").disabled=!moreText.value.trim();
+  // A question is something to answer: ticked once, until the writer chooses.
+  if(moreMode==="comment"&&!needsTouched&&!needsBox.checked&&moreText.value.includes("?")){needsBox.checked=true;needsHint();}
+});
 whoName.addEventListener("input",()=>{whoForm.querySelector(".go").disabled=!whoName.value.trim();});
 whoForm.addEventListener("submit",(e)=>{
   e.preventDefault();
@@ -1362,7 +1383,7 @@ whoForm.addEventListener("submit",(e)=>{
 askAs.addEventListener("click",(e)=>{
   if(!e.target.closest("button"))return;
   const mode=moreMode;
-  showWho(()=>{showMore(mode);});
+  showWho(()=>{showMore(mode,1);});
 });
 document.getElementById("ask-retry").addEventListener("click",async()=>{const c=cur;await probe();if(c){cur=c;showPop();}});
 document.addEventListener("pointerdown",(e)=>{

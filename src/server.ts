@@ -919,6 +919,11 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!isReviewFileId(id)) throw new HttpError(400, "invalid review id");
       const patch = validatePatch(await readBody(req));
       if (!patch.ok) throw new HttpError(400, patch.error);
+      // Anyone may say a comment needs action; only the author's token may mark one FYI (a remark leaves the open count).
+      if (patch.value.fyi === true) {
+        if (!authorToken) throw new HttpError(403, "only the author can mark a comment FYI");
+        checkAuthorToken(req);
+      }
       // Only this doc's reviews can be changed from its page; an unassigned one only by the author.
       let next: ReturnType<typeof updateReview>;
       try {
