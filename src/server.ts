@@ -59,25 +59,28 @@ export const MAX_REVIEWS_BYTES = 50 * 1024 * 1024;
 export const ASK_PER_MINUTE = 30;
 
 /** Names and replies are shown to other people: control and text-direction characters are taken out (a new line and a tab stay in a reply). */
-const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+// Also: soft hyphen, Arabic letter mark, Mongolian vowel separator, word joiner and invisible operators, interlinear
+// annotation marks, and tag characters (U+E0000-E007F, which spell hidden text). Read per code point (u flag).
+const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/u;
+/** Blank letters that draw nothing: a name made of them reads as empty. Taken out of names only. */
+const FILLERS = /[\u115f\u1160\u2800\u3164\uffa0]/gu;
 // Unpaired surrogates (half an emoji) are not text and break JSON consumers: taken out too.
 const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 /** Zero-width joiner stays only between two visible characters (an emoji sequence); every other unseen character goes. */
 function unseen(v: string): string {
-  const s = v.replace(LONE, "");
-  const hidden = /[\s\u200b-\u200f\u2028\u2029\ufeff]/;
-  const one = new RegExp(UNSEEN.source);
+  const s = [...v.replace(LONE, "")];
+  const hidden = /[\s\u200b-\u200f\u2028\u2029\ufeff]/u;
   let out = "";
   for (let i = 0; i < s.length; i++) {
     const c = s[i] as string;
     if (c === "\u200d") {
       const before = s[i - 1], after = s[i + 1];
-      if (before !== undefined && after !== undefined && !hidden.test(before) && !hidden.test(after)) out += c;
-    } else if (!one.test(c)) out += c;
+      if (before !== undefined && after !== undefined && !hidden.test(before) && !hidden.test(after) && !UNSEEN.test(before) && !UNSEEN.test(after)) out += c;
+    } else if (!UNSEEN.test(c)) out += c;
   }
   return out;
 }
-export const plainName = (v: string) => unseen(v).replace(/[\t\n\r]+/g, " ").trim();
+export const plainName = (v: string) => unseen(v).replace(FILLERS, "").replace(/[\t\n\r]+/g, " ").trim();
 export const plainText = (v: string) => unseen(v).trim();
 
 type Checked<T> = { ok: true; value: T } | { ok: false; error: string };

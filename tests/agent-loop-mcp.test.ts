@@ -13,6 +13,7 @@ import { readInbox } from "../src/lint.js";
 import { actOnReview } from "../src/reviews-cli.js";
 import { runOp } from "../src/edit.js";
 import { writeWithUndo } from "../src/undo.js";
+import { plainName, plainText } from "../src/server.js";
 
 const sha = (t: string) => createHash("sha1").update(t).digest("hex");
 const DOC = `---
@@ -94,6 +95,38 @@ describe("comments over MCP", () => {
     const r = await call("list_comments", { path: "holds.md" });
     expect(r.json.comments[0]).toMatchObject({ reader: "Mara", text: "Why ten?", record: "c1" });
     expect(r.text).not.toMatch(/[‮⁦\u0007]/);
+  });
+
+  describe("hidden characters, one test per range", () => {
+    const RANGES: [string, string[]][] = [
+      ["tag characters U+E0000-E007F", ["\u{E0000}", "\u{E0001}", "\u{E0041}", "\u{E007F}"]],
+      ["Arabic letter mark U+061C", ["؜"]],
+      ["word joiner and invisible operators U+2060-2064", ["⁠", "⁡", "⁢", "⁣", "⁤"]],
+      ["Mongolian vowel separator U+180E", ["᠎"]],
+      ["soft hyphen U+00AD", ["­"]],
+      ["interlinear annotation U+FFF9-FFFB", ["￹", "￺", "￻"]],
+    ];
+    for (const [label, chars] of RANGES) {
+      it(label, async () => {
+        for (const c of chars) {
+          expect(plainText(`a${c}b`), label).toBe("ab");
+          expect(plainName(`Ma${c}ra`), label).toBe("Mara");
+        }
+        put(A, review(A, { reader: `Ma${chars.join("")}ra`, text: `Why${chars.join("")} ten?` }));
+        const r = await call("list_comments", { path: "holds.md" });
+        expect(r.json.comments[0]).toMatchObject({ reader: "Mara", text: "Why ten?" });
+        const reply = await call("reply_comment", { path: "holds.md", id: A, agent: `Cl${chars.join("")}aude`, text: `Hi${chars.join("")}.` });
+        expect(reply.isError).toBe(false);
+        expect(rev(A).replies[0]).toMatchObject({ by: "Claude (agent)", text: "Hi." });
+      });
+    }
+    it("blank fillers U+3164, U+2800, U+115F, U+1160, U+FFA0 in names", async () => {
+      for (const c of ["ㅤ", "⠀", "ᅟ", "ᅠ", "ﾠ"]) {
+        expect(plainName(`Ma${c}ra`)).toBe("Mara");
+        expect(plainName(c.repeat(5))).toBe("");
+        expect((await call("reply_comment", { path: "holds.md", id: A, agent: c.repeat(3), text: "Hi." })).isError).toBe(true);
+      }
+    });
   });
 
   it("reply_comment adds a reply signed with the agent's name, marked as an agent, and leaves it open", async () => {
