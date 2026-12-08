@@ -388,14 +388,19 @@ describe.skipIf(!canRun)("stacked and area charts, in Chrome", () => {
         // The total label sits above the stack's top, not on it.
         const v = await col.locator(".chp-v").evaluate((e: Element) => e.getBoundingClientRect().bottom);
         expect(v).toBeLessThanOrEqual(boxes[3]![0]! + 1);
-        // Hide a layer: its boxes go, the total goes (it is no longer the total), the chart does not change size.
+        // Hide a layer: its boxes go, the layers left close up from the floor, and the total counts only what is on
+        // (walkthrough 2026-12-08: a hidden layer left a hole). The chart does not change size.
         const h0 = await fig.evaluate((f: Element) => Math.round(f.getBoundingClientRect().height));
         await fig.locator('.ch-key button[data-ser="s1"]').click();
         expect(await col.locator(".chp-seg").evaluateAll((l: Element[]) => l.map((e) => getComputedStyle(e).display))).toEqual(["block", "none", "block", "block"]);
-        expect(await col.locator(".chp-v").evaluate((e: Element) => getComputedStyle(e).visibility)).toBe("hidden");
+        const left = (await col.locator(".chp-seg").evaluateAll((l: Element[]) => l.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top * 10) / 10, Math.round(r.bottom * 10) / 10]; }))).filter((_, i) => i !== 1);
+        for (let i = 1; i < left.length; i++) expect(Math.abs(left[i]![1]! - left[i - 1]![0]!)).toBeLessThan(0.6);
+        expect(await col.locator(".chp-v").evaluate((e: Element) => getComputedStyle(e).visibility)).toBe("visible");
+        expect(await col.locator(".chp-v").innerText()).toBe("295");
+        expect(await col.locator(".chp-v").evaluate((e: Element) => e.getBoundingClientRect().bottom)).toBeLessThanOrEqual(left[2]![0]! + 1);
         await col.hover();
         const tip = await col.locator(".chp-tip").innerText();
-        expect(tip).toContain("Total");
+        expect(tip).toMatch(/Total 295\b/);
         expect(tip).toContain("web:");
         expect(tip).not.toContain("app:");
         expect(await fig.evaluate((f: Element) => Math.round(f.getBoundingClientRect().height))).toBe(h0);

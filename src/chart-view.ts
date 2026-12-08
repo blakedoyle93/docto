@@ -333,6 +333,7 @@ export const CHART_CSS = `
 .chp-k-area:not(.ch-stk) .chp-v{margin-bottom:11px}
 .ch-k-area{height:12px;border-top:2.5px solid var(--ch-main);border-radius:0;background:color-mix(in oklch,var(--ch-main) 26%,transparent)}
 /* A stack the page cannot stack again (a value under zero) is not a total with a layer hidden: its total and flag go until the layer is back. */
+.ch-data tr{scroll-margin-block:8px}
 @media screen{.ch-some-off:not(.ch-re) .ch-stk .chp-v,.ch-some-off:not(.ch-re) .ch-stk .chp-flag,.ch-some-off:not(.ch-re) .ch-stk .ch-val{visibility:hidden}}
 /* A bar with a note on it is a flagged bar: amber hatch plus an ink outline, so it never rests on hue alone. */
 .chp-bar.noted,.ch-bar.noted,.chp-bar.lown,.ch-bar.lown{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1.5px var(--ink)}

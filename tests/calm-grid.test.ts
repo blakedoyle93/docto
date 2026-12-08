@@ -44,10 +44,15 @@ describe("markup: the grid tokens and what moved out of the record", () => {
     expect(html).not.toMatch(/\.sec-head>h2::before\{[^}]*brand-pink/);
     expect(html).toMatch(/\.sec-head>h2::before\{[^}]*counter\(sec\)/);
   });
-  it("the Menu says how many are pending, in words", () => {
+  it("the Menu carries the pending count in its name and a dot; the words are said once, by the review chip under the title", () => {
+    // Walkthrough 2026-12-08 (B): "pending" showed in the bar and again under the title. The chip under the title is the
+    // one readout; the Menu keeps a dot and its accessible name, so a screen reader still hears the count there.
     const btn = /<button[^>]*id="more-btn"[\s\S]*?<\/button>/.exec(html)![0];
-    expect(btn).toMatch(/<span class="m-n">[^<]*\d+ pending<\/span>/);
+    expect(btn).not.toContain('class="m-n"');
+    expect(btn).not.toMatch(/>[^<]*\d+ pending</);
     expect(btn).toMatch(/aria-label="Menu, \d+ pending"/);
+    expect(btn).toContain('class="menu-dot"');
+    expect(html).toContain('class="pend-n"');
   });
   it("a pending record has no 'Pending review' row; its section counts them once ('1 pending')", () => {
     const rec = /<details class="rec[^"]*" id="rec-c-pend"[\s\S]*?<\/summary>/.exec(html)![0];
@@ -213,15 +218,17 @@ describe.skipIf(!canRun)("the crumb in the bar", () => {
   }, 60000);
 });
 
-describe.skipIf(!canRun)("the bar says 'Menu · N pending' in words at 1440", () => {
-  it("1440 shows the words; 390 keeps the dot only (the word is still in the name)", async () => {
-    for (const [w, shown] of [[1440, true], [390, false]] as const) {
+describe.skipIf(!canRun)("pending is said once: the review chip under the title, not the bar", () => {
+  it("at 1440 and 390 the Menu shows a dot and keeps the count in its name; the visible words are in the chip", async () => {
+    for (const w of [1440, 390]) {
       const { ctx, page } = await open(w, "light", GRID);
       try {
-        const m = await page.evaluate(() => { const b = document.querySelector("#more-btn") as HTMLElement; const n = b.querySelector(".m-n") as HTMLElement; return { text: b.innerText.replace(/\s+/g, " ").trim(), label: b.getAttribute("aria-label"), dot: !!b.querySelector(".menu-dot"), nDisp: getComputedStyle(n).display }; });
+        const m = await page.evaluate(() => { const b = document.querySelector("#more-btn") as HTMLElement; const c = document.querySelector(".pend-n") as HTMLElement | null; return { text: b.innerText.replace(/\s+/g, " ").trim(), label: b.getAttribute("aria-label"), dot: !!b.querySelector(".menu-dot"), chip: c ? c.innerText : "", chipShown: !!c && c.getClientRects().length > 0 }; });
         expect(m.dot).toBe(true);
         expect(m.label).toMatch(/^Menu, \d+ pending$/);
-        if (shown) { expect(m.text).toMatch(/^Menu · \d+ pending$/); expect(m.nDisp).not.toBe("none"); } else expect(m.nDisp).toBe("none");
+        expect(m.text).toBe("Menu");
+        expect(m.chipShown).toBe(true);
+        expect(m.chip).toMatch(/\d+ of \d+ pending review/i);
       } finally { await ctx.close(); }
     }
   }, 60000);
