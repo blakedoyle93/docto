@@ -303,7 +303,8 @@ function putWalk(dir: string, m: Record<string, unknown>, media = "AAAA") {
 }
 async function listening(dir: string, act: () => void | Promise<void>) {
   const out: string[] = [], err: string[] = [];
-  const l = startListen(dir, (s) => out.push(s), (s) => err.push(s), { pollMs: 30 });
+  // The start-up backlog is left out: these tests are about what is new.
+  const l = startListen(dir, (s) => { const j = JSON.parse(s); if (j.event !== "backlog" && j.backlog !== true) out.push(s); }, (s) => err.push(s), { pollMs: 30 });
   await sleep(100);
   await act();
   await sleep(300);

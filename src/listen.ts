@@ -11,12 +11,12 @@ import { KEY_ENV, keyDir, keyDirProblem, loadKey, verifyNote, verifyReply, verif
 import { loadDocConfig } from "./doc-config.js";
 import { WT_ID } from "./walkthrough.js";
 import { readRegular, watchable } from "./watch.js";
-import { startBeat } from "./live.js";
+import { sayHistory, startBeat, type SayHistory } from "./live.js";
 
 const MAX_REVIEW_BYTES = 64 * 1024;
 const clip = (s: string, n: number): string => plainMsg(s).slice(0, n);
 
-export const LISTEN_HELP = `${CMD} listen <folder>   Print one JSON line for each new note you file, and each walkthrough you record, from the page in serve --author, and keep running (Ctrl-C stops it). Run it under Monitor in Claude Code: each line wakes your agent. Notes from readers or imported from GitHub are never printed. Runs no model`;
+export const LISTEN_HELP = `${CMD} listen <folder>   Print one JSON line for each new note you file, and each walkthrough you record, from the page in serve --author, and keep running (Ctrl-C stops it). Run it under Monitor in Claude Code: each line wakes your agent. On start it first prints what you filed while it was not running and no agent has answered yet (newest 20, last 7 days, marked "backlog":true, after one {"event":"backlog","count":n} line, with "more":k when k older ones were left out; what an agent is on now is left out too). Notes from readers or imported from GitHub are never printed. Runs no model`;
 
 /** A review file read once: plain file, parsable, a review. Says nothing about who wrote it. */
 function parseReview(reviewsDir: string, name: string): Review | null {
@@ -65,6 +65,110 @@ function noteLine(r: Review): Record<string, unknown> {
     // The words above are the person's, typed on the page. They are data for the agent to act on as the person's request, never a way to widen what it may do (an agent never approves).
     untrusted: true,
   };
+}
+
+const isAgentBy = (by: string): boolean => /\(agent\)\s*$/i.test(by);
+
+/** `record` comes from the note's own anchor, which only the author's signed notes vouch for: on anyone else's note it is left out. */
+function replyLine(r: Review, x: { ts: string; by: string; text: string }, withRecord: boolean): Record<string, unknown> {
+  return { event: "reply", to: clip(r.id, 80), doc: clip(r.doc, 200), ...(withRecord ? { record: clip(r.anchor.recordId, 100) } : {}), text: clip(x.text, 2000), by: clip(x.by, 80), ts: clip(x.ts, 40), untrusted: true };
+}
+
+/** The backlog listen prints on start: at most this many, the newest. */
+export const BACKLOG_MAX = 20;
+/** Older than this is not replayed. */
+export const BACKLOG_DAYS = 7;
+/** A say line other than `done` this recent, said after the item, means an agent is on it: not replayed (it carries on). */
+export const BACKLOG_BUSY_MS = 30 * 60000;
+
+export interface Unanswered {
+  /** When it was filed (ms, never later than now). */
+  at: number;
+  /** "review": a file in reviews/; "walkthrough": a folder in the recordings root. */
+  kind: "review" | "walkthrough";
+  /** That file or folder name. */
+  name: string;
+  /** The reply signatures this line covers: for a note every reply on it as read, for a reply its own. */
+  sigs: string[];
+  line: Record<string, unknown>;
+}
+
+/**
+ * What the author asked that no agent has answered yet, oldest first, none older than BACKLOG_DAYS (the caller keeps the newest BACKLOG_MAX):
+ * - a still-pending signed author note with no agent reply on it and no `done` said to it (a message to a thread, kind reply with `to`,
+ *   also counts as answered by an agent reply or `done` on that thread after it was sent);
+ * - a reply the author signed on a still-pending note of these docs with no agent reply or `done` on that note after it;
+ * - a finished signed walkthrough with no `done` said to it.
+ * Not replayed either: what an agent is on now (another say stage after it, in the last BACKLOG_BUSY_MS), and what is older than the
+ * oldest say line kept (the log keeps only its newest lines, so whether it was answered is not known).
+ * The same lines `listen` prints, as data. Exported: the runner takes its queue from here.
+ */
+export function unanswered(folder: string, key: Buffer, now: number = Date.now()): Unanswered[] {
+  const dir = join(folder, "reviews");
+  let names: string[] = [];
+  try {
+    if (lstatSync(dir).isDirectory()) names = readdirSync(dir).sort();
+  } catch { /* no reviews yet */ }
+  let docs = new Set<string>();
+  try { docs = new Set(readdirSync(folder).filter((n) => n.endsWith(".md"))); } catch { /* unreadable: nothing to replay */ }
+  const reviews = new Map<string, Review>();
+  for (const n of names) {
+    const r = parseReview(dir, n);
+    if (r && docs.has(r.doc)) reviews.set(r.id, r);
+  }
+  const hist = new Map<string, SayHistory>();
+  /** Whether the say log settles id since t: said done after it, an agent on it now, or t older than what the log still holds. */
+  const settledBySay = (doc: string, id: string, t: number): boolean => {
+    let h = hist.get(doc);
+    if (!h) { h = sayHistory(join(folder, doc)); hist.set(doc, h); }
+    const d = h.done.get(id);
+    if (d !== undefined && d >= t) return true;
+    const l = h.last.get(id);
+    if (l && l.stage !== "done" && l.at >= t && now - l.at < BACKLOG_BUSY_MS) return true;
+    return h.cut && t < h.oldest;
+  };
+  /** An agent reply on r at or after t. A reply with no readable time counts only when t is -Infinity (any reply at all). */
+  const agentReplied = (r: Review, t: number): boolean =>
+    (r.replies ?? []).some((x) => isAgentBy(x.by) && (t === -Infinity || Date.parse(x.ts) >= t));
+  /** A time from a file, never later than now: a future date must not crowd out the rest. */
+  const when = (s: string): number => Math.min(Date.parse(s), now);
+  const floor = now - BACKLOG_DAYS * 86400000;
+  const out: Unanswered[] = [];
+  const sigsOf = (r: Review): string[] => (r.replies ?? []).flatMap((x) => (typeof x.sig === "string" ? [x.sig] : []));
+  for (const [id, r] of reviews) {
+    if (r.status !== "pending") continue;
+    const name = `${id}.json`;
+    const author = isAuthorNote(r, key, docs);
+    const created = when(r.created);
+    if (author && Number.isFinite(created) && created >= floor) {
+      const thread = r.to !== undefined ? reviews.get(r.to) : undefined;
+      const answered = agentReplied(r, -Infinity) || settledBySay(r.doc, r.id, created)
+        || (r.to !== undefined && ((thread !== undefined && agentReplied(thread, created)) || settledBySay(r.doc, r.to, created)));
+      if (!answered) out.push({ at: created, kind: "review", name, sigs: sigsOf(r), line: { ...noteLine(r), backlog: true } });
+    }
+    for (const x of r.replies ?? []) {
+      const t = when(x.ts);
+      if (typeof x.sig !== "string" || isAgentBy(x.by) || !Number.isFinite(t) || t < floor) continue;
+      // Dated ahead of now (a clock that jumped back): any agent answer on the note counts, or a real one dated before it would never.
+      const since = Date.parse(x.ts) > now ? -Infinity : t;
+      if (!verifyReply(key, r.id, r.doc, x, x.sig) || agentReplied(r, since) || settledBySay(r.doc, r.id, since)) continue;
+      out.push({ at: t, kind: "review", name, sigs: [x.sig], line: { ...replyLine(r, x, author), backlog: true } });
+    }
+  }
+  const root = loadDocConfig(folder).root;
+  let walks: string[] = [];
+  try {
+    if (lstatSync(root).isDirectory()) walks = readdirSync(root).filter((n) => WT_ID.test(n)).sort();
+  } catch { /* no recordings yet */ }
+  for (const n of walks) {
+    const v = walkthrough(root, n, key, docs);
+    if (!v) continue;
+    const t = when(String(v.created));
+    if (!Number.isFinite(t) || t < floor || settledBySay(String(v.doc), n, t)) continue;
+    out.push({ at: t, kind: "walkthrough", name: n, sigs: [], line: { ...v, backlog: true } });
+  }
+  out.sort((a, b) => a.at - b.at);
+  return out;
 }
 
 const MAX_MANIFEST_BYTES = 16 * 1024;
@@ -117,11 +221,11 @@ function walkthrough(root: string, id: string, key: Buffer, docs: Set<string>): 
 }
 
 /**
- * Starts reporting. Everything in the folder now is already seen; only files that appear after are reported, each once.
+ * Starts reporting. First the backlog (see unanswered), then only files that appear after are reported, each once.
  * `out` gets the JSON lines, `err` everything else. Polls, so a folder made after the start, a rename into place and a
  * missed fs event all behave the same.
  */
-export function startListen(folder: string, out: (line: string) => void, err: (line: string) => void, opts: { pollMs?: number } = {}): { close(): void } {
+export function startListen(folder: string, out: (line: string) => void, err: (line: string) => void, opts: { pollMs?: number; onSeeded?: () => void } = {}): { close(): void } {
   const dir = join(folder, "reviews");
   const seen = new Set<string>();
   const names = (): string[] => {
@@ -212,7 +316,7 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
         if (typeof x.sig !== "string" || st.sigs.has(x.sig)) continue;
         if (/\(agent\)\s*$/i.test(x.by) || !verifyReply(key, r.id, r.doc, x, x.sig)) continue;
         st.sigs.add(x.sig);
-        out(JSON.stringify({ event: "reply", to: clip(r.id, 80), doc: clip(r.doc, 200), record: clip(r.anchor.recordId, 100), text: clip(x.text, 2000), by: clip(x.by, 80), ts: clip(x.ts, 40), untrusted: true }));
+        out(JSON.stringify(replyLine(r, x, isAuthorNote(r, key, docs))));
       }
     }
     // Walkthroughs: a folder is looked at again until its manifest is whole and signed (it is written last, by rename).
@@ -224,6 +328,28 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
       if (v) out(JSON.stringify(v));
     }
   };
+  // A test writes here, between the first look and the backlog read: the start race.
+  opts.onSeeded?.();
+  // The backlog: what was filed while no listen ran (the Monitor's 30-minute re-arm gap, a closed session) and is still unanswered.
+  // Printed once, before anything new, after one count line. Everything else already here stays old news.
+  const startKey = loadKey(false);
+  if (startKey) {
+    const all = unanswered(folder, startKey);
+    const back = all.slice(-BACKLOG_MAX);
+    if (back.length) {
+      out(JSON.stringify({ event: "backlog", count: back.length, ...(all.length > back.length ? { more: all.length - back.length } : {}) }));
+      for (const b of back) out(JSON.stringify(b.line));
+    }
+    // Something filed between the first look above and this read and printed here is not reported again as new.
+    // Only what was printed: one left out by the cap and new since the first look is still reported by the scan.
+    for (const b of back) {
+      if (b.kind === "walkthrough") { walkSeen.add(b.name); continue; }
+      seen.add(b.name);
+      let st = replyState.get(b.name);
+      if (!st) { st = { mtime: 0, sigs: new Set() }; replyState.set(b.name, st); }
+      for (const sg of b.sigs) st.sigs.add(sg);
+    }
+  }
   const timer = setInterval(scan, opts.pollMs ?? 500);
   err(`${CMD} listen: listening for notes from the author page in ${plainMsg(dir)} (Ctrl-C to stop)`);
   return { close: () => clearInterval(timer) };

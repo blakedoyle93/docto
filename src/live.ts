@@ -136,6 +136,43 @@ export function newestSay(docFile: string): SayLine | null {
   return null;
 }
 
+/** What the kept say lines tell about each id. Read as untrusted, like newestSay. */
+export interface SayHistory {
+  /** When the agent last said `done` to each id (ms). */
+  done: Map<string, number>;
+  /** The newest line for each id: when (ms) and which stage. */
+  last: Map<string, { at: number; stage: LiveStage }>;
+  /** When the oldest kept line was said (ms), or +Infinity when there is none. */
+  oldest: number;
+  /** Whether older lines may have been cut (the file holds LIVE_KEEP or more): before `oldest` nothing is known. */
+  cut: boolean;
+}
+
+/** The kept say lines of a doc, by id. Only the newest LIVE_KEEP survive a trim, so `cut` and `oldest` say how far back this sees. */
+export function sayHistory(docFile: string): SayHistory {
+  const h: SayHistory = { done: new Map(), last: new Map(), oldest: Infinity, cut: false };
+  const file = sayFile(docFile);
+  if (!file) return h;
+  const b = readRegular(file, LIVE_READ_MAX);
+  if (!b) return h;
+  const lines = b.toString("utf8").split("\n").filter((l) => l !== "");
+  h.cut = lines.length >= LIVE_KEEP;
+  for (const l of lines) {
+    if (l.length > 4000) continue;
+    try {
+      const o = JSON.parse(l) as Record<string, unknown>;
+      if (typeof o !== "object" || o === null || !isStage(o.stage) || typeof o.to !== "string" || !TO_SHAPE.test(o.to) || typeof o.at !== "string") continue;
+      const at = Date.parse(o.at);
+      if (!Number.isFinite(at)) continue;
+      if (at < h.oldest) h.oldest = at;
+      if (o.stage === "done" && at > (h.done.get(o.to) ?? -Infinity)) h.done.set(o.to, at);
+      const prev = h.last.get(o.to);
+      if (!prev || at >= prev.at) h.last.set(o.to, { at, stage: o.stage });
+    } catch { /* a half-written or foreign line */ }
+  }
+  return h;
+}
+
 // ---- presence ----
 
 const listenFile = (docDir: string, make: boolean): string | null => {
