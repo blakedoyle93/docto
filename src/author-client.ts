@@ -44,6 +44,7 @@ html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .au-inline button.au-del{margin-left:auto;color:var(--red);border-color:var(--red)}
 /* Undo is a toast: fixed at the foot of the screen, out of the page's flow, so nothing sits above the first line. Same box, same buttons, same preview and live region; it takes no focus when it appears. */
 html[data-author]{scroll-padding-bottom:var(--toast-h,0px)}
+html[data-author] body{padding-bottom:var(--toast-h,0px)}
 .au-undo{position:fixed;font-size:17px;left:var(--edge);bottom:var(--s4);z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
 .au-undo .au-why{flex:1 1 auto;margin:0}
 .au-undo .au-result,.au-undo .au-actions{flex:1 1 100%}
@@ -279,7 +280,14 @@ function auUndoBox(what){
 // The undo toast is out of the page's flow, so it must never cover what has focus, and it goes away by itself. Escape (or 10 seconds without
 // hover or focus) hides it and gives focus back to where it was; the undo itself stays in the Menu ("Undo last change") and brings it back.
 let auToastOff=false,auToastTimer=null,auToastPrev=null;
-document.addEventListener("focusin",(e)=>{const t=e.target;if(t&&t.closest&&!t.closest(".au-undo"))auToastPrev=t;});
+document.addEventListener("focusin",(e)=>{
+  const t=e.target;if(t&&t.closest&&!t.closest(".au-undo"))auToastPrev=t;
+  // Focus never sits under the toast: if the page left it there, scroll it clear.
+  const toast=main.querySelector(".au-undo");
+  if(!toast||toast.hidden||!t||!t.getBoundingClientRect||toast.contains(t))return;
+  const tb=toast.getBoundingClientRect(),ab=t.getBoundingClientRect();
+  if(ab.width>0&&ab.bottom>tb.top&&ab.top<tb.bottom&&ab.right>tb.left&&ab.left<tb.right)scrollBy(0,ab.bottom-tb.top+16);
+});
 function auToastSize(){
   const t=main.querySelector(".au-undo");
   const h=t&&!t.hidden?Math.ceil(t.getBoundingClientRect().height)+32:0;

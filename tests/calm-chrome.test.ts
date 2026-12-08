@@ -498,11 +498,11 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
   it("Escape dismisses the toast and puts focus back where it was; the Menu still offers the undo and brings the toast back", async () => {
     const { ctx, page } = await open(1440, "light", AUTHOR_UNDO);
     try {
-      await page.locator("#top-add").focus();
+      await page.locator("#more-btn").focus();
       await page.locator('.au-undo [data-au="undo"]').focus();
       await page.keyboard.press("Escape");
       expect(await page.evaluate(() => getComputedStyle(document.querySelector(".au-undo")!).display)).toBe("none");
-      expect(await page.evaluate(() => document.activeElement!.id)).toBe("top-add");
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("more-btn");
       await page.locator("#more-btn").click();
       expect(await page.locator("#mi-undo").isVisible()).toBe(true);
       await page.locator("#mi-undo").click();
@@ -536,11 +536,14 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
       await page.goto(`http://127.0.0.1:${(sv.address() as { port: number }).port}/`);
       await page.waitForTimeout(500);
       expect(await page.locator("#review-btn").getAttribute("aria-label")).toBe("Review: 1 record needs your review. Go to the next one");
-      await page.locator("[data-record-id=c1] .au-handle").first().click();
-      await page.getByText("Approve", { exact: true }).first().click();
-      const apply = page.getByRole("button", { name: "Apply" });
-      if (await apply.count()) await apply.first().click();
-      await page.waitForTimeout(1200);
+      // The page has no approve control (the person approves from the CLI): approve through the author route, then load the page again.
+      await page.evaluate(async () => {
+        const m = (n: string) => document.querySelector(`meta[name="${n}"]`)!.getAttribute("content")!;
+        const r = await fetch("/author/edit", { method: "POST", headers: { "content-type": "application/json", "x-docto-author": m("docto-author") }, body: JSON.stringify({ op: "set", args: { id: "c1", key: "status", value: "approved" }, dry: false, base: m("docto-base") }) });
+        if (!r.ok) throw new Error(await r.text());
+      });
+      await page.reload();
+      await page.waitForTimeout(800);
       expect(await page.locator("#review-btn").count()).toBe(0);
       expect(await page.locator(".menu-dot").count()).toBe(0);
     } finally { await ctx.close(); }
