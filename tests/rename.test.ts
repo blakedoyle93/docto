@@ -111,7 +111,7 @@ describe("the old names are gone", () => {
   it("the files that carried an old name are renamed, and the old ones are gone", () => {
     for (const f of [".claude/skills/docto/SKILL.md", "docs/doctopus/authoring.md", "examples/doctopus-research.md", "docs/logo/doctopus.svg", "docs/logo/doctopus-16.svg"]) expect(existsSync(join(root, f)), f).toBe(true);
     expect(readdirSync(join(root, ".claude", "skills"))).toEqual(["docto"]);
-    expect(readdirSync(join(root, "docs", "logo")).sort()).toEqual(["doctopus-16.svg", "doctopus.svg"]);
+    expect(readdirSync(join(root, "docs", "logo")).sort()).toEqual(["doctopus-16.svg", "doctopus.svg", "wordmark-dark.svg", "wordmark.svg"]);
     expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toMatch(/^name: docto$/m);
   });
 });

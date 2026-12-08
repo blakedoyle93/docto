@@ -550,7 +550,7 @@ button,input{font:inherit;color:inherit}
 .crumb b{color:var(--ink);font-weight:600}
 @media (min-width:700px){.crumb{display:block}}
 .mark{display:block;width:24px;height:24px;flex:none}.mark svg{display:block;width:100%;height:100%}
-.wm{font:600 var(--t3)/1 var(--serif);letter-spacing:-.01em;color:var(--brand)}
+.wm{font-family:"Darumadrop One",var(--serif);font-size:26px;font-weight:400;line-height:1;letter-spacing:0;color:var(--brand)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
 .btn:hover{background:var(--brand);color:var(--paper)}
 /* The lens: a segmented control. A quiet tint track, the selected segment is the page colour with a hairline ring and heavier type (not colour alone). 32px to look at, 44px to hit. */

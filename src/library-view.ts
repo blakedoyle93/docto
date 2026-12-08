@@ -113,7 +113,7 @@ bdi,.card-t,.dec-t,.tag,.card-s{unicode-bidi:isolate}
 .bar-in{max-width:1180px;margin:0 auto;padding:10px var(--pad);display:flex;align-items:center;gap:8px 24px}
 .brand{display:flex;align-items:center;gap:8px;flex:none}
 .mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}
-.wm{font:600 var(--t4)/1 var(--serif);letter-spacing:-.01em;color:var(--brand)}
+.wm{font-family:"Darumadrop One",var(--serif);font-size:30px;font-weight:400;line-height:1;letter-spacing:0;color:var(--brand)}
 .bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;padding-left:24px;border-left:1px solid var(--hair)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .btn:hover{background:var(--brand);color:var(--paper)}

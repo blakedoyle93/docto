@@ -1,5 +1,10 @@
 <p align="center">
   <img src="docs/logo/doctopus.svg" width="128" height="128" alt="Docto: a pink pixel-art octopus doctor, half asleep, with a head mirror, a coffee, a taped reflex hammer and a stethoscope">
+  <br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/wordmark-dark.svg">
+    <img src="docs/logo/wordmark.svg" width="250" height="77" alt="docto">
+  </picture>
 </p>
 
 # Docto
@@ -149,4 +154,5 @@ No sign-in, no hosting, no upload, no AI call of its own. Docto runs no service;
 
 - Product: Docto. Command: `docto`. Package: `@docto/docto`, private and not published.
 - Environment: `DOCTO_NOW` (pins the day `check` lints against) and `DOCTO_BUDGET_MS`. No model key: the page and the CLI make no AI calls. All names come from `src/brand.ts`.
+- The wordmark: lowercase "docto" in Darumadrop One (Google Fonts, SIL Open Font License 1.1, notice in [licenses/DarumadropOne-OFL.txt](licenses/DarumadropOne-OFL.txt)). The page embeds only its four letters (c, d, o, t) as a woff2 of under 2 KB; the README drawings are the same letters as paths.
 - The mark: <img src="docs/logo/doctopus-16.svg" width="16" height="16" alt="The Docto face at 16px"> pixel art, a 32px drawing for the header and a hand-drawn 16px face for the favicon, in the PICO-8 palette plus two mixed colours. The grids live in `src/logo.ts`.
