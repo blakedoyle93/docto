@@ -224,17 +224,6 @@ export function claimConfidence(doc: Doc, claim: DocRecord, lens?: Audience, ind
   };
 }
 
-/**
- * @deprecated One view has one ring. Kept only so cli.ts's graph --json compiles until its by_lens and unsupported_in
- * are dropped (lint no longer calls it); use claimConfidence(doc, claim).
- */
-export function claimConfidenceByLens(doc: Doc, claim: DocRecord): { doc: Confidence; lenses: Partial<Record<Audience, Confidence>>; unsupportedIn: Audience[] } {
-  const lenses: Partial<Record<Audience, Confidence>> = {};
-  const index = confidenceIndex(doc);
-  for (const l of claim.audience) lenses[l] = claimConfidence(doc, claim, l, index);
-  return { doc: claimConfidence(doc, claim, undefined, index), lenses, unsupportedIn: claim.audience.filter((l) => lenses[l]?.unsupported) };
-}
-
 /** The facts behind a ring, as words: what was counted and where. */
 function confidenceFacts(c: Confidence, none: string): string {
   const where = c.lens ? "in this lens" : "in the doc";

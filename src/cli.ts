@@ -11,7 +11,7 @@ import { badName, decisionModel, pinnedDay, staleSuperseded, today } from "./dec
 import { approver, pendingHint } from "./approval.js";
 import { nothingLine, planBase, planApprove, previewApprove } from "./approve-many.js";
 import { LIMITS } from "./limits.js";
-import { claimConfidenceByLens } from "./reader.js";
+import { claimConfidence } from "./reader.js";
 import { CMD } from "./brand.js";
 import { docIdOf, loadReviews } from "./reviews.js";
 import { applyUndo, discardedPath, listUndo, planUndo, writeWithUndo } from "./undo.js";
@@ -42,7 +42,7 @@ import { ADD_FLAGS, ADD_REQUIRED, COMMANDS, commandHelp, overview } from "./help
 const HELP = `Reference, every command and flag:
   ${CMD} check <file.md> [--strict]   Validate (git conflict markers, inside a code fence too, are an error with their line numbers: run git mergetool; an id used twice names both lines and prints the rename-id command that fixes it), count pending and approved records (a warning when a doc marked decided, built or shipped still has pending ones), lint (claims without evidence, bare refs, comments whose chart bar, flow box or other anchored element is gone), list open comments and research jobs. --strict fails on warnings
   ${CMD} mock-tokens <repo-or-folder> [--out file.json]   Print the design tokens (CSS custom properties, a tailwind theme, JSON token files) found under a folder as JSON, each with its file, line and a ready citation. Read-only, local, runs nothing from the folder, never writes inside it
-  ${CMD} graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges, edge_kinds}. Edge kinds: ref (body link to #id), evidence, link (flow or sequence node, option row), source (chart), cite (answer cites=), conflict (between=), supersedes. Each JSON node has id, type, title, section, audience, depth and status (approved, pending, draft); a summary its lens; a decision state (superseded only once an approved decision replaces it), date and decided_by; evidence src; a claim confidence {computed, author_set, approved_evidence, pending_evidence, sourced_evidence, open_conflicts} counted over every lens, plus by_lens (the same counts for each lens that shows the claim: the ring a reader of that lens sees) and unsupported_in (the lenses where author_set is above that lens's computed; check warns confidence-unsupported for the same lenses). Read-only
+  ${CMD} graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges, edge_kinds}. Edge kinds: ref (body link to #id), evidence, link (flow or sequence node, option row), source (chart), cite (answer cites=), conflict (between=), supersedes. Each JSON node has id, type, title, section, audience, depth and status (approved, pending, draft); a summary its lens; a decision state (superseded only once an approved decision replaces it), date and decided_by; evidence src; a claim confidence {computed, author_set, approved_evidence, pending_evidence, sourced_evidence, open_conflicts, unsupported} (unsupported: author_set is above computed; check warns confidence-unsupported for the same claims). Read-only
   ${CMD} new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
   ${CMD} new <file.md> --title T --template problem [--dry-run]   A doc that starts from a customer problem: sections Problem, Impact, Options and Decide, with a placeholder problem, impact, options table, risk and proposed decision, all status=pending and marked template=1 until their content is first edited (a marked record does not count as a guided step done). Replace their text with set, edit, or Edit in author mode
   ${CMD} new <file.md> --title T --guided [--port N] [--dry-run]   Create the eight-section skeleton (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) and serve it in author mode on the guided steps: the address it prints ends ?guide=1. Each step asks 3 to 5 questions and says what good looks like; an answer becomes a pending record under an id of its own, so coming back to a step edits that record. A step is previewed as one diff and applied in one write (a stale file is refused and what you typed stays in the tab). Pasted text is saved as the problem's excerpt or as evidence; a dropped file gives only its name, as a path next to the doc, and is never uploaded. The meter counts steps that have a pending or approved record, not how good they are. No AI: the page never calls a model
@@ -1407,11 +1407,8 @@ function graph(args: string[]): number {
       const r = byId.get(n.id);
       if (r?.type === "decision") return { ...n, state: shown.get(n.id) ?? n.state };
       if (r?.type !== "claim") return n;
-      const by = claimConfidenceByLens(doc, r);
-      const c = by.doc;
-      // computed counts every lens's evidence; by_lens is what each lens that shows the claim draws in its ring.
-      const by_lens = Object.fromEntries(Object.entries(by.lenses).map(([l, x]) => [l, { computed: x.derived, approved_evidence: x.evidence, pending_evidence: x.pending, sourced_evidence: x.sourced, open_conflicts: x.disputed, hidden_in_this_lens: x.elsewhere }]));
-      return { ...n, confidence: { computed: c.derived, author_set: r.confidence ?? null, approved_evidence: c.evidence, pending_evidence: c.pending, sourced_evidence: c.sourced, open_conflicts: c.disputed, by_lens, unsupported_in: by.unsupportedIn } };
+      const c = claimConfidence(doc, r);
+      return { ...n, confidence: { computed: c.derived, author_set: r.confidence ?? null, approved_evidence: c.evidence, pending_evidence: c.pending, sourced_evidence: c.sourced, open_conflicts: c.disputed, unsupported: c.unsupported } };
     });
     process.stdout.write(`${JSON.stringify({ nodes, edges: g.edges, edge_kinds: EDGE_KINDS }, null, 2)}\n`);
   }
