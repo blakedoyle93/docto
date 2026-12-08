@@ -473,7 +473,9 @@ function gdRender(focus){
     // What was applied is in the doc now: its typed copy goes. Anything else typed stays.
     if(p.mine){for(const s of step.slots)delete gdState.drafts[s.id];delete gdState.sources[step.id];}
     else for(const o of p.ops)if(o.args&&typeof o.args.id==="string")delete gdState.drafts[o.args.id];
-    gdSave();location.reload();
+    gdSave();
+    // Not while a recording is running: it reloads once the recording is saved.
+    if(wkActive())wkLater(()=>location.reload());else location.reload();
   });
   form.append(auEl("div",{class:"gd-acts"},back,next,auEl("span",{class:"gd-sp"}),pv,apply));
   fresh.append(form,auEl("aside",{class:"gd-prev","aria-label":"Live preview"},auEl("h3",{text:"Live preview"}),prevNote,prevBody,gaps));

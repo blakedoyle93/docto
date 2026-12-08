@@ -46,6 +46,7 @@ export function menuHtml(p: MenuParts): string {
         `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
         `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
         `<button type="button" class="hm-i" id="mi-record">Record</button>` +
+        `<button type="button" class="hm-i" id="mi-voice">Voice note</button>` +
         `<button type="button" class="hm-i" id="mi-graph" aria-expanded="false" aria-controls="graph-panel" hidden>Record graph</button>`
       : "") +
     `<button type="button" class="hm-i theme-btn" id="theme">Dark</button>` +

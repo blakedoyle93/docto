@@ -99,7 +99,7 @@ interface Session { next: number; bytes: number; doc: string; dir: string; start
 /** Which recordings are under way, and the files they write. One at a time. */
 export class WalkthroughStore {
   private live = new Map<string, Session>();
-  constructor(private opts: { maxChunk?: number; maxTotal?: number; maxAll?: number; idleMs?: number; now?: () => number } = {}) {}
+  constructor(private opts: { maxChunk?: number; maxTotal?: number; maxAll?: number; idleMs?: number; now?: () => number; log?: (line: string) => void } = {}) {}
   private now = () => (this.opts.now ?? Date.now)();
 
   private dirOf(docFile: string, id: string): { root: string; dir: string } {
@@ -134,7 +134,7 @@ export class WalkthroughStore {
         if (!st.isDirectory()) continue;
         let finished = false;
         try { finished = lstatSync(join(dir, "manifest.json")).isFile(); } catch { /* no manifest */ }
-        if (!finished && t - st.mtimeMs > WT_STALE_MS) { rmSync(dir, { recursive: true, force: true }); continue; }
+        if (!finished && t - st.mtimeMs > WT_STALE_MS) { rmSync(dir, { recursive: true, force: true }); this.opts.log?.(`walkthroughs: removed ${n} (never finished, over a day old)`); continue; }
         for (const f of readdirSync(dir)) {
           try { const fs = lstatSync(join(dir, f)); if (fs.isFile()) total += fs.size; } catch { /* gone */ }
         }

@@ -153,7 +153,9 @@ function auCollect(skip){
   return out;
 }
 // note: said on the page that loads next (a page that swaps what changed falls back to this when it cannot).
+// A reload would end a recording in progress and lose it: it waits until the recording is saved (in-place swaps carry on).
 function auReload(note){
+  if(wkActive()){wkLater(()=>auReload(note));return;}
   if(note){try{sessionStorage.setItem(AU_NOTE_KEY,note);}catch(e){}}
   if(typeof stashDraft==="function")stashDraft({author:auCollect()});
   location.reload();
