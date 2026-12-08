@@ -48,7 +48,7 @@ describe("markup: the grid tokens and what moved out of the record", () => {
   it("Review N in the top bar is the one pending readout: the Menu carries no dot and no count, and nothing sits under the title", () => {
     // Wave 2: Review N replaced the chip under the title, the Menu's dot and name, and each section's count.
     const btn = /<button[^>]*id="more-btn"[\s\S]*?<\/button>/.exec(html)![0];
-    expect(btn).not.toMatch(/aria-label=/);
+    expect(btn).toContain('aria-label="Docto menu"'); // the launcher's name, with no count in it
     expect(btn).not.toContain('class="menu-dot"');
     expect(html).not.toContain('class="pend-n"');
     const bar = html.slice(html.indexOf('<header class="bar"'), html.indexOf("</header>"));
@@ -219,7 +219,7 @@ describe.skipIf(!canRun)("the crumb in the bar", () => {
 });
 
 describe.skipIf(!canRun)("review is said once: Review N in the bar", () => {
-  it("at 1440 the button says Review N, at 390 the count alone (the word stays in its name); the Menu is just Menu", async () => {
+  it("at 1440 the button says Review N, at 390 the count alone (the word stays in its name); the Menu is the launcher, named Docto menu", async () => {
     for (const w of [1440, 390]) {
       const { ctx, page } = await open(w, "light", GRID);
       try {
@@ -228,8 +228,8 @@ describe.skipIf(!canRun)("review is said once: Review N in the bar", () => {
           return { text: b.innerText.replace(/\s+/g, " ").trim(), label: b.getAttribute("aria-label"), dot: !!b.querySelector(".menu-dot"), rv: r.innerText.replace(/\s+/g, " ").trim(), rvLabel: r.getAttribute("aria-label"), inBar: rb.top >= bar.top && rb.bottom <= bar.bottom, h: rb.height, w: rb.width, word: r.querySelector(".rv-w")!.getBoundingClientRect().width };
         });
         expect(m.dot).toBe(false);
-        expect(m.label).toBeNull();
-        expect(m.text).toBe("Menu");
+        expect(m.label).toBe("Docto menu");
+        expect(m.text).toBe("");
         expect(m.inBar).toBe(true);
         expect(m.rv).toBe("Review 2");
         if (w === 1440) expect(m.word).toBeGreaterThan(20); else expect(m.word).toBeLessThanOrEqual(1);

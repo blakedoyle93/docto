@@ -450,7 +450,8 @@ const cmChip=document.createElement("button");
 cmChip.type="button";cmChip.className="btn cm-chip";cmChip.id="cm-chip";
 cmChip.setAttribute("aria-expanded","false");cmChip.setAttribute("aria-controls","asks-panel");
 cmChip.textContent="Comments";cmChip.setAttribute("aria-label","Comments, loading");
-(document.getElementById("more")?document.getElementById("more").parentNode:document.querySelector(".tools")).insertBefore(cmChip,document.getElementById("more")||null);
+// In the bar's tools, after Review (the Menu is the floating launcher now, no longer beside it).
+document.querySelector(".tools").appendChild(cmChip);
 let asksOpener=asksBtn;
 // What the panel shows: a bucket (needs action, FYI, resolved, all), mine only, one section, an order.
 let asksFilter="open",asksMine=false,asksSec="",asksSort="doc",asksCurId="";

@@ -30,7 +30,7 @@ describe("the header is one line", () => {
   it("holds the wordmark, the lens as three radios and one Menu, and no title, no select, no Share or Jump button of its own", () => {
     expect(h).toContain('class="wm"');
     expect(h.match(/type="radio" name="lens"/g)).toHaveLength(3);
-    expect(h.match(/id="more-btn"/g)).toHaveLength(1);
+    expect(h).not.toContain("more-btn"); // the one Menu is the floating launcher (tests/launcher.test.ts)
     expect(h).not.toContain("<h1");
     expect(h).not.toContain("lens-sel");
     expect(h).not.toMatch(/<summary/);
@@ -43,7 +43,8 @@ describe("the header is one line", () => {
     expect(html).not.toContain("title-m");
   });
   it("Share, Jump to, Contradictions, Why we chose this and the theme are all in the Menu, with their old ids", () => {
-    const more = /id="more-pop"[\s\S]*$/.exec(headerOf(render(CALM_SRC + decision("d1", "date=2026-12-04"))))![0];
+    const page = render(CALM_SRC + decision("d1", "date=2026-12-04"));
+    const more = page.slice(page.indexOf('id="more-pop"'), page.indexOf("<script", page.indexOf('id="more-pop"')));
     for (const id of ["share-btn", "share-pop", "share-say", "jump-b", "jump-list", "why-btn", "theme"]) expect(more, id).toContain(`id="${id}"`);
   });
   it("lens labels carry a short form for a 320px screen, and the real name stays for a screen reader", () => {
@@ -85,7 +86,7 @@ describe("the meta line", () => {
     const html = render(FRONT("status: decided\n") + MIXED);
     expect(headerOf(html)).toMatch(/id="review-btn" data-ids="c3" aria-label="Review: 1 record needs your review\. Go to the next one"/);
     expect(headerOf(html)).not.toContain('class="menu-dot"');
-    expect(headerOf(html)).not.toMatch(/id="more-btn"[^>]*aria-label/);
+    expect(html).toMatch(/id="more-btn" aria-label="Docto menu" aria-expanded/); // the launcher's name carries no count
   });
   it("'Decided' is not said while anything is pending, and is said once everything is approved", () => {
     expect(metaOf(render(FRONT("status: decided\n") + MIXED))).not.toMatch(/Decided/);
@@ -320,14 +321,14 @@ describe.skipIf(!canRun)("approval wall in the bar: Review N is visible, dashed 
       expect(r.sw).toBeLessThanOrEqual(r.vw);
     } finally { await ctx.close(); }
   }, 60000);
-  it("at 1440 Review N is amber and says the word; the Menu is just Menu to a screen reader", async () => {
+  it("at 1440 Review N is amber and says the word; the Menu is the launcher, Docto menu to a screen reader", async () => {
     const { ctx, page } = await open(1440, "light", CALM);
     try {
       const r = await page.evaluate(() => { const d = document.getElementById("review-btn")!; const cs = getComputedStyle(d); return { color: cs.color, border: cs.borderTopColor, text: d.innerText.replace(/\s+/g, " ").trim(), label: document.getElementById("more-btn")!.getAttribute("aria-label") }; });
       expect(r.color).toBe("rgb(138, 82, 0)");
       expect(r.border).toBe("rgb(138, 82, 0)");
       expect(r.text).toMatch(/^Review \d+$/);
-      expect(r.label).toBeNull();
+      expect(r.label).toBe("Docto menu");
     } finally { await ctx.close(); }
   }, 60000);
 });

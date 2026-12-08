@@ -1307,16 +1307,8 @@ ${SKIP_HTML}
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span>` +
     `<span class="crumb" aria-hidden="true"></span>` +
     `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset>` +
-    // One Menu in every mode. The author's page adds no button to the bar: records are edited by clicking them.
-    `<div class="tools">${reviewButtonHtml(doc)}` +
-    menuHtml({
-      view: (simple || author) && hasDepths ? menuViewHtml(levelButtons()) : "",
-      share,
-      contra: simple ? "" : contraButtonHtml(doc),
-      why: simple ? "" : whyButtonHtml(model),
-      author: !!author,
-    }) +
-    `</div></div></header>
+    // The bar keeps the wordmark, the lens and Review. The one Menu is the floating logo at the foot of the page (below).
+    `<div class="tools">${reviewButtonHtml(doc)}</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
 ${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
@@ -1327,6 +1319,13 @@ ${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml, !!author) + contraPa
 ${templates}
 ${askHtml(simple)}
 ${navNoteHtml()}
+${menuHtml({
+    view: (simple || author) && hasDepths ? menuViewHtml(levelButtons()) : "",
+    share,
+    contra: simple ? "" : contraButtonHtml(doc),
+    why: simple ? "" : whyButtonHtml(model),
+    author: !!author,
+  })}
 ${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : ""}<script type="module">${script}</script>
 </body>
 </html>

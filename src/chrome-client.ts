@@ -1,7 +1,9 @@
-// The header's one Menu: View (the level for the whole doc, where the page has no row of its own for it), Share (copy a
+// The one Menu, a floating Docto logo at the bottom right of the page (like a site's chat launcher; it opens upward): View (the level for the whole doc, where the page has no row of its own for it), Share (copy a
 // link that opens in one lens), Jump to, Contradictions, Why we chose this, the asks, the author's own items and the
 // theme. A button, a popover of plain buttons and links, Esc and arrow keys, focus back on the button, and nothing in a
 // closed popover reachable by Tab. The popover is fixed over the page, so opening it moves nothing. Design: DESIGN.md "Header".
+import { logoSvg } from "./logo.js";
+
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export interface ShareOption { lens: string; label: string; depth: string }
@@ -32,7 +34,7 @@ export interface MenuParts {
 /** The one Menu. Every page has it; what is in it depends on the page. Items keep the ids they had before they moved in here. */
 export function menuHtml(p: MenuParts): string {
   return (
-    `<div class="hm-host hm-more" id="more"><button type="button" class="menu-btn hm-btn hm-more-btn" id="more-btn" aria-expanded="false" aria-controls="more-pop"><span class="m-t">Menu</span><span class="m-ic" aria-hidden="true"></span></button>` +
+    `<div class="hm-host hm-more launcher" id="more" data-up><button type="button" class="hm-btn hm-more-btn launcher-btn" id="more-btn" aria-label="Docto menu" aria-expanded="false" aria-controls="more-pop"><span class="mark lc-i" aria-hidden="true">${logoSvg(40)}</span></button>` +
     `<div class="hm-pop hm-more-pop" id="more-pop" role="group" aria-label="Menu" hidden>` +
     (p.view ?? "") + p.share +
     `<div class="jump" id="jump"><button type="button" class="hm-i keep jump-b" id="jump-b" aria-expanded="false" aria-controls="jump-pop">Jump to</button>` +
@@ -59,12 +61,20 @@ export const CHROME_CSS = `
 .hm-pop{position:fixed;z-index:8;left:0;top:0;display:block;min-width:200px;width:max-content;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 0;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.3 var(--sans)}
 .hm-pop[hidden]{display:none}
 .hm-more-pop{width:280px}
-/* The Menu button: the word and three dots, no box. Open is a brand tint. */
-.menu-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-height:44px;min-width:44px;padding:0 var(--s2);border:0;border-radius:var(--r);background:none;color:var(--graphite);font:500 var(--t2)/1 var(--serif);letter-spacing:0;cursor:pointer;flex:none}
-.menu-btn:hover{color:var(--ink)}
-.m-ic{display:block;width:4px;height:4px;margin:0 7px;border-radius:50%;background:currentColor;box-shadow:7px 0 currentColor,-7px 0 currentColor}
-@media (min-width:1100px){.menu-btn{padding:0 var(--s2) 0 var(--s3)}}
-.hm-btn:hover,.hm-btn[aria-expanded="true"]{background:var(--brand-tint);color:var(--ink)}
+/* The launcher: the Docto mark, fixed bottom right (clear of the safe area), above the page and below every panel, toast and popover. The popover opens upward from it. The page gets room at its foot so nothing is read under it. */
+:root{--launch:56px;--lift:0px}
+body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-bottom,0px))}
+.launcher{position:fixed;z-index:6;right:max(var(--s4),env(safe-area-inset-right,0px));bottom:max(var(--s4),env(safe-area-inset-bottom,0px))}
+.launcher-btn{display:flex;align-items:center;justify-content:center;width:var(--launch);height:var(--launch);padding:0;border:1px solid var(--ink);border-radius:var(--round);background:var(--paper);color:var(--ink);box-shadow:var(--shadow);cursor:pointer}
+.launcher-btn .lc-i{width:40px;height:40px;transform-origin:50% 90%;animation:lc-bob 5s ease-in-out infinite}
+.launcher-btn:hover .lc-i,.launcher-btn:focus-visible .lc-i{animation:lc-wiggle .7s ease-in-out}
+.launcher-btn[aria-expanded="true"] .lc-i{animation:none;transform:translateY(-1px) scale(1.06)}
+.launcher-btn:hover,.launcher-btn[aria-expanded="true"]{background:var(--paper) linear-gradient(var(--brand-tint),var(--brand-tint))}
+@keyframes lc-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes lc-wiggle{0%,100%{transform:rotate(0)}20%{transform:rotate(-8deg)}45%{transform:rotate(7deg)}70%{transform:rotate(-4deg)}}
+@media (prefers-reduced-motion:reduce){.launcher-btn .lc-i,.launcher-btn:hover .lc-i,.launcher-btn:focus-visible .lc-i{animation:none}.launcher-btn[aria-expanded="true"] .lc-i{transform:none}}
+@media (max-width:699px){:root{--lift:calc(var(--launch) + var(--s3) + env(safe-area-inset-bottom,0px))}}
+.hm-btn:hover,.hm-btn[aria-expanded="true"]{color:var(--ink)}
 .hm-note{margin:0;padding:2px 14px 6px 0;color:var(--graphite);font-size:var(--t1);line-height:1.3}
 .hm-h{margin:0;padding:6px 14px 4px 0;color:var(--graphite);font-size:var(--t1)}
 .hm-i,.hm-more-pop .contra-btn,.hm-more-pop .why-btn,.hm-more-pop .asks-btn,.hm-more-pop .theme-btn{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:44px;margin:0;padding:4px 14px;border:0;border-radius:0;background:none;color:var(--ink);font:500 var(--t2)/1.3 var(--sans);letter-spacing:0;text-align:left;text-decoration:none;cursor:pointer;box-sizing:border-box}
@@ -107,9 +117,9 @@ html[data-author] .brand{margin-right:0}
 html[data-author] .bar-br{display:block;flex:0 0 100%;height:0}
 .hm-pop{max-width:calc(100vw - 16px)}
 }
-@media (max-width:359px){.menu-btn .m-t{display:none}.menu-btn{padding:0}.hm-more-pop{width:min(280px,calc(100vw - 16px))}.hm-more-pop .view .dd-l{display:none}.hm-more-pop .view .doc-depth button{padding:0 10px}}
-@media (forced-colors:active){.menu-btn[aria-expanded="true"]{outline:1px solid CanvasText}.review-btn{border-color:CanvasText;color:CanvasText}}
-@media print{.hm-host,.bar-br,.why-back{display:none!important}}
+@media (max-width:359px){.hm-more-pop{width:min(280px,calc(100vw - 16px))}.hm-more-pop .view .dd-l{display:none}.hm-more-pop .view .doc-depth button{padding:0 10px}}
+@media (forced-colors:active){.launcher-btn{border-color:CanvasText}.launcher-btn[aria-expanded="true"]{outline:2px solid CanvasText}.review-btn{border-color:CanvasText;color:CanvasText}}
+@media print{.hm-host,.bar-br,.why-back{display:none!important}body{padding-bottom:0!important}}
 `;
 
 /** Needs main, root and the page's own say/jump pieces in scope. Safe to run where there is no Share or More. */
@@ -127,11 +137,14 @@ function chPop(host){
   if(!btn||!pop)return null;
   const api={host:host,btn:btn,pop:pop,open:false,onOpen:null,onClose:null};
   function place(){
-    const r=btn.getBoundingClientRect(),vw=document.documentElement.clientWidth,vh=innerHeight||600,pad=8;
-    pop.style.maxHeight=Math.max(120,vh-r.bottom-6-pad)+"px";
+    const r=btn.getBoundingClientRect(),vw=document.documentElement.clientWidth,vh=document.documentElement.clientHeight||innerHeight||600,pad=8,up=host.hasAttribute("data-up");
+    pop.style.maxHeight=Math.max(120,(up?r.top:vh-r.bottom)-6-pad)+"px";
     const w=pop.offsetWidth;
     let x=Math.min(r.right-w,vw-pad-w);if(x<pad)x=pad;
-    pop.style.left=x+"px";pop.style.top=Math.round(r.bottom+6)+"px";
+    pop.style.left=x+"px";
+    // From the launcher the popover opens upward: its foot sits 6px over the button.
+    if(up){pop.style.top="auto";pop.style.bottom=Math.round(vh-r.top+6)+"px";}
+    else{pop.style.bottom="";pop.style.top=Math.round(r.bottom+6)+"px";}
   }
   api.place=place;
   api.show=(focusFirst)=>{

@@ -32,15 +32,19 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
   it("the header holds only a button: the list is outside it, hidden until asked for", async () => {
     const p = await boot();
     const bar = p.document.querySelector(".bar")!;
-    expect(bar.contains(p.btn)).toBe(true);
+    // The Menu is the floating launcher, outside the bar: the asks button is in it, the list and panel are in neither.
+    const menu = p.$("more");
+    expect(bar.contains(menu)).toBe(false);
+    expect(menu.contains(p.btn)).toBe(true);
     expect(bar.contains(p.list)).toBe(false);
     expect(bar.contains(p.panel)).toBe(false);
-    expect(bar.querySelectorAll("ol").map((o) => o.id)).toEqual(["jump-list"]);
+    expect(menu.contains(p.list)).toBe(false);
+    expect(menu.querySelectorAll("ol").map((o) => o.id)).toEqual(["jump-list"]);
     expect(p.panel.hidden).toBe(true);
     expect(p.btn.getAttribute("aria-expanded")).toBe("false");
     expect(p.btn.getAttribute("aria-controls")).toBe("asks-panel");
     // Calm pass 2: the asks button lives in the one Menu, between Jump to and the theme button.
-    expect(p.document.querySelector(".tools")!.children.map((c) => c.id)).toEqual(["cm-chip", "more"]);
+    expect(p.document.querySelector(".tools")!.children.map((c) => c.id)).toEqual(["cm-chip"]);
     expect(p.document.querySelector("#more-pop")!.children.map((c) => c.id).filter(Boolean)).toEqual(["share", "jump", "asks-btn", "theme"]);
   });
   it("the button counts what is still open, and opens the panel", async () => {
