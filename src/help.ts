@@ -305,6 +305,14 @@ export const COMMANDS: CommandDoc[] = [
     exit: ["0  restored (or listed, or the dry run was shown)", "1  nothing is kept, or the file was changed outside the command since (see --force)"],
   },
   {
+    name: "versions", group: "Write", summary: "list the saved versions of the doc (read only)",
+    usage: ["versions <file.md>"],
+    flags: [],
+    examples: ["versions holds.md"],
+    exit: ["0  listed (or none is kept yet)", "1  a flag is wrong"],
+    notes: () => ["The author server (serve --author) saves the doc when it has been quiet for 90 seconds, or every 10 minutes while it keeps changing: at most 50 versions and 32 MB, in .docto/versions/<name>/ beside the doc. Putting one record back is done from the author page; this command only lists."],
+  },
+  {
     name: "rename-section", group: "Sections", summary: "give a section another id (and title) and move its records with it",
     usage: ["rename-section <file.md> <section-id> <new-id> [--title T] [--dry-run]"],
     flags: [["--title T", "A new title too (the id may stay the same: rename-section f.md risks risks --title \"Open risks\")"], DRY],
