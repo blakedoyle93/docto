@@ -5,7 +5,7 @@ import { ICON_W, layoutFlow, type FlowLayout, type PlacedNode } from "./flow-lay
 import type { FlowKind } from "./flow.js";
 import { flowPath, flowSteps, playbackHtml } from "./playback.js";
 import { elAttrs, type ElementRef } from "./elements.js";
-import { FLOW_HINT } from "./flow-hint.js";
+import { FLOW_TOOLS } from "./flow-tools.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -28,7 +28,7 @@ export const FLOW_PHONE_LABEL = 13.75;
  * flow's frame is 646px of that: 646 x 12.5 / 8 = 1009. A wider flow prints its top-to-bottom drawing instead.
  */
 export const FLOW_PAPER_W = 1000;
-export { FLOW_HINT };
+export { FLOW_TOOLS };
 
 /** One 16 x 16 line drawing per kind. Fixed strings: nothing from the doc is ever written into them. */
 const KIND_ICONS: Record<FlowKind, string> = {
@@ -113,7 +113,7 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
     .join("");
   return (
     `<div class="fl${decor.phone ? " fl-phone" : ""}" data-w="${L.width}" data-h="${L.height}"${decor.phone ? ` data-min="${FLOW_PHONE_MIN}"` : ""}${first ? ` data-fx="${first.x}" data-fw="${first.w}"` : ""}${decor.fill ? ` data-fill="1" data-maxh="${decor.maxh ?? 720}"` : ""}>` +
-    `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>${FLOW_HINT}` +
+    FLOW_TOOLS +
     `<svg class="fl-svg" viewBox="0 0 ${L.width} ${L.height}" role="group" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>` +
     // The top-to-bottom drawing is tight: an arrow's label can sit against a box. There the arrows are drawn last, so a
@@ -170,16 +170,21 @@ export const FLOW_CSS = `
 .fl{position:relative;border:1px solid var(--hair);border-radius:10px;background:var(--paper);overflow:hidden}
 .fl-svg{display:block;width:100%;height:auto;cursor:grab;touch-action:none;color:var(--graphite)}
 .fl-svg.drag{cursor:grabbing}
-/* A phone drawing wider than its frame at a readable size: the frame scrolls sideways, its tools and hint stay put. */
+/* A phone drawing wider than its frame at a readable size: the frame scrolls sideways, its tools stay put. */
 .fl.fl-scroll{overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain}
-.fl-scroll>.fl-tools,.fl-scroll>.fl-hint{position:sticky;left:0}
+.fl-scroll>.fl-tools{position:sticky;left:0;top:0;right:auto;width:calc(100% - 12px);height:0;translate:0 6px}
 .fl-scroll>.fl-svg{max-width:none;touch-action:pan-x pan-y}
-.fl-hint{margin:0;padding:6px 10px;border-bottom:1px solid var(--hair);color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 @media (max-width:599px){.fl-svg{touch-action:pan-y}}
 .fl-phone .fl-node text{font-size:14px}.fl-phone .fl-elabel,.fl-phone .fl-group text{font-size:${FLOW_PHONE_LABEL}px}
-.fl-tools{display:flex;justify-content:flex-end;gap:4px;padding:4px;border-bottom:1px solid var(--hair)}
-.fl-tools button{font:600 var(--t1)/1 var(--sans);min-width:36px;min-height:32px;padding:0 8px;color:var(--blue);background:var(--paper);border:1px solid var(--hair);border-radius:6px;cursor:pointer}
-@media (max-width:699px),(pointer:coarse){.fl-tools button{min-width:44px;min-height:44px}}
+/* The tools are an overlay at the top right, not a band: out of sight until the frame is hovered, has focus inside it, or has been touched. While hidden they take no pointer, so a first tap lands on the drawing. */
+.fl-tools{position:absolute;top:6px;right:6px;z-index:2;display:flex;align-items:flex-start;gap:4px;opacity:0;pointer-events:none;transition:opacity 150ms ease}
+.fl:hover>.fl-tools,.fl:focus-within>.fl-tools,.fl.touched>.fl-tools{opacity:1;pointer-events:auto}
+.fl-tools button{font:600 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums tabular-nums;min-width:36px;min-height:32px;padding:0 8px;color:var(--blue);background:var(--paper);border:1px solid var(--hair);border-radius:6px;cursor:pointer}
+.fl-tools [data-z="reset"]{min-width:52px;color:var(--ink)}
+.fl-tools button:hover{border-color:var(--ink)}
+.fl-scroll>.fl-tools{justify-content:flex-end}
+@media (max-width:699px),(pointer:coarse){.fl-tools button{min-width:44px;min-height:44px}.fl-tools [data-z="reset"]{min-width:56px}}
+@media (prefers-reduced-motion:reduce){.fl-tools{transition:none}}
 .fl-node rect,.fl-node polygon{fill:color-mix(in oklch,var(--k-diagram) 7%,var(--paper));stroke:var(--k-diagram);stroke-width:1.5;stroke-linejoin:round}
 .fl-node text{fill:var(--ink);font:600 13px var(--sans);pointer-events:none}
 .fl-ico{fill:none;stroke:var(--k-diagram);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
@@ -199,7 +204,7 @@ export const FLOW_CSS = `
 .rec[data-type="flow"]>.rbody{max-width:none}
 .flowrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
 @media print{
-.fl-tools,.fl-hint,.fl-off-paper{display:none!important}
+.fl-tools,.fl-off-paper{display:none!important}
 .fl-paper{margin:0 auto}
 .fl,.fl.fl-scroll{overflow:visible;break-inside:avoid}
 .fl-svg{height:auto!important;width:100%!important;cursor:default}
@@ -359,24 +364,41 @@ function wireFlows(root){
       if(sw){svg.style.width=sw+"px";fl.classList.add("fl-scroll");}
       const g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
       svg.style.height=boxH+"px";
-      const hint=fl.querySelector(".fl-hint");
-      if(hint){if(sw)hint.textContent="Swipe sideways to see the rest, or pinch to zoom.";hint.hidden=!(sw||g.vw<W-1||g.vh<H-1);}
       if(sw)fl.scrollLeft=flowScrollStart(sw,frame,+fl.dataset.fx||0,+fl.dataset.fw||0,g.s);
-      // Whole graph in the box (Fit); the start view is the fitted scale, or the legible floor with the reader panning.
-      // Fit shows the whole drawing in the box, capped at the same 1.2x as the start view so a small drawing is not blown up.
-      const fit=()=>{const k=Math.max(W/cw,H/boxH,1/1.2);const w=cw*k;return {x:(W-w)/2,y:0,w:w,h:boxH*k};};
+      // The start view is the fitted scale, or the legible floor with the reader panning. The scale button shows the view as a percent of it and puts it back.
       const start=()=>({x:startX(W,g.vw,g.x,+fl.dataset.fx,+fl.dataset.fw),y:0,w:g.vw,h:g.vh});
       let vb=start();
       // Closer than the start view is "zoomed": then a finger on the drawing moves the drawing, both ways, and the
       // browser does not take the gesture to scroll the page. At the start view or wider the style sheet's own
       // touch-action is back (pan-y on a phone), so the page scrolls under a finger.
       const zoomed=()=>vb.w<g.vw*0.99;
-      const apply=()=>{svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);const t=zoomed()?"none":"";if((svg.style.touchAction||"")!==t)svg.style.touchAction=t;};
-      // Zoom about a point of the screen (the buttons give none: the middle of the view). What is under it stays under it.
-      const zoom=(k,px,py)=>{
+      const scaleBtn=fl.querySelector('[data-z="reset"]');
+      const apply=()=>{
+        svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);const t=zoomed()?"none":"";if((svg.style.touchAction||"")!==t)svg.style.touchAction=t;
+        if(scaleBtn){const pc=Math.round(g.vw/vb.w*100)+"%";if(scaleBtn.textContent!==pc){scaleBtn.textContent=pc;scaleBtn.setAttribute("aria-label","Reset zoom, now "+pc);}}
+      };
+      // The view that zooming by k about a point of the screen (the buttons give none: the middle of the view) leads to. What is under the point stays under it.
+      const zoomTo=(k,px,py,from)=>{
         const r=svg.getBoundingClientRect(),fx=px===undefined||!r.width?0.5:(px-r.left)/r.width,fy=py===undefined||!r.height?0.5:(py-r.top)/r.height;
-        const ux=vb.x+vb.w*fx,uy=vb.y+vb.h*fy;
-        vb.w=Math.min(W*4,Math.max(W/6,vb.w*k));vb.h=vb.w*ar;vb.x=ux-vb.w*fx;vb.y=uy-vb.h*fy;apply();};
+        const ux=from.x+from.w*fx,uy=from.y+from.h*fy,w=Math.min(W*4,Math.max(W/6,from.w*k));
+        return {x:ux-w*fx,y:uy-w*ar*fy,w:w,h:w*ar};};
+      const zoom=(k,px,py)=>{stopTween();vb=zoomTo(k,px,py,vb);apply();};
+      // A press of a button eases to its view in 150ms; with reduced motion, or no frame clock, it is there at once.
+      let tween=0,goal=null;
+      const stopTween=()=>{tween++;goal=null;};
+      const ease=(to)=>{
+        const raf=typeof requestAnimationFrame==="function"?requestAnimationFrame:null;
+        if(!raf||(typeof reducedMotion==="function"&&reducedMotion())){stopTween();vb=to;apply();return;}
+        const id=++tween,a={x:vb.x,y:vb.y,w:vb.w,h:vb.h};let t0=-1;goal=to;
+        const step=(now)=>{
+          if(id!==tween)return;
+          if(t0<0)t0=now;
+          const p=Math.min(1,(now-t0)/150),e=1-Math.pow(1-p,3);
+          vb={x:a.x+(to.x-a.x)*e,y:a.y+(to.y-a.y)*e,w:a.w+(to.w-a.w)*e,h:a.h+(to.h-a.h)*e};apply();
+          if(p<1)raf(step);else goal=null;
+        };
+        raf(step);
+      };
       apply();
       // Playback asks for the step it is on: if it is outside the view (a wide flow at 390 starts panned), centre it.
       fl.__reveal=(el)=>{
@@ -399,7 +421,8 @@ function wireFlows(root){
       // A part reached with Tab after zooming in may be outside the frame: bring it in, so the focus ring is on screen.
       svg.addEventListener("focusin",e=>{const t=e.target.closest?e.target.closest(".fl-node,.fl-edge,.fl-gtoggle,.sq-part,.sq-msg"):null;if(t)fl.__reveal(t);});
       fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
-        if(z.dataset.z==="fit"){vb=fit();apply();}else zoom(z.dataset.z==="in"?0.8:1.25);});
+        // 1.5x a press, from where the last press is heading when it is still on its way.
+        if(z.dataset.z==="reset")ease(start());else ease(zoomTo(z.dataset.z==="in"?1/1.5:1.5,undefined,undefined,goal||vb));});
       // One finger or the mouse drags; two fingers pinch: the distance between them is the zoom, about the point
       // between them, and that point carries the drawing with it when the fingers travel.
       let drag=null,pinch=0,mid=null;const pts=new Map();
@@ -407,6 +430,8 @@ function wireFlows(root){
       const between=()=>{const p=[...pts.values()];return {x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2};};
       svg.addEventListener("pointerdown",e=>{
         pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        stopTween();
+        if(e.pointerType==="touch")fl.classList.add("touched");
         if(pts.size===2){pinch=span();mid=between();drag=null;svg.classList.remove("drag");return;}
         if(e.target.closest(".fl-node,.fl-gtoggle,.sq-msg,.sq-link"))return;drag={x:e.clientX,y:e.clientY};svg.classList.add("drag");try{svg.setPointerCapture(e.pointerId);}catch(_){}});
       svg.addEventListener("pointermove",e=>{

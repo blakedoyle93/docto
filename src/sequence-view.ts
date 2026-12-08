@@ -4,7 +4,7 @@
 import type { Sequence, SeqStep } from "./sequence.js";
 import { playbackHtml, sequenceSteps } from "./playback.js";
 import { elAttrs, type ElementRef } from "./elements.js";
-import { FLOW_HINT } from "./flow-hint.js";
+import { FLOW_TOOLS } from "./flow-tools.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
@@ -115,7 +115,7 @@ export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: M
     .join("");
   return (
     `<div class="fl sq" data-w="${W}" data-h="${H}" data-maxh="900" data-min="0.85">` +
-    `<div class="fl-tools"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>${FLOW_HINT}` +
+    FLOW_TOOLS +
     `<svg class="fl-svg sq-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>` +
     `${lanes}${body.join("")}${heads}</svg></div>`
