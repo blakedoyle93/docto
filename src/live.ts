@@ -4,7 +4,7 @@
 // Nothing here reads or writes outside the doc's own folder, a link in the way is refused, and what is read back is
 // checked again (a forged line is still shown only as text, from the fixed stage list).
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { UNDO_HOME } from "./undo.js";
 import { plainMsg } from "./records.js";
@@ -78,11 +78,16 @@ function atomic(target: string, text: string): void {
   }
 }
 
-const stemOf = (docFile: string): string => basename(docFile).replace(/\.(md|markdown|mdx)$/i, "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 100) || "doc";
+/** `<readable stem>-<6 hex of the lowercased file name>.jsonl`: `a b.md` and `a_b.md`, or `x.md` and `x.markdown`, no longer share a file; lowercased so the same doc named with other capitals (APFS) still lands on one. */
+export const sayName = (docFile: string): string => {
+  const base = basename(docFile);
+  const stem = base.replace(/\.(md|markdown|mdx)$/i, "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 100) || "doc";
+  return `${stem}-${createHash("sha1").update(base.toLowerCase()).digest("hex").slice(0, 6)}.jsonl`;
+};
 /** Where a doc's lines live: beside the doc. */
 export const sayFile = (docFile: string, make = false): string | null => {
   const dir = liveDirChecked(dirname(docFile), make);
-  return dir ? join(dir, `${stemOf(docFile)}.jsonl`) : null;
+  return dir ? join(dir, sayName(docFile)) : null;
 };
 
 /** Append one line, keeping the newest LIVE_KEEP. Throws a plain Error (no path) when the folder cannot be used. */
@@ -143,7 +148,7 @@ export function writeBeat(docDir: string, now: number = Date.now()): boolean {
   try {
     const f = listenFile(docDir, true);
     if (!f) return false;
-    atomic(f, `${JSON.stringify({ at: now })}\n`);
+    atomic(f, `${JSON.stringify({ at: now, pid: process.pid })}\n`);
     return true;
   } catch { return false; }
 }
@@ -169,7 +174,12 @@ export function startBeat(docDir: string, every: number = BEAT_MS): { close(): v
   return {
     close() {
       clearInterval(t);
-      try { const f = listenFile(docDir, false); if (f) rmSync(f, { force: true }); } catch { /* gone already */ }
+      // Only our own beat is taken away: a second listen on the same folder keeps the page's presence.
+      try {
+        const f = listenFile(docDir, false);
+        const b = f ? readRegular(f, 1024) : null;
+        if (f && b && (JSON.parse(b.toString("utf8")) as { pid?: unknown }).pid === process.pid) rmSync(f, { force: true });
+      } catch { /* gone already, or not ours */ }
     },
   };
 }
@@ -196,8 +206,12 @@ export function watchTicks(dir: string, safe: () => boolean, match: (name: strin
     if (closed || w) return;
     try {
       if (!safe()) return later();
+      const ino = lstatSync(dir).ino;
       w = watch(dir, { persistent: false }, (_ev, name) => {
         if (closed) return;
+        let same = false;
+        try { same = safe() && lstatSync(dir).ino === ino; } catch { same = false; }
+        if (!same) return drop();
         if (name !== null && name !== undefined && !match(String(name))) return;
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => { timer = null; if (!closed) onTick(); }, debounceMs);
@@ -229,5 +243,5 @@ export const realFolder = (dir: string): boolean => { try { const st = lstatSync
 export const liveWatchDir = (docFile: string): { dir: string; safe: () => boolean; name: string } => {
   const home = join(dirname(docFile), UNDO_HOME);
   const dir = join(home, "live");
-  return { dir, safe: () => realFolder(home) && realFolder(dir), name: `${stemOf(docFile)}.jsonl` };
+  return { dir, safe: () => realFolder(home) && realFolder(dir), name: sayName(docFile) };
 };
