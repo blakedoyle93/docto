@@ -729,6 +729,8 @@ async function save(slot,text){
     hideBack();
     const sel=getSelection();if(sel)sel.removeAllRanges();
     applyAsks();
+    // A comment opened by Fix it on a drawing: the record's ask now says "Fix asked" (the author page only).
+    if(c.fixFor&&typeof rvFixAsked==="function")rvFixAsked(c.recordId);
     const card=document.getElementById("q-"+data.id);
     if(card)card.focus();
     say("Saved: "+(KIND_LABEL[data.kind]||data.kind));
