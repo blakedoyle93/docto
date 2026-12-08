@@ -107,11 +107,17 @@ function auMsg(t){
 // Writes go one after another, each carrying the hash the one before it left: two writes started close together reach the
 // server in the order they were asked for, and the page's base is the last one's, whatever order the answers are read in.
 let auQ=Promise.resolve();
-function auSetBase(b){AU_BASE=b;const mb=document.querySelector('meta[name="${META_BASE}"]');if(mb)mb.setAttribute("content",b);}
+// Our own writes still on their way, and the hashes this page has itself produced or shown (the live feed below skips those).
+let auBusy=0;
+const auOwn=[];
+function auSetBase(b){AU_BASE=b;auOwn.push(b);if(auOwn.length>20)auOwn.shift();const mb=document.querySelector('meta[name="${META_BASE}"]');if(mb)mb.setAttribute("content",b);}
 function auPost(op,args,dry,extra){
   if(dry===true)return auPostNow(op,args,dry,extra);
   const run=()=>auPostNow(op,args,dry,extra).then(j=>{if(j.ok&&typeof j.base==="string")auSetBase(j.base);return j;});
   const p=auQ.then(run,run);
+  auBusy++;
+  const fin=()=>{auBusy--;};
+  p.then(fin,fin);
   auQ=p.catch(()=>{});
   return p;
 }
@@ -602,6 +608,14 @@ async function auRefresh(j,o,n){
   const back=auRestore(stash,"This is what you had typed here. Nothing was written: preview it again against the file as it is now.");
   // Focus and place: the new record, or where focus was, or the nearest record when that one is gone.
   const recOf=(id)=>id?[...main.querySelectorAll(".rec")].find(x=>x.dataset.recordId===id):null;
+  // The file changed from outside: the records drawn again get the quiet flash the reader's jumps use. No scroll, no focus.
+  if(o.live){
+    const ids=new Set();
+    for(const n of added){if(n.classList&&n.classList.contains("rec"))ids.add(n.dataset.recordId);if(n.querySelectorAll)n.querySelectorAll(".rec").forEach(x=>ids.add(x.dataset.recordId));}
+    const els=[...ids].map(recOf).filter(Boolean);
+    els.forEach(r=>{r.classList.remove("flash");void r.offsetWidth;r.classList.add("flash");setTimeout(()=>r.classList.remove("flash"),1800);});
+    auSay(els.length?"The file changed. "+els.length+(els.length===1?" record was":" records were")+" updated.":"The file changed.");
+  }
   let target=null;
   if(o.focus){
     target=recOf(o.focus);
@@ -865,8 +879,69 @@ function auApproveWire(){
     if(e.target&&e.target.closest&&e.target.closest("#review-btn"))auApproveAt(typeof rvLast==="string"?rvLast:null);
   });
 }
+// Live feed: the file changing under the open page (another tool, the agent) is drawn in place. fetch, not EventSource: the
+// stream needs the author header, which EventSource cannot send. 401, 403, 404 end it; anything else reconnects with backoff.
+let auLiveStop=false,auLiveTry=0,auLiveWant=false,auLiveHash=null,auLiveRun=false,auLiveTold=false,auLiveSeen=false;
+function auLiveBlock(blk){
+  let ev="",data="";
+  for(const ln of blk.split("\\n")){
+    if(ln.indexOf("event:")===0)ev=ln.slice(6).trim();
+    else if(ln.indexOf("data:")===0)data+=ln.slice(5).trim();
+  }
+  if(ev!=="changed")return;
+  let h=null;try{const d=JSON.parse(data);if(d&&typeof d.hash==="string")h=d.hash;}catch(e){}
+  auLiveGot(h);
+}
+function auLiveGot(h){
+  if(h&&(h===AU_BASE||auOwn.indexOf(h)>=0))return;
+  auLiveWant=true;auLiveHash=h;
+  auLivePump();
+}
+// Typed and not yet saved: an editor whose text differs from the file's, a rename, a half-filled guided panel.
+function auLiveDirty(){
+  for(const b of document.querySelectorAll(".au-inline[data-au-inline]")){const tx=b.querySelector("textarea");if(tx&&tx.value!==AU_BODIES[b.getAttribute("data-au-inline")])return true;}
+  for(const i of document.querySelectorAll(".au-ren input")){const h=i.closest(".doc-section")?.querySelector(":scope > .sec-head > h2");if(!h||i.value!==h.textContent)return true;}
+  for(const i of document.querySelectorAll('#au-bar input[type=text],#au-bar textarea,#guide input[type=text],#guide textarea'))if(i.value.trim())return true;
+  return false;
+}
+async function auLivePump(){
+  if(auLiveRun||!auLiveWant)return;
+  if(auBusy>0){setTimeout(auLivePump,400);return;}
+  if(auLiveHash&&(auLiveHash===AU_BASE||auOwn.indexOf(auLiveHash)>=0)){auLiveWant=false;return;}
+  if(auLiveDirty()){
+    if(!auLiveTold){auLiveTold=true;auSay("The file changed. Your edit is kept.");}
+    setTimeout(auLivePump,700);return;
+  }
+  auLiveRun=true;auLiveWant=false;auLiveTold=false;
+  try{
+    const how=await auRefresh({},{live:true},++auSeq);
+    if(how==="shape")auReload("The file changed and gained a part that only a fresh load can draw, so the page was loaded again.");
+  }catch(e){}
+  finally{auLiveRun=false;if(auLiveWant)auLivePump();}
+}
+async function auLiveOpen(){
+  if(auLiveStop||typeof fetch!=="function"||typeof TextDecoder!=="function")return;
+  try{
+    const r=await fetch("/events",{headers:{"${AUTHOR_HEADER}":AU_TOKEN},cache:"no-store"});
+    if(r.status===401||r.status===403||r.status===404){auLiveStop=true;return;}
+    if(!r.ok||!r.body)throw new Error("stream");
+    auLiveTry=0;
+    // A stream that comes back after a drop may have missed a change: one catch-up draw.
+    if(auLiveSeen)auLiveGot(null);
+    auLiveSeen=true;
+    const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
+    for(;;){
+      const c=await rd.read();if(c.done)break;
+      buf+=dec.decode(c.value,{stream:true});
+      let i;while((i=buf.indexOf("\\n\\n"))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);auLiveBlock(blk);}
+    }
+  }catch(e){}
+  if(auLiveStop)return;
+  setTimeout(auLiveOpen,Math.min(30000,1000*Math.pow(2,auLiveTry++)));
+}
 function authorWire(){
   if(!AU_TOKEN)return;
+  auLiveOpen();
   auApproveWire();
   if(auUndoText===null){const undone=document.querySelector('meta[name="${META_UNDO}"]');if(undone)auUndoText=undone.content||"an edit";}
   auMainExtras();
