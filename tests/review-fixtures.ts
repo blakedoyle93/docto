@@ -29,13 +29,13 @@ week,n
 const servers: Server[] = [];
 afterEach(() => { for (const s of servers.splice(0)) s.close(); });
 
-export async function serve(file: string, author = false): Promise<{ port: number; call: (method: string, path: string, body?: unknown) => Promise<{ status: number; json: any }> }> {
+export async function serve(file: string, author = false): Promise<{ port: number; call: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; json: any }> }> {
   const server = await startServer({ file, port: 0, answerer: null, author });
   servers.push(server);
   const port = (server.address() as { port: number }).port;
-  const call = (method: string, path: string, body?: unknown) => new Promise<{ status: number; json: any }>((resolve, reject) => {
+  const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => new Promise<{ status: number; json: any }>((resolve, reject) => {
     const payload = body === undefined ? "" : JSON.stringify(body);
-    const rq = request({ host: "127.0.0.1", port, method, path, headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)) } }, (res) => {
+    const rq = request({ host: "127.0.0.1", port, method, path, headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)), ...headers } }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c) => chunks.push(c));
       res.on("end", () => { const t = Buffer.concat(chunks).toString("utf8"); let json: any = null; try { json = JSON.parse(t); } catch { json = t; } resolve({ status: res.statusCode ?? 0, json }); });

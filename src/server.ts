@@ -97,7 +97,7 @@ export function validateRequest(
   knownRecordIds?: ReadonlySet<string>,
   /** record id -> the element keys that record really has. With it, an anchor.element that names no element is refused. */
   knownElements?: ReadonlyMap<string, ReadonlySet<string>>,
-): Checked<Pick<Review, "kind" | "anchor" | "text" | "lens" | "reader">> {
+): Checked<Pick<Review, "kind" | "anchor" | "text" | "lens" | "reader" | "fyi">> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, error: "body must be a JSON object" };
   }
@@ -114,6 +114,8 @@ export function validateRequest(
   if (!plainName(reader.value)) return { ok: false, error: "reader is required" };
   const text = str(o, "text", 2000, false);
   if (!text.ok) return text;
+  if (o.fyi !== undefined && typeof o.fyi !== "boolean") return { ok: false, error: "fyi must be true or false" };
+  if (o.fyi === true && o.kind !== "comment") return { ok: false, error: "fyi is only for comments" };
   const a = o.anchor;
   if (typeof a !== "object" || a === null || Array.isArray(a)) return { ok: false, error: "anchor must be an object" };
   const ao = a as Record<string, unknown>;
@@ -152,6 +154,7 @@ export function validateRequest(
       lens: o.lens,
       reader: plainName(reader.value),
       text: text.value,
+      ...(o.fyi === true ? { fyi: true } : {}),
       anchor: {
         recordId: ao.recordId,
         quote: quote.value,
@@ -167,17 +170,21 @@ export function validateRequest(
 
 export function validatePatch(
   body: unknown,
-): Checked<{ status?: string; outdated?: boolean; reply?: { by: string; text: string } }> {
+): Checked<{ status?: string; fyi?: boolean; outdated?: boolean; reply?: { by: string; text: string } }> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, error: "body must be a JSON object" };
   }
   const o = body as Record<string, unknown>;
-  const out: { status?: string; outdated?: boolean; reply?: { by: string; text: string } } = {};
+  const out: { status?: string; fyi?: boolean; outdated?: boolean; reply?: { by: string; text: string } } = {};
   if (o.status !== undefined) {
     if (typeof o.status !== "string" || !(REVIEW_STATUSES as readonly string[]).includes(o.status)) {
       return { ok: false, error: `status must be one of ${REVIEW_STATUSES.join(", ")}` };
     }
     out.status = o.status;
+  }
+  if (o.fyi !== undefined) {
+    if (typeof o.fyi !== "boolean") return { ok: false, error: "fyi must be true or false" };
+    out.fyi = o.fyi;
   }
   if (o.outdated !== undefined) {
     if (typeof o.outdated !== "boolean") return { ok: false, error: "outdated must be a boolean" };
@@ -191,7 +198,7 @@ export function validatePatch(
     if (!plainText(text.value)) return { ok: false, error: "reply is required" };
     out.reply = { by: plainName(by.value) || "author", text: plainText(text.value) };
   }
-  if (out.status === undefined && out.outdated === undefined && out.reply === undefined) {
+  if (out.status === undefined && out.fyi === undefined && out.outdated === undefined && out.reply === undefined) {
     return { ok: false, error: "nothing to update" };
   }
   return { ok: true, value: out };
@@ -917,6 +924,11 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!isReviewFileId(id)) throw new HttpError(400, "invalid review id");
       const patch = validatePatch(await readBody(req));
       if (!patch.ok) throw new HttpError(400, patch.error);
+      // Anyone may say a comment needs action; only the author's token may mark one FYI (a remark leaves the open count).
+      if (patch.value.fyi === true) {
+        if (!authorToken) throw new HttpError(403, "only the author can mark a comment FYI");
+        checkAuthorToken(req);
+      }
       // Only this doc's reviews can be changed from its page; an unassigned one only by the author.
       let next: ReturnType<typeof updateReview>;
       try {

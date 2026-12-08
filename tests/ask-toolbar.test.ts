@@ -159,8 +159,10 @@ describe("keyboard (E2 M5)", () => {
       seen.push(a.id || a.textContent);
       if (a === p.$("ask-text")) break;
     }
-    // Send first, then the other kinds, then round to the name's Change and back to the text: every control, once.
-    expect(seen[0]).toBe("Comment");
+    // Then the other kinds, then round to the name's Change and back to the text: every control, once.
+    // The text, then "Needs a reply or action", then Comment: every control, in page order.
+    expect(seen[0]).toBe("ask-needs");
+    expect(seen[1]).toBe("Comment");
     expect(seen.slice(-2)).toEqual(["Change", "ask-text"]);
     expect(new Set(seen).size).toBe(seen.length);
     // The toolbar's actions are not showing, so Tab does not land on them.

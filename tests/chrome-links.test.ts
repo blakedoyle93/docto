@@ -526,13 +526,13 @@ describe.skipIf(!canRun)("Why, Share honesty, order and focus on the author page
       expect(await page.locator("#share-say").textContent()).toBe("");
     });
   }, 60000);
-  it("390: Tab order is reading order (lens, then Add record, then the Menu)", async () => {
+  it("390: Tab order is reading order (lens, then Add record, then the comments count, then the Menu)", async () => {
     await withPage(390, { touch: false }, author, async (page) => {
       await page.locator('.lens input:checked').focus();
       const seq: string[] = [];
-      for (let i = 0; i < 2; i++) { await page.keyboard.press("Tab"); seq.push(await page.evaluate(() => document.activeElement!.id)); }
-      expect(seq).toEqual(["top-add", "more-btn"]);
-      const pos = await page.evaluate(() => [".lens .opts", "#top-add", "#more-btn"].map((s) => { const b = document.querySelector(s)!.getBoundingClientRect(); return [b.y, b.x]; }));
+      for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); seq.push(await page.evaluate(() => document.activeElement!.id)); }
+      expect(seq).toEqual(["top-add", "cm-chip", "more-btn"]);
+      const pos = await page.evaluate(() => [".lens .opts", "#top-add", "#cm-chip", "#more-btn"].map((s) => { const b = document.querySelector(s)!.getBoundingClientRect(); return [b.y, b.x]; }));
       for (let i = 1; i < pos.length; i++) { const [ay, ax] = pos[i - 1]!, [by, bx] = pos[i]!; expect(by > ay + 10 || (Math.abs(by - ay) <= 10 && bx > ax), `step ${i}`).toBe(true); }
     });
   }, 60000);
