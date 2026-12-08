@@ -21,7 +21,7 @@ import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
 import { planRevert, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
-import { liveWatchDir, newestSay, presenceAgeMs, realFolder, watchTicks } from "./live.js";
+import { liveWatchDir, newestSay, presenceAgeMs, readSays, realFolder, watchTicks } from "./live.js";
 import { loadKey, signNote, signReply } from "./listen-key.js";
 import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, sweepOldMedia } from "./walkthrough.js";
 import { loadDocConfig } from "./doc-config.js";
@@ -804,7 +804,8 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       checkAuthorToken(req);
-      send(res, 200, { ok: true, listenAgeMs: presenceAgeMs(dirname(cur.file)), agent: newestSay(cur.file) });
+      const withHistory = new URL(req.url ?? "/", "http://local").searchParams.get("history") === "1";
+      send(res, 200, { ok: true, listenAgeMs: presenceAgeMs(dirname(cur.file)), agent: newestSay(cur.file), ...(withHistory ? { history: readSays(cur.file, 100) } : {}) });
       return;
     }
 

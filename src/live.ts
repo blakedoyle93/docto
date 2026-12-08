@@ -117,7 +117,17 @@ export function appendSay(docFile: string, line: SayLine): void {
   atomic(file, `${[...lines.slice(lines.length - (LIVE_KEEP - 1)), mine.trimEnd()].join("\n")}\n`);
 }
 
-/** The newest line that holds up, or null. Read again as untrusted: stage from the list, `to` of the id shape, text cleaned and capped. */
+/** One stored line read back as untrusted: stage from the list, `to` of the id shape, text cleaned and capped. Null for a line that does not hold up (too long, half-written, foreign). */
+function checkedSay(l: string): SayLine | null {
+  if (l === "" || l.length > 4000) return null;
+  try {
+    const o = JSON.parse(l) as Record<string, unknown>;
+    if (typeof o !== "object" || o === null || !isStage(o.stage) || typeof o.to !== "string" || !TO_SHAPE.test(o.to) || typeof o.at !== "string") return null;
+    return { at: cleanSay(o.at, 40), to: o.to, stage: o.stage, text: cleanSay(typeof o.text === "string" ? o.text : "", SAY_TEXT_MAX) };
+  } catch { return null; }
+}
+
+/** The newest line that holds up, or null. */
 export function newestSay(docFile: string): SayLine | null {
   const file = sayFile(docFile);
   if (!file) return null;
@@ -125,15 +135,34 @@ export function newestSay(docFile: string): SayLine | null {
   if (!b) return null;
   const lines = b.toString("utf8").split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
-    const l = lines[i] as string;
-    if (l === "" || l.length > 4000) continue;
-    try {
-      const o = JSON.parse(l) as Record<string, unknown>;
-      if (typeof o !== "object" || o === null || !isStage(o.stage) || typeof o.to !== "string" || !TO_SHAPE.test(o.to) || typeof o.at !== "string") continue;
-      return { at: cleanSay(o.at, 40), to: o.to, stage: o.stage, text: cleanSay(typeof o.text === "string" ? o.text : "", SAY_TEXT_MAX) };
-    } catch { /* a half-written or foreign line: look further back */ }
+    const s = checkedSay(lines[i] as string);
+    if (s) return s;
   }
   return null;
+}
+
+/** The newest `n` lines that hold up (at most LIVE_KEEP exist), oldest first. */
+export function readSays(docFile: string, n = 100): SayLine[] {
+  const file = sayFile(docFile);
+  if (!file) return [];
+  const b = readRegular(file, LIVE_READ_MAX);
+  if (!b) return [];
+  const lines = b.toString("utf8").split("\n");
+  const out: SayLine[] = [];
+  for (let i = lines.length - 1; i >= 0 && out.length < n; i--) {
+    const s = checkedSay(lines[i] as string);
+    if (s) out.push(s);
+  }
+  return out.reverse();
+}
+
+/** Ids of a thread the page starts itself. */
+export const THREAD_PREFIX = "c-";
+
+/** `c-<YYYYMMDDHHmmss>-<6 hex>`: fits TO_SHAPE and the server's thread id shape. */
+export function newThreadId(now: Date = new Date()): string {
+  const stamp = now.toISOString().slice(0, 19).replace(/[-:T]/g, "");
+  return `${THREAD_PREFIX}${stamp}-${randomBytes(3).toString("hex")}`;
 }
 
 /** What the kept say lines tell about each id. Read as untrusted, like newestSay. */

@@ -24,24 +24,26 @@ export function agentScript(): string {
   return `
 // ---- Agent status and talk back.
 const AG_WORD={heard:"heard you",transcribing:"transcribing",reading:"reading",editing:"editing",done:"done"};
-const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=30;
+const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=60;
 const ag={lines:new Map(),to:"",view:"",at:0,stage:"",timer:0,sel:false,open:false,told:false,pres:false,probing:false,again:false,busy:false};
 const agTrim=(v,n)=>typeof v==="string"?v.replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]/g," ").trim().slice(0,n):"";
 // One line from the server: {at,to,stage,text}. Anything of another shape is dropped.
-function agTake(d,quiet){
+// seed: history from the server. The line is kept for its thread, but the pill, the fade and the current id are left alone.
+function agTake(d,quiet,seed){
   if(!d||typeof d!=="object"||Array.isArray(d))return;
   const stage=typeof d.stage==="string"&&Object.prototype.hasOwnProperty.call(AG_WORD,d.stage)?d.stage:"";
   const to=agTrim(d.to,200),at=agTrim(d.at,40),text=agTrim(d.text,600);
   if(!stage||!to)return;
   // On load or after a reconnect an old line is history, not news.
   const t=Date.parse(at);
-  if(quiet&&!Number.isNaN(t)&&Date.now()-t>AG_FADE)return;
+  if(quiet&&!seed&&!Number.isNaN(t)&&Date.now()-t>AG_FADE)return;
   let list=ag.lines.get(to);
   if(!list){
     if(ag.lines.size>=AG_IDS)ag.lines.delete(ag.lines.keys().next().value);
     list=[];ag.lines.set(to,list);
   }
   if(!list.some((x)=>x.at===at&&x.stage===stage&&x.text===text)){list.push({at:at,stage:stage,text:text});if(list.length>AG_KEEP)list.shift();}
+  if(seed){if(ag.open)agLines();return;}
   ag.to=to;ag.stage=stage;
   // The fade runs from when the line was said, so a reconnect that brings the same line back does not start it again.
   ag.at=Number.isNaN(t)?Date.now():t;
@@ -69,9 +71,11 @@ function agFade(){
 async function agFetch(){
   if(typeof fetch!=="function")return;
   try{
-    const r=await fetch("/author/live",{headers:{[AU_HDR]:AU_TOKEN},cache:"no-store"});
+    const r=await fetch("/author/live?history=1",{headers:{[AU_HDR]:AU_TOKEN},cache:"no-store"});
     if(!r.ok)return;
     const j=await r.json();
+    // Earlier lines first (stored only), then the newest through the quiet path as before.
+    if(j&&Array.isArray(j.history))for(const h of j.history.slice(-100))agTake(h,true,true);
     if(j&&j.agent)agTake(j.agent,true);
   }catch(e){}
 }
@@ -91,6 +95,16 @@ function agItems(to){
     for(const r of m.replies)out.push({t:Date.parse(r.ts)||0,by:r.by,iso:r.ts,text:r.text});
   }
   return out.sort((a,b)=>a.t-b.t);
+}
+// Every thread this page knows, newest last: [{id,first,last,items}]. Not drawn yet (slice 4 renders it).
+function agThreads(){
+  const out=[];
+  for(const id of ag.lines.keys()){
+    const items=agItems(id);
+    if(!items.length)continue;
+    out.push({id:id,first:items[0].t,last:items[items.length-1].t,items:items});
+  }
+  return out.sort((a,b)=>a.last-b.last);
 }
 function agLines(){
   const box=document.getElementById("ag-lines");if(!box)return;
