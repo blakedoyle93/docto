@@ -531,7 +531,6 @@ const CSS = `
 --gap:40px;--rail:clamp(220px,22vw,280px);--wide:calc(var(--measure) + var(--gap) + var(--rail));--comp:var(--measure);--edge:max(var(--pad),calc((100% - var(--comp))/2))}
 @media (min-width:1100px){:root{--comp:var(--wide)}}
 :root,[data-theme="light"]{${LIGHT_PALETTE}}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_PALETTE}}}
 [data-theme="dark"]{${DARK_PALETTE}}
 *,*::before,*::after{box-sizing:border-box}
 html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
@@ -1128,8 +1127,8 @@ const LABELS=${JSON.stringify(LENS_LABELS)};
 const main=document.getElementById("doc");
 const root=document.documentElement;
 function lensFromHash(){const m=/lens=(\\w+)/.exec(location.hash);return m&&LENSES.includes(m[1])?m[1]:LENSES[0];}
-const dark=matchMedia("(prefers-color-scheme: dark)");
-function isDark(){return root.dataset.theme?root.dataset.theme==="dark":dark.matches;}
+// Light by default, whatever the system says: dark is only ever the reader's own choice (the Dark button).
+function isDark(){return root.dataset.theme==="dark";}
 const jump=document.getElementById("jump");
 
 const jumpList=document.getElementById("jump-list");
@@ -1178,7 +1177,6 @@ ${APPLY_DEPTH_JS}${FIGURE_JS}${APPLY_LENS_JS}${NAV_JS}document.querySelectorAll(
 const themeBtns=document.querySelectorAll(".theme-btn");
 function syncTheme(){themeBtns.forEach(b=>{b.textContent=isDark()?"Light":"Dark";});}
 themeBtns.forEach(b=>b.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();mockTheme();}));
-dark.addEventListener("change",()=>{syncTheme();mockTheme();});
 /*ASK*//*AUTHOR*/
 syncTheme();
 // Whatever an address does to the page, the rest of the script runs: the comments are read, the page is usable.

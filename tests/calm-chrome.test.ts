@@ -173,6 +173,8 @@ async function open(w: number, scheme: "light" | "dark", html: string, o: { js?:
   const errs: string[] = [];
   page.on("pageerror", (e: Error) => errs.push(String(e)));
   await page.goto(fileUrl(`p-${html.length}-${Math.abs([...html.slice(0, 4000)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 7))}.html`, html) + (o.hash ?? ""));
+  // Light by default whatever the system says: dark is the reader's choice, so a dark run sets it.
+  if (scheme === "dark") await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   await page.waitForTimeout(300);
   if (o.media) await page.emulateMedia({ media: o.media });
   if (o.forced) await page.emulateMedia({ forcedColors: "active" });

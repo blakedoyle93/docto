@@ -33,6 +33,8 @@ async function open(w: number, scheme: "light" | "dark", hash: string, opts: { p
   const errs: string[] = [];
   page.on("pageerror", (e: Error) => errs.push(String(e)));
   await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/${hash}`);
+  // Light by default whatever the system says: dark is the reader's choice, so a dark run sets it.
+  if (scheme === "dark") await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   await page.waitForTimeout(300);
   if (opts.print) { await page.emulateMedia({ media: "print" }); await page.waitForTimeout(200); }
   return { ctx, page, errs };

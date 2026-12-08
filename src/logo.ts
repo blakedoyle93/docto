@@ -101,7 +101,6 @@ export function outlinePixels(grid: readonly string[]): Set<string> {
 
 /** Page CSS: lighten the outline in the dark theme only (system dark unless the page is forced light, or forced dark). */
 export const LOGO_DARK_CSS = `.fo{fill:var(--logo-fo,${PALETTE[1]})}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mark{--logo-fo:${DARK_OUTLINE}}}
 [data-theme="dark"] .mark{--logo-fo:${DARK_OUTLINE}}
 `;
 /** The same rule for an SVG that stands alone (favicon, README image): it follows the system scheme. */

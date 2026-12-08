@@ -107,7 +107,8 @@ describe("the Docto mark", () => {
       expect(DARK_OUTLINE).not.toBe(PICO8[1]);
       // Through a custom property, so the launcher's <use> copy (where `.mark .fo` cannot match) turns too.
       expect(LOGO_DARK_CSS).toContain(`.fo{fill:var(--logo-fo,${PICO8[1]})}`);
-      expect(LOGO_DARK_CSS).toContain(`@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mark{--logo-fo:${DARK_OUTLINE}}}`);
+      // Light by default: the page goes dark only on the reader's choice, never on the system setting.
+      expect(LOGO_DARK_CSS).not.toContain("prefers-color-scheme");
       expect(LOGO_DARK_CSS).toContain(`[data-theme="dark"] .mark{--logo-fo:${DARK_OUTLINE}}`);
       const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n", "x.md").doc);
       expect(html).toContain(LOGO_DARK_CSS);
