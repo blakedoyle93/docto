@@ -73,7 +73,7 @@ if (!canRun) console.log("chrome-links layout tests skipped: no Playwright");
 const servers: { close: () => void }[] = [];
 afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); });
 const serve = async (author: boolean) => {
-  const s = await startServer({ file: join(__dirname, "..", "examples", "problem-doc.md"), port: 0, answerer: null, author });
+  const s = await startServer({ file: join(__dirname, "..", "examples", "problem-doc.md"), port: 0, author });
   servers.push(s);
   return `http://127.0.0.1:${(s.address() as { port: number }).port}/`;
 };
@@ -323,7 +323,7 @@ describe.skipIf(!canRun)("the More menu, in Chrome", () => {
         expect(await label(page)).toBe("Summary");
         const names: string[] = [];
         for (let i = 0; i < 16; i++) { const l = await label(page); if (names.includes(l)) break; names.push(l); await page.keyboard.press("ArrowDown"); }
-        expect(names.map((n) => n.replace(/\d+$|\s*\(.*\)$/g, "").trim())).toEqual(["Summary", "Detail", "All", "Share", "Jump to", "Contradictions", "Why we chose this", "Guided steps", "New doc", "Record graph", "Asks", "Dark"]);
+        expect(names.map((n) => n.replace(/\d+$|\s*\(.*\)$/g, "").trim())).toEqual(["Summary", "Detail", "All", "Share", "Jump to", "Contradictions", "Why we chose this", "Guided steps", "New doc", "Record graph", "Comments", "Dark"]);
         for (const e of await page.locator("#more-pop button, #more-pop a").all()) if (await e.isVisible()) expect((await e.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         await page.keyboard.press("Home"); expect(await label(page)).toBe("Summary");
         await page.keyboard.press("End"); expect(await label(page)).toBe("Dark");
@@ -467,8 +467,9 @@ describe.skipIf(!canRun)("320 wide", () => {
           const lens = document.querySelector(".lens .opts")!.getBoundingClientRect();
           return { over: document.documentElement.scrollWidth > innerWidth + 1, lens: lens.width, small: [...document.querySelectorAll(".bar button")].filter(vis).map((e) => { const b = e.getBoundingClientRect(); return [e.id || e.className, Math.round(b.width), Math.round(b.height)]; }).filter(([, w, h]) => (w as number) < 44 || (h as number) < 44), segs: [...document.querySelectorAll(".lens label")].map((l) => Math.round(l.getBoundingClientRect().width)) };
         });
-        expect(r.over).toBe(false); expect(r.lens).toBeGreaterThanOrEqual(150); expect(r.small).toEqual([]);
-        for (const w of r.segs) expect(w).toBeGreaterThanOrEqual(56);
+        // Wave 2: Review N sits beside the Menu, so at 320 each segment is a 44px target (PO, Eng, Vis), not 56px.
+        expect(r.over).toBe(false); expect(r.lens).toBeGreaterThanOrEqual(132); expect(r.small).toEqual([]);
+        for (const w of r.segs) expect(w).toBeGreaterThanOrEqual(44);
       });
     }, 60000);
   }

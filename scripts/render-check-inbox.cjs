@@ -24,7 +24,7 @@ const mk = (n, rec, who, day, text, extra = {}, anchor = {}) => ({ id: `ask-2026
     mk(5, "c-support", "Dana", 7, "Please keep the refund figure out of the summary until finance has signed it off.", {}, { quote: "refund", scope: "term" }),
   ];
   for (const r of list) fs.writeFileSync(`${dir}/reviews/${r.id}.json`, JSON.stringify(r, null, 2));
-  const server = await startServer({ file: dir + "/doc.md", port: Number(process.env.DOCTO_CHECK_PORT) || 4841, answerer: null });
+  const server = await startServer({ file: dir + "/doc.md", port: Number(process.env.DOCTO_CHECK_PORT) || 4841 });
   const port = server.address().port;
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   for (const [w, h] of [[390, 844], [1440, 900]]) for (const scheme of ["light", "dark"]) {

@@ -82,7 +82,7 @@ Hold seats for ten minutes, and extend while the bank has not answered.
   const { tmpdir } = require("os"); const { join } = require("path");
   const dir = mkdtempSync(join(tmpdir(), "docto-po-"));
   writeFileSync(dir + "/brief.md", SRC);
-  const server = await startServer({ file: dir + "/brief.md", port: 0, answerer: null });
+  const server = await startServer({ file: dir + "/brief.md", port: 0 });
   const port = server.address().port;
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";

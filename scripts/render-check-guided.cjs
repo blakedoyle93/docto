@@ -25,10 +25,8 @@ const root = process.cwd();
   writeFileSync(file, filled.source);
   const orig = filled.source;
   const reset = () => writeFileSync(file, orig);
-  process.env.DOCTO_CLAUDE_BIN = root + "/tests/fixtures/fake-claude.sh";
-  const plain = await startServer({ file, port: 4787, answerer: null });
-  const server = await startServer({ file, port: 4788, answerer: null, author: true });
-  const ins = await startServer({ file, port: 4789, answerer: null, author: true, instruct: true });
+  const plain = await startServer({ file, port: 4787 });
+  const server = await startServer({ file, port: 4788, author: true });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
   let bad = 0;
@@ -142,21 +140,10 @@ const root = process.cwd();
     await page.locator('.gd-q[data-slot="g-impact-sure"] textarea').fill("Sessions without analytics consent are missing.");
     await page.reload(); await page.locator("#guide").waitFor();
     check("typed text survives a reload", (await page.locator('.gd-q[data-slot="g-impact-sure"] textarea').inputValue()) === "Sessions without analytics consent are missing.");
-    check("no AI button without --instruct", (await page.locator('[data-gd="ai"]').count()) === 0);
+    check("no AI button", (await page.locator('[data-gd="ai"]').count()) === 0);
     await page.locator('[data-gd="exit"]').click();
     check("Reader view shows the doc again", await page.locator("#doc").isVisible());
     reset();
-    // ---- opt-in AI: the cost is said first
-    if (w === 1440) {
-      await page.goto("http://127.0.0.1:4789/?guide=1"); await page.locator("#guide").waitFor();
-      await page.locator('[data-gd="ai-open"]').click();
-      check("cost warning before any call", /signed-in claude CLI, about [\d,]+ tokens/.test(await page.locator('[data-gd="ai-warn"]').innerText()));
-      process.env.FAKE_REPLY = JSON.stringify([{ op: "add-claim", args: { section: "problem", id: "g-problem-steps", text: "Pick 12 seats, enter the VAT ID, pay: the invoice is for 1 seat." } }]);
-      await page.locator('[data-gd="ai-run"]').click();
-      await page.locator('[data-gd="result"] .au-diff').waitFor();
-      check("AI draft lands as a diff, nothing written", /g-problem-steps/.test(await page.locator('[data-gd="result"] .au-diff').innerText()) && readFileSync(file, "utf8") === orig);
-      await page.locator('[data-gd="exit"]').click();
-    }
     // ---- inline edit
     await page.goto("http://127.0.0.1:4788/"); await page.locator(".au-bar").waitFor();
     await page.evaluate(() => sessionStorage.clear());
@@ -211,6 +198,6 @@ const root = process.cwd();
     check("no page errors or policy violations " + JSON.stringify(errs), errs.length === 0);
     await ctx.close();
   }
-  await browser.close(); server.close(); plain.close(); ins.close();
+  await browser.close(); server.close(); plain.close();
   process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

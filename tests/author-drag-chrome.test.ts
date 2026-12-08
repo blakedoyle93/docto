@@ -64,7 +64,7 @@ afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); 
 async function open(w = 1440, scheme: "light" | "dark" = "light", touch = false) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-drag-")), "d.md");
   writeFileSync(file, SRC);
-  const s = await startServer({ file, port: 0, answerer: null, author: true });
+  const s = await startServer({ file, port: 0, author: true });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, reducedMotion: "reduce", ...(touch ? { hasTouch: true, isMobile: true } : {}) });
   const page = await ctx.newPage();
@@ -307,7 +307,7 @@ describe.skipIf(!canRun)("image paste and drop", () => {
         expect(await page.evaluate(() => (window as any).__same)).toBe(1);
         expect(navs.length).toBe(n0);
         expect(await page.evaluate(() => !!document.querySelector('.rec[data-type="figure"] img[src^="data:image/png"]'))).toBe(true);
-        expect(await live(page)).toMatch(/^Added figure-b-1, pending review/);
+        expect(await live(page)).toMatch(/^Added figure-b-1\. It needs your review/);
         await shot(page, `image-${w}-${scheme}-added.png`);
         await page.keyboard.press("Control+z"); await page.waitForTimeout(500);
         expect(doc().records.some((r: any) => r.type === "figure")).toBe(false);

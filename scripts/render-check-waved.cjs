@@ -54,7 +54,7 @@ Inventory->>Inventory: hold expires
     const dir = mkdtempSync(join(tmpdir(), "docto-waved-"));
     const file = join(dir, "doc.md");
     writeFileSync(file, DOC);
-    const server = await startServer({ file, port: ++port, answerer: null, author: true });
+    const server = await startServer({ file, port: ++port, author: true });
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: "light" });
     const page = await ctx.newPage();
     const errs = []; page.on("pageerror", e => errs.push(String(e))); page.on("console", m => m.type() === "error" && !/Failed to load resource/.test(m.text()) && errs.push(m.text()));

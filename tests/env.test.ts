@@ -8,7 +8,6 @@ import { copyFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { answererFromEnv } from "../dist/anthropic.js";
 import { envVar } from "../dist/env.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -18,12 +17,10 @@ const OTHER = "OLDNAME";
 describe("environment variables: DOCTO_* only", () => {
   it("reads DOCTO_<name>", () => {
     expect(envVar("MODEL", { DOCTO_MODEL: "m1" })).toBe("m1");
-    expect(answererFromEnv({ DOCTO_PROVIDER: "claude-cli" })).not.toBeNull();
   });
 
   it("reads no other prefix", () => {
     expect(envVar("MODEL", { [`${OTHER}_MODEL`]: "m0", MODEL: "m0" })).toBeUndefined();
-    expect(answererFromEnv({ [`${OTHER}_PROVIDER`]: "claude-cli" })).toBeNull();
   });
 
   it("is undefined when unset", () => {

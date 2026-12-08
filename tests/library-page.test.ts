@@ -184,7 +184,7 @@ describe("library page: filters, sort and views", () => {
     const rows = p.decs();
     expect(rows.map((r) => r.querySelector("a")!.getAttribute("href"))).toEqual(["cache.html#r=d3", "holds.html#r=d1", "holds.html#r=d0", "refunds.html#r=d2"]);
     expect(rows.map((r) => r.dataset.state)).toEqual(["made", "made", "rejected", "proposed"]);
-    expect(rows[3]!.textContent).toMatch(/Pending review/);
+    expect(rows[3]!.textContent).toMatch(/Needs your review/);
     expect(p.live()).toMatch(/4 decisions/);
   });
 

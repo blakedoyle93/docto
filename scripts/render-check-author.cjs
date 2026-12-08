@@ -8,10 +8,8 @@ const root = process.cwd();
   const dir = mkdtempSync(join(tmpdir(), "docto-author-"));
   const file = dir + "/doc.md";
   copyFileSync(root + "/examples/doctopus-research.md", file);
-  const plain = await startServer({ file, port: 4797, answerer: null });
-  const server = await startServer({ file, port: 4798, answerer: null, author: true });
-  process.env.DOCTO_CLAUDE_BIN = root + "/tests/fixtures/fake-claude.sh";
-  const ins = await startServer({ file, port: 4799, answerer: null, author: true, instruct: true });
+  const plain = await startServer({ file, port: 4797 });
+  const server = await startServer({ file, port: 4798, author: true });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
   let bad = 0;
@@ -20,10 +18,6 @@ const root = process.cwd();
     const p = await (await browser.newContext()).newPage();
     await p.goto("http://127.0.0.1:4797/"); await p.waitForTimeout(400);
     check("no toolbar without --author", (await p.locator(".au-btn").count()) === 0);
-    check("no instruct box without --author", (await p.locator(".au-ins").count()) === 0);
-    const q = await (await browser.newContext()).newPage();
-    await q.goto("http://127.0.0.1:4798/"); await q.waitForTimeout(400);
-    check("no instruct box with --author only", (await q.locator(".au-ins").count()) === 0);
   }
   const orig = readFileSync(file, "utf8");
   for (const [w, h] of [[390, 900], [1440, 900]]) for (const scheme of ["light", "dark"]) {
@@ -77,28 +71,9 @@ const root = process.cwd();
       check("apply wrote the file", /id=ch-cost[^\n]*depth=summary/.test(readFileSync(file, "utf8")));
       require("fs").writeFileSync(file, orig);
     }
-    // instruct box (5c), fake claude binary
-    await page.goto("http://127.0.0.1:4799/"); await page.waitForTimeout(600);
-    const box = page.locator(".au-ins");
-    check("instruct box present", await box.isVisible());
-    check("cost note shown", /your own claude session/.test(await box.innerText()));
-    process.env.FAKE_REPLY = JSON.stringify({ op: "add-chart", args: { section: "costs", after: "ch-cost", caption: "Costs", x: "scenario", y: "usd", unit: "USD", csv: "scenario,usd\\nA,1\\nB,2" } });
-    await box.getByLabel("Instruct").fill("put a chart of costs after the cost claim");
-    await box.getByRole("button", { name: "Preview" }).click();
-    await box.locator(".au-diff").waitFor();
-    check("instruct diff shown", /:::chart/.test(await box.locator(".au-diff").innerText()));
-    check("instruct preview wrote nothing", readFileSync(file, "utf8") === orig);
-    await box.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `${out}instruct-${w}-${scheme}-1-diff.png` });
-    process.env.FAKE_REPLY = "Sure, done!";
-    await box.getByRole("button", { name: "Preview" }).click();
-    await box.locator(".au-err").waitFor();
-    check("instruct junk shows readable error", /valid JSON/.test(await box.locator(".au-err").innerText()));
-    await page.screenshot({ path: `${out}instruct-${w}-${scheme}-2-error.png` });
-    check("instruct no horizontal scroll", !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
     check("no page errors " + JSON.stringify(errs), errs.length === 0);
     await ctx.close();
   }
-  await browser.close(); server.close(); plain.close(); ins.close();
+  await browser.close(); server.close(); plain.close();
   process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

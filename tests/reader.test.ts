@@ -345,7 +345,7 @@ describe("confidence ring", () => {
     expect(conf([claim(), ev("e1", "")].join("\n\n"))).toMatchObject({ level: 1, evidence: 1, sourced: 0 });
     const waiting = conf([claim(), ev("e1", "src=x status=draft"), ev("e2", "src=x status=pending")].join("\n\n"));
     expect(waiting).toMatchObject({ level: 0, evidence: 0, pending: 2, sourced: 0 });
-    expect(confidenceLabel(waiting)).toBe("Confidence 0 of 5: no approved evidence yet, 2 pending review");
+    expect(confidenceLabel(waiting)).toBe("Confidence 0 of 5: no approved evidence yet, 2 need your review");
     expect(conf([claim(), ev("e1"), ev("e2", "src=y status=pending")].join("\n\n"))).toMatchObject({ level: 3, evidence: 1, pending: 1 });
     expect(conf([claim(), ev("e1"), ev("e2", "status=approved")].join("\n\n"))).toMatchObject({ level: 3, evidence: 2, sourced: 1 });
   });

@@ -194,7 +194,7 @@ const cli = join(root, "dist", "cli.js");
     const { startServer } = await import("file://" + join(root, "dist", "server.js"));
     const { STORAGE_PREFIX } = await import("file://" + join(root, "dist", "brand.js"));
     for (const author of [false, true]) {
-      const srv = await startServer({ file: join(dir, "examples", "doctopus-research.md"), port: 0, answerer: null, ...(author ? { author: true } : {}) });
+      const srv = await startServer({ file: join(dir, "examples", "doctopus-research.md"), port: 0, ...(author ? { author: true } : {}) });
       const url = `http://127.0.0.1:${srv.address().port}/`;
       for (const w of [1440, 390]) {
         const r = await watch(url + "#lens=eng", w, async (page) => page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]').content.replace(/'sha256-[^']+'/g, "H")));

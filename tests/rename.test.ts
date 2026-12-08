@@ -39,9 +39,9 @@ describe("the old names are gone", () => {
   const fixture = join(root, "examples", "decision-trail.md");
   const source = readFileSync(fixture, "utf8");
 
-  it("built viewer HTML: reader, author and author with instruct", () => {
+  it("built viewer HTML: reader and author", () => {
     const doc = parseDoc(source, fixture).doc;
-    for (const html of [renderDoc(doc), renderDoc(doc, { token: "t", base: "b" }), renderDoc(doc, { token: "t", base: "b", instruct: true })]) {
+    for (const html of [renderDoc(doc), renderDoc(doc, { token: "t", base: "b" })]) {
       expect(html).toContain(`<title>Paid, but no seats · ${NAME}</title>`);
       expect(html).toContain(`<span class="wm">${NAME.toLowerCase()}</span>`);
       expect(OLD.test(html)).toBe(false);
@@ -111,7 +111,7 @@ describe("the old names are gone", () => {
   it("the files that carried an old name are renamed, and the old ones are gone", () => {
     for (const f of [".claude/skills/docto/SKILL.md", "docs/doctopus/authoring.md", "examples/doctopus-research.md", "docs/logo/doctopus.svg", "docs/logo/doctopus-16.svg"]) expect(existsSync(join(root, f)), f).toBe(true);
     expect(readdirSync(join(root, ".claude", "skills"))).toEqual(["docto"]);
-    expect(readdirSync(join(root, "docs", "logo")).sort()).toEqual(["doctopus-16.svg", "doctopus.svg"]);
+    expect(readdirSync(join(root, "docs", "logo")).sort()).toEqual(["doctopus-16.svg", "doctopus.svg", "wordmark-dark.svg", "wordmark.svg"]);
     expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toMatch(/^name: docto$/m);
   });
 });

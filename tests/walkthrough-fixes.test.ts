@@ -30,12 +30,13 @@ describe("A5 chart: each stacked column carries its layer values, so a hidden la
 
 describe("B labels", () => {
   const PEND = FRONT + `:::claim{id=c1 section=story status=pending}\nOne.\n:::\n\n:::claim{id=c2 section=story status=approved}\nTwo.\n:::\n`;
-  it("the word pending is in the doc head once: the count with its explanation, not again under the title or on the Menu", () => {
+  it("review is said once in the doc head: Review N in the top bar, not again under the title or on the Menu", () => {
     const html = renderDoc(parseDoc(PEND, "d.md").doc);
     const head = html.slice(html.indexOf("<header"), html.indexOf("<main"));
     const text = head.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ");
-    expect(text.match(/pending/g)).toHaveLength(1);
-    expect(head).toMatch(/class="pend-n" title="[^"]*no person has approved/);
+    expect(text).not.toMatch(/pending/i);
+    expect(text.match(/Review/g)).toHaveLength(1);
+    expect(head).toMatch(/id="review-btn"[^>]*aria-label="Review: 1 record needs your review\. Go to the next one"/);
     expect(statusLineHtml(parseDoc(PEND, "d.md").doc, true)).toBe("");
   });
   it("the conflict count says what it means and goes to the conflict", () => {

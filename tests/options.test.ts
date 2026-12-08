@@ -15,7 +15,6 @@ import { OPS, addOptions, runOp } from "../src/edit.js";
 import { renderLens } from "../src/render.js";
 import { buildGraph } from "../src/graph.js";
 import { recordTitle } from "../src/records.js";
-import { SYSTEM } from "../src/instruct.js";
 import { authorScript } from "../src/author-client.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -181,9 +180,8 @@ describe("options: view", () => {
   });
 });
 
-describe("options: instruct, help, skill and author menu", () => {
-  it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
-    expect(SYSTEM).toContain("- add-options:");
+describe("options: help, skill and author menu", () => {
+  it("is in --help, the skill and the author's add menu", () => {
     expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("docto add options <file.md>");
     expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toContain("`add options <file>");
     expect(authorScript()).toContain('op:"add-options"');

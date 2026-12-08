@@ -25,7 +25,7 @@ async function boot(extra: { session?: FakeStorage; dir?: string; base?: string 
     put(dir, `${id(1)}.json`, raw(id(1), { created: at(10, 0).toISOString(), reader: "Mara", text: "Why ten minutes?" }));
     put(dir, `${id(2)}.json`, raw(id(2), { created: at(11, 30).toISOString(), reader: "Jonas", text: "Noted.", fyi: true }));
     put(dir, `${id(3)}.json`, raw(id(3), { created: at(12, 0).toISOString(), reader: "Priya", text: "Done.", status: "resolved" }));
-    const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+    const server = await startServer({ file: join(dir, "one.md"), port: 0 });
     servers.push(server);
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   }
@@ -71,13 +71,6 @@ describe("2: a question typed as a comment ticks Needs action, once, unless the 
     expect(p.$("ask-needs-h").textContent).toContain("On");
     p.$("ask-needs").checked = false; await p.$("ask-needs").fire("change");
     await p.type(p.$("ask-text"), "Why ten minutes?");
-    expect(p.$("ask-needs").checked).toBe(false);
-  });
-  it("a ? does nothing in an ask", async () => {
-    const p = await boot();
-    await p.openAsk("c-window");
-    await p.slot("more").fire("click");
-    await p.type(p.$("ask-text"), "Why?");
     expect(p.$("ask-needs").checked).toBe(false);
   });
 });
@@ -138,7 +131,7 @@ describe("5: only the author can make a comment FYI", () => {
     const dir = folder(["one.md"]);
     put(dir, `${id(1)}.json`, raw(id(1), { reader: "Mara" }));
     put(dir, `${id(2)}.json`, raw(id(2), { reader: "Mara", fyi: true }));
-    const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+    const server = await startServer({ file: join(dir, "one.md"), port: 0 });
     servers.push(server);
     const p = await askPage({ src: DOC("one.md"), base: `http://127.0.0.1:${(server.address() as { port: number }).port}`, name: "Mara" });
     expect(p.document.getElementById(`q-${id(1)}`)!.querySelector(".q-fyi")).toBeNull();

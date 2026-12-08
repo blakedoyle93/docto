@@ -10,7 +10,7 @@ const root = process.cwd();
   const { tmpdir } = require("os"); const { join } = require("path");
   const dir = mkdtempSync(join(tmpdir(), "docto-logo-"));
   copyFileSync(root + "/examples/doctopus-research.md", dir + "/doc.md");
-  const server = await startServer({ file: dir + "/doc.md", port: 4797, answerer: null });
+  const server = await startServer({ file: dir + "/doc.md", port: 4797 });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   let bad = 0;
   const marks = {};

@@ -157,10 +157,10 @@ describe("Content-Security-Policy", () => {
     expect(csp(html)["script-src"]).toHaveLength(2);
   });
 
-  it("a served page keeps connect-src 'self' for the review, ask and author routes; author mode hashes its own script", () => {
+  it("a served page keeps connect-src 'self' for the review and author routes; author mode hashes its own script", () => {
     const served = renderDoc(doc);
     expect(csp(served)["connect-src"]).toEqual(["'self'"]);
-    const author = renderDoc(doc, { token: "t", base: "b", instruct: true });
+    const author = renderDoc(doc, { token: "t", base: "b" });
     expect(csp(author)["connect-src"]).toEqual(["'self'"]);
     expect(csp(author)["script-src"]).toContain(sha(scripts(author)[0]!));
     expect(scripts(author)[0]).not.toBe(scripts(served)[0]);
@@ -183,7 +183,7 @@ describe("Content-Security-Policy", () => {
     const built = readFileSync(join(dir, "o.html"), "utf8");
     expect(csp(built)["connect-src"]).toEqual(["'none'"]);
     expect(csp(built)["script-src"]).toContain(sha(scripts(built)[0]!));
-    const server = await startServer({ file: join(dir, "d.md"), port: 0, answerer: null });
+    const server = await startServer({ file: join(dir, "d.md"), port: 0 });
     const port = (server.address() as { port: number }).port;
     const page = await new Promise<string>((resolve, reject) => {
       request({ host: "127.0.0.1", port, path: "/", headers: { host: `127.0.0.1:${port}` } }, (res) => { const c: Buffer[] = []; res.on("data", (x) => c.push(x)); res.on("end", () => resolve(Buffer.concat(c).toString("utf8"))); }).on("error", reject).end();

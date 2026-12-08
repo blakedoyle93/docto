@@ -19,7 +19,7 @@ async function boot(extra: (dir: string) => void = () => {}) {
   put(dir, `${id(3)}.json`, raw(id(3), { created: at(12, 0).toISOString(), reader: "Priya", text: "Fixed in the text.", status: "resolved" }));
   put(dir, `${id(4)}.json`, raw(id(4), { created: at(12, 5).toISOString(), reader: "Priya", kind: "research", text: "Look at other vendors" }));
   extra(dir);
-  const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+  const server = await startServer({ file: join(dir, "one.md"), port: 0 });
   servers.push(server);
   const p = await askPage({ src: DOC("one.md"), base: `http://127.0.0.1:${(server.address() as { port: number }).port}`, now: at(14, 0).getTime() });
   const btn = p.$("asks-btn"), panel = p.$("asks-panel"), list = p.$("asks-list");
@@ -45,7 +45,7 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
   });
   it("the button counts what is still open, and opens the panel", async () => {
     const p = await boot();
-    expect(p.btn.textContent).toBe("3 asks");
+    expect(p.btn.textContent).toBe("3 comments");
     await p.btn.fire("click");
     expect(p.panel.hidden).toBe(false);
     expect(p.btn.getAttribute("aria-expanded")).toBe("true");
@@ -70,8 +70,9 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
     expect(bar!.querySelector(".ai-by")!.textContent).toBe("Jonas");
     expect(done!.querySelector(".status")!.textContent).toBe("Resolved");
     expect(done!.getAttribute("data-state")).toBe("resolved");
-    expect(research!.querySelector(".ai-what")!.textContent).toContain("Research further");
-    expect(research!.querySelector(".status")!.textContent).toBe("Pending");
+    // An ask an older page saved (a research stub) still lists, by its kind, as open: the page draws no answer.
+    expect(research!.querySelector(".ai-what")!.textContent).toContain("research");
+    expect(research!.querySelector(".status")!.textContent).toBe("Open");
   });
   it("Escape closes the panel and gives focus back to its button", async () => {
     const p = await boot();
@@ -124,22 +125,22 @@ describe("the asks list is a panel, not part of the header (P2 M2)", () => {
     await p.press(p.rec("c-window").querySelector(".q-resolve")!);
     expect(shown()).toEqual(["Priya", "Jonas"]);
     expect(f("open").textContent).toBe("Needs action (2)");
-    expect(p.btn.textContent).toBe("2 asks");
+    expect(p.btn.textContent).toBe("2 comments");
   });
   it("with everything resolved the Open list says so instead of looking empty", async () => {
     const dir = folder(["one.md"]);
     put(dir, `${id(3)}.json`, raw(id(3), { status: "resolved" }));
-    const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+    const server = await startServer({ file: join(dir, "one.md"), port: 0 });
     servers.push(server);
     const p = await askPage({ src: DOC("one.md"), base: `http://127.0.0.1:${(server.address() as { port: number }).port}` });
-    expect(p.$("asks-btn").textContent).toBe("Asks");
+    expect(p.$("asks-btn").textContent).toBe("Comments");
     await p.$("asks-btn").fire("click");
     expect(p.$("asks-empty").hidden).toBe(false);
     expect(p.$("asks-empty").textContent).toBe("Nothing needs action. 1 resolved.");
   });
   it("with nothing saved there is no button at all", async () => {
     const dir = folder(["one.md"]);
-    const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+    const server = await startServer({ file: join(dir, "one.md"), port: 0 });
     servers.push(server);
     const p = await askPage({ src: DOC("one.md"), base: `http://127.0.0.1:${(server.address() as { port: number }).port}` });
     expect(p.$("asks-btn").hidden).toBe(true);

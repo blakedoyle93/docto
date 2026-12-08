@@ -114,7 +114,7 @@ ${Array.from({ length: 20 }, (_, i) => WIDE_TALL_ROW(i + 1)).join("\n")}
 async function open(w: number, scheme: "light" | "dark", opts: { print?: boolean; src?: string; hash?: string; ctx?: Record<string, unknown> } = {}) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-table-")), "d.md");
   writeFileSync(file, opts.src ?? SRC);
-  const s = await startServer({ file, port: 0, answerer: null, author: false });
+  const s = await startServer({ file, port: 0, author: false });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, reducedMotion: "reduce", ...opts.ctx });
   const page = await ctx.newPage();

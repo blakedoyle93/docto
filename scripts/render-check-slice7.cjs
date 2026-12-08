@@ -42,7 +42,7 @@ const review = (n, kind, text) => ({ id: `ask-20261206T19360${n}-aaaaa${n}`, doc
   const browser = await launch();
   let port = 4880;
   for (const author of [false, true]) {
-    const server = await startServer({ file: root + "/examples/problem-doc.md", port: port++, answerer: null, author });
+    const server = await startServer({ file: root + "/examples/problem-doc.md", port: port++, author });
     const p = server.address().port;
     for (const w of [390, 1440]) {
       const page = await (await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: "light", reducedMotion: "reduce" })).newPage();
@@ -111,7 +111,7 @@ const review = (n, kind, text) => ({ id: `ask-20261206T19360${n}-aaaaa${n}`, doc
   }
   // Direction A: the same doc WITH comments, reader (built file) and author (served), light and dark, 390 and 1440 (look-a-<view>-<theme>-<w>.png).
   // The author view also opens the first handle's menu (look-a-author-menu-<theme>-<w>.png) and checks hover moves no box.
-  const aServer = await (await import(root + "/dist/server.js")).startServer({ file: path.join(dir, "d.md"), port: port++, answerer: null, author: true });
+  const aServer = await (await import(root + "/dist/server.js")).startServer({ file: path.join(dir, "d.md"), port: port++, author: true });
   const aPort = aServer.address().port;
   for (const theme of ["light", "dark"]) for (const w of [390, 1440]) for (const view of ["reader", "author"]) {
     const page = await (await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: theme, reducedMotion: "reduce" })).newPage();
@@ -148,7 +148,7 @@ const review = (n, kind, text) => ({ id: `ask-20261206T19360${n}-aaaaa${n}`, doc
   }
   const d6built = spawnSync("node", [root + "/dist/cli.js", "build", path.join(d6dir, "d.md"), "-o", path.join(d6dir, "out.html")], { encoding: "utf8" });
   if (d6built.status !== 0) bad("d6 build", d6built.stderr);
-  const d6Server = await (await import(root + "/dist/server.js")).startServer({ file: path.join(d6dir, "d.md"), port: port++, answerer: null, author: true });
+  const d6Server = await (await import(root + "/dist/server.js")).startServer({ file: path.join(d6dir, "d.md"), port: port++, author: true });
   const d6Port = d6Server.address().port;
   for (const theme of ["light", "dark"]) for (const w of [390, 1440]) for (const view of ["reader", "author"]) {
     const page = await (await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: theme, reducedMotion: "reduce" })).newPage();
@@ -178,7 +178,7 @@ const review = (n, kind, text) => ({ id: `ask-20261206T19360${n}-aaaaa${n}`, doc
   d6Server.close();
   // Chrome links: the Share control (reader and author) and the author's calm bar with its More menu. Reader is a built file, author is served;
   // light and dark, 390 and 1440 (chrome-<view>-<theme>-<w>.png, chrome-<view>-share-... and chrome-author-more-... with the menu open), and 320 with no sideways scroll.
-  const clServer = await (await import(root + "/dist/server.js")).startServer({ file: path.join(d6dir, "d.md"), port: port++, answerer: null, author: true });
+  const clServer = await (await import(root + "/dist/server.js")).startServer({ file: path.join(d6dir, "d.md"), port: port++, author: true });
   const clPort = clServer.address().port;
   for (const theme of ["light", "dark"]) for (const w of [320, 390, 1440]) for (const view of ["reader", "author"]) {
     const page = await (await browser.newContext({ viewport: { width: w, height: w === 1440 ? 900 : 844 }, colorScheme: theme, reducedMotion: "reduce" })).newPage();

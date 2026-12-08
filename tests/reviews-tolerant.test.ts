@@ -23,7 +23,7 @@ function eight(): string {
   return dir;
 }
 async function page(dir: string, author = false) {
-  const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null, author });
+  const server = await startServer({ file: join(dir, "one.md"), port: 0, author });
   servers.push(server);
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   return { base, p: await askPage({ src: DOC("one.md"), base, author }) };
@@ -56,7 +56,7 @@ describe("one bad review file (E2 M1)", () => {
       const got = await (await fetch(`${base}/reviews`)).json();
       expect(got.reviews).toHaveLength(8);
       expect(got.unreadable).toBe(1);
-      expect(p.$("asks-btn").textContent).toBe("8 asks");
+      expect(p.$("asks-btn").textContent).toBe("8 comments");
       expect(p.rec("c-window").querySelectorAll(".query")).toHaveLength(8);
     });
   }
@@ -96,14 +96,14 @@ describe("the viewer says so to the author", () => {
     expect(author.$("asks-note").textContent).toContain("docto check");
     const reader = (await page(dir)).p;
     expect(reader.$("asks-note").hidden).toBe(true);
-    expect(reader.$("asks-btn").textContent).toBe("8 asks");
+    expect(reader.$("asks-btn").textContent).toBe("8 comments");
   });
   it("with every file unreadable the author still gets the button and the note, not an empty page", async () => {
     const dir = folder(["one.md"]);
     put(dir, BAD[0]![1], BAD[0]![2]);
     const p = (await page(dir, true)).p;
     expect(p.$("asks-btn").hidden).toBe(false);
-    expect(p.$("asks-btn").textContent).toBe("Asks");
+    expect(p.$("asks-btn").textContent).toBe("Comments");
     expect(p.$("asks-note").textContent).toContain("1 review file could not be read");
   });
 });
@@ -114,7 +114,7 @@ describe("the page itself never zeroes the list over one bad entry", () => {
     const reviews = [good(1), { id: "ask-20250101T000000-old001", doc: "one.md", text: "no anchor" }, null, "junk", good(2), raw(id(3), { anchor: { recordId: 7 } }), raw(id(4), { replies: "x" }), raw(id(5), { reply: { outcome: "answered" } }), good(6)];
     const p = await askPage({ src: DOC("one.md"), author: true, handler: () => ({ status: 200, json: { reviews } }) });
     expect(p.rec("c-window").querySelectorAll(".query").map((q) => q.id)).toEqual([id(1), id(2), id(4), id(5), id(6)].map((x) => `q-${x}`));
-    expect(p.$("asks-btn").textContent).toBe("5 asks");
+    expect(p.$("asks-btn").textContent).toBe("5 comments");
     expect(p.$("asks-note").textContent).toContain("4 review files could not be read");
   });
   it("an answer that is not a list at all leaves the page working", async () => {

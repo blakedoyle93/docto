@@ -26,7 +26,7 @@ afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); 
 async function open(w: number, scheme: "light" | "dark", hash: string, opts: { print?: boolean; author?: boolean; src?: string } = {}) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-calm-")), "d.md");
   writeFileSync(file, opts.src ?? CALM_SRC);
-  const s = await startServer({ file, port: 0, answerer: null, author: !!opts.author });
+  const s = await startServer({ file, port: 0, author: !!opts.author });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" });
   const page = await ctx.newPage();
@@ -133,9 +133,9 @@ describe.skipIf(!canRun)("pending evidence", () => {
       try {
         const g = page.locator("#rec-c-ev .ev-pending");
         expect(await g.isVisible()).toBe(true);
-        expect(await g.locator(".ev-pend-h").textContent()).toBe("1 pending");
-        // Said once, in the heading: no second "Pending review" under it.
-        expect(await g.textContent()).not.toContain("Pending review");
+        expect(await g.locator(".ev-pend-h").textContent()).toBe("1 needs your review");
+        // Said once, in the heading: no second "Needs your review" under it.
+        expect(await g.textContent()).not.toContain("Needs your review");
         expect(await page.locator("#ev-c-ev #rec-e-pend").count()).toBe(0);
         const colour = await g.locator(".ev-pend-h").evaluate((e: Element) => getComputedStyle(e).color);
         expect(colour).toBe("rgb(255, 181, 71)");
@@ -188,7 +188,7 @@ describe.skipIf(!canRun)("a record nobody approved is marked in the calm reader"
         const mark = page.locator("#rec-c-none > summary .status-pending");
         // At the Summary depth a plain claim can sit behind the section count: open it by id, as a link would.
         if (!(await mark.count()) || !(await mark.first().isVisible())) await page.goto(page.url().replace(/#.*/, "") + `#rec-c-none`);
-        expect(await mark.first().textContent()).toBe("Pending review");
+        expect(await mark.first().textContent()).toBe("Needs your review");
         expect(await page.locator(".doc-appr").count()).toBe(0);
         await page.emulateMedia({ media: "print" });
         expect(await page.locator("#rec-c-none > summary .status-pending").first().isVisible()).toBe(true);

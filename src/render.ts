@@ -33,7 +33,7 @@ import { excerptHtml, type Excerpt } from "./excerpt.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewCounts, reviewStateHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewButtonHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
@@ -41,7 +41,6 @@ import { KIT_CSS, kitMetaHtml, needsAttention, statusLineHtml } from "./po-kit-v
 import { A11Y_CSS, A11Y_SCRIPT, SKIP_HTML } from "./a11y.js";
 import { guideData } from "./guide.js";
 import { ROBOTS_META, descriptionMeta } from "./seo-meta.js";
-import { estimateTokens } from "./instruct.js";
 import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export { markdownToHtml };
@@ -334,7 +333,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
         `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.map(pick).join("")}${inline ? "" : refsHtml(r)}</div>`
       : "") +
     (waitKids.length
-      ? `<div class="ev-pending" role="group" aria-label="Pending evidence"><p class="ev-pend-h">${[nPend ? `${nPend} pending` : "", nConf ? `${nConf} in conflict` : ""].filter(Boolean).join(", ")}</p>${waitKids.map(pick).join("")}</div>`
+      ? `<div class="ev-pending" role="group" aria-label="Evidence that needs your review"><p class="ev-pend-h">${[nPend ? `${nPend} ${nPend === 1 ? "needs" : "need"} your review` : "", nConf ? `${nConf} in conflict` : ""].filter(Boolean).join(", ")}</p>${waitKids.map(pick).join("")}</div>`
       : "");
   // Review state is information for every reader: a record nobody has approved says so, in every view and lens. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
   // A pending record says so to a screen reader and to the eye through its dashed amber rule (see .rec[data-status="pending"]) and its section's "N pending"; the row of words is not drawn again on every record.
@@ -344,7 +343,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const status =
     (r.status === "approved" || par || (r.status === "pending" && !isLede) ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`) +
     // An approved claim whose only support is not approved yet is not settled: it keeps a mark of its own.
-    (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence pending</span>` : "");
+    (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence needs your review</span>` : "");
   const hash = recordHash(r);
   // Who approved it and when, where the record says (written by set status=approved).
   const appr = approvalLine(r);
@@ -369,7 +368,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const foot =
     `<div class="rec-foot">${appr && ctx.author ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}` +
     `${appr && !ctx.author && !par ? `<details class="appr-d"><summary>Approval</summary><p class="appr">${escapeHtml(appr)}</p></details>` : ""}` +
-    `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Ask about ${escapeHtml(`${r.type} ${r.id}`)}">Ask</button>`}</div>`;
+    `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Comment on ${escapeHtml(`${r.type} ${r.id}`)}">Comment</button>`}</div>`;
   const mv = par ? 1 : (ctx.groups.get(r.id) ?? 1);
   const put = (h: string) => h.replace(MV, String(mv));
   // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
@@ -464,12 +463,8 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
     // Says what it means and goes to the (first) conflict record, which says how far the disagreement is settled.
     const confs = inSec.filter((r) => r.type === "conflict"), nConf = confs.length, cid = escapeHtml(confs[0]?.id ?? "");
     const conf = nConf ? `<a class="sec-conf" href="#rec-${cid}" data-jump="${cid}" title="Two records here say different things. Go to the conflict record: it says how far that is settled.">${nConf} conflict${nConf === 1 ? "" : "s"}</a>` : "";
-    // One count of what is waiting for approval in this section, in place of a row on every record (each pending record keeps its dashed amber rule).
-    const nLede = summaries.filter((r) => r.section === s.id && r.status === "pending").length;
-    const nPendSec = inSec.filter((r) => r.status === "pending").length + nLede;
-    const pendSec = nPendSec ? `<span class="sec-pend"${nLede ? ` data-lede="${nLede}"` : ""}>${nPendSec} pending</span>` : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${pendSec}${conf}${sw}</div><p class="sec-empty" hidden></p>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div><p class="sec-empty" hidden></p>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
     );
   }
   if (only !== undefined) return { html: parts.join("\n"), drawn: ctx.drawn };
@@ -551,7 +546,7 @@ button,input{font:inherit;color:inherit}
 .crumb b{color:var(--ink);font-weight:600}
 @media (min-width:700px){.crumb{display:block}}
 .mark{display:block;width:24px;height:24px;flex:none}.mark svg{display:block;width:100%;height:100%}
-.wm{font:600 var(--t3)/1 var(--serif);letter-spacing:-.01em;color:var(--brand)}
+.wm{font-family:"Darumadrop One",var(--serif);font-size:26px;font-weight:400;line-height:1;letter-spacing:0;color:var(--brand)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
 .btn:hover{background:var(--brand);color:var(--paper)}
 /* The lens: a segmented control. A quiet tint track, the selected segment is the page colour with a hairline ring and heavier type (not colour alone). 32px to look at, 44px to hit. */
@@ -580,7 +575,7 @@ button,input{font:inherit;color:inherit}
 @media (max-width:359px){
 :root{--pad:16px}
 .l-f{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.l-s{display:inline}
-.lens label{min-width:56px;padding:0 var(--s2)}
+.lens label{min-width:44px;padding:0 var(--s2)}
 }
 /* The title, once, in the page: the bar does not repeat it. */
 .doc-head{margin:0;padding:var(--s6) var(--edge) 0}
@@ -980,12 +975,9 @@ function applyDepth(sec){
   // With the filter on, a section that holds nothing approved says so instead of going blank or missing.
   const tops=[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")];
   const pend=tops.filter(r=>r.dataset.status!=="approved").length;
-  // The section's one count of what is waiting for approval follows what is drawn at this level.
-  const pc=sec.querySelector(".sec-pend");
-  if(pc){const np=tops.filter(r=>r.dataset.status==="pending"&&!r.hidden).length;const nl=+pc.getAttribute("data-lede")||0;setText(pc,(np+nl)+" pending");setHid(pc,!(np+nl));}
   const none=only&&tops.length>0&&pend===tops.length;
   const empty=[...sec.children].find(c=>c.classList.contains("sec-empty"));
-  if(empty){setHid(empty,!none);setText(empty,none?"Nothing approved in this section yet ("+pend+" pending review).":"");}
+  if(empty){setHid(empty,!none);setText(empty,none?"Nothing approved in this section yet ("+pend+(pend===1?" needs":" need")+" your review).":"");}
   setHid(sec,!none&&sw&&tops.every(r=>r.hidden)&&!(stub&&!stub.hidden));
 }
 `;
@@ -1196,14 +1188,14 @@ function figureStore(doc: Doc, first: Audience, assets?: RenderAssets): string {
 const TEXT_FREE: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock"];
 
 /** Author mode only: each editable record's body as written, for the toolbar's text editor. Hidden records stay out of the page. */
-function bodiesJson(doc: Doc, instruct = false): string {
+function bodiesJson(doc: Doc): string {
   const out: Record<string, string> = {};
   for (const r of doc.records) if (r.visibility !== "hidden" && !TEXT_FREE.includes(r.type)) out[r.id] = r.body;
   const vals: Record<string, Record<string, string>> = {};
   for (const r of doc.records) if (r.visibility !== "hidden") vals[r.id] = currentValues(r);
   const block = (id: string, data: unknown) => `<script type="application/json" id="${id}">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>\n`;
   // The guided steps: what the doc has, and (only when the author's own AI is switched on) roughly what a draft would send.
-  return block(BODIES_ID, out) + block(VALS_ID, vals) + block(GUIDE_ID, guideData(doc, instruct ? estimateTokens(doc, 800) : 0));
+  return block(BODIES_ID, out) + block(VALS_ID, vals) + block(GUIDE_ID, guideData(doc));
 }
 
 /**
@@ -1261,7 +1253,7 @@ const LIBRARY_LINK_CSS = `.lib-back{display:inline-flex;align-items:center;min-h
 @media print{.lib-back{display:none}}
 `;
 
-export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean; undo?: string }, assets?: RenderAssets): string {
+export function renderDoc(doc: Doc, author?: { token: string; base: string; undo?: string }, assets?: RenderAssets): string {
   const first = AUDIENCES[0]!;
   // Each lens name has a short form (PO, Eng, Vis) for a 320px screen; the full name is still what a screen reader hears.
   const radios = AUDIENCES.map(
@@ -1285,7 +1277,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
     held.push({ lens: l, keys: d.drawn });
     return `<template id="lens-${l}">${d.html}</template>`;
   }).join("\n");
-  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + SCHEMA_SCRIPT + TRAIL_SCRIPT + (assets?.changes?.commits.length ? CHANGELOG_SCRIPT : "") + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript(author.instruct) : "") + CHROME_SCRIPT)));
+  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + SCHEMA_SCRIPT + TRAIL_SCRIPT + (assets?.changes?.commits.length ? CHANGELOG_SCRIPT : "") + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript() : "") + CHROME_SCRIPT)));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
   const frames = [...new Set(doc.records.filter((r) => r.mock && r.visibility !== "hidden").map((r) => frameScript(r.mock!)))];
   return `<!doctype html>
@@ -1306,18 +1298,17 @@ ${SKIP_HTML}
     `<span class="crumb" aria-hidden="true"></span>` +
     `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset>` +
     // One Menu in every mode. The author's bar keeps its one solid button, Add record, beside it.
-    `<div class="tools">${author ? `<span class="bar-br" aria-hidden="true"></span><button type="button" class="btn btn-primary" id="top-add" aria-expanded="false" aria-controls="au-bar">Add record</button>` : ""}` +
+    `<div class="tools">${reviewButtonHtml(doc)}${author ? `<span class="bar-br" aria-hidden="true"></span><button type="button" class="btn btn-primary" id="top-add" aria-expanded="false" aria-controls="au-bar">Add record</button>` : ""}` +
     menuHtml({
       view: (simple || author) && hasDepths ? menuViewHtml(levelButtons()) : "",
       share,
       contra: simple ? "" : contraButtonHtml(doc),
       why: simple ? "" : whyButtonHtml(model),
       author: !!author,
-      pending: reviewCounts(doc).pending,
     }) +
     `</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
-${statusLineHtml(doc, reviewCounts(doc).pending > 0)}${docMetaHtml(doc, model, reviewStateHtml(doc, simple), author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}${LENS_LINE}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}${LENS_LINE}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
 <main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
@@ -1326,7 +1317,7 @@ ${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml, !!author) + contraPa
 ${templates}
 ${askHtml(simple)}
 ${navNoteHtml()}
-${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc, !!author.instruct) : ""}<script type="module">${script}</script>
+${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : ""}<script type="module">${script}</script>
 </body>
 </html>
 `;

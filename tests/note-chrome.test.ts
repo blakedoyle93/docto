@@ -79,7 +79,7 @@ afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); 
 async function open(w: number, scheme: "light" | "dark", hash: string) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-note-")), "d.md");
   writeFileSync(file, SRC);
-  const s = await startServer({ file, port: 0, answerer: null, author: false });
+  const s = await startServer({ file, port: 0, author: false });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" });
   const page = await ctx.newPage();
@@ -136,7 +136,7 @@ describe.skipIf(!canRun)("a note in the page", () => {
         expect(m.ids["n-plain"]!.bw).toBe("0px");
         expect(m.ids["n-plain"]!.marks).toEqual([]);
         expect(m.ids["n-plain"]!.style).toBe("normal");
-        expect(m.ids["n-pend"]!.marks).toEqual(["Pending review"]);
+        expect(m.ids["n-pend"]!.marks).toEqual(["Needs your review"]);
         expect(m.ids["n-draft"]!.marks).toEqual(["Draft"]);
         for (const id of ["n-info", "n-tip"]) expect(m.ids[id]!.bw, id).toBe("2px");
         expect(m.ids["n-warn"]!.bw).toBe("4px");
@@ -176,7 +176,7 @@ describe.skipIf(!canRun)("a note in the page", () => {
       const { ctx, page } = await open(1440, "light", `#lens=${lens}&depth=all`);
       try {
         expect(await page.locator("#rec-n-plain").isVisible(), lens).toBe(true);
-        expect(await page.locator("#rec-n-pend .status").first().textContent(), lens).toBe("Pending review");
+        expect(await page.locator("#rec-n-pend .status").first().textContent(), lens).toBe("Needs your review");
         if (lens === "po") {
           await page.emulateMedia({ media: "print" });
           await page.waitForTimeout(200);

@@ -317,16 +317,6 @@ describe("a jump reveals what a filter hides", () => {
     expect((p.storage as FakeStorage).writes.length).toBe(writes);
     expect(p.visible("c2")).toBe(false);
   });
-  it("Show only approved gives way to a jump to a pending record, and says so", async () => {
-    const p = open();
-    await p.click(q(p, "#pend-btn"));
-    expect(p.visible("p1")).toBe(false);
-    p.history.navigate("#lens=po&r=p1");
-    expect(p.visible("p1")).toBe(true);
-    expect(focusedRec(p)).toBe("p1");
-    expect(q(p, "#pend-btn").getAttribute("aria-pressed")).toBe("false");
-    expect(q(p, "#live").textContent + p.note()).not.toContain("not in this doc");
-  });
   it("a dead link in a record body says the record is not in the doc and adds no entry", async () => {
     const p = open();
     await p.click(p.rec("c2")!.querySelector('.body a[href="#nope"]'));

@@ -284,7 +284,7 @@ describe("status badge", () => {
   const author = renderDoc(pdoc, { token: "tok", base: "b" });
   it("puts a badge inside the record summary for pending and draft, none for approved", () => {
     const html = renderLens(pdoc, "po");
-    expect(html).toMatch(/<details[^>]*data-record-id="p1"[\s\S]*?<summary>[\s\S]*?<span class="status status-pending vh">Pending review<\/span>[\s\S]*?<\/summary>/);
+    expect(html).toMatch(/<details[^>]*data-record-id="p1"[\s\S]*?<summary>[\s\S]*?<span class="status status-pending vh">Needs your review<\/span>[\s\S]*?<\/summary>/);
     expect(html).toContain('<span class="status status-draft">Draft</span>');
     expect(html).not.toContain("status-approved");
   });

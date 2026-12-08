@@ -11,7 +11,7 @@ const EXAMPLES = ["problem-doc.md", "doctopus-research.md", "decision-trail.md"]
 const load = (f: string) => readFileSync(`examples/${f}`, "utf8");
 
 describe("names", () => {
-  it("E2 m19 repro: 94 buttons were all named 'Ask'. Each one now says which record, and still starts with the word on it", () => {
+  it("E2 m19 repro: 94 buttons were all named 'Ask'. Each Comment button now says which record, and still starts with the word on it", () => {
     for (const f of EXAMPLES) {
       const p = wholePage(load(f));
       const asks = p.main.querySelectorAll(".ask-rec");
@@ -19,7 +19,7 @@ describe("names", () => {
       const names = asks.map((b) => b.getAttribute("aria-label")!);
       for (const b of asks) {
         const rec = b.closest("[data-record-id]") as El;
-        expect(b.getAttribute("aria-label"), f).toBe(`Ask about ${rec.getAttribute("data-type")} ${rec.getAttribute("data-record-id")}`);
+        expect(b.getAttribute("aria-label"), f).toBe(`Comment on ${rec.getAttribute("data-type")} ${rec.getAttribute("data-record-id")}`);
         expect(b.getAttribute("aria-label")!.startsWith(b.textContent), "the visible word is in the name").toBe(true);
       }
       expect(new Set(names).size, `${f}: no two alike`).toBe(names.length);

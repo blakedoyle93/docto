@@ -11,9 +11,9 @@ const KEY = `${STORAGE_PREFIX}-draft:${docKeyOf("one.md", "one.md")}`;
 const STALE = { status: 409, json: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
 const REVIEW = raw("ask-20261206T100001-aaaa01");
 /** An author page whose every edit comes back 409: the file has changed under it. */
-function author(session: FakeStorage, opts: { instruct?: boolean } = {}) {
+function author(session: FakeStorage) {
   return askPage({
-    src: DOC("one.md"), docId: "one.md", edit: true, instruct: !!opts.instruct, session,
+    src: DOC("one.md"), docId: "one.md", edit: true, session,
     handler: (url, method) => (method === "GET" ? { status: 200, json: { reviews: [REVIEW], answerer: false } } : url.startsWith("/author/") ? STALE : { status: 201, json: {} }),
   });
 }
@@ -94,18 +94,6 @@ describe("409 then Reload page keeps what was typed (E2 m2)", () => {
     // Sending the restored comment works as if it had never left.
     await again.press(again.$("ask-more"), "submit");
     expect(again.sent.filter((s) => s.method === "POST").map((s) => [s.url, s.body.text, s.body.anchor.recordId])).toEqual([["/reviews", "Half a comment", "ch"]]);
-  });
-  it("the instruct box keeps its text across its own 409 reload", async () => {
-    const session = new FakeStorage();
-    const p = await author(session, { instruct: true });
-    const box = p.main.querySelector(".au-ins")!;
-    await p.type(box.querySelector("textarea")!, "put a chart of weekly orders after the window claim");
-    await p.press(btn(box, "Preview"));
-    expect(box.querySelector(".au-err")!.textContent).toContain("the file changed");
-    await btn(box, "Reload page").fire("click");
-    expect(p.reloads).toHaveLength(1);
-    const again = await author(session, { instruct: true });
-    expect(again.main.querySelector(".au-ins textarea")!.value).toBe("put a chart of weekly orders after the window claim");
   });
   it("another doc's stash in the same tab is not this doc's", async () => {
     const session = new FakeStorage({ [`${STORAGE_PREFIX}-draft:${docKeyOf("two.md", "two.md")}`]: JSON.stringify({ author: { panels: [{ id: "c-window", text: "From the other doc" }] } }) });

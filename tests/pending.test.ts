@@ -1,5 +1,5 @@
 // Pending is information, not something to hide (user testing P3 M1): every reader sees which records nobody has
-// approved, the header counts them and can filter them out, and check says how many there are.
+// approved, the top bar's Review N counts them and goes to each in turn, and check says how many there are.
 import { describe, it, expect } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,12 +27,12 @@ const BODY =
 describe("the pending mark on a record", () => {
   const root = parseHtml(renderLens(parse(BODY), "po"));
   const badge = (id: string) => root.querySelector(`[data-record-id="${id}"]`)!.children[0]!.querySelector(".status");
-  it("a pending record says 'Pending review' in its title row, a draft says 'Draft', an approved one carries no badge", () => {
-    expect(badge("c-pend")!.textContent).toBe("Pending review");
+  it("a pending record says 'Needs your review' in its title row, a draft says 'Draft', an approved one carries no badge", () => {
+    expect(badge("c-pend")!.textContent).toBe("Needs your review");
     expect(badge("c-pend")!.classList.contains("status-pending")).toBe(true);
-    // Evidence says it once, in its group's heading ("1 pending"), not again on the item.
+    // Evidence says it once, in its group's heading ("1 needs your review"), not again on the item.
     expect(badge("e-pend")).toBeNull();
-    expect(root.querySelector(".ev-pending .ev-pend-h")!.textContent).toBe("1 pending");
+    expect(root.querySelector(".ev-pending .ev-pend-h")!.textContent).toBe("1 needs your review");
     expect(badge("r-draft")!.textContent).toBe("Draft");
     expect(badge("c-ok")).toBeNull();
     expect(badge("e-ok")).toBeNull();
@@ -46,99 +46,19 @@ describe("the pending mark on a record", () => {
   });
 });
 
-describe("the header count and the approved-only filter", () => {
-  it("counts the records nobody approved out of those a reader can meet, never a hidden one", () => {
+describe("Review N in the top bar", () => {
+  it("counts the records nobody approved that a reader can meet, never a hidden one, in doc order", () => {
     const p = honestPage(parse(BODY));
-    expect(p.document.getElementById("pend")!.querySelector(".pend-n")!.textContent).toBe("4 of 6 pending review");
-    expect(p.document.getElementById("pend-btn")!.textContent).toBe("Show only approved");
-  });
-  it("the filter holds across a lens switch: the next lens's pending lede is taken out too", async () => {
-    const p = honestPage(parse(BODY + `\n\n:::summary{id=s-eng section=s lens=eng audience=eng status=pending}\nThe engineer lede.\n:::\n\n:::summary{id=s-vis section=s lens=vis audience=vis status=approved}\nThe visual lede.\n:::`));
-    await p.click(p.document.getElementById("pend-btn"));
-    p.lens("eng");
-    expect(p.rec("s-eng")).not.toBeNull();
-    expect(p.shown()).not.toContain("s-eng");
-    p.lens("vis");
-    expect(p.shown()).toContain("s-vis");
-    await p.click(p.document.getElementById("pend-btn"));
-    p.lens("eng");
-    expect(p.shown()).toContain("s-eng");
-  });
-  it("a doc with everything approved has no count and no filter", () => {
-    const p = honestPage(parse(`:::claim{id=c1 section=s status=approved}\nA.\n:::`));
+    const btn = p.document.getElementById("review-btn")!;
+    expect(btn.textContent.replace(/\s+/g, " ").trim()).toBe("Review 4");
+    expect(btn.getAttribute("data-ids")).toBe("s0 e-pend c-pend r-draft");
+    // Wave 2: Review N replaced the count and its "Show only approved" filter.
     expect(p.document.getElementById("pend")).toBeNull();
     expect(p.document.getElementById("pend-btn")).toBeNull();
   });
-  it("one click leaves only approved records on the page, in every lens, and a second click brings the rest back", async () => {
-    const p = honestPage(parse(BODY));
-    const btn = p.document.getElementById("pend-btn")!;
-    expect(p.shown()).toEqual(["s0", "c-ok", "e-ok", "e-pend", "c-pend", "r-draft"]);
-    await p.click(btn);
-    expect(btn.getAttribute("aria-pressed")).toBe("true");
-    expect(btn.textContent).toBe("Show pending too");
-    expect(p.shown()).toEqual(["c-ok", "e-ok"]);
-    expect(p.said).toEqual(["Showing approved records only"]);
-    expect(p.line()).toBe("Showing 2 of 6 blocks, about 1 min");
-    p.lens("eng");
-    expect(p.shown()).toEqual(["c-ok", "e-ok"]);
-    await p.click(btn);
-    expect(btn.getAttribute("aria-pressed")).toBe("false");
-    expect(p.shown()).toEqual(["c-ok", "e-ok", "e-pend", "c-pend", "r-draft"]);
-    expect(p.storage.writes).toEqual([]);
-  });
-  it("at Summary the evidence count is of approved evidence while the filter is on", async () => {
-    const p = honestPage(parse(BODY), { level: "summary" });
-    const chip = p.rec("c-ok")!.querySelector(".ev-chip")!;
-    // Changed with the calm reader: the chip counts settled evidence only. Pending evidence is its own group beside it, so the count is 1 with the filter off and on.
-    expect(chip.textContent).toBe("1 source");
-    await p.click(p.document.getElementById("pend-btn"));
-    expect(chip.textContent).toBe("1 source");
-    await p.click(chip);
-    expect(p.shown()).toEqual(["c-ok", "e-ok"]);
-  });
-});
-
-describe("'Show only approved' where nothing is approved", () => {
-  const ALL = [`:::claim{id=a1 section=s depth=summary status=pending}\nOne.\n:::`, `:::claim{id=a2 section=s depth=detail status=pending}\nTwo.\n:::`, `:::risk{id=a3 section=s depth=appendix status=draft}\nThree.\n:::`,
-    `:::claim{id=b1 section=t status=pending}\nOnly one depth here, so no switch.\n:::`].join("\n\n");
-  const sec = (p: ReturnType<typeof honestPage>, id: string) => p.main.querySelectorAll(".doc-section").find((s) => s.getAttribute("data-section") === id)!;
-  const empty = (p: ReturnType<typeof honestPage>, id: string) => sec(p, id).children.find((c) => c.classList.contains("sec-empty"))!;
-  it("each section stays, with a line saying nothing in it is approved yet, and goes back on the second click", async () => {
-    const p = honestPage(parse(ALL));
-    expect([empty(p, "s").hidden, empty(p, "t").hidden]).toEqual([true, true]);
-    await p.click(p.document.getElementById("pend-btn"));
-    expect(p.shown()).toEqual([]);
-    for (const [id, n] of [["s", 3], ["t", 1]] as const) {
-      expect(sec(p, id).hidden, id).toBe(false);
-      expect(empty(p, id).hidden, id).toBe(false);
-      expect(empty(p, id).textContent, id).toBe(`Nothing approved in this section yet (${n} pending review).`);
-    }
-    await p.click(p.document.getElementById("pend-btn"));
-    expect([empty(p, "s").hidden, empty(p, "t").hidden, empty(p, "s").textContent]).toEqual([true, true, ""]);
-    expect(p.shown()).toEqual(["a1", "a2", "a3", "b1"]);
-  });
-  it("the line holds at every level, and a section with one approved record has no such line", async () => {
-    const p = honestPage(parse(ALL + `\n\n:::claim{id=b2 section=t status=approved}\nApproved.\n:::`));
-    await p.click(p.document.getElementById("pend-btn"));
-    for (const lv of ["summary", "detail", "all"] as const) {
-      await p.level(lv);
-      expect([sec(p, "s").hidden, empty(p, "s").hidden], lv).toEqual([false, false]);
-      expect(empty(p, "t").hidden, lv).toBe(true);
-      expect(p.shown(), lv).toEqual(["b2"]);
-    }
-  });
-  it("the 'N hidden' note counts what the detail level hides, never what the filter took out", async () => {
-    const p = honestPage(parse(ALL + `\n\n:::claim{id=a4 section=s depth=detail status=approved}\nApproved detail.\n:::\n\n:::claim{id=a5 section=s depth=summary status=approved}\nApproved lead.\n:::`));
-    const note = () => sec(p, "s").querySelector(".depth-note")!.textContent;
-    expect(note()).toBe("");
-    await p.click(p.document.getElementById("pend-btn"));
-    expect(note()).toBe("");
-    await p.level("summary");
-    // Hidden by the level: a4 only. a2 and a3 are out because of the filter, and are not counted.
-    expect(p.shown()).toEqual(["a5"]);
-    expect(note()).toBe("1 hidden");
-    await p.click(p.document.getElementById("pend-btn"));
-    expect(note()).toBe("3 hidden");
+  it("a doc with everything approved has no button", () => {
+    const p = honestPage(parse(`:::claim{id=c1 section=s status=approved}\nA.\n:::`));
+    expect(p.document.getElementById("review-btn")).toBeNull();
   });
 });
 
@@ -150,9 +70,9 @@ describe("check counts pending and approved", () => {
   });
   it("prints the tally, and stays quiet about it while the doc is still being researched", () => {
     const r = run("check", file("a.md", "status: researching\n"), "--strict");
-    // The header of the same doc says "4 of 6 pending review": the hidden record is the difference, and check names it.
+    // The top bar of the same doc says "Review 4": the hidden record is the difference, and check names it.
     expect(r.stdout).toContain("Review: 5 pending (1 draft, 1 hidden, so the viewer's header counts 4), 2 approved");
-    expect(honestPage(parse(BODY)).document.getElementById("pend")!.querySelector(".pend-n")!.textContent).toBe("4 of 6 pending review");
+    expect(honestPage(parse(BODY)).document.getElementById("review-btn")!.textContent.replace(/\s+/g, " ").trim()).toBe("Review 4");
     expect(r.stdout).not.toContain("still pending review");
   });
   it("warns, and does not error, when a doc marked decided, built or shipped still has pending records", () => {
@@ -181,10 +101,10 @@ describe("check counts pending and approved", () => {
 });
 
 describe("regression: P3 M1, a doc where everything is pending no longer looks finished", () => {
-  it("every record carries the badge and the header says 3 of 3", () => {
+  it("every record carries the badge and the top bar says Review 3", () => {
     const d = parse(`:::claim{id=a section=s status=pending}\nA.\n:::\n\n:::decision{id=b section=s status=pending date=2026-12-01 source=verbal}\nB.\n:::\n\n:::risk{id=c section=s status=pending}\nC.\n:::`);
     const p = honestPage(d);
-    expect(p.document.getElementById("pend")!.querySelector(".pend-n")!.textContent).toBe("3 of 3 pending review");
-    expect(p.main.querySelectorAll(".rec").map((r) => r.children[0]!.querySelector(".status")?.textContent)).toEqual(["Pending review", "Pending review", "Pending review"]);
+    expect(p.document.getElementById("review-btn")!.textContent.replace(/\s+/g, " ").trim()).toBe("Review 3");
+    expect(p.main.querySelectorAll(".rec").map((r) => r.children[0]!.querySelector(".status")?.textContent)).toEqual(["Needs your review", "Needs your review", "Needs your review"]);
   });
 });

@@ -1,8 +1,8 @@
 // Calm pass 2, commit 1 (docs/design/2026-12-08-calm-pass-and-rail.md): section headings with one short tick and no rule,
 // quiet link underlines, the one-line header (wordmark, segmented lens, one Menu), the one-line meta line in place of the
-// status stack, and the type tune. The approval wall is checked here too: the pending count is the first item of the meta
-// line in every lens, in simple mode, in print and with JS off; "Decided" is said only when nothing is pending; the Menu
-// carries an amber dot while anything is pending. Plain markup checks run everywhere; the layout checks run in real
+// status stack, and the type tune. The approval wall is checked here too: since wave 2 the one pending readout is Review N
+// in the bar (dashed amber, in every lens, in simple mode and with JS off); "Decided" is said only when nothing is pending;
+// the meta line and the Menu say nothing about it. Plain markup checks run everywhere; the layout checks run in real
 // Chrome and are skipped, and said so, without Playwright. Screenshots go to $DOCTO_SHOTS.
 import { describe, it, expect, afterAll } from "vitest";
 import { createRequire } from "node:module";
@@ -69,22 +69,23 @@ describe("sections: no rule, one tick", () => {
 });
 
 describe("the meta line", () => {
-  it("pending is the FIRST item, in every lens page, in simple mode and with the author page, and carries the words 'pending review'", () => {
+  it("the meta line carries no pending count: Review N in the bar does, in every lens page, in simple mode and with the author page", () => {
     for (const html of [render(CALM_SRC), render(CALM_SRC, undefined, { simple: true, standalone: true }), render(CALM_SRC, { token: "t", base: "http://127.0.0.1:1" }, {})]) {
-      const m = metaOf(html);
-      expect(m).toMatch(/^<div class="doc-meta"><div class="meta"><span class="pend" id="pend">/);
-      expect(m).toMatch(/\d+ of \d+ pending review/);
+      expect(metaOf(html)).not.toMatch(/pend/);
+      expect(headerOf(html)).toMatch(/<button type="button" class="review-btn" id="review-btn"[^>]*aria-label="Review: \d+ records? needs? your review\. Go to the next one"><span class="rv-w">Review<\/span> <span class="rv-n">\d+<\/span><\/button>/);
     }
   });
-  it("with nothing pending there is no pending item and no Menu dot", () => {
+  it("with nothing pending there is no Review button and no Menu dot", () => {
     const html = render(FRONT("status: decided\nshared: 2026-12-07\n") + APPROVED);
+    expect(html).not.toContain('id="review-btn"');
     expect(html).not.toContain('id="pend"');
     expect(html).not.toContain('class="menu-dot"');
   });
-  it("any pending record dots the Menu and says so to a screen reader", () => {
+  it("a pending record puts Review 1 in the bar; the Menu carries no dot and no count", () => {
     const html = render(FRONT("status: decided\n") + MIXED);
-    expect(headerOf(html)).toContain('class="menu-dot"');
-    expect(headerOf(html)).toMatch(/id="more-btn"[^>]*aria-label="Menu, 1 pending"/);
+    expect(headerOf(html)).toMatch(/id="review-btn" data-ids="c3" aria-label="Review: 1 record needs your review\. Go to the next one"/);
+    expect(headerOf(html)).not.toContain('class="menu-dot"');
+    expect(headerOf(html)).not.toMatch(/id="more-btn"[^>]*aria-label/);
   });
   it("'Decided' is not said while anything is pending, and is said once everything is approved", () => {
     expect(metaOf(render(FRONT("status: decided\n") + MIXED))).not.toMatch(/Decided/);
@@ -143,7 +144,7 @@ describe("contrast of the new colours, worked out from the tokens", () => {
       expect(ratio(c("--ink"), c("--surface")), "selected lens, ink on surface").toBeGreaterThanOrEqual(4.5);
       expect(ratio(c("--graphite"), over(hex(t, "--brand-tint"), paper)), "unselected lens, graphite on the tint track").toBeGreaterThanOrEqual(4.5);
       expect(ratio(c("--brand-pink"), paper), "tick on paper").toBeGreaterThanOrEqual(3);
-      expect(ratio(c("--warn"), paper), "menu dot on paper").toBeGreaterThanOrEqual(3);
+      expect(ratio(c("--warn"), paper), "Review N's dashed border on paper").toBeGreaterThanOrEqual(3);
     });
   }
 });
@@ -188,9 +189,10 @@ describe.skipIf(!canRun)("one left edge: wordmark, title, meta, headings, body",
         const m = await page.evaluate(() => {
           // Text starts at the content edge; the pending item is a dashed box, so its edge is the box's own (its text sits inside it).
           const left = (q: string, box = false) => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return Math.round((r.left + (box ? 0 : parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft))) * 10) / 10; };
-          return { mark: left(".bar .mark"), h1: left("h1"), meta: left(".meta .pend-n", true), h2: left(".doc-section>.sec-head>h2"), body: left(".rbody>.body"), vw: innerWidth, sw: document.documentElement.scrollWidth };
+          return { mark: left(".bar .mark"), h1: left("h1"), meta: left(".meta > :not([hidden])"), h2: left(".doc-section>.sec-head>h2"), body: left(".rbody>.body"), vw: innerWidth, sw: document.documentElement.scrollWidth };
         });
-        const edges = [m.mark, m.h1, m.meta, m.h2, m.body];
+        // The meta line is only drawn when it has something to say (a status, a date): Review N took its pending count.
+        const edges = [m.mark, m.h1, m.h2, m.body, ...(m.meta === null ? [] : [m.meta])];
         expect(edges.every((e) => e !== null), JSON.stringify(m)).toBe(true);
         for (const e of edges) expect(Math.abs(e! - edges[0]!), `box dump ${JSON.stringify(m)}`).toBeLessThanOrEqual(1);
         expect(m.sw, `no sideways scroll at ${w}`).toBeLessThanOrEqual(m.vw);
@@ -219,9 +221,9 @@ describe.skipIf(!canRun)("the header at 1440, 390 and 320", () => {
       expect(b.sw).toBeLessThanOrEqual(b.vw);
       expect(b.bg).toBe("0px");
       for (const t of b.targets) { expect(t.h, `${t.n} height`).toBeGreaterThanOrEqual(44); expect(t.w, `${t.n} width`).toBeGreaterThanOrEqual(44); }
-      // What is drawn: the short name at 320, the full name above it. The full name is always in the page for a screen reader.
+      // What is drawn: the short name up to 419px (Review N needs the room beside the Menu), the full name above it. The full name is always in the page for a screen reader.
       const drawn = await page.evaluate(() => [...document.querySelectorAll(".lens label")].map((l) => { const f = l.querySelector(".l-f") as HTMLElement, sh = l.querySelector(".l-s") as HTMLElement; return getComputedStyle(sh).display !== "none" ? sh.textContent : getComputedStyle(f).display !== "none" && f.getBoundingClientRect().width > 2 ? f.textContent : "?"; }));
-      expect(drawn).toEqual(w <= 359 ? ["PO", "Eng", "Vis"] : ["PO", "Engineer", "Visual"]);
+      expect(drawn).toEqual(w <= 419 ? ["PO", "Eng", "Vis"] : ["PO", "Engineer", "Visual"]);
       expect(await page.locator("#lens-in-eng + label .l-f").textContent()).toBe("Engineer");
     } finally { await ctx.close(); }
   }, 60000);
@@ -281,51 +283,51 @@ describe.skipIf(!canRun)("the meta line wraps cleanly at 390 and 320", () => {
   }, 60000);
 });
 
-describe.skipIf(!canRun)("approval wall in the meta line: pending is first, visible, dashed amber, in every mode", () => {
+describe.skipIf(!canRun)("approval wall in the bar: Review N is visible, dashed amber, in every mode", () => {
   const cases: [string, string][] = [["a lens page", CALM], ["simple mode", render(CALM_SRC, undefined, { simple: true, standalone: true })]];
   for (const [name, html] of cases) for (const lens of ["po", "eng", "vis"]) {
-    it(`${name}, lens ${lens}: the first meta item is the dashed amber pending count, on screen`, async () => {
+    it(`${name}, lens ${lens}: Review N is the first item of the bar's tools, dashed amber, on screen`, async () => {
       const { ctx, page } = await open(390, "dark", html, { hash: `#lens=${lens}&depth=detail` });
       try {
         const r = await page.evaluate(() => {
-          const first = document.querySelector(".meta")!.firstElementChild!;
-          const n = first.querySelector(".pend-n") as HTMLElement;
-          const b = n.getBoundingClientRect(), cs = getComputedStyle(n);
-          return { id: first.id, text: n.textContent, border: cs.borderTopStyle, color: cs.color, warn: getComputedStyle(document.documentElement).getPropertyValue("--warn").trim(), onScreen: b.width > 0 && b.top >= 0 && b.bottom <= innerHeight, h: b.height };
+          const first = document.querySelector(".bar .tools")!.firstElementChild as HTMLElement;
+          const b = first.getBoundingClientRect(), cs = getComputedStyle(first);
+          return { id: first.id, label: first.getAttribute("aria-label"), border: cs.borderTopStyle, color: cs.color, onScreen: b.width > 0 && b.top >= 0 && b.bottom <= innerHeight, h: b.height };
         });
-        expect(r.id).toBe("pend");
-        expect(r.text).toMatch(/pending review/);
+        expect(r.id).toBe("review-btn");
+        expect(r.label).toMatch(/needs? your review/);
         expect(r.border).toBe("dashed");
         expect(r.onScreen).toBe(true);
+        expect(r.h).toBeGreaterThanOrEqual(44);
         expect(r.color).toBe("rgb(255, 181, 71)");
       } finally { await ctx.close(); }
     }, 60000);
   }
-  it("with JS off the pending count and the Menu dot are in the page", async () => {
+  it("with JS off Review N is in the page", async () => {
     const { ctx, page } = await open(390, "light", CALM, { js: false });
     try {
-      expect(await page.locator("#pend .pend-n").isVisible()).toBe(true);
-      expect(await page.locator(".menu-dot").isVisible()).toBe(true);
+      expect(await page.locator("#review-btn").isVisible()).toBe(true);
+      expect(await page.locator(".menu-dot").count()).toBe(0);
     } finally { await ctx.close(); }
   }, 60000);
-  it("in print the pending count is drawn with its dashed outline and the bar is not", async () => {
+  it("in print the bar is not drawn, and the pending evidence keeps its amber group", async () => {
     const { ctx, page } = await open(1000, "light", CALM, { media: "print" });
     try {
-      const r = await page.evaluate(() => { const n = document.querySelector(".pend-n") as HTMLElement; const cs = getComputedStyle(n); return { shown: n.getBoundingClientRect().width > 0, style: cs.borderTopStyle, bar: getComputedStyle(document.querySelector(".bar .lens")!).display, menu: getComputedStyle(document.querySelector(".bar .tools")!).display, sw: document.documentElement.scrollWidth, vw: innerWidth }; });
+      const r = await page.evaluate(() => { const n = document.querySelector('.ev-pending') as HTMLElement; return { shown: n.getBoundingClientRect().width > 0 && /needs your review/.test(n.textContent!), bar: getComputedStyle(document.querySelector(".bar .lens")!).display, menu: getComputedStyle(document.querySelector(".bar .tools")!).display, sw: document.documentElement.scrollWidth, vw: innerWidth }; });
       expect(r.shown).toBe(true);
-      expect(r.style).toBe("dashed");
       expect(r.bar).toBe("none");
       expect(r.menu).toBe("none");
       expect(r.sw).toBeLessThanOrEqual(r.vw);
     } finally { await ctx.close(); }
   }, 60000);
-  it("the amber Menu dot is amber, and the Menu says 'pending review' to a screen reader", async () => {
+  it("at 1440 Review N is amber and says the word; the Menu is just Menu to a screen reader", async () => {
     const { ctx, page } = await open(1440, "light", CALM);
     try {
-      const r = await page.evaluate(() => { const d = document.querySelector(".menu-dot") as HTMLElement; const cs = getComputedStyle(d); return { bg: cs.backgroundColor, w: cs.width, label: document.getElementById("more-btn")!.getAttribute("aria-label") }; });
-      expect(r.bg).toBe("rgb(138, 82, 0)");
-      expect(r.w).toBe("8px");
-      expect(r.label).toMatch(/^Menu, \d+ pending$/);
+      const r = await page.evaluate(() => { const d = document.getElementById("review-btn")!; const cs = getComputedStyle(d); return { color: cs.color, border: cs.borderTopColor, text: d.innerText.replace(/\s+/g, " ").trim(), label: document.getElementById("more-btn")!.getAttribute("aria-label") }; });
+      expect(r.color).toBe("rgb(138, 82, 0)");
+      expect(r.border).toBe("rgb(138, 82, 0)");
+      expect(r.text).toMatch(/^Review \d+$/);
+      expect(r.label).toBeNull();
     } finally { await ctx.close(); }
   }, 60000);
 });
@@ -384,19 +386,19 @@ describe.skipIf(!canRun)("the Menu: a disclosure with focus management", () => {
 });
 
 describe.skipIf(!canRun)("forced colours and reduced motion", () => {
-  it("forced colours: the selected lens is outlined and bold, the tick is CanvasText, the Menu dot is a ring", async () => {
+  it("forced colours: the selected lens is outlined and bold, the tick is CanvasText, Review N keeps its border", async () => {
     const { ctx, page } = await open(1440, "light", CALM, { forced: true });
     try {
       const r = await page.evaluate(() => {
         const sel = getComputedStyle(document.querySelector(".lens input:checked + label")!);
         const tick = getComputedStyle(document.querySelector(".sec-head>h2")!, "::before");
-        const dot = getComputedStyle(document.querySelector(".menu-dot")!);
-        return { outline: sel.outlineStyle + " " + sel.outlineWidth, weight: sel.fontWeight, tick: tick.backgroundColor, dot: dot.borderTopWidth + " " + dot.borderTopStyle };
+        const rv = getComputedStyle(document.querySelector("#review-btn")!);
+        return { outline: sel.outlineStyle + " " + sel.outlineWidth, weight: sel.fontWeight, tick: tick.backgroundColor, dot: rv.borderTopWidth + " " + rv.borderTopStyle };
       });
       expect(r.outline).toBe("solid 2px");
       expect(Number(r.weight)).toBeGreaterThanOrEqual(700);
       expect(r.tick).not.toBe("rgba(0, 0, 0, 0)");
-      expect(r.dot).toBe("2px solid");
+      expect(r.dot).toBe("1px dashed");
     } finally { await ctx.close(); }
   }, 60000);
 });
@@ -523,26 +525,24 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
     } finally { await a.ctx.close(); await b.ctx.close(); }
   }, 60000);
 
-  it("approving the last pending record on the author page takes the Menu's dot and the count from its label", async () => {
+  it("approving the last pending record on the author page takes Review N away", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "docto-calm-au-")), "d.md");
     writeFileSync(file, FRONT("") + `:::claim{id=c1 section=a depth=summary status=pending}\nOne.\n:::\n`);
-    const sv = await startServer({ file, port: 0, answerer: null, author: true });
+    const sv = await startServer({ file, port: 0, author: true });
     servers.push(sv);
     const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     try {
       const page = await ctx.newPage();
       await page.goto(`http://127.0.0.1:${(sv.address() as { port: number }).port}/`);
       await page.waitForTimeout(500);
-      expect(await page.locator(".menu-dot").count()).toBe(1);
-      expect(await page.locator("#more-btn").getAttribute("aria-label")).toBe("Menu, 1 pending");
+      expect(await page.locator("#review-btn").getAttribute("aria-label")).toBe("Review: 1 record needs your review. Go to the next one");
       await page.locator("[data-record-id=c1] .au-handle").first().click();
       await page.getByText("Approve", { exact: true }).first().click();
       const apply = page.getByRole("button", { name: "Apply" });
       if (await apply.count()) await apply.first().click();
       await page.waitForTimeout(1200);
-      expect(await page.locator("#pend").count()).toBe(0);
+      expect(await page.locator("#review-btn").count()).toBe(0);
       expect(await page.locator(".menu-dot").count()).toBe(0);
-      expect(await page.locator("#more-btn").getAttribute("aria-label")).toBeNull();
     } finally { await ctx.close(); }
   }, 90000);
 });

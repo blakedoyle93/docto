@@ -137,15 +137,13 @@ const meta = (html: string, name: string) => new RegExp(`<meta name="${name}" co
 
 describe("keep-status and the notes over HTTP", () => {
   let server: Server; let file: string; let port: number;
-  const saved = { bin: process.env.DOCTO_CLAUDE_BIN, reply: process.env.FAKE_REPLY };
   beforeAll(async () => {
     file = join(mkdtempSync(join(tmpdir(), "docto-keep-")), "doc.md");
     writeFileSync(file, SRC);
-    process.env.DOCTO_CLAUDE_BIN = resolve("tests/fixtures/fake-claude.sh");
-    server = await startServer({ file, port: 0, answerer: null, author: true, instruct: true });
+    server = await startServer({ file, port: 0, author: true });
     port = (server.address() as { port: number }).port;
   });
-  afterAll(() => { server.close(); process.env.DOCTO_CLAUDE_BIN = saved.bin; process.env.FAKE_REPLY = saved.reply; if (saved.bin === undefined) delete process.env.DOCTO_CLAUDE_BIN; if (saved.reply === undefined) delete process.env.FAKE_REPLY; });
+  afterAll(() => { server.close(); });
   const post = async (path: string, body: Record<string, unknown>) => { const html = await get(port); return call(port, path, { ...body, base: meta(html, "docto-base") }, { "x-docto-author": meta(html, "docto-author") }); };
 
   it("POST /author/edit: the dry run shows the note; with keep-status it does not, and the write keeps the approval", async () => {
@@ -158,18 +156,6 @@ describe("keep-status and the notes over HTTP", () => {
     expect((await post("/author/edit", { op: "set", args: { id: "c1", key: "text", value: "The bank can take an hour.", "keep-status": "1" } })).status).toBe(200);
     expect(rec(readFileSync(file, "utf8"), "c1")).toMatchObject({ status: "approved", body: "The bank can take an hour." });
   });
-  it("POST /author/instruct: the preview carries the notes of every step, in the diff and as a list", async () => {
-    process.env.FAKE_REPLY = JSON.stringify([{ op: "set", args: { id: "c2", key: "text", value: "The bank is slow." } }, { op: "set", args: { id: "d2", key: "text", value: "Newer." } }]);
-    const r = await post("/author/instruct", { text: "reword c2 and d2" });
-    expect(r.status).toBe(200);
-    expect(r.json.notes.map((n: string) => n.split(":")[0])).toEqual(["c2", "d2", "d2"]);
-    for (const n of r.json.notes) expect(r.json.diff.split("\n")).toContain(n);
-  });
-  it("POST /author/instruct: a set the model marks keep-status is refused (a model never keeps an approval)", async () => {
-    process.env.FAKE_REPLY = JSON.stringify({ op: "set", args: { id: "c2", key: "text", value: "The bank is instant!", "keep-status": "1" } });
-    const r = await post("/author/instruct", { text: "fix the typo in c2, the approval stands" });
-    expect(r.status).toBe(422);
-  });
 });
 
 describe("the edit panel's 'Keep approved' box", () => {
@@ -179,7 +165,7 @@ describe("the edit panel's 'Keep approved' box", () => {
     const p = await askPage({
       src: SRC, docId: "t.md", edit: true,
       handler: (url, method, body) => {
-        if (method === "GET") return { status: 200, json: { reviews: [], answerer: false } };
+        if (method === "GET") return { status: 200, json: { reviews: [] } };
         if (!url.startsWith("/author/edit")) return { status: 201, json: {} };
         sent.push(body);
         const r = runOp(SRC, "t.md", body.op, body.args);

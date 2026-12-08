@@ -16,7 +16,7 @@ sections:
 Reads hit the cache first, so p95 stays under 200 ms.
 :::
 `);
-  const server = await startServer({ file: dir + "/doc.md", port: 4793, answerer: null });
+  const server = await startServer({ file: dir + "/doc.md", port: 4793 });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
   let bad = 0;

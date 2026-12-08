@@ -32,19 +32,16 @@ export function closeAll(): void { for (const s of servers.splice(0)) s.close();
 
 export const SKELETON = (() => { const m = guidedDoc({ title: "Seats reset at checkout", now: new Date("2026-12-07T10:00:00Z") }); if (!m.ok) throw new Error("no skeleton"); return m.source; })();
 
-export interface Served { dir: string; file: string; port: number; calls: string[]; read: () => string; doc: () => ReturnType<typeof parseDoc>["doc"]; instruct: boolean }
+export interface Served { dir: string; file: string; port: number; read: () => string; doc: () => ReturnType<typeof parseDoc>["doc"] }
 
-/** `reply`: what the author's claude says when asked (the test seam for the binary). Its presence turns --instruct on. */
-export async function serveDoc(source: string = SKELETON, opts: { reply?: () => string; author?: boolean } = {}): Promise<Served> {
+export async function serveDoc(source: string = SKELETON, opts: { author?: boolean } = {}): Promise<Served> {
   const dir = mkdtempSync(join(tmpdir(), "docto-gpage-"));
   const file = join(dir, "d.md");
   writeFileSync(file, source);
-  const calls: string[] = [];
-  const instruct = !!opts.reply;
-  const s = await startServer({ file, port: 0, answerer: null, author: opts.author ?? true, instruct, instructRunner: async (_b, _a, stdin) => { calls.push(stdin); return JSON.stringify({ result: (opts.reply as () => string)() }); } });
+  const s = await startServer({ file, port: 0, author: opts.author ?? true });
   servers.push(s);
   const read = () => readFileSync(file, "utf8");
-  return { dir, file, port: (s.address() as { port: number }).port, calls, read, instruct, doc: () => { const r = parseDoc(read(), file); if (r.errors.length) throw new Error(r.errors.map((e) => e.message).join("; ")); return r.doc; } };
+  return { dir, file, port: (s.address() as { port: number }).port, read, doc: () => { const r = parseDoc(read(), file); if (r.errors.length) throw new Error(r.errors.map((e) => e.message).join("; ")); return r.doc; } };
 }
 
 /** The author's page as the server gives it right now (its token, the hash of the file as it stands). A "reload" in a test is opening it again with the same session storage. */
@@ -52,7 +49,7 @@ export async function openPage(s: Served, o: { guide?: boolean; session?: FakeSt
   const html = (await call(s.port, "GET", "/")).text;
   const edit = o.author ?? true;
   const p = await askPage({
-    src: s.read(), base: `http://127.0.0.1:${s.port}`, docId: "d.md", edit, instruct: s.instruct, session: o.session ?? new FakeStorage(),
+    src: s.read(), base: `http://127.0.0.1:${s.port}`, docId: "d.md", edit, session: o.session ?? new FakeStorage(),
     ...(edit ? { authorPage: { token: meta(html, "docto-author"), base: meta(html, "docto-base") } } : {}),
     ...(meta(html, "docto-undo") ? { undo: meta(html, "docto-undo") } : {}),
     search: o.guide === false ? "" : "?guide=1", ...(o.width ? { width: o.width } : {}),

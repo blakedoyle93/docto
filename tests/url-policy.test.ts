@@ -212,7 +212,7 @@ describe("the author API", () => {
   beforeAll(async () => {
     file = join(mkdtempSync(join(tmpdir(), "docto-url-")), "d.md");
     writeFileSync(file, BASE);
-    server = await startServer({ file, port: 0, answerer: null, author: true });
+    server = await startServer({ file, port: 0, author: true });
     port = (server.address() as { port: number }).port;
   });
   afterAll(() => { server.close(); });

@@ -40,7 +40,7 @@ const inView = (id) => { const el = document.querySelector('#doc [data-record-id
   });
 
   // 1. The matrix on the problem doc.
-  let server = await startServer({ file: root + "/examples/problem-doc.md", port, answerer: null });
+  let server = await startServer({ file: root + "/examples/problem-doc.md", port });
   for (const w of widths) for (const scheme of ["light", "dark"]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: scheme, reducedMotion: "reduce" });
     const page = await ctx.newPage();
@@ -158,7 +158,7 @@ const inView = (id) => { const el = document.querySelector('#doc [data-record-id
   server.close(); port++;
 
   // 5. An open conflict whose two claims are depth=detail: from PO Summary the row raises that section and flashes both.
-  server = await startServer({ file: root + "/examples/decision-trail.md", port, answerer: null });
+  server = await startServer({ file: root + "/examples/decision-trail.md", port });
   for (const w of widths) {
     const ctx = await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: "light", reducedMotion: "reduce" });
     const page = await ctx.newPage();

@@ -29,7 +29,7 @@ const BOXES = "#doc .pq,#doc .tiles,#doc .opts-wrap,#doc .fig,#doc .refs";
     }));
     return out;
   };
-  const server = await startServer({ file: root + "/examples/problem-doc.md", port, answerer: null });
+  const server = await startServer({ file: root + "/examples/problem-doc.md", port });
   for (const w of widths) for (const scheme of ["light", "dark"]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: scheme, reducedMotion: "reduce" });
     const page = await ctx.newPage();
@@ -98,7 +98,7 @@ const BOXES = "#doc .pq,#doc .tiles,#doc .opts-wrap,#doc .fig,#doc .refs";
   const copy = path.join(dir, "doc.md");
   for (const w of widths) {
     fs.copyFileSync(root + "/examples/problem-doc.md", copy);
-    const srv = await startServer({ file: copy, port, answerer: null, author: true });
+    const srv = await startServer({ file: copy, port, author: true });
     const ctx = await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: "light", reducedMotion: "reduce" });
     const page = await ctx.newPage();
     const errs = []; page.on("pageerror", e => errs.push(String(e)));

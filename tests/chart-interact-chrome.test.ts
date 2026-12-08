@@ -71,7 +71,7 @@ afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); 
 export async function open(src: string, w: number, scheme: "light" | "dark" = "light", extra: Record<string, unknown> = {}) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-chart-i-")), "d.md");
   writeFileSync(file, src);
-  const s = await startServer({ file, port: 0, answerer: null, author: true });
+  const s = await startServer({ file, port: 0, author: true });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, ...extra });
   const page = await ctx.newPage();

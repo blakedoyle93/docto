@@ -17,7 +17,8 @@ import { CALM_SRC } from "./calm-fixture.js";
 
 const render = (src: string, assets: Record<string, unknown> = { standalone: true }) => renderDoc(parseDoc(src, "d.md").doc, undefined, assets);
 
-const GRID_SRC = CALM_SRC.replace(/\n$/, "") + `
+// A created date keeps a meta line under the title now that Review N, not a chip there, says what needs review.
+const GRID_SRC = CALM_SRC.replace("title: Ferry bookings that vanish\n", "title: Ferry bookings that vanish\ncreated: 2026-12-01\n").replace(/\n$/, "") + `
 
 :::claim{id=c-pend section=what depth=summary status=pending}
 A claim nobody has approved yet: the Saturday gate count is still a guess.
@@ -44,21 +45,20 @@ describe("markup: the grid tokens and what moved out of the record", () => {
     expect(html).not.toMatch(/\.sec-head>h2::before\{[^}]*brand-pink/);
     expect(html).toMatch(/\.sec-head>h2::before\{[^}]*counter\(sec\)/);
   });
-  it("the Menu carries the pending count in its name and a dot; the words are said once, by the review chip under the title", () => {
-    // Walkthrough 2026-12-08 (B): "pending" showed in the bar and again under the title. The chip under the title is the
-    // one readout; the Menu keeps a dot and its accessible name, so a screen reader still hears the count there.
+  it("Review N in the top bar is the one pending readout: the Menu carries no dot and no count, and nothing sits under the title", () => {
+    // Wave 2: Review N replaced the chip under the title, the Menu's dot and name, and each section's count.
     const btn = /<button[^>]*id="more-btn"[\s\S]*?<\/button>/.exec(html)![0];
-    expect(btn).not.toContain('class="m-n"');
-    expect(btn).not.toMatch(/>[^<]*\d+ pending</);
-    expect(btn).toMatch(/aria-label="Menu, \d+ pending"/);
-    expect(btn).toContain('class="menu-dot"');
-    expect(html).toContain('class="pend-n"');
+    expect(btn).not.toMatch(/aria-label=/);
+    expect(btn).not.toContain('class="menu-dot"');
+    expect(html).not.toContain('class="pend-n"');
+    const bar = html.slice(html.indexOf('<header class="bar"'), html.indexOf("</header>"));
+    expect(bar).toMatch(/<button type="button" class="review-btn" id="review-btn" data-ids="[^"]*\bc-pend\b/);
   });
-  it("a pending record has no 'Pending review' row; its section counts them once ('1 pending')", () => {
+  it("a pending record has no visible 'Needs your review' row and its section does not count it", () => {
     const rec = /<details class="rec[^"]*" id="rec-c-pend"[\s\S]*?<\/summary>/.exec(html)![0];
     expect(rec).not.toMatch(/class="status status-pending"/);
-    expect(rec).toMatch(/class="status status-pending vh">Pending review/);
-    expect(html).toMatch(/<span class="sec-pend">1 pending<\/span>/);
+    expect(rec).toMatch(/class="status status-pending vh">Needs your review/);
+    expect(html).not.toContain('class="sec-pend"');
   });
   it("a decision row has no outlined pill and no initials avatar", () => {
     const rec = /<details class="rec[^"]*" id="rec-d-verbal"[\s\S]*?<\/details>/.exec(html)![0];
@@ -117,7 +117,7 @@ describe.skipIf(!canRun)("one left edge, the composite, no sideways scroll", () 
           const overlaps: string[] = [];
           for (const rl of rails) { const body = rl.closest(".rbody")!.querySelector(":scope > .body"); if (!body) continue; const a = rect(rl), b = rect(body); if (a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) overlaps.push(rl.className); }
           return {
-            mark: box(".bar .mark"), h1: box("h1"), meta: box(".meta .pend-n", true), h2: box(".doc-section>.sec-head>h2"), body: box(".rec[data-type=claim]>.rbody>.body"), chart: box(".rec[data-type=chart]>.rbody"),
+            mark: box(".bar .mark"), h1: box("h1"), meta: box(".meta .doc-date", true), h2: box(".doc-section>.sec-head>h2"), body: box(".rec[data-type=claim]>.rbody>.body"), chart: box(".rec[data-type=chart]>.rbody"),
             rails: rails.map((e) => ({ l: rect(e).left, r: rect(e).right, w: rect(e).width, cls: e.className })), overlaps, vw: innerWidth, sw: document.documentElement.scrollWidth,
           };
         });
@@ -218,17 +218,24 @@ describe.skipIf(!canRun)("the crumb in the bar", () => {
   }, 60000);
 });
 
-describe.skipIf(!canRun)("pending is said once: the review chip under the title, not the bar", () => {
-  it("at 1440 and 390 the Menu shows a dot and keeps the count in its name; the visible words are in the chip", async () => {
+describe.skipIf(!canRun)("review is said once: Review N in the bar", () => {
+  it("at 1440 the button says Review N, at 390 the count alone (the word stays in its name); the Menu is just Menu", async () => {
     for (const w of [1440, 390]) {
       const { ctx, page } = await open(w, "light", GRID);
       try {
-        const m = await page.evaluate(() => { const b = document.querySelector("#more-btn") as HTMLElement; const c = document.querySelector(".pend-n") as HTMLElement | null; return { text: b.innerText.replace(/\s+/g, " ").trim(), label: b.getAttribute("aria-label"), dot: !!b.querySelector(".menu-dot"), chip: c ? c.innerText : "", chipShown: !!c && c.getClientRects().length > 0 }; });
-        expect(m.dot).toBe(true);
-        expect(m.label).toMatch(/^Menu, \d+ pending$/);
+        const m = await page.evaluate(() => {
+          const b = document.querySelector("#more-btn") as HTMLElement, r = document.querySelector("#review-btn") as HTMLElement, bar = document.querySelector(".bar")!.getBoundingClientRect(), rb = r.getBoundingClientRect();
+          return { text: b.innerText.replace(/\s+/g, " ").trim(), label: b.getAttribute("aria-label"), dot: !!b.querySelector(".menu-dot"), rv: r.innerText.replace(/\s+/g, " ").trim(), rvLabel: r.getAttribute("aria-label"), inBar: rb.top >= bar.top && rb.bottom <= bar.bottom, h: rb.height, w: rb.width, word: r.querySelector(".rv-w")!.getBoundingClientRect().width };
+        });
+        expect(m.dot).toBe(false);
+        expect(m.label).toBeNull();
         expect(m.text).toBe("Menu");
-        expect(m.chipShown).toBe(true);
-        expect(m.chip).toMatch(/\d+ of \d+ pending review/i);
+        expect(m.inBar).toBe(true);
+        expect(m.rv).toBe("Review 2");
+        if (w === 1440) expect(m.word).toBeGreaterThan(20); else expect(m.word).toBeLessThanOrEqual(1);
+        expect(m.rvLabel).toBe("Review: 2 records need your review. Go to the next one");
+        expect(m.h).toBeGreaterThanOrEqual(44);
+        expect(m.w).toBeGreaterThanOrEqual(44);
       } finally { await ctx.close(); }
     }
   }, 60000);
@@ -243,7 +250,7 @@ describe.skipIf(!canRun)("the approval wall: a dashed amber rule on every pendin
     { name: "JS off", html: GRID, hash: "", js: false },
     { name: "print", html: GRID, hash: ALL, media: "print" },
   ];
-  for (const md of modes) for (const w of [1440, 390]) it(`${md.name} at ${w}: the pending claim carries a dashed amber left rule and the section counts it`, async () => {
+  for (const md of modes) for (const w of [1440, 390]) it(`${md.name} at ${w}: the pending claim carries a dashed amber left rule and Review N lists it`, async () => {
     const { ctx, page } = await open(w, "light", md.html, { hash: md.hash, js: md.js, media: md.media });
     try {
       const m = await page.evaluate(() => {
@@ -251,7 +258,7 @@ describe.skipIf(!canRun)("the approval wall: a dashed amber rule on every pendin
         if (!rec) return null;
         const cs = getComputedStyle(rec);
         const probe = document.createElement("i"); probe.style.color = "var(--warn)"; document.body.appendChild(probe); const warn = getComputedStyle(probe).color; probe.remove();
-        return { style: cs.borderLeftStyle, width: parseFloat(cs.borderLeftWidth), color: cs.borderLeftColor, warn, shown: rec.getBoundingClientRect().height > 0, count: document.querySelector(".sec-pend")?.textContent ?? null, rows: [...document.querySelectorAll("#rec-c-pend .status-pending")].filter((e) => e.getBoundingClientRect().width > 2).length };
+        return { style: cs.borderLeftStyle, width: parseFloat(cs.borderLeftWidth), color: cs.borderLeftColor, warn, shown: rec.getBoundingClientRect().height > 0, count: document.querySelector(".sec-pend")?.textContent ?? null, ids: document.querySelector("#review-btn")?.getAttribute("data-ids") ?? "", rows: [...document.querySelectorAll("#rec-c-pend .status-pending")].filter((e) => e.getBoundingClientRect().width > 2).length };
       });
       expect(m, "pending record is on the page").not.toBeNull();
       expect(m!.shown).toBe(true);
@@ -259,7 +266,8 @@ describe.skipIf(!canRun)("the approval wall: a dashed amber rule on every pendin
       expect(m!.width).toBeGreaterThanOrEqual(2);
       expect(m!.color).toBe(m!.warn);
       expect(m!.rows).toBe(0);
-      if (md.name !== "PO detail") expect(m!.count).toMatch(/^1 pending$/);
+      expect(m!.count).toBeNull();
+      expect(m!.ids.split(" ")).toContain("c-pend");
     } finally { await ctx.close(); }
   }, 60000);
 });
@@ -377,7 +385,7 @@ A pending claim under the heading.
 An approved claim.
 :::
 `;
-describe.skipIf(!canRun)("a pending lede keeps its visible row and is counted", () => {
+describe.skipIf(!canRun)("a pending lede keeps its visible row and Review N lists it", () => {
   const modes: { name: string; html: string; hash: string; js?: boolean; media?: "print" }[] = [
     ...(["po", "eng", "vis"] as const).flatMap((l) => (["summary", "detail", "all"] as const).map((d) => ({ name: `${l} ${d}`, html: render(LEDE_SRC), hash: `#lens=${l}&depth=${d}` }))),
     { name: "simple", html: render(LEDE_SRC, { standalone: true, simple: true }), hash: "" },
@@ -392,12 +400,14 @@ describe.skipIf(!canRun)("a pending lede keeps its visible row and is counted", 
         const rules = [...document.querySelectorAll(".lens-summary>.rec[data-status=pending], .doc-section>.rec[data-status=pending]")].filter(vis);
         const lede = document.querySelector(".lens-summary>.rec[data-status=pending]");
         const row = lede ? [...lede.querySelectorAll(":scope > summary .status-pending")].filter((e) => e.getBoundingClientRect().width > 2 && !e.classList.contains("vh")) : [];
-        const counts = [...document.querySelectorAll(".sec-pend")].filter(vis).reduce((a, e) => a + parseInt(e.textContent!, 10), 0);
-        return { rules: rules.length, ledeShown: !!lede && vis(lede), row: row.map((e) => e.textContent), counts };
+        const ids = (document.querySelector("#review-btn")?.getAttribute("data-ids") ?? "").split(" ");
+        return { rules: rules.map((e) => e.getAttribute("data-record-id")), ledeShown: !!lede && vis(lede), row: row.map((e) => e.textContent), ids, secCounts: document.querySelectorAll(".sec-pend").length };
       });
-      if (m.ledeShown) expect(m.row).toEqual(["Pending review"]);
-      // Every pending rule is counted by a heading, except a lede whose section is not drawn (then it has no heading to count it).
-      expect(m.counts).toBe(m.rules);
+      if (m.ledeShown) expect(m.row).toEqual(["Needs your review"]);
+      // Every pending rule on screen is one Review N goes to; no heading counts them any more.
+      expect(m.rules.length).toBeGreaterThan(0);
+      for (const id of m.rules) expect(m.ids).toContain(id);
+      expect(m.secCounts).toBe(0);
     } finally { await ctx.close(); }
   }, 60000);
 });

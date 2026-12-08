@@ -45,7 +45,7 @@ afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); 
 async function open(w = 1440, scheme: "light" | "dark" = "light") {
   const file = join(mkdtempSync(join(tmpdir(), "docto-slash-")), "d.md");
   writeFileSync(file, SRC);
-  const s = await startServer({ file, port: 0, answerer: null, author: true });
+  const s = await startServer({ file, port: 0, author: true });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" });
   const page = await ctx.newPage();
@@ -92,7 +92,7 @@ describe.skipIf(!canRun)("slash menu, swaps, undo and redo", () => {
       await page.evaluate(() => scrollTo(0, 300));
       await page.waitForTimeout(100);
       const y0 = await page.evaluate(() => scrollY);
-      const pend0 = await page.evaluate(() => document.querySelector(".pend-n")?.textContent);
+      const pend0 = await page.evaluate(() => document.querySelector("#review-btn")?.getAttribute("aria-label"));
       await page.focus("#rec-n3 > summary");
       await page.keyboard.press("/");
       await page.keyboard.type("risk");
@@ -109,7 +109,7 @@ describe.skipIf(!canRun)("slash menu, swaps, undo and redo", () => {
       expect([risk.status, risk.extra.approved_by, risk.section]).toEqual(["pending", undefined, "a"]);
       const m = await page.evaluate((id: string) => ({
         same: (window as any).__same, y: scrollY, focus: (document.activeElement?.parentElement as HTMLElement | null)?.dataset.recordId,
-        pend: document.querySelector(".pend-n")?.textContent, form: !!document.querySelector(".au-slashform"),
+        pend: document.querySelector("#review-btn")?.getAttribute("aria-label"), form: !!document.querySelector(".au-slashform"),
         after: [...document.querySelectorAll("#doc .doc-section:first-of-type > .rec")].map((r) => (r as HTMLElement).dataset.recordId),
         recs: document.querySelectorAll('[data-record-id="' + id + '"]').length,
       }), risk.id);
@@ -121,6 +121,7 @@ describe.skipIf(!canRun)("slash menu, swaps, undo and redo", () => {
       expect(await page.evaluate((id: string) => { const r = document.getElementById("rec-" + id)!.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }, risk.id)).toBe(true);
       expect(m.focus).toBe(risk.id);
       expect(m.pend).not.toBe(pend0);
+      expect(m.pend).toMatch(/^Review: \d+ records? needs? your review/);
       expect(m.form).toBe(false);
       expect(m.after[m.after.indexOf("n3") + 1]).toBe(risk.id);
       expect(m.recs).toBe(1);
@@ -273,7 +274,7 @@ describe.skipIf(!canRun)("round 2: swaps stay single and in order", () => {
   async function openWith(src: string) {
     const file = join(mkdtempSync(join(tmpdir(), "docto-slash2-")), "d.md");
     writeFileSync(file, src);
-    const s = await startServer({ file, port: 0, answerer: null, author: true });
+    const s = await startServer({ file, port: 0, author: true });
     servers.push(s);
     const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     const page = await ctx.newPage();

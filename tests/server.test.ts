@@ -59,7 +59,7 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "docto-serve-"));
   const file = join(dir, "doc.md");
   writeFileSync(file, DOC);
-  server = await startServer({ file, port: 0, answerer: null });
+  server = await startServer({ file, port: 0 });
   const addr = server.address();
   port = typeof addr === "object" && addr ? addr.port : 0;
 });
@@ -100,8 +100,8 @@ describe("docto serve: binding and Host", () => {
     expect(existsSync(join(dir, "reviews"))).toBe(false);
   });
 
-  it("exposes nothing but /, /reviews and /ask (no files)", async () => {
-    expect((await call("GET", "/ask")).status).toBe(405);
+  it("exposes nothing but / and /reviews (no files, no /ask)", async () => {
+    expect((await call("GET", "/ask")).status).toBe(404);
     expect((await call("GET", "/jobs")).status).toBe(404);
     expect((await call("GET", "/doc.md")).status).toBe(404);
     expect((await call("GET", "/reviews/../doc.md")).status).toBe(404);

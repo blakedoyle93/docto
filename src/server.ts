@@ -1,31 +1,26 @@
 import { applyRedo, applyUndo, planRedo, planUndo, stampDoc, writeWithUndo, type RedoPlan } from "./undo.js";
 import { DOC_NAME, WIN_RESERVED } from "./doc-types.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
 import { BODY_KEYS, previewChange, previewDiff, runOp, withoutRevivedApprovals } from "./edit.js";
-import { planInstruct } from "./instruct.js";
 import { approvalLeak } from "./approval-leak.js";
-import { MAX_BATCH, MAX_NOTES_CHARS, draftGuard, draftInstruction, draftOutcome, guideStep, guidedDoc, guidedRenameNote, runBatch, type BatchOp } from "./guide.js";
+import { MAX_BATCH, guideStep, guidedDoc, guidedRenameNote, runBatch, type BatchOp } from "./guide.js";
 import { AUDIENCES, type Audience } from "./records.js";
-import type { Runner } from "./claude-cli.js";
 import { loadFigures } from "./figure.js";
 import { IMAGE_MAX_BYTES, checkImage, storeImage } from "./author-image.js";
 import { reviewItemsFor } from "./lint.js";
 import { renderDoc, renderSection } from "./render.js";
-import { DEFAULT_MODEL, estimateUsd, runAsk, type Answerer, type Reply, type Usage } from "./answer.js";
-import { answererFromEnv } from "./anthropic.js";
-import { envVar } from "./env.js";
 import { MAX_IMPORT_BYTES, applyImport, planImport } from "./reviews-import.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER } from "./brand.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
-import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, writeReview, type Review } from "./reviews.js";
+import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review } from "./reviews.js";
 
 export { MAX_REPLIES, REVIEW_STATUSES, type Review };
 
@@ -33,8 +28,6 @@ export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
 const ID_SHAPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const SCOPES = ["term", "passage", "record"] as const;
-/** Kinds that get one model call. Any other kind sent to /ask is saved like /reviews, no call. */
-export const INSTANT_KINDS = ["clarify", "simplify", "visualise", "evidence"] as const;
 const RECORD_ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
 
 /** Only the loopback names on the port we bound are accepted. Defeats DNS rebinding. */
@@ -55,8 +48,6 @@ export function newReviewId(now = new Date()): string {
 /** A doc takes no new review past this many, or once its reviews folder holds this much. */
 export const MAX_REVIEWS = 2000;
 export const MAX_REVIEWS_BYTES = 50 * 1024 * 1024;
-/** Questions one client may send to /ask in a minute. */
-export const ASK_PER_MINUTE = 30;
 
 /** Names and replies are shown to other people: control and text-direction characters are taken out (a new line and a tab stay in a reply). */
 // Also: soft hyphen, Arabic letter mark, Mongolian vowel separator, word joiner and invisible operators, interlinear
@@ -305,20 +296,12 @@ async function atomicWriteJson(path: string, value: unknown): Promise<void> {
 
 export interface ServeOptions {
   file: string;
-  /** Model access. Omit to read ANTHROPIC_API_KEY; null means no key: /ask saves the question as an open ask and answers nothing. */
-  answerer?: Answerer | null;
-  /** Defaults to DOCTO_MODEL, then Sonnet. */
-  model?: string;
   /** Allow the viewer to edit the doc file (POST /author/edit). Off by default. */
   author?: boolean;
-  /** With author: let the viewer turn a typed instruction into a reviewable edit via `claude -p` (POST /author/instruct). Off by default. */
-  instruct?: boolean;
-  /** Test seam for the claude binary. */
-  instructRunner?: Runner;
-  /** Where a failed answer is written. Defaults to stderr. */
+  /** Where a note for the person running the server is written. Defaults to stderr. */
   log?: (line: string) => void;
-  /** Test seam for the caps: see MAX_REVIEWS, MAX_REVIEWS_BYTES, ASK_PER_MINUTE. */
-  limits?: { maxReviews?: number; maxBytes?: number; askPerMinute?: number; bodyIdleMs?: number };
+  /** Test seam for the caps: see MAX_REVIEWS, MAX_REVIEWS_BYTES. */
+  limits?: { maxReviews?: number; maxBytes?: number; bodyIdleMs?: number };
 }
 
 /** Builds the server without listening. Tests listen on port 0. */
@@ -339,74 +322,14 @@ export function createLdocServer(opts: ServeOptions): Server {
     }
     if (named !== docName()) throw new HttpError(409, `this page shows ${named.replace(/[^\x20-\x7e]/g, "?").slice(0, 80)}, the server now serves ${docName()}: reload the page`);
   };
-  const answerer = opts.answerer === undefined ? answererFromEnv() : opts.answerer;
-  const model = opts.model ?? (envVar("MODEL")?.trim() || DEFAULT_MODEL);
-
-  /** One JSON line per model call. A logging failure must not lose an answer already paid for. */
-  async function logCost(reviewId: string, usage: Usage, attempt: number, used: string): Promise<void> {
-    try {
-      await mkdir(reviewsDir(), { recursive: true });
-      const line = { ts: new Date().toISOString(), review: reviewId, attempt, model: used, ...usage, usd: estimateUsd(usage, used) };
-      await appendFile(join(reviewsDir(), "cost.jsonl"), `${JSON.stringify(line)}\n`);
-    } catch {
-      // Dropped on purpose.
-    }
-  }
-
-  /** A not-covered ask becomes a queued research job stub, handled later and async. */
-  async function queueJob(review: Review): Promise<string> {
-    const jobsDir = join(reviewsDir(), "jobs");
-    await mkdir(jobsDir, { recursive: true });
-    const id = `job-${review.id.slice(4)}`;
-    const job = {
-      id,
-      kind: "research",
-      status: "queued",
-      review: review.id,
-      doc: docName(),
-      created: review.created,
-      question: { text: review.text, quote: review.anchor.quote, recordId: review.anchor.recordId, asked: review.kind },
-      missing: review.reply?.note ?? "",
-    };
-    await atomicWriteJson(join(jobsDir, `${id}.json`), job);
-    return id;
-  }
-
   const log = opts.log ?? ((line: string) => void process.stderr.write(`${line}\n`));
   const maxReviews = opts.limits?.maxReviews ?? MAX_REVIEWS;
   const maxBytes = opts.limits?.maxBytes ?? MAX_REVIEWS_BYTES;
-  const askPerMinute = opts.limits?.askPerMinute ?? ASK_PER_MINUTE;
 
   /** Refuses a new review when this doc already has too many, or the folder is too big: a page left open in a loop cannot fill the disk. */
   function checkRoom(): void {
     if (loadReviewsCached(cur.file).mine.length >= maxReviews) throw new HttpError(507, `this doc already has ${maxReviews} reviews; resolve and clear some out of reviews/ before adding more`);
     if (reviewsFolderSize(cur.file).bytes >= maxBytes) throw new HttpError(507, "the reviews folder is full; clear some out before adding more");
-  }
-
-  /** When each client last asked: at most askPerMinute questions in any minute. */
-  const asked = new Map<string, number[]>();
-  function checkRate(req: IncomingMessage): void {
-    const who = req.socket.remoteAddress ?? "?";
-    const now = Date.now();
-    const recent = (asked.get(who) ?? []).filter((t) => now - t < 60_000);
-    if (recent.length >= askPerMinute) {
-      asked.set(who, recent);
-      throw new HttpError(429, `too many questions: ${askPerMinute} a minute at most, wait a moment`);
-    }
-    recent.push(now);
-    asked.set(who, recent);
-    if (asked.size > 1000) for (const [k, v] of asked) if (v.every((t) => now - t >= 60_000)) asked.delete(k);
-  }
-
-  /** A short code for why an answer did not arrive. The detail goes to the log, never into the review or to a reader. */
-  function failCode(e: unknown, stage: "answer" | "job" | "save"): string {
-    if (stage === "job") return "job-not-queued";
-    if (stage === "save") return "not-saved";
-    const m = e instanceof Error ? `${e.name} ${e.message}` : String(e);
-    const status = (e as { status?: unknown } | null)?.status;
-    if (/timed? ?out|ETIMEDOUT|abort/i.test(m)) return "timeout";
-    if (typeof status === "number" && status >= 400 && status < 600) return `provider-${status}`;
-    return "failed";
   }
 
   const authorToken = opts.author ? randomBytes(16).toString("hex") : null;
@@ -418,29 +341,6 @@ export function createLdocServer(opts: ServeOptions): Server {
     const a = Buffer.from(String(req.headers[AUTHOR_HEADER] ?? ""));
     const b = Buffer.from(authorToken as string);
     if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(403, "missing or wrong author token");
-  }
-
-  const instructOn = Boolean(opts.author && opts.instruct);
-  let instructBusy = false;
-
-  /** One model call at a time; returns ops and a dry-run diff, never writes. */
-  async function authorInstruct(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
-    checkAuthorToken(req);
-    const body = (await readBody(req)) as { text?: unknown; base?: unknown };
-    if (typeof body !== "object" || body === null || typeof body.text !== "string") throw new HttpError(400, "body needs text");
-    if (instructBusy) return { status: 429, body: { ok: false, errors: ["another instruction is still running, wait for it"] } };
-    instructBusy = true;
-    try {
-      const source = await readFile(cur.file, "utf8");
-      if (typeof body.base === "string" && body.base !== sha(source)) {
-        return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
-      }
-      const r = await planInstruct(body.text, source, cur.file, envVar("CLAUDE_BIN")?.trim() || "claude", opts.instructRunner);
-      if (!r.ok) return { status: r.status, body: { ok: false, errors: r.errors } };
-      return { status: 200, body: { ok: true, ops: r.ops, diff: r.diff, notes: r.notes, base: sha(source) } };
-    } finally {
-      instructBusy = false;
-    }
   }
 
   /**
@@ -497,39 +397,6 @@ export function createLdocServer(opts: ServeOptions): Server {
     return next;
   }
 
-  /**
-   * Guided authoring, opt-in (--instruct): the author's own claude drafts one step from the author's notes. It returns
-   * ops and their diff and writes nothing; the page applies them through /author/batch if the author says so.
-   */
-  async function authorDraft(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
-    checkAuthorToken(req);
-    const body = (await readBody(req)) as { step?: unknown; notes?: unknown; base?: unknown };
-    if (typeof body !== "object" || body === null) throw new HttpError(400, "body must be a JSON object");
-    const step = guideStep(body.step);
-    if (!step) throw new HttpError(400, "step is not one of the guided steps");
-    if (typeof body.base !== "string") throw new HttpError(400, "a draft needs base (the hash of the file it is planned against)");
-    const notes = typeof body.notes === "string" ? body.notes : "";
-    if (notes.length > MAX_NOTES_CHARS) throw new HttpError(400, `notes are over ${MAX_NOTES_CHARS} characters`);
-    if (instructBusy) return { status: 429, body: { ok: false, errors: ["another instruction is still running, wait for it"] } };
-    instructBusy = true;
-    try {
-      const source = await readFile(cur.file, "utf8");
-      if (body.base !== sha(source)) return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
-      const { doc, errors } = parseDoc(source, cur.file);
-      if (errors.length) return { status: 422, body: { ok: false, errors: ["the doc has parse errors, fix them first"] } };
-      const r = await planInstruct(draftInstruction(step, notes, doc), source, cur.file, envVar("CLAUDE_BIN")?.trim() || "claude", opts.instructRunner, { chars: MAX_NOTES_CHARS + 2000, ops: step.slots.length + 1, check: (ops) => draftGuard(step, doc, ops) });
-      if (!r.ok) return { status: r.status, body: { ok: false, errors: r.errors } };
-      // The rule again, on what the ops would leave: the old doc plus this step's new pending answers, nothing else.
-      const tried = runBatch(source, cur.file, r.ops, { attached: (id) => reviewItemsFor(cur.file, id) });
-      const after = tried.ok ? parseDoc(tried.source, cur.file) : null;
-      const wrong = !tried.ok || !after || after.errors.length ? "the draft would not apply" : draftOutcome(step, doc, after.doc);
-      if (wrong) return { status: 422, body: { ok: false, errors: [`The model's reply was not taken: ${wrong}`] } };
-      return { status: 200, body: { ok: true, ops: r.ops, diff: r.diff, notes: r.notes, base: sha(source) } };
-    } finally {
-      instructBusy = false;
-    }
-  }
-
   /** A file name for a new doc: one name, no folder, no leading dot, ending .md. It is made next to the doc being served. */
   const NEW_NAME = DOC_NAME;
   /** Names Windows keeps for devices, whatever follows the first dot: a doc called CON.md cannot be opened there. */
@@ -578,9 +445,9 @@ export function createLdocServer(opts: ServeOptions): Server {
   }
 
   /** What the author's page is told: its token, the hash of the file it shows, and what the last change was if it can be undone. */
-  function authorPage(source: string): { token: string; base: string; instruct: boolean; undo?: string } {
+  function authorPage(source: string): { token: string; base: string; undo?: string } {
     const plan = planUndo(cur.file, source);
-    return { token: authorToken as string, instruct: instructOn, base: sha(source), ...(plan.ok ? { undo: plan.what } : {}) };
+    return { token: authorToken as string, base: sha(source), ...(plan.ok ? { undo: plan.what } : {}) };
   }
 
   /** The git change log of the served doc: git runs only when a new commit has touched the file (changelogCache), and a cut-off read is never kept. */
@@ -596,7 +463,7 @@ export function createLdocServer(opts: ServeOptions): Server {
 
   async function authorEdit(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
     checkAuthorToken(req);
-    const body = (await readBody(req)) as { op?: unknown; args?: unknown; dry?: unknown; base?: unknown; includeTemplates?: unknown; instruct?: unknown };
+    const body = (await readBody(req)) as { op?: unknown; args?: unknown; dry?: unknown; base?: unknown; includeTemplates?: unknown };
     if (typeof body !== "object" || body === null || typeof body.op !== "string") throw new HttpError(400, "body needs an op");
     // An edit that removes or rewrites text must say which version of the file it was planned against.
     const a = (typeof body.args === "object" && body.args !== null ? body.args : {}) as Record<string, unknown>;
@@ -625,14 +492,11 @@ export function createLdocServer(opts: ServeOptions): Server {
         return { status: 200, body: { ok: true, id: "", diff, what: plan.what, written: true, base: sha(plan.source) } };
       }
       // Who approves is the person running the server, and the day is the server's: the page cannot say either.
-      // An instruct replay (the page says so, and the plan was already refused for any of this) can never approve or keep an approval: no stamp is built for it at all.
-      const fromInstruct = body.instruct === true;
-      if (fromInstruct && body.op === "set" && (a["keep-status"] !== undefined || a.keepStatus !== undefined)) return { status: 422, body: { ok: false, errors: ["an instruction cannot keep an approval: editing approved text returns it to pending"] } };
-      const approval = !fromInstruct && body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() }, ...(body.includeTemplates === true ? { includeTemplates: true } : {}) } : {};
+      const approval = body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() }, ...(body.includeTemplates === true ? { includeTemplates: true } : {}) } : {};
       const res = runOp(source, cur.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(cur.file, id), ...approval });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
-      // Whatever the op did, only the person's own set of the one record it names (never an instruct replay) may approve, stamp or keep an approval.
-      const leak = approvalLeak(source, res.source, cur.file, !fromInstruct && body.op === "set" && typeof a.id === "string" ? a.id : undefined);
+      // Whatever the op did, only the person's own set of the one record it names may approve, stamp or keep an approval.
+      const leak = approvalLeak(source, res.source, cur.file, body.op === "set" && typeof a.id === "string" ? a.id : undefined);
       if (leak) return { status: 422, body: { ok: false, errors: [leak] } };
       if (body.op === "rename-section" && typeof a.id === "string" && typeof a.to === "string") {
         const note = guidedRenameNote(parseDoc(source, cur.file).doc, a.id, a.to);
@@ -730,7 +594,7 @@ export function createLdocServer(opts: ServeOptions): Server {
    * are the hidden record's content. If the doc cannot be read, every anchor is treated that way.
    * Reviews with no doc field in a folder of several docs go to the author only, marked unassigned.
    */
-  async function reviewsForPage(): Promise<{ reviews: Review[]; answerer: boolean; others: number; unassigned: number; unreadable: number }> {
+  async function reviewsForPage(): Promise<{ reviews: Review[]; others: number; unassigned: number; unreadable: number }> {
     const set = loadReviewsCached(cur.file);
     let shown: Set<string> | null = null;
     try {
@@ -747,7 +611,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       const { element: _element, ...anchor } = r.anchor;
       return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } };
     });
-    return { reviews, answerer: Boolean(answerer), others: [...set.others.values()].reduce((a, b) => a + b, 0), unassigned: set.unassigned.length, unreadable: set.unreadable.length };
+    return { reviews, others: [...set.others.values()].reduce((a, b) => a + b, 0), unassigned: set.unassigned.length, unreadable: set.unreadable.length };
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, port: number): Promise<void> {
@@ -810,22 +674,6 @@ export function createLdocServer(opts: ServeOptions): Server {
       return;
     }
 
-    if (path === "/author/draft") {
-      if (!instructOn) throw new HttpError(404, "AI drafting is off, start with --author --instruct");
-      if (method !== "POST") throw new HttpError(405, "method not allowed");
-      const out = await authorDraft(req);
-      send(res, out.status, out.body);
-      return;
-    }
-
-    if (path === "/author/instruct") {
-      if (!instructOn) throw new HttpError(404, "instruct is off, start with --author --instruct");
-      if (method !== "POST") throw new HttpError(405, "method not allowed");
-      const out = await authorInstruct(req);
-      send(res, out.status, out.body);
-      return;
-    }
-
     if (path === "/reviews") {
       checkDoc(req);
       if (method === "GET") {
@@ -866,57 +714,6 @@ export function createLdocServer(opts: ServeOptions): Server {
         return;
       }
       throw new HttpError(405, "method not allowed");
-    }
-
-    if (path === "/ask") {
-      if (method !== "POST") throw new HttpError(405, "method not allowed");
-      checkDoc(req);
-      const doc = await loadDoc();
-      const checked = validateRequest(await readBody(req), new Set(doc.records.map((r) => r.id)), elementKeys(doc));
-      if (!checked.ok) throw new HttpError(400, checked.error);
-      checkRate(req);
-      checkRoom();
-      const instant = (INSTANT_KINDS as readonly string[]).includes(checked.value.kind);
-      const id = newReviewId();
-      let review: Review = { id, doc: docName(), created: new Date().toISOString(), ...checked.value, status: "pending" };
-      if (existsSync(join(reviewsDir(), `${id}.json`))) throw new HttpError(409, "id collision, try again");
-      // The question is saved before anything else, as an open ask: a missing or failing answerer never loses it.
-      writeReview(cur.file, review);
-      // What became of the answer. Told to the page, not written to the file.
-      let answer: "answered" | "none" | "failed" | "saved" = instant ? "none" : "saved";
-      if (instant && answerer) {
-        let stage: "answer" | "job" | "save" = "answer";
-        try {
-          const reply = await runAsk(
-            { answerer, doc, model, onUsage: (usage, attempt, used) => logCost(id, usage, attempt, used) },
-            { kind: review.kind, lens: review.lens, text: review.text, anchor: review.anchor },
-          );
-          stage = "job";
-          if (reply.outcome === "not_covered") reply.job = await queueJob({ ...review, reply });
-          stage = "save";
-          // The answer took a while: the ask may have been replied to or resolved meanwhile. It is read again from
-          // disk and the answer added to what is there now, so that change is kept.
-          const done = updateReview(cur.file, id, (current) => ({ ok: true, review: { ...current, reply } }));
-          if (!done.ok) throw new Error(done.error);
-          review = done.review;
-          answer = "answered";
-        } catch (e) {
-          // Provider detail stays in the log. The ask is already on disk for the author, with a short code for why.
-          answer = "failed";
-          const code = failCode(e, stage);
-          log(`ask ${id}: the answer did not arrive (${code}): ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300)}`);
-          try {
-            const marked = updateReview(cur.file, id, (current) => ({ ok: true, review: { ...current, answerError: code } }));
-            if (marked.ok) review = marked.review;
-          } catch (e2) {
-            log(`ask ${id}: could not record the failure: ${(e2 as Error).message}`);
-          }
-        }
-      }
-      // What the reader gets back is what is on disk, less the failure code.
-      const { answerError: _code, ...shown } = review;
-      send(res, 201, { ...(authorToken ? review : shown), answer });
-      return;
     }
 
     const m = /^\/reviews\/([^/]+)$/.exec(path);

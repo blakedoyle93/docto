@@ -77,7 +77,7 @@ html[data-author] :is(.doc-section,.tiles,.lens-summary)>.rec:is([data-type=flow
 .au-err ul{list-style:disc;padding-left:20px}
 .au-note{margin:0;color:var(--graphite);font-size:var(--t1)}
 .au-why{margin:0;flex:1 1 100%;color:var(--graphite);font:400 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0}
-.au-ins,.au-hint{margin:0 0 16px}
+.au-hint{margin:0 0 16px}
 /* Undo is a toast: fixed at the foot of the screen, out of the page's flow, so nothing sits above the first line. Same box, same buttons, same preview and live region; it takes no focus when it appears. */
 html[data-author]{scroll-padding-bottom:var(--toast-h,0px)}
 .au-undo{position:fixed;font-size:17px;left:var(--edge);bottom:var(--s4);z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
@@ -88,8 +88,6 @@ html[data-author]{scroll-padding-bottom:var(--toast-h,0px)}
 .au-hint p{margin:0;flex:1 1 240px;font-size:var(--t2);overflow-wrap:anywhere}
 .au-undo button.au-do{justify-self:start}
 .tiles>.rec:has(.au-panel){grid-column:1/-1;max-width:none}
-.au-ins h2{margin:0;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
-.au-ins textarea{font-family:var(--sans);font-size:var(--t2)}
 /* The slash menu: a small list to filter and pick a record type from. Fixed over the page, so nothing moves while it is open. */
 .au-slash{position:fixed;z-index:9;display:flex;flex-direction:column;width:min(320px,calc(100vw - 16px));max-height:min(380px,calc(100vh - 16px));background:var(--surface);border:1px solid var(--graphite);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.2 var(--sans)}
 .au-slash[hidden]{display:none}
@@ -121,11 +119,8 @@ html[data-author]{scroll-padding-bottom:var(--toast-h,0px)}
 @media (max-width:699px){.qgrid{grid-template-columns:minmax(0,1fr)}}
 ${GUIDE_CSS}${DRAG_CSS}${IMAGE_CSS}${GRID_CSS}`;
 
-export function authorScript(instruct = false): string {
-  // The instruct box (its function, its words, its part of the reload stash) is in the page only with --instruct.
-  const on = (js: string) => (instruct ? js : "");
+export function authorScript(): string {
   return `
-${on("const AU_INSTRUCT=true;")}
 const AU_AUD=${JSON.stringify(AUDIENCES)},AU_DEPTH=${JSON.stringify(DEPTHS)},AU_STATUS=${JSON.stringify(STATUSES)},AU_TPL=${JSON.stringify(MOCK_TEMPLATES)},AU_SOURCE=${JSON.stringify(SOURCE_KINDS)},AU_DSTATE=${JSON.stringify(DECISION_STATES)},AU_PSOURCE=${JSON.stringify(PROBLEM_SOURCES)};
 const AU_HDR="${AUTHOR_HEADER}";
 const AU_TOKEN=document.querySelector('meta[name="${META_AUTHOR}"]')?.content;
@@ -209,8 +204,6 @@ function auCollect(skip){
     if(tx&&rec&&tx.value!==auInlineStart(id,auInlineKey(rec)))inl.push({id:id,text:tx.value});
   });
   if(inl.length)out.inline=inl;
-  ${on(`const ins=document.querySelector('textarea[data-au="instruct"]');
-  if(ins&&ins.value.trim())out.instruct=ins.value;`)}
   const qw=document.querySelector('input[data-au="q-what"]'),ql=document.querySelector('input[data-au="q-link"]');
   if((qw&&qw.value.trim())||(ql&&ql.value.trim()))out.qlog={what:qw?qw.value:"",link:ql?ql.value:""};
   return out;
@@ -256,8 +249,6 @@ function auRestore(d,gone){
     const tx=rec.querySelector(":scope > .rbody > .au-inline textarea");
     if(tx){tx.value=one.text;n++;}
   });
-  ${on(`const ins=document.querySelector('textarea[data-au="instruct"]');
-  if(ins&&typeof d.instruct==="string"){ins.value=d.instruct;n++;}`)}
   if(d.qlog&&typeof d.qlog==="object"){
     const qw=document.querySelector('input[data-au="q-what"]'),ql=document.querySelector('input[data-au="q-link"]');
     if(qw&&typeof d.qlog.what==="string"){qw.value=d.qlog.what;n++;}
@@ -426,7 +417,7 @@ function auBuild(rec){
     auSelect(AU_DEPTH,rec.dataset.depth,"Depth",v=>propose("set",{id,key:"depth",value:v})),
     auSelect(AU_STATUS,rec.dataset.status,"Status",v=>propose("set",{id,key:"status",value:v}))
   );
-  if(rec.dataset.status==="approved")controls.append(auEl("label",{class:"au-keep",title:"Without this, changing what an approved record says puts it back to Pending review"},keep,"Keep approved"));
+  if(rec.dataset.status==="approved")controls.append(auEl("label",{class:"au-keep",title:"Without this, changing what an approved record says puts it back to Needs your review"},keep,"Keep approved"));
   // A claim's confidence is derived from its evidence unless the author sets one; an impact carries its own.
   if(rec.dataset.type==="claim"||rec.dataset.type==="impact"){
     const derived=rec.dataset.type==="claim"?"derived":"not set";
@@ -557,53 +548,6 @@ function auBuild(rec){
   panel.append(result,actions);
   return panel;
 }
-${on(`function auInstructBox(){
-  const box=auEl("div",{class:"au-panel au-ins",role:"group","aria-label":"Instruct"});
-  const ta=auEl("textarea",{rows:"2",maxlength:"1000","data-au":"instruct",placeholder:"put a chart of costs after the cost claim"});
-  const field=auEl("label",{class:"au-wide"},"Instruct",ta);
-  const go=auEl("button",{type:"button",class:"au-do",text:"Preview"});
-  const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
-  const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
-  const actions=auEl("div",{class:"au-row"},apply,cancel);actions.hidden=true;
-  const note=auEl("p",{class:"au-note",text:"Uses your own claude session (counts against your plan). Preview only, nothing is written until you press Apply."});
-  const result=auEl("div",{"aria-live":"polite"});
-  let ops=null,busy=false;
-  const fail=(j)=>{
-    const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
-    const b=auEl("div",{class:"au-err",role:"alert"},ul);
-    if(j.status===409)auStale(b);
-    result.replaceChildren(b);
-  };
-  const clear=()=>{ops=null;actions.hidden=true;result.replaceChildren();};
-  go.addEventListener("click",async()=>{
-    if(busy||!ta.value.trim())return;
-    busy=true;go.disabled=true;clear();
-    result.replaceChildren(auEl("p",{class:"au-note",text:"Asking claude, up to 60 seconds..."}));
-    let j;
-    try{
-      const r=await fetch("/author/instruct",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify({text:ta.value,base:AU_BASE})});
-      try{j=await r.json();}catch(e){j={ok:false,errors:["Unexpected reply ("+r.status+")"]};}
-      j.status=r.status;if(!r.ok&&!j.errors)j.errors=[j.error||("Request failed ("+r.status+")")];
-    }catch(e){j={ok:false,status:0,errors:["Could not reach the server: "+e.message]};}
-    busy=false;go.disabled=false;
-    if(!j.ok){fail(j);return;}
-    ops=j.ops;actions.hidden=false;
-    result.replaceChildren(auEl("p",{class:"au-note",text:"Proposed "+ops.length+" edit"+(ops.length>1?"s":"")+": "+ops.map(o=>o.op).join(", ")+". New records start as pending."}),auDiffNode(j.diff));
-  });
-  apply.addEventListener("click",async()=>{
-    if(!ops||busy)return;busy=true;apply.disabled=true;
-    let done=0;const list=ops;
-    for(const o of list){
-      const j=await auPost(o.op,o.args,false,{instruct:true});
-      if(!j.ok){busy=false;apply.disabled=false;ops=null;actions.hidden=true;if(done){j.errors=["Applied "+done+" of "+list.length+" edits, then stopped. Reload to see the file."].concat(j.errors||[]);j.status=409;}fail(j);return;}
-      AU_BASE=j.base;done++;
-    }
-    auDone({ok:true,base:AU_BASE,id:""},{say:"Applied "+done+" edit"+(done===1?"":"s")+" from the instruction."});
-  });
-  cancel.addEventListener("click",clear);
-  box.append(field,auEl("div",{class:"au-row"},go),note,result,actions);
-  return box;
-}`)}
 ${DETECT_JS}
 const AU_SRC_LABEL={slack:"Slack link",ticket:"Ticket link",notion:"Notion link",verbal:"Verbal note",meeting:"Meeting",email:"Email"};
 function auToday(){const d=new Date(),p=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());}
@@ -835,7 +779,7 @@ function auInline(rec,btn){
   ta.addEventListener("input",()=>px.clear());
   box.auChanged=()=>px.clear();
   const why=[];
-  if(approved)why.push("This record is approved. Saving a change puts it back to Pending review, unless you tick Keep approved.");
+  if(approved)why.push("This record is approved. Saving a change puts it back to Needs your review, unless you tick Keep approved.");
   if(backed)why.push("Evidence supports this record: you see the change before it is written.");
   const row=auEl("div",{class:"au-row"},save,cancel);
   if(approved)row.append(auEl("label",{class:"au-keep"},keep,"Keep approved"));
@@ -882,7 +826,7 @@ function auPicker(section,title,after){
     if(miss){px.clear();auMissing(px.result,miss);return;}
     const b=build();return px.propose(b.op,b.args);
   });
-  panel.append(auEl("p",{class:"au-note",text:"Pick a type. The record goes at the end of "+title+" as Pending review; you see the change before it is written."}),types,fields,auEl("div",{class:"au-row"},preview),px.result,px.actions);
+  panel.append(auEl("p",{class:"au-note",text:"Pick a type. The record goes at the end of "+title+" as Needs your review; you see the change before it is written."}),types,fields,auEl("div",{class:"au-row"},preview),px.result,px.actions);
   return panel;
 }
 // A section's own menu: another id or title, or remove it (its records moved to another section first, if it has any).
@@ -1114,8 +1058,8 @@ function auHandle(rec,foot,more,rm,ed){
 }
 // What the live region says after a write, in words: "Added c-1, pending review."
 function auSaid(op,id){
-  if(/^add-/.test(op)||op==="log-decision")return "Added "+id+", pending review.";
-  if(op==="duplicate")return "Copied to "+id+", pending review.";
+  if(/^add-/.test(op)||op==="log-decision")return "Added "+id+". It needs your review.";
+  if(op==="duplicate")return "Copied to "+id+". It needs your review.";
   if(op==="delete")return "Deleted "+id+".";
   if(op==="move-visible"||op==="move-record")return "Moved "+id+".";
   return "Saved "+id+".";
@@ -1164,7 +1108,7 @@ async function auRefresh(j,o,n){
   const nmain=nd.getElementById("doc");
   if(!nmain||!LENSES.every(l=>nd.getElementById("lens-"+l)))return false;
   for(const id of AU_WIRED_PARTS)if(!document.getElementById(id)!==!nd.getElementById(id))return "shape";
-  if(!document.getElementById("pend")&&nd.getElementById("pend"))return "shape";
+  if(!document.getElementById("review-btn")&&nd.getElementById("review-btn"))return "shape";
   const lens=main.getAttribute("data-lens")||LENS0;
   const skip=new Set([j.id||""]);
   // Where the reader is: the first record on screen and how far down it sits, and what has focus.
@@ -1256,7 +1200,7 @@ function auKeyed(list){
 function auReconcile(box,oldKids,newKids,added,gone,replaced){
   const was=new Map(auKeyed(oldKids)),want=auKeyed(newKids);
   const live=new Map();
-  for(const e of auKeyed([...box.children].filter(c=>!c.matches(".au-addrow,#au-bar,.au-ins,.au-hint,.au-undo,.au-flash"))))if(was.has(e[0]))live.set(e[0],e[1]);
+  for(const e of auKeyed([...box.children].filter(c=>!c.matches(".au-addrow,#au-bar,.au-hint,.au-undo,.au-flash"))))if(was.has(e[0]))live.set(e[0],e[1]);
   const wantKeys=new Set(want.map(e=>e[0]));
   // The node after the last of ours: new nodes that find no place before it go there (the section's add row stays last).
   let end=null;
@@ -1324,19 +1268,10 @@ function auMarkMocks(){main.querySelectorAll("figure.mock,a.mock-open").forEach(
 function auPeri(nd){
   const both=(id)=>{const a=document.getElementById(id),b=nd.getElementById(id);return a&&b?[a,b]:null;};
   const imp=(n)=>document.importNode(n,true);
-  const lp=document.getElementById("pend"),np=nd.getElementById("pend");
-  if(lp&&!np){
-    lp.remove();
-    if(typeof approvedOnly==="function"&&approvedOnly()&&typeof setApprovedOnly==="function")setApprovedOnly(false);
-  }else if(lp&&np){const a=lp.querySelector(".pend-n"),b=np.querySelector(".pend-n");if(a&&b&&a.textContent!==b.textContent)a.textContent=b.textContent;}
-  // The Menu's amber dot and its label follow the pending count.
-  const mb=document.getElementById("more-btn"),nmb=nd.getElementById("more-btn");
-  if(mb&&nmb){
-    const l=nmb.getAttribute("aria-label");if(l)mb.setAttribute("aria-label",l);else mb.removeAttribute("aria-label");
-    const mt=mb.querySelector(".m-t"),nmt=nmb.querySelector(".m-t");if(mt&&nmt&&mt.innerHTML!==nmt.innerHTML)mt.innerHTML=nmt.innerHTML;
-    const dot=mb.querySelector(".menu-dot"),ndot=nmb.querySelector(".menu-dot");
-    if(dot&&!ndot)dot.remove();else if(!dot&&ndot)mb.append(imp(ndot));
-  }
+  // Review N follows the records that still need review; with none left it goes.
+  const lr=document.getElementById("review-btn"),nr=nd.getElementById("review-btn");
+  if(lr&&!nr)lr.remove();
+  else if(lr&&nr){for(const k of ["data-ids","aria-label"])lr.setAttribute(k,nr.getAttribute(k)||"");if(lr.innerHTML!==nr.innerHTML)lr.innerHTML=nr.innerHTML;}
   const wb=both("why-btn");
   if(wb){const a=wb[0].querySelector(".why-c"),b=wb[1].querySelector(".why-c");if(a&&b)a.textContent=b.textContent;}
   const cb=both("contra-btn");
@@ -1378,7 +1313,7 @@ function auMainExtras(){
   }
   let toast=null;
   if(auUndoText!==null){toast=auUndoBox(auUndoText);if(auToastOff)toast.hidden=true;nodes.push(toast);}
-  const first=[...main.children].find(c=>!c.matches("#au-bar,.au-ins,.au-flash"));
+  const first=[...main.children].find(c=>!c.matches("#au-bar,.au-flash"));
   for(const n of nodes)main.insertBefore(n,first||null);
   auUndoSync();
   auToastSize();
@@ -1561,7 +1496,7 @@ function auSlashForm(kind,o){
   });
   // A preview is of the fields as they were then: typing on drops it, so Apply can only write what was shown.
   panel.addEventListener("input",()=>px.clear());
-  panel.append(auEl("p",{class:"au-note",text:"A new "+word+" goes "+(ctx.after?"after "+ctx.after:"at the end of "+ctx.title)+" as Pending review. You see the change before it is written."}),auEl("div",{class:"au-row","data-au":"fields"},...f.nodes),auEl("div",{class:"au-row"},preview,cancel),px.result,px.actions);
+  panel.append(auEl("p",{class:"au-note",text:"A new "+word+" goes "+(ctx.after?"after "+ctx.after:"at the end of "+ctx.title)+" as Needs your review. You see the change before it is written."}),auEl("div",{class:"au-row","data-au":"fields"},...f.nodes),auEl("div",{class:"au-row"},preview,cancel),px.result,px.actions);
   o.place(panel);
   const first=panel.querySelector("textarea,input,select");
   if(first)first.focus();
@@ -1646,7 +1581,6 @@ function authorWire(){
   auMainExtras();
   const trail=document.getElementById("trail");
   if(trail&&!trail.querySelector(".qlog"))trail.append(auQuickLog(trail));
-  ${on("main.prepend(auInstructBox());")}
   auWireTree(main);
   auMarkMocks();
   auFlash();
@@ -1656,6 +1590,6 @@ function authorWire(){
   auImgWire();
   guideWire();
 }
-${dragScript()}${imageScript()}${gridScript()}${guideScript(instruct)}
+${dragScript()}${imageScript()}${gridScript()}${guideScript()}
 `;
 }

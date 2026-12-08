@@ -292,11 +292,8 @@ describe("author toolbar: edit text and delete", () => {
   });
 });
 
-describe("delete and set text in the instruct prompt and the skill", () => {
+describe("delete and set text in the skill", () => {
   it("are described", async () => {
-    const { SYSTEM } = await import("../src/instruct.js");
-    expect(SYSTEM).toContain("- delete: id");
-    expect(SYSTEM).toMatch(/- set: [^\n]*\btext\b/);
     const skill = readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8");
     expect(skill).toContain("`delete <file> <id>`");
     expect(skill).toContain("text=");

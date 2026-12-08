@@ -80,7 +80,7 @@ describe.skipIf(!canRun)("percent axis and n, in Chrome", () => {
     it(`${w}px ${scheme}: no sideways scroll, ticks and labels apart, nothing off the screen`, async () => {
       const file = join(mkdtempSync(join(tmpdir(), "docto-chart-")), "d.md");
       writeFileSync(file, SRC);
-      const s = await startServer({ file, port: 0, answerer: null, author: true });
+      const s = await startServer({ file, port: 0, author: true });
       servers.push(s);
       const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" });
       try {

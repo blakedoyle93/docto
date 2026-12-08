@@ -34,7 +34,7 @@ describe.skipIf(!canRun)("Why we chose this, in Chrome", () => {
     it(`${w}px ${scheme}: no sideways scroll, every item inside the screen`, async () => {
       const file = join(mkdtempSync(join(tmpdir(), "docto-why-")), "d.md");
       writeFileSync(file, SRC);
-      const s = await startServer({ file, port: 0, answerer: null, author: true });
+      const s = await startServer({ file, port: 0, author: true });
       servers.push(s);
       const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 800 }, colorScheme: scheme, reducedMotion: "reduce" });
       try {
