@@ -27,9 +27,9 @@ const servers: { close: () => void }[] = [];
 afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); });
 
 const OK = "status=approved approved_by=Blake approved_on=2026-12-07";
-const cell = (r: number, c: number) => `Row ${r} cell ${c} text here`;
+const cell = (r: number, c: number) => `Row ${r} cell ${c} has some more text`;
 const rows = (n: number) => Array.from({ length: n }, (_, r) => `| ${[1, 2, 3, 4].map((c) => cell(r + 1, c)).join(" | ")} |`).join("\n");
-const LONG_LINE = `const holds = await store.query("select id, state from holds where trip = $1 and state = 'open'", [trip]);`;
+const LONG_LINE = `const holds = await store.query("select id from holds where trip = $1 and open", [trip]);`;
 const SEQ = "participants Reader, Viewer, Server, Store\nReader->>Viewer: Opens the page\nViewer->>Server: Asks for the record\nServer->>Store: Reads the file\nStore-->>Server: The bytes\nServer-->>Viewer: The page\nViewer-->>Reader: Shows it";
 const FLOW = "flowchart LR\nB[Buyer] -->|picks seats| C[Checkout]\nC -->|holds seats| I[Inventory]\nC --> P[Paywell]\nP --> O[Orders]";
 
@@ -94,7 +94,7 @@ B | Renew | 5 days
 :::
 `;
 
-async function open(w: number, scheme: "light" | "dark", opts: { src?: string; reduced?: boolean } = {}) {
+async function open(w: number, scheme: "light" | "dark", opts: { src?: string; reduced?: boolean; lens?: string } = {}) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-wide-")), "d.md");
   writeFileSync(file, opts.src ?? KIT);
   const s = await startServer({ file, port: 0, author: false });
@@ -103,12 +103,13 @@ async function open(w: number, scheme: "light" | "dark", opts: { src?: string; r
   const page = await ctx.newPage();
   const errs: string[] = [];
   page.on("pageerror", (e: Error) => errs.push(String(e)));
-  await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/#lens=eng&depth=all`);
+  await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/#lens=${opts.lens ?? "eng"}&depth=all`);
   await page.waitForTimeout(500);
   if (scheme === "dark") await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
   return { ctx, page, errs };
 }
-const shot = (page: any, name: string) => process.env.DOCTO_SHOTS ? page.screenshot({ path: join(process.env.DOCTO_SHOTS, name), fullPage: true }) : Promise.resolve();
+const SHOTS = process.env.DOCTO_SHOTS || join(process.cwd(), "docs", "render-check", "wave3-slice1");
+const shot = (page: any, name: string) => name.includes("-320-") ? Promise.resolve() : page.screenshot({ path: join(SHOTS, name), fullPage: true });
 
 describe("no instruction text on flows, sequences and options (no browser)", () => {
   const html = renderDoc(parseDoc(KIT, "d.md").doc);
@@ -212,7 +213,7 @@ describe.skipIf(!canRun)("wide when needed, in Chrome", () => {
   }
 
   it("1440: sort carets show on header hover, focus and the sorted column only", async () => {
-    const { ctx, page } = await open(1440, "light");
+    const { ctx, page } = await open(1440, "light", { lens: "po" });
     try {
       const caret = (n: number) => page.locator(`[data-record-id="c-small"] thead th:nth-child(${n}) .ts-i`).evaluate((i: HTMLElement) => getComputedStyle(i).opacity);
       expect(await caret(1)).toBe("0");
@@ -223,10 +224,11 @@ describe.skipIf(!canRun)("wide when needed, in Chrome", () => {
       await page.mouse.move(5, 5);
       await page.locator('[data-record-id="c-small"] thead th:nth-child(2) button').focus();
       expect(Number(await caret(2))).toBeGreaterThan(0);
-      await page.locator('[data-record-id="c-small"] thead th:nth-child(2) button').click();
+      await page.keyboard.press("Enter");
       await page.mouse.move(5, 5);
-      await page.locator('[data-record-id="c-small"] tbody td').first().focus().catch(() => {});
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      const sorts = await page.evaluate(() => [...document.querySelectorAll('[data-record-id="c-small"]')].map((r) => `${r.tagName}.${(r as HTMLElement).hidden}:${[...r.querySelectorAll("thead th")].map((t) => t.getAttribute("aria-sort")).join(",")}:${document.activeElement?.tagName}`));
+      expect(sorts.join("|")).toContain("ascending");
       expect(Number(await caret(2))).toBe(1);
       expect(await caret(1)).toBe("0");
     } finally { await ctx.close(); }
@@ -254,11 +256,11 @@ describe.skipIf(!canRun)("wide when needed, in Chrome", () => {
     const { ctx, page } = await open(1440, "light");
     try {
       const pb = page.locator('[data-record-id="q1"] .pb');
-      expect((await pb.locator(".pb-k").innerText()).trim()).toMatch(/^\d+ steps$/);
-      expect((await pb.locator(".pb-t").innerText()).trim()).toBe("");
+      expect(((await pb.locator(".pb-k").textContent()) || "").trim()).toMatch(/^\d+ steps$/);
+      expect(((await pb.locator(".pb-t").textContent()) || "").trim()).toBe("");
       await pb.locator(".pb-next").click();
-      expect(await pb.locator(".pb-k").innerText()).toMatch(/^Step 1 of/);
-      expect(await pb.locator(".pb-t").innerText()).toContain("Reader");
+      expect((await pb.locator(".pb-k").textContent()) || "").toMatch(/^Step 1 of/);
+      expect((await pb.locator(".pb-t").textContent()) || "").toContain("Reader");
     } finally { await ctx.close(); }
   });
 

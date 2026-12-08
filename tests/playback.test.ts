@@ -201,7 +201,7 @@ describe("flow playback in the page", () => {
     expect(p.fl.classList.contains("play")).toBe(false);
     expect(now(p)).toEqual([]);
     expect(p.pb.querySelector(".pb-prev")!.disabled).toBe(true);
-    expect(cap(p)).toContain("7 steps | Play it");
+    expect(cap(p)).toBe("7 steps | ");
   });
   it("Next walks node by node: the active box and edge are marked, what came before stays lit, the rest dims", async () => {
     const p = start();
@@ -238,7 +238,7 @@ describe("flow playback in the page", () => {
     await key(p, "ArrowLeft");
     expect(p.fl.classList.contains("play")).toBe(false);
     expect(now(p).concat(seen(p))).toEqual([]);
-    expect(cap(p)).toContain("7 steps | Play it");
+    expect(cap(p)).toBe("7 steps | ");
     await key(p, "ArrowLeft");
     expect(cap(p)).toContain("7 steps");
   });

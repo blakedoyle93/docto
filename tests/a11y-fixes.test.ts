@@ -377,6 +377,8 @@ describe.skipIf(!canRun)("A-09 and A-10 drawings", () => {
     await withPage(PROB(), { hash: "#lens=eng&depth=all" }, async (page) => {
       const fl = page.locator(".flowrec .fl").first();
       await fl.scrollIntoViewIfNeeded();
+      // The tools show when the frame is hovered (a reader's pointer arrives over the frame first).
+      await fl.hover();
       for (let i = 0; i < 5; i++) await fl.locator('[data-z="in"]').click();
       await fl.locator('[data-z="in"]').focus();
       let seen = 0;

@@ -185,7 +185,8 @@ describe.skipIf(!canRun)("pipe tables in Chrome", () => {
       }
       expect(names[0]).toMatch(/^Table: Column 1 heading/);
       const ring = await page.evaluate(() => { const cs = getComputedStyle(document.activeElement!); return { w: cs.outlineWidth, st: cs.outlineStyle, off: cs.outlineOffset }; });
-      expect(ring).toEqual({ w: "2px", st: "solid", off: "2px" });
+      // Inside the region: the edge fade is a mask, which would cut a ring drawn outside it.
+      expect(ring).toEqual({ w: "2px", st: "solid", off: "-2px" });
       const before = await page.evaluate(() => document.activeElement!.scrollLeft);
       await page.keyboard.press("ArrowRight");
       await page.waitForTimeout(150);

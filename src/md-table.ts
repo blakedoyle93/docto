@@ -482,15 +482,14 @@ export const MD_TABLE_CSS = `
 .md-table td{min-width:8ch;max-width:36ch}
 .md-table tr>:last-child{padding-right:0}
 /* The first column stays while the rest scrolls. It takes a paper ground and a hairline on its right only once the table has been scrolled (data-ml, set by the page script), so a table at rest looks as it always did. Borders are separate, so a row rule travels with its cell. */
-.md-table :is(th,td):first-child{position:sticky;left:0;z-index:1}
-.md-table th:first-child{z-index:2}
-.md-table[data-ml] :is(th,td):first-child{background:var(--stick-bg,var(--paper));box-shadow:1px 0 0 var(--hair)}
+.md-table:not(.sch-reg):not(.sch-erd)[data-ml] :is(th,td):first-child{position:sticky;left:0;z-index:1;background:var(--stick-bg,var(--paper));box-shadow:1px 0 0 var(--hair)}
+.md-table:not(.sch-reg):not(.sch-erd)[data-ml] th:first-child{z-index:2}
 .rec[data-type="note"][data-tone] .md-table{--stick-bg:color-mix(in oklch,var(--ink) 8%,var(--paper))}
 @media (max-width:699px){.md-table td:first-child{max-width:45vw}}
 /* A 24px fade at each edge that has more to scroll: the region's content is masked to the page behind it (data-ml and data-mr, set by the page script). The left fade starts after the first column (--sl), which stays put. */
-.md-table[data-ml],.md-table[data-mr],.cb-scroll[data-ml],.cb-scroll[data-mr]{--mk-l:linear-gradient(#000,#000);--mk-r:linear-gradient(#000,#000);-webkit-mask-image:var(--mk-l),var(--mk-r);mask-image:var(--mk-l),var(--mk-r);-webkit-mask-composite:source-in;mask-composite:intersect}
-.md-table[data-ml],.cb-scroll[data-ml]{--mk-l:linear-gradient(to right,#000 var(--sl,0px),transparent var(--sl,0px),#000 calc(var(--sl,0px) + 24px))}
-.md-table[data-mr],.cb-scroll[data-mr]{--mk-r:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+.md-table:not(.sch-reg):not(.sch-erd)[data-ml],.md-table:not(.sch-reg):not(.sch-erd)[data-mr],.cb-scroll[data-ml],.cb-scroll[data-mr]{--mk-l:linear-gradient(#000,#000);--mk-r:linear-gradient(#000,#000);-webkit-mask-image:var(--mk-l),var(--mk-r);mask-image:var(--mk-l),var(--mk-r);-webkit-mask-composite:source-in;mask-composite:intersect}
+.md-table:not(.sch-reg):not(.sch-erd)[data-ml],.cb-scroll[data-ml]{--mk-l:linear-gradient(to right,#000 var(--sl,0px),transparent var(--sl,0px),#000 calc(var(--sl,0px) + 24px))}
+.md-table:not(.sch-reg):not(.sch-erd)[data-mr],.cb-scroll[data-mr]{--mk-r:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
 .md-table .ta-c{text-align:center}
 .md-table .ta-r{text-align:right;font-variant-numeric:lining-nums tabular-nums}
 .md-table tbody tr:last-child>*{border-bottom:0}
@@ -519,5 +518,5 @@ th[aria-sort=ascending] .ts-i::before{top:4.5px}
 th[aria-sort=descending] .ts-i::after{bottom:4.5px}
 @media (prefers-reduced-motion:reduce){.ts-b,.ts-i,.ts-i::before,.ts-i::after{transition:none}}
 @media (forced-colors:active){.ts-i::before,.ts-i::after{forced-color-adjust:none;background:ButtonText;opacity:1}.ts-b:focus-visible{outline-color:Highlight}.md-table th{border-bottom-color:CanvasText}}
-@media print{.rbody .md-table.md-tall{max-height:none;overflow:visible}.ts-i{display:none}.rbody .md-table th.ts-th{padding-top:var(--s2);padding-bottom:var(--s2)}.ts-b{display:inline;min-height:0;min-width:0;white-space:normal}.md-table table{border-collapse:collapse}.md-table :is(th,td):first-child,.md-tall th,.md-tall tfoot td{position:static}.md-table[data-ml] :is(th,td):first-child{box-shadow:none;background:none}.md-table,.cb-scroll{-webkit-mask-image:none!important;mask-image:none!important}.md-table tfoot{display:table-row-group}.md-table tfoot td{border-top-color:#000;border-bottom:1px solid #000}.rbody .md-table{width:auto;max-width:100%;overflow:visible;break-inside:auto}.md-table table{width:100%;max-width:100%;table-layout:fixed}.md-table th,.md-table td{min-width:0;max-width:none;border-bottom:1px solid #000;white-space:normal;overflow-wrap:anywhere}.md-table th{border-bottom-width:2px}.md-table tr{break-inside:avoid}.md-table thead{display:table-header-group}.md-table tbody tr:last-child>*{border-bottom:1px solid #000}}
+@media print{.rbody .md-table.md-tall{max-height:none;overflow:visible}.ts-i{display:none}.rbody .md-table th.ts-th{padding-top:var(--s2);padding-bottom:var(--s2)}.ts-b{display:inline;min-height:0;min-width:0;white-space:normal}.md-table table{border-collapse:collapse}.md-tall th,.md-tall tfoot td{position:static}.md-table[data-ml] :is(th,td):first-child{position:static!important;box-shadow:none!important;background:none!important}.md-table,.cb-scroll{-webkit-mask-image:none!important;mask-image:none!important}.md-table tfoot{display:table-row-group}.md-table tfoot td{border-top-color:#000;border-bottom:1px solid #000}.rbody .md-table{width:auto;max-width:100%;overflow:visible;break-inside:auto}.md-table table{width:100%;max-width:100%;table-layout:fixed}.md-table th,.md-table td{min-width:0;max-width:none;border-bottom:1px solid #000;white-space:normal;overflow-wrap:anywhere}.md-table th{border-bottom-width:2px}.md-table tr{break-inside:avoid}.md-table thead{display:table-header-group}.md-table tbody tr:last-child>*{border-bottom:1px solid #000}}
 `;
