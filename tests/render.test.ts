@@ -583,4 +583,9 @@ describe("menu with no sections", () => {
     expect(html).not.toContain("jump.hidden=");
     expect(html).toContain('class="hm-i theme-btn" id="theme"');
   });
+  it("keeps list markers in claim bodies", () => {
+    const html = renderDoc(parseDoc(`---\ntitle: T\nsections: []\n---\n:::claim{id=c1 section=x}\n- a\n- b\n:::\n`, "a.md").doc);
+    expect(html).toContain(".rbody>.body ul{list-style:disc}");
+    expect(html).toContain("<li>a</li>");
+  });
 });
