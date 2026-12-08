@@ -15,7 +15,7 @@ import { previewChange, previewDiff, runOp, withoutRevivedApprovals, type EditRe
 import { approvalLeak } from "./approval-leak.js";
 import { MAX_BATCH, guidedRenameNote, runBatch } from "./guide.js";
 import { actOnReview, listedReviews } from "./reviews-cli.js";
-import { loadReviews } from "./reviews.js";
+import { AGENT_SIGN, loadReviews } from "./reviews.js";
 import { recordHash } from "./render.js";
 import { plainName, plainText } from "./server.js";
 import { applyUndo, planUndo } from "./undo.js";
@@ -442,13 +442,16 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
   });
 
   const reviewTool = (verb: "reply" | "resolve", p: string, id: string, agent: string, text: string | undefined): Out => {
-    const name = plainName(agent).replace(/\s*\(agent\)\s*$/i, "").slice(0, 48);
+    // The sign is added here, once: a name that already ends in it (any case, any number of times) loses it first.
+    let name = plainName(agent);
+    while (name.toLowerCase().endsWith(AGENT_SIGN.trim())) name = name.slice(0, -AGENT_SIGN.trim().length).trim();
+    name = name.slice(0, 48).trim();
     if (!name) return refuse("agent must be your name as the agent, for example Claude");
     const d = reviewDoc(p);
     if (!d.ok) return d.out;
     let res;
     try {
-      res = actOnReview(d.abs, verb, id, { ...(text !== undefined && text.trim() ? { text } : {}), by: `${name} (agent)` });
+      res = actOnReview(d.abs, verb, id, { ...(text !== undefined && text.trim() ? { text } : {}), by: `${name}${AGENT_SIGN}` });
     } catch (e) {
       return refuse(scrub((e as Error).message));
     }

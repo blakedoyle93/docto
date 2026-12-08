@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../src/mcp.js";
+import { readInbox } from "../src/lint.js";
+import { actOnReview } from "../src/reviews-cli.js";
 
 const sha = (t: string) => createHash("sha1").update(t).digest("hex");
 const DOC = `---
@@ -100,6 +102,24 @@ describe("comments over MCP", () => {
     expect(saved.replies).toHaveLength(1);
     expect(saved.replies[0].by).toBe("Claude (agent)");
     expect(saved.replies[0].text).toBe("The bank sets ten minutes.");
+  });
+
+  it("an agent's reply does not take the comment off check's inbox; a person's reply does", async () => {
+    expect((await call("reply_comment", { path: "holds.md", id: A, agent: "Claude", text: "Looking into it." })).isError).toBe(false);
+    expect(readInbox(join(dir, "holds.md")).map((i) => i.id)).toEqual([A]);
+    expect(actOnReview(join(dir, "holds.md"), "reply", A, { text: "Answered.", by: "Blake" }).ok).toBe(true);
+    expect(readInbox(join(dir, "holds.md")).map((i) => i.id)).toEqual([]);
+  });
+
+  it("an agent cannot sign as the author or a reader, nor double the sign", async () => {
+    for (const [agent, by] of [["author", "author (agent)"], ["Mara", "Mara (agent)"], ["X (agent)", "X (agent)"], ["X (AGENT) (agent)", "X (agent)"]]) {
+      put(A, review(A));
+      const r = await call("reply_comment", { path: "holds.md", id: A, agent, text: "Hi." });
+      expect(r.isError, agent).toBe(false);
+      expect(rev(A).replies[0].by, agent).toBe(by);
+      expect(readInbox(join(dir, "holds.md")).map((i) => i.id), agent).toEqual([A]);
+    }
+    expect((await call("reply_comment", { path: "holds.md", id: A, agent: "(agent)", text: "Hi." })).isError).toBe(true);
   });
 
   it("reply_comment needs an agent name and text", async () => {
