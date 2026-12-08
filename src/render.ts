@@ -912,7 +912,8 @@ const stickRo=typeof ResizeObserver==="function"?new ResizeObserver(()=>stickQ()
 function stickFit(){
   stickQueued=false;
   const room=(el,h)=>el.style.setProperty("--stick-room",Math.round(innerHeight-h)+"px");
-  if(outline&&outlineList){room(outline,outlineList.offsetHeight);if(stickRo)stickRo.observe(outlineList);}
+  // The outline box is height 0: measure from its top to the list's bottom (the toggle sits above the list), plus a little air.
+  if(outline&&outlineList){room(outline,Math.max(0,outlineList.getBoundingClientRect().bottom-outline.getBoundingClientRect().top)+16);if(stickRo)stickRo.observe(outlineList);}
   main.querySelectorAll('.rec[data-type="mock"]').forEach(r=>{
     if(getComputedStyle(r).position!=="sticky")return;
     room(r,r.offsetHeight);if(stickRo)stickRo.observe(r);
