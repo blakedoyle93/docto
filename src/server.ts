@@ -21,6 +21,7 @@ import { answererFromEnv } from "./anthropic.js";
 import { envVar } from "./env.js";
 import { MAX_IMPORT_BYTES, applyImport, planImport } from "./reviews-import.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
+import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER } from "./brand.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
@@ -572,6 +573,9 @@ export function createLdocServer(opts: ServeOptions): Server {
     return { token: authorToken as string, instruct: instructOn, base: sha(source), ...(plan.ok ? { undo: plan.what } : {}) };
   }
 
+  /** The git change log of the served doc: git runs only when a new commit has touched the file (changelogCache), and a cut-off read is never kept. */
+  const gitChanges = changelogCache();
+
   /** The author's page as it stands now, with the hash of the file it was drawn from (one read, so the two agree). */
   async function authorHtml(): Promise<{ html: string; base: string }> {
     const source = await readFile(cur.file, "utf8");
@@ -747,7 +751,8 @@ export function createLdocServer(opts: ServeOptions): Server {
     if (path === "/" || path === "/index.html") {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       const doc = await loadDoc();
-      const assets = { figures: loadFigures(doc, cur.file), docId: docName() };
+      const changes = gitChanges(cur.file);
+      const assets = { figures: loadFigures(doc, cur.file), docId: docName(), ...(changes ? { changes } : {}) };
       const html = authorToken ? renderDoc(doc, authorPage(await readFile(cur.file, "utf8")), assets) : renderDoc(doc, undefined, { ...assets, simple: true });
       send(res, 200, html, "text/html; charset=utf-8");
       return;

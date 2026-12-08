@@ -17,6 +17,8 @@ import { STORE_JS } from "./store-client.js";
 import { MOCK_CSS, MOCK_SCRIPT, frameScript, mockHtml } from "./mock-view.js";
 import { drawDiagram } from "./diagram.js";
 import { flowRecordHtml } from "./flow-view.js";
+import { CHANGELOG_CSS, CHANGELOG_SCRIPT, changeChip, changelogHtml } from "./changelog-view.js";
+import type { Changelog } from "./changelog.js";
 import { TIMELINE_CSS, TIMELINE_SCRIPT, timelineRecordHtml } from "./timeline-view.js";
 import { SCHEMA_CSS, SCHEMA_SCRIPT, schemaRecordHtml } from "./schema-view.js";
 import { SEQ_CSS, SEQ_SCRIPT, sequenceRecordHtml } from "./sequence-view.js";
@@ -143,7 +145,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the lens. */
-interface LensCtx { /** The lenses already written, first lens first: the records each holds in full. A record that comes out the same here is written as a reference to the first of them that has it. */ base?: LensBase[] | undefined; /** Filled as records are drawn: the ones this lens writes in full, id to compare key. */ drawn: Map<string, string>; /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
+interface LensCtx { /** The lenses already written, first lens first: the records each holds in full. A record that comes out the same here is written as a reference to the first of them that has it. */ base?: LensBase[] | undefined; /** Filled as records are drawn: the ones this lens writes in full, id to compare key. */ drawn: Map<string, string>; /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -182,6 +184,8 @@ export interface RenderAssets {
   headerDepth?: boolean;
   /** The page is the author's: set by renderDoc. The approval stamp keeps its node in each record's footer (hidden by CSS) because the author's menu reads it. */
   author?: boolean;
+  /** The doc's git change log (changelog.ts): a chip on each record it says changed, and a panel of commits. Read by the caller; nothing here touches git. */
+  changes?: Changelog;
 }
 
 /** Two-sided card: the records a conflict sets against each other. A side outside this lens is named, not linked. */
@@ -347,7 +351,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const noSource = r.type === "claim" && children.length === 0 && !r.refs?.length;
   // A top-level record's code-changed note is a margin note (in the rail); a nested one keeps its place in its own row.
   const drift = driftChip(r);
-  const marks0 = `${status}${par ? drift : ""}${changedChip(ctx.decisions, r.id)}`;
+  const marks0 = `${status}${par ? drift : ""}${changedChip(ctx.decisions, r.id)}${changeChip(ctx.changes, r.id)}`;
   const marks = `${marks0}${noSource ? `<span class="nosrc">No source</span>` : ""}`;
   const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "schema" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
@@ -428,7 +432,7 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
   // Where the page pins a record or groups it, for the author's Move buttons (order.ts).
   const groups = new Map<string, number>();
   for (const id of lede) groups.set(id, 0);
-  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, figureRefs: assets?.figureRefs, base, drawn: new Map(), simple: assets?.simple, author: assets?.author };
+  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, changes: assets?.changes, figureRefs: assets?.figureRefs, base, drawn: new Map(), simple: assets?.simple, author: assets?.author };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx).thin;
 
   const summaries = top.filter((r) => lede.has(r.id));
@@ -1266,7 +1270,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
     held.push({ lens: l, keys: d.drawn });
     return `<template id="lens-${l}">${d.html}</template>`;
   }).join("\n");
-  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + SCHEMA_SCRIPT + TRAIL_SCRIPT + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript(author.instruct) : "") + CHROME_SCRIPT)));
+  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + SCHEMA_SCRIPT + TRAIL_SCRIPT + (assets?.changes?.commits.length ? CHANGELOG_SCRIPT : "") + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript(author.instruct) : "") + CHROME_SCRIPT)));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
   const frames = [...new Set(doc.records.filter((r) => r.mock && r.visibility !== "hidden").map((r) => frameScript(r.mock!)))];
   return `<!doctype html>
@@ -1279,7 +1283,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
 ${assets?.standalone ? ROBOTS_META + "\n" : ""}${descriptionMeta(doc) ? descriptionMeta(doc) + "\n" : ""}${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
-${CSS}${KIT_CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${SCHEMA_CSS}${TRAIL_CSS}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
+${CSS}${KIT_CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${SCHEMA_CSS}${TRAIL_CSS}${assets?.changes?.commits.length ? CHANGELOG_CSS : ""}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
 </head>
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}
@@ -1303,7 +1307,7 @@ ${statusLineHtml(doc)}${docMetaHtml(doc, model, reviewStateHtml(doc, simple), au
 <main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
 </main>
-${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml, !!author) + contraPanelHtml(doc)}
+${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml, !!author) + contraPanelHtml(doc)}${changelogHtml(assets?.changes, (id) => doc.records.some((r) => r.id === id && r.visibility !== "hidden"))}
 ${templates}
 ${askHtml(simple)}
 ${navNoteHtml()}

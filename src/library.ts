@@ -18,6 +18,7 @@ import { isBuiltPage } from "./page-marker.js";
 import { docPass, type DocPass } from "./pass.js";
 import { LIBRARY_LINK } from "./render.js";
 import { plainTableText } from "./md-table.js";
+import { readChangelog } from "./changelog.js";
 import { schemaText } from "./schema.js";
 import { isPlaceholder, plainInline, type Audience, type DecisionState, type Doc, type DocRecord, type DocStatus } from "./records.js";
 import { docIdOf, loadReviews, type Review } from "./reviews.js";
@@ -891,13 +892,13 @@ export const shareSummary = (c: ShareCounts): string => `${plural(c.comments, "c
  * author's machine are taken out of the copy (never out of the source) and each one is a warning. Nothing is written
  * unless the doc parses and the folder is free or ours.
  */
-export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no-approvers: leave the names on approval stamps out of the copy. */ noApprovers?: boolean; /** --lens: the page opens in this lens. */ lens?: Audience; /** --excerpts: cited code goes into the copy (never from the doc's own front matter), --repos name=path as for build. */ excerpts?: { given?: Record<string, string> } } = {}): ShareResult {
+export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no-approvers: leave the names on approval stamps out of the copy. */ noApprovers?: boolean; /** --lens: the page opens in this lens. */ lens?: Audience; /** --excerpts: cited code goes into the copy (never from the doc's own front matter), --repos name=path as for build. */ excerpts?: { given?: Record<string, string> }; /** --changelog: the git change log goes into the copy. */ changelog?: boolean } = {}): ShareResult {
   let source: string;
   try { source = readFileSync(file, "utf8"); } catch (e) { return { ok: false, error: `Cannot read ${file}: ${(e as Error).message}` }; }
   const scrubbed = scrubLocalPaths(source);
   const docId = docIdOf(file);
   let excerptRun: ReturnType<typeof excerptsFor> | undefined;
-  const draw = (text: string) => { excerptRun = undefined; return docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId, saved: embeddedComments(d, file), ...(opts.excerpts ? { excerpts: (() => { excerptRun = excerptsFor(d, file, opts.excerpts?.given); scrubExcerpts(excerptRun, scrubLocalPaths); return excerptRun.excerpts; })() } : {}), ...(opts.lens ? { defaultLens: opts.lens } : {}) }) }); };
+  const draw = (text: string) => { excerptRun = undefined; return docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId, saved: embeddedComments(d, file), ...(opts.changelog ? { changes: readChangelog(file) } : {}), ...(opts.excerpts ? { excerpts: (() => { excerptRun = excerptsFor(d, file, opts.excerpts?.given); scrubExcerpts(excerptRun, scrubLocalPaths); return excerptRun.excerpts; })() } : {}), ...(opts.lens ? { defaultLens: opts.lens } : {}) }) }); };
   let pass = draw(scrubbed.text);
   if (pass.errors.length > 0 && scrubbed.lines.length > 0) {
     // Either the doc is broken anyway (say so with its own errors), or taking a path out broke it (then nothing is shared).

@@ -122,6 +122,7 @@ export function shareCmd(args: string[]): number {
   let out: string | undefined;
   let noApprovers = false;
   let excerpts = false;
+  let changelog = false;
   const given: Record<string, string> = {};
   let lens: Audience | undefined;
   for (let i = 0; i < args.length; i++) {
@@ -135,6 +136,7 @@ export function shareCmd(args: string[]): number {
       if (!out) return err("-o needs a folder"), 1;
     } else if (a === "--no-approvers") noApprovers = true;
     else if (a === "--excerpts") excerpts = true;
+    else if (a === "--changelog") changelog = true;
     else if (a === "--repos") {
       const took = takeRepos(args, i, given);
       if (typeof took === "string") return err(took), 1;
@@ -145,7 +147,7 @@ export function shareCmd(args: string[]): number {
   }
   if (!file) return err(`${CMD} share needs a file`), 1;
   const target = out ?? join("out", "share", basename(file, extname(file)) || "doc");
-  const res = shareDoc(file, target, { ...(noApprovers ? { noApprovers } : {}), ...(lens ? { lens } : {}), ...(excerpts ? { excerpts: { given } } : {}) });
+  const res = shareDoc(file, target, { ...(noApprovers ? { noApprovers } : {}), ...(lens ? { lens } : {}), ...(excerpts ? { excerpts: { given } } : {}), ...(changelog ? { changelog: true } : {}) });
   if (!res.ok) return err(res.error), 1;
   for (const w of res.warnings) err(w);
   for (const w of res.written) say(`Wrote ${w}`);

@@ -385,7 +385,7 @@ document.addEventListener("click",(e)=>{
   if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
   const g=e.target.closest("a[data-goto]");
   if(g){e.preventDefault();trailGo(g.dataset.goto);return;}
-  const j=e.target.closest("#trail a[data-jump],#why a[data-jump],.dec-meta a[data-jump]");
+  const j=e.target.closest("#trail a[data-jump],#why a[data-jump],#chlog a[data-jump],.dec-meta a[data-jump]");
   if(j){e.preventDefault();if(whyOn())setWhy(false);flashRecord(j.dataset.jump,j);return;}
   const b=e.target.closest("#why .body a[href^='#']");
   if(b){e.preventDefault();let id=null;try{id=decodeURIComponent(b.getAttribute("href").slice(1));}catch(_){}
