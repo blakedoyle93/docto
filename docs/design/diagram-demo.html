@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Doctopus: diagram and chart playground</title>
+<title>Docto: diagram and chart playground</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
 <style>
@@ -132,7 +132,7 @@ td.s{font-weight:700;white-space:nowrap}
 <div class="wrap">
 <header class="top">
   <h1>Diagram and chart playground</h1>
-  <p class="note">Everything here is drawn by one small in-page SVG engine, no Mermaid. It shows what the Doctopus diagram engine (research 08) could do once built. Click, hover, drag and step through each tab. Numbers are illustrative, not measured.</p>
+  <p class="note">Everything here is drawn by one small in-page SVG engine, no Mermaid. It shows what the Docto diagram engine (research 08) could do once built. Click, hover, drag and step through each tab. Numbers are illustrative, not measured.</p>
 </header>
 
 <div class="bar" role="toolbar">
@@ -230,7 +230,7 @@ var FLOW={
   {id:"val",x:710,y:210,t:"Validator",s:"records + syntax",type:"risk",rec:"r-bad",title:"Bad output must never reach the doc",text:"Answers are parsed as records. Diagram text is validated before render. Failures are shown as an error, not hidden.",simple:"Checks the answer is well formed before showing it."},
   {id:"pend",x:480,y:210,t:"Pending record",s:"pencil, not yet ink",type:"answer",rec:"a-pend",title:"Answers start as pencil",text:"Every answer is a record with status pending. It renders as a margin query in pencil until approved.",simple:"Answers are drafts until you approve them."},
   {id:"appr",x:250,y:210,t:"Approve",s:"reader or owner",type:"decision",rec:"d-appr",title:"One click makes it ink",text:"Approval flips status to approved. The record keeps its citations to the records it came from.",simple:"You click approve and it becomes part of the doc."},
-  {id:"doc",x:20,y:210,t:"Doctopus",s:"records file",type:"summary",rec:"s-doc",title:"The doc grows from questions",text:"Approved answers join the doc and show in the lenses they apply to. Not-covered asks become queued research jobs.",simple:"The doc gets better every time someone asks."}
+  {id:"doc",x:20,y:210,t:"Docto",s:"records file",type:"summary",rec:"s-doc",title:"The doc grows from questions",text:"Approved answers join the doc and show in the lenses they apply to. Not-covered asks become queued research jobs.",simple:"The doc gets better every time someone asks."}
  ],
  edges:[["reader","serve","ask"],["serve","ctx","build"],["ctx","api","send"],["api","val","reply"],["val","pend","ok"],["pend","appr","review"],["appr","doc","merge"]]
 };

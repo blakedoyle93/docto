@@ -1,4 +1,4 @@
-# Doctopus product journey spec (task B)
+# Docto product journey spec (task B)
 
 Date 2026-12-07. Size L (new surface, auth, customer data). Stage: product. Path note: the brief named docs/SPEC-product-journey.md, the role guard only allows docs/product/, so this file is here; move it if wanted. Tags: V = verified in code or doc (path), B = from the brief, A = assumption, U = unverified.
 Inputs: CLAUDE.md, docs/PLAN.md, research 13, DOCTOPUS-JOURNEY-AND-TASKS.md, HOSTING-OPTIONS-2026-12-07.md.
@@ -27,7 +27,7 @@ Acceptance criteria (automated unless marked manual)
 - Given a claim citing `path#L40` and the repo file later changed, then the viewer and `check` show "code changed" (GAP, U: no stale-code rule in the lint list, src/lint.ts:15).
 - Given a role link `#lens=eng&depth=summary` (V src/nav-client.ts:3), when opened, then that lens and depth show with no reader action; given a bad value, the default lens shows.
 - Given a shared page with pending records, then they are not read as settled (known risk, V PLAN.md simple-mode): manual check that the share is blocked or labelled.
-- Manual: a PO new to Doctopus finds the decision and its evidence in 5 minutes on a real Reap doc.
+- Manual: a PO new to Docto finds the decision and its evidence in 5 minutes on a real Reap doc.
 
 ## 2. Discipline table
 
@@ -92,7 +92,7 @@ Measure only to decide (counts only, no doc text, local default off): doc create
 ## 5. What we are NOT doing
 - A rich text editor, real-time co-editing, Notion or Confluence import (A: could be asked for; not now).
 - Claude approving its own records, or Claude calls paid by us.
-- Reading Figma or repos inside Doctopus; the agent does it through MCP.
+- Reading Figma or repos inside Docto; the agent does it through MCP.
 - Search-engine indexing of any doc, or public sites.
 - Access rules finer than the doc (lens is emphasis, not permission, V PLAN.md).
 - Customer data in any hosted copy before slices 8 and 9 are done and reviewed.

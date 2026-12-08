@@ -1,4 +1,4 @@
-# Doctopus gap review: Notion-like editing, visual charts and mocks, sharing (2026-12-07)
+# Docto gap review: Notion-like editing, visual charts and mocks, sharing (2026-12-07)
 
 Repo: this one, main e627950, run from the existing `dist/` build (no repo file edited). Goal being judged, in Blake's words: "almost like what we can do in Notion, but more catered to being visual: better interactive charts, rendering mocks of real UI that people can step through alongside the document, seeing the data flowing." Authors edit in the browser, readers use PO / Engineer / Visual lenses, comment and ask. Local-first, one writer, no hosting yet.
 

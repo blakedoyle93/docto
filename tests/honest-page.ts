@@ -42,7 +42,7 @@ export function honestPage(doc: RecDoc, opts: { /** null: the level the page its
   const said: string[] = [];
   const findRec = (id: string) => main.querySelector(`[data-record-id="${id.replace(/["\\]/g, "")}"]`);
   const env: Record<string, unknown> = {
-    document: Object.assign(Object.create(document) as Doc, { title: "T · Doctopus" }), main, localStorage: storage, say: (t: string) => { said.push(t); }, reducedMotion: () => true,
+    document: Object.assign(Object.create(document) as Doc, { title: "T · Docto" }), main, localStorage: storage, say: (t: string) => { said.push(t); }, reducedMotion: () => true,
     setTimeout: () => 0, findRec, flashRecord: () => {}, LENSES: ["po", "eng", "vis"], LABELS: { po: "PO", eng: "Engineer", vis: "Visual" },
     history: { pushState: () => {}, replaceState: () => {} }, buildJump: () => {}, addEventListener: () => {},
     // Viewer parts the lens switch calls and these tests do not look at.

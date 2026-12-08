@@ -1,4 +1,4 @@
-# Calm pass 2 and reading rail (Doctopus viewer)
+# Calm pass 2 and reading rail (Docto viewer)
 
 Date 2026-12-08. Repo main 7d2991c. Role ui-designer, read-only on src. Size: Large-lite (one spec, one mock, no 3 directions: Blake's brief fixes the direction, one pick per question). System of record: DESIGN.md, `src/render.ts` CSS (lines 482-750), `src/mock-view.ts` 217-233.
 

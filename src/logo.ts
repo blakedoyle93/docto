@@ -1,4 +1,4 @@
-// The Doctopus mark: a sleepy octopus doctor straight from the ward. Head tipped over, a heavy lid on one eye and a wired
+// The Docto mark: a sleepy octopus doctor straight from the ward. Head tipped over, a heavy lid on one eye and a wired
 // stare in the other, head mirror hanging off the corner of the head, coffee up in one arm, a snapped and taped tomahawk
 // reflex hammer up in another, stethoscope down the front, two arms folded on the belly, four to stand on.
 // Pixel art, dark blue outline. Two grids: 32px for the header and docs, 16px for the favicon (redrawn by hand, a face and

@@ -1,5 +1,5 @@
 ---
-title: Doctopus tool
+title: Docto tool
 status: built
 created: 2026-12-05
 sections:

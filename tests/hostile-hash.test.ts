@@ -31,7 +31,7 @@ An appendix claim.
 // The review's list; {big} is 200,000 characters and {many} is 3,000 repeats of one key, written out here.
 export const HOSTILE = (JSON.parse(readFileSync("tests/hostile-hashes.json", "utf8")) as string[]).map((h) => h.replace("{big}", "x".repeat(200000)).replace("{many}", "r=a&".repeat(3000)));
 const NOT_HERE = ["#r=%0A", "#r=a%0Ab", "#rec-%0A", "#r=a'b]", "#r=%5C", "#r=x%00y", "#r=%22%5D%2C*%2C%5Bx%3D%22", "#r=c.weird:id", "#r=c-secret"];
-const KEY = `${STORAGE_PREFIX}-local:Hostile · Doctopus`;
+const KEY = `${STORAGE_PREFIX}-local:Hostile · Docto`;
 const ask = { id: "L1", kind: "comment", local: true, text: "Is this right?", reader: "Mara", created: "2026-12-06T10:00:00.000Z", status: "pending", lens: "po", anchor: { recordId: "c-open", quote: "", prefix: "", suffix: "", recordHash: "" } };
 const saved = () => new FakeStorage({ [KEY]: JSON.stringify([ask]) });
 

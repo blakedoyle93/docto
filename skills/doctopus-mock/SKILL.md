@@ -1,6 +1,6 @@
 ---
 name: doctopus-mock
-description: Build a click-through mock for a Doctopus doc that looks and behaves like the real product, by reading its design system from the repo (tokens, components, real screens) or a Figma file, and file it as a pending mock record with evidence citing the design-system files. Use when asked to mock a screen or flow for a doc, to redo a wireframe-looking mock in the product's look, or to show a proposed change as screens.
+description: Build a click-through mock for a Docto doc that looks and behaves like the real product, by reading its design system from the repo (tokens, components, real screens) or a Figma file, and file it as a pending mock record with evidence citing the design-system files. Use when asked to mock a screen or flow for a doc, to redo a wireframe-looking mock in the product's look, or to show a proposed change as screens.
 ---
 
 # A mock that looks like the product
@@ -26,9 +26,9 @@ Know the box before you design for it. The parser refuses anything outside it.
 
 Read before you draw. Do all of the first three for a repo; use Figma when the doc or the person gives a file.
 
-1. **Tokens.** Run the extractor on the product repo (a repo the doc's `repos:` maps, or the folder the person named). Run it from the doc's folder, by the absolute path of the file in the Doctopus checkout, never by a relative path:
+1. **Tokens.** Run the extractor on the product repo (a repo the doc's `repos:` maps, or the folder the person named). Run it from the doc's folder, by the absolute path of the file in the Docto checkout, never by a relative path:
    `docto mock-tokens /abs/path/to/product-repo --out /abs/path/to/doc-folder/tokens.json`
-   (`docto` must be the installed command on the PATH. If it is not, ask the person where the Doctopus checkout is. Never type a relative `dist/...` path inside the product repo: that would run that repo's file, not ours.)
+   (`docto` must be the installed command on the PATH. If it is not, ask the person where the Docto checkout is. Never type a relative `dist/...` path inside the product repo: that would run that repo's file, not ours.)
    **Never run a script, a build or an install from the product repo**, and never `cd` into it to run a command: you read it, nothing more.
    It reads CSS custom properties (with the selector and at-rules they sit in, and `@font-face` families), the colours, fonts, spacing, radius, shadows and screens a tailwind config writes out, and JSON token files. Every token carries its file and line (`cite`). It runs nothing, follows no link, opens no secret file and never writes inside the folder it reads. It keeps only values that plainly read as design values (a colour, a length, a font list, `var()`, `calc()`, a shadow, an easing) and leaves out everything else, so a count of values left out is normal. One gap to know: a font name is not checked against a list of real fonts, so read the font tokens yourself before you use or quote them, and leave out any that is not plainly a typeface. It refuses the home folder and anything above it. Read the `skipped` list in the output: folders named secrets, secret, private, certs or keys are skipped at every depth, as are links and secret-named files. If the design system sits in a skipped folder, ask the person; do not open those folders by hand. It does **not** see: SCSS `$variables`, values a config computes, tailwind's default scale, theme objects in JS or TS, CSS-in-JS. Read those by hand if the product uses them, and say so.
 2. **Components.** Find the component library (a `components/ui` folder, a design-system package). Open the button, input, card, error or alert, and whatever the flow needs (tabs, sheet, badge). Note for each: fill, text colour, border, radius, padding, height, weight, hover, focus, disabled, and the line range you read.

@@ -24,7 +24,7 @@ Then: D4 Pico Swiss (the only one with real nerve; too loud to read daily), D3 R
 
 ## Honest weaknesses
 
-- **D6 and D1** lean on a handsome serif and white space. That is tasteful, not distinctive: the octopus logo is the only thing that says Doctopus. On a phone the handle floats in the first line and shortens it. The margin column is empty beside most records at 1440.
+- **D6 and D1** lean on a handsome serif and white space. That is tasteful, not distinctive: the octopus logo is the only thing that says Docto. On a phone the handle floats in the first line and shortens it. The margin column is empty beside most records at 1440.
 - **D6**: a full-sentence amber underline is fine for one draft; ten drafts in a row would look like a ransom note. Untested with a long document.
 - **D4**: the pink quote block outshouts the claim that matters, and the giant 214 is the hero-metric pattern, on purpose.
 - **D3**: evidence in the side column separates it from its claim on wide screens, which cuts against "evidence stays attached".

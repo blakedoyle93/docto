@@ -10,7 +10,7 @@ import { renderDoc } from "../src/render.js";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const colours = (grid: readonly string[]) => [...new Set(grid.join("").replace(/\./g, ""))].sort();
 
-describe("the Doctopus mark", () => {
+describe("the Docto mark", () => {
   it("is two square grids, 32px and 16px, drawn in PICO-8 colours plus two mixed ones", () => {
     expect(PICO8).toHaveLength(16);
     expect(PALETTE.slice(0, 16)).toEqual([...PICO8]);
@@ -50,13 +50,13 @@ describe("the Doctopus mark", () => {
 
   it("the viewer shows the 32px mark beside the lowercase wordmark, and the 16px one as an inline favicon", () => {
     const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n", "x.md").doc);
-    expect(html).toContain(`<span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">doctopus</span></span>`);
+    expect(html).toContain(`<span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">docto</span></span>`);
     expect(html).toContain(faviconLink());
     expect(faviconLink()).toContain(`href="data:image/svg+xml,${encodeURIComponent(faviconSvg())}"`);
-    expect(html).toContain("<title>T · Doctopus</title>");
+    expect(html).toContain("<title>T · Docto</title>");
     expect(html).not.toMatch(/<link rel="icon"[^>]*href="(?!data:)/);
-    expect(WORDMARK).toBe("doctopus");
-    expect(NAME).toBe("Doctopus");
+    expect(WORDMARK).toBe("docto");
+    expect(NAME).toBe("Docto");
   });
 
   it("the README images are the generated marks, so they cannot drift from the code", () => {
@@ -64,7 +64,7 @@ describe("the Doctopus mark", () => {
     expect(readFileSync(join(root, "docs", "logo", "doctopus-16.svg"), "utf8").trim()).toBe(faviconSvg(16));
     const readme = readFileSync(join(root, "README.md"), "utf8");
     expect(readme).toContain("docs/logo/doctopus.svg");
-    expect(readme).toMatch(/^# Doctopus$/m);
+    expect(readme).toMatch(/^# Docto$/m);
   });
 
   describe("dark theme: the outline gets lighter, the art stays", () => {

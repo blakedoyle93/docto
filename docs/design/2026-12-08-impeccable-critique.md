@@ -1,4 +1,4 @@
-# Impeccable critique: Doctopus reader, calm pass commit 1
+# Impeccable critique: Docto reader, calm pass commit 1
 
 Date 2026-12-08. Built pages at 127.0.0.1:4790/calm2/ (harbour-ferries, reap-analytics-demo, reap-mock). Mode: Read.
 

@@ -1,4 +1,4 @@
-// Render check for the Doctopus mark and wordmark. Run: npm run build && node scripts/render-check-logo.cjs
+// Render check for the Docto mark and wordmark. Run: npm run build && node scripts/render-check-logo.cjs
 // Writes logo-<w>-<scheme>.png (the viewer bar at 390 and 1440) and logo-marks-<scheme>.png
 // (favicon at 16px and 4x, header mark at 32px and 4x, on the viewer's own paper colour).
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
@@ -26,7 +26,7 @@ const root = process.cwd();
         crisp: !!svg && svg.getAttribute("shape-rendering") === "crispEdges" && svg.getAttribute("viewBox") === "0 0 32 32",
         wordmark: !!wm && wm.textContent === "doctopus" && wb.width > 0 && wb.right <= innerWidth,
         favicon: !!icon && icon.href.startsWith("data:image/svg+xml,") && decodeURIComponent(icon.href).includes('viewBox="0 0 16 16"'),
-        title: document.title.endsWith(" · Doctopus"),
+        title: document.title.endsWith(" · Docto"),
         hscroll: document.documentElement.scrollWidth > innerWidth,
         fo: getComputedStyle(svg.querySelector(".fo")).fill,
         icon: icon ? icon.href : "", svg: svg ? svg.outerHTML : "", paper: getComputedStyle(document.body).backgroundColor, ink: getComputedStyle(document.body).color,

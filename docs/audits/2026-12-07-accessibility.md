@@ -1,9 +1,9 @@
-# Doctopus viewer: accessibility audit (code-only), 2026-12-07
+# Docto viewer: accessibility audit (code-only), 2026-12-07
 
 Repo: this one, branch main, commit ea566d7. Target standard: WCAG 2.2 Level AA (no other standard named).
 
 ## Scope, request, stance
-- Request: "Accessibility audit requested by Blake" for the Doctopus viewer (reader, full page, author bar, Share, Why, Ask/comments, trail, charts, flows, mock, library).
+- Request: "Accessibility audit requested by Blake" for the Docto viewer (reader, full page, author bar, Share, Why, Ask/comments, trail, charts, flows, mock, library).
 - Stance: no deprioritising ruling found. `PRODUCT.md` "Accessibility & Inclusion": "Blake has ADHD: scannable structure, one idea per block, low noise. Touch targets 44px at 390 wide, light and dark themes, reduced motion respected." Memory has no a11y entry. Default WCAG 2.2 AA applies.
 - Findings are information for the owner; no priority or release call is made here.
 

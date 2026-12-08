@@ -1,4 +1,4 @@
-# Handoff: Doctopus tool (2026-12-06, rollover 3 note, after pkg 3)
+# Handoff: Docto tool (2026-12-06, rollover 3 note, after pkg 3)
 
 ## Goal
 Typed-record docs (claim, evidence, decision, risk, term, diagram, chart...), lenses as presets, readers highlight text and ask AI; "not covered" asks become queued research jobs. Personal MVP first, company-wide later. Plan: `docs/PLAN.md` (has a Decision log). Product: `PRODUCT.md`. Visual spec: `DESIGN.md`.

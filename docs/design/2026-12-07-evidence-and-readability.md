@@ -1,4 +1,4 @@
-# Evidence tuck and readability (Doctopus viewer)
+# Evidence tuck and readability (Docto viewer)
 
 Date 2026-12-07. Repo main e627950. System of record: DESIGN.md, PRODUCT.md, src/render.ts. Role: ui-designer, read-only on src. Size: Medium plus options.
 Evidence tags: `observed` (screenshot or Playwright box, width, theme), `code` (file:line), `predicted` (no render, hand judgement). Not done: mocks were not rendered (file:// blocked, no served URL), so every mock claim is `predicted`. Blake's own screenshots (stamp overlap, 2/5 ring, Risk label) were described to me, not seen; those findings are `code` or `predicted`. Visual lens not captured. 320 wide not captured.
@@ -43,7 +43,7 @@ Selector `.rbody>.rec-foot` has `margin-top:-8px` (src/render.ts:552). The foote
 ## 2. Readability rules and the numbers for this design
 Evidence base (training knowledge, stable): measure 45 to 75 characters is the long-standing range for single-column text (Bringhurst; Baymard and Dyson studies on line length find comprehension holds up to about 75 and falls on speed beyond about 100); line height 1.4 to 1.6 for 16 to 18px sans, 1.5 to 1.7 for serif at reading size (WCAG 1.4.12 floor 1.5 for body paragraphs); ragged right beats justified on screen because justified text opens uneven word gaps and rivers (Gregory and Poulton; Rello); one left edge for scanning (F-pattern scanning studies, NN/g); a small ratio-based spacing scale reduces perceived disorder; text contrast at least 4.5:1; serif is fine at 17px on a retina screen and gives the printed-proof concept, with sans reserved for UI chrome (here the family is one: Newsreader, DESIGN.md, so hierarchy comes from size, weight, small caps and colour, not a second face).
 
-| Rule | Number for Doctopus |
+| Rule | Number for Docto |
 |---|---|
 | Body measure | 62ch (about 683px at 17px). Keep. Range allowed 55 to 70ch |
 | Body size / line height | 17px / 1.7 (28.9px). Keep |

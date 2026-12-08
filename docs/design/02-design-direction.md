@@ -1,4 +1,4 @@
-# Doctopus viewer: design direction and package 3 spec
+# Docto viewer: design direction and package 3 spec
 
 Date: 2026-12-05. Input: `01-reference-research.md`, `docs/PLAN.md`, `src/render.ts`, six light screenshots in `docs/render-check/`. No source edited.
 Tags: **[R]** from the research (pattern number). **[P]** from the plan. **[O]** observed in code or screenshots. **[I]** inferred here, not verified.

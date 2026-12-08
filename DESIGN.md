@@ -1,4 +1,4 @@
-# Design: Doctopus viewer
+# Design: Docto viewer
 
 Source of truth: `docs/design/options/a2.html` (marked-up proof plus colour-coded type tabs). Product intent: `PRODUCT.md`. Where this file and a2.html disagree, a2.html wins.
 

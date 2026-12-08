@@ -1,8 +1,8 @@
-<img src="docs/logo/doctopus.svg" width="96" height="96" alt="Doctopus: a pink pixel-art octopus doctor, half asleep, with a head mirror, a coffee, a taped reflex hammer and a stethoscope">
+<img src="docs/logo/doctopus.svg" width="96" height="96" alt="Docto: a pink pixel-art octopus doctor, half asleep, with a head mirror, a coffee, a taped reflex hammer and a stethoscope">
 
-# Doctopus
+# Docto
 
-Doctopus is the sleepy octopus doctor who looks after your research docs.
+Docto is the sleepy octopus doctor who looks after your research docs.
 
 - You keep a feature's research in one plain markdown file, as typed records: problem, claim, evidence, decision, risk, chart, flow.
 - `docto` checks the file, and every edit goes through it, so a broken doc is never written.
@@ -101,7 +101,7 @@ The author bar is one row: the lens (PO, Engineer, Visual), View (Summary, Detai
 
 Record bodies take GitHub-style pipe tables (a header row, an alignment row like `|---|:--:|--:|`, then rows): up to 50 rows by 12 columns by 500 characters a cell, drawn as a table that scrolls sideways on a phone. Over a limit, or with no alignment row, it stays text.
 
-`docto import` turns a document you already have into a Doctopus doc, so you can put real work docs (Notion, Confluence, Google Docs exported as Markdown) side by side in the library and compare them. No network, no AI, no tokens, no API: it reads files on this machine and applies rules.
+`docto import` turns a document you already have into a Docto doc, so you can put real work docs (Notion, Confluence, Google Docs exported as Markdown) side by side in the library and compare them. No network, no AI, no tokens, no API: it reads files on this machine and applies rules.
 
 ```sh
 docto import spec.md --out spec-doc.md
@@ -150,7 +150,7 @@ The library page lists every doc as a card and searches all of them: titles, dec
 
 **Names in shared copies.** Approval stamps (approved by NAME on DAY, the name taken from `--by`, git `user.name` or `$USER`) are included in the shared page and in library pages; both commands say so when they write one. `docto share plan.md --no-approvers` and `docto library docs/ --no-approvers` leave the names out of the copy and keep the day. The source doc is not changed.
 
-**What this is not.** There is no sign-in and no hosting. Doctopus never uploads anything and runs no service. The library is a folder of self-contained HTML files; who can read it is decided by where you put it.
+**What this is not.** There is no sign-in and no hosting. Docto never uploads anything and runs no service. The library is a folder of self-contained HTML files; who can read it is decided by where you put it.
 
 How a team shares:
 
@@ -164,11 +164,11 @@ Comments do not sync between readers. A reader comments in the built page and do
 
 ## Agents: the MCP server
 
-`docto mcp <folder>` runs a local MCP server on stdio so an agent (Claude Code, Claude Desktop) can work the docs in a folder. There is no hosting, no network and no AI call from Doctopus: the agent brings its own model.
+`docto mcp <folder>` runs a local MCP server on stdio so an agent (Claude Code, Claude Desktop) can work the docs in a folder. There is no hosting, no network and no AI call from Docto: the agent brings its own model.
 
 Tools: `list_docs`, `read_doc`, `outline`, `dry_run_diff`, `add_record`, `set_record`, `move_record`, `delete_record`, `log_decision`, `check`, `cite_check`, `approve`, `approve_many`, `build`. Writes use the same core and guards as the browser editor: the base hash from `read_doc` is required on every write and a stale one is refused, text with a `:::` line is refused, URLs follow the URL policy, parse limits and size caps apply, and paths cannot leave the folder (no `..`, no links, no hard links). An agent's write is always pending. The separate `approve` and `approve_many` tools are refused unless you start the server with `--allow-approve` (`approve_many` only previews until `confirm` is true; text from a file or stdin is not exposed over MCP); then it stamps the name of whoever runs the server (git `user.name` or `$USER`) and the day.
 
-Add it to a client. Doctopus is not published, so point `node` at your build (`npm run build` makes `dist/cli.js`) and give the folder as an absolute path.
+Add it to a client. Docto is not published, so point `node` at your build (`npm run build` makes `dist/cli.js`) and give the folder as an absolute path.
 
 Claude Desktop (`claude_desktop_config.json`) and any client that reads an `mcpServers` block:
 
@@ -243,13 +243,13 @@ A fenced code block (` ```ts `, js, jsx, tsx, json, sql, python, bash or sh, yam
 
 ## Names
 
-- Product: Doctopus. Command: `docto`.
+- Product: Docto. Command: `docto`.
 - Environment: `DOCTO_PROVIDER`, `DOCTO_MODEL`, `DOCTO_OPENAI_BASE_URL`, `DOCTO_OPENAI_API_KEY`, `DOCTO_CLAUDE_BIN`.
-- Package: `@doctopus/docto`, private and not published.
+- Package: `@docto/docto`, private and not published.
 - All of these come from one module, `src/brand.ts`.
 
 ## The mark
 
-<img src="docs/logo/doctopus-16.svg" width="16" height="16" alt="The Doctopus face at 16px"> The mark is pixel art: a 32px drawing for the header and a separate hand-drawn 16px face for the favicon. Both live as grids in `src/logo.ts` and render as crisp SVG. The colours are the PICO-8 palette plus two mixed ones (a magenta for shade, a coffee brown).
+<img src="docs/logo/doctopus-16.svg" width="16" height="16" alt="The Docto face at 16px"> The mark is pixel art: a 32px drawing for the header and a separate hand-drawn 16px face for the favicon. Both live as grids in `src/logo.ts` and render as crisp SVG. The colours are the PICO-8 palette plus two mixed ones (a magenta for shade, a coffee brown).
 
 Plan: `docs/PLAN.md`. Design: `DESIGN.md`. Product: `PRODUCT.md`.

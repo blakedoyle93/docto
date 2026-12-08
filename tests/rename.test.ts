@@ -86,7 +86,7 @@ describe("the old names are gone", () => {
   });
 
   it("one name, one command, in one module", () => {
-    expect({ NAME, CMD, ENV_PREFIX, STORAGE_PREFIX }).toEqual({ NAME: "Doctopus", CMD: "docto", ENV_PREFIX: "DOCTO", STORAGE_PREFIX: "docto" });
+    expect({ NAME, CMD, ENV_PREFIX, STORAGE_PREFIX }).toEqual({ NAME: "Docto", CMD: "docto", ENV_PREFIX: "DOCTO", STORAGE_PREFIX: "docto" });
     // No other source file spells the name out in a string: it comes from the module. Comments may say it.
     const spelled: string[] = [];
     for (const f of walk(join(root, "src"))) {
@@ -103,7 +103,7 @@ describe("the old names are gone", () => {
   it("package.json has one command, docto", () => {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
     expect(pkg.bin).toEqual({ docto: "dist/cli.js" });
-    expect(pkg.name).toBe("@doctopus/docto");
+    expect(pkg.name).toBe("@docto/docto");
     expect(pkg.private).toBe(true);
     expect(Object.keys(pkg.scripts)).toEqual(["build", "test", "docto"]);
   });

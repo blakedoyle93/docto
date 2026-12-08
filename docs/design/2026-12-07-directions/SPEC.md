@@ -1,4 +1,4 @@
-# Doctopus: colour, type and calm author mode (3 directions)
+# Docto: colour, type and calm author mode (3 directions)
 
 Date 2026-12-07. Scope: viewer palette, type pairing, record look, and the author-mode declutter. Non-goals: the logo (confirmed, unchanged), flow or IA changes, new record types. Edits to `src/` are the engineer's; nothing here touches code.
 

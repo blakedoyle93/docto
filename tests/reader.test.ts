@@ -169,7 +169,7 @@ export function readerPage(sections: El[], opts: PageOpts = {}) {
   const RANK: Record<string, number> = { summary: 0, detail: 1, appendix: 2 }, MAXR: Record<string, number> = { summary: 0, detail: 1, all: 2 };
   const findRec = (id: string) => main.querySelector(`[data-record-id="${id.replace(/["\\]/g, "")}"]`);
   const env: Record<string, unknown> = {
-    document: Object.assign(Object.create(document) as Doc, { title: "T · Doctopus" }), main, localStorage: storage, say: (t: string) => { said.push(t); }, reducedMotion: () => true,
+    document: Object.assign(Object.create(document) as Doc, { title: "T · Docto" }), main, localStorage: storage, say: (t: string) => { said.push(t); }, reducedMotion: () => true,
     setTimeout: (fn: () => void) => { timers.push(fn); }, findRec,
     LENSES: ["po", "eng", "vis"], LABELS: { po: "PO", eng: "Engineer", vis: "Visual" },
     // revealRecord writes no history itself (the jump that called it does, once): a write here would show up in `wrote`.

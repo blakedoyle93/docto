@@ -1,5 +1,5 @@
 ---
-title: Authoring a Doctopus doc
+title: Authoring a Docto doc
 sections:
   - id: recommendation
     title: Recommendation
@@ -30,7 +30,7 @@ Research 11 compared five routes (skill only, CLI scaffolds, viewer author mode,
 :::
 
 :::summary{id=sum-po section=recommendation audience=po depth=summary lens=po status=pending}
-Doctopus docs are edited by a small command line tool that costs nothing to run and cannot write a broken file. Claude can drive it, but the author sees every change as a diff first and approves it.
+Docto docs are edited by a small command line tool that costs nothing to run and cannot write a broken file. Claude can drive it, but the author sees every change as a diff first and approves it.
 :::
 
 :::summary{id=sum-eng section=recommendation audience=eng depth=summary lens=eng status=pending}

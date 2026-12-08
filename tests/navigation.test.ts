@@ -191,7 +191,7 @@ describe("every in-doc jump writes the address and adds one history entry", () =
 
 describe("a comment's anchor", () => {
   // The built file keeps a reader's comments in the browser's storage; the page lists them in the asks panel.
-  const KEY = `${STORAGE_PREFIX}-local:Nav · Doctopus`;
+  const KEY = `${STORAGE_PREFIX}-local:Nav · Docto`;
   const ask = { id: "local-1", kind: "comment", local: true, text: "Is this right?", reader: "Mara", created: "2026-12-06T10:00:00.000Z", status: "pending", lens: "po", anchor: { recordId: "c3", quote: "", prefix: "", suffix: "", recordHash: "" } };
   const withAsk = (hash = "") => open(hash, new FakeStorage({ [KEY]: JSON.stringify([ask]), [`${STORAGE_PREFIX}-depth:Nav|all`]: "all" }));
   it("the asks list jumps to the comment and the address names it: one entry, Back returns", async () => {
@@ -427,7 +427,7 @@ describe("review of wave E: the level's key, an unknown comment, and a raised se
     expect(bare.getItem(`${P}-depth:Same|all`)).toBe("summary");
   });
   it("#a=<a comment this doc does not have> typed into an open page says so, and the page stops waiting for it", async () => {
-    const KEY = `${P}-local:Nav · Doctopus`;
+    const KEY = `${P}-local:Nav · Docto`;
     const ask = { id: "local-1", kind: "comment", local: true, text: "Is this right?", reader: "Mara", created: "2026-12-06T10:00:00.000Z", status: "pending", lens: "po", anchor: { recordId: "c3", quote: "", prefix: "", suffix: "", recordHash: "" } };
     const p = open("", new FakeStorage({ [KEY]: JSON.stringify([ask]) }));
     p.location.hash = "#a=nope"; p.fire("hashchange"); p.flush();

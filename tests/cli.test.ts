@@ -31,7 +31,7 @@ describe("docto cli", () => {
   it("has one command name and no alias", () => {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
     expect(pkg.bin).toEqual({ docto: "dist/cli.js" });
-    expect(pkg.name).toBe("@doctopus/docto");
+    expect(pkg.name).toBe("@docto/docto");
     expect(pkg.private).toBe(true);
   });
 });

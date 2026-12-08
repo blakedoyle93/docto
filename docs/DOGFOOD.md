@@ -1,4 +1,4 @@
-# Doctopus dogfood: friction log
+# Docto dogfood: friction log
 
 Date: 2026-12-06. Doc: `docs/doctopus/authoring.md` (converted from `docs/research/11-authoring.md`, with facts from `10-mock-and-trace.md` and `docs/PLAN.md`). `docto check --strict` passes: 53 records, 8 sections, 0 warnings.
 Screens: `docs/render-check/dogfood-*.png` (`dogfood-<lens>-<summary|detail|all>-<390|1440>-<light|dark>.png` full page, `dogfood-graph-*` the graph panel, `dogfood-rec-*` single records expanded). Rerun with `npm run build && node scripts/render-check-dogfood.cjs`. No console errors, no horizontal scroll at 390 or 1440; each page loaded in about 1 s.
@@ -74,7 +74,7 @@ Fix: hide `pending` from the reader view unless the author mode is on, or show i
 - [DONE: `set <id,id,...>`, `--id a,b,c`, several key=value] `set` with several `key=value` is supported, but each call rewrites and reprints, so a batch of 17 sets is 17 calls and 17 parses. A `--from-file` or a repeated `--id` form would shorten it. S.
 - [DONE: `--text-file` on every text add] `add summary` text with commas, quotes and `\n` needs shell escaping; `--text-file` would help like the other add commands. S.
 - Evidence `src=` is free text; the doc mixes paths, anchors, URLs and "src/parse.ts:182-187, 215-231, 331". No lint, no click-through. Typed `refs=` is only for github/notion/slack, so Mintlify, Quarto and Observable links had to go in `src`. S to M.
-- The agent worktree sandbox refused heredocs, so a doc written by an agent should expect a file-write tool, not `cat <<EOF`; not a Doctopus problem, noted for the skill.
+- The agent worktree sandbox refused heredocs, so a doc written by an agent should expect a file-write tool, not `cat <<EOF`; not a Docto problem, noted for the skill.
 
 ## Would I show this to a reader today?
 Not yet. The PO lens at Summary is the best view: nine short records with a lead per section, readable at 390 and 1440, dark and light both fine. It still needs items 3 to 5 fixed first (Visual lens, ordering, spacing), and the graph (6) hidden or fixed. Items 1 and 2 decide whether anyone but the author can build a doc at all; both are the next slice.

@@ -1,4 +1,4 @@
-# Doctopus viewer: reference research
+# Docto viewer: reference research
 
 Date: 2026-12-05. Scope: reference research only, no mocks, no source edits. Next owner: ui-designer (directions) after Blake reads the open questions.
 
@@ -35,7 +35,7 @@ Takeaway: on touch the OS menu always opens too. Everyone either owns a pill (Ma
 | Craft web, `mobbin:d2215d8a-48a5-4c3d-856f-10dd9d4bc7cb` | Highlighted span, reaction chips under it, popover thread anchored below | Popover covers the next paragraph; desktop only |
 | Cofounder, `mobbin:b281e31b-4f28-456e-88bd-83791e276879` | "Whole document" vs "Use selection" toggle in the comment box, comment is addressed to an agent, "0 pending requests" counter | Dense composer; counter has no link to the items |
 | Confluence, `mobbin:b1d8a6e4-ac59-44d7-b237-816ee1d678fb` | Right-edge thread card with up/down to step comments, resolve | Margin card is gone at 390; mobile falls to a list (unverified) |
-| Notion AI, `mobbin:f9b9cd0f-383d-45c0-af2f-893c1b5e612d` (order of Notion results assumed) | Result appears over the selected paragraph with undo and accept check, so the change is reviewable in place | Replaces text; Doctopus must not overwrite approved records |
+| Notion AI, `mobbin:f9b9cd0f-383d-45c0-af2f-893c1b5e612d` (order of Notion results assumed) | Result appears over the selected paragraph with undo and accept check, so the change is reviewable in place | Replaces text; Docto must not overwrite approved records |
 | Dovetail, `mobbin:9560df4e-9dba-41bc-b331-512d9ad90a3c` | Persistent tinted highlights over source text plus a side comment panel | Highlights lack any type or status colour |
 | Plane, `mobbin:3b473173-2b86-470d-a998-3a2b677cf834` | Quote chip echoed in the comment composer ("the core design principles...") | Chip is plain text with no jump-back link |
 
@@ -57,7 +57,7 @@ Takeaway: nobody tells the reader what the lens hid. Existing pill switcher is a
 
 | Reference | Does well | Does badly or does not fit |
 |---|---|---|
-| Current Doctopus 390 (observed, `docs/render-check/po-390.png`) | 44px rows, chip plus title, one-tap expand | Several rows truncate mid-word; no count or expand-all; dense wall of identical white cards |
+| Current Docto 390 (observed, `docs/render-check/po-390.png`) | 44px rows, chip plus title, one-tap expand | Several rows truncate mid-word; no count or expand-all; dense wall of identical white cards |
 | Gemini Notebook, `mobbin:b102da47-7fa9-4356-8b85-493a5eab06e7` | Numbered footnote markers in prose, sources list in a left rail, suggested next questions | Three-panel layout is desktop only |
 | Dovetail, `mobbin:9560df4e-9dba-41bc-b331-512d9ad90a3c` | Q&A blocks with a question header and tinted answer body | Heavy block chrome |
 | Notion toggles, no Mobbin screen, `unverified` | Toggle with rotating caret, children indented | n/a |

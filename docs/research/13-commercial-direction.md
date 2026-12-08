@@ -1,4 +1,4 @@
-# 13 Commercial direction: what it takes to sell Doctopus
+# 13 Commercial direction: what it takes to sell Docto
 
 Date: 2026-12-07. Source: Blake's brief (a ramble, then four answers). Status: direction chosen by judgement, to be reviewed.
 
@@ -13,7 +13,7 @@ Date: 2026-12-07. Source: Blake's brief (a ramble, then four answers). Status: d
 - This reverses the earlier "no sign-in, no hosted viewer" rule (docs/PLAN.md, slice 6), which assumed personal use. That rule stays true for the local tool: nothing in the local CLI changes.
 
 ## The point of difference over Notion plus Claude
-A free-form page cannot enforce anything. Doctopus documents are typed and checkable:
+A free-form page cannot enforce anything. Docto documents are typed and checkable:
 1. **Provenance:** a claim points at evidence, with a source. A claim with none is shown as such.
 2. **Trust state:** pending versus approved, with who approved and when. Nothing is quietly trusted.
 3. **Decision trail:** dated decisions, who made them, what they replaced. Docs live forever and get read back later.
@@ -51,7 +51,7 @@ Everything on the list above already exists locally. The commercial work is acce
 ## Addendum (2026-12-07): can the organisation's own tools be the storage? (Notion, AWS)
 Blake's company uses AWS and Notion and would like no extra database cost. Checked against the Notion developer docs (via ctx7, 2026-12-07):
 - **An uploaded `.html` file attached to an embed block renders as an interactive HTML block** in a sandboxed iframe (the same block as the `/html` command). Our built page is one self-contained HTML file, so it can live inside a Notion page. Free workspaces: 5 MiB per file; paid: 5 GiB. Built docs are 0.5 to 3 MB, so normal docs fit; a 2000-record doc does not on a free plan.
-- **Notion as the record database is a poor fit.** Payload limit 1000 blocks and 500 KB per request; per-connection rate limit 180 requests per minute (600 on Business/Enterprise); data-source queries about 3 per second. A typed record graph with links, supersedes chains and approvals would be flattened to rows and properties, and the checks Doctopus makes (dangling links, base hashes, the `:::` guard) would have to be redone against a remote store. It also ties the format to one vendor.
+- **Notion as the record database is a poor fit.** Payload limit 1000 blocks and 500 KB per request; per-connection rate limit 180 requests per minute (600 on Business/Enterprise); data-source queries about 3 per second. A typed record graph with links, supersedes chains and approvals would be flattened to rows and properties, and the checks Docto makes (dangling links, base hashes, the `:::` guard) would have to be redone against a remote store. It also ties the format to one vendor.
 - **Unknown, needs a spike:** what the sandboxed iframe allows (network, localStorage). Our standalone page already works with `connect-src 'none'` (comments show "Not sent" with a JSON export), so reading works either way; saving comments from inside the block would not.
 
 **Chosen: storage adapters, with the markdown files still the truth.**
