@@ -57,6 +57,9 @@ export async function askPage(o: PageOpts) {
   const sent: { url: string; method: string; body: any; headers: Record<string, string> }[] = [];
   let pending = 0;
   const fetch = async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
+    // The author page's live feed is a stream that never ends, which this JSON-only shim cannot read: answer it the way a
+    // server without one does (404 ends the feed), and leave it out of `sent` and `pending`. tests/live-author covers it in Chrome.
+    if (url === "/events") return { ok: false, status: 404, json: async () => ({}) };
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(init.body) : undefined;
     sent.push({ url, method, body, headers: init?.headers ?? {} });
