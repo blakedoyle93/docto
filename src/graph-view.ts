@@ -21,9 +21,9 @@ const TYPE_LABEL = (t: RecordType) => t[0]!.toUpperCase() + t.slice(1);
 
 /** Words for one edge seen from the record that carries it (out) or the one it points at (in). */
 const PHRASE: Record<EdgeKind, { out: string; in: string }> = {
-  evidence: { out: "Supports", in: "Supported by" },
+  evidence: { out: "Supports", in: "Backed by" },
   link: { out: "Links to", in: "Linked from" },
-  source: { out: "Draws from", in: "Source for" },
+  source: { out: "Draws from", in: "Drawn in" },
   cite: { out: "Cites", in: "Cited by" },
   ref: { out: "Mentions", in: "Mentioned by" },
   conflict: { out: "Sets against", in: "In conflict" },
@@ -139,7 +139,7 @@ export function graphPanelHtml(g: RecordGraph): string {
     types.map((t) => `<li class="gk-${t} gs-${shapeOf(t)}"><span class="gp-sw" aria-hidden="true"></span>${TYPE_LABEL(t)}</li>`).join("") +
     (nPending ? `<li class="gp-pend-k"><span class="gp-sw" aria-hidden="true"></span>Not reviewed yet</li>` : "") +
     `</ul>` +
-    `<p class="gp-note">Arrows run from the record that carries the link to the record it points at: ${kinds.map((k) => PHRASE[k].out.toLowerCase()).join(", ")}. Dotted arrows are looser (cites, mentions). Select a record to jump to it. The drawing leaves out evidence links (shown as counts); the Connections lists and the ${CMD} graph command show every link.</p>`;
+    `<p class="gp-note">Arrows run from the record that carries the link to the record it points at: ${kinds.map((k) => PHRASE[k].out.toLowerCase()).join(", ")}. Dotted arrows are looser (cites, mentions). Select a record to jump to it. The drawing leaves out evidence links (shown as counts); the ${CMD} graph command shows every link.</p>`;
   return (
     `<details class="graph-panel" data-graph="doc"><summary><span class="gp-t">Record graph</span>` +
     `<span class="gp-n">${nRecords} records, ${edges.length} links${pendNote}</span></summary>` +
@@ -164,21 +164,55 @@ function indexOf(g: RecordGraph): GraphIndex {
   return ix;
 }
 
-export function connectionsHtml(g: RecordGraph, id: string): string {
+/** Rank of an edge kind in the one quiet row: lower shows first. Evidence and a chart's own source are never a row (the sources chip and the caption say them). */
+const REL_RANK: Partial<Record<EdgeKind, number>> = { conflict: 1, supersedes: 2, link: 3, source: 3, cite: 4, ref: 5 };
+/** The word beside the title, for the kinds that matter at a glance. */
+const REL_WORD: Partial<Record<EdgeKind, { out: string; in: string }>> = {
+  conflict: { out: "Conflict", in: "Conflict" },
+  supersedes: { out: "Replaces", in: "Replaced" },
+};
+
+/**
+ * The one quiet row beside a record: the most important relation (title only, the verb on hover), and "+N" for the rest in a popover.
+ * `skip` holds ids not worth a row (for example the drawing right next to the record that draws from it).
+ * `changed` is the code-changed note, which always comes first. No ids, no kind captions. Plain details and links, so it works without JS.
+ */
+export function relationsHtml(g: RecordGraph, id: string, skip: ReadonlySet<string> = new Set(), changed?: string): string {
   const ix = indexOf(g);
-  const { byId } = ix;
-  const rows: string[] = [];
-  const row = (kind: EdgeKind, dir: "out" | "in", other: string) => {
-    const n = byId.get(other);
-    if (!n) return;
-    rows.push(
-      `<li><span class="cn-k">${PHRASE[kind][dir]}</span> <a href="#rec-${esc(other)}" data-jump="${esc(other)}"><span class="cn-id">${esc(other)}</span> ${esc(n.title)}</a></li>`,
-    );
+  type Item = { rank: number; text: string; other?: string; verb?: string; word?: string; warn: boolean };
+  // One item per other record: the strongest relation to it wins (a conflict over a plain link), whichever way the edge runs.
+  const byOther = new Map<string, Item>();
+  const add = (kind: EdgeKind, dir: "out" | "in", other: string) => {
+    const rank = REL_RANK[kind];
+    const n = ix.byId.get(other);
+    if (rank === undefined || !n || skip.has(other) || other === id) return;
+    // A chart's own source is named by its caption.
+    if (kind === "source" && dir === "out") return;
+    const had = byOther.get(other);
+    if (had && had.rank <= rank) return;
+    const word = REL_WORD[kind]?.[dir];
+    const item: Item = { rank, text: n.title, other, verb: PHRASE[kind][dir], warn: kind === "conflict" };
+    if (word) item.word = word;
+    byOther.set(other, item);
   };
-  for (const e of ix.out.get(id) ?? []) row(e.kind, "out", e.to);
-  for (const e of ix.in.get(id) ?? []) row(e.kind, "in", e.from);
-  if (!rows.length) return "";
-  return `<details class="conns"><summary>Connections (${rows.length})</summary><ul>${rows.join("")}</ul></details>`;
+  for (const e of ix.out.get(id) ?? []) add(e.kind, "out", e.to);
+  for (const e of ix.in.get(id) ?? []) add(e.kind, "in", e.from);
+  // Stable sort: equal ranks keep file order.
+  const items = [...byOther.values()];
+  items.sort((a, b) => a.rank - b.rank);
+  if (changed) items.unshift({ rank: 0, text: changed, warn: true });
+  if (!items.length) return "";
+  const word = (it: Item) => (it.word ? `<span class="rel-w">${esc(it.word)}</span>` : "");
+  const link = (it: Item) =>
+    it.other === undefined ? `<span class="rel-t">${esc(it.text)}</span>` : `<a href="#rec-${esc(it.other)}" data-jump="${esc(it.other)}" title="${esc(it.verb ?? "")}">${esc(it.text)}</a>`;
+  const first = items[0] as Item;
+  const rest = items.slice(1);
+  const more = rest.length
+    ? `<details class="rel-more"><summary aria-label="${rest.length} more related ${rest.length === 1 ? "record" : "records"}">+${rest.length}</summary><ul class="rel-list" aria-label="Related records">${rest
+        .map((it) => `<li${it.warn ? " data-warn" : ""}>${link(it)}${word(it)}</li>`)
+        .join("")}</ul></details>`
+    : "";
+  return `<div class="rel"${first.warn ? " data-warn" : ""}>${link(first)}${word(first)}${more}</div>`;
 }
 
 /**
@@ -215,15 +249,25 @@ ${KCOLOR}
 .gp-sw{width:12px;height:12px;border:2px solid var(--k,var(--graphite));background:color-mix(in oklch,var(--k,var(--graphite)) 18%,var(--paper))}
 .gp-note,.gp-hidden{margin:6px 0 0;max-width:62ch;color:var(--graphite);font:500 var(--t2)/1.45 var(--sans)}
 .gp-hidden:empty{display:none}
-.conns{margin-top:10px}
-.conns>summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em}
-.conns ul{display:grid;gap:2px;margin:0 0 6px}
-.conns li{font:500 var(--t2)/1.4 var(--sans)}
-.conns li{padding:4px 0}
-.conns a{color:var(--blue)}
-.cn-k{color:var(--graphite);text-transform:uppercase;letter-spacing:.06em;font-size:.85em;margin-right:4px}
-.cn-id{font-weight:700;white-space:nowrap;overflow-wrap:normal}
-@media print{.graph-panel .fl-node rect,.graph-panel .fl-node polygon,.gp-sw{print-color-adjust:exact;-webkit-print-color-adjust:exact}.graph-panel .fl{max-width:560px}.graph-panel .fl-svg{height:auto!important}.conns:not([open])>ul{display:none}}
+.rel{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
+.rel::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--graphite)}
+.rel[data-warn]::before{background:var(--warn)}
+.rel>a,.rel>.rel-t{flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rel a{color:var(--graphite);text-decoration-color:var(--hair);text-underline-offset:.2em}
+.rel a:hover{color:var(--ink);text-decoration-color:var(--ink)}
+.rel-w{flex:none;font:600 var(--t1)/1 var(--sans)}
+.rel[data-warn]>.rel-w{color:var(--warn)}
+.rel-more>summary{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:0 var(--s2);border-radius:var(--round);background:var(--brand-tint);color:var(--ink);font:600 var(--t1)/1 var(--sans);list-style:none;cursor:pointer}
+.rel-more>summary::-webkit-details-marker{display:none}
+.rel-more>summary:hover{background:color-mix(in oklch,var(--ink) 8%,var(--brand-tint))}
+.rel-list{margin:var(--s2) 0 0;padding:0;list-style:none;max-height:min(320px,50vh);overflow:auto;font:500 var(--t2)/1.4 var(--sans)}
+.rel-list li{display:flex;gap:var(--s2);align-items:baseline;padding:var(--s1) 0}
+.rel-list a{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+.rel-list .rel-w{color:var(--graphite)}
+.rel-list li[data-warn] .rel-w{color:var(--warn)}
+@media(max-width:1099px){.rel-more{display:block;flex:none}.rel{flex-wrap:wrap}.rel-more[open]{flex:1 1 100%;order:9}.rel-more>summary{box-sizing:content-box;border-block:10px solid transparent;background-clip:padding-box}}
+@media(prefers-reduced-motion:no-preference){.rel-more[open]>.rel-list{animation:rel-in 120ms var(--ease)}@keyframes rel-in{from{opacity:0;transform:translateY(4px)}}}
+@media print{.graph-panel .fl-node rect,.graph-panel .fl-node polygon,.gp-sw{print-color-adjust:exact;-webkit-print-color-adjust:exact}.graph-panel .fl{max-width:560px}.graph-panel .fl-svg{height:auto!important}.rel{display:none}}
 `;
 
 /** Parent-side: nodes and edges of records the depth switch has hidden are taken out of the drawing. */
@@ -243,9 +287,9 @@ function graphLinkId(a){
   try{return decodeURIComponent(a.getAttribute("href").slice(1));}catch(_){return null;}
 }
 function graphClick(e){
-  // A link to a record, in the Connections list or written in a record body, flashes it instead of changing the hash (the hash picks the lens).
+  // A link to a record, in the related row or written in a record body, flashes it instead of changing the hash.
   if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
-  const a=e.target.closest(".conns a[data-jump],.conflict a[data-jump],.opts a[data-jump],.sec-conf[data-jump],.body a[href^='#']");if(!a)return;
+  const a=e.target.closest(".rel a[data-jump],.ch-src a[data-jump],.conflict a[data-jump],.opts a[data-jump],.sec-conf[data-jump],.body a[href^='#']");if(!a)return;
   e.preventDefault();
   const id=graphLinkId(a);
   if(id===null){say("That record is not in this doc");return;}
@@ -256,5 +300,9 @@ function graphClick(e){
   flashRecord(id,a);
 }
 main.addEventListener("click",graphClick);
+// The "+N" list: Esc and a click outside close it, and focus goes back to its chip.
+function relClose(m,back){m.open=false;if(back){const s=m.querySelector("summary");if(s)s.focus();}}
+document.addEventListener("keydown",e=>{if(e.key!=="Escape"||e.defaultPrevented)return;const m=main.querySelector(".rel-more[open]");if(m&&m.contains(document.activeElement)){e.preventDefault();relClose(m,true);}});
+document.addEventListener("click",e=>{main.querySelectorAll(".rel-more[open]").forEach(m=>{if(!m.contains(e.target))relClose(m,false);});});
 // On paper the doc starts with the problem: the record graph prints only when the reader has it open (print.ts).
 `;

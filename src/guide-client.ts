@@ -88,7 +88,7 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .gd-prev-body{min-width:0;overflow-x:auto}
 .gd-prev-body .doc-section{margin:0;padding:0;border:0}
 .gd-prev-body .rbody{padding-left:0!important;display:block!important;max-width:65ch!important}
-.gd-prev-body .rec-foot,.gd-prev-body .conns,.gd-prev-body .depth{display:none!important}
+.gd-prev-body .rec-foot,.gd-prev-body .rel,.gd-prev-body .depth{display:none!important}
 .gd-prev-body .rec>summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding-right:0}
 .gd-prev-body .rec>summary::after{display:none}
 .gd-prev-body .slug{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px;padding-top:0}

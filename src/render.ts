@@ -27,7 +27,7 @@ import { PLAYBACK_CSS, PLAYBACK_SCRIPT } from "./playback.js";
 import { ELEMENTS_CSS, elAttrs, elementMap } from "./elements.js";
 import { CHART_CSS, CHART_SCRIPT, chartHtml } from "./chart-view.js";
 import { buildGraph, filterGraph, type RecordGraph } from "./graph.js";
-import { GRAPH_CSS, GRAPH_SCRIPT, connectionsHtml, graphPanelHtml } from "./graph-view.js";
+import { GRAPH_CSS, GRAPH_SCRIPT, relationsHtml, graphPanelHtml } from "./graph-view.js";
 import { MD_TABLE_CSS, TABLE_JS } from "./md-table.js";
 import { CODE_CSS, CODE_JS } from "./code-block.js";
 import { excerptHtml, type Excerpt } from "./excerpt.js";
@@ -130,7 +130,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the page. */
-interface DrawCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
+interface DrawCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; /** Ids of records drawn nested inside another. */ childIds: Set<string>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -259,7 +259,10 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   } else if (r.type === "schema" && r.schema) {
     body = schemaRecordHtml(r.schema, { id: r.id, caption: r.caption ?? "", ...(r.extra.migration ? { migration: r.extra.migration } : {}), ...(ctx.doc.repoUrls ? { urls: ctx.doc.repoUrls } : {}) });
   } else if (r.type === "chart" && r.chart) {
-    body = chartHtml(r, elAttr);
+    body = chartHtml(r, elAttr, (id) => {
+      const s = ctx.doc.records.find((x) => x.id === id && x.visibility !== "hidden");
+      return s ? title(s) : undefined;
+    });
   } else if (r.type === "mock" && r.mock) {
     body = mockHtml(r);
   } else if (r.type === "figure" && r.figure) {
@@ -301,7 +304,6 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const settled = (c: DocRecord) => c.status === "approved" && !inConflict(c.id);
   const okKids = kids.filter((_, i) => settled(children[i]!));
   const waitKids = kids.filter((_, i) => !settled(children[i]!));
-  const nConf = children.filter((c) => c.status === "approved" && inConflict(c.id)).length;
   // A record's own links (ticket, GitHub, Slack) are sources too: they sit in the group, not in a rail beside the claim. Evidence nested under a claim keeps its links under its own text.
   const inline = !!par || r.type === "evidence";
   const nRefs = inline ? 0 : (r.refs?.length ?? 0);
@@ -312,8 +314,9 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
       ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}" hidden><span class="ev-lbl">${nSrc} ${nSrc === 1 ? "source" : "sources"}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}</span></button>` +
         `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r)}</div>`
       : "") +
-    (waitKids.length
-      ? `<div class="ev-pending" role="group" aria-label="Evidence not reviewed yet">${nConf ? `<p class="ev-pend-h">${nConf} in conflict</p>` : ""}${waitKids.join("")}</div>`
+    // Evidence nobody approved is the author's to review: drawn once, for the author only. A reader sees the claim's own pending mark.
+    (waitKids.length && ctx.author
+      ? `<div class="ev-pending" role="group" aria-label="Evidence that needs your review">${waitKids.join("")}</div>`
       : "");
   // Review state is information for every reader: a record nobody has approved says so, in every view. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
   // A pending record says so to a screen reader and to the eye through its dashed amber rule (see .rec[data-status="pending"]) and its section's "N pending"; the row of words is not drawn again on every record.
@@ -324,6 +327,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const pendMark = r.status === "pending" && (!isLede || ctx.author) ? `<span class="status status-pending vh">${NOT_REVIEWED}</span>` : "";
   const status =
     (r.status === "approved" || par || (r.status === "pending" && (!isLede || ctx.author)) ? "" : `<span class="status status-${r.status}">${r.status === "pending" ? NOT_REVIEWED : STATUS_LABELS[r.status]}</span>`) +
+    // Nested evidence a conflict names says so, once, on itself: the group under the claim has no heading to say it.
+    (par && ctx.confidence.open.some((x) => x.between?.includes(r.id)) ? `<span class="status status-inconf">In conflict</span>` : "") +
     // An approved claim whose only support is not approved yet is not settled: it keeps a mark of its own.
     (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence not reviewed yet</span>` : "");
   const hash = recordHash(r);
@@ -352,10 +357,19 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Comment on ${escapeHtml(`${r.type} ${r.id}`)}">Comment</button>`}</div>`;
   // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
   // The margin notes of the record: connections, sources, pending evidence and (added by the page script) comments. One block, so the rail can stack them beside the record.
-  const conns = ctx.simple ? "" : connectionsHtml(graph, r.id);
-  const railNote = par || !drift ? "" : `<p class="rail-note">${drift}</p>`;
-  const rail = (inner: string) => (railNote || conns || inner ? `<div class="rail">${railNote}${conns}${inner}</div>` : "");
-  return `${head}${ctx.author && r.status === "pending" ? reviewAskHtml(r, ctx.doc) : ""}${foot}${rail(nested())}</div></details>`;
+  // The rail is one quiet row (relations, code changed) and comments. Sources and pending evidence sit under the text; a nested record draws no rail.
+  let rail = "";
+  if (!par) {
+    // A chart drawn right beside this record already shows where it draws from: no row for it.
+    // Neighbours as the page lists them: nested records (evidence under a claim) and hidden ones are not between the two.
+    const near = ctx.doc.records.filter((x) => x.section === r.section && x.visibility !== "hidden" && !ctx.childIds.has(x.id));
+    const at = near.indexOf(r);
+    const skip = new Set(([near[at - 1], near[at + 1]] as (DocRecord | undefined)[]).flatMap((x) => (x && x.type === "chart" ? [x.id] : [])));
+    const d = citeDrift(r);
+    const rel = relationsHtml(ctx.simple ? { nodes: [], edges: [] } : graph, r.id, skip, d ? `Code changed ${d.since ? `since ${d.since}` : "since the last check"}` : undefined);
+    if (rel) rail = `<div class="rail">${rel}</div>`;
+  }
+  return `${head}${ctx.author && r.status === "pending" ? reviewAskHtml(r, ctx.doc) : ""}${foot}${nested()}${rail}</div></details>`;
 }
 
 /**
@@ -433,7 +447,7 @@ function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
   // Where the page pins a record or groups it, for the author's Move buttons (order.ts).
   const groups = new Map<string, number>();
   for (const id of lede) groups.set(id, 0);
-  const ctx: DrawCtx = { doc, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, changes: assets?.changes, figureRefs: assets?.figureRefs, simple: assets?.simple, author: assets?.author };
+  const ctx: DrawCtx = { doc, graph, confidence: confidenceIndex(doc), byParent, childIds: new Set([...byParent.values()].flat().map((x) => x.id)), ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, changes: assets?.changes, figureRefs: assets?.figureRefs, simple: assets?.simple, author: assets?.author };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => lede.has(r.id));
@@ -707,7 +721,9 @@ mark.inked{text-decoration-thickness:1px;text-decoration-color:var(--ink)}
 
 /* Diagrams */
 .chart{margin:0}
-.ch-src{display:block}
+.ch-src{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ch-src a{color:inherit;text-decoration-color:var(--hair);text-underline-offset:.2em}
+.ch-src a:hover{color:var(--ink);text-decoration-color:var(--ink)}
 /* One caption per figure: the record's title row above already says it, so under the chart only the source line is drawn (the caption stays in the page for the ask script, but is not shown or read twice). */
 .chart figcaption .fc-t{display:none}
 .chart figcaption:not(:has(.ch-src)){display:none}
@@ -746,20 +762,21 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 html[data-author] .rec>summary>.rid{right:44px}
 /* The rail: from 1100px a record is text on the measure and, beside it, its margin notes (sources, pending evidence, comments, connections, a code-changed note): one .rail block, top aligned to the record. Drawn records (a chart, a flow, a table of options, a stat row) are WIDE: text, gap and rail across, one left edge, and their notes sit under them. Under 1100px the notes follow their record at 14px. */
 .rail{margin:var(--s2) 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
-.rail>.evidence,.rail>.ev-pending{margin:0 0 var(--s3);max-width:none}
-.rail>.ev-chip{margin:0 0 var(--s2)}
 .rail>.query{margin:0 0 var(--s3);max-width:none}
 .tiles[hidden]+.tiles-rail{display:none}
-.rail-note{margin:0 0 var(--s2)}
-.rail .conns{margin-top:0}
 @media (min-width:1100px){
 main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="schema"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"]):not([data-type="figure"])>.rbody,main .view-lede>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(0,1fr);column-gap:0;row-gap:0;max-width:none;align-content:start}
 .rec>.rbody>*{grid-column:1}
-.rec>.rbody>.rail{grid-column:3;grid-row:1/span 30;align-self:start;margin:0}
+.rec>.rbody>.rail{grid-column:3;grid-row:1/span 1;align-self:start;margin:0}
+/* Comment cards are taller than one row: spread them over the rows below, so they do not open a gap under the text. */
+.rec>.rbody>.rail:has(>.query){grid-row:1/span 30}
 /* Every comment sits in the margin column: under a wide record (and under a row of stat tiles) it keeps to the right, as beside text. */
 .rail>.query,.tiles-rail{width:min(100%,var(--rail));margin-left:auto}
-.rec>.rbody>.rail>.conns>summary{min-height:28px;font-size:var(--t1)}
-.rec>.rbody>.rail>.conns li{font-size:var(--t1);line-height:1.35;padding:2px 0}
+.rail>.rel{height:27px;min-height:0;position:relative}
+.rel-more{display:block;position:static}
+.rel-more>.rel-list{display:none}
+.rel-more[open]>.rel-list{display:block;position:absolute;top:100%;right:0;left:auto;width:var(--rail);max-height:min(360px,60vh);margin:0;z-index:4;background:var(--surface);box-shadow:var(--shadow);border-radius:var(--r);padding:var(--s2) var(--s3)}
+.rel-more>summary{position:relative}
 }
 /* The approval wall: every pending record carries a dashed amber rule hanging in the gutter, in the calm view, print and with script off. The section counts them once ("N pending"); the record says it to a screen reader. */
 .doc-section>.rec[data-status="pending"],.view-lede>.rec[data-status="pending"],.tiles>.rec[data-status="pending"]{margin-left:-14px;padding-left:12px;border-left:2px dashed var(--warn)}
@@ -768,8 +785,13 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 /* The outline: the sections, in the left margin from 1440px, the current one in ink with a rule. Under 1440px the crumb in the bar and the Menu's Jump to do the same job. */
 .outline{display:none}
 @media (min-width:1440px){
-.outline:not([hidden]){display:block;position:sticky;top:calc(var(--bar-h,56px) + var(--s6));height:0;z-index:1;padding:0 0 0 var(--edge)}
-.outline ol{position:relative;left:-232px;width:192px;max-height:calc(100dvh - var(--bar-h,56px) - var(--s7) - var(--s6));overflow-y:auto;overscroll-behavior:contain;counter-reset:ol;font:500 var(--t2)/1.35 var(--serif)}
+.outline:not([hidden]){display:block;position:sticky;top:min(calc(var(--bar-h,56px) + var(--s6)),var(--stick-room,9999px));height:0;z-index:1;padding:0 0 0 var(--edge)}
+.outline ol{position:relative;left:-232px;width:192px;counter-reset:ol;font:500 var(--t2)/1.35 var(--serif)}
+.outline[data-off] ol{display:none}
+.ol-tog{position:relative;left:-232px;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0 0 0 -8px;padding:0;border:0;border-radius:var(--r);background:none;color:var(--graphite);font:500 var(--t2)/1 var(--sans);cursor:pointer}
+.ol-tog::before{content:"\\2039"}
+.ol-tog[aria-expanded="false"]::before{content:"\\203A"}
+.ol-tog:hover{color:var(--ink);background:var(--brand-tint)}
 .outline a{display:grid;grid-template-columns:1.6em minmax(0,1fr);align-items:baseline;padding:var(--s2) 0 var(--s2) var(--s3);margin-left:-2px;border-left:2px solid transparent;color:var(--graphite);text-decoration:none}
 .outline a::before{counter-increment:ol;content:counter(ol);font-variant-numeric:lining-nums tabular-nums}
 .outline a:hover{color:var(--ink)}
@@ -852,7 +874,6 @@ function wirePage(){
   pendSync();
   readSync();
   buildJump();
-  if(matchMedia("(min-width:1280px)").matches)main.querySelectorAll(".conns").forEach(d=>{d.open=true;});
   wireMocks();
   wireFlows(main);
   wireSequences(main);
@@ -888,6 +909,30 @@ if(outlineList)outlineList.addEventListener("click",(e)=>{
   if(el.id==="trail"){trailGo("trail");return;}
   const id=el.getAttribute("data-section");
   if(navSection(id))navTarget("s",id);
+});
+// A pinned panel taller than the window must still be reachable by page scroll alone: it scrolls with the page until its bottom is in view, then pins.
+// The stylesheet reads --stick-room (window height less the panel's) as the lower bound of its sticky top. No inner scrollbar.
+let stickQueued=false;
+const stickRo=typeof ResizeObserver==="function"?new ResizeObserver(()=>stickQ()):null;
+function stickFit(){
+  stickQueued=false;
+  const room=(el,h)=>el.style.setProperty("--stick-room",Math.round(innerHeight-h)+"px");
+  // The outline box is height 0: measure from its top to the list's bottom (the toggle sits above the list), plus a little air.
+  if(outline&&outlineList){room(outline,Math.max(0,outlineList.getBoundingClientRect().bottom-outline.getBoundingClientRect().top)+16);if(stickRo)stickRo.observe(outlineList);}
+  main.querySelectorAll('.rec[data-type="mock"]').forEach(r=>{
+    if(getComputedStyle(r).position!=="sticky")return;
+    room(r,r.offsetHeight);if(stickRo)stickRo.observe(r);
+  });
+}
+function stickQ(){if(stickQueued)return;stickQueued=true;requestAnimationFrame(stickFit);}
+addEventListener("resize",stickQ);addEventListener("load",stickQ);stickQ();
+// One quiet control folds the section list away. Not stored: every load starts open.
+const outlineTog=document.getElementById("outline-tog");
+if(outlineTog&&outline)outlineTog.addEventListener("click",()=>{
+  const off=!outline.hasAttribute("data-off");
+  outline.toggleAttribute("data-off",off);
+  outlineTog.setAttribute("aria-expanded",off?"false":"true");
+  stickQ();
 });
 function spyRun(){
   spyQueued=false;
@@ -1080,7 +1125,7 @@ ${SKIP_HTML}
     `<div class="tools">${reviewButtonHtml(doc, !!author)}</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
 ${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
-<nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
+<nav class="outline" aria-label="On this page" hidden><button type="button" class="ol-tog" id="outline-tog" aria-expanded="true" aria-controls="outline-list" aria-label="Section list"></button><ol id="outline-list"></ol></nav>
 <main id="doc"${trail ? ' class="has-trail"' : ""}>
 ${renderBody(doc, assets)}
 </main>

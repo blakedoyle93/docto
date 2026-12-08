@@ -192,8 +192,9 @@ export const MOCK_CSS = FLOW_CSS + `
 ${SIDE}{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(360px,1fr);column-gap:0;align-items:start;margin-right:calc(-1 * max(0px, (100vw - var(--comp)) / 2 - var(--pad)))}
 ${SIDE}>*{grid-column:1}
 ${SIDE}>:is(.sec-head,.sec-empty,.sec-more,.dec-stub){grid-column:1/-1}
-${SIDE}>.rec[data-type="mock"]{grid-column:3;grid-row:2/span 80;position:sticky;top:calc(var(--bar-h,64px) + var(--s4));margin-bottom:0}
-${SIDE}>.rec[data-type="mock"][open]{--mock-h:clamp(360px,calc(100dvh - var(--bar-h,64px) - 400px),844px);height:calc(100dvh - var(--bar-h,64px) - 2*var(--s4));max-height:1000px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+${SIDE}>.rec[data-type="mock"]{grid-column:3;grid-row:2/span 80;position:sticky;top:min(calc(var(--bar-h,64px) + var(--s4)),var(--stick-room,9999px));margin-bottom:0}
+/* No inner scrollbar: a panel taller than the window scrolls with the page until its bottom is in view, then pins (the page script sets --stick-room to the window height less the panel's). */
+${SIDE}>.rec[data-type="mock"][open]{--mock-h:clamp(360px,calc(100dvh - var(--bar-h,64px) - 400px),844px)}
 ${SIDE}>.rec[data-type="mock"] .mock-screen{height:var(--mock-h)}
 ${SIDE}>.rec[data-type="mock"] .mock-trace{max-height:none;overflow:visible}
 /* Only the first live mock of a section goes beside the text; a later one stacks in the prose column, as it does on a phone. */

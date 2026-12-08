@@ -15,7 +15,7 @@ const PLOT_VALUES_MAX = 8;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const num = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
-export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => ""): string {
+export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => "", sourceTitle: (id: string) => string | undefined = () => undefined): string {
   const c = r.chart!;
   const n = c.rows.length;
   // A % chart is drawn 0 to 100% whatever the data (the parser refuses a value outside it).
@@ -196,7 +196,10 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
       )
       .join("") +
     `</tbody></table></div></details>`;
-  return `<figure class="chart" role="group" aria-label="${esc(alt)}">${key}${plot}${notes}${table}<figcaption><span class="fc-t">${esc(r.caption ?? "")}</span>${c.source ? ` <span class="ch-src">Source: ${esc(c.source)}</span>` : ""}</figcaption></figure>`;
+  // The source is named by its own words, never its id; no title, no line.
+  const srcTitle = c.source ? sourceTitle(c.source)?.trim() : undefined;
+  const srcLine = c.source && srcTitle ? ` <span class="ch-src">Source: <a href="#rec-${esc(c.source)}" data-jump="${esc(c.source)}">${esc(srcTitle)}</a></span>` : "";
+  return `<figure class="chart" role="group" aria-label="${esc(alt)}">${key}${plot}${notes}${table}<figcaption><span class="fc-t">${esc(r.caption ?? "")}</span>${srcLine}</figcaption></figure>`;
 }
 
 /**

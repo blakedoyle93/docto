@@ -19,8 +19,8 @@ body{font-size:11pt}
 .fold>.fold-body{display:block!important}
 .rec>summary::after{display:none!important}
 .rec>summary{cursor:default;padding-right:0!important}
-.hops-alt:not([open]),.ch-data:not([open]),.conns:not([open]){display:none!important}
-.hops-alt>summary,.conns>summary{list-style:none;pointer-events:none}
+.hops-alt:not([open]),.ch-data:not([open]),.rel{display:none!important}
+.hops-alt>summary{list-style:none;pointer-events:none}
 *{position-try:none}
 .sec-head,.doc-section>.sec-head{position:static!important;break-after:avoid}
 h1,h2,h3,summary{break-after:avoid}
