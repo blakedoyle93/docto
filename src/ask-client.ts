@@ -1201,7 +1201,7 @@ async function asksSend(f){
   }
 }
 function applyAsks(){
-  main.querySelectorAll("a.key[data-ask-key],.query,.query-note").forEach(x=>x.remove());
+  main.querySelectorAll("a.key[data-ask-key],.query,.query-note,.tiles-rail").forEach(x=>x.remove());
   main.querySelectorAll("mark[data-ask]").forEach(m=>m.replaceWith(...m.childNodes));
   main.normalize();
   const live_=asks.filter(a=>a.status!=="discarded");
@@ -1231,8 +1231,10 @@ function applyAsks(){
       }
       const body=rec.querySelector(":scope > .rbody");
       // A comment is a margin note: it goes in the record's rail (made here when the record has none), ahead of the other notes.
-      let rail=body.querySelector(":scope > .rail");
-      if(!rail){rail=document.createElement("div");rail.className="rail";body.appendChild(rail);}
+      // A stat tile has no margin of its own (the row of tiles is as wide as the page): its comments go in one rail under the row, in the margin column.
+      const row=rec.parentElement&&rec.parentElement.classList.contains("tiles")?rec.parentElement:null;
+      let rail=row?(row.nextElementSibling&&row.nextElementSibling.classList.contains("tiles-rail")?row.nextElementSibling:null):body.querySelector(":scope > .rail");
+      if(!rail){rail=document.createElement("div");rail.className=row?"rail tiles-rail":"rail";if(row)row.after(rail);else body.appendChild(rail);}
       rail.insertBefore(buildCard(a,n,outdated),[...rail.children].find(c=>!c.classList.contains("query"))||null);
     }
     items.push({a:a,n:n,inLens:!!rec,outdated:outdated});

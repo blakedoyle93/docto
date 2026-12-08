@@ -245,7 +245,7 @@ function graphLinkId(a){
 function graphClick(e){
   // A link to a record, in the Connections list or written in a record body, flashes it instead of changing the hash (the hash picks the lens).
   if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
-  const a=e.target.closest(".conns a[data-jump],.conflict a[data-jump],.opts a[data-jump],.body a[href^='#']");if(!a)return;
+  const a=e.target.closest(".conns a[data-jump],.conflict a[data-jump],.opts a[data-jump],.sec-conf[data-jump],.body a[href^='#']");if(!a)return;
   e.preventDefault();
   const id=graphLinkId(a);
   if(id===null){say("Not in this lens");return;}

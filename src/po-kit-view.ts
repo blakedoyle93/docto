@@ -74,8 +74,9 @@ function statusParts(doc: Doc): string[] {
 export const statusLineText = (doc: Doc): string => statusParts(doc).join(", ");
 
 /** The line under the title, the same in every lens (it sits outside the lens content). Each part holds together, so a wrap falls between parts, never inside "2 requirements open". The wrapper carries the padding and the text sits one element in: --edge is in ch, which a 14px line would resolve smaller than the title's. */
-export function statusLineHtml(doc: Doc): string {
-  const parts = statusParts(doc);
+export function statusLineHtml(doc: Doc, noPending = false): string {
+  // The page says pending once, in its review count beside the title; this line then leaves it out (and is left out when that was all it said).
+  const parts = statusParts(doc).filter((p) => !noPending || !/^\d+ pending$/.test(p));
   if (!parts.length) return "";
   const text = parts.map((p, i) => `<span class="sl-p">${esc(p)}${i < parts.length - 1 ? "," : ""}</span>`).join(" ");
   return `<div class="doc-sl" id="doc-sl" role="group" aria-label="Where this doc stands"><p class="sl-t">${text}</p></div>\n`;

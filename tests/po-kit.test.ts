@@ -257,7 +257,10 @@ describe("item 4: the doc status line", () => {
       expect(html.match(/id="doc-sl"/g)).toHaveLength(1);
       expect(html.indexOf("<h1>")).toBeLessThan(html.indexOf('id="doc-sl"'));
       expect(html.indexOf('id="doc-sl"')).toBeLessThan(html.indexOf("<main"));
-      expect(html.slice(html.indexOf('id="doc-sl"'), html.indexOf("<main")).replace(/<[^>]+>/g, "")).toContain("1 pending, 1 open action, 1 unchecked assumption, 1 requirement open");
+      expect(html.slice(html.indexOf('id="doc-sl"'), html.indexOf("<main")).replace(/<[^>]+>/g, "")).toContain("1 open action, 1 unchecked assumption, 1 requirement open");
+      // The review chip above says how many are pending: the status line does not say it twice (walkthrough B).
+      expect(html.slice(html.indexOf('id="doc-sl"'), html.indexOf("<main")).replace(/<[^>]+>/g, "")).not.toMatch(/\d+ pending,/);
+      expect(html).toContain('class="pend-n"');
     }
   });
   it("the registry decides which counts a type shows: a doc with no type shows every count", () => {

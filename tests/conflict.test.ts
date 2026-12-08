@@ -140,10 +140,10 @@ describe("conflict in the viewer", () => {
     expect(html).not.toContain("<b>fee</b>");
   });
   it("counts conflicts in the section header, per lens", () => {
-    expect(renderLens(doc, "eng")).toMatch(/<h2>Money<\/h2><span class="sec-conf"[^>]*>1 conflict<\/span>/);
-    expect(renderLens(doc, "eng")).not.toMatch(/<h2>Other<\/h2><span class="sec-conf"/);
+    expect(renderLens(doc, "eng")).toMatch(/<h2>Money<\/h2><a class="sec-conf"[^>]*>1 conflict<\/a>/);
+    expect(renderLens(doc, "eng")).not.toMatch(/<h2>Other<\/h2><a class="sec-conf"/);
     const two = parseDoc(`${src}\n:::conflict{id=x2 section=s between="c-b,c-a"}\nAgain.\n:::\n`, "a.md").doc;
-    expect(renderLens(two, "po")).toMatch(/>2 conflicts<\/span>/);
+    expect(renderLens(two, "po")).toMatch(/>2 conflicts<\/a>/);
   });
   it("says so when a side is not in this lens, and has a tab colour", () => {
     expect(renderLens(doc, "po")).toMatch(/cf-side cf-out/);

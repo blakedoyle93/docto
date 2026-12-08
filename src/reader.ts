@@ -302,7 +302,7 @@ export function reviewStateHtml(doc: Doc, countOnly = false): string {
   const c = reviewCounts(doc);
   if (!c.pending) return "";
   return (
-    `<span class="pend" id="pend"><span class="pend-n" title="Records the author has not approved yet. They are drawn with a dashed tab.">${c.pending} of ${c.total} pending review</span>` +
+    `<span class="pend" id="pend"><span class="pend-n" title="Waiting for approval: these records were written (by an agent or a person) and no person has approved them yet. Each has a dashed amber rule on its left.">${c.pending} of ${c.total} pending review</span>` +
     (countOnly ? "" : `<button type="button" class="pend-btn" id="pend-btn" aria-pressed="false">Show only approved</button>`) +
     `</span>`
   );

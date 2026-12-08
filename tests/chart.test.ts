@@ -834,18 +834,24 @@ describe("stacked and area drawing", () => {
     expect(cols[1]!.querySelectorAll(".chp-seg").map((e) => e.classList.contains("noted"))).toEqual([true, true]);
     expect(cols[0]!.querySelector(".chp-tip")!.textContent).toContain("n=10, under 30");
   });
-  it("a layer's legend button hides its boxes and its tooltip line, and a stack with a layer hidden gives up its total", async () => {
+  it("a layer's legend button hides its boxes and its tooltip line, and the stack closes up and counts only what is on", async () => {
     const { fig, btn } = chartPage("kind=stacked series=app,store", SC);
+    const totals = () => fig.querySelectorAll(".chp-v").map((v) => v.textContent);
+    expect(totals()).toEqual(["17", "28", "31"]);
     await btn("s1").fire("click");
     expect(fig.classList.contains("ch-off-s1")).toBe(true);
     expect(fig.classList.contains("ch-some-off")).toBe(true);
     expect(fig.querySelectorAll(".ch-key button").map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "true"]);
+    // Blake's walkthrough: the store layer sat in the air where app had been. Now it rests on n, and the totals are n + store.
+    expect(fig.classList.contains("ch-re")).toBe(true);
+    expect(totals()).toEqual(["12", "20", "19"]);
     await btn("s1").fire("click");
     expect(fig.classList.contains("ch-some-off")).toBe(false);
+    expect(totals()).toEqual(["17", "28", "31"]);
     // The rules that do the hiding are there for every layer, on screen only (paper shows them all).
     const css = chartCssOf();
     for (const k of ["m", "s1", "s2", "s3"]) expect(css).toContain(`.ch-off-${k} [data-ser="${k}"]:not(.ch-kb){display:none}`);
-    expect(css).toMatch(/@media screen\{\.ch-some-off \.ch-stk/);
+    expect(css).toMatch(/@media screen\{\.ch-some-off:not\(\.ch-re\) \.ch-stk/);
   });
   it("the layers' fills differ by pattern too, not by hue alone", () => {
     const css = chartCssOf();

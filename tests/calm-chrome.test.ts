@@ -47,7 +47,7 @@ describe("the header is one line", () => {
     for (const id of ["share-btn", "share-pop", "share-say", "jump-b", "jump-list", "why-btn", "theme"]) expect(more, id).toContain(`id="${id}"`);
   });
   it("lens labels carry a short form for a 320px screen, and the real name stays for a screen reader", () => {
-    expect(h).toMatch(/<label for="lens-in-eng"><span class="l-f">Engineer<\/span><span class="l-s" aria-hidden="true">Eng<\/span><\/label>/);
+    expect(h).toMatch(/<label for="lens-in-eng" title="[^"]+"><span class="l-f">Engineer<\/span><span class="l-s" aria-hidden="true">Eng<\/span><\/label>/);
   });
 });
 
