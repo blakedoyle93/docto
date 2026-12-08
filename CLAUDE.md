@@ -1,6 +1,6 @@
 # Docto
 
-Personal tool: store a feature's research as typed markdown records, render it through audience lenses (PO, engineer, visual), let a reader highlight text and ask for what they need.
+Personal tool: store a feature's research as typed markdown records, render it as one simple view (detail folds out next to what it explains), let a reader highlight text and ask for what they need.
 
 - Plan: `docs/PLAN.md` (source of truth for scope and packages). Research: `../docs/research/2026-12-05-doc-tool/`.
 - Scope: Blake only, local, own API key. No hosting, no sign-in. Sharing is static files only (`docto library`, `docto share`). No Claude subscription credentials, ever.
