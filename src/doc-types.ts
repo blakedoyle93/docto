@@ -295,7 +295,7 @@ export function addNotes(source: string, file: string, notes: unknown): EditResu
     let id = `n-${++n}`;
     while (recTaken.has(id)) id = `n-${++n}`;
     recTaken.add(id);
-    blocks.push(`:::claim{id=${id} section=${section} audience=po,eng,vis depth=detail status=pending notes=1}\n${it.text}\n:::`);
+    blocks.push(`:::claim{id=${id} section=${section} depth=detail status=pending notes=1}\n${it.text}\n:::`);
     want.push({ id, type: "claim", body: it.text });
   }
   if (quotes.length) {
@@ -303,11 +303,11 @@ export function addNotes(source: string, file: string, notes: unknown): EditResu
     const joined = quotes.map((q) => q.text).join("\n\n");
     const id = freeId("n-quotes");
     if (!hasProblem) {
-      blocks.unshift(`:::problem{id=${id} section=${section} audience=po,eng,vis depth=summary source=other status=pending}\n${joined}\n:::`);
+      blocks.unshift(`:::problem{id=${id} section=${section} depth=summary source=other status=pending}\n${joined}\n:::`);
       want.unshift({ id, type: "problem", body: joined });
     } else {
       const body = `Customer words from the pasted notes:\n\n${joined.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n")}`;
-      blocks.unshift(`:::claim{id=${id} section=${section} audience=po,eng,vis depth=detail visibility=hidden status=pending notes=1}\n${body}\n:::`);
+      blocks.unshift(`:::claim{id=${id} section=${section} depth=detail visibility=hidden status=pending notes=1}\n${body}\n:::`);
       want.unshift({ id, type: "claim", body });
     }
   }

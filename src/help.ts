@@ -27,7 +27,7 @@ export const ADD_FLAGS: Record<string, string[]> = {
 /** add <kind>: the flags it cannot do without. */
 export const ADD_REQUIRED: Record<string, string[]> = {
   ...Object.fromEntries(TEXT_TYPES.map((t) => [t, t === "evidence" ? ["for"] : ["section"]])),
-  chart: ["section", "x", "y", "unit", "caption"], summary: ["section", "lens"], conflict: ["between"], problem: ["section", "source"],
+  chart: ["section", "x", "y", "unit", "caption"], summary: ["section"], conflict: ["between"], problem: ["section", "source"],
   impact: ["section", "who", "count", "unit"], options: ["section", "criteria", "option"], figure: ["section", "alt"], section: ["id", "title"],
   diagram: ["section", "caption"], flow: ["section", "caption"], sequence: ["section", "caption"], timeline: ["section", "caption"], schema: ["section", "caption"], mock: ["section", "caption"],
 };
@@ -44,7 +44,7 @@ const ADD_SUMMARY: Record<string, string> = {
   assumption: "something taken as true: unchecked, holds or broken (evidence can point at it)",
   requirement: "what the work must, should or could do: open, met or dropped",
   answer: "a reply to a reader's question, citing the records it relies on",
-  summary: "the lead of a section for one lens (po, eng or vis)",
+  summary: "the lead of a section: the short version the page draws first",
   conflict: "two records that disagree",
   problem: "the customer's own words that start the doc",
   impact: "who is affected and how many, as a stat tile",
@@ -75,7 +75,7 @@ const FLAG_WORDS: Record<string, string> = {
   "impact:text": "NOTE   A note under the number",
   depth: "D   author attribute: summary, detail or appendix; detail folds next to what it explains (default detail)",
   "summary:depth": "D   author attribute: summary, detail or appendix; detail folds next to what it explains (default summary: it is the lead)",
-  audience: "A   po, eng, vis, comma separated: read, ignored by the viewer",
+  audience: "A   old attribute, po, eng, vis comma separated: still read from old files, ignored by the viewer",
   for: "ID   The claim, decision or assumption this supports",
   tone: "T   info, warn or tip: a quiet ruled callout (warn only for a caution). Leave it off for plain text",
   cites: "ID[,ID]   The records the answer relies on (each must exist)",
@@ -135,7 +135,7 @@ const FLAG_WORDS: Record<string, string> = {
   n: "COL   The csv column of sample sizes (whole numbers), shown as n=42 under each label. A column called n is read without this flag",
   "min-n": "N   Hatch (amber) a bar or point whose n is under N. Needs an n column",
   annotations: '"x-label | text"   Up to 6 numbered notes, each on one row (\\n between notes)',
-  lens: "L   po, eng or vis",
+  lens: "L   accepted and ignored: there is one view (the po summary is the one drawn)",
   template: "NAME   A ready-made mock: login",
   "body-file": "F   The mock's screens and flow, from a file (with --start)",
   start: "SCREEN   The screen the mock opens on",
@@ -152,7 +152,7 @@ const ADD_EXAMPLES: Record<string, string[]> = {
   action: ['add action doc.md --section actions --text "Ask support for last month\'s ticket count." --owner Sam --due 2026-12-14'],
   assumption: ['add assumption doc.md --section assumptions --text "Buyers pay within ten minutes." --state unchecked'],
   requirement: ['add requirement doc.md --section requirements --text "A held seat stays held while the bank answers." --priority must'],
-  summary: ['add summary doc.md --section problem --lens po --text "Buyers lose their seats while paying."'],
+  summary: ['add summary doc.md --section problem --text "Buyers lose their seats while paying."'],
   conflict: ['add conflict doc.md --between claim-a,claim-b --text "The bench says 4 of 10, support says it never happens."'],
   problem: ['add problem doc.md --section problem --source slack --from "Sam, support" --text "Three buyers lost their seats at checkout today."'],
   impact: ['add impact doc.md --section impact --who "Buyers at checkout" --count 212 --of 5400 --unit "orders a week" --source "orders db, week 48"'],
@@ -239,7 +239,7 @@ export const COMMANDS: CommandDoc[] = [
     name: "set", group: "Write", summary: "change fields of records that are already in the doc",
     usage: ["set <file.md> <id>[,<id>...] key=value [key=value ...] [--dry-run]", "set <file.md> --id a,b,c key=value ...", "set <file.md> --all-pending key=value", "set <file.md> <id> status=approved [--by NAME]", "set <file.md> <id> text=\"New text\" | --text-file F | --text-file - [--keep-status]", "set <file.md> <id> status=draft", "set <file.md> <chart-id> x=COL y=COL csv=\"a,b\\n1,2\" note=\"1 | A dip\""],
     flags: [["--id a,b,c", "The record ids by flag instead of by position"], ["--all-pending", "Every record that is still status=pending, for a key other than status=approved. status=approved with --all-pending is refused: use approve --all-pending, which previews first"], ["--by NAME", "With status=approved: who approves (default: git's user.name, else $USER). Written on the record as approved_by, with the day as approved_on"], ["--keep-status", "Keep an approval although the record's content changes"], ["--include-templates", "With status=approved on named records: approve template text nobody has written too (without it a placeholder is refused)"], ["--text-file F", "text= from a file, taken as written (also --source-file, --csv-file, --body-file, --rows-file, --hotspots-file, --annotations-file). --text-file - reads stdin (many lines: pipe them in, cat note.txt | ... --text-file -). Same checks and size limit as text="], DRY],
-    examples: ["set holds.md --all-pending depth=summary", "set holds.md claim-impact-ab3f status=approved --by Dana", "set holds.md claim-impact-ab3f depth=summary audience=po,eng", 'set holds.md i-orders count=230 source="orders db, week 49"', "set holds.md d-hold date=2026-12-01"],
+    examples: ["set holds.md --all-pending depth=summary", "set holds.md claim-impact-ab3f status=approved --by Dana", "set holds.md claim-impact-ab3f depth=summary", 'set holds.md i-orders count=230 source="orders db, week 49"', "set holds.md d-hold date=2026-12-01"],
     notes: () => ["Approving: a new record is pending. Readers see it marked \"Pending review\" and it counts for nothing in a confidence ring.", "Approving writes who and when beside the status (approved_by, approved_on); the page shows them. Neither is set by hand.", "status=draft: work in progress. A draft shows readers \"Draft\" (not \"Pending review\"), is left out of --all-pending and of approve --all-pending, and can be approved by name. status=pending puts it back in review.", "A chart takes its keys together: x=, y= and csv= in one command are checked as one result (the new columns must be in the new csv). note= on a chart is its annotations (\"x-label | text\" per row, \\n between notes; it replaces the chart's notes). On a conflict, note= is the conflict's own note.", "For many records at once, with a dry run first: approve --help.", "Changing what an approved record says puts it back to pending and takes approved_by and approved_on off (the command says so), unless --keep-status is given. key= with no value takes an optional field off.", "", "Keys, by record type:", ...settableHelp().map((l) => `  ${l}`)],
   },
   {

@@ -62,13 +62,13 @@ Thin start rules:
 
 ## Shape the doc: summary first, visuals by default, short by default
 
-- **Summary record first.** Before anything else, add a `summary` record (lens `po`, `depth=summary`) with three parts in plain sentences: the decision (or the ask, if nothing is decided), one line of why, and what would change it. Move it first in its section. Revise it when the doc changes.
+- **Summary record first.** Before anything else, add a `summary` record (`depth=summary`) with three parts in plain sentences: the decision (or the ask, if nothing is decided), one line of why, and what would change it. Move it first in its section. Revise it when the doc changes.
 - **Visuals by default.** Do not leave these as paragraphs:
   - 3 or more things compared on the same attributes: `options` (with do-nothing) or a table in a `note`, never five claims.
   - 3 or more steps in order: `flow` (a path) or `sequence` (who talks to whom).
   - A named screen: a `mock` (see the `doctopus-mock` skill).
   - A count that matters: an `impact` record with its denominator.
-- **Short on the PO lens.** Set `audience` and `depth` as you add records, so the PO lens at Short shows about 8 records: the summary, the problem, one `impact`, the options, the decision, the top risk, the next action, and one visual. Supporting claims, evidence and caveats are `audience=eng` and `depth=detail` or `appendix`. If the PO lens on Short shows every record, you have not set them.
+- **One short view.** There is one view and detail folds out next to what it explains. Set `depth` as you add records, so what is open shows about 8 records: the summary, the problem, one `impact`, the options, the decision, the top risk, the next action, and one visual. Supporting claims, evidence and caveats are `depth=detail` or `appendix`: they fold out under what they explain. If every record is open, you have not set them. Do not write `audience`; the viewer ignores it.
 - **No list syntax in a problem.** The `problem` text is plain sentences or the customer's quote: no `-`, `*` or numbered lines. Put steps in a `flow`, a list of needs in `requirement` records.
 - **Say each thing once.** One caveat once, in one record, not under every claim.
 
@@ -89,7 +89,7 @@ Work through what the doc lacks, a few questions per turn, in this order. Skip w
 | `assumption` | something taken as true and unchecked | What are we assuming? What would show it holds? |
 | `requirement` | no must, should or could | What must it do? What is only nice to have? |
 | `action` | next steps with no owner or day | Who does what next, by when? |
-| `summary` | no line a rushed reader can take | What is the one-line summary? (lens po) |
+| `summary` | no line a rushed reader can take | What is the one-line summary? |
 
 ## 3. Gather sources
 
@@ -108,7 +108,7 @@ Work through what the doc lacks, a few questions per turn, in this order. Skip w
 
 1. `check`. Fix every error. Read the warnings: claims with no evidence, placeholders left, actions with no owner, overdue days.
 2. Then tell the person, briefly: what you filed (counts by type), what is still missing (unanswered questions below, claims with no source, placeholders), and the two or three things only they can get. Say plainly that everything is pending until they approve it.
-3. **Where I looked.** Every doc has one `note` record titled "Where I looked" (id `where-i-looked`, `audience=eng`, `depth=appendix`) holding a table, one row per search you ran: `| Source | Query | Result |`, Result being `used` (and what) or `nothing found`. Include the web, the repo and the person's paste. Update it each pass. Never log a search you did not run.
+3. **Where I looked.** Every doc has one `note` record titled "Where I looked" (id `where-i-looked`, `depth=appendix`) holding a table, one row per search you ran: `| Source | Query | Result |`, Result being `used` (and what) or `nothing found`. Include the web, the repo and the person's paste. Update it each pass. Never log a search you did not run.
 4. **End every pass by building and showing the doc.** Run `build`, then give the person the command as one line: `docto serve <folder>/<doc>.md --author` (add `--author` only if they want to edit), and say they can highlight any sentence to comment. A summary in chat is not the doc.
 
 When the person says "watch me" or "I'll comment live", run `docto listen <folder>` under Monitor and act on each line.
@@ -213,5 +213,5 @@ Make it easy for a reader with two minutes. Good looks like: A reader with two m
 | Answer id | Write it as | Ask | Hint |
 |---|---|---|---|
 | `g-share-ask` | add-claim | Who is this for, and what do you need from them? | A decision, a review, a number. |
-| `g-share-line` | add-summary (lens po) | What is the one-line summary? | The sentence you would say in a corridor. |
+| `g-share-line` | add-summary | What is the one-line summary? | The sentence you would say in a corridor. |
 | `g-share-skip` | add-claim | What should a rushed reader skip? | Name the sections that are working, not conclusions. |
