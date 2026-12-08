@@ -324,7 +324,7 @@ describe.skipIf(!canRun)("mock beside the doc, desktop", () => {
       expect(order.slice(0, 5)).toEqual(["mock-dev", "mock-present", "mock-skip", "frame", "mock-step"]);
       // The pending mock still wears its mark.
       const mark = await page.evaluate(() => (document.querySelector('[data-record-id="m1"]') as HTMLElement).innerText.toLowerCase());
-      expect(mark).toMatch(/pending/);
+      expect(mark).toMatch(/needs your review/);
     } finally { await ctx.close(); }
   });
 

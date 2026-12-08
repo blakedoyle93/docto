@@ -182,12 +182,12 @@ export function sinceText(since: number, changing: number): string {
 }
 
 /**
- * Under the title: the one meta line. Items in this order: the pending count (first, always, `pend`: reader.ts
- * reviewStateHtml, empty only when everything is approved), the lifecycle word, the date, "Approved by NAME, DAY"
+ * Under the title: the one meta line. Items in this order: `pend` (empty since wave 2: Review N in the top bar is the
+ * one pending readout, reader.ts reviewButtonHtml), the lifecycle word, the date, "Approved by NAME, DAY"
  * (`approval`, the doc header rule: only when every visible record is approved), the reading time (filled in by the page
  * script) and the link to the decisions made since. "Decided" is not said while any record is still pending.
  */
-export function docMetaHtml(doc: Doc, m: DecisionModel, /** The pending count (reviewStateHtml), already HTML. */ pend = "", /** "Approved by NAME, DAY" (approval.ts docApprovalLine), said once here instead of on every record. */ approval = ""): string {
+export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 (Review N is in the bar); kept so callers need not change. */ pend = "", /** "Approved by NAME, DAY" (approval.ts docApprovalLine), said once here instead of on every record. */ approval = ""): string {
   const row: string[] = [];
   if (pend) row.push(pend);
   const pending = reviewCounts(doc).pending;

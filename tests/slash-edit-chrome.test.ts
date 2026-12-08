@@ -92,7 +92,7 @@ describe.skipIf(!canRun)("slash menu, swaps, undo and redo", () => {
       await page.evaluate(() => scrollTo(0, 300));
       await page.waitForTimeout(100);
       const y0 = await page.evaluate(() => scrollY);
-      const pend0 = await page.evaluate(() => document.querySelector(".pend-n")?.textContent);
+      const pend0 = await page.evaluate(() => document.querySelector("#review-btn")?.getAttribute("aria-label"));
       await page.focus("#rec-n3 > summary");
       await page.keyboard.press("/");
       await page.keyboard.type("risk");
@@ -109,7 +109,7 @@ describe.skipIf(!canRun)("slash menu, swaps, undo and redo", () => {
       expect([risk.status, risk.extra.approved_by, risk.section]).toEqual(["pending", undefined, "a"]);
       const m = await page.evaluate((id: string) => ({
         same: (window as any).__same, y: scrollY, focus: (document.activeElement?.parentElement as HTMLElement | null)?.dataset.recordId,
-        pend: document.querySelector(".pend-n")?.textContent, form: !!document.querySelector(".au-slashform"),
+        pend: document.querySelector("#review-btn")?.getAttribute("aria-label"), form: !!document.querySelector(".au-slashform"),
         after: [...document.querySelectorAll("#doc .doc-section:first-of-type > .rec")].map((r) => (r as HTMLElement).dataset.recordId),
         recs: document.querySelectorAll('[data-record-id="' + id + '"]').length,
       }), risk.id);
@@ -121,6 +121,7 @@ describe.skipIf(!canRun)("slash menu, swaps, undo and redo", () => {
       expect(await page.evaluate((id: string) => { const r = document.getElementById("rec-" + id)!.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }, risk.id)).toBe(true);
       expect(m.focus).toBe(risk.id);
       expect(m.pend).not.toBe(pend0);
+      expect(m.pend).toMatch(/^Review: \d+ records? needs? your review/);
       expect(m.form).toBe(false);
       expect(m.after[m.after.indexOf("n3") + 1]).toBe(risk.id);
       expect(m.recs).toBe(1);

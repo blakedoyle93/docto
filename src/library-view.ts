@@ -63,7 +63,7 @@ function cardHtml(e: LibEntry, i: number): string {
   if (e.created) meta.push(esc(`Created ${day(e.created)}`));
   if (e.shared) meta.push(esc(`Shared ${day(e.shared)}`));
   const counts = [plural(e.sections, "section"), plural(e.records, "record")];
-  const flags = `${e.pending ? `<span class="pend">${n(e.pending)} pending</span>` : ""}${e.conflicts ? `<span class="conf">${plural(e.conflicts, "open conflict")}</span>` : ""}`;
+  const flags = `${e.pending ? `<span class="pend">${n(e.pending)} ${e.pending === 1 ? "needs" : "need"} your review</span>` : ""}${e.conflicts ? `<span class="conf">${plural(e.conflicts, "open conflict")}</span>` : ""}`;
   const l = e.latest;
   return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
     `<a class="card-t" href="${e.slug}.html">${esc(shownTitle(e.title))}</a>` +

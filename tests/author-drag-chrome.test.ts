@@ -307,7 +307,7 @@ describe.skipIf(!canRun)("image paste and drop", () => {
         expect(await page.evaluate(() => (window as any).__same)).toBe(1);
         expect(navs.length).toBe(n0);
         expect(await page.evaluate(() => !!document.querySelector('.rec[data-type="figure"] img[src^="data:image/png"]'))).toBe(true);
-        expect(await live(page)).toMatch(/^Added figure-b-1, pending review/);
+        expect(await live(page)).toMatch(/^Added figure-b-1\. It needs your review/);
         await shot(page, `image-${w}-${scheme}-added.png`);
         await page.keyboard.press("Control+z"); await page.waitForTimeout(500);
         expect(doc().records.some((r: any) => r.type === "figure")).toBe(false);

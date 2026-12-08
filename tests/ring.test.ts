@@ -56,10 +56,10 @@ describe("(a) the ring counts only the evidence this lens shows", () => {
       expect([c.evidence, c.pending], l).toEqual([ok, pend]);
       const root = parseHtml(renderLens(d, l));
       expect(chip(root, "c1")!.textContent, l).toBe(`${ok} ${ok === 1 ? "source" : "sources"}`);
-      expect(root.querySelector(".ev-pend-h")!.textContent, l).toBe(`${pend} pending`);
+      expect(root.querySelector(".ev-pend-h")!.textContent, l).toBe(`${pend} ${pend === 1 ? "needs" : "need"} your review`);
     }
-    expect(ring(rings(b, "po"), "c1")!.getAttribute("aria-label")).toBe("Confidence 3 of 5: 1 approved evidence in this lens (1 names a source), 1 pending review, +1 hidden in this lens");
-    expect(ring(rings(b, "eng"), "c1")!.getAttribute("aria-label")).toBe("Confidence 4 of 5: 2 approved evidence in this lens (2 name a source), 2 pending review");
+    expect(ring(rings(b, "po"), "c1")!.getAttribute("aria-label")).toBe("Confidence 3 of 5: 1 approved evidence in this lens (1 names a source), 1 needs your review, +1 hidden in this lens");
+    expect(ring(rings(b, "eng"), "c1")!.getAttribute("aria-label")).toBe("Confidence 4 of 5: 2 approved evidence in this lens (2 name a source), 2 need your review");
   });
 });
 
@@ -123,7 +123,7 @@ describe("(b) an author's number above the evidence is shown as the author's", (
   it("pending evidence does not back an override: check warns and counts it", () => {
     const d = parse([`:::claim{id=c1 section=s confidence=4}\nA.\n:::`, ev("e1", "src=a status=pending")].join("\n\n"));
     expect(lintDoc(d).find((w) => w.rule === "confidence-unsupported")!.message).toContain("it has no approved evidence (1 pending review)");
-    expect(ring(rings(`:::claim{id=c1 section=s confidence=4}\nA.\n:::\n\n${ev("e1", "src=a status=pending")}`, "po"), "c1")!.getAttribute("aria-label")).toBe("Author-set 4 (no approved evidence on the page, 1 pending review)");
+    expect(ring(rings(`:::claim{id=c1 section=s confidence=4}\nA.\n:::\n\n${ev("e1", "src=a status=pending")}`, "po"), "c1")!.getAttribute("aria-label")).toBe("Author-set 4 (no approved evidence on the page, 1 needs your review)");
   });
 });
 
@@ -149,10 +149,10 @@ describe("(d) an empty ring says why in words on the page", () => {
     expect(note(po, "c1")!.textContent).toBe("No evidence yet in this lens");
     expect(note(po, "c2")).toBeNull();
   });
-  it("evidence that nobody approved: 'Evidence pending review'", () => {
+  it("evidence that nobody approved: 'Evidence needs your review'", () => {
     const po = rings([CLAIM, ev("e1", "src=a status=pending"), other].join("\n\n"), "po");
-    expect(note(po, "c1")!.textContent).toBe("Evidence pending review");
-    expect(ring(po, "c1")!.getAttribute("aria-label")).toBe("Confidence 0 of 5: no approved evidence in this lens, 1 pending review");
+    expect(note(po, "c1")!.textContent).toBe("Evidence needs your review");
+    expect(ring(po, "c1")!.getAttribute("aria-label")).toBe("Confidence 0 of 5: no approved evidence in this lens, 1 needs your review");
   });
   it("the page draws no ring for a claim with nothing behind it (the Engineer lens says No source instead), at every level", async () => {
     // Three depths in the section, so the Summary / Detail / All switch is there and each state is walked.

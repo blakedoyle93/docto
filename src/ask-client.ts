@@ -266,7 +266,7 @@ nav.outline .sec-n{margin-inline-start:var(--s2);align-self:center}
 .cm-w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .cm-chip{padding:0 8px}
 }
-@media (min-width:360px) and (max-width:389px){
+@media (min-width:360px) and (max-width:419px){
 .bar .l-f{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.bar .l-s{display:inline}
 }
 @media print{.cm-chip,.sec-n{display:none!important}}

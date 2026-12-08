@@ -51,7 +51,7 @@ function auImgForm(file,sec,after){
     const j=await auPostImage(file,q);
     busy=false;
     if(j.ok){
-      await auDone(j,{say:"Added "+j.id+", pending review."+((j.notes||[]).length?" "+j.notes.join(" "):""),focus:j.id,close:()=>panel.remove()});
+      await auDone(j,{say:"Added "+j.id+". It needs your review."+((j.notes||[]).length?" "+j.notes.join(" "):""),focus:j.id,close:()=>panel.remove()});
       return;
     }
     add.disabled=!alt.i.value.trim();

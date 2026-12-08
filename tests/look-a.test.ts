@@ -365,7 +365,7 @@ describe.skipIf(!canRun)("calm author record, in Chrome", () => {
             handle: [...document.querySelectorAll(".au-handle")].map((e) => [shown(e), getComputedStyle(e).opacity]),
             extras: [...document.querySelectorAll(".rec .rid, .rec .pulls, .rec .appr, .rec .au-btn, .rec .au-ed, .rec .au-rm, .rec .ask-rec, .rec .conns, .rec>summary::after")].filter(shown).map((e) => e.className),
             chipFilled: [...document.querySelectorAll(".rec>summary .chip")].some((e) => { const bg = getComputedStyle(e).backgroundColor; return bg !== "rgba(0, 0, 0, 0)" && shown(e); }),
-            draft: shown(c2.querySelector(".status")!) && /draft|pending/i.test(c2.querySelector(".status")!.textContent!),
+            draft: shown(c2.querySelector(".status")!) && /draft|needs your review/i.test(c2.querySelector(".status")!.textContent!),
             approvedMark: [...document.querySelectorAll('.rec[data-status="approved"] .status')].some(shown),
           };
         });

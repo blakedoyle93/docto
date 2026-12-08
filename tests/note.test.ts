@@ -118,7 +118,7 @@ describe("render: plain text, never a claim", () => {
     expect(po.audience).toEqual(["po"]);
   });
   it("a pending note keeps Pending review and a draft note Draft, in every copy; an approved note says nothing", () => {
-    for (const c of rec(html, "n-warn")) expect(c).toContain("Pending review");
+    for (const c of rec(html, "n-warn")) expect(c).toContain("Needs your review");
     for (const c of rec(html, "n-draft")) expect(c).toContain("Draft");
     for (const c of rec(html, "n-ok")) expect(c).not.toMatch(/Pending review|Draft/);
     // A note with no status written is approved by the parser's old default, like every other type (status is never implied by being plain).

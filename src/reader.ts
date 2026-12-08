@@ -243,7 +243,7 @@ function confidenceFacts(c: Confidence, none: string): string {
   return [
     c.evidence ? `${c.evidence} approved evidence ${where} (${c.sourced ? `${c.sourced} ${c.sourced === 1 ? "names" : "name"} a source` : "none names a source"})` : none,
     ...(c.disputed ? [`${c.disputed} disputed`] : []),
-    ...(c.pending ? [`${c.pending} pending review`] : []),
+    ...(c.pending ? [`${c.pending} ${c.pending === 1 ? "needs" : "need"} your review`] : []),
     ...(c.elsewhere ? [`+${c.elsewhere} hidden in this lens`] : []),
   ].join(", ");
 }
@@ -265,7 +265,7 @@ export function confidenceLabel(c: Confidence): string {
 export function confidenceNote(c: Confidence): string {
   if (c.unsupported) return "Author-set";
   if (c.level > 0) return "";
-  if (c.pending) return "Evidence pending review";
+  if (c.pending) return "Evidence needs your review";
   return c.lens ? "No evidence yet in this lens" : "No evidence yet";
 }
 
@@ -294,18 +294,14 @@ export function reviewCounts(doc: Doc): { total: number; pending: number } {
 }
 
 /**
- * The first item of the meta line: "129 of 129 pending review" in a dashed amber box, and (except in the calm view) one
- * button that leaves only the approved records on the page. Empty only when every record is approved. The count is the
- * doc's, the same in every lens, and it is in the page itself, so print and a page with no script show it.
+ * The one review readout: "Review 3" in the top bar, in every mode. It carries the records that need review (not
+ * approved, not hidden) in doc order; a click goes to the next one and wraps. Empty when every record is approved.
  */
-export function reviewStateHtml(doc: Doc, countOnly = false): string {
-  const c = reviewCounts(doc);
-  if (!c.pending) return "";
-  return (
-    `<span class="pend" id="pend"><span class="pend-n" title="Waiting for approval: these records were written (by an agent or a person) and no person has approved them yet. Each has a dashed amber rule on its left.">${c.pending} of ${c.total} pending review</span>` +
-    (countOnly ? "" : `<button type="button" class="pend-btn" id="pend-btn" aria-pressed="false">Show only approved</button>`) +
-    `</span>`
-  );
+export function reviewButtonHtml(doc: Doc): string {
+  const ids = doc.records.filter((r) => r.visibility !== "hidden" && r.status !== "approved").map((r) => r.id);
+  if (!ids.length) return "";
+  const n = ids.length;
+  return `<button type="button" class="review-btn" id="review-btn" data-ids="${esc(ids.join(" "))}" aria-label="Review: ${n} ${n === 1 ? "record needs" : "records need"} your review. Go to the next one"><span class="rv-w">Review</span> <span class="rv-n">${n}</span></button>`;
 }
 
 const CONFLICT_LABELS: Record<ConflictState, string> = { open: "Open", explained: "Explained", resolved: "Resolved" };
@@ -398,11 +394,12 @@ export const READER_CSS = `
 .evidence[data-chip]{display:block!important}
 .sec-more:not([hidden]){display:block;min-height:0;padding:0;border:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
 .sec-more::before,.sec-more::after{content:none}}
-.pend{display:inline-flex;flex-wrap:wrap;max-width:100%;align-items:center;gap:0 var(--s3)}
-.pend-n{display:inline-flex;align-items:center;min-height:32px;padding:0 var(--s3);border:1px dashed var(--warn);border-radius:var(--r);background:none;color:var(--warn);font:600 var(--t2)/1.2 var(--serif);letter-spacing:0;font-variant-numeric:lining-nums;white-space:nowrap}
-.pend-btn{min-height:44px;padding:0 4px;border:0;background:none;color:var(--graphite);font:500 var(--t2)/1 var(--serif);letter-spacing:0;text-decoration:underline;text-underline-offset:.2em;cursor:pointer;white-space:nowrap}
-.pend-btn:hover,.pend-btn[aria-pressed="true"]{color:var(--ink)}
-@media print{.pend-btn{display:none}}
+/* Review N: the one pending readout, in the top bar. The same dashed amber as the rule on each record it goes to. */
+.review-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 var(--s3);border:1px dashed var(--warn);border-radius:var(--r);background:none;color:var(--warn);font:600 var(--t2)/1 var(--serif);letter-spacing:0;font-variant-numeric:lining-nums;white-space:nowrap;cursor:pointer}
+.review-btn:hover{border-style:solid}
+/* Under 1000px the count stands alone in its dashed box: the word is still in the button's name. */
+@media (max-width:999px){.review-btn{min-width:44px;justify-content:center;padding:0 10px}.review-btn .rv-w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
+@media print{.review-btn{display:none}}
 .conf{position:relative;display:inline-flex;flex:none;width:28px;height:28px;color:var(--ink);order:1;margin-left:auto}
 .conf svg{width:28px;height:28px}
 .conf .ring-v{stroke:var(--k-claim)}
@@ -540,22 +537,24 @@ function readLine(c,short){
 
 /** Page script. Uses main, levelOf and raised from DEPTH_STATE_JS and the functions of DEPTH_JS and READ_JS. */
 export const READER_SCRIPT = `
-// "Show only approved": kept on main for this visit, so it survives a lens change and is never stored.
+// "Show only approved": kept on main for this visit. Nothing on the page turns it on any more (Review N replaced its button); the hooks stay for the depth and graph code.
 function approvedOnly(){return main.getAttribute("data-approved-only")==="1";}
 // The lede sits above the sections: it follows the same rule.
 function pendSync(){const on=approvedOnly();main.querySelectorAll(".lens-summary > .rec").forEach(r=>{setHid(r,on&&r.getAttribute("data-status")!=="approved");});}
-const pendBtn=document.getElementById("pend-btn");
 function setApprovedOnly(on){
   if(on)main.setAttribute("data-approved-only","1");else main.removeAttribute("data-approved-only");
-  if(pendBtn){pendBtn.setAttribute("aria-pressed",String(on));pendBtn.textContent=on?"Show pending too":"Show only approved";}
   main.querySelectorAll(".doc-section").forEach(applyDepth);
   pendSync();
   syncDoc();buildJump();graphDepth();readSync();
 }
-if(pendBtn)pendBtn.addEventListener("click",()=>{
-  const on=!approvedOnly();
-  setApprovedOnly(on);
-  say(on?"Showing approved records only":"Showing pending records too");
+// Review N: each click goes to the next record that needs review, in doc order, and wraps. After an edit the list
+// can shrink: the record that was next keeps its place.
+let rvLast=null,rvPos=0;
+document.addEventListener("click",(e)=>{
+  const b=e.target&&e.target.closest?e.target.closest("#review-btn"):null;if(!b)return;
+  const ids=(b.getAttribute("data-ids")||"").split(" ").filter(Boolean);if(!ids.length)return;
+  const at=ids.indexOf(rvLast);let i=at>=0?at+1:rvPos;if(i>=ids.length)i=0;
+  rvPos=i;rvLast=ids[i];flashRecord(rvLast);
 });
 // The sources group opens when the reader opened it by hand, and by default at All; data-evo="0" is the reader closing it again at All.
 function recInfo(el,lv){

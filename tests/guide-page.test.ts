@@ -67,7 +67,7 @@ describe("the interview", () => {
     await p.press(p.gd("apply"));
     expect(s.doc().records.find((r) => r.id === "g-problem")!.extra.template).toBeUndefined();
     const again = await openPage(s);
-    expect(again.chip("g-problem")).toBe("Saved, pending review");
+    expect(again.chip("g-problem")).toBe("Saved, needs your review");
     expect(again.gd("meter").querySelector("b")!.textContent).toBe("1 of 8 steps have a record");
   });
   it("the meter counts steps that have a record and says it does not measure quality", async () => {
@@ -128,7 +128,7 @@ describe("answers become pending records, one diff and one write a step", () => 
     await p.press(p.gd("apply"));
     const again = await openPage(s);
     expect(again.field("g-problem-job").value).toBe("Buy twelve seats.");
-    expect(again.chip("g-problem-job")).toBe("Saved, pending review");
+    expect(again.chip("g-problem-job")).toBe("Saved, needs your review");
     await again.fill(again.field("g-problem-job"), "Buy twelve seats in one checkout.");
     expect(again.chip("g-problem-job")).toBe("Edited, not applied");
     await again.press(again.gd("preview-btn"));
@@ -317,7 +317,7 @@ describe("sources for a step", () => {
     // The same tab after the reload: what was applied is no longer kept as typed, so applying again cannot add it twice.
     const again = await openPage(s, { session });
     expect(again.gd("src-list").querySelectorAll("li").map((l) => l.getAttribute("data-src"))).toEqual(["saved"]);
-    expect(again.chip("g-impact-who")).toBe("Saved, pending review");
+    expect(again.chip("g-impact-who")).toBe("Saved, needs your review");
     await again.press(again.gd("preview-btn"));
     expect(again.gd("result").textContent).toContain("Nothing to apply");
     expect(again.gd("apply").hidden).toBe(true);

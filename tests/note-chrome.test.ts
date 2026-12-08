@@ -136,7 +136,7 @@ describe.skipIf(!canRun)("a note in the page", () => {
         expect(m.ids["n-plain"]!.bw).toBe("0px");
         expect(m.ids["n-plain"]!.marks).toEqual([]);
         expect(m.ids["n-plain"]!.style).toBe("normal");
-        expect(m.ids["n-pend"]!.marks).toEqual(["Pending review"]);
+        expect(m.ids["n-pend"]!.marks).toEqual(["Needs your review"]);
         expect(m.ids["n-draft"]!.marks).toEqual(["Draft"]);
         for (const id of ["n-info", "n-tip"]) expect(m.ids[id]!.bw, id).toBe("2px");
         expect(m.ids["n-warn"]!.bw).toBe("4px");
@@ -176,7 +176,7 @@ describe.skipIf(!canRun)("a note in the page", () => {
       const { ctx, page } = await open(1440, "light", `#lens=${lens}&depth=all`);
       try {
         expect(await page.locator("#rec-n-plain").isVisible(), lens).toBe(true);
-        expect(await page.locator("#rec-n-pend .status").first().textContent(), lens).toBe("Pending review");
+        expect(await page.locator("#rec-n-pend .status").first().textContent(), lens).toBe("Needs your review");
         if (lens === "po") {
           await page.emulateMedia({ media: "print" });
           await page.waitForTimeout(200);

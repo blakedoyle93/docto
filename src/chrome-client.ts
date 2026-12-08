@@ -27,16 +27,12 @@ export interface MenuParts {
   why: string;
   /** The author's own items: Guided steps, New doc, Record graph. */
   author?: boolean;
-  /** Records nobody has approved: the Menu carries an amber dot, and says so to a screen reader. */
-  pending?: number;
 }
 
 /** The one Menu. Every page has it; what is in it depends on the page. Items keep the ids they had before they moved in here. */
 export function menuHtml(p: MenuParts): string {
-  const n = p.pending ?? 0;
-  const label = n ? ` aria-label="Menu, ${n} pending"` : "";
   return (
-    `<div class="hm-host hm-more" id="more"><button type="button" class="menu-btn hm-btn hm-more-btn" id="more-btn" aria-expanded="false" aria-controls="more-pop"${label}><span class="m-t">Menu</span><span class="m-ic" aria-hidden="true"></span>${n ? `<span class="menu-dot" aria-hidden="true"></span>` : ""}</button>` +
+    `<div class="hm-host hm-more" id="more"><button type="button" class="menu-btn hm-btn hm-more-btn" id="more-btn" aria-expanded="false" aria-controls="more-pop"><span class="m-t">Menu</span><span class="m-ic" aria-hidden="true"></span></button>` +
     `<div class="hm-pop hm-more-pop" id="more-pop" role="group" aria-label="Menu" hidden>` +
     (p.view ?? "") + p.share +
     `<div class="jump" id="jump"><button type="button" class="hm-i keep jump-b" id="jump-b" aria-expanded="false" aria-controls="jump-pop">Jump to</button>` +
@@ -63,12 +59,11 @@ export const CHROME_CSS = `
 .hm-pop{position:fixed;z-index:8;left:0;top:0;display:block;min-width:200px;width:max-content;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 0;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.3 var(--sans)}
 .hm-pop[hidden]{display:none}
 .hm-more-pop{width:280px}
-/* The Menu button: the word and three dots, no box. Open is a brand tint. A pending record puts an amber dot on it. */
+/* The Menu button: the word and three dots, no box. Open is a brand tint. */
 .menu-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-height:44px;min-width:44px;padding:0 var(--s2);border:0;border-radius:var(--r);background:none;color:var(--graphite);font:500 var(--t2)/1 var(--serif);letter-spacing:0;cursor:pointer;flex:none}
 .menu-btn:hover{color:var(--ink)}
 .m-ic{display:block;width:4px;height:4px;margin:0 7px;border-radius:50%;background:currentColor;box-shadow:7px 0 currentColor,-7px 0 currentColor}
 @media (min-width:1100px){.menu-btn{padding:0 var(--s2) 0 var(--s3)}}
-.menu-dot{position:absolute;top:8px;right:0;width:8px;height:8px;border-radius:50%;background:var(--warn)}
 .hm-btn:hover,.hm-btn[aria-expanded="true"]{background:var(--brand-tint);color:var(--ink)}
 .hm-note{margin:0;padding:2px 14px 6px 0;color:var(--graphite);font-size:var(--t1);line-height:1.3}
 .hm-h{margin:0;padding:6px 14px 4px 0;color:var(--graphite);font-size:var(--t1)}
@@ -114,7 +109,7 @@ html[data-author] #top-add{flex:1 1 0}
 .hm-pop{max-width:calc(100vw - 16px)}
 }
 @media (max-width:359px){.menu-btn .m-t{display:none}.menu-btn{padding:0}.hm-more-pop{width:min(280px,calc(100vw - 16px))}.hm-more-pop .view .dd-l{display:none}.hm-more-pop .view .doc-depth button{padding:0 10px}}
-@media (forced-colors:active){.menu-dot{forced-color-adjust:none;background:Canvas;border:2px solid CanvasText;box-sizing:border-box}.menu-btn[aria-expanded="true"]{outline:1px solid CanvasText}}
+@media (forced-colors:active){.menu-btn[aria-expanded="true"]{outline:1px solid CanvasText}.review-btn{border-color:CanvasText;color:CanvasText}}
 @media print{.hm-host,.bar-br,.why-back{display:none!important}}
 `;
 

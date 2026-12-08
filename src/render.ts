@@ -33,7 +33,7 @@ import { excerptHtml, type Excerpt } from "./excerpt.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewCounts, reviewStateHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraButtonHtml, contraPanelHtml, evidenceSourceLine, reviewButtonHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
@@ -333,7 +333,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
         `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.map(pick).join("")}${inline ? "" : refsHtml(r)}</div>`
       : "") +
     (waitKids.length
-      ? `<div class="ev-pending" role="group" aria-label="Pending evidence"><p class="ev-pend-h">${[nPend ? `${nPend} pending` : "", nConf ? `${nConf} in conflict` : ""].filter(Boolean).join(", ")}</p>${waitKids.map(pick).join("")}</div>`
+      ? `<div class="ev-pending" role="group" aria-label="Evidence that needs your review"><p class="ev-pend-h">${[nPend ? `${nPend} ${nPend === 1 ? "needs" : "need"} your review` : "", nConf ? `${nConf} in conflict` : ""].filter(Boolean).join(", ")}</p>${waitKids.map(pick).join("")}</div>`
       : "");
   // Review state is information for every reader: a record nobody has approved says so, in every view and lens. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
   // A pending record says so to a screen reader and to the eye through its dashed amber rule (see .rec[data-status="pending"]) and its section's "N pending"; the row of words is not drawn again on every record.
@@ -343,7 +343,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const status =
     (r.status === "approved" || par || (r.status === "pending" && !isLede) ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`) +
     // An approved claim whose only support is not approved yet is not settled: it keeps a mark of its own.
-    (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence pending</span>` : "");
+    (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence needs your review</span>` : "");
   const hash = recordHash(r);
   // Who approved it and when, where the record says (written by set status=approved).
   const appr = approvalLine(r);
@@ -463,12 +463,8 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
     // Says what it means and goes to the (first) conflict record, which says how far the disagreement is settled.
     const confs = inSec.filter((r) => r.type === "conflict"), nConf = confs.length, cid = escapeHtml(confs[0]?.id ?? "");
     const conf = nConf ? `<a class="sec-conf" href="#rec-${cid}" data-jump="${cid}" title="Two records here say different things. Go to the conflict record: it says how far that is settled.">${nConf} conflict${nConf === 1 ? "" : "s"}</a>` : "";
-    // One count of what is waiting for approval in this section, in place of a row on every record (each pending record keeps its dashed amber rule).
-    const nLede = summaries.filter((r) => r.section === s.id && r.status === "pending").length;
-    const nPendSec = inSec.filter((r) => r.status === "pending").length + nLede;
-    const pendSec = nPendSec ? `<span class="sec-pend"${nLede ? ` data-lede="${nLede}"` : ""}>${nPendSec} pending</span>` : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${pendSec}${conf}${sw}</div><p class="sec-empty" hidden></p>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div><p class="sec-empty" hidden></p>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
     );
   }
   if (only !== undefined) return { html: parts.join("\n"), drawn: ctx.drawn };
@@ -579,7 +575,7 @@ button,input{font:inherit;color:inherit}
 @media (max-width:359px){
 :root{--pad:16px}
 .l-f{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.l-s{display:inline}
-.lens label{min-width:56px;padding:0 var(--s2)}
+.lens label{min-width:44px;padding:0 var(--s2)}
 }
 /* The title, once, in the page: the bar does not repeat it. */
 .doc-head{margin:0;padding:var(--s6) var(--edge) 0}
@@ -979,12 +975,9 @@ function applyDepth(sec){
   // With the filter on, a section that holds nothing approved says so instead of going blank or missing.
   const tops=[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec")];
   const pend=tops.filter(r=>r.dataset.status!=="approved").length;
-  // The section's one count of what is waiting for approval follows what is drawn at this level.
-  const pc=sec.querySelector(".sec-pend");
-  if(pc){const np=tops.filter(r=>r.dataset.status==="pending"&&!r.hidden).length;const nl=+pc.getAttribute("data-lede")||0;setText(pc,(np+nl)+" pending");setHid(pc,!(np+nl));}
   const none=only&&tops.length>0&&pend===tops.length;
   const empty=[...sec.children].find(c=>c.classList.contains("sec-empty"));
-  if(empty){setHid(empty,!none);setText(empty,none?"Nothing approved in this section yet ("+pend+" pending review).":"");}
+  if(empty){setHid(empty,!none);setText(empty,none?"Nothing approved in this section yet ("+pend+(pend===1?" needs":" need")+" your review).":"");}
   setHid(sec,!none&&sw&&tops.every(r=>r.hidden)&&!(stub&&!stub.hidden));
 }
 `;
@@ -1305,18 +1298,17 @@ ${SKIP_HTML}
     `<span class="crumb" aria-hidden="true"></span>` +
     `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset>` +
     // One Menu in every mode. The author's bar keeps its one solid button, Add record, beside it.
-    `<div class="tools">${author ? `<span class="bar-br" aria-hidden="true"></span><button type="button" class="btn btn-primary" id="top-add" aria-expanded="false" aria-controls="au-bar">Add record</button>` : ""}` +
+    `<div class="tools">${reviewButtonHtml(doc)}${author ? `<span class="bar-br" aria-hidden="true"></span><button type="button" class="btn btn-primary" id="top-add" aria-expanded="false" aria-controls="au-bar">Add record</button>` : ""}` +
     menuHtml({
       view: (simple || author) && hasDepths ? menuViewHtml(levelButtons()) : "",
       share,
       contra: simple ? "" : contraButtonHtml(doc),
       why: simple ? "" : whyButtonHtml(model),
       author: !!author,
-      pending: reviewCounts(doc).pending,
     }) +
     `</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
-${statusLineHtml(doc, reviewCounts(doc).pending > 0)}${docMetaHtml(doc, model, reviewStateHtml(doc, simple), author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}${LENS_LINE}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
+${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}${LENS_LINE}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
 <main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
 ${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}

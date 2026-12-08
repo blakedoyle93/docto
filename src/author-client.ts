@@ -417,7 +417,7 @@ function auBuild(rec){
     auSelect(AU_DEPTH,rec.dataset.depth,"Depth",v=>propose("set",{id,key:"depth",value:v})),
     auSelect(AU_STATUS,rec.dataset.status,"Status",v=>propose("set",{id,key:"status",value:v}))
   );
-  if(rec.dataset.status==="approved")controls.append(auEl("label",{class:"au-keep",title:"Without this, changing what an approved record says puts it back to Pending review"},keep,"Keep approved"));
+  if(rec.dataset.status==="approved")controls.append(auEl("label",{class:"au-keep",title:"Without this, changing what an approved record says puts it back to Needs your review"},keep,"Keep approved"));
   // A claim's confidence is derived from its evidence unless the author sets one; an impact carries its own.
   if(rec.dataset.type==="claim"||rec.dataset.type==="impact"){
     const derived=rec.dataset.type==="claim"?"derived":"not set";
@@ -779,7 +779,7 @@ function auInline(rec,btn){
   ta.addEventListener("input",()=>px.clear());
   box.auChanged=()=>px.clear();
   const why=[];
-  if(approved)why.push("This record is approved. Saving a change puts it back to Pending review, unless you tick Keep approved.");
+  if(approved)why.push("This record is approved. Saving a change puts it back to Needs your review, unless you tick Keep approved.");
   if(backed)why.push("Evidence supports this record: you see the change before it is written.");
   const row=auEl("div",{class:"au-row"},save,cancel);
   if(approved)row.append(auEl("label",{class:"au-keep"},keep,"Keep approved"));
@@ -826,7 +826,7 @@ function auPicker(section,title,after){
     if(miss){px.clear();auMissing(px.result,miss);return;}
     const b=build();return px.propose(b.op,b.args);
   });
-  panel.append(auEl("p",{class:"au-note",text:"Pick a type. The record goes at the end of "+title+" as Pending review; you see the change before it is written."}),types,fields,auEl("div",{class:"au-row"},preview),px.result,px.actions);
+  panel.append(auEl("p",{class:"au-note",text:"Pick a type. The record goes at the end of "+title+" as Needs your review; you see the change before it is written."}),types,fields,auEl("div",{class:"au-row"},preview),px.result,px.actions);
   return panel;
 }
 // A section's own menu: another id or title, or remove it (its records moved to another section first, if it has any).
@@ -1058,8 +1058,8 @@ function auHandle(rec,foot,more,rm,ed){
 }
 // What the live region says after a write, in words: "Added c-1, pending review."
 function auSaid(op,id){
-  if(/^add-/.test(op)||op==="log-decision")return "Added "+id+", pending review.";
-  if(op==="duplicate")return "Copied to "+id+", pending review.";
+  if(/^add-/.test(op)||op==="log-decision")return "Added "+id+". It needs your review.";
+  if(op==="duplicate")return "Copied to "+id+". It needs your review.";
   if(op==="delete")return "Deleted "+id+".";
   if(op==="move-visible"||op==="move-record")return "Moved "+id+".";
   return "Saved "+id+".";
@@ -1108,7 +1108,7 @@ async function auRefresh(j,o,n){
   const nmain=nd.getElementById("doc");
   if(!nmain||!LENSES.every(l=>nd.getElementById("lens-"+l)))return false;
   for(const id of AU_WIRED_PARTS)if(!document.getElementById(id)!==!nd.getElementById(id))return "shape";
-  if(!document.getElementById("pend")&&nd.getElementById("pend"))return "shape";
+  if(!document.getElementById("review-btn")&&nd.getElementById("review-btn"))return "shape";
   const lens=main.getAttribute("data-lens")||LENS0;
   const skip=new Set([j.id||""]);
   // Where the reader is: the first record on screen and how far down it sits, and what has focus.
@@ -1268,19 +1268,10 @@ function auMarkMocks(){main.querySelectorAll("figure.mock,a.mock-open").forEach(
 function auPeri(nd){
   const both=(id)=>{const a=document.getElementById(id),b=nd.getElementById(id);return a&&b?[a,b]:null;};
   const imp=(n)=>document.importNode(n,true);
-  const lp=document.getElementById("pend"),np=nd.getElementById("pend");
-  if(lp&&!np){
-    lp.remove();
-    if(typeof approvedOnly==="function"&&approvedOnly()&&typeof setApprovedOnly==="function")setApprovedOnly(false);
-  }else if(lp&&np){const a=lp.querySelector(".pend-n"),b=np.querySelector(".pend-n");if(a&&b&&a.textContent!==b.textContent)a.textContent=b.textContent;}
-  // The Menu's amber dot and its label follow the pending count.
-  const mb=document.getElementById("more-btn"),nmb=nd.getElementById("more-btn");
-  if(mb&&nmb){
-    const l=nmb.getAttribute("aria-label");if(l)mb.setAttribute("aria-label",l);else mb.removeAttribute("aria-label");
-    const mt=mb.querySelector(".m-t"),nmt=nmb.querySelector(".m-t");if(mt&&nmt&&mt.innerHTML!==nmt.innerHTML)mt.innerHTML=nmt.innerHTML;
-    const dot=mb.querySelector(".menu-dot"),ndot=nmb.querySelector(".menu-dot");
-    if(dot&&!ndot)dot.remove();else if(!dot&&ndot)mb.append(imp(ndot));
-  }
+  // Review N follows the records that still need review; with none left it goes.
+  const lr=document.getElementById("review-btn"),nr=nd.getElementById("review-btn");
+  if(lr&&!nr)lr.remove();
+  else if(lr&&nr){for(const k of ["data-ids","aria-label"])lr.setAttribute(k,nr.getAttribute(k)||"");if(lr.innerHTML!==nr.innerHTML)lr.innerHTML=nr.innerHTML;}
   const wb=both("why-btn");
   if(wb){const a=wb[0].querySelector(".why-c"),b=wb[1].querySelector(".why-c");if(a&&b)a.textContent=b.textContent;}
   const cb=both("contra-btn");
@@ -1505,7 +1496,7 @@ function auSlashForm(kind,o){
   });
   // A preview is of the fields as they were then: typing on drops it, so Apply can only write what was shown.
   panel.addEventListener("input",()=>px.clear());
-  panel.append(auEl("p",{class:"au-note",text:"A new "+word+" goes "+(ctx.after?"after "+ctx.after:"at the end of "+ctx.title)+" as Pending review. You see the change before it is written."}),auEl("div",{class:"au-row","data-au":"fields"},...f.nodes),auEl("div",{class:"au-row"},preview,cancel),px.result,px.actions);
+  panel.append(auEl("p",{class:"au-note",text:"A new "+word+" goes "+(ctx.after?"after "+ctx.after:"at the end of "+ctx.title)+" as Needs your review. You see the change before it is written."}),auEl("div",{class:"au-row","data-au":"fields"},...f.nodes),auEl("div",{class:"au-row"},preview,cancel),px.result,px.actions);
   o.place(panel);
   const first=panel.querySelector("textarea,input,select");
   if(first)first.focus();

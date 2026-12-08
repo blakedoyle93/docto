@@ -114,9 +114,9 @@ describe("a decision supersedes only once it is made and approved", () => {
     const row = (id: string) => page.querySelectorAll("#trail .tr").find((e) => e.getAttribute("data-decision") === id)!;
     expect(row("d-renew").getAttribute("data-state")).toBe("made");
     expect(row("d-renew").querySelector("s")).toBeNull();
-    expect(row("d-twice").querySelector(".dstate-pending")!.textContent).toBe("Pending review");
+    expect(row("d-twice").querySelector(".dstate-pending")!.textContent).toBe("Needs your review");
     expect(row("d-twice").querySelector(".tr-was")!.textContent).toBe("Would replace, once approved: d-renew.");
-    expect(page.querySelectorAll("#why .why-i").find((e) => e.id === "why:d-twice")!.querySelector(".dstate-pending")!.textContent).toBe("Pending review");
+    expect(page.querySelectorAll("#why .why-i").find((e) => e.id === "why:d-twice")!.querySelector(".dstate-pending")!.textContent).toBe("Needs your review");
   });
   it("approving it strikes the older one in the same edit; taking the approval back restores it", () => {
     const src = must(addText("decision", HEAD + D("d-renew", " status=approved"), "t.md", { section: "s", text: "Renew twice.", date: "2026-12-05", by: "Jo", source: "verbal", supersedes: "d-renew", id: "d-twice" })).source;

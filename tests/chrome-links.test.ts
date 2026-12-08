@@ -467,8 +467,9 @@ describe.skipIf(!canRun)("320 wide", () => {
           const lens = document.querySelector(".lens .opts")!.getBoundingClientRect();
           return { over: document.documentElement.scrollWidth > innerWidth + 1, lens: lens.width, small: [...document.querySelectorAll(".bar button")].filter(vis).map((e) => { const b = e.getBoundingClientRect(); return [e.id || e.className, Math.round(b.width), Math.round(b.height)]; }).filter(([, w, h]) => (w as number) < 44 || (h as number) < 44), segs: [...document.querySelectorAll(".lens label")].map((l) => Math.round(l.getBoundingClientRect().width)) };
         });
-        expect(r.over).toBe(false); expect(r.lens).toBeGreaterThanOrEqual(150); expect(r.small).toEqual([]);
-        for (const w of r.segs) expect(w).toBeGreaterThanOrEqual(56);
+        // Wave 2: Review N sits beside the Menu, so at 320 each segment is a 44px target (PO, Eng, Vis), not 56px.
+        expect(r.over).toBe(false); expect(r.lens).toBeGreaterThanOrEqual(132); expect(r.small).toEqual([]);
+        for (const w of r.segs) expect(w).toBeGreaterThanOrEqual(44);
       });
     }, 60000);
   }

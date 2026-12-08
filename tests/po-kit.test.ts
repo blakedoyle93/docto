@@ -258,9 +258,9 @@ describe("item 4: the doc status line", () => {
       expect(html.indexOf("<h1>")).toBeLessThan(html.indexOf('id="doc-sl"'));
       expect(html.indexOf('id="doc-sl"')).toBeLessThan(html.indexOf("<main"));
       expect(html.slice(html.indexOf('id="doc-sl"'), html.indexOf("<main")).replace(/<[^>]+>/g, "")).toContain("1 open action, 1 unchecked assumption, 1 requirement open");
-      // The review chip above says how many are pending: the status line does not say it twice (walkthrough B).
+      // Review N in the top bar says how many need review: the status line does not say it twice (walkthrough B, wave 2).
       expect(html.slice(html.indexOf('id="doc-sl"'), html.indexOf("<main")).replace(/<[^>]+>/g, "")).not.toMatch(/\d+ pending,/);
-      expect(html).toContain('class="pend-n"');
+      expect(html).toContain('id="review-btn"');
     }
   });
   it("the registry decides which counts a type shows: a doc with no type shows every count", () => {

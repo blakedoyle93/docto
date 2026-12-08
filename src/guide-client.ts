@@ -325,7 +325,7 @@ function gdRender(focus){
     for(const li of qs.children){
       const slot=step.slots.find(s=>s.id===li.dataset.slot),st=gdSlotState(slot),rec=gdRec(slot.id);
       li.setAttribute("data-state",st);
-      li.querySelector(".gd-chip").textContent=st==="saved"?(rec.status==="approved"?"Saved, approved":"Saved, pending review"):st==="edited"?"Edited, not applied":st==="typed"?"Typed, not applied":st==="template"?"Template text, not yet written":st==="hidden"?"Answered by a hidden record":"Not yet researched";
+      li.querySelector(".gd-chip").textContent=st==="saved"?(rec.status==="approved"?"Saved, approved":"Saved, needs your review"):st==="edited"?"Edited, not applied":st==="typed"?"Typed, not applied":st==="template"?"Template text, not yet written":st==="hidden"?"Answered by a hidden record":"Not yet researched";
     }
     GD.steps.forEach((st,i)=>{
       const b=ol.children[i].querySelector("button"),have=st.slots.filter(s=>gdRec(s.id)&&!gdTpl(s)).length,gap=st.slots.filter(s=>gdIsGap(gdSlotState(s))).length;
@@ -359,7 +359,7 @@ function gdRender(focus){
     if(!show)return;
     if(!ops.length){result.replaceChildren(auEl("p",{class:"au-note",text:"Nothing to apply: answer a question or add a source first."}));return;}
     gdPending={ops,mine:true};apply.hidden=false;apply.disabled=false;
-    result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet. "+ops.length+(ops.length===1?" edit":" edits")+", applied together. New records start as Pending review."}),auDiffNode(j.diff));
+    result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet. "+ops.length+(ops.length===1?" edit":" edits")+", applied together. New records start as Needs your review."}),auDiffNode(j.diff));
   };
   step.slots.forEach((slot,qi)=>{
     const vals=gdVals(slot);

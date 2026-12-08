@@ -113,11 +113,11 @@ describe("sources chip and evidence", () => {
     const po = lens("po");
     const b = body(po, "c-ev");
     const pend = b.querySelectorAll(".rail > .ev-pending")[0]!;
-    expect(pend.querySelector(".ev-pend-h")!.textContent).toBe("1 pending");
+    expect(pend.querySelector(".ev-pend-h")!.textContent).toBe("1 needs your review");
     expect(pend.querySelectorAll(".rec").map((e) => e.getAttribute("data-record-id"))).toEqual(["e-pend"]);
     expect(b.querySelectorAll(".rail > .evidence")[0]!.querySelector('[data-record-id="e-pend"]')).toBeNull();
     // The group heading says it once; the item carries no second label.
-    expect(pend.textContent).not.toContain("Pending review");
+    expect(pend.textContent).not.toContain("Needs your review");
     expect(pend.hasAttribute("hidden")).toBe(false);
   });
   it("evidence with no source link says nothing about 'Source' and has no empty label", () => {
@@ -209,7 +209,7 @@ describe("what is not approved is marked in every view", () => {
   for (const [name, draw] of modes) {
     it(`${name}: a pending record says Pending review and a draft says Draft, an approved one says nothing`, () => {
       const html = draw(D([ok, pend, draft].join("\n\n")));
-      expect(statusOf(html, "c-pend")!.textContent).toBe("Pending review");
+      expect(statusOf(html, "c-pend")!.textContent).toBe("Needs your review");
       expect(statusOf(html, "c-draft")!.textContent).toBe("Draft");
       expect(statusOf(html, "c-ok")).toBeNull();
     });
@@ -228,21 +228,21 @@ describe("what is not approved is marked in every view", () => {
   });
   it("docPass (the share page's own entry) draws the mark", () => {
     const html = docPass(mk(pend), "p.md").html!;
-    expect(html).toContain('<span class="status status-pending vh">Pending review</span>');
+    expect(html).toContain('<span class="status status-pending vh">Needs your review</span>');
     expect(html).not.toContain('class="doc-appr"');
   });
   it("the mark is plain text in the markup, so it prints and shows without the script", () => {
     const html = renderDoc(D(pend), undefined, { simple: true });
-    expect(html).toContain('<span class="status status-pending vh">Pending review</span>');
+    expect(html).toContain('<span class="status status-pending vh">Needs your review</span>');
     expect(css()).not.toMatch(/\.status[^{]*\{[^}]*display:none/);
   });
   it("an approved claim backed only by pending evidence keeps a mark, in simple and full", () => {
     const ev = `:::evidence{id=e-p section=s for=c-ok depth=detail status=pending}\nPending evidence.\n:::`;
-    for (const [, draw] of modes) expect(statusOf(draw(D([ok, ev].join("\n\n"))), "c-ok")!.textContent).toBe("Evidence pending");
+    for (const [, draw] of modes) expect(statusOf(draw(D([ok, ev].join("\n\n"))), "c-ok")!.textContent).toBe("Evidence needs your review");
   });
   it("the pending group says it once: its heading, not a second label on each item", () => {
     const g = parseHtml(page()).querySelector(".ev-pending")!;
-    expect(g.querySelector(".ev-pend-h")!.textContent).toBe("1 pending");
+    expect(g.querySelector(".ev-pend-h")!.textContent).toBe("1 needs your review");
     expect(g.querySelector(".status")).toBeNull();
   });
 });

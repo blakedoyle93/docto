@@ -98,7 +98,7 @@ function auGridInit(box,ta){
     relabel();add.disabled=tbody.children.length>=AU_GRID_MAX;
     ta.hidden=true;grid.hidden=false;box.setAttribute("data-grid","");toggle.setAttribute("aria-pressed","true");
     // Saving from the grid always puts an approved chart back in review: there is no Keep approved here.
-    if(why&&whyWas.indexOf("Keep approved")>=0)why.textContent="This record is approved. Saving a change puts it back to Pending review.";
+    if(why&&whyWas.indexOf("Keep approved")>=0)why.textContent="This record is approved. Saving a change puts it back to Needs your review.";
     say("");
     const first=tbody.querySelector("input");(first||add).focus();
   });

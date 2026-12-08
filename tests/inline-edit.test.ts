@@ -153,7 +153,7 @@ describe("Edit: a record's text, in place", () => {
   it("an approved record goes back to pending, and the diff says so before it is written", async () => {
     const { s, p } = await open();
     const a = await edit(p, "c-ok");
-    expect(a.box.textContent).toContain("puts it back to Pending review");
+    expect(a.box.textContent).toContain("puts it back to Needs your review");
     await p.type(a.ta, "Approved text, reworded.");
     await p.press(a.save);
     expect(a.box.querySelector(".au-diff")!.textContent).toContain("c-ok: was approved, now status=pending");
@@ -426,7 +426,7 @@ Export.
     expect(keep).not.toBeNull();
     keep.checked = true;
     await p.press(toggle);
-    expect(a.box.querySelector(".au-why")!.textContent).toBe("This record is approved. Saving a change puts it back to Pending review.");
+    expect(a.box.querySelector(".au-why")!.textContent).toBe("This record is approved. Saving a change puts it back to Needs your review.");
     await p.type(cell(2, 1), "45");
     await p.press(a.save);
     expect(edits(p)[0]!.body.args["keep-status"]).toBeUndefined();
