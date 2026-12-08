@@ -1,0 +1,34 @@
+# Agents: the MCP server
+
+Back to the [README](../../README.md).
+
+`docto mcp <folder>` runs a local MCP server on stdio so an agent (Claude Code, Claude Desktop) can work the docs in a folder. There is no hosting, no network and no AI call from Docto: the agent brings its own model.
+
+Tools: `list_docs`, `read_doc`, `outline`, `dry_run_diff`, `add_record`, `set_record`, `move_record`, `delete_record`, `log_decision`, `check`, `cite_check`, `approve`, `approve_many`, `build`. Writes use the same core and guards as the browser editor: the base hash from `read_doc` is required on every write and a stale one is refused, text with a `:::` line is refused, URLs follow the URL policy, parse limits and size caps apply, and paths cannot leave the folder (no `..`, no links, no hard links). An agent's write is always pending. The separate `approve` and `approve_many` tools are refused unless you start the server with `--allow-approve` (`approve_many` only previews until `confirm` is true; text from a file or stdin is not exposed over MCP); then it stamps the name of whoever runs the server (git `user.name` or `$USER`) and the day.
+
+Add it to a client. Docto is not published, so point `node` at your build (`npm run build` makes `dist/cli.js`) and give the folder as an absolute path.
+
+Claude Desktop (`claude_desktop_config.json`) and any client that reads an `mcpServers` block:
+
+```json
+{
+  "mcpServers": {
+    "doctopus": {
+      "command": "node",
+      "args": ["/absolute/path/to/this-repo/dist/cli.js", "mcp", "/absolute/path/to/your/docs"]
+    }
+  }
+}
+```
+
+Claude Code:
+
+```sh
+claude mcp add doctopus -- node /absolute/path/to/this-repo/dist/cli.js mcp /absolute/path/to/your/docs
+```
+
+Add `"--allow-approve"` to `args` (or the flag to the command) only when you want the agent able to approve records on your word.
+
+`skills/doctopus/SKILL.md` tells the agent how to use the tools (outline first, dry run before a write, always pass the base hash, never approve unasked). Copy it into `~/.claude/skills/doctopus/` or the project's `.claude/skills/doctopus/`.
+
+`docto mock-tokens <repo-or-folder> [--out file.json]` lists the design tokens a product repo writes out (CSS custom properties, a tailwind theme, JSON token files) as JSON, each with its file and line as a ready citation. Local and read-only; it keeps only design-shaped values (colours, lengths, font lists) and never reads secret files. `skills/doctopus-mock/SKILL.md` is the method for Claude building a click-through mock that uses those tokens, so a mock looks like the real product (the mock record has no JavaScript and no web fonts, so it shows the system font). `examples/reap-mock/` is a worked example. Copy the skill next to the `doctopus` skill. The mock record itself is in [mock.md](mock.md).

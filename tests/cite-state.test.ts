@@ -204,7 +204,7 @@ describe("check, for the person and for an agent", () => {
   it("check --strict fails on drift, on purpose, and the docs say so", () => {
     const f = drifted();
     expect(spawnSync("node", [cli, "check", f, "--strict"], { encoding: "utf8" }).status).toBe(1);
-    expect(readFileSync(join(root, "README.md"), "utf8")).toMatch(/check --strict[^\n]*(drift|cite-drifted)|(drift|cite-drifted)[^\n]*check --strict/);
+    expect(readFileSync(join(root, "docs", "guide", "citations.md"), "utf8")).toMatch(/check --strict[^\n]*(drift|cite-drifted)|(drift|cite-drifted)[^\n]*check --strict/);
     const h = spawnSync("node", [cli, "check", "--help"], { encoding: "utf8" }).stdout;
     expect(h).toMatch(/drift/);
     expect(h).toMatch(/--strict/);

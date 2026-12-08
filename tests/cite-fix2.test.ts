@@ -44,7 +44,7 @@ function recordedDoc(): { f: string; dir: string } {
 
 describe("1. the stored value is a drift checksum, and nobody else sees it", () => {
   it("says nothing in the docs or the code about it being uncrackable", () => {
-    for (const p of ["README.md", "docs/PLAN.md", "skills/doctopus-research/SKILL.md", "skills/doctopus/SKILL.md", "src/cite.ts", "src/cite-cli.ts"]) {
+    for (const p of ["README.md", "docs/guide/citations.md", "docs/guide/mcp.md", "docs/PLAN.md", "skills/doctopus-research/SKILL.md", "skills/doctopus/SKILL.md", "src/cite.ts", "src/cite-cli.ts"]) {
       const t = readFileSync(join(root, p), "utf8");
       expect([p, /low-entropy|cannot be guessed|cannot guess|so a .{0,40}cannot/i.test(t)]).toEqual([p, false]);
     }

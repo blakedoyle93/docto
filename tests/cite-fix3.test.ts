@@ -124,7 +124,7 @@ describe("5. more secret names", () => {
 });
 
 describe("6. re-recording is said out loud", () => {
-  it("README says an edited src starts a fresh record", () => {
-    expect(readFileSync(join(root, "README.md"), "utf8")).toMatch(/edit(ed|ing)? (a record's|the) `?src`?[^.]*(fresh|new) (checksum|baseline|record)/i);
+  it("the citations guide says an edited src starts a fresh record", () => {
+    expect(readFileSync(join(root, "docs", "guide", "citations.md"), "utf8")).toMatch(/edit(ed|ing)? (a record's|the) `?src`?[^.]*(fresh|new) (checksum|baseline|record)/i);
   });
 });
