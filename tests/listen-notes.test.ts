@@ -338,6 +338,22 @@ describe("docto listen: the backlog on start", () => {
     const j = lines((await run(dir, () => {}, { backlog: true })).out);
     expect(j.map((x) => [x.event, x.id, x.backlog])).toEqual([["backlog", undefined, undefined], ["walkthrough", "wt-20261208T100000-aaaaaa", true]]);
   });
+  it("a note filed between the first look and the backlog read is printed once, in the backlog", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    reviewsOf(dir);
+    const out: string[] = [];
+    const l = startListen(dir, (s) => out.push(s), () => {}, { pollMs: 30, onSeeded: () => put(dir, signed(idAt(1), { created: ago(1) })) });
+    await sleep(300);
+    l.close();
+    const j = lines(out);
+    expect(j.map((x) => [x.event, x.id, x.backlog])).toEqual([["backlog", undefined, undefined], ["note", idAt(1), true]]);
+  });
+  it("a reply dated ahead of now is answered by any agent reply on its note", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const r = { ts: new Date(Date.now() + 3600000).toISOString(), by: "Dana", text: "from the future" };
+    put(dir, { ...signed(idAt(1), { created: ago(60) }), replies: [{ ...r, sig: signReply(key, idAt(1), "d.md", r) }, { ts: ago(1), by: "Claude (agent)", text: "ok" }] });
+    expect((await run(dir, () => {}, { backlog: true })).out).toEqual([]);
+  });
   it("prints no backlog when there is no key yet", () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
     put(dir, signed(idAt(1), { created: ago(10) }));

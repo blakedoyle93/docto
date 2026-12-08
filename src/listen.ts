@@ -149,7 +149,9 @@ export function unanswered(folder: string, key: Buffer, now: number = Date.now()
     for (const x of r.replies ?? []) {
       const t = when(x.ts);
       if (typeof x.sig !== "string" || isAgentBy(x.by) || !Number.isFinite(t) || t < floor) continue;
-      if (!verifyReply(key, r.id, r.doc, x, x.sig) || agentReplied(r, t) || settledBySay(r.doc, r.id, t)) continue;
+      // Dated ahead of now (a clock that jumped back): any agent answer on the note counts, or a real one dated before it would never.
+      const since = Date.parse(x.ts) > now ? -Infinity : t;
+      if (!verifyReply(key, r.id, r.doc, x, x.sig) || agentReplied(r, since) || settledBySay(r.doc, r.id, since)) continue;
       out.push({ at: t, kind: "review", name, sigs: [x.sig], line: { ...replyLine(r, x, author), backlog: true } });
     }
   }
@@ -223,7 +225,7 @@ function walkthrough(root: string, id: string, key: Buffer, docs: Set<string>): 
  * `out` gets the JSON lines, `err` everything else. Polls, so a folder made after the start, a rename into place and a
  * missed fs event all behave the same.
  */
-export function startListen(folder: string, out: (line: string) => void, err: (line: string) => void, opts: { pollMs?: number } = {}): { close(): void } {
+export function startListen(folder: string, out: (line: string) => void, err: (line: string) => void, opts: { pollMs?: number; onSeeded?: () => void } = {}): { close(): void } {
   const dir = join(folder, "reviews");
   const seen = new Set<string>();
   const names = (): string[] => {
@@ -326,6 +328,8 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
       if (v) out(JSON.stringify(v));
     }
   };
+  // A test writes here, between the first look and the backlog read: the start race.
+  opts.onSeeded?.();
   // The backlog: what was filed while no listen ran (the Monitor's 30-minute re-arm gap, a closed session) and is still unanswered.
   // Printed once, before anything new, after one count line. Everything else already here stays old news.
   const startKey = loadKey(false);
@@ -336,8 +340,9 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
       out(JSON.stringify({ event: "backlog", count: back.length, ...(all.length > back.length ? { more: all.length - back.length } : {}) }));
       for (const b of back) out(JSON.stringify(b.line));
     }
-    // Something filed between the first look above and this read is in the backlog: it is not reported again as new.
-    for (const b of all) {
+    // Something filed between the first look above and this read and printed here is not reported again as new.
+    // Only what was printed: one left out by the cap and new since the first look is still reported by the scan.
+    for (const b of back) {
       if (b.kind === "walkthrough") { walkSeen.add(b.name); continue; }
       seen.add(b.name);
       let st = replyState.get(b.name);
