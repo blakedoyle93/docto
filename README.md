@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo/doctopus.svg" width="128" height="128" alt="Docto: a pink pixel-art octopus doctor, half asleep, with a head mirror, a coffee, a taped reflex hammer and a stethoscope">
+  <img src="docs/logo/doctopus.svg" width="128" height="128" alt="Doctopus: a pink pixel-art octopus doctor, half asleep, with a head mirror, a coffee, a taped reflex hammer and a stethoscope">
   <br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo/wordmark-dark.svg">
@@ -7,7 +7,7 @@
   </picture>
 </p>
 
-# Docto
+# Doctopus
 
 Tell your agent what you are working on. It interviews you, gathers the sources, and writes one readable doc. You read it, comment, and approve.
 
@@ -22,7 +22,7 @@ Tell your agent what you are working on. It interviews you, gathers the sources,
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
-    <img src="docs/readme/hero-light.png" width="720" alt="A Docto page: the title, the customer's words, and a claim with its evidence in the margin">
+    <img src="docs/readme/hero-light.png" width="720" alt="A Doctopus page: the title, the customer's words, and a claim with its evidence in the margin">
   </picture>
 </p>
 
@@ -98,7 +98,7 @@ Every write goes through the same parser and guards, so a broken doc is never sa
 
 ## Team comments
 
-Teammates open the shared page, highlight words and comment, then paste the comment block into a PR or issue. Your agent pulls them in with `gh` and answers each one. Docto makes no network call. See [Comments through GitHub](docs/guide/github-comments.md).
+Teammates open the shared page, highlight words and comment, then paste the comment block into a PR or issue. Your agent pulls them in with `gh` and answers each one. Doctopus makes no network call. See [Comments through GitHub](docs/guide/github-comments.md).
 
 <details>
 <summary><b>Without an agent: the CLI by hand</b></summary>
@@ -183,11 +183,11 @@ Also: [PLAN.md](docs/PLAN.md), [DESIGN.md](DESIGN.md), [PRODUCT.md](PRODUCT.md).
 
 ## What this is not
 
-No sign-in, no hosting, no upload, no AI call of its own. Docto runs no service; who can read a shared page is decided by where you put the file.
+No sign-in, no hosting, no upload, no AI call of its own. Doctopus runs no service; who can read a shared page is decided by where you put the file.
 
 ## Names
 
-- Product: Docto. Command: `docto`. Package: `@docto/docto`, private and not published.
+- Product: Doctopus. Command: `docto`. Package: `@docto/docto`, private and not published.
 - Environment: `DOCTO_NOW` (pins the day `check` lints against) and `DOCTO_BUDGET_MS`. No model key: the page and the CLI make no AI calls. All names come from `src/brand.ts`.
 - The wordmark: lowercase "docto" in Darumadrop One (Google Fonts, SIL Open Font License 1.1, notice in [licenses/DarumadropOne-OFL.txt](licenses/DarumadropOne-OFL.txt)). The page embeds only its four letters (c, d, o, t) as a woff2 of under 2 KB; the README drawings are the same letters as paths.
-- The mark: <img src="docs/logo/doctopus-16.svg" width="16" height="16" alt="The Docto face at 16px"> pixel art, a 32px drawing for the header and a hand-drawn 16px face for the favicon, in the PICO-8 palette plus two mixed colours. The grids live in `src/logo.ts`.
+- The mark: <img src="docs/logo/doctopus-16.svg" width="16" height="16" alt="The Doctopus face at 16px"> pixel art, a 32px drawing for the header and a hand-drawn 16px face for the favicon, in the PICO-8 palette plus two mixed colours. The grids live in `src/logo.ts`.

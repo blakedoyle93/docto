@@ -1,4 +1,4 @@
-# Docto
+# Doctopus
 
 Personal tool: store a feature's research as typed markdown records, render it as one simple view (detail folds out next to what it explains), let a reader highlight text and ask for what they need.
 

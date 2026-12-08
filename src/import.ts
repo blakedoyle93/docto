@@ -1,4 +1,4 @@
-// `docto import`: an existing document (Markdown, or a Notion-style export folder) as a Docto doc. Rules only: no
+// `docto import`: an existing document (Markdown, or a Notion-style export folder) as a Doctopus doc. Rules only: no
 // network, no AI, no tokens. This file is the pure half (text in, doc text and a report out); import-fs.ts reads and
 // writes the disk. Every record comes in pending. Nothing is dropped without the report saying so.
 // Parsing is by single passes over lines and characters. The only patterns run on user text are anchored and bounded

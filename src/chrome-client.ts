@@ -1,4 +1,4 @@
-// The one Menu, a floating Docto logo at the bottom right of the page (like a site's chat launcher; it opens upward): Share (copy the
+// The one Menu, a floating Doctopus logo at the bottom right of the page (like a site's chat launcher; it opens upward): Share (copy the
 // page's link), Jump to, the comments, Record, the author's own items (New doc, Guided steps) and the theme. A button, a popover of plain buttons and links, Esc and arrow keys, focus back on the button, and nothing in a
 // closed popover reachable by Tab. The popover is fixed over the page, so opening it moves nothing. Design: DESIGN.md "Header".
 import { logoUse } from "./logo.js";
@@ -47,7 +47,7 @@ export const CHROME_CSS = `
 .hm-pop{position:fixed;z-index:8;left:0;top:0;display:block;min-width:200px;width:max-content;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 0;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.3 var(--sans)}
 .hm-pop[hidden]{display:none}
 .hm-more-pop{width:280px}
-/* The launcher: the Docto mark, fixed bottom right (clear of the safe area), above the page and below every panel, toast and popover. The popover opens upward from it. The page gets room at its foot so nothing is read under it. */
+/* The launcher: the Doctopus mark, fixed bottom right (clear of the safe area), above the page and below every panel, toast and popover. The popover opens upward from it. The page gets room at its foot so nothing is read under it. */
 :root{--launch:56px;--lift:0px}
 body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-bottom,0px))}
 .launcher{position:fixed;z-index:6;right:max(var(--s4),env(safe-area-inset-right,0px));bottom:max(var(--s4),env(safe-area-inset-bottom,0px))}

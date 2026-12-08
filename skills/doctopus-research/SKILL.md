@@ -1,9 +1,9 @@
 ---
 name: doctopus-research
-description: Research one or more code repos for a Docto doc and file the findings as pending claims with evidence that cites real code (repo:path#L10-L24). Use when asked to investigate how the code works, check a claim against the code, or fill a doc from the repos, through the docto MCP tools.
+description: Research one or more code repos for a Doctopus doc and file the findings as pending claims with evidence that cites real code (repo:path#L10-L24). Use when asked to investigate how the code works, check a claim against the code, or fill a doc from the repos, through the docto MCP tools.
 ---
 
-# Researching code into a Docto doc
+# Researching code into a Doctopus doc
 
 You read code and file what you found as typed records a PO or engineer can follow back to the lines. Work through the docto MCP tools (see the `doctopus` skill for the loop, base hash and rules). Everything you file is pending. Reading a repo is your job; approving is never yours.
 

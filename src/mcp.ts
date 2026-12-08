@@ -1,4 +1,4 @@
-// `docto mcp <folder>`: a local MCP server (stdio) so an agent can work a Docto folder. No hosting, no AI calls.
+// `docto mcp <folder>`: a local MCP server (stdio) so an agent can work a Doctopus folder. No hosting, no AI calls.
 // Every write goes through runOp, the same core the author routes use, and keeps its guards: the file's base hash,
 // the ::: guard, the URL policy and the parse limits. On top of that the folder is a wall (no traversal, no links, no
 // hard links), and an agent's write is never an approval: approving is its own tool.
