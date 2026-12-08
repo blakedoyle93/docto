@@ -8,8 +8,9 @@ import { basename, dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
 import { BODY_KEYS, previewChange, previewDiff, runOp, withoutRevivedApprovals } from "./edit.js";
 import { approvalLeak } from "./approval-leak.js";
+import { planApprove, planBase } from "./approve-many.js";
 import { MAX_BATCH, guideStep, guidedDoc, guidedRenameNote, runBatch, type BatchOp } from "./guide.js";
-import { AUDIENCES, type Audience } from "./records.js";
+import { AUDIENCES, isPlaceholder, type Audience } from "./records.js";
 import { loadFigures } from "./figure.js";
 import { IMAGE_MAX_BYTES, checkImage, storeImage } from "./author-image.js";
 import { reviewItemsFor } from "./lint.js";
@@ -537,6 +538,54 @@ export function createLdocServer(opts: ServeOptions): Server {
   }
 
   /**
+   * "Sign off all" from the author's Menu: one person's click approves the records the list showed, no others.
+   * The page sends the ids it showed and, to apply, the plan base the server gave it for exactly that list (dry: true gives it).
+   * The server re-plans from the file's bytes (approve-many.ts), refuses when the base no longer matches (the file, the ids or
+   * the approver changed), and stamps who and when itself. Template placeholders are never included (no includeTemplates here).
+   */
+  const SIGNOFF_MAX = 5000;
+  async function authorSignoff(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
+    checkAuthorToken(req);
+    const body = (await readBody(req)) as { ids?: unknown; base?: unknown; dry?: unknown };
+    if (typeof body !== "object" || body === null || !Array.isArray(body.ids)) throw new HttpError(400, "body needs ids (a list)");
+    if (body.ids.length > SIGNOFF_MAX) throw new HttpError(400, `at most ${SIGNOFF_MAX} records at once`);
+    if (!body.ids.every((x) => typeof x === "string" && x.length > 0 && x.length <= 80)) throw new HttpError(400, "ids must be record ids");
+    const asked = [...new Set(body.ids as string[])];
+    const dry = body.dry === true;
+    if (!dry && typeof body.base !== "string") throw new HttpError(400, "sign off needs base (the plan base the list was shown with)");
+    const run = async () => {
+      const stamp = stampDoc(cur.file) ?? undefined;
+      const source = await readFile(cur.file, "utf8");
+      // Who approves is the person running the server, and the day is the server's: the page cannot say either.
+      const by = approver(undefined, process.env, () => gitUserName(dirname(cur.file)));
+      const approval = { by, on: today() };
+      if (dry) {
+        // Only what is still waiting for a yes and is not template text: anything else the page showed is left out of the list.
+        const { doc, errors } = parseDoc(source, cur.file);
+        if (errors.length) return { status: 422, body: { ok: false, errors: ["the doc has errors: run check on it"] } };
+        const open = new Set(doc.records.filter((r) => r.visibility !== "hidden" && r.status === "pending" && !isPlaceholder(r)).map((r) => r.id));
+        const ids = asked.filter((id) => open.has(id));
+        if (!ids.length) return { status: 200, body: { ok: true, lines: [], base: planBase(source, [], by) } };
+        const plan = planApprove(source, cur.file, { ids, approval });
+        if (!plan.ok) return { status: 422, body: { ok: false, errors: plan.errors.slice(0, 5) } };
+        return { status: 200, body: { ok: true, lines: plan.approve, base: planBase(source, plan.approve.map((l) => l.id), by) } };
+      }
+      if (!asked.length) return { status: 422, body: { ok: false, errors: ["nothing to sign off"] } };
+      if (body.base !== planBase(source, asked, by)) return { status: 409, body: { ok: false, errors: ["the file changed since this list was shown, open it again"] } };
+      const plan = planApprove(source, cur.file, { ids: asked, approval });
+      if (!plan.ok) return { status: 422, body: { ok: false, errors: plan.errors.slice(0, 5) } };
+      if (plan.approve.length !== asked.length || plan.already.length) return { status: 409, body: { ok: false, errors: ["the list is not what is waiting any more, open it again"] } };
+      const leak = approvalLeak(source, plan.source, cur.file, asked);
+      if (leak) return { status: 422, body: { ok: false, errors: [leak] } };
+      const kept = writeWithUndo(cur.file, source, plan.source, `sign off ${asked.length} record${asked.length === 1 ? "" : "s"} (in the browser)`, stamp ? { expect: stamp } : {});
+      return { status: 200, body: { ok: true, count: asked.length, base: sha(plan.source), undo: kept.ok } };
+    };
+    const next = editChain.then(run, run);
+    editChain = next.catch(() => undefined);
+    return next;
+  }
+
+  /**
    * Import comments a colleague sent back (the same check as `reviews import`). `dry` answers with what would be
    * imported and writes nothing. Whatever the file says, every comment comes in open: no status, reply or approval.
    */
@@ -760,6 +809,14 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
       if (method !== "POST") throw new HttpError(405, "method not allowed");
       const out = await authorEdit(req);
+      send(res, out.status, out.body);
+      return;
+    }
+
+    if (path === "/author/signoff") {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      const out = await authorSignoff(req);
       send(res, out.status, out.body);
       return;
     }

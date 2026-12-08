@@ -550,18 +550,6 @@ main.addEventListener("click",(e)=>{
   showPop();
   showMore("comment");
 });
-// The author's Fix it on a record that has no text to edit (a drawing, an image, options, a number): the same record-scope
-// comment a click on its background opens, marked fixFor so the record's ask can say "Fix asked" once it is saved. Needs action, so the box starts ticked.
-function openWholeComment(rec,anchor){
-  if(!rec||!anchor)return;
-  elHide();
-  const type=rec.getAttribute("data-type")||"";
-  cur={recordId:rec.getAttribute("data-record-id"),recordHash:rec.getAttribute("data-hash")||"",quote:"",prefix:"",suffix:"",scope:"record",
-    recordLabel:WHOLE_LABEL[type]||"Whole "+type,fixFor:true,back:anchor,rect:()=>anchor.getBoundingClientRect()};
-  showPop();
-  needsBox.checked=true;needsTouched=false;
-  showMore("comment",true);
-}
 elDot.addEventListener("click",()=>{
   const t=elAt;if(!t)return;
   // Whole-record mode: the record's own ask (the same one its keyboard button opens), anchored to the dot, which stays where it is.
