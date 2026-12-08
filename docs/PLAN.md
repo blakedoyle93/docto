@@ -433,3 +433,4 @@ Every component, not just the text, should be a clear step above Notion on deskt
 - Charts, tables, sequence, timeline, schema, mock: interactions people miss or find broken in Notion; desktop and phone both first-class.
 - Launcher: the logo alone, no button border, gentle idle motion, hover grows with a small sparkle (Clippy feel), reduced-motion safe.
 - Light mode is the default (done on main f0704a8); dark only by the reader's choice.
+- Left rail (outline/appendix) can be hidden so content gets the room; remembered per reader (asked 2026-12-08).
