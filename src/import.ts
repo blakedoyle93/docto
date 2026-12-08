@@ -810,7 +810,7 @@ export function importDocs(inp: ImportInput): ImportResult {
     body: `Imported from ${from} on ${day} by ${CMD} import. The original file was not changed. Every record from the import is pending review.`, want: () => true, at: "import",
   };
   const all = [srcRec, ...recs];
-  const attrOf = (r: Rec) => `id=${r.id} section=${r.section} audience=po,eng,vis ${r.attrs} status=pending`;
+  const attrOf = (r: Rec) => `id=${r.id} section=${r.section} ${r.attrs} status=pending`;
   const blocks = all.map((r) => {
     if (r.type === "chart") return `:::chart{${attrOf(r)}}\n\`\`\`csv\n${r.body}\n\`\`\`\n:::`;
     return `:::${r.type}{${attrOf(r)}}${r.body ? `\n${r.body}` : ""}\n:::`;

@@ -73,9 +73,9 @@ const FLAG_WORDS: Record<string, string> = {
   text: "T   The text (\\n is read as a newline)",
   "text-file": "F   The text from a file, or - for stdin (many lines: cat note.txt | ... --text-file -), taken as written. Same checks and size limit as --text. Give --text or --text-file",
   "impact:text": "NOTE   A note under the number",
-  depth: "D   summary, detail or appendix (default detail)",
-  "summary:depth": "D   summary, detail or appendix (default summary: it is the lead)",
-  audience: "A   Which lenses show it: po, eng, vis, comma separated (default all three)",
+  depth: "D   author attribute: summary, detail or appendix; detail folds next to what it explains (default detail)",
+  "summary:depth": "D   author attribute: summary, detail or appendix; detail folds next to what it explains (default summary: it is the lead)",
+  audience: "A   po, eng, vis, comma separated: read, ignored by the viewer",
   for: "ID   The claim, decision or assumption this supports",
   tone: "T   info, warn or tip: a quiet ruled callout (warn only for a caution). Leave it off for plain text",
   cites: "ID[,ID]   The records the answer relies on (each must exist)",
@@ -217,9 +217,9 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "build", group: "Start", summary: "write the doc as one self-contained HTML file",
-    usage: ["build <file.md> [-o out.html] [--lens po|eng|vis] [--changelog] [--excerpts [--repos name=path ...]]"],
-    flags: [["-o PATH", "Where to write the page (default out/<name>.html). Never a markdown file, never the doc itself"], ["--lens po|eng|vis", "Open the page in this lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address names no #lens=. A reader's saved level and a #lens= link still win"], ["--changelog", "Put the git change log in the page: an \"Edited\" chip on records changed in the last 5 commits and a What changed panel with short commit hashes, days and subjects (never an author or email; an address-like word in a subject is replaced). It READS the doc's git history and the page then holds commit subjects, so it is off unless you pass the flag. serve shows it (local only)"], ["--excerpts", "Put the code that evidence cites (src=repo:path#L10-L24) into the page, collapsed under the source line: at most 60 lines each and 40 a page, never a secret or key file, a line that looks like a secret refuses that excerpt. It READS YOUR REPOS and the page then contains source code, so it is off unless you pass the flag (excerpts: true in the doc's front matter only records that it expects it, and prints a hint when the flag is missing); the command lists the files that went in. share and library embed nothing unless given --excerpts too"], ["--repos name=path", "With --excerpts: where a repo is when it is outside the doc's folder (as for cite-check)"]],
-    examples: ["build holds.md", "build holds.md -o ~/Desktop/holds.html", "build holds.md --lens eng", "build holds.md --excerpts"],
+    usage: ["build <file.md> [-o out.html] [--changelog] [--excerpts [--repos name=path ...]]"],
+    flags: [["-o PATH", "Where to write the page (default out/<name>.html). Never a markdown file, never the doc itself"], ["--changelog", "Put the git change log in the page: an \"Edited\" chip on records changed in the last 5 commits and a What changed panel with short commit hashes, days and subjects (never an author or email; an address-like word in a subject is replaced). It READS the doc's git history and the page then holds commit subjects, so it is off unless you pass the flag. serve shows it (local only)"], ["--excerpts", "Put the code that evidence cites (src=repo:path#L10-L24) into the page, collapsed under the source line: at most 60 lines each and 40 a page, never a secret or key file, a line that looks like a secret refuses that excerpt. It READS YOUR REPOS and the page then contains source code, so it is off unless you pass the flag (excerpts: true in the doc's front matter only records that it expects it, and prints a hint when the flag is missing); the command lists the files that went in. share and library embed nothing unless given --excerpts too"], ["--repos name=path", "With --excerpts: where a repo is when it is outside the doc's folder (as for cite-check)"]],
+    examples: ["build holds.md", "build holds.md -o ~/Desktop/holds.html", "build holds.md --excerpts"],
     notes: () => [`While every record is still pending review the command says so and prints the command that approves them (${CMD} approve <file.md> --all-pending: it previews first and prints the line that applies it).`],
     exit: ["0  the page was written", "1  the doc has errors (they are listed) or the page cannot be written there: nothing is built"],
   },
@@ -342,9 +342,9 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "library", group: "Share", summary: "build every doc under a folder, with one page that lists and searches them",
-    usage: ["library <folder> [-o <out-folder>] [--lens po|eng|vis] [--stale-days N] [--strict] [--no-approvers]", "library --serve <folder> [--port N] [--no-approvers]", "library --check <folder> [--strict]"],
-    flags: [["-o PATH", "Where to write the library (default out/library/)"], ["--lens po|eng|vis", "With a build: open each doc page in this lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address names no #lens=. A reader's saved level and a #lens= link still win"], ["--serve", "Serve it on 127.0.0.1, read-only, rebuilt as files change"], ["--port N", "With --serve: the port (default a free one)"], ["--check", "Report problems across docs and build nothing"], ["--stale-days N", "After how many days without a change a doc is listed as needing attention"], ["--strict", "With a build or --check: exit 1 on any problem"], ["--no-approvers", "Leave the names on approval stamps out of the pages (the day stays). Without it the pages show who approved each record, and the command says so"]],
-    examples: ["library docs/", "library docs/ -o site/", "library docs/ --lens po", "library --check docs/ --strict"],
+    usage: ["library <folder> [-o <out-folder>] [--stale-days N] [--strict] [--no-approvers]", "library --serve <folder> [--port N] [--no-approvers]", "library --check <folder> [--strict]"],
+    flags: [["-o PATH", "Where to write the library (default out/library/)"], ["--serve", "Serve it on 127.0.0.1, read-only, rebuilt as files change"], ["--port N", "With --serve: the port (default a free one)"], ["--check", "Report problems across docs and build nothing"], ["--stale-days N", "After how many days without a change a doc is listed as needing attention"], ["--strict", "With a build or --check: exit 1 on any problem"], ["--no-approvers", "Leave the names on approval stamps out of the pages (the day stays). Without it the pages show who approved each record, and the command says so"]],
+    examples: ["library docs/", "library docs/ -o site/", "library --check docs/ --strict"],
     exit: ["0  the library was built, or checked", "1  the folder cannot be read, the output cannot be written, or --strict found a problem"],
   },
   {
@@ -373,9 +373,9 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "share", group: "Share", summary: "write one doc as a folder to hand over: the page, its comments export and a README",
-    usage: ["share <file.md> [-o <folder>] [--lens po|eng|vis] [--no-approvers] [--changelog]"],
-    flags: [["-o PATH", "Where to write the folder (default out/share/<name>/)"], ["--lens po|eng|vis", "Open the page in this lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address names no #lens=. A reader's saved level and a #lens= link still win"], ["--no-approvers", "Leave the names on approval stamps out of the copy (the day stays; the source doc is not changed). Without it the page shows who approved each record, and the command and README.txt say so"], ["--changelog", "Put the git change log in the page (as build --changelog): commit hashes, days and subjects, off unless given"]],
-    examples: ["share holds.md", "share holds.md -o ~/Desktop/holds", "share holds.md --lens po"],
+    usage: ["share <file.md> [-o <folder>] [--no-approvers] [--changelog]"],
+    flags: [["-o PATH", "Where to write the folder (default out/share/<name>/)"], ["--no-approvers", "Leave the names on approval stamps out of the copy (the day stays; the source doc is not changed). Without it the page shows who approved each record, and the command and README.txt say so"], ["--changelog", "Put the git change log in the page (as build --changelog): commit hashes, days and subjects, off unless given"]],
+    examples: ["share holds.md", "share holds.md -o ~/Desktop/holds"],
     exit: ["0  the folder was written", "1  the doc has errors or the folder cannot be written"],
   },
   {
@@ -393,7 +393,7 @@ const table = (rows: [string, string][]) => {
 
 /** The top of `docto --help`: every command in its group, one line each. */
 export function overview(): string {
-  const out = [`${CMD}: store research as typed records, read it through audience lenses`, ""];
+  const out = [`${CMD}: store research as typed records, read it as one view`, ""];
   for (const g of GROUPS) {
     if (!COMMANDS.some((c) => c.group === g)) continue;
     out.push(`${g}:`, ...table(COMMANDS.filter((c) => c.group === g).map((c) => [`${CMD} ${c.name}`, c.summary])), "");
