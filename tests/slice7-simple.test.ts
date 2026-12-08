@@ -64,7 +64,10 @@ describe("lens and depth are one quiet control", () => {
     const view = /<div class="view" id="view">([\s\S]*?)<\/div><\/div>/.exec(simple)![1]!;
     expect(view).toContain('data-level="summary"');
     expect(view).not.toContain('name="lens"');
-    expect(bar).toContain(view);
+    // The level is in the Menu, which is now the floating launcher outside the bar.
+    expect(bar).not.toContain(view);
+    const menu = /<div class="hm-pop hm-more-pop" id="more-pop"[\s\S]*$/.exec(simple)![0];
+    expect(menu).toContain(view);
     expect(simple.match(/class="doc-depth"/g)).toHaveLength(1);
   });
 });

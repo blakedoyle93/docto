@@ -2,7 +2,8 @@
 // link that opens in one lens), Jump to, Contradictions, Why we chose this, the asks, the author's own items and the
 // theme. A button, a popover of plain buttons and links, Esc and arrow keys, focus back on the button, and nothing in a
 // closed popover reachable by Tab. The popover is fixed over the page, so opening it moves nothing. Design: DESIGN.md "Header".
-import { logoSvg } from "./logo.js";
+import { logoUse } from "./logo.js";
+import { MARK_ID, NAME } from "./brand.js";
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -34,7 +35,7 @@ export interface MenuParts {
 /** The one Menu. Every page has it; what is in it depends on the page. Items keep the ids they had before they moved in here. */
 export function menuHtml(p: MenuParts): string {
   return (
-    `<div class="hm-host hm-more launcher" id="more" data-up><button type="button" class="hm-btn hm-more-btn launcher-btn" id="more-btn" aria-label="Docto menu" aria-expanded="false" aria-controls="more-pop"><span class="mark lc-i" aria-hidden="true">${logoSvg(40)}</span></button>` +
+    `<div class="hm-host hm-more launcher" id="more" data-up><button type="button" class="hm-btn hm-more-btn launcher-btn" id="more-btn" aria-label="${NAME} menu" aria-expanded="false" aria-controls="more-pop"><span class="mark lc-i" aria-hidden="true">${logoUse(MARK_ID, 40)}</span></button>` +
     `<div class="hm-pop hm-more-pop" id="more-pop" role="group" aria-label="Menu" hidden>` +
     (p.view ?? "") + p.share +
     `<div class="jump" id="jump"><button type="button" class="hm-i keep jump-b" id="jump-b" aria-expanded="false" aria-controls="jump-pop">Jump to</button>` +

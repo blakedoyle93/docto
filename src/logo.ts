@@ -100,8 +100,9 @@ export function outlinePixels(grid: readonly string[]): Set<string> {
 }
 
 /** Page CSS: lighten the outline in the dark theme only (system dark unless the page is forced light, or forced dark). */
-export const LOGO_DARK_CSS = `@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mark .fo{fill:${DARK_OUTLINE}}}
-[data-theme="dark"] .mark .fo{fill:${DARK_OUTLINE}}
+export const LOGO_DARK_CSS = `.fo{fill:var(--logo-fo,${PALETTE[1]})}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mark{--logo-fo:${DARK_OUTLINE}}}
+[data-theme="dark"] .mark{--logo-fo:${DARK_OUTLINE}}
 `;
 /** The same rule for an SVG that stands alone (favicon, README image): it follows the system scheme. */
 const OWN_DARK_STYLE = `<style>@media (prefers-color-scheme:dark){.fo{fill:${DARK_OUTLINE}}}</style>`;
@@ -110,7 +111,7 @@ const OWN_DARK_STYLE = `<style>@media (prefers-color-scheme:dark){.fo{fill:${DAR
  * One rect per run of same-coloured pixels in a row. Whole-pixel coordinates and crispEdges: no smoothing at any scale.
  * Outline runs carry class "fo" so a dark theme can lighten them; `own` embeds that rule in the SVG itself.
  */
-function gridSvg(grid: readonly string[], size?: number, own = false): string {
+function gridSvg(grid: readonly string[], size?: number, own = false, id?: string): string {
   const n = grid.length;
   const outline = outlinePixels(grid);
   const rects: string[] = [];
@@ -126,12 +127,17 @@ function gridSvg(grid: readonly string[], size?: number, own = false): string {
     }
   });
   const wh = size ? ` width="${size}" height="${size}"` : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}"${wh} shape-rendering="crispEdges">${own ? OWN_DARK_STYLE : ""}${rects.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg"${id ? ` id="${id}"` : ""} viewBox="0 0 ${n} ${n}"${wh} shape-rendering="crispEdges">${own ? OWN_DARK_STYLE : ""}${rects.join("")}</svg>`;
 }
 
-/** SVG markup for the 32px mark, for inline use in a page that has LOGO_DARK_CSS. `size` adds width/height. */
-export function logoSvg(size?: number): string {
-  return gridSvg(DOCTOPUS_32, size);
+/** SVG markup for the 32px mark, for inline use in a page that has LOGO_DARK_CSS. `size` adds width/height; `id` lets a second copy be a `<use>` of this one (logoUse). */
+export function logoSvg(size?: number, id?: string): string {
+  return gridSvg(DOCTOPUS_32, size, false, id);
+}
+
+/** A second mark on the same page, drawn from the one with `id` (about 24 KB saved). The outline's dark colour reaches it through --logo-fo, which crosses into the <use> copy where `.mark .fo` cannot. */
+export function logoUse(id: string, size: number): string {
+  return `<svg viewBox="0 0 ${DOCTOPUS_32.length} ${DOCTOPUS_32.length}" width="${size}" height="${size}"><use href="#${id}"/></svg>`;
 }
 
 /** The 32px mark as a file of its own (README image): carries its own dark rule. */

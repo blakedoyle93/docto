@@ -276,7 +276,8 @@ describe("critic round: calm view fixes", () => {
     const page = renderDoc(doc(":::claim{id=c1 section=s status=approved}\nx\n:::"), undefined, { simple: true });
     expect(page).not.toContain("viewEl");
     expect(page).toContain('e.key==="Escape"&&api.open');
-    expect(page).toMatch(/@media \(max-width:359px\)\{[^}]*\.menu-btn \.m-t\{display:none\}/);
+    // The Menu is the floating launcher (an icon, no label); on a 320 phone its popover fits the screen.
+    expect(page).toMatch(/@media \(max-width:359px\)\{\.hm-more-pop\{width:min\(280px,calc\(100vw - 16px\)\)\}/);
     expect(page).toMatch(/\.menu-btn\{[^}]*white-space|\.lens label\{[^}]*white-space:nowrap/);
   });
 });
