@@ -94,7 +94,7 @@ export function optionColumnWeights(o: NonNullable<DocRecord["options"]>): numbe
 
 /**
  * Options on shared criteria. The chosen row is highlighted and says Proposed until its decision is made, then Chosen.
- * A row with a decision opens it; `look` gives that decision's state and whether it is in this lens.
+ * A row with a decision opens it; `look` gives that decision's state and whether the page draws it.
  */
 export function optionsHtml(r: DocRecord, look: (id: string) => { state: DecisionState; shown: boolean } | undefined, elAttr: (key: string) => string = () => ""): string {
   const o = r.options;
@@ -142,7 +142,7 @@ export function figureHtml(r: DocRecord, load: FigureLoad | undefined, refOnly =
 
 /** A dot opens its label: the matching line under the image is marked, one at a time. */
 export const FIGURE_JS = `
-// Each image is in the page once. Remember it by figure id, then fill every lens that names it.
+// Each image is in the page once. Remember it by figure id, then fill every figure that names it.
 const FIGS={};document.querySelectorAll("[data-fig] img[src]").forEach(i=>{FIGS[i.closest("[data-fig]").dataset.fig]=i.src;});
 function fillFigs(){document.querySelectorAll(".fig[data-fig] img:not([src])").forEach(i=>{const s=FIGS[i.closest("[data-fig]").dataset.fig];if(s)i.src=s;});}
 document.addEventListener("click",(e)=>{

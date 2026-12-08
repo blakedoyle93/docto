@@ -109,8 +109,8 @@ function toFlow(g: RecordGraph, edges: RecordGraph["edges"], counts: Map<string,
   };
 }
 
-/** The collapsible panel for one lens. Empty when fewer than MIN_GRAPH_EDGES links would be drawn (evidence links are counted on claims, not drawn). */
-export function graphPanelHtml(g: RecordGraph, lens: string): string {
+/** The collapsible panel, drawn once. Empty when fewer than MIN_GRAPH_EDGES links would be drawn (evidence links are counted on claims, not drawn). */
+export function graphPanelHtml(g: RecordGraph): string {
   const { edges, counts, pending } = collapseEvidence(g);
   if (edges.length < MIN_GRAPH_EDGES) return "";
   // Past this size the drawing is unreadable and the layout is slow (and recursive: 9,000 chained records ran it out
@@ -131,7 +131,7 @@ export function graphPanelHtml(g: RecordGraph, lens: string): string {
   const down = layoutFlow({ ...flow, dir: "TD" });
   const fit = (l: { width: number; height: number }) => Math.min(GRAPH_FRAME_W / (l.width || 1), GRAPH_MAX_H / (l.height || 1));
   const layout = fit(down) > fit(across) ? down : across;
-  const svg = flowSvg(flow, `Record graph: ${nRecords} records, ${edges.length} links${pendNote}`, `graph-${lens}`, { nodeClass, nodeTitle, edgeClass, fill: true, maxh: GRAPH_MAX_H, layout });
+  const svg = flowSvg(flow, `Record graph: ${nRecords} records, ${edges.length} links${pendNote}`, "graph", { nodeClass, nodeTitle, edgeClass, fill: true, maxh: GRAPH_MAX_H, layout });
   const types = RECORD_TYPES.filter((t) => flow.nodes.some((n) => byId.get(n.id)!.type === t));
   const kinds = EDGE_KINDS.filter((k) => edges.some((e) => e.kind === k));
   const legend =
@@ -141,7 +141,7 @@ export function graphPanelHtml(g: RecordGraph, lens: string): string {
     `</ul>` +
     `<p class="gp-note">Arrows run from the record that carries the link to the record it points at: ${kinds.map((k) => PHRASE[k].out.toLowerCase()).join(", ")}. Dotted arrows are looser (cites, mentions). Select a record to jump to it. The drawing leaves out evidence links (shown as counts); the Connections lists and the ${CMD} graph command show every link.</p>`;
   return (
-    `<details class="graph-panel" data-graph="${esc(lens)}"><summary><span class="gp-t">Record graph</span>` +
+    `<details class="graph-panel" data-graph="doc"><summary><span class="gp-t">Record graph</span>` +
     `<span class="gp-n">${nRecords} records, ${edges.length} links${pendNote}</span></summary>` +
     `<div class="gp-body">${svg}${legend}<p class="gp-hidden" aria-live="polite"></p></div></details>`
   );
@@ -151,7 +151,7 @@ export function graphPanelHtml(g: RecordGraph, lens: string): string {
 type GraphIndex = { byId: Map<string, RecordGraph["nodes"][number]>; out: Map<string, RecordGraph["edges"]>; in: Map<string, RecordGraph["edges"]> };
 const INDEX = new WeakMap<RecordGraph, GraphIndex>();
 
-/** The graph by record, built once: this is asked for every record of every lens, and scanning all nodes and edges each time was quadratic. */
+/** The graph by record, built once: this is asked for every record, and scanning all nodes and edges each time was quadratic. */
 function indexOf(g: RecordGraph): GraphIndex {
   let ix = INDEX.get(g);
   if (ix) return ix;

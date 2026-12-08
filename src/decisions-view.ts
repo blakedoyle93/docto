@@ -91,7 +91,7 @@ function evidenceOf(doc: Doc, id: string): DocRecord[] {
   return doc.records.filter((r) => r.type === "evidence" && r.for === id && r.visibility !== "hidden");
 }
 
-/** The dated trail, oldest first. Lives outside the lens templates: it is the same in every lens. */
+/** The dated trail, oldest first. Lives outside <main>. */
 export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   if (!m.items.length && !author) return "";
   const n = m.since.length;
@@ -138,7 +138,7 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   );
 }
 
-/** Every decision with its reasoning, newest first. Not tied to a lens. `md` renders a record body. */
+/** Every decision with its reasoning, newest first. `md` renders a record body. */
 export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string, back = false): string {
   if (!m.items.length) return "";
   const secTitle = new Map(doc.sections.map((s) => [s.id, s.title]));
@@ -162,7 +162,7 @@ export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string
     // While Why is on, #doc is not drawn and this is the page's one main landmark (a hidden section is not in the tree, so the role costs nothing the rest of the time).
     `<section class="why-sec" id="why" role="main" aria-labelledby="why-h" hidden>` +
     `<div class="sec-head"><h2 id="why-h" tabindex="-1">Why we chose this</h2><span class="trail-n">${m.items.length} decision${m.items.length === 1 ? "" : "s"}, newest first</span>${back ? `<button type="button" class="btn why-back" id="why-back">Back to the doc</button>` : ""}</div>` +
-    `<p class="trail-lede">Only the decisions, with their reasoning, whichever lens they were written for. Struck-through ones were later replaced.</p>` +
+    `<p class="trail-lede">Only the decisions, with their reasoning. Struck-through ones were later replaced.</p>` +
     `<ol class="why">${items.join("")}</ol></section>`
   );
 }

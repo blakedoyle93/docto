@@ -1,17 +1,17 @@
 import { markdownToHtml } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
 import { citeDrift } from "./cite-shape.js";
-import { AUDIENCES, REVIEW_LABELS, recordTitle as title, type Audience, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { AUDIENCES, REVIEW_LABELS, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyButtonHtml, whyHtml } from "./decisions-view.js";
-import { CHROME_CSS, CHROME_SCRIPT, menuHtml, menuViewHtml, shareHtml } from "./chrome-client.js";
+import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
 import { AUTHOR_CSS, authorScript } from "./author-client.js";
 import { currentValues } from "./edit.js";
-import { VISUAL_TYPES, lensTop, recordsForLens, sectionOrder } from "./order.js";
-export { VISUAL_TYPES, recordsForLens };
+import { VISUAL_TYPES, foldPlan, viewTop, type PlanItem } from "./order.js";
+export { VISUAL_TYPES };
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
 import { STORE_JS } from "./store-client.js";
 import { MOCK_CSS, MOCK_SCRIPT, frameScript, mockHtml } from "./mock-view.js";
@@ -44,13 +44,6 @@ import { ROBOTS_META, descriptionMeta } from "./seo-meta.js";
 import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID, TITLE_SUFFIX, WORDMARK, MARK_ID } from "./brand.js";
 
 export { markdownToHtml };
-
-export const LENS_LABELS: Record<Audience, string> = { po: "PO", eng: "Engineer", vis: "Visual" };
-/** What each lens is for, in one line: the lens buttons' tooltips, and the line under the doc's meta. */
-const LENS_HELP: Record<Audience, string> = { po: "PO: what went wrong, how big it is, what we decided", eng: "Engineer: how it is built, with the code and data", vis: "Visual: the charts, flows and screens first" };
-/** The value of `--lens`: exactly po, eng or vis, else null. */
-export function lensFlag(v: string | undefined): Audience | null { return v !== undefined && (AUDIENCES as readonly string[]).includes(v) ? (v as Audience) : null; }
-const LENS_SHORT: Record<Audience, string> = { po: "PO", eng: "Eng", vis: "Vis" };
 
 /** What a screen reader hears before a callout: the tone in words, so colour is never the only cue. */
 const NOTE_TONE_WORDS = { info: "Info", warn: "Caution", tip: "Tip" } as const;
@@ -102,16 +95,6 @@ function isOpen(r: DocRecord): boolean {
   return r.visibility !== "collapsed";
 }
 
-/** Pull register: which lenses carry the record. Filled box is in, open box is out. */
-function pulls(r: DocRecord): string {
-  const inList = AUDIENCES.filter((l) => r.audience.includes(l));
-  const label = `Shown in the ${inList.map((l) => LENS_LABELS[l]).join(", ")} ${inList.length === 1 ? "pull" : "pulls"}`;
-  const marks = AUDIENCES.map(
-    (l) => `<span${r.audience.includes(l) ? ' class="in"' : ""} aria-hidden="true">${LENS_SHORT[l]}</span>`,
-  ).join("");
-  return `<span class="pulls" role="img" aria-label="${escapeHtml(label)}">${marks}</span>`;
-}
-
 const REF_LABELS: Record<string, string> = { github: "GitHub", notion: "Notion", slack: "Slack", ticket: "Ticket" };
 const TICKET_LABELS: Record<string, string> = { linear: "Linear", jira: "Jira", "github-issue": "GitHub issue" };
 
@@ -145,8 +128,8 @@ function fmtNum(n: number): string {
   return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
-/** What a record needs to know about the rest of the lens. */
-interface LensCtx { /** The lenses already written, first lens first: the records each holds in full. A record that comes out the same here is written as a reference to the first of them that has it. */ base?: LensBase[] | undefined; /** Filled as records are drawn: the ones this lens writes in full, id to compare key. */ drawn: Map<string, string>; /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; lens: Audience; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual in this lens. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
+/** What a record needs to know about the rest of the page. */
+interface DrawCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -173,30 +156,26 @@ export interface RenderAssets {
   docId?: string;
   /** The page is a file written by `build`, with no server behind it: its policy allows no connection at all. */
   standalone?: boolean;
-  /** The lens the page opens in when the address names none (`--lens`): carried as data-default-lens on <main>. A saved level and an address still win. */
-  defaultLens?: Audience;
   /** The comments saved beside the doc (what the served page's GET /reviews gives), embedded read-only in a built page so a copy opened from disk shows them. */
   saved?: unknown[];
-  /** The calm reader view: no pending chips or confidence rings, no hover popovers, no Ask-with-AI, no record graph, contradictions panel or "Why we chose this" view; lens and depth are one quiet control. Author mode and a bare renderDoc keep the full view. */
+  /** The calm reader view: no pending chips or confidence rings, no hover popovers, no Ask-with-AI, no record graph, contradictions panel or "Why we chose this" view. Author mode and a bare renderDoc keep the full view. */
   simple?: boolean;
   /** The page is one of a library (`library`): its header links back to the library's index.html. Never set by a single-doc build. */
   library?: boolean;
-  /** The detail level for the whole document is chosen in the header (the author's View control), so the lens does not draw its own row. Set by renderDoc for the author page. */
-  headerDepth?: boolean;
   /** The page is the author's: set by renderDoc. The approval stamp keeps its node in each record's footer (hidden by CSS) because the author's menu reads it. */
   author?: boolean;
   /** The doc's git change log (changelog.ts): a chip on each record it says changed, and a panel of commits. Read by the caller; nothing here touches git. */
   changes?: Changelog;
 }
 
-/** Two-sided card: the records a conflict sets against each other. A side outside this lens is named, not linked. */
-function conflictHtml(r: DocRecord, ctx: LensCtx): string {
+/** Two-sided card: the records a conflict sets against each other. A side the page does not draw is named, not linked. */
+function conflictHtml(r: DocRecord, ctx: DrawCtx): string {
   const side = (id: string) => {
     const t = ctx.doc.records.find((x) => x.id === id);
     // A hidden record is absent from the output: no id, no title, whatever the parser let through.
     if (!t || t.visibility === "hidden") return `<div class="cf-side cf-out"><span class="cf-note">Not shown</span></div>`;
     const head = `<span class="cf-k">${TYPE_LABELS[t.type]} <span class="cf-id">${escapeHtml(t.id)}</span></span>`;
-    if (!ctx.ids.has(id)) return `<div class="cf-side cf-out" data-type="${t.type}">${head}<span class="cf-t">${escapeHtml(title(t))}</span><span class="cf-note">Not in this lens</span></div>`;
+    if (!ctx.ids.has(id)) return `<div class="cf-side cf-out" data-type="${t.type}">${head}<span class="cf-t">${escapeHtml(title(t))}</span><span class="cf-note">Not shown</span></div>`;
     return `<div class="cf-side" data-type="${t.type}">${head}<a class="cf-t" href="#rec-${escapeHtml(id)}" data-jump="${escapeHtml(id)}">${escapeHtml(title(t))}</a></div>`;
   };
   const [a, b] = r.between as [string, string];
@@ -222,16 +201,6 @@ function diagramHtml(r: DocRecord): string {
     `<pre class="diagram-src"><code>${escapeHtml(r.mermaid ?? "")}</code></pre><figcaption>${escapeHtml(cap)}</figcaption></figure>`
   );
 }
-
-/** A record another lens draws exactly as the first lens does: the page keeps one copy and this names it (showLens in the page script puts it back). */
-/** The records one lens holds in full in the page, by id, as the key two lenses are compared by. */
-export interface LensBase { lens: Audience; keys: Map<string, string> }
-
-/** `from` is the lens whose copy is meant. `mv` is the one thing a lens may still say differently about a shared record: where its listing puts it (the author's Move buttons read it). */
-export const sameRef = (id: string, mv: number, from: Audience = AUDIENCES[0]!): string => `<i hidden data-same="${escapeHtml(id)}" data-from="${from}" data-mv="${mv}"></i>`;
-
-/** What one record comes out as: `full` is its HTML; `thin` is the same with every record the first lens already holds written as a reference; `key` is `full` without the listing group, which is what two lenses are compared by. */
-interface Drawn { full: string; thin: string; key: string }
 
 /** `par` is the record this one is nested under (evidence under what it supports); `sec` the section it is drawn in. */
 /** "Code changed since <day>": the last `docto cite-check` found the cited lines different. Words only: no checksum, no path. Shown in every build, a reader needs it most. */
@@ -268,9 +237,9 @@ function pendingIsMinority(doc: Doc): boolean {
   return v;
 }
 
-function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: DocRecord, sec: string = r.section): Drawn {
-  const { byParent, graph, lens } = ctx;
-  // The one summary at the top of a lens is the doc's lede: it is never folded.
+function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: DocRecord, sec: string = r.section): string {
+  const { byParent, graph } = ctx;
+  // The one summary at the top of the page is the doc's lede: it is never folded.
   const teased = isTeased(r, ctx.visSecs.has(sec)) && !ctx.lede.has(r.id);
   let body = "";
   // The parts of a drawn record a comment can point at. The same keys are worked out by the server when it checks one.
@@ -291,7 +260,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   } else if (r.type === "chart" && r.chart) {
     body = chartHtml(r, elAttr);
   } else if (r.type === "mock" && r.mock) {
-    body = mockHtml(r, lens);
+    body = mockHtml(r);
   } else if (r.type === "figure" && r.figure) {
     body = figureHtml(r, ctx.figures?.get(r.id), !!ctx.figureRefs, (key) => elAttrs(els.get(key), { tab: false }));
   } else if (r.type === "options" && r.options) {
@@ -320,7 +289,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
     if (r.type === "evidence") body += evidenceSourceLine(r, ctx.doc.repoUrls) + (ctx.excerpts?.has(r.id) ? excerptHtml(ctx.excerpts.get(r.id) as Excerpt) : "");
   }
   // The ring says something only when it is low (1 or 2 of 5) or the claim is disputed: a row of 4s and 5s is noise.
-  const cc = r.type === "claim" && !ctx.simple ? claimConfidence(ctx.doc, r, lens, ctx.confidence) : undefined;
+  const cc = r.type === "claim" && !ctx.simple ? claimConfidence(ctx.doc, r, undefined, ctx.confidence) : undefined;
   const conf = cc && (cc.disputed > 0 || (cc.level >= 1 && cc.level <= 2)) ? confidenceHtml(cc) : "";
   // Author toolbar: the confidence the author wrote, if any.
   const cf = r.type === "claim" ? r.confidence : r.impact?.confidence;
@@ -338,15 +307,15 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const nRefs = inline ? 0 : (r.refs?.length ?? 0);
   const nSrc = okKids.length + nRefs;
   const evId = `ev-${escapeHtml(r.id)}`;
-  const nested = (pick: (d: Drawn) => string) =>
+  const nested = () =>
     (nSrc
       ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}" hidden><span class="ev-lbl">${nSrc} ${nSrc === 1 ? "source" : "sources"}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}</span></button>` +
-        `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.map(pick).join("")}${inline ? "" : refsHtml(r)}</div>`
+        `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r)}</div>`
       : "") +
     (waitKids.length
-      ? `<div class="ev-pending" role="group" aria-label="Evidence that needs your review"><p class="ev-pend-h">${[nPend ? `${nPend} ${nPend === 1 ? "needs" : "need"} your review` : "", nConf ? `${nConf} in conflict` : ""].filter(Boolean).join(", ")}</p>${waitKids.map(pick).join("")}</div>`
+      ? `<div class="ev-pending" role="group" aria-label="Evidence that needs your review"><p class="ev-pend-h">${[nPend ? `${nPend} ${nPend === 1 ? "needs" : "need"} your review` : "", nConf ? `${nConf} in conflict` : ""].filter(Boolean).join(", ")}</p>${waitKids.join("")}</div>`
       : "");
-  // Review state is information for every reader: a record nobody has approved says so, in every view and lens. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
+  // Review state is information for every reader: a record nobody has approved says so, in every view. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
   // A pending record says so to a screen reader and to the eye through its dashed amber rule (see .rec[data-status="pending"]) and its section's "N pending"; the row of words is not drawn again on every record.
   // The lede sits under no section heading, so it has no "N pending" to lean on: it keeps its visible row.
   const isLede = ctx.lede.has(r.id);
@@ -360,49 +329,29 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const appr = approvalLine(r);
   const secTitle = ctx.doc.sections.find((x) => x.id === sec)?.title ?? sec;
   const label = typeLabel(r, dstate === "proposed", secTitle);
-  // Written in every lens (so a record that reads the same is still stored once) and shown in the Engineer lens only, by CSS.
-  const noSource = r.type === "claim" && children.length === 0 && !r.refs?.length;
   // A top-level record's code-changed note is a margin note (in the rail); a nested one keeps its place in its own row.
   const drift = driftChip(r);
   const marks0 = `${status}${par ? drift : ""}${changedChip(ctx.decisions, r.id)}${changeChip(ctx.changes, r.id)}`;
-  const marks = `${marks0}${noSource ? `<span class="nosrc">No source</span>` : ""}`;
+  const marks = marks0;
   const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "schema" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
   const quiet = !label && !marks0 && !conf && autoTitle;
   const head =
-    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${MV}" data-hash="${hash}"${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
-    `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span>${ctx.simple ? "" : pulls(r)}</summary>` +
+    `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
     `<div class="rbody">${body}${inline ? refsHtml(r) : ""}`;
-  // The footer: Ask (not in the calm view), and who approved it. The author page keeps the stamp's node, hidden: the author's menu reads it. A reader sees it in a closed disclosure, Engineer lens only (by CSS: the markup is the same in every lens).
+  // The footer: Ask (not in the calm view), and who approved it. The author page keeps the stamp's node, hidden: the author's menu reads it. A reader finds the approval on the id's hover title.
   const foot =
     `<div class="rec-foot">${appr && ctx.author ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}` +
-    `${appr && !ctx.author && !par ? `<details class="appr-d"><summary>Approval</summary><p class="appr">${escapeHtml(appr)}</p></details>` : ""}` +
     `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Comment on ${escapeHtml(`${r.type} ${r.id}`)}">Comment</button>`}</div>`;
-  const mv = par ? 1 : (ctx.groups.get(r.id) ?? 1);
-  const put = (h: string) => h.replace(MV, String(mv));
   // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
   // The margin notes of the record: connections, sources, pending evidence and (added by the page script) comments. One block, so the rail can stack them beside the record.
   const conns = ctx.simple ? "" : connectionsHtml(graph, r.id);
   const railNote = par || !drift ? "" : `<p class="rail-note">${drift}</p>`;
   const rail = (inner: string) => (railNote || conns || inner ? `<div class="rail">${railNote}${conns}${inner}</div>` : "");
-  const key = `${head}${foot}${rail(nested((d) => d.key))}</div></details>`;
-  const full = `${put(head)}${foot}${rail(nested((d) => d.full))}</div></details>`;
-  // The same bytes as in a lens already written, listing group aside: one copy in the page is enough.
-  const held = ctx.base?.find((b) => b.keys.get(r.id) === key);
-  if (held) return { full, key, thin: sameRef(r.id, mv, held.lens) };
-  ctx.drawn.set(r.id, key);
-  return { full, key, thin: ctx.base ? `${put(head)}${foot}${rail(nested((d) => d.thin))}</div></details>` : full };
-}
-
-/** Stands for the listing group while a record is compared across lenses. Control characters never reach the page from a doc (escapeHtml output and attribute values hold none), so it cannot collide. */
-const MV = "\u0000mv\u0000";
-
-function levelButtons(): string {
-  return (["summary", "detail", "all"] as const)
-    .map((l) => `<button type="button" data-level="${l}" aria-pressed="${l === DEFAULT_LEVEL}">${l === "all" ? "All" : l[0]!.toUpperCase() + l.slice(1)}</button>`)
-    .join("");
+  return `${head}${foot}${rail(nested())}</div></details>`;
 }
 
 /** Records in order, with each run of consecutive impact records wrapped as one row of tiles. */
@@ -421,32 +370,43 @@ function tileRows(records: DocRecord[], render: (r: DocRecord) => string): strin
   return out.join("");
 }
 
-/** HTML for one lens. Excluded and hidden records are absent from the output. */
-export function renderLens(doc: Doc, lens: Audience, assets?: RenderAssets): string {
-  return drawLens(doc, lens, assets).html;
+/** The page's records, drawn once: what <main> holds. Hidden records are absent from the output. */
+export function renderBody(doc: Doc, assets?: RenderAssets): string {
+  return drawPage(doc, assets);
 }
 
-/** One section of one lens, as the page draws it: what the guided preview shows. Empty when the lens has nothing there. */
-export function renderSection(doc: Doc, lens: Audience, section: string, assets?: RenderAssets): string {
-  return drawLens(doc, lens, assets, undefined, section).html;
+/** One section as the page draws it: what the guided preview shows. Empty when the page has nothing there. */
+export function renderSection(doc: Doc, section: string, assets?: RenderAssets): string {
+  return drawPage(doc, assets, section);
+}
+
+/** The row of a closed fold: "Details · 3 notes", and "· 1 pending" when the run holds one (a run with a pending record is drawn open). */
+function foldRowLabel(n: number, pending: number): string {
+  return `Details · ${n} ${n === 1 ? "note" : "notes"}${pending ? ` · ${pending} pending` : ""}`;
+}
+
+/** A run of folded records behind one closed row. */
+function foldHtml(item: Extract<PlanItem, { kind: "fold" }>, render: (r: DocRecord) => string): string {
+  // A pending record is never behind a closed row (the plan keeps them out of a fold); this guards a caller that did not.
+  const open = item.pending > 0 || item.shown.some((s) => s.r.status === "pending");
+  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${foldRowLabel(item.shown.length, item.pending)}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
 }
 
 /**
- * One lens, drawn. With `base` (the lenses already written, each with the records it holds in full: an earlier call's
- * `drawn`) every record that comes out byte for byte as one of them has it is written as a reference (sameRef)
- * instead of again: `html` is then the lens's own markup around those references, and the page script rebuilds the
- * lens from both. `drawn` is what this lens itself writes in full.
+ * The one draw. The lede above the sections, the record graph, then each section: its drawings first, then the rest in
+ * file order, where a run of records the author folds (order.ts foldPlan) is one closed `<details class="fold">`.
+ * With `only`, draw that one section and nothing around it (the guided preview).
  */
-export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?: LensBase[], /** Draw this one section and nothing around it (the guided preview). */ only?: string): { html: string; drawn: Map<string, string> } {
-  const { visible, ids, byParent, top, lede, rest } = lensTop(doc, lens);
-  const shown = new Set(visible);
-  const graph = filterGraph(buildGraph(doc), { lens });
+function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
+  const { ids, byParent, top, lede, rest } = viewTop(doc);
+  const all = buildGraph(doc);
+  const graph: RecordGraph = { nodes: all.nodes.filter((n) => ids.has(n.id)), edges: all.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) };
   const visSecs = new Set(top.filter(isTeaserVisual).map((r) => r.section));
   // Where the page pins a record or groups it, for the author's Move buttons (order.ts).
   const groups = new Map<string, number>();
   for (const id of lede) groups.set(id, 0);
-  const ctx: LensCtx = { doc, lens, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, changes: assets?.changes, figureRefs: assets?.figureRefs, base, drawn: new Map(), simple: assets?.simple, author: assets?.author };
-  const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx).thin;
+  const ctx: DrawCtx = { doc, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, changes: assets?.changes, figureRefs: assets?.figureRefs, simple: assets?.simple, author: assets?.author };
+  const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => lede.has(r.id));
 
@@ -454,34 +414,36 @@ export function drawLens(doc: Doc, lens: Audience, assets?: RenderAssets, base?:
   const ledes = only === undefined ? summaries : summaries.filter((r) => r.section === only);
   if (ledes.length) parts.push(`<section class="lens-summary" aria-label="Summary">${ledes.map(render).join("")}</section>`);
 
-  const panel = only === undefined && !assets?.simple ? graphPanelHtml(graph, lens) : "";
+  const panel = only === undefined && !assets?.simple ? graphPanelHtml(graph) : "";
   if (panel) parts.push(panel);
 
   const known = new Set(doc.sections.map((s) => s.id));
   const sections = [...doc.sections];
   for (const r of rest) if (!known.has(r.section)) { known.add(r.section); sections.push({ id: r.section, title: r.section }); }
-  let anySwitch = false;
   for (const s of sections) {
     const inSec = rest.filter((r) => r.section === s.id);
     if (!inSec.length || (only !== undefined && s.id !== only)) continue;
-    // The lead first, a section's own summary under its heading, drawings first in the Visual lens: see order.ts.
-    const listed = sectionOrder(inSec, lens);
-    for (const x of listed) groups.set(x.r.id, x.group);
-    const ordered = listed.map((x) => x.r);
-    const depths = new Set(doc.records.filter((r) => r.section === s.id && shown.has(r)).map((r) => r.depth));
-    if (depths.size > 1) anySwitch = true;
-    const sw = depths.size > 1 ? `<div class="depth" role="group" aria-label="Detail level for ${escapeHtml(s.title)}">${levelButtons()}<span class="depth-note" aria-live="polite"></span></div>` : "";
+    // The lead first, a section's own summary under its heading, drawings next, then the rest; a run the author folds is one row: see order.ts.
+    const plan = foldPlan(inSec, byParent);
+    for (const it of plan.items) for (const x of it.kind === "rec" ? [it.shown] : it.shown) groups.set(x.r.id, x.group);
+    let drawn = "";
+    let run: DocRecord[] = [];
+    const flush = () => { if (run.length) drawn += tileRows(run, render); run = []; };
+    for (const it of plan.items) {
+      if (it.kind === "rec") run.push(it.shown.r);
+      else { flush(); drawn += foldHtml(it, render); }
+    }
+    flush();
     // Says what it means and goes to the (first) conflict record, which says how far the disagreement is settled.
     const confs = inSec.filter((r) => r.type === "conflict"), nConf = confs.length, cid = escapeHtml(confs[0]?.id ?? "");
     const conf = nConf ? `<a class="sec-conf" href="#rec-${cid}" data-jump="${cid}" title="Two records here say different things. Go to the conflict record: it says how far that is settled.">${nConf} conflict${nConf === 1 ? "" : "s"}</a>` : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}${sw}</div><p class="sec-empty" hidden></p>${tileRows(ordered, render)}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}</div><p class="sec-empty" hidden></p>${drawn}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
     );
   }
-  if (only !== undefined) return { html: parts.join("\n"), drawn: ctx.drawn };
-  if (anySwitch && !assets?.simple && !assets?.headerDepth) parts.unshift(`<div class="doc-depth" role="group" aria-label="Detail level for the whole document"><span class="dd-l">Show</span><span class="dd-b">${levelButtons()}</span></div>`);
-  if (!parts.length) parts.push(`<p class="empty">Nothing in this lens.</p>`);
-  return { html: parts.join("\n"), drawn: ctx.drawn };
+  if (only !== undefined) return parts.join("\n");
+  if (!parts.length) parts.push(`<p class="empty">Nothing to show yet.</p>`);
+  return parts.join("\n");
 }
 
 // Design: DESIGN.md and docs/design/options/a2.html (marked-up proof with type tabs).
@@ -559,17 +521,6 @@ button,input{font:inherit;color:inherit}
 .wm{font-family:"Darumadrop One",var(--serif);font-size:26px;font-weight:400;line-height:1;letter-spacing:0;color:var(--brand)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
 .btn:hover{background:var(--brand);color:var(--paper)}
-/* The lens: a segmented control. A quiet tint track, the selected segment is the page colour with a hairline ring and heavier type (not colour alone). 32px to look at, 44px to hit. */
-.lens{display:flex;align-items:center;flex:none}
-.lens legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;float:none}
-.lens .opts{display:flex;padding:2px;border:0;border-radius:var(--r);background:var(--brand-tint)}
-.lens label{position:relative;display:flex;align-items:center;justify-content:center;min-width:72px;height:32px;padding:0 var(--s3);border-radius:2px;color:var(--graphite);font:500 var(--t2)/1 var(--serif);letter-spacing:0;cursor:pointer;white-space:nowrap}
-.lens label::before{content:"";position:absolute;inset:-6px -1px}
-.lens label:hover{color:var(--ink)}
-.lens input{position:absolute;opacity:0;pointer-events:none}
-.lens input:checked+label{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--ink)}
-.lens input:focus-visible+label{outline:2px solid var(--brand-pink);outline-offset:2px}
-.l-s{display:none}
 .tools{display:flex;gap:8px;align-items:center;flex:none}
 .jump{position:relative}
 .jump-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:6;width:min(300px,calc(100vw - 2*var(--pad)));background:var(--paper);box-shadow:var(--shadow);border-radius:var(--r);padding:6px 0;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain}
@@ -581,11 +532,9 @@ button,input{font:inherit;color:inherit}
 .brand .wm{display:none}
 .doc-section{scroll-margin-top:calc(var(--bar-h,56px) + var(--s4))}
 }
-/* The smallest phones: the lens says PO, Eng, Vis (the full name is still read), the page gets 16px of margin. */
+/* The smallest phones: the page gets 16px of margin. */
 @media (max-width:359px){
 :root{--pad:16px}
-.l-f{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.l-s{display:inline}
-.lens label{min-width:44px;padding:0 var(--s2)}
 }
 /* The title, once, in the page: the bar does not repeat it. */
 .doc-head{margin:0;padding:var(--s6) var(--edge) 0}
@@ -604,30 +553,30 @@ body{counter-reset:sec}
 @media (min-width:1440px){.sec-head>h2::before{content:counter(sec);position:absolute;right:calc(100% + var(--s4));top:calc(.5em + 8px);font:500 var(--t2)/1 var(--serif);font-variant-numeric:lining-nums tabular-nums;letter-spacing:0;color:var(--graphite)}
 .why-sec>.sec-head>h2::before{content:none}}
 @media print{.sec-head>h2::before{content:none!important}}
-/* The detail level, in the lens control's look: a quiet tint track, the selected segment is the page colour with a hairline ring and heavier type (not colour alone). 32px to look at, 44px to hit. */
-.depth,.doc-depth .dd-b{display:inline-flex;align-items:center;gap:0;padding:2px;border-radius:var(--r);background:var(--brand-tint)}
-.depth button,.doc-depth button{position:relative;min-height:32px;min-width:56px;padding:0 var(--s3);border:0;border-radius:2px;background:transparent;color:var(--graphite);font:500 var(--t2)/1 var(--serif);letter-spacing:0;cursor:pointer;white-space:nowrap}
-.depth button::before,.doc-depth button::before{content:"";position:absolute;inset:-6px -1px}
-.depth button:hover,.doc-depth button:hover{color:var(--ink)}
-.depth button[aria-pressed="true"],.doc-depth button[aria-pressed="true"]{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--ink)}
-.doc-depth{display:flex;align-items:center;flex-wrap:wrap;gap:0 var(--s3);padding:var(--s1) 0 0}
-.doc-depth .dd-l{color:var(--graphite);font:500 var(--t2)/32px var(--serif)}
 .sec-empty{margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
-.depth-note{margin-left:12px;color:var(--graphite);font:500 var(--t2)/1 var(--sans)}
 .rec[hidden]{display:none}
 .lens-summary{padding-bottom:0;margin-top:var(--s6)}
+/* A fold: the run of records the author put behind one row, right under the drawing it explains. A plain row, a chevron, 44px to hit; no hint text. Open, the records keep the section's own rhythm. */
+.fold{margin:0 0 var(--s5)}
+.fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::before{content:"";flex:none;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+.fold[open]>summary::before{transform:rotate(45deg)}
+.fold>summary:hover{color:var(--ink)}
+.fold-body{padding-top:var(--s2)}
+.fold-body>.rec:last-child{margin-bottom:0}
 
-/* Record: slug row (tab, id), title, pull register; body beneath */
+/* Record: slug row (tab, id), title; body beneath */
 .rec{position:relative;padding:0}
 /* A record that scrolls to the top (a jump, a link, a pending count) clears the sticky bar and its hung pending rule: the bar height as margin, on top of the page's scroll-padding. */
 .rec{scroll-margin-top:var(--bar-h,56px)}
-.doc-section>.rec,.doc-section>.tiles,.lens-summary>.rec{margin-bottom:var(--s5)}
+.doc-section>.rec,.doc-section>.tiles,.lens-summary>.rec,.fold-body>.rec{margin-bottom:var(--s5)}
 .rec>summary{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);padding:0 36px 0 0;cursor:pointer;list-style:none}
 .rec:not([open])>summary{min-height:44px}
 .rec[open]>summary{margin-bottom:var(--s1)}
 /* A quiet record has no label, no status and no ring: its summary row is kept for the keyboard (Tab, Enter, a jump) and takes no room until it has focus. */
 .rec.q[open]>summary{position:static;height:0;min-height:0;margin:0;padding:0;overflow:visible}
-.rec.q[open]>summary>:where(:not(.rid):not(.pulls):not(.vh)){display:none}
+.rec.q[open]>summary>:where(:not(.rid):not(.vh)){display:none}
 .rec.q[open]>summary::after{display:none}
 .rec.q[open]>summary:focus-visible::after{display:block}
 .rec.q[open]>summary:focus-visible{height:auto;min-height:32px;margin-bottom:var(--s1);padding:0 36px 0 0;display:flex;align-items:center}
@@ -644,15 +593,6 @@ body{counter-reset:sec}
 .rid{position:absolute;right:0;top:0;display:none;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);overflow-wrap:anywhere}
 @media (hover:hover){.rec:hover>summary .rid,.rec:focus-within>summary .rid{display:block}}
 .appr{align-self:center;margin-right:auto;padding-right:12px;font:500 var(--t2)/1.55 var(--sans);color:var(--graphite);overflow-wrap:anywhere;min-width:0}
-.appr-d{margin:0}.appr-d>summary{display:flex;align-items:center;min-height:44px;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);cursor:pointer;list-style:none;text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.25em}
-.appr-d>summary::-webkit-details-marker{display:none}
-.appr-d>.appr{margin:0 0 var(--s2);padding:0}
-.nosrc,.appr-d{display:none}
-main[data-lens="eng"] .nosrc{display:inline}main[data-lens="eng"] .appr-d{display:block}
-.nosrc{font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
-/* A quiet claim that has no source says so in the Engineer lens: its row is then drawn. */
-main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc){position:relative;height:auto;min-height:0;margin:0 0 var(--s1);overflow:visible}
-main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .rec>summary .status{display:inline-flex}
 .status{display:inline-flex;align-items:center;gap:6px;font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;color:var(--warn);white-space:nowrap}
 .status::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -664,13 +604,6 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .status-drift .nb{white-space:nowrap}
 .rtitle{flex:1 1 100%;order:3;font-weight:600;line-height:1.35;min-width:0}
 .rec:not([open])>summary .rtitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.pulls{order:2;margin-left:auto;display:flex;opacity:0;transition:opacity 120ms var(--ease);gap:12px;font:500 var(--t1)/1.2 var(--sans);letter-spacing:.02em;color:var(--graphite)}
-@media (hover:none){.pulls{display:none}}
-.pulls span{display:inline-flex;align-items:center;gap:4px}
-.pulls span::before{content:"";width:7px;height:7px;border:1px solid var(--graphite)}
-.pulls .in{color:var(--ink)}
-.pulls .in::before{background:var(--ink);border-color:var(--ink)}
-.rec:hover>summary .pulls,.rec:focus-within>summary .pulls{opacity:1}
 .rbody{padding:0;max-width:var(--measure)}
 .rec[data-type="flow"]>.rbody,.rec[data-type="sequence"]>.rbody,.rec[data-type="timeline"]>.rbody,.rec[data-type="mock"]>.rbody,.rec[data-type="schema"]>.rbody,.rec[data-type="chart"]>.rbody,.rec[data-type="diagram"]>.rbody,.rec[data-type="figure"]>.rbody,.rec[data-type="options"]>.rbody,.rec[data-type="impact"]>.rbody{max-width:var(--comp)}
 .rbody>.body>:first-child{margin-top:0}
@@ -772,11 +705,10 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 :root{--pad:40px}
 .rec>summary::after{display:none}
 }
-/* The register and the id are a hover hint in the corner of the record, never a column that moves the text. */
-.rec>summary>.pulls{position:absolute;right:0;top:var(--s5);margin:0;padding:0;background:var(--paper)}
+/* The id is a hover hint in the corner of the record, never a column that moves the text. */
 .rec>summary>.rid{background:var(--paper)}
-/* The author handle (44px, in the same corner) never sits on the id or the pulls: they step in by its width. */
-html[data-author] .rec>summary>.rid,html[data-author] .rec>summary>.pulls{right:44px}
+/* The author handle (44px, in the same corner) never sits on the id: it steps in by its width. */
+html[data-author] .rec>summary>.rid{right:44px}
 /* The rail: from 1100px a record is text on the measure and, beside it, its margin notes (sources, pending evidence, comments, connections, a code-changed note): one .rail block, top aligned to the record. Drawn records (a chart, a flow, a table of options, a stat row) are WIDE: text, gap and rail across, one left edge, and their notes sit under them. Under 1100px the notes follow their record at 14px. */
 .rail{margin:var(--s2) 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .rail>.evidence,.rail>.ev-pending{margin:0 0 var(--s3);max-width:none}
@@ -786,7 +718,7 @@ html[data-author] .rec>summary>.rid,html[data-author] .rec>summary>.pulls{right:
 .rail-note{margin:0 0 var(--s2)}
 .rail .conns{margin-top:0}
 @media (min-width:1100px){
-main .doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="schema"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"]):not([data-type="figure"])>.rbody,main .lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(0,1fr);column-gap:0;row-gap:0;max-width:none;align-content:start}
+main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="schema"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"]):not([data-type="figure"])>.rbody,main .lens-summary>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(0,1fr);column-gap:0;row-gap:0;max-width:none;align-content:start}
 .rec>.rbody>*{grid-column:1}
 .rec>.rbody>.rail{grid-column:3;grid-row:1/span 30;align-self:start;margin:0}
 /* Every comment sits in the margin column: under a wide record (and under a row of stat tiles) it keeps to the right, as beside text. */
@@ -794,15 +726,10 @@ main .doc-section>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([
 .rec>.rbody>.rail>.conns>summary{min-height:28px;font-size:var(--t1)}
 .rec>.rbody>.rail>.conns li{font-size:var(--t1);line-height:1.35;padding:2px 0}
 }
-/* The approval wall: every pending record carries a dashed amber rule hanging in the gutter, in every lens, depth, the calm view, print and with script off. The section counts them once ("N pending"); the record says it to a screen reader. */
+/* The approval wall: every pending record carries a dashed amber rule hanging in the gutter, in the calm view, print and with script off. The section counts them once ("N pending"); the record says it to a screen reader. */
 .doc-section>.rec[data-status="pending"],.lens-summary>.rec[data-status="pending"],.tiles>.rec[data-status="pending"]{margin-left:-14px;padding-left:12px;border-left:2px dashed var(--warn)}
 .sec-pend{margin-right:auto;color:var(--warn);font:600 var(--t2)/1.4 var(--serif);font-variant-numeric:lining-nums;white-space:nowrap}
 .sec-pend::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:currentColor;vertical-align:.12em}
-/* The section's own Summary, Detail, All: quiet until the heading is hovered or has focus, or this section's level is not the document's. Still in the tab order. A tap on the heading shows it (no hover on touch). */
-.sec-head>.depth{opacity:0;transition:opacity 120ms var(--ease)}
-.sec-head:focus-within>.depth,.sec-head[data-reveal]>.depth,.doc-section[data-diff]>.sec-head>.depth{opacity:1}
-@media (hover:hover){.sec-head:hover>.depth{opacity:1}}
-.sec-head>.depth-note{margin-left:0}
 /* The outline: the sections, in the left margin from 1440px, the current one in ink with a rule. Under 1440px the crumb in the bar and the Menu's Jump to do the same job. */
 .outline{display:none}
 @media (min-width:1440px){
@@ -820,10 +747,9 @@ html{scroll-behavior:auto}
 }
 `;
 
-/** The calm view: the detail level (in the Menu) and what only an author needs is not drawn. */
+/** The calm view: what only an author needs is not drawn. */
 export const SIMPLE_CSS = `
-body[data-simple] main .depth,body[data-simple] main .doc-depth,body[data-simple] .depth-note{display:none}
-body[data-simple] .rid,body[data-simple] .pulls{display:none!important}
+body[data-simple] .rid{display:none!important}
 body[data-simple] #ask-pop .more-btn,body[data-simple] [data-slot="more"]{display:none}
 `;
 
@@ -938,6 +864,7 @@ function showLens(lens){
   // At load main already holds the first lens, untouched: nothing to redraw.
   if(lensFresh&&lens===LENS0){lensFresh=false;return;}
   lensFresh=false;
+  if(!document.getElementById("lens-"+lens))return;
   main.replaceChildren(lensFragment(lens));
 }
 document.addEventListener("click",(e)=>{
@@ -1123,7 +1050,7 @@ addEventListener("scroll",spyQueue,{passive:true});addEventListener("resize",spy
 `;
 const SCRIPT = `
 const LENSES=${JSON.stringify(AUDIENCES)};
-const LABELS=${JSON.stringify(LENS_LABELS)};
+const LABELS={po:"PO",eng:"Engineer",vis:"Visual"};
 const main=document.getElementById("doc");
 const root=document.documentElement;
 function lensFromHash(){const m=/lens=(\\w+)/.exec(location.hash);return m&&LENSES.includes(m[1])?m[1]:LENSES[0];}
@@ -1183,15 +1110,6 @@ syncTheme();
 try{navApply(true);}catch(e){}
 probe();
 `;
-
-/** Images of figures the first lens does not draw, kept once in a hidden store so the other lenses can show them. */
-function figureStore(doc: Doc, first: Audience, assets?: RenderAssets): string {
-  if (!assets?.figures) return "";
-  const drawn = new Set(recordsForLens(doc, first).map((r) => r.id));
-  const rest = doc.records.filter((r) => r.type === "figure" && r.visibility !== "hidden" && !drawn.has(r.id) && assets.figures?.get(r.id)?.ok);
-  if (!rest.length) return "";
-  return `<div id="${FIGS_ID}" hidden>${rest.map((r) => { const l = assets.figures?.get(r.id); return l?.ok ? `<span data-fig="${escapeHtml(r.id)}"><img src="${l.dataUri}" alt=""></span>` : ""; }).join("")}</div>`;
-}
 
 const TEXT_FREE: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock"];
 
@@ -1262,29 +1180,13 @@ const LIBRARY_LINK_CSS = `.lib-back{display:inline-flex;align-items:center;min-h
 `;
 
 export function renderDoc(doc: Doc, author?: { token: string; base: string; undo?: string }, assets?: RenderAssets): string {
-  const first = AUDIENCES[0]!;
-  // Each lens name has a short form (PO, Eng, Vis) for a 320px screen; the full name is still what a screen reader hears.
-  const radios = AUDIENCES.map(
-    (l) =>
-      `<input type="radio" name="lens" id="lens-in-${l}" value="${l}"${l === first ? " checked" : ""}><label for="lens-in-${l}" title="${LENS_HELP[l]}"><span class="l-f">${LENS_LABELS[l]}</span><span class="l-s" aria-hidden="true">${LENS_LABELS[l].length > 3 ? LENS_LABELS[l].slice(0, 3) : LENS_LABELS[l]}</span></label>`,
-  ).join("");
   const simple = !!assets?.simple && !author;
-  const share = shareHtml(AUDIENCES.map((l) => ({ lens: l, label: `${LENS_LABELS[l]} view`, depth: l === "po" ? "summary" : "detail" })));
-  const hasDepths = new Set(doc.records.filter((r) => r.visibility !== "hidden").map((r) => r.depth)).size > 1;
+  // One link to the page. (chrome-client.ts still writes the old address parts; the clients slice drops them.)
+  const share = shareHtml([{ lens: AUDIENCES[0]!, label: "This page", depth: "detail" }]);
   if (assets && assets.simple && author) assets = { ...assets, simple: false };
-  if (author) assets = { ...assets, headerDepth: true, author: true };
+  if (author) assets = { ...assets, author: true };
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
-  // The first lens is in the page once, in <main>: its template is empty and the page script fills it from <main>
-  // before anything changes. Each other lens is written as its own markup around references to the records it shares
-  // with the first (it was: every lens in full, the first one twice, so a record was in the page four times).
-  const held: LensBase[] = [{ lens: first, keys: drawLens(doc, first, { ...assets, figureRefs: true }).drawn }];
-  const templates = AUDIENCES.map((l) => {
-    if (l === first) return `<template id="lens-${l}"></template>`;
-    const d = drawLens(doc, l, { ...assets, figureRefs: true }, held);
-    held.push({ lens: l, keys: d.drawn });
-    return `<template id="lens-${l}">${d.html}</template>`;
-  }).join("\n");
   const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + SCHEMA_SCRIPT + TRAIL_SCRIPT + (assets?.changes?.commits.length ? CHANGELOG_SCRIPT : "") + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript() : "") + CHROME_SCRIPT)));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
   const frames = [...new Set(doc.records.filter((r) => r.mock && r.visibility !== "hidden").map((r) => frameScript(r.mock!)))];
@@ -1304,21 +1206,18 @@ ${tidyCss(`${CSS}${KIT_CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}$
 ${SKIP_HTML}
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg(undefined, MARK_ID)}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span>` +
     `<span class="crumb" aria-hidden="true"></span>` +
-    `<fieldset class="lens"><legend>Pull for</legend><div class="opts">${radios}</div></fieldset>` +
-    // The bar keeps the wordmark, the lens and Review. The one Menu is the floating logo at the foot of the page (below).
+    // The bar keeps the wordmark and Review. The one Menu is the floating logo at the foot of the page (below).
     `<div class="tools">${reviewButtonHtml(doc)}</div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
 ${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span id="slug-lens"></span><span class="rl" id="readline" aria-live="off"></span></p>
 <nav class="outline" aria-label="On this page" hidden><ol id="outline-list"></ol></nav>
-<main id="doc" data-lens="${first}"${assets?.defaultLens && lensFlag(assets.defaultLens) ? ` data-default-lens="${assets.defaultLens}"` : ""}${trail ? ' class="has-trail"' : ""}>
-${renderLens(doc, first, assets)}${figureStore(doc, first, assets)}
+<main id="doc"${trail ? ' class="has-trail"' : ""}>
+${renderBody(doc, assets)}
 </main>
 ${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml, !!author) + contraPanelHtml(doc)}${changelogHtml(assets?.changes, (id) => doc.records.some((r) => r.id === id && r.visibility !== "hidden"))}
-${templates}
 ${askHtml(simple)}
 ${navNoteHtml()}
 ${menuHtml({
-    view: (simple || author) && hasDepths ? menuViewHtml(levelButtons()) : "",
     share,
     contra: simple ? "" : contraButtonHtml(doc),
     why: simple ? "" : whyButtonHtml(model),

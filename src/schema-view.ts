@@ -228,7 +228,7 @@ html:not([data-sch]) .sch-p[data-view="erd"]:not([data-state="changes"]){display
 }
 `;
 
-/** One delegated handler on the doc, so it survives lens switches (the lens swaps main's children). Marking the page lets the CSS hide the panels that are not chosen: with no script they are all shown. */
+/** One delegated handler on the doc, so it survives a redraw of main's children. Marking the page lets the CSS hide the panels that are not chosen: with no script they are all shown. */
 export const SCHEMA_SCRIPT = `
 document.documentElement.setAttribute("data-sch","1");
 main.addEventListener("click",(e)=>{
