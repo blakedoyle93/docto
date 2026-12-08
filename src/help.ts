@@ -216,8 +216,8 @@ export const COMMANDS: CommandDoc[] = [
     exit: ["0  stopped with Ctrl-C", "1  no folder given"],
   },
   {
-    name: "say", group: "Start", summary: "tell the author's page which stage you are at (heard, transcribing, reading, editing, done)",
-    usage: ["say <folder> --doc F --to <note-or-walkthrough-id> --stage heard|transcribing|reading|editing|done [--text T]"],
+    name: "say", group: "Start", summary: "tell the author's page which stage you are at (heard, transcribing, reading, editing, done), or ask the author one question (asking)",
+    usage: ["say <folder> --doc F --to <note-or-walkthrough-id> --stage heard|transcribing|reading|editing|asking|done [--text T]", "say <folder> --doc F --to <id> --stage asking --text \"the question\"   (then end your turn; the answer arrives as a note with to = this id)"],
     examples: ["say docs/ --doc holds.md --to wt-20261208T101500-ab12cd --stage reading"],
     exit: ["0  the line was added", "1  a bad stage, id or doc, or the folder cannot be used"],
   },

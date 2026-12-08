@@ -1,13 +1,13 @@
-// `docto say <folder> --doc F --to <id> --stage heard|transcribing|reading|editing|done [--text T]`: the agent tells the
+// `docto say <folder> --doc F --to <id> --stage heard|transcribing|reading|editing|asking|done [--text T]`: the agent tells the
 // author's page what it is doing. One sanitized line is appended to <folder>/.docto/live/<doc>.jsonl. Display text only.
 import { lstatSync, realpathSync } from "node:fs";
 import { CMD } from "./brand.js";
-import { LIVE_STAGES, SAY_TEXT_MAX, SAY_TO_MAX, appendSay, makeSay } from "./live.js";
+import { LIVE_STAGES, SAY_ASK_MAX, SAY_TEXT_MAX, SAY_TO_MAX, appendSay, makeSay } from "./live.js";
 import { locate } from "./mcp.js";
 import { plainMsg } from "./records.js";
 import { watchable } from "./watch.js";
 
-export const SAY_HELP = `${CMD} say <folder> --doc F --to <note-or-walkthrough-id> --stage ${LIVE_STAGES.join("|")} [--text T]   Tell the author's page what you are doing (a short status line, shown as text). Text is cut to ${SAY_TEXT_MAX} characters, to to ${SAY_TO_MAX}`;
+export const SAY_HELP = `${CMD} say <folder> --doc F --to <note-or-walkthrough-id> --stage ${LIVE_STAGES.join("|")} [--text T]   Tell the author's page what you are doing (a short status line, shown as text). Text is cut to ${SAY_TEXT_MAX} characters, to to ${SAY_TO_MAX}. --stage asking asks the author one question (--text is the question, up to ${SAY_ASK_MAX} characters): end your turn; the answer arrives as a note with to = this id`;
 
 const FLAGS = new Set(["--doc", "--to", "--stage", "--text"]);
 

@@ -14,6 +14,7 @@ body:has(#rec-pill:not([hidden])) .ag-pill,body:has(#rec-pill:not([hidden])) .ag
 .ag-thread .ag-x:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .ag-thread .thread{overflow-wrap:anywhere}
 .ag-thread .qreply-t{display:block}
+.ag-thread .ag-ask{border-top:1px solid color-mix(in srgb,var(--ink) 25%,transparent);padding-top:8px}
 .ag-thread .reply-form{margin-top:10px}
 .ag-thread .reply-form .go:disabled{opacity:.55}
 .ag-thread .qerr{margin:0;color:var(--ink);font-weight:700}
@@ -23,7 +24,7 @@ body:has(#rec-pill:not([hidden])) .ag-pill,body:has(#rec-pill:not([hidden])) .ag
 export function agentScript(): string {
   return `
 // ---- Agent status and talk back.
-const AG_WORD={heard:"heard you",transcribing:"transcribing",reading:"reading",editing:"editing",done:"done"};
+const AG_WORD={heard:"heard you",transcribing:"transcribing",reading:"reading",editing:"editing",asking:"asks",done:"done"};
 const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=60;
 const ag={lines:new Map(),to:"",view:"",at:0,stage:"",timer:0,sel:false,open:false,told:false,pres:false,probing:false,again:false,busy:false};
 const agTrim=(v,n)=>typeof v==="string"?v.replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]/g," ").trim().slice(0,n):"";
@@ -36,7 +37,8 @@ function agTake(d,quiet,seed){
   if(!stage||!to)return;
   // On load or after a reconnect an old line is history, not news.
   const t=Date.parse(at);
-  if(quiet&&!seed&&!Number.isNaN(t)&&Date.now()-t>AG_FADE)return;
+  // A question still waiting for its answer is not history, however old.
+  if(quiet&&!seed&&stage!=="asking"&&!Number.isNaN(t)&&Date.now()-t>AG_FADE)return;
   let list=ag.lines.get(to);
   if(!list){
     if(ag.lines.size>=AG_IDS)ag.lines.delete(ag.lines.keys().next().value);
@@ -48,7 +50,16 @@ function agTake(d,quiet,seed){
   // The fade runs from when the line was said, so a reconnect that brings the same line back does not start it again.
   ag.at=Number.isNaN(t)?Date.now():t;
   agPill();
-  if(ag.open)agLines();
+  if(ag.open){agLines();if(to===ag.view)agFocusAsk();}
+}
+// The newest line of the viewed id is a question: the Reply field is where the person goes next. Not while they type in another field.
+function agFocusAsk(){
+  const list=ag.lines.get(ag.view);
+  if(!ag.open||!list||!list.length||list[list.length-1].stage!=="asking")return;
+  const f=document.getElementById("ag-reply");if(!f||f.disabled)return;
+  const a=document.activeElement;
+  if(a&&a!==f&&a!==document.body&&(a.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)))return;
+  f.focus();
 }
 function agPill(){
   let p=document.getElementById("agent-pill");
@@ -58,11 +69,11 @@ function agPill(){
     document.body.append(p);
   }
   p.textContent="";
-  p.append(auEl("span",{class:"rec-t",text:"Agent: "+AG_WORD[ag.stage]}));
+  p.append(auEl("span",{class:"rec-t",text:ag.stage==="asking"?"Agent asks":"Agent: "+AG_WORD[ag.stage]}));
   p.hidden=false;
   clearTimeout(ag.timer);
-  // Fades after two quiet minutes, unless the agent said it is done. An open thread stays.
-  if(ag.stage!=="done")ag.timer=setTimeout(agFade,Math.max(0,AG_FADE-(Date.now()-(ag.at||Date.now()))));
+  // Fades after two quiet minutes, unless the agent said it is done or is waiting on an answer. An open thread stays.
+  if(ag.stage!=="done"&&ag.stage!=="asking")ag.timer=setTimeout(agFade,Math.max(0,AG_FADE-(Date.now()-(ag.at||Date.now()))));
 }
 function agFade(){
   if(ag.open){ag.timer=setTimeout(agFade,AG_FADE);return;}
@@ -84,7 +95,9 @@ function agItems(to){
   const out=[];
   for(const x of ag.lines.get(to)||[]){
     const w=AG_WORD[x.stage];
-    out.push({t:Date.parse(x.at)||0,by:"",iso:x.at,text:w.charAt(0).toUpperCase()+w.slice(1)+(x.text?": "+x.text:"")});
+    // A question is shown as the question, with no stage word before it.
+    if(x.stage==="asking")out.push({t:Date.parse(x.at)||0,by:"",iso:x.at,text:x.text,ask:true});
+    else out.push({t:Date.parse(x.at)||0,by:"",iso:x.at,text:w.charAt(0).toUpperCase()+w.slice(1)+(x.text?": "+x.text:"")});
   }
   const note=asks.find((a)=>a.id===to);
   if(note)for(const r of note.replies)out.push({t:Date.parse(r.ts)||0,by:r.by,iso:r.ts,text:r.text});
@@ -113,7 +126,7 @@ function agLines(){
     const m=metaLine(it.by,it.iso);
     // Lines from the agent sit under the AGENT header: no name on each.
     if(!it.by){const b=m.querySelector(".q-by");if(b)b.remove();}
-    const p=el("p","qreply");p.append(m,el("span","qreply-t",it.text));box.append(p);
+    const p=el("p",it.ask?"qreply ag-ask":"qreply");p.append(m,el("span","qreply-t",it.text));box.append(p);
   }
 }
 function agOpen(){
@@ -136,6 +149,7 @@ function agOpen(){
   const p=document.getElementById("agent-pill");if(p){p.setAttribute("aria-expanded","true");p.setAttribute("aria-controls","ag-thread");}
   agLines();
   th.focus();
+  agFocusAsk();
 }
 function agClose(back){
   const th=document.getElementById("ag-thread");if(th)th.hidden=true;
