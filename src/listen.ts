@@ -8,7 +8,8 @@ import { CMD, STORAGE_PREFIX } from "./brand.js";
 import { plainMsg } from "./records.js";
 import { isReviewFileId, readReview } from "./reviews.js";
 import { KEY_ENV, keyDir, keyDirProblem, loadKey, verifyNote, verifyWalkthrough } from "./listen-key.js";
-import { WT_DIR, WT_ID } from "./walkthrough.js";
+import { loadDocConfig } from "./doc-config.js";
+import { WT_ID } from "./walkthrough.js";
 import { readRegular, watchable } from "./watch.js";
 
 const MAX_REVIEW_BYTES = 64 * 1024;
@@ -123,7 +124,8 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
     }
   };
   for (const n of names()) seen.add(n);
-  const wdir = join(folder, WT_DIR);
+  // Recordings are where docto.config says (`recordings:`), else walkthroughs/ here: the same answer the server saves to.
+  const wdir = loadDocConfig(folder, err).root;
   const walkNames = (): string[] => {
     try {
       if (!lstatSync(wdir).isDirectory()) return [];

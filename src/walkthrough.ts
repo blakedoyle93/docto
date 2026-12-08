@@ -2,9 +2,11 @@
 // log. Everything lands in walkthroughs/<id>/ next to the doc: media.<ext>, events.jsonl and a manifest.json signed with
 // the local listen key, which is what `docto listen` reports. Doctopus only stores bytes here: it never transcribes, never
 // runs a model. The agent does that from the files (see the docto skill).
-import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { loadDocConfig } from "./doc-config.js";
+import { readRegular } from "./watch.js";
 import { plainMsg } from "./records.js";
 import { signWalkthrough } from "./listen-key.js";
 
@@ -94,6 +96,51 @@ export function cleanDone(body: unknown): { ok: true; value: WtDone } | { ok: fa
   return { ok: true, value: { mime: `${kind}/${(m[2] as string).toLowerCase()}`, ext: (m[2] as string).toLowerCase(), hasVideo: kind === "video", hasAudio: o.hasAudio === true, surface, durationMs, events } };
 }
 
+const MEDIA_EXT = [".webm", ".mp4", ".ogg", ".m4a", ".mp3", ".wav", ".mov", ".mkv", ".opus", ".flac", ".aac", ".part"];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Deletes media files from finished recordings older than `days` (0 keeps all). Age is the manifest's finish time, else
+ * its file time. transcript.json, events.jsonl and manifest.json stay. One log line per file, never a path.
+ */
+export function sweepOldMedia(root: string, days: number, now: number, log?: (line: string) => void): number {
+  if (days <= 0) return 0;
+  let names: string[];
+  try { names = readdirSync(root); } catch { return 0; }
+  let removed = 0;
+  for (const n of names) {
+    if (!WT_ID.test(n)) continue;
+    const dir = join(root, n);
+    try {
+      if (!lstatSync(dir).isDirectory()) continue;
+      const mf = join(dir, "manifest.json");
+      const mst = lstatSync(mf);
+      if (!mst.isFile()) continue;
+      let finished = mst.mtimeMs;
+      const bytes = readRegular(mf, 16 * 1024);
+      if (bytes) {
+        try {
+          const m: unknown = JSON.parse(bytes.toString("utf8"));
+          const c = typeof m === "object" && m !== null ? (m as Record<string, unknown>).created : undefined;
+          const t = typeof c === "string" ? Date.parse(c) : NaN;
+          if (Number.isFinite(t)) finished = t;
+        } catch { /* the file time stands */ }
+      }
+      if (now - finished <= days * DAY_MS) continue;
+      for (const f of readdirSync(dir)) {
+        if (!MEDIA_EXT.some((x) => f.endsWith(x)) || f.length > 80) continue;
+        try {
+          if (!lstatSync(join(dir, f)).isFile()) continue;
+          unlinkSync(join(dir, f));
+          removed++;
+          log?.(`recordings: removed ${plainMsg(f)} from ${n} (older than ${days} days)`);
+        } catch { /* gone, or not ours to remove */ }
+      }
+    } catch { /* not a finished recording */ }
+  }
+  return removed;
+}
+
 interface Session { next: number; bytes: number; doc: string; dir: string; started: number; last: number; chain: Promise<void>; failed: boolean }
 
 /** Which recordings are under way, and the files they write. One at a time. */
@@ -103,7 +150,8 @@ export class WalkthroughStore {
   private now = () => (this.opts.now ?? Date.now)();
 
   private dirOf(docFile: string, id: string): { root: string; dir: string } {
-    const root = join(dirname(docFile), WT_DIR);
+    // `recordings:` in docto.config may move the folder; the default is walkthroughs/ beside the doc.
+    const root = loadDocConfig(dirname(docFile), this.opts.log).root;
     return { root, dir: join(root, id) };
   }
 
@@ -114,7 +162,7 @@ export class WalkthroughStore {
       if (!st.isDirectory()) throw new WtError(500, "walkthroughs/ is not a folder: move it aside");
     } catch (e) {
       if (e instanceof WtError) throw e;
-      try { mkdirSync(root, { mode: 0o700 }); } catch { throw new WtError(500, "could not make the walkthroughs folder"); }
+      try { mkdirSync(root, { mode: 0o700, recursive: true }); } catch { throw new WtError(500, "could not make the walkthroughs folder"); }
     }
     // Recordings are the person's, and large: never committed by accident. wx: never through a link, and an existing file is left as it is.
     try { writeFileSync(join(root, ".gitignore"), "*\n", { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw new WtError(500, "could not make the walkthroughs folder"); }
