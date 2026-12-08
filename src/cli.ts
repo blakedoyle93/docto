@@ -114,6 +114,16 @@ ${REVIEWS_HELP}${LIBRARY_HELP}  ${CMD} --help            Show this help
 /** Today for the overdue lint: the system clock, or DOCTO_NOW when it is set (a bare day as written, or an ISO time). Read here, never in a pass. */
 const lintDay = (): { day: string } | { error: string } => pinnedDay(envVar("NOW"));
 
+/** The DOCTO_NOW pin as a Date for commands that take one: undefined when unset; a bare day becomes local noon of that day (never UTC midnight, which is the day before west of Greenwich); an unreadable pin is an error, never a guess. */
+const pinnedDate = (): { now?: Date } | { error: string } => {
+  const raw = envVar("NOW");
+  if (!raw) return {};
+  const d = pinnedDay(raw);
+  if ("error" in d) return d;
+  const bare = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  return { now: bare ? new Date(Number(bare[1]), Number(bare[2]) - 1, Number(bare[3]), 12) : new Date(raw) };
+};
+
 function check(args: string[]): number {
   const strict = args.includes("--strict");
   const file = args.find((a) => !a.startsWith("--"));
@@ -644,7 +654,9 @@ function create(args: string[]): number | Promise<number> {
     process.stderr.write(`${serveArgs[0]} only applies with --guided\n`);
     return 1;
   }
-  const now = envVar("NOW") ? { now: new Date(envVar("NOW") as string) } : {};
+  const clock = pinnedDate();
+  if ("error" in clock) { process.stderr.write(`${clock.error}\n`); return 1; }
+  const now = clock;
   let res = guided ? guidedDoc({ title, ...now }) : template !== undefined ? (isDocType(template) ? typedDoc(template, { title, ...now }) : templateDoc(template, { title, ...now })) : newDoc({ title, sections, ...now });
   if (res.ok && notesFrom !== undefined) {
     const text = readNotes(notesFrom);
@@ -698,7 +710,9 @@ function importCmd(args: string[]): number {
     else { process.stderr.write(`${CMD} import needs exactly one file or folder\n`); return 1; }
   }
   if (!from || !out) { process.stderr.write(`usage: ${CMD} import <file.md|folder> --out <doc.md> [--title T] [--force] [--dry-run]\n`); return 1; }
-  const now = envVar("NOW") ? { now: new Date(envVar("NOW") as string) } : {};
+  const clock = pinnedDate();
+  if ("error" in clock) { process.stderr.write(`${clock.error}\n`); return 1; }
+  const now = clock;
   const res = importDoc({ from, out, force, dry, ...(title !== undefined ? { title } : {}), ...now });
   if (!res.ok) { for (const e of res.errors) process.stderr.write(`${e}\n`); return 1; }
   process.stdout.write(`${res.report}\n${res.written ? "" : `\ndry run: ${out} not written\n`}`);
@@ -1039,7 +1053,9 @@ function set(args: string[]): number {
       return 1;
     }
   }
-  const approval = approves ? { by: approver(p.f.by), on: today(envVar("NOW") ? new Date(envVar("NOW") as string) : new Date()) } : undefined;
+  const clock = pinnedDate();
+  if ("error" in clock) { process.stderr.write(`${clock.error}\n`); return 1; }
+  const approval = approves ? { by: approver(p.f.by), on: today(clock.now) } : undefined;
   let source = readSource(file);
   if (source === null) return 1;
   const original = source;
@@ -1157,7 +1173,9 @@ function approveCmd(args: string[]): number {
   // The hash of the file as read: a preview prints it, and --base refuses to apply to a file that is no longer that one.
   const applying = p.f.yes === "1" && !p.dry;
   const by = approver(p.f.by);
-  const on = today(envVar("NOW") ? new Date(envVar("NOW") as string) : new Date());
+  const clock = pinnedDate();
+  if ("error" in clock) { process.stderr.write(`${clock.error}\n`); return 1; }
+  const on = today(clock.now);
   const plan = planApprove(source, file, { ...(allPending ? { allPending: true } : {}), ...(ids.length ? { ids } : {}), ...(except.length ? { except } : {}), ...(p.f["include-templates"] ? { includeTemplates: true } : {}), approval: { by, on } });
   if (!plan.ok) {
     for (const e of plan.errors) process.stderr.write(`${e}\n`);
@@ -1307,8 +1325,9 @@ function log(args: string[]): number {
   if (source === null) return 1;
   const opt = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
   // DOCTO_NOW pins the clock (an ISO time), so "defaults to today" can be tested.
-  const pinned = envVar("NOW") ? new Date(envVar("NOW") as string) : undefined;
-  const now = pinned && !Number.isNaN(pinned.getTime()) ? pinned : undefined;
+  const clock = pinnedDate();
+  if ("error" in clock) { process.stderr.write(`${clock.error}\n`); return 1; }
+  const now = clock.now;
   const res = logDecision(source, file, opt({ now, text, by: f.by, date: f.date, source: f.source, url: f.url, supersedes: f.supersedes, section: f.section, id: f.id, state: f.state, ...(raw ? { raw: true } : {}) }));
   if (!res.ok) {
     for (const e of res.errors) process.stderr.write(`${e}\n`);

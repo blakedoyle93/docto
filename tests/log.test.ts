@@ -143,6 +143,13 @@ describe("cli only: a doc with a superseded decision and a conflict", () => {
     expect(sd("log", f, "--text", "Renew the hold by fifteen minutes, see [the bank claim](#c-bank).", "--by", "Priya Rao", "--date", "2026-12-05", "--url", "https://acme.slack.com/archives/C04/p1", "--supersedes", "d-ten")).toMatch(/Logged decision-decisions-1 .*2026-12-05, slack/);
     const pinned = spawnSync("node", [cli, "log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--dry-run"], { encoding: "utf8", timeout: 15000, env: { ...process.env, DOCTO_NOW: "2031-03-04T12:00:00" } });
     expect(pinned.stdout).toContain("date=2031-03-04");
+    for (const tz of ["America/Los_Angeles", "Pacific/Auckland"]) {
+      const bare = spawnSync("node", [cli, "log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--dry-run"], { encoding: "utf8", timeout: 15000, env: { ...process.env, TZ: tz, DOCTO_NOW: "2031-03-04" } });
+      expect(bare.stdout).toContain("date=2031-03-04");
+    }
+    const bad = spawnSync("node", [cli, "log", f, "--text", "x", "--by", "Tess", "--dry-run"], { encoding: "utf8", timeout: 15000, env: { ...process.env, DOCTO_NOW: "soon" } });
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toMatch(/is not a day or a time/);
     expect(sd("log", f, "--text", "Pilot starts Monday.", "--by", "Tess", "--date", "2026-12-06")).toContain("decision-decisions-2");
     expect(run("log", f, "--text", "x").stderr).toMatch(/needs --by/);
     expect(run("log", f, "--by", "B").stderr).toMatch(/needs --text/);
