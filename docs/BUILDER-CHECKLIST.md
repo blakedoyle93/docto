@@ -10,8 +10,8 @@ Every critic round so far found the same bug classes. Write these guards FIRST, 
 - Control characters (C0, C1, ESC, BEL, bidi U+202A-202E and U+2066-2069, zero-width, U+2028/9) never stored and never echoed raw to a terminal. Use `plainMsg` for anything that echoes doc text.
 
 ## Approval wall (agents never approve)
-- Approval comes only from an explicit person action. No default, flag, entity, batch, import, undo, instruct replay or `keep-status` path may approve or keep an approval.
-- Check the whole doc after every write: no record becomes approved, gains or changes a stamp, or stays approved after its content changed, unless it is the one record the person named.
+- Approval comes only from an explicit person action. No default, flag, entity, unlisted batch, import, undo, instruct replay or `keep-status` path may approve or keep an approval.
+- Check the whole doc after every write: no record becomes approved, gains or changes a stamp, or stays approved after its content changed, unless the person named it in that one action (one record, or exactly the records the Menu's Sign off all list showed, bound by plan base).
 - Template placeholders need `--include-templates`, CLI only, never over MCP.
 - A preview must be bound to the apply (`--base` over file bytes + chosen ids + approver).
 

@@ -131,7 +131,7 @@ Every edit is parsed before it is written, `--dry-run` shows the change first, a
 **3. Approve.**
 
 > [!NOTE]
-> Every new record starts as `status=pending`. It shows in the page with a dashed amber rule in the margin ("Not reviewed yet" to a reader; the author page draws no rule and counts them in the Menu), and counts for nothing yet: pending evidence does not raise a claim's confidence. That is why the build above printed "Everything here is pending review". Approving is you saying "I have checked this", and an agent never does it for you.
+> Every new record starts as `status=pending`. It shows in the page with a dashed amber rule in the margin ("Not reviewed yet" to a reader; the author page draws no rule and counts them in the Menu; a claim the importer guessed keeps its amber draft underline), and counts for nothing yet: pending evidence does not raise a claim's confidence. That is why the build above printed "Everything here is pending review". Approving is you saying "I have checked this", and an agent never does it for you.
 
 ```sh
 # test

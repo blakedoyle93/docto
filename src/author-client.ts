@@ -1104,7 +1104,8 @@ function soDraw(lines){
     for(const l of ls)kids.push(auEl("button",{type:"button",class:"so-row","data-so":l.id},auEl("span",{class:"so-t",text:l.title||l.id})));
   }
   list.replaceChildren(...kids);
-  all.disabled=!lines.length;
+  all.disabled=!lines.length||soBusy;
+  all.textContent=lines.length?"Sign off all "+lines.length:"Sign off all";
   soPlace();
 }
 // The list as the server sees the file now, with the plan base that binds Sign off all to exactly these records.
@@ -1151,8 +1152,10 @@ async function soAll(){
     }catch(e){return {ok:false,status:0,errors:[]};}
   };
   // In line with every other write, so it carries the hash the one before it left.
+  // auBusy, as auPost: the live feed waits for this write's own base instead of drawing alongside it.
   const p=auQ.then(run,run);auQ=p.catch(()=>{});
-  const j=await p;
+  auBusy++;
+  let j;try{j=await p;}finally{auBusy--;}
   try{
     if(j.ok){
       if(typeof j.base==="string")auSetBase(j.base);
@@ -1161,6 +1164,8 @@ async function soAll(){
       return;
     }
     const msg=j.status===0?"The server is not answering.":j.status===409?"The file changed. The list is drawn again.":(j.errors&&j.errors[0]?String(j.errors[0]):"Could not sign off.");
+    // Not busy any more before the list is drawn again, or soDraw would leave the button off.
+    soBusy=false;
     if(j.status===409)await soLoad();else if(all)all.disabled=false;
     soSay(msg);
   }finally{soBusy=false;}

@@ -549,7 +549,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     const body = (await readBody(req)) as { ids?: unknown; base?: unknown; dry?: unknown };
     if (typeof body !== "object" || body === null || !Array.isArray(body.ids)) throw new HttpError(400, "body needs ids (a list)");
     if (body.ids.length > SIGNOFF_MAX) throw new HttpError(400, `at most ${SIGNOFF_MAX} records at once`);
-    if (!body.ids.every((x) => typeof x === "string" && x.length > 0 && x.length <= 80)) throw new HttpError(400, "ids must be record ids");
+    if (!body.ids.every((x) => typeof x === "string" && x.length > 0 && x.length <= 2000)) throw new HttpError(400, "ids must be record ids");
     const asked = [...new Set(body.ids as string[])];
     const dry = body.dry === true;
     if (!dry && typeof body.base !== "string") throw new HttpError(400, "sign off needs base (the plan base the list was shown with)");
