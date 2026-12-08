@@ -64,7 +64,10 @@ export function elementsOf(r: DocRecord): ElementRef[] {
   /** A key from content: whitespace and hidden characters flattened, cut to length, numbered when it repeats. */
   const stable = (text: string, label: string, legacy?: string, pos?: string) => {
     const flat = text.replace(new RegExp(HIDDEN.source, "g"), " ").replace(/\s+/g, " ").trim();
-    const base = [...flat].slice(0, STABLE_MAX).join("").trim() || "(blank)";
+    // Cut by code points but never past STABLE_MAX UTF-16 units: validElementKey counts units, so a row of emoji stays commentable.
+    let cutTo = "";
+    for (const ch of flat) { if (cutTo.length + ch.length > STABLE_MAX) break; cutTo += ch; }
+    const base = cutTo.trim() || "(blank)";
     const n = (times.get(base) ?? 0) + 1;
     times.set(base, n);
     let key = n === 1 ? base : `${base} #${n}`;
@@ -110,7 +113,8 @@ export function elementsOf(r: DocRecord): ElementRef[] {
     for (const sc of r.mock.screens) add(`screen ${sc.id}`, `Screen · ${screenLabel(sc)}`);
   }
   // A markdown table in a text body: each row by its first cell, each other cell by its row and its own column heading. Keys come
-  // from the words, so inserting a row elsewhere moves nothing. The table's own header is not in a row key (editing one heading
+  // from the words, so inserting a row elsewhere moves nothing (unless its first cell repeats an existing one: that row then
+  // keys on first and second cell, so its old comments orphan; they never move to another row). The table's own header is not in a row key (editing one heading
   // must not rekey every row); only that column's cells follow their heading.
   if (!NO_TABLE_TYPES.has(r.type) && r.body.includes("|")) {
     // The same call (and cache entry) the page draws from; a timeout can then never leave the two disagreeing.
@@ -126,17 +130,28 @@ export function elementsOf(r: DocRecord): ElementRef[] {
       });
     });
     // Two tables with a row of the same key would share one key space (deleting the first would hand its comments to the second).
-    // Only those tables are qualified, by the words just above them: never by their order.
+    // Only the clashing rows are qualified (a "Total" row in two tables must not rekey every other row), by the words just above
+    // their table, else its header, else both: never by order. Deleting one table orphans the other's shared rows, never moves them.
     const owners = new Map<string, number>();
     for (const b of bases) for (const k of new Set(b)) owners.set(k, (owners.get(k) ?? 0) + 1);
+    const clashing = conv.tables.map((_g, ti) => (bases[ti] ?? []).some((k) => (owners.get(k) ?? 0) > 1));
+    const quals = conv.tables.map((grid, ti) => {
+      const ctx = cut(flatCell(conv.tableContext[ti] ?? ""), 30);
+      const hd = cut(flatCell((grid[0] ?? []).filter(Boolean).join(", ")), 30);
+      return [ctx, hd, ctx && hd ? `${ctx} · ${hd}` : ""].filter(Boolean);
+    });
+    const qual = (ti: number): string => {
+      const mine = quals[ti] ?? [];
+      const taken = (q: string) => conv.tables.some((_g, tj) => tj !== ti && clashing[tj] && (quals[tj] ?? []).includes(q));
+      return mine.find((q) => !taken(q)) ?? mine[mine.length - 1] ?? "";
+    };
     conv.tables.forEach((grid, ti) => {
       const head = grid[0] ?? [];
-      const clash = (bases[ti] ?? []).some((k) => (owners.get(k) ?? 0) > 1);
-      const ctx = clash ? cut(flatCell(conv.tableContext[ti] ?? ""), 30) : "";
-      const pre = ctx ? `${ctx}: ` : "";
+      const q = clashing[ti] ? qual(ti) : "";
       grid.forEach((cells, ri) => {
         if (ri === 0) return;
         const base = bases[ti]?.[ri - 1] ?? "";
+        const pre = q && (owners.get(base) ?? 0) > 1 ? `${q}: ` : "";
         const first = cut(cells[0] ?? "", 30) || "(blank)";
         // The whole first cell goes in the key (stable() cuts at STABLE_MAX); only the chip text is shortened.
         stable(`${pre}${base}`, `Row · ${first}`, undefined, `${ti + 1}.${ri}`);
@@ -207,7 +222,7 @@ export const ELEMENTS_CSS = `
 .hops li[data-el]>button.el-n{position:relative;inset:auto;z-index:auto;margin-left:8px;vertical-align:middle}
 .mock-steps li[data-el]{position:relative}
 .mock-steps li[data-el]>button.el-n,.sch-t caption>button.el-n,.sch-mig>button.el-n,tr[data-el]>:is(th,td):first-child>button.el-n,td[data-el]>button.el-n,.sch-t span[data-el]>button.el-n{position:relative;inset:auto;z-index:auto;margin-left:8px;vertical-align:middle}
-.mock-steps li[data-el]:focus-visible,.sch-mig[data-el]:focus-visible,.sch-t caption[data-el]:focus-visible,.sch-t tr[data-el]:focus-visible,.md-table tr[data-el]:focus-visible,.sch-t span[data-el]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.sch-mig[data-el]:focus-visible,.sch-t caption[data-el]:focus-visible,.sch-t tr[data-el]:focus-visible,.md-table tr[data-el]:focus-visible,.sch-t span[data-el]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .sch-t tr[data-el]:hover>td,.md-table tr[data-el]:hover>td{background-color:color-mix(in oklch,var(--ink) 6%,transparent)}
 .md-table td[data-el]:hover{background-color:color-mix(in oklch,var(--ink) 12%,transparent)}
 .sch-t span[data-el]:hover{background-color:color-mix(in oklch,var(--ink) 14%,transparent)}
@@ -353,8 +368,8 @@ function elRove(){
     if(!g||done.has(g))return;
     done.add(g);
     // Keep the stop the reader left in this drawing, else the first part.
-    // A schema ERD draws its relation lines before its tables: the tab stop starts on a table, a line is reached by the arrow keys.
-    const all=elGroup(t),keep=all.find(x=>x.getAttribute("tabindex")==="0"&&x.getAttribute("data-rove")==="1")||all.find(x=>!x.classList.contains("sch-edge"))||all[0];
+    // A schema ERD and a flow draw their lines before their boxes: the tab stop starts on a table, a line is reached by the arrow keys.
+    const all=elGroup(t),keep=all.find(x=>x.getAttribute("tabindex")==="0"&&x.getAttribute("data-rove")==="1")||all.find(x=>!x.classList.contains("sch-edge")&&!x.classList.contains("fl-edge"))||all[0];
     all.forEach(x=>{x.setAttribute("tabindex",x===keep?"0":"-1");x.setAttribute("data-rove","1");});
   });
 }
