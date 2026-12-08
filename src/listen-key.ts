@@ -73,7 +73,8 @@ interface Signed {
   doc: string;
   created: string;
   kind: string;
-  lens: string;
+  /** Present only on notes written before the one view: it still goes into the hash (as "" when absent), so old signatures hold. */
+  lens?: string;
   reader: string;
   text: string;
   anchor: { recordId: string; scope: string; quote: string };
@@ -83,7 +84,7 @@ interface Signed {
 export function signNote(key: Buffer, r: Signed): string {
   const h = createHmac("sha256", key);
   // Every field `docto listen` prints is in here, and a version tag leads, so a later change of the list cannot match an old signature.
-  for (const f of [`${CMD}-listen-v1`, r.id, r.doc, r.created, r.kind, r.lens, r.reader, r.text, r.anchor.recordId, r.anchor.scope, r.anchor.quote]) {
+  for (const f of [`${CMD}-listen-v1`, r.id, r.doc, r.created, r.kind, r.lens ?? "", r.reader, r.text, r.anchor.recordId, r.anchor.scope, r.anchor.quote]) {
     const b = Buffer.from(String(f ?? ""), "utf8");
     h.update(`${b.length}:`);
     h.update(b);

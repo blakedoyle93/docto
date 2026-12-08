@@ -131,6 +131,27 @@ describe("docto serve: /reviews", () => {
     expect(r.json()).toMatchObject({ kind: "translate-to-french", lens: "legal" });
   });
 
+  it("one view: an ask with no lens saves without a lens field and lists; lens bogus is not rejected", async () => {
+    const { lens: _l, ...noLens } = good;
+    const r = await call("POST", "/reviews", { body: JSON.stringify(noLens) });
+    expect(r.status).toBe(201);
+    expect(r.json()).not.toHaveProperty("lens");
+    const b = await call("POST", "/reviews", { body: JSON.stringify({ ...good, lens: "bogus" }) });
+    expect(b.status).toBe(201);
+    const list = (await call("GET", "/reviews")).json();
+    const ids = list.reviews.map((x: { id: string }) => x.id);
+    expect(ids).toContain(r.json().id);
+    expect(ids).toContain(b.json().id);
+  });
+
+  it("one view: a review stored with lens eng still lists and keeps its lens", async () => {
+    const id = "ask-20261201T090000-stor01";
+    const stored = { id, doc: "doc.md", created: "2026-12-01T09:00:00Z", reader: "blake", lens: "eng", kind: "comment", text: "old", status: "pending", anchor: { recordId: "c1", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "h" } };
+    writeFileSync(join(dir, "reviews", `${id}.json`), JSON.stringify(stored));
+    const found = (await call("GET", "/reviews")).json().reviews.find((x: { id: string }) => x.id === id);
+    expect(found).toMatchObject({ id, lens: "eng", text: "old" });
+  });
+
   it("PATCH discards and restores, and keeps the file", async () => {
     const saved = (await call("POST", "/reviews", { body: JSON.stringify(good) })).json();
     const d = await call("PATCH", `/reviews/${saved.id}`, { body: JSON.stringify({ status: "discarded" }) });
@@ -218,6 +239,9 @@ describe("validation helpers", () => {
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(Object.keys(r.value).sort()).toEqual(["anchor", "kind", "lens", "reader", "text"]);
+      const { lens: _l, ...noLens } = good;
+      const n = validateRequest(noLens);
+      expect(n.ok && Object.keys(n.value).sort()).toEqual(["anchor", "kind", "reader", "text"]);
       expect(Object.keys(r.value.anchor).sort()).toEqual(["prefix", "quote", "recordHash", "recordId", "scope", "suffix"]);
     }
   });

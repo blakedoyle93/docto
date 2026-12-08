@@ -23,7 +23,8 @@ export interface AskRequest {
   kind: string;
   anchor: Anchor;
   text: string;
-  lens: string;
+  /** Optional and unused by the one view: the server stores it when sent. */
+  lens?: string;
   reader: string;
   /** A comment that is a remark, not a request. Sent only when true. */
   fyi?: boolean;
@@ -181,7 +182,7 @@ export function buildRequest(p: {
   prefix: string;
   suffix: string;
   text: string;
-  lens: string;
+  lens?: string;
   reader: string;
   element?: string;
   fyi?: boolean;
@@ -193,7 +194,7 @@ export function buildRequest(p: {
     kind: kindFor(p.slot, scope),
     anchor,
     text: p.text,
-    lens: p.lens,
+    ...(p.lens ? { lens: p.lens } : {}),
     reader: p.reader,
     ...(p.fyi === true ? { fyi: true } : {}),
   };

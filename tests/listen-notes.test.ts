@@ -32,6 +32,19 @@ const run = async (dir: string, act: (dir: string) => void | Promise<void>) => {
   return { out, err };
 };
 
+describe("listen key stays byte-identical across the one-view change", () => {
+  const fixed = Buffer.alloc(32, 7);
+  const base = review("ask-20261208T100099-pin001") as any;
+  const PINNED_ENG = "7320fdff85fb40914dd933a2be1de185a1cac812581dfb7e9c11fe4fdf1630ca"; // computed on main ec0303b, before lens became optional
+  it("a stored review with lens eng hashes to the value it had before", () => {
+    expect(signNote(fixed, { ...base, lens: "eng" })).toBe(PINNED_ENG);
+  });
+  it("a review with no lens hashes as an empty lens, the same as lens \"\"", () => {
+    const { lens: _l, ...noLens } = base;
+    expect(signNote(fixed, noLens)).toBe(signNote(fixed, { ...base, lens: "" }));
+  });
+});
+
 describe("docto listen: which notes are reported", () => {
   it("prints one JSON line per NEW signed author note; skips old, reader, imported; strips control chars", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
