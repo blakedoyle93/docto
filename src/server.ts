@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
 import { BODY_KEYS, previewChange, previewDiff, runOp, withoutRevivedApprovals } from "./edit.js";
 import { approvalLeak } from "./approval-leak.js";
@@ -20,7 +20,8 @@ import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
 import { loadKey, signNote } from "./listen-key.js";
-import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone } from "./walkthrough.js";
+import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, sweepOldMedia } from "./walkthrough.js";
+import { loadDocConfig } from "./doc-config.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
 import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review } from "./reviews.js";
@@ -581,7 +582,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       const key = loadKey(true);
       if (!key) log(`the listen key in ~/.${STORAGE_PREFIX} is missing or not safe (mode 0600, yours): this walkthrough is saved but ${CMD} listen will not report it`);
       const out = await walkthroughs.finish(cur.file, id, checked.value, key);
-      return { status: 200, body: { ok: true, id, dir: `walkthroughs/${id}`, media: out.media, signed: out.signed } };
+      return { status: 200, body: { ok: true, id, dir: `${basename(dirname(out.dir))}/${id}`, media: out.media, signed: out.signed } };
     } catch (e) {
       if (e instanceof WtError) throw new HttpError(e.status, e.message, e.closeAfter);
       throw e;
@@ -866,6 +867,14 @@ export function startServer(opts: ServeOptions & { port: number }): Promise<Serv
   const server = createLdocServer(opts);
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(opts.port, BIND_HOST, () => resolve(server));
+    server.listen(opts.port, BIND_HOST, () => {
+      // Serve start: media older than keepRecordingsDays goes; transcripts, logs and manifests stay.
+      const log = opts.log ?? ((line: string) => void process.stderr.write(`${line}\n`));
+      try {
+        const c = loadDocConfig(dirname(opts.file), log);
+        sweepOldMedia(c.root, c.keepDays, Date.now(), log);
+      } catch { /* a sweep that cannot run never stops the server */ }
+      resolve(server);
+    });
   });
 }

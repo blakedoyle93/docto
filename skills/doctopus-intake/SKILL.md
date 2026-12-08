@@ -25,7 +25,7 @@ People start with whatever they have. Nothing is required up front: no repo, no 
 
 ## Step 0: the context kit (a project's first doc, then reused)
 
-`docto.config` is a plain text file at the project root (beside `.mcp.json`). You write it and read it with your own file tools; docto itself never reads it, never reads Claude's config and never touches the network. One `key: value` line each, `#` for comments, a key may repeat:
+`docto.config` is a plain text file at the project root (beside `.mcp.json`). You write it and read it with your own file tools. docto itself reads only two keys, `recordings` and `keepRecordingsDays` (below), and ignores every other line; it never reads Claude's config and never touches the network. One `key: value` line each, `#` for comments, a key may repeat:
 
 ```
 # docto.config: where this project's knowledge lives
@@ -36,7 +36,11 @@ source: Figma | file "Menus 2026"
 scope: venues, loyalty program, online menus
 glossary: member = a guest enrolled in the loyalty program
 owner: Menus | Priya Shah
+recordings: walkthroughs
+keepRecordingsDays: 30
 ```
+
+The last two are the only keys docto acts on. `recordings: <folder>` is where walkthrough recordings are saved and where `docto listen` looks (relative to the folder holding `docto.config`; default `walkthroughs/` beside the doc; never your home folder, a root or a secrets folder). `keepRecordingsDays: N` (default 30, 0 = forever): when `docto serve` starts it deletes recording media older than N days. `transcript.json`, `events.jsonl` and `manifest.json` stay, so write the transcript before the media ages out. A bad value is logged and the default is used. docto finds the file in the doc's folder or the nearest parent, and stops before your home folder.
 
 1. No `docto.config` yet: list the knowledge sources you can reach from YOUR OWN tool list (Notion, Linear, Slack, Figma, Google Drive, a repo on disk). Never read Claude config files to find them. Ask one confirm question: "I can reach Notion, Slack and Linear. Should I search those for this project?" On yes, write `docto.config` with the sources plus any scope, glossary terms and owners you already know. Do not interrogate for the rest; add them as they come up.
 2. `docto.config` exists: reuse it. Do not ask again.
