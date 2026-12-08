@@ -498,11 +498,11 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
   it("Escape dismisses the toast and puts focus back where it was; the Menu still offers the undo and brings the toast back", async () => {
     const { ctx, page } = await open(1440, "light", AUTHOR_UNDO);
     try {
-      await page.locator("#top-add").focus();
+      await page.locator("#more-btn").focus();
       await page.locator('.au-undo [data-au="undo"]').focus();
       await page.keyboard.press("Escape");
       expect(await page.evaluate(() => getComputedStyle(document.querySelector(".au-undo")!).display)).toBe("none");
-      expect(await page.evaluate(() => document.activeElement!.id)).toBe("top-add");
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("more-btn");
       await page.locator("#more-btn").click();
       expect(await page.locator("#mi-undo").isVisible()).toBe(true);
       await page.locator("#mi-undo").click();
@@ -525,24 +525,40 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
     } finally { await a.ctx.close(); await b.ctx.close(); }
   }, 60000);
 
-  it("approving the last pending record on the author page takes Review N away", async () => {
+  it("Review N lands on a pending record that carries one quiet Approve; approving the last one takes Review N away", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "docto-calm-au-")), "d.md");
-    writeFileSync(file, FRONT("") + `:::claim{id=c1 section=a depth=summary status=pending}\nOne.\n:::\n`);
+    writeFileSync(file, FRONT("") + `:::claim{id=c1 section=a depth=summary status=pending}\nOne.\n:::\n\n:::claim{id=c2 section=a depth=summary status=pending}\nTwo.\n:::\n`);
     const sv = await startServer({ file, port: 0, author: true });
     servers.push(sv);
     const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     try {
       const page = await ctx.newPage();
+      const errs: string[] = [];
+      page.on("pageerror", (e: Error) => errs.push(String(e)));
       await page.goto(`http://127.0.0.1:${(sv.address() as { port: number }).port}/`);
       await page.waitForTimeout(500);
-      expect(await page.locator("#review-btn").getAttribute("aria-label")).toBe("Review: 1 record needs your review. Go to the next one");
-      await page.locator("[data-record-id=c1] .au-handle").first().click();
-      await page.getByText("Approve", { exact: true }).first().click();
-      const apply = page.getByRole("button", { name: "Apply" });
-      if (await apply.count()) await apply.first().click();
+      // No Approve until Review N goes somewhere, then only on that record.
+      expect(await page.locator('[data-au="approve"]').count()).toBe(0);
+      await page.locator("#review-btn").click();
+      await page.waitForTimeout(300);
+      expect(await page.locator('[data-au="approve"]').count()).toBe(1);
+      expect(await page.locator('[data-record-id="c1"] [data-au="approve"]').isVisible()).toBe(true);
+      await page.locator("#review-btn").click();
+      await page.waitForTimeout(300);
+      expect(await page.locator('[data-au="approve"]').count()).toBe(1);
+      expect(await page.locator('[data-record-id="c2"] [data-au="approve"]').isVisible()).toBe(true);
+      await page.locator('[data-record-id="c2"] [data-au="approve"]').click();
       await page.waitForTimeout(1200);
+      expect(readFileSync(file, "utf8")).toMatch(/id=c2 [^}]*status=approved[^}]*approved_by=/);
+      expect(await page.locator("#review-btn").getAttribute("aria-label")).toBe("Review: 1 record needs your review. Go to the next one");
+      await page.locator("#review-btn").click();
+      await page.waitForTimeout(300);
+      await page.locator('[data-record-id="c1"] [data-au="approve"]').click();
+      await page.waitForTimeout(1200);
+      expect(readFileSync(file, "utf8")).toMatch(/id=c1 [^}]*status=approved/);
       expect(await page.locator("#review-btn").count()).toBe(0);
-      expect(await page.locator(".menu-dot").count()).toBe(0);
+      expect(await page.locator('[data-au="approve"]').count()).toBe(0);
+      expect(errs).toEqual([]);
     } finally { await ctx.close(); }
   }, 90000);
 });

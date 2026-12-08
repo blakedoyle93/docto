@@ -10,8 +10,8 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head){displa
 .au-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;padding:8px 12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);font:400 var(--t2)/1.4 var(--sans)}
 .au-bar>b{margin-right:auto;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
 .au-bar .au-panel{flex:1 1 100%;margin:0}
-.au-bar button.au-do,.gd button.au-do,.au-inline button.au-do,.au-addrow button.au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
-.au-bar button.au-do:hover:not(:disabled),.gd button.au-do:hover:not(:disabled),.au-inline button.au-do:hover:not(:disabled),.au-addrow button.au-do:hover:not(:disabled){background:var(--ink);color:var(--paper)}
+.au-bar button.au-do,.gd button.au-do,.au-inline button.au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.au-bar button.au-do:hover:not(:disabled),.gd button.au-do:hover:not(:disabled),.au-inline button.au-do:hover:not(:disabled){background:var(--ink);color:var(--paper)}
 .gd button.au-do:disabled,.au-inline button.au-do:disabled{opacity:.4;cursor:default}
 .gd button.au-go,.au-inline button.au-go,.au-bar button.au-go{background:var(--ink);color:var(--paper)}
 .au-lnk{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
@@ -27,8 +27,6 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head){displa
 .au-discard[hidden]{display:none}
 .au-inline label.au-keep input{width:20px;height:20px;margin:0}
 .rec.au-editing>.rbody>.body,.rec.au-editing>.rbody>.tz{display:none}
-.au-addrow{margin:12px 0 0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;justify-items:start}
-.au-addrow>.au-panel{justify-self:stretch}
 .au-types{display:flex;flex-wrap:wrap;gap:6px}
 .au-panel .au-types button.au-do{padding:0 12px;text-transform:none;letter-spacing:0;font-weight:400}
 .au-panel .au-types button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
@@ -108,7 +106,7 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head){displa
 .gd[data-tab] .gd-prev,.gd[data-tab] .gd-form{display:grid}
 .gd-prev{position:sticky;top:72px;max-height:calc(100vh - 88px);overflow:auto}
 }
-@media print{.au-bar,.au-inline,.au-addrow,.au-lnk,.gd{display:none!important}}
+@media print{.au-bar,.au-inline,.au-lnk,.gd{display:none!important}}
 `;
 
 /** Page script. Runs inside the author script: needs auEl, auDiffNode, auReload, AU_TOKEN, AU_BASE, AU_BODIES, AU_VALS, detectSource, main. */

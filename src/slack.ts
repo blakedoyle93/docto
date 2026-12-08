@@ -93,17 +93,27 @@ export function slackQuoteHtml(text: string): string {
   const out: string[] = [];
   for (const para of text.split(/\n{2,}/)) {
     let run: string[] = [];
-    let quoted = false;
+    let kind: "p" | "q" | "ul" = "p";
     const flush = () => {
-      if (run.length) out.push(quoted ? `<blockquote class="pq-q">${run.join("<br>")}</blockquote>` : `<p>${run.join("<br>")}</p>`);
+      if (run.length) out.push(kind === "q" ? `<blockquote class="pq-q">${run.join("<br>")}</blockquote>` : kind === "ul" ? `<ul class="pq-l">${run.map((x) => `<li>${x}</li>`).join("")}</ul>` : `<p>${run.join("<br>")}</p>`);
       run = [];
     };
     for (const line of para.split("\n")) {
       const m = QUOTED.exec(line);
-      if ((m !== null) !== quoted) { flush(); quoted = m !== null; }
-      run.push(quoteLine(m ? (m[1] as string) : line));
+      const b = m ? null : bulletText(line);
+      const next = m ? "q" : b !== null ? "ul" : "p";
+      if (next !== kind) { flush(); kind = next; }
+      run.push(quoteLine(m ? (m[1] as string) : b !== null ? b : line));
     }
     flush();
   }
   return out.join("");
+}
+
+/** The text of a bullet line (`- x`, `* x` or `• x`: the mark, a space, then words), or null. A mark with nothing after it, or glued to a word (`-x`, `*bold*`), is not a bullet. Plain indexing, no pattern: pasted text can be any length. */
+function bulletText(line: string): string | null {
+  const c = line.charAt(0);
+  if ((c !== "-" && c !== "*" && c !== "•") || line.charAt(1) !== " ") return null;
+  const rest = line.slice(2).trim();
+  return rest ? rest : null;
 }

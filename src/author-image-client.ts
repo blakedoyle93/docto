@@ -28,7 +28,7 @@ function auPostImage(file,q){
 }
 function auImgForm(file,sec,after){
   const small=file.size>AU_IMG_MAX;
-  if(small){auDragMsg("That image is "+(file.size/1048576).toFixed(1)+" MB, the limit is "+(AU_IMG_MAX/1048576)+" MB.");return;}
+  if(small){auMsg("That image is "+(file.size/1048576).toFixed(1)+" MB, the limit is "+(AU_IMG_MAX/1048576)+" MB.");return;}
   const alt=auField("Describe the image (required)","text","What the image shows, for someone who cannot see it");
   alt.i.setAttribute("data-au","img-alt");alt.i.maxLength=400;
   const cap=auField("Caption (optional)","text","");
@@ -66,8 +66,7 @@ function auImgForm(file,sec,after){
     if(e.key==="Escape"){e.preventDefault();panel.remove();}
     else if(e.key==="Enter"&&e.target===alt.i){e.preventDefault();go();}
   });
-  const row=sec.querySelector(":scope > .au-addrow");
-  sec.insertBefore(panel,row||null);
+  sec.append(panel);
   if(panel.scrollIntoView)panel.scrollIntoView({block:"nearest"});
   alt.i.focus();
 }
@@ -85,7 +84,7 @@ function auImgSection(el){
 function auImgTake(files,from){
   if(!files.length)return;
   const sec=auImgSection(from);
-  if(!sec){auDragMsg("Click into a section first, then paste. Or drop the image on a section.");return;}
+  if(!sec){auMsg("Click into a section first, then paste. Or drop the image on a section.");return;}
   const rec=from&&from.closest?from.closest(".rec"):null;
   const top=rec&&!(rec.parentElement&&rec.parentElement.closest(".rec"))&&rec.closest(".doc-section")===sec?rec.dataset.recordId:"";
   const old=sec.querySelector(":scope > .au-imgform");if(old)old.remove();
@@ -117,7 +116,7 @@ function auImgWire(){
     if(!files(e))return;
     e.preventDefault();clear();
     const t=e.target&&e.target.nodeType===1?e.target:null;
-    if(!t||!t.closest(".doc-section[data-section]")){auDragMsg("Drop the image on a section.");return;}
+    if(!t||!t.closest(".doc-section[data-section]")){auMsg("Drop the image on a section.");return;}
     auImgTake(auImgFiles(e.dataTransfer),t);
   });
 }

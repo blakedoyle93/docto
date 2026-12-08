@@ -185,8 +185,5 @@ describe("problem: help, skill and author menu", () => {
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
     expect(help).toContain("docto add problem <file.md>");
     expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toContain("`add problem <file>");
-    const js = authorScript();
-    expect(js).toContain('"problem"');
-    expect(js).toContain('op:"add-problem"');
   });
 });

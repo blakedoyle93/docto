@@ -229,30 +229,3 @@ describe.skipIf(!canRun)("the chip's affordance", () => {
   }
 });
 
-describe.skipIf(!canRun)("author handle", () => {
-  for (const w of [1440, 390]) {
-    it(`${w}px: the id and the pulls do not overlap the 44px handle on hover or focus`, async () => {
-      const { ctx, page, errs } = await open(w, "light", "#lens=po&depth=all", { author: true });
-      try {
-        const sel = "#rec-d-wait";
-        await page.locator(`${sel} > summary`).first().hover();
-        await page.locator(`${sel} > summary`).first().focus();
-        const m = await page.evaluate((q: string) => {
-          const sum = document.querySelector(`${q} > summary`)!;
-          // Headless Chrome reports no hover; the id and the pulls draw on a hover device, which is where the handle meets them. Draw them to measure.
-          for (const e of sum.querySelectorAll(".rid,.pulls")) (e as HTMLElement).style.setProperty("display", "block", "important");
-          const box = (e: Element | null) => { if (!e) return null; const r = e.getBoundingClientRect(); return r.width ? { l: r.left, r: r.right, t: r.top, b: r.bottom } : null; };
-          const h = box(sum.querySelector(".au-handle"));
-          const others = [".rid", ".pulls"].map((c) => box(sum.querySelector(c))).filter(Boolean) as { l: number; r: number; t: number; b: number }[];
-          const hit = (a: any, b: any) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
-          return { handle: !!h, overlaps: h ? others.map((o) => hit(h, o)) : [] };
-        }, sel);
-        expect(m.handle).toBe(true);
-        expect(m.overlaps.length).toBeGreaterThan(0);
-        expect(m.overlaps.every((x: boolean) => !x)).toBe(true);
-        await shot(page, `calm-author-${w}-light.png`);
-        expect(errs).toEqual([]);
-      } finally { await ctx.close(); }
-    });
-  }
-});

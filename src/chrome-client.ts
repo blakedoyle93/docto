@@ -105,7 +105,6 @@ html[data-author] .bar-in{flex-wrap:wrap;height:auto;padding-top:6px;padding-bot
 html[data-author] .tools{display:contents}
 html[data-author] .brand{margin-right:0}
 html[data-author] .bar-br{display:block;flex:0 0 100%;height:0}
-html[data-author] #top-add{flex:1 1 0}
 .hm-pop{max-width:calc(100vw - 16px)}
 }
 @media (max-width:359px){.menu-btn .m-t{display:none}.menu-btn{padding:0}.hm-more-pop{width:min(280px,calc(100vw - 16px))}.hm-more-pop .view .dd-l{display:none}.hm-more-pop .view .doc-depth button{padding:0 10px}}
@@ -249,9 +248,8 @@ if(chMore){
   let inPanel=false,opener=null;
   document.addEventListener("focusin",(e)=>{
     inPanel=!!(e.target.closest&&e.target.closest(".au-bar,.graph-panel"));
-    // The button that opened the panel the focus is in: Add record when it is the one pressed, else the Menu.
-    const top=document.getElementById("top-add");
-    opener=e.target.closest&&e.target.closest(".au-bar")&&top&&top.getAttribute("aria-expanded")==="true"?top:chMore.btn;
+    // The button that opened the panel the focus is in: the Menu.
+    opener=chMore.btn;
   });
   const lost=()=>setTimeout(()=>{const a=document.activeElement;if(inPanel&&(!a||a===document.body)){inPanel=false;(opener||chMore.btn).focus();}},0);
   addEventListener("hashchange",lost);addEventListener("popstate",lost);

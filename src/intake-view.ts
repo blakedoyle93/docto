@@ -76,6 +76,23 @@ export function impactHtml(r: DocRecord, elAttr: (key: string) => string = () =>
 const OPTION_STATE: Record<DecisionState, string> = { proposed: "Proposed", made: "Chosen", superseded: "Superseded", rejected: "Rejected" };
 
 /**
+ * How wide each column should be, in whole percent adding to 100: the option column first, then one per criterion. A
+ * column's weight is its longest cell (the option's key and title for the first), kept between a floor and a ceiling so a
+ * one-word column is not squeezed to nothing and one long sentence does not take the table.
+ */
+export function optionColumnWeights(o: NonNullable<DocRecord["options"]>): number[] {
+  const len = (n: number) => Math.min(Math.max(n, 10), 64);
+  const raw = [Math.max(...o.rows.map((r) => [...r.key].length + 1 + [...r.title].length), [..."Option"].length), ...o.criteria.map((c, i) => Math.max([...c].length, ...o.rows.map((r) => [...(r.values[i] ?? "")].length)))].map(len);
+  const total = raw.reduce((a, b) => a + b, 0);
+  const pct = raw.map((x) => Math.max(10, Math.floor((x / total) * 100)));
+  // Whole percents that add to 100: what rounding and the floor left over goes to (or comes off) the widest column.
+  const over = pct.reduce((a, b) => a + b, 0) - 100;
+  const widest = pct.indexOf(Math.max(...pct));
+  pct[widest] = (pct[widest] as number) - over;
+  return pct;
+}
+
+/**
  * Options on shared criteria. The chosen row is highlighted and says Proposed until its decision is made, then Chosen.
  * A row with a decision opens it; `look` gives that decision's state and whether it is in this lens.
  */
@@ -101,7 +118,7 @@ export function optionsHtml(r: DocRecord, look: (id: string) => { state: Decisio
   });
   // The chosen row is marked by a rule on its left, and this line says so (it was a pink fill nobody could read).
   const key = o.rows.some((row) => row.key === o.chosen) ? `<p class="opt-key"><i aria-hidden="true"></i>Marked row: the option chosen</p>` : "";
-  return `<div class="opts-wrap"><table class="opts"><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>${key}`;
+  return `<div class="opts-wrap"><table class="opts"><colgroup>${optionColumnWeights(o).map((w) => `<col style="width:${w}%">`).join("")}</colgroup><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>${key}`;
 }
 
 /**
@@ -147,6 +164,8 @@ export const INTAKE_CSS = `
 .pq blockquote p{margin:0}.pq blockquote p+p{margin-top:var(--s3)}
 .pq blockquote strong{font-weight:700;font-style:normal}.pq blockquote em{font-style:normal}
 .pq blockquote code{font:400 .82em/1.3 ui-monospace,Menlo,monospace;font-style:normal;padding:1px 5px;border:1px solid var(--hair);border-radius:4px;overflow-wrap:anywhere}
+.pq blockquote ul.pq-l{margin:var(--s2) 0 0;padding-left:1.25em;list-style:disc}.pq blockquote ul.pq-l li{margin:.2em 0;padding-left:.15em}
+.pq blockquote p+ul.pq-l{margin-top:var(--s1)}.pq blockquote ul.pq-l+p{margin-top:var(--s3)}
 .pq blockquote .pq-q{margin:.45em 0;padding-left:13px;border-left:2px solid var(--hair);font-size:.9em}
 .rbody .pq-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:var(--s2) 0 0;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans)}
 .pq-foot b{color:var(--ink);font-weight:700}
@@ -199,7 +218,7 @@ export const OPTIONS_CSS = `
 .opts th,.opts td{border:0;border-bottom:1px solid var(--hair);padding:12px 14px;text-align:left;vertical-align:top}
 .opts thead th{padding:9px 14px;background:color-mix(in oklch,var(--ink) 6%,var(--paper));color:var(--graphite);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
 .opts tbody tr:last-child>*{border-bottom:0}
-.opts tbody th{width:42%;font-weight:400}
+.opts tbody th{font-weight:400}
 .opt-h{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start}
 .opt-k{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;border:1px solid var(--ink);border-radius:var(--r);font:700 var(--t1)/1 var(--sans)}
 .opt-t{font:700 var(--t2)/1.4 var(--sans);color:var(--ink)}
@@ -214,7 +233,7 @@ a.opt-t:hover{text-decoration-color:var(--ink)}
 @media (max-width:699px){
 .opts-wrap{overflow-x:visible}
 .rbody table.opts,.opts tbody,.opts tr,.opts th,.opts td{display:block;width:auto}
-.opts thead{display:none}
+.opts thead,.opts colgroup{display:none}
 .opts tbody tr{padding:10px 0 8px;border-bottom:1px solid var(--hair)}
 .opts tbody tr:last-child{border-bottom:0}
 .opts tbody th,.opts td{border:0;padding:3px 12px;background:none}

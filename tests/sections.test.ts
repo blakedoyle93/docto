@@ -191,28 +191,39 @@ describe("author mode", () => {
     expect(undo.status).toBe(200);
     expect(s.read()).toBe(DOC);
   });
-  it("the page: every section has a Section menu that previews a rename or a delete, then applies it", async () => {
+  it("the page: clicking a section's heading renames its title (the id stays), and writes with the base", async () => {
     const s = await serveDoc(DOC);
     const p = await openPage(s, { guide: false });
     const sec = (id: string) => p.document.querySelectorAll(".doc-section").find((x) => x.getAttribute("data-section") === id) as El;
-    const menu = async (id: string) => { const b = sec(id).querySelector(".au-sec")!; expect(b.textContent).toBe("Rename or delete section"); await b.fire("click"); return sec(id).querySelector(".au-secpanel")!; };
-    const input = (panel: El, name: string) => panel.querySelectorAll("input,select").find((x) => x.getAttribute("data-au") === name) as El;
-    const m = await menu("problem");
-    expect([input(m, "sec-id").value, input(m, "sec-title").value]).toEqual(["problem", "Problem"]);
-    // Delete: with records in it the server's refusal is shown; with a section to move them to, a diff.
-    await p.press(p.button("Preview delete section", m));
-    expect(m.querySelector(".au-err")!.textContent).toContain("2 records are in it (c1, e1)");
-    expect(input(m, "sec-move").querySelectorAll("option").map((o) => o.getAttribute("value"))).toEqual(["", "impact", "scratch"]);
-    // Rename: preview, then Apply writes it.
-    input(m, "sec-id").value = "why"; input(m, "sec-title").value = "Why";
-    await p.press(p.button("Preview rename", m));
-    expect(m.querySelector(".au-diff")!.textContent).toContain("+  - id: why");
-    expect(s.read()).toBe(DOC);
-    await p.press(p.button("Apply", m));
-    expect(s.doc().sections[0]).toEqual({ id: "why", title: "Why" });
-    expect(s.doc().records.filter((r) => r.section === "why").map((r) => r.id)).toEqual(["c1", "e1"]);
+    expect(sec("problem").querySelector(".au-ren")).toBeNull();
+    await sec("problem").querySelector("h2")!.fire("click");
+    const box = sec("problem").querySelector(".au-ren")!;
+    const input = box.querySelector("input")!;
+    expect(input.value).toBe("Problem");
+    expect(p.document.activeElement).toBe(input);
+    // Unchanged: says so, sends nothing.
+    await p.press(p.button("Save", box));
+    expect(box.textContent).toContain("Nothing changed.");
+    expect(p.posts("/author/edit")).toEqual([]);
+    input.value = "Why";
+    await p.press(p.button("Save", box));
+    expect(s.doc().sections[0]).toEqual({ id: "problem", title: "Why" });
+    expect(s.doc().records.filter((r) => r.section === "problem").map((r) => r.id)).toEqual(["c1", "e1"]);
     const sent = p.posts("/author/edit").map((x) => x.body);
     expect(sent.every((x) => typeof x.base === "string" && x.base.length === 40)).toBe(true);
-    expect(sent.map((x) => `${x.op}${x.dry ? " dry" : ""}`)).toEqual(["delete-section dry", "rename-section dry", "rename-section"]);
+    expect(sent.map((x) => `${x.op}${x.dry ? " dry" : ""}`)).toEqual(["rename-section"]);
+  });
+  it("a refused rename shows the server's reason and keeps what was typed; Escape closes the box", async () => {
+    const s = await serveDoc(DOC);
+    const p = await openPage(s, { guide: false });
+    const sec = p.document.querySelectorAll(".doc-section").find((x) => x.getAttribute("data-section") === "problem") as El;
+    await sec.querySelector("h2")!.fire("click");
+    const input = sec.querySelector(".au-ren input")!;
+    input.value = "   ";
+    await p.press(p.button("Save", sec.querySelector(".au-ren") as El));
+    expect(sec.querySelector(".au-ren")!.textContent).toContain("Give the section a title.");
+    await input.fire("keydown", { key: "Escape" });
+    expect(sec.querySelector(".au-ren")).toBeNull();
+    expect(s.read()).toBe(DOC);
   });
 });
