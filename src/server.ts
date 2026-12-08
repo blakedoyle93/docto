@@ -21,7 +21,7 @@ import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
 import { planRevert, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
 import { liveWatchDir, newestSay, presenceAgeMs, realFolder, watchTicks } from "./live.js";
-import { loadKey, signNote } from "./listen-key.js";
+import { loadKey, signNote, signReply } from "./listen-key.js";
 import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, sweepOldMedia } from "./walkthrough.js";
 import { loadDocConfig } from "./doc-config.js";
 import { approver, gitUserName } from "./approval.js";
@@ -33,6 +33,7 @@ export { MAX_REPLIES, REVIEW_STATUSES, type Review };
 export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
 const ID_SHAPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 export const SCOPES = ["term", "passage", "record"] as const;
 const RECORD_ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
 
@@ -97,7 +98,7 @@ export function validateRequest(
   knownRecordIds?: ReadonlySet<string>,
   /** record id -> the element keys that record really has. With it, an anchor.element that names no element is refused. */
   knownElements?: ReadonlyMap<string, ReadonlySet<string>>,
-): Checked<Pick<Review, "kind" | "anchor" | "text" | "lens" | "reader" | "fyi">> {
+): Checked<Pick<Review, "kind" | "anchor" | "text" | "lens" | "reader" | "fyi" | "to">> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, error: "body must be a JSON object" };
   }
@@ -117,6 +118,8 @@ export function validateRequest(
   if (!text.ok) return text;
   if (o.fyi !== undefined && typeof o.fyi !== "boolean") return { ok: false, error: "fyi must be true or false" };
   if (o.fyi === true && o.kind !== "comment") return { ok: false, error: "fyi is only for comments" };
+  // The thread a reply answers (a note id or a walkthrough id). Only a reply carries one.
+  if (o.to !== undefined && (typeof o.to !== "string" || !THREAD_ID.test(o.to) || o.kind !== "reply")) return { ok: false, error: "to must be a thread id, and only on a reply" };
   const a = o.anchor;
   if (typeof a !== "object" || a === null || Array.isArray(a)) return { ok: false, error: "anchor must be an object" };
   const ao = a as Record<string, unknown>;
@@ -156,6 +159,7 @@ export function validateRequest(
       reader: plainName(reader.value),
       text: text.value,
       ...(o.fyi === true ? { fyi: true } : {}),
+      ...(typeof o.to === "string" ? { to: o.to } : {}),
       anchor: {
         recordId: ao.recordId,
         quote: quote.value,
@@ -652,7 +656,8 @@ export function createLdocServer(opts: ServeOptions): Server {
       // Why an answer failed is the author's business.
       // A reader is never told which notes are the author's own, nor shown the signature that proves it.
       const { answerError: _a, via: _v, via_sig: _s, ...rest } = one;
-      const r: Review = authorToken ? one : rest;
+      // A reply's signature is the author's proof for `docto listen`: a reader gets {ts, by, text} only.
+      const r: Review = authorToken ? one : { ...rest, ...(rest.replies ? { replies: rest.replies.map(({ ts, by, text }) => ({ ts, by, text })) } : {}) };
       if (shown?.has(r.anchor.recordId)) return r;
       const { element: _element, ...anchor } = r.anchor;
       return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } };
@@ -886,9 +891,23 @@ export function createLdocServer(opts: ServeOptions): Server {
         checkAuthorToken(req);
       }
       // Only this doc's reviews can be changed from its page; an unassigned one only by the author.
+      // A reply from the author's own page (author token on the PATCH) is signed, so `docto listen` reports it to the agent.
+      let viaAuthor = false;
+      if (patch.value.reply && authorToken && req.headers[AUTHOR_HEADER] !== undefined) {
+        checkAuthorToken(req);
+        viaAuthor = true;
+      }
+      const signKey = viaAuthor ? loadKey(true) : null;
       let next: ReturnType<typeof updateReview>;
       try {
-        next = updateReview(cur.file, id, (current) => patchReview(current, patch.value), authorToken ? "author" : "reader");
+        next = updateReview(cur.file, id, (current) => {
+          const out = patchReview(current, patch.value);
+          if (out.ok && signKey && out.review.replies?.length) {
+            const last = out.review.replies[out.review.replies.length - 1] as { ts: string; by: string; text: string; sig?: string };
+            last.sig = signReply(signKey, id, out.review.doc, last);
+          }
+          return out;
+        }, authorToken ? "author" : "reader");
       } catch (e) {
         throw new HttpError(503, (e as Error).message);
       }

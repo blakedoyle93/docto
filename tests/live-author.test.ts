@@ -23,6 +23,15 @@ describe("the author script follows the file", () => {
     expect(js).toContain("auOwn.indexOf(h)>=0");
     expect(js).toContain("The file changed. Your edit is kept.");
   });
+  it("shows the agent's stage as text in the pill slot, refetches replies on event: reviews, and files a reply note", () => {
+    expect(js).toContain('ev==="agent"');
+    expect(js).toContain('ev==="reviews"');
+    expect(js).toContain('fetch("/author/live"');
+    expect(js).toContain('slot:"reply"');
+    expect(js).toContain("Nobody is listening");
+    // The agent's words are only ever text.
+    expect(readFileSync(join(__dirname, "..", "src", "agent-client.ts"), "utf8")).not.toMatch(/innerHTML|insertAdjacentHTML|\.href\s*=|href:/);
+  });
   it("the script still parses", () => {
     expect(() => new Function(js)).not.toThrow();
   });

@@ -863,6 +863,7 @@ export function shareableReviews(doc: Doc, reviews: Review[]): { reviews: Record
   const out: Record<string, unknown>[] = [];
   const counts: ShareCounts = { comments: 0, asks: 0, dropped: 0 };
   for (const r of reviews) {
+    if (r.kind === "reply") continue;
     if (!shown.has(r.anchor.recordId) || r.status === "discarded") { counts.dropped++; continue; }
     const approved = (r.reply?.records ?? []).filter((x) => x.status === "approved").map((x) => ({ type: x.type, body: x.body, cites: x.cites.filter((id) => shown.has(id)), status: x.status, ...(x.source !== undefined ? { source: x.source } : {}) }));
     out.push({

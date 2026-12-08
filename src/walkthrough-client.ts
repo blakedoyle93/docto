@@ -224,6 +224,8 @@ async function wkFinish(){
   if(ok&&!failed)wkSay((capped?Lab+" saved. It stopped at the 60 minute limit.":Lab+" saved.")+unsigned,capped||!signed?9000:0);
   else if(ok)wkSay(Lab+" saved, but it stopped early"+(why?": "+why:".")+unsigned,9000);
   else wkSay("The "+lab+" could not be saved"+(why?": "+why:"."),9000);
+  // Saved and signed, so an agent is meant to hear it: if nobody is listening, say so once.
+  if(ok&&signed&&typeof agPresence==="function")agPresence().then((t)=>{if(t)agTell(Lab+" saved. Nobody is listening.");});
 }
 function walkWire(){
   const b=document.getElementById("mi-record");

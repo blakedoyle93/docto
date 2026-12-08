@@ -20,13 +20,15 @@ export interface Review {
   fyi?: boolean;
   outdated?: boolean;
   /** Thread replies from the doc author (or anyone), oldest first. */
-  replies?: { ts: string; by: string; text: string }[];
+  replies?: { ts: string; by: string; text: string; /** HMAC under the listen key, only on a reply the author filed from their own page. */ sig?: string }[];
   /** Proposed records from /ask. Absent on a plain saved ask. */
   reply?: Reply;
   /** Set when an answer was tried and did not arrive: a short code (timeout, provider, job-not-queued, failed). For the author only. */
   answerError?: string;
   /** The id a page gave a comment it kept while the server was away: sending it again with the same id saves nothing new. */
   clientId?: string;
+  /** Only on kind "reply": the id of the thread (a note or a walkthrough) the reply answers. Signed with the note. */
+  to?: string;
   /** "author" when the note was filed from the author's own page (author token on the POST). `docto listen` reports only these. */
   via?: string;
   /** HMAC of the note under the key in ~/.docto: without a valid one, `via` is only a claim. */
@@ -128,7 +130,7 @@ export function readReview(raw: unknown, id: string): Review | string {
   if (!isObj(raw.anchor)) return "no anchor";
   if (typeof raw.anchor.recordId !== "string" || !raw.anchor.recordId) return "the anchor names no record";
   const text = (o: Record<string, unknown>, k: string, where = ""): string | null => (o[k] === undefined || typeof o[k] === "string" ? null : `${where}${k} is not text`);
-  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported", "answerError", "clientId", "via", "via_sig"]) {
+  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported", "answerError", "clientId", "via", "via_sig", "to"]) {
     const bad = text(raw, k);
     if (bad) return bad;
   }
@@ -137,7 +139,7 @@ export function readReview(raw: unknown, id: string): Review | string {
     const bad = text(raw.anchor, k, "anchor.");
     if (bad) return bad;
   }
-  if (raw.replies !== undefined && !(Array.isArray(raw.replies) && raw.replies.every((r) => isObj(r) && typeof r.text === "string" && (r.by === undefined || typeof r.by === "string") && (r.ts === undefined || typeof r.ts === "string")))) {
+  if (raw.replies !== undefined && !(Array.isArray(raw.replies) && raw.replies.every((r) => isObj(r) && typeof r.text === "string" && (r.by === undefined || typeof r.by === "string") && (r.ts === undefined || typeof r.ts === "string") && (r.sig === undefined || typeof r.sig === "string")))) {
     return "replies is not a list of replies";
   }
   if (raw.reply !== undefined) {
@@ -442,7 +444,9 @@ export function patchReview(current: Review, patch: ReviewPatch, now = new Date(
 export function savedForBuild(file: string, doc: { records: { id: string; visibility?: string }[] }, commentsOnly = true): Review[] {
   const shown = new Set(doc.records.filter((r) => r.visibility !== "hidden").map((r) => r.id));
   return loadReviews(file).mine.filter((one) => !commentsOnly || one.kind === "comment").map((one) => {
-    const { answerError: _a, via: _v, via_sig: _s, ...r } = one as Review & { answerError?: unknown };
+    const { answerError: _a, via: _v, via_sig: _s, replies, ...r0 } = one as Review & { answerError?: unknown };
+    // A reply's signature is the author's proof for `docto listen`: a built page never carries it.
+    const r = replies ? { ...r0, replies: replies.map(({ ts, by, text }) => ({ ts, by, text })) } : r0;
     if (shown.has(r.anchor.recordId)) return r as Review;
     const { element: _e, ...anchor } = r.anchor;
     return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } } as Review;

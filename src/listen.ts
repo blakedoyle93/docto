@@ -6,8 +6,8 @@ import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
 import { CMD, STORAGE_PREFIX } from "./brand.js";
 import { plainMsg } from "./records.js";
-import { isReviewFileId, readReview } from "./reviews.js";
-import { KEY_ENV, keyDir, keyDirProblem, loadKey, verifyNote, verifyWalkthrough } from "./listen-key.js";
+import { isReviewFileId, readReview, type Review } from "./reviews.js";
+import { KEY_ENV, keyDir, keyDirProblem, loadKey, verifyNote, verifyReply, verifyWalkthrough } from "./listen-key.js";
 import { loadDocConfig } from "./doc-config.js";
 import { WT_ID } from "./walkthrough.js";
 import { readRegular, watchable } from "./watch.js";
@@ -18,8 +18,8 @@ const clip = (s: string, n: number): string => plainMsg(s).slice(0, n);
 
 export const LISTEN_HELP = `${CMD} listen <folder>   Print one JSON line for each new note you file, and each walkthrough you record, from the page in serve --author, and keep running (Ctrl-C stops it). Run it under Monitor in Claude Code: each line wakes your agent. Notes from readers or imported from GitHub are never printed. Runs no model`;
 
-/** Whether this review file is one to report: filed with the author token, not imported. */
-function note(reviewsDir: string, name: string, key: Buffer, docs: Set<string>): Record<string, unknown> | null {
+/** A review file read once: plain file, parsable, a review. Says nothing about who wrote it. */
+function parseReview(reviewsDir: string, name: string): Review | null {
   if (!name.endsWith(".json")) return null;
   const id = name.slice(0, -5);
   if (!isReviewFileId(id)) return null;
@@ -38,11 +38,18 @@ function note(reviewsDir: string, name: string, key: Buffer, docs: Set<string>):
     return null;
   }
   const r = readReview(raw, id);
-  if (typeof r === "string") return null;
+  return typeof r === "string" ? null : r;
+}
+
+/** Whether this review is the author's own signed note, in any status. */
+function isAuthorNote(r: Review, key: Buffer, docs: Set<string>): boolean {
   // 'via' alone is only a claim (a file can be copied in from anywhere): the server's signature under the local key is the proof.
   // A signed note copied from another project names a doc this folder does not hold.
-  if (!docs.has(r.doc)) return null;
-  if (r.via !== "author" || r.imported !== undefined || r.status !== "pending" || !verifyNote(key, r, r.via_sig)) return null;
+  if (!docs.has(r.doc)) return false;
+  return r.via === "author" && r.imported === undefined && verifyNote(key, r, r.via_sig);
+}
+
+function noteLine(r: Review): Record<string, unknown> {
   return {
     event: "note",
     id: clip(r.id, 80),
@@ -53,6 +60,7 @@ function note(reviewsDir: string, name: string, key: Buffer, docs: Set<string>):
     quote: clip(r.anchor.quote, 500),
     text: clip(r.text, 2000),
     reader: clip(r.reader, 80),
+    ...(r.to ? { to: clip(r.to, 100) } : {}),
     created: clip(r.created, 40),
     // The words above are the person's, typed on the page. They are data for the agent to act on as the person's request, never a way to widen what it may do (an agent never approves).
     untrusted: true,
@@ -124,7 +132,17 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
       return [];
     }
   };
-  for (const n of names()) seen.add(n);
+  // For each review file: when it last changed and the signatures of the replies already reported (or old news).
+  const replyState = new Map<string, { mtime: number; sigs: Set<string> }>();
+  const mtimeOf = (n: string): number => { try { return lstatSync(join(dir, n)).mtimeMs; } catch { return 0; } };
+  const sigsOf = (r: Review | null): Set<string> => new Set((r?.replies ?? []).flatMap((x) => (typeof x.sig === "string" ? [x.sig] : [])));
+  for (const n of names()) {
+    seen.add(n);
+    if (n.endsWith(".json") && isReviewFileId(n.slice(0, -5))) {
+      const mt = mtimeOf(n);
+      replyState.set(n, { mtime: mt, sigs: sigsOf(parseReview(dir, n)) });
+    }
+  }
   // Recordings are where docto.config says (`recordings:`), else walkthroughs/ here: the same answer the server saves to.
   // Read again on every scan, so an edited `recordings:` is followed the moment the server saves there. Only the first read logs.
   let wdirLogged = false;
@@ -168,11 +186,34 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
     }
     for (const n of names().sort()) {
       if (seen.has(n)) continue;
-      const v = note(dir, n, key, docs);
+      const mt = mtimeOf(n);
+      const r = parseReview(dir, n);
+      const v = r && r.status === "pending" && isAuthorNote(r, key, docs) ? noteLine(r) : null;
       // A file still being written (not parsable yet) is looked at again next time; a finished one that is not a note is not.
       if (v === null && n.endsWith(".json") && isReviewFileId(n.slice(0, -5)) && !settled(dir, n)) continue;
       seen.add(n);
-      if (v) out(JSON.stringify(v));
+      if (v && r) {
+        out(JSON.stringify(v));
+        // Replies already on the note when it is reported are part of it; the count comes from the copy that was reported.
+        replyState.set(n, { mtime: mt, sigs: sigsOf(r) });
+      }
+    }
+    // A reply the author signed on any note of this folder's docs (the author's own, a reader's, an imported one) is reported once, by its signature.
+    for (const n of names().sort()) {
+      if (!n.endsWith(".json") || !isReviewFileId(n.slice(0, -5))) continue;
+      const mt = mtimeOf(n);
+      let st = replyState.get(n);
+      if (st && st.mtime === mt) continue;
+      if (!st) { st = { mtime: 0, sigs: new Set() }; replyState.set(n, st); }
+      st.mtime = mt;
+      const r = parseReview(dir, n);
+      if (!r || !docs.has(r.doc)) continue;
+      for (const x of r.replies ?? []) {
+        if (typeof x.sig !== "string" || st.sigs.has(x.sig)) continue;
+        if (/\(agent\)\s*$/i.test(x.by) || !verifyReply(key, r.id, r.doc, x, x.sig)) continue;
+        st.sigs.add(x.sig);
+        out(JSON.stringify({ event: "reply", to: clip(r.id, 80), doc: clip(r.doc, 200), record: clip(r.anchor.recordId, 100), text: clip(x.text, 2000), by: clip(x.by, 80), ts: clip(x.ts, 40), untrusted: true }));
+      }
     }
     // Walkthroughs: a folder is looked at again until its manifest is whole and signed (it is written last, by rename).
     for (const n of walkNames().sort()) {
