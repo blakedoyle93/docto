@@ -23,6 +23,7 @@ import { hashText, watchDoc, type DocWatch } from "./watch.js";
 import { listVersions, planRevert, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
 import { liveWatchDir, newestSay, presenceAgeMs, readSays, realFolder, watchTicks } from "./live.js";
 import { loadKey, signNote, signReply } from "./listen-key.js";
+import { startRunner, type Runner } from "./runner.js";
 import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, sweepOldMedia } from "./walkthrough.js";
 import { loadDocConfig } from "./doc-config.js";
 import { approver, gitUserName } from "./approval.js";
@@ -723,6 +724,7 @@ export function createLdocServer(opts: ServeOptions): Server {
   const streams = new Set<ServerResponse>();
   let watched: { file: string; w: DocWatch; live: { close(): void }[] } | null = null;
   let checkpoints: Checkpoints | null = null;
+  let runner: Runner | null = null;
   const stopWatch = () => { watched?.w.close(); for (const l of watched?.live ?? []) l.close(); watched = null; };
   const sendAll = (event: string, data: string) => { for (const r of streams) r.write(`event: ${event}\ndata: ${data}\n\n`); };
   /** Agent status (`.docto/live/<doc>.jsonl`) and the reviews folder, watched while a page listens. A new newest line is pushed as `agent`; any change to a review file as a bare `reviews` tick. */
@@ -805,7 +807,35 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       checkAuthorToken(req);
       const withHistory = new URL(req.url ?? "/", "http://local").searchParams.get("history") === "1";
-      send(res, 200, { ok: true, listenAgeMs: presenceAgeMs(dirname(cur.file)), agent: newestSay(cur.file), ...(withHistory ? { history: readSays(cur.file, 100) } : {}) });
+      send(res, 200, { ok: true, listenAgeMs: presenceAgeMs(dirname(cur.file)), agent: newestSay(cur.file), runner: { running: runner !== null, busy: runner?.state().busy ?? null }, ...(withHistory ? { history: readSays(cur.file, 100) } : {}) });
+      return;
+    }
+
+    // Start or stop the agent runner (answers the author's notes with their own Claude Code). Only the author page can ask.
+    if (path === "/author/agent") {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      checkAuthorToken(req);
+      checkDoc(req);
+      const body = (await readBody(req)) as { action?: unknown };
+      if (body.action === "stop") {
+        runner?.stop();
+        runner = null;
+        send(res, 200, { ok: true, runner: { running: false, busy: null } });
+        return;
+      }
+      if (body.action !== "start") throw new HttpError(400, "action must be start or stop");
+      if (runner) {
+        send(res, 200, { ok: true, runner: { running: true, busy: runner.state().busy } });
+        return;
+      }
+      const started = startRunner(dirname(cur.file), { log });
+      if (!started.ok) {
+        send(res, 422, { ok: false, error: started.error });
+        return;
+      }
+      runner = started.runner;
+      send(res, 200, { ok: true, runner: { running: true, busy: runner.state().busy } });
       return;
     }
 
@@ -999,6 +1029,8 @@ export function createLdocServer(opts: ServeOptions): Server {
   const closeServer = server.close.bind(server);
   server.close = ((cb?: (err?: Error) => void) => {
     clearInterval(beat);
+    runner?.stop();
+    runner = null;
     stopWatch();
     checkpoints?.close();
     checkpoints = null;

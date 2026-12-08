@@ -215,11 +215,11 @@ const listenFile = (docDir: string, make: boolean): string | null => {
 };
 
 /** One heartbeat: {at} in epoch milliseconds, written whole by rename. Never throws. */
-export function writeBeat(docDir: string, now: number = Date.now()): boolean {
+export function writeBeat(docDir: string, now: number = Date.now(), by?: "runner"): boolean {
   try {
     const f = listenFile(docDir, true);
     if (!f) return false;
-    atomic(f, `${JSON.stringify({ at: now, pid: process.pid })}\n`);
+    atomic(f, `${JSON.stringify({ at: now, pid: process.pid, ...(by ? { by } : {}) })}\n`);
     return true;
   } catch { return false; }
 }
@@ -238,10 +238,26 @@ export function presenceAgeMs(docDir: string, now: number = Date.now()): number 
   } catch { return null; }
 }
 
-/** listen's heartbeat: now, then every BEAT_MS. close() stops it and takes the file away. */
-export function startBeat(docDir: string, every: number = BEAT_MS): { close(): void } {
-  writeBeat(docDir);
-  const t = setInterval(() => void writeBeat(docDir), every);
+/** Who wrote the beat and how long ago: pid and `by` ("runner" when the runner wrote it, else listen). Null when there is none to believe. */
+export function beatInfo(docDir: string, now: number = Date.now()): { ageMs: number; pid: number | null; by: "runner" | "listen" } | null {
+  const age = presenceAgeMs(docDir, now);
+  if (age === null) return null;
+  const f = listenFile(docDir, false);
+  const b = f ? readRegular(f, 1024) : null;
+  if (!b) return null;
+  try {
+    const o = JSON.parse(b.toString("utf8")) as { pid?: unknown; by?: unknown };
+    return { ageMs: age, pid: typeof o.pid === "number" ? o.pid : null, by: o.by === "runner" ? "runner" : "listen" };
+  } catch { return null; }
+}
+
+/** A beat this recent means someone is answering. */
+export const BEAT_FRESH_MS = 15_000;
+
+/** The heartbeat: now, then every BEAT_MS. `by` tags the runner's. close() stops it and takes the file away. */
+export function startBeat(docDir: string, every: number = BEAT_MS, by?: "runner"): { close(): void } {
+  writeBeat(docDir, Date.now(), by);
+  const t = setInterval(() => void writeBeat(docDir, Date.now(), by), every);
   return {
     close() {
       clearInterval(t);
