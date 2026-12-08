@@ -23,9 +23,25 @@ People start with whatever they have. Nothing is required up front: no repo, no 
 | A screen recording | Only if they have one and a transcriber is installed (for example whisper). Timestamps are the source. Never ask for one. |
 | A dashboard number or query | `impact` with the query or report as the source. Ask for the denominator if missing. |
 
-Use the context they already have:
-- Before asking, see which of your own tools reach their knowledge (Notion, Slack, Linear, Figma, Google Drive connectors, a repo on disk). Tell them in one line what you can and cannot reach.
-- Search each reachable source for the topic first, and only ask for what you could not find. Note where you looked and what you found (or that you found nothing) in the gaps you report in step 5.
+## Step 0: the context kit (a project's first doc, then reused)
+
+`docto.config` is a plain text file at the project root (beside `.mcp.json`). You write it and read it with your own file tools; docto itself never reads it, never reads Claude's config and never touches the network. One `key: value` line each, `#` for comments, a key may repeat:
+
+```
+# docto.config: where this project's knowledge lives
+source: Notion | Product wiki | space Product, page "Loyalty"
+source: Slack | channels #product, #support-escalations
+source: Linear | team LOY
+source: Figma | file "Menus 2026"
+scope: venues, loyalty program, online menus
+glossary: member = a guest enrolled in the loyalty program
+owner: Menus | Priya Shah
+```
+
+1. No `docto.config` yet: list the knowledge sources you can reach from YOUR OWN tool list (Notion, Linear, Slack, Figma, Google Drive, a repo on disk). Never read Claude config files to find them. Ask one confirm question: "I can reach Notion, Slack and Linear. Should I search those for this project?" On yes, write `docto.config` with the sources plus any scope, glossary terms and owners you already know. Do not interrogate for the rest; add them as they come up.
+2. `docto.config` exists: reuse it. Do not ask again.
+3. Before asking the person anything, search each configured source for the topic. Then ask at most: "any doc, ticket or person to start from?" and carry on with what you found.
+4. Every search, hit or miss, becomes a row in the doc's "Where I looked" record (step 5).
 
 Thin start rules:
 - Do not open with a questionnaire, and never ask more than one question per turn. File what they gave you first, then ask.
@@ -43,6 +59,18 @@ Thin start rules:
    - `product-brief`: what must it do, what are we assuming, who does what next?
    - A customer problem worked end to end: the eight guided steps below. Start from `technical`, then add the step sections you need with `batch_edit` (`add-section`, ids `problem`, `impact`, `audit`, `research`, `options`, `mock`, `decide`, `share`).
 3. `start_doc` writes placeholder records marked template. Each placeholder is a question for the person, not content. Replace its text with `set_record` (key `text`, or the type's own fields) once you have the real answer; that takes the template mark off. Delete a placeholder that does not apply.
+
+## Shape the doc: summary first, visuals by default, short by default
+
+- **Summary record first.** Before anything else, add a `summary` record (lens `po`, `depth=summary`) with three parts in plain sentences: the decision (or the ask, if nothing is decided), one line of why, and what would change it. Move it first in its section. Revise it when the doc changes.
+- **Visuals by default.** Do not leave these as paragraphs:
+  - 3 or more things compared on the same attributes: `options` (with do-nothing) or a table in a `note`, never five claims.
+  - 3 or more steps in order: `flow` (a path) or `sequence` (who talks to whom).
+  - A named screen: a `mock` (see the `doctopus-mock` skill).
+  - A count that matters: an `impact` record with its denominator.
+- **Short on the PO lens.** Set `audience` and `depth` as you add records, so the PO lens at Short shows about 8 records: the summary, the problem, one `impact`, the options, the decision, the top risk, the next action, and one visual. Supporting claims, evidence and caveats are `audience=eng` and `depth=detail` or `appendix`. If the PO lens on Short shows every record, you have not set them.
+- **No list syntax in a problem.** The `problem` text is plain sentences or the customer's quote: no `-`, `*` or numbered lines. Put steps in a `flow`, a list of needs in `requirement` records.
+- **Say each thing once.** One caveat once, in one record, not under every claim.
 
 ## 2. Ask what is missing, one record type at a time
 
@@ -80,7 +108,8 @@ Work through what the doc lacks, a few questions per turn, in this order. Skip w
 
 1. `check`. Fix every error. Read the warnings: claims with no evidence, placeholders left, actions with no owner, overdue days.
 2. Then tell the person, briefly: what you filed (counts by type), what is still missing (unanswered questions below, claims with no source, placeholders), and the two or three things only they can get. Say plainly that everything is pending until they approve it.
-3. Show them the doc: offer to open it (`docto serve <doc> --author`, then open the address it prints), and say they can highlight any sentence to comment. A summary in chat is not the doc.
+3. **Where I looked.** Every doc has one `note` record titled "Where I looked" (id `where-i-looked`, `audience=eng`, `depth=appendix`) holding a table, one row per search you ran: `| Source | Query | Result |`, Result being `used` (and what) or `nothing found`. Include the web, the repo and the person's paste. Update it each pass. Never log a search you did not run.
+4. **End every pass by building and showing the doc.** Run `build`, then give the person the command as one line: `docto serve <folder>/<doc>.md --author` (add `--author` only if they want to edit), and say they can highlight any sentence to comment. A summary in chat is not the doc.
 
 ## 6. Answer every comment
 
