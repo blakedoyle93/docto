@@ -110,9 +110,12 @@ export const ASK_CSS = `
 .more{width:auto}
 }
 .rec-foot{display:flex;min-height:0}
-.ask-rec{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
-.ask-rec:hover{color:var(--ink)}
-@media (hover:hover){.rec:not(:hover):not(:focus-within) .ask-rec{opacity:0}}
+/* The record's own comment icon: the part icon's look (.el-dot), fixed at the record's top right, under the sticky bar (z-index 5). Nothing at rest; shown for the one record the pointer is in, that has focus, or that was last tapped (a nested record shows its own, not its parent's). */
+.ask-rec{position:absolute;top:4px;right:4px;z-index:2;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;min-height:0;min-width:0;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--ink);color:var(--paper);box-shadow:var(--shadow);cursor:pointer;opacity:0;pointer-events:none}
+.ask-rec::before{content:"";position:absolute;inset:-8px}
+.ask-rec svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.rec:focus-within:not(:has(.rec:focus-within))>.rbody>.rec-foot>.ask-rec,.rec.touched:not(:has(.rec.touched))>.rbody>.rec-foot>.ask-rec{opacity:1;pointer-events:auto}
+@media (hover:hover){.rec:hover:not(:has(.rec:hover))>.rbody>.rec-foot>.ask-rec{opacity:1;pointer-events:auto}}
 mark[data-ask]{cursor:pointer}
 .query{margin:10px 0 6px 24px;scroll-margin-top:40px;font-family:var(--sans)}
 .query:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
@@ -1322,6 +1325,16 @@ document.addEventListener("pointerdown",(e)=>{
   if(pop.hidden||pop.contains(e.target))return;
   if(popState==="more"||popState==="who"||(cur&&cur.scope==="record"&&!e.target.closest(".ask-rec")))hide();
 });
+// No hover on a touch screen: the record last tapped (its innermost one) shows its comment icon, no other.
+let tapRec=null;
+document.addEventListener("pointerdown",(e)=>{
+  if(e.pointerType!=="touch"||!e.target||!e.target.closest)return;
+  const r=e.target.closest(".rec");
+  if(r===tapRec)return;
+  if(tapRec)tapRec.classList.remove("touched");
+  tapRec=r;
+  if(r)r.classList.add("touched");
+},true);
 function pickSlot(slot){
   if(slot==="comment")showMore("comment");
   // Simpler and More detail need no words: one click files the note.
