@@ -1,7 +1,7 @@
 // The product's name and command, in one place. Every string the code prints or writes into a page is built from these.
 
 /** The product name, as people read it. */
-export const NAME = "Docto";
+export const NAME = "Doctopus";
 /** The command people type, and the prefix of the names a page and the server share (meta tags, the author header, element ids). */
 export const CMD = "docto";
 /** Environment variables are `${ENV_PREFIX}_<NAME>`. */
@@ -11,7 +11,7 @@ export const STORAGE_PREFIX = "docto";
 
 /** The header wordmark: the name in lowercase. */
 export const WORDMARK = NAME.toLowerCase();
-/** Page title: `<doc title> · Docto`. */
+/** Page title: `<doc title> · Doctopus`. */
 export const TITLE_SUFFIX = ` · ${NAME}`;
 /** `<meta>` names the author page carries, and the request header it sends the token back in. */
 export const META_AUTHOR = `${CMD}-author`;

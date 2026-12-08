@@ -1,6 +1,6 @@
 // A recorded walkthrough, as `serve --author` keeps it: the page uploads the media in chunks and, at the end, the pointer
 // log. Everything lands in walkthroughs/<id>/ next to the doc: media.<ext>, events.jsonl and a manifest.json signed with
-// the local listen key, which is what `docto listen` reports. Docto only stores bytes here: it never transcribes, never
+// the local listen key, which is what `docto listen` reports. Doctopus only stores bytes here: it never transcribes, never
 // runs a model. The agent does that from the files (see the docto skill).
 import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";

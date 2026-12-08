@@ -1,9 +1,9 @@
 ---
 name: doctopus
-description: Work a folder of Docto research docs through the docto MCP tools. Use when asked to read, add to, correct or check a typed markdown doc (claims, evidence, decisions, risks) in a folder the docto MCP server is serving.
+description: Work a folder of Doctopus research docs through the docto MCP tools. Use when asked to read, add to, correct or check a typed markdown doc (claims, evidence, decisions, risks) in a folder the docto MCP server is serving.
 ---
 
-# Working a Docto folder
+# Working a Doctopus folder
 
 The tools come from `docto mcp <folder>`. They read and write typed records in markdown docs. Every write goes through the same checks as the browser editor, and the tools refuse what those checks refuse.
 

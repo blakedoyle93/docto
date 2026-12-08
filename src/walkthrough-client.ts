@@ -2,7 +2,7 @@
 // offered first, cursor drawn) and the microphone (getUserMedia); chunks go to the server every second. Next to the
 // media the page keeps a pointer log: where the mouse is (about 10 a second) and which record is under it, what text is
 // selected, how far the page is scrolled, all with milliseconds from the start of the recording. If the screen picker
-// is cancelled, the voice and the log are still recorded. Runs inside authorScript. Docto transcribes nothing: the
+// is cancelled, the voice and the log are still recorded. Runs inside authorScript. Doctopus transcribes nothing: the
 // person's agent does (see the docto skill).
 import { AUTHOR_HEADER } from "./brand.js";
 import { WT_MAX_EVENTS, WT_MAX_MS } from "./walkthrough.js";
