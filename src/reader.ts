@@ -646,7 +646,8 @@ function onScreen(el,seen){
   const p=el.parentElement;
   if(!p||p===main||el===main)return true;
   if(seen.has(p))return seen.get(p);
-  const ok=!(p.matches("details")&&!p.open)&&onScreen(p,seen);
+  // A sources box behind its closed chip (data-chip="1", hidden by CSS) is not on screen either.
+  const ok=!(p.matches("details")&&!p.open)&&p.getAttribute("data-chip")!=="1"&&onScreen(p,seen);
   seen.set(p,ok);return ok;
 }
 function readItems(){
