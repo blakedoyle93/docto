@@ -16,6 +16,8 @@ export const SAY_TO_MAX = 80;
 export const SAY_TEXT_MAX = 280;
 /** Lines kept in a doc's jsonl: the newest. */
 export const LIVE_KEEP = 200;
+/** Lines are appended until the file holds this many, then cut back to LIVE_KEEP: the read-and-replace (which can lose a line written at the same moment) runs once per 50 says, not on every one. */
+const LIVE_TRIM_AT = LIVE_KEEP + 50;
 /** How often listen writes its heartbeat. */
 export const BEAT_MS = 5000;
 const LIVE_READ_MAX = 512 * 1024;
@@ -89,11 +91,15 @@ export function appendSay(docFile: string, line: SayLine): void {
   if (!file) throw new Error("the live folder cannot be used (a link or a file is in its place)");
   const mine = `${JSON.stringify(line)}\n`;
   const old = readRegular(file, LIVE_READ_MAX);
-  let exists = true;
-  try { lstatSync(file); } catch { exists = false; }
-  if (exists && !old) throw new Error("the live file is not a plain file it can use");
+  let st: ReturnType<typeof lstatSync> | null = null;
+  try { st = lstatSync(file); } catch { st = null; }
+  if (st && !old) {
+    // A plain file grown past the read cap (a foreign or broken write): start it over with this line rather than refuse every say from now on.
+    if (st.isFile() && st.nlink === 1 && st.size > LIVE_READ_MAX) { atomic(file, mine); return; }
+    throw new Error("the live file is not a plain file it can use");
+  }
   const lines = old ? old.toString("utf8").split("\n").filter((l) => l !== "") : [];
-  if (lines.length < LIVE_KEEP) {
+  if (lines.length < LIVE_TRIM_AT - 1) {
     // O_NOFOLLOW + O_APPEND: never through a link, and two writers add to the end rather than over each other.
     const fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600);
     try {

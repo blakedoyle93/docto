@@ -90,15 +90,26 @@ describe("say command core", () => {
 });
 
 describe("the jsonl cap", () => {
-  it("keeps the newest 200 lines", () => {
+  it("appends up to 250 lines, then cuts back to the newest 200", () => {
     const d = folder();
     const doc = join(d, "d.md");
-    for (let i = 0; i < LIVE_KEEP + 37; i++) appendSay(doc, mk(i));
+    for (let i = 0; i < LIVE_KEEP + 49; i++) appendSay(doc, mk(i));
+    expect(lines(d)).toHaveLength(LIVE_KEEP + 49);
+    appendSay(doc, mk(LIVE_KEEP + 49));
     const l = lines(d);
     expect(l).toHaveLength(LIVE_KEEP);
-    expect(JSON.parse(l[0]!).to).toBe(`ask-${37}`);
-    expect(JSON.parse(l.at(-1)!).to).toBe(`ask-${LIVE_KEEP + 36}`);
-    expect(newestSay(doc)?.to).toBe(`ask-${LIVE_KEEP + 36}`);
+    expect(JSON.parse(l[0]!).to).toBe(`ask-${50}`);
+    expect(JSON.parse(l.at(-1)!).to).toBe(`ask-${LIVE_KEEP + 49}`);
+    expect(newestSay(doc)?.to).toBe(`ask-${LIVE_KEEP + 49}`);
+  });
+  it("starts an oversized plain file over instead of refusing every say", () => {
+    const d = folder();
+    const doc = join(d, "d.md");
+    appendSay(doc, mk(1));
+    writeFileSync(sayFile(doc)!, "x".repeat(600 * 1024));
+    appendSay(doc, mk(2));
+    expect(lines(d)).toHaveLength(1);
+    expect(newestSay(doc)?.to).toBe("ask-2");
   });
   it("reads the newest good line and ignores forged ones (bad stage, bad id, junk)", () => {
     const d = folder();

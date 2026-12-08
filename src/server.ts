@@ -661,7 +661,7 @@ export function createLdocServer(opts: ServeOptions): Server {
   function watchLive(file: string): { close(): void }[] {
     const lw = liveWatchDir(file);
     let last = JSON.stringify(newestSay(file));
-    const a = watchTicks(lw.dir, lw.safe, (n) => n === lw.name, () => {
+    const a = watchTicks(lw.dir, lw.safe, (n) => n.toLowerCase() === lw.name.toLowerCase(), () => {
       const now = newestSay(file);
       const s = JSON.stringify(now);
       if (now === null || s === last) return;
