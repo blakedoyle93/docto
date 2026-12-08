@@ -17,7 +17,7 @@ import { renderDoc, renderSection } from "./render.js";
 import { MAX_IMPORT_BYTES, applyImport, planImport } from "./reviews-import.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { changelogCache } from "./changelog.js";
-import { AUTHOR_HEADER, CMD, DOC_HEADER } from "./brand.js";
+import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
 import { loadKey, signNote } from "./listen-key.js";
 import { approver, gitUserName } from "./approval.js";
@@ -756,7 +756,7 @@ export function createLdocServer(opts: ServeOptions): Server {
         if (via) {
           const key = loadKey(true);
           if (key) Object.assign(review, { via: "author", via_sig: signNote(key, review) });
-          else log("the listen key in ~/.docto is missing or not safe (mode 0600, yours): this note is saved but docto listen will not report it");
+          else log(`the listen key in ~/.${STORAGE_PREFIX} is missing or not safe (mode 0600, yours): this note is saved but ${CMD} listen will not report it`);
         }
         await mkdir(reviewsDir(), { recursive: true });
         const target = join(reviewsDir(), `${id}.json`);

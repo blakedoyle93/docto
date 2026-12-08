@@ -4,10 +4,10 @@
 // a paste, and any file that is not a plain review file, is never reported: that text is not the author's.
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
-import { CMD } from "./brand.js";
+import { CMD, STORAGE_PREFIX } from "./brand.js";
 import { plainMsg } from "./records.js";
 import { isReviewFileId, readReview } from "./reviews.js";
-import { keyDir, keyDirProblem, loadKey, verifyNote } from "./listen-key.js";
+import { KEY_ENV, keyDir, keyDirProblem, loadKey, verifyNote } from "./listen-key.js";
 import { readRegular, watchable } from "./watch.js";
 
 const MAX_REVIEW_BYTES = 64 * 1024;
@@ -86,7 +86,7 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
     // The key is looked at each time: the server makes it the first time it files an author note, which may be after listen started.
     const key = loadKey(false);
     if (!key) {
-      if (!warned) err(`${CMD} listen: no safe listen key yet (~/.docto/listen.key, mode 0600, yours): notes are reported once serve --author has filed one`);
+      if (!warned) err(`${CMD} listen: no safe listen key yet (~/.${STORAGE_PREFIX}/listen.key, mode 0600, yours): notes are reported once serve --author has filed one`);
       warned = true;
       return;
     }
@@ -137,7 +137,7 @@ export function listenCmd(args: string[]): number {
     return 1;
   }
   // The key must not sit where a pull or an unzip of this folder could replace it.
-  if (process.env.DOCTO_KEY_DIR) {
+  if (process.env[KEY_ENV]) {
     let kreal = "";
     try {
       kreal = realpathSync.native(keyDir());
@@ -145,7 +145,7 @@ export function listenCmd(args: string[]): number {
       /* reported by keyDirProblem */
     }
     if (keyDirProblem() || kreal === real || kreal.startsWith(`${real}${sep}`)) {
-      process.stderr.write(`${CMD} listen: the key folder in DOCTO_KEY_DIR must be an absolute path to a folder of yours, mode 0700, outside the folder you listen on\n`);
+      process.stderr.write(`${CMD} listen: the key folder in ${KEY_ENV} must be an absolute path to a folder of yours, mode 0700, outside the folder you listen on\n`);
       return 1;
     }
   }

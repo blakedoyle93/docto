@@ -5,8 +5,12 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSy
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { CMD, ENV_PREFIX, STORAGE_PREFIX } from "./brand.js";
 
-export const keyDir = (): string => process.env.DOCTO_KEY_DIR || join(homedir(), ".docto");
+/** The env var that moves the key folder (tests, or a person who wants it elsewhere). */
+export const KEY_ENV = `${ENV_PREFIX}_KEY_DIR`;
+
+export const keyDir = (): string => process.env[KEY_ENV] || join(homedir(), `.${STORAGE_PREFIX}`);
 export const keyPath = (): string => join(keyDir(), "listen.key");
 
 /** Why the key folder cannot be trusted, or null. It must be an absolute path to a real folder (not a link) that is ours and mode 0700. */
@@ -28,7 +32,7 @@ export function keyDirProblem(): string | null {
 /** The key, or null when there is none or the file is not safe to trust: not a regular file, not ours, not exactly 0600, or too short. `create` makes it first when it is missing. */
 export function loadKey(create: boolean): Buffer | null {
   // The default folder is made on first use. A folder named by DOCTO_KEY_DIR is the person's to make.
-  if (create && !process.env.DOCTO_KEY_DIR) {
+  if (create && !process.env[KEY_ENV]) {
     try { mkdirSync(keyDir(), { recursive: true, mode: 0o700 }); } catch { /* checked next */ }
   }
   if (keyDirProblem()) return null;
@@ -79,7 +83,7 @@ interface Signed {
 export function signNote(key: Buffer, r: Signed): string {
   const h = createHmac("sha256", key);
   // Every field `docto listen` prints is in here, and a version tag leads, so a later change of the list cannot match an old signature.
-  for (const f of ["docto-listen-v1", r.id, r.doc, r.created, r.kind, r.lens, r.reader, r.text, r.anchor.recordId, r.anchor.scope, r.anchor.quote]) {
+  for (const f of [`${CMD}-listen-v1`, r.id, r.doc, r.created, r.kind, r.lens, r.reader, r.text, r.anchor.recordId, r.anchor.scope, r.anchor.quote]) {
     const b = Buffer.from(String(f ?? ""), "utf8");
     h.update(`${b.length}:`);
     h.update(b);
