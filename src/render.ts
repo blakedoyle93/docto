@@ -308,9 +308,11 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const cf = r.type === "claim" ? r.confidence : r.impact?.confidence;
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
   const kids = children.map((c) => renderRecord(c, byParent.get(c.id) ?? [], ctx, r, sec));
-  // Evidence the reader can lean on is tucked behind one quiet chip. Evidence nobody approved, or that an open conflict names, is never tucked: it is its own group, in amber, always on the page.
+  // Evidence is tucked behind one quiet chip under its claim, and folds out in place. The author's chip holds evidence nobody approved yet too
+  // (it wears its own pending rule when opened); a reader's holds only the approved. Evidence an open conflict names is never tucked:
+  // it is its own group, in amber, on the author's page.
   const inConflict = (id: string) => ctx.confidence.open.some((x) => x.between?.includes(id));
-  const settled = (c: DocRecord) => c.status === "approved" && !inConflict(c.id);
+  const settled = (c: DocRecord) => !inConflict(c.id) && (c.status === "approved" || ctx.author);
   const okKids = kids.filter((_, i) => settled(children[i]!));
   const waitKids = kids.filter((_, i) => !settled(children[i]!));
   // A record's own links (ticket, GitHub, Slack) are sources too: they sit in the group, not in a rail beside the claim. Evidence nested under a claim keeps its links under its own text.
@@ -323,9 +325,9 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
       ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}" hidden><span class="ev-lbl">${nSrc} ${nSrc === 1 ? "source" : "sources"}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}</span></button>` +
         `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r)}</div>`
       : "") +
-    // Evidence nobody approved is the author's to review: drawn once, for the author only. A reader sees the claim's own pending mark.
+    // What is left out of the chip: for the author only evidence a conflict names, drawn open. A reader sees neither it nor unapproved evidence, only the claim's own pending mark.
     (waitKids.length && ctx.author
-      ? `<div class="ev-pending" role="group" aria-label="Evidence that needs your review">${waitKids.join("")}</div>`
+      ? `<div class="ev-pending" role="group" aria-label="Evidence in conflict">${waitKids.join("")}</div>`
       : "");
   // Review state is information for every reader: a record nobody has approved says so, in every view. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
   // A pending record says so to a screen reader and to the eye through its dashed amber rule (see .rec[data-status="pending"]) and its section's "N pending"; the row of words is not drawn again on every record.

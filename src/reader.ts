@@ -448,7 +448,7 @@ export const READER_CSS = `
 .ev-chip[aria-expanded="true"]::before{transform:rotate(90deg)}
 .ev-chip:hover{color:var(--ink)}
 @media (prefers-reduced-motion:reduce){.ev-chip::before{transition:none}}
-/* What backs a claim: secondary type, one hairline hanging in the gutter so the text keeps the edge. Pending or conflicting evidence is the same shape in amber and is never tucked. */
+/* What backs a claim: secondary type, one hairline hanging in the gutter so the text keeps the edge. Evidence a conflict names is the same shape in amber and is never tucked. */
 .evidence,.ev-pending{margin:var(--s1) 0 var(--s4) -14px;padding-left:12px;border-left:2px solid var(--hair);font-size:var(--t2);line-height:1.55;color:var(--graphite);max-width:62ch}
 .ev-pending{border-left:2px dashed var(--warn)}
 .evidence>.rec,.ev-pending>.rec{margin:0 0 var(--s3);padding:0}
