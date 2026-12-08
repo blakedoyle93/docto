@@ -20,6 +20,7 @@ import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
 import { loadKey, signNote } from "./listen-key.js";
+import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone } from "./walkthrough.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
 import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review } from "./reviews.js";
@@ -278,7 +279,7 @@ function readRawBody(req: IncomingMessage, maxBytes: number, tooBig: string, idl
     let size = 0;
     let done = false;
     // The socket going quiet mid-body (a slow or stalled sender) ends the wait; the answer closes the connection.
-    req.setTimeout(idleMs, () => { if (!done) { done = true; reject(new HttpError(408, "the image took too long to arrive, nothing was saved", true)); } });
+    req.setTimeout(idleMs, () => { if (!done) { done = true; reject(new HttpError(408, "the upload took too long to arrive, nothing was saved", true)); } });
     req.on("data", (c: Buffer) => {
       if (done) return;
       size += c.length;
@@ -303,7 +304,7 @@ export interface ServeOptions {
   /** Where a note for the person running the server is written. Defaults to stderr. */
   log?: (line: string) => void;
   /** Test seam for the caps: see MAX_REVIEWS, MAX_REVIEWS_BYTES. */
-  limits?: { maxReviews?: number; maxBytes?: number; bodyIdleMs?: number };
+  limits?: { maxReviews?: number; maxBytes?: number; bodyIdleMs?: number; walkthroughChunk?: number; walkthroughBytes?: number };
 }
 
 /** Builds the server without listening. Tests listen on port 0. */
@@ -559,6 +560,33 @@ export function createLdocServer(opts: ServeOptions): Server {
     return next;
   }
 
+  /**
+   * A recorded walkthrough, in two calls: chunks of media (raw bytes, in order, capped) while it records, then one call
+   * with the pointer log when it stops. It writes only walkthroughs/<id>/ beside the doc and touches no record.
+   */
+  const walkthroughs = new WalkthroughStore({ ...(opts.limits?.walkthroughChunk ? { maxChunk: opts.limits.walkthroughChunk } : {}), ...(opts.limits?.walkthroughBytes ? { maxTotal: opts.limits.walkthroughBytes } : {}) });
+  async function authorWalkthrough(req: IncomingMessage, id: string, what: "chunk" | "done"): Promise<{ status: number; body: unknown }> {
+    checkAuthorToken(req);
+    try {
+      if (what === "chunk") {
+        const q = new URL(req.url ?? "/", "http://local").searchParams;
+        const seq = /^\d{1,9}$/.test(q.get("seq") ?? "") ? Number(q.get("seq")) : -1;
+        const data = await readRawBody(req, opts.limits?.walkthroughChunk ?? 8 * 1024 * 1024, "that chunk is over the 8 MB limit", opts.limits?.bodyIdleMs ?? BODY_IDLE_MS);
+        const got = await walkthroughs.chunk(cur.file, docName(), id, seq, data);
+        return { status: 200, body: { ok: true, seq, bytes: got.bytes } };
+      }
+      const checked = cleanDone(await readBody(req, WT_LOG_MAX_BYTES, `that log is over ${WT_LOG_MAX_BYTES / 1024 / 1024} MB`));
+      if (!checked.ok) return { status: 400, body: { ok: false, errors: [checked.error] } };
+      const key = loadKey(true);
+      if (!key) log(`the listen key in ~/.${STORAGE_PREFIX} is missing or not safe (mode 0600, yours): this walkthrough is saved but ${CMD} listen will not report it`);
+      const out = await walkthroughs.finish(cur.file, id, checked.value, key);
+      return { status: 200, body: { ok: true, id, dir: `walkthroughs/${id}`, media: out.media, signed: out.signed } };
+    } catch (e) {
+      if (e instanceof WtError) throw new HttpError(e.status, e.message, e.closeAfter);
+      throw e;
+    }
+  }
+
   async function authorImport(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
     checkAuthorToken(req);
     const body = (await readBody(req, MAX_IMPORT_BYTES, `that file is over ${MAX_IMPORT_BYTES / 1024 / 1024} MB: import it from a terminal with ${CMD} reviews import <doc.md> <file.json>`)) as { export?: unknown; dry?: unknown; force?: unknown };
@@ -701,6 +729,19 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
       if (method !== "POST") throw new HttpError(405, "method not allowed");
       const out = await authorImage(req);
+      send(res, out.status, out.body);
+      return;
+    }
+
+    const wt = /^\/author\/walkthrough\/([^/]+)\/(chunk|done)$/.exec(path);
+    if (wt) {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      const id = wt[1] as string;
+      checkAuthorToken(req);
+      checkDoc(req);
+      if (!WT_ID.test(id)) throw new HttpError(400, "invalid walkthrough id");
+      const out = await authorWalkthrough(req, id, wt[2] as "chunk" | "done");
       send(res, out.status, out.body);
       return;
     }

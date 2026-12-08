@@ -6,6 +6,7 @@ import { GUIDE_CSS, guideScript } from "./guide-client.js";
 import { pendingHint } from "./approval.js";
 import { AUTHOR_HEADER, BODIES_ID, FIGS_ID, GUIDE_ID, VALS_ID, META_DOC, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX } from "./brand.js";
 import { IMAGE_CSS, imageScript } from "./author-image-client.js";
+import { WALK_CSS, walkScript } from "./walkthrough-client.js";
 import { SOURCE_KINDS } from "./records.js";
 
 export const AUTHOR_CSS = `
@@ -70,7 +71,7 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .qlog .au-go,.qlog button[type=submit]{background:var(--ink);color:var(--paper)}
 .qlog .au-do:disabled{opacity:.4;cursor:default}
 @media (max-width:699px){.qgrid{grid-template-columns:minmax(0,1fr)}}
-${GUIDE_CSS}${IMAGE_CSS}`;
+${GUIDE_CSS}${IMAGE_CSS}${WALK_CSS}`;
 
 export function authorScript(): string {
   return `
@@ -955,7 +956,8 @@ function authorWire(){
   auHistoryWire();
   auImgWire();
   guideWire();
+  walkWire();
 }
-${imageScript()}${guideScript()}
+${imageScript()}${walkScript()}${guideScript()}
 `;
 }

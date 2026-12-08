@@ -45,6 +45,7 @@ export function menuHtml(p: MenuParts): string {
       ? `<button type="button" class="hm-i" id="mi-undo" hidden>Undo last change</button>` +
         `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
         `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
+        `<button type="button" class="hm-i" id="mi-record">Record</button>` +
         `<button type="button" class="hm-i" id="mi-graph" aria-expanded="false" aria-controls="graph-panel" hidden>Record graph</button>`
       : "") +
     `<button type="button" class="hm-i theme-btn" id="theme">Dark</button>` +
@@ -66,15 +67,43 @@ export const CHROME_CSS = `
 :root{--launch:56px;--lift:0px}
 body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-bottom,0px))}
 .launcher{position:fixed;z-index:6;right:max(var(--s4),env(safe-area-inset-right,0px));bottom:max(var(--s4),env(safe-area-inset-bottom,0px))}
-.launcher-btn{display:flex;align-items:center;justify-content:center;width:var(--launch);height:var(--launch);padding:0;border:1px solid var(--ink);border-radius:var(--round);background:var(--paper);color:var(--ink);box-shadow:var(--shadow);cursor:pointer}
-.launcher-btn .lc-i{width:40px;height:40px;transform-origin:50% 90%;animation:lc-bob 5s ease-in-out infinite}
-.launcher-btn:hover .lc-i,.launcher-btn:focus-visible .lc-i{animation:lc-wiggle .7s ease-in-out}
-.launcher-btn[aria-expanded="true"] .lc-i{animation:none;transform:translateY(-1px) scale(1.06)}
-.launcher-btn:hover,.launcher-btn[aria-expanded="true"]{background:var(--paper) linear-gradient(var(--brand-tint),var(--brand-tint))}
-@keyframes lc-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
-@keyframes lc-wiggle{0%,100%{transform:rotate(0)}20%{transform:rotate(-8deg)}45%{transform:rotate(7deg)}70%{transform:rotate(-4deg)}}
-@media (prefers-reduced-motion:reduce){.launcher-btn .lc-i,.launcher-btn:hover .lc-i,.launcher-btn:focus-visible .lc-i{animation:none}.launcher-btn[aria-expanded="true"] .lc-i{transform:none}}
-@media (max-width:699px){:root{--lift:calc(var(--launch) + var(--s3) + env(safe-area-inset-bottom,0px))}}
+/* The mark alone: no border, fill or shadow on the button. A 2px paper edge keeps its pixels readable over text, then one soft ground shadow. Float, hop and hover use translate, rotate, scale and transform, so they never fight. */
+.launcher-btn{display:flex;align-items:center;justify-content:center;position:relative;width:var(--launch);height:var(--launch);padding:0;border:0;border-radius:var(--r);background:none;color:var(--ink);box-shadow:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.launcher-btn:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
+.launcher-btn .lc-i{display:block;width:44px;height:44px;transform-origin:50% 88%;
+  filter:drop-shadow(2px 0 0 var(--paper)) drop-shadow(-2px 0 0 var(--paper)) drop-shadow(0 2px 0 var(--paper)) drop-shadow(0 -2px 0 var(--paper)) drop-shadow(0 6px 6px rgb(20 26 56 / .22));
+  transition:transform 220ms cubic-bezier(.34,1.56,.64,1);
+  animation:lc-float 6s ease-in-out infinite,lc-hop 24s linear infinite}
+.launcher-btn .lc-i svg{display:block;width:100%;height:100%}
+@keyframes lc-float{0%,100%{translate:0 0;rotate:-1.5deg}50%{translate:0 -4px;rotate:1.5deg}}
+/* A 24s loop; the hop is the last 1.1s. */
+@keyframes lc-hop{0%,95.4%{scale:1 1}96.2%{scale:1.08 .9}97.4%{scale:.94 1.1}98.6%{scale:1.04 .96}100%{scale:1 1}}
+.launcher-btn:focus-visible .lc-i{transform:scale(1.18) rotate(-6deg);animation-play-state:paused}
+.launcher-btn:active .lc-i{transform:scale(.94);transition-duration:90ms;transition-timing-function:ease-out}
+.launcher-btn::before,.launcher-btn::after{content:"";position:absolute;opacity:0;pointer-events:none;clip-path:polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%)}
+.launcher-btn::before{width:12px;height:12px;top:-2px;right:0;background:var(--brand-pink)}
+.launcher-btn::after{width:8px;height:8px;top:10px;left:-2px;background:var(--brand)}
+.launcher-btn:focus-visible::before{animation:lc-spark 620ms cubic-bezier(.16,1,.3,1) 60ms 1 both}
+.launcher-btn:focus-visible::after{animation:lc-spark 520ms cubic-bezier(.16,1,.3,1) 200ms 1 both}
+@media (hover:hover){
+.launcher-btn:hover .lc-i{transform:scale(1.18) rotate(-6deg);animation-play-state:paused}
+.launcher-btn:hover::before{animation:lc-spark 620ms cubic-bezier(.16,1,.3,1) 60ms 1 both}
+.launcher-btn:hover::after{animation:lc-spark 520ms cubic-bezier(.16,1,.3,1) 200ms 1 both}}
+@keyframes lc-spark{0%{opacity:0;transform:scale(0) rotate(0)}35%{opacity:1;transform:scale(1.15) rotate(45deg)}60%{opacity:1;transform:scale(.9) rotate(70deg)}100%{opacity:0;transform:scale(0) rotate(90deg)}}
+/* Open: the mark holds still and slightly large, no sparkles. */
+.launcher-btn[aria-expanded="true"] .lc-i{animation:none;transform:scale(1.1) rotate(0)}
+.launcher-btn[aria-expanded="true"]::before,.launcher-btn[aria-expanded="true"]::after{animation:none;opacity:0}
+@media (max-width:699px){:root{--lift:calc(var(--launch) + var(--s3) + env(safe-area-inset-bottom,0px))}
+.launcher-btn .lc-i{width:36px;height:36px}
+/* Phone tuck: while the page scrolls down the mark slides 55% off the right edge, back 400ms after it stops or at once on scroll up (chrome script sets data-tuck). */
+.launcher{transition:translate 180ms var(--ease),opacity 180ms var(--ease)}
+.launcher[data-tuck]{translate:55% 0;opacity:.7}}
+@media (prefers-reduced-motion:reduce){
+.launcher-btn .lc-i{animation:none;transition:none}
+.launcher-btn:hover .lc-i,.launcher-btn:focus-visible .lc-i{transform:none}
+.launcher-btn:hover::before,.launcher-btn:focus-visible::before,.launcher-btn:hover::after,.launcher-btn:focus-visible::after{animation:none;opacity:1}
+.launcher-btn[aria-expanded="true"] .lc-i{transform:none}
+.launcher,.launcher[data-tuck]{transition:none;translate:none;opacity:1}}
 .hm-btn:hover,.hm-btn[aria-expanded="true"]{color:var(--ink)}
 .hm-note{margin:0;padding:2px 14px 6px 0;color:var(--graphite);font-size:var(--t1);line-height:1.3}
 .hm-h{margin:0;padding:6px 14px 4px 0;color:var(--graphite);font-size:var(--t1)}
@@ -119,7 +148,7 @@ html[data-author] .bar-br{display:block;flex:0 0 100%;height:0}
 .hm-pop{max-width:calc(100vw - 16px)}
 }
 @media (max-width:359px){.hm-more-pop{width:min(280px,calc(100vw - 16px))}.hm-more-pop .view .dd-l{display:none}.hm-more-pop .view .doc-depth button{padding:0 10px}}
-@media (forced-colors:active){.launcher-btn{border-color:CanvasText}.launcher-btn[aria-expanded="true"]{outline:2px solid CanvasText}.review-btn{border-color:CanvasText;color:CanvasText}}
+@media (forced-colors:active){.launcher-btn::before,.launcher-btn::after{display:none}.launcher-btn .lc-i{filter:none}.launcher-btn:focus-visible{outline-color:CanvasText}.launcher-btn[aria-expanded="true"]{outline:2px solid CanvasText}.review-btn{border-color:CanvasText;color:CanvasText}}
 @media print{.hm-host,.bar-br,.why-back{display:none!important}body{padding-bottom:0!important}}
 `;
 
@@ -273,5 +302,15 @@ if(chMore){
     if(g.open){g.scrollIntoView({block:"start"});const s=g.querySelector("summary");if(s)s.focus({preventScroll:true});}
   });
   document.getElementById("jump-list").addEventListener("click",()=>{chMore.close(false);});
+  // Phone tuck: the mark steps aside while the page scrolls down (CSS moves it under 700px), comes back at once on scroll up and 400ms after the scrolling stops. Never while the menu is open.
+  {let ly=typeof scrollY==="number"?scrollY:0,tt=0;
+    const back=()=>{clearTimeout(tt);chMore.host.removeAttribute("data-tuck");};
+    addEventListener("scroll",()=>{
+      const y=scrollY,d=y-ly;ly=y;
+      if(innerWidth>=700||chMore.open){back();return;}
+      if(d>0&&y>0){chMore.host.setAttribute("data-tuck","");clearTimeout(tt);tt=setTimeout(back,400);}
+      else if(d<0)back();
+    },{passive:true});
+    chMore.btn.addEventListener("click",back);}
 }
 `;
