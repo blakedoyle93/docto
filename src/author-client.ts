@@ -555,18 +555,19 @@ let auUndoText=null;
 // What the doc's children were as the server drew them (the figures store is not one): the "before" a swap compares the new page to. The live nodes are not that, they carry wiring.
 function auKids(box){return [...box.children].filter(n=>n.id!=="${FIGS_ID}");}
 // The live doc is not that at load: the table and code scripts have already changed it. So the first "before" is the served page itself, asked for once at load and kept only if the file has not moved since.
-let AU_SNAP=null,AU_SNAP_P=null;
+let AU_SNAP=null,AU_SNAP_P=null,AU_SWAPPED=false;
 AU_SNAP_P=(async()=>{
   try{
     const r0=await fetch("/author/page",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:"{}"});
     const p0=await r0.json();
     if(!r0.ok||!p0||!p0.ok||typeof p0.html!=="string"||p0.base!==AU_BASE)return;
     const m0=new DOMParser().parseFromString(p0.html,"text/html").getElementById("doc");
-    if(m0)AU_SNAP=auKids(m0);
-  }catch(e){AU_SNAP=null;}
+    // A swap that finished first already set the newer "before": this one never overwrites it.
+    if(m0&&AU_SNAP===null&&!AU_SWAPPED)AU_SNAP=auKids(m0);
+  }catch(e){}
 })();
 async function auRefresh(j,o,n){
-  if(AU_SNAP_P){const p0=AU_SNAP_P;AU_SNAP_P=null;await p0;}
+  if(AU_SNAP_P)await AU_SNAP_P;
   let r;
   try{r=await fetch("/author/page",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:"{}"});}catch(e){return false;}
   let pg;try{pg=await r.json();}catch(e){return false;}
@@ -608,7 +609,7 @@ async function auRefresh(j,o,n){
   const added=[],gone=[],replaced=new Set();
   auReconcile(main,oldKids,newKids,added,gone,replaced);
   // Only now is the "before" what is on the page: if the swap threw, the snapshot was not moved ahead of the DOM.
-  AU_SNAP=nextSnap;
+  AU_SNAP=nextSnap;AU_SWAPPED=true;
   main.querySelectorAll("details.fold").forEach(f=>{
     const ids=[...f.querySelectorAll(".rec")].map(x=>x.dataset.recordId);
     if(ids.some(id=>openIds.has(id)||!oldIds.has(id)))f.open=true;
@@ -646,7 +647,7 @@ async function auRefresh(j,o,n){
   if(target){
     if(target.classList&&target.classList.contains("rec")){
       // A record inside a closed fold cannot take focus: open the folds around it first.
-      for(let d=target.parentElement?target.parentElement.closest("details.fold"):null;d;d=d.parentElement?d.parentElement.closest("details.fold"):null)d.open=true;
+      for(let d=target.parentElement?target.parentElement.closest("details.fold,details.rec"):null;d;d=d.parentElement?d.parentElement.closest("details.fold,details.rec"):null)d.open=true;
       const sm=target.querySelector(":scope > summary");
       if(sm){sm.focus({preventScroll:true});if(typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});}
     }else{
@@ -679,7 +680,8 @@ function auKeyed(list){
   return out;
 }
 // Every server draw puts a fresh CSP nonce in a frame's srcdoc. Two draws that differ only by that nonce are the same content: the frame is not reloaded. The page's CSP is not touched.
-function auNoNonce(s){return s.replace(/nonce-[A-Za-z0-9+/=]+/g,"nonce-").replace(/nonce=(?:"|&quot;|&#39;)[^"&]*(?:"|&quot;|&#39;)/g,"nonce=");}
+// Only the 16 characters mock-view.ts makes (base64 of 12 bytes), only inside a srcdoc value: prose and code that say "nonce-" are left alone.
+function auNoNonce(s){return s.replace(/srcdoc="[^"]*"/g,m=>m.replace(/nonce-[A-Za-z0-9+/]{16}/g,"nonce-").replace(/nonce=(?:&quot;|")[A-Za-z0-9+/]{16}(?:&quot;|")/g,"nonce="));}
 function auSame(a,b){return a===b||auNoNonce(a)===auNoNonce(b);}
 // A record as drawn with the records nested inside it left out, and its own Connections list (it names them).
 function auShell(n){const c=n.cloneNode(true);c.querySelectorAll(".rec").forEach(x=>x.remove());c.querySelectorAll(".conns").forEach(x=>x.remove());return c.outerHTML;}
