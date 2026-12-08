@@ -919,8 +919,20 @@ function auWireSection(sec){
 // come from the server, and template text is refused there. Nothing here approves in bulk, by default or from a script.
 let rvCur=null;
 const rvBusy=new Set(),rvFixed=new Set();
+// The record under review shows its question: one rule by id in its own style element, so a record drawn again keeps it.
+function rvMark(){
+  let st=document.getElementById("rv-cur-css");
+  if(!st){st=document.createElement("style");st.id="rv-cur-css";document.head.append(st);}
+  st.textContent=rvCur?'.rec[data-record-id="'+CSS.escape(rvCur)+'"]>.rbody>.rv-ask{display:flex}':"";
+}
 function rvAsk(rec){return rec?rec.querySelector(":scope > .rbody > .rv-ask"):null;}
 function rvAskOf(id){return rvAsk(findRec(id));}
+// A pending record that takes focus becomes the one under review, so its question stays when a click moves focus away (Safari does not focus a clicked button).
+document.addEventListener("focusin",(e)=>{
+  const r=e.target&&e.target.closest?e.target.closest(".rec"):null;
+  if(!r||r.dataset.status!=="pending"||!rvAsk(r)||r.dataset.recordId===rvCur)return;
+  rvCur=r.dataset.recordId;rvMark();
+});
 // The records waiting for a yes, in the order they stand on the page (one entry per record).
 function rvPend(){
   const seen=new Set(),out=[];
@@ -953,7 +965,7 @@ function rvPick(dir){
 }
 // Opens what holds it (folds, closed records, the sources group), scrolls it clear of the bar, flashes it, focuses its summary row. No history entry.
 function rvGo(rec,wrapped,back){
-  const id=rec.dataset.recordId;rvCur=id;
+  const id=rec.dataset.recordId;rvCur=id;rvMark();
   const r=(typeof revealRecord==="function"?revealRecord(id):null)||rec;
   for(let p=r.parentElement?r.parentElement.closest("details"):null;p;p=p.parentElement?p.parentElement.closest("details"):null)p.open=true;
   r.open=true;
@@ -991,7 +1003,7 @@ async function rvYes(rec){
   catch(e){j={ok:false,status:0,errors:[]};}
   try{
     if(j.ok){
-      rvCur=next;
+      rvCur=next;rvMark();
       const o={say:()=>{const n=rvToReview();return "Approved "+ttl.replace(/[.!?\u2026]+$/,"")+". "+(n?n+" to review.":"All reviewed.");}};
       if(next)o.focus=next;else o.focusSel="#review-btn";
       await auDone(j,o);
