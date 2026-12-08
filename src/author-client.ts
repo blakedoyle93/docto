@@ -4,7 +4,7 @@
 import { DETECT_JS } from "./decisions.js";
 import { GUIDE_CSS, guideScript } from "./guide-client.js";
 import { pendingHint } from "./approval.js";
-import { AUTHOR_HEADER, BODIES_ID, FIGS_ID, GUIDE_ID, META_DOC, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX } from "./brand.js";
+import { AUTHOR_HEADER, BODIES_ID, FIGS_ID, GUIDE_ID, VALS_ID, META_DOC, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX } from "./brand.js";
 import { IMAGE_CSS, imageScript } from "./author-image-client.js";
 import { SOURCE_KINDS } from "./records.js";
 
@@ -77,6 +77,7 @@ const AU_SOURCE=${JSON.stringify(SOURCE_KINDS)};
 const AU_TOKEN=document.querySelector('meta[name="${META_AUTHOR}"]')?.content;
 let AU_BASE=document.querySelector('meta[name="${META_BASE}"]')?.content;
 let AU_BODIES={};try{AU_BODIES=JSON.parse(document.getElementById("${BODIES_ID}")?.textContent||"{}");}catch(e){}
+let AU_VALS={};try{AU_VALS=JSON.parse(document.getElementById("${VALS_ID}")?.textContent||"{}");}catch(e){}
 function auEl(tag,attrs,...kids){
   const e=document.createElement(tag);
   for(const k in attrs||{}){if(k==="class")e.className=attrs[k];else if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}
@@ -575,7 +576,7 @@ async function auRefresh(j,o,n){
   for(const k of Object.keys(heldIx))delete heldIx[k];
   nd.querySelectorAll("[data-fig] img[src]").forEach(i=>{const fg=i.closest("[data-fig]");if(fg&&fg.dataset.fig)FIGS[fg.dataset.fig]=i.src;});
   const store=(id)=>{const e=nd.getElementById(id);try{return JSON.parse((e&&e.textContent)||"{}");}catch(x){return {};}};
-  AU_BODIES=store("${BODIES_ID}");
+  AU_BODIES=store("${BODIES_ID}");AU_VALS=store("${VALS_ID}");
   GD=Object.assign({steps:[],sections:[],recs:[],meter:{done:0,total:0,steps:[]},hidden:[],ai:0},store("${GUIDE_ID}"));
   const um=nd.querySelector('meta[name="${META_UNDO}"]');
   auUndoText=um?(um.getAttribute("content")||"an edit"):null;
