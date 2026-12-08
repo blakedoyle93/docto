@@ -516,7 +516,7 @@ function add(args: string[]): number {
     }
     res = addMock(source, file, opt({ section: f.section as string, after: f.after, id: f.id, caption: f.caption as string, start, body, depth: f.depth }));
   } else if (kind === "summary") {
-    res = addSummary(source, file, opt({ section: f.section as string, after: f.after, id: f.id, lens: f.lens as string, text: text as string, depth: f.depth, ...(rawText ? { raw: true } : {}) }));
+    res = addSummary(source, file, opt({ section: f.section as string, after: f.after, id: f.id, text: text as string, depth: f.depth, ...(rawText ? { raw: true } : {}) }));
   } else if (kind === "problem") {
     res = addProblem(source, file, opt({ section: f.section as string, text: text as string, source: f.source as string, url: f.url, from: f.from, date: f.date, questions: f.ask, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
   } else if (kind === "impact") {

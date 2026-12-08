@@ -67,22 +67,15 @@ if(navNote)navNote.addEventListener("click",(e)=>{if(e.target.closest(".nn-x"))n
 function navState(){
   return {why:typeof whyOn==="function"&&whyOn(),r:navT.r,s:navT.s,t:navT.t,a:navT.a};
 }
-// push: a jump adds a history entry; anything else (a depth click, a view toggle) rewrites the one the reader is on.
+// push: a jump adds a history entry; anything else (a view toggle) rewrites the one the reader is on.
 function navWrite(push){
   const h=navBuild(navState());
   if(h===location.hash){navSeen=h;if(!push)try{history.replaceState({n:1},"",h);}catch(e){}return false;}
   navSeen=h;
-  // The entry is marked as written here: going back to it keeps the level the reader has now (navApply).
+  // The entry is marked as written here (navApply).
   try{if(push)history.pushState({n:1},"",h);else history.replaceState({n:1},"",h);}
   catch(e){try{location.hash=h;}catch(_){}}
   return true;
-}
-// After the reader's own change of level: a record the address named that the new level hides is no longer the
-// place, and an address that kept it would raise the section again when opened.
-function navTrim(){
-  if(!navT.r)return;
-  const rec=findRec(navT.r);
-  if(!rec||rec.closest("[hidden]"))navT.r=null;
 }
 function navTarget(k,v,push){
   navT={r:null,s:null,t:null,a:null};

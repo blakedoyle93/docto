@@ -183,17 +183,15 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   return insertBlock(src, file, o.section, o.after, [`:::chart{${a.text}}`, "```csv", ...csv.split("\n"), "```", ...(notes ? ["```annotations", ...notes.split("\n"), "```"] : []), ":::"], id);
 }
 
-export interface AddSummary { section: string; after?: string; id?: string; /** Optional: which audience wrote it. Default po, the summary the page draws. */ lens?: string; text: string; depth?: string; raw?: boolean }
+export interface AddSummary { section: string; after?: string; id?: string; text: string; depth?: string; raw?: boolean }
 
 export function addSummary(src: string, file: string, o: AddSummary): EditResult {
-  const lens = o.lens ?? "po";
-  if (!(AUDIENCES as readonly string[]).includes(lens)) return fail(`--lens must be one of ${AUDIENCES.join(", ")}`);
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
   if (!o.text.trim()) return fail("--text is empty");
   const { doc } = load(src, file);
   const id = o.id ?? freeId("sum", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", lens as Audience], ["depth", o.depth ?? "summary"], ["lens", lens], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["depth", o.depth ?? "summary"], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const text = (o.raw ? o.text.replace(/\r\n/g, "\n") : o.text.replace(/\\n/g, "\n")).trim();
   const bad = unsafeText(text);

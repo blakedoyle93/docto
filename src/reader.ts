@@ -43,8 +43,7 @@ export function wordCount(md: string): number {
 export const DRAWN_TYPES: readonly RecordType[] = ["figure", "chart", "diagram", "flow", "sequence", "timeline", "schema", "mock"];
 export const LOOK_SECONDS = 15;
 export const WORDS_PER_MINUTE = 200;
-/** At Summary a section's lead is cut to this many lines (with "Show all"), and the read line counts it as at most LEAD_WORDS words. */
-export const LEAD_LINES = 5;
+/** The read line counts a section's lead as at most LEAD_WORDS words. */
 export const LEAD_WORDS = 55;
 
 const words = (s: string | undefined) => (s ? s.split(/\s+/).filter(Boolean).length : 0);
@@ -463,8 +462,6 @@ export const READER_CSS = `
 .dec-stub:hover{border-bottom-style:solid}
 @media print{.dec-stub[aria-expanded="true"]{display:none!important}}
 .sec-more:hover{border-color:var(--ink);background:color-mix(in oklch,var(--ink) 6%,var(--paper))}
-.doc-section[data-level="summary"] .evidence>.rec[open]:not([data-uncap])>.rbody>.body,.doc-section[data-level="detail"] .evidence>.rec[open]:not([data-uncap])>.rbody>.body{max-height:7.5em;overflow:hidden}
-.doc-section[data-level="summary"]>.rec[data-lead="1"]:not([data-uncap]):not([data-tzc="1"])>.rbody>.body{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${LEAD_LINES};overflow:hidden}
 @media print{.doc-section>.rec[data-lead]>.rbody>.body{display:block!important;-webkit-line-clamp:none!important;overflow:visible!important}}
 .ev-more{min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 /* The read line is not drawn: it is a live region for a screen reader. */
@@ -503,7 +500,7 @@ export const READER_SCRIPT = `
 // "Show only approved": kept on main for this visit. Nothing on the page turns it on any more (Review N replaced its button); the hooks stay for the graph code.
 function approvedOnly(){return main.getAttribute("data-approved-only")==="1";}
 // The lede sits above the sections: it follows the same rule.
-function pendSync(){const on=approvedOnly();main.querySelectorAll(".lens-summary > .rec").forEach(r=>{setHid(r,on&&r.getAttribute("data-status")!=="approved");});}
+function pendSync(){const on=approvedOnly();main.querySelectorAll(".view-lede > .rec").forEach(r=>{setHid(r,on&&r.getAttribute("data-status")!=="approved");});}
 function setApprovedOnly(on){
   if(on)main.setAttribute("data-approved-only","1");else main.removeAttribute("data-approved-only");
   main.querySelectorAll(".doc-section").forEach(secSync);
