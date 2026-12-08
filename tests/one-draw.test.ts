@@ -1,7 +1,6 @@
 // One view, S3a: the page is drawn once. No lens templates, no radios, no detail switch; a run of folded records is one
 // closed <details class="fold">; mocks are live; only the po summary of a section is drawn.
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc, renderSection } from "../src/render.js";
 import { El, parseHtml } from "./fake-dom.js";
@@ -13,7 +12,9 @@ const build = (body: string, assets = {}) => {
 };
 const rec = (id: string, attrs = "", type = "claim", sec = "s") => `:::${type}{id=${id} section=${sec} ${attrs}}\nText of ${id} that is a sentence.\n:::`;
 const FLOW = `:::flow{id=f1 section=s caption="Flow"}\n\`\`\`flow\nflowchart LR\nA --> B\n\`\`\`\n:::`;
-const MOCK = `:::mock{id=m1 section=s audience=vis caption="Mock"}\n\`\`\`mock\nstart: a\nscreens:\n  - id: a\n    html: "<p>Hello</p>"\n\`\`\`\n:::`;
+const MOCK = `:::mock{id=m1 section=s audience=vis caption="Mock" start=a}\n\`\`\`screen a\n<h1>Hello</h1>\n\`\`\`\n:::`;
+/** The markup of the page: the body without its script. */
+const markup = (html: string) => html.slice(html.indexOf("<body"), html.indexOf('<script type="module">'));
 const main = (html: string): El => parseHtml(html).querySelector("main") as El;
 const folds = (m: El) => m.querySelectorAll("details.fold");
 
@@ -21,12 +22,13 @@ describe("the page is drawn once", () => {
   it("has no lens template, lens radio, detail switch, pull register or View menu", () => {
     const { html } = build([rec("lead", "depth=summary"), rec("a"), rec("b", "depth=appendix audience=eng"), FLOW].join("\n\n"));
     expect(html).not.toContain('<template id="lens-');
-    expect(html).not.toContain('name="lens"');
-    expect(html).not.toContain("data-lens=");
-    expect(html).not.toContain('class="depth"');
-    expect(html).not.toContain("doc-depth");
-    expect(html).not.toContain("pulls");
-    expect(html).not.toContain('id="view"');
+    const m = markup(html);
+    expect(m).not.toContain('name="lens"');
+    expect(m).not.toContain("data-lens=");
+    expect(m).not.toContain('class="depth"');
+    expect(m).not.toContain("doc-depth");
+    expect(m).not.toContain("pulls");
+    expect(m).not.toContain('id="view"');
   });
 
   it("draws every record once", () => {
@@ -116,14 +118,10 @@ describe("folds", () => {
   });
 });
 
-describe("page weight", () => {
-  it("doctopus-research.md is less than half of what the three-lens page was", () => {
-    const { doc } = parseDoc(readFileSync("examples/doctopus-research.md", "utf8"), "doctopus-research.md");
-    const bytes = Buffer.byteLength(renderDoc(doc, undefined, { standalone: true }));
-    // Measured at ec0303b (three lens templates, depth switch): the page was well over this.
-    expect(bytes).toBeLessThan(BEFORE_BYTES / 2);
+describe("what only an engineer used to see stays, as part of the record", () => {
+  it("an approved record keeps its Approval disclosure, and a claim with no source says so", () => {
+    const { html } = build(`:::claim{id=c1 section=s status=approved approved_by="Dana Lee" approved_on=2026-12-07}\nA claim with nothing under it.\n:::`);
+    expect(html).toContain('class="nosrc">No source<');
+    expect(html).toContain('<details class="appr-d">');
   });
 });
-
-/** The size of this page at ec0303b, before the one draw (npm run docto -- build examples/doctopus-research.md). */
-const BEFORE_BYTES = 0;

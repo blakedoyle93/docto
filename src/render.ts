@@ -329,10 +329,11 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const appr = approvalLine(r);
   const secTitle = ctx.doc.sections.find((x) => x.id === sec)?.title ?? sec;
   const label = typeLabel(r, dstate === "proposed", secTitle);
+  const noSource = r.type === "claim" && children.length === 0 && !r.refs?.length;
   // A top-level record's code-changed note is a margin note (in the rail); a nested one keeps its place in its own row.
   const drift = driftChip(r);
   const marks0 = `${status}${par ? drift : ""}${changedChip(ctx.decisions, r.id)}${changeChip(ctx.changes, r.id)}`;
-  const marks = marks0;
+  const marks = `${marks0}${noSource ? `<span class="nosrc">No source</span>` : ""}`;
   const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "schema" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
   const quiet = !label && !marks0 && !conf && autoTitle;
@@ -345,6 +346,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // The footer: Ask (not in the calm view), and who approved it. The author page keeps the stamp's node, hidden: the author's menu reads it. A reader finds the approval on the id's hover title.
   const foot =
     `<div class="rec-foot">${appr && ctx.author ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}` +
+    `${appr && !ctx.author && !par ? `<details class="appr-d"><summary>Approval</summary><p class="appr">${escapeHtml(appr)}</p></details>` : ""}` +
     `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Comment on ${escapeHtml(`${r.type} ${r.id}`)}">Comment</button>`}</div>`;
   // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
   // The margin notes of the record: connections, sources, pending evidence and (added by the page script) comments. One block, so the rail can stack them beside the record.
@@ -372,6 +374,11 @@ function tileRows(records: DocRecord[], render: (r: DocRecord) => string): strin
 
 /** The page's records, drawn once: what <main> holds. Hidden records are absent from the output. */
 export function renderBody(doc: Doc, assets?: RenderAssets): string {
+  return drawPage(doc, assets);
+}
+
+/** @deprecated Pre-one-view name: the lens is ignored, the page is drawn once. Kept for the tests until S7 (they call `renderLens(doc, "po", assets)`). */
+export function renderLens(doc: Doc, _lens: string, assets?: RenderAssets): string {
   return drawPage(doc, assets);
 }
 
@@ -593,6 +600,13 @@ body{counter-reset:sec}
 .rid{position:absolute;right:0;top:0;display:none;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);overflow-wrap:anywhere}
 @media (hover:hover){.rec:hover>summary .rid,.rec:focus-within>summary .rid{display:block}}
 .appr{align-self:center;margin-right:auto;padding-right:12px;font:500 var(--t2)/1.55 var(--sans);color:var(--graphite);overflow-wrap:anywhere;min-width:0}
+.appr-d{margin:0}.appr-d>summary{display:flex;align-items:center;min-height:44px;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);cursor:pointer;list-style:none;text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.25em}
+.appr-d>summary::-webkit-details-marker{display:none}
+.appr-d>.appr{margin:0 0 var(--s2);padding:0}
+.nosrc{font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
+/* A quiet claim that has no source says so: its row is then drawn. */
+.rec.q[open]>summary:has(.nosrc){position:relative;height:auto;min-height:0;margin:0 0 var(--s1);overflow:visible}
+.rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .rec>summary .status{display:inline-flex}
 .status{display:inline-flex;align-items:center;gap:6px;font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;color:var(--warn);white-space:nowrap}
 .status::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}

@@ -1,7 +1,7 @@
 // The reader page with the real ask script running in the fake DOM: the renderer's own header, records and popup markup.
 // `fetch` goes to a real server when `base` is given, to `handler` otherwise, and fails like a dead server with neither.
 import { parseDoc } from "../src/parse.js";
-import { renderDoc, renderLens } from "../src/render.js";
+import { renderBody, renderDoc } from "../src/render.js";
 import { askHtml, askScript } from "../src/ask-client.js";
 import { authorScript } from "../src/author-client.js";
 import { STORE_JS } from "../src/store-client.js";
@@ -29,7 +29,7 @@ export interface PageOpts {
   edit?: boolean;
   /** Author mode: what the last change was, when the server can undo it. */
   undo?: string;
-  /** The lens the page shows (default po). */
+  /** The lens the ask client still reads from main (S4 removes it); the draw is the same whatever it says. */
   lens?: "po" | "eng" | "vis";
   /** Author mode against a real server: the token and file hash that server put in its page. */
   authorPage?: { token: string; base: string };
@@ -50,7 +50,7 @@ export async function askPage(o: PageOpts) {
   const metas =[...full.matchAll(/<meta name="[^"]+" content="[^"]*">/g)].map((m) => m[0]).join("");
   document.head.append(...parseHtml(metas).kids);
   const main = h("main", { id: "doc", "data-lens": o.lens ?? "po" });
-  main.append(...parseHtml(renderLens(doc, o.lens ?? "po")).kids);
+  main.append(...parseHtml(renderBody(doc)).kids);
   document.body.append(...parseHtml(header).kids, main, ...parseHtml(askHtml()).kids, ...parseHtml(launcher).kids);
   // The record bodies the author's text editor starts from, as the page carries them.
   for (const data of full.matchAll(/<script type="application\/json" id="([\w-]+)">([\s\S]*?)<\/script>/g)) document.body.append(h("script", { type: "application/json", id: data[1] as string }, data[2] as string));

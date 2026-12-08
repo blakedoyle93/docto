@@ -66,9 +66,9 @@ describe("teaser markup", () => {
     expect(html).not.toContain("tz-btn");
     expect(rec(html, "c1")).not.toContain("data-tz");
   });
-  it("a visual the lens does not carry does not count", () => {
+  it("a visual counts whatever its audience: the page is one view", () => {
     const html = renderLens(doc(`:::claim{id=c1 section=s}\n${LONG}\n:::\n\n${chart("ch", " audience=eng")}`), "po");
-    expect(html).not.toContain("tz-btn");
+    expect(html).toContain("tz-btn");
   });
   it("never hides a decision, risk, conflict or problem behind a teaser", () => {
     const d = doc(
@@ -91,10 +91,10 @@ describe("teaser markup", () => {
     expect(html).not.toMatch(/href="\s*javascript:/i);
     expect(line).not.toContain("javascript:");
   });
-  it("keeps the depth keys, data-hash and the Visual lens order", () => {
+  it("keeps the depth keys, data-hash and the drawings-after-the-lead order", () => {
     const d = doc(`:::claim{id=c1 section=s depth=summary}\n${LONG}\n:::\n\n${chart()}`);
     const vis = renderLens(d, "vis");
-    expect(vis.indexOf('data-record-id="ch"')).toBeLessThan(vis.indexOf('data-record-id="c1"'));
+    expect(vis.indexOf('data-record-id="c1"')).toBeLessThan(vis.indexOf('data-record-id="ch"'));
     expect(rec(vis, "ch")).toMatch(/ open>$/);
     expect(rec(renderLens(d, "po"), "c1")).toMatch(/data-depth="summary"[^>]*data-hash="[0-9a-f]{8}" open>/);
     const page = renderDoc(d);
@@ -473,13 +473,13 @@ describe("contradictions panel markup", () => {
     expect(page).not.toContain('id="contra"');
     expect(contraButtonHtml(doc(":::claim{id=c1 section=s}\nA.\n:::"))).toBe("");
   });
-  it("counts and lists every conflict that is not hidden, once, outside the lens templates", () => {
+  it("counts and lists every conflict that is not hidden, once, outside the doc's main", () => {
     const d = doc(body);
     expect(contradictions(d).map((r) => r.id)).toEqual(["x1", "x2"]);
     const page = renderDoc(d);
     expect(page).toContain('<button class="contra-btn" id="contra-btn" type="button" aria-expanded="false" aria-controls="contra">Contradictions (1)</button>');
     expect(page.match(/<aside class="contra"/g)).toHaveLength(1);
-    expect(page.indexOf('<aside class="contra"')).toBeLessThan(page.indexOf('<template id="lens-po">'));
+    expect(page.indexOf('<aside class="contra"')).toBeGreaterThan(page.indexOf("</main>"));
     expect(page).toContain('<aside class="contra" id="contra" aria-labelledby="contra-h" tabindex="-1" hidden>');
     expect(page).toContain('<span class="cx-count">1 open of 2</span>');
     expect(page).not.toContain("Secret.");
@@ -616,10 +616,11 @@ describe("Summary: one lead per section", () => {
     ":::summary{id=s1 section=s lens=po audience=po}\nSection one in short.\n:::\n\n:::summary{id=s2 section=t lens=po audience=po}\nSection two in short.\n:::\n\n" +
     ":::summary{id=s3 section=s lens=eng audience=eng}\nFor engineers.\n:::\n\n" +
     ":::claim{id=c1 section=s depth=summary}\nA claim.\n:::\n\n:::claim{id=c2 section=t}\nAnother.\n:::";
-  it("a lens with one summary keeps it above the sections as the lede", () => {
+  it("the po summary is the lede above the sections; an engineer's summary of the same section is not drawn", () => {
     const html = renderLens(doc(two), "eng");
-    expect(html).toMatch(/<section class="lens-summary" aria-label="Summary"><details[^>]*data-record-id="s3"/);
-    expect(html.indexOf('data-record-id="s3"')).toBeLessThan(html.indexOf('class="doc-section"'));
+    expect(html).toMatch(/<section class="lens-summary" aria-label="Summary"><details[^>]*data-record-id="s1"/);
+    expect(html.indexOf('data-record-id="s1"')).toBeLessThan(html.indexOf('class="doc-section"'));
+    expect(html).not.toContain('data-record-id="s3"');
   });
   it("more than one summary: the first is the lede, each other sits first under its own section heading", () => {
     const html = renderLens(doc(two), "po");
