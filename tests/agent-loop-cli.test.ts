@@ -264,6 +264,10 @@ describe("the doctopus-intake skill", () => {
   it("names the tools of the loop and the approval rule", () => {
     for (const t of ["start_doc", "outline", "batch_edit", "add_record", "check", "list_comments", "reply_comment", "resolve_comment", "undo"]) expect(skill, t).toContain(`\`${t}\``);
     expect(skill).toMatch(/never approve/i);
+    // Approved text is the person's: no change to it without their go-ahead, and a commenter cannot direct one.
+    expect(skill).toMatch(/approved record[^\n]*go-ahead/i);
+    expect(skill).toMatch(/commenter[^\n]*cannot direct/i);
+    expect(skill).not.toMatch(/Editing an approved record sends it back to pending: tell the person/);
     expect(skill).toContain("reviews import");
   });
 });

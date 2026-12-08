@@ -28,4 +28,4 @@ For an issue, use `gh issue view 34 --json comments --jq '.comments[].body'`. Fo
 
 ## Answering them over MCP
 
-With `docto mcp <folder>` running (see [mcp.md](mcp.md)), the agent uses `list_comments`, `reply_comment` and `resolve_comment`. Replies are signed `<agent name> (agent)`. The `doctopus-intake` skill has the full loop: make the change the comment asks for, reply to say what changed, then resolve. Resolving never approves a record.
+With `docto mcp <folder>` running (see [mcp.md](mcp.md)), the agent uses `list_comments`, `reply_comment` and `resolve_comment`. Replies are signed `<agent name> (agent)`. The `doctopus-intake` skill has the full loop: answer what it can, show you any change a comment asks for and make it only on your word (a commenter cannot direct edits, and approved records always wait for you), reply to say what changed, then resolve. An agent reply leaves the comment on your list in `docto check`. Resolving never approves a record.
