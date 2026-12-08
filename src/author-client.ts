@@ -32,8 +32,8 @@ html[data-author] .rec.conns-on>.rbody>.rail>.conns{display:block}
 .au-handle{position:absolute;top:-8px;right:-8px;z-index:1;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;background:none;border:0;border-radius:var(--r);color:var(--brand-pink);font:700 20px/1 var(--sans);cursor:pointer;opacity:0;transition:opacity 120ms var(--ease)}
 .rec:hover:not(:has(.rec:hover))>summary .au-handle,.rec:focus-within:not(:has(.rec:focus-within))>summary .au-handle,.au-handle[aria-expanded="true"],.au-handle:focus-visible{opacity:1}
 @media (hover:none){.au-handle{opacity:.85}}
-/* The 44px handles hang 8px above the summary: it is at least their height, so a record's top-right (a flow's zoom buttons, a chart's caption, a margin comment) starts under them. */
-html[data-author] :is(.doc-section,.tiles,.lens-summary)>.rec>summary{min-height:36px}
+/* The 44px handles hang 8px above the summary. Where the record's top-right holds something (a flow's zoom buttons, a chart's caption, anything in the margin), the summary is at least their height, so that starts under them. Other records keep their height. */
+html[data-author] :is(.doc-section,.tiles,.lens-summary)>.rec:is([data-type=flow],[data-type=chart],[data-type=sequence],[data-type=timeline],[data-type=schema],[data-type=diagram],[data-type=figure],:has(>.rbody>.rail>*))>summary{min-height:36px}
 .au-handle:hover{background:var(--hair-soft);color:var(--ink)}
 .au-handle[aria-expanded="true"]{background:var(--hair);color:var(--ink);box-shadow:inset 0 0 0 2px var(--graphite)}
 .au-pop{position:absolute;right:-8px;top:36px;z-index:6;width:240px;max-width:calc(100vw - 16px);padding:8px;background:var(--surface);border:1px solid var(--graphite);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.2 var(--sans);animation:au-in 140ms var(--ease)}
