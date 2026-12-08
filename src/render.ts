@@ -395,7 +395,7 @@ function foldRowLabel(n: number, pending: number): string {
 /** A run of folded records behind one closed row. */
 function foldHtml(item: Extract<PlanItem, { kind: "fold" }>, render: (r: DocRecord) => string): string {
   // A pending record is never behind a closed row (the plan keeps them out of a fold); this guards a caller that did not.
-  const open = item.pending > 0 || item.shown.some((s) => s.r.status === "pending");
+  const open = item.pending > 0 || item.shown.some((s) => s.r.status !== "approved");
   return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${foldRowLabel(item.shown.length, item.pending)}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
 }
 
@@ -431,7 +431,7 @@ function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
     const inSec = rest.filter((r) => r.section === s.id);
     if (!inSec.length || (only !== undefined && s.id !== only)) continue;
     // The lead first, a section's own summary under its heading, drawings next, then the rest; a run the author folds is one row: see order.ts.
-    const plan = foldPlan(inSec, byParent);
+    const plan = foldPlan(inSec, byParent, (r) => r.status !== "approved" || ctx.confidence.open.some((x) => x.between?.includes(r.id)));
     for (const it of plan.items) for (const x of it.kind === "rec" ? [it.shown] : it.shown) groups.set(x.r.id, x.group);
     let drawn = "";
     let run: DocRecord[] = [];
