@@ -20,7 +20,7 @@ export interface Review {
   fyi?: boolean;
   outdated?: boolean;
   /** Thread replies from the doc author (or anyone), oldest first. */
-  replies?: { ts: string; by: string; text: string }[];
+  replies?: { ts: string; by: string; text: string; /** HMAC under the listen key, only on a reply the author filed from their own page. */ sig?: string }[];
   /** Proposed records from /ask. Absent on a plain saved ask. */
   reply?: Reply;
   /** Set when an answer was tried and did not arrive: a short code (timeout, provider, job-not-queued, failed). For the author only. */
@@ -139,7 +139,7 @@ export function readReview(raw: unknown, id: string): Review | string {
     const bad = text(raw.anchor, k, "anchor.");
     if (bad) return bad;
   }
-  if (raw.replies !== undefined && !(Array.isArray(raw.replies) && raw.replies.every((r) => isObj(r) && typeof r.text === "string" && (r.by === undefined || typeof r.by === "string") && (r.ts === undefined || typeof r.ts === "string")))) {
+  if (raw.replies !== undefined && !(Array.isArray(raw.replies) && raw.replies.every((r) => isObj(r) && typeof r.text === "string" && (r.by === undefined || typeof r.by === "string") && (r.ts === undefined || typeof r.ts === "string") && (r.sig === undefined || typeof r.sig === "string")))) {
     return "replies is not a list of replies";
   }
   if (raw.reply !== undefined) {

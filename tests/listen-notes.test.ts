@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect, vi } from "vitest";
 import { startListen } from "../src/listen.js";
-import { keyPath, loadKey, signNote } from "../src/listen-key.js";
+import { keyPath, loadKey, signNote, signReply } from "../src/listen-key.js";
 
 vi.setConfig({ testTimeout: 20_000 });
 const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
@@ -66,6 +66,23 @@ describe("docto listen: which notes are reported", () => {
     expect(JSON.parse(out[0]!).id).toBe("ask-20261208T100001-aaa111");
     expect(out.join("")).not.toContain("old001");
     expect(err.join("")).toContain("listening");
+  });
+  it("reports a new signed author reply on a note once; an unsigned or agent reply is not reported", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const id = "ask-20261208T100030-rep001";
+    const old = { ts: "2026-12-08T10:01:00Z", by: "Dana", text: "before listen" };
+    put(dir, { ...signed(id), replies: [{ ...old, sig: signReply(key, id, old) }] });
+    const mk = (by: string, text: string, sig = true) => { const r = { ts: "2026-12-08T10:05:00Z", by, text }; return sig ? { ...r, sig: signReply(key, id, r) } : r; };
+    const { out } = await run(dir, async () => {
+      const base = signed(id) as any;
+      const fresh = mk("Dana", "Go with five");
+      writeFileSync(join(dir, "reviews", `${id}.json`), JSON.stringify({ ...base, replies: [{ ...old, sig: signReply(key, id, old) }, fresh, mk("Dana", "forged", false), mk("Bot (agent)", "agent says")] }));
+      await sleep(150);
+      writeFileSync(join(dir, "reviews", `${id}.json`), JSON.stringify({ ...base, status: "resolved", replies: [{ ...old, sig: signReply(key, id, old) }, fresh, mk("Dana", "forged", false), mk("Bot (agent)", "agent says")] }));
+    });
+    const lines = out.map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ event: "reply", to: id, doc: "d.md", record: "c1", text: "Go with five", by: "Dana", untrusted: true });
   });
   it("reports a reply typed in the agent thread as kind reply, and still drops an unsigned one", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-l-"));

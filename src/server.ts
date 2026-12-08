@@ -20,7 +20,7 @@ import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
 import { liveWatchDir, newestSay, presenceAgeMs, realFolder, watchTicks } from "./live.js";
-import { loadKey, signNote } from "./listen-key.js";
+import { loadKey, signNote, signReply } from "./listen-key.js";
 import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, sweepOldMedia } from "./walkthrough.js";
 import { loadDocConfig } from "./doc-config.js";
 import { approver, gitUserName } from "./approval.js";
@@ -855,9 +855,23 @@ export function createLdocServer(opts: ServeOptions): Server {
         checkAuthorToken(req);
       }
       // Only this doc's reviews can be changed from its page; an unassigned one only by the author.
+      // A reply from the author's own page (author token on the PATCH) is signed, so `docto listen` reports it to the agent.
+      let viaAuthor = false;
+      if (patch.value.reply && authorToken && req.headers[AUTHOR_HEADER] !== undefined) {
+        checkAuthorToken(req);
+        viaAuthor = true;
+      }
+      const signKey = viaAuthor ? loadKey(true) : null;
       let next: ReturnType<typeof updateReview>;
       try {
-        next = updateReview(cur.file, id, (current) => patchReview(current, patch.value), authorToken ? "author" : "reader");
+        next = updateReview(cur.file, id, (current) => {
+          const out = patchReview(current, patch.value);
+          if (out.ok && signKey && out.review.replies?.length) {
+            const last = out.review.replies[out.review.replies.length - 1] as { ts: string; by: string; text: string; sig?: string };
+            last.sig = signReply(signKey, id, last);
+          }
+          return out;
+        }, authorToken ? "author" : "reader");
       } catch (e) {
         throw new HttpError(503, (e as Error).message);
       }
