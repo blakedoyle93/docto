@@ -609,7 +609,8 @@ export function createLdocServer(opts: ServeOptions): Server {
     const all = authorToken ? [...set.mine, ...set.unassigned.map((r) => ({ ...r, unassigned: true }))] : set.mine;
     const reviews = all.map((one) => {
       // Why an answer failed is the author's business.
-      const { answerError: _a, ...rest } = one;
+      // A reader is never told which notes are the author's own, nor shown the signature that proves it.
+      const { answerError: _a, via: _v, via_sig: _s, ...rest } = one;
       const r: Review = authorToken ? one : rest;
       if (shown?.has(r.anchor.recordId)) return r;
       const { element: _element, ...anchor } = r.anchor;

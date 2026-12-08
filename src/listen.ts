@@ -3,11 +3,11 @@
 // turns each line into a wake-up) and edits through the usual tools. A note a reader filed, one imported from GitHub or
 // a paste, and any file that is not a plain review file, is never reported: that text is not the author's.
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { CMD } from "./brand.js";
 import { plainMsg } from "./records.js";
 import { isReviewFileId, readReview } from "./reviews.js";
-import { loadKey, verifyNote } from "./listen-key.js";
+import { keyDir, keyDirProblem, loadKey, verifyNote } from "./listen-key.js";
 import { readRegular, watchable } from "./watch.js";
 
 const MAX_REVIEW_BYTES = 64 * 1024;
@@ -16,7 +16,7 @@ const clip = (s: string, n: number): string => plainMsg(s).slice(0, n);
 export const LISTEN_HELP = `${CMD} listen <folder>   Print one JSON line for each new note you file from the page in serve --author, and keep running (Ctrl-C stops it). Run it under Monitor in Claude Code: each line wakes your agent. Notes from readers or imported from GitHub are never printed. Runs no model`;
 
 /** Whether this review file is one to report: filed with the author token, not imported. */
-function note(reviewsDir: string, name: string, key: Buffer): Record<string, unknown> | null {
+function note(reviewsDir: string, name: string, key: Buffer, docs: Set<string>): Record<string, unknown> | null {
   if (!name.endsWith(".json")) return null;
   const id = name.slice(0, -5);
   if (!isReviewFileId(id)) return null;
@@ -37,6 +37,8 @@ function note(reviewsDir: string, name: string, key: Buffer): Record<string, unk
   const r = readReview(raw, id);
   if (typeof r === "string") return null;
   // 'via' alone is only a claim (a file can be copied in from anywhere): the server's signature under the local key is the proof.
+  // A signed note copied from another project names a doc this folder does not hold.
+  if (!docs.has(r.doc)) return null;
   if (r.via !== "author" || r.imported !== undefined || r.status !== "pending" || !verifyNote(key, r, r.via_sig)) return null;
   return {
     event: "note",
@@ -72,7 +74,15 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
   };
   for (const n of names()) seen.add(n);
   let warned = false;
+  const docsHere = (): Set<string> => {
+    try {
+      return new Set(readdirSync(folder).filter((n) => n.endsWith(".md")));
+    } catch {
+      return new Set();
+    }
+  };
   const scan = () => {
+    const docs = docsHere();
     // The key is looked at each time: the server makes it the first time it files an author note, which may be after listen started.
     const key = loadKey(false);
     if (!key) {
@@ -82,7 +92,7 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
     }
     for (const n of names().sort()) {
       if (seen.has(n)) continue;
-      const v = note(dir, n, key);
+      const v = note(dir, n, key, docs);
       // A file still being written (not parsable yet) is looked at again next time; a finished one that is not a note is not.
       if (v === null && n.endsWith(".json") && isReviewFileId(n.slice(0, -5)) && !settled(dir, n)) continue;
       seen.add(n);
@@ -125,6 +135,19 @@ export function listenCmd(args: string[]): number {
   if (!watchable(real)) {
     process.stderr.write(`${CMD} listen: that folder is not one it will watch (a home folder, a root, or a place that holds keys or secrets)\n`);
     return 1;
+  }
+  // The key must not sit where a pull or an unzip of this folder could replace it.
+  if (process.env.DOCTO_KEY_DIR) {
+    let kreal = "";
+    try {
+      kreal = realpathSync.native(keyDir());
+    } catch {
+      /* reported by keyDirProblem */
+    }
+    if (keyDirProblem() || kreal === real || kreal.startsWith(`${real}${sep}`)) {
+      process.stderr.write(`${CMD} listen: the key folder in DOCTO_KEY_DIR must be an absolute path to a folder of yours, mode 0700, outside the folder you listen on\n`);
+      return 1;
+    }
   }
   const l = startListen(real, (s) => void process.stdout.write(`${s}\n`), (s) => void process.stderr.write(`${s}\n`));
   const stop = () => {

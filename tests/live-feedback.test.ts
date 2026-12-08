@@ -43,6 +43,25 @@ describe("watchDoc", () => {
     await sleep(200);
     expect(seen).toHaveLength(2);
   });
+  it("a folder deleted and made again is a failed watch: onError runs, nothing more is reported", async () => {
+    const { rmSync } = await import("node:fs");
+    const dir = mkdtempSync(join(tmpdir(), "docto-w-"));
+    const file = join(dir, "d.md");
+    writeFileSync(file, DOC);
+    const seen: string[] = [];
+    let failed = 0;
+    const w = watchDoc(file, (h) => seen.push(h), { debounceMs: 30, onError: () => { failed++; } });
+    await sleep(80);
+    rmSync(dir, { recursive: true });
+    mkdirSync(dir);
+    writeFileSync(file, DOC.replace("ten", "nine"));
+    await sleep(400);
+    expect(failed).toBe(1);
+    writeFileSync(file, DOC.replace("ten", "eight"));
+    await sleep(300);
+    expect(seen).toEqual([]);
+    w!.close();
+  });
   it("does not read through a symlink put in the doc's place", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-w-"));
     const file = join(dir, "d.md");
@@ -126,6 +145,32 @@ describe("a note posted from author mode is marked, a reader's is not", () => {
     expect(r.status).toBe(201);
     expect(r.json().via).toBeUndefined();
     expect((await post(s.port, { [AUTHOR_HEADER]: "wrong" })).status).toBe(403);
+  });
+  it("a reader never sees via or via_sig: not from GET /reviews, not in the comments a build carries", async () => {
+    const { savedForBuild } = await import("../src/reviews.js");
+    const { parseDoc } = await import("../src/parse.js");
+    const author = await serveDoc(DOC);
+    const tok = meta((await call(author.port, "GET", "/")).text, META_AUTHOR);
+    const made = await post(author.port, { [AUTHOR_HEADER]: tok });
+    expect(made.json().via_sig).toBeTruthy();
+    // The note is copied into a folder served without --author.
+    const dir = mkdtempSync(join(tmpdir(), "docto-strip-"));
+    const file = join(dir, "d.md");
+    writeFileSync(file, DOC);
+    mkdirSync(join(dir, "reviews"));
+    writeFileSync(join(dir, "reviews", `${made.json().id}.json`), JSON.stringify(made.json()));
+    const doc = parseDoc(DOC, file).doc;
+    const built = savedForBuild(file, doc);
+    expect(built).toHaveLength(1);
+    expect(JSON.stringify(built)).not.toMatch(/via/);
+    const { startServer } = await import("../src/server.js");
+    const srv = await startServer({ file, port: 0 });
+    try {
+      const port = (srv.address() as { port: number }).port;
+      const got = await call(port, "GET", "/reviews");
+      expect(got.json().reviews).toHaveLength(1);
+      expect(got.text).not.toMatch(/via/);
+    } finally { srv.close(); }
   });
   it("a reader-mode server never stamps", async () => {
     const s = await serveDoc(DOC, { author: false });

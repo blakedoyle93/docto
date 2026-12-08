@@ -1,16 +1,37 @@
 // The key that tells a note the author's own server filed from a file someone dropped into reviews/ (a git pull, a
 // sync, an unzip). The server signs each author note with it; `docto listen` reports only notes whose signature
 // holds. The key sits in ~/.docto/listen.key (DOCTO_KEY_DIR moves it, for tests), made 0600 and never overwritten.
-import { closeSync, constants, fstatSync, mkdirSync, openSync, readSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, writeSync } from "node:fs";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 export const keyDir = (): string => process.env.DOCTO_KEY_DIR || join(homedir(), ".docto");
 export const keyPath = (): string => join(keyDir(), "listen.key");
 
+/** Why the key folder cannot be trusted, or null. It must be an absolute path to a real folder (not a link) that is ours and mode 0700. */
+export function keyDirProblem(): string | null {
+  const dir = keyDir();
+  if (!isAbsolute(dir)) return "the key folder is not an absolute path";
+  try {
+    const st = lstatSync(dir);
+    const me = typeof process.getuid === "function" ? process.getuid() : st.uid;
+    if (!st.isDirectory()) return "the key folder is not a folder (or is a link)";
+    if (st.uid !== me) return "the key folder is not yours";
+    if ((st.mode & 0o777) !== 0o700) return "the key folder is not mode 0700";
+    return null;
+  } catch {
+    return "the key folder is missing";
+  }
+}
+
 /** The key, or null when there is none or the file is not safe to trust: not a regular file, not ours, not exactly 0600, or too short. `create` makes it first when it is missing. */
 export function loadKey(create: boolean): Buffer | null {
+  // The default folder is made on first use. A folder named by DOCTO_KEY_DIR is the person's to make.
+  if (create && !process.env.DOCTO_KEY_DIR) {
+    try { mkdirSync(keyDir(), { recursive: true, mode: 0o700 }); } catch { /* checked next */ }
+  }
+  if (keyDirProblem()) return null;
   const path = keyPath();
   const read = (): Buffer | null => {
     let fd: number | undefined;
@@ -31,7 +52,6 @@ export function loadKey(create: boolean): Buffer | null {
   const have = read();
   if (have || !create) return have;
   try {
-    mkdirSync(keyDir(), { recursive: true, mode: 0o700 });
     const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
     try {
       writeSync(fd, randomBytes(32).toString("hex"));
@@ -48,15 +68,19 @@ interface Signed {
   id: string;
   doc: string;
   created: string;
+  kind: string;
+  lens: string;
+  reader: string;
   text: string;
-  anchor: { recordId: string };
+  anchor: { recordId: string; scope: string; quote: string };
 }
 
 /** HMAC-SHA256 over the fields that make the note what it is. Length-prefixed, so no field can run into the next. */
 export function signNote(key: Buffer, r: Signed): string {
   const h = createHmac("sha256", key);
-  for (const f of [r.id, r.doc, r.created, r.text, r.anchor.recordId]) {
-    const b = Buffer.from(String(f), "utf8");
+  // Every field `docto listen` prints is in here, and a version tag leads, so a later change of the list cannot match an old signature.
+  for (const f of ["docto-listen-v1", r.id, r.doc, r.created, r.kind, r.lens, r.reader, r.text, r.anchor.recordId, r.anchor.scope, r.anchor.quote]) {
+    const b = Buffer.from(String(f ?? ""), "utf8");
     h.update(`${b.length}:`);
     h.update(b);
   }

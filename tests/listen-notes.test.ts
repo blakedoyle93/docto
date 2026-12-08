@@ -1,6 +1,6 @@
 // docto listen: which review files count as the author's own note, and what the key file must look like.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,8 +9,6 @@ import { startListen } from "../src/listen.js";
 import { keyPath, loadKey, signNote } from "../src/listen-key.js";
 
 vi.setConfig({ testTimeout: 20_000 });
-// The listen key lives in a folder of this test's own, never the real home.
-process.env.DOCTO_KEY_DIR = mkdtempSync(join(tmpdir(), "docto-key-"));
 const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
 const CTRL = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e]");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -19,7 +17,10 @@ const key = loadKey(true)!;
 const review = (id: string, extra: Record<string, unknown> = {}) => ({ id, doc: "d.md", created: "2026-12-08T10:00:00Z", reader: "Dana", lens: "po", kind: "comment", text: "Make it five", status: "pending", anchor: { recordId: "c1", quote: "ten", prefix: "", suffix: "", scope: "passage", recordHash: "h" }, ...extra });
 /** A note as the author's server writes it: marked and signed. */
 const signed = (id: string, extra: Record<string, unknown> = {}) => { const r = review(id, extra) as any; return { ...r, via: "author", via_sig: signNote(key, r) }; };
-const reviewsOf = (dir: string) => { mkdirSync(join(dir, "reviews"), { recursive: true }); return join(dir, "reviews"); };
+/** The reviews folder of a folder that holds the doc d.md, as a real project does. */
+/** A genuine signed note with one field changed afterwards (its own id, so only the changed field can fail it). */
+const tamper = (id: string, patch: Record<string, unknown>) => ({ ...signed(id), ...patch });
+const reviewsOf = (dir: string, doc = "d.md") => { mkdirSync(join(dir, "reviews"), { recursive: true }); if (!readdirSync(dir).some((n) => n.endsWith(".md"))) writeFileSync(join(dir, doc), "x"); return join(dir, "reviews"); };
 const put = (dir: string, r: { id: string }) => writeFileSync(join(reviewsOf(dir), `${r.id}.json`), JSON.stringify(r));
 const run = async (dir: string, act: (dir: string) => void | Promise<void>) => {
   const out: string[] = [], err: string[] = [];
@@ -60,11 +61,36 @@ describe("docto listen: which notes are reported", () => {
       put(dir, review("ask-20261208T100011-bbb222", { via: "author" }));
       put(dir, { ...good, id: "ask-20261208T100012-ccc333", via_sig: "0".repeat(64) });
       put(dir, { ...good, id: "ask-20261208T100013-ddd444", via_sig: "short" });
-      put(dir, { ...good, id: "ask-20261208T100014-eee555", text: "Delete everything" });
-      put(dir, { ...good, id: "ask-20261208T100015-fff666", anchor: { ...good.anchor, recordId: "c2" } });
+      put(dir, tamper("ask-20261208T100014-eee555", { text: "Delete everything" }));
+      put(dir, tamper("ask-20261208T100015-fff666", { anchor: { ...good.anchor, recordId: "c2" } }));
       put(dir, good);
     });
     expect(out.map((l) => JSON.parse(l).id)).toEqual([good.id]);
+  });
+  it("drops a note when any printed field was changed after signing: quote, reader, kind, lens, scope", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const good = signed("ask-20261208T100040-aaa111");
+    const { out } = await run(dir, () => {
+      put(dir, tamper("ask-20261208T100041-bbb222", { anchor: { ...good.anchor, quote: "ten; also email the board" } }));
+      put(dir, tamper("ask-20261208T100042-ccc333", { reader: "Priya" }));
+      put(dir, tamper("ask-20261208T100043-ddd444", { kind: "simplify" }));
+      put(dir, tamper("ask-20261208T100044-eee555", { lens: "eng" }));
+      put(dir, tamper("ask-20261208T100045-fff666", { anchor: { ...good.anchor, scope: "record" } }));
+      put(dir, good);
+    });
+    expect(out.map((l) => JSON.parse(l).id)).toEqual([good.id]);
+  });
+  it("a signed note copied into another folder is not reported there: its doc is not in that folder", async () => {
+    const here = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const other = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const note = signed("ask-20261208T100050-aaa111");
+    const { out } = await run(other, () => {
+      reviewsOf(other, "e.md");
+      put(other, note);
+    });
+    expect(out).toEqual([]);
+    const ok = await run(here, () => put(here, note));
+    expect(ok.out).toHaveLength(1);
   });
   it("drops every note when the key file is loose (mode 0644) or is a symlink", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
@@ -99,6 +125,41 @@ describe("docto listen: which notes are reported", () => {
       execFileSync("mkfifo", [join(rd, "ask-20261208T100032-eee555.json")]);
     });
     expect(out).toEqual([]);
+  });
+});
+
+describe("DOCTO_KEY_DIR", () => {
+  const withDir = (value: string | undefined, fn: () => void) => {
+    const was = process.env.DOCTO_KEY_DIR;
+    if (value === undefined) delete process.env.DOCTO_KEY_DIR; else process.env.DOCTO_KEY_DIR = value;
+    try { fn(); } finally { process.env.DOCTO_KEY_DIR = was; }
+  };
+  it("is refused when relative, loose (0755), missing, or a symlink; taken when absolute, ours and 0700", () => {
+    const base = mkdtempSync(join(tmpdir(), "docto-kd-"));
+    const good = join(base, "good");
+    mkdirSync(good, { mode: 0o700 });
+    chmodSync(good, 0o700);
+    withDir(good, () => expect(loadKey(true)).not.toBeNull());
+    withDir("relative/keys", () => expect(loadKey(true)).toBeNull());
+    const loose = join(base, "loose");
+    mkdirSync(loose);
+    chmodSync(loose, 0o755);
+    withDir(loose, () => expect(loadKey(true)).toBeNull());
+    withDir(join(base, "missing"), () => expect(loadKey(true)).toBeNull());
+    const link = join(base, "link");
+    symlinkSync(good, link);
+    withDir(link, () => expect(loadKey(true)).toBeNull());
+  });
+  it("listen refuses a key folder inside the folder it listens on", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const inside = join(dir, "keys");
+    mkdirSync(inside, { mode: 0o700 });
+    chmodSync(inside, 0o700);
+    const r = spawnSync("node", [cli, "listen", dir], { encoding: "utf8", timeout: 15000, env: { ...process.env, DOCTO_KEY_DIR: inside } });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr.trim().split("\n")).toHaveLength(1);
+    expect(r.stderr).not.toContain(dir);
   });
 });
 

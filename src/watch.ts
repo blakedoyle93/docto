@@ -2,7 +2,7 @@
 // editor, an agent or docto itself replaces the file by writing a temp file and renaming it over the old one, which
 // leaves a watch on the old inode silent. Each event is debounced, the file is re-read through a safe open, and
 // the callback fires only when the bytes differ from what was last seen: one call per real change.
-import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, watch, type FSWatcher } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
@@ -68,6 +68,22 @@ export function watchDoc(file: string, onChange: (hash: string) => void, opts: {
   }
   const first = readRegular(join(dir, name));
   if (!first) return null;
+  let id: { dev: number; ino: number };
+  try {
+    const st = statSync(dir);
+    id = { dev: st.dev, ino: st.ino };
+  } catch {
+    return null;
+  }
+  /** The folder we started on, still. A folder deleted and made again is a new one, and this watch no longer sees it. */
+  const sameFolder = (): boolean => {
+    try {
+      const st = statSync(dir);
+      return st.dev === id.dev && st.ino === id.ino;
+    } catch {
+      return false;
+    }
+  };
   let last = hashText(first.toString("utf8"));
   let timer: NodeJS.Timeout | null = null;
   let closed = false;
@@ -83,20 +99,23 @@ export function watchDoc(file: string, onChange: (hash: string) => void, opts: {
     onChange(h);
   };
   let w: FSWatcher;
+  // A watch that failed is dead: close it, so the owner can drop it and start a fresh one.
+  const fail = () => {
+    if (closed) return;
+    closed = true;
+    if (timer) clearTimeout(timer);
+    w.close();
+    opts.onError?.();
+  };
   try {
     w = watch(dir, { persistent: false }, (_ev, filename) => {
       if (closed) return;
+      if (!sameFolder()) return fail();
       if (filename !== null && filename !== undefined && String(filename) !== name) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(check, debounce);
     });
-    w.on("error", () => {
-      // A watch that failed is dead: close it, so the owner can drop it and start a fresh one.
-      closed = true;
-      if (timer) clearTimeout(timer);
-      w.close();
-      opts.onError?.();
-    });
+    w.on("error", fail);
   } catch {
     return null;
   }

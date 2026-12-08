@@ -14,6 +14,7 @@ describe("docto listen (built CLI)", () => {
   it("prints a line for a new author note, keeps everything else off stdout, and exits 0 on SIGINT", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-lc-"));
     mkdirSync(join(dir, "reviews"));
+    writeFileSync(join(dir, "d.md"), "x");
     const p = spawn("node", [cli, "listen", dir], { env: process.env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "", err = "";
     p.stdout.on("data", (c) => (out += c));
