@@ -10,7 +10,10 @@ import { WT_MAX_EVENTS, WT_MAX_MS } from "./walkthrough.js";
 export const WALK_CSS = `
 .rec-pill{position:fixed;z-index:6;right:calc(max(var(--s4),env(safe-area-inset-right,0px)) + var(--launch,56px) + var(--s3));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + (var(--launch,56px) - 36px) / 2);display:flex;align-items:center;gap:8px;min-height:36px;margin:0;padding:0 12px;box-sizing:border-box;max-width:calc(100vw - var(--launch,56px) - 3 * var(--s4));border:1px solid var(--hair);border-radius:var(--round);background:var(--paper);color:var(--ink);box-shadow:var(--shadow);font:500 var(--t1)/1.2 var(--sans)}
 .rec-pill[hidden]{display:none}
+button.rec-pill{min-height:44px;cursor:pointer;font-family:var(--sans)}
+button.rec-pill:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .rec-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--brand-pink)}
+button.rec-pill:hover .rec-dot,button.rec-pill:focus-visible .rec-dot{border-radius:1px}
 .rec-t{font-variant-numeric:tabular-nums}
 @media (forced-colors:active){.rec-pill{border-color:CanvasText}.rec-dot{background:CanvasText}}
 @media print{.rec-pill{display:none!important}}
@@ -23,7 +26,7 @@ const WK_UP="/author/walkthrough/";
 const WK_MAX=${WT_MAX_EVENTS};
 // A lower limit may be set by a test (window.__wkMaxMs); never a higher one.
 const WK_MAX_MS=(typeof window!=="undefined"&&typeof window.__wkMaxMs==="number"&&window.__wkMaxMs>0&&window.__wkMaxMs<${WT_MAX_MS})?window.__wkMaxMs:${WT_MAX_MS};
-const wk={voice:false,later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null};
+const wk={later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null};
 const wkHdr=(h)=>Object.assign({"${AUTHOR_HEADER}":AU_TOKEN},typeof DOC_HDR!=="undefined"?DOC_HDR:{},h);
 // What the server said when it refused: its words, plain.
 async function wkWhy(r){try{const j=await r.json();return String(j.error||(j.errors&&j.errors[0])||"").slice(0,200);}catch(e){return "";}}
@@ -39,10 +42,15 @@ function wkMime(video){
   return "";
 }
 function wkFmt(ms){const s=Math.floor(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");}
-// One quiet line beside the Menu button. While recording it shows the time; otherwise it says one thing and goes.
+// One quiet line beside the Menu button. While recording it is a button that stops the recording and shows the time; otherwise it says one thing and goes.
 function wkPill(text,rec,ms){
   let p=document.getElementById("rec-pill");
-  if(!p){p=auEl("p",{id:"rec-pill",class:"rec-pill"});document.body.append(p);}
+  if(p&&(p.tagName==="BUTTON")!==!!rec){p.remove();p=null;}
+  if(!p){
+    if(rec){p=auEl("button",{id:"rec-pill",class:"rec-pill",type:"button","aria-label":"Stop recording"});p.addEventListener("click",()=>{wkStop();});}
+    else p=auEl("p",{id:"rec-pill",class:"rec-pill"});
+    document.body.append(p);
+  }
   p.textContent="";
   if(rec)p.append(auEl("span",{class:"rec-dot","aria-hidden":"true"}));
   p.append(auEl("span",{class:"rec-t",text:text}));
@@ -50,11 +58,10 @@ function wkPill(text,rec,ms){
   clearTimeout(wk.note);
   if(ms)wk.note=setTimeout(()=>{if(!wk.on)p.hidden=true;},ms);
 }
-// While one kind is on, its item says Stop and the other is out of the way.
+// While a recording is on, the Menu item says Stop.
 function wkLabel(){
-  const r=document.getElementById("mi-record"),v=document.getElementById("mi-voice");
-  if(r){r.textContent=wk.on&&!wk.voice?"Stop recording":"Record";r.hidden=wk.on&&wk.voice;}
-  if(v){v.textContent=wk.on&&wk.voice?"Stop voice note":"Voice note";v.hidden=wk.on&&!wk.voice;}
+  const r=document.getElementById("mi-record");
+  if(r)r.textContent=wk.on?"Stop recording":"Record";
 }
 // A page reload would end the recording and lose it. Anything that would reload waits here until it is saved.
 function wkActive(){return wk.on||wk.busy;}
@@ -92,7 +99,7 @@ function wkLogOn(){
   const T=()=>Math.round(performance.now()-wk.t0);
   const push=(o)=>{if(wk.log.length<WK_MAX)wk.log.push(o);};
   const recOf=(n)=>{const e=n&&n.nodeType===1?n:n&&n.parentElement;const r=e&&e.closest?e.closest("[data-record-id]"):null;return r?r.getAttribute("data-record-id"):"";};
-  push({t:0,kind:"start",viewport:{w:innerWidth,h:innerHeight,dpr:window.devicePixelRatio||1},lens:(main&&main.dataset&&main.dataset.lens)||undefined});
+  push({t:0,kind:"start",viewport:{w:innerWidth,h:innerHeight,dpr:window.devicePixelRatio||1}});
   let lx=-1,ly=-1,lm=-1000;
   const onMove=(e)=>{
     const n=T();if(n-lm<100)return;
@@ -117,7 +124,7 @@ function wkLogOn(){
   addEventListener("scroll",onScroll,{passive:true});
   wk.off=()=>{removeEventListener("pointermove",onMove,{capture:true});document.removeEventListener("selectionchange",onSel);removeEventListener("scroll",onScroll);clearTimeout(selT);clearTimeout(scT);};
 }
-async function wkStart(voice){
+async function wkStart(){
   // Set before any await: a second click while the picker is open starts nothing.
   if(wk.busy||wk.on)return;
   wk.busy=true;
@@ -125,7 +132,7 @@ async function wkStart(voice){
   if(!md||typeof MediaRecorder==="undefined"||typeof md.getUserMedia!=="function"){wk.busy=false;wkSay("This browser cannot record.");return;}
   // The screen first: the picker needs the click that opened it. Chrome offers this tab first; Safari and Firefox offer windows and screens.
   let disp=null;
-  if(!voice&&typeof md.getDisplayMedia==="function"){
+  if(typeof md.getDisplayMedia==="function"){
     try{disp=await md.getDisplayMedia({video:{displaySurface:"browser",cursor:"always"},audio:false,preferCurrentTab:true,selfBrowserSurface:"include"});}
     catch(e){
       if(!(e&&(e.name==="NotAllowedError"||e.name==="AbortError"))){try{disp=await md.getDisplayMedia({video:true});}catch(e2){}}
@@ -133,7 +140,7 @@ async function wkStart(voice){
   }
   let mic=null;
   try{mic=await md.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}catch(e){}
-  if(!mic&&!disp){wk.busy=false;wkSay(voice?"A voice note needs a microphone.":"Recording needs a microphone or a screen.");return;}
+  if(!mic&&!disp){wk.busy=false;wkSay("Recording needs a microphone or a screen.");return;}
   const video=!!disp;
   const stream=new MediaStream([...(disp?disp.getVideoTracks():[]),...(mic?mic.getAudioTracks():[])]);
   const stopAll=()=>{for(const s of [disp,mic])if(s)s.getTracks().forEach((x)=>x.stop());};
@@ -143,7 +150,7 @@ async function wkStart(voice){
   let rec;
   try{rec=new MediaRecorder(stream,Object.assign({audioBitsPerSecond:64000},video?{videoBitsPerSecond:1000000}:{},mime?{mimeType:mime}:{}));}
   catch(e){stopAll();wk.busy=false;wkSay("This browser cannot record.");return;}
-  wk.id=wkId();wk.seq=0;wk.q=Promise.resolve();wk.fail=false;wk.failWhy="";wk.log=[];wk.stopping=false;wk.fin=false;wk.capped=false;wk.audio=!!mic;wk.voice=!!voice;
+  wk.id=wkId();wk.seq=0;wk.q=Promise.resolve();wk.fail=false;wk.failWhy="";wk.log=[];wk.stopping=false;wk.fin=false;wk.capped=false;wk.audio=!!mic;
   wk.rec=rec;wk.disp=disp;wk.mic=mic;
   const st=disp?disp.getVideoTracks()[0].getSettings().displaySurface:"";
   wk.surface=disp?(st==="browser"||st==="window"||st==="monitor"?st:"window"):"none";
@@ -166,7 +173,7 @@ async function wkStart(voice){
   wk.on=true;wk.busy=false;
   wkLabel();
   // One quiet line beside the Menu: the time, and (only when the screen was not shared) that it is the voice and the log that are recorded.
-  const what=voice?"Recording voice note":!disp?"Recording voice only":!mic?"Recording screen only, no microphone":"Recording";
+  const what=!disp?"Recording voice only":!mic?"Recording screen only, no microphone":"Recording";
   wkPill(what+" 0:00",true,0);
   auSay(what+".");
   // Closing the tab mid-recording would lose it: the browser asks first.
@@ -205,7 +212,7 @@ async function wkFinish(){
   }
   // The guard stays until the server has the whole recording: closing the tab while saving would lose it.
   if(wk.guard){removeEventListener("beforeunload",wk.guard);wk.guard=null;}
-  const capped=wk.capped,failed=wk.fail,why=wk.failWhy,lab=wk.voice?"voice note":"walkthrough";
+  const capped=wk.capped,failed=wk.fail,why=wk.failWhy,lab="walkthrough";
   wk.on=false;wk.stopping=false;wk.busy=false;wk.rec=null;wk.disp=null;wk.mic=null;wk.log=[];
   wkLabel();
   const unsigned=signed?"":" Your agent will not hear about it: there is no listen key.";
@@ -215,13 +222,11 @@ async function wkFinish(){
   else wkSay("The "+lab+" could not be saved"+(why?": "+why:"."),9000);
 }
 function walkWire(){
-  for(const [id,voice] of [["mi-record",false],["mi-voice",true]]){
-    const b=document.getElementById(id);
-    if(!b)continue;
-    // No recorder in this browser: no button that does nothing.
-    if(!navigator.mediaDevices||typeof MediaRecorder==="undefined"){b.hidden=true;continue;}
-    b.addEventListener("click",()=>{if(wk.on)wkStop();else wkStart(voice);});
-  }
+  const b=document.getElementById("mi-record");
+  if(!b)return;
+  // No recorder in this browser: no button that does nothing.
+  if(!navigator.mediaDevices||typeof MediaRecorder==="undefined"){b.hidden=true;return;}
+  b.addEventListener("click",()=>{if(wk.on)wkStop();else wkStart();});
 }
 `;
 }
