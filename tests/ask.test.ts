@@ -22,14 +22,11 @@ describe("ask core", () => {
     expect(scopeOf("a b c d")).toBe("passage");
   });
 
-  it("Explain is clarify for a term and simplify for longer text; other slots map directly", () => {
-    expect(kindFor("clarify", "term")).toBe("clarify");
-    expect(kindFor("clarify", "passage")).toBe("simplify");
-    expect(kindFor("clarify", "record")).toBe("simplify");
-    expect(kindFor("visualise", "term")).toBe("visualise");
+  it("a slot maps to its own kind; free text is a comment (the page makes no AI calls)", () => {
+    expect(kindFor("comment", "term")).toBe("comment");
+    expect(kindFor("comment", "passage")).toBe("comment");
     expect(kindFor("something-new", "term")).toBe("something-new");
-    expect(kindFor("evidence", "passage")).toBe("evidence");
-    expect(kindFor("ask", "passage")).toBe("clarify");
+    expect(kindFor("ask", "passage")).toBe("comment");
     expect(kindFor("research", "passage")).toBe("research");
   });
 
@@ -82,7 +79,7 @@ describe("ask core", () => {
 
   it("builds a request with anchor, kind, lens and reader", () => {
     const r = buildRequest({
-      slot: "clarify",
+      slot: "comment",
       recordId: "c12",
       recordHash: "9f2c1a00",
       quote: "p95 stays under 200 ms",
@@ -93,7 +90,7 @@ describe("ask core", () => {
       reader: "blake",
     });
     expect(r).toEqual({
-      kind: "simplify",
+      kind: "comment",
       anchor: { recordId: "c12", quote: "p95 stays under 200 ms", prefix: "cache first, so ", suffix: ".", scope: "passage", recordHash: "9f2c1a00" },
       text: "",
       lens: "po",
@@ -163,7 +160,7 @@ describe("render hooks for asks", () => {
     expect(page).toContain('role="toolbar"');
     // Buttons come from the registry, and free text is always offered.
     for (const k of ASK_KINDS) expect(page).toContain(`data-slot="${k.id}"`);
-    expect(page).toContain('data-slot="more"');
+    expect(page).not.toContain('data-slot="more"');
     expect(page).toContain('id="ask-text"');
     expect(ASK_KINDS.every((k) => k.id && k.label && typeof k.stub === "boolean")).toBe(true);
     expect(page).toContain('aria-live="polite"');

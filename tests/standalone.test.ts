@@ -24,7 +24,6 @@ const servers: Server[] = [];
 afterEach(() => { for (const s of servers.splice(0)) s.close(); });
 /** The built file opened from disk: no server, no fetch that works. */
 const built = (opts: { local?: FakeStorage; name?: string } = {}) => askPage({ src: DOC("one.md"), protocol: "file:", docId: "one.md", ...opts });
-const QUESTIONS = ["clarify", "visualise", "evidence", "more"];
 
 describe("the page knows which doc it is", () => {
   it("renderDoc writes the doc id into the page when it is given one, and build gives it", () => {
@@ -39,29 +38,24 @@ describe("the page knows which doc it is", () => {
 });
 
 describe("Ask in the built file (P2 M10, E2 m14)", () => {
-  it("the question actions are disabled with the hint 'Questions need docto serve', shown before any click on them", async () => {
+  it("Comment is the one action, enabled, with a hint that it stays on the page until sent, shown before any click", async () => {
     const p = await built();
     await p.openAsk("c-window");
     expect(p.pop.hidden).toBe(false);
     expect(p.pop.querySelector(".slots")!.hidden).toBe(false);
-    for (const s of QUESTIONS) {
-      expect(p.slot(s).disabled, s).toBe(true);
-      expect(p.slot(s).getAttribute("aria-describedby")).toBe("ask-hint");
-    }
+    expect(p.pop.querySelector(".slots")!.querySelectorAll("button").map((b) => b.getAttribute("data-slot"))).toEqual(["comment"]);
     expect(p.slot("comment").disabled).toBe(false);
     const hint = p.$("ask-hint");
     expect(hint.hidden).toBe(false);
-    expect(hint.textContent).toBe("Questions need docto serve. Comments work here: write one, then send it to the author from the list.");
-    expect(hint.querySelector("code")!.textContent).toBe("docto serve");
+    expect(hint.textContent).toBe("No server here: write a comment, then send it to the author from the list.");
     // A hint, not an error: nothing is announced as an alert and the old message is gone.
     expect(hint.getAttribute("role")).not.toBe("alert");
     expect(p.$("ask-msg").hidden).toBe(true);
     expect(p.text()).not.toMatch(/not running|cannot be saved|No answer|Not saved/);
   });
-  it("pressing a disabled question action, by click or by its letter, does nothing and asks the server nothing", async () => {
+  it("a letter that was once a question action does nothing and asks the server nothing", async () => {
     const p = await built();
     await p.openAsk("c-window");
-    for (const s of QUESTIONS) await p.slot(s).fire("click");
     for (const k of ["e", "d", "v", "m"]) await p.slot("comment").fire("keydown", { key: k } as never);
     await p.idle();
     expect(p.sent.filter((s) => s.method !== "GET")).toEqual([]);
@@ -91,7 +85,7 @@ describe("comments in the built file", () => {
     // No Reply or Resolve on something the author has not seen; it can be taken back.
     expect(card.querySelector(".q-reply")).toBeNull();
     expect(card.querySelector(".q-resolve")).toBeNull();
-    expect(p.$("asks-btn").textContent).toBe("1 ask");
+    expect(p.$("asks-btn").textContent).toBe("1 comment");
     const again = await built({ local });
     expect(again.rec("c-window").querySelector(".qtext")!.textContent).toBe("Why ten minutes and not fifteen?");
     await again.rec("c-window").querySelector(".q-discard")!.fire("click");
@@ -172,7 +166,7 @@ describe("comments in the built file", () => {
 describe("a served page that lost its server (nit: resend when it is back)", () => {
   it("a comment written while the server was away is kept on the page, then sent when the server answers again, once", async () => {
     const dir = folder(["one.md"]);
-    const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+    const server = await startServer({ file: join(dir, "one.md"), port: 0 });
     servers.push(server);
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const local = new FakeStorage({ [`${STORAGE_PREFIX}-name`]: "Priya" });
@@ -258,10 +252,10 @@ describe("docto reviews import", () => {
     }
     expect(got.map((g) => g.anchor.element).sort()).toEqual(["27 Oct", undefined].sort());
     expect(run("check", join(dir, "one.md")).out).toContain("Inbox: 2 open");
-    const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+    const server = await startServer({ file: join(dir, "one.md"), port: 0 });
     servers.push(server);
     const p = await askPage({ src: DOC("one.md"), base: `http://127.0.0.1:${(server.address() as { port: number }).port}` });
-    expect(p.$("asks-btn").textContent).toBe("2 asks");
+    expect(p.$("asks-btn").textContent).toBe("2 comments");
     // The other doc in the folder sees none of them.
     expect(run("check", join(dir, "two.md")).out).not.toContain("Inbox");
   });

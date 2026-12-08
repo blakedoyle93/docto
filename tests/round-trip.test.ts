@@ -71,7 +71,7 @@ describe("C1: share embeds the saved comments and replies like build", () => {
 const servers: Server[] = [];
 afterEach(() => { for (const s of servers.splice(0)) s.close(); });
 async function author(file: string) {
-  const server = await startServer({ file, port: 0, answerer: null, author: true });
+  const server = await startServer({ file, port: 0, author: true });
   servers.push(server);
   const port = (server.address() as { port: number }).port;
   const page = await new Promise<string>((res, rej) => { import("node:http").then((h) => h.get({ host: "127.0.0.1", port, path: "/" }, (r) => { const c: Buffer[] = []; r.on("data", (d) => c.push(d)); r.on("end", () => res(Buffer.concat(c).toString())); }).on("error", rej)); });
@@ -152,7 +152,7 @@ describe("C7: Import comments in author mode", () => {
     expect(JSON.stringify(huge.json)).toContain("reviews import");
     expect(existsSync(join(dir, "reviews"))).toBe(false);
     // Not an author server: no route at all.
-    const plain = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+    const plain = await startServer({ file: join(dir, "one.md"), port: 0 });
     servers.push(plain);
     const r = await new Promise<number>((res) => { const rq = request({ host: "127.0.0.1", port: (plain.address() as any).port, method: "POST", path: "/author/import", headers: { "content-type": "application/json" } }, (x) => { x.resume(); res(x.statusCode ?? 0); }); rq.end("{}"); });
     expect(r).toBe(404);
@@ -267,7 +267,7 @@ describe.skipIf(!canRun)("the round trip in real Chrome (C2, C3, C7)", () => {
         expect(keyed).toEqual([1]);
         expect(await page.locator(".query").count()).toBe(1);
         await openAsks(page);
-        expect(await page.locator("#asks-btn").textContent()).toBe("1 ask");
+        expect(await page.locator("#asks-btn").textContent()).toBe("1 comment");
         await page.locator('#asks-filter button[data-f="all"]').click();
         expect(await page.locator("#asks-list li:not([hidden])").count()).toBe(1);
         const row = await page.locator("#asks-list li:not([hidden])").textContent();
@@ -358,7 +358,7 @@ describe("critic round: the import path", () => {
   });
   it("7: the preview runs the room check, so Apply cannot be refused after N new", async () => {
     const dir = folder(["one.md"]);
-    const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null, author: true, limits: { maxReviews: 1 } });
+    const server = await startServer({ file: join(dir, "one.md"), port: 0, author: true, limits: { maxReviews: 1 } });
     servers.push(server);
     const port = (server.address() as { port: number }).port;
     const page = await new Promise<string>((res) => { import("node:http").then((h) => h.get({ host: "127.0.0.1", port, path: "/" }, (r) => { const c: Buffer[] = []; r.on("data", (d) => c.push(d)); r.on("end", () => res(Buffer.concat(c).toString())); })); });

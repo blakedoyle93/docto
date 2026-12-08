@@ -25,9 +25,8 @@ export interface PageOpts {
   height?: number;
   now?: number;
   docId?: string;
-  /** Run the author's edit script too (author mode), with or without the instruct box. */
+  /** Run the author's edit script too (author mode). */
   edit?: boolean;
-  instruct?: boolean;
   /** Author mode: what the last change was, when the server can undo it. */
   undo?: string;
   /** The lens the page shows (default po). */
@@ -43,7 +42,7 @@ export async function askPage(o: PageOpts) {
   if (errors.length) throw new Error(errors.map((e) => e.message).join("; "));
   const document = new Doc();
   if (o.author) document.documentElement.setAttribute("data-author", "");
-  const full = renderDoc(doc, o.edit ? { token: o.authorPage?.token ?? "tok", base: o.authorPage?.base ?? "base0", instruct: !!o.instruct, ...(o.undo !== undefined ? { undo: o.undo } : {}) } : undefined, o.docId ? { docId: o.docId } : undefined);
+  const full = renderDoc(doc, o.edit ? { token: o.authorPage?.token ?? "tok", base: o.authorPage?.base ?? "base0", ...(o.undo !== undefined ? { undo: o.undo } : {}) } : undefined, o.docId ? { docId: o.docId } : undefined);
   if (o.edit) document.documentElement.setAttribute("data-author", "");
   const header = /<header class="bar">[\s\S]*?<\/header>/.exec(full)![0];
   const metas = [...full.matchAll(/<meta name="[^"]+" content="[^"]*">/g)].map((m) => m[0]).join("");
@@ -103,7 +102,7 @@ export async function askPage(o: PageOpts) {
     URL: Object.assign(class extends URL {}, { createObjectURL: (b: { parts: string[] }) => { blobs.push(b.parts.join("")); return `blob:${blobs.length - 1}`; }, revokeObjectURL() {} }),
   };
   const names = Object.keys(env);
-  const api = new Function(...names, `${askScript()}\n${o.edit ? `${STORE_JS}${authorScript(!!o.instruct)}\nauthorWire();` : ""}\nreturn {probe,applyAsks,hide,getCur:()=>cur,getAsks:()=>asks,position,restoreDraft,stashDraft};`)(...names.map((k) => env[k])) as {
+  const api = new Function(...names, `${askScript()}\n${o.edit ? `${STORE_JS}${authorScript()}\nauthorWire();` : ""}\nreturn {probe,applyAsks,hide,getCur:()=>cur,getAsks:()=>asks,position,restoreDraft,stashDraft};`)(...names.map((k) => env[k])) as {
     probe: () => Promise<void>; applyAsks: () => void; hide: () => void; getCur: () => Record<string, unknown> | null; getAsks: () => Review[]; position: () => void; restoreDraft: () => void; stashDraft: (extra?: unknown) => void;
   };
   await api.probe();

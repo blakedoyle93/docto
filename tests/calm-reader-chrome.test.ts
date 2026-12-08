@@ -26,7 +26,7 @@ afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); 
 async function open(w: number, scheme: "light" | "dark", hash: string, opts: { print?: boolean; author?: boolean; src?: string } = {}) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-calm-")), "d.md");
   writeFileSync(file, opts.src ?? CALM_SRC);
-  const s = await startServer({ file, port: 0, answerer: null, author: !!opts.author });
+  const s = await startServer({ file, port: 0, author: !!opts.author });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" });
   const page = await ctx.newPage();

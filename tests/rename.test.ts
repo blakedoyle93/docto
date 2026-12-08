@@ -39,9 +39,9 @@ describe("the old names are gone", () => {
   const fixture = join(root, "examples", "decision-trail.md");
   const source = readFileSync(fixture, "utf8");
 
-  it("built viewer HTML: reader, author and author with instruct", () => {
+  it("built viewer HTML: reader and author", () => {
     const doc = parseDoc(source, fixture).doc;
-    for (const html of [renderDoc(doc), renderDoc(doc, { token: "t", base: "b" }), renderDoc(doc, { token: "t", base: "b", instruct: true })]) {
+    for (const html of [renderDoc(doc), renderDoc(doc, { token: "t", base: "b" })]) {
       expect(html).toContain(`<title>Paid, but no seats · ${NAME}</title>`);
       expect(html).toContain(`<span class="wm">${NAME.toLowerCase()}</span>`);
       expect(OLD.test(html)).toBe(false);

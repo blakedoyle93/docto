@@ -4,7 +4,6 @@ import { parseDoc } from "../src/parse.js";
 import { renderLens } from "../src/render.js";
 import { addChart, currentValues, runOp, settableKeys } from "../src/edit.js";
 import { elementsOf } from "../src/elements.js";
-import { SYSTEM } from "../src/instruct.js";
 import { CHART_CSS, CHART_SCRIPT, MAX_ANNOTATIONS, PLOT_MAX_COLUMNS } from "../src/chart-view.js";
 import { Doc, h, parseHtml, type El } from "./fake-dom.js";
 
@@ -746,8 +745,7 @@ describe("stacked and area charts: series=", () => {
       expect(s.source).not.toMatch(/approved_by/);
     }
   });
-  it("the instruct prompt, --help and the element chip know a stack", () => {
-    expect(SYSTEM).toMatch(/series \(kind stacked or area only/);
+  it("--help and the element chip know a stack", () => {
     const els = elementsOf(parse("kind=stacked series=app,store", SC).doc.records[0]!);
     expect(els.map((e) => e.key)).toEqual(["20 Oct", "27 Oct", "3 Nov"]);
     expect(els[0]!.label).toBe("Bar · 20 Oct: 17 orders");

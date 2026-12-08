@@ -197,7 +197,7 @@ describe("docto serve: element comments are stored through /reviews", () => {
     dir = mkdtempSync(join(tmpdir(), "docto-el-"));
     // The figure's file is not needed to comment on its hotspots; the doc only has to parse.
     writeFileSync(join(dir, "doc.md"), SRC);
-    server = await startServer({ file: join(dir, "doc.md"), port: 0, answerer: null });
+    server = await startServer({ file: join(dir, "doc.md"), port: 0 });
     port = (server.address() as { port: number }).port;
   });
   afterAll(() => { server.close(); });
@@ -364,7 +364,7 @@ describe("a comment on a record that is hidden or out of the lens", () => {
   it("GET /reviews leaves out the element and the quoted words once the record is hidden; the file keeps them", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-hid-"));
     writeFileSync(join(dir, "doc.md"), SRC);
-    const server = await startServer({ file: join(dir, "doc.md"), port: 0, answerer: null });
+    const server = await startServer({ file: join(dir, "doc.md"), port: 0 });
     const port = (server.address() as { port: number }).port;
     const call = (method: string, body?: unknown) => new Promise<{ status: number; json: any }>((resolve, reject) => {
       const payload = body === undefined ? "" : JSON.stringify(body);

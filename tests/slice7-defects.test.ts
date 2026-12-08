@@ -256,11 +256,11 @@ describe("critic round: calm view fixes", () => {
     expect(addText("answer", src, "t.md", { section: "s", text: "a", cites: ids.join(",") }).ok).toBe(false);
     expect(addText("answer", src, "t.md", { section: "s", text: "a", cites: ids.slice(0, 12).join(",") }).ok).toBe(true);
   });
-  it("the calm view's markup holds no More button and no AI action lists", () => {
-    const html = askHtml(true);
-    for (const k of ["more", "simplify", "research", "audit", "design", "clarify", "visualise", "evidence"]) expect(html).not.toContain(`data-slot="${k}"`);
-    expect(html).toContain('data-slot="comment"');
-    expect(askHtml(false)).toContain('data-slot="more"');
+  it("the markup, calm or full, holds no More button and no AI action lists", () => {
+    for (const html of [askHtml(true), askHtml(false)]) {
+      for (const k of ["more", "simplify", "research", "audit", "design", "clarify", "visualise", "evidence"]) expect(html).not.toContain(`data-slot="${k}"`);
+      expect(html).toContain('data-slot="comment"');
+    }
   });
   it("a built page embeds comments only, not asks", () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-s7-"));

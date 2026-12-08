@@ -14,7 +14,7 @@ const servers: Server[] = [];
 afterEach(() => { for (const s of servers.splice(0)) s.close(); });
 async function boot() {
   const dir = folder(["one.md"]);
-  const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+  const server = await startServer({ file: join(dir, "one.md"), port: 0 });
   servers.push(server);
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const saved = () => readdirSync(join(dir, "reviews")).filter((n) => n.endsWith(".json")).sort().map((n) => JSON.parse(readFileSync(join(dir, "reviews", n), "utf8")));
@@ -61,16 +61,6 @@ describe("the reader's name", () => {
     await p.compose("c-window", "And who chose it?");
     expect(p.$("ask-who").hidden).toBe(true);
     expect(t.saved().map((r) => r.reader)).toEqual(["Priya Nair", "Priya Nair"]);
-  });
-  it("a one-click ask (Explain) asks for the name the first time too", async () => {
-    const t = await boot();
-    const p = await askPage({ src: DOC("one.md"), base: t.base, name: "" });
-    await p.openAsk("c-window");
-    await p.press(p.slot("clarify"));
-    expect(p.sent.filter((s) => s.method === "POST")).toEqual([]);
-    await p.type(p.$("ask-name"), "Priya");
-    await p.press(p.$("ask-who"), "submit");
-    expect(t.saved()[0]).toMatchObject({ reader: "Priya", kind: "simplify" });
   });
   it("an empty name is not accepted", async () => {
     const t = await boot();

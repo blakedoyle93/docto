@@ -9,7 +9,7 @@ const root = process.cwd();
   const csv = '```csv\nscenario,usd\nPersonal (Haiku),0.11\nPersonal (Sonnet),2\nCompany (Haiku),3\n"Company (Sonnet, cached)",58\n"Company (Sonnet, no cache)",202\n```';
   writeFileSync(dir + "/doc.md", `---\ntitle: Chart check\nsections:\n  - {id: s, title: Costs}\n---\n\n` +
     ["bar", "dot", "line"].map(k => `:::chart{id=ch-${k} section=s depth=summary kind=${k} x=scenario y=usd unit=USD caption="Monthly cost, ${k}"}\n${csv}\n:::\n`).join("\n"));
-  const server = await startServer({ file: dir + "/doc.md", port: 4795, answerer: null });
+  const server = await startServer({ file: dir + "/doc.md", port: 4795 });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
   let bad = 0;

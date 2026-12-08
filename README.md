@@ -148,5 +148,5 @@ No sign-in, no hosting, no upload, no AI call of its own. Docto runs no service;
 ## Names
 
 - Product: Docto. Command: `docto`. Package: `@docto/docto`, private and not published.
-- Environment: `DOCTO_PROVIDER`, `DOCTO_MODEL`, `DOCTO_OPENAI_BASE_URL`, `DOCTO_OPENAI_API_KEY`, `DOCTO_CLAUDE_BIN`. All names come from `src/brand.ts`.
+- Environment: `DOCTO_NOW` (pins the day `check` lints against) and `DOCTO_BUDGET_MS`. No model key: the page and the CLI make no AI calls. All names come from `src/brand.ts`.
 - The mark: <img src="docs/logo/doctopus-16.svg" width="16" height="16" alt="The Docto face at 16px"> pixel art, a 32px drawing for the header and a hand-drawn 16px face for the favicon, in the PICO-8 palette plus two mixed colours. The grids live in `src/logo.ts`.

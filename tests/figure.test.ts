@@ -29,7 +29,6 @@ import { OPS, addFigure, runOp } from "../src/edit.js";
 import { renderDoc, renderLens } from "../src/render.js";
 import { FIGURE_MAX_BYTES, importFigure, lintFigures, lintOrphanAssets, loadFigure, loadFigures, sniffImage } from "../src/figure.js";
 import { recordTitle } from "../src/records.js";
-import { SYSTEM } from "../src/instruct.js";
 import { authorScript } from "../src/author-client.js";
 import { GIF_HEAD, JPEG_HEAD, WEBP_HEAD, tinyPng } from "./png.js";
 
@@ -399,9 +398,8 @@ describe("figure: docto add figure --file", () => {
   });
 });
 
-describe("figure: instruct, help, skill and author menu", () => {
-  it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
-    expect(SYSTEM).toContain("- add-figure:");
+describe("figure: help, skill and author menu", () => {
+  it("is in --help, the skill and the author's add menu", () => {
     expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("docto add figure <file.md>");
     expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toContain("`add figure <file>");
     expect(authorScript()).toContain('op:"add-figure"');

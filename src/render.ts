@@ -41,7 +41,6 @@ import { KIT_CSS, kitMetaHtml, needsAttention, statusLineHtml } from "./po-kit-v
 import { A11Y_CSS, A11Y_SCRIPT, SKIP_HTML } from "./a11y.js";
 import { guideData } from "./guide.js";
 import { ROBOTS_META, descriptionMeta } from "./seo-meta.js";
-import { estimateTokens } from "./instruct.js";
 import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID, TITLE_SUFFIX, WORDMARK } from "./brand.js";
 
 export { markdownToHtml };
@@ -369,7 +368,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: LensCtx, par?: D
   const foot =
     `<div class="rec-foot">${appr && ctx.author ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}` +
     `${appr && !ctx.author && !par ? `<details class="appr-d"><summary>Approval</summary><p class="appr">${escapeHtml(appr)}</p></details>` : ""}` +
-    `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Ask about ${escapeHtml(`${r.type} ${r.id}`)}">Ask</button>`}</div>`;
+    `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Comment on ${escapeHtml(`${r.type} ${r.id}`)}">Comment</button>`}</div>`;
   const mv = par ? 1 : (ctx.groups.get(r.id) ?? 1);
   const put = (h: string) => h.replace(MV, String(mv));
   // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
@@ -1196,14 +1195,14 @@ function figureStore(doc: Doc, first: Audience, assets?: RenderAssets): string {
 const TEXT_FREE: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock"];
 
 /** Author mode only: each editable record's body as written, for the toolbar's text editor. Hidden records stay out of the page. */
-function bodiesJson(doc: Doc, instruct = false): string {
+function bodiesJson(doc: Doc): string {
   const out: Record<string, string> = {};
   for (const r of doc.records) if (r.visibility !== "hidden" && !TEXT_FREE.includes(r.type)) out[r.id] = r.body;
   const vals: Record<string, Record<string, string>> = {};
   for (const r of doc.records) if (r.visibility !== "hidden") vals[r.id] = currentValues(r);
   const block = (id: string, data: unknown) => `<script type="application/json" id="${id}">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>\n`;
   // The guided steps: what the doc has, and (only when the author's own AI is switched on) roughly what a draft would send.
-  return block(BODIES_ID, out) + block(VALS_ID, vals) + block(GUIDE_ID, guideData(doc, instruct ? estimateTokens(doc, 800) : 0));
+  return block(BODIES_ID, out) + block(VALS_ID, vals) + block(GUIDE_ID, guideData(doc));
 }
 
 /**
@@ -1261,7 +1260,7 @@ const LIBRARY_LINK_CSS = `.lib-back{display:inline-flex;align-items:center;min-h
 @media print{.lib-back{display:none}}
 `;
 
-export function renderDoc(doc: Doc, author?: { token: string; base: string; instruct?: boolean; undo?: string }, assets?: RenderAssets): string {
+export function renderDoc(doc: Doc, author?: { token: string; base: string; undo?: string }, assets?: RenderAssets): string {
   const first = AUDIENCES[0]!;
   // Each lens name has a short form (PO, Eng, Vis) for a 320px screen; the full name is still what a screen reader hears.
   const radios = AUDIENCES.map(
@@ -1285,7 +1284,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; inst
     held.push({ lens: l, keys: d.drawn });
     return `<template id="lens-${l}">${d.html}</template>`;
   }).join("\n");
-  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + SCHEMA_SCRIPT + TRAIL_SCRIPT + (assets?.changes?.commits.length ? CHANGELOG_SCRIPT : "") + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript(author.instruct) : "") + CHROME_SCRIPT)));
+  const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + SCHEMA_SCRIPT + TRAIL_SCRIPT + (assets?.changes?.commits.length ? CHANGELOG_SCRIPT : "") + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript() : "") + CHROME_SCRIPT)));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
   const frames = [...new Set(doc.records.filter((r) => r.mock && r.visibility !== "hidden").map((r) => frameScript(r.mock!)))];
   return `<!doctype html>
@@ -1326,7 +1325,7 @@ ${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml, !!author) + contraPa
 ${templates}
 ${askHtml(simple)}
 ${navNoteHtml()}
-${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc, !!author.instruct) : ""}<script type="module">${script}</script>
+${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : ""}<script type="module">${script}</script>
 </body>
 </html>
 `;

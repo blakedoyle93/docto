@@ -189,7 +189,8 @@ describe.skipIf(!canRun)("A-01 the Ask popup's focus ring", () => {
           }
           return out;
         });
-        expect(rows.length).toBeGreaterThan(4);
+        // The comment box: its text, "Needs a reply or action" and the name's Change (Comment waits for text).
+        expect(rows.length).toBeGreaterThanOrEqual(2);
         for (const r of rows) {
           expect(r.width, r.name).toBeGreaterThanOrEqual(2);
           // Inside the control (negative offset) the ring touches the control's own fill and what is outside it; outside, only what is around.

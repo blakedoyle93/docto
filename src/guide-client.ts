@@ -78,13 +78,11 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head){displa
 .gd textarea{min-height:88px;resize:vertical}
 .gd textarea.gd-mono{font:400 var(--t1)/1.5 ui-monospace,Menlo,monospace}
 .gd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
-.gd-src,.gd-ai{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px;border:1px dashed var(--graphite);border-radius:var(--r)}
+.gd-src{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px;border:1px dashed var(--graphite);border-radius:var(--r)}
 .gd-src[data-over]{border-color:var(--blue);background:var(--blue-tint)}
-.gd-src h4,.gd-ai h4{font:700 var(--t2)/1.2 var(--sans)}
+.gd-src h4{font:700 var(--t2)/1.2 var(--sans)}
 .gd-srcs li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:4px 0;font:400 var(--t1)/1.4 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
 .gd-srcs li span{flex:1 1 200px;min-width:0}
-.gd-ai{border-style:solid;border-color:var(--k-term)}
-.gd-warn{padding:10px 12px;border:1px solid var(--ink);border-radius:var(--r);background:var(--hair-soft)}
 .gd-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:12px;border-top:1px solid var(--hair)}
 .gd-acts .gd-sp{flex:1 1 auto}
 .gd-prev{padding:14px;border:1px solid var(--hair);border-radius:var(--r);background:var(--paper)}
@@ -113,40 +111,10 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head){displa
 @media print{.au-bar,.au-inline,.au-addrow,.au-lnk,.gd{display:none!important}}
 `;
 
-/** The opt-in AI draft, as page script. Emitted only into a page served with --instruct: without it the button, the cost sentence and the route's name are not in the page at all. */
-const AI_BLOCK = `
-  // opt-in AI: only when the server was started with --instruct. The cost is said before anything is sent.
-  if(AU_INSTRUCT){
-    const ai=auEl("div",{class:"gd-ai","data-gd":"ai"});
-    const go=auEl("button",{type:"button",class:"au-do","data-gd":"ai-open",text:"Draft with my AI"});
-    const warn=auEl("div",{class:"gd-warn","data-gd":"ai-warn"});warn.hidden=true;
-    const notes=()=>step.slots.filter(s=>!gdRec(s.id)&&gdSlotState(s)==="typed").map(s=>s.q+"\\n"+gdFields(s).map(f=>gdT(gdVals(s)[f])).filter(Boolean).join(" | ")).concat((gdState.sources[step.id]||[]).map(s=>"Source"+(s.src?" ("+s.src+")":"")+": "+s.text)).join("\\n\\n").slice(0,4000);
-    const run=auEl("button",{type:"button",class:"au-do au-go","data-gd":"ai-run",text:"Run the draft"}),no=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
-    go.addEventListener("click",()=>{
-      const n=Math.ceil((GD.ai+notes().length/4)/100)*100;
-      warn.replaceChildren(auEl("p",{},auEl("b",{text:"This uses your signed-in claude CLI, about "+n.toLocaleString("en-US")+" tokens."}),
-        " It counts against your own plan. It is sent the doc's outline, this step's questions and what you typed here. Nothing is written: the draft comes back as a diff you apply or discard."),auEl("div",{class:"gd-acts"},run,no));
-      warn.hidden=false;go.hidden=true;run.focus();
-    });
-    no.addEventListener("click",()=>{warn.hidden=true;go.hidden=false;});
-    run.addEventListener("click",async()=>{
-      if(gdBusy)return;gdBusy=true;run.disabled=true;
-      result.replaceChildren(auEl("p",{class:"au-note",text:"Drafting with your claude CLI, up to 60 seconds..."}));
-      const j=await gdSend("/author/draft",{step:step.id,notes:notes()});
-      gdBusy=false;run.disabled=false;warn.hidden=true;go.hidden=false;
-      if(!j.ok){result.replaceChildren(gdErr(j));return;}
-      gdPending={ops:j.ops,mine:false};apply.hidden=false;apply.disabled=false;
-      result.replaceChildren(auEl("p",{class:"au-note",text:"Drafted by your AI from your notes. Nothing is written yet: read it, then Apply, or go on typing to discard it. New records start as Pending review."}),auDiffNode(j.diff));
-    });
-    ai.append(auEl("h4",{text:"Optional: a first draft from your own AI"}),auEl("small",{text:"Off unless you press it. Uses your signed-in claude CLI and your plan."}),auEl("div",{},go),warn);
-    form.append(ai);
-  }
-`;
-
-/** Page script. Runs inside the author script: needs auEl, auDiffNode, auReload, AU_TOKEN, AU_BASE, AU_BODIES, AU_VALS, AU_INSTRUCT, detectSource, main. */
-export function guideScript(instruct = false): string {
+/** Page script. Runs inside the author script: needs auEl, auDiffNode, auReload, AU_TOKEN, AU_BASE, AU_BODIES, AU_VALS, detectSource, main. */
+export function guideScript(): string {
   return `
-let GD={steps:[],sections:[],recs:[],meter:{done:0,total:0,steps:[]},hidden:[],ai:0};try{GD=Object.assign(GD,JSON.parse(document.getElementById("${GUIDE_ID}")?.textContent||"{}"));}catch(e){}
+let GD={steps:[],sections:[],recs:[],meter:{done:0,total:0,steps:[]},hidden:[]};try{GD=Object.assign(GD,JSON.parse(document.getElementById("${GUIDE_ID}")?.textContent||"{}"));}catch(e){}
 const GD_PSOURCE=${JSON.stringify(PROBLEM_SOURCES)};
 const GD_KEY="${STORAGE_PREFIX}-guide:"+(typeof DOC_KEY==="string"?DOC_KEY:document.title);
 const GD_FIELDS={impact:["who","count","of","unit","source"],options:["criteria","rows"],decision:["text","by"],problem:["text","source","url","from"]};
@@ -490,7 +458,7 @@ function gdRender(focus){
     auEl("small",{text:"Paste text and it is saved as evidence for one of your answers (in Problem, as the customer's own words). A dropped file is not uploaded: only its name is kept, as a path next to the doc."}),
     auEl("label",{},"Pasted text",sText),auEl("label",{},"Link or path (optional)",sLink),auEl("label",{},"Save it as",sFor),auEl("div",{},add),sNote,sList);
   form.append(srcBox);
-${instruct ? AI_BLOCK : ""}  form.append(result);
+  form.append(result);
   // back, forward, preview, apply. Moving between steps writes nothing and loses nothing.
   const last=gdState.step===GD.steps.length-1,empty=step.slots.every(s=>gdIsGap(gdSlotState(s)))&&!(gdState.sources[step.id]||[]).length;
   const back=auEl("button",{type:"button",class:"au-do","data-gd":"back",text:"Back"});back.disabled=gdState.step===0;

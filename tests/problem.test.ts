@@ -13,7 +13,6 @@ import { parseDoc } from "../src/parse.js";
 import { lintDoc } from "../src/lint.js";
 import { OPS, addProblem, runOp } from "../src/edit.js";
 import { renderLens } from "../src/render.js";
-import { SYSTEM } from "../src/instruct.js";
 import { authorScript } from "../src/author-client.js";
 import { PROBLEM_QUOTE_MAX } from "../src/intake.js";
 
@@ -181,9 +180,8 @@ describe("problem: view", () => {
   });
 });
 
-describe("problem: instruct, help, skill and author menu", () => {
-  it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
-    expect(SYSTEM).toContain("- add-problem:");
+describe("problem: help, skill and author menu", () => {
+  it("is in --help, the skill and the author's add menu", () => {
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
     expect(help).toContain("docto add problem <file.md>");
     expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toContain("`add problem <file>");

@@ -377,38 +377,11 @@ describe("sources for a step", () => {
   });
 });
 
-describe("Draft with my AI is opt-in", () => {
-  it("is not on the page without --instruct", async () => {
+describe("no AI draft", () => {
+  it("is not on the page: the page makes no AI calls", async () => {
     const p = await openPage(await serveDoc());
     expect(p.gd("ai")).toBeUndefined();
     expect(p.button("Draft with my AI")).toBeUndefined();
-  });
-  it("says what it costs before anything is sent, and its draft is a diff the author applies", async () => {
-    const s = await serveDoc(undefined, { reply: () => JSON.stringify([{ op: "add-claim", args: { section: "impact", id: "g-impact-who", text: "Mostly EU teams of 8 to 30." } }]) });
-    const before = s.read();
-    const p = await openPage(s);
-    await p.steps()[1]!.fire("click");
-    await p.idle();
-    await p.fill(p.field("g-impact-who"), "eu teams 8-30");
-    expect(p.gd("ai-warn").hidden).toBe(true);
-    await p.press(p.gd("ai-open"));
-    expect(p.gd("ai-warn").hidden).toBe(false);
-    expect(p.gd("ai-warn").textContent).toMatch(/This uses your signed-in claude CLI, about [\d,]+00 tokens\./);
-    expect(p.gd("ai-warn").textContent).toContain("Nothing is written");
-    expect(p.posts("/author/draft")).toEqual([]);
-    expect(s.calls).toEqual([]);
-    await p.press(p.gd("ai-run"));
-    expect(s.calls).toHaveLength(1);
-    expect(s.calls[0]).toContain("eu teams 8-30");
-    expect(p.gd("result").textContent).toContain("Drafted by your AI");
-    expect(p.gd("result").querySelector(".au-diff")!.textContent).toContain("+Mostly EU teams of 8 to 30.");
-    expect(s.read()).toBe(before);
-    await p.press(p.gd("apply"));
-    expect(s.doc().records.map((r) => [r.id, r.body, r.status])).toEqual([["g-impact-who", "Mostly EU teams of 8 to 30.", "pending"]]);
-    // The rough notes it was drafted from are not left behind as a pending edit of the new record.
-    const again = await openPage(s);
-    await again.press(again.steps()[1]!);
-    expect(again.chip("g-impact-who")).toBe("Saved, pending review");
   });
 });
 

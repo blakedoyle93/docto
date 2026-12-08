@@ -140,7 +140,7 @@ const overlaps = () => {
   fs.writeFileSync(path.join(dir, "doc.md"), DOC);
   const { startServer } = await import(root + "/dist/server.js");
   const port = 4871;
-  const server = await startServer({ file: path.join(dir, "doc.md"), port, answerer: null });
+  const server = await startServer({ file: path.join(dir, "doc.md"), port });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   for (const w of widths) for (const scheme of ["light", "dark"]) {
     console.log(w, scheme);

@@ -30,7 +30,7 @@ const bad = (...a) => { failed++; console.log("FAIL", ...a); };
     return out;
   });
   for (const [name, file] of docs) {
-    const server = await startServer({ file: root + file, port, answerer: null });
+    const server = await startServer({ file: root + file, port });
     for (const w of widths) for (const scheme of ["light", "dark"]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: scheme, reducedMotion: "reduce" });
       const page = await ctx.newPage();
@@ -100,7 +100,7 @@ const bad = (...a) => { failed++; console.log("FAIL", ...a); };
   const copy = path.join(dir, "doc.md");
   for (const w of widths) for (const scheme of ["light", "dark"]) {
     fs.copyFileSync(root + "/examples/decision-trail.md", copy);
-    const server = await startServer({ file: copy, port, answerer: null, author: true });
+    const server = await startServer({ file: copy, port, author: true });
     const ctx = await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: scheme, reducedMotion: "reduce" });
     const page = await ctx.newPage();
     const errs = []; page.on("pageerror", e => errs.push(String(e)));

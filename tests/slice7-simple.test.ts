@@ -24,11 +24,13 @@ describe("simple mode removes", () => {
     expect(full).toContain('class="pulls"');
     expect(simple).not.toContain('class="pulls"');
   });
-  it("Ask-with-AI: the per-record Ask button and every highlight action but Comment", () => {
+  it("the per-record Comment button; Comment is the only highlight action in both views", () => {
     expect(simple).not.toContain('class="ask-rec"');
-    expect(simple).toContain('data-slot="comment"');
-    for (const k of ["clarify", "visualise", "evidence"]) expect(simple).not.toContain(`data-slot="${k}"`);
-    expect(full).toContain('data-slot="clarify"');
+    expect(full).toContain('class="ask-rec"');
+    for (const page of [simple, full]) {
+      expect(page).toContain('data-slot="comment"');
+      for (const k of ["clarify", "visualise", "evidence"]) expect(page).not.toContain(`data-slot="${k}"`);
+    }
   });
   it("the record graph, contradictions panel and Why we chose this", () => {
     expect(simple).not.toContain('class="graph-panel"');

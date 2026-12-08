@@ -30,7 +30,7 @@ const bad = (...a) => { failed++; console.log("FAIL", ...a); };
   };
   const { startServer } = await import(root + "/dist/server.js");
   const port = 4871;
-  const server = await startServer({ file: dir + "/problem-doc.md", port, answerer: null });
+  const server = await startServer({ file: dir + "/problem-doc.md", port });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
 
   for (const w of widths) for (const scheme of ["light", "dark"]) {

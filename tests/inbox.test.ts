@@ -18,7 +18,7 @@ async function boot(opts: { name?: string; author?: boolean } = {}) {
   put(dir, `${id(2)}.json`, raw(id(2), { created: at(11, 30).toISOString(), reader: "Jonas", text: "Noted.", fyi: true, anchor: { recordId: "ch", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" } }));
   put(dir, `${id(3)}.json`, raw(id(3), { created: at(12, 0).toISOString(), reader: "Priya", text: "Done.", status: "resolved" }));
   put(dir, `${id(4)}.json`, raw(id(4), { created: at(12, 5).toISOString(), reader: "Priya", text: "Is the chart right?", anchor: { recordId: "ch", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" } }));
-  const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+  const server = await startServer({ file: join(dir, "one.md"), port: 0 });
   servers.push(server);
   const p = await askPage({ src: DOC("one.md"), base: `http://127.0.0.1:${(server.address() as { port: number }).port}`, now: at(14, 0).getTime(), ...(opts.name !== undefined ? { name: opts.name } : {}), ...(opts.author ? { author: true } : {}) });
   const rows = () => p.$("asks-list").children;
@@ -42,7 +42,7 @@ describe("the count in the top bar", () => {
   });
   it("with no comments it still shows, as 0 open, and the panel says how to start one", async () => {
     const dir = folder(["one.md"]);
-    const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null });
+    const server = await startServer({ file: join(dir, "one.md"), port: 0 });
     servers.push(server);
     const p = await askPage({ src: DOC("one.md"), base: `http://127.0.0.1:${(server.address() as { port: number }).port}` });
     expect(p.$("cm-chip").textContent).toBe("0open");

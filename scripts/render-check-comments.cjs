@@ -7,7 +7,7 @@ const root = process.cwd();
   const { tmpdir } = require("os"); const { join } = require("path");
   const dir = mkdtempSync(join(tmpdir(), "docto-cc-"));
   copyFileSync(root + "/examples/doctopus-research.md", dir + "/doc.md");
-  const server = await startServer({ file: dir + "/doc.md", port: 4792, answerer: null });
+  const server = await startServer({ file: dir + "/doc.md", port: 4792 });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
   let bad = 0;

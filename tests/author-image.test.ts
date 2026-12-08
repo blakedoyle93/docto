@@ -51,7 +51,7 @@ async function rig(limits?: { bodyIdleMs?: number }): Promise<Rig> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "docto-img-")));
   const file = join(dir, "d.md");
   writeFileSync(file, DOC);
-  const s = await startServer({ file, port: 0, answerer: null, author: true, ...(limits ? { limits } : {}) });
+  const s = await startServer({ file, port: 0, author: true, ...(limits ? { limits } : {}) });
   rigs.push(s);
   const port = (s.address() as { port: number }).port;
   const html = (await call(port, "GET", "/")).text;
@@ -267,7 +267,7 @@ describe("POST /author/image: guards", () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-img-off-"));
     const file = join(dir, "d.md");
     writeFileSync(file, DOC);
-    const s = await startServer({ file, port: 0, answerer: null });
+    const s = await startServer({ file, port: 0 });
     rigs.push(s);
     const port = (s.address() as { port: number }).port;
     expect((await call(port, "POST", "/author/image?section=a&alt=x&base=y", tinyPng(), { "content-type": "application/octet-stream" })).status).toBe(404);

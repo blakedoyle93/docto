@@ -1,5 +1,5 @@
-// Review of wave B, should-fix 6, 7 and 11: no change to a review is lost to another one made at the same moment,
-// a failed answer leaves a trace for the author, and the reviews folder cannot be filled without limit.
+// Review of wave B, should-fix 6 and 11: no change to a review is lost to another one made at the same moment, and
+// the reviews folder cannot be filled without limit. (Should-fix 7, a failed AI answer, went with the in-page AI.)
 import { describe, it, expect, afterEach } from "vitest";
 import { vi } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
@@ -8,7 +8,6 @@ import type { Server } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startServer, type ServeOptions } from "../src/server.js";
-import type { Answerer } from "../src/answer.js";
 import { loadStats, updateReview, withReviewLock, type Review } from "../src/reviews.js";
 import { readInbox } from "../src/lint.js";
 import { askPage } from "./ask-page.js";
@@ -20,12 +19,10 @@ const run = (...args: string[]) => { const r = spawnSync("node", [cli, ...args],
 const servers: Server[] = [];
 afterEach(() => { for (const s of servers.splice(0)) s.close(); });
 const A = "ask-20261206T100001-aaaa01";
-const ANSWER = JSON.stringify({ outcome: "answered", records: [{ type: "claim", body: "A hold lasts ten minutes.", cites: ["c-window"] }] });
-const usage = { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 };
 async function boot(over: Partial<ServeOptions> = {}, docs?: string[]) {
   const dir = folder(docs);
   const logs: string[] = [];
-  const server = await startServer({ file: join(dir, "one.md"), port: 0, answerer: null, log: (l) => logs.push(l), ...over });
+  const server = await startServer({ file: join(dir, "one.md"), port: 0, log: (l) => logs.push(l), ...over });
   servers.push(server);
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const call = async (method: string, path: string, body?: unknown) => { const r = await fetch(base + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: r.status, json: (await r.json()) as any }; };
@@ -33,33 +30,6 @@ async function boot(over: Partial<ServeOptions> = {}, docs?: string[]) {
   const files = () => (existsSync(join(dir, "reviews")) ? readdirSync(join(dir, "reviews")).filter((n) => n.endsWith(".json")) : []);
   return { dir, one: join(dir, "one.md"), base, call, read, files, logs };
 }
-const ask = (kind = "clarify") => ({ ...comment("c-window", ""), kind });
-
-describe("an answer that arrives after the ask was changed (should-fix 6)", () => {
-  it("a resolve and a reply made while the answer was on its way are kept, and the answer is added to them", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => { release = r; });
-    let started!: () => void;
-    const running = new Promise<void>((r) => { started = r; });
-    const answerer = { async answer() { started(); await gate; return { model: "stub", usage, text: ANSWER }; } } as unknown as Answerer;
-    const t = await boot({ answerer });
-    const pending = t.call("POST", "/ask", ask());
-    await running;
-    const id = t.files()[0]!.slice(0, -5);
-    expect((await t.call("PATCH", `/reviews/${id}`, { reply: "Looking into it", by: "Blake" })).status).toBe(200);
-    expect((await t.call("PATCH", `/reviews/${id}`, { status: "resolved" })).status).toBe(200);
-    release();
-    const done = await pending;
-    expect(done.status).toBe(201);
-    const onDisk = t.read(id);
-    expect(onDisk.status).toBe("resolved");
-    expect(onDisk.replies!.map((r) => r.text)).toEqual(["Looking into it"]);
-    expect(onDisk.reply!.records).toHaveLength(1);
-    // What the page is told is what is on disk.
-    expect(done.json).toMatchObject({ status: "resolved", answer: "answered" });
-    expect(done.json.replies).toHaveLength(1);
-  });
-});
 
 describe("one change at a time per review file (should-fix 6)", () => {
   it("updateReview applies the change to what is on disk now, not to an older copy", () => {
@@ -112,64 +82,13 @@ describe("one change at a time per review file (should-fix 6)", () => {
   });
 });
 
-describe("an answer that fails (should-fix 7)", () => {
-  it("is logged on the server with its detail, and the review keeps a short code only the author is shown", async () => {
-    const answerer = { async answer() { throw Object.assign(new Error("upstream said no: key sk-ant-123"), { status: 529 }); } } as unknown as Answerer;
-    const t = await boot({ answerer });
-    const r = await t.call("POST", "/ask", ask());
-    expect(r.status).toBe(201);
-    expect(r.json.answer).toBe("failed");
-    expect(JSON.stringify(r.json)).not.toMatch(/sk-ant|upstream|provider-529/);
-    const id = r.json.id;
-    expect(t.read(id).answerError).toBe("provider-529");
-    expect(t.read(id).reply).toBeUndefined();
-    expect(t.logs).toHaveLength(1);
-    expect(t.logs[0]).toContain(`ask ${id}: the answer did not arrive (provider-529): upstream said no`);
-    // A reader's page is not told why.
-    expect(JSON.stringify((await t.call("GET", "/reviews")).json)).not.toContain("provider-529");
-    // check tells the author.
-    expect(readInbox(t.one)[0]).toMatchObject({ kind: "ask", answerError: "provider-529" });
-    expect(run("check", t.one).out).toMatch(/ask ask-\S+ on c-window: Explain \[the answer did not arrive: provider-529\]/);
-    // And so does the author's page.
-    const s = await startServer({ file: t.one, port: 0, answerer: null, author: true, log: () => undefined });
-    servers.push(s);
-    const base = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
-    expect((await (await fetch(`${base}/reviews`)).json()).reviews[0].answerError).toBe("provider-529");
-    const p = await askPage({ src: DOC("one.md"), base, edit: true });
-    expect(p.rec("c-window").querySelector(".query .qnote")!.textContent).toBe("The answer did not arrive (provider-529). The question is saved; the server log has the detail");
-    const reader = await askPage({ src: DOC("one.md"), base: t.base });
-    expect(reader.rec("c-window").querySelector(".query .qnote")!.textContent).not.toContain("provider");
-  });
-  it("a timeout has its own code", async () => {
-    const t = await boot({ answerer: { async answer() { throw new Error("request timed out after 30s"); } } as unknown as Answerer });
-    const r = await t.call("POST", "/ask", ask());
-    expect(t.read(r.json.id).answerError).toBe("timeout");
-  });
-  it("if the research job cannot be queued after an answer, no reply is returned that is not on disk", async () => {
-    const answerer = { async answer() { return { model: "stub", usage, text: JSON.stringify({ outcome: "not_covered", note: "The doc does not say.", records: [] }) }; } } as unknown as Answerer;
-    const t = await boot({ answerer });
-    // reviews/jobs is a file, so the job cannot be written.
-    mkdirSync(join(t.dir, "reviews"), { recursive: true });
-    writeFileSync(join(t.dir, "reviews", "jobs"), "in the way");
-    const r = await t.call("POST", "/ask", ask());
-    expect(r.status).toBe(201);
-    expect(r.json.answer).toBe("failed");
-    expect(r.json.reply).toBeUndefined();
-    const onDisk = t.read(r.json.id);
-    expect(onDisk.reply).toBeUndefined();
-    expect(onDisk.answerError).toBe("job-not-queued");
-    expect(t.logs[0]).toContain("job-not-queued");
-  });
-});
-
 describe("limits on what a page can write (should-fix 11)", () => {
-  it("a doc that already has its limit of reviews takes no more, by comment or by question, and says why", async () => {
+  it("a doc that already has its limit of reviews takes no more, and says why", async () => {
     const t = await boot({ limits: { maxReviews: 3 } });
-    for (let i = 0; i < 3; i++) expect((await t.call("POST", i === 1 ? "/ask" : "/reviews", comment("c-window", `n${i}`))).status).toBe(201);
+    for (let i = 0; i < 3; i++) expect((await t.call("POST", "/reviews", comment("c-window", `n${i}`))).status).toBe(201);
     const full = await t.call("POST", "/reviews", comment("c-window", "one too many"));
     expect(full.status).toBe(507);
     expect(full.json.error).toContain("this doc already has 3 reviews");
-    expect((await t.call("POST", "/ask", ask())).status).toBe(507);
     expect(t.files()).toHaveLength(3);
     // Another doc's reviews in the folder do not count against this one.
     const u = await boot({ limits: { maxReviews: 1 } });
@@ -179,34 +98,23 @@ describe("limits on what a page can write (should-fix 11)", () => {
   it("a reviews folder past its size limit takes no more", async () => {
     const t = await boot({ limits: { maxBytes: 5000 } });
     put(t.dir, "big.bin", "x".repeat(6000));
-    const r = await t.call("POST", "/ask", ask());
+    const r = await t.call("POST", "/reviews", comment("c-window", "one"));
     expect(r.status).toBe(507);
     expect(r.json.error).toContain("the reviews folder is full");
     expect(t.files()).toEqual([]);
   });
-  it("the real limits are 2000 reviews, 50 MB and 30 questions a minute", async () => {
+  it("the real limits are 2000 reviews and 50 MB", async () => {
     const m = await import("../src/server.js");
-    expect([m.MAX_REVIEWS, m.MAX_REVIEWS_BYTES, m.ASK_PER_MINUTE]).toEqual([2000, 50 * 1024 * 1024, 30]);
-  });
-  it("one client gets 30 questions a minute from /ask; the next is refused and saves nothing; comments are not counted", async () => {
-    const t = await boot();
-    const codes: number[] = [];
-    for (let i = 0; i < 30; i++) codes.push((await t.call("POST", "/ask", ask("more"))).status);
-    expect(new Set(codes)).toEqual(new Set([201]));
-    const over = await t.call("POST", "/ask", ask("more"));
-    expect(over.status).toBe(429);
-    expect(over.json.error).toContain("too many questions: 30 a minute at most");
-    expect(t.files()).toHaveLength(30);
-    expect((await t.call("POST", "/reviews", comment("c-window", "still fine"))).status).toBe(201);
+    expect([m.MAX_REVIEWS, m.MAX_REVIEWS_BYTES]).toEqual([2000, 50 * 1024 * 1024]);
   });
   it("the page shows the refusal as not saved, with the words kept", async () => {
-    const t = await boot({ limits: { askPerMinute: 0 } });
+    const t = await boot({ limits: { maxReviews: 0 } });
     const p = await askPage({ src: DOC("one.md"), base: t.base, name: "Mara" });
     await p.openAsk("c-window");
-    await p.slot("more").fire("click");
+    await p.slot("comment").fire("click");
     await p.type(p.$("ask-text"), "Why ten?");
     await p.press(p.$("ask-more"), "submit");
-    expect(p.$("ask-msg").textContent).toContain("Not saved: too many questions");
+    expect(p.$("ask-msg").textContent).toContain("Not saved: this doc already has 0 reviews");
     expect(p.$("ask-text").value).toBe("Why ten?");
   });
 });

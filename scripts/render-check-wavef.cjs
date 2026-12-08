@@ -143,7 +143,7 @@ const want = (s) => !only.size || only.has(s);
     writeFileSync(`${dir}/appr.md`, DOC);
     const built = execFileSync("node", [root + "/dist/cli.js", "build", "appr.md", "-o", "appr-pending.html"], { encoding: "utf8", cwd: dir, env });
     check("approval: build says how to approve while everything is pending", built.includes("Everything here is pending review. Approve with `docto approve appr.md --all-pending`"), built);
-    const server = await startServer({ file: `${dir}/appr.md`, port: 4798, answerer: null, author: true });
+    const server = await startServer({ file: `${dir}/appr.md`, port: 4798, author: true });
     try {
       for (const [w, h] of [[1440, 900], [390, 844]]) for (const scheme of ["light", "dark"]) {
         const tag = `approval author ${w} ${scheme}`;

@@ -45,10 +45,10 @@ const HELP = `Reference, every command and flag:
   ${CMD} graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges, edge_kinds}. Edge kinds: ref (body link to #id), evidence, link (flow or sequence node, option row), source (chart), cite (answer cites=), conflict (between=), supersedes. Each JSON node has id, type, title, section, audience, depth and status (approved, pending, draft); a summary its lens; a decision state (superseded only once an approved decision replaces it), date and decided_by; evidence src; a claim confidence {computed, author_set, approved_evidence, pending_evidence, sourced_evidence, open_conflicts} counted over every lens, plus by_lens (the same counts for each lens that shows the claim: the ring a reader of that lens sees) and unsupported_in (the lenses where author_set is above that lens's computed; check warns confidence-unsupported for the same lenses). Read-only
   ${CMD} new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
   ${CMD} new <file.md> --title T --template problem [--dry-run]   A doc that starts from a customer problem: sections Problem, Impact, Options and Decide, with a placeholder problem, impact, options table, risk and proposed decision, all status=pending and marked template=1 until their content is first edited (a marked record does not count as a guided step done). Replace their text with set, edit, or Edit in author mode
-  ${CMD} new <file.md> --title T --guided [--port N] [--instruct] [--dry-run]   Create the eight-section skeleton (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) and serve it in author mode on the guided steps: the address it prints ends ?guide=1. Each step asks 3 to 5 questions and says what good looks like; an answer becomes a pending record under an id of its own, so coming back to a step edits that record. A step is previewed as one diff and applied in one write (a stale file is refused and what you typed stays in the tab). Pasted text is saved as the problem's excerpt or as evidence; a dropped file gives only its name, as a path next to the doc, and is never uploaded. The meter counts steps that have a pending or approved record, not how good they are. No AI: "Draft with my AI" is on the page only with --instruct, says about how many tokens of your signed-in claude CLI it uses before it runs, and its draft is a diff you apply
+  ${CMD} new <file.md> --title T --guided [--port N] [--dry-run]   Create the eight-section skeleton (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) and serve it in author mode on the guided steps: the address it prints ends ?guide=1. Each step asks 3 to 5 questions and says what good looks like; an answer becomes a pending record under an id of its own, so coming back to a step edits that record. A step is previewed as one diff and applied in one write (a stale file is refused and what you typed stays in the tab). Pasted text is saved as the problem's excerpt or as evidence; a dropped file gives only its name, as a path next to the doc, and is never uploaded. The meter counts steps that have a pending or approved record, not how good they are. No AI: the page never calls a model
   ${CMD} import <file.md|folder> --out <doc.md> [--title T] [--force] [--dry-run]   Turn an existing document (a Markdown file, or a Notion, Confluence or Google Docs export folder with its images and csv files) into a new doc, with no network, no AI and no tokens: headings become sections, paragraphs and bullets claims, block quotes the customer's words, tables an options record when they fit (else a table inside a claim), csv files with a date or number column charts, images figures copied to assets/. Every record is pending. The original is never changed and its path is the doc's source. Prints what did not map. Refuses to overwrite without --force
   ${CMD} build <file.md> [-o out.html] [--lens po|eng|vis] [--excerpts [--repos name=path ...]]   Write one self-contained HTML file (default out/<name>.html); --excerpts puts the cited code (evidence src=repo:path#L10-L24) into the page, collapsed, up to 60 lines each and 40 a page: it reads your repos and the page then contains source code, so it is off by default (excerpts: true in the front matter only records that the doc expects it and prints a hint), says which files went in, and share and library embed nothing unless given --excerpts too; --lens opens the page in that lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address has no #lens=. share and library take --lens too
-  ${CMD} serve <file.md> [--port N] [--author [--instruct]]   Serve the viewer on 127.0.0.1 (default 4747) and save asks to reviews/. --author lets the viewer edit the file (token-gated, loopback only): Edit on a record changes its text in place (Save, Cancel, Esc; a change to an approved record, to one with evidence or to a drawing's source is shown as a diff first; an approved record goes back to pending unless Keep approved is ticked), Delete (refused while other records depend on it, and it lists them), "Add to <section>" picks a record type and its fields, "Undo last change" puts the kept copy back, More holds depth, status, audience, move and every other field, and the author bar opens the guided steps (see new --guided), a new doc, or a record for any section. Every write names the version of the file it was planned against. --instruct adds a box that turns a typed instruction into a reviewable edit using your own signed-in claude -p
+  ${CMD} serve <file.md> [--port N] [--author]   Serve the viewer on 127.0.0.1 (default 4747) and save comments to reviews/. The page makes no AI calls: an agent reads the comments over MCP or the CLI. --author lets the viewer edit the file (token-gated, loopback only): Edit on a record changes its text in place (Save, Cancel, Esc; a change to an approved record, to one with evidence or to a drawing's source is shown as a diff first; an approved record goes back to pending unless Keep approved is ticked), Delete (refused while other records depend on it, and it lists them), "Add to <section>" picks a record type and its fields, "Undo last change" puts the kept copy back, More holds depth, status, audience, move and every other field, and the author bar opens the guided steps (see new --guided), a new doc, or a record for any section. Every write names the version of the file it was planned against
   Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). The viewer opens a doc at Detail: every record but the appendix, each one open. Summary is one click (one lead a section), and so is All, which adds the appendix and opens visibility=collapsed records too (collapsed means a closed title row at Summary and Detail, not at All). Leaving All closes those again. The reader's choice is kept per doc. At Summary a section's lead is cut to five lines with "Show all".
   ${CMD} add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot|stacked|area] [--source ID] [--after ID] [--id ID] [--dry-run]
       [--compare COL --compare-label L]   A second series from the same csv, in the same unit, drawn as dashed outlines behind the first.
@@ -610,7 +610,6 @@ function create(args: string[]): number | Promise<number> {
     if (a === "--dry-run") dry = true;
     else if (a === "--guided") guided = true;
     else if (a === "--pick") pick = true;
-    else if (a === "--instruct") serveArgs.push(a);
     else if (a === "--title" || a === "--section" || a === "--template" || a === "--type" || a === "--notes" || a === "--port") {
       const v = args[++i];
       if (v === undefined) {
@@ -632,7 +631,7 @@ function create(args: string[]): number | Promise<number> {
     }
   }
   if (!file || !title) {
-    process.stderr.write(`usage: ${CMD} new <file.md> --title T [--section id:Title ... | --template ${[...TEMPLATES, ...DOC_TYPES].join("|")} | --pick | --guided [--port N] [--instruct]] [--notes file|-] [--dry-run]\n`);
+    process.stderr.write(`usage: ${CMD} new <file.md> --title T [--section id:Title ... | --template ${[...TEMPLATES, ...DOC_TYPES].join("|")} | --pick | --guided [--port N]] [--notes file|-] [--dry-run]\n`);
     return 1;
   }
   if (pick) {
@@ -685,7 +684,7 @@ function create(args: string[]): number | Promise<number> {
   const made = parseDoc(res.source, file).doc;
   const n = made.sections.length;
   // The interview: author mode on the new doc, opened on its first step. The port and the path are checked and the
-  // server is listening before the file is made. Nothing costs tokens unless --instruct was given and the author presses the button.
+  // server is listening before the file is made. Nothing costs tokens: the page calls no model.
   if (guided) return serve([file, "--author", ...serveArgs], { source: res.source, created: `Created ${file} with ${n} section${n === 1 ? "" : "s"}\n` });
   try {
     writeFileSync(file, res.source, { flag: "wx" });
@@ -1435,7 +1434,6 @@ async function serve(args: string[], /** new --guided: the doc to create once th
   let file: string | undefined;
   let port = 4747;
   let author = false;
-  let instruct = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--port" || a === "-p") {
@@ -1446,12 +1444,10 @@ async function serve(args: string[], /** new --guided: the doc to create once th
       }
       port = n;
     } else if (a === "--author") author = true;
-    else if (a === "--instruct") instruct = true;
-    else if (file === undefined) file = a;
-  }
-  if (instruct && !author) {
-    process.stderr.write("--instruct needs --author\n");
-    return 1;
+    else if (a !== undefined && a.startsWith("--")) {
+      process.stderr.write(`${CMD} serve: unknown flag ${a.replace(/[^\x21-\x7e]/g, "?").slice(0, 40)}\n`);
+      return 1;
+    } else if (file === undefined) file = a;
   }
   if (!file) {
     process.stderr.write(`${CMD} serve needs a file\n`);
@@ -1484,7 +1480,7 @@ async function serve(args: string[], /** new --guided: the doc to create once th
     return 1;
   }
   try {
-    const server = await startServer({ file, port, author, instruct });
+    const server = await startServer({ file, port, author });
     if (fresh) {
       // The server is listening: only now is the file made. If that fails the server stops and nothing is left behind.
       try {
@@ -1498,7 +1494,7 @@ async function serve(args: string[], /** new --guided: the doc to create once th
     }
     const addr = server.address();
     const bound = typeof addr === "object" && addr ? addr.port : port;
-    process.stdout.write(`Serving ${file} at http://${BIND_HOST}:${bound}/${guide ? "?guide=1" : ""} (reviews in ${join(dirname(file), "reviews")})${author ? ` AUTHOR MODE: the viewer can edit this file${instruct ? "; instruct box runs your own claude -p" : ""}` : ""}\n`);
+    process.stdout.write(`Serving ${file} at http://${BIND_HOST}:${bound}/${guide ? "?guide=1" : ""} (reviews in ${join(dirname(file), "reviews")})${author ? " AUTHOR MODE: the viewer can edit this file" : ""}\n`);
   } catch (e) {
     process.stderr.write(`Cannot start server: ${(e as Error).message}\n`);
     return 1;
@@ -1525,7 +1521,7 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
 const rest = process.argv.slice(3);
 const known = arg !== undefined && COMMANDS.some((c) => c.name === arg);
 // --help is help where a flag can stand. Straight after a flag that takes a value it is that value (--text "--help").
-const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--instruct", "--author", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--help"];
+const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--author", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--help"];
 const takesValue = (a: string): boolean => /^-/.test(a) && !NO_VALUE.includes(a);
 const helpAt = rest.findIndex((a, i) => a === "--help" && !(i > 0 && takesValue(rest[i - 1] as string) && !(i > 1 && takesValue(rest[i - 2] as string))));
 const asksHelp = known && arg !== "help" && (helpAt >= 0 || rest[0] === "-h" || rest[1] === "-h");

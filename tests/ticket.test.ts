@@ -12,7 +12,6 @@ import { fileURLToPath } from "node:url";
 import { parseDoc, parseRef } from "../src/parse.js";
 import { runOp, setAttr } from "../src/edit.js";
 import { renderDoc, renderLens } from "../src/render.js";
-import { SYSTEM } from "../src/instruct.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
@@ -147,10 +146,8 @@ describe("ticket refs: set", () => {
   });
 });
 
-describe("ticket refs: instruct, help and skill", () => {
+describe("ticket refs: help and skill", () => {
   it("are described where an author or a model would look", () => {
-    expect(SYSTEM).toContain("ticket:provider:ID@https://");
-    expect(SYSTEM).toContain("ticket-status");
     const help = spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout;
     expect(help).toContain("ticket:linear:ENG-412@https://linear.app/");
     expect(help).toContain("ticket-status");

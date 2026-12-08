@@ -231,7 +231,7 @@ describe("undo in the browser uses the same copies", () => {
   beforeAll(async () => {
     ({ f, undo } = fresh());
     chmodSync(f, 0o600);
-    server = await startServer({ file: f, port: 0, answerer: null, author: true });
+    server = await startServer({ file: f, port: 0, author: true });
     port = (server.address() as { port: number }).port;
   });
   afterAll(() => { server.close(); });

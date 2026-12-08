@@ -39,11 +39,11 @@ describe("docto reviews resolve", () => {
     const check = run("check", t.one).out;
     expect(check).toContain("Inbox: 1 open");
     expect(check).not.toContain(A);
-    const server = await startServer({ file: t.one, port: 0, answerer: null });
+    const server = await startServer({ file: t.one, port: 0 });
     servers.push(server);
     const p = await askPage({ src: DOC("one.md"), base: `http://127.0.0.1:${(server.address() as { port: number }).port}` });
     expect(p.document.getElementById(`q-${A}`)!.getAttribute("data-state")).toBe("resolved");
-    expect(p.$("asks-btn").textContent).toBe("1 ask");
+    expect(p.$("asks-btn").textContent).toBe("1 comment");
   });
   it("--note adds a closing reply signed --by, then resolves", () => {
     const t = setup();

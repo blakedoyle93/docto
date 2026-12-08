@@ -30,7 +30,7 @@ const servers: Server[] = [];
 afterEach(() => { for (const s of servers.splice(0)) s.close(); });
 
 export async function serve(file: string, author = false): Promise<{ port: number; call: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; json: any }> }> {
-  const server = await startServer({ file, port: 0, answerer: null, author });
+  const server = await startServer({ file, port: 0, author });
   servers.push(server);
   const port = (server.address() as { port: number }).port;
   const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => new Promise<{ status: number; json: any }>((resolve, reject) => {

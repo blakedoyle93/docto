@@ -12,7 +12,7 @@ const docs = [["authoring", "/docs/doctopus/authoring.md"], ["research", "/examp
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   let port = Number(process.env.DOCTO_CHECK_PORT) || 4810; // DOCTO_CHECK_PORT moves the range when another server holds it
   for (const [name, file] of docs) {
-    const server = await startServer({ file: root + file, port: port, answerer: null });
+    const server = await startServer({ file: root + file, port: port });
     for (const w of widths) for (const scheme of ["light", "dark"]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, colorScheme: scheme });
       const page = await ctx.newPage();

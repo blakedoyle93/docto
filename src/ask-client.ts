@@ -3,48 +3,39 @@ import { escapeHtml } from "./render.js";
 import { ELEMENTS_SCRIPT } from "./elements.js";
 import { CMD, DOC_HEADER, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID } from "./brand.js";
 
-/** Markup for the popup and live region, built from the ask kind registry. The "n asks" list is added in the bar. */
-export function askHtml(simple = false): string {
-  // The calm view keeps one action on a highlight: Comment. Explain, Diagram and Evidence ask the author's AI.
-  const pill = ASK_KINDS.filter((k) => k.pill && (!k.stub || k.text) && (!simple || k.id === "comment"))
+/** Markup for the popup and live region, built from the ask kind registry. The comments count is added in the bar. */
+export function askHtml(_simple = false): string {
+  // One action on a highlight, in every view: Comment. The page makes no AI calls.
+  const pill = ASK_KINDS.filter((k) => k.pill)
     .map(
       (k) =>
         `<button type="button" data-slot="${escapeHtml(k.id)}"${k.key ? ` aria-keyshortcuts="${escapeHtml(k.key)}"` : ""}>${escapeHtml(k.label)}</button>`,
     )
     .join("\n");
-  // Everything not in the pill goes under More: non-pill live kinds, then stubs.
-  const rest = ASK_KINDS.filter((k) => !k.pill);
-  const more = (list: typeof rest) =>
-    list.map((k) => `<button type="button" data-slot="${escapeHtml(k.id)}">${escapeHtml(k.label)}</button>`).join("\n");
-  const live = rest.filter((k) => !k.stub);
-  const stubs = rest.filter((k) => k.stub);
-  return `<div class="pop" id="ask-pop" role="group" aria-label="Ask about this text" hidden>
+  return `<div class="pop" id="ask-pop" role="group" aria-label="Comment on this text" hidden>
 <div class="slots" role="toolbar" aria-label="Actions" aria-orientation="horizontal">
 ${pill}
-${simple ? "" : `<button type="button" data-slot="more" aria-keyshortcuts="m">More</button>`}
 </div>
-<p class="pop-hint" id="ask-hint" hidden>Questions need <code>${CMD} serve</code>. Comments work here: write one, then send it to the author from the list.</p>
+<p class="pop-hint" id="ask-hint" hidden>No server here: write a comment, then send it to the author from the list.</p>
 <form class="more who" id="ask-who" hidden>
 <label for="ask-name">Your name</label>
 <input id="ask-name" type="text" maxlength="64" autocomplete="name">
-<p class="who-h">Shown with your comments and questions. Remembered on this device.</p>
+<p class="who-h">Shown with your comments and replies. Remembered on this device.</p>
 <button class="go" type="submit" disabled>Continue</button>
 </form>
 <form class="more" id="ask-more" hidden>
 <p class="ask-chip" id="ask-chip" hidden></p>
 <p class="ask-as" id="ask-as" hidden></p>
-<label for="ask-text" id="ask-label">Ask something else</label>
+<label for="ask-text" id="ask-label">Your comment</label>
 <textarea id="ask-text" rows="3" maxlength="2000"></textarea>
 <label class="ask-needs" id="ask-needs-l" hidden><input type="checkbox" id="ask-needs"><span>Needs a reply or action</span></label>
 <p class="ask-needs-h" id="ask-needs-h" hidden></p>
-<button class="go" type="submit" disabled>Ask</button>
-${!simple && live.length ? `<div class="stubs">\n${more(live)}\n</div>` : ""}
-${!simple && stubs.length ? `<p class="stubs-h">Saved for the author</p>\n<div class="stubs">\n${more(stubs)}\n</div>` : ""}
+<button class="go" type="submit" disabled>Comment</button>
 </form>
 <div class="msg" id="ask-msg" role="alert" hidden><p></p><button type="button" id="ask-retry">Check again</button></div>
 </div>
-<aside class="asks-panel" id="asks-panel" role="dialog" aria-label="Asks and comments" tabindex="-1" hidden>
-<div class="ap-head"><h2 id="asks-h">Asks and comments</h2><button type="button" class="ap-next" id="asks-next">Next unresolved</button><button type="button" class="ap-close">Close</button></div>
+<aside class="asks-panel" id="asks-panel" role="dialog" aria-label="Comments" tabindex="-1" hidden>
+<div class="ap-head"><h2 id="asks-h">Comments</h2><button type="button" class="ap-next" id="asks-next">Next unresolved</button><button type="button" class="ap-close">Close</button></div>
 <div class="ap-filter" id="asks-filter" role="group" aria-label="Show">
 <button type="button" data-f="open" aria-pressed="true">Needs action</button><button type="button" data-f="fyi" aria-pressed="false">FYI</button><button type="button" data-f="resolved" aria-pressed="false">Resolved</button><button type="button" data-f="all" aria-pressed="false">All</button>
 </div>
@@ -104,9 +95,6 @@ export const ASK_CSS = `
 .more textarea{width:100%;resize:vertical;font:500 var(--t2)/1.4 var(--sans);padding:8px;background:var(--paper);color:var(--ink);border:1px solid var(--paper);border-radius:var(--r)}
 .more .go{display:block;margin:8px 0 0;background:var(--paper);color:var(--ink);border-radius:var(--r)}
 .more .go:disabled{opacity:.55}
-.stubs-h{margin:12px 0 0;font-weight:500;color:color-mix(in oklch,var(--paper) 75%,transparent)}
-.stubs{display:flex;flex-direction:column;margin:0 -12px -12px}
-.stubs button{text-align:left;font-weight:500;padding:0 12px}
 .msg{padding:10px 14px 4px}
 .msg p{margin:0 0 4px;font-weight:500}
 .msg button{padding:0;min-width:0;text-decoration:underline;text-underline-offset:.2em}
@@ -141,17 +129,9 @@ mark[data-ask]{cursor:pointer}
 .query p{margin:4px 0 0}
 .query .qnote{color:var(--graphite)}
 .query .qerr{color:var(--red)}
-.query .prec{margin:8px 0 0}
-.query .prec[data-status="flagged"]{border-left:2px solid var(--red);padding-left:8px}
-.query .ptype{margin:0;font:700 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--graphite)}
-.query .pbody{margin:2px 0 0}
-.query .psrc{margin:6px 0 0;padding:6px 8px;border:1px dashed var(--graphite);font:500 var(--t2)/1.4 var(--sans);white-space:pre-wrap}
-.query[data-state="approved"] .psrc{border-style:solid;border-color:var(--ink)}
-.query .cites{margin:4px 0 0;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
 .query .cite{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--blue);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .query[data-state="approved"] .cite{color:var(--ink)}
 .query .cite:disabled{color:var(--graphite);cursor:default}
-.query .q-approve{color:var(--blue)}
 .query .thread{margin:8px 0 0;border-left:2px solid var(--ink);padding-left:8px}
 .query .qreply{margin:0 0 6px;white-space:pre-wrap}
 .query .reply-form{margin:8px 0 0;display:grid;gap:6px;font:500 var(--t2)/1.4 var(--sans)}
@@ -312,7 +292,7 @@ function setMe(v){
   try{if(nameNow)localStorage.setItem(NAME_KEY,nameNow);}catch(e){}
   return nameNow;
 }
-const KIND_LABEL={};ASK_KINDS.forEach(k=>{KIND_LABEL[k.id]=k.label;});KIND_LABEL.simplify="Explain";
+const KIND_LABEL={};ASK_KINDS.forEach(k=>{KIND_LABEL[k.id]=k.label;});
 // Which doc this page is: the id its comments are filed under.
 const DOC_ID=(document.querySelector('meta[name="${META_DOC}"]')||{}).content||"";
 // Every reviews and ask call names the doc this page shows, so a server that has moved to another doc refuses it.
@@ -411,7 +391,7 @@ function restoreDraft(){
       if(c.element&&at.getAttribute("data-el")===c.element){cur.element=c.element;cur.elementLabel=elLabel(at);}
       // Shown without the on-screen test: the record may be below the fold right after a reload.
       popState="more";pop.hidden=false;
-      showMore(c.mode==="comment"?"comment":"ask");
+      showMore("comment");
       moreText.value=c.text;moreForm.querySelector(".go").disabled=!c.text.trim();needsBox.checked=c.needs===true;needsHint();
       back++;
     }
@@ -431,7 +411,6 @@ function restoreDraft(){
   if(d.author&&typeof auRestore==="function")back+=auRestore(d.author)||0;
   if(back)say("What you had typed before the reload is back. Nothing was sent.");
 }
-let hasAnswerer=null;
 // What the folder holds that is not shown: files that could not be read, reviews with no doc. Said to the author only.
 let revNotes={unreadable:0,unassigned:0};
 const isAuthor=()=>document.documentElement.hasAttribute("data-author");
@@ -446,9 +425,8 @@ function cleanAsk(a){
   if(typeof an.element!=="string")delete out.anchor.element;
   if(a.fyi===true&&a.kind==="comment")out.fyi=true;else delete out.fyi;
   out.replies=Array.isArray(a.replies)?a.replies.filter(r=>r&&typeof r==="object"&&typeof r.text==="string").map(r=>({ts:s(r.ts),by:s(r.by)||"author",text:r.text})):[];
-  const rp=a.reply;
-  if(rp&&typeof rp==="object"&&Array.isArray(rp.records))out.reply=Object.assign({},rp,{records:rp.records.filter(x=>x&&typeof x==="object").map(x=>Object.assign({},x,{type:s(x.type),body:s(x.body),status:s(x.status),cites:Array.isArray(x.cites)?x.cites.filter(c=>typeof c==="string"):[]}))});
-  else delete out.reply;
+  // An answer an older version of the page saved is not drawn: the page makes no AI calls now.
+  delete out.reply;
   return out;
 }
 let asks=[],serverUp=location.protocol==="http:"?null:false,busy=false,cur=null,popState="hidden",selTimer=0;
@@ -581,17 +559,14 @@ function say(t){live.textContent="";setTimeout(()=>{live.textContent=t;},30);}
 
 /* Popup */
 function slotLabel(id){
-  if(id==="more")return "More";
   const k=ASK_KINDS.find(x=>x.id===id);
   if(!k)return id;
   return k.termLabel&&cur&&cur.scope==="term"?k.termLabel:k.label;
 }
 // The full name of an action, for a screen reader: the visible word first, then what it acts on.
-const SLOT_SAY={clarify:"Explain",visualise:"Draw",evidence:"Find evidence for",comment:"Comment on"};
+const SLOT_SAY={comment:"Comment on"};
 function slotName(id){
-  if(id==="more")return "More ways to ask";
   const what=cur&&cur.element?"this part":cur&&cur.scope!=="record"?"the selected text":"this record";
-  if(id==="visualise")return "Draw "+what+" as a diagram";
   return (SLOT_SAY[id]||slotLabel(id))+" "+what;
 }
 function slotButtons(){return [...slotsEl.querySelectorAll("button")].filter(b=>!b.disabled);}
@@ -603,14 +578,12 @@ function focusSlots(){
   slotStop(at);at.focus({preventScroll:true});return true;
 }
 function renderSlots(){
-  // With no server a question has nowhere to go, so those actions are off and say why; a comment still works.
-  const off=serverUp===false;
+  // With no server a comment still works: it stays on the page until it is sent.
   slotsEl.querySelectorAll("button").forEach(b=>{
-    b.disabled=off&&b.dataset.slot!=="comment";b.textContent=slotLabel(b.dataset.slot);b.setAttribute("aria-label",slotName(b.dataset.slot));
-    if(b.disabled){b.setAttribute("aria-describedby","ask-hint");b.title="Questions need ${CMD} serve";}else{b.removeAttribute("aria-describedby");b.removeAttribute("title");}
+    b.disabled=false;b.textContent=slotLabel(b.dataset.slot);b.setAttribute("aria-label",slotName(b.dataset.slot));
   });
   slotStop(slotButtons()[0]||null);
-  pop.querySelectorAll(".stubs button,.go,textarea,.ask-as button,#ask-retry").forEach(b=>{b.disabled=false;});
+  pop.querySelectorAll(".go,textarea,.ask-as button,#ask-retry").forEach(b=>{b.disabled=false;});
   moreForm.querySelector(".go").disabled=!moreText.value.trim();
 }
 function showMsg(text,retry){
@@ -622,7 +595,7 @@ function hide(){
   clearTimeout(selTimer);
   pop.hidden=true;popState="hidden";cur=null;
   moreForm.hidden=true;whoForm.hidden=true;whoThen=null;slotsEl.hidden=false;showMsg("");
-  moreText.value="";moreMode="ask";
+  moreText.value="";moreMode="comment";
   askChip.hidden=true;askChip.textContent="";
 }
 // Closed from the keyboard or by sending: focus goes back to the part of the drawing the composer was opened on.
@@ -656,7 +629,7 @@ function showPop(){
   pop.hidden=false;
   position();
 }
-let moreMode="ask";
+let moreMode="comment";
 const needsBox=document.getElementById("ask-needs"),needsLab=document.getElementById("ask-needs-l"),needsSay=document.getElementById("ask-needs-h");
 function needsHint(){
   needsSay.hidden=needsLab.hidden;
@@ -665,9 +638,7 @@ function needsHint(){
 let needsTouched=false;
 needsBox.addEventListener("change",()=>{needsTouched=true;needsHint();});
 function showMore(mode,keep){
-  moreMode=mode==="comment"?"comment":"ask";
-  document.getElementById("ask-label").textContent=moreMode==="comment"?"Your comment":"Ask something else";
-  moreForm.querySelector(".go").textContent=moreMode==="comment"?"Comment":"Ask";
+  moreMode="comment";
   popState="more";
   // An element comment says what it is about: the chip is the anchor.
   askChip.hidden=!(cur&&cur.element);askChip.textContent=cur&&cur.element?cur.elementLabel||cur.element:"";
@@ -742,31 +713,26 @@ async function save(slot,text){
   pop.querySelectorAll("button,textarea").forEach(b=>{b.disabled=true;});
   const picked=slotsEl.querySelector('[data-slot="'+CSS.escape(String(slot))+'"]');
   const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||"",fyi:slot==="comment"&&!needsBox.checked});
-  const instant=ASK_KINDS.some(k=>k.id===req.kind&&!k.stub);
-  if(picked)picked.textContent=instant?"Asking":"Saving";
+  if(picked)picked.textContent="Saving";
   try{
-    const r=await fetch(instant?"/ask":"/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify(req)});
+    const r=await fetch("/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify(req)});
     const data=await r.json().catch(()=>({}));
     if(!r.ok){const er=new Error(data.error||("Server said "+r.status));er.server=true;throw er;}
     serverUp=true;
-    // The server saved the ask before it tried to answer. answer says what became of the answer; it is not part of the ask.
-    const ans=data.answer;delete data.answer;
-    if(ans==="none")hasAnswerer=false;
-    if(ans==="failed")data.unanswered="failed";
     asks.push(data);
     hideBack();
     const sel=getSelection();if(sel)sel.removeAllRanges();
     applyAsks();
     const card=document.getElementById("q-"+data.id);
     if(card)card.focus();
-    say(ans==="none"||ans==="failed"?waitNote(data):(data.reply?"Answered: ":"Saved: ")+(KIND_LABEL[data.kind]||data.kind));
+    say("Saved: "+(KIND_LABEL[data.kind]||data.kind));
   }catch(err){
     popState=before==="more"?"more":"idle";
     whoForm.hidden=true;
     if(popState==="more")moreForm.hidden=false;else slotsEl.hidden=false;
     renderSlots();
     if(!err.server){
-      // The server went away. A comment is kept on the page instead of being lost; a question waits with its words intact.
+      // The server went away. A comment is kept on the page instead of being lost.
       serverUp=false;
       if(req.kind==="comment"){busy=false;saveLocal(slot,text);return;}
       renderSlots();
@@ -807,7 +773,7 @@ async function probe(){
     asks=list.map(cleanAsk).filter(Boolean).concat(localLoad());
     const n=(v)=>typeof v==="number"&&v>0?v:0;
     revNotes={unreadable:n(data.unreadable)+(list.length-asks.filter(a=>!a.local).length),unassigned:n(data.unassigned)};
-    hasAnswerer=typeof data.answerer==="boolean"?data.answerer:null;serverUp=true;
+    serverUp=true;
   }catch(e){serverUp=false;if(!asks.length)asks=localLoad();}
   // Drawing is not the server's business: a failure here is not "the server is down".
   applyAsks();
@@ -857,46 +823,7 @@ function wrapRange(d,start,end,id){
   });
   return marks;
 }
-function replyState(a){
-  const r=a.reply;
-  if(a.status==="approved")return "approved";
-  if(!r)return "pending";
-  if(r.outcome==="error"||(r.records.length&&r.records.every(x=>x.status==="error")))return "error";
-  if(r.records.some(x=>x.status==="flagged"||x.status==="error"))return "flagged";
-  return "pending";
-}
-// What a saved ask with no answer says. A reader is never told about keys or settings: the author will see the ask.
-function waitNote(a){
-  const instant=ASK_KINDS.some(k=>k.id===a.kind&&!k.stub);
-  // The author is told why, by its short code; a reader is not.
-  if(isAuthor()&&typeof a.answerError==="string"&&a.answerError)return "The answer did not arrive ("+a.answerError.replace(/[^a-z0-9-]/gi,"").slice(0,30)+"). The question is saved; the server log has the detail";
-  if(a.unanswered==="failed")return "Saved. The answer did not arrive; the author will see it";
-  if(instant&&hasAnswerer===false)return "Saved. No answerer is set up; the author will see it";
-  return instant?"Saved. No answer yet; the author will see it":"Saved. The author will see it";
-}
-const STATE_LABEL={local:"Not sent",open:"Open",fyi:"FYI",resolved:"Resolved",pending:"Pending",approved:"Approved",flagged:"Flagged",error:"Error",outdated:"Outdated"};
-function replyBlock(a){
-  const r=a.reply,box=el("div","reply");
-  if(r.outcome==="not_covered"){
-    box.append(el("p","qnote","The doc does not cover this, so nothing was guessed."+(r.note?" Missing: "+r.note:"")+" Queued for research."));
-    return box;
-  }
-  if(r.outcome==="error"){box.append(el("p","qerr",r.note||"No answer."));return box;}
-  r.records.forEach(rec=>{
-    const item=el("div","prec");item.dataset.status=rec.status;
-    item.append(el("p","ptype",rec.type+(rec.status==="flagged"?" · no citation":"")));
-    item.append(el("p","pbody",rec.body));
-    if(rec.type==="diagram"&&rec.source){const pre=el("pre","psrc",rec.source);item.append(pre);}
-    if(rec.error)item.append(el("p","qerr",rec.error));
-    if(rec.cites.length){
-      const c=el("p","cites","Cites ");
-      rec.cites.forEach(id=>{const b=el("button","cite",id);b.type="button";b.dataset.cite=id;c.append(b," ");});
-      item.append(c);
-    }
-    box.append(item);
-  });
-  return box;
-}
+const STATE_LABEL={local:"Not sent",open:"Open",fyi:"FYI",resolved:"Resolved",outdated:"Outdated"};
 function flashRecord(id,btn){
   // A record the depth or the lens hides is brought on screen first, so a hop link never does nothing.
   const rec=typeof revealRecord==="function"?revealRecord(id):findRec(id);
@@ -956,20 +883,6 @@ function openReply(id,btn){
   q.insertBefore(f,q.querySelector(".q-act"));
   ta.focus();
 }
-async function approve(id,btn){
-  btn.disabled=true;
-  try{
-    const data=await patch(id,{status:"approved"});
-    const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
-    applyAsks();say("Approved");
-  }catch(err){
-    btn.disabled=false;
-    const q=btn.closest(".query");
-    q.querySelector(".qerr.act")?.remove();
-    const p=el("p","qerr act","Not approved: "+err.message);
-    q.insertBefore(p,q.querySelector(".q-act"));
-  }
-}
 // Who and when, for a card or a reply: the name, then "Dec 6, 14:02 · 2 h ago".
 function metaLine(by,iso){
   const m=el("span","q-meta");
@@ -978,7 +891,7 @@ function metaLine(by,iso){
   if(w){const t=el("time","q-when",w.abs+" · "+w.rel);t.setAttribute("datetime",iso);m.append(t);}
   return m;
 }
-function cardState(a,outdated){return a.local?"local":outdated?"outdated":a.kind==="comment"?(a.status==="resolved"?"resolved":a.fyi===true?"fyi":"open"):a.status==="resolved"?"resolved":replyState(a);}
+function cardState(a,outdated){return a.local?"local":outdated?"outdated":a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
 // Still waiting on someone: not resolved, not approved into the doc.
 function isOpen(a){return a.status!=="resolved"&&a.status!=="approved"&&a.fyi!==true;}
 // Which list a thread is in: done, a remark that needs no action, or still waiting on someone.
@@ -1018,7 +931,6 @@ function buildCard(a,n,outdated){
     q.append(quote);
   }
   if(a.text)q.append(el("p","qtext",a.text));
-  if(a.reply)q.append(replyBlock(a));
   if(a.replies&&a.replies.length){
     const th=el("div","thread");
     a.replies.forEach(r=>{const p=el("p","qreply");p.append(metaLine(r.by,r.ts),el("span","qreply-t",r.text));th.append(p);});
@@ -1026,15 +938,12 @@ function buildCard(a,n,outdated){
   }
   if(a.saved)q.append(el("p","qnote","Saved with this page. To reply or resolve, open the doc with ${CMD} serve."));
   else if(a.local)q.append(el("p","qnote","Only on this page so far. Send it to the author from the list."));
-  else if(!isComment||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):a.reply?(a.status==="approved"?"Approved. Now part of the doc.":a.reply.outcome==="answered"?"Pencil until you approve it.":""):waitNote(a)));
+  else if(!isComment||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):"Saved. The author will see it"));
   const act=el("div","q-act");
   if(a.saved)return q;
   if(isComment&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
     flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi");
-  }
-  if(a.reply&&a.status==="pending"&&a.reply.records.some(x=>x.status!=="error")){
-    const ok=el("button","q-approve","Approve");ok.type="button";ok.dataset.askId=a.id;act.append(ok);
   }
   const dis=el("button","q-discard","Discard");dis.type="button";dis.dataset.askId=a.id;
   act.append(dis);q.append(act);
@@ -1291,8 +1200,8 @@ function applyAsks(){
   const cnt=(open?open+" need action":"Nothing needs action")+(fyi?", "+fyi+" FYI":"");
   cmChip.setAttribute("title",cnt);
   cmChip.setAttribute("aria-label",cnt+(items.length-open-fyi?", "+(items.length-open-fyi)+" more":"")+". Open the comments list");
-  asksBtn.textContent=open?open+(open===1?" ask":" asks"):"Asks";
-  asksBtn.setAttribute("aria-label",(open?open+" open "+(open===1?"ask or comment":"asks and comments"):"Asks and comments, none open")+", show the list");
+  asksBtn.textContent=open?open+(open===1?" comment":" comments"):"Comments";
+  asksBtn.setAttribute("aria-label",(open?open+" open "+(open===1?"comment":"comments"):"Comments, none open")+", show the list");
   // The author is told what the folder holds that is not shown. A reader is not: it is not theirs to fix.
   const note=document.getElementById("asks-note"),lines=[];
   const bad=revNotes.unreadable+undrawn;
@@ -1366,9 +1275,9 @@ pop.addEventListener("pointerdown",keepSelection);
 pop.addEventListener("click",(e)=>{
   const b=e.target.closest("button[data-slot]");
   if(!b||b.disabled)return;
-  pickSlot(b.dataset.slot,b.closest(".stubs")?moreText.value.trim():"");
+  pickSlot(b.dataset.slot);
 });
-moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.value.trim();if(t)save(moreMode==="comment"?"comment":"ask",t);});
+moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.value.trim();if(t)save("comment",t);});
 moreText.addEventListener("input",()=>{
   moreForm.querySelector(".go").disabled=!moreText.value.trim();
   // A question is something to answer: ticked once, until the writer chooses.
@@ -1392,10 +1301,8 @@ document.addEventListener("pointerdown",(e)=>{
   if(pop.hidden||pop.contains(e.target))return;
   if(popState==="more"||popState==="who"||(cur&&cur.scope==="record"&&!e.target.closest(".ask-rec")))hide();
 });
-function pickSlot(slot,text){
-  if(slot==="more")showMore();
-  else if(slot==="comment")showMore("comment");
-  else save(slot,text||"");
+function pickSlot(slot){
+  if(slot==="comment")showMore("comment");
 }
 // Keys inside the toolbar: arrows move between actions, Tab leaves it (focus goes back where it came from), and the
 // single letters work here and nowhere else, so a letter typed on the page never fires an action.
@@ -1410,9 +1317,9 @@ slotsEl.addEventListener("keydown",(e)=>{
   }
   if(popState!=="idle"||e.shiftKey)return;
   const hit=ASK_KINDS.find(x=>x.pill&&x.key===k);
-  const slot=hit?hit.id:k==="m"?"more":"";
+  const slot=hit?hit.id:"";
   const btn=slot?slotsEl.querySelector('[data-slot="'+CSS.escape(String(slot))+'"]'):null;
-  if(btn&&!btn.disabled){e.preventDefault();pickSlot(slot,"");}
+  if(btn&&!btn.disabled){e.preventDefault();pickSlot(slot);}
 });
 // What Tab can reach in the popup right now: its controls that are shown and enabled, in order.
 function popStops(){
@@ -1462,8 +1369,6 @@ main.addEventListener("click",(e)=>{
   if(fy){asksFyi(fy.dataset.askId,fy.dataset.fyi==="1",fy);return;}
   const rs=t.closest(".q-resolve");
   if(rs){setStatus(rs.dataset.askId,rs.textContent==="Reopen"?"pending":"resolved",rs);return;}
-  const ap=t.closest(".q-approve");
-  if(ap){approve(ap.dataset.askId,ap);return;}
   const dis=t.closest(".q-discard");
   if(dis){discard(dis.dataset.askId,dis);return;}
   const un=t.closest(".q-undo");

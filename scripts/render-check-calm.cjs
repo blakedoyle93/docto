@@ -11,7 +11,7 @@ const root = process.cwd();
   const src = fx.slice(fx.indexOf("`") + 1, fx.lastIndexOf("`")).replace(/\\`/g, "`");
   const dir = mkdtempSync(join(tmpdir(), "docto-calm-"));
   writeFileSync(dir + "/doc.md", src);
-  const server = await startServer({ file: dir + "/doc.md", port: 0, answerer: null });
+  const server = await startServer({ file: dir + "/doc.md", port: 0 });
   const port = server.address().port;
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";

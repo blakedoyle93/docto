@@ -62,23 +62,14 @@ export interface AskKind {
 }
 
 /**
- * The one list of ask kinds. The popup, shortcuts and labels are built from it.
- * Add a kind here and it appears; the server accepts any well-formed kind.
+ * The one list of ask kinds. The popup, shortcuts and labels are built from it. Since wave 2 the page makes no AI
+ * calls, so a person's only action on a highlight is Comment; the server still saves any well-formed kind.
  */
-export const ASK_KINDS: AskKind[] = [
-  { id: "clarify", label: "Explain", stub: false, pill: true, key: "e", termLabel: "Explain term", longer: "simplify" },
-  { id: "simplify", label: "Simplify", stub: false },
-  { id: "visualise", label: "Diagram", stub: false, pill: true, key: "d" },
-  { id: "evidence", label: "Evidence", stub: false, pill: true, key: "v" },
-  { id: "comment", label: "Comment", stub: true, pill: true, key: "c", text: true },
-  { id: "research", label: "Research further", stub: true },
-  { id: "audit", label: "Check against the code", stub: true },
-  { id: "design", label: "Sketch it", stub: true },
-];
+export const ASK_KINDS: AskKind[] = [{ id: "comment", label: "Comment", stub: true, pill: true, key: "c", text: true }];
 
-/** Kind to send for a picked id. A kind with `longer` switches to it past term scope. "ask" is free text. */
+/** Kind to send for a picked id. A kind with `longer` switches to it past term scope. "ask" is free text: a comment. */
 export function kindFor(slot: string, scope: string): string {
-  if (slot === "ask") return "clarify";
+  if (slot === "ask") return "comment";
   const k = ASK_KINDS.find((x) => x.id === slot);
   if (k && k.longer && scope !== "term") return k.longer;
   return slot;

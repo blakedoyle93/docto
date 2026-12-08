@@ -78,7 +78,7 @@ ${LONG}${LONG}
 async function open(w: number, scheme: "light" | "dark", opts: { reduced?: boolean; print?: boolean; s?: string; h?: number } = {}) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-mockside-")), "d.md");
   writeFileSync(file, opts.s ?? src());
-  const s = await startServer({ file, port: 0, answerer: null, author: false });
+  const s = await startServer({ file, port: 0, author: false });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: opts.h ?? 900 }, colorScheme: scheme, reducedMotion: opts.reduced ? "reduce" : "no-preference" });
   const page = await ctx.newPage();

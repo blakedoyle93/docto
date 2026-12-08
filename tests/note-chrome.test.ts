@@ -79,7 +79,7 @@ afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); 
 async function open(w: number, scheme: "light" | "dark", hash: string) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-note-")), "d.md");
   writeFileSync(file, SRC);
-  const s = await startServer({ file, port: 0, answerer: null, author: false });
+  const s = await startServer({ file, port: 0, author: false });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" });
   const page = await ctx.newPage();

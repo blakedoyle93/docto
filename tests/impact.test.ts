@@ -14,7 +14,6 @@ import { lintDoc } from "../src/lint.js";
 import { OPS, addImpact, runOp } from "../src/edit.js";
 import { DEPTH_JS, renderDoc, renderLens } from "../src/render.js";
 import { recordTitle } from "../src/records.js";
-import { SYSTEM } from "../src/instruct.js";
 import { authorScript } from "../src/author-client.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -172,9 +171,8 @@ describe("impact: view", () => {
   });
 });
 
-describe("impact: instruct, help, skill and author menu", () => {
-  it("is in the instruct prompt, --help, the skill and the author's add menu", () => {
-    expect(SYSTEM).toContain("- add-impact:");
+describe("impact: help, skill and author menu", () => {
+  it("is in --help, the skill and the author's add menu", () => {
     expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("docto add impact <file.md>");
     expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toContain("`add impact <file>");
     expect(authorScript()).toContain('op:"add-impact"');

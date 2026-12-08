@@ -11,7 +11,7 @@ const root = process.cwd();
   const stress = `\n:::sequence{id=s-stress section=design audience=eng,vis depth=detail caption="Stress: 8 lanes, long labels"}\n\`\`\`sequence\nparticipants Browser, Edge, Gateway, Auth, Cache, Orders, Billing, Ledger\nBrowser->>Edge: ${long}\nEdge->>Gateway: forward\nGateway->>Auth: ${long}\nAuth-->>Gateway: ok\nGateway->>Orders: create order\nNote over Orders,Billing: Orders waits for Billing to confirm "hold" & release\nOrders->>Billing: hold funds\nBilling->>Ledger: write a pending entry\nLedger-->>Billing: id\nBilling-->>Orders: held\nOrders->>Cache: warm\nOrders-->>Gateway: 201\nGateway-->>Edge: 201\nEdge-->>Browser: ${long}\nlink Ledger c-visibility\n\`\`\`\n:::\n`;
   const src = readFileSync(root + "/examples/doctopus-research.md", "utf8");
   writeFileSync(dir + "/doc.md", src.replace(/\n:::claim\{id=c-lens /, stress + "\n:::claim{id=c-lens "));
-  const server = await startServer({ file: dir + "/doc.md", port: 4798, answerer: null });
+  const server = await startServer({ file: dir + "/doc.md", port: 4798 });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
   mkdirSync(out, { recursive: true });

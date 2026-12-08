@@ -10,7 +10,7 @@ const root = process.cwd();
   const { tmpdir } = require("os"); const { join } = require("path");
   const dir = mkdtempSync(join(tmpdir(), "docto-wb-"));
   copyFileSync(root + "/examples/doctopus-research.md", dir + "/doc.md");
-  const server = await startServer({ file: dir + "/doc.md", port: 4796, answerer: null });
+  const server = await startServer({ file: dir + "/doc.md", port: 4796 });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
   const SHOTS = new Set(["toolbar-1440-light", "touch-390-light", "touch-320-dark", "asks-1440-dark", "asks-390-light", "jump-760-light", "standalone-1440-light", "standalone-390-dark"]);

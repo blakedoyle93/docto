@@ -14,7 +14,6 @@ import { today, decisionModel } from "../src/decisions.js";
 
 // A fixed clock: no test here depends on the day it runs.
 const NOW = new Date(2031, 2, 4, 23, 59);
-import { SYSTEM } from "../src/instruct.js";
 import { approveAll } from "./approve-all.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -111,12 +110,6 @@ describe("set on decision attributes", () => {
   });
 });
 
-describe("instruct prompt", () => {
-  it("teaches the trail ops", () => {
-    for (const op of ["add-decision", "add-conflict", "log-decision", "set-doc"]) expect(SYSTEM).toContain(`- ${op}:`);
-    expect(SYSTEM).toMatch(/supersedes/);
-  });
-});
 
 describe("cli only: a doc with a superseded decision and a conflict", () => {
   it("new, add, log, add conflict, set-doc, check --strict, build", () => {

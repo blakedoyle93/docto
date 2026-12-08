@@ -526,7 +526,7 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
   it("approving the last pending record on the author page takes the Menu's dot and the count from its label", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "docto-calm-au-")), "d.md");
     writeFileSync(file, FRONT("") + `:::claim{id=c1 section=a depth=summary status=pending}\nOne.\n:::\n`);
-    const sv = await startServer({ file, port: 0, answerer: null, author: true });
+    const sv = await startServer({ file, port: 0, author: true });
     servers.push(sv);
     const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     try {

@@ -45,7 +45,7 @@ afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); 
 async function open(w = 1440, scheme: "light" | "dark" = "light") {
   const file = join(mkdtempSync(join(tmpdir(), "docto-slash-")), "d.md");
   writeFileSync(file, SRC);
-  const s = await startServer({ file, port: 0, answerer: null, author: true });
+  const s = await startServer({ file, port: 0, author: true });
   servers.push(s);
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" });
   const page = await ctx.newPage();
@@ -273,7 +273,7 @@ describe.skipIf(!canRun)("round 2: swaps stay single and in order", () => {
   async function openWith(src: string) {
     const file = join(mkdtempSync(join(tmpdir(), "docto-slash2-")), "d.md");
     writeFileSync(file, src);
-    const s = await startServer({ file, port: 0, answerer: null, author: true });
+    const s = await startServer({ file, port: 0, author: true });
     servers.push(s);
     const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     const page = await ctx.newPage();

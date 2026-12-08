@@ -61,8 +61,8 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "docto-author-"));
   file = join(dir, "d.md");
   writeFileSync(file, DOC);
-  on = await startServer({ file, port: 0, answerer: null, author: true });
-  off = await startServer({ file, port: 0, answerer: null });
+  on = await startServer({ file, port: 0, author: true });
+  off = await startServer({ file, port: 0 });
   onPort = port(on);
   offPort = port(off);
 });

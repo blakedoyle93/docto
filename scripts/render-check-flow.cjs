@@ -11,7 +11,7 @@ const root = process.cwd();
   const src = readFileSync(root + "/examples/doctopus-research.md", "utf8");
   // Put the second flow right before f-ask in the file so the (closed) first flow in document order is another record.
   writeFileSync(dir + "/doc.md", src.replace(/\n:::flow\{id=f-ask/, second + "\n:::flow{id=f-ask"));
-  const server = await startServer({ file: dir + "/doc.md", port: 4797, answerer: null });
+  const server = await startServer({ file: dir + "/doc.md", port: 4797 });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const out = root + "/docs/render-check/";
   mkdirSync(out, { recursive: true });
