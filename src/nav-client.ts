@@ -24,12 +24,12 @@ function navParse(hash){
   }
   return out;
 }
+// One view: the address carries no lens and no level (an old one is read and dropped). S4 finishes this file.
 function navBuild(st){
-  const p=["lens="+encodeURIComponent(st.lens)];
-  if(st.depth&&navOwn(NAV_LEVELS,st.depth))p.push("depth="+st.depth);
+  const p=[];
   if(st.why)p.push("view=why");
   for(const k of ["r","s","t","a"])if(st[k])p.push(k+"="+encodeURIComponent(st[k]));
-  return "#"+p.join("&");
+  return p.length?"#"+p.join("&"):"";
 }
 `;
 
@@ -48,8 +48,8 @@ export const NAV_CSS = `
 `;
 
 /**
- * Page script. Needs NAV_JS, main, LENSES, LABELS, applyLens, revealRecord, findRec, flashOnly, say, reducedMotion,
- * navDepth, depthFromLink and depthRefresh (DEPTH_STATE_JS) in scope; trailGo, trailSync, whyOn and focusAsk are used when the page has them.
+ * Page script. Needs NAV_JS, main, wirePage, revealRecord, findRec, flashOnly, say, reducedMotion, setApprovedOnly
+ * and approvedOnly in scope; trailGo, trailSync, whyOn and focusAsk are used when the page has them.
  */
 export const NAV_SCRIPT = `
 // What the current history entry points at: a record, a section, a trail entry or a comment. One at a time.
@@ -66,7 +66,7 @@ function navTell(text){
 function navQuiet(){if(navNote)navNote.hidden=true;}
 if(navNote)navNote.addEventListener("click",(e)=>{if(e.target.closest(".nn-x"))navQuiet();});
 function navState(){
-  return {lens:main.dataset.lens||LENSES[0],depth:navDepth(),why:typeof whyOn==="function"&&whyOn(),r:navT.r,s:navT.s,t:navT.t,a:navT.a};
+  return {why:typeof whyOn==="function"&&whyOn(),r:navT.r,s:navT.s,t:navT.t,a:navT.a};
 }
 // push: a jump adds a history entry; anything else (a depth click, a view toggle) rewrites the one the reader is on.
 function navWrite(push){
@@ -91,14 +91,7 @@ function navTarget(k,v,push){
   navQuiet();
   navWrite(push!==false);
 }
-// The lens control: a new entry, so Back returns to the lens the reader came from.
-function navLens(l){
-  if(!LENSES.includes(l))return;
-  navT={r:null,s:null,t:null,a:null};navQuiet();
-  if(main.dataset.lens!==l)applyLens(l);
-  navWrite(true);
-}
-// A record: revealed (depth, lens and the approved-only filter all give way), opened, scrolled to, focused and flashed.
+// A record: revealed (its folds, its sources chip and the approved-only filter give way), opened, scrolled to, focused and flashed.
 // Returns the record, or null when the doc has no such record: then nothing moves.
 function navShow(id,instant){
   const rec=revealRecord(id);
@@ -115,8 +108,8 @@ function navSecEl(id){return [...main.querySelectorAll(".doc-section")].find(s=>
 function navSection(id,instant){
   const sec=navSecEl(id);
   if(!sec)return null;
-  // A section the detail level empties is raised for this visit, like a record a jump lands on.
-  if(sec.hidden){raised[id]="all";applyDepth(sec);syncDoc();buildJump();graphDepth();readSync();}
+  // A section the approved-only filter emptied gives way to the jump, like a record a jump lands on.
+  if(sec.hidden&&approvedOnly())setApprovedOnly(false);
   sec.scrollIntoView({behavior:instant||reducedMotion()?"auto":"smooth",block:"start"});
   const h=sec.querySelector("h2");
   if(h){h.setAttribute("tabindex","-1");h.focus({preventScroll:true});}
@@ -141,25 +134,9 @@ function navApply(initial){
   navSeen=location.hash;
   navQuiet();
   let note="",keep=false;
-  let lens=st.lens&&LENSES.includes(st.lens)?st.lens:null;
-  if(st.lens&&!lens)note="There is no \\""+String(st.lens).slice(0,40)+"\\" pull. Showing "+LABELS[LENSES[0]]+".";
-  // A page built with --lens opens there when the address names no lens; a level the reader saved still wins over the lens's own.
-  if(!lens&&!st.lens&&initial){
-    const dl=main.getAttribute("data-default-lens");
-    if(dl&&LENSES.includes(dl)){
-      lens=dl;
-      const saved=validLevel(docLevel)||Object.keys(levels).some(k=>validLevel(levels[k]));
-      if(!st.depth&&!saved)depthFromLink(dl==="po"?"summary":"detail");
-    }
-  }
-  if(!lens)lens=LENSES[0];
-  // A level in the address is taken at load and from an address the reader typed or was sent. Going Back to an entry
-  // this page wrote keeps the level the reader has since chosen: Back is about place, not about undoing a choice.
-  let mine=false;try{mine=!initial&&!!history.state&&history.state.n===1;}catch(e){}
-  const depthMoved=!mine&&!!st.depth&&st.depth!==navDepth();
-  if(depthMoved)depthFromLink(st.depth);
-  if(initial||lens!==main.dataset.lens)applyLens(lens);
-  else{if(depthMoved)depthRefresh();if(typeof trailSync==="function")trailSync();}
+  // A lens or a level in the address (an old link) is read and dropped: the page is one view.
+  if(initial)wirePage();
+  else if(typeof trailSync==="function")trailSync();
   navT={r:st.r,s:st.s,t:st.t,a:st.a};
   // A reload would put the scroll back where it was after this script has moved it to the target. For this load the
   // page places itself; once loaded the browser's own restoring is back on, for Back and Forward.

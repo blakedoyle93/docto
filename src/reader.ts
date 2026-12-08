@@ -454,53 +454,9 @@ export const READER_CSS = `
 `;
 
 /**
- * What a section shows at a level, shared by the page script and the tests. Plain JS, no DOM; needs DEPTH_JS before it.
- * recs: {id, depth, type, vis, tz, par, evOpen} in page order (par: id of the record this one is nested under, or "";
- * evOpen: the reader opened this record's evidence count). moreOpen: the reader opened the section's "N more" count.
- * decOpen: the reader opened the section's "N decisions" line (stub on a result: the decision waits behind that line).
- * only: the "Show only approved" filter is on (pend on a rec: it is not approved).
- * lead on a result: the section's lead at Summary, shown once and cut to a few lines.
- * Each result: hidden, teased, more (waits behind the section count), chip (shows an evidence count), behind (evidence behind that count).
+ * The read line's arithmetic, shared by the page script and the tests. Plain JS, no DOM; needs DOM_JS before it.
  */
 export const READ_JS = `
-const PARA_T={claim:1,goal:1,term:1,answer:1,summary:1,evidence:1};
-function secPlan(recs,sw,level,moreOpen,only,decOpen){
-  // only: the reader asked for approved records alone, so one that is not approved (r.pend) is off the page, and so is what hangs under it.
-  const out=recs.map(r=>({hidden:recHidden(sw,r.depth,level)||(!!only&&!!r.pend),teased:false,more:false,chip:false,behind:false,pend:!!only&&!!r.pend}));
-  const ix={};recs.forEach((r,i)=>{ix[r.id]=i;});
-  const par=(i)=>recs[i].par&&own(ix,recs[i].par)?ix[recs[i].par]:-1;
-  // Summary: each section shows its lead in full, once. The other text records wait behind one "N more" count at the
-  // foot of the section. A decision, risk, conflict, problem or drawing never goes behind it.
-  if(level==="summary"){
-    let lead=false;
-    recs.forEach((r,i)=>{
-      if(par(i)>=0||out[i].hidden||!own(PARA_T,r.type))return;
-      if(!lead){lead=true;out[i].lead=true;return;}
-      out[i].more=true;out[i].hidden=!moreOpen;
-    });
-  }
-  // Settled evidence (r.ing: it sits in the record's sources group) is a count on the record it supports, at every level.
-  // Opening the count shows all of it, whatever its depth. Evidence that is pending or in conflict (r.pg: its own group) is never tucked: it stays on the page with its parent, whatever the depth says. Only the reader's own "approved only" takes it away.
-  recs.forEach((r,i)=>{
-    const p=par(i);
-    if(p<0||out[p].hidden)return;
-    // r.ing is set by the page from where the record sits; a plain record list without it reads as: evidence nobody is waiting on.
-    if((r.ing!==undefined?r.ing:r.type==="evidence"&&!r.pend)&&!out[i].pend){
-      out[p].chip=true;
-      out[i].behind=!recs[p].evOpen;
-      out[i].hidden=out[i].behind;
-    }else if(r.pg&&!only){out[i].hidden=false;}
-  });
-  // A section never loses every decision to the depth switch. When the level hides all of them they wait behind one
-  // line, "N decisions, latest <date>. Show" (stub), and decOpen (the reader opened it) puts them back.
-  const decs=[];recs.forEach((r,i)=>{if(r.type==="decision"&&par(i)<0&&!out[i].pend)decs.push(i);});
-  if(decs.length&&decs.every(i=>out[i].hidden))decs.forEach(i=>{out[i].stub=true;out[i].hidden=!decOpen;});
-  const gone=(i)=>out[i].hidden||(par(i)>=0&&gone(par(i)));
-  // Text folds only behind a visual that is on screen at this level.
-  const vis=recs.some((r,i)=>r.vis&&!gone(i));
-  if(level!=="all"&&vis)recs.forEach((r,i)=>{out[i].teased=!!r.tz;});
-  return out;
-}
 // The read line. items: {shown, open, teased, lead, type, w, tw, zw}. A block is a record on screen, open or as its title row.
 // Minutes: words at ${WORDS_PER_MINUTE} a minute plus ${LOOK_SECONDS} seconds for each open drawing, rounded up.
 const DRAWN_T=${JSON.stringify(Object.fromEntries(DRAWN_TYPES.map((t) => [t, 1])))};
@@ -522,17 +478,17 @@ function readLine(c,short){
 }
 `;
 
-/** Page script. Uses main, levelOf and raised from DEPTH_STATE_JS and the functions of DEPTH_JS and READ_JS. */
+/** Page script. Uses main, the functions of DOM_JS and READ_JS, and buildJump, graphDepth in scope. */
 export const READER_SCRIPT = `
-// "Show only approved": kept on main for this visit. Nothing on the page turns it on any more (Review N replaced its button); the hooks stay for the depth and graph code.
+// "Show only approved": kept on main for this visit. Nothing on the page turns it on any more (Review N replaced its button); the hooks stay for the graph code.
 function approvedOnly(){return main.getAttribute("data-approved-only")==="1";}
 // The lede sits above the sections: it follows the same rule.
 function pendSync(){const on=approvedOnly();main.querySelectorAll(".lens-summary > .rec").forEach(r=>{setHid(r,on&&r.getAttribute("data-status")!=="approved");});}
 function setApprovedOnly(on){
   if(on)main.setAttribute("data-approved-only","1");else main.removeAttribute("data-approved-only");
-  main.querySelectorAll(".doc-section").forEach(applyDepth);
+  main.querySelectorAll(".doc-section").forEach(secSync);
   pendSync();
-  syncDoc();buildJump();graphDepth();readSync();
+  buildJump();graphDepth();readSync();
 }
 // Review N: each click goes to the next record that needs review, in doc order, and wraps. After an edit the list
 // can shrink: the record that was next keeps its place.
@@ -544,11 +500,6 @@ document.addEventListener("click",(e)=>{
   rvPos=i;rvLast=ids[i];flashRecord(rvLast);
 });
 // The sources group opens when the reader opened it by hand, and by default at All; data-evo="0" is the reader closing it again at All.
-function recInfo(el,lv){
-  const a=(k)=>el.getAttribute(k);
-  const up=el.parentElement,ev=a("data-evo");
-  return {id:a("data-record-id"),depth:a("data-depth"),type:a("data-type"),vis:a("data-vis")==="1",tz:a("data-tz")==="1",par:a("data-par")||"",evOpen:ev==="1"||(ev===null&&lv==="all"),pend:a("data-status")!=="approved",ing:!!up&&up.classList.contains("evidence"),pg:!!up&&up.classList.contains("ev-pending")};
-}
 function ownBtn(el,sel){const b=el.querySelector(sel);return b&&b.closest(".rec")===el?b:null;}
 // What the reader opened by hand is kept on the element only: a lens change or a reload starts folded again.
 function teaserSet(el,on){
@@ -561,56 +512,41 @@ function teaserSet(el,on){
   setAttr(b,"aria-label",label);
   const n=b.querySelector(".tz-n");if(n)setText(n,label);
 }
-function readerDepth(sec,lv,sw){
-  const els=[...sec.querySelectorAll(".rec")];
-  const moreOpen=sec.getAttribute("data-more")==="1";
+// A record's sources chip: the count of what it opens, and whether the group under it is open. Closed unless the reader (or a jump) opened it: data-evo="1".
+function evSync(el){
+  const chip=ownBtn(el,".ev-chip");if(!chip)return;
+  const only=approvedOnly(),open=el.getAttribute("data-evo")==="1";
+  const box=kid(chip.parentElement,"evidence");
+  // The count is of what the chip opens: the settled evidence (with the approved-only filter on, the approved ones) and the record's own links.
+  let n=0;
+  if(box){n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length+box.querySelectorAll(".refs .ref").length;setText(kid(chip,"ev-lbl")||chip,n+(n===1?" source":" sources")+(box.querySelector(".status-drift")?", code changed":""));}
+  setHid(chip,!box||n===0);setAttr(chip,"aria-expanded",String(open));
+  if(box)setAttr(box,"data-chip",open?"0":"1");
+}
+// What the page shows of one section: the "Show only approved" filter (a record not approved leaves the page, and what hangs under it),
+// the sources chips, the folded text behind a drawing, and the empty states. Records inside a fold count like any other:
+// a fold, a row of tiles or a section whose records are all gone goes with them. Run at load and after the filter changes.
+function secSync(sec){
   const only=approvedOnly();
-  // "All" means all: on the way into All every record opens, title-row ones too; on the way out those close again.
-  // Done only when the level changes, so a record the reader closes by hand at All stays closed.
-  const was=sec.getAttribute("data-level");
-  // The sources groups open by default at All (and close again on the way out): the choice made by hand at one level is not carried to the other.
-  if(was&&(was==="all")!==(lv==="all"))els.forEach(el=>{if(el.hasAttribute("data-evo"))el.removeAttribute("data-evo");});
-  if(lv==="all"&&was!=="all")els.forEach(el=>{if(!el.open){el.open=true;el.setAttribute("data-allo","1");}});
-  if(lv!=="all"&&was==="all")els.forEach(el=>{if(el.getAttribute("data-allo")==="1"){el.open=false;el.removeAttribute("data-allo");}});
-  const decOpen=sec.getAttribute("data-deco")==="1";
-  const info=els.map(el=>recInfo(el,lv));
-  const plan=secPlan(info,sw,lv,moreOpen,only,decOpen);
-  const stub=kid(sec,"dec-stub");
-  if(stub){
-    const ds=els.filter((el,i)=>plan[i].stub),n=ds.length;
-    setHid(stub,!n);setAttr(stub,"aria-expanded",String(decOpen));
-    const latest=ds.map(el=>el.getAttribute("data-ddate")||"").sort().pop()||"";
-    setText(stub,decOpen?"Hide "+(n===1?"the decision":"the "+n+" decisions"):n+(n===1?" decision":" decisions")+", "+(latest?"latest "+dayText(latest):"none dated")+". Show");
-  }
-  setAttr(sec,"data-level",lv);
-  const nMore=plan.filter(p=>p.more).length,mb=kid(sec,"sec-more");
-  if(mb){setHid(mb,!nMore);setAttr(mb,"aria-expanded",String(moreOpen));setText(mb,nMore+" more "+(nMore===1?"record":"records"));}
-  els.forEach((el,i)=>{
-    const p=plan[i];
-    setHid(el,p.hidden);
-    // Behind a count, one click away: the "N hidden" note does not count these.
-    setAttr(el,"data-evh",p.behind||(p.more&&p.hidden)||(p.stub&&p.hidden)?(p.behind?"ev":p.stub?"dec":"more"):null);
-    const chip=ownBtn(el,".ev-chip");
-    if(chip){
-      const open=info[i].evOpen;
-      const box=kid(chip.parentElement,"evidence");
-      // The count is of what the chip opens: the settled evidence (with the approved-only filter on, the approved ones) and the record's own links.
-      let n=0;
-      if(box){n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length+box.querySelectorAll(".refs .ref").length;setText(kid(chip,"ev-lbl")||chip,n+(n===1?" source":" sources")+(box.querySelector(".status-drift")?", code changed":""));}
-      setHid(chip,!box||n===0);setAttr(chip,"aria-expanded",String(open));
-      if(box)setAttr(box,"data-chip",open?"0":"1");
-    }
-    teaserSet(el,p.teased);
-    setAttr(el,"data-lead",p.lead&&!p.hidden?"1":null);
+  sec.querySelectorAll(".rec").forEach(el=>{
+    setHid(el,only&&el.getAttribute("data-status")!=="approved");
+    evSync(el);
+    teaserSet(el,el.getAttribute("data-tz")==="1");
   });
   // A pending group whose records the filter took away has nothing to say.
   sec.querySelectorAll(".ev-pending").forEach(g=>{setHid(g,[...g.children].filter(c=>c.classList.contains("rec")).every(c=>c.hidden));});
+  sec.querySelectorAll(".tiles").forEach(t=>{setHid(t,[...t.children].every(r=>r.hidden));});
+  sec.querySelectorAll(".fold").forEach(f=>{setHid(f,[...f.querySelectorAll(":scope > .fold-body > .rec")].every(r=>r.hidden));});
+  // With the filter on, a section that holds nothing approved says so instead of going blank or missing.
+  const tops=[...sec.querySelectorAll(":scope > .rec, :scope > .tiles > .rec, :scope > .fold > .fold-body > .rec")];
+  const pend=tops.filter(r=>r.dataset.status!=="approved").length;
+  const none=only&&tops.length>0&&pend===tops.length;
+  const empty=kid(sec,"sec-empty");
+  if(empty){setHid(empty,!none);setText(empty,none?"Nothing approved in this section yet ("+pend+(pend===1?" needs":" need")+" your review).":"");}
+  setHid(sec,!none&&tops.length>0&&tops.every(r=>r.hidden));
   capLater();
 }
-// A tall evidence card is capped by the stylesheet at Summary and Detail. The "Show all" button appears only where text is cut.
-const MONTHS_S=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-// "2026-12-05" as "5 Dec 2026", the way the trail writes a date.
-function dayText(iso){const m=/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(iso);return m?Number(m[3])+" "+MONTHS_S[Number(m[2])-1]+" "+m[1]:iso;}
+// A tall evidence card is capped by the stylesheet. The "Show all" button appears only where text is cut.
 function kid(el,cls){return el?[...el.children].find(c=>c.classList.contains(cls))||null:null;}
 // Every measurement is read before anything is written, so the page is laid out once however many cards there are.
 function capSync(root){
@@ -632,60 +568,29 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(capLater);
 main.addEventListener("click",(e)=>{
   const m=e.target.closest(".ev-more");
   if(m){const el=m.closest(".rec");if(el.getAttribute("data-uncap")==="1")el.removeAttribute("data-uncap");else el.setAttribute("data-uncap","1");capSync(el);readSync();return;}
-  const ds=e.target.closest(".dec-stub");
-  if(ds){const sec=ds.closest(".doc-section");if(sec.getAttribute("data-deco")==="1")sec.removeAttribute("data-deco");else sec.setAttribute("data-deco","1");applyDepth(sec);syncDoc();buildJump();graphDepth();readSync();return;}
-  const sm=e.target.closest(".sec-more");
-  if(sm){const sec=sm.closest(".doc-section");if(sec.getAttribute("data-more")==="1")sec.removeAttribute("data-more");else sec.setAttribute("data-more","1");applyDepth(sec);graphDepth();readSync();return;}
   const c=e.target.closest(".ev-chip");if(!c)return;
-  const el=c.closest(".rec"),sec=el.closest(".doc-section");
+  const el=c.closest(".rec");
   el.setAttribute("data-evo",c.getAttribute("aria-expanded")==="true"?"0":"1");
-  if(sec){applyDepth(sec);graphDepth();readSync();}
+  evSync(el);graphDepth();readSync();
 });
-// Reveal-on-jump. A link to a record the depth switch hides raises that section's level for this visit (in raised, never saved);
-// a record only another lens carries switches the lens. Returns the record, or null when no lens shows it.
-function lensWith(id){
-  const q='[data-record-id="'+CSS.escape(String(id))+'"]';
-  for(const l of LENSES){const t=document.getElementById("lens-"+l);if(t&&t.content&&t.content.querySelector(q))return l;}
-  return null;
-}
-function revealRecord(id,sameLens){
+// Reveal-on-jump. A link to a record opens what holds it: every fold above it, and the sources chip of the record it is evidence for.
+// "Show only approved" gives way when it took the record off the page. Returns the record, or null when the doc has no such record.
+// (The second argument is the old same-lens flag; it is ignored.)
+function revealRecord(id){
   let rec=findRec(id);
-  if(!rec){
-    const l=sameLens?null:lensWith(id);
-    if(!l)return null;
-    // The lens changes here; the jump that asked for the record writes the address, lens and record in one history
-    // entry, so Back returns to the lens and the place the reader came from.
-    applyLens(l);
-    say("Switched to the "+LABELS[l]+" pull to show this record");
-    rec=findRec(id);if(!rec)return null;
-  }
+  if(!rec)return null;
   // "Show only approved" took the record (or the one it hangs under) off the page: the filter gives way to the jump.
   if(approvedOnly()){
     let pend=false;
     for(let r=rec;r;r=r.parentElement?r.parentElement.closest(".rec"):null)if(r.getAttribute("data-status")!=="approved")pend=true;
     if(pend){setApprovedOnly(false);say("Showing pending records too, to show this one");rec=findRec(id);if(!rec)return null;}
   }
-  const sec=rec.closest(".doc-section");
   let moved=false;
-  // Behind a count ("N more" for the section, "N evidence" on a record): open that count, outermost first.
-  const openBehind=()=>{
-    const chain=[];for(let r=rec;r;r=r.parentElement?r.parentElement.closest(".rec"):null)chain.unshift(r);
-    for(const r of chain){
-      const how=r.getAttribute("data-evh");if(!how)continue;
-      const up=r.parentElement?r.parentElement.closest(".rec"):null;
-      if(how==="more")sec.setAttribute("data-more","1");else if(how==="dec")sec.setAttribute("data-deco","1");else if(up)up.setAttribute("data-evo","1");
-      applyDepth(sec);moved=true;
-    }
-  };
-  if(sec)openBehind();
-  if(sec&&rec.closest("[hidden]")){
-    let need=0;
-    for(let r=rec;r;r=r.parentElement?r.parentElement.closest(".rec"):null){const d=r.getAttribute("data-depth");if(own(RANK,d)&&RANK[d]>need)need=RANK[d];}
-    if(need>MAXR[levelOf(sec)]){
-      raised[sec.getAttribute("data-section")]=["summary","detail","all"][need];
-      applyDepth(sec);syncDoc();buildJump();moved=true;
-      // The raised level may tuck this record's evidence behind its chip: open that too.
-      openBehind();
+  for(let p=rec.parentElement;p;p=p.parentElement){
+    if(p.tagName==="DETAILS"&&p.classList.contains("fold")&&!p.open){p.open=true;moved=true;}
+    if(p.classList.contains("evidence")){
+      const owner=p.parentElement?p.parentElement.closest(".rec"):null;
+      if(owner&&owner.getAttribute("data-evo")!=="1"){owner.setAttribute("data-evo","1");evSync(owner);moved=true;}
     }
   }
   if(moved)graphDepth();
@@ -741,7 +646,8 @@ function onScreen(el,seen){
   const p=el.parentElement;
   if(!p||p===main||el===main)return true;
   if(seen.has(p))return seen.get(p);
-  const ok=!(p.matches("details")&&!p.open)&&onScreen(p,seen);
+  // A sources box behind its closed chip (data-chip="1", hidden by CSS) is not on screen either.
+  const ok=!(p.matches("details")&&!p.open)&&p.getAttribute("data-chip")!=="1"&&onScreen(p,seen);
   seen.set(p,ok);return ok;
 }
 function readItems(){
@@ -765,11 +671,7 @@ function readNow(){
   const span=(cls,short)=>{const s=document.createElement("span");s.className=cls;s.textContent=readLine(c,short);return s;};
   // Both lengths are in the page and the stylesheet picks one, so the line never wraps at 390.
   readEl.replaceChildren(span("rl-long",false),span("rl-short",true));
-  // The line is not drawn in the page: the lens control says it as its title (the pull and how much of the doc it shows).
-  const lensEl=document.querySelector(".bar .lens");
-  const lensName=document.getElementById("slug-lens");
-  if(lensEl&&lensName)lensEl.setAttribute("title",lensName.textContent+", "+readLine(c,false).replace(/^S/,"s"));
-  // Reading time for what this lens and level show, the last-but-one item of the meta line (it stays hidden without script).
+  // Reading time for what is open on the page, the last-but-one item of the meta line (it stays hidden without script).
   const minEl=document.getElementById("meta-min");
   if(minEl){const t=c.minutes+" min";if(minEl.textContent!==t)minEl.textContent=t;if(minEl.hidden)minEl.hidden=false;}
 }
@@ -788,9 +690,9 @@ main.addEventListener("click",(e)=>{
   el.setAttribute("data-tzo","1");teaserSet(el,true);
 });
 // Opening or closing a record changes what is on screen. toggle does not bubble, so it is caught on the way down.
-// Only records matter: the graph panel, Connections and list views toggle too and change nothing the line counts.
+// Only records and folds matter: the graph panel, Connections and list views toggle too and change nothing the line counts.
 main.addEventListener("toggle",(e)=>{
-  const t=e.target;if(!t||!t.classList||!t.classList.contains("rec"))return;
+  const t=e.target;if(!t||!t.classList||!(t.classList.contains("rec")||t.classList.contains("fold")))return;
   readSync();capLater();
 },true);
 `;

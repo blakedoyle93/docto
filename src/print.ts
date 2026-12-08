@@ -57,13 +57,14 @@ a.src-chip::after,a.ref-ticket::after{display:block;position:static!important;in
 export const PRINT_SCRIPT = `
 let printOpened=null,printEv=[];
 // A closed sources group is paper too: the page opens each for the print and puts the reader's own choice back.
-function printEvidence(){if(typeof applyDepth==="function")main.querySelectorAll(".doc-section").forEach(applyDepth);}
+function printEvidence(){if(typeof evSync==="function")main.querySelectorAll(".rec").forEach(evSync);}
 function printOn(){
   if(printOpened)return;
   printOpened=[];printEv=[];
   main.querySelectorAll('.ev-chip[aria-expanded="false"]').forEach(c=>{const r=c.closest(".rec");if(!r||r.closest("[hidden]"))return;printEv.push([r,r.getAttribute("data-evo")]);r.setAttribute("data-evo","1");});
   if(printEv.length)printEvidence();
-  main.querySelectorAll("details.rec").forEach(d=>{
+  // Every fold is paper too (the stylesheet opens them as well, for a page printed with no script), then every record.
+  main.querySelectorAll("details.fold,details.rec").forEach(d=>{
     if(d.open||d.closest("[hidden]"))return;
     d.open=true;printOpened.push(d);
   });
