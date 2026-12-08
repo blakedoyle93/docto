@@ -12,11 +12,12 @@ import { docIdOf, findReview, isDocId, isReviewFileId, loadJobs, loadReviews, pa
 import { newReviewId, plainName, plainText, validateRequest } from "./server.js";
 import { elementKeys } from "./elements.js";
 import { recordHash } from "./render.js";
-import { EXPORT_FORMAT, applyImport, planImport } from "./reviews-import.js";
+import { EXPORT_FORMAT, MAX_PASTE_BYTES, applyImport, exportBlocks, planImport } from "./reviews-import.js";
+import { readCapped } from "./read-capped.js";
 
 export const REVIEWS_HELP = `  ${CMD} reviews list <file.md> [--all]   This doc's open comments and asks, one per line with its id (--all: resolved and discarded too). Reviews of other docs in the folder are never listed
   ${CMD} reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]   Mark a comment or ask resolved. --note adds a closing reply first (signed --by, default "author"). The id may be shortened to its ending when that is unique
-  ${CMD} reviews import <file.md> <export.json> [--dry-run] [--force]   Take in comments a reader wrote in the built HTML file (its asks list offers them as a block to copy or a JSON file). The export names its doc and must match this one; every comment is checked against the doc's records first, and none is written if one fails. Refused when no comment matches the doc as it is now (the records changed, or it is another doc of the same name); --force imports anyway, into this doc. Importing the same export twice adds nothing
+  ${CMD} reviews import <file.md> (<export.json> | --stdin) [--dry-run] [--force]   Take in comments a reader wrote in the built HTML file (its asks list offers them as a block to copy or a JSON file). The export names its doc and must match this one; every comment is checked against the doc's records first, and none is written if one fails. Refused when no comment matches the doc as it is now (the records changed, or it is another doc of the same name); --force imports anyway, into this doc. Importing the same export twice adds nothing. --stdin reads pasted text instead (a PR or issue comment body, several from gh) and takes every export block out of it, bare or in a fence; blocks for another doc are left out: gh pr view 12 --json comments --jq '.comments[].body' | ${CMD} reviews import doc.md --stdin. ${CMD} stores no token: gh does the fetching
   ${CMD} reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]   Re-attach reviews to this doc after it was renamed: --from names the old file name they are filed under (check prints it). With no --from, takes the reviews that have no doc field. Refuses a doc id whose file is still in the folder. Lists every review it moves; --dry-run writes nothing
   ${CMD} reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]   Add a reply to the thread; the reader sees it in the viewer. Replying takes it off the check inbox, resolving closes it
 `;
@@ -64,24 +65,46 @@ export { EXPORT_FORMAT };
 
 /** Comments a reader wrote in the built file and sent over: checked like the server checks a new comment, then written as open reviews of this doc. */
 function importCmd(args: string[]): number {
-  const p = parse(args, [], ["dry-run", "force"]);
+  const p = parse(args, [], ["dry-run", "force", "stdin"]);
   if (typeof p === "string") return err(p), 1;
-  const [file, from] = p.pos;
-  if (!file || !from || p.pos.length !== 2) return err(`usage: ${CMD} reviews import <file.md> <export.json> [--dry-run] [--force]`), 1;
+  const stdin = Boolean(p.f.stdin);
+  const [file, fromArg] = p.pos;
+  if (!file || (stdin ? p.pos.length !== 1 : !fromArg || p.pos.length !== 2)) return err(`usage: ${CMD} reviews import <file.md> (<export.json> | --stdin) [--dry-run] [--force]`), 1;
   const force = Boolean(p.f.force);
   const doc = loadDoc(file);
   if (!doc) return 1;
-  let text: string;
-  try {
-    text = readFileSync(from, "utf8");
-  } catch (e) {
-    return err(`Cannot read ${from}: ${(e as Error).message}`), 1;
-  }
   let data: unknown;
-  try {
-    data = JSON.parse(text.replace(/^\uFEFF/, ""));
-  } catch {
-    return err(`${from} is not valid JSON`), 1;
+  let from = fromArg as string;
+  let leftOut = "";
+  if (stdin) {
+    // Pasted text: a PR or issue comment body (gh prints them), an email. The export blocks are taken out of it.
+    from = "the pasted text";
+    if (process.stdin.isTTY) return err(`--stdin reads piped text, for example: gh pr view 12 --json comments --jq '.comments[].body' | ${CMD} reviews import ${file} --stdin`), 1;
+    const r = readCapped("-", MAX_PASTE_BYTES + 1);
+    if ("over" in r) return err(`the pasted text is over ${MAX_PASTE_BYTES.toLocaleString("en-US")} bytes: not read`), 1;
+    if ("error" in r) return err(`cannot read stdin: ${r.error}`), 1;
+    const blocks = exportBlocks(r.text) as { doc?: unknown; reviews?: unknown }[];
+    if (blocks.length === 0) return err(`no ${EXPORT_FORMAT} export block in the pasted text: paste the whole block the page's comments list offers (it starts {"format": "${EXPORT_FORMAT}")`), 1;
+    const me = docIdOf(file);
+    const mine = force ? blocks : blocks.filter((b) => b.doc === me);
+    const others = blocks.length - mine.length;
+    if (mine.length === 0) data = blocks[0];
+    else {
+      data = { ...mine[0], doc: (mine[0] as { doc?: unknown }).doc, reviews: mine.flatMap((b) => (Array.isArray(b.reviews) ? b.reviews : [])) };
+      if (others) leftOut = `; ${others} block${others === 1 ? "" : "s"} for another doc left out`;
+    }
+  } else {
+    let text: string;
+    try {
+      text = readFileSync(from, "utf8");
+    } catch (e) {
+      return err(`Cannot read ${from}: ${(e as Error).message}`), 1;
+    }
+    try {
+      data = JSON.parse(text.replace(/^\uFEFF/, ""));
+    } catch {
+      return err(`${from} is not valid JSON`), 1;
+    }
   }
   const plan = planImport(doc, file, data, { force, from });
   if (!plan.ok) {
@@ -90,7 +113,7 @@ function importCmd(args: string[]): number {
   }
   const { me, total, fresh, dup, stale, theirTitle } = plan;
   const say = (r: Review) => `${label(r.kind)} on ${clean(r.anchor.recordId, 60)}${r.anchor.element ? ` (${clean(r.anchor.element, 60)})` : ""} by ${clean(r.reader, 40)}: ${clean(r.text || r.anchor.quote, 80)}`;
-  const skipped = `${dup ? ` (${dup} already imported, skipped)` : ""}${stale && fresh.length ? `; ${stale} of the ${total} ${stale === 1 ? "was" : "were"} written on an earlier version of ${stale === 1 ? "its" : "their"} record` : ""}`;
+  const skipped = `${dup ? ` (${dup} already imported, skipped)` : ""}${stale && fresh.length ? `; ${stale} of the ${total} ${stale === 1 ? "was" : "were"} written on an earlier version of ${stale === 1 ? "its" : "their"} record` : ""}${leftOut}`;
   if (p.f["dry-run"]) {
     for (const r of fresh) out(`would import: ${say(r)}`);
     return out(`dry run: ${fresh.length} review${fresh.length === 1 ? "" : "s"} for ${me}${skipped}, nothing written`), 0;

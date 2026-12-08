@@ -1,0 +1,171 @@
+// Wave 1 (agent loop), the terminal half: a comment export pasted into a PR or issue comment comes back with
+// `reviews import --stdin` (the agent pulls it with gh; docto stores no token), `docto setup claude` writes the MCP
+// config and installs the skills, and an empty doc's check says what to do next.
+import { describe, it, expect, vi } from "vitest";
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DOC, folder } from "./review-fixtures.js";
+import { exportBlocks } from "../src/reviews-import.js";
+import { GUIDE_STEPS } from "../src/guide.js";
+import { DOC_TYPES } from "../src/doc-types.js";
+import { recordHash } from "../src/render.js";
+import { parseDoc } from "../src/parse.js";
+
+vi.setConfig({ testTimeout: 30_000 });
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const cli = join(root, "dist", "cli.js");
+const run = (args: string[], o: { input?: string; cwd?: string; env?: Record<string, string> } = {}) => {
+  const r = spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 20000, input: o.input ?? "", cwd: o.cwd, env: { ...process.env, ...(o.env ?? {}) } });
+  return { status: r.status, out: r.stdout, err: r.stderr };
+};
+const HASH = recordHash(parseDoc(DOC("one.md"), "one.md").doc.records.find((r) => r.id === "c-window")!);
+const exportFor = (doc: string, text: string, created = "2026-12-06T10:00:00.000Z") => ({ format: "docto-reviews", version: 1, doc, title: doc, exported: created, reviews: [{ kind: "comment", lens: "po", reader: "Sam", created, text, anchor: { recordId: "c-window", quote: "", prefix: "", suffix: "", scope: "record", recordHash: HASH } }] });
+const reviewsOf = (dir: string) => existsSync(join(dir, "reviews")) ? readdirSync(join(dir, "reviews")).filter((n) => n.endsWith(".json")).map((n) => JSON.parse(readFileSync(join(dir, "reviews", n), "utf8"))) : [];
+
+describe("reviews import --stdin", () => {
+  it("takes the export block out of a pasted PR comment (prose and a json fence)", () => {
+    const dir = folder(["one.md"]);
+    const body = `Thanks, a few notes from me:\n\n\`\`\`json\n${JSON.stringify(exportFor("one.md", "Why ten minutes?"), null, 2)}\n\`\`\`\n\nCheers {Sam}`;
+    const r = run(["reviews", "import", join(dir, "one.md"), "--stdin"], { input: body });
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.out).toContain("Imported 1 review");
+    expect(reviewsOf(dir).map((x) => x.text)).toEqual(["Why ten minutes?"]);
+  });
+
+  it("takes every block in gh output (two comment bodies), and a second import adds nothing", () => {
+    const dir = folder(["one.md"]);
+    const bodies = [JSON.stringify(exportFor("one.md", "First")), `LGTM\r\n~~~\r\n${JSON.stringify(exportFor("one.md", "Second", "2026-12-06T11:00:00.000Z"), null, 1).replace(/\n/g, "\r\n")}\r\n~~~`].join("\n");
+    expect(run(["reviews", "import", join(dir, "one.md"), "--stdin"], { input: bodies }).status).toBe(0);
+    expect(reviewsOf(dir).map((x) => x.text).sort()).toEqual(["First", "Second"]);
+    const again = run(["reviews", "import", join(dir, "one.md"), "--stdin"], { input: bodies });
+    expect(again.status).toBe(0);
+    expect(again.out).toContain("2 already imported");
+    expect(reviewsOf(dir)).toHaveLength(2);
+  });
+
+  it("leaves out blocks written on another doc, and says so", () => {
+    const dir = folder(["one.md", "two.md"]);
+    const input = `${JSON.stringify(exportFor("one.md", "Mine"))}\n${JSON.stringify(exportFor("two.md", "Theirs"))}`;
+    const r = run(["reviews", "import", join(dir, "one.md"), "--stdin"], { input });
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/1 block for another doc left out/);
+    expect(reviewsOf(dir).map((x) => x.text)).toEqual(["Mine"]);
+  });
+
+  it("refuses text with no export block, a file and --stdin together, and a dry run writes nothing", () => {
+    const dir = folder(["one.md"]);
+    const none = run(["reviews", "import", join(dir, "one.md"), "--stdin"], { input: "just a comment {not json}" });
+    expect(none.status).toBe(1);
+    expect(none.err).toMatch(/no docto-reviews export block/);
+    writeFileSync(join(dir, "x.json"), JSON.stringify(exportFor("one.md", "x")));
+    expect(run(["reviews", "import", join(dir, "one.md"), join(dir, "x.json"), "--stdin"]).status).toBe(1);
+    const dry = run(["reviews", "import", join(dir, "one.md"), "--stdin", "--dry-run"], { input: JSON.stringify(exportFor("one.md", "Dry")) });
+    expect(dry.status).toBe(0);
+    expect(dry.out).toContain("would import");
+    expect(reviewsOf(dir)).toHaveLength(0);
+  });
+
+  it("finds blocks in linear time: 80,000 repeats of each awkward character", () => {
+    const block = JSON.stringify(exportFor("one.md", "x"));
+    for (const ch of ["\n", "\r", "\r\n", " ", " ", " ", "\t", "{", "\"", "```\n"]) {
+      const t0 = Date.now();
+      const found = exportBlocks(ch.repeat(80_000) + block);
+      expect(Date.now() - t0, JSON.stringify(ch)).toBeLessThan(2000);
+      if (ch !== "{" && ch !== "\"") expect(found, JSON.stringify(ch)).toHaveLength(1);
+    }
+  });
+});
+
+describe("docto setup claude", () => {
+  const project = () => { const p = realpathSync(mkdtempSync(join(tmpdir(), "docto-setup-"))); mkdirSync(join(p, "docs")); writeFileSync(join(p, "docs", "one.md"), DOC("One")); return p; };
+  const mcpJson = (p: string) => JSON.parse(readFileSync(join(p, ".mcp.json"), "utf8"));
+
+  it("writes .mcp.json and installs the skills, and a second run changes nothing", () => {
+    const p = project();
+    const r = run(["setup", "claude", "docs"], { cwd: p });
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    const server = mcpJson(p).mcpServers.docto;
+    expect(server.type).toBe("stdio");
+    expect(server.args.slice(-2)).toEqual(["mcp", join(p, "docs")]);
+    for (const s of ["doctopus", "doctopus-research", "doctopus-intake"]) {
+      expect(readFileSync(join(p, ".claude", "skills", s, "SKILL.md"), "utf8")).toBe(readFileSync(join(root, "skills", s, "SKILL.md"), "utf8"));
+    }
+    const again = run(["setup", "claude", "docs"], { cwd: p });
+    expect(again.status).toBe(0);
+    expect(again.out).toMatch(/already/);
+  });
+
+  it("keeps other servers in an existing .mcp.json, and does not replace a different docto entry without --force", () => {
+    const p = project();
+    writeFileSync(join(p, ".mcp.json"), JSON.stringify({ mcpServers: { other: { command: "x" }, docto: { command: "old" } } }));
+    const r = run(["setup", "claude", "docs"], { cwd: p });
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(/--force/);
+    expect(mcpJson(p).mcpServers.docto.command).toBe("old");
+    expect(run(["setup", "claude", "docs", "--force"], { cwd: p }).status).toBe(0);
+    expect(mcpJson(p).mcpServers.other).toEqual({ command: "x" });
+    expect(mcpJson(p).mcpServers.docto.args).toContain("mcp");
+  });
+
+  it("refuses a .mcp.json that is not JSON or is a link, a home folder, a missing docs folder; --dry-run writes nothing", () => {
+    const p = project();
+    writeFileSync(join(p, ".mcp.json"), "{ nope");
+    expect(run(["setup", "claude", "docs"], { cwd: p }).status).toBe(1);
+    expect(readFileSync(join(p, ".mcp.json"), "utf8")).toBe("{ nope");
+    const q = project();
+    writeFileSync(join(q, "elsewhere.json"), "{}");
+    symlinkSync(join(q, "elsewhere.json"), join(q, ".mcp.json"));
+    expect(run(["setup", "claude", "docs"], { cwd: q }).status).toBe(1);
+    expect(lstatSync(join(q, ".mcp.json")).isSymbolicLink()).toBe(true);
+    const h = project();
+    const home = run(["setup", "claude", "docs"], { cwd: h, env: { HOME: h } });
+    expect(home.status).toBe(1);
+    expect(home.err).toMatch(/home/);
+    expect(run(["setup", "claude", "nope"], { cwd: project() }).status).toBe(1);
+    const d = project();
+    const dry = run(["setup", "claude", "docs", "--dry-run"], { cwd: d });
+    expect(dry.status).toBe(0);
+    expect(existsSync(join(d, ".mcp.json"))).toBe(false);
+    expect(existsSync(join(d, ".claude"))).toBe(false);
+  });
+});
+
+describe("check on an empty doc", () => {
+  it("prints a next step with the file quoted", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-empty-"));
+    const file = join(dir, "my doc.md");
+    writeFileSync(file, "---\ntitle: Empty\nsections:\n  - id: problem\n    title: Problem\n---\n");
+    const r = run(["check", file]);
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/Next: this doc has no records yet/);
+    expect(r.out).toContain("doctopus-intake");
+    expect(r.out).toContain(`'${file}'`);
+    writeFileSync(file, DOC("Full"));
+    expect(run(["check", file]).out).not.toContain("Next:");
+  });
+});
+
+describe("the doctopus-intake skill", () => {
+  const at = join(root, "skills", "doctopus-intake", "SKILL.md");
+  const skill = existsSync(at) ? readFileSync(at, "utf8") : "";
+  it("has the skill frontmatter", () => {
+    expect(skill).toMatch(/^---\nname: doctopus-intake\ndescription: .{40,}\n---\n/);
+  });
+  it("carries every guided step's questions and answer ids, and every doc type", () => {
+    for (const s of GUIDE_STEPS) {
+      expect(skill, s.id).toContain(s.good);
+      for (const q of s.slots) { expect(skill, q.id).toContain(q.q); expect(skill, q.id).toContain(q.id); }
+    }
+    for (const t of DOC_TYPES) expect(skill, t).toContain(t);
+  });
+  it("names the tools of the loop and the approval rule", () => {
+    for (const t of ["start_doc", "outline", "batch_edit", "add_record", "check", "list_comments", "reply_comment", "resolve_comment", "undo"]) expect(skill, t).toContain(`\`${t}\``);
+    expect(skill).toMatch(/never approve/i);
+    expect(skill).toContain("reviews import");
+  });
+});

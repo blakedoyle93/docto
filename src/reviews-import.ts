@@ -17,7 +17,63 @@ export const MAX_IMPORT = 500;
  */
 export const MAX_IMPORT_BYTES = 6 * 1024 * 1024;
 
-export const cleanLine = (v: string, max: number) => v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+/** The most text `reviews import --stdin` reads: room for a full export plus the prose of the comments around it. */
+export const MAX_PASTE_BYTES = 2 * MAX_IMPORT_BYTES;
+
+/**
+ * Every comments export in a pasted text (a PR or issue comment body, several of them from gh, an email): each JSON
+ * object that is a `docto-reviews` export, bare or inside a ``` or ~~~ fence, in the order found, each once. One pass
+ * over the text plus one over each fence, no pattern: a stray "{" in the prose cannot hide a fenced block.
+ */
+export function exportBlocks(text: string): unknown[] {
+  const found: unknown[] = [];
+  const seen = new Set<string>();
+  const scan = (from: number, to: number) => {
+    let depth = 0, start = -1, inStr = false, esc = false;
+    for (let i = from; i < to; i++) {
+      const c = text.charCodeAt(i);
+      if (depth === 0) { if (c === 123) { depth = 1; start = i; inStr = false; esc = false; } continue; }
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === 92) esc = true;
+        else if (c === 34) inStr = false;
+        // A raw line break cannot be inside a JSON string: whatever this was, it is not JSON. Start looking again here.
+        else if (c === 10 || c === 13) depth = 0;
+        continue;
+      }
+      if (c === 34) inStr = true;
+      else if (c === 123) depth++;
+      else if (c === 125 && --depth === 0) {
+        const slice = text.slice(start, i + 1);
+        if (!slice.includes(EXPORT_FORMAT)) continue;
+        try {
+          const v = JSON.parse(slice) as { format?: unknown };
+          if (v && typeof v === "object" && v.format === EXPORT_FORMAT) {
+            const key = JSON.stringify(v);
+            if (!seen.has(key)) { seen.add(key); found.push(v); }
+          }
+        } catch { /* not JSON: keep looking after it */ }
+      }
+    }
+  };
+  scan(0, text.length);
+  // Each fence's content on its own, so an open brace or quote in the prose before it does not swallow it.
+  let at = 0, fence = "", body = -1;
+  while (at <= text.length) {
+    let end = text.indexOf("\n", at);
+    if (end < 0) end = text.length;
+    let s = at;
+    while (s < end && (text[s] === " " || text[s] === "\t")) s++;
+    const mark = text.startsWith("```", s) ? "```" : text.startsWith("~~~", s) ? "~~~" : "";
+    if (fence === "" && mark) { fence = mark; body = end + 1; }
+    else if (fence !== "" && mark === fence) { scan(body, at); fence = ""; }
+    at = end + 1;
+  }
+  if (fence !== "" && body < text.length) scan(body, text.length);
+  return found;
+}
+
+export const cleanLine =(v: string, max: number) => v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 export type ImportPlan =
   | { ok: false; errors: string[]; /** true when a flag could still import it (a wrong doc, or no comment that matches). */ force?: boolean }
