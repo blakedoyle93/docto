@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileS
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildChangelog, readChangelog, cleanSubject, changeLines, fileHead, type CommitText } from "../src/changelog.js";
+import { buildChangelog, readChangelog, cleanSubject, changeLines, fileHead, changelogCache, type Changelog, type CommitText } from "../src/changelog.js";
 import { changeChip } from "../src/changelog-view.js";
 import { plainMsg } from "../src/records.js";
 import { chmodSync, existsSync, readdirSync } from "node:fs";
@@ -288,11 +288,12 @@ describe("critic round 1", () => {
     const merged = cleanSubject("Merge pull request #4 from alice-smith/fix-it");
     expect(merged).not.toContain("alice");
     expect(merged).toContain("fix-it");
-    const hidden = ["‎", "‏", "؜", "­", "⁡", "⁤", "᠎", "\u{e0041}", "\u{e007f}", "️", "\u{e0100}"];
+    const hidden = ["\u200e", "\u200f", "\u061c", "\u00ad", "\u2061", "\u2064", "\u180e", "\u{e0100}"];
     for (const h of hidden) {
       expect(cleanSubject(`a${h}b`)).toBe("a b");
       expect(plainMsg(`a${h}b`)).toBe("a?b");
     }
+    for (const h of ["\u{e0041}", "\u{e007f}", "\ufe0f", "\u200d", "\u200c"]) expect(cleanSubject(`a${h}b`)).toBe("ab");
   });
   it("9: a log that times out is truncated; a bad baseline does not make everything New; --since applies before --last", () => {
     const { dir, shas } = repo();
@@ -329,3 +330,52 @@ describe("critic round 1", () => {
     expect(existsSync(o("sb"))).toBe(true);
   });
 });
+
+describe("critic round 2", () => {
+  const head = "---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n";
+  const body = ':::schema{id=sc1 section=s caption="Orders"}\n```schema\ntable a\n  id int pk\n  n text\ntable b\n  id int pk\n```\n:::\n\n:::options{id=o1 section=s chosen=B caption="Ways"}\ncriteria: Effort | Risk\nA | One | 1 day | low\nB | Two | 2 days | high\n:::\n';
+  const kinds = (a: string, b: string) => buildChangelog([ct("b".repeat(40), "2026-12-02", b), ct("a".repeat(40), "2026-12-01", a)]).commits[0]!.changes.map((x) => `${x.kind} ${x.id}`);
+  it("1: a line added above a schema or options record is not a change to either", () => {
+    expect(parseDoc(head + body, "d.md").errors).toEqual([]);
+    const note = ":::note{id=n0 section=s}\nAbove.\n:::\n\n";
+    expect(parseDoc(head + note + body, "d.md").errors).toEqual([]);
+    expect(kinds(head + body, head + note + body)).toEqual(["added n0"]);
+    expect(kinds(head + body, head + "\n\n\n\n" + body)).toEqual([]);
+  });
+  it("2: a cite_state flip or a was stamp alone is not a change", () => {
+    const ev = (extra: string) => head + `:::claim{id=c1 section=s}\nA.\n:::\n\n:::evidence{id=e1 for=c1 section=s src="repo:a.ts#L1-L2"${extra}}\nText.\n:::\n`;
+    expect(parseDoc(ev(" cite_state=ok"), "d.md").errors).toEqual([]);
+    expect(kinds(ev(" cite_state=ok"), ev(" cite_state=drifted"))).toEqual([]);
+    expect(kinds(ev(""), ev(" was=x"))).toEqual([]);
+  });
+  it("3: emoji and joiners survive plainMsg; the subject cleaner keeps a joiner inside a word without a space", () => {
+    for (const t of ["We ❤️ checkout", "\u{1f469}‍\u{1f4bb}", "a‌b"]) expect(plainMsg(t)).toBe(t);
+    expect(plainMsg("a‮b")).toBe("a?b");
+    expect(plainMsg("a­b")).toBe("a?b");
+    expect(cleanSubject("ab‍cd")).toBe("abcd");
+    expect(cleanSubject("ab‌cd")).toBe("abcd");
+    expect(cleanSubject("ab\u{e0041}cd")).toBe("abcd");
+    expect(cleanSubject("ab️cd")).toBe("abcd");
+    expect(cleanSubject("ab‮cd")).toBe("ab cd");
+  });
+  it("4: an unreadable version older than the oldest readable one makes the log truncated", () => {
+    const log = buildChangelog([ct("c".repeat(40), "2026-12-03", doc("z")), ct("b".repeat(40), "2026-12-02", doc("y")), { sha: "a".repeat(40), day: "2026-12-01", text: null }]);
+    expect(log.truncated).toBe(true);
+    expect(log.commits.map((c) => c.sha[0])).toEqual(["c"]);
+    const mid = buildChangelog([ct("c".repeat(40), "2026-12-03", doc("z")), { sha: "b".repeat(40), day: "2026-12-02", text: null }, ct("a".repeat(40), "2026-12-01", doc("y"))]);
+    expect(mid.truncated).toBe(false);
+  });
+  it("5: serve keeps a complete log until the last commit changes, and never keeps a cut one", () => {
+    let calls = 0, head = "a".repeat(40), cut = false;
+    const get = changelogCache((): Changelog => { calls++; return { commits: [], byRecord: new Map(), truncated: cut }; }, () => head);
+    get("f.md"); get("f.md");
+    expect(calls).toBe(1);
+    head = "b".repeat(40); get("f.md");
+    expect(calls).toBe(2);
+    cut = true; head = "c".repeat(40);
+    get("f.md"); get("f.md"); get("f.md");
+    expect(calls).toBe(5);
+    expect(changelogCache(() => EMPTY_LOG, () => null)("f.md")).toBeUndefined();
+  });
+});
+const EMPTY_LOG: Changelog = { commits: [], byRecord: new Map(), truncated: false };

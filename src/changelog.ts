@@ -52,7 +52,12 @@ const cutLog = (): Changelog => ({ commits: [], byRecord: new Map(), truncated: 
  */
 export function cleanSubject(s: string): string {
   let out = "";
-  for (const ch of s.length > 2000 ? s.slice(0, 2000) : s) out += isHiddenChar(ch.codePointAt(0) as number) ? " " : ch;
+  for (const ch of s.length > 2000 ? s.slice(0, 2000) : s) {
+    const c = ch.codePointAt(0) as number;
+    // Joiners, variation selectors and tag characters are dropped without a space (a word stays one word); other hidden marks break the word.
+    if (c === 0x200c || c === 0x200d || (c >= 0xfe00 && c <= 0xfe0f) || (c >= 0xe0000 && c <= 0xe007f)) continue;
+    out += isHiddenChar(c) ? " " : ch;
+  }
   const words: string[] = [];
   for (const w of out.split(" ")) {
     if (w === "") continue;
@@ -64,13 +69,13 @@ export function cleanSubject(s: string): string {
   return joined.length > SUBJECT_MAX ? `${[...joined].slice(0, SUBJECT_MAX - 1).join("")}…` : joined;
 }
 
-const STAMPS = new Set(["approved_by", "approved_on", "cite_hash", "cite_on"]);
+const STAMPS = new Set(["approved_by", "approved_on", "cite_hash", "cite_on", "cite_state", "was"]);
 /** What a reader sees of a record: everything but its status, its approval and check stamps, and where it sits in the file. */
 export function changeHash(r: DocRecord): string {
-  const { status: _status, line: _line, endLine: _endLine, extra, ...rest } = r;
+  const { status: _status, extra, ...rest } = r;
   const kept: Record<string, string> = {};
   for (const k of Object.keys(extra).sort()) if (!STAMPS.has(k)) kept[k] = extra[k] as string;
-  return createHash("sha1").update(JSON.stringify(rest)).update("\0").update(JSON.stringify(kept)).digest("hex").slice(0, 12);
+  return createHash("sha1").update(JSON.stringify(rest, (k, v) => (k === "line" || k === "endLine" ? undefined : v))).update("\0").update(JSON.stringify(kept)).digest("hex").slice(0, 12);
 }
 
 type Hashes = Map<string, { hash: string; order: number }>;
@@ -94,11 +99,15 @@ function hashes(text: string | null): Hashes | null {
 export function buildChangelog(commits: CommitText[], opts: { truncated?: boolean; deadline?: number } = {}): Changelog {
   let truncated = !!opts.truncated;
   const good: { c: CommitText; h: Hashes }[] = [];
-  for (const c of commits) {
-    if (opts.deadline !== undefined && Date.now() >= opts.deadline) { truncated = true; break; }
+  let lastGood = -1, stopped = false;
+  for (let i = 0; i < commits.length; i++) {
+    const c = commits[i] as CommitText;
+    if (opts.deadline !== undefined && Date.now() >= opts.deadline) { truncated = true; stopped = true; break; }
     const h = hashes(c.text);
-    if (h) good.push({ c, h });
+    if (h) { good.push({ c, h }); lastGood = i; }
   }
+  // Versions older than the oldest readable one cannot be compared with it: it is the starting point, not "all New".
+  if (!stopped && lastGood >= 0 && lastGood < commits.length - 1) truncated = true;
   const out: LogCommit[] = [];
   for (let i = good.length - 1; i >= 0; i--) {
     const { c, h } = good[i] as { c: CommitText; h: Hashes };
@@ -190,6 +199,24 @@ export function fileHead(file: string, opts: { maxBytes?: number } = {}): string
   const r = runGit(at.dir, ["log", "-n", "1", "--no-color", "--format=%H", "--", at.name], 1_000, Date.now() + 2_000);
   const sha = r.ok ? r.out.toString("utf8").trim() : "";
   return SHA.test(sha) ? sha : null;
+}
+
+/**
+ * A cache of the log for a page that is drawn on every load (serve). It reads again only when `headOf` (the last commit
+ * touching the file) changes, and never keeps a truncated result: a cap or a timeout may not hold next time.
+ */
+export function changelogCache(read: (file: string) => Changelog = (f) => readChangelog(f, { budgetMs: 3_000 }), headOf: (file: string) => string | null = fileHead): (file: string) => Changelog | undefined {
+  let key = "", kept: Changelog | undefined;
+  return (file) => {
+    const head = headOf(file);
+    if (head === null) return undefined;
+    const k = `${file}\0${head}`;
+    if (kept && key === k) return kept;
+    const log = read(file);
+    if (log.truncated) { kept = undefined; return log; }
+    key = k; kept = log;
+    return log;
+  };
 }
 
 /**

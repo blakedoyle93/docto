@@ -337,9 +337,9 @@ export interface ParseResult {
   errors: ParseError[];
 }
 
-/** A code point that draws nothing or changes how text reads: controls, line and bidi marks, soft hyphen, zero-width and invisible operators, tag characters, variation selectors. */
+/** A code point that draws nothing or changes how text reads: controls, line and bidi marks, soft hyphen, zero-width space, invisible operators. Not the joiners and variation selectors that emoji and some scripts need (U+200C, U+200D, U+FE00-FE0F), and not tag characters. */
 export function isHiddenChar(c: number): boolean {
-  return c < 32 || (c >= 127 && c <= 159) || c === 0xad || c === 0x61c || c === 0x180e || c === 0x2028 || c === 0x2029 || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2064) || (c >= 0x2066 && c <= 0x2069) || c === 0xfeff || (c >= 0xfe00 && c <= 0xfe0f) || (c >= 0xe0000 && c <= 0xe007f) || (c >= 0xe0100 && c <= 0xe01ef);
+  return c < 32 || (c >= 127 && c <= 159) || c === 0xad || c === 0x61c || c === 0x180e || c === 0x2028 || c === 0x2029 || c === 0x200b || c === 0x200e || c === 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2064) || (c >= 0x2066 && c <= 0x2069) || c === 0xfeff || (c >= 0xe0100 && c <= 0xe01ef);
 }
 
 /** Text for a terminal or a tool answer: control characters, escapes and bidi marks from a doc become "?". */
