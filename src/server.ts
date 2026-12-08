@@ -99,11 +99,12 @@ export function validateRequest(
     return { ok: false, error: "body must be a JSON object" };
   }
   const o = body as Record<string, unknown>;
-  // Kinds and lenses are registries: unknown ids are saved, not rejected. Only the shape is checked.
+  // Kinds are a registry: an unknown id is saved, not rejected. Only the shape is checked.
   if (typeof o.kind !== "string" || !ID_SHAPE.test(o.kind)) {
     return { ok: false, error: "kind must be a short id (a-z, 0-9, dash)" };
   }
-  if (typeof o.lens !== "string" || !ID_SHAPE.test(o.lens)) {
+  // The one view has no lens. An older page may still send one: it is kept when it has the shape of an id.
+  if (o.lens !== undefined && (typeof o.lens !== "string" || !ID_SHAPE.test(o.lens))) {
     return { ok: false, error: "lens must be a short id (a-z, 0-9, dash)" };
   }
   const reader = str(o, "reader", 64, true);
@@ -148,7 +149,7 @@ export function validateRequest(
     ok: true,
     value: {
       kind: o.kind,
-      lens: o.lens,
+      ...(typeof o.lens === "string" ? { lens: o.lens } : {}),
       reader: plainName(reader.value),
       text: text.value,
       ...(o.fyi === true ? { fyi: true } : {}),

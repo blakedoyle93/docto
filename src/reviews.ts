@@ -11,7 +11,8 @@ export interface Review {
   doc: string;
   created: string;
   reader: string;
-  lens: string;
+  /** Only on reviews written before the one view. New reviews carry none; an old one keeps it as stored. */
+  lens?: string;
   kind: string;
   text: string;
   status: string;
@@ -152,7 +153,6 @@ export function readReview(raw: unknown, id: string): Review | string {
     id,
     created: s(raw.created),
     reader: s(raw.reader),
-    lens: s(raw.lens),
     kind: raw.kind,
     text: s(raw.text),
     // A status this version does not know (an older file's "open", a typo) is an open review, never a new state.
