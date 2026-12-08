@@ -678,6 +678,9 @@ function auKeyed(list){
   }
   return out;
 }
+// Every server draw puts a fresh CSP nonce in a frame's srcdoc. Two draws that differ only by that nonce are the same content: the frame is not reloaded. The page's CSP is not touched.
+function auNoNonce(s){return s.replace(/nonce-[A-Za-z0-9+/=]+/g,"nonce-").replace(/nonce=(?:"|&quot;|&#39;)[^"&]*(?:"|&quot;|&#39;)/g,"nonce=");}
+function auSame(a,b){return a===b||auNoNonce(a)===auNoNonce(b);}
 // Makes the live children of box what newKids are, touching only what differs between oldKids (the doc before the
 // change, drawn the same way) and newKids. A node that is the same stays the same node: focus, an open editor, a playing
 // walk and a mock frame are not disturbed. added: nodes put in (they need wiring); gone: nodes taken out.
@@ -692,7 +695,7 @@ function auReconcile(box,oldKids,newKids,added,gone,replaced){
   const keep=new Set(),finals=[];
   for(const e of want){
     const k=e[0],fresh=e[1],have=live.get(k),old=was.get(k);
-    if(have&&old&&old.outerHTML===fresh.outerHTML){keep.add(have);finals.push(have);continue;}
+    if(have&&old&&auSame(old.outerHTML,fresh.outerHTML)){keep.add(have);finals.push(have);continue;}
     if(have&&old&&(k==="sum"||k.charAt(0)==="s")){
       // The same section with something changed inside: go in, record by record.
       auReconcile(have,[...old.children],[...fresh.children],added,gone,replaced);
