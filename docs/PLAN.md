@@ -422,3 +422,14 @@ Three records for requirement docs, a status line under the title, and a `produc
 - **Cut or open**: no overdue chip on the page (it would need the clock in the renderer); the author page does not refresh the status line live; an assumption's evidence is not shown as a group under it (the graph and the evidence's own row show the link); `DOCTO_NOW` as a bare day still shifts by a day in the other four commands that read it, in a zone behind UTC.
 
 - **Comments inbox and FYI flag.** A "N open" chip sits in the top bar (hidden under 360px, where the Menu's asks button carries the count) and opens the asks panel; the Jump list and outline show what needs action per section. The panel filters Needs action (default), FYI, Resolved, All, plus Mine and a section select, sorts by document order or newest, has Next unresolved and j/k, shows each thread in full with a reply box (Ctrl or Cmd+Enter, draft kept across closing), Resolve/Reopen, and on a built page (or with the server gone) says it is read-only and points to the export. A review may carry `fyi: true` (comments only; boolean, anything else refused by `validateRequest`, `validatePatch` and `readReview`; absent means needs action). A highlight comment is FYI unless "Needs a reply or action" is ticked; an FYI is never counted as open and has no Resolve; the author or the comment's writer flips it (client check only, the server cannot tell readers apart). `fyi` rides the export and `reviews import`. No path sets a status other than resolved or pending. Page weight caps raised to 0.80 (s100) and 0.485 (s500). Check: `node scripts/render-check-inbox.cjs`.
+
+## Wave 3: components better than Notion (asked 2026-12-08, review first)
+
+Every component, not just the text, should be a clear step above Notion on desktop and phone, tuned for technical readers. Review first (Fable design pass, then critic), then fix in slices.
+
+- Flow diagrams: edge labels collide with each other and with shapes (screenshot 2026-12-08: "approved, up to 15 min later" over "asks to pay", "holds them for 10 min" over the diamond); +/- did not visibly change the drawing at 390. Options wanted: labels on the line, smaller with hover/tap to read, a labels toggle, numbered chips.
+- Mock with a data-flow panel beside it: while using a mock, open a side panel showing how data moves through files and functions, no scrolling away.
+- Code blocks look great (type, highlighting, copy, long lines, phone).
+- Charts, tables, sequence, timeline, schema, mock: interactions people miss or find broken in Notion; desktop and phone both first-class.
+- Launcher: the logo alone, no button border, gentle idle motion, hover grows with a small sparkle (Clippy feel), reduced-motion safe.
+- Light mode is the default (done on main f0704a8); dark only by the reader's choice.
