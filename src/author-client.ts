@@ -40,8 +40,7 @@ html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .au-ren{display:grid;gap:8px;margin:0 0 var(--s4)}
 .au-ren .au-row{align-items:center}
 .au-ren input[type=text]{flex:1 1 240px;min-width:0;font-size:var(--t3)}
-.au-ren button.au-do,.au-inline button.au-del{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
-.au-inline button.au-del{margin-left:auto;color:var(--red);border-color:var(--red)}
+.au-ren button.au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 /* Undo is a toast: fixed at the foot of the screen, out of the page's flow, so nothing sits above the first line. Same box, same buttons, same preview and live region; it takes no focus when it appears. */
 html[data-author]{scroll-padding-bottom:var(--toast-h,0px)}
 html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56px) + 2*var(--s4) + env(safe-area-inset-bottom,0px))}
@@ -183,7 +182,7 @@ function auRestore(d,gone){
     if(!rec)return;
     auEditRec(rec);
     const tx=rec.querySelector(":scope > .rbody > .au-inline textarea");
-    if(tx){tx.value=one.text;n++;}
+    if(tx){tx.value=one.text;n++;const bx=tx.closest(".au-inline");if(bx&&bx.auFit)bx.auFit();}
   });
   if(d.qlog&&typeof d.qlog==="object"){
     const qw=document.querySelector('input[data-au="q-what"]'),ql=document.querySelector('input[data-au="q-link"]');
@@ -555,8 +554,8 @@ function auInline(rec){
   const box=auEl("div",{class:"au-inline",role:"group","aria-label":"Edit "+id,"data-au-inline":id});
   const ta=auEl("textarea",{"data-au":"inline-text","aria-label":"Text of "+id,rows:String(Math.min(16,Math.max(3,start.split("\\n").length+1)))});
   ta.value=start;
-  const save=auEl("button",{type:"button",class:"au-do au-go",text:"Save"}),cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
-  const del=auEl("button",{type:"button",class:"au-del",text:"Delete","aria-label":"Delete "+id});
+  const save=auEl("button",{type:"button",class:"au-q au-qs",text:"Save"}),cancel=auEl("button",{type:"button",class:"au-q",text:"Cancel"});
+  const del=auEl("button",{type:"button",class:"au-q au-del",text:"Delete","aria-label":"Delete "+id});
   const keep=auEl("input",{type:"checkbox","data-au":"keep"});
   // After a save the record is drawn again and focus lands on its row.
   const px=auProposer({done:()=>({focus:id})});
@@ -587,18 +586,18 @@ function auInline(rec){
     else if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();save.click();}
   });
   // A preview is of the text as it was then: typing on drops it, so Apply can only write what was shown.
-  ta.addEventListener("input",()=>px.clear());
-  box.auChanged=()=>px.clear();
-  const why=[];
-  if(approved)why.push("This record is approved. Saving a change puts it back to Needs your review, unless you tick Keep approved.");
-  if(backed)why.push("Evidence supports this record: you see the change before it is written.");
-  const row=auEl("div",{class:"au-row"},save,cancel,del);
+  // The box grows with the words: no inner scroll. Fitted again when the page's width changes, and once it is in the page.
+  const fit=()=>{if(!ta.style)return;ta.style.height="auto";if(ta.scrollHeight)ta.style.height=ta.scrollHeight+"px";};
+  ta.addEventListener("input",()=>{px.clear();fit();});
+  if(typeof addEventListener==="function")addEventListener("resize",()=>{if(ta.isConnected)fit();});
+  box.auChanged=()=>px.clear();box.auFit=fit;
+  // No hint lines: the Save preview already says an approved record goes back to pending and shows the evidence's change.
+  const row=auEl("div",{class:"au-row au-qrow"},save,cancel);
   if(approved)row.append(auEl("label",{class:"au-keep"},keep,"Keep approved"));
-  box.append(ta);
-  if(why.length)box.append(auEl("p",{class:"au-why",text:why.join(" ")}));
-  box.append(row,ask,px.result,px.actions,dx.result,dx.actions);
+  row.append(del);
+  box.append(ta,row,ask,px.result,px.actions,dx.result,dx.actions);
   box.auClose=close;
-  return {box,ta};
+  return {box,ta,fit};
 }
 // Opens the record's text for editing where it stands, or puts the cursor back in the editor that is already open.
 function auEditRec(rec){
@@ -608,7 +607,7 @@ function auEditRec(rec){
   if(have){const t=have.querySelector("textarea");if(t)t.focus();return true;}
   if(!rec.hasAttribute("open"))rec.setAttribute("open","");
   const x=auInline(rec),foot=rb.querySelector(":scope > .rec-foot");
-  rb.insertBefore(x.box,foot||null);rec.classList.add("au-editing");x.ta.focus();
+  rb.insertBefore(x.box,foot||null);rec.classList.add("au-editing");x.fit();x.ta.focus();
   return true;
 }
 // A section's heading, renamed where it stands: the title only (its id stays, so records keep their place).
