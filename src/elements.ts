@@ -334,14 +334,30 @@ function elPlace(){
   // Just outside the top right corner of the element, so it never covers what a click on the element is aimed at; kept on the page. A chart column has its value, note flag and tooltip
   // up there, so its dot sits at the foot; a chart row has its value at the right end, so the dot sits past it.
   // Scrolled out of view: the dot would only hang at the edge of the page.
-  if(r.bottom<0||r.top>h){elHide();return;}
+  // The sticky bar (z-index 5) is above the dot: a part whose bottom is under the bar has nothing to point at, and the dot never rises above the bar's bottom edge.
+  const bar=document.querySelector(".bar"),barB=bar&&bar.getBoundingClientRect?Math.max(0,bar.getBoundingClientRect().bottom):0;
+  if(r.bottom<=barB||r.bottom<0||r.top>h){elHide();return;}
   const col=elAt.classList.contains("chp-col"),row=elAt.classList.contains("ch-row");
-  let x=row?r.right+4:r.right-6,y=col?r.bottom+2:row?r.top+r.height/2-14:r.top-22;
-  // The dot sits against the record it comments on, never over what is beside it (a mock panel, the rail) or above it (the record before): a drawing wider than its record, or the first part of a record, is held to the record's own box.
   const rec=recOf(elAt),rb=rec&&rec.getBoundingClientRect?rec.getBoundingClientRect():null;
-  if(rb&&rb.width>0){x=Math.max(rb.left,Math.min(x,rb.right-28));y=Math.max(rb.top,Math.min(y,rb.bottom-28));}
-  elDot.style.setProperty("--ex",Math.max(4,Math.min(w-32,x))+"px");
-  elDot.style.setProperty("--ey",Math.max(4,Math.min(h-32,y))+"px");
+  const fit=(px,py)=>{
+    // The dot sits against the record it comments on, never over what is beside it (a mock panel, the rail) or above it (the record before): a drawing wider than its record, or the first part of a record, is held to the record's own box.
+    if(rb&&rb.width>0){px=Math.max(rb.left,Math.min(px,rb.right-28));py=Math.max(rb.top,Math.min(py,rb.bottom-28));}
+    return [Math.max(4,Math.min(w-32,px)),Math.max(barB+4,Math.min(h-32,py))];
+  };
+  // Would a dot at (px,py) touch the zoom tools of this record's drawing or the record's own comment icon (4px of air counted)?
+  const clash=(px,py)=>{
+    if(!rec||!rec.querySelectorAll)return false;
+    const others=[...rec.querySelectorAll(".fl-tools")];
+    const ri=rec.querySelector(":scope > .rbody > .rec-foot > .ask-rec");
+    if(ri)others.push(ri);
+    return others.some(o=>{const b=o.getBoundingClientRect();return b.width>0&&px<b.right+4&&px+28>b.left-4&&py<b.bottom+4&&py+28>b.top-4;});
+  };
+  let x=row?r.right+4:r.right-6,y=col?r.bottom+2:row?r.top+r.height/2-14:r.top-22;
+  let p=fit(x,y);
+  // Above the bar, or on the tools or the record icon: step to the part's bottom right (a chart column's dot is already at its foot).
+  if(!col&&(y<barB+4||clash(p[0],p[1])))p=fit(x,r.bottom-6);
+  elDot.style.setProperty("--ex",p[0]+"px");
+  elDot.style.setProperty("--ey",p[1]+"px");
 }
 function elShow(t){
   clearTimeout(elTimer);
