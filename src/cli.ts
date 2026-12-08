@@ -32,6 +32,8 @@ import { isBuiltPage } from "./page-marker.js";
 import { LIBRARY_HELP, libraryCmd, shareCmd } from "./library-cli.js";
 import { excerptLines, excerptsFor, takeRepos } from "./excerpt.js";
 import { mcpCmd } from "./mcp.js";
+import { readCapped } from "./read-capped.js";
+import { emptyDocNext, setupCmd, shellWord } from "./setup.js";
 import { citeCheckCmd } from "./cite-cli.js";
 import { mockTokensCmd } from "./mock-tokens.js";
 import { importDoc } from "./import-fs.js";
@@ -154,6 +156,8 @@ function check(args: string[]): number {
     return 1;
   }
   process.stdout.write(`OK: ${doc.records.length} records in ${doc.sections.length} sections\n`);
+  const next = emptyDocNext(doc, "person", file);
+  if (next) process.stdout.write(`${next}\n`);
   const rv = reviewTally(doc);
   if (rv.total) process.stdout.write(`Review: ${rv.pending} pending${rv.draft || rv.hidden ? ` (${[...(rv.draft ? [`${rv.draft} draft`] : []), ...(rv.hidden ? [`${rv.hidden} hidden, so the viewer's header counts ${rv.pending - rv.hidden}`] : [])].join(", ")})` : ""}, ${rv.approved} approved${rv.pending ? ` (a pending record is shown to readers as "Pending review" and counts for nothing in a confidence ring)` : ""}\n`);
   const stale = staleSuperseded(decisionModel(doc));
@@ -723,40 +727,6 @@ function importCmd(args: string[]): number {
   return 0;
 }
 
-/** A file or stdin (-), read in chunks and never past `cap` bytes, so a device that does not end cannot fill memory. */
-function readCapped(from: string, cap: number): { text: string } | { over: true } | { error: string } {
-  let fd: number | undefined;
-  try {
-    fd = from === "-" ? 0 : openSync(from, "r");
-    if (fd !== 0 && fstatSync(fd).isFile() && fstatSync(fd).size > cap) return { over: true };
-    const chunks: Buffer[] = [];
-    let total = 0;
-    let waited = 0;
-    for (;;) {
-      const buf = Buffer.alloc(Math.min(65_536, cap - total));
-      let n: number;
-      try { n = readSync(fd, buf, 0, buf.length, null); } catch (e) {
-        const code = (e as NodeJS.ErrnoException).code;
-        if (code === "EOF") break;
-        // A non-blocking stdin with nothing to read yet: wait a moment and look again, for up to a minute.
-        if (code === "EAGAIN" && waited < 60_000) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); waited += 20; continue; }
-        throw e;
-      }
-      if (n === 0) break;
-      chunks.push(buf.subarray(0, n));
-      total += n;
-      if (total >= cap) return { over: true };
-    }
-    const all = Buffer.concat(chunks);
-    // Text is UTF-8 or it is refused: a lossy decode would write replacement characters into the doc without a word.
-    try { return { text: new TextDecoder("utf-8", { fatal: true }).decode(all) }; } catch { return { error: "it is not valid UTF-8 text" }; }
-  } catch (e) {
-    return { error: (e as Error).message };
-  } finally {
-    if (fd !== undefined && fd !== 0) closeSync(fd);
-  }
-}
-
 /** The pasted notes for `new --notes`: a file, or - for stdin. Never read past the intake limit. */
 function readNotes(from: string): string | { error: string } {
   const r = readCapped(from, INTAKE_LIMITS.chars * 4 + 1);
@@ -1171,8 +1141,7 @@ function set(args: string[]): number {
   return finishEdit(file, original, res, p.dry, previewChange, all);
 }
 
-/** Shell-safe words for the command a dry run tells the author to run next. */
-const shellWord = (w: string): string => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+// shellWord (shell-safe words for a command the author is told to run) comes from setup.ts.
 
 /**
  * approve: several records in one command. A dry run by default (what would change, and the line to run with --yes);
@@ -1625,6 +1594,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   mcpCmd(process.argv.slice(3)).then((code) => {
     if (code !== 0) process.exitCode = code;
   });
+} else if (arg === "setup") {
+  process.exitCode = setupCmd(process.argv.slice(3));
 } else if (arg === "share") {
   process.exitCode = shareCmd(process.argv.slice(3));
 } else if (arg === "serve") {

@@ -331,8 +331,8 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "reviews", group: "Comments", summary: "list, answer, resolve and import readers' comments",
-    usage: ["reviews list <file.md> [--all]", "reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]", "reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]", "reviews import <file.md> <export.json> [--dry-run] [--force]", "reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]"],
-    examples: ["reviews list holds.md", 'reviews reply holds.md a1b2c3 --text "Fixed in the impact section." --by Dana'],
+    usage: ["reviews list <file.md> [--all]", "reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]", "reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]", "reviews import <file.md> (<export.json> | --stdin) [--dry-run] [--force]", "reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]"],
+    examples: ["reviews list holds.md", 'reviews reply holds.md a1b2c3 --text "Fixed in the impact section." --by Dana', "reviews import holds.md --stdin < pr-comment.txt"],
   },
   {
     name: "library", group: "Share", summary: "build every doc under a folder, with one page that lists and searches them",
@@ -354,7 +354,16 @@ export const COMMANDS: CommandDoc[] = [
     usage: ["mcp <folder> [--allow-approve] [--repo-root <folder> ...]"],
     flags: [["--repo-root FOLDER", "Let the cite_check tool read code under this folder (repeat for more). A repo a doc maps is read only if it is inside the served folder or one of these"], ["--allow-approve", "Let the agent call the approve tool. Without it approve is refused and an agent can only write pending records. Turn it on only when you are the one directing the agent"]],
     examples: ["mcp docs/", "mcp docs/ --allow-approve"],
+    notes: () => ["A relative folder is read against CLAUDE_PROJECT_DIR when it is set to an absolute path (Claude Code sets it for the servers it starts), else against the current folder."],
     exit: ["0  serving on stdio until the client disconnects", "1  the folder cannot be read or the arguments are wrong"],
+  },
+  {
+    name: "setup", group: "Share", summary: `set up Claude Code in a project: the ${CMD} MCP server and the skills`,
+    usage: ["setup claude <docs-folder> [--project DIR] [--force] [--dry-run]"],
+    flags: [["--project DIR", "The project folder Claude Code runs in (default: the current folder). .mcp.json and .claude/skills/ are written there"], ["--force", `Replace a ${CMD} server entry or an installed skill that differs from this build's`], DRY],
+    examples: ["setup claude docs/", "setup claude docs/ --project ~/code/shop --dry-run"],
+    exit: ["0  written, or already set up (or the dry run was shown)", "1  refused: a home or secrets folder, a docs folder outside the project, a .mcp.json that is not JSON or is a link, or a different entry or skill without --force. Nothing is written"],
+    notes: () => [`Adds a ${CMD} entry to the project's .mcp.json (other servers are kept) that runs mcp <docs-folder>, without --allow-approve. The docs folder must be inside the project and is written relative to it (mcp reads a relative folder against CLAUDE_PROJECT_DIR, which Claude Code sets). The command is ${CMD} itself when ${CMD} on your PATH is this build (npm link); otherwise node and this build by their full paths on this machine, and setup says so. It also copies the skills (skills/*/SKILL.md) into .claude/skills/. No key, no token, no network. Then ask Claude Code to use the ${CMD}pus-intake skill.`],
   },
   {
     name: "share", group: "Share", summary: "write one doc as a folder to hand over: the page, its comments export and a README",

@@ -354,7 +354,7 @@ describe("docto reviews import", () => {
     expect(run("reviews", "import", one, f("d.json", '{"format":"docto-reviews","version":1,"doc":"one.md","reviews":[]}')).err).toContain("holds no reviews");
     expect(run("reviews", "import", one, join(dir, "missing.json")).err).toContain("Cannot read");
     expect(run("reviews", "import", one).status).toBe(1);
-    expect(run("--help").out).toContain("docto reviews import <file.md> <export.json> [--dry-run] [--force]");
+    expect(run("--help").out).toContain("docto reviews import <file.md> (<export.json> | --stdin) [--dry-run] [--force]");
     expect(saved(dir)).toEqual([]);
   });
 });

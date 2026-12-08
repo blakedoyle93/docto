@@ -42,7 +42,11 @@ export interface Review {
   };
 }
 
-export const REVIEW_STATUSES = ["pending", "discarded", "approved", "resolved"] as const;
+/** How an agent signs a reply over MCP: "<name> (agent)". Such a reply does not count as the author's answer. */
+export const AGENT_SIGN = " (agent)";
+export const isAgentReply = (by: string): boolean => by.endsWith(AGENT_SIGN);
+
+export const REVIEW_STATUSES =["pending", "discarded", "approved", "resolved"] as const;
 export const MAX_REPLIES = 200;
 
 function namesIn(dir: string): string[] {

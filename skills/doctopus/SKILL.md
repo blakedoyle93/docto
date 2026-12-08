@@ -12,8 +12,17 @@ The tools come from `docto mcp <folder>`. They read and write typed records in m
 1. **Find and orient.** `list_docs`, then `outline` for the doc you need. The outline gives section and record ids, types and status without the bodies. Use `read_doc` only for the records you must read in full.
 2. **Keep the base hash.** `outline` and `read_doc` return `base`: the hash of the file as you saw it. Pass it as `base` on every write (`add_record`, `set_record`, `move_record`, `delete_record`, `log_decision`, `approve`). Each write returns the next `base`: use that one for the next write. A stale hash is refused: read the file again, check your change still makes sense, then retry. Never copy a hash from an old answer.
 3. **Dry run first.** `dry_run_diff` shows the diff a change would make and writes nothing. Read the diff, then make the real write.
-4. **Check.** Run `check` after a run of edits. Errors mean the doc will not build: fix them. Warnings are worth reading.
+4. **Check.** Run `check` after a run of edits. Errors mean the doc will not build: fix them. Warnings are worth reading. An empty doc's answer carries `next`: follow the `doctopus-intake` skill.
 5. **Build** only when asked for the page: `build` writes `out/<name>.html`.
+
+To start or fill a doc with the person, or to work through its comments, follow the `doctopus-intake` skill.
+
+## More tools
+
+- **Several edits at once:** `batch_edit` takes up to 16 runOp edits (`add-claim`, `add-section`, `set`, `move-record`, ...) and writes them as one change and one undo step; one failing edit writes nothing. `dry_run` previews.
+- **Sections:** `add_section`, `rename_section` (records move with it, approvals stay), `move_section`, `delete_section` (`move_to` files its records elsewhere).
+- **Undo:** `undo` puts back the version before the last change, with the base. A record approved in that version comes back pending.
+- **Comments:** `list_comments` (open ones; `all` for the rest), `reply_comment` and `resolve_comment` (signed `<agent> (agent)`). Resolving never approves.
 
 ## Rules
 
