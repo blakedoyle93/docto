@@ -48,10 +48,17 @@ describe("the server has no AI route", () => {
   });
 });
 
-describe("the page offers only Comment on a highlight, and its panel is called Comments", () => {
+describe("a reader's page offers only Comment on a highlight, the author's adds Simpler and More detail, and the panel is called Comments", () => {
   const doc = parseDoc(CALM_SRC, "d.md").doc;
-  it("the ask kinds are the comment kind alone", () => {
-    expect(ASK_KINDS.map((k) => k.id)).toEqual(["comment"]);
+  const slots = (html: string) => [...html.matchAll(/data-slot="([^"]+)"/g)].map((m) => m[1]);
+  it("the ask kinds are Comment, Simpler and More detail", () => {
+    expect(ASK_KINDS.map((k) => k.id)).toEqual(["comment", "simpler", "more-detail"]);
+  });
+  it("the reader's pill shows Comment alone; the author's also shows Simpler and More detail", () => {
+    expect(slots(askHtml(false))).toEqual(["comment"]);
+    expect(slots(askHtml(true))).toEqual(["comment", "simpler", "more-detail"]);
+    expect(slots(renderDoc(doc))).toEqual(["comment"]);
+    expect(slots(renderDoc(doc, { token: "t".repeat(32), base: "b" }))).toEqual(["comment", "simpler", "more-detail"]);
   });
   it("neither the reader's page nor the author's has Explain, Diagram, Evidence, More or a research stub", () => {
     for (const html of [askHtml(false), askHtml(true), renderDoc(doc), renderDoc(doc, { token: "t".repeat(32), base: "b" })]) {

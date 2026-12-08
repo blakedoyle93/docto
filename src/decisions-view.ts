@@ -360,8 +360,8 @@ function setWhy(on,keepHash){
   // The skip link goes to what is on screen.
   const skipA=document.querySelector("a.skip");if(skipA)skipA.setAttribute("href",on?"#why":"#doc");
   if(whyBtn){whyBtn.setAttribute("aria-pressed",String(on));whyBtn.firstChild.textContent=on?"Back to the doc":"Why we chose this";}
-  // replaceState does not fire hashchange, so the lens is not rebuilt under the reader.
-  if(!keepHash){if(typeof navWrite==="function")navWrite(false);else history.replaceState(null,"","#lens="+(main.dataset.lens||"po")+(on?"&view=why":""));}
+  // replaceState does not fire hashchange, so nothing is redrawn under the reader.
+  if(!keepHash){if(typeof navWrite==="function")navWrite(false);else history.replaceState(null,"",on?"#view=why":location.pathname+location.search);}
 }
 function trailSync(){setWhy(/(^|[#&])view=why(&|$)/.test(location.hash),true);}
 function trailGo(id,quiet){

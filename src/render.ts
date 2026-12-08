@@ -1066,7 +1066,7 @@ ${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttenti
 ${renderBody(doc, assets)}
 </main>
 ${trail}${simple ? "" : whyHtml(doc, model, markdownToHtml, !!author) + contraPanelHtml(doc)}${changelogHtml(assets?.changes, (id) => doc.records.some((r) => r.id === id && r.visibility !== "hidden"))}
-${askHtml(simple)}
+${askHtml(!!author)}
 ${navNoteHtml()}
 ${menuHtml({
     share,

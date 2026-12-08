@@ -4,9 +4,10 @@ import { ELEMENTS_SCRIPT } from "./elements.js";
 import { CMD, DOC_HEADER, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID } from "./brand.js";
 
 /** Markup for the popup and live region, built from the ask kind registry. The comments count is added in the bar. */
-export function askHtml(_simple = false): string {
-  // One action on a highlight, in every view: Comment. The page makes no AI calls.
-  const pill = ASK_KINDS.filter((k) => k.pill)
+export function askHtml(author = false): string {
+  // A reader's one action on a highlight is Comment. The author page adds Simpler and More detail (one click files the note).
+  // The page makes no AI calls.
+  const pill = ASK_KINDS.filter((k) => k.pill && (author || k.text !== false))
     .map(
       (k) =>
         `<button type="button" data-slot="${escapeHtml(k.id)}"${k.key ? ` aria-keyshortcuts="${escapeHtml(k.key)}"` : ""}>${escapeHtml(k.label)}</button>`,
@@ -353,7 +354,7 @@ function exportText(){
   return JSON.stringify({format:"${CMD}-reviews",version:1,doc:DOC_ID,title:DOC_TITLE,exported:new Date().toISOString(),reviews:mine.map(a=>{
     const an={recordId:a.anchor.recordId,quote:a.anchor.quote,prefix:a.anchor.prefix,suffix:a.anchor.suffix,scope:a.anchor.scope,recordHash:a.anchor.recordHash};
     if(a.anchor.element)an.element=a.anchor.element;
-    const o={kind:a.kind,lens:a.lens,reader:a.reader,created:a.created,text:a.text,anchor:an,clientId:a.id};
+    const o={kind:a.kind,reader:a.reader,created:a.created,text:a.text,anchor:an,clientId:a.id};
     if(a.fyi===true)o.fyi=true;
     return o;
   })},null,2);
@@ -567,7 +568,7 @@ function slotLabel(id){
   return k.termLabel&&cur&&cur.scope==="term"?k.termLabel:k.label;
 }
 // The full name of an action, for a screen reader: the visible word first, then what it acts on.
-const SLOT_SAY={comment:"Comment on"};
+const SLOT_SAY={comment:"Comment on",simpler:"Ask for simpler wording of","more-detail":"Ask for more detail on"};
 function slotName(id){
   const what=cur&&cur.element?"this part":cur&&cur.scope!=="record"?"the selected text":"this record";
   return (SLOT_SAY[id]||slotLabel(id))+" "+what;
@@ -715,7 +716,7 @@ async function save(slot,text){
   popState="saving";
   pop.querySelectorAll("button,textarea").forEach(b=>{b.disabled=true;});
   const picked=slotsEl.querySelector('[data-slot="'+CSS.escape(String(slot))+'"]');
-  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||"",fyi:slot==="comment"&&!needsBox.checked});
+  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,reader:me(),element:c.element||"",fyi:slot==="comment"&&!needsBox.checked});
   if(picked)picked.textContent="Saving";
   try{
     const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify(req)});
@@ -747,7 +748,7 @@ async function save(slot,text){
 // No server: the comment stays on the page until the reader sends it to the author (see the export in the asks panel).
 function saveLocal(slot,text){
   const c=cur;if(!c)return;
-  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,lens:main.dataset.lens,reader:me(),element:c.element||"",fyi:slot==="comment"&&!needsBox.checked});
+  const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,reader:me(),element:c.element||"",fyi:slot==="comment"&&!needsBox.checked});
   if(req.kind!=="comment"){showPop();return;}
   const a=cleanAsk(Object.assign({id:"local-"+Date.now().toString(36)+"-"+(localSeq++)+"-"+Math.random().toString(36).slice(2,8),local:true,doc:DOC_ID,created:new Date().toISOString(),status:"pending"},req));
   asks.push(a);localSave();
@@ -797,7 +798,7 @@ async function syncLocal(){
   try{
     for(const a of mine){
       const an=Object.assign({},a.anchor);
-      const r=await fetch("/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify({kind:a.kind,lens:a.lens,reader:a.reader,text:a.text,anchor:an,clientId:a.id})});
+      const r=await fetch("/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify({kind:a.kind,reader:a.reader,text:a.text,anchor:an,clientId:a.id})});
       // Refused (the record is gone, say): it stays on the page, still exportable. Others are still tried.
       if(!r.ok)continue;
       const data=cleanAsk(await r.json().catch(()=>null));
@@ -833,7 +834,7 @@ function flashRecord(id,btn){
   // No lens has it: the link goes nowhere, and says so on the page. Nothing scrolls.
   if(!rec){
     if(btn){btn.disabled=true;btn.title="Not in this doc";}
-    if(typeof navTell==="function")navTell("That record is not in this doc");else say("Not in this lens");
+    if(typeof navTell==="function")navTell("That record is not in this doc");else say("That record is not in this doc");
     return;
   }
   let p=rec.parentElement?rec.parentElement.closest("details"):null;
@@ -910,6 +911,8 @@ function flipBtns(act,a,done,rc,fc){
 function buildCard(a,n,outdated){
   const label=KIND_LABEL[a.kind]||a.kind;
   const isComment=a.kind==="comment";
+  // Simpler and More detail are the author's own asks to the agent: they take a reply and Resolve like a comment.
+  const threaded=isComment||a.kind==="simpler"||a.kind==="more-detail";
   const state=cardState(a,outdated);
   const q=el("aside","query");
   q.id="q-"+a.id;q.tabIndex=-1;q.dataset.state=state;
@@ -941,10 +944,10 @@ function buildCard(a,n,outdated){
   }
   if(a.saved)q.append(el("p","qnote","Saved with this page. To reply or resolve, open the doc with ${CMD} serve."));
   else if(a.local)q.append(el("p","qnote","Only on this page so far. Send it to the author from the list."));
-  else if(!isComment||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):"Saved. The author will see it"));
+  else if(!threaded||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):"Saved. The author will see it"));
   const act=el("div","q-act");
   if(a.saved)return q;
-  if(isComment&&!a.local){
+  if(threaded&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
     flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi");
   }
@@ -954,7 +957,7 @@ function buildCard(a,n,outdated){
 }
 // A thread's title and section, as the page shows them.
 function whereOf(rec){
-  if(!rec)return "Not in this lens";
+  if(!rec)return "That record is not in this doc";
   const sm=[...rec.children].find(c=>c.tagName==="SUMMARY"),t=sm?sm.querySelector(".rtitle"):null;
   const sec=rec.closest(".doc-section"),h=sec?sec.querySelector("h2"):null;
   const nm=((t&&t.textContent.trim())||rec.dataset.recordId),short=nm.length>48?nm.slice(0,45)+"...":nm;
@@ -1001,7 +1004,7 @@ function asksRow(it,recIdx){
   const what=el("span","ai-what",(KIND_LABEL[a.kind]||a.kind)+": ");
   what.append(el("span",a.anchor.element?"ai-chip":a.anchor.quote?"ai-quote":"ai-whole",snip.length>280?snip.slice(0,277)+"...":snip));
   if(it.outdated)what.append(" (outdated)");
-  if(!it.inLens)what.append(" (Not in this lens)");
+  if(!it.inLens)what.append(" (That record is not in this doc)");
   row.append(top,el("span","ai-where",whereOf(rec)),what);
   li.append(row);
   const body=el("div","ai-body");
@@ -1042,7 +1045,7 @@ function asksGo(id){
   asksMarkCur(id);
   const li=asksList.querySelector('li[data-id="'+CSS.escape(String(id))+'"]');
   if(li&&!li.hidden)li.scrollIntoView({block:"nearest"});
-  if(!askShow(a))say("Not in this lens");
+  if(!askShow(a))say("That record is not in this doc");
 }
 function asksStep(dir){
   const rows=[...asksList.children].filter(li=>!li.hidden);
@@ -1306,6 +1309,8 @@ document.addEventListener("pointerdown",(e)=>{
 });
 function pickSlot(slot){
   if(slot==="comment")showMore("comment");
+  // Simpler and More detail need no words: one click files the note.
+  else{const k=ASK_KINDS.find(x=>x.id===slot);if(k&&k.pill&&k.text===false)save(slot,"");}
 }
 // Keys inside the toolbar: arrows move between actions, Tab leaves it (focus goes back where it came from), and the
 // single letters work here and nowhere else, so a letter typed on the page never fires an action.

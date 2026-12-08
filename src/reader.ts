@@ -615,7 +615,7 @@ function setContra(on,refocus){
 function showPair(a,b){
   let first=a?revealRecord(a):null,second=null;
   if(first)second=b?revealRecord(b,true):null;else first=b?revealRecord(b):null;
-  if(!first){if(typeof navTell==="function")navTell("That record is not in this doc");else say("Not in this lens");return;}
+  if(!first){if(typeof navTell==="function")navTell("That record is not in this doc");else say("That record is not in this doc");return;}
   // Revealing the second may have redrawn the section: the first is looked up again.
   first=findRec(first.getAttribute("data-record-id"))||first;
   for(const rec of [first,second]){

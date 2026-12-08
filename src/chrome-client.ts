@@ -1,21 +1,19 @@
-// The one Menu, a floating Docto logo at the bottom right of the page (like a site's chat launcher; it opens upward): View (the level for the whole doc, where the page has no row of its own for it), Share (copy a
-// link that opens in one lens), Jump to, Contradictions, Why we chose this, the asks, the author's own items and the
-// theme. A button, a popover of plain buttons and links, Esc and arrow keys, focus back on the button, and nothing in a
+// The one Menu, a floating Docto logo at the bottom right of the page (like a site's chat launcher; it opens upward): Share (copy the
+// page's link), Jump to, the comments, Record, the author's own items (New doc, Guided steps) and the theme. A button, a popover of plain buttons and links, Esc and arrow keys, focus back on the button, and nothing in a
 // closed popover reachable by Tab. The popover is fixed over the page, so opening it moves nothing. Design: DESIGN.md "Header".
 import { logoUse } from "./logo.js";
 import { MARK_ID, NAME } from "./brand.js";
 
-const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** Kept so a caller that still passes options compiles; the one view has one link, so they are ignored. */
+export interface ShareOption { lens?: string; label?: string; depth?: string }
 
-export interface ShareOption { lens: string; label: string; depth: string }
-
-/** Share, inside the Menu: a button that opens its three options inline (like Jump to). Every option copies one link: this page plus #lens=..&depth=.. */
-export function shareHtml(options: ShareOption[]): string {
-  const items = options.map((o) => `<button type="button" class="hm-i keep" data-share="${escapeHtml(o.lens)}" data-depth="${escapeHtml(o.depth)}">${escapeHtml(o.label)}</button>`).join("");
+/** Share, inside the Menu: a button that opens one item inline (like Jump to). Copy link copies this page's address, plus the record the reader is on. */
+export function shareHtml(_options?: ShareOption[]): string {
+  const items = `<button type="button" class="hm-i keep" data-share="link">Copy link</button>`;
   return (
     `<div class="hm-share" id="share"><button type="button" class="hm-i keep hm-share-btn" id="share-btn" aria-expanded="false" aria-controls="share-pop">Share</button>` +
     `<div class="hm-share-pop" id="share-pop" role="group" aria-label="Copy a link" hidden>` +
-    `<p class="hm-h">Copy link that opens as</p>${items}<p class="hm-note" id="share-note" hidden></p>` +
+    `${items}<p class="hm-note" id="share-note" hidden></p>` +
     `<p class="hm-say" id="share-say" role="status" aria-live="polite"></p>` +
     `<div class="hm-share-fb" id="share-fb" hidden><label for="share-url">Copy this link (Ctrl+C or Cmd+C)</label><input type="text" id="share-url" readonly spellcheck="false"></div>` +
     `</div></div>`
@@ -23,12 +21,13 @@ export function shareHtml(options: ShareOption[]): string {
 }
 
 export interface MenuParts {
-  /** The detail level for the whole doc (already HTML), for a page with no row of its own for it. */
+  /** Not drawn: the one view has no detail level in the Menu. */
   view?: string;
   share: string;
-  contra: string;
-  why: string;
-  /** The author's own items: Guided steps, New doc, Record graph. */
+  /** Not drawn: Contradictions and Why we chose this are not in the Menu. */
+  contra?: string;
+  why?: string;
+  /** The author's own items: Guided steps, New doc. */
   author?: boolean;
 }
 
@@ -37,17 +36,14 @@ export function menuHtml(p: MenuParts): string {
   return (
     `<div class="hm-host hm-more launcher" id="more" data-up><button type="button" class="hm-btn hm-more-btn launcher-btn" id="more-btn" aria-label="${NAME} menu" aria-expanded="false" aria-controls="more-pop"><span class="mark lc-i" aria-hidden="true">${logoUse(MARK_ID, 40)}</span></button>` +
     `<div class="hm-pop hm-more-pop" id="more-pop" role="group" aria-label="Menu" hidden>` +
-    (p.view ?? "") + p.share +
+    p.share +
     `<div class="jump" id="jump"><button type="button" class="hm-i keep jump-b" id="jump-b" aria-expanded="false" aria-controls="jump-pop">Jump to</button>` +
     `<div class="jump-pop" id="jump-pop" role="navigation" aria-label="Sections" hidden><ol id="jump-list"></ol></div></div>` +
-    p.contra + p.why +
     (p.author
       ? `<button type="button" class="hm-i" id="mi-undo" hidden>Undo last change</button>` +
         `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
         `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
-        `<button type="button" class="hm-i" id="mi-record">Record</button>` +
-        `<button type="button" class="hm-i" id="mi-voice">Voice note</button>` +
-        `<button type="button" class="hm-i" id="mi-graph" aria-expanded="false" aria-controls="graph-panel" hidden>Record graph</button>`
+        `<button type="button" class="hm-i" id="mi-record">Record</button>`
       : "") +
     `<button type="button" class="hm-i theme-btn" id="theme">Dark</button>` +
     `</div></div>`
@@ -233,7 +229,7 @@ if(document.fonts&&document.fonts.ready&&typeof document.fonts.ready.then==="fun
 // The one Menu: Share, Jump to, the doc's own buttons and (on the author's page) the author's items. The buttons that moved in keep their own panels and their own wiring.
 const chMore=chPop(document.getElementById("more"));
 if(chMore){
-  const jb=document.getElementById("jump-b"),jp=document.getElementById("jump-pop"),graphI=document.getElementById("mi-graph");
+  const jb=document.getElementById("jump-b"),jp=document.getElementById("jump-pop");
   const sb=document.getElementById("share-btn"),sp=document.getElementById("share-pop");
   // A moved button that closed with its panel puts focus back on the button; while the menu is shut that is the Menu.
   for(const id of ["contra-btn","why-btn","asks-btn"]){
@@ -242,15 +238,16 @@ if(chMore){
     el.focus=(o)=>{if(chMore.open)own(o);else chMore.btn.focus(o);};
   }
   jb.addEventListener("click",()=>{const on=jp.hidden;jp.hidden=!on;jb.setAttribute("aria-expanded",String(on));chMore.place();});
-  // Share: one link per lens, opened inline. The address is this page's, the lens and level are the ones the link opens at.
+  // Share: one link, opened inline. The address is this page's, plus the record the reader is on.
   const say=document.getElementById("share-say"),fb=document.getElementById("share-fb"),url=document.getElementById("share-url");
   const note=document.getElementById("share-note");
   function shareClear(){say.textContent="";fb.hidden=true;url.value="";}
-  // This page's address with no query and the lens and level the link opens at.
-  function linkFor(b){
+  // This page's address with no query, and #r= of the record the reader is on, if any.
+  function linkFor(){
     let base=location.href.split("#")[0];
     try{const u=new URL(location.href);u.search="";u.hash="";base=u.href;}catch(e){}
-    return base+"#lens="+encodeURIComponent(b.dataset.share)+"&depth="+encodeURIComponent(b.dataset.depth);
+    const st=typeof navParse==="function"?navParse(location.hash):null;
+    return st&&st.r?base+"#r="+encodeURIComponent(st.r):base;
   }
   // A file or a loopback address opens nowhere else; the author's page is the author view, not what a reader gets.
   function placeNote(){
@@ -279,15 +276,12 @@ if(chMore){
   }
   sp.addEventListener("click",(e)=>{
     const b=e.target.closest&&e.target.closest("[data-share]");if(!b)return;
-    const what=b.textContent;
     say.textContent="";
-    copyText(linkFor(b),(ok)=>{
-      say.textContent=ok?"Link copied: "+what:"";
+    copyText(linkFor(),(ok)=>{
+      say.textContent=ok?"Link copied":"";
       if(ok)b.focus();
     });
   });
-  const graphOf=()=>main.querySelector(".graph-panel");
-  chMore.onOpen=()=>{const g=graphOf();if(graphI){graphI.hidden=!g;if(g){if(!g.id)g.id="graph-panel";graphI.setAttribute("aria-expanded",String(g.open));}}};
   // A redrawn page takes an open panel (and the focus in it) away: focus goes back to the Menu.
   let inPanel=false,opener=null;
   document.addEventListener("focusin",(e)=>{
@@ -297,11 +291,6 @@ if(chMore){
   });
   const lost=()=>setTimeout(()=>{const a=document.activeElement;if(inPanel&&(!a||a===document.body)){inPanel=false;(opener||chMore.btn).focus();}},0);
   addEventListener("hashchange",lost);addEventListener("popstate",lost);
-  if(graphI)graphI.addEventListener("click",()=>{
-    const g=graphOf();if(!g)return;
-    g.open=!g.open;
-    if(g.open){g.scrollIntoView({block:"start"});const s=g.querySelector("summary");if(s)s.focus({preventScroll:true});}
-  });
   document.getElementById("jump-list").addEventListener("click",()=>{chMore.close(false);});
   // Phone tuck: the mark steps aside while the page scrolls down (CSS moves it under 700px), comes back at once on scroll up and 400ms after the scrolling stops. Never while the menu is open.
   {let ly=typeof scrollY==="number"?scrollY:0,tt=0;

@@ -235,7 +235,7 @@ function graphDepth(){
     p.querySelectorAll(".fl-edge").forEach(x=>x.classList.toggle("dgone",gone.has(x.dataset.from)||gone.has(x.dataset.to)));
     // What took them out is said: the depth switch, or the reader's "Show only approved".
     const only=typeof approvedOnly==="function"&&approvedOnly();
-    const note=p.querySelector(".gp-hidden");if(note)note.textContent=gone.size?gone.size+" of "+p.querySelectorAll(".fl-node").length+" hidden by the detail level"+(only?" or the approved-only filter":""):"";
+    const note=p.querySelector(".gp-hidden");if(note)note.textContent=gone.size?gone.size+" of "+p.querySelectorAll(".fl-node").length+" hidden"+(only?" by the approved-only filter":""):"";
   });
 }
 function graphLinkId(a){
@@ -248,7 +248,7 @@ function graphClick(e){
   const a=e.target.closest(".conns a[data-jump],.conflict a[data-jump],.opts a[data-jump],.sec-conf[data-jump],.body a[href^='#']");if(!a)return;
   e.preventDefault();
   const id=graphLinkId(a);
-  if(id===null){say("Not in this lens");return;}
+  if(id===null){say("That record is not in this doc");return;}
   // (#mock-id.3): a step of a mock moves the mock, not the page.
   // The step is read as written: a percent-encoded one is no step (the parse refuses it too).
   const raw=a.getAttribute("href")?a.getAttribute("href").slice(1):"";
