@@ -146,8 +146,10 @@ export function importDoc(o: ImportOptions): ImportOutcome {
     into.push({ rel, text: r.text });
     return null;
   };
+  let folderImages = 0;
   if (isDir) {
     const w = walk(from);
+    folderImages = w.images;
     skipped.push(...w.skipped);
     if (w.cut) skipped.push(`the folder has more than ${WALK.entries.toLocaleString("en-US")} entries: the walk stopped, the rest was not read`);
     // The page that shares a folder's name is the export's top page; pages are otherwise in path order, top level first.
@@ -155,7 +157,6 @@ export function importDoc(o: ImportOptions): ImportOutcome {
     if (pageRels.length > IMPORT_LIMITS.files) skipped.push(`${pageRels.length - IMPORT_LIMITS.files} pages over the limit of ${IMPORT_LIMITS.files} were not imported (the last ones in path order)`);
     for (const rel of pageRels.slice(0, IMPORT_LIMITS.files)) { const e = load(rel, pages); if (e) { if (e.startsWith("the input")) return fail(e); skipped.push(e); } }
     for (const rel of w.csvs.slice(0, IMPORT_LIMITS.files)) { const e = load(rel, csvs); if (e) { if (e.startsWith("the input")) return fail(e); skipped.push(e); } }
-    if (w.images) skipped.push(`${w.images} image file${w.images === 1 ? "" : "s"} in the folder: only the ones a page shows are copied`);
   } else {
     const rel = basename(from);
     if (MD.test(rel)) { const e = load(rel, pages); if (e) return fail(e); }
@@ -201,6 +202,9 @@ export function importDoc(o: ImportOptions): ImportOutcome {
   if (!res.ok) return fail(...res.errors);
   const used2 = new Set(res.source.split("\n").filter((l) => l.startsWith(":::figure{")).map((l) => (/ src="([^"]+)"/.exec(l)?.[1]) ?? ""));
   const copies = planned.filter((p) => used2.has(p.src));
+  // Counted after the copy plan, so only the images no page shows are reported (the count can include ones a page names but that failed a check: those have their own note).
+  const unused = Math.max(0, folderImages - copies.length);
+  if (unused) skipped.push(`${unused} image file${unused === 1 ? "" : "s"} in the folder no page shows: not copied`);
   const report = reportText({ ...res.report, notes: [...res.report.notes, ...skipped] }, { from: o.from, out: o.out, images: copies.length });
   if (o.dry) return { ok: true, out: o.out, records: res.records, sections: res.sections, images: copies.length, report, source: res.source, written: false };
 

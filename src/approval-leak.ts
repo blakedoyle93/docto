@@ -11,14 +11,15 @@ export const says = (r: DocRecord): string => JSON.stringify([r.body, r.mermaid,
 /** made and superseded are one state here: an edit derives one from the other (a later decision's approval strikes an older one, taking it back restores it) and leaves the older decision's approval alone, as it should. Every other change of a decision's state is a change of what was approved. */
 const derived = (s: string): string => (s === "superseded" ? "made" : s);
 
-/** A message when `after` approves, stamps or rewrites-under-approval anything but `target`, else undefined. */
-export function approvalLeak(before: string, after: string, file: string, target?: string): string | undefined {
+/** A message when `after` approves, stamps or rewrites-under-approval anything but `target` (one id, or the exact ids a person signed off in one click), else undefined. */
+export function approvalLeak(before: string, after: string, file: string, target?: string | readonly string[]): string | undefined {
   const b = parseDoc(before, file);
   const a = parseDoc(after, file);
   if (b.errors.length || a.errors.length) return "the doc has parse errors, so the approvals in it cannot be checked: nothing written";
   const was = new Map(b.doc.records.map((r) => [r.id, r]));
+  const named = new Set(typeof target === "string" ? [target] : target ?? []);
   for (const r of a.doc.records) {
-    if (r.id === target) continue;
+    if (named.has(r.id)) continue;
     const o = was.get(r.id);
     const stampChanged = r.extra?.approved_by !== o?.extra?.approved_by || r.extra?.approved_on !== o?.extra?.approved_on;
     const newlyApproved = r.status === "approved" && (!o || o.status !== "approved");

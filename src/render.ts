@@ -10,7 +10,6 @@ import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
 import { AUTHOR_CSS, authorScript } from "./author-client.js";
 import { currentValues } from "./edit.js";
-import { askFor, shortTitle } from "./review-ask.js";
 import { VISUAL_TYPES, foldPlan, viewTop, type PlanItem } from "./order.js";
 export { VISUAL_TYPES };
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
@@ -34,7 +33,7 @@ import { excerptHtml, type Excerpt } from "./excerpt.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraPanelHtml, evidenceSourceLine, reviewButtonHtml, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraPanelHtml, evidenceSourceLine, unsignedIds, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
@@ -333,7 +332,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // A pending record says so to a screen reader and to the eye through its dashed amber rule (see .rec[data-status="pending"]) and its section's "N pending"; the row of words is not drawn again on every record.
   // The lede sits under no section heading, so it has no "N pending" to lean on: it keeps its visible row.
   const isLede = ctx.lede.has(r.id);
-  // Readers get that and nothing more: no count, no question. The author's page draws the question and Yes / Fix it (reviewAskHtml); the word "Needs your review" is not shown there either.
+  // Readers get that and nothing more: no count, no question. The author's page asks nothing either: "N not signed off" lives in the Menu (chrome-client.ts), and the word "Needs your review" is not shown there.
   const NOT_REVIEWED = "Not reviewed yet";
   const pendMark = r.status === "pending" && (!isLede || ctx.author) ? `<span class="status status-pending vh">${NOT_REVIEWED}</span>` : "";
   const status =
@@ -380,26 +379,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     const rel = relationsHtml(ctx.simple ? { nodes: [], edges: [] } : graph, r.id, skip, d ? `Code changed ${d.since ? `since ${d.since}` : "since the last check"}` : undefined);
     if (rel) rail = `<div class="rail">${rel}</div>`;
   }
-  return `${head}${ctx.author && r.status === "pending" ? reviewAskHtml(r, ctx.doc) : ""}${foot}${nested()}${rail}</div></details>`;
-}
-
-/**
- * The author's question on a pending record, drawn by the server so it is the file's own state and survives every in-place redraw
- * (a record that is drawn again brings its ask with it). Yes and Fix it are wired by the page script (author-client.ts).
- * A draft asks nothing: it is not waiting for a yes yet.
- */
-function reviewAskHtml(r: DocRecord, doc: Doc): string {
-  const a = askFor(r, doc);
-  const id = escapeHtml(r.id);
-  const t = escapeHtml(shortTitle(r));
-  return (
-    `<div class="rv-ask" role="group" aria-labelledby="rvq-${id}" data-rv-ask="${id}">` +
-    `<p class="rv-q" id="rvq-${id}">${escapeHtml(a.q)}</p>` +
-    (a.about ? `<p class="rv-about">About: ${escapeHtml(a.about)}</p>` : "") +
-    `<div class="rv-acts"><button type="button" class="rv-btn rv-yes" data-rv="yes" aria-label="Yes, approve: ${t}" aria-keyshortcuts="y" title="Yes (y)">Yes</button>` +
-    `<button type="button" class="rv-btn rv-fix" data-rv="fix" aria-label="Fix it: ${t}" aria-keyshortcuts="f" title="Fix it (f)">Fix it</button></div>` +
-    `<p class="au-err rv-err" role="alert" hidden></p></div>`
-  );
+  return `${head}${foot}${nested()}${rail}</div></details>`;
 }
 
 /** Records in order, with each run of consecutive impact records wrapped as one row of tiles. */
@@ -790,7 +770,7 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .rel-more>summary{position:relative}
 }
 /* The approval wall: every pending record carries a dashed amber rule hanging in the gutter, in the calm view, print and with script off. The section counts them once ("N pending"); the record says it to a screen reader. */
-.doc-section>.rec[data-status="pending"],.view-lede>.rec[data-status="pending"],.tiles>.rec[data-status="pending"]{margin-left:-14px;padding-left:12px;border-left:2px dashed var(--warn)}
+html:not([data-author]) .doc-section>.rec[data-status="pending"],html:not([data-author]) .view-lede>.rec[data-status="pending"],html:not([data-author]) .tiles>.rec[data-status="pending"]{margin-left:-14px;padding-left:12px;border-left:2px dashed var(--warn)}
 .sec-pend{margin-right:auto;color:var(--warn);font:600 var(--t2)/1.4 var(--serif);font-variant-numeric:lining-nums;white-space:nowrap}
 .sec-pend::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:currentColor;vertical-align:.12em}
 /* Cut-off cue: a box that scrolls on its own fades out where more lies beyond its edge, and the fade is gone at the end. A CSS scroll-driven mask (Chromium 115+, Safari 26+): the fade length --fb / --fr runs to 0 over the last 36px of scrolling. Where unsupported (or not scrollable) there is no mask and nothing changes. Print is never masked. */
@@ -1125,8 +1105,8 @@ ${tidyCss(`${CSS}${KIT_CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}$
 ${SKIP_HTML}
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg(undefined, MARK_ID)}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span>` +
     `<span class="crumb" aria-hidden="true"></span>` +
-    // The bar keeps the wordmark and Review. The one Menu is the floating logo at the foot of the page (below).
-    `<div class="tools">${reviewButtonHtml(doc, !!author)}</div></div></header>
+    // The bar keeps the wordmark. The one Menu is the floating logo at the foot of the page (below).
+    `<div class="tools"></div></div></header>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
 ${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
 <nav class="outline" aria-label="On this page" hidden><button type="button" class="ol-tog" id="outline-tog" aria-expanded="true" aria-controls="outline-list" aria-label="Section list"></button><ol id="outline-list"></ol></nav>
@@ -1139,6 +1119,7 @@ ${navNoteHtml()}
 ${menuHtml({
     share,
     author: !!author,
+    unsigned: author ? unsignedIds(doc) : [],
   })}
 ${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : ""}<script type="module">${script}</script>
 </body>

@@ -21,6 +21,21 @@ export interface MenuParts {
   share: string;
   /** The author's own items: Guided steps, New doc. */
   author?: boolean;
+  /** The author's page: ids of the records nobody has signed off (pending, not hidden, not template text). The row shows only when there are some. */
+  unsigned?: readonly string[];
+}
+
+const attr = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** "N not signed off": one quiet Menu row that opens a list by section, and one button that signs the listed records off. The list is drawn by the page script (author-client.ts). */
+function signoffHtml(ids: readonly string[]): string {
+  return (
+    `<div class="so" id="so"><button type="button" class="hm-i keep so-b" id="mi-signoff" aria-expanded="false" aria-controls="so-pop" data-ids="${attr(ids.join(" "))}"${ids.length ? "" : " hidden"}>${ids.length} not signed off</button>` +
+    `<div class="so-pop" id="so-pop" role="group" aria-label="Not signed off" hidden>` +
+    `<div class="so-list" id="so-list"></div>` +
+    `<button type="button" class="hm-i keep so-all" id="so-all" disabled>Sign off all</button>` +
+    `<p class="hm-say" id="so-say" role="status" aria-live="polite"></p></div></div>`
+  );
 }
 
 /** The one Menu. Every page has it; what is in it depends on the page. Items keep the ids they had before they moved in here. */
@@ -36,7 +51,8 @@ export function menuHtml(p: MenuParts): string {
         `<button type="button" class="hm-i" id="mi-versions" hidden>Changes</button>` +
         `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
         `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
-        `<button type="button" class="hm-i" id="mi-record">Record</button>`
+        `<button type="button" class="hm-i" id="mi-record">Record</button>` +
+        signoffHtml(p.unsigned ?? [])
       : "") +
     `<button type="button" class="hm-i theme-btn" id="theme">Dark</button>` +
     `</div></div>`
@@ -95,10 +111,20 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .hm-i,.hm-more-pop .contra-btn,.hm-more-pop .why-btn,.hm-more-pop .asks-btn,.hm-more-pop .theme-btn{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:44px;margin:0;padding:4px 14px;border:0;border-radius:0;background:none;color:var(--ink);font:500 var(--t2)/1.3 var(--sans);letter-spacing:0;text-align:left;text-decoration:none;cursor:pointer;box-sizing:border-box}
 .hm-more-pop button:hover,.hm-more-pop a:hover{background:var(--brand-tint);color:var(--ink)}
 .hm-i:focus-visible,.hm-pop a:focus-visible,.hm-more-pop button:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
-.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn),.hm-more-pop [aria-pressed="true"]{background:none;color:var(--ink);font-weight:700}
-.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn)::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
-.jump-b::after,.hm-share-btn::after{content:"+";margin-left:auto;color:var(--graphite)}
-.jump-b[aria-expanded="true"]::after,.hm-share-btn[aria-expanded="true"]::after{content:"\\2212"}
+.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.so-b),.hm-more-pop [aria-pressed="true"]{background:none;color:var(--ink);font-weight:700}
+.hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.so-b):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn)::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
+.jump-b::after,.hm-share-btn::after,.so-b::after{content:"+";margin-left:auto;color:var(--graphite)}
+.jump-b[aria-expanded="true"]::after,.hm-share-btn[aria-expanded="true"]::after,.so-b[aria-expanded="true"]::after{content:"\\2212"}
+.so-b{color:var(--graphite)}
+.so-b[hidden]{display:none}
+.hm-more-pop .so-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:2px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
+.so-list{max-height:min(46vh,360px);overflow-y:auto;overscroll-behavior:contain}
+.so-sec{margin:0;padding:8px 8px 2px 0;color:var(--graphite);font:600 var(--t1)/1.3 var(--sans)}
+.hm-more-pop .so-row{display:block;width:100%;min-height:44px;margin:0;padding:6px 8px 6px 0;border:0;border-radius:0;background:none;color:var(--ink);font:500 var(--t2)/1.3 var(--sans);text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.hm-more-pop .so-row .so-t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hm-more-pop .so-all{font-weight:700;padding-left:0;margin-top:4px;border-top:1px solid var(--hair)}
+#so-say:empty{min-height:0}
+.hm-more-pop .so-all:disabled{opacity:.5;cursor:default}
 .hm-more-pop .jump-pop,.hm-more-pop .hm-share-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:2px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
 .hm-more-pop .jump-pop ol{margin:0;padding:0;list-style:none}
 .hm-more-pop .jump a{padding:4px 12px}
@@ -125,7 +151,7 @@ html[data-author] .bar-br{display:block;flex:0 0 100%;height:0}
 .hm-pop{max-width:calc(100vw - 16px)}
 }
 @media (max-width:359px){.hm-more-pop{width:min(280px,calc(100vw - 16px))}}
-@media (forced-colors:active){.launcher-btn::before,.launcher-btn::after{display:none}.launcher-btn .lc-i{filter:none}.launcher-btn:focus-visible{outline-color:CanvasText}.launcher-btn[aria-expanded="true"]{outline:2px solid CanvasText}.review-btn{border-color:CanvasText;color:CanvasText}}
+@media (forced-colors:active){.launcher-btn::before,.launcher-btn::after{display:none}.launcher-btn .lc-i{filter:none}.launcher-btn:focus-visible{outline-color:CanvasText}.launcher-btn[aria-expanded="true"]{outline:2px solid CanvasText}}
 @media print{.hm-host,.bar-br,.why-back{display:none!important}body{padding-bottom:0!important}}
 `;
 
@@ -237,7 +263,9 @@ if(chMore){
     note.textContent=t;note.hidden=!t;
   }
   sb.addEventListener("click",()=>{const on=sp.hidden;sp.hidden=!on;sb.setAttribute("aria-expanded",String(on));if(on)placeNote();else shareClear();chMore.place();});
-  chMore.onClose=()=>{jp.hidden=true;jb.setAttribute("aria-expanded","false");sp.hidden=true;sb.setAttribute("aria-expanded","false");shareClear();};
+  chMore.onClose=()=>{jp.hidden=true;jb.setAttribute("aria-expanded","false");sp.hidden=true;sb.setAttribute("aria-expanded","false");shareClear();
+    const sop=document.getElementById("so-pop"),sob=document.getElementById("mi-signoff");
+    if(sop&&sob){sop.hidden=true;sob.setAttribute("aria-expanded","false");}};
   // The Clipboard API where the page may use it; else a text field the link is selected in and copied from.
   function copyText(text,done){
     const live=()=>chMore.open&&!sp.hidden;

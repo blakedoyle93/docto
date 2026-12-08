@@ -65,7 +65,7 @@ docto serve docs/holds.md --author   # opens on 127.0.0.1:4747
 
 Highlight any sentence to comment on it. Your agent sees the comment next time you ask. `--author` also lets you approve records and fix wording in place.
 
-**5. Approve.** The page shows "N to review" under the title. With `--author`, each pending record asks a yes or no question with Yes and Fix it (`j` and `k` step, `y` yes, `f` fix it); a reader sees "Not reviewed yet" only. You can also approve in the terminal with `docto approve` (the agent can show you the line; you run it). Changing an approved record sends it back for review.
+**5. Approve.** With `--author` the page asks nothing: records are assumed right, and you change what is wrong by clicking it. The Menu has one quiet row, "N not signed off", that lists them by section (each row jumps to its record) with one "Sign off all" button, your click and nothing else; a reader sees "Not reviewed yet" only. You can also approve in the terminal with `docto approve` (the agent can show you the line; you run it). Changing an approved record sends it back for review.
 
 Other agents: `docto mcp <folder>` is a plain stdio MCP server. Setup for Claude Desktop and other clients is in [Agents](docs/guide/mcp.md).
 
@@ -131,7 +131,7 @@ Every edit is parsed before it is written, `--dry-run` shows the change first, a
 **3. Approve.**
 
 > [!NOTE]
-> Every new record starts as `status=pending`. It shows in the page with a dashed amber rule in the margin ("Not reviewed yet" to a reader, a Yes / Fix it question to the author), and counts for nothing yet: pending evidence does not raise a claim's confidence. That is why the build above printed "Everything here is pending review". Approving is you saying "I have checked this", and an agent never does it for you.
+> Every new record starts as `status=pending`. It shows in the page with a dashed amber rule in the margin ("Not reviewed yet" to a reader; the author page draws no rule and counts them in the Menu; a claim the importer guessed keeps its amber draft underline), and counts for nothing yet: pending evidence does not raise a claim's confidence. That is why the build above printed "Everything here is pending review". Approving is you saying "I have checked this", and an agent never does it for you.
 
 ```sh
 # test

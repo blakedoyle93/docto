@@ -558,14 +558,14 @@ function auInline(rec){
   const save=auEl("button",{type:"button",class:"au-do au-go",text:"Save"}),cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
   const del=auEl("button",{type:"button",class:"au-del",text:"Delete","aria-label":"Delete "+id});
   const keep=auEl("input",{type:"checkbox","data-au":"keep"});
-  // After a save the record is drawn again and focus lands on its Yes (its summary when it is no longer pending).
-  const px=auProposer({done:()=>({focus:id,yes:true})});
+  // After a save the record is drawn again and focus lands on its row.
+  const px=auProposer({done:()=>({focus:id})});
   const dx=auProposer();
   const approved=rec.dataset.status==="approved",backed=(typeof GD==="object"?GD.recs:[]).some(r=>r.for===id);
   const risky=approved||backed||["problem","options","figure","impact"].includes(rec.dataset.type);
   const sum=rec.querySelector(":scope > summary");
-  // Closed without saving: focus goes back to Fix it when the record asks one, else to its row.
-  const shut=()=>{box.remove();rec.classList.remove("au-editing");const fx=rec.querySelector(':scope > .rbody > .rv-ask [data-rv="fix"]');if(fx)fx.focus();else if(sum)sum.focus();};
+  // Closed without saving: focus goes back to the record's row.
+  const shut=()=>{box.remove();rec.classList.remove("au-editing");if(sum)sum.focus();};
   // Changed text is never dropped on one key: Esc and Cancel ask here first. Esc on the question keeps editing.
   const keepOn=auEl("button",{type:"button",class:"au-do au-go",text:"Keep editing"}),drop=auEl("button",{type:"button",class:"au-do",text:"Discard"});
   const ask=auEl("div",{class:"au-discard",role:"alertdialog","aria-label":"Discard what you typed?"},auEl("p",{text:"Discard what you typed? It has not been saved."}),auEl("div",{class:"au-row"},keepOn,drop));
@@ -754,7 +754,6 @@ async function auRefresh(j,o,n){
   const nmain=nd.getElementById("doc");
   if(!nmain)return false;
   for(const id of AU_WIRED_PARTS)if(!document.getElementById(id)!==!nd.getElementById(id))return "shape";
-  if(!document.getElementById("review-btn")&&nd.getElementById("review-btn"))return "shape";
   const skip=new Set([j.id||""]);
   // Where the reader is: the first record on screen and how far down it sits, and what has focus.
   const barB=(()=>{const b=document.querySelector(".bar");return b?b.getBoundingClientRect().bottom:0;})();
@@ -792,7 +791,6 @@ async function auRefresh(j,o,n){
   auPeri(nd);
   if(gone.some(n=>n.querySelector&&n.querySelector(".pb"))&&typeof playbackReset==="function")playbackReset();
   for(const n of added)auWireTree(n);
-  rvSync();
   auMainExtras();
   main.querySelectorAll(".doc-section").forEach(secSync);
   pendSync();buildJump();
@@ -815,17 +813,10 @@ async function auRefresh(j,o,n){
   if(o.focus){
     target=recOf(o.focus);
     if(target&&target.closest("[hidden]")&&typeof flashRecord==="function"){flashRecord(o.focus,null);target=null;}
-    // After a save, focus lands on the record's Yes when it still asks one.
-    else if(target&&o.yes){const yb=rvAsk(target)?rvAsk(target).querySelector('[data-rv="yes"]'):null;if(yb)target=yb;}
   }else if(o.focusSel){target=document.querySelector(o.focusSel);}
   else if(actRec&&act&&!act.isConnected){
     target=recOf(actRec.dataset.recordId)||recOf(lost[0])||recOf(lost[1]);
-    // Focus was on a Yes or Fix it that the redraw replaced: the same button on the same record, never a neighbour's.
-    const rk=act.getAttribute?act.getAttribute("data-rv"):null;
-    if(rk&&target&&target.classList.contains("rec")){
-      if(target.dataset.recordId===actRec.dataset.recordId){if(rvAsk(target)){const nb=rvAsk(target).querySelector('[data-rv="'+rk+'"]');if(nb)target=nb;}}
-      else auSay("The record you were on changed, so focus moved to a neighbouring one.");
-    }
+    if(target&&target.classList.contains("rec")&&target.dataset.recordId!==actRec.dataset.recordId)auSay("The record you were on changed, so focus moved to a neighbouring one.");
   }
   else if(act&&act!==document.body&&!act.isConnected){target=main;}
   if(target){
@@ -837,7 +828,6 @@ async function auRefresh(j,o,n){
     }else{
       if(target===main)main.setAttribute("tabindex","-1");
       target.focus({preventScroll:true});
-      if(target.hasAttribute&&target.hasAttribute("data-rv")){rvFocusEl=target;rvFocusAt=Date.now();if(typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});}
     }
   }else{
     const nr=anchor?recOf(anchor.id):null;
@@ -964,12 +954,8 @@ function auMarkMocks(){main.querySelectorAll("figure.mock,a.mock-open").forEach(
 function auPeri(nd){
   const both=(id)=>{const a=document.getElementById(id),b=nd.getElementById(id);return a&&b?[a,b]:null;};
   const imp=(n)=>document.importNode(n,true);
-  // "N to review" follows the records still pending. With none left it reads "All reviewed" until the page is loaded again.
-  const lr=document.getElementById("review-btn"),nr=nd.getElementById("review-btn");
-  if(lr&&!nr){
-    if(!lr.hasAttribute("data-done")){lr.setAttribute("data-done","1");lr.setAttribute("data-ids","");lr.setAttribute("aria-label","All reviewed");lr.textContent="All reviewed";}
-  }
-  else if(lr&&nr){lr.removeAttribute("data-done");for(const k of ["data-ids","aria-label"])lr.setAttribute(k,nr.getAttribute(k)||"");if(lr.innerHTML!==nr.innerHTML)lr.innerHTML=nr.innerHTML;}
+  // "N not signed off" in the Menu follows the file.
+  soSync(nd);
   const wb=both("why-btn");
   if(wb){const a=wb[0].querySelector(".why-c"),b=wb[1].querySelector(".why-c");if(a&&b)a.textContent=b.textContent;}
   const cb=both("contra-btn");
@@ -1091,170 +1077,124 @@ function auWireSection(sec){
   h2.addEventListener("click",()=>{if(auSelected())return;auRename(sec);});
   h2.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&e.target===h2){e.preventDefault();auRename(sec);}});
 }
-// The review flow: "N to review" in the bar, and on each pending record a question with Yes and Fix it (the server draws them:
-// render.ts reviewAskHtml, so a record drawn again brings its ask with it). Yes is the only approval the page sends: status=approved
-// on one named record id, from a trusted click or key (isTrusted), through the same queued write as every other change. Who and when
-// come from the server, and template text is refused there. Nothing here approves in bulk, by default or from a script.
-let rvCur=null;
-const rvBusy=new Set(),rvFixed=new Set();
-// The record under review shows its question: one rule by id in its own style element, so a record drawn again keeps it.
-function rvMark(){
-  let st=document.getElementById("rv-cur-css");
-  if(!st){st=document.createElement("style");st.id="rv-cur-css";document.head.append(st);}
-  st.textContent=rvCur?'.rec[data-record-id="'+CSS.escape(rvCur)+'"]>.rbody>.rv-ask{display:flex}':"";
+// Sign off: "N not signed off" is one quiet row in the Menu (the server draws it: chrome-client.ts signoffHtml). It opens a list by
+// section; each row jumps to its record. One button signs off exactly the records the list showed: the page sends their ids and the
+// plan base the server gave for that list (a dry run), the server re-plans from the file's bytes, refuses if anything moved, and
+// stamps who and when itself. Only a person's own click counts (isTrusted). Template text is never in the list. Nothing is asked
+// on the page itself: a pending record stays pending in the file until this button, or the CLI, says otherwise.
+let soShown=null,soBusy=false,soSeq=0;
+function soRow(){return document.getElementById("mi-signoff");}
+function soIds(){const b=soRow();return b?(b.getAttribute("data-ids")||"").split(" ").filter(Boolean):[];}
+function soSay(t){const s=document.getElementById("so-say");if(s)s.textContent=t||"";}
+function soPlace(){if(typeof chMore!=="undefined"&&chMore&&chMore.open)chMore.place();}
+// The section a record stands in, by its heading.
+function soSection(id){
+  const rec=findRec(id),sec=rec&&rec.closest?rec.closest(".doc-section"):null;
+  const h=sec?sec.querySelector(":scope > .sec-head > h2"):null,t=h&&h.textContent?h.textContent.trim():"";
+  return t||"Top of the page";
 }
-function rvAsk(rec){return rec?rec.querySelector(":scope > .rbody > .rv-ask"):null;}
-function rvAskOf(id){return rvAsk(findRec(id));}
-// A pending record that takes focus becomes the one under review, so its question stays when a click moves focus away (Safari does not focus a clicked button).
-// Focus that a pointer press brought (a click on a record's own button or text) does not: the question would open under the pointer and move the button it pressed. The keyboard, the review step and j/k still do.
-let rvPointer=false,rvPointerT=0;
-document.addEventListener("pointerdown",()=>{rvPointer=true;clearTimeout(rvPointerT);rvPointerT=setTimeout(()=>{rvPointer=false;},80);},true);
-document.addEventListener("keydown",()=>{rvPointer=false;},true);
-document.addEventListener("focusin",(e)=>{
-  if(rvPointer)return;
-  const r=e.target&&e.target.closest?e.target.closest(".rec"):null;
-  if(!r||r.dataset.status!=="pending"||!rvAsk(r)||r.dataset.recordId===rvCur)return;
-  rvCur=r.dataset.recordId;rvMark();
-});
-// The records waiting for a yes, in the order they stand on the page (one entry per record).
-function rvPend(){
-  const seen=new Set(),out=[];
-  main.querySelectorAll('.rec[data-status="pending"]').forEach(r=>{const id=r.dataset.recordId;if(!id||seen.has(id)||!rvAsk(r))return;seen.add(id);out.push(r);});
-  return out;
-}
-// Where a record stands on screen: a record inside a closed fold has no box, so its nearest rendered ancestor (the fold's row) is measured.
-function rvTop(r){let e=r;while(e&&e!==document.body&&!e.getClientRects().length)e=e.parentElement;return e?e.getBoundingClientRect().top:0;}
-// A record whose text is open for editing is not approved or fixed from the keyboard until that is closed.
-function rvEditing(rec){return rec.classList.contains("au-editing")||!!rec.querySelector(":scope > .rbody > .au-inline");}
-// The button the page itself just focused (after a save or a redraw): a held Enter on Save would otherwise click it again.
-let rvFocusEl=null,rvFocusAt=0;
-// Records whose text is not what Fix it should open a plain editor on: it is a drawing's source or a structured body.
-const RV_NOEDIT=["problem","options","figure","impact"];
-function rvIdx(list,id){return list.findIndex(r=>r.dataset.recordId===id);}
-// The one to step to: after (or before) the current one, wrapping; with no current one, the first below the top bar.
-function rvPick(dir){
-  const list=rvPend();if(!list.length)return null;
-  const at=rvCur?rvIdx(list,rvCur):-1;
-  if(at>=0){
-    const i=at+dir;
-    if(i>=list.length)return {rec:list[0],wrapped:true};
-    if(i<0)return {rec:list[list.length-1],wrapped:true};
-    return {rec:list[i],wrapped:false};
+function soDraw(lines){
+  const list=document.getElementById("so-list"),all=document.getElementById("so-all");
+  if(!list||!all)return;
+  const groups=new Map();
+  for(const l of lines){const s=soSection(l.id);if(!groups.has(s))groups.set(s,[]);groups.get(s).push(l);}
+  const kids=[];
+  for(const [s,ls] of groups){
+    kids.push(auEl("p",{class:"so-sec",text:s}));
+    for(const l of ls)kids.push(auEl("button",{type:"button",class:"so-row","data-so":l.id},auEl("span",{class:"so-t",text:l.title||l.id})));
   }
-  const bar=document.querySelector(".bar"),barB=bar?bar.getBoundingClientRect().bottom:0;
-  if(dir>0){const f=list.find(r=>rvTop(r)>barB+1);return f?{rec:f,wrapped:false}:{rec:list[0],wrapped:true};}
-  for(let i=list.length-1;i>=0;i--)if(rvTop(list[i])<barB-1)return {rec:list[i],wrapped:false};
-  return {rec:list[list.length-1],wrapped:true};
+  list.replaceChildren(...kids);
+  all.disabled=!lines.length||soBusy;
+  all.textContent=lines.length?"Sign off all "+lines.length:"Sign off all";
+  soPlace();
 }
-// Opens what holds it (folds, closed records, the sources group), scrolls it clear of the bar, flashes it, focuses its summary row. No history entry.
-function rvGo(rec,wrapped,back){
-  const id=rec.dataset.recordId;rvCur=id;rvMark();
+// The list as the server sees the file now, with the plan base that binds Sign off all to exactly these records.
+async function soLoad(){
+  const n=++soSeq,ids=soIds(),all=document.getElementById("so-all"),list=document.getElementById("so-list");
+  if(!all||!list)return;
+  soShown=null;all.disabled=true;soSay("");list.replaceChildren();
+  if(!ids.length)return;
+  let j;
+  try{
+    const r=await fetch("/author/signoff",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify({ids:ids,dry:true})});
+    j=await r.json();j.status=r.status;
+  }catch(e){j={ok:false,status:0};}
+  if(n!==soSeq)return;
+  if(!j.ok||!Array.isArray(j.lines)||typeof j.base!=="string"){soSay(j.status===0?"The server is not answering.":"Could not load the list.");return;}
+  const lines=j.lines.filter(l=>l&&typeof l.id==="string");
+  soShown={ids:lines.map(l=>l.id),base:j.base};
+  soDraw(lines);
+}
+// A row jumps to its record: opens what holds it (folds, closed records, the sources group), scrolls it clear of the bar, flashes it, focuses its summary row.
+function soGo(id){
+  const rec=findRec(id);if(!rec)return;
   const r=(typeof revealRecord==="function"?revealRecord(id):null)||rec;
   for(let p=r.parentElement?r.parentElement.closest("details"):null;p;p=p.parentElement?p.parentElement.closest("details"):null)p.open=true;
   r.open=true;
   r.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
   const sm=[...r.children].find(c=>c.tagName==="SUMMARY");if(sm){sm.classList.add("jf");sm.addEventListener("blur",()=>sm.classList.remove("jf"),{once:true});sm.focus({preventScroll:true});}
   r.classList.remove("flash");void r.offsetWidth;r.classList.add("flash");setTimeout(()=>r.classList.remove("flash"),1800);
-  if(wrapped)auSay(back?"Back at the last one":"Back at the first one");
 }
-function rvStep(dir){
-  const p=rvPick(dir);
-  if(!p){auSay("Nothing to review");return;}
-  rvGo(p.rec,p.wrapped,dir<0);
-}
-// The record that comes next once this one is approved (wrapping), or null when it is the only one.
-function rvAfter(id){
-  const list=rvPend(),i=rvIdx(list,id);
-  return i<0||list.length<2?null:list[(i+1)%list.length].dataset.recordId;
-}
-function rvToReview(){
-  const b=document.getElementById("review-btn");
-  return b&&!b.hasAttribute("data-done")?(b.getAttribute("data-ids")||"").split(" ").filter(Boolean).length:0;
-}
-async function rvYes(rec){
-  const id=rec.dataset.recordId;
-  // Set before any await: a second press (double click, held key, two tabs of the same press) finds it and does nothing.
-  if(!id||rvBusy.has(id)||rec.dataset.status!=="pending"||!rvAsk(rec)||rvEditing(rec))return;
-  rvBusy.add(id);
-  const ask=rvAsk(rec),yes=ask.querySelector('[data-rv="yes"]'),err=ask.querySelector(".rv-err");
-  if(yes)yes.disabled=true;
-  if(err){err.hidden=true;err.textContent="";}
-  const t=rec.querySelector(":scope > summary .rtitle"),ttl=t&&t.textContent?t.textContent:id;
-  const next=rvAfter(id);
-  let j;
-  try{j=await auPost("set",{id:id,key:"status",value:"approved"},false);}
-  catch(e){j={ok:false,status:0,errors:[]};}
+async function soAll(){
+  // Set before any await: a second press (double click, held key) finds it and does nothing.
+  if(soBusy||!soShown||!soShown.ids.length)return;
+  soBusy=true;
+  const all=document.getElementById("so-all");
+  if(all)all.disabled=true;
+  const sent=soShown;
+  // Each record goes through the same approve the CLI runs, about a second per dozen: say so instead of looking stuck.
+  soSay("Signing off "+sent.ids.length+(sent.ids.length===1?" record...":" records..."));
+  const run=async()=>{
+    try{
+      const r=await fetch("/author/signoff",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify({ids:sent.ids,base:sent.base})});
+      let x;try{x=await r.json();}catch(e){x={ok:false,errors:["Unexpected reply ("+r.status+")"]};}
+      x.status=r.status;return x;
+    }catch(e){return {ok:false,status:0,errors:[]};}
+  };
+  // In line with every other write, so it carries the hash the one before it left.
+  // auBusy, as auPost: the live feed waits for this write's own base instead of drawing alongside it.
+  const p=auQ.then(run,run);auQ=p.catch(()=>{});
+  auBusy++;
+  let j;try{j=await p;}finally{auBusy--;}
   try{
     if(j.ok){
-      rvCur=next;rvMark();
-      const o={say:()=>{const n=rvToReview();return "Approved "+ttl.replace(/[.!?\u2026]+$/,"")+". "+(n?n+" to review.":"All reviewed.");}};
-      if(next)o.focus=next;else o.focusSel="#review-btn";
-      await auDone(j,o);
+      if(typeof j.base==="string")auSetBase(j.base);
+      if(typeof chMore!=="undefined"&&chMore)chMore.close(true);
+      await auDone(j,{say:"Signed off "+j.count+(j.count===1?" record.":" records.")});
       return;
     }
-    // The record may have been drawn again while the write was out: its ask is looked up again.
-    const a2=rvAskOf(id);
-    if(!a2)return;
-    const y2=a2.querySelector('[data-rv="yes"]'),e2=a2.querySelector(".rv-err");
-    if(y2)y2.disabled=false;
-    if(e2){
-      const why=j.status===0?"The server is not answering.":(j.errors&&j.errors[0]?String(j.errors[0]):"Try again.");
-      e2.textContent="Could not approve. "+why;e2.hidden=false;
-      if(j.status===409)auStale(e2);
-    }
-  }finally{rvBusy.delete(id);}
+    const msg=j.status===0?"The server is not answering.":j.status===409?"The file changed. The list is drawn again.":(j.errors&&j.errors[0]?String(j.errors[0]):"Could not sign off.");
+    // Not busy any more before the list is drawn again, or soDraw would leave the button off.
+    soBusy=false;
+    if(j.status===409)await soLoad();else if(all)all.disabled=false;
+    soSay(msg);
+  }finally{soBusy=false;}
 }
-// Fix it: a text record opens its editor; a drawing or structured record files a whole-record comment (the author's note for docto listen).
-function rvFix(rec){
-  const ask=rvAsk(rec);
-  if(!ask||ask.querySelector('[data-rv="fixed"]')||rvEditing(rec))return;
-  if(auInlineKey(rec)&&RV_NOEDIT.indexOf(rec.dataset.type)<0){auEditRec(rec);return;}
-  const btn=ask.querySelector('[data-rv="fix"]');
-  if(btn&&typeof openWholeComment==="function")openWholeComment(rec,btn);
+// After every draw: the row follows the file (the words, the ids, whether it shows at all), and an open list is drawn again from the server.
+function soSync(nd){
+  const ls=soRow(),ns=nd.getElementById("mi-signoff");
+  if(!ls||!ns)return;
+  const was=ls.getAttribute("data-ids")||"",now=ns.getAttribute("data-ids")||"";
+  ls.setAttribute("data-ids",now);ls.textContent=ns.textContent;ls.hidden=ns.hidden;
+  if(was===now)return;
+  const pop=document.getElementById("so-pop");
+  if(!pop||pop.hidden)return;
+  if(!now){pop.hidden=true;ls.setAttribute("aria-expanded","false");}
+  else soLoad();
 }
-// The whole-record comment from Fix it was saved: the ask says so, and Yes stays.
-function rvFixAsked(id){
-  rvFixed.add(id);
-  rvSync();
-  auSay("Fix asked.");
-}
-// After every draw: the asks that said "Fix asked" still do, and one for a record that is no longer pending is forgotten.
-function rvSync(){
-  main.querySelectorAll(".rv-ask").forEach(ask=>{
-    const id=ask.getAttribute("data-rv-ask"),fix=ask.querySelector('[data-rv="fix"]');
-    if(fix&&rvFixed.has(id))fix.replaceWith(auEl("p",{class:"rv-fixed","data-rv":"fixed",text:"Fix asked"}));
-  });
-  for(const id of [...rvFixed])if(!rvAskOf(id))rvFixed.delete(id);
-}
-let rvWired=false;
-function rvWire(){
-  if(rvWired)return;
-  rvWired=true;
-  // Only a person's own click or key counts: a script's dispatched or synthetic event (isTrusted false) approves nothing.
-  document.addEventListener("click",(e)=>{
+let soWired=false;
+function soWire(){
+  if(soWired)return;
+  soWired=true;
+  const b=soRow(),pop=document.getElementById("so-pop");
+  if(!b||!pop)return;
+  b.addEventListener("click",()=>{const on=pop.hidden;pop.hidden=!on;b.setAttribute("aria-expanded",String(on));if(on)soLoad();else{soSeq++;soSay("");}soPlace();});
+  pop.addEventListener("click",(e)=>{
+    // Only a person's own click or key counts: a script's dispatched or synthetic event (isTrusted false) approves nothing.
     if(!e.isTrusted)return;
-    const t=e.target;if(!t||!t.closest)return;
-    if(t.closest("#review-btn")){rvStep(1);return;}
-    const b=t.closest("[data-rv]");
-    if(!b||!main.contains(b))return;
-    const rec=b.closest(".rec");if(!rec)return;
-    // A button the page just focused (after a save or a redraw) ignores a click that is a held key repeating.
-    if(b===rvFocusEl&&Date.now()-rvFocusAt<600)return;
-    const k=b.getAttribute("data-rv");
-    if(k==="yes")rvYes(rec);else if(k==="fix")rvFix(rec);
-  });
-  // j next, k previous, y Yes, f Fix it. No modifier, never on a held key, never in a field or an open editor.
-  document.addEventListener("keydown",(e)=>{
-    if(!e.isTrusted||e.repeat||e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
-    const k=e.key;
-    if(k!=="j"&&k!=="k"&&k!=="y"&&k!=="f")return;
-    const t=e.target;
-    if(auTyping(t)||(t&&t.closest&&t.closest(".au-inline,#ask-pop,.au-undo,.au-rename,.au-ren")))return;
-    if(k==="j"||k==="k"){e.preventDefault();rvStep(k==="j"?1:-1);return;}
-    const rec=t&&t.closest?t.closest(".rec"):null;
-    if(!rec||!main.contains(rec)||!rvAsk(rec)||rvEditing(rec))return;
-    e.preventDefault();
-    if(k==="y")rvYes(rec);else rvFix(rec);
+    const t=e.target&&e.target.closest?e.target.closest("button"):null;if(!t)return;
+    if(t.id==="so-all"){soAll();return;}
+    const id=t.getAttribute("data-so");if(id)soGo(id);
   });
 }
 // Live feed: the file changing under the open page (another tool, the agent) is drawn in place. fetch, not EventSource: the
@@ -1328,7 +1268,7 @@ function authorWire(){
   if(!AU_TOKEN)return;
   auLiveOpen();
   auVerLoad();
-  rvWire();
+  soWire();
   if(auUndoText===null){const undone=document.querySelector('meta[name="${META_UNDO}"]');if(undone)auUndoText=undone.content||"an edit";}
   auMainExtras();
   const trail=document.getElementById("trail");
