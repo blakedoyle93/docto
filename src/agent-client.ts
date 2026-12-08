@@ -8,7 +8,7 @@ export const AGENT_CSS = `
 .ag-pill{z-index:6}
 body:has(#rec-pill:not([hidden])) .ag-pill,body:has(#rec-pill:not([hidden])) .ag-thread{display:none}
 /* The conversation sheet: above the octopus, not modal (the page behind stays scrollable and selectable). A bottom sheet on a phone. */
-.query.ag-thread{position:fixed;z-index:7;margin:0;box-sizing:border-box;display:flex;flex-direction:column;right:calc(max(var(--s4),env(safe-area-inset-right,0px)));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + var(--launch,56px) + var(--s3));width:min(400px,calc(100vw - 2 * var(--s4)));max-height:min(70vh,calc(100vh - max(var(--s4),env(safe-area-inset-bottom,0px)) - var(--launch,56px) - var(--s3) - var(--s4)));overflow:hidden;padding:0;background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow)}
+.query.ag-thread{position:fixed;z-index:7;margin:0;box-sizing:border-box;display:flex;flex-direction:column;right:calc(max(var(--s4),env(safe-area-inset-right,0px)));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + var(--launch,56px) + var(--s3));width:min(400px,calc(100vw - 2 * var(--s4)));max-width:none;max-height:min(70vh,calc(100vh - max(var(--s4),env(safe-area-inset-bottom,0px)) - var(--launch,56px) - var(--s3) - var(--s4)));overflow:hidden;padding:0;background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow)}
 .ag-thread[hidden]{display:none}
 .ag-thread:focus{outline:none}
 .ag-head{display:flex;flex-wrap:wrap;align-items:center;flex:none;padding:0 4px 0 12px;border-bottom:1px solid var(--hair)}
@@ -33,6 +33,10 @@ body:has(#rec-pill:not([hidden])) .ag-pill,body:has(#rec-pill:not([hidden])) .ag
 .ag-form .go:disabled{opacity:.55;cursor:default}
 .ag-form .go:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .ag-thread .qerr{margin:0;padding:0 12px 10px;color:var(--ink);font-weight:700}
+/* The Menu opened from the sheet's More: the launcher's stacking context rises over the sheet. On a phone the popover is its own sheet at the foot and the octopus steps out of sight while it is open. */
+#more[data-ags]{z-index:8}
+@media (max-width:600px){#more[data-ags] .launcher-btn{visibility:hidden}
+#more[data-ags] .hm-more-pop{top:auto!important;bottom:8px!important;left:auto!important;right:8px;width:min(280px,calc(100vw - 16px));max-height:min(70vh,480px)!important}}
 @media (max-width:600px){.query.ag-thread{left:0;right:0;bottom:0;width:auto;max-height:85vh;max-height:85dvh;border-width:1px 0 0;border-radius:0;padding-bottom:env(safe-area-inset-bottom,0px)}}
 @media print{.ag-pill,.ag-thread{display:none!important}}
 `;
@@ -120,6 +124,8 @@ function agItems(to){
     const w=AG_WORD[x.stage],t=Date.parse(x.at)||0;
     // A question is shown as the question, with no stage word before it.
     if(x.stage==="asking")out.push({t:t,by:"",iso:x.at,text:x.text,ask:true});
+    // The agent's closing words are its summary: a plain message. A done with no words shows nothing.
+    else if(x.stage==="done"&&x.text)out.push({t:t,by:"",iso:x.at,text:x.text});
     else out.push({t:t,by:"",iso:x.at,text:w.charAt(0).toUpperCase()+w.slice(1)+(x.text?": "+x.text:""),say:true,stage:x.stage,raw:x.text});
   }
   const note=asks.find((a)=>a.id===to);
@@ -203,8 +209,9 @@ function agHooks(){
     const m=document.getElementById("ag-more");if(m)m.setAttribute("aria-expanded",String(chMore.open));
   };
   const oo=chMore.onOpen,oc=chMore.onClose;
-  chMore.onOpen=()=>{if(oo)oo();fix();};
-  chMore.onClose=()=>{if(oc)oc();fix();};
+  const host=document.getElementById("more");
+  chMore.onOpen=()=>{if(oo)oo();if(host&&ag.open)host.setAttribute("data-ags","");fix();};
+  chMore.onClose=()=>{if(oc)oc();if(host)host.removeAttribute("data-ags");fix();};
 }
 function agBtn(on){
   const h=document.getElementById("more"),b=document.getElementById("more-btn");
@@ -324,7 +331,7 @@ async function agSend(l){
   // Set before any await.
   ag.busy=true;l.state="sending";l.err="";
   if(ag.ready)ag.ready();
-  agLines();
+  agLines();agRefocus();
   const to=l.to;
   try{
     const note=asks.find((a)=>a.id===to);
@@ -353,8 +360,14 @@ async function agSend(l){
   }finally{
     ag.busy=false;
     if(ag.ready)ag.ready();
-    agLines();
+    agLines();agRefocus();
   }
+}
+// A redraw of the log removes the Retry button that had focus: focus goes back to the Message field.
+function agRefocus(){
+  const a=document.activeElement;
+  if(!ag.open||(a&&a!==document.body))return;
+  const f=document.getElementById("ag-reply");if(f&&!f.disabled)f.focus({preventScroll:true});
 }
 // Where the reply is filed: the note's own place when the id is a note, else the first record on the page.
 function agAnchor(to){
@@ -417,7 +430,6 @@ function agTell(t){
   // A live recording owns the pill, and an open thread must not be hidden by it: both get the live region only. The open thread shows the line in itself.
   if((typeof wk!=="undefined"&&wk.on)||ag.open){
     auSay(t);
-    if(ag.open){const th=document.getElementById("ag-thread");if(th){let n=document.getElementById("ag-note");if(!n){n=el("p","qerr");n.id="ag-note";th.append(n);}n.textContent=t;}}
   }else wkSay(t,8000);
 }
 `;
