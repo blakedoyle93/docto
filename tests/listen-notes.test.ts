@@ -67,6 +67,18 @@ describe("docto listen: which notes are reported", () => {
     expect(out.join("")).not.toContain("old001");
     expect(err.join("")).toContain("listening");
   });
+  it("reports a reply typed in the agent thread as kind reply, and still drops an unsigned one", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const { out } = await run(dir, () => {
+      put(dir, signed("ask-20261208T100020-aaa111", { kind: "reply", text: "Use the second one" }));
+      put(dir, review("ask-20261208T100021-bbb222", { kind: "reply", via: "author" }));
+    });
+    expect(out).toHaveLength(1);
+    const j = JSON.parse(out[0]!);
+    expect(j.event).toBe("note");
+    expect(j.kind).toBe("reply");
+    expect(j.text).toBe("Use the second one");
+  });
   it("drops a note whose via was planted: no signature, a wrong one, one copied onto other words, or one on another record", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
     const good = signed("ask-20261208T100010-aaa111");

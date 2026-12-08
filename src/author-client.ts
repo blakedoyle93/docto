@@ -6,6 +6,7 @@ import { GUIDE_CSS, guideScript } from "./guide-client.js";
 import { AUTHOR_HEADER, BODIES_ID, FIGS_ID, GUIDE_ID, VALS_ID, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX } from "./brand.js";
 import { IMAGE_CSS, imageScript } from "./author-image-client.js";
 import { WALK_CSS, walkScript } from "./walkthrough-client.js";
+import { AGENT_CSS, agentScript } from "./agent-client.js";
 import { SOURCE_KINDS } from "./records.js";
 
 export const AUTHOR_CSS = `
@@ -65,7 +66,7 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .qlog .au-go,.qlog button[type=submit]{background:var(--ink);color:var(--paper)}
 .qlog .au-do:disabled{opacity:.4;cursor:default}
 @media (max-width:699px){.qgrid{grid-template-columns:minmax(0,1fr)}}
-${GUIDE_CSS}${IMAGE_CSS}${WALK_CSS}`;
+${GUIDE_CSS}${IMAGE_CSS}${WALK_CSS}${AGENT_CSS}`;
 
 export function authorScript(): string {
   return `
@@ -1071,6 +1072,9 @@ function auLiveBlock(blk){
     if(ln.indexOf("event:")===0)ev=ln.slice(6).trim();
     else if(ln.indexOf("data:")===0)data+=ln.slice(5).trim();
   }
+  // The agent's newest line, and a change in the reviews folder (a reply on disk).
+  if(ev==="agent"){try{agTake(JSON.parse(data),false);}catch(e){}return;}
+  if(ev==="reviews"){agProbe();return;}
   if(ev!=="changed")return;
   let h=null;try{const d=JSON.parse(data);if(d&&typeof d.hash==="string")h=d.hash;}catch(e){}
   auLiveGot(h);
@@ -1110,8 +1114,10 @@ async function auLiveOpen(){
     if(!r.ok||!r.body)throw new Error("stream");
     auLiveTry=0;
     // A stream that comes back after a drop may have missed a change: one catch-up draw.
-    if(auLiveSeen)auLiveGot(null);
+    if(auLiveSeen){auLiveGot(null);agProbe();}
     auLiveSeen=true;
+    // Every (re)connect asks again what the agent last said.
+    agFetch();
     const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
     for(;;){
       const c=await rd.read();if(c.done)break;
@@ -1140,6 +1146,6 @@ function authorWire(){
   guideWire();
   walkWire();
 }
-${imageScript()}${walkScript()}${guideScript()}
+${imageScript()}${walkScript()}${agentScript()}${guideScript()}
 `;
 }

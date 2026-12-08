@@ -433,6 +433,7 @@ function cleanAsk(a){
   delete out.reply;
   return out;
 }
+let agReplies=[];
 let asks=[],serverUp=location.protocol==="http:"?null:false,busy=false,cur=null,popState="hidden",selTimer=0;
 const discardedNote=new Set();
 const pop=document.getElementById("ask-pop"),slotsEl=pop.querySelector(".slots"),moreForm=document.getElementById("ask-more");
@@ -734,6 +735,8 @@ async function save(slot,text){
     const card=document.getElementById("q-"+data.id);
     if(card)card.focus();
     say("Saved: "+(KIND_LABEL[data.kind]||data.kind));
+    // The author's own note: if nobody is listening for it, say so once.
+    if(isAuthor()&&typeof agPresence==="function")agPresence().then(t=>{if(t)agTell("Saved. Nobody is listening.");});
   }catch(err){
     popState=before==="more"?"more":"idle";
     whoForm.hidden=true;
@@ -778,13 +781,17 @@ async function probe(){
     if(!r.ok)throw new Error("status "+r.status);
     const data=await r.json();
     const list=Array.isArray(data.reviews)?data.reviews:[];
-    asks=list.map(cleanAsk).filter(Boolean).concat(localLoad());
+    const all=list.map(cleanAsk).filter(Boolean);
+    // A reply typed in the agent thread is a note of its own kind: it lives in that thread, not as a card on the page.
+    agReplies=all.filter(a=>a.kind==="reply");
+    asks=all.filter(a=>a.kind!=="reply").concat(localLoad());
     const n=(v)=>typeof v==="number"&&v>0?v:0;
-    revNotes={unreadable:n(data.unreadable)+(list.length-asks.filter(a=>!a.local).length),unassigned:n(data.unassigned)};
+    revNotes={unreadable:n(data.unreadable)+(list.length-all.length),unassigned:n(data.unassigned)};
     serverUp=true;
   }catch(e){serverUp=false;if(!asks.length)asks=localLoad();}
   // Drawing is not the server's business: a failure here is not "the server is down".
   applyAsks();
+  if(typeof agRedraw==="function")agRedraw();
   restoreDraft();
   // An address that points at a comment waited for the comments to be on the page.
   if(typeof navAsks==="function")navAsks();
