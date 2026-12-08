@@ -444,7 +444,9 @@ export function patchReview(current: Review, patch: ReviewPatch, now = new Date(
 export function savedForBuild(file: string, doc: { records: { id: string; visibility?: string }[] }, commentsOnly = true): Review[] {
   const shown = new Set(doc.records.filter((r) => r.visibility !== "hidden").map((r) => r.id));
   return loadReviews(file).mine.filter((one) => !commentsOnly || one.kind === "comment").map((one) => {
-    const { answerError: _a, via: _v, via_sig: _s, ...r } = one as Review & { answerError?: unknown };
+    const { answerError: _a, via: _v, via_sig: _s, replies, ...r0 } = one as Review & { answerError?: unknown };
+    // A reply's signature is the author's proof for `docto listen`: a built page never carries it.
+    const r = replies ? { ...r0, replies: replies.map(({ ts, by, text }) => ({ ts, by, text })) } : r0;
     if (shown.has(r.anchor.recordId)) return r as Review;
     const { element: _e, ...anchor } = r.anchor;
     return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } } as Review;

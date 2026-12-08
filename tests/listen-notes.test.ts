@@ -71,18 +71,49 @@ describe("docto listen: which notes are reported", () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
     const id = "ask-20261208T100030-rep001";
     const old = { ts: "2026-12-08T10:01:00Z", by: "Dana", text: "before listen" };
-    put(dir, { ...signed(id), replies: [{ ...old, sig: signReply(key, id, old) }] });
-    const mk = (by: string, text: string, sig = true) => { const r = { ts: "2026-12-08T10:05:00Z", by, text }; return sig ? { ...r, sig: signReply(key, id, r) } : r; };
+    put(dir, { ...signed(id), replies: [{ ...old, sig: signReply(key, id, "d.md", old) }] });
+    const mk = (by: string, text: string, sig = true) => { const r = { ts: "2026-12-08T10:05:00Z", by, text }; return sig ? { ...r, sig: signReply(key, id, "d.md", r) } : r; };
     const { out } = await run(dir, async () => {
       const base = signed(id) as any;
       const fresh = mk("Dana", "Go with five");
-      writeFileSync(join(dir, "reviews", `${id}.json`), JSON.stringify({ ...base, replies: [{ ...old, sig: signReply(key, id, old) }, fresh, mk("Dana", "forged", false), mk("Bot (agent)", "agent says")] }));
+      writeFileSync(join(dir, "reviews", `${id}.json`), JSON.stringify({ ...base, replies: [{ ...old, sig: signReply(key, id, "d.md", old) }, fresh, mk("Dana", "forged", false), mk("Bot (agent)", "agent says")] }));
       await sleep(150);
-      writeFileSync(join(dir, "reviews", `${id}.json`), JSON.stringify({ ...base, status: "resolved", replies: [{ ...old, sig: signReply(key, id, old) }, fresh, mk("Dana", "forged", false), mk("Bot (agent)", "agent says")] }));
+      writeFileSync(join(dir, "reviews", `${id}.json`), JSON.stringify({ ...base, status: "resolved", replies: [{ ...old, sig: signReply(key, id, "d.md", old) }, fresh, mk("Dana", "forged", false), mk("Bot (agent)", "agent says")] }));
     });
     const lines = out.map((l) => JSON.parse(l));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ event: "reply", to: id, doc: "d.md", record: "c1", text: "Go with five", by: "Dana", untrusted: true });
+  });
+  it("reports a signed author reply on a note the author did not file (reader, imported), also one that arrives after listen starts; a reply signed for another doc is dropped", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const a = "ask-20261208T100060-rdr001", b = "ask-20261208T100061-imp002", c = "ask-20261208T100062-new003";
+    const rep = (id: string, text: string, doc = "d.md") => { const r = { ts: "2026-12-08T10:05:00Z", by: "Dana", text }; return { ...r, sig: signReply(key, id, doc, r) }; };
+    put(dir, review(a));
+    put(dir, review(b, { imported: "abc" }));
+    const { out } = await run(dir, async () => {
+      put(dir, { ...review(a), replies: [rep(a, "on a reader note")] });
+      put(dir, { ...review(b, { imported: "abc" }), replies: [rep(b, "on an imported note")] });
+      put(dir, { ...review(c), replies: [rep(c, "on a note that came later"), rep(c, "wrong doc", "e.md")] });
+    });
+    expect(out.map((l) => JSON.parse(l).text).sort()).toEqual(["on a reader note", "on a note that came later", "on an imported note"].sort());
+    expect(out.map((l) => JSON.parse(l).event)).toEqual(["reply", "reply", "reply"]);
+  });
+  it("does not print an old reply again when the file is rewound and then restored", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const id = "ask-20261208T100070-rew001";
+    const r1 = { ts: "2026-12-08T10:05:00Z", by: "Dana", text: "first" };
+    const r2 = { ts: "2026-12-08T10:06:00Z", by: "Dana", text: "second" };
+    const withBoth = { ...signed(id), replies: [{ ...r1, sig: signReply(key, id, "d.md", r1) }, { ...r2, sig: signReply(key, id, "d.md", r2) }] };
+    put(dir, { ...signed(id), replies: [{ ...r1, sig: signReply(key, id, "d.md", r1) }] });
+    const file = () => join(dir, "reviews", `${id}.json`);
+    const { out } = await run(dir, async () => {
+      writeFileSync(file(), JSON.stringify(withBoth));
+      await sleep(150);
+      writeFileSync(file(), JSON.stringify({ ...signed(id), replies: [] }));
+      await sleep(150);
+      writeFileSync(file(), JSON.stringify(withBoth));
+    });
+    expect(out.map((l) => JSON.parse(l).text)).toEqual(["second"]);
   });
   it("reports a reply typed in the agent thread as kind reply, and still drops an unsigned one", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-l-"));

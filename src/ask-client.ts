@@ -870,9 +870,9 @@ async function setStatus(id,status,btn){
     applyAsks();say(status==="resolved"?"Resolved":"Reopened");
   }catch(err){btn.disabled=false;btn.after(" Not saved: "+err.message);}
 }
-function openReply(id,btn){
+function openReply(id,btn,quiet){
   const q=btn.closest(".query");
-  if(q.querySelector(".reply-form")){q.querySelector(".reply-form textarea").focus();return;}
+  if(q.querySelector(".reply-form")){if(!quiet)q.querySelector(".reply-form textarea").focus();return;}
   const f=el("form","reply-form");
   const lab=el("label","","Reply");const ta=el("textarea");ta.rows=3;ta.maxLength=2000;ta.id="rt-"+id;lab.htmlFor=ta.id;
   const go=el("button","go","Send");go.type="submit";go.disabled=true;
@@ -899,7 +899,8 @@ function openReply(id,btn){
   if(nm)f.append(nmLab,nm);
   f.append(lab,ta,go);
   q.insertBefore(f,q.querySelector(".q-act"));
-  ta.focus();
+  // quiet: the agent panel is putting a form back after a redraw, and focus is restored by its own rules.
+  if(!quiet)ta.focus();
 }
 // Who and when, for a card or a reply: the name, then "Dec 6, 14:02 · 2 h ago".
 function metaLine(by,iso){

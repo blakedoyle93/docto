@@ -115,6 +115,8 @@ function agOpen(){
     document.body.append(th);
   }
   th.hidden=false;ag.open=true;
+  // A status line left from an earlier open is not news in this one.
+  const old=document.getElementById("ag-note");if(old)old.remove();
   // The thread shown is the one that was open when it was opened: a newer line for another id does not swap it under the person.
   ag.view=ag.to;
   const p=document.getElementById("agent-pill");if(p){p.setAttribute("aria-expanded","true");p.setAttribute("aria-controls","ag-thread");}
@@ -211,7 +213,7 @@ async function agProbe(){
       for(const k of keep){
         const card=document.getElementById("q-"+k.id),btn=card?card.querySelector(".q-reply"):null;
         if(!btn)continue;
-        openReply(k.id,btn);
+        openReply(k.id,btn,true);
         const ta=card.querySelector(".reply-form textarea"),nm=card.querySelector(".reply-form input[type=text]");
         if(nm&&k.name)nm.value=k.name;
         if(ta){ta.value=k.text;ta.dispatchEvent(new Event("input"));}

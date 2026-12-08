@@ -442,7 +442,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       replies: (r.replies ?? []).map((x) => ({ by: plainName(x.by), ts: x.ts, text: plainText(x.text) })),
       ...(hashes.has(r.anchor.recordId) ? { stale: r.anchor.recordHash !== "" && hashes.get(r.anchor.recordId) !== r.anchor.recordHash } : { record_gone: true }),
     }));
-    const open = set.mine.filter((r) => r.status === "pending" && !r.fyi).length;
+    const open = set.mine.filter((r) => r.status === "pending" && !r.fyi && r.kind !== "reply").length;
     return data({ path: d.rel, comments, open, fyi: set.mine.filter((r) => r.status === "pending" && r.fyi).length, total: set.mine.length, ...(set.unreadable.length ? { unreadable: set.unreadable.length } : {}) });
   });
 

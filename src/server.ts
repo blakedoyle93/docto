@@ -646,7 +646,8 @@ export function createLdocServer(opts: ServeOptions): Server {
       // Why an answer failed is the author's business.
       // A reader is never told which notes are the author's own, nor shown the signature that proves it.
       const { answerError: _a, via: _v, via_sig: _s, ...rest } = one;
-      const r: Review = authorToken ? one : rest;
+      // A reply's signature is the author's proof for `docto listen`: a reader gets {ts, by, text} only.
+      const r: Review = authorToken ? one : { ...rest, ...(rest.replies ? { replies: rest.replies.map(({ ts, by, text }) => ({ ts, by, text })) } : {}) };
       if (shown?.has(r.anchor.recordId)) return r;
       const { element: _element, ...anchor } = r.anchor;
       return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } };
@@ -868,7 +869,7 @@ export function createLdocServer(opts: ServeOptions): Server {
           const out = patchReview(current, patch.value);
           if (out.ok && signKey && out.review.replies?.length) {
             const last = out.review.replies[out.review.replies.length - 1] as { ts: string; by: string; text: string; sig?: string };
-            last.sig = signReply(signKey, id, last);
+            last.sig = signReply(signKey, id, out.review.doc, last);
           }
           return out;
         }, authorToken ? "author" : "reader");

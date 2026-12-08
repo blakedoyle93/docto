@@ -126,9 +126,9 @@ export function verifyWalkthrough(key: Buffer, m: SignedWalkthrough, sig: unknow
 }
 
 /** The author's own reply on a note, signed so `docto listen` can tell it from one an agent or a reader added. */
-export function signReply(key: Buffer, noteId: string, r: { ts: string; by: string; text: string }): string {
+export function signReply(key: Buffer, noteId: string, doc: string, r: { ts: string; by: string; text: string }): string {
   const h = createHmac("sha256", key);
-  for (const f of [`${CMD}-listen-reply-v1`, noteId, r.ts, r.by, r.text]) {
+  for (const f of [`${CMD}-listen-reply-v2`, noteId, doc, r.ts, r.by, r.text]) {
     const b = Buffer.from(String(f ?? ""), "utf8");
     h.update(`${b.length}:`);
     h.update(b);
@@ -136,9 +136,9 @@ export function signReply(key: Buffer, noteId: string, r: { ts: string; by: stri
   return h.digest("hex");
 }
 
-export function verifyReply(key: Buffer, noteId: string, r: { ts: string; by: string; text: string }, sig: unknown): boolean {
+export function verifyReply(key: Buffer, noteId: string, doc: string, r: { ts: string; by: string; text: string }, sig: unknown): boolean {
   if (typeof sig !== "string" || !/^[0-9a-f]{64}$/.test(sig)) return false;
-  return timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(signReply(key, noteId, r), "hex"));
+  return timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(signReply(key, noteId, doc, r), "hex"));
 }
 
 export function verifyNote(key: Buffer, r: Signed, sig: unknown): boolean {

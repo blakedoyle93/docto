@@ -147,7 +147,8 @@ function list(args: string[]): number {
 
 /** The reviews `reviews list` shows: this doc's own, open ones only unless `all`. Shared with the MCP list_comments tool. */
 export function listedReviews(set: ReturnType<typeof loadReviews>, all: boolean): Review[] {
-  return set.mine.filter((r) => all || (r.status !== "resolved" && r.status !== "discarded" && r.status !== "approved"));
+  // A reply typed in the agent thread (kind reply) is part of that thread, not a request of its own: it is listed only with --all.
+  return set.mine.filter((r) => all || (r.kind !== "reply" && r.status !== "resolved" && r.status !== "discarded" && r.status !== "approved"));
 }
 
 export type ReviewAction = { ok: true; review: Review; what: string; did: string; written: boolean; /** Already resolved and nothing to add. */ unchanged?: true } | { ok: false; error: string };
