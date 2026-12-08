@@ -34,15 +34,10 @@ describe("wave F review nits", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("each section's Rename or delete button says which section it is for", async () => {
-    const p = await openPage(await serveDoc(`${DOC}\n:::risk{id=r9 section=b status=pending}\nTwo.\n:::\n`), { guide: false });
-    const names = p.document.querySelectorAll("button.au-sec").map((b) => [b.textContent, b.getAttribute("aria-label")]);
-    expect(names).toEqual([["Rename or delete section", "Rename or delete section Alpha"], ["Rename or delete section", "Rename or delete section Beta"]]);
-  });
-
   it("the author's hint names the file being served", async () => {
     const p = await openPage(await serveDoc(DOC), { guide: false });
-    expect(p.document.querySelector(".au-hint p")!.textContent).toBe("Everything here is pending review. Approve with `docto approve d.md --all-pending` (it previews first and prints the line that applies it) or per record in author mode (More, then Status).");
+    expect(p.document.querySelector(".au-hint p")!.textContent).toBe("Everything here is pending review. Approve with docto approve d.md --all-pending (it previews first and prints the line that applies it).");
+    expect(p.document.querySelector(".au-hint code")!.textContent).toBe("docto approve d.md --all-pending");
   });
 
   it("renaming a guided section's id says the guided step will show as unanswered: the function, the CLI and the author route", async () => {

@@ -20,55 +20,33 @@ function author(session: FakeStorage) {
 type Page = Awaited<ReturnType<typeof author>>;
 const btn = (root: El, text: string) => root.querySelectorAll("button").find((b) => b.textContent === text) as El;
 async function openEdit(p: Page, id: string) {
-  await p.rec(id).querySelector(".au-btn")!.fire("click");
-  return p.rec(id).querySelector(".au-panel")!;
+  await p.rec(id).querySelector(":scope > .rbody > .body")!.fire("click");
+  return p.rec(id).querySelector(".au-inline")!;
 }
-const textBox = (panel: El) => panel.querySelectorAll("textarea").find((t) => t.getAttribute("data-au") === "text") as El;
+const textBox = (panel: El) => panel.querySelector("textarea") as El;
 
 describe("409 then Reload page keeps what was typed (E2 m2)", () => {
-  it("the record's text edit comes back in its open panel, and the stash is used once", async () => {
+  it("the record's text edit comes back in its open editor, and the stash is used once", async () => {
     const session = new FakeStorage();
     const p = await author(session);
     const panel = await openEdit(p, "c-window");
     await p.type(textBox(panel), "A seat hold lasts fifteen minutes.");
-    await p.press(btn(panel, "Preview text change"));
+    await p.press(btn(panel, "Save"));
     expect(panel.querySelector(".au-err")!.textContent).toContain("the file changed since you loaded it");
     await btn(panel, "Reload page").fire("click");
     expect(p.reloads).toHaveLength(1);
-    expect(JSON.parse(session.get(KEY)!).author.panels).toEqual([{ id: "c-window", text: "A seat hold lasts fifteen minutes." }]);
+    expect(JSON.parse(session.get(KEY)!).author.inline).toEqual([{ id: "c-window", text: "A seat hold lasts fifteen minutes." }]);
     // The page loads again.
     const again = await author(session);
-    const back = again.rec("c-window").querySelector(".au-panel")!;
+    const back = again.rec("c-window").querySelector(".au-inline")!;
     expect(back).not.toBeNull();
     expect(textBox(back).value).toBe("A seat hold lasts fifteen minutes.");
-    expect(back.querySelector(".au-note")!.textContent).toContain("what you had typed before the reload");
-    expect(again.rec("c-window").querySelector(".au-btn")!.getAttribute("aria-expanded")).toBe("true");
     again.flush();
     expect(again.$("live").textContent).toContain("is back");
     // Nothing was sent by restoring, and a second reload does not bring it back again.
     expect(again.sent.filter((s) => s.method !== "GET")).toEqual([]);
     expect(session.get(KEY)).toBeUndefined();
-    expect((await author(session)).rec("c-window").querySelector(".au-panel")).toBeNull();
-  });
-  it("a half-filled 'add after this record' form comes back with its kind and fields", async () => {
-    const session = new FakeStorage();
-    const p = await author(session);
-    const panel = await openEdit(p, "c-window");
-    const kind = panel.querySelectorAll("select").find((s) => s.getAttribute("data-au") === "kind")!;
-    kind.value = "evidence";
-    await kind.fire("change");
-    const fields = () => panel.querySelectorAll("[data-au]").find((e) => e.getAttribute("data-au") === "fields")!.querySelectorAll("input,textarea,select");
-    await p.type(fields()[0]!, "The bank's own guide says ten.");
-    await p.type(fields()[1]!, "docs/bank.md#holds");
-    await p.press(btn(panel, "Preview add"));
-    await btn(panel, "Reload page").fire("click");
-    const again = await author(session);
-    const back = again.rec("c-window").querySelector(".au-panel")!;
-    expect(back.querySelectorAll("select").find((s) => s.getAttribute("data-au") === "kind")!.value).toBe("evidence");
-    const got = back.querySelectorAll("[data-au]").find((e) => e.getAttribute("data-au") === "fields")!.querySelectorAll("input,textarea,select").map((f) => f.value);
-    expect(got).toEqual(["The bank's own guide says ten.", "docs/bank.md#holds"]);
-    // The text box was not touched, so it is as the file has it.
-    expect(textBox(back).value).toBe("A seat hold lasts ten minutes.");
+    expect((await author(session)).rec("c-window").querySelector(".au-inline")).toBeNull();
   });
   it("an unsent comment in the composer and an unsent reply come back too", async () => {
     const session = new FakeStorage();
@@ -80,7 +58,7 @@ describe("409 then Reload page keeps what was typed (E2 m2)", () => {
     await p.type(p.$("ask-text"), "Half a comment");
     const panel = await openEdit(p, "c-window");
     await p.type(textBox(panel), "Changed");
-    await p.press(btn(panel, "Preview text change"));
+    await p.press(btn(panel, "Save"));
     await btn(panel, "Reload page").fire("click");
     const again = await author(session);
     expect(again.$("ask-more").hidden).toBe(false);
@@ -96,9 +74,9 @@ describe("409 then Reload page keeps what was typed (E2 m2)", () => {
     expect(again.sent.filter((s) => s.method === "POST").map((s) => [s.url, s.body.text, s.body.anchor.recordId])).toEqual([["/reviews", "Half a comment", "ch"]]);
   });
   it("another doc's stash in the same tab is not this doc's", async () => {
-    const session = new FakeStorage({ [`${STORAGE_PREFIX}-draft:${docKeyOf("two.md", "two.md")}`]: JSON.stringify({ author: { panels: [{ id: "c-window", text: "From the other doc" }] } }) });
+    const session = new FakeStorage({ [`${STORAGE_PREFIX}-draft:${docKeyOf("two.md", "two.md")}`]: JSON.stringify({ author: { inline: [{ id: "c-window", text: "From the other doc" }] } }) });
     const p = await author(session);
-    expect(p.rec("c-window").querySelector(".au-panel")).toBeNull();
+    expect(p.rec("c-window").querySelector(".au-inline")).toBeNull();
     expect(session.get(`${STORAGE_PREFIX}-draft:${docKeyOf("two.md", "two.md")}`)).toBeDefined();
   });
   it("with session storage blocked the reload still happens, and a junk stash is ignored", async () => {
@@ -106,12 +84,12 @@ describe("409 then Reload page keeps what was typed (E2 m2)", () => {
     const p = await author(blocked);
     const panel = await openEdit(p, "c-window");
     await p.type(textBox(panel), "Changed");
-    await p.press(btn(panel, "Preview text change"));
+    await p.press(btn(panel, "Save"));
     await btn(panel, "Reload page").fire("click");
     expect(p.reloads).toHaveLength(1);
-    for (const junk of ["{not json", "[]", '"x"', '{"composer":7,"replies":"x","author":{"panels":[{"id":7},null,{"id":"gone","text":"x"}]}}']) {
+    for (const junk of ["{not json", "[]", '"x"', '{"composer":7,"replies":"x","author":{"inline":[{"id":7},null,{"id":"gone","text":"x"}]}}']) {
       const q = await author(new FakeStorage({ [KEY]: junk }));
-      expect(q.main.querySelectorAll(".au-panel[data-au-rec]")).toHaveLength(0);
+      expect(q.main.querySelectorAll(".au-inline[data-au-inline]")).toHaveLength(0);
       expect(q.pop.hidden).toBe(true);
     }
   });

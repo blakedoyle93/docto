@@ -402,7 +402,6 @@ describe("figure: help, skill and author menu", () => {
   it("is in --help, the skill and the author's add menu", () => {
     expect(spawnSync("node", [cli, "--help"], { encoding: "utf8", timeout: 15000 }).stdout).toContain("docto add figure <file.md>");
     expect(readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8")).toContain("`add figure <file>");
-    expect(authorScript()).toContain('op:"add-figure"');
   });
 });
 

@@ -174,12 +174,8 @@ describe("viewer author UI", () => {
     expect(onHtml).toMatch(/function authorWire/);
     expect(onHtml).toMatch(/\.au-panel\{/);
     expect(onHtml).toMatch(/data-status="/);
-    expect(onHtml).toMatch(/op:"add-flow"/);
-    expect(onHtml).toMatch(/kinds=\["note","chart","diagram","flow","sequence","timeline"/);
-    expect(onHtml).toMatch(/op:"add-sequence"/);
-    expect(onHtml).toMatch(/op:"add-timeline"/);
-    expect(onHtml).toMatch(/"summary","claim","evidence","decision","risk","term","goal"/);
-    expect(onHtml).toMatch(/op:"add-"\+kind/);
+    // Wave 3: the page no longer adds records or drawings; that is the CLI and MCP.
+    expect(onHtml).not.toMatch(/top-add|au-handle|au-addrow/);
   });
 });
 

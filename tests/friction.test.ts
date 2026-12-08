@@ -286,9 +286,8 @@ describe("author toolbar: edit text and delete", () => {
     expect(m![1]).not.toContain("</script");
     expect(html).not.toContain("Not for readers");
     const js = authorScript();
-    expect(js).toContain('propose("set",{id,key:"text",value:');
+    expect(js).toContain('key:"text"');
     expect(js).toContain('propose("delete",{id})');
-    expect(js).toContain("Preview delete");
   });
 });
 

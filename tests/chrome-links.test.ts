@@ -39,9 +39,10 @@ describe("the markup", () => {
     expect(h).toContain('class="view" id="view"');
     expect(h).toContain('id="jump"');
   });
-  it("the author header is the lens, Add record and one Menu; View, Share and everything else is inside the Menu", () => {
+  it("the author header is the lens and one Menu, no Add record; View, Share and everything else is inside the Menu", () => {
     const h = header(AUTHOR);
-    for (const id of ["top-add", "more-btn"]) expect(h, id).toContain(`id="${id}"`);
+    expect(h).toContain('id="more-btn"');
+    expect(h).not.toContain('id="top-add"');
     const more = /id="more-pop"[\s\S]*$/.exec(h)![0];
     for (const id of ["view", "share-btn", "jump-b", "contra-btn", "why-btn", "mi-guide", "mi-new", "mi-graph", "theme"]) expect(more, id).toContain(`id="${id}"`);
     expect(AUTHOR.match(/id="contra-btn"/g)).toHaveLength(1);
@@ -266,13 +267,13 @@ const bar = (page: any) => page.evaluate(() => {
 
 describe.skipIf(!canRun)("the author's top bar, in Chrome", () => {
   for (const w of [1440, 390, 320]) {
-    it(`${w}: the bar shows only the lens, Add record and the Menu, targets are 44px on a phone, nothing scrolls sideways`, async () => {
+    it(`${w}: the bar shows only the lens and the Menu, targets are 44px on a phone, nothing scrolls sideways`, async () => {
       await withPage(w, { touch: w < 700 }, author, async (page) => {
         const b = await bar(page);
         expect(b.over).toBe(false);
         const ids = b.shown.join(" ");
-        for (const must of ["top-add", "more-btn"]) expect(ids, must).toMatch(new RegExp(must));
-        for (const never of ["share-btn", "view-btn", "contra-btn", "why-btn", "mi-guide", "mi-new", "mi-graph", "theme", "asks-btn", "au-do"]) expect(ids, never).not.toContain(never);
+        expect(ids).toMatch(/more-btn/);
+        for (const never of ["top-add", "share-btn", "view-btn", "contra-btn", "why-btn", "mi-guide", "mi-new", "mi-graph", "theme", "asks-btn", "au-do"]) expect(ids, never).not.toContain(never);
         expect(await page.locator(".au-bar").isVisible()).toBe(false);
         expect(await page.locator("main .doc-depth").count()).toBe(0);
         expect(await page.locator(".graph-panel > summary:visible").count()).toBe(0);
@@ -378,7 +379,7 @@ describe.skipIf(!canRun)("the More menu, in Chrome", () => {
       expect(await page.evaluate(() => document.activeElement!.tagName)).toBe("SUMMARY");
     });
   }, 60000);
-  it("the theme toggle is in the menu and works; Guided steps and New doc open from it, Add record from the bar", async () => {
+  it("the theme toggle is in the menu and works; Guided steps and New doc open from it", async () => {
     await withPage(1440, {}, author, async (page) => {
       await page.locator("#more-btn").click();
       await page.locator("#theme").click();
@@ -390,12 +391,6 @@ describe.skipIf(!canRun)("the More menu, in Chrome", () => {
       expect(await page.locator(".au-bar").isVisible()).toBe(true);
       expect(await page.locator("#mi-new").getAttribute("aria-expanded")).toBe("true");
       await page.locator(".au-bar .au-barx").click();
-      expect(await page.locator(".au-bar").isVisible()).toBe(false);
-      await page.locator("#top-add").click();
-      expect(await page.locator(".au-bar").isVisible()).toBe(true);
-      expect(await page.locator("#top-add").getAttribute("aria-expanded")).toBe("true");
-      expect(await page.evaluate(() => !!document.activeElement!.closest(".au-bar"))).toBe(true);
-      await page.locator("#top-add").click();
       expect(await page.locator(".au-bar").isVisible()).toBe(false);
       await page.locator("#more-btn").click();
       await page.locator("#mi-guide").click();
@@ -416,11 +411,11 @@ const CONTRAST = `(() => {
 
 describe.skipIf(!canRun)("every bar control reads in every state, both themes", () => {
   for (const scheme of ["light", "dark"] as const) {
-    it(`${scheme}: text is 4.5:1 at rest, on hover and open; the selected lens is a paper segment, not a solid; Add record is the one solid`, async () => {
+    it(`${scheme}: text is 4.5:1 at rest, on hover and open; the selected lens is a paper segment, not a solid`, async () => {
       await withPage(1440, { scheme }, author, async (page) => {
         await page.evaluate(CONTRAST);
         const ratio = (sel: string) => page.locator(sel).first().evaluate((e: Element) => (window as any).__ratio(e));
-        const sels = ['.lens input[value="po"] + label', '.lens input[value="eng"] + label', "#top-add", "#more-btn"];
+        const sels = ['.lens input[value="po"] + label', '.lens input[value="eng"] + label', "#more-btn"];
         for (const sel of sels) expect(await ratio(sel), `rest ${sel}`).toBeGreaterThanOrEqual(4.5);
         for (const sel of sels) { await page.locator(sel).first().hover(); await page.waitForTimeout(300); expect(await ratio(sel), `hover ${sel}`).toBeGreaterThanOrEqual(4.5); }
         await page.mouse.move(5, 400); await page.waitForTimeout(300);
@@ -428,7 +423,6 @@ describe.skipIf(!canRun)("every bar control reads in every state, both themes", 
         expect(await ratio("#more-btn"), "open #more-btn").toBeGreaterThanOrEqual(4.5);
         expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundColor), "open Menu is a tint, not a solid fill").toMatch(/rgba\(.*, 0\.\d+\)$/);
         await page.keyboard.press("Escape");
-        expect(await page.locator("#top-add").evaluate((e: Element) => getComputedStyle(e).backgroundColor)).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
         expect(await page.locator(".lens input:checked + label").evaluate((e: Element) => getComputedStyle(e).fontWeight)).toBe("600");
       });
     }, 90000);
@@ -448,15 +442,6 @@ describe.skipIf(!canRun)("320 wide", () => {
       expect(r.n).toBe(3);
       expect(r.lines.every((n) => n === 1)).toBe(true);
       expect(r.l).toBeGreaterThanOrEqual(0); expect(r.r).toBeLessThanOrEqual(320); expect(r.wide).toBe(false);
-    });
-  }, 60000);
-  it("Add record opens its panel with the top in view", async () => {
-    await withPage(320, { touch: true }, async () => (await serve(true)) as string, async (page) => {
-      await page.evaluate(() => window.scrollTo(0, 600)); await page.waitForTimeout(200);
-      await page.locator("#top-add").tap(); await page.waitForTimeout(400);
-      const r = await page.evaluate(() => ({ top: document.querySelector(".au-bar")!.getBoundingClientRect().top, bar: document.querySelector(".bar")!.getBoundingClientRect().bottom }));
-      expect(r.top).toBeGreaterThanOrEqual(r.bar - 2);
-      expect(r.top).toBeLessThan(400);
     });
   }, 60000);
   for (const [name, html] of [["plain build", PLAIN_S], ["reader build", READER]] as const) {
@@ -527,19 +512,18 @@ describe.skipIf(!canRun)("Why, Share honesty, order and focus on the author page
       expect(await page.locator("#share-say").textContent()).toBe("");
     });
   }, 60000);
-  it("390: Tab order is reading order (lens, then Add record, then the comments count, then the Menu)", async () => {
+  it("390: Tab order is reading order (lens, then the comments count, then the Menu)", async () => {
     await withPage(390, { touch: false }, author, async (page) => {
       await page.locator('.lens input:checked').focus();
       const seq: string[] = [];
-      for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); seq.push(await page.evaluate(() => document.activeElement!.id)); }
-      expect(seq).toEqual(["top-add", "cm-chip", "more-btn"]);
-      const pos = await page.evaluate(() => [".lens .opts", "#top-add", "#cm-chip", "#more-btn"].map((s) => { const b = document.querySelector(s)!.getBoundingClientRect(); return [b.y, b.x]; }));
+      for (let i = 0; i < 2; i++) { await page.keyboard.press("Tab"); seq.push(await page.evaluate(() => document.activeElement!.id)); }
+      expect(seq).toEqual(["cm-chip", "more-btn"]);
+      const pos = await page.evaluate(() => [".lens .opts", "#cm-chip", "#more-btn"].map((s) => { const b = document.querySelector(s)!.getBoundingClientRect(); return [b.y, b.x]; }));
       for (let i = 1; i < pos.length; i++) { const [ay, ax] = pos[i - 1]!, [by, bx] = pos[i]!; expect(by > ay + 10 || (Math.abs(by - ay) <= 10 && bx > ax), `step ${i}`).toBe(true); }
     });
   }, 60000);
   it("the buttons that open panels name them, and a redraw hands focus back to More", async () => {
     await withPage(1440, {}, author, async (page) => {
-      expect(await page.locator("#top-add").getAttribute("aria-controls")).toBe("au-bar");
       expect(await page.locator("#au-bar").count()).toBe(1);
       await page.locator("#more-btn").click();
       expect(await page.locator("#mi-graph").getAttribute("aria-controls")).toBe("graph-panel");
@@ -582,14 +566,12 @@ describe.skipIf(!canRun)("last round, in Chrome", () => {
     });
   }, 60000);
   for (const scheme of ["light", "dark"] as const) {
-    it(`${scheme}: hovering the Menu is a tint, never a second solid beside Add record`, async () => {
+    it(`${scheme}: hovering the Menu is a tint, never a solid`, async () => {
       await withPage(1440, { scheme }, author, async (page) => {
         await page.evaluate(CONTRAST);
         await page.locator("#more-btn").hover(); await page.waitForTimeout(300);
         expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundColor)).toMatch(/rgba\(.*, 0\.\d+\)$/);
         expect(await page.locator("#more-btn").evaluate((e: Element) => (window as any).__ratio(e))).toBeGreaterThanOrEqual(4.5);
-        await page.locator("#top-add").hover(); await page.waitForTimeout(300);
-        expect(await page.locator("#top-add").evaluate((e: Element) => getComputedStyle(e).backgroundColor)).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
       });
     }, 90000);
   }
@@ -602,13 +584,4 @@ describe.skipIf(!canRun)("last round, in Chrome", () => {
       });
     }, 60000);
   }
-  it("after a redraw, focus goes back to Add record when that opened the panel", async () => {
-    await withPage(1440, {}, author, async (page) => {
-      await page.locator("#top-add").click();
-      expect(await page.evaluate(() => !!document.activeElement!.closest(".au-bar"))).toBe(true);
-      await page.evaluate(() => { location.hash = "#lens=eng"; });
-      await page.waitForTimeout(400);
-      expect(await page.evaluate(() => document.activeElement!.id)).toBe("top-add");
-    });
-  }, 60000);
 });

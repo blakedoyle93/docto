@@ -122,7 +122,7 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
     : "";
   const nu = m.undated.length;
   const undated = nu
-    ? `<div class="trail-undated"><p>${m.dated.length ? `${nu} more ${nu === 1 ? "decision has" : "decisions have"} no date, so ${nu === 1 ? "it is" : "they are"} not on the trail.` : `${nu === 1 ? "The one decision here has" : `None of the ${nu} decisions here has`} a date yet, so there is no trail to draw.`}` +
+    ? `<div class="trail-undated"><p>${m.dated.length ? `${nu} more ${nu === 1 ? "decision has" : "decisions have"} no date, so ${nu === 1 ? "it is" : "they are"} not on the trail.` : `${nu === 1 ? "The one decision here has no date yet" : `None of the ${nu} decisions here has a date yet`}, so there is no trail to draw.`}` +
       `${author ? ` <span class="tu-hint">Date one to put it on the trail: ${CMD} set &lt;file&gt; &lt;id&gt; date=YYYY-MM-DD</span>` : ""}</p>` +
       `<details class="tu"><summary>Show the ${nu} undated</summary><ul>` +
       m.undated.map((t) => `<li>${t.state === "proposed" ? `<span class="tu-k">Proposed</span>` : ""}<a href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${esc(undatedTitle(t.r))}</a></li>`).join("") +
@@ -223,8 +223,11 @@ export function decisionMetaHtml(m: DecisionModel, r: DocRecord): string {
   const d = r.decision;
   const date = d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : "";
   const moved = t.replacedBy ? `<p class="tr-was">Replaced by ${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "trail")}</p>` : "";
+  // A proposed decision's record already carries its "Proposed" chip: the state is drawn there, once.
+  const state = t.state === "proposed" ? "" : stateChip(t.state);
+  if (!date && !d?.by && !d?.source && !state && !t.replaces && !moved) return "";
   if (!date && !d?.by && !d?.source && t.state === "made" && !t.replaces) return "";
-  return `<div class="dec-meta">${moved}${replacesLine(t, "trail")}<p class="tr-meta">${date}${who(t)}${sourceChip(r)}${stateChip(t.state)}</p></div>`;
+  return `<div class="dec-meta">${moved}${replacesLine(t, "trail")}<p class="tr-meta">${date}${who(t)}${sourceChip(r)}${state}</p></div>`;
 }
 
 export const TRAIL_CSS = `

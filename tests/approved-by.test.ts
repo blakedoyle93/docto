@@ -151,7 +151,7 @@ describe("the viewer shows who approved a record", () => {
 });
 
 describe("a doc where everything is pending tells its author how to approve", () => {
-  const HINT = "Everything here is pending review. Approve with `docto approve <file.md> --all-pending` (it previews first and prints the line that applies it) or per record in author mode (More, then Status).";
+  const HINT = "Everything here is pending review. Approve with `docto approve <file.md> --all-pending` (it previews first and prints the line that applies it).";
   const env = (dir: string, extra: Record<string, string> = {}) => ({ ...process.env, DOCTO_NOW: "2026-12-07T10:00:00Z", GIT_CONFIG_GLOBAL: join(dir, "no-gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dir, USER: "robin", ...extra });
   const run = (dir: string, args: string[], extra?: Record<string, string>) => spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000, cwd: dir, env: env(dir, extra) });
 
@@ -208,16 +208,14 @@ describe("a doc where everything is pending tells its author how to approve", ()
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("author mode: the hint is on the page while everything is pending, can be put away, and is not on a reader's page", async () => {
+  it("author mode: the hint is on the page while everything is pending, with the command as code (no literal backticks) and no Hide button", async () => {
     const s = await serveDoc(DOC);
     const p = await openPage(s, { guide: false });
     const hint = p.document.querySelector(".au-hint")!;
-    expect(hint.querySelector("p")!.textContent).toBe(HINT.replace("<file.md>", "d.md"));
-    await p.button("Hide", hint).fire("click");
-    expect(p.document.querySelector(".au-hint")).toBeNull();
-    // Put away is remembered for this doc.
-    const again = await openPage(s, { guide: false, session: p.session });
-    expect(again.document.querySelector(".au-hint")).toBeNull();
+    expect(hint.querySelector("p")!.textContent).toBe(HINT.replace("<file.md>", "d.md").replace(/`/g, ""));
+    expect(hint.querySelector("p")!.textContent).not.toContain("`");
+    expect(hint.querySelector("code")!.textContent).toBe("docto approve d.md --all-pending");
+    expect(hint.querySelectorAll("button")).toEqual([]);
   });
 
   it("author mode: no hint once a record is approved", async () => {
