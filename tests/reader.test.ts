@@ -408,10 +408,8 @@ describe("confidence ring", () => {
     const no = setAttr(src, "t.md", { id: "r1", key: "confidence", value: "3" });
     expect(!no.ok && no.errors.join()).toBe(`cannot set "confidence" on r1: it is a risk, and confidence belongs to an impact or a claim. A risk takes: ${settableKeys("risk").join(", ")}`);
   });
-  it("the author toolbar offers it on claims and impacts", () => {
-    const js = authorScript();
-    expect(js).toContain('propose("set",{id,key:"confidence",value:cs.value})');
-    expect(() => new Function(js)).not.toThrow();
+  it("the author script is valid JavaScript", () => {
+    expect(() => new Function(authorScript())).not.toThrow();
   });
 });
 

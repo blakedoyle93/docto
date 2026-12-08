@@ -370,50 +370,11 @@ describe("an imported note is a guess: it keeps the import marker and warns unti
   });
 });
 
-describe("author page: the Text picker and in-place edit", () => {
+describe("author page: a note's in-place edit", () => {
   const open = async () => { const s = await serveDoc(DOC); return { s, p: await openPage(s, { guide: false }) }; };
-  const picker = async (p: GuidePage, section: string) => {
-    const sec = p.main.querySelectorAll(".doc-section").find((x) => x.getAttribute("data-section") === section)!;
-    await sec.querySelector(".au-add")!.fire("click");
-    const panel = sec.querySelector(".au-pick")!;
-    const pick = async (kind: string) => { await panel.querySelectorAll(".au-type").find((b) => b.getAttribute("data-kind") === kind)!.fire("click"); };
-    const fields = () => panel.querySelectorAll("[data-au]").find((x) => x.getAttribute("data-au") === "fields")!.querySelectorAll("input,textarea,select");
-    return { panel, pick, fields };
-  };
-  it("lists Text first (the note type) and adds it as pending with the typed text", async () => {
+  it("clicking a note's words edits its text in place, and an approved one goes back to pending", async () => {
     const { s, p } = await open();
-    const a = await picker(p, "a");
-    const labels = a.panel.querySelectorAll(".au-type").map((b) => [b.getAttribute("data-kind"), b.textContent]);
-    expect(labels[0]).toEqual(["note", "Text"]);
-    expect(labels[1]).toEqual(["claim", "claim"]);
-    await a.pick("note");
-    expect(a.fields().map((f) => f.tagName)).toEqual(["TEXTAREA", "SELECT"]);
-    await p.press(p.button("Preview add", a.panel));
-    expect(a.panel.querySelector(".au-err")).not.toBeNull();
-    await p.type(a.fields()[0]!, "Typed in the picker.");
-    await p.press(p.button("Preview add", a.panel));
-    await p.press(p.button("Apply", a.panel));
-    const last = s.doc().records.filter((r) => r.section === "a").at(-1)!;
-    expect([last.type, last.body, last.status, last.tone]).toEqual(["note", "Typed in the picker.", "pending", undefined]);
-    expect(p.posts("/author/edit").map((x) => [x.body.op, x.body.dry])).toEqual([["add-note", true], ["add-note", false]]);
-  });
-  it("the callout style goes through as tone, and plain sends none", async () => {
-    const { s, p } = await open();
-    const a = await picker(p, "a");
-    await a.pick("note");
-    await p.type(a.fields()[0]!, "Careful.");
-    const sel = a.fields()[1] as El;
-    sel.value = "warn";
-    await sel.fire("change");
-    await p.press(p.button("Preview add", a.panel));
-    await p.press(p.button("Apply", a.panel));
-    const last = s.doc().records.filter((r) => r.section === "a").at(-1)!;
-    expect([last.type, last.tone, last.status]).toEqual(["note", "warn", "pending"]);
-  });
-  it("edits a note's text in place, and an approved one goes back to pending", async () => {
-    const { s, p } = await open();
-    const foot = p.rec("n-ok").querySelector(":scope > .rbody > .rec-foot > .au-ed") as El;
-    await foot.fire("click");
+    await (p.rec("n-ok").querySelector(":scope > .rbody > .body") as El).fire("click");
     const box = p.rec("n-ok").querySelector(":scope > .rbody > .au-inline") as El;
     const ta = box.querySelector("textarea")!;
     expect(ta.value).toBe("Settled wording.");

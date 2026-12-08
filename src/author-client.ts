@@ -797,6 +797,11 @@ function auHistoryWire(){
     auHistory(redo?"redo":"undo");
   });
 }
+// Is some text selected right now? A click that ends a selection is the reader highlighting, not asking to edit.
+function auSelected(){
+  const s=typeof getSelection==="function"?getSelection():null;
+  return !!s&&s.rangeCount>0&&!s.isCollapsed&&String(s).length>0;
+}
 // A record is edited by clicking its words (or, from the keyboard, pressing e on its row). A click that ends a text
 // selection is the reader highlighting to ask, not an edit.
 function auWireRec(rec){
@@ -807,8 +812,7 @@ function auWireRec(rec){
     const t=e.target;
     if(!t||!t.closest||t.closest("a,button,input,textarea,select,summary,mark,.au-inline,.rec-foot"))return;
     if(t.closest(".rec")!==rec||!t.closest(".body,.pq"))return;
-    const sel=typeof getSelection==="function"?getSelection():null;
-    if(sel&&String(sel).length)return;
+    if(auSelected())return;
     auEditRec(rec);
   });
   const sum=rec.querySelector(":scope > summary");
@@ -826,7 +830,7 @@ function auWireSection(sec){
   const h2=sec.querySelector(":scope > .sec-head > h2");
   if(!h2)return;
   h2.setAttribute("tabindex","0");
-  h2.addEventListener("click",()=>{const s=typeof getSelection==="function"?getSelection():null;if(s&&String(s).length)return;auRename(sec);});
+  h2.addEventListener("click",()=>{if(auSelected())return;auRename(sec);});
   h2.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&e.target===h2){e.preventDefault();auRename(sec);}});
 }
 function authorWire(){
