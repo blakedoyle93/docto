@@ -618,7 +618,6 @@ async function auRefresh(j,o,n){
   auMainExtras();
   main.querySelectorAll(".doc-section").forEach(secSync);
   pendSync();buildJump();
-  if(matchMedia("(min-width:1280px)").matches)added.forEach(n=>{if(n.querySelectorAll)n.querySelectorAll(".conns").forEach(d=>{d.open=true;});});
   auWireMedia(added);
   graphDepth();fillFigs();applyAsks();readSync();
   // What was being typed in a record that was drawn again comes back.
@@ -691,8 +690,8 @@ function auKeyed(list){
 // Only the 16 characters mock-view.ts makes (base64 of 12 bytes), only inside a srcdoc value: prose and code that say "nonce-" are left alone.
 function auNoNonce(s){return s.replace(/srcdoc="[^"]*"/g,m=>m.replace(/nonce-[A-Za-z0-9+/]{16}/g,"nonce-").replace(/nonce=(?:&quot;|")[A-Za-z0-9+/]{16}(?:&quot;|")/g,"nonce="));}
 function auSame(a,b){return a===b||auNoNonce(a)===auNoNonce(b);}
-// A record as drawn with the records nested inside it left out, and its own Connections list (it names them).
-function auShell(n){const c=n.cloneNode(true);c.querySelectorAll(".rec").forEach(x=>x.remove());c.querySelectorAll(".conns").forEach(x=>x.remove());return c.outerHTML;}
+// A record as drawn with the records nested inside it left out, and its own relation row (it names other records by title).
+function auShell(n){const c=n.cloneNode(true);c.querySelectorAll(".rec").forEach(x=>x.remove());c.querySelectorAll(".rel").forEach(x=>x.remove());return c.outerHTML;}
 // Makes the live children of box what newKids are, touching only what differs between oldKids (the doc before the
 // change, drawn the same way) and newKids. A node that is the same stays the same node: focus, an open editor, a playing
 // walk and a mock frame are not disturbed. added: nodes put in (they need wiring); gone: nodes taken out.
@@ -717,11 +716,11 @@ function auReconcile(box,oldKids,newKids,added,gone,replaced){
       // Evidence is drawn inside its claim: when only the nested records differ, the claim stays (its table keeps its sort) and they are swapped in place.
       const own=(x)=>[...x.querySelectorAll(".evidence,.ev-pending")].filter(c=>c.closest(".rec")===x);
       const hc=own(have),oc=own(old),fc=own(fresh);
-      const cn=(x)=>[...x.querySelectorAll(".conns")].filter(c=>c.closest(".rec")===x)[0]||null;
+      const cn=(x)=>[...x.querySelectorAll(".rel")].filter(c=>c.closest(".rec")===x)[0]||null;
       const hn=cn(have),on=cn(old),fn=cn(fresh);
       if(hc.length&&hc.length===oc.length&&oc.length===fc.length&&!hn===!fn&&!on===!fn&&auSame(auShell(old),auShell(fresh))){
-        // Its own "Connections" list names the nested records, so it changes with them: patched alone, its open state kept (the links are delegated, no wiring).
-        if(hn&&on&&fn&&!auSame(on.outerHTML,fn.outerHTML)){if(hn.open)fn.open=true;else fn.removeAttribute("open");hn.replaceWith(fn);}
+        // Its relation row names other records by title, so it can change with them: patched alone, its "+N" list kept open if it was (the links are delegated, no wiring).
+        if(hn&&on&&fn&&!auSame(on.outerHTML,fn.outerHTML)){const hm=hn.querySelector(".rel-more"),fm=fn.querySelector(".rel-more");if(hm&&fm&&hm.open)fm.open=true;hn.replaceWith(fn);}
         for(let i=0;i<hc.length;i++)auReconcile(hc[i],[...oc[i].children],[...fc[i].children],added,gone,replaced);
         keep.add(have);finals.push(have);continue;
       }

@@ -180,23 +180,25 @@ const REL_WORD: Partial<Record<EdgeKind, { out: string; in: string }>> = {
 export function relationsHtml(g: RecordGraph, id: string, skip: ReadonlySet<string> = new Set(), changed?: string): string {
   const ix = indexOf(g);
   type Item = { rank: number; text: string; other?: string; verb?: string; word?: string; warn: boolean };
-  const items: Item[] = [];
-  const seen = new Set<string>();
+  // One item per other record: the strongest relation to it wins (a conflict over a plain link), whichever way the edge runs.
+  const byOther = new Map<string, Item>();
   const add = (kind: EdgeKind, dir: "out" | "in", other: string) => {
     const rank = REL_RANK[kind];
     const n = ix.byId.get(other);
     if (rank === undefined || !n || skip.has(other) || other === id) return;
     // A chart's own source is named by its caption.
     if (kind === "source" && dir === "out") return;
-    if (seen.has(other)) return;
-    seen.add(other);
+    const had = byOther.get(other);
+    if (had && had.rank <= rank) return;
     const word = REL_WORD[kind]?.[dir];
     const item: Item = { rank, text: n.title, other, verb: PHRASE[kind][dir], warn: kind === "conflict" };
     if (word) item.word = word;
-    items.push(item);
+    byOther.set(other, item);
   };
   for (const e of ix.out.get(id) ?? []) add(e.kind, "out", e.to);
   for (const e of ix.in.get(id) ?? []) add(e.kind, "in", e.from);
+  // Stable sort: equal ranks keep file order.
+  const items = [...byOther.values()];
   items.sort((a, b) => a.rank - b.rank);
   if (changed) items.unshift({ rank: 0, text: changed, warn: true });
   if (!items.length) return "";
@@ -300,7 +302,7 @@ function graphClick(e){
 main.addEventListener("click",graphClick);
 // The "+N" list: Esc and a click outside close it, and focus goes back to its chip.
 function relClose(m,back){m.open=false;if(back){const s=m.querySelector("summary");if(s)s.focus();}}
-document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;const m=main.querySelector(".rel-more[open]");if(m){relClose(m,true);}});
+document.addEventListener("keydown",e=>{if(e.key!=="Escape"||e.defaultPrevented)return;const m=main.querySelector(".rel-more[open]");if(m&&m.contains(document.activeElement)){e.preventDefault();relClose(m,true);}});
 document.addEventListener("click",e=>{main.querySelectorAll(".rel-more[open]").forEach(m=>{if(!m.contains(e.target))relClose(m,false);});});
 // On paper the doc starts with the problem: the record graph prints only when the reader has it open (print.ts).
 `;

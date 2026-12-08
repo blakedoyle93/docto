@@ -130,7 +130,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the page. */
-interface DrawCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
+interface DrawCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; /** Ids of records drawn nested inside another. */ childIds: Set<string>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -327,6 +327,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const pendMark = r.status === "pending" && (!isLede || ctx.author) ? `<span class="status status-pending vh">${NOT_REVIEWED}</span>` : "";
   const status =
     (r.status === "approved" || par || (r.status === "pending" && (!isLede || ctx.author)) ? "" : `<span class="status status-${r.status}">${r.status === "pending" ? NOT_REVIEWED : STATUS_LABELS[r.status]}</span>`) +
+    // Nested evidence a conflict names says so, once, on itself: the group under the claim has no heading to say it.
+    (par && ctx.confidence.open.some((x) => x.between?.includes(r.id)) ? `<span class="status status-inconf">In conflict</span>` : "") +
     // An approved claim whose only support is not approved yet is not settled: it keeps a mark of its own.
     (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence not reviewed yet</span>` : "");
   const hash = recordHash(r);
@@ -359,7 +361,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   let rail = "";
   if (!par) {
     // A chart drawn right beside this record already shows where it draws from: no row for it.
-    const near = ctx.doc.records.filter((x) => x.section === r.section);
+    // Neighbours as the page lists them: nested records (evidence under a claim) and hidden ones are not between the two.
+    const near = ctx.doc.records.filter((x) => x.section === r.section && x.visibility !== "hidden" && !ctx.childIds.has(x.id));
     const at = near.indexOf(r);
     const skip = new Set(([near[at - 1], near[at + 1]] as (DocRecord | undefined)[]).flatMap((x) => (x && x.type === "chart" ? [x.id] : [])));
     const d = citeDrift(r);
@@ -444,7 +447,7 @@ function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
   // Where the page pins a record or groups it, for the author's Move buttons (order.ts).
   const groups = new Map<string, number>();
   for (const id of lede) groups.set(id, 0);
-  const ctx: DrawCtx = { doc, graph, confidence: confidenceIndex(doc), byParent, ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, changes: assets?.changes, figureRefs: assets?.figureRefs, simple: assets?.simple, author: assets?.author };
+  const ctx: DrawCtx = { doc, graph, confidence: confidenceIndex(doc), byParent, childIds: new Set([...byParent.values()].flat().map((x) => x.id)), ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, changes: assets?.changes, figureRefs: assets?.figureRefs, simple: assets?.simple, author: assets?.author };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => lede.has(r.id));
@@ -765,6 +768,8 @@ html[data-author] .rec>summary>.rid{right:44px}
 main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="sequence"]):not([data-type="timeline"]):not([data-type="mock"]):not([data-type="schema"]):not([data-type="chart"]):not([data-type="diagram"]):not([data-type="problem"]):not([data-type="options"]):not([data-type="figure"])>.rbody,main .view-lede>.rec>.rbody{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(0,1fr);column-gap:0;row-gap:0;max-width:none;align-content:start}
 .rec>.rbody>*{grid-column:1}
 .rec>.rbody>.rail{grid-column:3;grid-row:1/span 1;align-self:start;margin:0}
+/* Comment cards are taller than one row: spread them over the rows below, so they do not open a gap under the text. */
+.rec>.rbody>.rail:has(>.query){grid-row:1/span 30}
 /* Every comment sits in the margin column: under a wide record (and under a row of stat tiles) it keeps to the right, as beside text. */
 .rail>.query,.tiles-rail{width:min(100%,var(--rail));margin-left:auto}
 .rail>.rel{height:27px;min-height:0;position:relative}
@@ -783,7 +788,7 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .outline:not([hidden]){display:block;position:sticky;top:min(calc(var(--bar-h,56px) + var(--s6)),var(--stick-room,9999px));height:0;z-index:1;padding:0 0 0 var(--edge)}
 .outline ol{position:relative;left:-232px;width:192px;counter-reset:ol;font:500 var(--t2)/1.35 var(--serif)}
 .outline[data-off] ol{display:none}
-.ol-tog{position:relative;left:-232px;display:flex;align-items:center;justify-content:center;width:28px;height:28px;margin:0 0 var(--s1);padding:0;border:0;border-radius:var(--r);background:none;color:var(--graphite);font:500 var(--t2)/1 var(--sans);cursor:pointer}
+.ol-tog{position:relative;left:-232px;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0 0 0 -8px;padding:0;border:0;border-radius:var(--r);background:none;color:var(--graphite);font:500 var(--t2)/1 var(--sans);cursor:pointer}
 .ol-tog::before{content:"\\2039"}
 .ol-tog[aria-expanded="false"]::before{content:"\\203A"}
 .ol-tog:hover{color:var(--ink);background:var(--brand-tint)}
