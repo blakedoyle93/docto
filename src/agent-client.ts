@@ -12,7 +12,21 @@ body:has(#rec-pill:not([hidden])) .ag-pill,body:has(#rec-pill:not([hidden])) .ag
 .ag-thread[hidden]{display:none}
 .ag-thread:focus{outline:none}
 .ag-head{display:flex;flex-wrap:wrap;align-items:center;flex:none;padding:0 4px 0 12px;border-bottom:1px solid var(--hair)}
-.ag-title{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:12px 8px 12px 0;font:700 var(--t2)/1.3 var(--sans)}
+.ag-tw{flex:1 1 0;min-width:0;display:flex;align-items:center}
+.ag-title{flex:0 1 auto;min-width:0;min-height:44px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 8px 0 0;border:0;background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:700 var(--t2)/1.3 var(--sans)}
+.ag-back{flex:none;padding:0 12px 0 0;text-align:left}
+.ag-title:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
+.ag-dot{flex:none;width:6px;height:6px;margin:0 8px 0 0;border-radius:50%;background:var(--blue)}
+.ag-tw>[hidden],.ag-dot[hidden],.ag-list[hidden],.ag-log[hidden],.ag-form[hidden]{display:none}
+.ag-list{flex:1 1 auto;min-height:72px;overflow-y:auto;overscroll-behavior:contain;margin:0;padding:0;list-style:none}
+.ag-row{display:block;width:100%;box-sizing:border-box;min-height:44px;margin:0;padding:8px 12px;border:0;border-bottom:1px solid var(--hair);background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.ag-row:hover{background:var(--brand-tint)}
+.ag-row:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
+.ag-rt{display:flex;align-items:center;gap:8px;font:600 var(--t2)/1.3 var(--sans)}
+.ag-rt>span:first-child{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-rt .ag-dot{margin:0}
+.ag-new .ag-rt{font-weight:700}
+.ag-rm{display:block;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
 .ag-b{min-height:44px;min-width:44px;margin:0;padding:0 10px;border:0;background:transparent;color:var(--ink);font:600 var(--t2)/1 var(--sans);cursor:pointer}
 .ag-b:focus-visible,.ag-retry:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 .ag-off{flex:1 0 100%;margin:0;padding:0 8px 8px 0;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
@@ -47,7 +61,7 @@ export function agentScript(): string {
 const AG_WORD={heard:"heard you",transcribing:"transcribing",reading:"reading",editing:"editing",asking:"asks",done:"done"};
 const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=60,AG_LIVE=900000;
 // local: messages sent from this sheet that the server has not confirmed (or could not take). ready: the composer's Send state.
-const ag={lines:new Map(),to:"",view:"",at:0,stage:"",timer:0,sel:false,open:false,told:false,pres:false,probing:false,again:false,busy:false,local:[],off:false,force:false,ready:null,hooked:false,poll:0,alive:false};
+const ag={lines:new Map(),to:"",view:"",at:0,stage:"",timer:0,sel:false,open:false,told:false,pres:false,probing:false,again:false,busy:false,local:[],off:false,force:false,ready:null,hooked:false,poll:0,alive:false,list:false,dots:new Set(),counts:new Map(),vseq:0};
 // A new conversation's id, the same shape the server makes (live.ts newThreadId): c-<YYYYMMDDHHmmss UTC>-<6 hex>.
 function agNewId(){
   const a=new Uint8Array(3);crypto.getRandomValues(a);
@@ -73,10 +87,12 @@ function agTake(d,quiet,seed){
   if(!list.some((x)=>x.at===at&&x.stage===stage&&x.text===text)){list.push({at:at,stage:stage,text:text});if(list.length>AG_KEEP)list.shift();}
   if(seed){if(ag.open)agLines();return;}
   ag.to=to;ag.stage=stage;
+  // A line for a conversation that is not the one shown: a dot on the title button and on its row.
+  if(!quiet&&to!==ag.view){ag.dots.add(to);if(ag.dots.size>AG_IDS)ag.dots.delete(ag.dots.values().next().value);}
   // The fade runs from when the line was said, so a reconnect that brings the same line back does not start it again.
   ag.at=Number.isNaN(t)?Date.now():t;
   agPill();
-  if(ag.open){agLines();if(to===ag.view)agFocusAsk();}
+  if(ag.open){agLines();if(ag.list)agList();else if(to===ag.view)agFocusAsk();}
 }
 // The newest line of the viewed id is a question: the Reply field is where the person goes next. Not while they type in another field.
 function agFocusAsk(){
@@ -185,7 +201,98 @@ function agLines(){
   // The title is Blake's first message here, cut to one line by the stylesheet.
   const ti=document.getElementById("ag-title");
   if(ti){const first=items.find((it)=>it.me&&it.text);ti.textContent=first?first.text:"New conversation";}
+  // Being shown in the log is being seen.
+  if(!ag.list)ag.dots.delete(ag.view);
+  agDot();
   const of=document.getElementById("ag-off");if(of)of.hidden=!ag.off;
+}
+// The dot after the title button: news in a conversation other than the one shown.
+function agDot(){
+  const d=document.getElementById("ag-dot"),ti=document.getElementById("ag-title");if(!d||!ti)return;
+  let on=false;
+  for(const id of ag.dots)if(id!==ag.view){on=true;break;}
+  d.hidden=!on;
+  if(on)ti.setAttribute("aria-label",ti.textContent+", new messages elsewhere");else ti.removeAttribute("aria-label");
+}
+function agDay(t){
+  const d=new Date(t),n=new Date();
+  const k=(x)=>x.getFullYear()*10000+x.getMonth()*100+x.getDate();
+  if(k(d)===k(n))return "Today";
+  const y=new Date(n.getFullYear(),n.getMonth(),n.getDate()-1);
+  if(k(d)===k(y))return "Yesterday";
+  return d.toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+}
+// The list: "New conversation", then past ones newest first. Counts of changed records come from the checkpoints, when the server gives them.
+function agList(){
+  const ul=document.getElementById("ag-list");if(!ul)return;
+  const had=document.activeElement&&ul.contains(document.activeElement)?document.activeElement.getAttribute("data-id"):null;
+  ul.textContent="";
+  const row=(id,cls)=>{const li=el("li");const b=el("button","ag-row"+cls);b.type="button";b.setAttribute("data-id",id);li.append(b);ul.append(li);return b;};
+  const nb=row(""," ag-new");const nt=el("span","ag-rt");nt.append(el("span","","New conversation"));nb.append(nt);
+  nb.addEventListener("click",()=>agPick(agNewId()));
+  const all=agThreads().reverse();
+  for(const th of all){
+    const first=th.items.find((it)=>it.me&&it.text)||th.items.find((it)=>!it.say&&it.text)||th.items[0];
+    const b=row(th.id,"");
+    if(th.id===ag.view)b.setAttribute("aria-current","true");
+    const t=el("span","ag-rt");t.append(el("span","",first.text));
+    if(ag.dots.has(th.id)&&th.id!==ag.view){const d=el("span","ag-dot");d.setAttribute("aria-hidden","true");t.append(d);b.setAttribute("aria-label",first.text+", new messages");}
+    const n=ag.counts.get(th.id)||0;
+    b.append(t,el("span","ag-rm",agDay(th.last)+(n>0?" · changed "+n+(n===1?" record":" records"):"")));
+    b.addEventListener("click",()=>agPick(th.id));
+  }
+  if(had!==null){const w=[...ul.querySelectorAll("button")].find((x)=>x.getAttribute("data-id")===had);if(w)w.focus({preventScroll:true});}
+}
+// Distinct record ids in the checkpoints taken while a thread was going on: from its first line to ten minutes after its last, or the next thread's start.
+async function agCounts(){
+  if(typeof fetch!=="function"||!AU_TOKEN)return;
+  const n=++ag.vseq;
+  let vs;
+  try{
+    const r=await fetch("/author/versions",{method:"POST",headers:{"content-type":"application/json",[AU_HDR]:AU_TOKEN},body:"{}"});
+    const j=await r.json();
+    if(!r.ok||!j||!Array.isArray(j.versions))return;
+    vs=j.versions;
+  }catch(e){return;}
+  if(n!==ag.vseq)return;
+  const all=agThreads(),ver=[];
+  for(const v of vs){
+    if(!v||typeof v!=="object")continue;
+    const t=Date.parse(v.at);if(Number.isNaN(t))continue;
+    const ids=[];
+    for(const k of ["added","changed","removed"])if(Array.isArray(v[k]))for(const x of v[k])if(typeof x==="string")ids.push(x);
+    ver.push({t:t,ids:ids});
+  }
+  ag.counts.clear();
+  for(const th of all){
+    let end=th.last+600000;
+    for(const o of all)if(o!==th&&o.first>th.first&&o.first<end)end=o.first;
+    const set=new Set();
+    for(const v of ver)if(v.t>=th.first&&v.t<=end)for(const x of v.ids)set.add(x);
+    if(set.size)ag.counts.set(th.id,set.size);
+  }
+  if(ag.open&&ag.list)agList();
+}
+// Log or list: the same sheet. The composer's draft is the same field either way (hidden, not rebuilt).
+function agMode(){
+  const th=document.getElementById("ag-thread");if(!th)return;
+  const set=(id,h)=>{const e=document.getElementById(id);if(e)e.hidden=h;};
+  set("ag-lines",ag.list);set("ag-list",!ag.list);
+  const f=th.querySelector(".ag-form");if(f)f.hidden=ag.list;
+  set("ag-back",!ag.list);set("ag-title",ag.list);
+  const ti=document.getElementById("ag-title");if(ti)ti.setAttribute("aria-expanded",String(ag.list));
+}
+function agShowList(){
+  ag.list=true;agMode();agList();agCounts();
+  const b=document.querySelector("#ag-list .ag-row");if(b)b.focus({preventScroll:true});
+}
+function agBackToLog(focus){
+  ag.list=false;agMode();ag.force=true;agLines();
+  const t=document.getElementById(focus==="field"?"ag-reply":"ag-title");if(t&&!t.disabled)t.focus({preventScroll:true});
+}
+function agPick(id){
+  ag.view=id;ag.dots.delete(id);
+  agBackToLog("field");
 }
 // Whether anything is listening: the header says "Agent is off" only when the listener's beat is stale or absent.
 async function agAlive(){
@@ -246,7 +353,13 @@ function agOpen(from){
   if(!th){
     th=el("aside","query ag-thread");th.id="ag-thread";th.tabIndex=-1;th.setAttribute("aria-label","Conversation");
     const head=el("div","ag-head");
-    const title=el("span","ag-title","New conversation");title.id="ag-title";
+    const tw=el("div","ag-tw");
+    const title=el("button","ag-title","New conversation");title.type="button";title.id="ag-title";title.setAttribute("aria-expanded","false");title.setAttribute("aria-controls","ag-list");
+    title.addEventListener("click",agShowList);
+    const dot=el("span","ag-dot");dot.id="ag-dot";dot.hidden=true;dot.setAttribute("aria-hidden","true");
+    const back=el("button","ag-b ag-back","Back");back.type="button";back.id="ag-back";back.hidden=true;
+    back.addEventListener("click",()=>agBackToLog("title"));
+    tw.append(back,title,dot);
     const more=el("button","ag-b","More");more.type="button";more.id="ag-more";more.setAttribute("aria-expanded","false");more.setAttribute("aria-controls","more-pop");
     more.addEventListener("click",(e)=>{
       e.stopPropagation();agHooks();
@@ -255,18 +368,21 @@ function agOpen(from){
     });
     const x=el("button","ag-b","Close");x.type="button";x.addEventListener("click",()=>agClose(true));
     const off=el("p","ag-off","Agent is off");off.id="ag-off";off.hidden=true;
-    head.append(title,more,x,off);
+    head.append(tw,more,x,off);
     const lines=el("div","ag-log");lines.id="ag-lines";lines.setAttribute("role","log");lines.setAttribute("aria-live","polite");
-    th.append(head,lines,agForm());
+    const list=el("ul","ag-list");list.id="ag-list";list.hidden=true;
+    th.append(head,lines,list,agForm());
     th.addEventListener("keydown",(e)=>{
       if(e.key!=="Escape")return;
       e.stopPropagation();
       if(typeof chMore!=="undefined"&&chMore&&chMore.open)chMore.close(false);
+      // In the list, Esc goes back to the log; Esc again closes the sheet.
+      if(ag.list){agBackToLog("title");return;}
       agClose(true);
     });
     document.body.append(th);
   }
-  th.hidden=false;ag.open=true;
+  th.hidden=false;ag.open=true;ag.list=false;agMode();
   // A status line left from an earlier open is not news in this one.
   const old=document.getElementById("ag-note");if(old)old.remove();
   // Which conversation: the pill goes to the one the agent last spoke to. Otherwise the one already in view, unless it is still empty:
@@ -283,7 +399,7 @@ function agOpen(from){
 }
 function agClose(back){
   const th=document.getElementById("ag-thread");if(th)th.hidden=true;
-  ag.open=false;clearInterval(ag.poll);
+  ag.open=false;ag.list=false;clearInterval(ag.poll);
   const p=document.getElementById("agent-pill");
   if(p)p.setAttribute("aria-expanded","false");
   agBtn(false);
