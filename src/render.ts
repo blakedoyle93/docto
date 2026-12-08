@@ -665,6 +665,11 @@ main[data-lens="eng"] .rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
 .rbody>.body>p:first-child{margin-top:0}
 .rec[data-type="summary"] .rbody>.body{font-size:var(--t4);line-height:1.4}
 .doc-section>.rec[data-type="summary"]>.rbody>.body{font-size:var(--t3);line-height:1.5}
+/* Markdown lists in any record body keep their markers (the global reset strips them). */
+.rbody>.body :is(ul,ol){margin:var(--s3) 0 0;padding-left:1.4em}
+.rbody>.body ul{list-style:disc}
+.rbody>.body ol{list-style:decimal}
+.rbody>.body li{margin-top:var(--s1)}
 /* A note is plain writing: the same body text as a claim, on the same edge, with no chip, ring, label or underline. Lists, quotes, tables and small headings are plain markdown. A callout (tone) is the same text behind a quiet hanging rule; amber is for warn only. */
 .rec[data-type="note"] .body :is(ul,ol){margin:var(--s3) 0 0;padding-left:1.4em}
 .rec[data-type="note"] .body ul{list-style:disc}
