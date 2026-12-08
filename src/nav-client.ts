@@ -92,7 +92,7 @@ function navShow(id,instant){
   while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
   rec.open=true;
   rec.scrollIntoView({behavior:instant||reducedMotion()?"auto":"smooth",block:"center"});
-  const s=[...rec.children].find(c=>c.tagName==="SUMMARY");if(s)s.focus({preventScroll:true});
+  const s=[...rec.children].find(c=>c.tagName==="SUMMARY");if(s){s.classList.add("jf");s.addEventListener("blur",()=>s.classList.remove("jf"),{once:true});s.focus({preventScroll:true});}
   flashOnly(rec);
   return rec;
 }

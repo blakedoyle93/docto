@@ -958,7 +958,7 @@ function rvGo(rec,wrapped,back){
   for(let p=r.parentElement?r.parentElement.closest("details"):null;p;p=p.parentElement?p.parentElement.closest("details"):null)p.open=true;
   r.open=true;
   r.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
-  const sm=[...r.children].find(c=>c.tagName==="SUMMARY");if(sm)sm.focus({preventScroll:true});
+  const sm=[...r.children].find(c=>c.tagName==="SUMMARY");if(sm){sm.classList.add("jf");sm.addEventListener("blur",()=>sm.classList.remove("jf"),{once:true});sm.focus({preventScroll:true});}
   r.classList.remove("flash");void r.offsetWidth;r.classList.add("flash");setTimeout(()=>r.classList.remove("flash"),1800);
   if(wrapped)auSay(back?"Back at the last one":"Back at the first one");
 }

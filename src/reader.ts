@@ -632,7 +632,7 @@ function showPair(a,b){
     rec.open=true;flashOnly(rec);
   }
   first.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
-  const s=first.querySelector("summary");if(s)s.focus({preventScroll:true});
+  const s=first.querySelector("summary");if(s){s.classList.add("jf");s.addEventListener("blur",()=>s.classList.remove("jf"),{once:true});s.focus({preventScroll:true});}
   if(typeof navTarget==="function")navTarget("r",first.getAttribute("data-record-id"));
   if(!second)say("The other side is not in this pull");
 }
