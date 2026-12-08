@@ -234,8 +234,12 @@ function elPlace(){
   // Scrolled out of view: the dot would only hang at the edge of the page.
   if(r.bottom<0||r.top>h){elHide();return;}
   const col=elAt.classList.contains("chp-col"),row=elAt.classList.contains("ch-row");
-  elDot.style.setProperty("--ex",Math.max(4,Math.min(w-32,row?r.right+4:r.right-6))+"px");
-  elDot.style.setProperty("--ey",Math.max(4,Math.min(h-32,col?r.bottom+2:row?r.top+r.height/2-14:r.top-22))+"px");
+  let x=row?r.right+4:r.right-6,y=col?r.bottom+2:row?r.top+r.height/2-14:r.top-22;
+  // The dot sits against the record it comments on, never over what is beside it (a mock panel, the rail) or above it (the record before): a drawing wider than its record, or the first part of a record, is held to the record's own box.
+  const rec=recOf(elAt),rb=rec&&rec.getBoundingClientRect?rec.getBoundingClientRect():null;
+  if(rb&&rb.width>0){x=Math.max(rb.left,Math.min(x,rb.right-28));y=Math.max(rb.top,Math.min(y,rb.bottom-28));}
+  elDot.style.setProperty("--ex",Math.max(4,Math.min(w-32,x))+"px");
+  elDot.style.setProperty("--ey",Math.max(4,Math.min(h-32,y))+"px");
 }
 function elShow(t){
   clearTimeout(elTimer);
