@@ -22,7 +22,7 @@ import { applyUndo, planUndo } from "./undo.js";
 import { emptyDocNext } from "./setup.js";
 import { planApprove, planBase, type ApproveMany, type ApprovePlan } from "./approve-many.js";
 import { importDoc } from "./import-fs.js";
-import { LIVE_STAGES, SAY_TEXT_MAX, appendSay, makeSay } from "./live.js";
+import { LIVE_STAGES, SAY_ASK_MAX, SAY_TEXT_MAX, appendSay, makeSay } from "./live.js";
 import { DOC_TYPES, DOC_TYPE_INFO, addNotes, handToClaude, isDocType, newPathProblem, typedDoc } from "./doc-types.js";
 import { loadFigures } from "./figure.js";
 import { LIMITS } from "./limits.js";
@@ -479,7 +479,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
 
   server.registerTool("say", {
     title: "Say what stage you are at", annotations: { readOnlyHint: false, destructiveHint: false },
-    description: `Tell the author's page which stage you are at, for the note or walkthrough id the work is for (the same as the say command). stage is one of ${LIVE_STAGES.join(", ")}. text is an optional short line (cut to ${SAY_TEXT_MAX} characters), shown as plain text. It changes nothing in the doc and approves nothing.`,
+    description: `Tell the author's page which stage you are at, for the note or walkthrough id the work is for (the same as the say command). stage is one of ${LIVE_STAGES.join(", ")}. text is an optional short line (cut to ${SAY_TEXT_MAX} characters), shown as plain text. stage asking asks the author one question: text is the question (required, cut to ${SAY_ASK_MAX} characters); end your turn after it, and the answer arrives as a note with to = this id. It changes nothing in the doc and approves nothing.`,
     inputSchema: { path, to: z.string().max(200).describe("the note or walkthrough id this is for"), stage: z.enum(LIVE_STAGES), text: z.string().max(2000).optional() },
   }, ({ path: p, to, stage, text }) => {
     const d = locate(rootReal, p);

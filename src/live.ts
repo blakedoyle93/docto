@@ -10,10 +10,13 @@ import { UNDO_HOME } from "./undo.js";
 import { plainMsg } from "./records.js";
 import { readRegular } from "./watch.js";
 
-export const LIVE_STAGES = ["heard", "transcribing", "reading", "editing", "done"] as const;
+export const LIVE_STAGES = ["heard", "transcribing", "reading", "editing", "asking", "done"] as const;
 export type LiveStage = (typeof LIVE_STAGES)[number];
 export const SAY_TO_MAX = 80;
 export const SAY_TEXT_MAX = 280;
+/** An `asking` line carries a whole question, so it gets more room. */
+export const SAY_ASK_MAX = 600;
+const sayMax = (stage: LiveStage): number => (stage === "asking" ? SAY_ASK_MAX : SAY_TEXT_MAX);
 /** Lines kept in a doc's jsonl: the newest. */
 export const LIVE_KEEP = 200;
 /** Lines are appended until the file holds this many, then cut back to LIVE_KEEP: the read-and-replace (which can lose a line written at the same moment) runs once per 50 says, not on every one. */
@@ -45,7 +48,9 @@ export function makeSay(input: { to: unknown; stage: unknown; text?: unknown }, 
   if (!isStage(input.stage)) return { ok: false, error: `stage must be one of ${LIVE_STAGES.join(", ")}` };
   if (typeof input.to !== "string" || !TO_SHAPE.test(input.to)) return { ok: false, error: `to must be a note or walkthrough id: letters, digits, . _ -, at most ${SAY_TO_MAX} characters` };
   if (input.text !== undefined && typeof input.text !== "string") return { ok: false, error: "text must be a string" };
-  return { ok: true, line: { at: now.toISOString(), to: input.to, stage: input.stage, text: cleanSay(input.text ?? "", SAY_TEXT_MAX) } };
+  const text = cleanSay(input.text ?? "", sayMax(input.stage));
+  if (input.stage === "asking" && text === "") return { ok: false, error: "asking needs text: the question" };
+  return { ok: true, line: { at: now.toISOString(), to: input.to, stage: input.stage, text } };
 }
 
 /** The live folder is a real folder in the doc's own folder, never a link. */
@@ -123,7 +128,7 @@ function checkedSay(l: string): SayLine | null {
   try {
     const o = JSON.parse(l) as Record<string, unknown>;
     if (typeof o !== "object" || o === null || !isStage(o.stage) || typeof o.to !== "string" || !TO_SHAPE.test(o.to) || typeof o.at !== "string") return null;
-    return { at: cleanSay(o.at, 40), to: o.to, stage: o.stage, text: cleanSay(typeof o.text === "string" ? o.text : "", SAY_TEXT_MAX) };
+    return { at: cleanSay(o.at, 40), to: o.to, stage: o.stage, text: cleanSay(typeof o.text === "string" ? o.text : "", sayMax(o.stage)) };
   } catch { return null; }
 }
 
