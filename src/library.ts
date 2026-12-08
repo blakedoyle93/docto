@@ -20,7 +20,7 @@ import { LIBRARY_LINK } from "./render.js";
 import { plainTableText } from "./md-table.js";
 import { readChangelog } from "./changelog.js";
 import { schemaText } from "./schema.js";
-import { isPlaceholder, plainInline, type Audience, type DecisionState, type Doc, type DocRecord, type DocStatus } from "./records.js";
+import { isPlaceholder, plainInline, type DecisionState, type Doc, type DocRecord, type DocStatus } from "./records.js";
 import { docIdOf, loadReviews, type Review } from "./reviews.js";
 import { EXPORT_FORMAT } from "./reviews-cli.js";
 
@@ -439,8 +439,6 @@ export interface CollectOpts {
   now: Date;
   /** --no-approvers: the pages are drawn without the names on approval stamps (the day stays). */
   noApprovers?: boolean | undefined;
-  /** --lens: the pages open in this lens (data-default-lens). */
-  lens?: Audience | undefined;
   /** --excerpts: cited code goes into every page; called per doc with what went in. Off unless the caller sets it. */
   onExcerpts?: ((rel: string, r: ExcerptReport) => void) | undefined;
   staleDays?: number;
@@ -526,8 +524,8 @@ function unreached(f: FoundFile, ms: number): DocFacts {
 }
 
 /** One doc through the one pass (parse, check, draw) under the command's deadline, as a library page. */
-export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined; lens?: Audience | undefined; /** --excerpts: cited code goes into the page; called with what went in. Only the library build sets it, never --serve. */ excerpts?: ((r: ExcerptReport) => void) | undefined } = {}): DocPass {
-  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => { const ex = o.excerpts ? excerptsFor(d, abs) : undefined; if (ex) { scrubExcerpts(ex, scrubLocalPaths); o.excerpts?.(ex.report); } return { figures: loadFigures(d, abs), docId: docIdOf(abs), library: true, ...(ex ? { excerpts: ex.excerpts } : {}), ...(o.lens ? { defaultLens: o.lens } : {}) }; } });
+export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined; /** --excerpts: cited code goes into the page; called with what went in. Only the library build sets it, never --serve. */ excerpts?: ((r: ExcerptReport) => void) | undefined } = {}): DocPass {
+  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => { const ex = o.excerpts ? excerptsFor(d, abs) : undefined; if (ex) { scrubExcerpts(ex, scrubLocalPaths); o.excerpts?.(ex.report); } return { figures: loadFigures(d, abs), docId: docIdOf(abs), library: true, ...(ex ? { excerpts: ex.excerpts } : {}) }; } });
 }
 
 /**
@@ -553,7 +551,7 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
     else if (!facts) {
       let source: string;
       try { source = readFileSync(f.abs, "utf8"); } catch { skipped.push({ rel: f.rel, reason: "cannot be read" }); continue; }
-      const pass = passFile(f.abs, source, { noApprovers: opts.noApprovers, lens: opts.lens, ...(opts.onExcerpts ? { excerpts: (r: ExcerptReport) => opts.onExcerpts?.(f.rel, r) } : {}) });
+      const pass = passFile(f.abs, source, { noApprovers: opts.noApprovers, ...(opts.onExcerpts ? { excerpts: (r: ExcerptReport) => opts.onExcerpts?.(f.rel, r) } : {}) });
       if (!opts.noApprovers && pass.html !== null && hasApprovers(pass.doc)) named = true;
       facts = factsOf(f, source, pass);
       html = pass.html;
@@ -892,13 +890,13 @@ export const shareSummary = (c: ShareCounts): string => `${plural(c.comments, "c
  * author's machine are taken out of the copy (never out of the source) and each one is a warning. Nothing is written
  * unless the doc parses and the folder is free or ours.
  */
-export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no-approvers: leave the names on approval stamps out of the copy. */ noApprovers?: boolean; /** --lens: the page opens in this lens. */ lens?: Audience; /** --excerpts: cited code goes into the copy (never from the doc's own front matter), --repos name=path as for build. */ excerpts?: { given?: Record<string, string> }; /** --changelog: the git change log goes into the copy. */ changelog?: boolean } = {}): ShareResult {
+export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no-approvers: leave the names on approval stamps out of the copy. */ noApprovers?: boolean; /** --excerpts: cited code goes into the copy (never from the doc's own front matter), --repos name=path as for build. */ excerpts?: { given?: Record<string, string> }; /** --changelog: the git change log goes into the copy. */ changelog?: boolean } = {}): ShareResult {
   let source: string;
   try { source = readFileSync(file, "utf8"); } catch (e) { return { ok: false, error: `Cannot read ${file}: ${(e as Error).message}` }; }
   const scrubbed = scrubLocalPaths(source);
   const docId = docIdOf(file);
   let excerptRun: ReturnType<typeof excerptsFor> | undefined;
-  const draw = (text: string) => { excerptRun = undefined; return docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId, saved: embeddedComments(d, file), ...(opts.changelog ? { changes: readChangelog(file) } : {}), ...(opts.excerpts ? { excerpts: (() => { excerptRun = excerptsFor(d, file, opts.excerpts?.given); scrubExcerpts(excerptRun, scrubLocalPaths); return excerptRun.excerpts; })() } : {}), ...(opts.lens ? { defaultLens: opts.lens } : {}) }) }); };
+  const draw = (text: string) => { excerptRun = undefined; return docPass(opts.noApprovers ? withoutApprovers(text) : text, file, { assets: (d) => ({ figures: loadFigures(d, file), docId, saved: embeddedComments(d, file), ...(opts.changelog ? { changes: readChangelog(file) } : {}), ...(opts.excerpts ? { excerpts: (() => { excerptRun = excerptsFor(d, file, opts.excerpts?.given); scrubExcerpts(excerptRun, scrubLocalPaths); return excerptRun.excerpts; })() } : {}) }) }); };
   let pass = draw(scrubbed.text);
   if (pass.errors.length > 0 && scrubbed.lines.length > 0) {
     // Either the doc is broken anyway (say so with its own errors), or taking a path out broke it (then nothing is shared).

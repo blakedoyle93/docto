@@ -23,14 +23,13 @@ import { docPass } from "./pass.js";
 import { savedForBuild } from "./reviews.js";
 import { changeLines, readChangelog, type Changelog } from "./changelog.js";
 import { formatError, isPlaceholder, plainMsg, type Audience } from "./records.js";
-import { lensFlag } from "./render.js";
 import { BIND_HOST, startServer } from "./server.js";
 import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js";
 import { DOC_TYPES, addNotes, handToClaude, isDocType, typeMenu, typedDoc, INTAKE_LIMITS } from "./doc-types.js";
 
 import { importFigure, lintFigures, lintOrphanAssets, loadFigure, loadFigures } from "./figure.js";
 import { isBuiltPage } from "./page-marker.js";
-import { LIBRARY_HELP, libraryCmd, shareCmd } from "./library-cli.js";
+import { LIBRARY_HELP, libraryCmd, shareCmd, skipLens } from "./library-cli.js";
 import { excerptLines, excerptsFor, takeRepos } from "./excerpt.js";
 import { mcpCmd } from "./mcp.js";
 import { readCapped } from "./read-capped.js";
@@ -48,10 +47,10 @@ const HELP = `Reference, every command and flag:
   ${CMD} new <file.md> --title T --template problem [--dry-run]   A doc that starts from a customer problem: sections Problem, Impact, Options and Decide, with a placeholder problem, impact, options table, risk and proposed decision, all status=pending and marked template=1 until their content is first edited (a marked record does not count as a guided step done). Replace their text with set, edit, or Edit in author mode
   ${CMD} new <file.md> --title T --guided [--port N] [--dry-run]   Create the eight-section skeleton (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) and serve it in author mode on the guided steps: the address it prints ends ?guide=1. Each step asks 3 to 5 questions and says what good looks like; an answer becomes a pending record under an id of its own, so coming back to a step edits that record. A step is previewed as one diff and applied in one write (a stale file is refused and what you typed stays in the tab). Pasted text is saved as the problem's excerpt or as evidence; a dropped file gives only its name, as a path next to the doc, and is never uploaded. The meter counts steps that have a pending or approved record, not how good they are. No AI: the page never calls a model
   ${CMD} import <file.md|folder> --out <doc.md> [--title T] [--force] [--dry-run]   Turn an existing document (a Markdown file, or a Notion, Confluence or Google Docs export folder with its images and csv files) into a new doc, with no network, no AI and no tokens: headings become sections, paragraphs and bullets claims, block quotes the customer's words, tables an options record when they fit (else a table inside a claim), csv files with a date or number column charts, images figures copied to assets/. Every record is pending. The original is never changed and its path is the doc's source. Prints what did not map. Refuses to overwrite without --force
-  ${CMD} build <file.md> [-o out.html] [--lens po|eng|vis] [--excerpts [--repos name=path ...]]   Write one self-contained HTML file (default out/<name>.html); --excerpts puts the cited code (evidence src=repo:path#L10-L24) into the page, collapsed, up to 60 lines each and 40 a page: it reads your repos and the page then contains source code, so it is off by default (excerpts: true in the front matter only records that the doc expects it and prints a hint), says which files went in, and share and library embed nothing unless given --excerpts too; --lens opens the page in that lens (PO at Summary, Engineer and Visual at Detail) when the reader has no saved level and the address has no #lens=. share and library take --lens too
+  ${CMD} build <file.md> [-o out.html] [--excerpts [--repos name=path ...]]   Write one self-contained HTML file (default out/<name>.html); --excerpts puts the cited code (evidence src=repo:path#L10-L24) into the page, collapsed, up to 60 lines each and 40 a page: it reads your repos and the page then contains source code, so it is off by default (excerpts: true in the front matter only records that the doc expects it and prints a hint), says which files went in, and share and library embed nothing unless given --excerpts too; --lens is no longer used (one view): it is accepted and ignored
   ${CMD} serve <file.md> [--port N] [--author]   Serve the viewer on 127.0.0.1 (default 4747) and save comments to reviews/. The page makes no AI calls: an agent reads the comments over MCP or the CLI. --author lets the viewer edit the file (token-gated, loopback only): Edit on a record changes its text in place (Save, Cancel, Esc; a change to an approved record, to one with evidence or to a drawing's source is shown as a diff first; an approved record goes back to pending unless Keep approved is ticked), Delete (refused while other records depend on it, and it lists them), "Add to <section>" picks a record type and its fields, "Undo last change" puts the kept copy back, More holds depth, status, audience, move and every other field, and the author bar opens the guided steps (see new --guided), a new doc, or a record for any section. Every write names the version of the file it was planned against
   ${LISTEN_HELP}
-  Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). The viewer opens a doc at Detail: every record but the appendix, each one open. Summary is one click (one lead a section), and so is All, which adds the appendix and opens visibility=collapsed records too (collapsed means a closed title row at Summary and Detail, not at All). Leaving All closes those again. The reader's choice is kept per doc. At Summary a section's lead is cut to five lines with "Show all".
+  Every add command writes depth=detail unless --depth is given (add summary writes depth=summary: it is the lead). --depth is an author attribute: summary, detail or appendix; detail folds next to what it explains. There is one view: no lenses and no Summary/Detail/All switch. --audience is read and ignored by the viewer.
   ${CMD} add chart <file.md> --section S --x COL --y COL --unit U --caption C (--csv "a,b\\nx,1" | --csv-file F) [--kind bar|line|dot|stacked|area] [--source ID] [--after ID] [--id ID] [--dry-run]
       [--compare COL --compare-label L]   A second series from the same csv, in the same unit, drawn as dashed outlines behind the first.
       [--overlay COL --overlay-label L --overlay-unit U]   A second y series on its own scale, drawn as a thin line with its own axis note.
@@ -107,9 +106,9 @@ ${settableHelp().map((l) => `                             ${l}`).join("\n")}
   ${CMD} set <file.md> --all-pending key=value   Apply key=value to every record that is still status=pending (not status=approved: that is refused, use approve --all-pending, which previews first)
   ${CMD} set <file.md> <id> status=approved [--by NAME]   Approving also writes approved_by (--by, else git's user.name, else $USER) and approved_on (today) on the record; the page shows them, and a content edit that puts the record back to pending takes them off. build says so while every record is still pending
                            Reorder records and sections, or set any field an add command writes: on every record audience, depth, visibility, status, section, refs, ticket-status; on a decision also date, decided_by, state, source, url, supersedes; on a conflict between, resolved (open, explained, resolved) and note (up to 280 characters); on a claim or an impact confidence (1 to 5); on an impact who, count, of, unit, source; on evidence src and for; on a problem source, url, from, date. Same safety as add
-                           A claim's confidence ring is derived from approved records the lens shows: no approved evidence 0 (labelled "No evidence yet"), evidence with no source 1, else 2 plus the evidence that names a source (src=, source= or refs), at most 5, minus 1 for each open conflict. Pending evidence and pending conflicts count for nothing until approved; approved evidence only another lens shows counts for nothing and is said ("+N hidden in this lens"). A doc with no evidence records draws no rings. confidence=N on the claim sets the number; above what the evidence supports it is drawn dashed as "Author-set N" and check warns (confidence-unsupported). confidence= with no value removes the override. check warns on confidence= anywhere else
-                           Reader view: at Summary each section shows its lead and the rest waits behind "N more" and "N evidence" counts; at Summary and Detail a claim, evidence or section summary over 220 characters folds to one line when its section has a visual. The line under the title says how many blocks are on screen and how long they take to read (200 words a minute, 15 seconds a drawing)
-                           Address: the page keeps the lens, the level and the thing last jumped to in its address (#lens=eng&depth=detail&r=<record id>; also s=<section>, t=<trail entry>, a=<comment>), every jump is a history entry, and a copied address opens the same view (a record the level or lens hides is shown; an id the doc does not have says so and nothing moves). #rec-<id> still works
+                           A claim's confidence ring is derived from approved records: no approved evidence 0 (labelled "No evidence yet"), evidence with no source 1, else 2 plus the evidence that names a source (src=, source= or refs), at most 5, minus 1 for each open conflict. Pending evidence and pending conflicts count for nothing until approved. A doc with no evidence records draws no rings. confidence=N on the claim sets the number; above what the evidence supports it is drawn dashed as "Author-set N" and check warns (confidence-unsupported). confidence= with no value removes the override. check warns on confidence= anywhere else
+                           Reader view: one view for everyone, the simplest and most visual version of each section; detail folds out in place next to what it explains. The line under the title says how many blocks are on screen and how long they take to read (200 words a minute, 15 seconds a drawing)
+                           Address: the page keeps the thing last jumped to in its address (#r=<record id>; also s=<section>, t=<trail entry>, a=<comment>), every jump is a history entry, and a copied address opens the same view (a folded record it points at is opened; an id the doc does not have says so and nothing moves). #rec-<id> still works
                            Phone: a left-to-right flow too wide to read at 390px is drawn top to bottom there. Paper: print gives the light palette, no controls, every record on the page opened, link addresses written out and page numbers
                            refs takes github:owner/repo#N, notion:URL, slack:URL and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets)
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
@@ -260,7 +259,6 @@ function outputProblem(file: string, target: string): string | null {
 function build(args: string[]): number {
   let file: string | undefined;
   let out: string | undefined;
-  let lens: Audience | undefined;
   let excerptsFlag = false;
   let withChanges = false;
   const given: Record<string, string> = {};
@@ -274,15 +272,7 @@ function build(args: string[]): number {
       i = took;
       continue;
     }
-    if (a === "--lens") {
-      const v = lensFlag(args[++i]);
-      if (!v) {
-        process.stderr.write("--lens needs po, eng or vis\n");
-        return 1;
-      }
-      lens = v;
-      continue;
-    }
+    if (a === "--lens") { i = skipLens(args, i); continue; }
     if (a === "-o" || a === "--out") {
       out = args[++i];
       if (!out) {
@@ -318,7 +308,7 @@ function build(args: string[]): number {
     process.stderr.write(`${clock.error}\n`);
     return 1;
   }
-  const pass = docPass(source, file, { today: clock.day, assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(withChanges ? { changes: readChangelog(file) } : {}), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}), ...(lens ? { defaultLens: lens } : {}) }) });
+  const pass = docPass(source, file, { today: clock.day, assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(withChanges ? { changes: readChangelog(file) } : {}), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}) }) });
   const { errors } = pass;
   if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);

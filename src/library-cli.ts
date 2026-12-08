@@ -3,11 +3,16 @@ import { approversNote } from "./approval.js";
 import { basename, extname, join } from "node:path";
 import { BIND_HOST } from "./server.js";
 import { CMD } from "./brand.js";
-import { lensFlag } from "./render.js";
-import type { Audience } from "./records.js";
 import { LIBRARY_MAX_DOCS, STALE_DAYS, collectLibrary, isFolder, libraryCheck, libraryGaps, shareDoc, writeLibrary, type Library } from "./library.js";
 import { startLibraryServer } from "./library-server.js";
 import { excerptLines, takeRepos, type ExcerptReport } from "./excerpt.js";
+
+/** `--lens` is gone (one view): it is accepted, with or without a value, and ignored. Returns the index of what it took. */
+export function skipLens(args: string[], i: number): number {
+  process.stderr.write("(--lens is no longer used, one view)\n");
+  const v = args[i + 1];
+  return v !== undefined && (v === "" || !v.startsWith("-")) ? i + 1 : i;
+}
 
 export const LIBRARY_HELP = `  ${CMD} library <folder> [-o <out-folder>] [--stale-days N] [--strict] [--excerpts]   --excerpts puts the code evidence cites into each page (off by default; lists what went in, with a warning). Build every doc under the folder (markdown with ${CMD}'s frontmatter and ::: records; not node_modules, not folders or files starting with a dot, never through a link, never a file over the doc size limit, at most ${LIBRARY_MAX_DOCS.toLocaleString("en-US")} docs) to <out>/<name>.html, each with the same pass and deadline as build, and write <out>/index.html (default out/library/): one self-contained page of cards (title, status, dates, section, record and pending counts, latest decision, open conflicts, owner: and tags: from frontmatter) with search over titles, decisions and text (start of a word; title ranks over decision over claim over the rest), status chips, a Decisions view across all docs linking to each record (<name>.html#r=<id>), Needs attention (pending records in a decided, built or shipped doc; open conflicts; a researching or decided doc unchanged for N days, default ${STALE_DAYS}), and sort. Keys: / search, arrows through results, Enter opens. A doc that does not parse is listed with its error and the rest are built (exit 1); the whole build has a time budget as well, and docs it does not reach are listed the same way. Each built doc gets a small Library link. A page is named after its path alone, so its name does not change when other docs are added; a rebuild removes the pages of docs that are gone (only pages a library build wrote) and lists them. Only replaces pages it wrote
   ${CMD} library --serve <folder> [--port N]   The same library on 127.0.0.1 (a free port unless --port), read-only: GET only, no author mode, no comments or asks read or written. A doc is rebuilt when its file changes
@@ -38,14 +43,10 @@ export async function libraryCmd(args: string[]): Promise<number> {
   let strict = false;
   let port = 0;
   let staleDays = STALE_DAYS;
-  let lens: Audience | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
-    if (a === "--lens") {
-      const v = lensFlag(args[++i]);
-      if (!v) return err("--lens needs po, eng or vis"), 1;
-      lens = v;
-    } else if (a === "-o" || a === "--out") {
+    if (a === "--lens") i = skipLens(args, i);
+    else if (a === "-o" || a === "--out") {
       out = args[++i];
       if (!out) return err("-o needs a folder"), 1;
     } else if (a === "--serve") serve = true;
@@ -67,7 +68,6 @@ export async function libraryCmd(args: string[]): Promise<number> {
   if (noApprovers && check) return err("--no-approvers goes with a build or with --serve: --check writes nothing"), 1;
   if (serve && check) return err("--serve and --check are two commands: give one"), 1;
   if (excerpts && (serve || check)) return err("--excerpts goes with a library build: --serve and --check never put code in a page"), 1;
-  if (lens && (serve || check)) return err("--lens goes with a library build: --serve and --check write no pages"), 1;
   if (strict && serve) return err("--strict goes with a build or with --check, not with --serve"), 1;
   if ((serve || check) && out !== undefined) return err(`-o goes with ${CMD} library <folder> alone: --serve and --check write nothing`), 1;
   if (!isFolder(folder)) return err(`${folder} is not a folder. ${CMD} library reads every doc under a folder; for one doc use ${CMD} build`), 1;
@@ -98,7 +98,7 @@ export async function libraryCmd(args: string[]): Promise<number> {
   const target = out ?? join("out", "library");
   const reports: { rel: string; report: ExcerptReport }[] = [];
   const res = writeLibrary(folder, target, {
-    now: new Date(), staleDays, ...(noApprovers ? { noApprovers } : {}), ...(lens ? { lens } : {}), ...(excerpts ? { onExcerpts: (rel: string, report: ExcerptReport) => { reports.push({ rel, report }); } } : {}),
+    now: new Date(), staleDays, ...(noApprovers ? { noApprovers } : {}), ...(excerpts ? { onExcerpts: (rel: string, report: ExcerptReport) => { reports.push({ rel, report }); } } : {}),
     progress: (done, of) => { if (of >= 200 && done % 100 === 0) err(`built ${done} of ${of}`); },
   });
   if (!res.ok) return err(res.error), 1;
@@ -124,14 +124,10 @@ export function shareCmd(args: string[]): number {
   let excerpts = false;
   let changelog = false;
   const given: Record<string, string> = {};
-  let lens: Audience | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
-    if (a === "--lens") {
-      const v = lensFlag(args[++i]);
-      if (!v) return err("--lens needs po, eng or vis"), 1;
-      lens = v;
-    } else if (a === "-o" || a === "--out") {
+    if (a === "--lens") i = skipLens(args, i);
+    else if (a === "-o" || a === "--out") {
       out = args[++i];
       if (!out) return err("-o needs a folder"), 1;
     } else if (a === "--no-approvers") noApprovers = true;
@@ -147,7 +143,7 @@ export function shareCmd(args: string[]): number {
   }
   if (!file) return err(`${CMD} share needs a file`), 1;
   const target = out ?? join("out", "share", basename(file, extname(file)) || "doc");
-  const res = shareDoc(file, target, { ...(noApprovers ? { noApprovers } : {}), ...(lens ? { lens } : {}), ...(excerpts ? { excerpts: { given } } : {}), ...(changelog ? { changelog: true } : {}) });
+  const res = shareDoc(file, target, { ...(noApprovers ? { noApprovers } : {}), ...(excerpts ? { excerpts: { given } } : {}), ...(changelog ? { changelog: true } : {}) });
   if (!res.ok) return err(res.error), 1;
   for (const w of res.warnings) err(w);
   for (const w of res.written) say(`Wrote ${w}`);
