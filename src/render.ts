@@ -622,9 +622,9 @@ body{counter-reset:sec}
 .rec.q[open]>summary{position:static;height:0;min-height:0;margin:0;padding:0;overflow:visible}
 .rec.q[open]>summary>:where(:not(.rid):not(.vh)){display:none}
 .rec.q[open]>summary::after{display:none}
-.rec.q[open]>summary:focus-visible::after{display:block}
-.rec.q[open]>summary:focus-visible{height:auto;min-height:32px;margin-bottom:var(--s1);padding:0 36px 0 0;display:flex;align-items:center}
-.rec.q[open]>summary:focus-visible>.rtitle{display:block}
+.rec.q[open]>summary:focus-visible:not(.jf)::after{display:block}
+.rec.q[open]>summary:focus-visible:not(.jf){height:auto;min-height:32px;margin-bottom:var(--s1);padding:0 36px 0 0;display:flex;align-items:center}
+.rec.q[open]>summary:focus-visible:not(.jf)>.rtitle{display:block}
 .rec>summary::-webkit-details-marker{display:none}
 .rec>summary::after{content:"+";position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;text-align:center;color:var(--graphite);font:700 var(--t3)/1 var(--sans)}
 .rec[open]>summary::after{content:"\\2212"}

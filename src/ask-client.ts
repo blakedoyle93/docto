@@ -846,7 +846,10 @@ function flashRecord(id,btn){
   rec.open=true;
   rec.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
   // Focus follows the jump, so the next Tab starts from the record and a screen reader says where it landed.
-  const sm=[...rec.children].find(c=>c.tagName==="SUMMARY");if(sm)sm.focus({preventScroll:true});
+  // .jf: focus put there by the jump, not by Tab. A quiet record's summary stays folded away (no title, no 46px shift
+  // under the next click); it unfolds as usual once the reader tabs to it themselves.
+  const sm=[...rec.children].find(c=>c.tagName==="SUMMARY");
+  if(sm){sm.classList.add("jf");sm.addEventListener("blur",()=>sm.classList.remove("jf"),{once:true});sm.focus({preventScroll:true});}
   rec.classList.remove("flash");void rec.offsetWidth;rec.classList.add("flash");
   setTimeout(()=>rec.classList.remove("flash"),1800);
   // Every jump is in the address and the history: Back returns to where the reader was.
