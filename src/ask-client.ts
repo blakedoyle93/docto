@@ -110,9 +110,11 @@ export const ASK_CSS = `
 .more{width:auto}
 }
 .rec-foot{display:flex;min-height:0}
-.ask-rec{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
-.ask-rec:hover{color:var(--ink)}
-@media (hover:hover){.rec:not(:hover):not(:focus-within) .ask-rec{opacity:0}}
+/* The record's keyboard button: the part icon's look (.el-dot), out of sight and out of the pointer's way until it has keyboard focus. The pointer and touch use the page's one .el-dot, placed beside the record (elements.ts, elPlace). */
+.ask-rec{position:absolute;top:4px;right:4px;z-index:2;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;min-height:0;min-width:0;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--ink);color:var(--paper);box-shadow:var(--shadow);cursor:pointer;opacity:0;pointer-events:none}
+.ask-rec::before{content:"";position:absolute;inset:-8px}
+.ask-rec svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.ask-rec:focus-visible{opacity:1;pointer-events:auto;outline:2px solid var(--blue);outline-offset:2px}
 mark[data-ask]{cursor:pointer}
 .query{margin:10px 0 6px 24px;scroll-margin-top:40px;font-family:var(--sans)}
 .query:focus-visible{outline:2px solid var(--blue);outline-offset:4px}

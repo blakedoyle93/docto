@@ -49,6 +49,13 @@ export { markdownToHtml };
 /** What a screen reader hears before a callout: the tone in words, so colour is never the only cue. */
 const NOTE_TONE_WORDS = { info: "Info", warn: "Caution", tip: "Tip" } as const;
 
+/** The record icon's name: a drawing, image or table is commented on as a whole; a text record as itself. */
+const WHOLE_WORDS: Partial<Record<RecordType, string>> = { flow: "flow", sequence: "sequence", timeline: "timeline", schema: "schema", chart: "chart", mock: "mock", diagram: "diagram", figure: "image", options: "table" };
+function recCommentLabel(t: RecordType): string {
+  const w = WHOLE_WORDS[t];
+  return w ? `Comment on the whole ${w}` : `Comment on this ${t}`;
+}
+
 const TYPE_LABELS: Record<RecordType, string> = {
   note: "Note",
   problem: "Problem",
@@ -356,7 +363,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const foot =
     `<div class="rec-foot">${appr && ctx.author ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}` +
     `${appr && !ctx.author && !par ? `<details class="appr-d"><summary>Approval</summary><p class="appr">${escapeHtml(appr)}</p></details>` : ""}` +
-    `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="Comment on ${escapeHtml(`${r.type} ${r.id}`)}">Comment</button>`}</div>`;
+    `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="${escapeHtml(recCommentLabel(r.type))}" title="Comment on this"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8h-6l-3 2.5V11h-2z"/></svg></button>`}</div>`;
   // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
   // The margin notes of the record: connections, sources, pending evidence and (added by the page script) comments. One block, so the rail can stack them beside the record.
   // The rail is one quiet row (relations, code changed) and comments. Sources and pending evidence sit under the text; a nested record draws no rail.

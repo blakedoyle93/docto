@@ -1106,7 +1106,12 @@ function rvMark(){
 function rvAsk(rec){return rec?rec.querySelector(":scope > .rbody > .rv-ask"):null;}
 function rvAskOf(id){return rvAsk(findRec(id));}
 // A pending record that takes focus becomes the one under review, so its question stays when a click moves focus away (Safari does not focus a clicked button).
+// Focus that a pointer press brought (a click on a record's own button or text) does not: the question would open under the pointer and move the button it pressed. The keyboard, the review step and j/k still do.
+let rvPointer=false,rvPointerT=0;
+document.addEventListener("pointerdown",()=>{rvPointer=true;clearTimeout(rvPointerT);rvPointerT=setTimeout(()=>{rvPointer=false;},80);},true);
+document.addEventListener("keydown",()=>{rvPointer=false;},true);
 document.addEventListener("focusin",(e)=>{
+  if(rvPointer)return;
   const r=e.target&&e.target.closest?e.target.closest(".rec"):null;
   if(!r||r.dataset.status!=="pending"||!rvAsk(r)||r.dataset.recordId===rvCur)return;
   rvCur=r.dataset.recordId;rvMark();
