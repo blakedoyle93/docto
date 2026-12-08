@@ -163,7 +163,7 @@ async function wkStart(){
 function wkStop(){
   if(!wk.on||wk.stopping)return;
   wk.stopping=true;
-  try{if(wk.rec&&wk.rec.state!=="inactive")wk.rec.stop();else wkFinish();}catch(e){wkFinish();}
+  try{if(wk.rec&&wk.rec.state!=="inactive"){const id=wk.id;wk.rec.stop();setTimeout(()=>{if(wk.id===id&&wk.on&&!wk.fin)wkFinish();},5000);}else wkFinish();}catch(e){wkFinish();}
 }
 async function wkFinish(){
   if(wk.fin)return;
@@ -171,25 +171,28 @@ async function wkFinish(){
   const ms=Math.max(0,Math.round(performance.now()-wk.t0));
   if(wk.off){wk.off();wk.off=null;}
   clearInterval(wk.tick);clearTimeout(wk.cap);
-  if(wk.guard){removeEventListener("beforeunload",wk.guard);wk.guard=null;}
   for(const s of [wk.disp,wk.mic])if(s)s.getTracks().forEach((x)=>x.stop());
   wk.log.push({t:ms,kind:"stop"});
   wkPill("Saving the recording",false,0);
   await wk.q;
-  let ok=false;
+  let ok=false,signed=true;
   // Sent after a failure too: it frees the server's place (and keeps what was written up to the failure).
   if(wk.seq>0){
     try{
       const r=await fetch(WK_UP+wk.id+"/done",{method:"POST",headers:wkHdr({"content-type":"application/json"}),body:JSON.stringify({mime:wk.mime,surface:wk.surface,hasAudio:wk.audio,durationMs:ms,log:wk.log})});
       ok=r.ok;
+      if(ok){try{signed=(await r.clone().json()).signed!==false;}catch(e){}}
       if(!ok&&!wk.failWhy)wk.failWhy=await wkWhy(r);
     }catch(e){}
   }
+  // The guard stays until the server has the whole recording: closing the tab while saving would lose it.
+  if(wk.guard){removeEventListener("beforeunload",wk.guard);wk.guard=null;}
   const capped=wk.capped,failed=wk.fail,why=wk.failWhy;
   wk.on=false;wk.stopping=false;wk.busy=false;wk.rec=null;wk.disp=null;wk.mic=null;wk.log=[];
   wkLabel();
-  if(ok&&!failed)wkSay(capped?"Walkthrough saved. It stopped at the 60 minute limit.":"Walkthrough saved.",capped?9000:0);
-  else if(ok)wkSay("Walkthrough saved, but it stopped early"+(why?": "+why:"."),9000);
+  const unsigned=signed?"":" docto listen will not report it (no listen key).";
+  if(ok&&!failed)wkSay((capped?"Walkthrough saved. It stopped at the 60 minute limit.":"Walkthrough saved.")+unsigned,capped||!signed?9000:0);
+  else if(ok)wkSay("Walkthrough saved, but it stopped early"+(why?": "+why:".")+unsigned,9000);
   else wkSay("The walkthrough could not be saved"+(why?": "+why:"."),9000);
 }
 function walkWire(){

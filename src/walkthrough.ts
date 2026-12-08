@@ -155,7 +155,7 @@ export class WalkthroughStore {
       if (s) throw new WtError(409, "this recording has started already");
       const t = this.now(), idle = this.opts.idleMs ?? WT_IDLE_MS;
       for (const [k, v] of this.live) if (t - v.last > idle) this.live.delete(k);
-      if (this.live.size > 0) throw new WtError(409, "the last recording is still being saved: wait a minute and try again");
+      if (this.live.size > 0) throw new WtError(409, "another recording is running or still being saved: wait a minute and try again");
       const { root, dir } = this.dirOf(docFile, id);
       this.ensureRoot(root);
       const maxAll = this.opts.maxAll ?? WT_ALL_MAX;
