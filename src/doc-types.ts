@@ -18,8 +18,6 @@ export type StatusCount = (typeof STATUS_COUNTS)[number];
 
 export interface DocTypeInfo {
   id: DocType; name: string; question: string;
-  /** What a reader sees first: the lens and depth a role link opens on (#lens=..&depth=..). */
-  lens: "po" | "eng"; depth: "summary" | "detail";
   sections: string[];
   /** Which counts the status line under the title shows for a doc of this type, in this order. A doc with no `type:` shows every count that is not zero. Blocked actions and broken assumptions are shown first in every type, whatever this lists (an all-clear beside one would be false). */
   statusLine: readonly StatusCount[];
@@ -35,7 +33,7 @@ const REPLACE = "Replace this";
 
 export const DOC_TYPE_INFO: Record<DocType, DocTypeInfo> = {
   technical: {
-    id: "technical", name: "Technical doc", question: "How does it work and what do we change?", lens: "eng", depth: "detail",
+    id: "technical", name: "Technical doc", question: "How does it work and what do we change?",
     sections: ["problem:Problem", "how:How it works", "options:Options", "decide:Decide", "risks:Risks"],
     statusLine: ["pending"],
     ops: [
@@ -49,7 +47,7 @@ export const DOC_TYPE_INFO: Record<DocType, DocTypeInfo> = {
     ],
   },
   "data-report": {
-    id: "data-report", name: "Data report", question: "What do the numbers say?", lens: "po", depth: "summary",
+    id: "data-report", name: "Data report", question: "What do the numbers say?",
     sections: ["problem:Problem", "numbers:The numbers", "decide:Decide"],
     statusLine: ["pending"],
     ops: [
@@ -62,7 +60,7 @@ export const DOC_TYPE_INFO: Record<DocType, DocTypeInfo> = {
     ],
   },
   "research-brief": {
-    id: "research-brief", name: "Research brief", question: "What did we learn, what do we do?", lens: "po", depth: "summary",
+    id: "research-brief", name: "Research brief", question: "What did we learn, what do we do?",
     sections: ["problem:Problem", "options:Options", "findings:Findings", "decide:Decide"],
     statusLine: ["pending"],
     ops: [
@@ -76,7 +74,7 @@ export const DOC_TYPE_INFO: Record<DocType, DocTypeInfo> = {
     ],
   },
   "product-brief": {
-    id: "product-brief", name: "Product brief", question: "What must it do, what are we assuming, who does what next?", lens: "po", depth: "summary",
+    id: "product-brief", name: "Product brief", question: "What must it do, what are we assuming, who does what next?",
     sections: ["problem:Problem", "requirements:Requirements", "assumptions:Assumptions", "actions:Actions", "decide:Decide"],
     statusLine: STATUS_COUNTS,
     ops: [

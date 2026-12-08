@@ -140,56 +140,59 @@ describe("move takes the section it lands in", () => {
   });
 });
 
-describe("move-visible: up and down as the lens lists the records", () => {
-  const shown = (src: string, id: string, lens: "po" | "eng" | "vis" = "po") => visibleSiblings(parsed(src), lens, id)!.map((x) => x.r.id);
+describe("move-visible: up and down as the page lists the records", () => {
+  const shown = (src: string, id: string) => visibleSiblings(parsed(src), id)!.map((x) => x.r.id);
   it("the fixture: the depth=summary risk is second in the file and first on the page", () => {
     expect(shown(DOC, "risk-risks-1")).toEqual(["risk-risks-2", "risk-risks-1", "x1"]);
   });
   it("replays P1 M3: the pinned record cannot be moved, and the reason names its depth; nothing comes back as an empty change", () => {
-    const down = moveVisible(DOC, "d.md", { id: "risk-risks-2", dir: "down", lens: "po" });
+    const down = moveVisible(DOC, "d.md", { id: "risk-risks-2", dir: "down" });
     expect(down.ok).toBe(false);
     expect((down as { errors: string[] }).errors.join()).toMatch(/risk-risks-2 cannot be moved down here: it is the first depth=summary record of its section, which leads the section\. Change its depth/);
-    const up = moveVisible(DOC, "d.md", { id: "risk-risks-1", dir: "up", lens: "po" });
+    const up = moveVisible(DOC, "d.md", { id: "risk-risks-1", dir: "up" });
     expect((up as { errors: string[] }).errors.join()).toMatch(/risk-risks-1 cannot move above risk-risks-2: it is the first depth=summary record/);
   });
   it("a free record moves past its neighbour on the page, whatever lies between them in the file", () => {
-    const r = ok(moveVisible(DOC, "d.md", { id: "x1", dir: "up", lens: "po" }));
+    const r = ok(moveVisible(DOC, "d.md", { id: "x1", dir: "up" }));
     expect(shown(r.source, "x1")).toEqual(["risk-risks-2", "x1", "risk-risks-1"]);
-    const back = ok(moveVisible(r.source, "d.md", { id: "x1", dir: "down", lens: "po" }));
+    const back = ok(moveVisible(r.source, "d.md", { id: "x1", dir: "down" }));
     expect(shown(back.source, "x1")).toEqual(["risk-risks-2", "risk-risks-1", "x1"]);
-    expect(moveVisible(DOC, "d.md", { id: "x1", dir: "down", lens: "po" })).toEqual({ ok: false, errors: ["x1 is already last in this list"] });
+    expect(moveVisible(DOC, "d.md", { id: "x1", dir: "down" })).toEqual({ ok: false, errors: ["x1 is already last in this list"] });
   });
   it("past a neighbour named by the page (the nearest one on screen), skipping what is folded away between", () => {
     const src = DOC.replace(":::conflict{id=x1", ":::risk{id=r3 section=risks}\nThird.\n:::\n\n:::conflict{id=x1");
-    const r = ok(moveVisible(src, "d.md", { id: "x1", dir: "up", lens: "po", over: "risk-risks-1" }));
+    const r = ok(moveVisible(src, "d.md", { id: "x1", dir: "up", over: "risk-risks-1" }));
     expect(shown(r.source, "x1")).toEqual(["risk-risks-2", "x1", "risk-risks-1", "r3"]);
-    expect((moveVisible(src, "d.md", { id: "x1", dir: "up", lens: "po", over: "risk-risks-2" }) as { errors: string[] }).errors.join()).toMatch(/x1 cannot move above risk-risks-2/);
-    expect((moveVisible(src, "d.md", { id: "x1", dir: "down", lens: "po", over: "r3" }) as { errors: string[] }).errors).toEqual(["r3 is not below x1 in this list"]);
+    expect((moveVisible(src, "d.md", { id: "x1", dir: "up", over: "risk-risks-2" }) as { errors: string[] }).errors.join()).toMatch(/x1 cannot move above risk-risks-2/);
+    expect((moveVisible(src, "d.md", { id: "x1", dir: "down", over: "r3" }) as { errors: string[] }).errors).toEqual(["r3 is not below x1 in this list"]);
   });
   it("a claim's evidence moves among that claim's evidence", () => {
     expect(shown(DOC, "e-far")).toEqual(["e-near", "e-far"]);
-    const r = ok(moveVisible(DOC, "d.md", { id: "e-far", dir: "up", lens: "po" }));
+    const r = ok(moveVisible(DOC, "d.md", { id: "e-far", dir: "up" }));
     expect(shown(r.source, "e-far")).toEqual(["e-far", "e-near"]);
   });
-  it("Visual lens: drawings are listed first, and a record stays in its group", () => {
+  it("drawings are listed after the lead and before the text, and a record stays in its group", () => {
     const src = `${DOC}\n:::flow{id=f1 section=risks caption="Flow"}\n\`\`\`flow\nflowchart LR\nA --> B\n\`\`\`\n:::\n\n:::timeline{id=t1 section=risks caption="When"}\n\`\`\`timeline\n2026-01 | Start\n\`\`\`\n:::\n`;
-    expect(shown(src, "f1", "vis")).toEqual(["f1", "t1", "risk-risks-2", "risk-risks-1", "x1"]);
-    const r = ok(moveVisible(src, "d.md", { id: "t1", dir: "up", lens: "vis" }));
-    expect(shown(r.source, "f1", "vis")).toEqual(["t1", "f1", "risk-risks-2", "risk-risks-1", "x1"]);
-    expect((moveVisible(src, "d.md", { id: "t1", dir: "down", lens: "vis" }) as { errors: string[] }).errors.join()).toMatch(/t1 cannot move below risk-risks-2/);
-    expect((moveVisible(src, "d.md", { id: "risk-risks-1", dir: "up", lens: "vis", over: "t1" }) as { errors: string[] }).errors.join()).toMatch(/cannot move above risk-risks-2/);
+    expect(shown(src, "f1")).toEqual(["risk-risks-2", "f1", "t1", "risk-risks-1", "x1"]);
+    const r = ok(moveVisible(src, "d.md", { id: "t1", dir: "up" }));
+    expect(shown(r.source, "f1")).toEqual(["risk-risks-2", "t1", "f1", "risk-risks-1", "x1"]);
+    expect((moveVisible(src, "d.md", { id: "t1", dir: "down" }) as { errors: string[] }).errors.join()).toMatch(/t1 cannot move below risk-risks-1: drawings are listed before text/);
+    expect((moveVisible(src, "d.md", { id: "risk-risks-1", dir: "up", over: "t1" }) as { errors: string[] }).errors.join()).toMatch(/cannot move above t1/);
+  });
+  it("a lens argument from an older client is accepted and ignored", () => {
+    expect(moveVisible(DOC, "d.md", { id: "x1", dir: "up", lens: "vis" })).toEqual(moveVisible(DOC, "d.md", { id: "x1", dir: "up" }));
   });
   it("what is written always shows as the move that was asked for (a second depth=summary record next to the lead)", () => {
     // r2 is depth=summary too: moved above the lead in the file it would become the lead, which is not "up one".
     const src = DOC.replace(":::conflict{id=x1", ":::risk{id=r2 section=risks depth=summary}\nAlso a summary.\n:::\n\n:::conflict{id=x1");
     expect(shown(src, "r2")).toEqual(["risk-risks-2", "risk-risks-1", "r2", "x1"]);
-    const r = ok(moveVisible(src, "d.md", { id: "r2", dir: "up", lens: "po" }));
+    const r = ok(moveVisible(src, "d.md", { id: "r2", dir: "up" }));
     expect(shown(r.source, "r2")).toEqual(["risk-risks-2", "r2", "risk-risks-1", "x1"]);
     const src2 = src.replace(":::risk{id=risk-risks-1 section=risks}\nDouble booking.\n:::\n\n:::risk{id=risk-risks-2 section=risks depth=summary}\nStale holds.\n:::", ":::risk{id=risk-risks-2 section=risks depth=summary}\nStale holds.\n:::\n\n:::risk{id=risk-risks-1 section=risks}\nDouble booking.\n:::");
     // Every move in this section: it is either made exactly as asked, or refused with the reason. Nothing in between.
     const outcome: Record<string, string> = {};
     for (const id of ["risk-risks-1", "r2", "x1"]) for (const dir of ["up", "down"]) {
-      const res = moveVisible(src2, "d.md", { id, dir, lens: "po" });
+      const res = moveVisible(src2, "d.md", { id, dir });
       const before = shown(src2, id);
       const i = before.indexOf(id);
       const want = [...before];
@@ -207,8 +210,8 @@ describe("move-visible: up and down as the lens lists the records", () => {
     });
   });
   it("runs as an op, like the server runs it", () => {
-    expect(runOp(DOC, "d.md", "move-visible", { id: "x1", dir: "up", lens: "po" }).ok).toBe(true);
-    expect(runOp(DOC, "d.md", "move-visible", { id: "x1", dir: "sideways", lens: "po" })).toEqual({ ok: false, errors: ['dir must be "up" or "down"'] });
+    expect(runOp(DOC, "d.md", "move-visible", { id: "x1", dir: "up" }).ok).toBe(true);
+    expect(runOp(DOC, "d.md", "move-visible", { id: "x1", dir: "sideways" })).toEqual({ ok: false, errors: ['dir must be "up" or "down"'] });
     expect(runOp(DOC, "d.md", "move-record", { id: "term-audit-1", section: "appendix", first: "1" }).ok).toBe(true);
   });
 });

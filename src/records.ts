@@ -235,7 +235,7 @@ export interface DocRecord {
   body: string;
   /** Evidence only: id of the record this supports. */
   for?: string;
-  /** Summary only: lens this summary is written for. */
+  /** Summary only: the lens this summary was written for. Optional; the page draws the po one, else the first. */
   lens?: Audience;
   /** Diagram only: Mermaid source from the fenced block. */
   mermaid?: string;
@@ -324,6 +324,8 @@ export interface Doc {
 export interface DocWarning {
   line: number;
   message: string;
+  /** Set on a record attribute the parser read as its default (audience, depth, lens); a frontmatter warning has none. */
+  rule?: "attribute-bad-value";
 }
 
 export interface ParseError {

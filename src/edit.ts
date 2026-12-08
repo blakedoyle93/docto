@@ -183,16 +183,17 @@ export function addChart(src: string, file: string, o: AddChart): EditResult {
   return insertBlock(src, file, o.section, o.after, [`:::chart{${a.text}}`, "```csv", ...csv.split("\n"), "```", ...(notes ? ["```annotations", ...notes.split("\n"), "```"] : []), ":::"], id);
 }
 
-export interface AddSummary { section: string; after?: string; id?: string; lens: string; text: string; depth?: string; raw?: boolean }
+export interface AddSummary { section: string; after?: string; id?: string; /** Optional: which audience wrote it. Default po, the summary the page draws. */ lens?: string; text: string; depth?: string; raw?: boolean }
 
 export function addSummary(src: string, file: string, o: AddSummary): EditResult {
-  if (!(AUDIENCES as readonly string[]).includes(o.lens)) return fail(`--lens must be one of ${AUDIENCES.join(", ")}`);
+  const lens = o.lens ?? "po";
+  if (!(AUDIENCES as readonly string[]).includes(lens)) return fail(`--lens must be one of ${AUDIENCES.join(", ")}`);
   if (o.depth !== undefined && !(DEPTHS as readonly string[]).includes(o.depth)) return fail(`--depth must be one of ${DEPTHS.join(", ")}`);
   if (!o.text.trim()) return fail("--text is empty");
   const { doc } = load(src, file);
   const id = o.id ?? freeId("sum", o.section, new Set(doc.records.map((r) => r.id)));
   if (!ID.test(id)) return fail(`bad id "${id}"`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", o.lens as Audience], ["depth", o.depth ?? "summary"], ["lens", o.lens], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", lens as Audience], ["depth", o.depth ?? "summary"], ["lens", lens], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const text = (o.raw ? o.text.replace(/\r\n/g, "\n") : o.text.replace(/\\n/g, "\n")).trim();
   const bad = unsafeText(text);
@@ -1182,19 +1183,18 @@ export function moveRecord(src: string, file: string, o: MoveRecord): EditResult
 }
 
 /**
- * The author's Move up / Move down: move a record past the one shown above or below it in a lens (`over`, or the
+ * The author's Move up / Move down: move a record past the one shown above or below it on the page (`over`, or the
  * nearest one when not given). The page does not list records in file order (order.ts), so the edit is accepted only
- * when the list the lens then shows is the one asked for; otherwise it says why the record cannot move there.
+ * when the list the page then shows is the one asked for; otherwise it says why the record cannot move there.
+ * `lens` is accepted and ignored: older clients still send one.
  */
-export function moveVisible(src: string, file: string, o: { id: string; dir: string; lens: string; over?: string }): EditResult {
+export function moveVisible(src: string, file: string, o: { id: string; dir: string; lens?: string; over?: string }): EditResult {
   if (o.dir !== "up" && o.dir !== "down") return fail('dir must be "up" or "down"');
-  if (!(AUDIENCES as readonly string[]).includes(o.lens)) return fail(`lens must be one of ${AUDIENCES.join(", ")}`);
-  const lens = o.lens as Audience;
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   if (!loaded.doc.records.some((r) => r.id === o.id)) return fail(`no record "${o.id}"`);
-  const list = visibleSiblings(loaded.doc, lens, o.id);
-  if (!list) return fail(`${o.id} is not shown in the ${lens} lens`);
+  const list = visibleSiblings(loaded.doc, o.id);
+  if (!list) return fail(`${o.id} is not shown on the page`);
   const ids = list.map((x) => x.r.id);
   const i = ids.indexOf(o.id);
   const me = list[i] as Shown;
@@ -1205,12 +1205,12 @@ export function moveVisible(src: string, file: string, o: { id: string; dir: str
   if (j < 0 || j >= list.length) return fail(`${o.id} is already ${up ? "first" : "last"} in this list`);
   const crossed = up ? list.slice(j, i) : list.slice(i + 1, j + 1);
   const wall = (up ? [...crossed].reverse() : crossed).find((x) => x.group !== me.group);
-  if (wall) return fail(wall.group === 0 ? `${o.id} cannot move ${up ? "above" : "below"} ${wall.r.id}: ${wall.pin ?? "the page pins it"}` : `${o.id} cannot move ${up ? "above" : "below"} ${wall.r.id}: in the Visual lens drawings are listed before text`);
+  if (wall) return fail(wall.group === 0 ? `${o.id} cannot move ${up ? "above" : "below"} ${wall.r.id}: ${wall.pin ?? "the page pins it"}` : `${o.id} cannot move ${up ? "above" : "below"} ${wall.r.id}: drawings are listed before text`);
   const want = [...ids];
   want.splice(i, 1);
   want.splice(j, 0, o.id);
   const target = ids[j] as string;
-  const shows = (res: EditResult) => res.ok && (visibleSiblings(load(res.source, file).doc, lens, o.id)?.map((x) => x.r.id) ?? []).join("\n") === want.join("\n");
+  const shows = (res: EditResult) => res.ok && (visibleSiblings(load(res.source, file).doc, o.id)?.map((x) => x.r.id) ?? []).join("\n") === want.join("\n");
   const res = moveRecord(src, file, up ? { id: o.id, before: target } : { id: o.id, after: target });
   if (shows(res)) return res;
   // The same swap, made by moving the neighbour instead: for when moving this record would put it ahead of the section's lead.
@@ -1336,6 +1336,10 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
     return setBodyPart(src, file, { ...body, key: o.key, value: o.value });
   }
   if (o.value === "" && NEVER_EMPTY.includes(o.key)) return fail(`${o.key} needs a value (${o.key}= with nothing after it would leave ${o.id} without one)`);
+  // The parser now reads an unknown audience, depth or lens as its default with a warning, so a bad value is refused here, where a person is typing it.
+  if (o.key === "depth" && !(DEPTHS as readonly string[]).includes(o.value)) return fail(`invalid depth "${o.value}" (use ${DEPTHS.join(", ")})`);
+  if (o.key === "audience" && (o.value.split(",").map((x) => x.trim()).filter(Boolean).some((x) => !(AUDIENCES as readonly string[]).includes(x)) || !o.value.trim())) return fail(`invalid audience "${o.value}" (use ${AUDIENCES.join(", ")}, comma separated)`);
+  if (o.key === "lens" && !(AUDIENCES as readonly string[]).includes(o.value)) return fail(`invalid lens "${o.value}" (use ${AUDIENCES.join(", ")})`);
   const a = attr(o.key, o.value);
   if (a === null) return fail("quotes and newlines are not allowed in a value");
   if (o.key === "src" && rec.type === "evidence") {
@@ -2092,7 +2096,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     "add-timeline": ["section", "caption", "source"],
     "add-schema": ["section", "caption", "source"],
     "add-mock": ["section", "caption", "start", "body"],
-    "add-summary": ["section", "lens", "text"],
+    "add-summary": ["section", "text"],
     "add-note": ["section", "text"],
     "add-claim": ["section", "text"],
     "add-evidence": ["for", "text"],
@@ -2112,7 +2116,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     "log-decision": ["text", "by"],
     "add-section": ["id", "title"],
     "move-record": ["id"],
-    "move-visible": ["id", "dir", "lens"],
+    "move-visible": ["id", "dir"],
     "move-section": ["id"],
     "rename-section": ["id", "to"],
     "delete-section": ["id"],
@@ -2143,7 +2147,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     case "add-mock":
       return addMock(src, file, opt({ section: a.section as string, after: a.after, id: a.id, caption: a.caption as string, start: a.start as string, body: a.body as string, depth: a.depth }));
     case "add-summary":
-      return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens as string, text: a.text as string, depth: a.depth, raw: flag(a.raw) ? true : undefined }));
+      return addSummary(src, file, opt({ section: a.section as string, after: a.after, id: a.id, lens: a.lens, text: a.text as string, depth: a.depth, raw: flag(a.raw) ? true : undefined }));
     case "add-note": case "add-claim": case "add-evidence": case "add-decision": case "add-risk": case "add-term": case "add-goal": case "add-action": case "add-assumption": case "add-requirement": case "add-answer":
       return fail(`${op} is handled above`);
     case "add-problem":
@@ -2163,7 +2167,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     case "move-record":
       return moveRecord(src, file, opt({ id: a.id as string, before: a.before, after: a.after, section: a.section, first: flag(a.first) ? true : undefined, last: flag(a.last) ? true : undefined }));
     case "move-visible":
-      return moveVisible(src, file, opt({ id: a.id as string, dir: a.dir as string, lens: a.lens as string, over: a.over }));
+      return moveVisible(src, file, opt({ id: a.id as string, dir: a.dir as string, over: a.over }));
     case "move-section":
       return moveSection(src, file, opt({ id: a.id as string, before: a.before, after: a.after, first: flag(a.first) ? true : undefined, last: flag(a.last) ? true : undefined }));
     case "rename-section":
