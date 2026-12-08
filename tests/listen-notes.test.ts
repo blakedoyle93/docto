@@ -1,13 +1,13 @@
 // docto listen: which review files count as the author's own note, and what the key file must look like.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, linkSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect, vi } from "vitest";
 import { BACKLOG_MAX, startListen } from "../src/listen.js";
-import { appendSay } from "../src/live.js";
-import { keyPath, loadKey, signNote, signReply } from "../src/listen-key.js";
+import { appendSay, LIVE_KEEP } from "../src/live.js";
+import { keyPath, loadKey, signNote, signReply, signWalkthrough } from "../src/listen-key.js";
 
 vi.setConfig({ testTimeout: 20_000 });
 const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
@@ -233,11 +233,11 @@ describe("docto listen: the backlog on start", () => {
     const { out } = await run(dir, () => {}, { backlog: true });
     expect(out).toEqual([]);
   });
-  it("a heard but never done note is still unanswered; a message to a thread the agent answered after it is not", async () => {
+  it("a note heard over 30 minutes ago and never done is still unanswered; a message to a thread the agent answered after it is not", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
-    put(dir, signed(idAt(1), { created: ago(20) }));
-    appendSay(join(dir, "d.md"), { at: ago(19), to: idAt(1), stage: "heard", text: "" });
-    put(dir, { ...signed(idAt(2), { created: ago(40) }), replies: [{ ts: ago(5), by: "Claude (agent)", text: "answered" }] });
+    put(dir, signed(idAt(1), { created: ago(50) }));
+    appendSay(join(dir, "d.md"), { at: ago(45), to: idAt(1), stage: "heard", text: "" });
+    put(dir, { ...signed(idAt(2), { created: ago(70) }), replies: [{ ts: ago(5), by: "Claude (agent)", text: "answered" }] });
     put(dir, signed(idAt(3), { created: ago(10), kind: "reply", to: idAt(2) }));
     put(dir, signed(idAt(4), { created: ago(1), kind: "reply", to: idAt(2), text: "after the answer" }));
     const { out } = await run(dir, () => {}, { backlog: true });
@@ -249,18 +249,112 @@ describe("docto listen: the backlog on start", () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
     const id = idAt(1);
     const mk = (min: number, by: string, text: string) => { const r = { ts: ago(min), by, text }; return { ...r, sig: signReply(key, id, "d.md", r) }; };
-    put(dir, { ...signed(id, { created: ago(60), status: "resolved" }), replies: [mk(50, "Dana", "old, answered"), { ts: ago(40), by: "Claude (agent)", text: "ok" }, mk(30, "Dana", "one more thing")] });
-    const { out } = await run(dir, () => {}, { backlog: true });
+    put(dir, { ...signed(id, { created: ago(60) }), replies: [mk(50, "Dana", "old, answered"), { ts: ago(40), by: "Claude (agent)", text: "ok" }, mk(30, "Dana", "one more thing")] });
+    // A touch of the file (the mtime moves, nothing new in it) does not print it again.
+    const { out } = await run(dir, () => { const f = join(dir, "reviews", `${id}.json`); utimesSync(f, new Date(), new Date()); }, { backlog: true });
     const j = lines(out);
     expect(j.map((x) => [x.event, x.text])).toEqual([["backlog", undefined], ["reply", "one more thing"]]);
     expect(j[1].backlog).toBe(true);
+    expect(j[1].record).toBe("c1");
+  });
+  it("a reply on a settled note is not replayed (an agent resolve answers it); on a reader's note it carries no record", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const mk = (id: string, min: number, text: string) => { const r = { ts: ago(min), by: "Dana", text }; return { ...r, sig: signReply(key, id, "d.md", r) }; };
+    put(dir, { ...signed(idAt(1), { created: ago(60), status: "resolved" }), replies: [mk(idAt(1), 30, "on resolved")] });
+    put(dir, { ...review(idAt(2), { created: ago(60) }), replies: [mk(idAt(2), 20, "on reader note")] });
+    const j = lines((await run(dir, () => {}, { backlog: true })).out);
+    expect(j.map((x) => x.text)).toEqual([undefined, "on reader note"]);
+    expect(j[1].record).toBeUndefined();
+  });
+  it("leaves out an unsigned, forged or edited reply, a reply on another doc's note, and an imported or edited note", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const id = idAt(1);
+    const r0 = { ts: ago(30), by: "Dana", text: "real words" };
+    const other = Buffer.alloc(32, 9);
+    put(dir, { ...signed(id, { created: ago(60) }), replies: [{ ts: ago(40), by: "Claude (agent)", text: "answered" }, { ts: ago(30), by: "Dana", text: "unsigned" }, { ...r0, sig: signReply(other, id, "d.md", r0) }, { ...r0, text: "edited", sig: signReply(key, id, "d.md", r0) }] });
+    const g = { ts: ago(30), by: "Dana", text: "other doc" };
+    put(dir, { ...signed(idAt(2), { created: ago(60), doc: "gone.md" }), replies: [{ ...g, sig: signReply(key, idAt(2), "gone.md", g) }] });
+    put(dir, signed(idAt(3), { created: ago(10), imported: "abc" }));
+    put(dir, { ...signed(idAt(4), { created: ago(10) }), text: "edited after signing" });
+    expect((await run(dir, () => {}, { backlog: true })).out).toEqual([]);
+  });
+  it("a done to the note after a reply answers the reply; a done dated before the note does not answer it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    const r = { ts: ago(30), by: "Dana", text: "follow up" };
+    put(dir, { ...signed(idAt(1), { created: ago(60) }), replies: [{ ts: ago(50), by: "Claude (agent)", text: "ok" }, { ...r, sig: signReply(key, idAt(1), "d.md", r) }] });
+    appendSay(join(dir, "d.md"), { at: ago(20), to: idAt(1), stage: "done", text: "" });
+    put(dir, signed(idAt(2), { created: ago(10) }));
+    appendSay(join(dir, "d.md"), { at: ago(11), to: idAt(2), stage: "done", text: "" });
+    const j = lines((await run(dir, () => {}, { backlog: true })).out);
+    expect(j.slice(1).map((x) => x.id)).toEqual([idAt(2)]);
+  });
+  it("a done to the thread after a message to it answers the message", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    put(dir, { ...signed(idAt(1), { created: ago(60) }), replies: [{ ts: ago(50), by: "Claude (agent)", text: "ok" }] });
+    put(dir, signed(idAt(2), { created: ago(30), kind: "reply", to: idAt(1) }));
+    appendSay(join(dir, "d.md"), { at: ago(20), to: idAt(1), stage: "done", text: "" });
+    expect((await run(dir, () => {}, { backlog: true })).out).toEqual([]);
+  });
+  it("an agent reply with no readable time still answers its note; a note dated in the future sorts as now, not ahead", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    put(dir, { ...signed(idAt(1), { created: ago(60) }), replies: [{ ts: "not a date", by: "Claude (agent)", text: "ok" }] });
+    put(dir, signed(idAt(2), { created: new Date(Date.now() + 86400000 * 365).toISOString(), text: "future" }));
+    put(dir, signed(idAt(3), { created: ago(5), text: "recent" }));
+    const j = lines((await run(dir, () => {}, { backlog: true })).out);
+    expect(j.slice(1).map((x) => x.text)).toEqual(["recent", "future"]);
+  });
+  it("leaves out a note an agent is on now (another stage in the last 30 minutes), not one it left an hour ago", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    put(dir, signed(idAt(1), { created: ago(120) }));
+    appendSay(join(dir, "d.md"), { at: ago(5), to: idAt(1), stage: "editing", text: "" });
+    put(dir, signed(idAt(2), { created: ago(120) }));
+    appendSay(join(dir, "d.md"), { at: ago(60), to: idAt(2), stage: "editing", text: "" });
+    const j = lines((await run(dir, () => {}, { backlog: true })).out);
+    expect(j.slice(1).map((x) => x.id)).toEqual([idAt(2)]);
+  });
+  it("leaves out a note older than every say line kept once the log has been cut (its done may be gone)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    put(dir, signed(idAt(1), { created: ago(300) }));
+    put(dir, signed(idAt(2), { created: ago(10) }));
+    for (let i = 0; i < LIVE_KEEP; i++) appendSay(join(dir, "d.md"), { at: ago(200 - i / 2), to: "ask-x", stage: "done", text: "" });
+    const j = lines((await run(dir, () => {}, { backlog: true })).out);
+    expect(j.slice(1).map((x) => x.id)).toEqual([idAt(2)]);
+  });
+  it("replays a finished signed walkthrough with no done; one with a done, or unsigned, is not", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    writeFileSync(join(dir, "d.md"), "x");
+    const wt = (id: string, sign = true) => {
+      const m: Record<string, unknown> = { id, doc: "d.md", created: ago(20), durationMs: 2000, mime: "video/webm", media: "media.webm", bytes: 4, hasVideo: true, hasAudio: true, surface: "browser", events: "events.jsonl", eventCount: 1 };
+      const wd = join(dir, "walkthroughs", id);
+      mkdirSync(wd, { recursive: true });
+      writeFileSync(join(wd, "media.webm"), "AAAA");
+      writeFileSync(join(wd, "events.jsonl"), "{}\n");
+      writeFileSync(join(wd, "manifest.json"), JSON.stringify(sign ? { ...m, sig: signWalkthrough(key, m as never) } : m));
+    };
+    wt("wt-20261208T100000-aaaaaa");
+    wt("wt-20261208T100001-bbbbbb");
+    appendSay(join(dir, "d.md"), { at: ago(10), to: "wt-20261208T100001-bbbbbb", stage: "done", text: "" });
+    wt("wt-20261208T100002-cccccc", false);
+    const j = lines((await run(dir, () => {}, { backlog: true })).out);
+    expect(j.map((x) => [x.event, x.id, x.backlog])).toEqual([["backlog", undefined, undefined], ["walkthrough", "wt-20261208T100000-aaaaaa", true]]);
+  });
+  it("prints no backlog when there is no key yet", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
+    put(dir, signed(idAt(1), { created: ago(10) }));
+    const kd = mkdtempSync(join(tmpdir(), "docto-kd-"));
+    chmodSync(kd, 0o700);
+    const was = process.env.DOCTO_KEY_DIR;
+    process.env.DOCTO_KEY_DIR = kd;
+    const out: string[] = [];
+    try { startListen(dir, (s) => out.push(s), () => {}, { pollMs: 60000 }).close(); } finally { if (was === undefined) delete process.env.DOCTO_KEY_DIR; else process.env.DOCTO_KEY_DIR = was; }
+    expect(out).toEqual([]);
   });
   it("keeps only the newest BACKLOG_MAX", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-l-"));
     for (let i = 1; i <= BACKLOG_MAX + 3; i++) put(dir, signed(idAt(i), { created: ago(100 - i) }));
     const { out } = await run(dir, () => {}, { backlog: true });
     const j = lines(out);
-    expect(j[0]).toEqual({ event: "backlog", count: BACKLOG_MAX });
+    expect(j[0]).toEqual({ event: "backlog", count: BACKLOG_MAX, more: 3 });
     expect(j[1].id).toBe(idAt(4));
     expect(j.at(-1).id).toBe(idAt(BACKLOG_MAX + 3));
   });
