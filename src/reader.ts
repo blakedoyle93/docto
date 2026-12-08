@@ -389,8 +389,10 @@ export const READER_CSS = `
 .review-btn[data-done]{border-style:solid;color:var(--graphite);border-color:var(--hair)}
 @media (max-width:419px){.review-btn{padding:0 10px;gap:4px}}
 @media print{.review-btn{display:none}}
-/* The question a pending record asks the author, with Yes and Fix it. Drawn by the server on the author's page only. */
-.rv-ask{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:var(--s3) 0 0;padding:var(--s2) 0 0;border-top:1px dashed var(--warn);max-width:62ch}
+/* The question a pending record asks the author, with Yes and Fix it. Drawn by the server on the author's page only, and shown only on
+   the record being reviewed: the one "N to review" stepped to (a rule the page script writes by id, so a redraw keeps it) or one holding focus.
+   At rest the dashed amber rule alone says pending. */
+.rv-ask{display:none;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:var(--s3) 0 0;padding:var(--s2) 0 0;border-top:1px dashed var(--warn);max-width:62ch}
 .rv-q{margin:0;flex:1 1 100%;color:var(--ink);font:700 var(--t2)/1.4 var(--sans)}
 .rv-about{margin:0;flex:1 1 100%;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans);overflow-wrap:anywhere}
 .rv-acts{display:flex;gap:8px}
@@ -401,6 +403,7 @@ export const READER_CSS = `
 .rv-btn:disabled{opacity:.4;cursor:default}
 .rv-err{margin:0;flex:1 1 100%}
 .rv-fixed{margin:0;color:var(--graphite);font:700 var(--t2)/1.4 var(--sans)}
+.rec:focus-within>.rbody>.rv-ask{display:flex}
 .rec.au-editing>.rbody>.rv-ask{display:none}
 /* Wide: the question and its two buttons share one line on the reading measure. Narrow: the question has its own line. */
 @media (min-width:700px){.rv-q{flex:0 1 auto}}

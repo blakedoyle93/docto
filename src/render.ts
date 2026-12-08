@@ -912,8 +912,8 @@ if(outlineList)outlineList.addEventListener("click",(e)=>{
   const id=el.getAttribute("data-section");
   if(navSection(id))navTarget("s",id);
 });
-// A pinned panel taller than the window must still be reachable by page scroll alone: it scrolls with the page until its bottom is in view, then pins.
-// The stylesheet reads --stick-room (window height less the panel's) as the lower bound of its sticky top. No inner scrollbar.
+// The section list, when taller than the window, must still be reachable by page scroll alone: it scrolls with the page until its bottom is in view, then pins.
+// The stylesheet reads --stick-room (window height less the list's) as the lower bound of its sticky top. (A side mock scrolls on its own instead: mock-view.ts.)
 let stickQueued=false;
 const stickRo=typeof ResizeObserver==="function"?new ResizeObserver(()=>stickQ()):null;
 function stickFit(){
@@ -921,10 +921,6 @@ function stickFit(){
   const room=(el,h)=>el.style.setProperty("--stick-room",Math.round(innerHeight-h)+"px");
   // The outline box is height 0: measure from its top to the list's bottom (the toggle sits above the list), plus a little air.
   if(outline&&outlineList){room(outline,Math.max(0,outlineList.getBoundingClientRect().bottom-outline.getBoundingClientRect().top)+16);if(stickRo)stickRo.observe(outlineList);}
-  main.querySelectorAll('.rec[data-type="mock"]').forEach(r=>{
-    if(getComputedStyle(r).position!=="sticky")return;
-    room(r,r.offsetHeight);if(stickRo)stickRo.observe(r);
-  });
 }
 function stickQ(){if(stickQueued)return;stickQueued=true;requestAnimationFrame(stickFit);}
 addEventListener("resize",stickQ);addEventListener("load",stickQ);stickQ();
