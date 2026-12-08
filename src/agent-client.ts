@@ -51,7 +51,7 @@ body:has(#rec-pill:not([hidden])) .ag-pill,body:has(#rec-pill:not([hidden])) .ag
 #more[data-ags]{z-index:8}
 @media (max-width:600px){#more[data-ags] .launcher-btn{visibility:hidden}
 #more[data-ags] .hm-more-pop{top:auto!important;bottom:8px!important;left:auto!important;right:8px;width:min(280px,calc(100vw - 16px));max-height:min(70vh,480px)!important}}
-@media (max-width:600px){.query.ag-thread{left:0;right:0;bottom:0;width:auto;max-height:85vh;max-height:85dvh;border-width:1px 0 0;border-radius:0;padding-bottom:env(safe-area-inset-bottom,0px)}}
+@media (max-width:600px){body:has(.ag-thread:not([hidden])) .au-undo{display:none}.query.ag-thread{left:0;right:0;bottom:0;width:auto;max-height:85vh;max-height:85dvh;border-width:1px 0 0;border-radius:0;padding-bottom:env(safe-area-inset-bottom,0px)}}
 @media print{.ag-pill,.ag-thread{display:none!important}}
 `;
 
