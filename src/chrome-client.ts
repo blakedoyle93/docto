@@ -23,14 +23,21 @@ export interface MenuParts {
   author?: boolean;
   /** The author's page: ids of the records nobody has signed off (pending, not hidden, not template text). The row shows only when there are some. */
   unsigned?: readonly string[];
+  /** The author's page: how many records are signed off (approved, not hidden). With `unsigned` it makes the row's fraction. */
+  signed?: number;
 }
 
 const attr = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** "N not signed off": one quiet Menu row that opens a list by section, and one button that signs the listed records off. The list is drawn by the page script (author-client.ts). */
-function signoffHtml(ids: readonly string[]): string {
+/**
+ * "12 of 102 signed off": one quiet Menu row, a fraction of the doc and not a to-do (what needs a look is "N to review"). It opens the list of the
+ * records not signed off, by section, and one button that signs the listed records off. The list is drawn by the page script (author-client.ts).
+ * Shown only while some record is not signed off.
+ */
+function signoffHtml(ids: readonly string[], signed: number): string {
+  const done = Number.isFinite(signed) && signed > 0 ? Math.floor(signed) : 0;
   return (
-    `<div class="so" id="so"><button type="button" class="hm-i keep so-b" id="mi-signoff" aria-expanded="false" aria-controls="so-pop" data-ids="${attr(ids.join(" "))}"${ids.length ? "" : " hidden"}>${ids.length} not signed off</button>` +
+    `<div class="so" id="so"><button type="button" class="hm-i keep so-b" id="mi-signoff" aria-expanded="false" aria-controls="so-pop" data-ids="${attr(ids.join(" "))}"${ids.length ? "" : " hidden"}>${done} of ${done + ids.length} signed off</button>` +
     `<div class="so-pop" id="so-pop" role="group" aria-label="Not signed off" hidden>` +
     `<div class="so-list" id="so-list"></div>` +
     `<button type="button" class="hm-i keep so-all" id="so-all" disabled>Sign off all</button>` +
@@ -68,7 +75,7 @@ export function menuHtml(p: MenuParts): string {
         `<button type="button" class="hm-i" id="mi-import" hidden>Import comments</button>` +
         `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
         `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
-        signoffHtml(p.unsigned ?? [])
+        signoffHtml(p.unsigned ?? [], p.signed ?? 0)
       : "") +
     `<button type="button" class="hm-i theme-btn" id="theme">Dark</button>` +
     `</div></div>`

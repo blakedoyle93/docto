@@ -104,6 +104,8 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .au-wd p:first-child{margin-top:0}
 .au-wd del{color:var(--red);text-decoration:line-through}
 .au-wd ins{text-decoration:none;background:color-mix(in oklch,var(--k-evidence) 16%,var(--paper));border-radius:2px}
+.au-wa{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1);min-width:0;color:var(--ink);font:400 var(--t2)/1.45 var(--sans)}
+.au-wa .au-wk{font-weight:700}
 @media (forced-colors:active){.au-wd ins{background:none;text-decoration:underline}.au-rule::before{border-left-color:CanvasText}}
 @media not print{.au-din>:is(.body,.pq,.tz){display:none!important}}
 .au-step{position:fixed;left:var(--edge);bottom:calc(var(--s4) + var(--lift,0px));z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1);margin:0;max-width:calc(100vw - 2*var(--pad));box-sizing:border-box;padding:var(--s1) var(--s2) var(--s1) var(--s3);background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:400 var(--t2)/1.3 var(--sans)}
@@ -454,7 +456,11 @@ function auUndoSync(){
 // is the same, so an open diff, a preview, a dry run on its way and focus all survive a refresh. A row put back is hidden until
 // the next report, which is asked for straight after; nothing is stored.
 let auVer=null,auVerSeq=0,auVerPanel=null,auVerDone=new Set(),auVerRows=new Map();
-function auVerKey(ref,it){return ref.id+"\\n"+it.id+"\\n"+it.state+"\\n"+(typeof it.diff==="string"?it.diff:"");}
+// A change is also what it is measured against: a record changed since approved (pick 2) is keyed by that, the saved version its approved text is read
+// from (ver) and that text's hash (ah). So one that moves between plain "Changed" and "Changed since approved", or whose approved copy becomes another
+// (or none), is a new row and a new mark, drawn again with its own word, diff and Undo.
+function auSinceKey(it){return it.since===true?"since "+(typeof it.ver==="string"?it.ver:"")+" "+(typeof it.ah==="string"?it.ah:""):"";}
+function auVerKey(ref,it){return ref.id+"\\n"+it.id+"\\n"+it.state+"\\n"+auSinceKey(it)+"\\n"+(typeof it.diff==="string"?it.diff:"");}
 function auVerItems(){
   if(!auVer||!auVer.ref)return [];
   return auVer.items.filter(it=>!auVerDone.has(auVerKey(auVer.ref,it)));
@@ -473,9 +479,21 @@ async function auVerLoad(){
   // review: the report is against the version taken when the agent's first turn began (the server's review base), so marks and Keep / Undo are drawn from it.
   // base: the hash of the file this report was read from. Keep and Keep all send it as the page they sign (the server refuses when the file moved since),
   // and both wait while the page itself is drawn from another file (AU_BASE): what is signed is what the diff on screen was made from.
-  auVer={ref:j.ref&&typeof j.ref.id==="string"?j.ref:null,items:j.items.filter(it=>it&&typeof it.id==="string"),review:j.review===true,base:typeof j.base==="string"?j.base:""};
+  // since (pick 2): the records changed since they were approved, each with its diff against the text as last approved (it.ver: the saved version that
+  // holds it; none when no copy is kept). Read from the same file as the rest (base), so Keep and Undo on them are bound to it the same way.
+  auVer={ref:j.ref&&typeof j.ref.id==="string"?j.ref:null,items:j.items.filter(it=>it&&typeof it.id==="string"),review:j.review===true,base:typeof j.base==="string"?j.base:"",since:Array.isArray(j.since)?j.since.filter(it=>it&&typeof it.id==="string"&&it.since===true):[]};
   auVerSync();
+  // The server is still reading its saved versions (each once): the rest of the list follows.
+  if(j.sinceMore===true)setTimeout(()=>{if(n===auVerSeq)auVerLoad();},400);
 }
+// The records changed since approved that are still undecided (one put back is hidden until the next report, as a Changes row is).
+function auSinceRef(it){return {id:typeof it.ver==="string"?it.ver:""};}
+function auSinceItems(){
+  if(!auVer||!Array.isArray(auVer.since))return [];
+  return auVer.since.filter(it=>!auVerDone.has(auVerKey(auSinceRef(it),it)));
+}
+// True while there is a review queue: an agent's review, or records changed since approved.
+function auQueueOn(){return !!auVer&&(auVer.review||auSinceItems().length>0);}
 function auVerBase(){return auVer&&typeof auVer.base==="string"?auVer.base:"";}
 // True when the page is drawn from the file the changes were read from.
 function auVerCurrent(){const b=auVerBase();return !!b&&b===AU_BASE;}
@@ -650,8 +668,11 @@ let auMarkBusy=false,auMarkWant=null,auToastForce=false;
 // The undecided changes that have a place on the page, in page order: the record is there and still pending. A removed record has no place.
 function auMarkItems(){
   const out=[];
-  if(!auVer||!auVer.review||!auVer.ref)return out;
-  for(const it of auVerItems()){
+  if(!auVer)return out;
+  // A record changed since approved is in the queue whoever changed it; when the agent's review lists it too, it is shown once, against the approved text.
+  const since=auSinceItems(),own=new Set(since.map(it=>it.id));
+  const its=(auVer.review&&auVer.ref?auVerItems().filter(it=>!own.has(it.id)):[]).concat(since);
+  for(const it of its){
     if(it.state==="removed")continue;
     const rec=findRec(it.id);
     if(!rec||rec.getAttribute("data-status")!=="pending")continue;
@@ -664,7 +685,7 @@ function auMarkRemoved(){
   if(!auVer||!auVer.review)return 0;
   return auVerItems().filter(it=>it.state==="removed").length;
 }
-const auMarkKey=(it)=>it.id+"\\n"+it.state+"\\n"+(typeof it.diff==="string"?it.diff:"");
+const auMarkKey=(it)=>it.id+"\\n"+it.state+"\\n"+auSinceKey(it)+"\\n"+(typeof it.diff==="string"?it.diff:"");
 // The stepper's Keep, Undo and Keep all are locked with the rest while a write is on its way. Once it is over the stepper is drawn as things are now,
 // and a focus that was asked for while its button was locked is given.
 function auMarkLock(on){
@@ -724,7 +745,7 @@ function auMarkSync(){
 // At rest a mark is its gutter rule and nothing else: no word, no buttons. The rule is a button that says what happened to the record and opens what changed.
 function auMark(it){
   const name=auMarkName(it);
-  const word=it.state==="added"?"New":it.state==="renamed"?"Renamed":"Changed";
+  const word=it.since===true?"Changed since approved":it.state==="added"?"New":it.state==="renamed"?"Renamed":"Changed";
   const box=auEl("div",{class:"au-mark","data-au-mark":it.id,"data-k":auMarkKey(it)});
   const rule=auEl("button",{type:"button",class:"au-rule","data-au":"rule","aria-expanded":"false","aria-label":word+": "+name});
   const fold=auEl("div",{class:"au-mfold",hidden:""});
@@ -816,6 +837,21 @@ function auWordDiff(before,after,name){
   }
   return box;
 }
+// A change outside the words of the record (pick 2: an evidence's source, a label, alt text) as words: one line for each, its plain name ("Source:") and
+// the word diff of the value before and after. The server names them (it.attrs); every value goes in as text. Null when there is none to show.
+function auAttrLines(it){
+  if(!Array.isArray(it.attrs)||!it.attrs.length)return null;
+  const box=auEl("div",{class:"au-wa"}),one=(s)=>s.split("\\n").join(" ");
+  for(const a of it.attrs){
+    if(!a||typeof a.name!=="string"||typeof a.before!=="string"||typeof a.after!=="string"||a.before.length>AU_WORD_MAX||a.after.length>AU_WORD_MAX)continue;
+    const wd=auWordDiff(one(a.before),one(a.after),a.name+" of "+auMarkName(it));
+    const p=wd?wd.querySelector("p"):null;
+    if(!p)continue;
+    p.prepend(auEl("span",{class:"au-wk",text:a.name+":"})," ");
+    box.append(wd);
+  }
+  return box.firstChild?box:null;
+}
 // Open one mark. A text record: the word diff takes the place of its words (the words are hidden, not removed, and come back on close). The line diff
 // folds out under the record when there is no word diff (a drawn record: flow, chart, mock, schema; words that read the same before and after; a text
 // over the server's cap or too large to compare word by word), and also under the word diff when the server says the change is more than those words
@@ -827,7 +863,11 @@ function auDiffDraw(box,it){
   if(!host||!rule||!fold)return;
   auDiffUndraw(box);
   rule.setAttribute("aria-expanded","true");
-  if(it.restored===true)fold.append(auEl("p",{class:"au-why au-back",text:"Back as you signed it off. Keep signs it off again."}));
+  // The tag (pick 2). The diff under it is against the text as last approved; with no copy of that text kept there is no diff at all (it.why says so).
+  if(it.since===true)fold.append(auEl("p",{class:"au-why au-back au-since",text:"Changed since approved"}));
+  const bare=it.since===true&&!it.ver;
+  if(bare)fold.hidden=false;
+  else if(it.restored===true)fold.append(auEl("p",{class:"au-why au-back",text:"Back as you signed it off. Keep signs it off again."}));
   else{
     const rec=host.closest?host.closest(".rec"):null;
     const prose=host.querySelector(":scope > .body")||host.querySelector(":scope > .pq");
@@ -840,6 +880,9 @@ function auDiffDraw(box,it){
       host.insertBefore(wd,prose);
       host.classList.add("au-din");
     }
+    // What changed on the opening line (a source, a label: it.attrs) reads as words too; the line diff stays under it, so nothing is left out.
+    const al=auAttrLines(it);
+    if(al)fold.append(al);
     if(!wd||it.more===true)fold.append(auDiffNode(typeof it.diff==="string"?it.diff:""));
   }
   if(!it.revertable&&typeof it.why==="string"&&it.why)fold.append(auEl("p",{class:"au-why",text:it.why}));
@@ -951,7 +994,8 @@ function auStepBuild(){
   const out=(id)=>{const bx=auMarkBox(id);return (bx&&bx.querySelector(".au-mout"))||auEl("div");};
   // Only a person's own click or key signs anything off: a script's dispatched event (isTrusted false) does nothing.
   keep.addEventListener("click",(e)=>{if(!e.isTrusted)return;const m=cur();if(m)auKeepOne(m.it,auMarkName(m.it),out(m.it.id),keep);});
-  undo.addEventListener("click",()=>{const m=cur();if(m&&m.it.revertable&&m.it.restored!==true)auUndoOne(m.it,auMarkName(m.it),out(m.it.id),undo);});
+  // Undo on a record changed since approved brings its approval back with the text, so it too is only a person's own click or key.
+  undo.addEventListener("click",(e)=>{const m=cur();if(m&&m.it.revertable&&m.it.restored!==true&&(m.it.since!==true||e.isTrusted))auUndoOne(m.it,auMarkName(m.it),out(m.it.id),undo);});
   // Keep all shows what it would sign off first; it writes nothing.
   all.addEventListener("click",()=>{if(auAllShown)auAllClose(true);else auAllOpen();});
   allBox.addEventListener("click",(e)=>{
@@ -1001,6 +1045,8 @@ function auStepSync(){
   keep.hidden=!cur;undo.hidden=!cur||!cur.it.revertable||cur.it.restored===true;
   // Keep waits while the page is drawn from another file than the changes were read from (a write or a live change on its way to the page).
   keep.disabled=auMarkBusy||!auVerCurrent();
+  // So does Undo on a record changed since approved: it puts the approval back, for the text the diff on screen showed.
+  undo.disabled=auMarkBusy||(!!cur&&cur.it.since===true&&!auVerCurrent());
   if(cur){keep.setAttribute("aria-label","Keep "+auMarkName(cur.it));undo.setAttribute("aria-label","Undo "+auMarkName(cur.it));}
   // Keep all is bound to the list the server gave a plan base for (agPlanNow); it waits for that list to be current and says how many. Which ones is the
   // list it opens (auAllDraw), on screen, not in a label.
@@ -1116,24 +1162,32 @@ async function auKeepOne(it,name,out,btn){
     auVerLoad();
   }finally{auMarkBusy=false;auMarkLock(false);if(btn&&btn.isConnected&&!auMarkWant)btn.focus({preventScroll:true});}
 }
+// What Undo asks the server for. A record changed since approved (pick 2) goes back as its saved version held it approved and is approved again, by the
+// person pressing, today (approved:true; the server stamps it). ah is the hash of the approved text the diff on screen was made from, as the server gave
+// it with the item: the server puts back that text or nothing.
+function auUndoArgs(it,ref){return it.since===true?{version:ref.id,id:it.id,approved:true,ah:typeof it.ah==="string"?it.ah:""}:{version:ref.id,id:it.id};}
 async function auUndoOne(it,name,out,btn){
-  if(auMarkBusy)return;
+  const since=it.since===true;
+  // Undo on a record changed since approved signs: like Keep, only while the page is drawn from the file its diff was read from.
+  if(auMarkBusy||(since&&!auVerCurrent()))return;
   auMarkBusy=true;auMarkLock(true);out.textContent="";
-  const ref=auVer&&auVer.ref;
+  const ref=since?(it.ver?auSinceRef(it):null):auVer&&auVer.ref;
   let preview=null,pref=[];
   try{
     if(!ref){out.textContent="The doc changed. Check it again.";return;}
     pref=auMarkPref(it.id);
     // The dry run gives the base of the file it read: the write is refused (409) when the file moved since, so nothing the preview did not see is written.
-    const d=await auPost("revert",{version:ref.id,id:it.id},true);
+    const d=await auPost("revert",auUndoArgs(it,ref),true);
     if(!d.ok||typeof d.base!=="string"){out.textContent=auMarkMsg(d,"Could not put it back.");auVerLoad();return;}
+    // The approval comes back only onto the file the diff was read from, not one that moved under the dry run.
+    if(since&&d.base!==auVerBase()){out.textContent="The doc changed. Check it again.";auVerLoad();return;}
     // The server says the record is not as the agent left it (a hand edit): Undo would drop that too, so it previews first.
     if(it.handEdited){preview=d;return;}
     await auUndoWrite(it,ref,d.base,pref,out);
   }finally{auMarkBusy=false;auMarkLock(false);if(preview)auUndoPreview(it,ref,preview,out,btn,pref);else if(btn&&btn.isConnected&&!auMarkWant)btn.focus({preventScroll:true});}
 }
 async function auUndoWrite(it,ref,base,pref,out){
-  const w=await auPost("revert",{version:ref.id,id:it.id},false,{base:base});
+  const w=await auPost("revert",auUndoArgs(it,ref),false,{base:base});
   if(w.ok){
     auVerDone.add(auVerKey(ref,it));
     // An older versions report still in flight must not bring it back.
@@ -1154,8 +1208,9 @@ function auUndoPreview(it,ref,d,out,btn,pref){
   out.replaceChildren(auEl("span",{text:"This was also changed by hand. Preview only, nothing written yet."}),auDiffNode(typeof d.diff==="string"?d.diff:""),auEl("div",{class:"au-mrow"},apply,cancel));
   apply.focus({preventScroll:true});
   cancel.addEventListener("click",()=>{out.replaceChildren();if(btn&&btn.isConnected)btn.focus({preventScroll:true});});
-  apply.addEventListener("click",async()=>{
-    if(auMarkBusy)return;
+  apply.addEventListener("click",async(e)=>{
+    // On a record changed since approved Apply brings the approval back: only a person's own click or key, as on the stepper's Undo.
+    if(auMarkBusy||(it.since===true&&!e.isTrusted))return;
     auMarkBusy=true;auMarkLock(true);
     try{await auUndoWrite(it,ref,d.base,pref,out);}finally{auMarkBusy=false;auMarkLock(false);}
   });
@@ -1699,7 +1754,7 @@ function auMarkMocks(){main.querySelectorAll("figure.mock,a.mock-open").forEach(
 function auPeri(nd){
   const both=(id)=>{const a=document.getElementById(id),b=nd.getElementById(id);return a&&b?[a,b]:null;};
   const imp=(n)=>document.importNode(n,true);
-  // "N not signed off" in the Menu follows the file.
+  // "N of M signed off" in the Menu follows the file.
   soSync(nd);
   // Records drawn again lose their mark: it is put back on the ones still waiting for a decision.
   auMarkSync();
@@ -1829,7 +1884,7 @@ function auWireSection(sec){
   h2.addEventListener("click",()=>{if(auSelected())return;auRename(sec);});
   h2.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&e.target===h2){e.preventDefault();auRename(sec);}});
 }
-// Sign off: "N not signed off" is one quiet row in the Menu (the server draws it: chrome-client.ts signoffHtml). It opens a list by
+// Sign off: "12 of 102 signed off" is one quiet row in the Menu, a fraction and not a to-do (the server draws it: chrome-client.ts signoffHtml). It opens a list by
 // section; each row jumps to its record. One button signs off exactly the records the list showed: the page sends their ids and the
 // plan base the server gave for that list (a dry run), the server re-plans from the file's bytes, refuses if anything moved, and
 // stamps who and when itself. Only a person's own click counts (isTrusted). Template text is never in the list. Nothing is asked

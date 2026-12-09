@@ -21,7 +21,7 @@ import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
-import { blockHashes, changedIds, checkpointBase, listVersions, loadReview, planRevert, saveReview, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
+import { blockHashes, changedIds, checkpointBase, listVersions, loadReview, planRestoreApproved, planRevert, saveReview, sinceApproved, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
 import { liveWatchDir, makeSay, newestSay, presenceAgeMs, readSays, realFolder, watchTicks, type SayLine } from "./live.js";
 import { loadKey, signNote, signReply } from "./listen-key.js";
 import { startRunner, type Runner } from "./runner.js";
@@ -611,6 +611,17 @@ export function createLdocServer(opts: ServeOptions): Server {
         else applyRedo(cur.file, source, plan as Extract<RedoPlan, { ok: true }>, stamp ? { expect: stamp } : {});
         return { status: 200, body: { ok: true, id: "", diff, what: plan.what, written: true, base: sha(plan.source) } };
       }
+      if (body.op === "revert" && a.approved === true) {
+        // Undo on a record changed since approved (pick 2): this one record's text back as the named version held it approved, and approved again by
+        // the person running the server, today (a new stamp: the page cannot say who or when, and the saved version's old stamp is never reused).
+        // The page showed its diff against that version: base (checked above) binds the write to the file that diff was read from, and ah (the
+        // hash of the approved block the diff was made from) binds it to the text that goes back.
+        const plan = planRestoreApproved(cur.file, source, a.version, a.id, a.ah, { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() }, { attached: (id) => reviewItemsFor(cur.file, id) });
+        if (!plan.ok) return { status: plan.status, body: { ok: false, errors: plan.errors } };
+        if (body.dry === true) return { status: 200, body: { ok: true, id: a.id, diff: plan.diff, written: false, base: sha(source) } };
+        const kept = writeWithUndo(cur.file, source, plan.source, `${plan.what} (in the browser)`, stamp ? { expect: stamp } : {});
+        return { status: 200, body: { ok: true, id: a.id, diff: plan.diff, written: true, base: sha(plan.source), undo: kept.ok } };
+      }
       if (body.op === "revert") {
         // One record back as a saved version had it (or a record added since taken out). The version is named by an id that must be in the index.
         const plan = planRevert(cur.file, source, a.version, a.id, { attached: (id) => reviewItemsFor(cur.file, id) });
@@ -1170,7 +1181,9 @@ export function createLdocServer(opts: ServeOptions): Server {
       return;
     }
 
-    // What changed since the newest saved version that is not the doc as it reads now (read only).
+    // What changed since the newest saved version that is not the doc as it reads now, and the records changed since they were approved.
+    // Not read only: it never writes the doc, but sinceApproved keeps its note of which records were seen approved in approved.json beside
+    // the saved versions (.docto/versions/<doc>/), and may let the review base go (dropReview).
     if (path === "/author/versions") {
       if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
       if (method !== "POST") throw new HttpError(405, "method not allowed");
@@ -1188,7 +1201,9 @@ export function createLdocServer(opts: ServeOptions): Server {
         dropReview();
         report = versionsReport(cur.file, source, who, null);
       }
-      send(res, 200, { ok: true, base: sha(source), ...report, versions });
+      // Changed since approved (pick 2): read from the same bytes as the report, so Keep's base covers both. sinceMore: saved versions are still being read, ask again.
+      const since = sinceApproved(cur.file, source);
+      send(res, 200, { ok: true, base: sha(source), ...report, versions, since: since.items, ...(since.more ? { sinceMore: true } : {}) });
       return;
     }
 

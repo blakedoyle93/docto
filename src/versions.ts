@@ -6,11 +6,12 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { approvalLeak, says } from "./approval-leak.js";
-import { APPROVED_BY, APPROVED_ON } from "./approval.js";
-import { previewChange, runOp, withoutRevivedApprovals } from "./edit.js";
+import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
+import { keepsApproval, previewChange, runOp, withoutRevivedApprovals } from "./edit.js";
+import { attrBraces, attrTokens } from "./attr-tokens.js";
 import { parseDoc } from "./parse.js";
 import { DRAWN_TYPES, plainText } from "./reader.js";
-import { plainMsg, type DocRecord } from "./records.js";
+import { isPlaceholder, plainMsg, type DocRecord } from "./records.js";
 import { atomic, docMode, ensureIgnore, listUndo, place, readBook, unsafe } from "./undo.js";
 import { hashText, readRegular, watchDoc, type DocWatch } from "./watch.js";
 
@@ -68,11 +69,15 @@ export function listVersions(file: string): VersionEntry[] {
   }
 }
 
-/** The text of one checkpoint, only if it is the id's file in the index and still hashes as it did. Null otherwise. */
+/**
+ * The text of one checkpoint, only if it is the id's file in the index, the hash the id itself carries (its last 8 characters) is the
+ * start of the hash the index gives it, and the copy still hashes as the index says. Null otherwise. So an id names one text: an index
+ * rewritten to point an id at another copy is refused.
+ */
 export function readVersion(file: string, id: string): string | null {
   if (!isVersionId(id) || unsafe(file, SUB)) return null;
   const entry = listVersions(file).find((v) => v.id === id);
-  if (!entry) return null;
+  if (!entry || entry.sha.slice(0, 8) !== id.slice(id.lastIndexOf("-") + 1)) return null;
   const b = readRegular(versionPath(file, id), VERSION_MAX_BYTES);
   if (!b) return null;
   const text = b.toString("utf8");
@@ -113,7 +118,26 @@ export interface Change {
    * (it was changed, then put back, and a put-back never brings an approval with it). The page says so in place of a status-line diff.
    */
   restored?: true;
+  /**
+   * sinceApproved only: the record was approved, what it says changed since, and it is pending now ("Changed since approved"). The diff, before and
+   * after are against the text as it was last approved, read from the saved version `ver`. With no `ver` no copy of the approved text is kept:
+   * there is no diff, before or after (never a made-up one), and nothing to put back.
+   */
+  since?: true;
+  ver?: string;
+  /**
+   * With `ver`: the hash of the record's block as that version holds it approved, the "before" of the diff the page shows. The page sends it
+   * back with Undo (planRestoreApproved), which refuses when the approved text it reads then is another one.
+   */
+  ah?: string;
+  /**
+   * sinceApproved only: what changed on the opening line that an approval covers (a source, a label, alt text...), each as a name and its
+   * value before and after. The page shows these as words ("Source:" and a word diff), above the line diff. None when only the body changed.
+   */
+  attrs?: AttrChange[];
 }
+/** One content attribute that changed: a plain name for it ("Source"), and its value as written before and after ("" when it was not there). */
+export interface AttrChange { name: string; before: string; after: string }
 export type Compared = { ok: true; items: Change[]; blocks: { cur: Map<string, string>; old: Map<string, string> }; recs: { cur: Map<string, DocRecord>; old: Map<string, DocRecord> } } | { ok: false; error: string };
 
 const lineOf = (s: string) => (s.endsWith("\r") ? s.slice(0, -1) : s);
@@ -603,4 +627,278 @@ export function planRevert(file: string, current: string, versionId: unknown, re
   if (leak) return no(422, leak);
   const notes = [...safe.notes];
   return { ok: true, source: safe.source, notes, what: `revert ${recordId}`, diff: `${previewChange(current, safe.source)}${notes.length ? `\n${notes.join("\n")}` : ""}` };
+}
+
+// ---- changed since approved (pick 2): a record that was approved, says something else now, and is pending ----
+
+/** A record as one saved version held it approved: parsed, and its block as written. */
+interface ApprovedAt { rec: DocRecord; block: string }
+/**
+ * One saved version, as this needs it: the records it holds approved (parsed, and as written), and for every record it holds whether it is
+ * approved there and the hash of what it says there (approvedSays). The second is what tells a record that was deleted, or whose approval was
+ * taken back with its text as it was, from one that only changed.
+ */
+interface VersionRecs { approved: Map<string, ApprovedAt>; all: Map<string, { approved: boolean; sig: string }> }
+/** Each saved version read once, by file and version id. A version's text never changes under its id (the id carries its hash, readVersion checks it), so a parse is kept. Null: it could not be read. */
+const approvedCache = new Map<string, VersionRecs | null>();
+const APPROVED_CACHE_MAX = 4 * VERSIONS_KEEP;
+const cacheKey = (file: string, id: string) => `${file}\n${id}`;
+/**
+ * fresh: read and hash-check the copy again (a write is about to be planned from it). Null when the version cannot be read, does not parse, or
+ * holds a record that cannot be read as a block: nothing is then known about any record in it.
+ */
+function recsIn(file: string, id: string, fresh = false): VersionRecs | null {
+  const key = cacheKey(file, id);
+  if (!fresh && approvedCache.has(key)) return approvedCache.get(key) ?? null;
+  let out: VersionRecs | null = null;
+  try {
+    const text = readVersion(file, id);
+    const p = text === null ? null : parseDoc(text, file);
+    if (text !== null && p && !p.errors.length) {
+      const lines = text.split("\n");
+      out = { approved: new Map(), all: new Map() };
+      for (const r of p.doc.records) {
+        const b = blockOf(lines, r);
+        if (!b) { out = null; break; }
+        const block = b.join("\n");
+        const approved = r.status === "approved";
+        out.all.set(r.id, { approved, sig: hashText(approvedSays(r, block)) });
+        if (approved) out.approved.set(r.id, { rec: r, block });
+      }
+    }
+  } catch { out = null; }
+  // A copy that cannot be read is kept as such, so it is not read again on every report (a fresh read still tries).
+  if (approvedCache.size >= APPROVED_CACHE_MAX) approvedCache.clear();
+  approvedCache.set(key, out);
+  return out;
+}
+/** No saved version holds the record approved. */
+const COPY_NONE = -1;
+/** One does, but it may not be used (see approvedCopyAt): as if no copy were kept. */
+const COPY_VOID = -2;
+/**
+ * Where the approved text of record `id` is kept: the index in `maps` (saved versions, newest first) of the newest version that holds it
+ * approved. That copy is used only when every newer saved version can be read, still holds the record (it was not deleted in between: a
+ * record written again under an old id is not the one that was approved), and none of them holds it unapproved saying exactly what was
+ * approved (the approval was then taken back on purpose, not lost to an edit, and putting the text back must not bring it back).
+ * Otherwise COPY_VOID: no diff is made from that copy and nothing is put back from it.
+ */
+function approvedCopyAt(maps: readonly (VersionRecs | null)[], id: string): number {
+  let at = COPY_NONE;
+  for (let i = 0; i < maps.length && at < 0; i++) if (maps[i]?.approved.has(id)) at = i;
+  if (at < 0) return COPY_NONE;
+  const sig = ((maps[at] as VersionRecs).all.get(id) as { sig: string }).sig;
+  for (let i = 0; i < at; i++) {
+    const held = maps[i]?.all.get(id);
+    if (!held || held.sig === sig) return COPY_VOID;
+  }
+  return at;
+}
+/**
+ * The attributes on a record's opening line that an approval covers, by the rule `docto set` voids one with (edit.ts keepsApproval): every
+ * one that carries content (an evidence's src, a figure's alt...), not status, its stamp, placement or filing. As written, quotes taken off.
+ */
+const STAMP_KEYS = new Set(["id", "status", APPROVED_BY, APPROVED_ON, "was"]);
+function contentAttrs(r: DocRecord, block: string): [string, string][] {
+  const first = block.split("\n", 1)[0] as string;
+  const br = attrBraces(first);
+  const attrs: [string, string][] = [];
+  if (br) {
+    const inner = first.slice(br.open + 1, br.close);
+    for (const t of attrTokens(inner)) {
+      if (STAMP_KEYS.has(t.key) || keepsApproval(r.type, t.key)) continue;
+      const raw = inner.slice(t.start, t.end);
+      const eq = raw.indexOf("=");
+      let v = eq < 0 ? "" : raw.slice(eq + 1).trim();
+      if (v.length >= 2 && (v[0] === '"' || v[0] === "'") && v[v.length - 1] === v[0]) v = v.slice(1, -1);
+      attrs.push([t.key, v]);
+    }
+  }
+  attrs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return attrs;
+}
+/** What an approval covers: says() plus the label and the content attributes of the opening line (contentAttrs). */
+function approvedSays(r: DocRecord, block: string): string {
+  return JSON.stringify([says(r), r.label ?? "", contentAttrs(r, block)]);
+}
+/** Plain names for the attributes a reader knows by another word; any other is its key with a capital. */
+const ATTR_NAMES: Record<string, string> = { src: "Source", alt: "Alt text", caption: "Caption", for: "Supports", cites: "Relies on" };
+const ATTR_VALUE_MAX = 2_000;
+const ATTRS_MAX = 12;
+/**
+ * The content attributes (and the label) that differ between a record as approved and as it is now, for the page to show as words. A value
+ * is as written, with hidden characters made visible (plainMsg). One that is over the cap is left to the line diff, which is always under these.
+ */
+function attrChanges(was: ApprovedAt, now: DocRecord, nowBlock: string): AttrChange[] {
+  const out: AttrChange[] = [];
+  const add = (name: string, before: string, after: string) => {
+    if (before === after || out.length >= ATTRS_MAX || before.length > ATTR_VALUE_MAX || after.length > ATTR_VALUE_MAX) return;
+    out.push({ name: plainMsg(name), before: plainMsg(before), after: plainMsg(after) });
+  };
+  add("Label", was.rec.label ?? "", now.label ?? "");
+  // A key written twice: the last one is the one the reader takes.
+  const o = new Map(contentAttrs(was.rec, was.block)), n = new Map(contentAttrs(now, nowBlock));
+  for (const key of [...new Set([...o.keys(), ...n.keys()])].sort()) {
+    if (key === "") continue;
+    const name = ATTR_NAMES[key] ?? `${key.slice(0, 1).toUpperCase()}${key.slice(1, 40).split("_").join(" ").split("-").join(" ")}`;
+    add(name, o.get(key) ?? "", n.get(key) ?? "");
+  }
+  return out;
+}
+/** Waiting for a sign-off: what the Menu's list and /author/signoff count as open (pending, not hidden, not template text). */
+const waiting = (r: DocRecord): boolean => r.visibility !== "hidden" && r.status === "pending" && !isPlaceholder(r);
+
+const sincePath = (file: string) => join(place(file, SUB).dir, "approved.json");
+/**
+ * approved.json: { ids: { recordId: sha1 of what the record said when it was last seen approved } }, for the records found changed since approved.
+ * It outlives the saved version the approved text was read from, so such a record keeps its tag (with no diff) once that copy is gone.
+ */
+function loadSince(file: string): Record<string, string> {
+  try {
+    const text = readBook(sincePath(file));
+    if (text === null) return {};
+    const o = JSON.parse(text) as { ids?: unknown };
+    const out: Record<string, string> = {};
+    if (typeof o.ids !== "object" || o.ids === null || Array.isArray(o.ids)) return out;
+    for (const [k, v] of Object.entries(o.ids as Record<string, unknown>).slice(0, ITEMS_MAX)) {
+      if (k.length <= 80 && typeof v === "string" && /^[0-9a-f]{40}$/.test(v)) out[k] = v;
+    }
+    return out;
+  } catch { return {}; }
+}
+function saveSince(file: string, ids: Record<string, string>): void {
+  try {
+    if (!Object.keys(ids).length) { rmSync(sincePath(file), { force: true }); return; }
+    const p = place(file, SUB);
+    mkdirSync(p.dir, { recursive: true });
+    ensureIgnore(p);
+    atomic(sincePath(file), `${JSON.stringify({ ids })}\n`);
+  } catch { /* the tag is worked out again from the versions next time */ }
+}
+
+export const SINCE_BUDGET_MS = 400;
+const NO_COPY = "The text as it was approved is not kept any more, so there is no before and after to show.";
+/** more: not every saved version was read within the time allowed (each is parsed once, then kept): ask again for the rest. */
+export interface SinceReport { items: Change[]; more: boolean }
+
+/**
+ * The records that were approved and are pending now because what they say changed (says: text, the fields a type states, sources; not where a
+ * record is placed or filed), whoever changed them and whenever. Each is compared with the newest saved version that holds it approved, when that
+ * copy may be used (approvedCopyAt: the record is in every newer saved version, and in none of them unapproved with the approved text); when it
+ * may not, it is as if no copy were kept (no diff, nothing to put back).
+ * A record that was never approved in any saved version is not listed, nor one that reads as it was approved.
+ * Writes only approved.json beside the versions (see loadSince). Never throws.
+ */
+export function sinceApproved(file: string, current: string, o: { budgetMs?: number } = {}): SinceReport {
+  const none: SinceReport = { items: [], more: false };
+  try {
+    if (unsafe(file, SUB)) return none;
+    const p = parseDoc(current, file);
+    if (p.errors.length) return none;
+    const cands = p.doc.records.filter(waiting);
+    const known = loadSince(file);
+    if (!cands.length) { if (Object.keys(known).length) saveSince(file, {}); return none; }
+    const until = Date.now() + (o.budgetMs ?? SINCE_BUDGET_MS);
+    const maps: (VersionRecs | null)[] = [];
+    let more = false;
+    const vers = listVersions(file);
+    for (const v of vers) {
+      // Always one more version than last time, so asking again ends.
+      if (!approvedCache.has(cacheKey(file, v.id)) && maps.length && Date.now() > until) { more = true; break; }
+      maps.push(recsIn(file, v.id));
+    }
+    const lines = current.split("\n");
+    const cur = new Map<string, DocRecord>(), old = new Map<string, DocRecord>(), bc = new Map<string, string>(), bo = new Map<string, string>();
+    const diffed: Change[] = [], bare: Change[] = [];
+    const attrsOf = new Map<string, AttrChange[]>();
+    const next: Record<string, string> = {};
+    for (const r of cands) {
+      if (diffed.length + bare.length >= ITEMS_MAX) break;
+      // The versions are read newest first, so every version newer than the copy found is among those read.
+      const at = approvedCopyAt(maps, r.id);
+      const b = blockOf(lines, r);
+      if (!b) continue;
+      const block = b.join("\n");
+      const sig = hashText(approvedSays(r, block));
+      if (at >= 0) {
+        const a = (maps[at] as VersionRecs).approved.get(r.id) as ApprovedAt;
+        if (a.rec.type !== r.type || approvedSays(a.rec, a.block) === approvedSays(r, block)) continue;
+        const ver = (vers[at] as VersionEntry).id;
+        cur.set(r.id, r); old.set(r.id, a.rec); bc.set(r.id, block); bo.set(r.id, a.block);
+        const attrs = attrChanges(a, r, block);
+        if (attrs.length) attrsOf.set(r.id, attrs);
+        // ah: the approved block this diff was made from. Undo sends it back, and is refused when the approved text read then is another.
+        diffed.push({ id: r.id, state: "changed", type: r.type, title: titleOf(r), revertable: true, diff: cap(previewChange(a.block, block)), since: true, ver, ah: hashText(a.block) });
+        next[r.id] = hashText(approvedSays(a.rec, a.block));
+        continue;
+      }
+      // The rest of the versions are not read yet: nothing is said about this record until they are.
+      if (at === COPY_NONE && more) { if (known[r.id] !== undefined) next[r.id] = known[r.id] as string; continue; }
+      // No saved version holds it approved any more, or the one that does may not be used (the record was deleted in between, or its approval
+      // was taken back on purpose: approvedCopyAt). It was seen approved saying something else (approved.json), or the edit that took a
+      // conflict's approval back left its mark (was=approved): the tag, and no diff. Otherwise it is not listed at all.
+      const seen = known[r.id];
+      if ((seen !== undefined && seen !== sig) || (seen === undefined && r.extra?.was === "approved")) {
+        bare.push({ id: r.id, state: "changed", type: r.type, title: titleOf(r), revertable: false, why: NO_COPY, diff: "", since: true });
+        if (seen !== undefined) next[r.id] = seen;
+      }
+    }
+    if (!more && JSON.stringify(next) !== JSON.stringify(known)) saveSince(file, next);
+    const texted = withText({ ok: true, items: [], blocks: { cur: bc, old: bo }, recs: { cur, old } }, diffed).map((i) => { const attrs = attrsOf.get(i.id); return attrs ? { ...i, attrs } : i; });
+    return { items: [...texted, ...bare], more };
+  } catch {
+    return none;
+  }
+}
+
+/**
+ * Undo on a record changed since approved: its text goes back as saved version `versionId` held it approved, and it is approved again. This is
+ * a new approval, by the person pressing Undo now: the stamp is always `approval` (the name and the day the server gives, as for Approve),
+ * never the approved_by / approved_on the saved version carried, so nobody is named as approving who did not press, on a day they did not.
+ * Only from a person's own action on this one record, which the page showed with its diff against that same version. So:
+ * - `approvedHash` (the item's `ah`, sent back by the page) must be the hash of the approved block as it is read now, fresh from the copy:
+ *   what is put back is the "before" the page showed, or nothing;
+ * - the version must be the copy sinceApproved would use (approvedCopyAt): the newest that holds the record approved, with the record in every
+ *   newer saved version and in none of them unapproved with that same text;
+ * - the record must be waiting for a sign-off now, and say something else than was approved.
+ * The text goes back through planRevert (which brings no approval and no stamp with it), then the record is approved by the same set a person's
+ * Approve runs. No other record may come out approved, stamped or rewritten under an approval, and this one must say exactly what was approved.
+ */
+export function planRestoreApproved(file: string, current: string, versionId: unknown, recordId: unknown, approvedHash: unknown, approval: Approval, ctx: { attached?: (id: string) => string[] } = {}): RevertPlan {
+  if (!isVersionId(versionId)) return no(400, "putting it back needs the version it came from");
+  if (typeof recordId !== "string" || !recordId || recordId.length > 80) return no(400, "putting it back needs the record's id");
+  if (typeof approvedHash !== "string" || approvedHash.length !== 40) return no(400, "putting it back needs the approved text the page showed");
+  const list = listVersions(file);
+  const at = list.findIndex((v) => v.id === versionId);
+  if (at < 0) return no(400, "that saved version is not kept any more");
+  // The named copy is read again from the file (and its hash checked); the newer ones may come from the parse kept of them.
+  const maps = list.slice(0, at + 1).map((v, i) => recsIn(file, v.id, i === at));
+  const a = maps[at]?.approved.get(recordId);
+  if (!a) return no(422, "that record was not approved in that saved version");
+  const use = approvedCopyAt(maps, recordId);
+  if (use >= 0 && use !== at) return no(422, "a newer approved text of this record is kept: check it again");
+  if (use !== at) return no(422, "the text as it was approved cannot be put back with its approval: the record was deleted or its approval was taken back since. Check it again");
+  if (hashText(a.block) !== approvedHash) return no(422, "the approved text is not the one the page showed: check it again");
+  const pc = parseDoc(current, file);
+  if (pc.errors.length) return no(422, "the doc has errors, so nothing can be put back");
+  const rec = pc.doc.records.find((r) => r.id === recordId);
+  if (!rec) return no(422, "that record is not in the doc any more");
+  if (!waiting(rec) || rec.type !== a.rec.type) return no(422, "that record is not waiting for a sign-off any more");
+  const recBlock = blockOf(current.split("\n"), rec);
+  if (!recBlock) return no(422, "that record cannot be read as written, so nothing can be put back");
+  if (approvedSays(rec, recBlock.join("\n")) === approvedSays(a.rec, a.block)) return no(422, "that record reads as it was approved: nothing to put back");
+  const back = planRevert(file, current, versionId, recordId, ctx);
+  if (!back.ok) return back;
+  // A fresh stamp, always: who pressed Undo and today (see above). The saved version's own stamp is not read.
+  const res = runOp(back.source, file, "set", { id: recordId, key: "status", value: "approved" }, { approval, ...(ctx.attached ? { attached: ctx.attached } : {}) });
+  if (!res.ok) return { ok: false, status: 422, errors: res.errors };
+  const leak = approvalLeak(current, res.source, file, recordId);
+  if (leak) return no(422, leak);
+  const after = parseDoc(res.source, file);
+  const now = after.errors.length ? undefined : after.doc.records.find((r) => r.id === recordId);
+  const nowBlock = now ? blockOf(res.source.split("\n"), now) : null;
+  if (!now || !nowBlock || now.status !== "approved" || approvedSays(now, nowBlock.join("\n")) !== approvedSays(a.rec, a.block)) return no(422, "the record would not read as it was approved, nothing written");
+  // The day on it is the one given now, not one that came back with the old text.
+  if (now.extra?.[APPROVED_ON] !== approval.on) return no(422, "the record would not carry today's approval, nothing written");
+  return { ok: true, source: res.source, notes: res.notes ?? [], what: `put back ${recordId} as approved`, diff: `${previewChange(current, res.source)}${res.notes?.length ? `\n${res.notes.join("\n")}` : ""}` };
 }

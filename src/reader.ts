@@ -364,6 +364,10 @@ export function reviewCounts(doc: Doc): { total: number; pending: number; unappr
 export function unsignedIds(doc: Doc): string[] {
   return doc.records.filter((r) => r.visibility !== "hidden" && r.status === "pending" && !isPlaceholder(r)).map((r) => r.id);
 }
+/** How many records a reader can see are signed off: with unsignedIds, the Menu's quiet fraction ("12 of 102 signed off"). */
+export function signedCount(doc: Doc): number {
+  return doc.records.filter((r) => r.visibility !== "hidden" && r.status === "approved").length;
+}
 
 const CONFLICT_LABELS: Record<ConflictState, string> = { open: "Open", explained: "Explained", resolved: "Resolved" };
 const typeLabel = (t: RecordType) => t[0]!.toUpperCase() + t.slice(1);
