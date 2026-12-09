@@ -35,7 +35,7 @@ ${pill}
 <div id="sg-text-w"><label for="sg-text">Suggested text</label><textarea id="sg-text" rows="6" maxlength="8000"></textarea></div>
 <div id="sg-grid-w" role="group" aria-labelledby="sg-grid-l" hidden><p class="sg-lab" id="sg-grid-l">Suggested table</p><div class="sg-scroll"><table class="sg-grid" id="sg-grid"></table></div></div>
 </div>
-<label class="ask-needs" id="ask-needs-l" hidden><input type="checkbox" id="ask-needs"><span>Needs a reply or action</span></label>
+<label class="ask-needs" id="ask-needs-l" hidden><input type="checkbox" id="ask-needs"><span>I need an answer</span></label>
 <button class="go" type="submit" disabled>Comment</button>
 </form>
 <div class="msg" id="ask-msg" role="alert" hidden><p></p><button type="button" id="ask-retry">Check again</button></div>
@@ -140,7 +140,17 @@ mark[data-ask]{cursor:pointer}
 .query .key{margin-left:0}
 .q-meta{display:inline-flex;flex-wrap:wrap;gap:0 8px;align-items:baseline;font:500 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0;color:var(--graphite)}
 .q-meta .q-by{font-weight:700;color:var(--ink)}
-.query header .q-meta{flex-basis:100%}
+.query header{text-transform:none;letter-spacing:0;font-weight:500}
+.query header .q-meta{flex-basis:auto}
+.q-tick{color:var(--ink);font-weight:700}
+.query[data-state="discarded"]{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;margin-top:4px;color:var(--graphite)}
+.query[data-state="discarded"] .q-gone{flex:1 1 160px;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:line-through}
+.query[data-state="discarded"] .q-by{font-weight:700}
+.q-more{display:inline-block;vertical-align:top}
+.q-more>summary{display:inline-flex;align-items:center;min-height:44px;min-width:44px;padding:0 4px;color:var(--graphite);font:600 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;list-style:none}
+.q-more>summary::-webkit-details-marker{display:none}
+.q-more>summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.q-more-in{display:flex;flex-wrap:wrap}
 .query .qreply .q-meta{display:flex}
 .query .reply-form input[type=text]{width:100%;box-sizing:border-box;min-height:44px;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);padding:8px}
 .query .reply-as{margin:0;color:var(--graphite)}
@@ -179,7 +189,7 @@ mark[data-ask]{cursor:pointer}
 .query[data-state="resolved"] .qquote,.query[data-state="resolved"] .qtext{color:var(--graphite)}
 .rec.flash{background:var(--blue-tint);transition:background-color .6s}
 .query .q-act{margin-top:2px}
-.q-act button,.query-note button,.query .cite{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+.q-act button,.query-note button,.query .cite,.query>.q-undo{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .q-act button:disabled{opacity:.55;cursor:default}
 .query-note{margin:6px 0 0 24px;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
 .jump li{display:block}
@@ -447,7 +457,7 @@ function restoreDraft(){
   }
   (Array.isArray(d.replies)?d.replies:[]).forEach(r=>{
     // A draft belongs to a thread that is still open; a resolved or approved one has nothing waiting on a reply.
-    if(!r||typeof r.id!=="string"||!asks.some(x=>x.id===r.id&&x.kind==="comment"&&x.status!=="resolved"&&x.status!=="approved"))return;
+    if(!r||typeof r.id!=="string"||!asks.some(x=>x.id===r.id&&x.kind==="comment"&&x.status!=="resolved"&&x.status!=="approved"&&x.status!=="discarded"))return;
     const card=document.getElementById("q-"+r.id),btn=card?card.querySelector(".q-reply"):null;
     if(typeof r.text==="string"&&r.text.length<=2000)asksDraft.set(r.id,r.text);
     if(!btn||typeof r.text!=="string")return;
@@ -487,7 +497,6 @@ function cleanAsk(a){
 }
 let agReplies=[];
 let asks=[],serverUp=location.protocol==="http:"?null:false,busy=false,cur=null,popState="hidden",selTimer=0;
-const discardedNote=new Set();
 const pop=document.getElementById("ask-pop"),slotsEl=pop.querySelector(".slots"),moreForm=document.getElementById("ask-more");
 const askChip=document.getElementById("ask-chip"),askAs=document.getElementById("ask-as");
 const whoForm=document.getElementById("ask-who"),whoName=document.getElementById("ask-name");
@@ -517,7 +526,7 @@ const BUCKET_NAME={open:"Needs action",fyi:"FYI",resolved:"Resolved",all:"All"};
 const narrow=()=>matchMedia("(max-width: 699px)").matches;
 function asksPass(li){return (!asksMine||li.dataset.mine==="1")&&(!asksSec||li.dataset.sec===asksSec);}
 function asksApplyFilter(){
-  const n={open:0,fyi:0,resolved:0};
+  const n={open:0,fyi:0,resolved:0,discarded:0};
   let shown=0;
   const rows=[...asksList.children];
   rows.forEach(li=>{
@@ -526,7 +535,7 @@ function asksApplyFilter(){
     li.hidden=!(pass&&(asksFilter==="all"||asksFilter===b));
     if(!li.hidden)shown++;
   });
-  n.all=n.open+n.fyi+n.resolved;
+  n.all=n.open+n.fyi+n.resolved+n.discarded;
   document.getElementById("asks-filter").querySelectorAll("button").forEach(b=>{
     const f=b.dataset.f;
     b.textContent=BUCKET_NAME[f]+" ("+n[f]+")";
@@ -1133,7 +1142,7 @@ function wrapRange(d,start,end,id){
   });
   return marks;
 }
-const STATE_LABEL={local:"Not sent",open:"Open",fyi:"FYI",resolved:"Resolved",outdated:"Outdated"};
+const STATE_LABEL={local:"Not sent",open:"Open",fyi:"FYI",resolved:"Resolved",outdated:"Outdated",discarded:"Discarded"};
 function flashRecord(id,btn){
   // A record the depth or the lens hides is brought on screen first, so a hop link never does nothing.
   const rec=typeof revealRecord==="function"?revealRecord(id):findRec(id);
@@ -1205,18 +1214,22 @@ function metaLine(by,iso){
   if(w){const t=el("time","q-when",w.abs+" · "+w.rel);t.setAttribute("datetime",iso);m.append(t);}
   return m;
 }
-function cardState(a,outdated){return a.local?"local":outdated?"outdated":a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
-// Still waiting on someone: not resolved, not approved into the doc.
-function isOpen(a){return a.status!=="resolved"&&a.status!=="approved"&&a.fyi!==true;}
-// Which list a thread is in: done, a remark that needs no action, or still waiting on someone.
-function bucketOf(a){return a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
+function cardState(a,outdated){return a.local?"local":a.status==="discarded"?"discarded":outdated?"outdated":a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
+// Still waiting on someone: not resolved, not approved into the doc, not discarded.
+function isOpen(a){return a.status!=="resolved"&&a.status!=="approved"&&a.status!=="discarded"&&a.fyi!==true;}
+// Which list a thread is in: done, a remark that needs no action, set aside, or still waiting on someone.
+function bucketOf(a){return a.status==="discarded"?"discarded":a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
+// Who may close a thread: the author, and the person who wrote the comment (not someone who only replied).
+function canManage(a){const m=me().toLowerCase();return isAuthor()||(!!m&&String(a.reader||"").trim().toLowerCase()===m);}
 // The author can flip it either way; the writer can only take their own FYI back to needing action (the server holds the same line).
 function canFlip(a){return a.kind==="comment"&&!a.local&&!a.saved&&serverUp===true&&a.status!=="resolved"&&a.status!=="approved"&&(isAuthor()||(a.fyi===true&&!!me()&&String(a.reader||"").trim().toLowerCase()===me().toLowerCase()));}
 // Resolve (or Reopen) and the FYI flip, on a card and on a panel row. An FYI has nothing to resolve until it is done.
-function flipBtns(act,a,done,rc,fc){
-  const mk=(c,t)=>{const b=el("button",c,t);b.type="button";b.dataset.askId=a.id;act.append(b);return b;};
-  if(done||a.fyi!==true)mk(rc,done?"Reopen":"Resolve");
-  if(canFlip(a))mk(fc,a.fyi===true?"Needs action":"Mark FYI").dataset.fyi=a.fyi===true?"0":"1";
+// Only the author and the comment's writer see them. On a card the FYI flip goes in the more list (under a quiet More).
+function flipBtns(act,a,done,rc,fc,more){
+  if(!canManage(a))return;
+  const mk=(to,c,t)=>{const b=el("button",c,t);b.type="button";b.dataset.askId=a.id;to.append(b);return b;};
+  if(done||a.fyi!==true)mk(act,rc,done?"Reopen":"Resolve");
+  if(canFlip(a))mk(more||act,fc,a.fyi===true?"Needs action":"Mark FYI").dataset.fyi=a.fyi===true?"0":"1";
 }
 /* A suggested change on a card: a word diff for text, a row diff for a table. Built with text nodes only. */
 function sgToks(s){
@@ -1361,10 +1374,22 @@ function buildCard(a,n,outdated){
   const q=el("aside","query");
   q.id="q-"+a.id;q.tabIndex=-1;q.dataset.state=state;
   q.setAttribute("aria-label","Query "+n+", "+label+", "+STATE_LABEL[state].toLowerCase()+", by "+(a.reader||"no name"));
+  // Set aside: the card stays, one struck-through line, and Restore for the author and the writer.
+  if(state==="discarded"){
+    const g=el("p","q-gone");g.append(el("span","q-by",a.reader||"No name"),el("span","","  "),el("s","",a.text||a.anchor.quote||"Whole record"));
+    q.append(g);
+    if(canManage(a)&&!a.saved){const u=el("button","q-undo","Restore");u.type="button";u.dataset.askId=a.id;q.append(u);}
+    return q;
+  }
+  // Header: who, and how long ago. A tick says it is done.
   const head=el("header");
-  const key=el("a","key","Q"+n);key.href="#m-"+a.id;key.dataset.cardKey=a.id;
-  head.append(key,el("span","",label),el("span","status status-"+state,STATE_LABEL[state]),metaLine(a.reader,a.created));
-  if(a.fyi===true&&state!=="fyi"&&state!=="outdated")head.append(el("span","ai-fyi","FYI"));
+  const meta=el("span","q-meta");
+  meta.append(el("span","q-by",a.reader||"No name"));
+  const when=fmtWhen(a.created||"",Date.now());
+  if(when){const t=el("time","q-when","· "+when.rel);t.setAttribute("datetime",a.created);t.title=when.abs;meta.append(t);}
+  head.append(meta);
+  if(state==="resolved"){const tk=el("span","q-tick","✓");tk.setAttribute("role","img");tk.setAttribute("aria-label","Resolved");head.append(tk);}
+  if(a.fyi===true&&state!=="outdated")head.append(el("span","ai-fyi","FYI"));
   q.append(head);
   if(a.anchor.element){
     // Anchored to a part of a drawing: the chip goes to it. Its words come from the page, never from the saved comment.
@@ -1398,12 +1423,15 @@ function buildCard(a,n,outdated){
     if(!sgOld){const ac=el("button","q-accept","Accept");ac.type="button";ac.dataset.askId=a.id;ac.setAttribute("aria-label","Accept this suggested change");act.append(ac);}
     const dc=el("button","q-decline","Decline");dc.type="button";dc.dataset.askId=a.id;dc.setAttribute("aria-label","Decline this suggested change");act.append(dc);
   }
+  const more=el("div","q-more-in");
   if(threaded&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
     // A pending suggestion is decided by Accept or Decline: Resolve, Mark FYI and Discard stay off until then.
-    if(!sgNow)flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi");
+    if(!sgNow)flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi",more);
   }
-  if(!sgNow){const dis=el("button","q-discard","Discard");dis.type="button";dis.dataset.askId=a.id;act.append(dis);}
+  // Discard (and Mark FYI) sit under a quiet More, for the author and the comment's writer only.
+  if(!sgNow&&canManage(a)){const dis=el("button","q-discard","Discard");dis.type="button";dis.dataset.askId=a.id;more.append(dis);}
+  if(more.children.length){const d=el("details","q-more");d.append(el("summary","","More"),more);act.append(d);}
   q.append(act);
   return q;
 }
@@ -1439,9 +1467,10 @@ function asksRow(it,recIdx){
   li.dataset.mine=isMine(a)?"1":"0";li.dataset.sec=sec&&sec.id?sec.id:"";
   li.dataset.n=String(it.n);li.dataset.ts=String(Date.parse(a.created)||0);li.dataset.ord=String(rec&&recIdx.has(a.anchor.recordId)?recIdx.get(a.anchor.recordId):1e9);
   if(a.id===asksCurId)li.setAttribute("data-cur","");
-  const at=a.anchor.element&&it.inLens?elFor(a).shown:null;
+  const gone=a.status==="discarded";
+  const at=a.anchor.element&&it.inLens&&!gone?elFor(a).shown:null;
   // Out of this lens the page cannot tell whether the element exists, so it says neither its key nor that it is gone.
-  const snip=a.anchor.element?(at?elLabel(at):it.inLens?a.anchor.element+(it.outdated?"":" (element no longer exists)"):"Part of a drawing"):a.anchor.quote||"Whole record";
+  const snip=a.anchor.element?(at?elLabel(at):it.inLens&&!gone?a.anchor.element+(it.outdated?"":" (element no longer exists)"):"Part of a drawing"):a.anchor.quote||"Whole record";
   const row=el(it.inLens?"a":"span","ai"+(it.inLens?"":" off"));
   if(it.inLens){row.href="#q-"+a.id;row.dataset.jumpAsk=a.id;if(a.id===asksCurId)row.setAttribute("aria-current","true");}
   const top=el("span","ai-top");
@@ -1470,8 +1499,10 @@ function asksRow(it,recIdx){
     else body.append(th);
   }
   const canAct=a.kind==="comment"&&!a.local&&!a.saved&&serverUp===true;
-  if(canAct&&bucketOf(a)!=="resolved")body.append(asksReplyForm(a));
-  if(canAct){
+  if(canAct&&gone&&canManage(a)){
+    const act=el("div","ai-act"),u=el("button","ai-undo","Restore");u.type="button";u.dataset.askId=a.id;act.append(u);body.append(act);
+  }else if(canAct&&!gone){
+    if(bucketOf(a)!=="resolved")body.append(asksReplyForm(a));
     const act=el("div","ai-act");
     flipBtns(act,a,bucketOf(a)==="resolved","ai-resolve","ai-fyi-btn");
     if(act.children.length)body.append(act);
@@ -1576,15 +1607,23 @@ function applyAsks(){
   // Everything read from the page about element comments is read here, before the first card is written.
   elPlan(live_);
   const numbers=new Map();
-  live_.forEach((a,i)=>numbers.set(a.id,i+1));
+  asks.forEach((a,i)=>numbers.set(a.id,i+1));
   const items=[];
   let undrawn=0;
-  live_.forEach(a=>{
+  // A discarded thread keeps its card (one struck-through line) and its row; it takes no highlight, badge or count.
+  asks.forEach(a=>{
     const rec=findRec(a.anchor.recordId);
     const n=numbers.get(a.id);
+    const off=a.status==="discarded";
     let outdated=false;
     try{
-    if(rec){
+    if(rec&&off){
+      const body=rec.querySelector(":scope > .rbody");
+      const row=rec.parentElement&&rec.parentElement.classList.contains("tiles")?rec.parentElement:null;
+      let rail=row?(row.nextElementSibling&&row.nextElementSibling.classList.contains("tiles-rail")?row.nextElementSibling:null):body.querySelector(":scope > .rail");
+      if(!rail){rail=document.createElement("div");rail.className=row?"rail tiles-rail":"rail";if(row)row.after(rail);else body.appendChild(rail);}
+      rail.insertBefore(buildCard(a,n,false),[...rail.children].find(c=>!c.classList.contains("query"))||null);
+    }else if(rec){
       const d=domainOf(rec);
       // A comment on an element stands while the element does: a new number in the chart does not make it stale.
       // One saved by position (before keys came from content) is outdated as soon as the record changes: see elFor.
@@ -1607,17 +1646,6 @@ function applyAsks(){
     }
     items.push({a:a,n:n,inLens:!!rec,outdated:outdated});
     }catch(e){undrawn++;}
-  });
-  discardedNote.forEach(id=>{
-    const a=asks.find(x=>x.id===id);
-    const rec=a&&a.status==="discarded"?findRec(a.anchor.recordId):null;
-    if(!rec)return;
-    const p=el("p","query-note");p.dataset.askId=id;
-    p.append("Discarded. ");
-    const u=el("button","q-undo","Undo");u.type="button";u.dataset.askId=id;
-    p.append(u);
-    const body=rec.querySelector(":scope > .rbody");
-    body.insertBefore(p,body.querySelector(":scope > .rec-foot"));
   });
   const ae=document.activeElement,keepTa=ae&&ae.tagName==="TEXTAREA"&&asksList.contains(ae)?ae.id:"";
   asksList.replaceChildren();
@@ -1707,7 +1735,8 @@ async function discard(id,btn){
   try{
     await patch(id,{status:"discarded"});
     const a=asks.find(x=>x.id===id);if(a)a.status="discarded";
-    discardedNote.add(id);applyAsks();say("Discarded");
+    applyAsks();say("Discarded");
+    const c=document.getElementById("q-"+id),rb=c?c.querySelector(".q-undo"):null;(rb||c||asksPanel).focus({preventScroll:true});
   }catch(err){
     btn.disabled=false;
     const q=btn.closest(".query");
@@ -1720,7 +1749,8 @@ async function undo(id,btn){
   try{
     await patch(id,{status:"pending"});
     const a=asks.find(x=>x.id===id);if(a)a.status="pending";
-    discardedNote.delete(id);applyAsks();say("Restored");
+    applyAsks();say("Restored");
+    const c=document.getElementById("q-"+id);if(c)c.focus({preventScroll:true});
   }catch(err){btn.disabled=false;btn.after(" Not restored: "+err.message);}
 }
 
@@ -1901,6 +1931,8 @@ asksList.addEventListener("click",(e)=>{
   }
   const rs=t.closest(".ai-resolve");
   if(rs){asksStatus(rs.dataset.askId,rs.textContent==="Reopen"?"pending":"resolved",rs);return;}
+  const un=t.closest(".ai-undo");
+  if(un){undo(un.dataset.askId,un);return;}
   const fy=t.closest(".ai-fyi-btn");
   if(fy)asksFyi(fy.dataset.askId,fy.dataset.fyi==="1",fy);
 });
