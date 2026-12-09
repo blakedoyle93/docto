@@ -9,6 +9,7 @@ import { approvalLeak, says } from "./approval-leak.js";
 import { APPROVED_BY, APPROVED_ON } from "./approval.js";
 import { previewChange, runOp, withoutRevivedApprovals } from "./edit.js";
 import { parseDoc } from "./parse.js";
+import { DRAWN_TYPES, plainText } from "./reader.js";
 import { plainMsg, type DocRecord } from "./records.js";
 import { atomic, docMode, ensureIgnore, listUndo, place, readBook, unsafe } from "./undo.js";
 import { hashText, readRegular, watchDoc, type DocWatch } from "./watch.js";
@@ -95,6 +96,23 @@ export interface Change {
   diff: string;
   /** Review reports only: the record is not as the agent left it (a hand edit), so Undo shows a preview first. */
   handEdited?: true;
+  /**
+   * Reports only (versionsReport), text records only: the body as the words a reader sees (readerText), at the checkpoint and now,
+   * one line per paragraph. The page draws its word-level diff from these. A drawn record has neither, nor does one whose text
+   * is over the cap (DIFF_MAX): the page then shows the line diff.
+   */
+  before?: string;
+  after?: string;
+  /**
+   * With before and after: the change is more than those words show (an attribute, a label, a fenced source, a link target, code,
+   * a list or heading mark: anything beyondText finds). The page then folds the line diff out under the word diff, so nothing is kept unseen.
+   */
+  more?: true;
+  /**
+   * Review reports only: the record was approved at the review's base and reads exactly as it did then, apart from its status and stamp
+   * (it was changed, then put back, and a put-back never brings an approval with it). The page says so in place of a status-line diff.
+   */
+  restored?: true;
 }
 export type Compared = { ok: true; items: Change[]; blocks: { cur: Map<string, string>; old: Map<string, string> }; recs: { cur: Map<string, DocRecord>; old: Map<string, DocRecord> } } | { ok: false; error: string };
 
@@ -112,6 +130,95 @@ function titleOf(r: DocRecord): string {
   return plainMsg(first.length > 80 ? `${first.slice(0, 79)}…` : first) || r.id;
 }
 const cap = (s: string) => (s.length > DIFF_MAX ? `${s.slice(0, DIFF_MAX)}\n…` : s);
+
+/** Records whose body is drawn or laid out, not read as prose: they keep the line diff. */
+const NOT_PROSE: readonly string[] = [...DRAWN_TYPES, "options", "impact"];
+/** One paragraph of a body: as written, and as the words a reader sees (plainText: marks, link targets and fenced code dropped; hidden characters become "?"). */
+interface BodyBlock { raw: string; text: string }
+/** A body cut into its paragraphs. Lines are scanned one by one (no pattern runs across the body). */
+function bodyBlocks(body: string): BodyBlock[] {
+  const out: BodyBlock[] = [];
+  let block: string[] = [];
+  let fence = false;
+  const flush = () => {
+    if (!block.length) return;
+    const raw = block.join("\n");
+    out.push({ raw, text: plainMsg(plainText(raw)) });
+    block = [];
+  };
+  for (const rawLine of body.split("\n")) {
+    const l = lineOf(rawLine);
+    const t = l.trimStart();
+    // A fence with blank lines in it stays one block, so plainText drops it whole.
+    if (t.startsWith("```") || t.startsWith("~~~")) fence = !fence;
+    if (!fence && l.trim() === "") flush();
+    else block.push(l);
+  }
+  flush();
+  return out;
+}
+/** A record's body as the words a reader sees, one line per paragraph. Not capped: the caller decides what an over-long text means. */
+function readerText(r: DocRecord | undefined): string {
+  if (!r) return "";
+  return bodyBlocks(r.body).map((b) => b.text).filter((t) => t !== "").join("\n");
+}
+/** Runs of white space as one space, none at the ends. Character by character, no pattern. */
+function squash(s: string): string {
+  let out = "";
+  let gap = false;
+  for (const ch of s) {
+    if (ch.trim() === "") { gap = out !== ""; continue; }
+    if (gap) { out += " "; gap = false; }
+    out += ch;
+  }
+  return out;
+}
+/** A paragraph whose reader text is all there is to it: no mark, link target, code or indent that the words do not show. */
+const plainBlock = (b: BodyBlock): boolean => !b.raw.split("\n").some((l) => l.startsWith(" ") || l.startsWith("\t")) && squash(plainMsg(b.raw)) === b.text;
+/** Everything a record is besides its body, where it sits in the file, and its status and stamp (those have their own wall and their own words on the page). */
+function outsideBody(r: DocRecord): string {
+  const o: Record<string, unknown> = { ...r, extra: { ...r.extra } };
+  delete o.body; delete o.status; delete o.line; delete o.endLine;
+  delete (o.extra as Record<string, string>)[APPROVED_BY];
+  delete (o.extra as Record<string, string>)[APPROVED_ON];
+  return JSON.stringify(o);
+}
+/**
+ * True when a change is more than the reader's before and after words show. It is not more only when everything besides the body is the same
+ * (parsed, not as text) and every paragraph that is not on the other side as written is plain words. A new record has no other side: what it
+ * states besides its body (says) counts, since its attributes are drawn on the page with it.
+ */
+function beyondText(o: DocRecord | undefined, n: DocRecord): boolean {
+  const bo = o ? bodyBlocks(o.body) : [], bn = bodyBlocks(n.body);
+  const rawO = new Set(bo.map((b) => b.raw)), rawN = new Set(bn.map((b) => b.raw));
+  if (bo.some((b) => !rawN.has(b.raw) && !plainBlock(b)) || bn.some((b) => !rawO.has(b.raw) && !plainBlock(b))) return true;
+  if (!o) return says({ ...n, body: "" }) !== says({ body: "" } as DocRecord);
+  return outsideBody(o) !== outsideBody(n);
+}
+/**
+ * The report's items with the reader's before and after text on each text record (a removed record has no place on the page, so none),
+ * and `more` when the change is not all in those words. A text over the cap gets neither: the line diff is what the page shows then.
+ */
+function withText(c: Extract<Compared, { ok: true }>, items: Change[]): Change[] {
+  return items.map((i) => {
+    if (i.state === "removed" || NOT_PROSE.includes(i.type)) return i;
+    const o = c.recs.old.get(i.from ?? i.id), n = c.recs.cur.get(i.id);
+    if (!n) return i;
+    const before = readerText(o), after = readerText(n);
+    if (before.length > DIFF_MAX || after.length > DIFF_MAX) return i;
+    // A renamed record is more by its name alone.
+    return i.state === "renamed" || beyondText(o, n) ? { ...i, before, after, more: true } : { ...i, before, after };
+  });
+}
+/** A record approved at the base that reads now exactly as it did then, apart from its status and stamp: the lines under the opening one as written, the rest as parsed. */
+function isRestored(c: Extract<Compared, { ok: true }>, i: Change): boolean {
+  if (i.state !== "changed") return false;
+  const o = c.recs.old.get(i.id), n = c.recs.cur.get(i.id);
+  const was = c.blocks.old.get(i.id), now = c.blocks.cur.get(i.id);
+  if (!o || !n || was === undefined || now === undefined || !isApproved(o) || isApproved(n)) return false;
+  const under = (b: string) => { const at = b.indexOf("\n"); return at < 0 ? "" : b.slice(at); };
+  return under(was) === under(now) && o.body === n.body && outsideBody(o) === outsideBody(n);
+}
 
 /** Which records differ between a checkpoint and the doc now. Compared by the bytes of each record's block (not recordHash, which ignores status and attributes). */
 export function compareDocs(file: string, old: string, cur: string): Compared {
@@ -414,10 +521,12 @@ export interface ReviewMarks { hashes: ReadonlyMap<string, string>; hand: Readon
  * The newest checkpoint that is not the doc as it reads now, and what differs from it. Reads only.
  * baseId: a review's base (checkpointBase). Then the report is against exactly that version, and a record that is approved now is not listed
  * (a person decided it): what is left is what still waits for a Keep or an Undo. Falls back to the newest-checkpoint report when the base is gone.
+ * opts.text false: only which records differ is wanted (is anything waiting), so the reader text, more and restored are not worked out.
  */
-export function versionsReport(file: string, current: string, pendingWho: Who | null = null, baseId: string | null = null, onlyIds: ReadonlySet<string> | null = null, marks: ReviewMarks | null = null): VersionsReport {
+export function versionsReport(file: string, current: string, pendingWho: Who | null = null, baseId: string | null = null, onlyIds: ReadonlySet<string> | null = null, marks: ReviewMarks | null = null, opts: { text?: boolean } = {}): VersionsReport {
   const cur = hashText(current);
   const list = listVersions(file);
+  const worded = (c: Extract<Compared, { ok: true }>, items: Change[]): Change[] => (opts.text === false ? items : withText(c, items));
   if (baseId !== null) {
     const base = list.find((v) => v.id === baseId);
     const text = base ? readVersion(file, base.id) : null;
@@ -434,7 +543,7 @@ export function versionsReport(file: string, current: string, pendingWho: Who | 
         const hand = marks.hand.has(i.id) || (was !== undefined ? now === undefined || hashText(now) !== was : marks.busy);
         return hand ? { ...i, handEdited: true } : i;
       });
-      return { ref: r, items, review: true };
+      return { ref: r, items: worded(c, items).map((i): Change => (opts.text !== false && isRestored(c, i) ? { ...i, restored: true } : i)), review: true };
     }
   }
   // The newest differing checkpoint that reads back (one unreadable copy does not hide the rest).
@@ -447,7 +556,7 @@ export function versionsReport(file: string, current: string, pendingWho: Who | 
     if (text === null) continue;
     const c = compareDocs(file, text, current);
     const r = { id: ref.id, at: ref.at, who };
-    return c.ok ? { ref: r, items: c.items.slice(0, ITEMS_MAX) } : { ref: r, items: [], note: c.error };
+    return c.ok ? { ref: r, items: worded(c, c.items.slice(0, ITEMS_MAX)) } : { ref: r, items: [], note: c.error };
   }
   return { ref: null, items: [] };
 }

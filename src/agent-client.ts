@@ -519,8 +519,8 @@ function agJump(){
 // ---- The result card (S25b): where a review ends. It opens once when the agent's reply or question arrives and again from the pill. It is not a chat:
 // no field, no names. Doctopus's words are text only. A recording's reply is a plan first (U5): the whole text, then Go ahead (an ordinary note in that
 // conversation, from the person's own click) or Reply (the Menu's note field); the changes come only after that, as a "Done." reply whose rows go to
-// their records, with Keep all on that same card. Next change walks the undecided changes in page order; Keep all signs off exactly the records it lists
-// (bound to a plan base from the server, from a person's own click); Record more continues this conversation; Try again asks for the same recording again.
+// their records. The card says how many changes wait; walking them in page order, Keep, Undo and Keep all are on the page's stepper (author-client). Keep all
+// signs off exactly the records the server listed for a plan base (agPlanReady), from a person's own click; Record more continues this conversation; Try again asks for the same recording again.
 const AG_THREAD=/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 function agPillOpen(){agCardOpen(ag.cardId||ag.to||"",false);}
 function agCardLater(){clearTimeout(ag.cardT);ag.cardT=setTimeout(agCardDraw,120);}
@@ -649,14 +649,28 @@ function agRun(id){
   for(let i=ls.length-1;i>=0;i--)if(ls[i].stage==="heard"&&ls[i].text!==AG_STOPPED){from=i;break;}
   return ls.slice(from);
 }
-async function agPlanLoad(key,ids,page){
+// A dry run that failed is asked again, but not at once: 2 s after the first failure, then 4, 8, up to 30.
+function agPlanWait(fails){return Math.min(30000,1000*Math.pow(2,Math.max(1,fails||1)));}
+async function agPlanLoad(key,ids,page,fails){
   const n=++ag.planSeq;
+  clearTimeout(ag.planT);
   const d=await auSignoffPost({ids:ids,dry:true,page:page});
   if(n!==ag.planSeq||!ag.plan||ag.plan.key!==key)return;
-  // What the server lists as waiting is exactly what Keep all will sign off, for the file as the page showed it (page).
-  if(d.ok&&typeof d.base==="string"&&Array.isArray(d.lines))ag.plan={key:key,page:page,ids:d.lines.map((l)=>l&&l.id).filter((x)=>typeof x==="string"),base:d.base};
-  else ag.plan={key:key,page:page,ids:[],base:""};
+  // What the server lists as waiting is exactly what Keep all will sign off, for the file as the page showed it (page). titles: each record's name as
+  // the server gave it, for the list Keep all opens.
+  if(d.ok&&typeof d.base==="string"&&Array.isArray(d.lines)){
+    const lines=d.lines.filter((l)=>l&&typeof l.id==="string"),titles={};
+    for(const l of lines)if(typeof l.title==="string")titles[l.id]=l.title;
+    ag.plan={key:key,page:page,ids:lines.map((l)=>l.id),titles:titles,base:d.base};
+  }else{
+    // The dry run failed (no answer, an error, a file that moved under it). When, and how many times in a row: agPlanReady asks again once the wait
+    // is over, on the stepper's next draw, and one is asked for here so a still page does not wait for ever.
+    const f=(fails||0)+1;
+    ag.plan={key:key,page:page,ids:[],base:"",failAt:Date.now(),fails:f};
+    ag.planT=setTimeout(()=>{if(typeof auStepSync==="function")auStepSync();},agPlanWait(f)+50);
+  }
   agCardLater();
+  if(typeof auStepSync==="function")auStepSync();
 }
 function agCardDraw(){
   clearTimeout(ag.cardT);
@@ -708,21 +722,8 @@ function agCardDraw(){
     if(document.getElementById("ag-reply"))row.append(btn("Reply","reply",agReplyOpen,"ag-quiet"));
     if(row.firstChild)c.append(row);
   }else if(n>0){
+    // How many wait. Stepping through them, Keep, Undo and Keep all are on the page's stepper (author-client, pick 1), not here.
     c.append(el("p","ag-n",n+(n===1?" change":" changes")));
-    // Keep all is bound to the list the server gave a plan base for; it waits for that list to be current.
-    // The plan is for these records in the file as the page has it now: it is made again when either changes.
-    const marks=auMarkItems(),ids=marks.map((m)=>m.it.id),key=ids.join(" ")+"|"+AU_BASE;
-    if(!ag.plan||ag.plan.key!==key){ag.plan={key:key,page:AU_BASE,ids:[],base:""};agPlanLoad(key,ids,AU_BASE);}
-    const ready=ag.plan.key===key&&!!ag.plan.base&&ag.plan.ids.length>0&&!auMarkBusy;
-    const ka=btn(ready?"Keep all "+ag.plan.ids.length:"Keep all","all",(e)=>{if(e.isTrusted)agKeepAll();},"ag-go");
-    ka.disabled=!ready;
-    c.append(el("div","ag-row"));
-    c.lastChild.append(btn("Next change","next",agNext),ka);
-    // The records Keep all will sign off, named (a short list).
-    if(ready){
-      const nm=ag.plan.ids.map((id)=>{const m=marks.find((x)=>x.it.id===id);return m&&m.it.title?String(m.it.title):id;});
-      c.append(el("p","ag-n","Keep all signs off: "+nm.slice(0,5).join(", ")+(nm.length>5?", and "+(nm.length-5)+" more":"")));
-    }
   }
   if(removed>0)c.append(el("p","ag-n",removed+(removed===1?" record was removed.":" records were removed.")));
   const more=el("div","ag-row");
@@ -753,34 +754,41 @@ function agCardDraw(){
   c.append(say);
   if(had){const w=c.querySelector('[data-cb="'+had+'"]');if(w&&!w.disabled)w.focus({preventScroll:true});}
 }
-// First undecided change after the one last visited, in page order; Keep is focused so it can be decided at once.
-function agNext(){
-  const list=auMarkItems();
-  if(!list.length)return;
-  const i=list.findIndex((m)=>m.it.id===ag.nextAt),m=list[(i+1)%list.length];
-  ag.nextAt=m.it.id;
-  if(typeof soGo==="function")soGo(m.it.id);
-  // Under a bottom sheet the middle of the screen is covered: bring the record into the part that shows.
-  if(innerWidth<600){const r=m.rec.getBoundingClientRect();scrollBy(0,Math.round(r.top-innerHeight*0.15));}
-  const k=main.querySelector('.au-mark[data-au-mark="'+CSS.escape(m.it.id)+'"] [data-au="keep"]');
-  if(k)k.focus({preventScroll:true});
+// The records Keep all will sign off, for the stepper's button: the ids the server listed for a plan base, or none while that list is not current.
+// Keep all is bound to the list the server gave a plan base for. The plan is for these records in the file as the page has it now: it is made again
+// (a dry run, nothing written) when either changes. The file is the one the changes were read from (auVerBase, the versions report's own base), and
+// while the page is drawn from another (auVerCurrent false) there is no plan: Keep all waits until the page and the report agree.
+function agPlanReady(){
+  const ids=auMarkItems().map((m)=>m.it.id);
+  if(!ids.length||!auVerCurrent())return [];
+  const page=auVerBase(),key=ids.join(" ")+"|"+page,p=ag.plan;
+  if(!p||p.key!==key){ag.plan={key:key,page:page,ids:[],base:""};agPlanLoad(key,ids,page,0);}
+  // A failed dry run for this same list: asked again once its wait is over (failAt is cleared by the new plan, so it is asked once per wait).
+  else if(!p.base&&p.failAt&&Date.now()-p.failAt>=agPlanWait(p.fails)){ag.plan={key:key,page:page,ids:[],base:""};agPlanLoad(key,ids,page,p.fails);}
+  return ag.plan.key===key&&!!ag.plan.base?ag.plan.ids:[];
 }
-async function agKeepAll(){
+// The plan Keep all can sign now (its ids, their names, its base), or null while there is none.
+function agPlanNow(){return agPlanReady().length&&ag.plan&&ag.plan.base?ag.plan:null;}
+// shown: the plan whose records the stepper's Keep all list named on screen. Nothing else is signed: a plan made since is not the one that was shown.
+async function agKeepAll(shown){
   const plan=ag.plan;
   // Set before any await: a second press (double click, held key) finds it and does nothing.
-  if(auMarkBusy||!plan||!plan.base||!plan.ids.length)return;
+  if(auMarkBusy||!plan||!plan.base||!plan.ids.length||!shown||shown!==plan)return;
   auMarkBusy=true;auMarkLock(true);
-  const say=document.getElementById("ag-card-say");
-  if(say)say.textContent="Keeping "+plan.ids.length+(plan.ids.length===1?" change...":" changes...");
+  if(typeof auAllSent==="function")auAllSent();
+  const say=(t)=>{const s=document.getElementById("ag-card-say");if(s)s.textContent=t;if(typeof auStepSay==="function")auStepSay(t);};
+  say("Keeping "+plan.ids.length+(plan.ids.length===1?" change...":" changes..."));
   try{
     const j=await auKeep(plan.ids,plan.base,plan.page);
     if(j.ok){
       ag.plan=null;ag.cardMsg="";
       auMarkWant={ids:plan.ids,verb:"Kept",pref:[]};
       await auDone(j,{});
+      say("");
       return;
     }
     ag.cardMsg=auMarkMsg(j,"Could not keep them.");
+    say(ag.cardMsg);
     ag.plan=null;
     auVerLoad();
   }finally{auMarkBusy=false;auMarkLock(false);agCardLater();}

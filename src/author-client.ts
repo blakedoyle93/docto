@@ -88,27 +88,62 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .qlog .au-go,.qlog button[type=submit]{background:var(--ink);color:var(--paper)}
 .qlog .au-do:disabled{opacity:.4;cursor:default}
 @media (max-width:699px){.qgrid{grid-template-columns:minmax(0,1fr)}}
-/* Review in place: a record the agent changed carries its state word, Keep and Undo. Beside the text in the margin from 1100px, under the record below that and under a drawn record at every width. The fold sits under the record. Existing tokens only; the visual designer settles colour and type. */
+/* Review in place: at rest a record the agent changed carries only a dashed rule in the gutter (the rule is a button). Pressed, or stepped to, its words are replaced by a word-level diff (a text record) or the line diff folds out under it (a drawn record). Keep, Undo and Keep all are on the one stepper where the undo toast sits. Existing tokens only; the visual designer settles colour and type. */
 .au-mark{display:contents}
-.au-mhead{display:flex;align-items:center;flex-wrap:wrap;gap:0 var(--s3);margin:var(--s3) 0 0;font:500 var(--t1)/1.3 var(--sans)}
+.au-rule{position:absolute;z-index:1;left:-16px;top:0;bottom:0;width:20px;min-height:24px;margin:0;padding:0;border:0;background:none;cursor:pointer}
+.au-rule::before{content:"";position:absolute;left:2px;top:0;bottom:0;border-left:2px dashed var(--warn)}
+.au-rule[aria-expanded="true"]::before{border-left-style:solid}
+@media (hover:hover){.au-rule:hover::before{border-left-style:solid}}
+.au-rule:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+@media (pointer:coarse){.au-rule{width:28px}}
+/* A mock fades at its edges with a mask, which would cut a rule hung outside it: there the rule sits on the record's own left edge. */
+.rec[data-type="mock"] .au-rule{left:-2px;width:12px}
+.au-wd{margin:0;overflow-wrap:anywhere}
+.au-wd:focus{outline:none}
+.au-wd p{margin:var(--s3) 0 0}
+.au-wd p:first-child{margin-top:0}
+.au-wd del{color:var(--red);text-decoration:line-through}
+.au-wd ins{text-decoration:none;background:color-mix(in oklch,var(--k-evidence) 16%,var(--paper));border-radius:2px}
+@media (forced-colors:active){.au-wd ins{background:none;text-decoration:underline}.au-rule::before{border-left-color:CanvasText}}
+@media not print{.au-din>:is(.body,.pq,.tz){display:none!important}}
+.au-step{position:fixed;left:var(--edge);bottom:calc(var(--s4) + var(--lift,0px));z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1);margin:0;max-width:calc(100vw - 2*var(--pad));box-sizing:border-box;padding:var(--s1) var(--s2) var(--s1) var(--s3);background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:400 var(--t2)/1.3 var(--sans)}
+.au-step[hidden],.au-sb[hidden]{display:none}
+.au-sn{margin-right:var(--s2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.au-sb{min-height:44px;min-width:44px;margin:0;padding:0 12px;border:0;border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
+.au-sb:hover:not(:disabled){background:var(--hair)}
+.au-sb.au-sgo{background:var(--ink);color:var(--paper)}
+.au-sb.au-sgo:hover:not(:disabled){background:var(--brand)}
+.au-sb:disabled{opacity:.4;cursor:default}
+.au-sb:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.au-ssay{flex:1 1 100%;margin:0;font:700 var(--t1)/1.3 var(--sans)}
+.au-ssay:empty{display:none}
+/* Keep all opens the named list of what it would sign off, above the stepper's row (the Menu's sign-off rows: .so-sec, .so-row). The one solid button under it signs. */
+.au-step:has(.au-sall:not([hidden])){width:min(440px,calc(100vw - 2*var(--pad)))}
+.au-sall{flex:1 1 100%;min-width:0;margin:0 0 var(--s1);padding:var(--s1) 0;border-bottom:1px solid var(--hair)}
+.au-sall[hidden]{display:none}
+.au-sall:focus{outline:none}
+.au-sall-h{margin:0;font:700 var(--t1)/1.3 var(--sans)}
+.au-sall .so-list{max-height:min(40dvh,320px)}
+.au-sall .so-row{display:block;width:100%;min-height:44px;margin:0;padding:6px 8px 6px 0;border:0;border-radius:0;background:none;color:var(--ink);font:500 var(--t2)/1.3 var(--sans);text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.au-sall .so-row:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.au-sall .so-row .so-t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.au-sall-acts{display:flex;flex-wrap:wrap;gap:var(--s1);margin-top:var(--s1)}
+.au-back{color:var(--ink)}
+@media (forced-colors:active){.au-step{border-color:CanvasText}}
 .au-mrow{display:flex;gap:var(--s2)}
-.au-ms{min-height:44px;padding:0;border:0;background:none;color:var(--ink);font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;text-decoration:underline dashed var(--warn) 2px;text-underline-offset:5px;cursor:pointer}
 .au-mb{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .au-mb:hover:not(:disabled){background:var(--ink);color:var(--paper)}
 .au-mb.au-mk{background:var(--ink);color:var(--paper)}
 .au-mb.au-mk:hover:not(:disabled){background:var(--brand);border-color:var(--brand)}
 .au-mb:disabled{opacity:.4;cursor:default}
-.au-ms:focus-visible,.au-mb:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.au-mb:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .au-mfold{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);min-width:0;margin:var(--s2) 0 0}
 .au-mfold[hidden]{display:none}
 .au-mout{margin:var(--s1) 0 0;color:var(--ink);font:700 var(--t1)/1.3 var(--sans)}
 .au-mout:empty{display:none}
 @media (min-width:1100px){
-.rec>.rbody>.au-mark>.au-mhead{grid-column:3;grid-row:1;align-self:start}
-.rec>.rbody>.au-mark>.au-mfold,.rec>.rbody>.au-mark>.au-mout{grid-column:1}
-.rec>.rbody:has(>.au-mark)>.rail{margin-top:calc(var(--s2) + var(--s3) + 44px)}}
-@media (forced-colors:active){.au-ms{text-decoration-color:CanvasText}}
-@media print{.au-mark{display:none!important}}
+.rec>.rbody>.au-mark>.au-mfold,.rec>.rbody>.au-mark>.au-mout{grid-column:1}}
+@media print{.au-mark,.au-wd,.au-step{display:none!important}}
 ${GUIDE_CSS}${IMAGE_CSS}${WALK_CSS}${AGENT_CSS}`;
 
 export function authorScript(): string {
@@ -149,7 +184,10 @@ let auQ=Promise.resolve();
 // Our own writes still on their way, and the hashes this page has itself produced or shown (the live feed below skips those).
 let auBusy=0;
 const auOwn=[];
-function auSetBase(b){AU_BASE=b;auOwn.push(b);if(auOwn.length>20)auOwn.shift();const mb=document.querySelector('meta[name="${META_BASE}"]');if(mb)mb.setAttribute("content",b);}
+function auSetBase(b){AU_BASE=b;auOwn.push(b);if(auOwn.length>20)auOwn.shift();const mb=document.querySelector('meta[name="${META_BASE}"]');if(mb)mb.setAttribute("content",b);
+  // Keep and Keep all are for the file the changes were read from (auVer.base): while the page is on another, the stepper holds them off.
+  try{auStepSync();}catch(e){}
+}
 function auPost(op,args,dry,extra){
   if(dry===true)return auPostNow(op,args,dry,extra);
   const run=()=>auPostNow(op,args,dry,extra).then(j=>{if(j.ok&&typeof j.base==="string")auSetBase(j.base);return j;});
@@ -344,6 +382,12 @@ function auUndoBox(what,quick){
 // The undo toast is out of the page's flow, so it must never cover what has focus, and it goes away by itself. Escape (or 10 seconds without
 // hover or focus) hides it and gives focus back to where it was; the undo itself stays in the Menu ("Undo last change") and brings it back.
 let auToastOff=false,auToastTimer=null,auToastPrev=null,auToastPress=false;
+// The review stepper shares the toast's corner (see auStepSync). auDiffAt: the record whose diff is open, which is also the stepper's place in the list.
+// auToastForced: the toast was asked for from the Menu while changes wait, so the stepper stands aside until it goes.
+let auStepEl=null,auDiffAt=null,auStepFocus="",auToastForced=false;
+function auStepUp(){return !!auStepEl&&!auStepEl.hidden;}
+// What sits in the corner now: the toast, or the stepper.
+function auCorner(){const t=main.querySelector(".au-undo");return t&&!t.hidden?t:auStepUp()?auStepEl:null;}
 // True for a node inside the undo toast. A press that starts there (Safari gives a button no focus, so focusout has no relatedTarget) is remembered until its click is over.
 function auOnToast(n){return !!(n&&n.closest&&n.closest(".au-undo"));}
 document.addEventListener("pointerdown",(e)=>{auToastPress=auOnToast(e.target);},true);
@@ -352,22 +396,24 @@ document.addEventListener("pointercancel",()=>{auToastPress=false;},true);
 document.addEventListener("focusin",(e)=>{
   const t=e.target;if(t&&t.closest&&!t.closest(".au-undo"))auToastPrev=t;
   // Focus never sits under the toast: if the page left it there, scroll it clear.
-  const toast=main.querySelector(".au-undo");
-  if(!toast||toast.hidden||!t||!t.getBoundingClientRect||toast.contains(t))return;
+  const toast=auCorner();
+  if(!toast||!t||!t.getBoundingClientRect||toast.contains(t))return;
   const tb=toast.getBoundingClientRect(),ab=t.getBoundingClientRect();
   if(ab.width>0&&ab.bottom>tb.top&&ab.top<tb.bottom&&ab.right>tb.left&&ab.left<tb.right)scrollBy(0,ab.bottom-tb.top+16);
 });
 function auToastSize(){
-  const t=main.querySelector(".au-undo");
-  const h=t&&!t.hidden?Math.ceil(t.getBoundingClientRect().height)+32:0;
+  const t=auCorner();
+  const h=t?Math.ceil(t.getBoundingClientRect().height)+32:0;
   document.documentElement.style.setProperty("--toast-h",h+"px");
 }
 function auToastHide(back){
-  clearTimeout(auToastTimer);auToastOff=true;
-  const t=main.querySelector(".au-undo");if(!t)return;
+  clearTimeout(auToastTimer);auToastOff=true;auToastForced=false;
+  const t=main.querySelector(".au-undo");if(!t){auStepSync();return;}
   const had=t.contains(document.activeElement);
   t.hidden=true;auToastSize();
   if(had&&back){const p=auToastPrev;const to=p&&p.isConnected&&!t.contains(p)?p:document.getElementById("more-btn");if(to)to.focus();}
+  // The stepper comes back to the corner the toast had.
+  auStepSync();
 }
 function auToastArm(t,ms){
   clearTimeout(auToastTimer);
@@ -379,14 +425,15 @@ function auToastArm(t,ms){
   },ms);
 }
 function auToastShow(){
-  // While review marks are on the page their Keep and Undo take the place of the toast (it would cover the result card); the Menu row still opens it.
+  // While changes wait for review the stepper has the toast's corner; the Menu row still opens the toast, and the stepper stands aside until it goes.
   if(!auToastForce&&typeof auMarkItems==="function"&&auMarkItems().length>0)return;
   auToastOff=false;
+  if(auToastForce&&main.querySelector(".au-undo"))auToastForced=true;
   // Asked for from the Menu while the Changes panel or the result card is open: they give the corner back.
   if(auVerPanel)auVerClose(false);
   if(typeof agCardClose==="function")agCardClose(false);
   const t=main.querySelector(".au-undo");if(!t)return;
-  t.hidden=false;auToastSize();auToastArm(t,auQuick?12000:10000);
+  t.hidden=false;auStepSync();auToastSize();auToastArm(t,auQuick?12000:10000);
   const b=t.querySelector('[data-au="undo"]');if(b)b.focus();
 }
 document.addEventListener("keydown",(e)=>{
@@ -424,9 +471,14 @@ async function auVerLoad(){
   if(n!==auVerSeq)return;
   auVerDone.clear();
   // review: the report is against the version taken when the agent's first turn began (the server's review base), so marks and Keep / Undo are drawn from it.
-  auVer={ref:j.ref&&typeof j.ref.id==="string"?j.ref:null,items:j.items.filter(it=>it&&typeof it.id==="string"),review:j.review===true};
+  // base: the hash of the file this report was read from. Keep and Keep all send it as the page they sign (the server refuses when the file moved since),
+  // and both wait while the page itself is drawn from another file (AU_BASE): what is signed is what the diff on screen was made from.
+  auVer={ref:j.ref&&typeof j.ref.id==="string"?j.ref:null,items:j.items.filter(it=>it&&typeof it.id==="string"),review:j.review===true,base:typeof j.base==="string"?j.base:""};
   auVerSync();
 }
+function auVerBase(){return auVer&&typeof auVer.base==="string"?auVer.base:"";}
+// True when the page is drawn from the file the changes were read from.
+function auVerCurrent(){const b=auVerBase();return !!b&&b===AU_BASE;}
 function auVerSync(){
   const mi=document.getElementById("mi-versions");
   const n=auVerItems().length;
@@ -455,7 +507,7 @@ function auToastYield(){
   if(t&&!t.hidden){clearTimeout(auToastTimer);t.hidden=true;auToastSize();}
 }
 function auToastBack(){
-  if(auVerPanel||document.getElementById("ag-card"))return;
+  if(auVerPanel||document.getElementById("ag-card")||auStepUp())return;
   const t=main.querySelector(".au-undo");
   if(t&&t.hidden&&!auToastOff){t.hidden=false;auToastSize();auToastArm(t,auQuick?12000:10000);}
 }
@@ -525,6 +577,13 @@ function auVerRow(ref,it){
   // While a preview is up its Apply / Cancel are the only actions: Revert and Go to it come back with the diff.
   const redraw=()=>{out.replaceChildren();if(pv)out.append(pv);else if(diff)out.append(diff);acts.style.display=pv&&pv.dataset.preview?"none":"";};
   head.addEventListener("click",()=>{
+    // A change that has its place on the page: the row is the index entry for it. The box closes, the record is brought into view with its diff open,
+    // and focus goes to its rule (Keep and Undo are on the stepper). Any other row (a removed record, a change outside a review) folds its diff out here.
+    if(auMarkItems().some(m=>m.it.id===it.id)){
+      auVerClose(false);
+      if(auStepTo(it.id,"",true)){const bx=auMarkBox(it.id),rl=bx?bx.querySelector(".au-rule"):null;if(rl)rl.focus({preventScroll:true});}
+      return;
+    }
     const open=head.getAttribute("aria-expanded")!=="true";
     head.setAttribute("aria-expanded",open?"true":"false");
     fold.hidden=!open;
@@ -583,8 +642,8 @@ document.addEventListener("pointerdown",(e)=>{
   if(el instanceof Node&&auVerPanel.contains(el))return;
   auVerClose(true);
 },true);
-// ---- Review in place (S25b). The records the agent's last review changed carry a state word (a fold that shows what changed), Keep and Undo,
-// drawn from the same /author/versions items as the Changes panel (the server reports against the version taken when the review began).
+// ---- Review in place (S25b, pick 1). The records the agent's last review changed carry a rule in the gutter that opens what changed; Keep and Undo for
+// the open one are on the stepper. All of it is drawn from the same /author/versions items as the Changes panel (the server reports against the version taken when the review began).
 // Keep signs that one record off through the Menu's sign-off write (/author/signoff: dry run for the plan base, then the write bound to it), only
 // from a person's own click. Undo puts that one record back through the row's revert. Both go in line with every other write; both wait for the server.
 let auMarkBusy=false,auMarkWant=null,auToastForce=false;
@@ -606,61 +665,397 @@ function auMarkRemoved(){
   return auVerItems().filter(it=>it.state==="removed").length;
 }
 const auMarkKey=(it)=>it.id+"\\n"+it.state+"\\n"+(typeof it.diff==="string"?it.diff:"");
-function auMarkLock(on){document.querySelectorAll(".au-mb,.ag-cb").forEach(b=>{b.disabled=on;});}
-// The marks follow the list: one for each undecided record, none for the rest. A mark that stays is kept (open fold, focus); one whose change moved is drawn again.
+// The stepper's Keep, Undo and Keep all are locked with the rest while a write is on its way. Once it is over the stepper is drawn as things are now,
+// and a focus that was asked for while its button was locked is given.
+function auMarkLock(on){
+  document.querySelectorAll(".au-mb,.ag-cb,.au-sk").forEach(b=>{b.disabled=on;});
+  if(!on){auStepSync();auStepFocusDue();}
+}
+function auMarkName(it){return typeof it.title==="string"&&it.title?it.title:it.id;}
+function auMarkBox(id){return main.querySelector('.au-mark[data-au-mark="'+CSS.escape(String(id))+'"]');}
+// The marks follow the list: one for each undecided record, none for the rest. A mark that stays is kept (its open diff, focus); one whose change moved is drawn again.
 function auMarkSync(){
   if(typeof main==="undefined"||!main)return;
   const list=auMarkItems(),want=new Map();
   for(const m of list)want.set(m.it.id,m);
+  if(auDiffAt&&!want.has(auDiffAt))auDiffAt=null;
   const had=new Map();
+  let moved=false;
   main.querySelectorAll(".au-mark").forEach(x=>{
     const id=x.getAttribute("data-au-mark"),m=want.get(id);
     const host=m?(m.rec.querySelector(":scope > .rbody")||m.rec):null;
     if(m&&x.parentNode===host&&x.getAttribute("data-k")===auMarkKey(m.it))return;
-    const sw=x.querySelector(".au-ms"),a=document.activeElement;
-    had.set(id,{open:!!sw&&sw.getAttribute("aria-expanded")==="true",focus:a&&x.contains(a)?a.getAttribute("data-au")||"":""});
+    // The change whose diff is open is not the one that was being read any more.
+    if(m&&id===auDiffAt&&x.getAttribute("data-k")!==auMarkKey(m.it))moved=true;
+    const a=document.activeElement;
+    had.set(id,a&&x.contains(a)?a.getAttribute("data-au")||"":"");
+    auDiffUndraw(x);
     x.remove();
   });
   for(const m of list){
     const host=m.rec.querySelector(":scope > .rbody")||m.rec;
     if(host.querySelector(":scope > .au-mark"))continue;
-    const h=had.get(m.it.id),box=auMark(m.it,h&&h.open);
+    const box=auMark(m.it);
     host.append(box);
-    if(h&&h.focus){const b=box.querySelector('[data-au="'+h.focus+'"]');if(b)b.focus({preventScroll:true});}
+    // The open diff belongs to the record, not to the node: a record drawn again gets it back.
+    if(m.it.id===auDiffAt)auDiffDraw(box,m.it);
+    const f=had.get(m.it.id);
+    if(f){const b=box.querySelector('[data-au="'+f+'"]');if(b)b.focus({preventScroll:true});}
   }
-  // A decision was made: focus goes to Keep on the next undecided change (the octopus after the last), and the live region says what is left.
+  // A decision was made: the next undecided change is stepped to (its diff open, focus on the stepper button that was used); after the last one focus goes to the
+  // Menu button. The live region says what was done and where the stepper is now. The step waits for this turn to end: a page redraw in progress puts the scroll
+  // back where it was as its last act, and would undo the step's own scroll.
   const w=auMarkWant;
   if(w&&!w.ids.some(id=>want.has(id))){
     auMarkWant=null;
-    auSay(w.verb+"."+(list.length?" "+list.length+" left.":""));
     const next=(w.pref||[]).find(id=>want.has(id));
-    const k=next?main.querySelector('.au-mark[data-au-mark="'+CSS.escape(next)+'"] [data-au="keep"]'):null;
-    if(k)k.focus();
-    else if(!list.length){const mb=document.getElementById("more-btn");if(mb)mb.focus();}
+    if(next){
+      auStepFocus=w.verb==="Put back"?"undo":"keep";
+      setTimeout(()=>{if(!auStepTo(next,w.verb+". ",false))auSay(w.verb+".");auStepFocusDue();},0);
+    }else{
+      auSay(w.verb+"."+(list.length?" "+list.length+" left.":""));
+      if(!list.length){const mb=document.getElementById("more-btn");if(mb)mb.focus();}
+    }
+  }
+  auStepSync();
+  // Said on the stepper (seen) and in the live region (heard), after the stepper is drawn: the diff under Keep is a new one.
+  if(moved&&auDiffAt){auStepSay("This change moved.");auSay("This change moved");}
+}
+// At rest a mark is its gutter rule and nothing else: no word, no buttons. The rule is a button that says what happened to the record and opens what changed.
+function auMark(it){
+  const name=auMarkName(it);
+  const word=it.state==="added"?"New":it.state==="renamed"?"Renamed":"Changed";
+  const box=auEl("div",{class:"au-mark","data-au-mark":it.id,"data-k":auMarkKey(it)});
+  const rule=auEl("button",{type:"button",class:"au-rule","data-au":"rule","aria-expanded":"false","aria-label":word+": "+name});
+  const fold=auEl("div",{class:"au-mfold",hidden:""});
+  // Where Keep and Undo (on the stepper) say what went wrong with this record, and where Undo's preview of a hand-edited record is drawn.
+  const out=auEl("div",{class:"au-mout",role:"status","aria-live":"polite"});
+  box.append(rule,fold,out);
+  rule.addEventListener("click",()=>{if(auDiffAt===it.id)auDiffClose(false);else auDiffShow(it.id);});
+  return box;
+}
+// ---- What changed, word by word (pick 1). Two plain texts (the words a reader sees, one line per paragraph, from the server) are split into words;
+// white space is not compared, a paragraph break is a token like a word. No pattern is run over the text.
+// A token is its text and whether white space stood before it (sp), so the words are set again as they were spaced. Words are cut by the browser's own
+// word segmenter (Intl.Segmenter), which also cuts text written without spaces (Chinese, Japanese, Thai); where there is none, at each space.
+let auSeg=null,auSegTried=false;
+function auWordToks(s){
+  if(!auSegTried){
+    auSegTried=true;
+    try{if(typeof Intl!=="undefined"&&typeof Intl.Segmenter==="function")auSeg=new Intl.Segmenter(undefined,{granularity:"word"});}catch(e){auSeg=null;}
+  }
+  const out=[],lines=String(s).split("\\n");
+  for(let i=0;i<lines.length;i++){
+    if(i)out.push({t:"\\n",sp:false});
+    // The first word after a paragraph break that went still stands apart from the word before it.
+    let sp=i>0;
+    if(auSeg){
+      for(const g of auSeg.segment(lines[i])){
+        const w=g.segment;
+        if(w.trim()===""){sp=true;continue;}
+        out.push({t:w,sp:sp});sp=false;
+      }
+    }else for(const w of lines[i].split(" "))if(w)out.push({t:w,sp:true});
+  }
+  return out;
+}
+// [kind, token] in reading order: 0 stays, -1 went, 1 is new. Longest common run of words, after the same start and end are set aside. Null when the
+// middle is too large to compare (over two million pairs): the caller shows the line diff, never a word diff that is not one.
+function auWordOps(a,b){
+  const n=a.length,m=b.length,ops=[];
+  let s=0;while(s<n&&s<m&&a[s].t===b[s].t)s++;
+  let e=0;while(e<n-s&&e<m-s&&a[n-1-e].t===b[m-1-e].t)e++;
+  for(let i=0;i<s;i++)ops.push([0,b[i]]);
+  const x=a.slice(s,n-e),y=b.slice(s,m-e),p=x.length,q=y.length;
+  if(p&&q&&p*q>2000000)return null;
+  if(!p||!q){for(const t of x)ops.push([-1,t]);for(const t of y)ops.push([1,t]);}
+  else{
+    const W=q+1,L=new Uint16Array((p+1)*W);
+    for(let i=p-1;i>=0;i--)for(let j=q-1;j>=0;j--)L[i*W+j]=x[i].t===y[j].t?L[(i+1)*W+j+1]+1:Math.max(L[(i+1)*W+j],L[i*W+j+1]);
+    let i=0,j=0;
+    while(i<p&&j<q){
+      if(x[i].t===y[j].t){ops.push([0,y[j]]);i++;j++;}
+      else if(L[(i+1)*W+j]>=L[i*W+j+1]){ops.push([-1,x[i]]);i++;}
+      else{ops.push([1,y[j]]);j++;}
+    }
+    while(i<p)ops.push([-1,x[i++]]);
+    while(j<q)ops.push([1,y[j++]]);
+  }
+  for(let i=0;i<e;i++)ops.push([0,b[m-e+i]]);
+  return ops;
+}
+// The diff as prose: words that went are struck (del), new words are marked (ins), each run with a "-" or "+" only a screen reader meets. Text only, through
+// textContent. Null when the two texts are too large to compare word by word.
+function auWordDiff(before,after,name){
+  const ops=auWordOps(auWordToks(before),auWordToks(after));
+  if(!ops)return null;
+  const box=auEl("div",{class:"au-wd",role:"group","aria-label":"What changed in "+name});
+  // A paragraph is its runs, [kind, text]; the space between two runs of different kinds is plain text, in neither.
+  const paras=[[]];
+  for(const op of ops){
+    const k=op[0],tok=op[1];
+    // A paragraph break that stays or is new starts a paragraph; one that went leaves its words running on.
+    if(tok.t==="\\n"){if(k>=0)paras.push([]);continue;}
+    const para=paras[paras.length-1],last=para[para.length-1];
+    if(!last){para.push([k,tok.t]);continue;}
+    if(last[0]===k){last[1]+=(tok.sp?" ":"")+tok.t;continue;}
+    if(tok.sp){
+      if(k===0){para.push([0," "+tok.t]);continue;}
+      if(last[0]===0)last[1]+=" ";else para.push([0," "]);
+    }
+    para.push([k,tok.t]);
+  }
+  for(const para of paras){
+    if(!para.length)continue;
+    const p=auEl("p");
+    for(const sg of para){
+      if(sg[0]===0)p.append(sg[1]);
+      else p.append(auEl(sg[0]<0?"del":"ins",null,auEl("span",{class:"vh",text:sg[0]<0?"-":"+"}),sg[1]));
+    }
+    box.append(p);
+  }
+  return box;
+}
+// Open one mark. A text record: the word diff takes the place of its words (the words are hidden, not removed, and come back on close). The line diff
+// folds out under the record when there is no word diff (a drawn record: flow, chart, mock, schema; words that read the same before and after; a text
+// over the server's cap or too large to compare word by word), and also under the word diff when the server says the change is more than those words
+// (it.more: an attribute, a label, a link target, code). Nothing that Keep would sign is left out of what is shown.
+// A record put back as it was signed off (it.restored) has no diff to read: it says so.
+const AU_WORD_MAX=20000;
+function auDiffDraw(box,it){
+  const host=box.parentNode,rule=box.querySelector(".au-rule"),fold=box.querySelector(".au-mfold");
+  if(!host||!rule||!fold)return;
+  auDiffUndraw(box);
+  rule.setAttribute("aria-expanded","true");
+  if(it.restored===true)fold.append(auEl("p",{class:"au-why au-back",text:"Back as you signed it off. Keep signs it off again."}));
+  else{
+    const rec=host.closest?host.closest(".rec"):null;
+    const prose=host.querySelector(":scope > .body")||host.querySelector(":scope > .pq");
+    const words=typeof it.before==="string"&&typeof it.after==="string"&&it.before.length<=AU_WORD_MAX&&it.after.length<=AU_WORD_MAX&&it.before!==it.after&&!!prose&&!(rec&&rec.classList.contains("au-editing"));
+    const wd=words?auWordDiff(it.before,it.after,auMarkName(it)):null;
+    if(wd){
+      // The diff reads as the record does: its words' own size, weight and face.
+      const cs=getComputedStyle(prose);
+      wd.style.fontFamily=cs.fontFamily;wd.style.fontSize=cs.fontSize;wd.style.fontWeight=cs.fontWeight;wd.style.lineHeight=cs.lineHeight;
+      host.insertBefore(wd,prose);
+      host.classList.add("au-din");
+    }
+    if(!wd||it.more===true)fold.append(auDiffNode(typeof it.diff==="string"?it.diff:""));
+  }
+  if(!it.revertable&&typeof it.why==="string"&&it.why)fold.append(auEl("p",{class:"au-why",text:it.why}));
+  fold.hidden=!fold.firstChild;
+}
+function auDiffUndraw(box){
+  const host=box.parentNode,rule=box.querySelector(".au-rule"),fold=box.querySelector(".au-mfold");
+  if(host&&host.classList){host.classList.remove("au-din");host.querySelectorAll(":scope > .au-wd").forEach(n=>n.remove());}
+  if(rule)rule.setAttribute("aria-expanded","false");
+  if(fold){fold.hidden=true;fold.replaceChildren();}
+}
+// One diff is open at a time: opening another closes the one before.
+function auDiffShow(id){
+  const m=auMarkItems().find(x=>x.it.id===id),box=m?auMarkBox(id):null;
+  if(!box)return false;
+  if(auDiffAt&&auDiffAt!==id){const b=auMarkBox(auDiffAt);if(b)auDiffUndraw(b);}
+  auDiffAt=id;
+  auDiffDraw(box,m.it);
+  auStepSync();
+  return true;
+}
+// back: focus goes to the record's rule (Escape, or the stepper button that had focus is gone with the diff).
+function auDiffClose(back){
+  const id=auDiffAt;if(!id)return;
+  const b=auMarkBox(id);
+  if(b)auDiffUndraw(b);
+  auDiffAt=null;
+  if(back){const r=b?b.querySelector(".au-rule"):null;if(r)r.focus({preventScroll:true});}
+  auStepSync();
+}
+// Escape closes the open diff from the record, the stepper or the page; a field, a dialog and a menu keep their own Escape.
+document.addEventListener("keydown",(e)=>{
+  if(e.key!=="Escape"||e.defaultPrevented||(!auDiffAt&&!auAllShown))return;
+  const el=e.target;
+  if(!(el instanceof Element))return;
+  if(el.matches("input,textarea,select,[contenteditable]"))return;
+  if(el.closest('[role="dialog"],[role="menu"]'))return;
+  e.preventDefault();
+  // The Keep all list, when it is open, closes first; the diff is the press after.
+  if(auAllShown)auAllClose(false);else auDiffClose(true);
+});
+// ---- The stepper (pick 1): one quiet row where the undo toast sits, up while changes wait for review. "2 of 7", previous, next, then Keep and Undo for the
+// change whose diff is open, then Keep all. With no diff open it says how many there are, and Keep and Undo are not drawn: nothing is decided unseen.
+// Keep all signs nothing by itself: it opens the list of the records it would sign off, by name (the Menu's sign-off list, soRows), and the button under
+// that list signs exactly those. Keep, Undo and Keep all are the existing writes (auKeepOne, auUndoOne, agKeepAll); the stepper adds none of its own.
+function auStepSay(t){if(auStepEl)auStepEl.querySelector(".au-ssay").textContent=t;}
+// auAllShown: the plan (agPlanNow: the server's list and its plan base) whose records the open Keep all list names. Null while the list is closed.
+let auAllShown=null;
+function auAllBox(){return auStepEl?auStepEl.querySelector(".au-sall"):null;}
+function auAllDraw(){
+  const box=auAllBox(),plan=auAllShown;
+  if(!box||!plan)return;
+  const marks=auMarkItems(),n=plan.ids.length,head="Keep all signs off "+n+(n===1?" record":" records");
+  // Each name as the server gave it with the list; a row goes to its record and opens its diff, and the list stays.
+  const lines=plan.ids.map(id=>{const m=marks.find(x=>x.it.id===id),t=plan.titles&&typeof plan.titles[id]==="string"?plan.titles[id]:"";return {id:id,title:t||(m?auMarkName(m.it):id)};});
+  const go=auEl("button",{type:"button",class:"au-sb au-sk au-sgo","data-au":"all-go",text:"Keep these "+n});
+  go.disabled=auMarkBusy;
+  const no=auEl("button",{type:"button",class:"au-sb","data-au":"all-no",text:"Cancel"});
+  box.setAttribute("aria-label",head);
+  box.replaceChildren(auEl("p",{class:"au-sall-h",text:head}),auEl("div",{class:"so-list"},...soRows(lines)),auEl("div",{class:"au-sall-acts"},go,no));
+  box.hidden=false;
+}
+function auAllOpen(){
+  const plan=typeof agPlanNow==="function"?agPlanNow():null,box=auAllBox();
+  if(!plan||!box||auMarkBusy)return;
+  auAllShown=plan;
+  auAllDraw();
+  auStepSay("");
+  auStepSync();
+  // Focus goes to the list itself, never to the button that signs.
+  box.focus({preventScroll:true});
+}
+// The list is gone and nothing else moves (focus is the caller's).
+function auAllDrop(){
+  auAllShown=null;
+  const box=auAllBox();
+  if(box){box.hidden=true;box.replaceChildren();}
+  const all=auStepEl?auStepEl.querySelector('[data-au="all"]'):null;
+  if(all)all.setAttribute("aria-expanded","false");
+}
+// Keep these was pressed (agKeepAll): the list has done its work. Focus, if it was in the list, waits on the next change button while the write runs
+// (Keep all is locked then); when nothing is left the stepper goes and focus goes to the Menu button with it.
+function auAllSent(){
+  const box=auAllBox(),had=!!box&&box.contains(document.activeElement);
+  auAllDrop();
+  if(had&&auStepUp()){const nx=auStepEl.querySelector('[data-au="next"]');if(nx)nx.focus({preventScroll:true});}
+}
+// back: focus goes to Keep all (or, while that is off, to the next change button), as it does when focus was in the list.
+function auAllClose(back){
+  if(!auAllShown)return;
+  const box=auAllBox(),had=!!box&&box.contains(document.activeElement);
+  auAllDrop();
+  auStepSync();
+  if((back||had)&&auStepUp()){
+    const all=auStepEl.querySelector('[data-au="all"]'),to=all&&!all.disabled?all:auStepEl.querySelector('[data-au="next"]');
+    if(to)to.focus({preventScroll:true});
   }
 }
-function auMark(it,open){
-  const name=typeof it.title==="string"&&it.title?it.title:it.id;
-  const word=it.state==="added"?"New":it.state==="renamed"?"Renamed":"Changed";
-  const box=auEl("div",{class:"au-mark",role:"group","aria-label":word+": "+name,"data-au-mark":it.id,"data-k":auMarkKey(it)});
-  // The state word is the fold's button: it says what happened and, when pressed, what changed.
-  const sw=auEl("button",{type:"button",class:"au-ms","aria-expanded":"false",text:word});
-  const fold=auEl("div",{class:"au-mfold",hidden:""});
-  fold.append(auDiffNode(typeof it.diff==="string"?it.diff:""));
-  if(!it.revertable&&typeof it.why==="string"&&it.why)fold.append(auEl("p",{class:"au-why",text:it.why}));
-  const out=auEl("div",{class:"au-mout",role:"status","aria-live":"polite"});
-  const keep=auEl("button",{type:"button",class:"au-mb au-mk","data-au":"keep",text:"Keep","aria-label":"Keep "+name});
-  const acts=auEl("div",{class:"au-mrow"},keep);
-  let undo=null;
-  if(it.revertable){undo=auEl("button",{type:"button",class:"au-mb","data-au":"undo",text:"Undo","aria-label":"Undo "+name});acts.append(undo);}
-  box.append(auEl("div",{class:"au-mhead"},sw,acts),fold,out);
-  const show=(o)=>{sw.setAttribute("aria-expanded",o?"true":"false");fold.hidden=!o;};
-  if(open)show(true);
-  sw.addEventListener("click",()=>show(sw.getAttribute("aria-expanded")!=="true"));
+function auStepBuild(){
+  const b=(cls,au,text,label)=>{const x=auEl("button",{type:"button",class:cls,"data-au":au,text:text});if(label)x.setAttribute("aria-label",label);return x;};
+  const prev=b("au-sb","prev","↑","Previous change"),next=b("au-sb","next","↓","Next change");
+  const keep=b("au-sb au-sk au-sgo","keep","Keep"),undo=b("au-sb au-sk","undo","Undo"),all=b("au-sb au-sk","all","Keep all");
+  all.setAttribute("aria-expanded","false");all.setAttribute("aria-controls","au-sall");
+  const allBox=auEl("div",{class:"au-sall",id:"au-sall",role:"group",tabindex:"-1",hidden:""});
+  auStepEl=auEl("div",{class:"au-step",role:"group","aria-label":"Changes to review",hidden:""},allBox,auEl("span",{class:"au-sn"}),prev,next,keep,undo,all,auEl("p",{class:"au-ssay",role:"status","aria-live":"polite"}));
+  prev.addEventListener("click",()=>auStepGo(-1));
+  next.addEventListener("click",()=>auStepGo(1));
+  const cur=()=>auDiffAt?auMarkItems().find(m=>m.it.id===auDiffAt)||null:null;
+  const out=(id)=>{const bx=auMarkBox(id);return (bx&&bx.querySelector(".au-mout"))||auEl("div");};
   // Only a person's own click or key signs anything off: a script's dispatched event (isTrusted false) does nothing.
-  keep.addEventListener("click",(e)=>{if(!e.isTrusted)return;auKeepOne(it,name,out,keep);});
-  if(undo)undo.addEventListener("click",()=>auUndoOne(it,name,out,undo));
-  return box;
+  keep.addEventListener("click",(e)=>{if(!e.isTrusted)return;const m=cur();if(m)auKeepOne(m.it,auMarkName(m.it),out(m.it.id),keep);});
+  undo.addEventListener("click",()=>{const m=cur();if(m&&m.it.revertable&&m.it.restored!==true)auUndoOne(m.it,auMarkName(m.it),out(m.it.id),undo);});
+  // Keep all shows what it would sign off first; it writes nothing.
+  all.addEventListener("click",()=>{if(auAllShown)auAllClose(true);else auAllOpen();});
+  allBox.addEventListener("click",(e)=>{
+    const t=e.target&&e.target.closest?e.target.closest("button"):null;if(!t)return;
+    const a=t.getAttribute("data-au");
+    if(a==="all-no"){auAllClose(true);return;}
+    // Exactly the list on screen is signed off (agKeepAll refuses any other plan), and only from a person's own click or key.
+    if(a==="all-go"){if(e.isTrusted&&auAllShown&&typeof agKeepAll==="function")agKeepAll(auAllShown);return;}
+    const id=t.getAttribute("data-so");if(id)auStepTo(id,"",true);
+  });
+  auStepEl.addEventListener("keydown",(e)=>{
+    // Escape closes the open list first; the diff's own Escape (on the document) is the press after.
+    if(e.key==="Escape"&&auAllShown&&!e.defaultPrevented){e.preventDefault();auAllClose(true);return;}
+    // A held key decides one change, not the ones that step in under it.
+    if(e.repeat&&(e.key==="Enter"||e.key===" ")&&e.target&&e.target.closest&&e.target.closest(".au-sk"))e.preventDefault();
+  });
+  if(typeof ResizeObserver==="function")new ResizeObserver(()=>auToastSize()).observe(auStepEl);
+  document.body.append(auStepEl);
+}
+function auStepSync(){
+  if(typeof main==="undefined"||!main)return;
+  const list=auMarkItems(),n=list.length;
+  if(auDiffAt&&!list.some(m=>m.it.id===auDiffAt))auDiffAt=null;
+  const toast=main.querySelector(".au-undo");
+  const aside=auToastForced&&!!toast&&!toast.hidden;
+  if(!n||aside){
+    if(auStepUp()){
+      const had=auStepEl.contains(document.activeElement);
+      if(auAllShown)auAllDrop();
+      auStepEl.hidden=true;
+      if(had&&!aside){const mb=document.getElementById("more-btn");if(mb)mb.focus();}
+      auToastSize();
+      // Nothing left to review: the toast for the last change has its corner back.
+      if(!n)auToastBack();
+    }
+    return;
+  }
+  // The toast is for the last change only, and hides while the stepper is up.
+  if(toast&&!toast.hidden)auToastYield();
+  if(!auStepEl)auStepBuild();
+  const q=(a)=>auStepEl.querySelector('[data-au="'+a+'"]');
+  const i=list.findIndex(m=>m.it.id===auDiffAt),cur=i<0?null:list[i];
+  const count=cur?(i+1)+" of "+n:n+(n===1?" change":" changes"),sn=auStepEl.querySelector(".au-sn");
+  if(sn.textContent!==count)sn.textContent=count;
+  const keep=q("keep"),undo=q("undo"),all=q("all");
+  // A record put back as it was signed off has nothing left to undo.
+  keep.hidden=!cur;undo.hidden=!cur||!cur.it.revertable||cur.it.restored===true;
+  // Keep waits while the page is drawn from another file than the changes were read from (a write or a live change on its way to the page).
+  keep.disabled=auMarkBusy||!auVerCurrent();
+  if(cur){keep.setAttribute("aria-label","Keep "+auMarkName(cur.it));undo.setAttribute("aria-label","Undo "+auMarkName(cur.it));}
+  // Keep all is bound to the list the server gave a plan base for (agPlanNow); it waits for that list to be current and says how many. Which ones is the
+  // list it opens (auAllDraw), on screen, not in a label.
+  let plan=null;
+  try{if(typeof agPlanNow==="function")plan=agPlanNow();}catch(e){}
+  const label=plan?"Keep all "+plan.ids.length:"Keep all";
+  if(all.textContent!==label)all.textContent=label;
+  all.disabled=!plan||auMarkBusy;
+  // The open list names one plan. A new one (the file or the changes moved) is drawn in its place and said; with none ready the list closes, since nothing
+  // can be signed from a list that is not current.
+  if(auAllShown&&plan!==auAllShown){
+    const box=auAllBox(),had=!!box&&box.contains(document.activeElement);
+    if(plan){auAllShown=plan;auAllDraw();if(had&&box)box.focus({preventScroll:true});auStepSay("The list changed.");}
+    else{auAllDrop();if(had){const nx=q("next");if(nx)nx.focus({preventScroll:true});}auStepSay("The changes moved. Open Keep all again.");}
+  }
+  all.setAttribute("aria-expanded",auAllShown?"true":"false");
+  const go=auStepEl.querySelector('[data-au="all-go"]');if(go)go.disabled=auMarkBusy;
+  auStepEl.hidden=false;
+  auToastSize();
+  // Keep is locked after a write until the changes are read again from the new file; the focus it was owed lands then, unless the person moved on.
+  if(auStepFocus&&!keep.disabled){const a=document.activeElement;if(!a||a===document.body||auStepEl.contains(a))auStepFocusDue();}
+}
+// A focus asked for while the stepper's buttons were locked (a write on its way) is given once they are not.
+function auStepFocusDue(){
+  if(!auStepFocus||!auStepUp())return;
+  let b=auStepEl.querySelector('[data-au="'+auStepFocus+'"]');
+  if(b&&b.hidden)b=auStepEl.querySelector('[data-au="keep"]');
+  if(!b||b.hidden||b.disabled)return;
+  auStepFocus="";
+  b.focus({preventScroll:true});
+}
+function auStepGo(dir){
+  const list=auMarkItems();
+  if(!list.length)return;
+  const i=list.findIndex(m=>m.it.id===auDiffAt);
+  const m=list[i<0?(dir>0?0:list.length-1):(i+dir+list.length)%list.length];
+  auStepTo(m.it.id,"",true);
+}
+// To one change: what holds its record is opened, its diff is opened, it is scrolled clear of the bar and the stepper, and the live region says where
+// the stepper is ("Kept. 2 of 6: title"). Focus is not moved here. smooth: a person's own step; a step after a write is not animated.
+function auStepTo(id,lead,smooth){
+  let m=auMarkItems().find(x=>x.it.id===id);
+  if(!m)return false;
+  const r=(typeof revealRecord==="function"?revealRecord(id):null)||m.rec;
+  for(let p=r.parentElement?r.parentElement.closest("details"):null;p;p=p.parentElement?p.parentElement.closest("details"):null)p.open=true;
+  r.open=true;
+  if(!auDiffShow(id))return false;
+  auStepSay("");
+  const list=auMarkItems(),i=list.findIndex(x=>x.it.id===id);
+  m=list[i]||m;
+  // A record taller than most of the screen is shown from its top; a short one sits in the middle.
+  const tall=innerWidth<600||m.rec.getBoundingClientRect().height>innerHeight*0.5;
+  m.rec.scrollIntoView({behavior:smooth&&!(typeof reducedMotion==="function"&&reducedMotion())?"smooth":"auto",block:tall?"start":"center"});
+  auSay((lead||"")+(i+1)+" of "+list.length+": "+auMarkName(m.it));
+  return true;
 }
 // Where focus goes after deciding this one: the changes after it in page order, then the ones before.
 function auMarkPref(id){
@@ -704,11 +1099,13 @@ async function auKeep(ids,base,page){
 }
 async function auKeepOne(it,name,out,btn){
   // Set before any await: a second press (double click, held key) finds it and does nothing.
-  if(auMarkBusy)return;
+  // The page must be drawn from the file this change was read from: the diff on screen is then the one being signed.
+  if(auMarkBusy||!auVerCurrent())return;
   auMarkBusy=true;auMarkLock(true);out.textContent="";
   try{
     const pref=auMarkPref(it.id);
-    const j=await auKeep([it.id]);
+    // page: the file the versions report (and so this diff) was read from. The server refuses (409) when the file moved since.
+    const j=await auKeep([it.id],undefined,auVerBase());
     if(j.ok){
       auMarkWant={ids:[it.id],verb:"Kept",pref:pref};
       await auDone(j,{});
@@ -1340,7 +1737,9 @@ function auMainExtras(){
   main.querySelectorAll(":scope > .au-undo").forEach(x=>x.remove());
   const nodes=[];
   let toast=null;
-  if(auUndoText!==null){toast=auUndoBox(auUndoText,auQuick);if(auToastOff||auVerPanel||document.getElementById("ag-card"))toast.hidden=true;nodes.push(toast);}
+  // The toast is for the last change only; while changes wait for review the stepper has its corner (unless the Menu asked for the toast).
+  if(auUndoText===null)auToastForced=false;
+  if(auUndoText!==null){toast=auUndoBox(auUndoText,auQuick);if(auToastOff||auVerPanel||document.getElementById("ag-card")||(!auToastForced&&auMarkItems().length>0))toast.hidden=true;nodes.push(toast);}
   const first=[...main.children].find(c=>!c.matches("#au-bar,.au-flash"));
   for(const n of nodes)main.insertBefore(n,first||null);
   auUndoSync();
@@ -1446,9 +1845,8 @@ function soSection(id){
   const h=sec?sec.querySelector(":scope > .sec-head > h2"):null,t=h&&h.textContent?h.textContent.trim():"";
   return t||"Top of the page";
 }
-function soDraw(lines){
-  const list=document.getElementById("so-list"),all=document.getElementById("so-all");
-  if(!list||!all)return;
+// A named list of records, by section: a heading line, then one row (a button) per record. Shared by the Menu's sign-off list and the stepper's Keep all list.
+function soRows(lines){
   const groups=new Map();
   for(const l of lines){const s=soSection(l.id);if(!groups.has(s))groups.set(s,[]);groups.get(s).push(l);}
   const kids=[];
@@ -1456,7 +1854,12 @@ function soDraw(lines){
     kids.push(auEl("p",{class:"so-sec",text:s}));
     for(const l of ls)kids.push(auEl("button",{type:"button",class:"so-row","data-so":l.id},auEl("span",{class:"so-t",text:l.title||l.id})));
   }
-  list.replaceChildren(...kids);
+  return kids;
+}
+function soDraw(lines){
+  const list=document.getElementById("so-list"),all=document.getElementById("so-all");
+  if(!list||!all)return;
+  list.replaceChildren(...soRows(lines));
   all.disabled=!lines.length||soBusy;
   all.textContent=lines.length?"Sign off all "+lines.length:"Sign off all";
   soPlace();
