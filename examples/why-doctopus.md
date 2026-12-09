@@ -2,6 +2,9 @@
 title: Why Doctopus
 status: researching
 created: 2026-12-09
+verified_by: Sam
+verified_on: 2026-12-09
+review_by: 2027-03-09
 sections:
   - id: problem
     title: The problem
