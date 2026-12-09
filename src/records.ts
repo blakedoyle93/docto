@@ -178,6 +178,15 @@ export type DocTypeId = (typeof DOC_TYPE_IDS)[number];
 export const DOC_STATUSES = ["researching", "decided", "built", "shipped", "archived"] as const;
 export type DocStatus = (typeof DOC_STATUSES)[number];
 
+/** Frontmatter verified_by, verified_on, review_by. `by` is left out only where a build took approver names off (--no-approvers). */
+export interface Verified {
+  by?: string;
+  on: string;
+  /** The day it should be read again. */
+  until: string;
+}
+export const VERIFY_KEYS = ["verified_by", "verified_on", "review_by"] as const;
+
 /** Days after which a refs-checked day is stale, when the doc sets no refs-stale-days. */
 export const REFS_STALE_DAYS = 14;
 
@@ -324,6 +333,8 @@ export interface Doc {
   repoUrls?: Record<string, string>;
   /** Frontmatter `excerpts: true`: records that the doc expects its cited code in the page. It switches nothing on: only `--excerpts` on the command does (excerpt.ts); build and share print a hint when the flag is missing. */
   excerpts?: boolean;
+  /** Frontmatter `verified_by:`, `verified_on:`, `review_by:`: a person read the whole doc and stands by it until the review day. Written only by `docto verify` (a person's command); no MCP tool or page route may add or change it. */
+  verified?: Verified;
   /** Frontmatter `refs-stale-days:` (1 to 3650): a refs-checked day older than this many days is called stale on the page and by check (refs-stale). Unset: REFS_STALE_DAYS. */
   refsStaleDays?: number;
   /** Frontmatter values the parser ignored (bad status, bad date). Shown by lint, never block a build. */

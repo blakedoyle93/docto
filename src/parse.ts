@@ -21,7 +21,7 @@ import {
   type RecordType,
   type Ref,
 } from "./records.js";
-import { ACTION_STATES, ASSUMPTION_STATES, CONFLICT_NOTE_MAX, CONFLICT_STATES, DECISION_STATES, DOC_STATUSES, DOC_TYPE_IDS, NOTE_TONES, REQ_PRIORITIES, REQ_STATES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocTypeId, type DocWarning } from "./records.js";
+import { ACTION_STATES, ASSUMPTION_STATES, CONFLICT_NOTE_MAX, CONFLICT_STATES, DECISION_STATES, DOC_STATUSES, DOC_TYPE_IDS, NOTE_TONES, REQ_PRIORITIES, REQ_STATES, SOURCE_KINDS, type DecisionMeta, type DocStatus, type DocTypeId, type DocWarning, type Verified } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
 import { externalSends, parseMock, stepNumber } from "./mock.js";
 import { stepLinks } from "./graph.js";
@@ -415,6 +415,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
   let repoUrls: Record<string, string> | undefined;
   let excerpts: boolean | undefined;
   let refsStaleDays: number | undefined;
+  let verified: Verified | undefined;
   const docDates: { created?: string; shared?: string } = {};
   // A bad lifecycle value is ignored with a warning: it must never stop the doc building.
   const docWarnings: DocWarning[] = [];
@@ -475,6 +476,15 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
               else (repos ??= {})[name] = path.trim();
             }
           }
+        }
+        if (obj.verified_by !== undefined || obj.verified_on !== undefined || obj.review_by !== undefined) {
+          // A stamp a person wrote with docto verify. All of it reads, or none of it does: half a stamp says nothing.
+          const day = (v: unknown) => (v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString().slice(0, 10) : typeof v === "string" && isDate(v.trim()) ? v.trim() : "");
+          const on = day(obj.verified_on), until = day(obj.review_by);
+          const by = typeof obj.verified_by === "string" ? obj.verified_by.trim() : "";
+          const why = !on ? "verified_on is not a real date written YYYY-MM-DD" : !until ? "review_by is not a real date written YYYY-MM-DD" : until < on ? "review_by is before verified_on" : obj.verified_by !== undefined && badName(by) ? `verified_by ${badName(by)}` : "";
+          if (why) docWarnings.push({ line: fmLine(obj.verified_on === undefined || on ? "review_by" : "verified_on"), message: `frontmatter verification ignored: ${why}. Stamp it again with ${CMD} verify <file.md>` });
+          else verified = { ...(by ? { by } : {}), on, until };
         }
         if (obj["refs-stale-days"] !== undefined) {
           const v = obj["refs-stale-days"];
@@ -1091,6 +1101,6 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     err(d.line, `duplicate id "${d.id}": line ${d.first} and line ${d.line} both use it. Give the second its own id: ${CMD} rename-id ${file} ${d.id} ${free} --line ${d.line}`);
   }
   errors.sort((a, b) => a.line - b.line);
-  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...(docType ? { type: docType } : {}), ...(docAsk ? { ask: docAsk } : {}), ...docDates, ...(repos ? { repos } : {}), ...(repoUrls ? { repoUrls } : {}), ...(excerpts !== undefined ? { excerpts } : {}), ...(refsStaleDays !== undefined ? { refsStaleDays } : {}), ...(docWarnings.length ? { warnings: docWarnings } : {}) };
+  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...(docType ? { type: docType } : {}), ...(docAsk ? { ask: docAsk } : {}), ...docDates, ...(repos ? { repos } : {}), ...(repoUrls ? { repoUrls } : {}), ...(excerpts !== undefined ? { excerpts } : {}), ...(refsStaleDays !== undefined ? { refsStaleDays } : {}), ...(verified ? { verified } : {}), ...(docWarnings.length ? { warnings: docWarnings } : {}) };
   return { doc, errors };
 }

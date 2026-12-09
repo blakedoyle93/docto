@@ -8,7 +8,7 @@ import { parseFlow } from "./flow.js";
 import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { hiddenChar, parseSchema } from "./schema.js";
-import { isPlaceholder, plainMsg, ACTION_STATES, ASSUMPTION_STATES, REQ_PRIORITIES, REQ_STATES, STATUSES, AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, NOTE_TONES, PROBLEM_SOURCES, SOURCE_KINDS, type Audience, type DocRecord, type RecordType } from "./records.js";
+import { isPlaceholder, plainMsg, ACTION_STATES, ASSUMPTION_STATES, REQ_PRIORITIES, REQ_STATES, STATUSES, AUDIENCES, DECISION_STATES, DEPTHS, DOC_STATUSES, NOTE_TONES, PROBLEM_SOURCES, SOURCE_KINDS, VERIFY_KEYS, type Audience, type DocRecord, type RecordType } from "./records.js";
 import { badName, decisionModel, detectSource, isDate, sourceUrl, today } from "./decisions.js";
 import { PROBLEM_QUESTIONS_MAX, QUESTION_MAX, parseFigure, parseImpact, parseOptions, parseProblem } from "./intake.js";
 import { CMD, NAME } from "./brand.js";
@@ -17,7 +17,7 @@ import { refusedScheme } from "./url-policy.js";
 import { visibleSiblings, type Shown } from "./order.js";
 import { SRC_LONG, srcTooLong } from "./src-limit.js";
 import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
-import { approvalLeak, says } from "./approval-leak.js";
+import { approvalLeak, says, verifiedLeak } from "./approval-leak.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
 
@@ -1969,6 +1969,12 @@ export function withoutRevivedApprovals(current: string, restored: string, file:
   const was = new Map(b.doc.records.map((r) => [r.id, r]));
   let source = restored;
   const notes: string[] = [];
+  if (verifiedLeak(b.doc.verified, a.doc.verified)) {
+    const off = verifyDoc(source, file, { clear: true });
+    if (!off.ok) return { ok: false, errors: off.errors };
+    source = off.source;
+    notes.push(`the doc was verified in that version; the stamp is left off (only ${CMD} verify writes one)`);
+  }
   for (const r of a.doc.records) {
     const o = was.get(r.id);
     const stamp = r.extra?.[APPROVED_BY] !== o?.extra?.[APPROVED_BY] || r.extra?.[APPROVED_ON] !== o?.extra?.[APPROVED_ON];
@@ -2031,6 +2037,49 @@ export function setDoc(src: string, file: string, o: { key: string; value: strin
     return fail(`${o.key} would not read back unchanged, nothing written`);
   }
   return { ok: true, source: next, id: o.key, at: where + 1 };
+}
+
+/**
+ * Stamp the doc verified (`docto verify`, a person's command): verified_by, verified_on and review_by, written together.
+ * `clear` takes all three off. Not a set-doc key, not a runOp, not an MCP tool: approval-leak.ts refuses any other
+ * write that adds or changes the stamp. Touches only those lines of the frontmatter; everything else must read back unchanged.
+ */
+export function verifyDoc(src: string, file: string, o: { by: string; on: string; until: string } | { clear: true }): EditResult {
+  if (!("clear" in o)) {
+    const bad = badName(o.by);
+    if (bad) return fail(`the name ${bad}: pass --by NAME, or set git's user.name`);
+    if (!isDate(o.on) || !isDate(o.until)) return fail("a verification needs real dates written YYYY-MM-DD");
+    if (o.until <= o.on) return fail(`the review day (${o.until}) must come after today (${o.on})`);
+  }
+  const before = load(src, file);
+  if (before.errors.length) return fail("fix these first:", ...before.errors);
+  if ("clear" in o && !before.doc.verified && !VERIFY_KEYS.some((k) => new RegExp(`^${k}:`, "m").test(src))) return fail("the doc is not verified: nothing to take off");
+  const nl = eol(src);
+  const lines = src.split(/\r?\n/);
+  if (!isFrontmatterOpen(lines[0])) return fail("doc has no frontmatter");
+  let end = lines.indexOf("---", 1);
+  if (end < 0) return fail("doc has no frontmatter");
+  // Take every old line of the stamp off (a value written over several lines is refused, not half rewritten), then write the new one above sections:.
+  for (let i = end - 1; i > 0; i--) {
+    if (!VERIFY_KEYS.some((k) => new RegExp(`^${k}:(\\s|$)`).test(lines[i] as string))) continue;
+    if (/^\s+\S/.test(lines[i + 1] ?? "") && i + 1 < end) return fail(`${(lines[i] as string).split(":")[0]} is written over several lines in the frontmatter: change it by hand`);
+    lines.splice(i, 1);
+    end--;
+  }
+  let where = 1;
+  if (!("clear" in o)) {
+    const sec = lines.findIndex((l, i) => i > 0 && i < end && /^sections:/.test(l));
+    where = sec >= 0 ? sec : end;
+    lines.splice(where, 0, `verified_by: ${yamlText(o.by)}`, `verified_on: ${o.on}`, `review_by: ${o.until}`);
+  }
+  const next = lines.join(nl);
+  const check = load(next, file);
+  if (check.errors.length) return fail("the edit would break the doc, nothing written:", ...check.errors);
+  const want = "clear" in o ? undefined : { by: o.by.trim(), on: o.on, until: o.until };
+  if (JSON.stringify(check.doc.verified) !== JSON.stringify(want) || JSON.stringify([check.doc.title, check.doc.sections, check.doc.records.length]) !== JSON.stringify([before.doc.title, before.doc.sections, before.doc.records.length])) {
+    return fail("the verification would not read back as written, nothing written");
+  }
+  return { ok: true, source: next, id: "verified", at: where + 1 };
 }
 
 /** Small line diff for --dry-run: trims the common head and tail, shows two lines of context. */

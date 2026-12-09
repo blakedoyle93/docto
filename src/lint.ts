@@ -1,5 +1,5 @@
 import { danglingRefs } from "./graph.js";
-import { refsAge, staleDaysOf } from "./refresh.js";
+import { refsAge, reviewDue, staleDaysOf } from "./refresh.js";
 import { isPlaceholder, type Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
@@ -15,7 +15,7 @@ import { isAgentReply, loadJobs, loadReviews, type ReviewSet } from "./reviews.j
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "attribute-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos" | "action-no-owner" | "action-overdue" | "assumption-no-evidence" | "requirement-no-priority" | "refs-stale";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "attribute-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos" | "action-no-owner" | "action-overdue" | "assumption-no-evidence" | "requirement-no-priority" | "refs-stale" | "review-overdue";
   message: string;
 }
 
@@ -181,6 +181,7 @@ export function lintDoc(doc: Doc, /** Today as YYYY-MM-DD. Passed in by the comm
       }
     }
   }
+  if (doc.verified && reviewDue(doc.verified, today)) out.push({ line: 1, rule: "review-overdue", message: `the doc was verified${doc.verified.by ? ` by ${doc.verified.by}` : ""} on ${doc.verified.on} until ${doc.verified.until}, which has passed: read it again, then ${CMD} verify <file> (a person's command), or take the stamp off with --clear` });
   // A doc that says it is decided, built or shipped while records in it are still unreviewed is claiming more than it has.
   const rv = reviewTally(doc);
   if (rv.pending && (doc.status === "decided" || doc.status === "built" || doc.status === "shipped")) {
