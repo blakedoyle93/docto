@@ -264,7 +264,7 @@ async function wkFinish(){
   // Saved: the progress line (agent-client.ts) takes the pill slot. A word first when something was cut short.
   const cut=failed?Lab+" saved, but it stopped early"+(why?": "+why:"."):capped?Lab+" saved. It stopped at the 60 minute limit.":"";
   const unsigned=signed?"":"Saved, but Doctopus cannot be told about it on this computer.";
-  if(signed&&typeof agMine==="function")agMine(true,rid,thr);
+  if(signed&&typeof agMine==="function")agMine(true,rid,thr,ms);
   if(cut||unsigned)wkSay((cut&&unsigned?cut+" ":cut)+unsigned,9000);
   else wkPillOff();
 }

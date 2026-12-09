@@ -280,6 +280,11 @@ function readEvents(dir: string): Ev[] {
   return out;
 }
 
+/** Whether the pointer log of a recording names anything on the page: a record the pointer was over, or a passage selected. */
+export function pointedAt(dir: string): boolean {
+  return readEvents(dir).some((e) => (e.kind === "move" && e.recordId !== undefined) || (e.kind === "select" && e.quote !== undefined));
+}
+
 /** What the pointer did between two times: the records it was over (most time first), what was selected, where it scrolled to. */
 function pointerNote(evs: Ev[], from: number, to: number): string {
   const over = new Map<string, number>();

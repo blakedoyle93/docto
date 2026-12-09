@@ -2,17 +2,17 @@
 
 In place, no worktree/branch/commit. Read CLAUDE.md, docs/BUILDER-CHECKLIST.md (tests deferred, keep tsc green). Implied UI. GOTCHA: String.raw client files: single escapes, \u escapes ASCII.
 
-Blake: "Give me in plain English: based on the recording, these are the things I noticed and this is what I'm probably going to change. Just text." Copy and edge cases: docs/ux/u5-recording-journey.md (follow it).
+Blake: "based on the recording, these are the things I noticed and this is what I'm probably going to change. Just text." Then he says yep or corrects; THEN changes. Copy/edge cases: docs/ux/u5-recording-journey.md. Code facts: docs/research/2026-12-09-ux-benchmark/recording-agent.md "What should change in the U5 spec".
 
-Today: src/runner.ts WALK_RULES (~116) edits the doc at once as pending records; the page shows review marks and diffs.
+Today: runner.ts:116 WALK_RULES edits at once; card ends Next change / Keep all (agent-client.ts:509-524); replies clamp to 4 lines (agent-client.ts:18, 502-506).
 
 Build:
-1. Walk turn changes nothing: read-only docto tools for walk items. WALK_RULES asks for spec §2: "Mainly:" line first (never housekeeping), "What I noticed" (m:ss, his words, every point incl. review asks, max 7), numbered "What I'd change" (Docto points under "About Docto, not this doc"), each noticed line answered, up to 3 "Also found" from review asks, ends "Go ahead with these?". Max 14 lines.
-2. Page: that reply reads as text, two headed lists, no review marks/diff/Keep-Undo. Under it one "Go ahead" button plus the existing reply (type/dictate).
-3. "Go ahead" or a typed/dictated reply is a normal note on the same thread, tied to that recording's plan; that turn makes the changes as pending records, then "Done." and one line per number (or "Could not: reason"). Ambiguous reply: restate, don't edit.
-4. Progress copy per spec §1 (agent-client.ts ~122-145): new step 3 "Writing up what I noticed", no "editing" before Go ahead; too-short and failure replies.
-5. Spec §4: reload restores reply and pill; a second recording queues; older reply labelled "From your m:ss recording".
+1. Walk turn is read-only. WALK_RULES per spec §2: "Mainly:" first, "What I noticed" (m:ss, his words, every point incl. review asks, max 7), numbered "What I'd change" (Docto points under "About Docto, not this doc"), each point answered, up to 3 "Also found". If unsure what it heard, ask ONE question instead of a plan. Ends "Go ahead with these?".
+2. Card: plan text shown in full (no clamp, no More), two headed lists, no review marks/Keep. "Go ahead" is the one solid button below it; typed/dictated reply still works ("all but 2").
+3. Go ahead / reply = a note on the same thread tied to that plan; that turn writes pending records, replies "Done." + one row per number that jumps to its record ("Could not: reason"), and the existing Keep all N stays on that card. Ambiguous reply: restate only.
+4. Progress per spec §1: new "Writing up what I noticed", no editing wording before Go ahead; too-short and failure replies.
+5. Spec §4: reload restores; second recording queues; older plan labelled "From your m:ss recording".
 
-Live check: you can't run servers or the runner. Run `npm run build`. Tell the coordinator how to show a walk reply without the runner (fixture say line or reply.json) and what to look at at 390 and 1440.
+Live check: you can't run servers/runner. `npm run build`; tell the coordinator how to show a walk reply without the runner and what to check at 390/1440.
 
-Report, first line: done / not done per item, files touched, anything cut.
+First line: done/not per item, files.
