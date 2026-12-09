@@ -13,7 +13,9 @@ Tell your agent what you are working on. It interviews you, gathers the sources,
 
 <p align="center">
   <a href="#get-started">Get started</a> ·
+  <a href="#see-it">See it</a> ·
   <a href="#what-to-say">What to say</a> ·
+  <a href="examples/why-doctopus.md">Why Doctopus</a> ·
   <a href="docs/guide/github-comments.md">Comments</a> ·
   <a href="docs/guide/sharing.md">Share</a> ·
   <a href="#reference">Reference</a>
@@ -22,7 +24,7 @@ Tell your agent what you are working on. It interviews you, gathers the sources,
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
-    <img src="docs/readme/hero-light.png" width="720" alt="A Doctopus page: the title, the customer's words, and a claim with its evidence in the margin">
+    <img src="docs/readme/hero-light.png" width="720" alt="A Doctopus page: contents on the left, claims with folded sources in the middle, a reader's comment hanging level with the words it is about">
   </picture>
 </p>
 
@@ -31,6 +33,25 @@ Tell your agent what you are working on. It interviews you, gathers the sources,
 - **Nothing counts until you approve it.** The agent's writes are always pending. It cannot approve for you.
 - **One HTML page out.** It reads on a phone or a desk, and teammates comment right on it.
 - **Local only.** Plain markdown files, no hosting, no accounts, no AI call of its own. The agent brings the model.
+
+Why it exists, as a Doctopus doc: [examples/why-doctopus.md](examples/why-doctopus.md) (`docto serve examples/why-doctopus.md`). The page in every picture below is that doc.
+
+## See it
+
+**Highlight to comment.** A reader selects words, writes, and the comment hangs in the margin level with what it is about.
+
+<p align="center"><img src="docs/readme/comment.gif" width="800" alt="Selecting 'a stale doc stops being trusted', typing a question, and the comment appearing in the margin beside the phrase"></p>
+
+**Sources fold out, drawings play.** Each claim's sources sit behind one quiet chip. A flow steps through itself with Play.
+
+<p align="center"><img src="docs/readme/sources.gif" width="800" alt="Opening '2 sources' under a claim, then pressing Play on a flow that lights each step in turn"></p>
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>Record, get a plan back.</b> With <code>docto start</code> the agent answers in the page. Record a walkthrough (screen and voice) and it reads it, then shows what it noticed and what it would change. Nothing changes until you press Go ahead.<br><br><img src="docs/readme/plan-card.png" width="380" alt="Doctopus's reply to a recording: Mainly, What I noticed with timestamps, What I'd change, then Go ahead and Reply"></td>
+<td width="50%" valign="top"><b>Same page on a phone.</b> Mocks click, comments drop under their record, nothing scrolls sideways.<br><br><img src="docs/readme/phone-390.png" width="300" alt="The doc at 390px wide: a clickable phone mock with its step list"></td>
+</tr>
+</table>
 
 ## Get started
 
@@ -63,7 +84,7 @@ The agent asks one question at a time (what did the customer say, how many hit i
 docto serve docs/holds.md --author   # opens on 127.0.0.1:4747
 ```
 
-Highlight any sentence to comment on it. Your agent sees the comment next time you ask. `--author` also lets you approve records and fix wording in place.
+Highlight any sentence to comment on it. Your agent sees the comment next time you ask. Or run `docto start` in the folder: it opens the newest doc with the agent on, so notes and recordings you make on the page get answered there. `--author` also lets you approve records and fix wording in place.
 
 **5. Approve.** With `--author` the page asks nothing: records are assumed right, and you change what is wrong by clicking it. The Menu has one quiet row, "N not signed off", that lists them by section (each row jumps to its record) with one "Sign off all" button, your click and nothing else; a reader sees "Not reviewed yet" only. You can also approve in the terminal with `docto approve` (the agent can show you the line; you run it). Changing an approved record sends it back for review.
 
