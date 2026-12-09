@@ -355,7 +355,7 @@ const PLACEMENT_KEYS = ["audience", "depth", "visibility", "section", "lens"];
  * `keep`: the author passed --keep-status. Changing status itself, or only where a record is placed, takes nothing back.
  */
 /** Keys that file a record without changing what it states: a date, a ticket's state, the links beside it. */
-const METADATA_KEYS = ["date", "ticket-status", "refs"];
+const METADATA_KEYS = ["date", "ticket-status", "refs", "refs-checked"];
 /** True when setting `key` on a record of this type leaves its approval alone. */
 export function keepsApproval(type: RecordType, key: string): boolean {
   if (key === "status" || PLACEMENT_KEYS.includes(key) || METADATA_KEYS.includes(key)) return true;
@@ -1220,7 +1220,7 @@ export function moveVisible(src: string, file: string, o: { id: string; dir: str
   return fail(`moving ${o.id} ${o.dir} in the file would not show it ${o.dir} on the page (the page lists a section's summary and its first depth=summary record first). Change its depth, or place it with move --before / --after`);
 }
 
-const COMMON_KEYS = ["audience", "depth", "visibility", "status", "section", "refs", "ticket-status"] as const;
+const COMMON_KEYS = ["audience", "depth", "visibility", "status", "section", "refs", "ticket-status", "refs-checked"] as const;
 const DECISION_KEYS = ["date", "decided_by", "state", "source", "url", "supersedes"] as const;
 /** Keys that replace (part of) a record's body, not an attribute. From the browser they need the base hash, like text. */
 export const BODY_KEYS: readonly string[] = ["text", "source", "csv", "annotations", "body", "criteria", "rows", "hotspots"];
@@ -1266,7 +1266,7 @@ const NEVER_EMPTY = ["audience", "depth", "visibility", "status", "section", "le
 
 /** A record's values as `set` would take them back: what the browser's Set menu and `edit` start from. */
 export function currentValues(r: DocRecord): Record<string, string> {
-  const o: Record<string, string | undefined> = { section: r.section, caption: r.caption, lens: r.lens, for: r.for };
+  const o: Record<string, string | undefined> = { section: r.section, caption: r.caption, lens: r.lens, for: r.for, "refs-checked": r.refsChecked };
   if (r.type === "evidence") o.src = r.extra.src;
   if (r.tone) o.tone = r.tone;
   if (r.decision) Object.assign(o, { date: r.decision.date, decided_by: r.decision.by, state: r.decision.state, source: r.decision.source, url: r.decision.url, supersedes: r.decision.supersedes });

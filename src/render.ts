@@ -3,6 +3,7 @@ import { safeUrl } from "./url-policy.js";
 import { citeDrift } from "./cite-shape.js";
 import { REVIEW_LABELS, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
+import { checkedWords, refsAge } from "./refresh.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
 import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
@@ -105,28 +106,36 @@ function isOpen(r: DocRecord): boolean {
 const REF_LABELS: Record<string, string> = { github: "GitHub", notion: "Notion", slack: "Slack", ticket: "Ticket" };
 const TICKET_LABELS: Record<string, string> = { linear: "Linear", jira: "Jira", "github-issue": "GitHub issue" };
 
-/** A ticket chip: provider, id, and the status the author set. A plain link; nothing is fetched. */
-function ticketHtml(f: Ref): string {
+/** A ticket chip: provider, id, the status the author or the refresh pass set, and the day it was checked. A plain link; nothing is fetched. */
+function ticketHtml(f: Ref, age?: RefsAge): string {
+  const st = [f.status ?? "", age ? checkedWords(age) : ""].filter(Boolean).join(", ");
   return (
     `<a class="ref ref-ticket" data-sn="${escapeHtml(refName(f))}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
     `<span class="ref-k">${TICKET_LABELS[f.provider ?? ""] ?? "Ticket"}</span><span class="tk-id">${escapeHtml(f.id ?? "")}</span>` +
-    (f.status ? `<span class="tk-st">${escapeHtml(f.status)}</span>` : "") +
+    (st ? `<span class="tk-st${age?.stale ? " tk-old" : ""}">${escapeHtml(st.charAt(0).toUpperCase() + st.slice(1))}</span>` : "") +
     `</a>`
   );
 }
 
-function refsHtml(r: DocRecord): string {
-  if (!r.refs?.length) return "";
+type RefsAge = NonNullable<ReturnType<typeof refsAge>>;
+
+/** A record's links. The refresh pass's day rides on each ticket chip; with no ticket it closes the row as one quiet "Checked 9 Dec". */
+function refsHtml(r: DocRecord, ctx: Pick<DrawCtx, "doc" | "today">): string {
+  const age = refsAge(r, ctx.doc, ctx.today);
+  if (!r.refs?.length && !age) return "";
+  const tickets = (r.refs ?? []).some((f) => f.kind === "ticket");
+  const words = age ? checkedWords(age) : "";
   return (
     `<span class="refs">` +
-    r.refs
+    (r.refs ?? [])
       .map(
         (f) =>
-          f.kind === "ticket" ? ticketHtml(f) :
+          f.kind === "ticket" ? ticketHtml(f, age) :
           `<a class="ref ref-${f.kind}" data-sn="${escapeHtml(refName(f))}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
           `<span class="ref-k">${REF_LABELS[f.kind]}</span> ${escapeHtml(f.target.replace(/^https:\/\/(www\.)?/, "").slice(0, 48))}</a>`,
       )
       .join("") +
+    (age && !tickets ? `<span class="refs-ck${age.stale ? " tk-old" : ""}">${escapeHtml(words.charAt(0).toUpperCase() + words.slice(1))}</span>` : "") +
     `</span>`
   );
 }
@@ -136,7 +145,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the page. */
-interface DrawCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; /** Ids of records drawn nested inside another. */ childIds: Set<string>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined }
+interface DrawCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; /** Ids of records drawn nested inside another. */ childIds: Set<string>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined; /** Today as YYYY-MM-DD, from the caller's clock: without it nothing is called stale. */ today?: string | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -173,6 +182,8 @@ export interface RenderAssets {
   author?: boolean;
   /** The doc's git change log (changelog.ts): a chip on each record it says changed, and a panel of commits. Read by the caller; nothing here touches git. */
   changes?: Changelog;
+  /** Today as YYYY-MM-DD, read by the caller (DOCTO_NOW or the clock): a refs-checked day older than the doc's refs-stale-days says how old it is. Without it nothing is called stale. */
+  today?: string;
 }
 
 /** Two-sided card: the records a conflict sets against each other. A side the page does not draw is named, not linked. */
@@ -324,10 +335,13 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const first = names.find((n) => n) ?? "";
   const chipText = first ? `${first}${nSrc > 1 ? ` +${nSrc - 1}` : ""}` : `${nSrc} ${nSrc === 1 ? "source" : "sources"}`;
   const evId = `ev-${escapeHtml(r.id)}`;
+  // The oldest stale refresh among what the chip folds away: the folded chip says it too, so nobody has to open it to see.
+  const oldest = [...(inline ? [] : [r]), ...children.filter(settled)].map((c) => refsAge(c, ctx.doc, ctx.today)).filter((a): a is RefsAge => !!a?.stale).sort((a, b) => b.days - a.days)[0];
+  const staleWords = oldest ? `, checked ${oldest.days} days ago` : "";
   const nested = () =>
     (nSrc
-      ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}" hidden><span class="ev-lbl">${escapeHtml(chipText)}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}</span></button>` +
-        `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r)}</div>`
+      ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}"${staleWords ? ` data-stale="${escapeHtml(staleWords)}"` : ""} hidden><span class="ev-lbl">${escapeHtml(chipText)}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}${staleWords}</span></button>` +
+        `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r, ctx)}</div>`
       : "") +
     // What is left out of the chip: for the author only evidence a conflict names, drawn open. A reader sees neither it nor unapproved evidence, only the claim's own pending mark.
     (waitKids.length && ctx.author
@@ -365,7 +379,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}${r.status === "pending" && ctx.author ? ` title="${NOT_REVIEWED}"` : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
-    `<div class="rbody">${body}${inline ? refsHtml(r) : ""}`;
+    `<div class="rbody">${body}${inline ? refsHtml(r, ctx) : ""}`;
   // The footer: Ask (not in the calm view), and who approved it. The author page keeps the stamp's node, hidden: the author's menu reads it. A reader finds the approval on the id's hover title.
   const foot =
     `<div class="rec-foot">${appr && ctx.author ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}` +
@@ -444,7 +458,7 @@ function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
   // Where the page pins a record or groups it, for the author's Move buttons (order.ts).
   const groups = new Map<string, number>();
   for (const id of lede) groups.set(id, 0);
-  const ctx: DrawCtx = { doc, graph, confidence: confidenceIndex(doc), byParent, childIds: new Set([...byParent.values()].flat().map((x) => x.id)), ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, changes: assets?.changes, figureRefs: assets?.figureRefs, simple: assets?.simple, author: assets?.author };
+  const ctx: DrawCtx = { doc, graph, confidence: confidenceIndex(doc), byParent, childIds: new Set([...byParent.values()].flat().map((x) => x.id)), ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, changes: assets?.changes, figureRefs: assets?.figureRefs, simple: assets?.simple, author: assets?.author, today: assets?.today };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => lede.has(r.id));
@@ -702,6 +716,8 @@ body{counter-reset:sec}
 .ref-ticket{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:28px;padding:3px 11px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--ink);text-decoration:none;max-width:100%}
 .ref-ticket:hover{border-color:var(--ink)}
 .ref-ticket .ref-k{font-weight:700}
+.refs-ck{display:inline-flex;align-items:center;min-height:28px;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
+.ref-ticket .tk-old,.refs-ck.tk-old{color:var(--warn)}
 .tk-id{font-weight:700;font-variant-numeric:lining-nums;overflow-wrap:anywhere}
 .tk-st{padding-left:8px;border-left:1px solid var(--graphite);color:var(--graphite);overflow-wrap:anywhere}
 .sec-conf{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border:1px solid var(--k-conflict);border-radius:var(--round);color:var(--k-conflict);font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap;margin-right:auto;text-decoration:none}.sec-conf:hover{text-decoration:underline}

@@ -414,6 +414,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
   let repos: Record<string, string> | undefined;
   let repoUrls: Record<string, string> | undefined;
   let excerpts: boolean | undefined;
+  let refsStaleDays: number | undefined;
   const docDates: { created?: string; shared?: string } = {};
   // A bad lifecycle value is ignored with a warning: it must never stop the doc building.
   const docWarnings: DocWarning[] = [];
@@ -474,6 +475,11 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
               else (repos ??= {})[name] = path.trim();
             }
           }
+        }
+        if (obj["refs-stale-days"] !== undefined) {
+          const v = obj["refs-stale-days"];
+          if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 3650) refsStaleDays = v;
+          else docWarnings.push({ line: fmLine("refs-stale-days"), message: `frontmatter refs-stale-days "${shown(v)}" ignored, write a whole number of days from 1 to 3650` });
         }
         if (obj.excerpts !== undefined) {
           if (typeof obj.excerpts === "boolean") excerpts = obj.excerpts;
@@ -622,7 +628,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     };
     if (label) record.label = label;
 
-    const known = new Set(["id", "section", "audience", "depth", "visibility", "status", "for", "lens", "caption", "refs", "cites", "ticket-status"]);
+    const known = new Set(["id", "section", "audience", "depth", "visibility", "status", "for", "lens", "caption", "refs", "cites", "ticket-status", "refs-checked"]);
     for (const [k, v] of Object.entries(attrs)) if (!known.has(k)) record.extra[k] = v;
 
     if (type === "answer" && attrs.cites) {
@@ -662,6 +668,13 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
           else if (st) t.status = st;
         }
       }
+    }
+
+    // The refresh pass's date: the agent re-read the links on this day. Filing only, never fetched or checked against anything.
+    const rc = attrs["refs-checked"];
+    if (rc !== undefined && rc !== "") {
+      if (!isDate(rc)) err(line, `${id}: refs-checked "${rc.slice(0, 20)}" is not a real date written YYYY-MM-DD`);
+      else record.refsChecked = rc;
     }
 
     if (type === "evidence") {
@@ -1078,6 +1091,6 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     err(d.line, `duplicate id "${d.id}": line ${d.first} and line ${d.line} both use it. Give the second its own id: ${CMD} rename-id ${file} ${d.id} ${free} --line ${d.line}`);
   }
   errors.sort((a, b) => a.line - b.line);
-  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...(docType ? { type: docType } : {}), ...(docAsk ? { ask: docAsk } : {}), ...docDates, ...(repos ? { repos } : {}), ...(repoUrls ? { repoUrls } : {}), ...(excerpts !== undefined ? { excerpts } : {}), ...(docWarnings.length ? { warnings: docWarnings } : {}) };
+  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...(docType ? { type: docType } : {}), ...(docAsk ? { ask: docAsk } : {}), ...docDates, ...(repos ? { repos } : {}), ...(repoUrls ? { repoUrls } : {}), ...(excerpts !== undefined ? { excerpts } : {}), ...(refsStaleDays !== undefined ? { refsStaleDays } : {}), ...(docWarnings.length ? { warnings: docWarnings } : {}) };
   return { doc, errors };
 }

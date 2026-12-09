@@ -178,6 +178,9 @@ export type DocTypeId = (typeof DOC_TYPE_IDS)[number];
 export const DOC_STATUSES = ["researching", "decided", "built", "shipped", "archived"] as const;
 export type DocStatus = (typeof DOC_STATUSES)[number];
 
+/** Days after which a refs-checked day is stale, when the doc sets no refs-stale-days. */
+export const REFS_STALE_DAYS = 14;
+
 export const REF_KINDS = ["github", "notion", "slack", "ticket"] as const;
 export const TICKET_PROVIDERS = ["linear", "jira", "github-issue"] as const;
 export type TicketProvider = (typeof TICKET_PROVIDERS)[number];
@@ -287,6 +290,8 @@ export interface DocRecord {
   requirement?: RequirementData;
   /** Typed links out to GitHub, Notion or Slack. */
   refs?: Ref[];
+  /** `refs-checked=YYYY-MM-DD`: the day the agent last re-read this record's tickets, PRs and cited lines through its own connectors (the refresh pass). Filing, like ticket-status: never voids an approval. Docto fetches nothing. */
+  refsChecked?: string;
   /** Any other attributes, kept as written. */
   extra: Record<string, string>;
   /** 1-based line of the opening fence in the source file. */
@@ -319,6 +324,8 @@ export interface Doc {
   repoUrls?: Record<string, string>;
   /** Frontmatter `excerpts: true`: records that the doc expects its cited code in the page. It switches nothing on: only `--excerpts` on the command does (excerpt.ts); build and share print a hint when the flag is missing. */
   excerpts?: boolean;
+  /** Frontmatter `refs-stale-days:` (1 to 3650): a refs-checked day older than this many days is called stale on the page and by check (refs-stale). Unset: REFS_STALE_DAYS. */
+  refsStaleDays?: number;
   /** Frontmatter values the parser ignored (bad status, bad date). Shown by lint, never block a build. */
   warnings?: DocWarning[];
 }
