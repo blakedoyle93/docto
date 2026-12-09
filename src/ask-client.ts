@@ -46,11 +46,11 @@ ${pill}
 <div class="msg" id="ask-msg" role="alert" hidden><p></p><button type="button" id="ask-retry">Check again</button></div>
 </div>
 <aside class="asks-panel" id="asks-panel" role="dialog" aria-label="Comments" tabindex="-1" hidden>
-<div class="ap-head"><h2 id="asks-h" tabindex="-1">Comments</h2><button type="button" class="ap-next" id="asks-next">Next unresolved</button><button type="button" class="ap-close">Close</button></div>
+<div class="ap-head"><h2 id="asks-h" tabindex="-1">Comments</h2><button type="button" class="ap-ftog" id="asks-ftog" aria-expanded="false" aria-controls="asks-tools" hidden>Filter</button><button type="button" class="ap-close">Close</button></div>
 <div class="ap-filter" id="asks-filter" role="group" aria-label="Show">
 <button type="button" data-f="open" aria-pressed="true">Needs action</button><button type="button" data-f="fyi" aria-pressed="false">FYI</button><button type="button" data-f="resolved" aria-pressed="false">Resolved</button><button type="button" data-f="changed" aria-pressed="false" hidden>Text changed</button><button type="button" data-f="all" aria-pressed="false">All</button>
 </div>
-<div class="ap-tools" id="asks-tools">
+<div class="ap-tools" id="asks-tools" hidden>
 <button type="button" class="ap-mine" id="asks-mine" aria-pressed="false">Mine</button>
 <select id="asks-sec" aria-label="Section"><option value="">All sections</option></select>
 <select id="asks-sort" aria-label="Sort by"><option value="doc">Document order</option><option value="new">Newest first</option></select>
@@ -259,11 +259,11 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 .ap-head h2{margin:0;min-width:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
 .ap-close{min-height:44px;min-width:44px;padding:0 10px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .ap-filter[hidden],.ap-tools[hidden]{display:none}
-.ap-filter{flex:none;display:flex;gap:0;padding:8px 16px;border-bottom:1px solid var(--hair)}
-.ap-filter button{flex:1 1 0;min-width:0;min-height:44px;padding:4px 6px;background:transparent;color:var(--ink);border:1px solid var(--ink);font:700 var(--t1)/1.15 var(--sans);letter-spacing:.02em;cursor:pointer}
-.ap-filter button+button{border-inline-start:0}
-.ap-filter button:first-child{border-start-start-radius:var(--r);border-end-start-radius:var(--r)}.ap-filter button:last-child{border-start-end-radius:var(--r);border-end-end-radius:var(--r)}
-.ap-filter button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
+/* One quiet line of text tabs: the chosen one is ink with a brand underline, a count shows only when there is one. */
+.ap-filter{flex:none;display:flex;gap:4px;padding:0 10px;border-bottom:1px solid var(--hair);overflow-x:auto;scrollbar-width:none}
+.ap-filter button{flex:none;min-height:44px;padding:0 6px;background:none;border:0;border-bottom:2px solid transparent;color:var(--graphite);font:600 var(--t1)/1 var(--sans);letter-spacing:.02em;white-space:nowrap;cursor:pointer}
+.ap-filter button[aria-pressed="true"]{color:var(--ink);font-weight:700;border-bottom-color:var(--brand)}
+.ap-filter .ap-n{margin-inline-start:.35em;font-variant-numeric:lining-nums tabular-nums}
 .ap-empty{margin:0;padding:16px;color:var(--graphite)}
 .ap-export{flex:none;display:grid;gap:8px;padding:10px 16px;border-bottom:1px solid var(--hair);background:var(--hair-soft)}
 .ap-export p{margin:0}
@@ -333,7 +333,10 @@ nav.outline .sec-n{margin-inline-start:var(--s2);align-self:center}
 .ap-tools button{cursor:pointer}
 .ap-tools select{flex:1 1 9em;min-width:0;font-weight:600}
 .ap-tools .ap-mine[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
-.ap-head .ap-next{margin-inline-start:auto;min-height:44px;padding:0 12px;border:1px solid var(--ink);border-radius:var(--r);background:var(--ink);color:var(--paper);font:700 var(--t1)/1.1 var(--sans);letter-spacing:.02em;cursor:pointer}
+/* Mine, section and order fold behind one quiet Filter beside Close; it says how many are on. */
+.ap-head .ap-ftog{margin-inline-start:auto;min-height:44px;padding:0 10px;background:none;border:0;color:var(--graphite);font:600 var(--t1)/1 var(--sans);letter-spacing:.02em;cursor:pointer}
+.ap-head .ap-ftog[aria-expanded="true"],.ap-head .ap-ftog[data-on]{color:var(--ink);font-weight:700}
+.ap-head .ap-ftog[hidden]{display:none}
 .ap-ro{flex:none;margin:0;padding:10px 16px;border-bottom:1px solid var(--hair);border-inline-start:3px solid var(--ink);background:var(--hair-soft)}
 .ap-ro[hidden]{display:none}
 #asks-list li[data-cur]{box-shadow:inset 3px 0 0 var(--brand)}
@@ -612,7 +615,7 @@ const secOpen=new Map();
 // "changed" is not a bucket of its own: a thread whose text changed under it (its quote is gone, or its suggestion was written on an earlier text) stays where it was and is also counted here. The tab shows only while there is one.
 const BUCKET_NAME={open:"Needs action",fyi:"FYI",resolved:"Resolved",changed:"Text changed",all:"All"};
 const narrow=()=>matchMedia("(max-width: 699px)").matches;
-// A reader with ten comments or fewer gets a plain list and Next: no tabs, Mine, section, sort or key hint (they come past ten).
+// A reader with ten comments or fewer gets a plain list: no tabs, Mine, section, sort or key hint (they come past ten).
 // An author with nothing in the inbox gets the same: one line, no tabs, filters, key hint, Next or Import (the first comment brings them).
 function asksPlain(){return asksList.children.length===0||(!isAuthor()&&asksList.children.length<=10);}
 function asksPass(li){return asksPlain()||((!asksMine||li.dataset.mine==="1")&&(!asksSec||li.dataset.sec===asksSec));}
@@ -624,8 +627,12 @@ function asksApplyFilter(){
   // The last text-changed thread left this view (resolved, declined, the text came back): the tab goes, and the list falls back to what needs action.
   if(asksFilter==="changed"&&!rows.some(li=>li.dataset.changed==="1"&&asksPass(li)))asksFilter="open";
   const flt=plain?"all":asksFilter;
-  ["asks-filter","asks-tools"].forEach(id=>{document.getElementById(id).hidden=plain;});
-  document.getElementById("asks-next").hidden=!rows.length;
+  const ftog=document.getElementById("asks-ftog"),on=(asksMine?1:0)+(asksSec?1:0)+(asksSort==="new"?1:0);
+  document.getElementById("asks-filter").hidden=plain;
+  document.getElementById("asks-tools").hidden=plain||(ftog.getAttribute("aria-expanded")!=="true");
+  ftog.hidden=plain;
+  ftog.textContent=on?"Filter ("+on+")":"Filter";
+  ftog.toggleAttribute("data-on",on>0);
   rows.forEach(li=>{
     const pass=asksPass(li),b=li.dataset.bucket,chg=li.dataset.changed==="1";
     if(pass){n[b]++;if(chg)n.changed++;}
@@ -635,7 +642,9 @@ function asksApplyFilter(){
   n.all=n.open+n.fyi+n.resolved+n.discarded;
   document.getElementById("asks-filter").querySelectorAll("button").forEach(b=>{
     const f=b.dataset.f;
-    b.textContent=BUCKET_NAME[f]+" ("+n[f]+")";
+    b.textContent=BUCKET_NAME[f];
+    if(n[f]){const c=el("span","ap-n",String(n[f]));b.append(c);}
+    b.setAttribute("aria-label",BUCKET_NAME[f]+", "+n[f]);
     b.setAttribute("aria-pressed",String(f===asksFilter));
     if(f==="changed")b.hidden=!n.changed;
   });
@@ -2054,16 +2063,6 @@ function asksStep(dir){
   asksGo(rows[to].dataset.id);
   const g=rows[to].querySelector(".ai");if(g)g.focus({preventScroll:true});
 }
-function asksNext(){
-  if(asksFilter==="fyi"||asksFilter==="resolved"){asksFilter="open";asksApplyFilter();}
-  const rows=[...asksList.children].filter(li=>li.dataset.bucket==="open"&&asksPass(li));
-  if(!rows.length){say("Nothing needs action");return;}
-  const at=rows.findIndex(li=>li.dataset.id===asksCurId);
-  const row=rows[(at+1)%rows.length];
-  asksGo(row.dataset.id);
-  const g=row.querySelector(".ai");if(g)g.focus({preventScroll:true});
-  say((rows.length===1?"The only comment that needs action":"Next of "+rows.length+" that need action"));
-}
 // After a change the list is redrawn: focus goes to the same row, or to the panel if the row left this view.
 function asksRefocus(id,sel){
   const li=asksList.querySelector('li[data-id="'+CSS.escape(String(id))+'"]');
@@ -2597,8 +2596,8 @@ document.getElementById("asks-filter").addEventListener("click",(e)=>{
 });
 document.getElementById("asks-mine").addEventListener("click",()=>{asksMine=!asksMine;asksApplyFilter();});
 document.getElementById("asks-sec").addEventListener("change",(e)=>{asksSec=e.target.value;asksApplyFilter();});
-document.getElementById("asks-sort").addEventListener("change",(e)=>{asksSort=e.target.value==="new"?"new":"doc";asksOrder();});
-document.getElementById("asks-next").addEventListener("click",asksNext);
+document.getElementById("asks-sort").addEventListener("change",(e)=>{asksSort=e.target.value==="new"?"new":"doc";asksOrder();asksApplyFilter();});
+document.getElementById("asks-ftog").addEventListener("click",(e)=>{const b=e.currentTarget;b.setAttribute("aria-expanded",String(b.getAttribute("aria-expanded")!=="true"));asksApplyFilter();});
 asksApplyFilter();
 asksPanel.querySelector(".ap-close").addEventListener("click",()=>asksClose(true));
 asksPanel.querySelector(".ap-copy").addEventListener("click",async(e)=>{
