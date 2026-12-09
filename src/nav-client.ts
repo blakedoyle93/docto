@@ -43,6 +43,7 @@ export const NAV_CSS = `
 .nn-x{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--paper);border-radius:var(--r);background:transparent;color:var(--paper);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .doc-section>.sec-head>h2:focus{outline:none}
 .doc-section>.sec-head>h2:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@supports selector(:has(a)){.rec>summary.jf:focus-visible{outline:none}.rec:has(>summary.jf:focus-visible){outline:2px solid var(--brand-pink);outline-offset:4px;border-radius:2px}}
 @media print{.nav-note{display:none!important}}
 `;
 
