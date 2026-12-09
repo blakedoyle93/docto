@@ -248,7 +248,7 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 .rec[data-type="chart"]>.rbody[data-qside]{grid-template-columns:minmax(0,1fr);margin-right:0}
 .rec[data-type="chart"]>.rbody[data-qside]>.qcol[data-abs="1"]{grid-column:1;justify-self:end;width:var(--rail)}
 }
-@media print{.q-count{display:none!important}.qcol[data-abs="1"]{height:auto}.qcol>.query,.qcol>.q-count{position:static!important}.qcol[data-many="1"]>.query{display:block!important}.query[data-open="0"]>:not(header){display:block}.q-line{display:none}}
+@media print{.q-count{display:none!important}.qcol[data-abs="1"]{height:auto}.qcol>.query,.qcol>.q-count{position:static!important}.qcol>.query{margin-inline-start:0!important;width:auto!important;max-width:42em}.qcol[data-many="1"]>.query{display:block!important}.query[data-open="0"]>:not(header){display:block}.q-line{display:none}}
 .jump li{display:block}
 /* The asks list: a panel of its own under the header, at the right; a sheet from the bottom on a phone. Never inside the header. */
 .asks-btn{white-space:nowrap}
