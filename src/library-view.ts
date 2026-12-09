@@ -190,8 +190,10 @@ mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;bor
 .lib-skip li{padding:2px 0}
 .lib-foot{margin-top:32px;padding-top:12px;border-top:1px solid var(--hair);font:500 var(--t1)/1.5 var(--sans);color:var(--graphite)}
 @media (max-width:699px){
-.bar-in{padding:6px var(--pad)}
-.bar h1{padding-left:12px}
+.bar-in{padding:6px var(--pad);gap:8px 12px}
+/* One line each: a phone broke "Library" and "Dark" mid-word. */
+.bar h1{padding-left:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar-in .btn{white-space:nowrap}
 .lib-sort{margin-left:0;width:100%}
 .lib-sort select{flex:1}
 .lib-find kbd{display:none}
@@ -200,6 +202,8 @@ mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;bor
 .dec-w{grid-column:1}
 .seg{width:100%}.seg button{flex:1}
 }
+@media (max-width:419px){.wm{font-size:24px}.bar-in .btn{padding:0 12px}}
+@media (max-width:359px){.wm{font-size:20px}.bar h1{font-size:var(--t3);padding-left:10px}}
 @media (forced-colors:active){.fchip[aria-pressed="true"],.seg button[aria-pressed="true"]{outline:2px solid CanvasText;outline-offset:-4px}mark{outline:1px solid Highlight}}
 @page{margin:16mm 14mm 18mm}
 @media print{
