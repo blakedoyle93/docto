@@ -24,7 +24,8 @@ const EXTRA_BIN = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 export interface Segment { startMs: number; endMs: number; text: string }
 export interface Frame { sec: number; path: string }
-export interface Tools { ffmpeg: string | null; whisper: string | null; model: string | null }
+/** modelNamed: docto.config names the model (so a missing one is that file's fault, not an empty cache folder). */
+export interface Tools { ffmpeg: string | null; whisper: string | null; model: string | null; modelNamed?: boolean }
 
 function isExecutable(p: string): boolean {
   try {
@@ -42,16 +43,19 @@ function findBin(name: string, env: NodeJS.ProcessEnv): string | null {
   return null;
 }
 
-const isModelFile = (p: string): boolean => {
+/** A model file, links allowed (a brew or download folder often links one): the real path when it is a non-empty file, else null. */
+const modelPath = (p: string): string | null => {
   try {
-    const st = lstatSync(p);
-    return st.isFile() && st.size > 0;
-  } catch { return false; }
+    const real = realpathSync(p);
+    const st = statSync(real);
+    return st.isFile() && st.size > 0 ? real : null;
+  } catch { return null; }
 };
+const isModelFile = (p: string): boolean => modelPath(p) !== null;
 
 /** The model `whisper:` names, else the first ggml-*.bin in ~/.cache/whisper-models/. */
 export function findModel(configured: string | undefined, home: string = homedir()): string | null {
-  if (configured !== undefined) return isModelFile(configured) ? configured : null;
+  if (configured !== undefined) return modelPath(configured);
   const dir = join(home, ".cache", "whisper-models");
   try {
     const names = readdirSync(dir).filter((n) => /^ggml-[A-Za-z0-9._-]+\.bin$/.test(n)).sort();
@@ -61,7 +65,7 @@ export function findModel(configured: string | undefined, home: string = homedir
 }
 
 export function findTools(configured: string | undefined, env: NodeJS.ProcessEnv = process.env): Tools {
-  return { ffmpeg: findBin("ffmpeg", env), whisper: findBin("whisper-cli", env), model: findModel(configured) };
+  return { ffmpeg: findBin("ffmpeg", env), whisper: findBin("whisper-cli", env), model: findModel(configured), modelNamed: configured !== undefined };
 }
 
 /** What is missing, in plain words with the way to get it, or null. Words that start like a path are avoided: the say line would show "[path]". */
@@ -73,7 +77,8 @@ export function missingText(t: Tools, needAudio: boolean, needFrames: boolean): 
   if (parts.length === 0 && !noModel) return null;
   const out: string[] = [];
   if (parts.length) out.push(`I could not read this recording: ${parts.join(" and ")} ${parts.length > 1 ? "are" : "is"} not installed. Run: brew install ffmpeg whisper-cpp`);
-  if (noModel) out.push(`${parts.length ? "Also, there" : "I could not read this recording: there"} is no whisper model. Download ggml-base.en.bin from https://huggingface.co/ggerganov/whisper.cpp/tree/main into the folder .cache/whisper-models in your home folder, or name it in docto.config as whisper: followed by its path.`);
+  if (noModel && t.modelNamed) out.push(`${parts.length ? "Also, the" : "I could not read this recording: the"} model named in docto.config is not a file. Check the whisper: line points at a downloaded ggml model.`);
+  else if (noModel) out.push(`${parts.length ? "Also, there" : "I could not read this recording: there"} is no whisper model. Download ggml-base.en.bin from https://huggingface.co/ggerganov/whisper.cpp/tree/main into the folder .cache/whisper-models in your home folder, or name it in docto.config as whisper: followed by its path.`);
   out.push("Then record again.");
   return out.join("\n");
 }
@@ -151,8 +156,32 @@ export function frameTimes(segments: Segment[], durationMs: number): number[] {
   return out;
 }
 
-/** Audio to a transcript, then frames. Never throws; a tool that fails gives a plain reason. */
-export async function prepare(inp: PrepareInput, tools: Tools, signal: AbortSignal): Promise<Prepared> {
+/** ffmpeg's input format for a media file, by its extension, so it never probes (the name is the manifest's, already checked). */
+export function inputFormat(media: string): string | null {
+  if (media.endsWith(".webm")) return "matroska";
+  if (media.endsWith(".mp4")) return "mov";
+  if (media.endsWith(".ogg")) return "ogg";
+  return null;
+}
+
+/** Input options for ffmpeg: local files only, and the format named rather than guessed. Null when the extension is not one we record. */
+const inputArgs = (media: string): string[] | null => {
+  const f = inputFormat(media);
+  return f ? ["-protocol_whitelist", "file", "-f", f, "-i", media] : null;
+};
+
+/** Whatever sits at `p` that is not a plain file (a link, a folder, a pipe) is removed, so a tool never writes through it. */
+function clearNonRegular(p: string): void {
+  let st;
+  try { st = lstatSync(p); } catch { return; }
+  if (!st.isFile()) rmSync(p, { recursive: true, force: true });
+}
+
+/** The whole prepare stage may take this long (every step counts against it). */
+export const PREPARE_MS = 15 * 60_000;
+
+/** Audio to a transcript, then frames. Never throws; a tool that fails gives a plain reason. `say` gets a short progress word per step. */
+export async function prepare(inp: PrepareInput, tools: Tools, signal: AbortSignal, say: (text: string) => void = () => {}, budgetMs: number = PREPARE_MS): Promise<Prepared> {
   if (!inp.hasAudio && !inp.hasVideo) return { ok: false, why: "This recording has no voice and no picture in it, so there was nothing to read." };
   const vtt = join(inp.dir, "transcript.vtt");
   const needAudio = inp.hasAudio && !fileOk(vtt);
@@ -160,13 +189,28 @@ export async function prepare(inp: PrepareInput, tools: Tools, signal: AbortSign
   const missing = missingText(tools, needAudio, needFrames);
   if (missing) return { ok: false, why: missing };
   const ffmpeg = tools.ffmpeg as string;
+  const input = inputArgs(inp.media);
+  if (!input) return { ok: false, why: "I could not open this recording's files safely, so I left it alone." };
+  const deadline = Date.now() + budgetMs;
+  const tooLong = (): Prepared => ({ ok: false, why: `Getting this recording ready took longer than ${Math.round(budgetMs / 60_000)} minutes, so I stopped. Try a shorter one.` });
+  /** One tool run, held to what is left of the budget; false when it failed or there was no time left. */
+  const step = (file: string, args: string[], ms: number): Promise<boolean> => {
+    const left = deadline - Date.now();
+    return left < 1000 ? Promise.resolve(false) : run(file, args, Math.min(ms, left), signal);
+  };
   if (needAudio) {
     const wav = join(inp.dir, "audio.wav");
+    clearNonRegular(wav);
     rmSync(wav, { force: true });
     try {
-      const a = await run(ffmpeg, ["-nostdin", "-loglevel", "error", "-i", inp.media, "-ar", "16000", "-ac", "1", "-y", wav], AUDIO_MS, signal);
+      say("audio");
+      const a = await step(ffmpeg, ["-nostdin", "-loglevel", "error", ...input, "-ar", "16000", "-ac", "1", "-y", wav], AUDIO_MS);
+      if (Date.now() >= deadline && !signal.aborted) return tooLong();
       if (!a || !fileOk(wav)) return { ok: false, why: "I could not get the sound out of this recording (ffmpeg failed). Record again, or check ffmpeg runs." };
-      const w = await run(tools.whisper as string, ["-m", tools.model as string, "-f", wav, "-ovtt", "-of", join(inp.dir, "transcript"), "-np"], WHISPER_MS, signal);
+      say("words");
+      clearNonRegular(vtt);
+      const w = await step(tools.whisper as string, ["-m", tools.model as string, "-f", wav, "-ovtt", "-of", join(inp.dir, "transcript"), "-np"], WHISPER_MS);
+      if (Date.now() >= deadline && !signal.aborted) return tooLong();
       if (!w || !fileOk(vtt)) return { ok: false, why: "I could not write down what was said (whisper failed or ran too long). Check the whisper model and record again." };
       private600(vtt);
     } finally { rmSync(wav, { force: true }); }
@@ -182,12 +226,18 @@ export async function prepare(inp: PrepareInput, tools: Tools, signal: AbortSign
     try {
       let ok = false;
       try { const st = lstatSync(fdir); ok = st.isDirectory() && !st.isSymbolicLink(); } catch { mkdirSync(fdir, { mode: 0o700 }); ok = true; }
+      if (!ok) { rmSync(fdir, { recursive: true, force: true }); mkdirSync(fdir, { mode: 0o700 }); ok = true; }
       if (ok) {
-        for (const s of frameTimes(segments, inp.durationMs)) {
+        const times = frameTimes(segments, inp.durationMs);
+        for (let i = 0; i < times.length; i++) {
+          const s = times[i] as number;
           if (signal.aborted) break;
+          if (Date.now() >= deadline) return frames.length || segments.length ? { ok: true, segments, frames } : tooLong();
           const out = join(fdir, `f-${s}.jpg`);
           if (!fileOk(out)) {
-            const f = await run(ffmpeg, ["-nostdin", "-loglevel", "error", "-ss", String(s), "-i", inp.media, "-frames:v", "1", "-vf", "scale=1200:-2", "-y", out], FRAME_MS, signal);
+            say(`frames ${i + 1}/${times.length}`);
+            clearNonRegular(out);
+            const f = await step(ffmpeg, ["-nostdin", "-loglevel", "error", "-ss", String(s), ...input, "-frames:v", "1", "-vf", "scale=1200:-2", "-y", out], FRAME_MS);
             if (!f || !fileOk(out)) continue;
             private600(out);
           }

@@ -121,7 +121,7 @@ function keepDaysOf(raw: string | undefined, log?: (line: string) => void): numb
   return n;
 }
 
-/** The whisper model path from `whisper:`: "~/" is the home folder, a relative path is from the config's folder. Only a plain .bin name; anything else is logged and ignored. */
+/** The whisper model path from `whisper:`: "~/" is the home folder, else an absolute path outside the config's folder tree. Only a plain .bin name; anything else is logged and ignored. */
 function whisperOf(raw: string | undefined, dir: string, log?: (line: string) => void): string | undefined {
   if (raw === undefined) return undefined;
   const bad = raw === "" || raw.length > MAX_VALUE || hasOddChar(raw) || /["'`]/.test(raw) || !raw.endsWith(".bin");
@@ -129,8 +129,15 @@ function whisperOf(raw: string | undefined, dir: string, log?: (line: string) =>
     log?.(`${CONFIG_NAME}: whisper must be the path of a ggml model file (ending .bin): looking in ~/.cache/whisper-models/ instead`);
     return undefined;
   }
-  if (raw.startsWith("~/")) return join(homedir(), raw.slice(2));
-  return isAbsolute(raw) ? resolve(raw) : resolve(dir, raw);
+  // Only "~/" or an absolute path: a relative one would point into the doc tree, which a shared doc could fill with its own file.
+  const p = raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : isAbsolute(raw) ? resolve(raw) : null;
+  const real = p === null ? null : realish(p);
+  const root = realish(dir);
+  if (real === null || real === root || real.startsWith(`${root}${sep}`)) {
+    log?.(`${CONFIG_NAME}: whisper must start with ~/ or be an absolute path outside this project: looking in ~/.cache/whisper-models/ instead`);
+    return undefined;
+  }
+  return real;
 }
 
 /** Why a folder cannot hold recordings, or null. `docDir` is the folder of the doc: it may not sit inside the recordings folder (the `*` .gitignore would hide the whole project). */
