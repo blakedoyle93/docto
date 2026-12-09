@@ -348,7 +348,12 @@ function auUndoBox(what,quick){
 }
 // The undo toast is out of the page's flow, so it must never cover what has focus, and it goes away by itself. Escape (or 10 seconds without
 // hover or focus) hides it and gives focus back to where it was; the undo itself stays in the Menu ("Undo last change") and brings it back.
-let auToastOff=false,auToastTimer=null,auToastPrev=null;
+let auToastOff=false,auToastTimer=null,auToastPrev=null,auToastPress=false;
+// True for a node inside the undo toast. A press that starts there (Safari gives a button no focus, so focusout has no relatedTarget) is remembered until its click is over.
+function auOnToast(n){return !!(n&&n.closest&&n.closest(".au-undo"));}
+document.addEventListener("pointerdown",(e)=>{auToastPress=auOnToast(e.target);},true);
+document.addEventListener("click",()=>{setTimeout(()=>{auToastPress=false;},0);},true);
+document.addEventListener("pointercancel",()=>{auToastPress=false;},true);
 document.addEventListener("focusin",(e)=>{
   const t=e.target;if(t&&t.closest&&!t.closest(".au-undo"))auToastPrev=t;
   // Focus never sits under the toast: if the page left it there, scroll it clear.
@@ -383,7 +388,7 @@ function auToastShow(){
   if(!auToastForce&&typeof auMarkItems==="function"&&auMarkItems().length>0)return;
   auToastOff=false;
   const t=main.querySelector(".au-undo");if(!t)return;
-  t.hidden=false;auToastSize();auToastArm(t,10000);
+  t.hidden=false;auToastSize();auToastArm(t,auQuick?12000:10000);
   const b=t.querySelector('[data-au="undo"]');if(b)b.focus();
 }
 document.addEventListener("keydown",(e)=>{
@@ -768,7 +773,12 @@ function auProposer(o){
   async function write(op,args,extra){
     if(busy)return false;busy=true;
     const j=await auPost(op,args,false);busy=false;
-    if(j.ok){await auDone(j,Object.assign({say:auSaid(op,j.id)},o.done?o.done(j):{},extra||{}));return true;}
+    if(j.ok){
+      let ex=extra||{};
+      // The server kept no copy (j.undo is false): the toast must not offer an Undo that cannot work, and says so.
+      if(j.undo===false&&typeof ex.quick==="string"){ex=Object.assign({},ex);ex.say=ex.quick+" It cannot be undone.";delete ex.quick;}
+      await auDone(j,Object.assign({say:auSaid(op,j.id)},o.done?o.done(j):{},ex));return true;
+    }
     fail(j);
     return false;
   }
@@ -783,6 +793,12 @@ function auInlineKey(rec){return Object.prototype.hasOwnProperty.call(AU_BODIES,
 // A change with something to warn about (an approved record that goes back to pending, a record that has evidence, a record whose
 // body is structured) is shown as a diff first and waits for Apply, so blur never writes it unseen. Delete is behind a small "..."
 // that exists only while the record is open; it writes at once and the Undo toast takes it back.
+function auFocusBody(rec){
+  const rb=rec&&rec.querySelector?rec.querySelector(":scope > .rbody"):null;
+  if(!rb||typeof rb.focus!=="function")return;
+  rb.setAttribute("tabindex","-1");rb.style.outline="none";
+  rb.focus({preventScroll:true});
+}
 function auInline(rec){
   const id=rec.dataset.recordId,start=AU_BODIES[id];
   const box=auEl("div",{class:"au-inline",role:"group","aria-label":"Edit "+id,"data-au-inline":id});
@@ -796,13 +812,14 @@ function auInline(rec){
   const keepRow=auEl("label",{class:"au-keep"},keep,"Keep approved");keepRow.hidden=true;
   // Focus goes back to the record's row only when the person asked for the save with the keyboard (or pressed Apply); a save caused by clicking elsewhere never takes focus from where they went.
   let wantFocus=false,closed=false,saving=null;
-  const px=auProposer({done:()=>({tick:id,focus:wantFocus?id:undefined})});
+  const px=auProposer({done:()=>({tick:id,focus:wantFocus?id:undefined,focusBody:wantFocus})});
   const dx=auProposer();
   px.apply.addEventListener("click",()=>{wantFocus=true;});
   const approved=rec.dataset.status==="approved",backed=(typeof GD==="object"?GD.recs:[]).some(r=>r.for===id);
   const risky=approved||backed||["problem","options","figure","impact"].includes(rec.dataset.type);
   const sum=rec.querySelector(":scope > summary");
-  const shut=(back)=>{closed=true;document.removeEventListener("click",outside,true);box.remove();rec.classList.remove("au-editing");if(back&&sum)sum.focus();};
+  // Focus goes back to the record's body, not its summary row: focusing the summary draws the header row and moves the text under the pointer.
+  const shut=(back)=>{closed=true;document.removeEventListener("click",outside,true);box.remove();rec.classList.remove("au-editing");if(back)auFocusBody(rec);};
   const args=()=>{const a={id,key:"text",value:ta.value||" ",raw:"1"};if(keep.checked)a["keep-status"]="1";return a;};
   const propose=async(focusApply)=>{await px.propose("set",args(),!!focusApply);keepRow.hidden=!(approved&&px.ready());};
   // Resolves true when this editor has nothing left to do (unchanged, or written and drawn), false when it stays open (a preview waits for Apply, or the write was refused).
@@ -822,6 +839,8 @@ function auInline(rec){
   function outside(e){
     if(!box.isConnected){document.removeEventListener("click",outside,true);return;}
     if(box.contains(e.target))return;
+    // A press on the toast's Undo undoes the change the toast is about; it must not start a save of this editor first.
+    if(auOnToast(e.target))return;
     save("blur");
   }
   const menuShut=(back)=>{menu.hidden=true;more.setAttribute("aria-expanded","false");if(back)more.focus();};
@@ -842,7 +861,7 @@ function auInline(rec){
   });
   // Esc cancels: what was typed is dropped and the record is as the file has it. (Esc with the "..." open only shuts that.)
   box.addEventListener("keydown",(e)=>{
-    if(e.key!=="Escape")return;
+    if(e.key!=="Escape"||e.isComposing||e.keyCode===229)return;
     e.preventDefault();e.stopPropagation();
     if(!menu.hidden){menuShut(true);return;}
     shut(true);
@@ -857,6 +876,7 @@ function auInline(rec){
     if(closed)return;
     const to=e.relatedTarget;
     if(to&&box.contains(to))return;
+    if(auOnToast(to)||auToastPress)return;
     // Switching to another window or tab also blurs: that is not leaving the record.
     if(typeof document.hasFocus==="function"&&!document.hasFocus())return;
     if(ta.value===start)return;
@@ -1129,7 +1149,10 @@ async function auRefresh(j,o,n){
       // A record inside a closed fold cannot take focus: open the folds around it first.
       for(let d=target.parentElement?target.parentElement.closest("details.fold,details.rec"):null;d;d=d.parentElement?d.parentElement.closest("details.fold,details.rec"):null)d.open=true;
       const sm=target.querySelector(":scope > summary");
-      if(sm){sm.focus({preventScroll:true});if(typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});}
+      // After an edit saved from the keyboard focus returns to the record's body: the summary would draw its header row and move the text.
+      if(o.focusBody)auFocusBody(target);
+      else if(sm)sm.focus({preventScroll:true});
+      if((o.focusBody||sm)&&typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});
     }else{
       if(target===main)main.setAttribute("tabindex","-1");
       target.focus({preventScroll:true});
@@ -1302,7 +1325,7 @@ function auMainExtras(){
   for(const n of nodes)main.insertBefore(n,first||null);
   auUndoSync();
   auToastSize();
-  if(toast&&!toast.hidden)auToastArm(toast,10000);else clearTimeout(auToastTimer);
+  if(toast&&!toast.hidden)auToastArm(toast,auQuick?12000:10000);else clearTimeout(auToastTimer);
 }
 // What the doc was reloaded for, said once on the page that loads next.
 function auFlash(){

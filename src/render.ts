@@ -796,6 +796,8 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .ol-tog::before{content:"\\2039"}
 .ol-tog[aria-expanded="false"]::before{content:"\\203A"}
 .ol-tog:hover{color:var(--ink);background:var(--brand-tint)}
+@media (hover:hover){html:not([data-author]) .ol-tog{opacity:0;transition:opacity .15s}html:not([data-author]) .ol-tog[aria-expanded="false"]{opacity:.6}html:not([data-author]) .outline:hover .ol-tog,html:not([data-author]) .ol-tog:hover,html:not([data-author]) .ol-tog:focus-visible{opacity:1}}
+@media (prefers-reduced-motion:reduce){html:not([data-author]) .ol-tog{transition:none}}
 .outline a{display:grid;grid-template-columns:1.6em minmax(0,1fr);align-items:baseline;padding:var(--s2) 0 var(--s2) var(--s3);margin-left:-2px;border-left:2px solid transparent;color:var(--graphite);text-decoration:none}
 .outline a::before{counter-increment:ol;content:counter(ol);font-variant-numeric:lining-nums tabular-nums}
 .outline a:hover{color:var(--ink)}
