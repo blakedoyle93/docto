@@ -212,6 +212,8 @@ export function tableAttrs(html: string, els: Map<string, ElementRef>): string {
 export const ELEMENTS_CSS = `
 .el-dot{position:fixed;z-index:8;left:var(--ex,0);top:var(--ey,0);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--ink);color:var(--paper);cursor:pointer;box-shadow:var(--shadow)}
 .el-dot::before{content:"";position:absolute;inset:-4px}
+/* While the highlight toolbar is up it carries Comment: the hover dot steps away instead of sitting on the toolbar's corner. */
+body:has(#ask-pop:not([hidden])) .el-dot{display:none}
 .el-dot svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 .el-dot:hover,.el-dot:focus-visible{background:var(--ink)}
 [data-el]{scroll-margin:120px}
