@@ -234,6 +234,7 @@ a.qdot:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 @media (forced-colors:active){a.qdot::after{background-color:CanvasText;forced-color-adjust:none}}
 mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px solid var(--blue);outline-offset:1px}
 .rec.q-rec-on{outline:2px solid var(--blue);outline-offset:3px}
+.ev-chip.q-rec-on{color:var(--ink)}.ev-chip.q-rec-on>.ev-lbl{background:var(--blue-tint);text-decoration-color:var(--blue);text-decoration-thickness:2px}
 @media (min-width:1100px){
 .qcol>.query,.qcol>.q-count{width:min(calc(100% - 24px),var(--rail));margin-left:auto}
 .qcol[data-abs="1"]{position:relative;height:0;margin:0;align-self:start}
@@ -1620,10 +1621,54 @@ function qColOf(rec){
   if(!col){col=document.createElement("div");col.className=row?"qcol tiles-rail":"qcol";col.dataset.rec=rec.getAttribute("data-record-id")||"";if(row)row.after(col);else body.appendChild(col);}
   return col;
 }
+// A record tucked under a sources chip is not drawn (its group is display:none), and neither is anything inside it. Its cards live with the record that owns the chip
+// until the group opens. This names the chip that hides the record and the record that carries it; null for a record on the page. The outermost closed chip wins.
+function qFoldOf(rec){
+  let out=null,box=rec.parentElement?rec.parentElement.closest(".evidence"):null;
+  while(box){
+    const owner=box.parentElement?box.parentElement.closest(".rec"):null;
+    if(!owner)break;
+    const chip=[...box.parentElement.children].find(c=>c.classList.contains("ev-chip"));
+    if(box.getAttribute("data-chip")==="1"&&chip&&!chip.hidden)out={owner:owner,chip:chip};
+    box=owner.parentElement?owner.parentElement.closest(".evidence"):null;
+  }
+  return out;
+}
+// Where the cards of a record are drawn now: its own column, or the column of the chip owner while it is tucked away.
+function qHomeCol(rec){const f=qFoldOf(rec);return qColOf(f?f.owner:rec);}
+function qCountSync(col){
+  if(qCards(col).length>1&&!col.querySelector(":scope > .q-count")){const b=el("button","q-count");b.type="button";b.hidden=true;col.insertBefore(b,col.firstChild);}
+}
+// A sources group opened or closed: each card moves to where its record is drawn now (the same node, so a half-written reply stays). A card left open goes back to one line when its record is tucked away.
+function qRehome(){
+  let moved=false;const ae=document.activeElement;
+  main.querySelectorAll(".qcol > .query").forEach(c=>{
+    const at=asks.findIndex(x=>x.id===c.id.slice(2)),a=at<0?null:asks[at],rec=a?findRec(a.anchor.recordId):null;
+    if(!rec)return;
+    const from=c.parentElement,to=qHomeCol(rec);
+    if(to===from)return;
+    const keep=!!ae&&c.contains(ae);
+    const next=[...to.children].find(o=>o.classList.contains("query")&&asks.findIndex(x=>x.id===o.id.slice(2))>at)||null;
+    to.insertBefore(c,next);
+    let foc=keep?ae:null;
+    if(qFoldOf(rec)&&c.dataset.open==="1"){
+      c.dataset.open="0";if(qOpenId===a.id)qOpenId=null;
+      const b=c.querySelector(".q-tg");if(b){b.setAttribute("aria-expanded","false");if(keep)foc=b;}
+    }
+    if(!from.querySelector(":scope > .query"))from.remove();
+    qCountSync(to);
+    if(foc)foc.focus({preventScroll:true});
+    moved=true;
+  });
+  if(moved){qLayout();qMarkSync();}
+}
 function qCards(col){return [...col.children].filter(c=>c.classList.contains("query")&&!c.hidden);}
 // What a card is about, on the page now: the words it marks, the part of a drawing, or (no quote, no part) the record itself.
 function qTarget(a){
   if(!a||a.status==="discarded")return null;
+  // Tucked under a sources chip: the chip is what is on the page.
+  const r0=findRec(a.anchor.recordId),f=r0?qFoldOf(r0):null;
+  if(f)return {els:[f.chip],cls:"q-rec-on",chip:true};
   if(a.anchor.element){const t=elOnScreen(elFor(a).els);return t?{els:[t],cls:"el-on"}:null;}
   if(a.anchor.quote){const ms=[...main.querySelectorAll('mark[data-ask="'+CSS.escape(String(a.id))+'"]')];return ms.length?{els:ms,cls:"q-on"}:null;}
   const rec=findRec(a.anchor.recordId);
@@ -1633,7 +1678,10 @@ function qTargetTop(card,base){
   const a=asks.find(x=>x.id===card.id.slice(2)),t=qTarget(a);
   if(!t||t.rec)return 0;
   const n=t.els.find(x=>x.getClientRects().length);
-  return n?Math.max(0,n.getBoundingClientRect().top-base):0;
+  if(!n)return 0;
+  const r=n.getBoundingClientRect();
+  // A chip is taller than the one line of a card: the two share a centre line.
+  return Math.max(0,r.top-base+(t.chip?Math.max(0,(r.height-card.offsetHeight)/2):0));
 }
 // Mark the target of the card the pointer or focus is on, else of the open card. Only the classes change: nothing moves.
 function qMarkSync(){
@@ -1655,6 +1703,11 @@ function qReveal(a,pan){
 }
 // One card open at a time. Opening one in a folded stack spreads the stack.
 function qSetOpen(id){
+  // A card on a tucked-away record opens the sources group first, and goes to sit by its record.
+  if(id){
+    const a=asks.find(x=>x.id===id),r=a?findRec(a.anchor.recordId):null;
+    if(r&&qFoldOf(r)){if(typeof revealRecord==="function")revealRecord(a.anchor.recordId);qRehome();}
+  }
   qOpenId=id||null;
   main.querySelectorAll(".query[data-open]").forEach(c=>{
     const on=!!id&&c.id==="q-"+id;
@@ -1676,7 +1729,7 @@ function qFinish(){
   const oc=qOpenId?document.getElementById("q-"+qOpenId):null;
   if(!oc||oc.dataset.open===undefined)qOpenId=null;
   main.querySelectorAll(".qcol").forEach(col=>{
-    if(qCards(col).length>1){const b=el("button","q-count");b.type="button";b.hidden=true;col.insertBefore(b,col.firstChild);}
+    qCountSync(col);
     if(qRO)qCards(col).forEach(c=>qRO.observe(c));
   });
   qLayout();qMarkSync();
@@ -1747,6 +1800,8 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(qSchedule);
 // A card growing (a reply box opening, a longer thread) moves the cards under it.
 const qRO=typeof ResizeObserver==="function"?new ResizeObserver(qSchedule):null;
 if(qRO)qRO.observe(main);
+// A sources chip pressed, a jump that opened one, print, the approved-only filter: whatever tucks a record away or brings it back, its cards follow.
+if(typeof MutationObserver==="function")new MutationObserver((ms)=>{if(ms.some(m=>m.attributeName==="data-chip"||m.target.classList.contains("ev-chip")))qRehome();}).observe(main,{attributes:true,subtree:true,attributeFilter:["data-chip","hidden"]});
 const qIdOf=(t)=>{const c=t&&t.closest?t.closest(".query"):null;return c&&!c.hidden&&c.dataset.open!==undefined?c.id.slice(2):null;};
 main.addEventListener("mouseover",(e)=>{
   if(matchMedia("(hover: none)").matches)return;
@@ -2122,7 +2177,7 @@ function applyAsks(){
     let outdated=false;
     try{
     if(rec&&off){
-      qColOf(rec).appendChild(buildCard(a,n,false));
+      qHomeCol(rec).appendChild(buildCard(a,n,false));
     }else if(rec){
       const d=domainOf(rec);
       // A comment on an element stands while the element does: a new number in the chart does not make it stale.
@@ -2151,7 +2206,7 @@ function applyAsks(){
           at.after(k);
         }
       }
-      qColOf(rec).appendChild(buildCard(a,n,outdated));
+      qHomeCol(rec).appendChild(buildCard(a,n,outdated));
     }
     items.push({a:a,n:n,inLens:!!rec,outdated:outdated,changed:!off&&!!rec&&askChanged(a,outdated)});
     }catch(e){undrawn++;}
