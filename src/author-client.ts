@@ -388,6 +388,8 @@ function auVerSync(){
     if(n===0)auVerClose(auVerPanel.contains(document.activeElement));
     else auVerDraw();
   }
+  // The Menu's "N to review" row and the pill follow the same list.
+  if(typeof agReviewSync==="function")agReviewSync();
 }
 function auVerClose(back){
   if(!auVerPanel)return;

@@ -1,81 +1,40 @@
-// What the person's agent says while it works (`docto say`), shown on the author page in the one pill slot beside the
-// Menu button, with a thread behind it and a short field to talk back. Runs inside authorScript. Everything the agent
-// sent is text: textContent only, no links, no controls that act. A reply to a note goes on the note (PATCH reply); a
-// reply to a walkthrough thread is a note of kind "reply" with a signed `to` (the thread id), filed through the same author
-// POST /reviews as any other note, so `docto listen` reports it with no new trust path.
+// What the person's agent says while it works (`docto say`), shown on the author page as ONE line in the pill slot beside the Menu
+// button (S25a): saved, listening, looking, changing the doc, done, with Stop at its end while it works. There is no conversation sheet: the
+// octopus opens the Menu (Record feedback, Write a note, N to review, History). Runs inside authorScript. Everything the agent sent is text:
+// textContent only, no links, no controls that act. A note is filed through the author POST /reviews (a note of kind "reply" with a signed
+// `to`, the thread id), so `docto listen` reports it with no new trust path.
 
 export const AGENT_CSS = `
-.ag-pill{z-index:6}
-body:has(#rec-pill:not([hidden])) .ag-pill,body:has(#rec-pill:not([hidden])) .ag-thread{display:none}
-/* The conversation sheet: above the octopus, not modal (the page behind stays scrollable and selectable). A bottom sheet on a phone. */
-.query.ag-thread{position:fixed;z-index:7;margin:0;box-sizing:border-box;display:flex;flex-direction:column;right:calc(max(var(--s4),env(safe-area-inset-right,0px)));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + var(--launch,56px) + var(--s3));width:min(400px,calc(100vw - 2 * var(--s4)));max-width:none;max-height:min(70vh,calc(100vh - max(var(--s4),env(safe-area-inset-bottom,0px)) - var(--launch,56px) - var(--s3) - var(--s4)));overflow:hidden;padding:0;background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow)}
-.ag-thread[hidden]{display:none}
-.ag-thread:focus{outline:none}
-.ag-head{display:flex;flex-wrap:wrap;align-items:center;flex:none;padding:0 4px 0 12px;border-bottom:1px solid var(--hair)}
-.ag-tw{flex:1 1 0;min-width:0;display:flex;align-items:center}
-.ag-title{flex:0 1 auto;min-width:0;min-height:44px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 8px 0 0;border:0;background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:700 var(--t2)/1.3 var(--sans)}
-.ag-back{flex:none;padding:0 12px 0 0;text-align:left}
-.ag-title:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
-.ag-dot{flex:none;width:6px;height:6px;margin:0 8px 0 0;border-radius:50%;background:var(--blue)}
-.ag-tw>[hidden],.ag-dot[hidden],.ag-list[hidden],.ag-log[hidden],.ag-form[hidden]{display:none}
-.ag-list{flex:1 1 auto;min-height:72px;overflow-y:auto;overscroll-behavior:contain;margin:0;padding:0;list-style:none}
-.ag-row{display:block;width:100%;box-sizing:border-box;min-height:44px;margin:0;padding:8px 12px;border:0;border-bottom:1px solid var(--hair);background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
-.ag-row:hover{background:var(--brand-tint)}
-.ag-row:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
-.ag-rt{display:flex;align-items:center;gap:8px;font:600 var(--t2)/1.3 var(--sans)}
-.ag-rt>span:first-child{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ag-rt .ag-dot{margin:0}
-.ag-new .ag-rt{font-weight:700}
-.ag-rm{display:block;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
-.ag-b{min-height:44px;min-width:44px;margin:0;padding:0 10px;border:0;background:transparent;color:var(--ink);font:600 var(--t2)/1 var(--sans);cursor:pointer}
-.ag-b:focus-visible,.ag-retry:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
-.ag-off{flex:1 0 100%;display:flex;align-items:center;gap:8px;margin:0;padding:0 0 0 0;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
-.ag-off[hidden],.ag-off [hidden]{display:none}
-.ag-off-t{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
-.ag-off-b{flex:none;margin-left:auto}
-.ag-off-b:disabled{opacity:.55;cursor:default}
-.ag-log{flex:1 1 auto;min-height:72px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:12px;overflow-wrap:anywhere}
-.ag-m{margin:0;white-space:pre-wrap;font:400 var(--t2)/1.45 var(--sans)}
-.ag-me{align-self:flex-end;max-width:88%;padding:6px 10px;background:var(--brand-tint);border-radius:var(--r)}
-.ag-ask{border-top:1px solid color-mix(in srgb,var(--ink) 25%,transparent);padding-top:10px}
-.ag-sub{align-self:flex-end;display:flex;align-items:center;gap:8px;margin:-6px 0 0;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
-.ag-bad{color:var(--ink);font-weight:700}
-.ag-retry{min-height:44px;margin:-8px -8px -8px 0;padding:0 10px;border:0;background:transparent;color:var(--ink);font:700 var(--t1)/1 var(--sans);text-decoration:underline;cursor:pointer}
-.ag-live{margin:0;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
-.ag-form{flex:none;display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:10px 12px 12px;border-top:1px solid var(--hair)}
-.ag-form input[type=text]{flex:1 0 100%;box-sizing:border-box;min-height:44px;padding:8px;font:400 var(--t2)/1.3 var(--sans);color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:var(--r)}
-.ag-form textarea{flex:1 1 0;min-width:0;box-sizing:border-box;min-height:44px;max-height:140px;margin:0;padding:10px 8px;resize:none;font:400 var(--t2)/1.3 var(--sans);color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:var(--r)}
-.ag-form textarea:focus-visible,.ag-form input:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
-.ag-form .go{flex:none;min-height:44px;padding:0 14px;font:700 var(--t2)/1 var(--sans);background:var(--ink);color:var(--paper);border:0;border-radius:var(--r);cursor:pointer}
-.ag-form .go:disabled{opacity:.55;cursor:default}
-.ag-form .go:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
-.ag-thread .qerr{margin:0;padding:0 12px 10px;color:var(--ink);font-weight:700}
-/* The Menu opened from the sheet's More: the launcher's stacking context rises over the sheet. On a phone the popover is its own sheet at the foot and the octopus steps out of sight while it is open. */
-#more[data-ags]{z-index:8}
-@media (max-width:600px){#more[data-ags] .launcher-btn{visibility:hidden}
-#more[data-ags] .hm-more-pop{top:auto!important;bottom:8px!important;left:auto!important;right:8px;width:min(280px,calc(100vw - 16px));max-height:min(70vh,480px)!important}}
-@media (max-width:600px){body:has(.ag-thread:not([hidden])) .au-undo{display:none}.query.ag-thread{left:0;right:0;bottom:0;width:auto;max-height:85vh;max-height:85dvh;border-width:1px 0 0;border-radius:0;padding-bottom:env(safe-area-inset-bottom,0px)}}
-@media print{.ag-pill,.ag-thread{display:none!important}}
+.ag-pill{z-index:6;white-space:normal}
+body:has(#rec-pill:not([hidden])) .ag-pill{display:none}
+.ag-pill .rec-t{padding:7px 0}
+.ag-main{flex:1 1 auto;min-width:0;min-height:44px;margin:0 -12px;padding:0 12px;border:0;border-radius:var(--round);background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit;overflow-wrap:anywhere}
+.ag-main:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.ag-stop{margin-right:-8px}
+@media print{.ag-pill{display:none!important}}
 `;
 
 export function agentScript(): string {
   return `
-// ---- Agent status and talk back.
-const AG_WORD={heard:"heard you",transcribing:"transcribing",reading:"reading",editing:"editing",asking:"asks",done:"done"};
-const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=60,AG_LIVE=900000;
-// local: messages sent from this sheet that the server has not confirmed (or could not take). ready: the composer's Send state.
-const ag={lines:new Map(),to:"",view:"",at:0,stage:"",timer:0,sel:false,open:false,told:false,pres:false,probing:false,again:false,busy:false,local:[],off:false,known:false,rt:{running:false,busy:null},act:false,err:"",errKind:"",force:false,ready:null,hooked:false,poll:0,alive:false,list:false,dots:new Set(),counts:new Map(),vseq:0};
+// ---- Agent progress (one line) and the Menu's note and history rows.
+const AG_STAGES=["heard","transcribing","reading","editing","asking","done"];
+// The runner's own words when it was stopped before a recording was settled (live.ts STOPPED_TEXT).
+const AG_STOPPED="Stopped, picks up on next Start";
+const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=60,AG_LIVE=900000,AG_QUIET=60000,AG_SHOW=10000,AG_DONE=8000;
+// mine: {t,walk}: something this page filed (a recording, a note) that the agent has not finished. seen: when the newest line arrived here.
+const ag={lines:new Map(),to:"",stage:"",at:0,seen:0,timer:0,tick:0,poll:0,sel:false,told:false,pres:false,probing:false,again:false,busy:false,off:false,known:false,rt:{running:false,busy:null},act:false,alive:false,vseq:0,counts:new Map(),mine:null,startErr:"",lost:false,said:"",hist:"",histOpen:false,pick:null,doneAt:0,title:"",titleOn:false};
 // A new conversation's id, the same shape the server makes (live.ts newThreadId): c-<YYYYMMDDHHmmss UTC>-<6 hex>.
 function agNewId(){
   const a=new Uint8Array(3);crypto.getRandomValues(a);
   return "c-"+new Date().toISOString().slice(0,19).replace(/[-:T]/g,"")+"-"+[...a].map((b)=>b.toString(16).padStart(2,"0")).join("");
 }
 const agTrim=(v,n)=>typeof v==="string"?v.replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]/g," ").trim().slice(0,n):"";
+const agFmt=(ms)=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");};
 // One line from the server: {at,to,stage,text}. Anything of another shape is dropped.
-// seed: history from the server. The line is kept for its thread, but the pill, the fade and the current id are left alone.
+// seed: history from the server. The line is kept for its thread, but the pill and the current id are left alone.
 function agTake(d,quiet,seed){
   if(!d||typeof d!=="object"||Array.isArray(d))return;
-  const stage=typeof d.stage==="string"&&Object.prototype.hasOwnProperty.call(AG_WORD,d.stage)?d.stage:"";
+  const stage=typeof d.stage==="string"&&AG_STAGES.indexOf(d.stage)>=0?d.stage:"";
   const to=agTrim(d.to,200),at=agTrim(d.at,40),text=agTrim(d.text,600);
   if(!stage||!to)return;
   // On load or after a reconnect an old line is history, not news.
@@ -88,41 +47,143 @@ function agTake(d,quiet,seed){
     list=[];ag.lines.set(to,list);
   }
   if(!list.some((x)=>x.at===at&&x.stage===stage&&x.text===text)){list.push({at:at,stage:stage,text:text});if(list.length>AG_KEEP)list.shift();}
-  if(seed){if(ag.open)agLines();return;}
-  ag.to=to;ag.stage=stage;
-  // A line for a conversation that is not the one shown: a dot on the title button and on its row.
-  if(!quiet&&to!==ag.view){ag.dots.add(to);if(ag.dots.size>AG_IDS)ag.dots.delete(ag.dots.values().next().value);}
-  // The fade runs from when the line was said, so a reconnect that brings the same line back does not start it again.
+  if(seed){agRedraw();return;}
+  ag.to=to;ag.stage=stage;ag.seen=Date.now();ag.lost=false;
   ag.at=Number.isNaN(t)?Date.now():t;
+  if(stage==="done"){
+    ag.doneAt=Date.now();
+    // What this page filed is answered once the agent's done is newer than it.
+    if(ag.mine&&ag.at>=ag.mine.t-2000)ag.mine=null;
+  }
   agPill();
-  if(ag.open){agLines();if(ag.list)agList();else if(to===ag.view)agFocusAsk();}
+  agRedraw();
+  if(stage==="done")agTitle();
 }
-// The newest line of the viewed id is a question: the Reply field is where the person goes next. Not while they type in another field.
-function agFocusAsk(){
-  const list=ag.lines.get(ag.view);
-  if(!ag.open||!list||!list.length||list[list.length-1].stage!=="asking")return;
-  const f=document.getElementById("ag-reply");if(!f||f.disabled)return;
-  const a=document.activeElement;
-  if(a&&a!==f&&a!==document.body&&(a.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)))return;
-  f.focus();
+// This page filed something for the agent (a saved recording, a note): the line says so until the agent's own lines take over.
+function agMine(walk){
+  ag.mine={t:Date.now(),walk:!!walk};ag.lost=false;ag.said="";
+  agPill();
+  agAlive();
+}
+function agWorking(){
+  const p=document.getElementById("agent-pill");
+  return !!(p&&!p.hidden&&p.getAttribute("data-work")==="1");
+}
+function agReviewN(){return typeof auVerItems==="function"?auVerItems().length:0;}
+// What the pill says now: {kind,text,base,work,stop,click,act,fade} or null. base is the text without the clock (said once to the live region).
+function agView(){
+  const now=Date.now();
+  if(ag.mine&&now-ag.mine.t>AG_LIVE)ag.mine=null;
+  const m=ag.mine;
+  if(m&&ag.startErr)return {kind:"fail",text:"Saved. Doctopus could not start: "+ag.startErr,base:"Saved. Doctopus could not start: "+ag.startErr,work:false,act:{label:"Try again",fn:agTryStart}};
+  const list=ag.lines.get(ag.to)||[];
+  // A line older than what this page just filed is about something else.
+  const own=!!ag.stage&&ag.at>=(m?m.t-2000:0)&&now-ag.seen<AG_LIVE;
+  const stage=own?ag.stage:"";
+  const last=list.length?list[list.length-1]:{at:"",text:""};
+  const walk=list.some((x)=>x.stage==="transcribing");
+  const step=(n)=>walk?" \\u00b7 "+n+" of 3":"";
+  let text="",work=true,fade=0,click=null,kind="work";
+  if(ag.lost&&(m||(stage&&stage!=="done"&&stage!=="asking"))){
+    return {kind:"fail",text:"Lost Doctopus. "+(m&&!m.walk?"Your note is saved.":"Your recording is saved."),base:"Lost Doctopus",work:false};
+  }
+  if(!stage){
+    if(!m)return agReviewView();
+    text=m.walk?"Saved. Waiting for Doctopus":"Note sent. Waiting for Doctopus";
+  }else if(stage==="heard"){
+    if(last.text===AG_STOPPED){kind="stopped";work=false;text=AG_STOPPED;}
+    else text=walk||(m&&m.walk)?"Saved. Waiting for Doctopus":"Doctopus heard you";
+  }else if(stage==="transcribing"){
+    const d=last.text==="audio"?"getting the audio ready":last.text==="words"?"writing out the words":/^frames \\d+\\/\\d+$/.test(last.text)?"frames "+last.text.slice(7).replace("/"," of "):"";
+    text="Listening to what you said"+(d?" ("+d+")":"")+step(1);
+  }else if(stage==="reading"){
+    text=walk?"Looking at what you pointed at"+step(2):"Reading"+(last.text?" "+last.text:"");
+  }else if(stage==="editing"){
+    // The distinct things named since this run began: "N so far".
+    let from=0;
+    for(let i=list.length-1;i>=0;i--)if(list[i].stage==="done"){from=i+1;break;}
+    const seen=new Set();
+    for(let i=from;i<list.length;i++)if(list[i].stage==="editing"&&list[i].text)seen.add(list[i].text);
+    text="Changing the doc"+(seen.size?", "+seen.size+" so far":"")+step(3);
+  }else if(stage==="asking"){
+    kind="ask";work=false;text="Doctopus has a question: "+agTrim(last.text,160);
+  }else{
+    const n=agReviewN();
+    work=false;kind="done";
+    if(n>0){text="Done. "+n+" to review";click=agJump;}
+    else{
+      const left=AG_DONE-(now-ag.doneAt);
+      if(left<=0)return null;
+      text="Done";fade=left;
+    }
+    return {kind:kind,text:text,base:text,work:false,click:click,fade:fade};
+  }
+  const base=text;
+  if(work){
+    // The clock shows from ten seconds; there is no estimate. No new line for a minute: still working.
+    let t0=m?m.t:0;
+    if(!t0){let from=0;for(let i=list.length-1;i>=0;i--)if(list[i].stage==="done"){from=i+1;break;}t0=Date.parse((list[from]||last).at)||ag.at||now;}
+    const el=now-t0;
+    if(el>=AG_SHOW)text+=" \\u00b7 "+agFmt(el);
+    if(now-ag.seen>=AG_QUIET)text+=" \\u00b7 still working";
+  }
+  const v={kind:kind,text:text,base:base,work:work,click:null};
+  // Stop (the runner's existing stop) at the end of the line while it works.
+  if(work&&ag.rt.running)v.stop=true;
+  return v;
+}
+// Undecided changes, once the agent has done something on this page.
+function agReviewView(){
+  const n=agReviewN();
+  if(!ag.doneAt||n===0)return null;
+  const text=n+" to review";
+  return {kind:"review",text:text,base:text,work:false,click:agJump};
 }
 function agPill(){
+  const v=agView();
   let p=document.getElementById("agent-pill");
-  if(!p){
-    p=auEl("button",{id:"agent-pill",class:"rec-pill ag-pill",type:"button","aria-expanded":"false"});
-    p.addEventListener("click",()=>{if(ag.open)agClose(true);else agOpen("pill");});
-    document.body.append(p);
+  if(!v){
+    if(p)p.remove();
+    clearInterval(ag.tick);ag.tick=0;clearInterval(ag.poll);ag.poll=0;clearTimeout(ag.timer);
+    if(typeof wkBusy==="function")wkBusy();
+    return;
   }
-  p.textContent="";
-  p.append(auEl("span",{class:"rec-t",text:ag.stage==="asking"?"Agent asks":"Agent: "+AG_WORD[ag.stage]}));
+  if(!p){p=auEl("div",{id:"agent-pill",class:"rec-pill ag-pill"});document.body.append(p);}
+  const sig=v.kind+"|"+(v.stop?"s":"")+(v.act?v.act.label:"")+(v.click?"c":"");
+  if(p.getAttribute("data-sig")!==sig){
+    // A new shape: drawn again, and focus stays on the same kind of button if it was on one.
+    const a=document.activeElement,had=a&&p.contains(a)?a.className:"";
+    p.textContent="";
+    if(v.click){const b=auEl("button",{class:"ag-main",type:"button"});b.addEventListener("click",v.click);p.append(b);}
+    else p.append(auEl("span",{class:"rec-t"}));
+    if(v.stop){const s=auEl("button",{class:"rec-act ag-stop",type:"button",text:"Stop"});s.setAttribute("aria-label","Stop Doctopus");s.addEventListener("click",agStop);p.append(s);}
+    if(v.act){const b=auEl("button",{class:"rec-act",type:"button",text:v.act.label});b.addEventListener("click",v.act.fn);p.append(b);}
+    p.setAttribute("data-sig",sig);
+    if(had){const w=p.querySelector("."+String(had).split(" ").join("."));if(w)w.focus({preventScroll:true});}
+  }
+  const t=p.querySelector(".ag-main,.rec-t");
+  if(t&&t.textContent!==v.text)t.textContent=v.text;
+  p.setAttribute("data-work",v.work||(ag.mine&&v.kind!=="stopped"&&v.kind!=="fail")?"1":"0");
   p.hidden=false;
+  // Each step is said once.
+  if(v.base!==ag.said){ag.said=v.base;auSay(v.base);}
+  // The clock and the "still working" check tick while it works; the server is asked every five seconds whether anyone is still there.
+  if(v.work){
+    if(!ag.tick)ag.tick=setInterval(agPill,1000);
+    if(!ag.poll)ag.poll=setInterval(()=>{if(!document.hidden)agAlive();},5000);
+  }else{
+    clearInterval(ag.tick);ag.tick=0;clearInterval(ag.poll);ag.poll=0;
+  }
   clearTimeout(ag.timer);
-  // Fades after two quiet minutes, unless the agent said it is done or is waiting on an answer. An open thread stays.
-  if(ag.stage!=="done"&&ag.stage!=="asking")ag.timer=setTimeout(agFade,Math.max(0,AG_FADE-(Date.now()-(ag.at||Date.now()))));
+  if(v.fade)ag.timer=setTimeout(agPill,v.fade+50);
+  if(typeof wkBusy==="function")wkBusy();
 }
-function agFade(){
-  if(ag.open){ag.timer=setTimeout(agFade,AG_FADE);return;}
-  const p=document.getElementById("agent-pill");if(p)p.remove();
+// The tab says how many changes are waiting while it was in the background when the agent finished, until it is seen.
+function agTitle(){
+  if(!document.hidden||ag.titleOn)return;
+  const n=agReviewN();if(n<1)return;
+  ag.title=document.title;ag.titleOn=true;
+  document.title="("+n+(n===1?" change) ":" changes) ")+ag.title;
 }
 async function agFetch(){
   if(typeof fetch!=="function")return;
@@ -135,87 +196,39 @@ async function agFetch(){
     if(j&&j.agent)agTake(j.agent,true);
   }catch(e){}
 }
-// The thread: this page's lines for one id, in time order, with the note's own replies when the id is a note, then the field.
-// Item flags: me (Blake's message), say (a stage line: stage, raw), ask (a question from the agent), local (a message the server has not confirmed).
+// A thread: this page's lines for one id, in time order, with the note's own replies when the id is a note.
+// Item flags: me (the author's message), say (a stage line: stage, raw), ask (a question from the agent).
 function agItems(to){
   const out=[];
   for(const x of ag.lines.get(to)||[]){
-    const w=AG_WORD[x.stage],t=Date.parse(x.at)||0;
+    const t=Date.parse(x.at)||0;
     // A question is shown as the question, with no stage word before it.
     if(x.stage==="asking")out.push({t:t,by:"",iso:x.at,text:x.text,ask:true});
     // The agent's closing words are its summary: a plain message. A done with no words shows nothing.
     else if(x.stage==="done"&&x.text)out.push({t:t,by:"",iso:x.at,text:x.text});
-    else out.push({t:t,by:"",iso:x.at,text:w.charAt(0).toUpperCase()+w.slice(1)+(x.text?": "+x.text:""),say:true,stage:x.stage,raw:x.text});
+    else out.push({t:t,by:"",iso:x.at,text:x.stage+(x.text?": "+x.text:""),say:true,stage:x.stage,raw:x.text});
   }
   const note=asks.find((a)=>a.id===to);
   if(note)for(const r of note.replies)out.push({t:Date.parse(r.ts)||0,by:r.by,iso:r.ts,text:r.text,me:!!me()&&r.by===me()});
-  // Replies filed from this thread carry its id, so they are here after a reload too.
+  // Replies filed from this page carry the thread id, so they are here after a reload too.
   for(const m of agReplies){
     if(m.to!==to)continue;
     out.push({t:Date.parse(m.created)||0,by:m.reader||"You",iso:m.created,text:m.text,me:true});
     for(const r of m.replies)out.push({t:Date.parse(r.ts)||0,by:r.by,iso:r.ts,text:r.text});
   }
-  // A message sent from the sheet shows at once. Once the server's own copy is in, the local one steps aside.
-  for(const l of ag.local){
-    if(l.to!==to)continue;
-    if(l.state==="sending"&&agReplies.some((m)=>m.to===to&&m.text===l.text&&(Date.parse(m.created)||0)>=l.t-2000))continue;
-    out.push({t:l.t,by:"",iso:l.iso,text:l.text,me:true,local:l});
-  }
   return out.sort((a,b)=>a.t-b.t);
 }
-// Every thread this page knows, newest last: [{id,first,last,items}].
+// Every thread this page knows, oldest first: [{id,first,last,items,rec}].
 function agThreads(){
   const out=[];
   const ids=new Set(ag.lines.keys());
   for(const m of agReplies)if(typeof m.to==="string"&&m.to)ids.add(m.to);
-  for(const l of ag.local)ids.add(l.to);
   for(const id of ids){
     const items=agItems(id);
     if(!items.length)continue;
-    out.push({id:id,first:items[0].t,last:items[items.length-1].t,items:items});
+    out.push({id:id,first:items[0].t,last:items[items.length-1].t,items:items,rec:(ag.lines.get(id)||[]).some((x)=>x.stage==="transcribing")});
   }
   return out.sort((a,b)=>a.last-b.last);
-}
-// The log: Blake's messages (right, on a tint), the agent's replies and questions (plain), "Waiting" under his newest while nothing newer is
-// from the agent, and ONE live line at the foot. Older stage lines are not listed.
-function agLines(){
-  const box=document.getElementById("ag-lines");if(!box)return;
-  const items=agItems(ag.view);
-  const stick=ag.force||box.scrollHeight-box.scrollTop-box.clientHeight<48;ag.force=false;
-  box.textContent="";
-  let lastMe=-1,lastMsgT=0,stage=null;
-  items.forEach((it,i)=>{if(it.say)stage=it;else{lastMsgT=it.t;if(it.me)lastMe=i;}});
-  const waiting=lastMe>=0&&lastMe===items.length-1;
-  items.forEach((it,i)=>{
-    if(it.say||!it.text)return;
-    box.append(el("p","ag-m"+(it.me?" ag-me":"")+(it.ask?" ag-ask":""),it.text));
-    const l=it.local;
-    if(l&&l.state==="failed"){
-      const s=el("div","ag-sub ag-bad");s.append(el("span","","Not sent"));
-      const rb=el("button","ag-retry","Retry");rb.type="button";rb.addEventListener("click",()=>agSend(l));
-      s.append(rb);box.append(s);
-    }else if(waiting&&i===lastMe&&!(l&&l.state==="sending"))box.append(el("p","ag-sub","Waiting"));
-  });
-  if(stage&&stage.stage!=="done"&&stage.t>lastMsgT&&Date.now()-stage.t<AG_LIVE){
-    const w=AG_WORD[stage.stage];
-    box.append(el("p","ag-live",w.charAt(0).toUpperCase()+w.slice(1)+(stage.raw?": "+stage.raw:"")));
-  }
-  if(stick)box.scrollTop=box.scrollHeight;
-  // The title is Blake's first message here, cut to one line by the stylesheet.
-  const ti=document.getElementById("ag-title");
-  if(ti){const first=items.find((it)=>it.me&&it.text);ti.textContent=first?first.text:"New conversation";}
-  // Being shown in the log is being seen.
-  if(!ag.list)ag.dots.delete(ag.view);
-  agDot();
-  agStatus();
-}
-// The dot after the title button: news in a conversation other than the one shown.
-function agDot(){
-  const d=document.getElementById("ag-dot"),ti=document.getElementById("ag-title");if(!d||!ti)return;
-  let on=false;
-  for(const id of ag.dots)if(id!==ag.view){on=true;break;}
-  d.hidden=!on;
-  if(on)ti.setAttribute("aria-label",ti.textContent+", new messages elsewhere");else ti.removeAttribute("aria-label");
 }
 function agDay(t){
   const d=new Date(t),n=new Date();
@@ -225,26 +238,54 @@ function agDay(t){
   if(k(d)===k(y))return "Yesterday";
   return d.toLocaleDateString("en-GB",{day:"numeric",month:"short"});
 }
-// The list: "New conversation", then past ones newest first. Counts of changed records come from the checkpoints, when the server gives them.
-function agList(){
-  const ul=document.getElementById("ag-list");if(!ul)return;
-  const had=document.activeElement&&ul.contains(document.activeElement)?document.activeElement.getAttribute("data-id"):null;
-  ul.textContent="";
-  const row=(id,cls)=>{const li=el("li");const b=el("button","ag-row"+cls);b.type="button";b.setAttribute("data-id",id);li.append(b);ul.append(li);return b;};
-  const nb=row(""," ag-new");const nt=el("span","ag-rt");nt.append(el("span","","New conversation"));nb.append(nt);
-  nb.addEventListener("click",()=>agPick(agNewId()));
-  const all=agThreads().reverse();
-  for(const th of all){
-    const first=th.items.find((it)=>it.me&&it.text)||th.items.find((it)=>!it.say&&it.text)||th.items[0];
-    const b=row(th.id,"");
-    if(th.id===ag.view)b.setAttribute("aria-current","true");
-    const t=el("span","ag-rt");t.append(el("span","",first.text));
-    if(ag.dots.has(th.id)&&th.id!==ag.view){const d=el("span","ag-dot");d.setAttribute("aria-hidden","true");t.append(d);b.setAttribute("aria-label",first.text+", new messages");}
-    const n=ag.counts.get(th.id)||0;
-    b.append(t,el("span","ag-rm",agDay(th.last)+(n>0?" · changed "+n+(n===1?" record":" records"):"")));
-    b.addEventListener("click",()=>agPick(th.id));
+// The Menu's rows that follow the page: "N to review" (while there are changes) and History (once there is something).
+function agMenuSync(){
+  const rv=document.getElementById("mi-review"),n=agReviewN();
+  if(rv){rv.hidden=n===0;rv.textContent=n+" to review";}
+  const hw=document.getElementById("mi-hist-w");
+  if(hw)hw.hidden=agThreads().length===0;
+}
+// Called when the changes since the last saved version are reported again (author-client.ts auVerSync).
+function agReviewSync(){
+  agMenuSync();agPill();
+  if(ag.stage==="done")agTitle();
+}
+function agRedraw(){
+  agMenuSync();
+  if(ag.histOpen)agHist();
+}
+// History: a plain list, newest first (day, "Recording" or the note's first words, "changed N records"). A row opens its words, read only, with Back.
+function agHist(){
+  const pop=document.getElementById("hist-pop");if(!pop)return;
+  const had=document.activeElement&&pop.contains(document.activeElement)?(document.activeElement.getAttribute("data-id")||(document.activeElement.classList.contains("ag-back")?"\\u0000back":null)):null;
+  pop.textContent="";
+  const th=ag.hist?agThreads().find((x)=>x.id===ag.hist):null;
+  if(ag.hist&&!th)ag.hist="";
+  if(!ag.hist){
+    const box=el("div","ag-hist");
+    for(const t of agThreads().reverse().slice(0,30)){
+      const first=t.items.find((it)=>it.me&&it.text)||t.items.find((it)=>!it.say&&it.text)||t.items[0];
+      const b=el("button","ag-row");b.type="button";b.setAttribute("data-id",t.id);
+      b.append(el("span","ag-rt",t.rec?"Recording":agTrim(first.text,60)||"Note"));
+      const n=ag.counts.get(t.id)||0;
+      b.append(el("span","ag-rm",agDay(t.last)+(n>0?" \\u00b7 changed "+n+(n===1?" record":" records"):"")));
+      b.addEventListener("click",()=>{ag.hist=t.id;agHist();const bk=pop.querySelector(".ag-back");if(bk)bk.focus({preventScroll:true});chMore.place();});
+      box.append(b);
+    }
+    pop.append(box);
+  }else{
+    const bk=el("button","ag-back","Back");bk.type="button";
+    bk.addEventListener("click",()=>{const id=ag.hist;ag.hist="";agHist();const w=[...pop.querySelectorAll("button")].find((x)=>x.getAttribute("data-id")===id);if(w)w.focus({preventScroll:true});chMore.place();});
+    pop.append(bk);
+    const box=el("div","ag-hist");
+    for(const it of th.items){
+      if(it.say||!it.text)continue;
+      box.append(el("p","ag-m"+(it.me?" ag-me":""),it.text));
+    }
+    if(!box.firstChild)box.append(el("p","ag-m ag-me","No words yet."));
+    pop.append(box);
   }
-  if(had!==null){const w=[...ul.querySelectorAll("button")].find((x)=>x.getAttribute("data-id")===had);if(w)w.focus({preventScroll:true});}
+  if(had!==null&&had!=="\\u0000back"){const w=[...pop.querySelectorAll("button")].find((x)=>x.getAttribute("data-id")===had);if(w)w.focus({preventScroll:true});}
 }
 // Distinct record ids in the checkpoints taken while a thread was going on: from its first line to ten minutes after its last, or the next thread's start.
 async function agCounts(){
@@ -274,188 +315,139 @@ async function agCounts(){
     for(const v of ver)if(v.t>=th.first&&v.t<=end)for(const x of v.ids)set.add(x);
     if(set.size)ag.counts.set(th.id,set.size);
   }
-  if(ag.open&&ag.list)agList();
+  if(ag.histOpen&&!ag.hist)agHist();
 }
-// Log or list: the same sheet. The composer's draft is the same field either way (hidden, not rebuilt).
-function agMode(){
-  const th=document.getElementById("ag-thread");if(!th)return;
-  const set=(id,h)=>{const e=document.getElementById(id);if(e)e.hidden=h;};
-  set("ag-lines",ag.list);set("ag-list",!ag.list);
-  const f=th.querySelector(".ag-form");if(f)f.hidden=ag.list;
-  set("ag-back",!ag.list);set("ag-title",ag.list);
-  const ti=document.getElementById("ag-title");if(ti)ti.setAttribute("aria-expanded",String(ag.list));
-}
-function agShowList(){
-  ag.list=true;agMode();agList();agCounts();
-  const b=document.querySelector("#ag-list .ag-row");if(b)b.focus({preventScroll:true});
-}
-function agBackToLog(focus){
-  ag.list=false;agMode();ag.force=true;agLines();
-  const t=document.getElementById(focus==="field"?"ag-reply":"ag-title");if(t&&!t.disabled)t.focus({preventScroll:true});
-}
-function agPick(id){
-  ag.view=id;ag.dots.delete(id);
-  agBackToLog("field");
-}
-// Whether anything is listening: the header says "Agent is off" only when the listener's beat is stale or absent.
+// Whether anything is listening, and the runner's state (for Stop): asked while the agent works. A server that does not answer while something is
+// on its way is "Lost Doctopus" until it does.
 async function agAlive(){
   if(ag.alive||typeof fetch!=="function")return;
   ag.alive=true;
   try{
     const r=await fetch("/author/live",{headers:{[AU_HDR]:AU_TOKEN},cache:"no-store"});
-    if(!r.ok)return;
+    if(!r.ok)throw new Error("live");
     const j=await r.json();
     ag.off=!j||typeof j.listenAgeMs!=="number"||j.listenAgeMs>AG_STALE;
     const rt=j&&j.runner&&typeof j.runner==="object"?j.runner:null;
     ag.rt={running:!!rt&&rt.running===true,busy:rt&&rt.busy?String(rt.busy):null};
-    ag.known=true;
-    agStatus();
-  }catch(e){}
+    ag.known=true;ag.lost=false;
+  }catch(e){ag.lost=true;}
   finally{ag.alive=false;}
+  agPill();
 }
-// The one status row in the sheet's head (#ag-off). Runner on: Waiting (or nothing while it works, the stage lines say what) and Stop.
-// Runner off and nobody listening: "Agent is off" and Start. Runner off but a listener is fresh (Monitor): Waiting, no button.
-function agStatus(){
-  const row=document.getElementById("ag-off"),tx=document.getElementById("ag-off-t"),bt=document.getElementById("ag-off-b");
-  if(!row||!tx||!bt)return;
-  let kind="",text="";
-  if(ag.rt.running){kind="stop";text=ag.rt.busy?"":"Waiting";}
-  else if(ag.off){kind="start";text="Agent is off";}
-  else if(ag.known)text="Waiting";
-  if(ag.errKind!==kind)ag.err="";
-  if(ag.err)text=ag.err;
-  tx.textContent=text;
-  bt.hidden=!kind;bt.disabled=ag.act;
-  if(kind){bt.textContent=kind==="stop"?"Stop":"Start";bt.setAttribute("data-act",kind);}else bt.removeAttribute("data-act");
-  row.hidden=!text&&!kind;
-}
-async function agRun(kind){
-  if(ag.act||typeof fetch!=="function")return;
-  ag.act=true;ag.err="";agStatus();
-  const bad="Could not "+kind+" the agent.";
+// Agent off when a recording starts or a note is sent: the page starts it, with no button. A fresh listener (another agent already answering) counts as on.
+async function agEnsure(){
+  if(typeof fetch!=="function"||!AU_TOKEN)return;
+  ag.startErr="";
   try{
-    const r=await fetch("/author/agent",{method:"POST",headers:{"content-type":"application/json",[AU_HDR]:AU_TOKEN},body:JSON.stringify({action:kind})});
+    const r=await fetch("/author/live",{headers:{[AU_HDR]:AU_TOKEN},cache:"no-store"});
+    if(!r.ok)return;
+    const j=await r.json();
+    const rt=j&&j.runner&&typeof j.runner==="object"?j.runner:null;
+    if(rt&&rt.running===true){ag.rt={running:true,busy:rt.busy?String(rt.busy):null};return;}
+    if(j&&typeof j.listenAgeMs==="number"&&j.listenAgeMs<=AG_STALE)return;
+  }catch(e){return;}
+  await agStart();
+}
+async function agStart(){
+  if(ag.act)return;
+  ag.act=true;
+  let err="";
+  try{
+    const r=await fetch("/author/agent",{method:"POST",headers:{"content-type":"application/json",[AU_HDR]:AU_TOKEN},body:JSON.stringify({action:"start"})});
     let j=null;
     try{j=await r.json();}catch(e){}
-    if(!r.ok||!j||j.ok!==true){ag.err=j&&typeof j.error==="string"&&j.error?j.error.slice(0,200):bad;ag.errKind=kind;}
-  }catch(e){ag.err=bad;ag.errKind=kind;}
-  finally{ag.act=false;agStatus();}
+    if(!r.ok||!j||j.ok!==true)err=j&&typeof j.error==="string"&&j.error?agTrim(j.error,200):"it did not answer.";
+    else ag.rt={running:true,busy:j.runner&&j.runner.busy?String(j.runner.busy):null};
+  }catch(e){err="it did not answer.";}
+  ag.act=false;
+  ag.startErr=err;
+  agPill();
+}
+function agTryStart(){ag.startErr="";ag.said="";agPill();agStart();}
+async function agStop(){
+  if(ag.act||typeof fetch!=="function")return;
+  ag.act=true;
+  let bad=false;
+  try{
+    const r=await fetch("/author/agent",{method:"POST",headers:{"content-type":"application/json",[AU_HDR]:AU_TOKEN},body:JSON.stringify({action:"stop"})});
+    let j=null;try{j=await r.json();}catch(e){}
+    bad=!r.ok||!j||j.ok!==true;
+    if(!bad)ag.rt={running:false,busy:null};
+  }catch(e){bad=true;}
+  ag.act=false;
+  if(bad)wkSay("Could not stop Doctopus.",6000);
+  agPill();
   agAlive();
 }
-// The Menu popover keeps the octopus's aria-expanded for the sheet, and More's own for the menu.
-function agHooks(){
-  if(ag.hooked||typeof chMore==="undefined"||!chMore)return;
-  ag.hooked=true;
-  const fix=()=>{
-    const b=document.getElementById("more-btn");if(b)b.setAttribute("aria-expanded",String(ag.open));
-    const m=document.getElementById("ag-more");if(m)m.setAttribute("aria-expanded",String(chMore.open));
-  };
-  const oo=chMore.onOpen,oc=chMore.onClose;
-  const host=document.getElementById("more");
-  chMore.onOpen=()=>{if(oo)oo();if(host&&ag.open)host.setAttribute("data-ags","");fix();};
-  chMore.onClose=()=>{if(oc)oc();if(host)host.removeAttribute("data-ags");fix();};
+// First undecided change, scrolled to and focused; the Changes list when it has no place on the page (a removed record).
+function agJump(){
+  const its=typeof auVerItems==="function"?auVerItems():[];
+  for(const it of its){
+    const e=main.querySelector('[data-record-id="'+String(it.id).replace(/["\\\\]/g,"")+'"]');
+    if(!e)continue;
+    if(!e.hasAttribute("tabindex"))e.setAttribute("tabindex","-1");
+    e.focus({preventScroll:true});
+    e.scrollIntoView({block:"center"});
+    return;
+  }
+  if(typeof auVerOpen==="function")auVerOpen();
 }
-function agBtn(on){
-  const h=document.getElementById("more"),b=document.getElementById("more-btn");
-  if(h&&b&&h.hasAttribute("data-ag"))b.setAttribute("aria-expanded",String(on));
+// What was selected in the doc when the Menu opened: it rides along on a note as the quote.
+function agPickSnap(){
+  if(typeof cur!=="undefined"&&cur&&cur.quote&&cur.scope!=="record")ag.pick={recordId:cur.recordId,recordHash:cur.recordHash||"",quote:cur.quote,prefix:cur.prefix||"",suffix:cur.suffix||""};
 }
-// The octopus opens the sheet (author page). Escape from the Menu goes back to the sheet's More. Reader pages never run this.
+// The note goes to the thread the agent last asked in, else to a new one.
+function agAskTo(){
+  const list=ag.to?ag.lines.get(ag.to):null;
+  if(list&&list.length&&list[list.length-1].stage==="asking")return ag.to;
+  return agNewId();
+}
+// The Menu: Write a note and History open inline, as Share does. The octopus is not touched here (it opens the Menu, or stops a recording: walkthrough-client.ts).
 function agWire(){
   const host=document.getElementById("more"),btn=document.getElementById("more-btn");
-  if(!host||!btn||host.hasAttribute("data-ag"))return;
+  if(!host||!btn||host.hasAttribute("data-ag")||typeof chMore==="undefined"||!chMore)return;
   host.setAttribute("data-ag","1");
-  const label=(btn.getAttribute("aria-label")||"").replace(/menu$/i,"").trim();
-  btn.setAttribute("aria-label",(label?label+" ":"")+"conversation");
-  btn.setAttribute("aria-controls","ag-thread");
-  btn.setAttribute("aria-expanded","false");
-  host.addEventListener("click",(e)=>{
-    if(!btn.contains(e.target))return;
-    e.stopPropagation();e.preventDefault();
-    const menu=typeof chMore!=="undefined"&&chMore&&chMore.open;
-    if(menu)chMore.close(false);
-    if(ag.open&&!menu)agClose(true);else agOpen("octopus");
-  },true);
-  host.addEventListener("keydown",(e)=>{
-    if(e.target===btn&&e.key==="ArrowDown"){e.preventDefault();e.stopPropagation();return;}
-    if(e.key==="Escape"&&ag.open&&typeof chMore!=="undefined"&&chMore&&chMore.open){
-      e.preventDefault();e.stopPropagation();chMore.close(false);
-      const m=document.getElementById("ag-more");if(m)m.focus();
-    }
-  },true);
-}
-function agOpen(from){
-  let th=document.getElementById("ag-thread");
-  if(!th){
-    th=el("aside","query ag-thread");th.id="ag-thread";th.tabIndex=-1;th.setAttribute("aria-label","Conversation");
-    const head=el("div","ag-head");
-    const tw=el("div","ag-tw");
-    const title=el("button","ag-title","New conversation");title.type="button";title.id="ag-title";title.setAttribute("aria-expanded","false");title.setAttribute("aria-controls","ag-list");
-    title.addEventListener("click",agShowList);
-    const dot=el("span","ag-dot");dot.id="ag-dot";dot.hidden=true;dot.setAttribute("aria-hidden","true");
-    const back=el("button","ag-b ag-back","Back");back.type="button";back.id="ag-back";back.hidden=true;
-    back.addEventListener("click",()=>agBackToLog("title"));
-    tw.append(back,title,dot);
-    const more=el("button","ag-b","More");more.type="button";more.id="ag-more";more.setAttribute("aria-expanded","false");more.setAttribute("aria-controls","more-pop");
-    more.addEventListener("click",(e)=>{
-      e.stopPropagation();agHooks();
-      if(typeof chMore==="undefined"||!chMore)return;
-      if(chMore.open)chMore.close(false);else chMore.show(true);
+  const nb=document.getElementById("mi-note"),np=document.getElementById("note-pop");
+  const hb=document.getElementById("mi-hist"),hp=document.getElementById("hist-pop");
+  if(nb&&np){
+    np.append(agForm());
+    nb.addEventListener("click",()=>{
+      const on=np.hidden;np.hidden=!on;nb.setAttribute("aria-expanded",String(on));
+      chMore.place();
+      if(on){const ta=document.getElementById("ag-reply");if(ta)ta.focus({preventScroll:true});}
     });
-    const x=el("button","ag-b","Close");x.type="button";x.addEventListener("click",()=>agClose(true));
-    const off=el("div","ag-off");off.id="ag-off";off.hidden=true;
-    const offT=el("span","ag-off-t");offT.id="ag-off-t";
-    const offB=el("button","ag-b ag-off-b");offB.type="button";offB.id="ag-off-b";offB.hidden=true;
-    offB.addEventListener("click",()=>{const k=offB.getAttribute("data-act");if(k)agRun(k);});
-    off.append(offT,offB);
-    head.append(tw,more,x,off);
-    const lines=el("div","ag-log");lines.id="ag-lines";lines.setAttribute("role","log");lines.setAttribute("aria-live","polite");
-    const list=el("ul","ag-list");list.id="ag-list";list.hidden=true;
-    th.append(head,lines,list,agForm());
-    th.addEventListener("keydown",(e)=>{
-      if(e.key!=="Escape")return;
-      e.stopPropagation();
-      if(typeof chMore!=="undefined"&&chMore&&chMore.open)chMore.close(false);
-      // In the list, Esc goes back to the log; Esc again closes the sheet.
-      if(ag.list){agBackToLog("title");return;}
-      agClose(true);
-    });
-    document.body.append(th);
   }
-  th.hidden=false;ag.open=true;ag.list=false;agMode();
-  // A status line left from an earlier open is not news in this one.
-  const old=document.getElementById("ag-note");if(old)old.remove();
-  // Which conversation: the pill goes to the one the agent last spoke to. Otherwise the one already in view, unless it is still empty:
-  // then the newest this page knows, else a fresh one. A newer line for another id never swaps it while the sheet is open.
-  if(from==="pill"&&ag.to)ag.view=ag.to;
-  else if(!ag.view||!agItems(ag.view).length){const all=agThreads();ag.view=all.length?all[all.length-1].id:agNewId();}
-  const p=document.getElementById("agent-pill");if(p){p.setAttribute("aria-expanded","true");p.setAttribute("aria-controls","ag-thread");}
-  agBtn(true);
-  ag.force=true;agLines();
-  agAlive();
-  clearInterval(ag.poll);ag.poll=setInterval(()=>{if(!document.hidden)agAlive();},5000);
-  const f=document.getElementById("ag-reply");if(f&&!f.disabled)f.focus({preventScroll:true});
-  agFocusAsk();
+  if(hb&&hp){
+    hb.addEventListener("click",()=>{
+      const on=hp.hidden;hp.hidden=!on;hb.setAttribute("aria-expanded",String(on));ag.histOpen=on;
+      if(on){ag.hist="";agHist();agCounts();}
+      chMore.place();
+    });
+  }
+  btn.addEventListener("pointerdown",agPickSnap,true);
+  const oo=chMore.onOpen,oc=chMore.onClose;
+  chMore.onOpen=()=>{if(oo)oo();agPickSnap();agMenuSync();};
+  // A closed Menu is closed all the way: the note field keeps what was typed, the pieces fold.
+  chMore.onClose=()=>{
+    if(oc)oc();
+    if(np){np.hidden=true;if(nb)nb.setAttribute("aria-expanded","false");}
+    if(hp){hp.hidden=true;if(hb)hb.setAttribute("aria-expanded","false");ag.histOpen=false;ag.hist="";}
+    ag.pick=null;
+  };
+  document.addEventListener("visibilitychange",()=>{
+    if(!document.hidden&&ag.titleOn){document.title=ag.title;ag.titleOn=false;}
+  });
+  agMenuSync();
 }
-function agClose(back){
-  const th=document.getElementById("ag-thread");if(th)th.hidden=true;
-  ag.open=false;ag.list=false;clearInterval(ag.poll);
-  const p=document.getElementById("agent-pill");
-  if(p)p.setAttribute("aria-expanded","false");
-  agBtn(false);
-  if(back){const b=document.getElementById("more-btn");if(b)b.focus();}
-}
-// The composer: one field (its label is its placeholder), Send. Enter sends, Shift+Enter breaks the line. The name field shows only while me() is empty.
+// The note field: one field (its label is its placeholder), Send. Enter sends, Shift+Enter breaks the line. No name is asked on the author page.
 function agForm(){
-  const f=el("form","ag-form");
-  const ta=el("textarea");ta.id="ag-reply";ta.rows=1;ta.maxLength=2000;ta.placeholder="Message";ta.setAttribute("aria-label","Message");ta.setAttribute("autocomplete","off");
+  const f=el("form","mi-form");
+  const ta=el("textarea");ta.id="ag-reply";ta.rows=2;ta.maxLength=2000;ta.placeholder="Write a note";ta.setAttribute("aria-label","Note");ta.setAttribute("autocomplete","off");
   const go=el("button","go","Send");go.type="submit";go.disabled=true;
-  let nm=null;
-  if(!me()){nm=el("input");nm.type="text";nm.maxLength=64;nm.id="ag-name";nm.placeholder="Your name";nm.setAttribute("aria-label","Your name");}
-  const ready=()=>{go.disabled=ag.busy||!ta.value.trim()||!(me()||(nm&&nm.value.trim()));};
-  ag.ready=ready;
-  const grow=()=>{ta.style.height="auto";ta.style.height=Math.min(ta.scrollHeight+2,140)+"px";};
-  ta.addEventListener("input",()=>{ready();grow();});
-  if(nm)nm.addEventListener("input",ready);
+  const say=el("p","hm-say");say.id="ag-note-say";say.setAttribute("role","status");say.setAttribute("aria-live","polite");
+  const ready=()=>{go.disabled=ag.busy||!ta.value.trim();};
+  const grow=()=>{ta.style.height="auto";ta.style.height=Math.min(ta.scrollHeight+2,140)+"px";if(typeof chMore!=="undefined"&&chMore&&chMore.open)chMore.place();};
+  ta.addEventListener("input",()=>{ready();grow();if(go.textContent!=="Send"){go.textContent="Send";say.textContent="";say.classList.remove("mi-bad");}});
   ta.addEventListener("keydown",(e)=>{
     if(e.key!=="Enter"||e.shiftKey||e.isComposing)return;
     e.preventDefault();
@@ -466,38 +458,30 @@ function agForm(){
     // ag.busy is set before any await (in agSend): a second Send while one is on its way files nothing.
     if(ag.busy)return;
     const t=ta.value.trim();if(!t)return;
-    if(!me()){if(!nm||!nm.value.trim()){if(nm)nm.focus();return;}setMe(nm.value);}
-    if(nm){nm.remove();nm=null;}
-    ta.value="";grow();
-    const gone=document.getElementById("ag-note");if(gone)gone.remove();
-    const l={to:ag.view,text:t,t:Date.now(),iso:new Date().toISOString(),state:"sending",err:""};
-    ag.local.push(l);ag.force=true;
-    agSend(l);
-    ta.focus();
+    agSend({to:agAskTo(),text:t,pick:ag.pick},ta,go,say,ready,grow);
   });
-  if(nm)f.append(nm);
-  f.append(ta,go);
+  f.append(ta,go,say);
   return f;
 }
-// Files one message: a reply to a note goes on the note; any other thread id is a note of kind "reply" with a signed "to", through the same POST /reviews.
-// A failure keeps the message (Not sent, Retry) and its text.
-async function agSend(l){
+// Files one note: a reply to a note goes on the note; any other thread id is a note of kind "reply" with a signed "to", through the same POST /reviews.
+// A failure keeps the text in the field (Not sent, Retry).
+async function agSend(l,ta,go,say,ready,grow){
   if(ag.busy)return;
   // Set before any await.
-  ag.busy=true;l.state="sending";l.err="";
-  if(ag.ready)ag.ready();
-  agLines();agRefocus();
-  const to=l.to;
+  ag.busy=true;
+  go.disabled=true;say.textContent="";say.classList.remove("mi-bad");
+  const to=l.to,who=me()||"Author";
+  let ok=false;
   try{
     const note=asks.find((a)=>a.id===to);
     if(note){
-      const data=await patch(to,{reply:l.text,by:me()});
+      const data=await patch(to,{reply:l.text,by:who});
       const i=asks.findIndex((x)=>x.id===to);if(i>=0)asks[i]=data;
       if(typeof applyAsks==="function")applyAsks();
     }else{
-      const an=agAnchor(to);
+      const an=agAnchor(l.pick);
       if(!an)throw new Error("there is nothing on the page to attach it to");
-      const req=buildRequest({slot:"reply",recordId:an.recordId,recordHash:an.recordHash,quote:an.quote,prefix:an.prefix,suffix:an.suffix,text:l.text,reader:me()});
+      const req=buildRequest({slot:"reply",recordId:an.recordId,recordHash:an.recordHash,quote:an.quote,prefix:an.prefix,suffix:an.suffix,text:l.text,reader:who});
       // The thread id rides on the note and is signed, so the agent knows which thread this answers.
       if(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(to))req.to=to;
       const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify(req)});
@@ -506,28 +490,27 @@ async function agSend(l){
       const a=cleanAsk(data);
       if(a&&!agReplies.some((x)=>x.id===a.id))agReplies.push(a);
     }
-    ag.local=ag.local.filter((x)=>x!==l);
-    auSay("Message sent");
-    agAlive();
+    ok=true;
   }catch(err){
-    l.state="failed";l.err=err&&err.message?err.message:"";
+    const why=err&&err.message?agTrim(err.message,160):"";
+    say.textContent="Not sent"+(why?": "+why:".");say.classList.add("mi-bad");go.textContent="Retry";
     auSay("Not sent");
-  }finally{
-    ag.busy=false;
-    if(ag.ready)ag.ready();
-    agLines();agRefocus();
   }
+  ag.busy=false;
+  if(ok){
+    ta.value="";go.textContent="Send";grow();ag.pick=null;
+    auSay("Note sent");
+    // The progress line takes over; the agent is started when it is off.
+    agMine(false);
+    agEnsure();
+    agRedraw();
+    if(typeof chMore!=="undefined"&&chMore&&chMore.open)chMore.close(true);
+  }
+  ready();
 }
-// A redraw of the log removes the Retry button that had focus: focus goes back to the Message field.
-function agRefocus(){
-  const a=document.activeElement;
-  if(!ag.open||(a&&a!==document.body))return;
-  const f=document.getElementById("ag-reply");if(f&&!f.disabled)f.focus({preventScroll:true});
-}
-// Where the reply is filed: the note's own place when the id is a note, else the first record on the page.
-function agAnchor(to){
-  const n=asks.find((a)=>a.id===to);
-  if(n)return {recordId:n.anchor.recordId,recordHash:n.anchor.recordHash||"",quote:n.anchor.quote||"",prefix:n.anchor.prefix||"",suffix:n.anchor.suffix||""};
+// Where the note is filed: the selected passage when there was one, else the first record on the page.
+function agAnchor(pick){
+  if(pick&&pick.recordId&&main.querySelector('[data-record-id="'+String(pick.recordId).replace(/["\\\\]/g,"")+'"]'))return {recordId:pick.recordId,recordHash:pick.recordHash||"",quote:pick.quote||"",prefix:pick.prefix||"",suffix:pick.suffix||""};
   const r=main.querySelector("[data-record-id]");
   return r?{recordId:r.getAttribute("data-record-id"),recordHash:r.getAttribute("data-hash")||"",quote:"",prefix:"",suffix:""}:null;
 }
@@ -560,12 +543,11 @@ async function agProbe(){
       }
       if(!keep.some((k)=>k.focus)&&wasId){const w=document.getElementById(wasId);if(w&&w!==document.activeElement)w.focus({preventScroll:true});}
       else if(!keep.some((k)=>k.focus)&&was&&was!==document.body&&document.contains(was))was.focus({preventScroll:true});
-      if(ag.open)agLines();
+      agRedraw();
     }while(ag.again);
   }finally{ag.probing=false;}
 }
-function agRedraw(){if(ag.open)agLines();}
-// Nobody is listening: said once, only after the person filed a note or stopped a walkthrough while the listener is stale. Resolves true when it should be said now.
+// Nobody is listening: said once, only after the person filed a comment while the listener is stale. Resolves true when it should be said now.
 async function agPresence(){
   if(ag.pres)return false;
   ag.pres=true;
@@ -582,10 +564,8 @@ async function agPresence(){
 }
 // Said on the pill when nothing else owns it, and always to the live region. A recording in progress keeps its pill.
 function agTell(t){
-  // A live recording owns the pill, and an open thread must not be hidden by it: both get the live region only. The open thread shows the line in itself.
-  if((typeof wk!=="undefined"&&wk.on)||ag.open){
-    auSay(t);
-  }else wkSay(t,8000);
+  if(typeof wk!=="undefined"&&wk.on)auSay(t);
+  else wkSay(t,8000);
 }
 `;
 }
