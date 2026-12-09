@@ -16,9 +16,9 @@ import { fileURLToPath } from "node:url";
 import { BACKLOG_MAX, unanswered, type Unanswered } from "./listen.js";
 import { loadDocConfig } from "./doc-config.js";
 import { MEDIA_FILE, findTools, prepare, resolveMedia, walkPrompt } from "./transcribe.js";
-import { WT_ID } from "./walkthrough.js";
+import { WT_ID, writeReply } from "./walkthrough.js";
 import { loadKey } from "./listen-key.js";
-import { BEAT_FRESH_MS, SAY_TEXT_MAX, appendSay, beatInfo, makeSay, realFolder, startBeat, watchTicks, type LiveStage } from "./live.js";
+import { BEAT_FRESH_MS, SAY_TEXT_MAX, STOPPED_TEXT, appendSay, beatInfo, makeSay, realFolder, startBeat, watchTicks, type LiveStage } from "./live.js";
 import { actOnReview } from "./reviews-cli.js";
 import { AGENT_SIGN, reviewsDirOf, type Review } from "./reviews.js";
 import { plainMsg } from "./records.js";
@@ -208,6 +208,8 @@ interface Item {
   /** For a recording, set once it is transcribed: the turn's prompt and the tools it may use. */
   prompt?: string;
   allow?: string[];
+  /** For a recording: its real folder, once resolved. The reply is also kept there (reply.json). */
+  dir?: string;
 }
 
 /** What one `claude` process did. */
@@ -236,14 +238,16 @@ function itemOf(u: Unanswered): Item | null {
 
 /** The recording an unanswered entry stands for, or null. The entry was checked (signed manifest, doc here) by `unanswered`; the media name is checked again. */
 function walkItemOf(u: Unanswered): Item | null {
-  if (u.kind !== "walkthrough") return null;
+  if (u.kind !== "walkthrough" || !u.walk) return null;
   const l = u.line;
-  const media = typeof l.media === "string" ? basename(l.media) : "";
-  if (typeof l.id !== "string" || l.id !== u.name || !WT_ID.test(l.id) || typeof l.doc !== "string" || l.doc === "" || l.doc.length >= 200) return null;
+  // The manifest's own names (signed, checked by `unanswered`), not the clipped path text of the listen line.
+  const media = u.walk.media;
+  const doc = u.walk.doc;
+  if (typeof l.id !== "string" || l.id !== u.name || !WT_ID.test(l.id) || doc === "" || doc.length >= 200) return null;
   if (!MEDIA_FILE.test(media) || typeof l.durationMs !== "number" || typeof l.hasVideo !== "boolean" || typeof l.hasAudio !== "boolean") return null;
   return {
     name: u.name, review: null, walk: { id: l.id, media, durationMs: l.durationMs, hasVideo: l.hasVideo, hasAudio: l.hasAudio },
-    id: l.id, doc: l.doc, thread: l.id, text: "", sigs: [], key: `walk|${u.name}`,
+    id: l.id, doc, thread: l.id, text: "", sigs: [], key: `walk|${u.name}`,
   };
 }
 
@@ -300,6 +304,8 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
   const abort = new AbortController();
   const docFile = (it: Item): string => join(folder, it.doc);
   const say = (it: Item, stage: LiveStage, text = ""): void => {
+    // After a stop, a recording's thread ends on the stop marker: a late progress line would read as "still working" and hold it back from the next Start.
+    if (stopped && it.walk && text !== STOPPED_TEXT) return;
     try {
       // Lines go to the conversation (the sheet shows them by thread id); a note outside any thread gets its own id.
       const m = makeSay({ to: it.thread, stage, text });
@@ -309,7 +315,10 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
   const reply = (it: Item, text: string): void => {
     if (!it.review) {
       // A recording has no note to reply on: its reply is the closing `done` lines of its thread (the sheet shows a done with words as a message), which also settle it.
-      for (const l of replyLines(text)) say(it, "done", l);
+      // Kept in the recording's folder first, so the page still shows it once the say log's window has dropped these lines.
+      const lines = replyLines(text);
+      if (it.dir) { try { writeReply(it.dir, lines, new Date().toISOString()); } catch { log(`${CMD} runner: the reply was not kept with the recording`); } }
+      for (const l of lines) say(it, "done", l);
       return;
     }
     try {
@@ -466,7 +475,8 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     const cfg = loadDocConfig(folder);
     const found = resolveMedia(cfg.root, w.id, w.media);
     if (!found) { reply(it, "I could not open this recording's files safely, so I left it alone."); return false; }
-    const prep = await prepare({ dir: found.dir, media: found.media, durationMs: w.durationMs, hasAudio: w.hasAudio, hasVideo: w.hasVideo }, findTools(cfg.whisper), abort.signal);
+    it.dir = found.dir;
+    const prep = await prepare({ dir: found.dir, media: found.media, durationMs: w.durationMs, hasAudio: w.hasAudio, hasVideo: w.hasVideo }, findTools(cfg.whisper), abort.signal, (t) => say(it, "transcribing", t));
     if (stopped) return false;
     if (!prep.ok) { reply(it, prep.why); return false; }
     let inside = false;
@@ -486,7 +496,20 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     tried.add(it.key);
     active = it;
     try {
-      if (it.walk && !(await prepareWalk(it))) return;
+      if (it.walk) {
+        let ready = false;
+        try {
+          ready = await prepareWalk(it);
+        } catch (e) {
+          // A tool or file error while getting the recording ready: say so in plain words (no paths), which settles it.
+          log(`${CMD} runner: preparing a recording failed: ${plainMsg(e instanceof Error ? e.message : "")}`);
+          if (stopped) return;
+          const code = (e as NodeJS.ErrnoException | undefined)?.code;
+          reply(it, `Could not finish: getting this recording ready failed${typeof code === "string" && /^[A-Z0-9_]{3,20}$/.test(code) ? ` (${code})` : ""}.`);
+          return;
+        }
+        if (!ready) return;
+      }
       const resumed = THREAD_ID.test(thread) ? readSessions(home).get(thread) : undefined;
       const st = { heard: it.walk !== null };
       let out = await runAttempt(it, resumed, st);
@@ -570,8 +593,9 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
         // The author must not be left on "Working": say it here, now, before the process may exit.
         const it = active as Item | null;
         if (it) {
-          reply(it, "Stopped.");
-          if (!it.walk) say(it, "done");
+          // A recording is not settled by a stop: no `done`, so the next Start queues it again (the transcript it got to is kept and reused).
+          if (it.walk) say(it, "heard", STOPPED_TEXT);
+          else { reply(it, "Stopped."); say(it, "done"); }
         }
         const c = child as ChildProcess | null;
         if (c) killChild(c);
