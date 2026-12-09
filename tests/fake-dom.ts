@@ -178,6 +178,8 @@ export class El {
   set open(v: boolean) { El.writes++; if (v) this.attrs.open = ""; else delete this.attrs.open; }
   removeAttribute(k: string): void { El.writes++; delete this.attrs[k]; }
   hasAttribute(k: string): boolean { return k in this.attrs; }
+  /** As the DOM: `force` sets or removes it; without it, flips. Returns whether it is there after. */
+  toggleAttribute(k: string, force?: boolean): boolean { const on = force ?? !(k in this.attrs); if (on) { if (!(k in this.attrs)) this.setAttribute(k, ""); } else if (k in this.attrs) this.removeAttribute(k); return on; }
   get parentElement(): El | null { return this.parent; }
   get parentNode(): El | null { return this.parent; }
   /** Deep copy, listeners left behind, like the browser. */

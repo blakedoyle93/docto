@@ -430,7 +430,8 @@ describe("figure: one copy per page, and limits per doc", () => {
     const p = wholePage(d, { assets: { figures }, hash: "#lens=eng" });
     const shown = p.main.querySelectorAll(".fig img").map((i) => [i.closest("[data-fig]")!.getAttribute("data-fig"), i.getAttribute("src")]);
     expect(shown.map(([id, src]) => [id, src === (figures.get(id as string) as { dataUri: string }).dataUri])).toEqual([["fa", true], ["fb", true]]);
-    expect(html).toContain('<div id="docto-figs" hidden><span data-fig="fb">');
+    // One simple view draws each figure once, in place: no hidden store of copies is needed any more.
+    expect(html).not.toContain('id="docto-figs"');
     expect(html).toContain("fillFigs()");
   });
 

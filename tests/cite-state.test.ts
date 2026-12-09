@@ -297,9 +297,12 @@ describe.skipIf(!canRun)("the badge, in Chrome", () => {
         const page = await ctx.newPage();
         const errs: string[] = [];
         page.on("pageerror", (e: Error) => errs.push(String(e)));
-        // Evidence is tucked behind its source chip at every level but All (the calm reader): the badge is read with the sources open.
-        await page.goto(`file://${out}#lens=po&depth=all`);
+        // Evidence is tucked behind its claim's source chip (one simple view: the address's lens and depth are ignored).
+        // The badge is read with the sources open, as a reader opens them: one press on the chip.
+        await page.goto(`file://${out}`);
         await page.waitForTimeout(300);
+        await page.locator("#rec-c1 .ev-chip").first().click();
+        expect(await page.locator("#rec-c1 .ev-chip").first().getAttribute("aria-expanded")).toBe("true");
         const badge = page.locator(".status-drift");
         expect(await badge.count()).toBe(1);
         await badge.scrollIntoViewIfNeeded();
@@ -344,13 +347,14 @@ describe.skipIf(!canRun)("collapsed evidence still tells you, in Chrome", () => 
       await page.waitForTimeout(300);
       const chip = page.locator(".ev-chip").first();
       expect(await chip.isVisible()).toBe(true);
-      expect((await chip.textContent())!).toMatch(/2 sources, code changed/);
+      // The chip names its first source and counts the rest (Pick 4), then says the code changed.
+      expect((await chip.textContent())!).toBe("a.ts L3 to 5 +1, code changed");
       await chip.focus();
       expect(await chip.evaluate((e: Element) => e === document.activeElement)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
       await page.goto(`file://${b}#lens=po&depth=summary`);
       await page.waitForTimeout(300);
-      expect((await page.locator(".ev-chip").first().textContent())!).toBe("2 sources");
+      expect((await page.locator(".ev-chip").first().textContent())!).toBe("a.ts L3 to 5 +1");
     } finally { await ctx.close(); }
   });
 });
