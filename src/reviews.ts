@@ -5,14 +5,23 @@ import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { restatus, type Reply } from "./answer.js";
 
-/** A proposed edit carried by a comment: `base` is the record hash it was written against, `before` and `after` plain markdown bodies (a table: the whole pipe table). Only on kind comment. */
+/**
+ * A proposed edit carried by a comment or an ask: `base` is the record hash it was written against, `before` and `after`
+ * plain markdown bodies (a table: the whole pipe table). One object for a reader and for the agent: a reader writes theirs
+ * with a new comment; the agent adds one to an open comment or ask (`reviews suggest`, by "agent"), so ask and answer are one thread.
+ */
 export interface Suggestion {
   v: 1;
   kind: "text" | "table";
   base: string;
   before: string;
   after: string;
+  /** "agent" when an agent wrote it as its answer. Absent: the person who wrote the comment. */
+  by?: "agent";
 }
+
+/** The kinds a suggestion may sit on: a comment (a reader's own, or the agent's answer to it) and the author's Simpler and More detail asks (the agent's answer). */
+export const SUGGEST_KINDS: readonly string[] = ["comment", "simpler", "more-detail"];
 
 export interface Review {
   id: string;
@@ -27,7 +36,7 @@ export interface Review {
   status: string;
   /** A comment that is a remark, not a request: it never counts as open. Absent (the default, and every older file) means it needs action. Only on kind comment. */
   fyi?: boolean;
-  /** A proposed change to the record's text (see Suggestion). Accepting it is the author's own action, never an approval. */
+  /** A proposed change to the record's text (see Suggestion), on the kinds in SUGGEST_KINDS. Accepting it is the author's own action, never an approval. */
   suggestion?: Suggestion;
   outdated?: boolean;
   /** Thread replies from the doc author (or anyone), oldest first. */
@@ -152,7 +161,7 @@ export function readReview(raw: unknown, id: string): Review | string {
   }
   if (raw.suggestion !== undefined) {
     const g = raw.suggestion;
-    if (raw.kind !== "comment" || !isObj(g) || g.v !== 1 || (g.kind !== "text" && g.kind !== "table") || typeof g.base !== "string" || typeof g.before !== "string" || typeof g.after !== "string") return "suggestion has the wrong shape";
+    if (!SUGGEST_KINDS.includes(raw.kind) || !isObj(g) || g.v !== 1 || (g.kind !== "text" && g.kind !== "table") || typeof g.base !== "string" || typeof g.before !== "string" || typeof g.after !== "string" || (g.by !== undefined && g.by !== "agent")) return "suggestion has the wrong shape";
   }
   if (raw.replies !== undefined && !(Array.isArray(raw.replies) && raw.replies.every((r) => isObj(r) && typeof r.text === "string" && (r.by === undefined || typeof r.by === "string") && (r.ts === undefined || typeof r.ts === "string") && (r.sig === undefined || typeof r.sig === "string")))) {
     return "replies is not a list of replies";

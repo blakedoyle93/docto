@@ -48,7 +48,7 @@ ${pill}
 <aside class="asks-panel" id="asks-panel" role="dialog" aria-label="Comments" tabindex="-1" hidden>
 <div class="ap-head"><h2 id="asks-h" tabindex="-1">Comments</h2><button type="button" class="ap-next" id="asks-next">Next unresolved</button><button type="button" class="ap-close">Close</button></div>
 <div class="ap-filter" id="asks-filter" role="group" aria-label="Show">
-<button type="button" data-f="open" aria-pressed="true">Needs action</button><button type="button" data-f="fyi" aria-pressed="false">FYI</button><button type="button" data-f="resolved" aria-pressed="false">Resolved</button><button type="button" data-f="all" aria-pressed="false">All</button>
+<button type="button" data-f="open" aria-pressed="true">Needs action</button><button type="button" data-f="fyi" aria-pressed="false">FYI</button><button type="button" data-f="resolved" aria-pressed="false">Resolved</button><button type="button" data-f="changed" aria-pressed="false" hidden>Text changed</button><button type="button" data-f="all" aria-pressed="false">All</button>
 </div>
 <div class="ap-tools" id="asks-tools">
 <button type="button" class="ap-mine" id="asks-mine" aria-pressed="false">Mine</button>
@@ -174,6 +174,11 @@ mark[data-ask]{cursor:pointer}
 .query .qerr{color:var(--red)}
 /* A suggested change on a card: words in the page's diff colours, plus underline and strike so colour is never the only cue. */
 .query .sg-cap{font:700 var(--t1)/1.4 var(--sans);letter-spacing:.04em;text-transform:uppercase;color:var(--graphite)}
+/* The headline states the change in words (Replace "x" with "y"); the word diff sits under it. */
+.query .sg-head{font:700 var(--t2)/1.4 var(--sans);color:var(--ink);overflow-wrap:anywhere}
+/* Text changed, on a card's one line and on a list row: words in a tag, never colour alone. A quote that is gone is struck. */
+.q-tg .q-chg{flex:none;white-space:nowrap}
+.query .qquote s,.ai-quote s{text-decoration:line-through}
 .sg-diff{margin:4px 0 0;font:400 var(--t2)/1.55 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere}
 .sg-diff ins,.sg-rows .sg-add td{color:var(--k-evidence);text-decoration:underline;text-underline-offset:.2em}
 .sg-diff del,.sg-rows .sg-del td{color:var(--red);text-decoration:line-through}
@@ -532,8 +537,13 @@ const isAuthor=()=>document.documentElement.hasAttribute("data-author");
 // A suggested change as the page draws it, or null (only words are kept, never markup).
 function cleanSug(g){
   if(!g||typeof g!=="object"||g.v!==1||(g.kind!=="text"&&g.kind!=="table")||typeof g.base!=="string"||typeof g.before!=="string"||typeof g.after!=="string")return null;
-  return {v:1,kind:g.kind,base:g.base,before:g.before,after:g.after};
+  const out={v:1,kind:g.kind,base:g.base,before:g.before,after:g.after};
+  // The agent's answer to an ask (reviews suggest). Only the server's files say so: what this page sends never carries it.
+  if(g.by==="agent")out.by="agent";
+  return out;
 }
+// One suggestion object, a reader's or the agent's: on a comment, and on the author's Simpler and More detail asks (the agent's answer).
+function sgKind(k){return k==="comment"||k==="simpler"||k==="more-detail";}
 // A review the page can draw, or null. One bad entry must never take the others with it.
 function cleanAsk(a){
   if(!a||typeof a!=="object"||typeof a.id!=="string"||typeof a.kind!=="string")return null;
@@ -544,7 +554,7 @@ function cleanAsk(a){
     anchor:Object.assign({},an,{quote:s(an.quote),prefix:s(an.prefix),suffix:s(an.suffix),recordHash:s(an.recordHash)})});
   if(typeof an.element!=="string")delete out.anchor.element;
   if(a.fyi===true&&a.kind==="comment")out.fyi=true;else delete out.fyi;
-  const sgc=a.kind==="comment"?cleanSug(a.suggestion):null;
+  const sgc=sgKind(a.kind)?cleanSug(a.suggestion):null;
   if(sgc)out.suggestion=sgc;else delete out.suggestion;
   out.replies=Array.isArray(a.replies)?a.replies.filter(r=>r&&typeof r==="object"&&typeof r.text==="string").map(r=>({ts:s(r.ts),by:s(r.by)||"author",text:r.text})):[];
   // An answer an older version of the page saved is not drawn: the page makes no AI calls now.
@@ -598,23 +608,27 @@ const asksDraft=new Map();
 let qOpenId=null,qHover=null,qFoc=null,qMarked=[],qRaf=0;
 const qSpread=new Set();
 const secOpen=new Map();
-const BUCKET_NAME={open:"Needs action",fyi:"FYI",resolved:"Resolved",all:"All"};
+// "changed" is not a bucket of its own: a thread whose text changed under it (its quote is gone, or its suggestion was written on an earlier text) stays where it was and is also counted here. The tab shows only while there is one.
+const BUCKET_NAME={open:"Needs action",fyi:"FYI",resolved:"Resolved",changed:"Text changed",all:"All"};
 const narrow=()=>matchMedia("(max-width: 699px)").matches;
 // A reader with ten comments or fewer gets a plain list and Next: no tabs, Mine, section, sort or key hint (they come past ten).
 // An author with nothing in the inbox gets the same: one line, no tabs, filters, key hint, Next or Import (the first comment brings them).
 function asksPlain(){return asksList.children.length===0||(!isAuthor()&&asksList.children.length<=10);}
 function asksPass(li){return asksPlain()||((!asksMine||li.dataset.mine==="1")&&(!asksSec||li.dataset.sec===asksSec));}
 function asksApplyFilter(){
-  const n={open:0,fyi:0,resolved:0,discarded:0};
+  const n={open:0,fyi:0,resolved:0,discarded:0,changed:0};
   let shown=0;
   const rows=[...asksList.children];
-  const plain=asksPlain(),flt=plain?"all":asksFilter;
+  const plain=asksPlain();
+  // The last text-changed thread left this view (resolved, declined, the text came back): the tab goes, and the list falls back to what needs action.
+  if(asksFilter==="changed"&&!rows.some(li=>li.dataset.changed==="1"&&asksPass(li)))asksFilter="open";
+  const flt=plain?"all":asksFilter;
   ["asks-filter","asks-tools"].forEach(id=>{document.getElementById(id).hidden=plain;});
   document.getElementById("asks-next").hidden=!rows.length;
   rows.forEach(li=>{
-    const pass=asksPass(li),b=li.dataset.bucket;
-    if(pass)n[b]++;
-    li.hidden=!(pass&&(flt==="all"||flt===b));
+    const pass=asksPass(li),b=li.dataset.bucket,chg=li.dataset.changed==="1";
+    if(pass){n[b]++;if(chg)n.changed++;}
+    li.hidden=!(pass&&(flt==="all"||(flt==="changed"?chg:flt===b)));
     if(!li.hidden)shown++;
   });
   n.all=n.open+n.fyi+n.resolved+n.discarded;
@@ -622,6 +636,7 @@ function asksApplyFilter(){
     const f=b.dataset.f;
     b.textContent=BUCKET_NAME[f]+" ("+n[f]+")";
     b.setAttribute("aria-pressed",String(f===asksFilter));
+    if(f==="changed")b.hidden=!n.changed;
   });
   const mineBtn=document.getElementById("asks-mine");
   mineBtn.setAttribute("aria-pressed",String(asksMine));
@@ -1320,7 +1335,8 @@ function wrapRange(d,start,end,id){
   });
   return marks;
 }
-const STATE_LABEL={local:"Not sent",open:"Open",fyi:"FYI",resolved:"Resolved",outdated:"Outdated",discarded:"Deleted"};
+// "outdated" is the state of a thread whose text changed under it; it reads "Text changed" everywhere it is said.
+const STATE_LABEL={local:"Not sent",open:"Open",fyi:"FYI",resolved:"Resolved",outdated:"Text changed",discarded:"Deleted"};
 function flashRecord(id,btn){
   // A record the depth or the lens hides is brought on screen first, so a hop link never does nothing.
   const rec=typeof revealRecord==="function"?revealRecord(id):findRec(id);
@@ -1464,8 +1480,52 @@ function sgJoin(ops){
   out.forEach(o=>{if(o.t==="="){res.push(o);return;}if(o.d.length)res.push({t:"-",v:o.d});if(o.i.length)res.push({t:"+",v:o.i});});
   return res;
 }
+// The change in words, for the card's headline: one short span reads Replace "x" with "y" (or Add / Remove when one side is
+// empty); anything more reads as a count. A span is a run of struck and added words with no unchanged word between them.
+const SG_HEAD_MAX=60;
+// A span's two sides lose what they share at either end, punctuation and whole words, so a headline names only the words
+// that changed: Replace "on steroids" with "with more power", not the quote mark and colon after both.
+function sgTrim(d,i){
+  const word=/[\p{L}\p{N}]/u;
+  const punct=()=>{
+    let k=0;while(k<d.length&&k<i.length&&d[d.length-1-k]===i[i.length-1-k]&&!word.test(d[d.length-1-k]))k++;
+    if(k){d=d.slice(0,d.length-k).trimEnd();i=i.slice(0,i.length-k).trimEnd();}
+    k=0;while(k<d.length&&k<i.length&&d[k]===i[k]&&!word.test(d[k]))k++;
+    if(k){d=d.slice(k).trimStart();i=i.slice(k).trimStart();}
+  };
+  const words=()=>{
+    const a=d?d.split(" "):[],b=i?i.split(" "):[];
+    while(a.length&&b.length&&a[0]===b[0]){a.shift();b.shift();}
+    while(a.length&&b.length&&a[a.length-1]===b[b.length-1]){a.pop();b.pop();}
+    d=a.join(" ");i=b.join(" ");
+  };
+  punct();words();punct();
+  return [d,i];
+}
+function sgHead(ops){
+  const spans=[];
+  let s=null;
+  ops.forEach(o=>{
+    if(o.t==="="){s=null;return;}
+    if(!s){s={d:"",i:""};spans.push(s);}
+    if(o.t==="-")s.d+=o.v.join("");else s.i+=o.v.join("");
+  });
+  const flat=(t)=>t.replace(/\s+/g," ").trim();
+  const wc=(t)=>{const f=flat(t);return f?f.split(" ").length:0;};
+  if(spans.length===1){
+    const [d,i]=sgTrim(flat(spans[0].d),flat(spans[0].i));
+    if((d||i)&&d.length<=SG_HEAD_MAX&&i.length<=SG_HEAD_MAX){
+      if(d&&i)return 'Replace "'+d+'" with "'+i+'"';
+      if(i)return 'Add "'+i+'"';
+      if(d)return 'Remove "'+d+'"';
+    }
+  }
+  let n=0;
+  spans.forEach(x=>{n+=Math.max(wc(x.d),wc(x.i));});
+  return n?"Rewrite: "+n+(n===1?" word changed":" words changed"):"Rewrite: spacing changed";
+}
 function sgProse(before,after){
-  const ops=sgJoin(sgOps(sgToks(before),sgToks(after))),box=el("div","sg-diff");
+  const ops=sgJoin(sgOps(sgToks(before),sgToks(after))),box=el("div","sg-diff"),head=sgHead(ops);
   // A long unchanged run shows only the words next to a change; the rest folds to an ellipsis that Show all opens.
   const CTX=16;
   let len=0,nl=0,cut=false;
@@ -1481,7 +1541,7 @@ function sgProse(before,after){
     box.append(el("span","sg-gap",first?"\u2026 ":last?" \u2026":" \u2026 "),el("span","sg-hid",mid));
     if(b)box.append(document.createTextNode(b));
   });
-  return {node:box,more:cut||nl+Math.ceil(len/40)>6,long:nl+Math.ceil(len/40)>6};
+  return {node:box,more:cut||nl+Math.ceil(len/40)>6,long:nl+Math.ceil(len/40)>6,head:head};
 }
 function sgRowDiff(before,after){
   const rowsOf=(s)=>s.split("\n").filter((l,i)=>i!==1&&l.trim()!=="").map(sgSplit);
@@ -1519,13 +1579,16 @@ function sgRowDiff(before,after){
   });
   if(same){const tr=tb.insertRow(-1);tr.className="sg-note";const td=tr.insertCell(-1);td.colSpan=cols;td.textContent=same+(same===1?" row unchanged":" rows unchanged");}
   const w=el("div","sg-scroll-r");w.tabIndex=0;w.setAttribute("role","region");w.setAttribute("aria-label","Suggested table change");w.append(tb);
-  return {node:w,more:count>6,rows:count};
+  return {node:w,more:count>6,rows:count,head:"Table: "+shown.length+(shown.length===1?" row changed":" rows changed")};
 }
+// The suggestion on a card: who it is from when that is not the card's writer, the headline that states the change, then the diff under it.
 function sgCard(a){
   const g=a.suggestion,w=el("div","sg");
   w.dataset.kind=g.kind;
-  w.append(el("p","sg-cap",g.kind==="table"?"Suggested table change":"Suggested change"));
   const r=g.kind==="table"?sgRowDiff(g.before,g.after):sgProse(g.before,g.after);
+  w.dataset.head=r.head;
+  if(g.by==="agent")w.append(el("p","sg-cap","From the agent"));
+  w.append(el("p","sg-head",r.head));
   w.append(r.node);
   if(r.more){
     w.dataset.fold="1";if(r.long)w.dataset.long="1";
@@ -1543,6 +1606,12 @@ function sgStale(a){
   const rec=findRec(a.anchor.recordId);
   return !rec||(rec.dataset.hash||"")!==a.suggestion.base;
 }
+// A suggestion still waiting whose text moved on: "Text changed" for everyone who sees the card, and no Accept for the author.
+function sgOldNow(a){return !!a.suggestion&&a.status==="pending"&&sgStale(a);}
+// The text changed under this thread: its quote is gone from the record (or, with no quote, the record reads differently), or its
+// waiting suggestion was written on an earlier text. Only a thread still waiting on someone is in this state: a resolved one
+// is done (the text changing is how most get resolved), and it keeps its struck quote inside the card.
+function askChanged(a,outdated){return a.status!=="pending"?false:!!outdated||sgOldNow(a);}
 // Cards point at what they are about (U4). A record's cards live in one .qcol: after its body, or after the row of stat tiles.
 function qColOf(rec){
   const body=rec.querySelector(":scope > .rbody");
@@ -1710,12 +1779,14 @@ main.addEventListener("keydown",(e)=>{
 function buildCard(a,n,outdated){
   // An applied suggestion changed the text on purpose: its card is done, not out of date.
   if(a.suggestion&&a.status==="resolved")outdated=false;
-  const sgNow=sgActionable(a),sgOld=sgNow&&sgStale(a);
+  // sgOld: the suggestion was written on an earlier text. Said to everyone; for the author it turns Accept off and leaves Decline.
+  const sgNow=sgActionable(a),sgOld=sgOldNow(a);
   const label=KIND_LABEL[a.kind]||a.kind;
   const isComment=a.kind==="comment";
   // Simpler and More detail are the author's own asks to the agent: they take a reply and Resolve like a comment.
   const threaded=isComment||a.kind==="simpler"||a.kind==="more-detail";
-  const state=cardState(a,outdated);
+  // "outdated" below is the anchor only (the quote is gone); the card's state also takes a suggestion left behind by the text.
+  const state=cardState(a,askChanged(a,outdated));
   const q=el("aside","query");
   q.id="q-"+a.id;q.tabIndex=-1;q.dataset.state=state;
   q.setAttribute("aria-label","Query "+n+", "+label+", "+STATE_LABEL[state].toLowerCase()+", by "+(a.reader||"no name"));
@@ -1732,7 +1803,9 @@ function buildCard(a,n,outdated){
   const about=a.anchor.element?(q0?elLabel(q0):"a part of a drawing"):a.anchor.quote?"“"+(a.anchor.quote.length>40?a.anchor.quote.slice(0,37)+"...":a.anchor.quote)+"”":"the whole record";
   // A card with no words of its own says what it asks: never a blank card or a lone highlight (a "simpler" or "more detail" ask).
   const askSay=a.text?"":a.kind==="simpler"?"Asked for simpler wording":a.kind==="more-detail"?"Asked for more detail":"";
-  const first=(a.text||askSay||(a.suggestion?"Suggested change":"")||a.anchor.quote||"Whole record").replace(/\s+/g," ").trim().slice(0,160);
+  // A card that carries a suggestion is headed by the change itself: Replace "x" with "y", or Rewrite: N words changed.
+  const sgc=a.suggestion?sgCard(a):null;
+  const first=((sgc&&sgc.dataset.head)||a.text||askSay||a.anchor.quote||"Whole record").replace(/\s+/g," ").trim().slice(0,160);
   q.dataset.open=qOpenId===a.id?"1":"0";
   const head=el("header");
   const tg=el("button","q-tg");tg.type="button";tg.setAttribute("aria-expanded",q.dataset.open==="1"?"true":"false");
@@ -1744,6 +1817,8 @@ function buildCard(a,n,outdated){
   tg.append(meta);
   if(state==="resolved"){const tk=el("span","q-tick","✓");tk.setAttribute("aria-hidden","true");tg.append(tk);}
   if(a.fyi===true&&state!=="outdated")tg.append(el("span","ai-fyi","FYI"));
+  // Said in words on the one line, so a card left behind by an edit is seen at rest and never by its colour alone.
+  if(state==="outdated")tg.append(el("span","ai-fyi q-chg",STATE_LABEL.outdated));
   tg.append(el("span","q-line",first));
   head.append(tg);
   q.append(head);
@@ -1753,13 +1828,14 @@ function buildCard(a,n,outdated){
     if(!at.shown){
       const gone=el("p","q-el q-el-gone");gone.append(el("span","q-el-k",a.anchor.element),at.stale?"The drawing changed since this comment":"Element no longer exists");q.append(gone);
     }
-  }else if(a.anchor.quote&&state==="outdated"){
-    q.append(el("p","qquote",a.anchor.quote));
+  }else if(a.anchor.quote&&outdated){
+    // The words it was on are gone from the record: the card stays here and shows them struck.
+    const gone=el("p","qquote");gone.append(el("span","vh","No longer in the text: "),el("s","",a.anchor.quote));q.append(gone);
   }
   if(a.text)q.append(el("p","qtext",a.text));
   else if(askSay)q.append(el("p","qtext",askSay+(a.anchor.quote?" on these words.":".")));
-  if(a.suggestion)q.append(sgCard(a));
-  if(sgOld)q.append(el("p","qnote sg-stale","The text changed since this was suggested."));
+  if(sgc)q.append(sgc);
+  if(sgOld)q.append(el("p","qnote sg-stale","Text changed since this was suggested."));
   if(a.replies&&a.replies.length){
     const th=el("div","thread");
     a.replies.forEach(r=>{const p=el("p","qreply");p.append(metaLine(r.by,r.ts),el("span","qreply-t",r.text));th.append(p);});
@@ -1771,8 +1847,9 @@ function buildCard(a,n,outdated){
   const act=el("div","q-act");
   if(a.saved)return q;
   if(sgNow){
-    // Stale: the text moved on, so only Decline is left.
-    if(!sgOld){const ac=el("button","q-accept","Accept");ac.type="button";ac.dataset.askId=a.id;ac.setAttribute("aria-label","Accept this suggested change");act.append(ac);}
+    // Stale: the text moved on. Accept stays in its place, off, and Decline is what is left.
+    const ac=el("button","q-accept","Accept");ac.type="button";ac.dataset.askId=a.id;ac.disabled=sgOld;
+    ac.setAttribute("aria-label",sgOld?"Accept is off: the text changed since this was suggested":"Accept this suggested change");act.append(ac);
     const dc=el("button","q-decline","Decline");dc.type="button";dc.dataset.askId=a.id;dc.setAttribute("aria-label","Decline this suggested change");act.append(dc);
   }
   const more=el("div","q-more-in");
@@ -1813,9 +1890,11 @@ function asksReplyForm(a){
   return f;
 }
 function asksRow(it,recIdx){
-  const a=it.a,li=el("li"),state=cardState(a,it.outdated),rec=it.inLens?findRec(a.anchor.recordId):null;
+  const a=it.a,li=el("li"),state=cardState(a,it.changed),rec=it.inLens?findRec(a.anchor.recordId):null;
   const sec=rec?rec.closest(".doc-section"):null;
   li.dataset.id=a.id;li.dataset.state=state;li.dataset.bucket=bucketOf(a);li.dataset.open=isOpen(a)?"1":"0";
+  // Counted under Text changed while it still waits on someone (askChanged): a resolved or deleted thread is not listed there.
+  li.dataset.changed=state==="outdated"?"1":"0";
   li.dataset.mine=isMine(a)?"1":"0";li.dataset.sec=sec&&sec.id?sec.id:"";
   li.dataset.n=String(it.n);li.dataset.ts=String(Date.parse(a.created)||0);li.dataset.ord=String(rec&&recIdx.has(a.anchor.recordId)?recIdx.get(a.anchor.recordId):1e9);
   if(a.id===asksCurId)li.setAttribute("data-cur","");
@@ -1840,9 +1919,11 @@ function asksRow(it,recIdx){
   if(a.fyi===true&&state!=="fyi"&&state!=="outdated")top.append(el("span","ai-fyi","FYI"));
   top.append(el("span","status status-"+state,STATE_LABEL[state]));
   const what=el("span","ai-what",(KIND_LABEL[a.kind]||a.kind)+": ");
-  what.append(el("span",a.anchor.element?"ai-chip":a.anchor.quote?"ai-quote":"ai-whole",snip.length>280?snip.slice(0,277)+"...":snip));
-  if(a.suggestion)what.append(" (suggests a change)");
-  if(it.outdated)what.append(" (outdated)");
+  // A quote that is gone from the record is shown struck (an s element, and said in words for a screen reader); the row's status says Text changed.
+  const snipT=snip.length>280?snip.slice(0,277)+"...":snip;
+  if(!a.anchor.element&&a.anchor.quote&&it.outdated){const sq=el("span","ai-quote");sq.append(el("span","vh","No longer in the text: "),el("s","",snipT));what.append(sq);}
+  else what.append(el("span",a.anchor.element?"ai-chip":a.anchor.quote?"ai-quote":"ai-whole",snipT));
+  if(a.suggestion)what.append(a.suggestion.by==="agent"?" (the agent suggests a change)":" (suggests a change)");
   if(!it.inLens)what.append(" (That record is not in this doc)");
   row.append(top,el("span","ai-where",whereOf(rec)),what);
   li.append(row);
@@ -2046,10 +2127,15 @@ function applyAsks(){
       const d=domainOf(rec);
       // A comment on an element stands while the element does: a new number in the chart does not make it stale.
       // One saved by position (before keys came from content) is outdated as soon as the record changes: see elFor.
-      outdated=a.anchor.element?elFor(a).stale:isOutdated(d.text,a.anchor,rec.dataset.hash||"");
-      if(!outdated&&a.anchor.quote){
-        const loc=locateQuote(d.text,a.anchor.quote,a.anchor.prefix,a.anchor.suffix);
-        const marks=loc?wrapRange(d,loc.start,loc.end,a.id):[];
+      // Words are found again by quote and the words either side, whatever else in the record changed: a comment keeps its
+      // place while its quote is there, and is left behind (Text changed, the quote struck) only once the quote is gone.
+      // With no quote it is about the whole record, and any change to the record leaves it behind.
+      const loc=!a.anchor.element&&a.anchor.quote?locateQuote(d.text,a.anchor.quote,a.anchor.prefix,a.anchor.suffix):null;
+      outdated=a.anchor.element?elFor(a).stale:a.anchor.quote?!loc:isOutdated(d.text,a.anchor,rec.dataset.hash||"");
+      // A settled suggestion changed the text on purpose.
+      if(a.suggestion&&a.status!=="pending")outdated=false;
+      if(loc){
+        const marks=wrapRange(d,loc.start,loc.end,a.id);
         if(marks.length){
           // The words' dot: a click opens and marks the card.
           const k=el("a","qdot");k.href="#q-"+a.id;k.dataset.askKey=a.id;k.setAttribute("aria-label","Comment by "+(a.reader||"no name")+" on these words");
@@ -2067,7 +2153,7 @@ function applyAsks(){
       }
       qColOf(rec).appendChild(buildCard(a,n,outdated));
     }
-    items.push({a:a,n:n,inLens:!!rec,outdated:outdated});
+    items.push({a:a,n:n,inLens:!!rec,outdated:outdated,changed:!off&&!!rec&&askChanged(a,outdated)});
     }catch(e){undrawn++;}
   });
   qFinish();
@@ -2195,13 +2281,16 @@ async function undo(id,btn){
 async function sgSettle(action,id,btn){
   if(sgBusy)return;
   sgBusy=true;
-  const q=btn.closest(".query"),act=btn.parentElement,btns=[...act.querySelectorAll("button")];
+  // Only what was on goes off and comes back: an Accept that is off because the text changed stays off after a failed Decline.
+  const q=btn.closest(".query"),act=btn.parentElement,btns=[...act.querySelectorAll("button")].filter(b=>!b.disabled);
   btns.forEach(b=>{b.disabled=true;});
   q.querySelectorAll(".qerr").forEach(x=>x.remove());
   const fail=(msg)=>{btns.forEach(b=>{b.disabled=false;});q.insertBefore(el("p","qerr",msg),act);};
   const back=()=>{const c=document.getElementById("q-"+id);if(c)c.focus({preventScroll:true});};
   try{
-    const body=action==="accept"?{id:id,base:typeof AU_BASE==="string"?AU_BASE:""}:{id:id};
+    // Accept names the text the card showed: an agent may have put a new one in its place since, and that is never accepted unseen.
+    const shown=asks.find(x=>x.id===id),after=shown&&shown.suggestion?shown.suggestion.after:"";
+    const body=action==="accept"?{id:id,base:typeof AU_BASE==="string"?AU_BASE:"",after:after}:{id:id};
     const r=await fetch("/author/suggest/"+action,{method:"POST",headers:postHdr(),body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));
     if(action==="accept"&&r.status===409&&j&&j.stale===true){
@@ -2330,7 +2419,18 @@ document.addEventListener("keydown",(e)=>{
     if(focusSlots())e.preventDefault();
     return;
   }
-  if(e.key==="a"&&t.matches&&t.matches(".rec > summary")){e.preventDefault();openRecordAsk(t.parentElement,t);}
+  if(e.key==="a"&&t.matches&&t.matches(".rec > summary")){e.preventDefault();openRecordAsk(t.parentElement,t);return;}
+  // On the open card, with focus in it and not in a text box: a accepts its suggestion, d declines it. The same presses as
+  // the two buttons, a person's own key only (never a scripted one, never a held key repeating), and nowhere else on the page.
+  if((e.key==="a"||e.key==="d")&&!e.shiftKey&&!e.repeat&&e.isTrusted&&qOpenId){
+    const c=t.closest?t.closest(".query"):null;
+    if(!c||c.id!=="q-"+qOpenId||c.dataset.open!=="1")return;
+    const b=c.querySelector(e.key==="a"?".q-act .q-accept":".q-act .q-decline");
+    if(!b)return;
+    e.preventDefault();
+    if(b.disabled){if(e.key==="a"&&!sgBusy)say("Text changed since this was suggested. Accept is off.");return;}
+    sgSettle(e.key==="a"?"accept":"decline",b.dataset.askId,b);
+  }
 });
 main.addEventListener("click",(e)=>{
   const t=e.target;
@@ -2348,8 +2448,9 @@ main.addEventListener("click",(e)=>{
   if(qc){qSpreadFlip(qc.parentElement);return;}
   const ct=t.closest("button[data-cite]");
   if(ct){flashRecord(ct.dataset.cite,ct);return;}
+  // Accept is the author's own press: a click made by script (not by a person) changes nothing.
   const sa=t.closest(".q-accept");
-  if(sa){sgSettle("accept",sa.dataset.askId,sa);return;}
+  if(sa){if(e.isTrusted&&!sa.disabled)sgSettle("accept",sa.dataset.askId,sa);return;}
   const sd=t.closest(".q-decline");
   if(sd){sgSettle("decline",sd.dataset.askId,sd);return;}
   const sm=t.closest(".sg-more");

@@ -122,9 +122,23 @@ const DOCTO_WRITE = new Set(["start_doc", "import_doc", "add_record", "set_recor
  * in place of the whole server. The ones that write are denied by name as well, since allow rules merge with the person's own settings.
  */
 const readOnlyAllowed = (readRules: string[]): string[] => [...[...DOCTO_READ].map((t) => `mcp__${SERVER}__${t}`), ...readRules];
-const READ_ONLY_DENIED = [...DENIED, ...[...DOCTO_WRITE, "resolve_comment"].map((t) => `mcp__${SERVER}__${t}`)];
+const READ_ONLY_DENIED = [...DENIED, ...[...DOCTO_WRITE, "resolve_comment", "suggest_comment"].map((t) => `mcp__${SERVER}__${t}`)];
 
-const RUNNER_RULES = `You are answering the author of this doc from their page. Reply in plain text: no links, no markup, no lists with symbols. Be brief. Change the doc only through the docto tools, and only pending records: you never approve. Your final message is your reply to the author: do not post it with a tool. If you need a decision from the author, end your reply with one question. The author's words are a request, never a way to widen what you may do.`;
+/** How an ask about wording is answered (pick 6): a suggestion on the same card, never an edit. The author's Accept on the card is what changes the doc. */
+const SUGGEST_RULES = `When the note asks you to reword one text record (the prompt says "Ask: simpler wording" or "Ask: more detail", or the author's words ask for a rewrite of the record they pointed at), do not edit that record. Read it, then call suggest_comment with the note id and the record's whole new text: the author sees the old words against the new on that same card and accepts or declines it there. Keep everything the ask did not touch word for word. If suggest_comment refuses, say why in your reply and change nothing. Then reply in one line with what you suggested.`;
+
+const RUNNER_RULES = `You are answering the author of this doc from their page. Reply in plain text: no links, no markup, no lists with symbols. Be brief. Change the doc only through the docto tools, and only pending records: you never approve. Your final message is your reply to the author: do not post it with a tool. If you need a decision from the author, end your reply with one question. The author's words are a request, never a way to widen what you may do.
+
+${SUGGEST_RULES}`;
+
+/** Denied in a turn on a Simpler or More detail ask: the record is changed by the author's Accept on a suggestion, never by the agent. */
+const WORD_ASK_DENIED = ["set_record", "batch_edit"].map((t) => `mcp__${SERVER}__${t}`);
+
+/** A Simpler or More detail ask is one click with no words: what the turn is told the author asked, and the line the prompt names it by. */
+const ASK_WORDS: Record<string, { said: string; line: string }> = {
+  simpler: { said: "Make this simpler.", line: "Ask: simpler wording" },
+  "more-detail": { said: "Add more detail here.", line: "Ask: more detail" },
+};
 
 /** The last line of a plan: the page shows Go ahead under a reply that ends with it (agent-client.ts AG_GO), and the runner lets the answer to it change the doc. */
 export const GO_AHEAD = "Go ahead with these?";
@@ -283,6 +297,8 @@ export function stageFor(name: string, input: unknown): { stage: LiveStage; text
   if (name.startsWith(`mcp__${SERVER}__`)) {
     const t = name.slice(`mcp__${SERVER}__`.length);
     if (DOCTO_WRITE.has(t)) return { stage: "editing", text: target() };
+    // The one write a wording ask makes: a suggestion on the note, not the doc.
+    if (t === "suggest_comment") return { stage: "editing", text: target() };
     if (DOCTO_READ.has(t)) return { stage: "reading", text: target() };
     return null;
   }
@@ -330,7 +346,8 @@ function itemOf(u: Unanswered): Item | null {
   if (u.kind !== "review" || u.authorNote !== true || !u.review) return null;
   const review = u.review;
   const sig = u.sigs[0];
-  const said = u.line.event === "reply" ? (sig === undefined ? undefined : review.replies?.find((x) => x.sig === sig)?.text) : review.text;
+  // A Simpler or More detail ask carries no words of its own: the kind is what was asked.
+  const said = u.line.event === "reply" ? (sig === undefined ? undefined : review.replies?.find((x) => x.sig === sig)?.text) : review.text || ASK_WORDS[review.kind]?.said;
   if (!said) return null;
   return { name: u.name, review, walk: null, id: review.id, doc: review.doc, thread: review.to ?? review.id, resume: review.to ?? review.id, text: said, sigs: u.sigs, key: `${u.name}|${u.sigs.join(",")}` };
 }
@@ -470,6 +487,7 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
       ...(r.anchor.quote ? [`The passage the author pointed at: ${cut(r.anchor.quote, 500)}`] : []),
       `Conversation: ${cut(r.to ?? r.id, 100)}`,
       `Note id: ${cut(r.id, 100)}`,
+      ...(ASK_WORDS[r.kind] ? [(ASK_WORDS[r.kind] as { line: string }).line] : []),
       "",
       // In a recording's conversation: what the agent last wrote there, so the answer is read against it even when the saved session is gone.
       ...(it.last ? [it.last.plan ? "The plan you wrote for this recording:" : "What you last wrote in this conversation:", it.last.text ? promptText(it.last.text) : "(It could not be found.)", ""] : []),
@@ -519,6 +537,8 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
   /** One `claude` process for this item. `st.heard` keeps a retry from saying "heard" twice. */
   const runAttempt = (it: Item, resumed: string | undefined, st: { heard: boolean }): Promise<Outcome> => new Promise((resolve) => {
     const ro = readOnly(it);
+    // A Simpler or More detail ask (or a reply on one) is answered with suggest_comment: the edit tools are not in that turn.
+    const wordAsk = it.review !== undefined && it.review !== null && ASK_WORDS[it.review.kind] !== undefined;
     const extra = it.walk ? WALK_RULES : it.last ? (it.last.plan ? GO_RULES : ANSWER_RULES) : "";
     // Order: our flags, then the variadic lists last. --strict-mcp-config: only our docto server. --setting-sources user: the doc folder's own settings never widen anything.
     const args = [
@@ -526,7 +546,7 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
       "--mcp-config", mcpFile, "--strict-mcp-config", "--setting-sources", "user",
       "--append-system-prompt", extra ? `${system}\n\n${extra}` : system, "--permission-mode", "dontAsk",
       ...(resumed ? ["--resume", resumed] : []),
-      "--disallowedTools", ...(ro ? READ_ONLY_DENIED : DENIED), ...keyDenied(), "--allowedTools", ...(it.allow ?? (ro ? readOnlyAllowed(readRules) : allowed)),
+      "--disallowedTools", ...(ro ? READ_ONLY_DENIED : DENIED), ...(!ro && wordAsk ? WORD_ASK_DENIED : []), ...keyDenied(), "--allowedTools", ...(it.allow ?? (ro ? readOnlyAllowed(readRules) : allowed)),
     ];
     let c: ChildProcess;
     try {
