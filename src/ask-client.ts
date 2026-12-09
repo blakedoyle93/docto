@@ -8,12 +8,16 @@ import { CMD, DOC_HEADER, RAW_ID, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAG
 export function askHtml(author = false): string {
   // A reader's one action on a highlight is Comment. The author page adds Simpler and More detail (one click files the note).
   // The page makes no AI calls.
-  const pill = ASK_KINDS.filter((k) => k.pill && (author || k.text !== false))
-    .map(
+  // Pick 3: one verb row, Ask first and Comment last. Ask, and a reader's Simpler, need a server: a static shared page shows Comment only (Blake's ruling).
+  const kinds = ASK_KINDS.filter((k) => k.pill && (author || k.id !== "more-detail"));
+  const order = [...kinds.filter((k) => k.id !== "comment"), ...kinds.filter((k) => k.id === "comment")];
+  const pill = [
+    `<button type="button" data-slot="ask" data-srv="1" aria-keyshortcuts="a">Ask</button>`,
+    ...order.map(
       (k) =>
-        `<button type="button" data-slot="${escapeHtml(k.id)}"${k.key ? ` aria-keyshortcuts="${escapeHtml(k.key)}"` : ""}>${escapeHtml(k.label)}</button>`,
-    )
-    .join("\n");
+        `<button type="button" data-slot="${escapeHtml(k.id)}"${!author && k.text === false ? ' data-srv="1"' : ""}${k.key ? ` aria-keyshortcuts="${escapeHtml(k.key)}"` : ""}>${escapeHtml(k.label)}</button>`,
+    ),
+  ].join("\n");
   return `<div class="pop" id="ask-pop" role="group" aria-label="Comment on this text" hidden>
 <div class="slots" role="toolbar" aria-label="Actions" aria-orientation="horizontal">
 ${pill}
@@ -126,6 +130,9 @@ export const ASK_CSS = `
 .pop-hint{margin:0;padding:8px 14px 10px;max-width:420px;font-weight:500;border-top:1px solid var(--hair)}
 .pop-hint code{font:600 .95em ui-monospace,Menlo,monospace;white-space:nowrap}
 .query[data-state="local"]{border-top-style:dashed}
+/* A selection's row with no rail beside the text docks at the foot (pick 3): it never sits on the words. */
+.pop[data-side="foot"]{left:0;right:0;top:auto;bottom:0;width:auto;max-width:none;border-radius:0;border-width:1px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+.pop[data-side="foot"] .more{width:auto;max-width:640px;margin:0 auto}
 @media (pointer:coarse){
 .pop{left:0;right:0;top:auto;bottom:0;width:auto;max-width:none;border-radius:0;padding-bottom:env(safe-area-inset-bottom)}
 .slots button{flex:1 0 auto;min-height:48px}
@@ -749,17 +756,20 @@ function say(t){live.textContent="";setTimeout(()=>{live.textContent=t;},30);}
 
 /* Popup */
 function slotLabel(id){
+  if(id==="ask")return "Ask";
   const k=ASK_KINDS.find(x=>x.id===id);
   if(!k)return id;
   return k.termLabel&&cur&&cur.scope==="term"?k.termLabel:k.label;
 }
 // The full name of an action, for a screen reader: the visible word first, then what it acts on.
-const SLOT_SAY={comment:"Comment on",simpler:"Ask for simpler wording of","more-detail":"Ask for more detail on"};
+const SLOT_SAY={ask:"Ask a question about",comment:"Comment on",simpler:"Ask for simpler wording of","more-detail":"Ask for more detail on"};
 function slotName(id){
   const what=cur&&cur.element?"this part":cur&&cur.scope!=="record"?"the selected text":"this record";
   return (SLOT_SAY[id]||slotLabel(id))+" "+what;
 }
-function slotButtons(){return [...slotsEl.querySelectorAll("button")].filter(b=>!b.disabled);}
+function slotButtons(){return [...slotsEl.querySelectorAll("button")].filter(b=>!b.disabled&&!b.hidden);}
+// Ask (and a reader's Simpler) goes to someone who can answer: only a page with its server up offers it.
+function hasServer(){return location.protocol==="http:"&&serverUp!==false;}
 // One tab stop in the toolbar: the action that has (or last had) focus. The arrow keys move it.
 function slotStop(b){slotsEl.querySelectorAll("button").forEach(x=>x.setAttribute("tabindex",x===b?"0":"-1"));}
 function focusSlots(){
@@ -770,7 +780,7 @@ function focusSlots(){
 function renderSlots(){
   // With no server a comment still works: it stays on the page until it is sent.
   slotsEl.querySelectorAll("button").forEach(b=>{
-    b.disabled=false;b.textContent=slotLabel(b.dataset.slot);b.setAttribute("aria-label",slotName(b.dataset.slot));
+    b.disabled=false;b.hidden=b.dataset.srv==="1"&&!hasServer();b.textContent=slotLabel(b.dataset.slot);b.setAttribute("aria-label",slotName(b.dataset.slot));
   });
   slotStop(slotButtons()[0]||null);
   pop.querySelectorAll(".go,textarea,.ask-as button,#ask-retry,.sg-link,input.sg-cell").forEach(b=>{b.disabled=false;});
@@ -817,6 +827,28 @@ function position(){
   // Never on top of what it is about. From a record's Ask button it opens below the button, clear of the record;
   // on a selection or a part of a drawing it opens above, and either flips when there is no room.
   const box=pop.getBoundingClientRect();
+  // Pick 3: on a selection the row (and the composer it opens) never covers the text. It sits in the rail right of the record,
+  // level with the selection's last line, when the rail has room; otherwise under the last line (the words above, which the
+  // reader is selecting from, stay in view).
+  if(cur.end){
+    // The text column's edge: the record's body (the record box itself spans the comments rail too).
+    const e0=cur.end(),rec=findRec(cur.recordId),body=rec?rec.querySelector(":scope > .rbody > .body")||rec:null;
+    const right=Math.max(body?body.getBoundingClientRect().right:0,r.right),gap=16;
+    // The rail is measured with the composer's width too, so the row and the composer it opens stay on one side.
+    const need=Math.max(box.width,Math.min(340,innerWidth-16));
+    if(innerWidth-right-gap-m>=need){
+      const want=popState==="idle"?e0.top+e0.height/2-box.height/2:e0.top-12;
+      if(sheetH){sheetH=0;document.body.style.paddingBottom="";}
+      pop.dataset.side="rail";
+      pop.style.setProperty("--px",(right+gap)+"px");pop.style.setProperty("--py",Math.max(bar+m,Math.min(want,innerHeight-box.height-m))+"px");
+      popH=box.height;
+      return;
+    }
+    // No rail: the row docks at the foot of the window, as on a phone, and the page moves the selection clear of it.
+    pop.dataset.side="foot";
+    sheetClear(r,bar+m);
+    return;
+  }
   // A click on a drawing's background: the popover's left edge sits just right of the pointer (placePop centres on the anchor, so the anchor is as wide as the popover), and it opens below, flipping above at the foot of the window.
   const a=cur.point?{left:r.left+6,right:r.left+6+box.width,top:r.top,bottom:r.bottom}:r;
   const at=placePop(a,box.width,box.height,innerWidth,innerHeight,bar+m,cur.scope==="record"&&!cur.element?"below":"above");
@@ -1099,6 +1131,14 @@ function showMore(mode,keep){
   position();
   moreText.focus();
 }
+// Ask: the composer as a question. It needs an answer by definition, so the box is ticked and not shown; Send says Ask.
+function showAsk(){
+  showMore("comment");
+  document.getElementById("ask-label").textContent="Your question";
+  needsBox.checked=true;needsLab.hidden=true;sgLink.hidden=true;
+  moreForm.querySelector(".go").textContent="Ask";
+  position();
+}
 // The name step. then: what happens once a name is given. The composer keeps its text underneath.
 function showWho(then){
   whoThen=then;popState="who";
@@ -1136,7 +1176,8 @@ function evaluate(){
   const a=captureAnchor(d.text,c.s,c.e);
   if(!a.quote){hide();return;}
   const keep=range.cloneRange();
-  cur={recordId:rec.dataset.recordId,recordHash:rec.dataset.hash||"",quote:a.quote,prefix:a.prefix,suffix:a.suffix,scope:scopeOf(a.quote),rect:()=>keep.getBoundingClientRect()};
+  // end: the selection's last line, where the row sits (pick 3).
+  cur={recordId:rec.dataset.recordId,recordHash:rec.dataset.hash||"",quote:a.quote,prefix:a.prefix,suffix:a.suffix,scope:scopeOf(a.quote),rect:()=>keep.getBoundingClientRect(),end:()=>{const rs=keep.getClientRects();return rs.length?rs[rs.length-1]:keep.getBoundingClientRect();}};
   // A selection that starts inside a rendered table: the suggestion is that table's grid.
   const st=range.startContainer,se=st.nodeType===1?st:st.parentElement,tbl=se&&se.closest?se.closest(".md-table"):null;
   if(tbl)cur.tbl=tbl;
@@ -2225,6 +2266,7 @@ document.addEventListener("pointerdown",(e)=>{
   if(popState==="more"||popState==="who"||(cur&&cur.scope==="record"&&!e.target.closest(".ask-rec")))hide();
 });
 function pickSlot(slot){
+  if(slot==="ask"){if(hasServer())showAsk();return;}
   if(slot==="comment")showMore("comment");
   // Simpler and More detail need no words: one click files the note.
   else{const k=ASK_KINDS.find(x=>x.id===slot);if(k&&k.pill&&k.text===false)save(slot,"");}
@@ -2242,9 +2284,9 @@ slotsEl.addEventListener("keydown",(e)=>{
   }
   if(popState!=="idle"||e.shiftKey)return;
   const hit=ASK_KINDS.find(x=>x.pill&&x.key===k);
-  const slot=hit?hit.id:"";
+  const slot=k==="a"?"ask":hit?hit.id:"";
   const btn=slot?slotsEl.querySelector('[data-slot="'+CSS.escape(String(slot))+'"]'):null;
-  if(btn&&!btn.disabled){e.preventDefault();pickSlot(slot);}
+  if(btn&&!btn.disabled&&!btn.hidden){e.preventDefault();pickSlot(slot);}
 });
 // What Tab can reach in the popup right now: its controls that are shown and enabled, in order.
 function popStops(){
@@ -2265,6 +2307,16 @@ pop.addEventListener("keydown",(e)=>{
 document.addEventListener("keydown",(e)=>{
   if(e.key==="Escape"&&!pop.hidden){hideBack();return;}
   if(e.key==="Escape"&&!asksPanel.hidden){asksClose(true);return;}
+  // Cmd/Ctrl+Shift+M: the same row, from the keyboard. On a selection it opens there; on a record's heading row, on the record.
+  if((e.ctrlKey||e.metaKey)&&e.shiftKey&&!e.altKey&&(e.key==="m"||e.key==="M")){
+    if(pop.hidden){
+      evaluate();
+      const t0=e.target;
+      if(pop.hidden&&t0.matches&&t0.matches(".rec > summary"))openRecordAsk(t0.parentElement,t0);
+    }
+    if(!pop.hidden&&popState==="idle"){e.preventDefault();if(cur&&!cur.back&&e.target!==document.body&&main.contains(e.target))cur.back=e.target;focusSlots();}
+    return;
+  }
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=e.target;
   const inField=t.closest&&t.closest("input,textarea,select,[contenteditable]");
