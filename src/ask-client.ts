@@ -42,7 +42,7 @@ ${pill}
 <div class="msg" id="ask-msg" role="alert" hidden><p></p><button type="button" id="ask-retry">Check again</button></div>
 </div>
 <aside class="asks-panel" id="asks-panel" role="dialog" aria-label="Comments" tabindex="-1" hidden>
-<div class="ap-head"><h2 id="asks-h">Comments</h2><button type="button" class="ap-next" id="asks-next">Next unresolved</button><button type="button" class="ap-close">Close</button></div>
+<div class="ap-head"><h2 id="asks-h" tabindex="-1">Comments</h2><button type="button" class="ap-next" id="asks-next">Next unresolved</button><button type="button" class="ap-close">Close</button></div>
 <div class="ap-filter" id="asks-filter" role="group" aria-label="Show">
 <button type="button" data-f="open" aria-pressed="true">Needs action</button><button type="button" data-f="fyi" aria-pressed="false">FYI</button><button type="button" data-f="resolved" aria-pressed="false">Resolved</button><button type="button" data-f="all" aria-pressed="false">All</button>
 </div>
@@ -55,9 +55,6 @@ ${pill}
 <p class="ap-note" id="asks-note" hidden></p>
 <section class="ap-import" id="asks-import" aria-labelledby="imp-h" hidden>
 <h3 id="imp-h">Import comments</h3>
-<p class="imp-say" id="imp-say">Take in the comments file a colleague sent back. You see what it holds before anything is saved.</p>
-<div class="imp-act"><button type="button" class="imp-pick">Import comments</button><span class="imp-drop">or drop the file here</span></div>
-<input type="file" id="imp-file" accept=".json,application/json" class="vh" tabindex="-1" aria-label="Comments file">
 <div class="imp-prev" id="imp-prev" hidden>
 <p id="imp-sum" role="status"></p>
 <ul id="imp-list"></ul>
@@ -74,6 +71,7 @@ ${pill}
 <ol id="asks-list"></ol>
 <p class="ap-empty" id="asks-empty" hidden></p>
 </aside>
+<input type="file" id="imp-file" accept=".json,application/json" class="vh" tabindex="-1" aria-label="Comments file">
 <p class="vh" id="live" role="status" aria-live="polite"></p>`;
 }
 
@@ -326,6 +324,14 @@ nav.outline .sec-n{margin-inline-start:var(--s2);align-self:center}
 .ap-ro{flex:none;margin:0;padding:10px 16px;border-bottom:1px solid var(--hair);border-inline-start:3px solid var(--ink);background:var(--hair-soft)}
 .ap-ro[hidden]{display:none}
 #asks-list li[data-cur]{box-shadow:inset 3px 0 0 var(--brand)}
+/* Calm list: a card is read at rest. Its reply box, Send, Resolve and FYI are on the one open card only. */
+#asks-list .ai-open{display:grid;gap:8px}
+#asks-list .ai-open[hidden],#asks-list .ai-who[hidden],.ap-import[hidden]{display:none}
+#asks-list .ai-who{display:grid;gap:6px}
+/* New since this browser last opened the card: one small brand dot before its number. */
+.ai-new{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--brand)}
+.ap-head h2:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.asks-panel[data-drag="1"]{outline:2px dashed var(--blue);outline-offset:-4px}
 #asks-list .ai-where{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 #asks-list .ai-body{display:grid;gap:8px;padding:0 16px 12px}
 #asks-list .ai-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -632,13 +638,57 @@ function asksOrder(){
   rows.sort(asksSort==="new"?(a,b)=>num(b,"ts")-num(a,"ts")||num(b,"n")-num(a,"n"):(a,b)=>num(a,"ord")-num(b,"ord")||num(a,"n")-num(b,"n"));
   rows.forEach(r=>asksList.append(r));
 }
+// The current row is the one open card: its reply box and actions show, every other card is read only.
 function asksMarkCur(id){
   asksCurId=id;
   [...asksList.children].forEach(li=>{
     const on=li.dataset.id===id;
     if(on)li.setAttribute("data-cur","");else li.removeAttribute("data-cur");
-    const g=li.querySelector(".ai");if(g){if(on)g.setAttribute("aria-current","true");else g.removeAttribute("aria-current");}
+    const g=li.querySelector(".ai"),o=li.querySelector(".ai-open");
+    if(o)o.hidden=!on;
+    if(g){
+      if(on)g.setAttribute("aria-current","true");else g.removeAttribute("aria-current");
+      if(o&&g.tagName==="A")g.setAttribute("aria-expanded",String(on));
+    }
+    if(on&&!asksPanel.hidden)asksSeen(id);
   });
+}
+// Unread: per doc, when this browser first looked (t) and the newest comment it has opened on each card (c).
+// A card is new when its newest comment is later than both and was written by someone else.
+const SEEN_KEY="${STORAGE_PREFIX}-seen:"+DOC_KEY;
+let seenNow=null;
+function seenGet(){
+  if(seenNow)return seenNow;
+  let v=null,fresh=false;
+  try{v=JSON.parse(localStorage.getItem(SEEN_KEY)||"null");}catch(e){}
+  if(!v||typeof v!=="object"||typeof v.t!=="number"||!v.c||typeof v.c!=="object"||Array.isArray(v.c)){v={t:Date.now(),c:{}};fresh=true;}
+  seenNow=v;
+  if(fresh)seenPut();
+  return seenNow;
+}
+function seenPut(){try{localStorage.setItem(SEEN_KEY,JSON.stringify(seenNow));}catch(e){}}
+// The newest comment in a thread: when it was written and by whom.
+function asksNewest(a){
+  let ts=Date.parse(a.created)||0,by=a.reader||"";
+  (a.replies||[]).forEach(r=>{const t=Date.parse(r.ts)||0;if(t>=ts){ts=t;by=r.by||"";}});
+  return {ts:ts,by:by};
+}
+function asksUnread(a){
+  if(a.local||a.status==="discarded")return false;
+  const n=asksNewest(a),s=seenGet(),m=me().toLowerCase();
+  if(m&&String(n.by).trim().toLowerCase()===m)return false;
+  return n.ts>Math.max(s.t,Object.prototype.hasOwnProperty.call(s.c,a.id)?+s.c[a.id]||0:0);
+}
+function asksSeen(id){
+  const a=asks.find(x=>x.id===id);if(!a)return;
+  const li=asksList.querySelector('li[data-id="'+CSS.escape(String(id))+'"]');
+  if(li)li.querySelectorAll(".ai-new").forEach(x=>x.remove());
+  const s=seenGet(),n=asksNewest(a).ts;
+  if(n<=s.t||(Object.prototype.hasOwnProperty.call(s.c,id)&&+s.c[id]>=n))return;
+  // Threads that are gone from the doc leave the record, so it never grows past the doc's own comments.
+  const keep=Object.create(null);
+  asks.forEach(x=>{if(Object.prototype.hasOwnProperty.call(s.c,x.id))keep[x.id]=s.c[x.id];});
+  keep[id]=n;s.c=keep;seenPut();
 }
 // Section counts beside the names in the Jump list and the outline: what still needs action in each.
 function secDecorate(){
@@ -661,11 +711,15 @@ function asksOpen(from){
   asksPanel.hidden=false;asksBtn.setAttribute("aria-expanded","true");cmChip.setAttribute("aria-expanded","true");
   // A reply begun before the panel was closed is still in its box.
   asksList.querySelectorAll("form.ai-form").forEach(f=>{const ta=f.querySelector("textarea"),d=asksDraft.get(f.dataset.askId);if(ta&&d&&!ta.value)ta.value=d;});
+  // The card left open is being read again.
+  {const li=asksCurId?asksList.querySelector('li[data-id="'+CSS.escape(String(asksCurId))+'"]'):null;if(li&&!li.hidden)asksSeen(asksCurId);}
   asksPanel.focus({preventScroll:true});
 }
 function asksClose(back){
   if(asksPanel.hidden)return;
   asksPanel.hidden=true;asksBtn.setAttribute("aria-expanded","false");cmChip.setAttribute("aria-expanded","false");
+  // An import that has said its result (no Apply left to press) is done with: the block goes with the panel.
+  if(impBox&&!impBox.hidden&&impBox.querySelector(".imp-apply").hidden)impReset();
   if(back){
     // The opener may be folded away at this width: the first of these that is on screen.
     const o=[asksOpener,cmChip,document.getElementById("more-btn")].find(x=>x&&x.getClientRects().length>0);
@@ -1706,14 +1760,15 @@ function asksReplyForm(a){
   const ta=el("textarea");ta.rows=2;ta.maxLength=2000;ta.id="ar-"+a.id;lab.htmlFor=ta.id;
   const d=asksDraft.get(a.id);if(d)ta.value=d;
   const go=el("button","go","Send");go.type="submit";
-  let nm=null;
-  if(!me()){const nl=el("label","","Your name");nm=el("input");nm.type="text";nm.maxLength=64;nm.id="an-"+a.id;nl.htmlFor=nm.id;nm.className="ai-name";f.append(nl,nm);}
-  const ready=()=>{go.disabled=!ta.value.trim()||!(me()||(nm&&nm.value.trim()));};
+  // The name is asked once, at the first send (asksSend shows this field), and never again once it is known.
+  let nm=null,who=null;
+  if(!me()){who=el("div","ai-who");who.hidden=true;const nl=el("label","","Your name");nm=el("input");nm.type="text";nm.maxLength=64;nm.autocomplete="name";nm.id="an-"+a.id;nl.htmlFor=nm.id;nm.className="ai-name";who.append(nl,nm);}
+  const ready=()=>{go.disabled=!ta.value.trim()||!!(who&&!who.hidden&&!nm.value.trim());};
   ta.addEventListener("input",()=>{if(ta.value)asksDraft.set(a.id,ta.value);else asksDraft.delete(a.id);ready();});
   if(nm)nm.addEventListener("input",ready);
   ready();
   const row=el("div","ai-send");row.append(go);
-  f.append(lab,ta,row);
+  f.append(lab,ta);if(who)f.append(who);f.append(row);
   return f;
 }
 function asksRow(it,recIdx){
@@ -1732,6 +1787,9 @@ function asksRow(it,recIdx){
   const row=el(it.inLens?"a":"span","ai"+(it.inLens?"":" off"));
   if(it.inLens){row.href="#q-"+a.id;row.dataset.jumpAsk=a.id;if(a.id===asksCurId)row.setAttribute("aria-current","true");}
   const top=el("span","ai-top");
+  // The open card is being read: what arrives on it is seen. Any other card with something newer gets the dot.
+  if(a.id===asksCurId&&!asksPanel.hidden)asksSeen(a.id);
+  else if(asksUnread(a)){const d=el("span","ai-new");d.append(el("span","vh","New"));top.append(d);}
   top.append(el("span","key","Q"+it.n),el("span","ai-by",a.reader||"No name"));
   const w=fmtWhen(a.created||"",Date.now());
   if(w){const t=el("time","",w.abs+" · "+w.rel);t.setAttribute("datetime",a.created);top.append(t);}
@@ -1760,10 +1818,13 @@ function asksRow(it,recIdx){
   if(canAct&&gone&&isWriter(a)){
     const act=el("div","ai-act"),u=el("button","ai-undo","Undo");u.type="button";u.dataset.askId=a.id;act.append(u);body.append(act);
   }else if(canAct&&!gone){
-    if(bucketOf(a)!=="resolved")body.append(asksReplyForm(a));
+    // Read only at rest: the reply box, Send, Resolve and the FYI flip are in the open card only.
+    const open=el("div","ai-open");open.hidden=a.id!==asksCurId;
+    if(bucketOf(a)!=="resolved")open.append(asksReplyForm(a));
     const act=el("div","ai-act");
     flipBtns(act,a,bucketOf(a)==="resolved","ai-resolve","ai-fyi-btn");
-    if(act.children.length)body.append(act);
+    if(act.children.length)open.append(act);
+    if(open.children.length){body.append(open);if(it.inLens)row.setAttribute("aria-expanded",String(!open.hidden));}
   }
   if(body.children.length)li.append(body);
   return li;
@@ -1819,14 +1880,34 @@ function asksRowErr(id,msg){
   b.querySelectorAll(".ai-err").forEach(x=>x.remove());b.append(el("p","ai-err",msg));
 }
 // Only two things change a status from here, and neither is approval.
+// The rows on show, in order: read before a resolve, so the next one can be found once the list is redrawn.
+function asksShownIds(){return [...asksList.children].filter(li=>!li.hidden).map(li=>li.dataset.id);}
+// After a resolve: open the next thread in this view that still needs action (the first after the resolved one, else the
+// first of all). With none left, focus goes to the panel's heading.
+function asksAdvance(id,before){
+  const rows=[...asksList.children].filter(li=>!li.hidden&&li.dataset.bucket==="open"&&li.dataset.id!==id);
+  if(!rows.length){
+    const h=document.getElementById("asks-h");
+    if(asksPanel.hidden)return;
+    (h||asksPanel).focus({preventScroll:true});
+    return;
+  }
+  const at=before.indexOf(id),after=new Set(at<0?[]:before.slice(at+1));
+  const row=rows.find(li=>after.has(li.dataset.id))||rows[0];
+  asksGo(row.dataset.id);
+  const g=row.querySelector("a.ai")||row.querySelector("textarea");if(g)g.focus({preventScroll:true});
+}
 async function asksStatus(id,status,btn){
   if(status!=="resolved"&&status!=="pending")return;
+  if(btn.disabled)return;
   btn.disabled=true;
+  const before=asksShownIds();
   try{
     const data=await patch(id,{status:status});
     const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
     applyAsks();say(status==="resolved"?"Resolved":"Reopened");
-    asksRefocus(id,".ai-resolve");
+    if(status==="resolved")asksAdvance(id,before);
+    else asksRefocus(id,".ai-resolve");
   }catch(err){btn.disabled=false;asksRowErr(id,"Not saved: "+err.message);}
 }
 async function asksFyi(id,want,btn){
@@ -1841,19 +1922,50 @@ async function asksFyi(id,want,btn){
     if(asksList.contains(btn))asksRowErr(id,"Not saved: "+err.message);else btn.after(" Not saved: "+err.message);
   }
 }
-async function asksSend(f){
+// Send a reply. With andResolve (Ctrl or Cmd + Alt + Enter) the thread is resolved once the reply is saved, where this
+// card offers Resolve; with an empty box that key resolves and sends nothing.
+async function asksSend(f,andResolve){
   const id=f.dataset.askId,ta=f.querySelector("textarea"),nm=f.querySelector("input[type=text]"),go=f.querySelector(".go");
+  const li=f.closest("li"),rb=li?li.querySelector(".ai-resolve"):null;
+  const canResolve=!!andResolve&&!!rb&&rb.textContent==="Resolve"&&!rb.disabled;
   const t=ta.value.trim();
-  if(!t||go.disabled)return;
-  if(!me()){if(!nm||!nm.value.trim())return;setMe(nm.value);}
-  go.disabled=true;ta.disabled=true;
+  // One send at a time: the flag is set before the first await.
+  if(f.dataset.busy==="1")return;
+  if(!t){if(canResolve)asksStatus(id,"resolved",rb);return;}
+  if(!me()){
+    // The first send asks for the name, once: the field shows, and the next send carries it.
+    const who=f.querySelector(".ai-who");
+    if(!nm||!nm.value.trim()){
+      if(who&&nm){who.hidden=false;go.disabled=true;nm.focus({preventScroll:true});say("Your name, then send");}
+      return;
+    }
+    setMe(nm.value);
+  }
+  f.dataset.busy="1";go.disabled=true;ta.disabled=true;
+  const before=asksShownIds();
+  let sent=false;
   try{
     const data=await patch(id,{reply:t,by:me()});
-    const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
-    asksDraft.delete(id);applyAsks();say("Reply saved");
+    sent=true;
+    let i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
+    asksDraft.delete(id);
+    if(canResolve){
+      const done=await patch(id,{status:"resolved"});
+      i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=done;
+      applyAsks();say("Reply saved and resolved");
+      asksAdvance(id,before);
+      return;
+    }
+    applyAsks();say("Reply saved");
     asksRefocus(id,"textarea");
   }catch(err){
-    ta.disabled=false;go.disabled=false;
+    if(sent){
+      // The reply is in; only the resolve failed. The list shows the reply and says so.
+      applyAsks();asksRefocus(id,".ai-resolve");
+      asksRowErr(id,"Reply saved. Not resolved: "+err.message);
+      return;
+    }
+    delete f.dataset.busy;ta.disabled=false;go.disabled=false;
     asksRowErr(id,"Not sent: "+err.message);
   }
 }
@@ -1918,7 +2030,9 @@ function applyAsks(){
     }catch(e){undrawn++;}
   });
   qFinish();
-  const ae=document.activeElement,keepTa=ae&&ae.tagName==="TEXTAREA"&&asksList.contains(ae)?ae.id:"";
+  // A redraw (a live update after a save, say) puts focus back on the same control of the same row.
+  const ae=document.activeElement,inList=!!ae&&ae!==asksList&&asksList.contains(ae);
+  const keepId=inList?ae.id:"",keepRow=inList&&ae.closest("li")?ae.closest("li").dataset.id:"",keepCls=inList&&ae.classList.length?ae.classList[0]:"";
   asksList.replaceChildren();
   let open=0,fyi=0;
   const recIdx=new Map();
@@ -1951,7 +2065,11 @@ function applyAsks(){
   asksOrder();
   asksApplyFilter();
   secDecorate();
-  if(keepTa){const t=document.getElementById(keepTa);if(t)t.focus({preventScroll:true});}
+  if(inList){
+    const li=keepRow?asksList.querySelector('li[data-id="'+CSS.escape(keepRow)+'"]'):null;
+    const t=(keepId&&document.getElementById(keepId))||(li&&!li.hidden?(keepCls&&li.querySelector("."+CSS.escape(keepCls)))||li.querySelector(".ai"):null);
+    (t&&asksList.contains(t)?t:asksPanel).focus({preventScroll:true});
+  }
   // The same count in the top bar and in the Menu.
   // A reader's count says what it counts, at every width ("6 comments"); the author's keeps the short "open" word, dropped on a phone.
   cmChip.classList.toggle("cm-rd",!isAuthor());
@@ -1979,7 +2097,8 @@ function applyAsks(){
     const how=document.getElementById("asks-export-how");
     how.replaceChildren("The author takes "+(mine.length===1?"it":"them")+" in with ",el("code","","${CMD} reviews import "+shq(DOC_ID||"<doc.md>")+" <file>"));
   }
-  if(impBox)impBox.hidden=!impAuthorOn()||!items.length;
+  // Import comments is one Menu row, on the author's own page only.
+  {const mi=document.getElementById("mi-import");if(mi)mi.hidden=!impAuthorOn();}
   asksBtn.hidden=!items.length&&!lines.length&&!impAuthorOn();
   // A page with no server (a built copy, or the server gone) says what it cannot do, and offers the export in its place.
   const ro=document.getElementById("asks-ro");
@@ -2206,12 +2325,19 @@ asksList.addEventListener("click",(e)=>{
   const g=t.closest("a[data-jump-ask]");
   if(g){
     e.preventDefault();
-    const id=g.dataset.jumpAsk;
-    // A phone shows the list as a sheet over the page: it closes and the card opens. Wider, the list stays and the page moves.
+    const id=g.dataset.jumpAsk,was=asksCurId===id;
+    // A phone shows the list as a sheet over the page. The first tap opens the card in the sheet (reply, Resolve); a tap
+    // on the open card closes the sheet and goes to its place in the page. Wider, the list stays and the page moves.
     asksMarkCur(id);
-    if(narrow()){asksClose(false);focusAsk(id);return;}
+    if(narrow()){
+      if(was){asksClose(false);focusAsk(id);return;}
+      const a0=asks.find(x=>x.id===id);if(a0)askShow(a0);
+      return;
+    }
     // Wider, the list stays. The page goes to the card (and the address names it), and the words it is about flash.
     focusAsk(id);const a=asks.find(x=>x.id===id);if(a)askShow(a,true);
+    // Focus stays on the row, as it does with j and k, so Tab goes on into the open card's reply box.
+    if(asksList.contains(g))g.focus({preventScroll:true});
     return;
   }
   const rs=t.closest(".ai-resolve");
@@ -2219,16 +2345,22 @@ asksList.addEventListener("click",(e)=>{
   const un=t.closest(".ai-undo");
   if(un){undo(un.dataset.askId,un);return;}
   const fy=t.closest(".ai-fyi-btn");
-  if(fy)asksFyi(fy.dataset.askId,fy.dataset.fyi==="1",fy);
+  if(fy){asksFyi(fy.dataset.askId,fy.dataset.fyi==="1",fy);return;}
+  // A press anywhere else on a card (its words, its thread) opens it too. Selecting text in it does not.
+  const li=t.closest("li[data-id]");
+  if(!li||li.dataset.id===asksCurId||t.closest("button,a,input,textarea,select,summary,label"))return;
+  const sel=getSelection();if(sel&&!sel.isCollapsed)return;
+  asksMarkCur(li.dataset.id);
 });
 asksList.addEventListener("submit",(e)=>{
   const f=e.target.closest&&e.target.closest("form.ai-form");if(!f)return;
   e.preventDefault();asksSend(f);
 });
 asksList.addEventListener("keydown",(e)=>{
-  if(e.key!=="Enter"||!(e.ctrlKey||e.metaKey))return;
+  if(e.key!=="Enter"||e.isComposing||!(e.ctrlKey||e.metaKey))return;
   const f=e.target.closest&&e.target.closest("form.ai-form");if(!f||!e.target.closest("textarea"))return;
-  e.preventDefault();asksSend(f);
+  // Ctrl or Cmd + Enter sends. With Alt (Option on a Mac) as well, it sends and resolves the thread.
+  e.preventDefault();asksSend(f,e.altKey);
 });
 asksBtn.addEventListener("click",()=>{if(asksPanel.hidden)asksOpen(asksBtn);else asksClose(true);});
 cmChip.addEventListener("click",()=>{if(asksPanel.hidden)asksOpen(cmChip);else asksClose(true);});
@@ -2256,10 +2388,12 @@ asksPanel.querySelector(".ap-copy").addEventListener("click",async(e)=>{
 // Import comments (author mode only): the file is read here, sent to the author server for a preview that writes
 // nothing, and applied only on a second click. Its words are shown as text, never as markup.
 const impBox=document.getElementById("asks-import"),impFile=document.getElementById("imp-file"),impPrev=document.getElementById("imp-prev");
-const impSum=document.getElementById("imp-sum"),impList=document.getElementById("imp-list"),impSay=document.getElementById("imp-say");
+const impSum=document.getElementById("imp-sum"),impList=document.getElementById("imp-list");
 const IMP_MAX=6*1024*1024;
 let impData=null,impForce=false;
-function impReset(){const ap=impBox&&impBox.querySelector(".imp-apply");if(ap)ap.disabled=false;impData=null;impForce=false;impPrev.hidden=true;impList.replaceChildren();impSum.textContent="";impFile.value="";}
+// The block is in the panel only while there is a preview or a result to read: the way in is the Menu's Import comments.
+function impShow(){if(!impBox)return;impBox.hidden=false;if(asksPanel.hidden)asksOpen(document.getElementById("more-btn"));}
+function impReset(){const ap=impBox&&impBox.querySelector(".imp-apply");if(ap)ap.disabled=false;impData=null;impForce=false;impPrev.hidden=true;if(impBox)impBox.hidden=true;impList.replaceChildren();impSum.textContent="";impFile.value="";}
 function impAuthorOn(){return isAuthor()&&location.protocol==="http:"&&typeof AU_TOKEN==="string"&&!!AU_TOKEN;}
 async function impPost(dry,force){
   const r=await fetch("/author/import",{method:"POST",headers:Object.assign({[AU_HDR]:AU_TOKEN},JSON_HDR),body:JSON.stringify({export:impData,dry:dry,force:!!force})});
@@ -2268,7 +2402,7 @@ async function impPost(dry,force){
   return {ok:r.ok,body:j||{}};
 }
 function impFail(lines,force){
-  impPrev.hidden=false;impList.replaceChildren();
+  impPrev.hidden=false;impShow();impList.replaceChildren();
   impSum.className="imp-err";impSum.textContent="Nothing was imported. "+lines.slice(0,3).join(" ");
   const ap=impBox.querySelector(".imp-apply");ap.hidden=!force;ap.disabled=false;ap.textContent="Import anyway";
   say("The file could not be imported");
@@ -2289,7 +2423,7 @@ async function impPreview(force){
   try{res=await impPost(true,force);}catch(e){impFail(["The server did not answer: "+e.message],false);return;}
   if(!res.ok){impFail(Array.isArray(res.body.errors)?res.body.errors.map(x=>String(x).slice(0,300)):["Refused."],!!res.body.force);return;}
   const b=res.body,items=Array.isArray(b.items)?b.items:[];
-  impPrev.hidden=false;impList.replaceChildren();
+  impPrev.hidden=false;impShow();impList.replaceChildren();
   const names=(Array.isArray(b.authors)?b.authors:[]).join(", ");
   impSum.textContent=b.count?(b.count+(b.count===1?" new comment":" new comments")+" from "+names+(b.duplicates?". "+b.duplicates+" already imported, skipped":"")+(b.stale?". "+b.stale+" written on an earlier version of the record":"")+(b.skipped?". "+b.skipped+(b.skipped===1?" ask":" asks")+" left out: only comments are imported":"")+"."):"Nothing new: "+(b.duplicates||0)+" already imported.";
   items.slice(0,50).forEach(it=>{
@@ -2314,7 +2448,7 @@ async function impApply(){
       if(k>0){
         // Some were written before the failure: the list is refreshed and the author is told how many.
         impReset();await probe();
-        impPrev.hidden=false;impSum.className="imp-err";apply.hidden=true;
+        impPrev.hidden=false;impShow();impSum.className="imp-err";apply.hidden=true;
         impSum.textContent=k+" of "+(res.body.total||k)+" imported. Import the file again for the rest.";
         impSum.tabIndex=-1;impSum.focus({preventScroll:true});
         say(impSum.textContent);return;
@@ -2324,20 +2458,23 @@ async function impApply(){
     const n=res.body.imported||0;
     impReset();
     await probe();
-    impPrev.hidden=false;impSum.className="";impSum.textContent="Imported "+n+(n===1?" comment.":" comments.");apply.hidden=true;
+    impPrev.hidden=false;impShow();impSum.className="";impSum.textContent="Imported "+n+(n===1?" comment.":" comments.");apply.hidden=true;
     // The button that was pressed is gone: focus goes to the result, which is announced.
     impSum.tabIndex=-1;impSum.focus({preventScroll:true});
     say("Imported "+n+(n===1?" comment":" comments"));
   }catch(e){apply.disabled=false;impFail(["Not imported: "+e.message],false);}
 }
 if(impBox){
-  impBox.querySelector(".imp-pick").addEventListener("click",()=>impFile.click());
+  // The Menu row opens the file picker; the Menu closes itself. The preview then shows at the top of the comments panel.
+  const impMi=document.getElementById("mi-import");
+  if(impMi)impMi.addEventListener("click",()=>{if(impAuthorOn())impFile.click();});
   impFile.addEventListener("change",()=>{impLoad(impFile.files&&impFile.files[0]);});
   impBox.querySelector(".imp-apply").addEventListener("click",impApply);
-  impBox.querySelector(".imp-cancel").addEventListener("click",()=>{impReset();say("Import cancelled");impBox.querySelector(".imp-pick").focus({preventScroll:true});});
-  ["dragenter","dragover"].forEach(t=>impBox.addEventListener(t,(e)=>{e.preventDefault();impBox.dataset.drag="1";}));
-  ["dragleave","drop"].forEach(t=>impBox.addEventListener(t,(e)=>{e.preventDefault();delete impBox.dataset.drag;}));
-  impBox.addEventListener("drop",(e)=>{const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)impLoad(f);});
+  impBox.querySelector(".imp-cancel").addEventListener("click",()=>{impReset();say("Import cancelled");(document.getElementById("asks-h")||asksPanel).focus({preventScroll:true});});
+  // A file dropped anywhere on the open panel is taken in the same way.
+  ["dragenter","dragover"].forEach(t=>asksPanel.addEventListener(t,(e)=>{if(!impAuthorOn())return;e.preventDefault();asksPanel.dataset.drag="1";}));
+  ["dragleave","drop"].forEach(t=>asksPanel.addEventListener(t,(e)=>{if(!impAuthorOn())return;e.preventDefault();delete asksPanel.dataset.drag;}));
+  asksPanel.addEventListener("drop",(e)=>{if(!impAuthorOn())return;const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)impLoad(f);});
 }
 asksPanel.querySelector(".ap-download").addEventListener("click",()=>{
   const url=URL.createObjectURL(new Blob([document.getElementById("asks-export-text").value],{type:"application/json"}));

@@ -946,7 +946,8 @@ function spyRun(){
   if(id!==spyCur){
     spyCur=id;
     if(outlineList)outlineList.querySelectorAll("a").forEach(a=>{if(cur&&a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current");});
-    document.querySelectorAll("[data-cur]").forEach(e=>e.removeAttribute("data-cur"));
+    // Sections only: the comments list marks its open card with data-cur too, and that mark is not this spy's to clear.
+    document.querySelectorAll("[data-cur]").forEach(e=>{if(!e.closest("#asks-list"))e.removeAttribute("data-cur");});
     if(cur)cur.setAttribute("data-cur","");
   }
   if(crumb){
