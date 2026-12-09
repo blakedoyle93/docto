@@ -15,6 +15,9 @@ import { ROBOTS_META } from "./seo-meta.js";
 /** Element id of the search index block. */
 export const LIB_DATA_ID = `${CMD}-lib`;
 const TITLE_SHOWN = 200;
+/** Tag chips shown before "more", and the most tags the filter lists at all (a tag past it is still shown on its card and still searched). */
+export const TAGS_OPEN = 8;
+export const TAGS_MAX = 200;
 
 const esc = escapeHtml;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -49,7 +52,7 @@ function decisionChip(d: LibDecision): string {
   return `<span class="ds ds-${d.state}">${cap(d.state)}</span>${d.pending ? ` <span class="pend">${esc(REVIEW_LABELS[d.draft ? "draft" : "pending"])}</span>` : ""}`;
 }
 
-function cardHtml(e: LibEntry, i: number): string {
+function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = new Map()): string {
   const sortTitle = esc(shownTitle(e.title).slice(0, 80).toLowerCase());
   if (e.error) {
     return `<li class="card card-err" data-i="${i}" data-status="none" data-so="${DOC_STATUSES.length}" data-attn="0" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
@@ -66,12 +69,12 @@ function cardHtml(e: LibEntry, i: number): string {
   const counts = [plural(e.sections, "section"), plural(e.records, "record")];
   const flags = `${e.pending ? `<span class="pend">${n(e.pending)} ${e.pending === 1 ? "needs" : "need"} your review</span>` : ""}${e.conflicts ? `<span class="conf">${plural(e.conflicts, "open conflict")}</span>` : ""}`;
   const l = e.latest;
-  return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
+  return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-tg="${e.tags.map((t) => tagAt.get(t)).filter((x) => x !== undefined).join(" ")}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
     `<a class="card-t" href="${e.slug}.html">${esc(shownTitle(e.title))}</a>` +
     `<p class="card-m"><span class="st st-${status}">${e.status ? cap(e.status) : "No status"}</span><span class="card-dt">${meta.join(" · ")}</span></p>` +
     `<p class="card-n"><span>${counts.join(" · ")}</span>${flags}</p>` +
     (l ? `<p class="card-d"><span class="k">Latest decision</span> ${decisionChip(l)} <span class="card-dd">${l.date ? `${esc(day(l.date))} · ` : ""}<bdi>${esc(l.title)}</bdi></span></p>` : "") +
-    (e.owner || e.tags.length ? `<p class="card-o">${e.owner ? `<span class="own"><span class="k">Owner</span> <bdi>${esc(e.owner)}</bdi></span>` : ""}${e.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</p>` : "") +
+    (e.owner || e.tags.length ? `<p class="card-o">${e.owner ? `<span class="own"><span class="k">Owner</span> <bdi>${esc(e.owner)}</bdi></span>` : ""}${e.tags.map((t) => (tagAt.has(t) ? `<button type="button" class="tag" data-tag="${tagAt.get(t)}" aria-pressed="false" title="Show docs tagged ${esc(t)}">${esc(t)}</button>` : `<span class="tag">${esc(t)}</span>`)).join("")}</p>` : "") +
     (e.attention.length ? `<ul class="card-a">${e.attention.map((a) => `<li>${esc(a.text)}</li>`).join("")}</ul>` : "") +
     `<p class="card-s" hidden></p></li>`;
 }
@@ -165,6 +168,13 @@ a.card-t:hover{text-decoration:underline;text-decoration-thickness:1px}
 .pend{display:inline-block;padding:3px 8px 2px;border:1.5px dashed var(--amber);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
 .conf{display:inline-block;padding:3px 8px 2px;border:1.5px solid var(--k-conflict);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
 .tag{display:inline-block;max-width:100%;padding:3px 10px;border:1px solid var(--hair);border-radius:var(--round);font:500 var(--t1)/1.4 var(--sans);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.tag{background:transparent;cursor:pointer;line-height:1.4}
+button.tag:hover{border-color:var(--ink)}
+button.tag[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:var(--paper)}
+.lib-tags{margin-bottom:8px}
+.lib-tags .k{margin-right:2px}
+.tchip .tn{max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:isolate}
+.tmore{border-style:dashed}
 .own{display:inline-flex;align-items:baseline;margin-right:4px}
 .card-a{margin-top:auto;padding:8px 12px;border-left:3px solid var(--amber);background:var(--amber-soft);font:500 var(--t2)/1.4 var(--sans)}
 .card-e{font:500 var(--t2)/1.5 var(--sans)}
@@ -204,14 +214,15 @@ mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;bor
 }
 @media (max-width:419px){.wm{font-size:24px}.bar-in .btn{padding:0 12px}}
 @media (max-width:359px){.wm{font-size:20px}.bar h1{font-size:var(--t3);padding-left:10px}}
-@media (forced-colors:active){.fchip[aria-pressed="true"],.seg button[aria-pressed="true"]{outline:2px solid CanvasText;outline-offset:-4px}mark{outline:1px solid Highlight}}
+@media (forced-colors:active){.fchip[aria-pressed="true"],button.tag[aria-pressed="true"],.seg button[aria-pressed="true"]{outline:2px solid CanvasText;outline-offset:-4px}mark{outline:1px solid Highlight}}
 @page{margin:16mm 14mm 18mm}
 @media print{
 :root:root,:root:root[data-theme]{${LIGHT_PALETTE};--paper:#fff;--shadow:none}
 html,body{background:#fff!important}
 body{font-size:11pt}
 .bar{position:static}
-#theme,.lib-find,.lib-ctl,.seg,.lib-none,.skip,.lib-skip{display:none!important}
+#theme,.lib-find,.lib-ctl,.lib-tags,.seg,.lib-none,.skip,.lib-skip{display:none!important}
+button.tag{background:none!important;color:inherit!important;border-color:var(--hair)!important}
 main{padding:12px 0;max-width:none}
 .cards{display:block}
 .card{break-inside:avoid;border:0;border-bottom:1px solid var(--hair);padding:10px 0;background:none}
@@ -245,7 +256,12 @@ const docsList=$("lib-docs"),decsList=$("lib-decs"),live=$("lib-live"),none=$("l
 const cards=[...docsList.querySelectorAll(".card")],decs=[...decsList.querySelectorAll(".dec")];
 const snips=cards.map(c=>c.querySelector(".card-s")),heads=cards.map(c=>c.querySelector(".card-t"));
 const KIND=["Title","Decision","Claim","Text"];
-const st={view:"docs",status:{},state:{},attn:false,sort:sortSel.value||"updated",q:""};
+const st={view:"docs",status:{},state:{},tags:{},attn:false,sort:sortSel.value||"updated",q:""};
+// Tags by number: a chip and a card's tag carry the number, the name is the chip's own text.
+const tagChips=[...D.querySelectorAll("#lib-tags button[data-tag]")],tagMore=$("lib-tags-more");
+const TAGN=[];for(const b of tagChips){const n=b.querySelector(".tn");TAGN[+b.dataset.tag]=n?n.textContent:"";}
+const cardTags=cards.map(c=>(c.dataset.tg||"").split(" ").filter(Boolean));
+let moreOpen=false;
 const on=(set)=>Object.keys(set).filter(k=>set[k]);
 const plural=(n,one)=>n.toLocaleString("en-US")+" "+one+(n===1?"":"s");
 // Text only: a match is a <mark> element whose content is set as text, the rest are text nodes.
@@ -271,11 +287,11 @@ function quoted(){return st.q.trim()?" \\u201c"+st.q.trim().slice(0,60)+"\\u201d
 function applyDocs(){
   const hits=libSearch(IX,st.q);
   const rank=hits?new Map(hits.map((h,i)=>[h.d,{at:i,p:h.p}])):null;
-  const sts=on(st.status);
+  const sts=on(st.status),tgs=on(st.tags);
   let shown=0;
   cards.forEach((c,j)=>{
     const i=+c.dataset.i;
-    const ok=(!sts.length||sts.includes(c.dataset.status))&&(!st.attn||c.dataset.attn==="1")&&(!rank||rank.has(i));
+    const ok=(!sts.length||sts.includes(c.dataset.status))&&(!st.attn||c.dataset.attn==="1")&&(!tgs.length||tgs.every(t=>cardTags[j].includes(t)))&&(!rank||rank.has(i));
     if(c.hidden!==!ok)c.hidden=!ok;
     const sn=snips[j];
     if(ok&&rank){
@@ -292,11 +308,11 @@ function applyDocs(){
   });
   const cmp=rank?(a,b)=>{const x=rank.get(+a.dataset.i),y=rank.get(+b.dataset.i);return (x?x.at:1e9)-(y?y.at:1e9)||byTitle(a,b);}:(SORTS[st.sort]||SORTS.updated);
   order(docsList,[...cards].sort(cmp));
-  const filtered=sts.length||st.attn||rank;
+  const filtered=sts.length||st.attn||tgs.length||rank;
   live.textContent=filtered?shown.toLocaleString("en-US")+" of "+plural(cards.length,"doc")+(rank?" for"+quoted():""):plural(cards.length,"doc");
   docsList.hidden=shown===0;
   none.hidden=shown!==0;
-  if(shown===0)noneT.textContent="No docs match"+quoted()+(sts.length||st.attn?" with these filters":"")+".";
+  if(shown===0)noneT.textContent="No docs match"+quoted()+(sts.length||st.attn||tgs.length?" with these filters":"")+".";
 }
 const decWords=[];
 function applyDecs(){
@@ -316,7 +332,59 @@ function applyDecs(){
   none.hidden=shown!==0;
   if(shown===0)noneT.textContent=decs.length?"No decisions match"+quoted()+(sts.length?" with these filters":"")+".":"No doc in this library has a decision yet.";
 }
+// Every control shows the state: after Back, Forward or a pasted link the state came from the address, not from a click.
+function sync(){
+  if(q.value!==st.q)q.value=st.q;
+  if(sortSel.value!==st.sort)sortSel.value=st.sort;
+  for(const b of D.querySelectorAll("button[data-status]"))b.setAttribute("aria-pressed",String(!!st.status[b.dataset.status]));
+  for(const b of D.querySelectorAll("button[data-state]"))b.setAttribute("aria-pressed",String(!!st.state[b.dataset.state]));
+  for(const b of D.querySelectorAll("button[data-tag]"))b.setAttribute("aria-pressed",String(!!st.tags[b.dataset.tag]));
+  const a=$("lib-attn");if(a)a.setAttribute("aria-pressed",String(st.attn));
+  // The less used tags stay folded behind "more" unless one of them is picked.
+  let folded=0;
+  for(const b of tagChips){if(b.dataset.more!=="1")continue;const hide=!moreOpen&&!st.tags[b.dataset.tag];if(b.hidden!==hide)b.hidden=hide;if(hide)folded++;}
+  if(tagMore){tagMore.hidden=!moreOpen&&folded===0;tagMore.textContent=moreOpen?"Fewer tags":"+"+folded+" more";tagMore.setAttribute("aria-expanded",String(moreOpen));}
+}
+// The search and filters live in the page address (after #), so Back, Forward, a reload and a pasted link restore them.
+// Read as data only: a value is kept when it names a chip, a tag or a sort this page has, and is never written as HTML.
+const HIST=typeof history==="object"&&history&&typeof location==="object"&&location&&typeof URLSearchParams==="function"?history:null;
+const SORT_KEYS=["updated","title","status"];
+const has=(sel,key)=>[...D.querySelectorAll(sel)].map(b=>b.dataset[key]);
+function addr(){
+  const u=new URLSearchParams();
+  if(st.view==="decisions")u.set("view","decisions");
+  if(st.q.trim())u.set("q",st.q.trim());
+  if(on(st.status).length)u.set("status",on(st.status).join(","));
+  for(const t of on(st.tags))if(TAGN[+t])u.append("tag",TAGN[+t]);
+  if(st.attn)u.set("attn","1");
+  if(st.sort!=="updated")u.set("sort",st.sort);
+  if(on(st.state).length)u.set("state",on(st.state).join(","));
+  return u.toString();
+}
+function toAddr(push){
+  if(!HIST)return;
+  const h=addr(),cur=(location.hash||"").replace(/^#/,"");
+  if(h===cur||(!h&&cur.indexOf("=")<0))return;
+  try{HIST[push?"pushState":"replaceState"](null,"",h?"#"+h:String(location.pathname||"")+String(location.search||""));}catch(e){}
+}
+function fromAddr(){
+  const raw=(typeof location==="object"&&location&&location.hash||"").replace(/^#/,"");
+  // "#lib" (the skip link) and an empty address say nothing about filters.
+  if(raw&&raw.indexOf("=")<0)return false;
+  let u;try{u=new URLSearchParams(raw);}catch(e){return false;}
+  st.view=u.get("view")==="decisions"?"decisions":"docs";
+  st.q=(u.get("q")||"").slice(0,200);
+  const pick=(text,known)=>{const o={};for(const v of (text||"").split(","))if(known.includes(v))o[v]=true;return o;};
+  st.status=pick(u.get("status"),has("button[data-status]","status"));
+  st.state=pick(u.get("state"),has("button[data-state]","state"));
+  st.tags={};for(const t of u.getAll("tag").slice(0,40)){const i=t?TAGN.indexOf(t):-1;if(i>=0)st.tags[i]=true;}
+  st.attn=u.get("attn")==="1"&&!!$("lib-attn");
+  st.sort=SORT_KEYS.includes(u.get("sort"))?u.get("sort"):"updated";
+  if(tm)clearTimeout(tm);tm=0;
+  return true;
+}
 function apply(){
+  sync();
   const docs=st.view==="docs";
   for(const b of D.querySelectorAll("button[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===st.view));
   for(const e of D.querySelectorAll("[data-for]"))e.hidden=e.dataset.for!==st.view;
@@ -324,23 +392,30 @@ function apply(){
   $("lib-decs-h").hidden=true;
 }
 let tm=0;
-function setQ(v){tm=0;st.q=v;apply();}
+// Typing rewrites the current address (one Back step per search, not per letter); a chip, a tag, the view and the sort each add a step.
+function setQ(v){tm=0;st.q=v;apply();toAddr(false);}
+function act(){apply();toAddr(true);}
 q.addEventListener("input",()=>{if(tm)clearTimeout(tm);tm=setTimeout(()=>setQ(q.value),140);});
 function settle(){if(tm){clearTimeout(tm);setQ(q.value);}}
 D.addEventListener("click",(e)=>{
   const t=e.target&&e.target.closest?e.target.closest("button"):null;
   if(!t)return;
-  if(t.dataset.view){st.view=t.dataset.view;apply();return;}
-  if(t.dataset.status){st.status[t.dataset.status]=!st.status[t.dataset.status];t.setAttribute("aria-pressed",String(!!st.status[t.dataset.status]));apply();return;}
-  if(t.dataset.state){st.state[t.dataset.state]=!st.state[t.dataset.state];t.setAttribute("aria-pressed",String(!!st.state[t.dataset.state]));apply();return;}
-  if(t.id==="lib-attn"){st.attn=!st.attn;t.setAttribute("aria-pressed",String(st.attn));apply();return;}
+  if(t.dataset.view){settle();st.view=t.dataset.view==="decisions"?"decisions":"docs";act();return;}
+  if(t.dataset.status){settle();st.status[t.dataset.status]=!st.status[t.dataset.status];act();return;}
+  if(t.dataset.state){settle();st.state[t.dataset.state]=!st.state[t.dataset.state];act();return;}
+  if(t.dataset.tag){settle();st.tags[t.dataset.tag]=!st.tags[t.dataset.tag];if(st.view!=="docs")st.view="docs";act();return;}
+  if(t.id==="lib-tags-more"){moreOpen=!moreOpen;sync();return;}
+  if(t.id==="lib-attn"){settle();st.attn=!st.attn;act();return;}
   if(t.id==="lib-clear"){
-    q.value="";if(tm)clearTimeout(tm);tm=0;st.q="";st.status={};st.state={};st.attn=false;
-    for(const b of D.querySelectorAll(".fchip"))b.setAttribute("aria-pressed","false");
-    apply();q.focus();
+    q.value="";if(tm)clearTimeout(tm);tm=0;st.q="";st.status={};st.state={};st.tags={};st.attn=false;
+    act();q.focus();
   }
 });
-sortSel.addEventListener("change",()=>{st.sort=sortSel.value;apply();});
+sortSel.addEventListener("change",()=>{settle();st.sort=SORT_KEYS.includes(sortSel.value)?sortSel.value:"updated";act();});
+if(typeof addEventListener==="function"){
+  const back=()=>{const h=(location.hash||"").replace(/^#/,"");if(h===addr())return;if(fromAddr())apply();};
+  addEventListener("popstate",back);addEventListener("hashchange",back);
+}
 // The results a reader can walk with the arrow keys: the title of each card, or each decision, in the order shown.
 function results(){
   const list=st.view==="docs"?docsList:decsList,sel=st.view==="docs"?"a.card-t":"a.dec-t";
@@ -372,6 +447,7 @@ D.addEventListener("keydown",(e)=>{
     if(first){e.preventDefault();location.href=first.getAttribute("href");}
   }
 });
+fromAddr();
 apply();
 }
 `;
@@ -429,6 +505,13 @@ ${tail}<script type="module">${script}</script>
   rows.sort((a, b) => ((b.d.date ?? "") < (a.d.date ?? "") ? -1 : (b.d.date ?? "") > (a.d.date ?? "") ? 1 : (at.get(a) as number) - (at.get(b) as number)));
   const byState = new Map<string, number>();
   for (const r of rows) byState.set(r.d.state, (byState.get(r.d.state) ?? 0) + 1);
+  // Tags, most used first (then by name): the first TAGS_OPEN are chips, the rest sit behind "more". A tag's number is its place here.
+  const tagCount = new Map<string, number>();
+  for (const e of entries) if (!e.error) for (const t of e.tags) tagCount.set(t, (tagCount.get(t) ?? 0) + 1);
+  const tagList = [...tagCount.keys()].sort((a, b) => (tagCount.get(b) as number) - (tagCount.get(a) as number) || (a < b ? -1 : a > b ? 1 : 0)).slice(0, TAGS_MAX);
+  const tagAt = new Map(tagList.map((t, i) => [t, i]));
+  const tagChips = tagList.map((t, i) => `<button type="button" class="fchip tchip" data-tag="${i}"${i >= TAGS_OPEN ? ' data-more="1"' : ""} aria-pressed="false"><span class="tn">${esc(t)}</span> <span class="fn">${n(tagCount.get(t) as number)}</span></button>`).join("");
+  const tagRow = tagList.length ? `<div class="lib-ctl lib-tags" data-for="docs"><div class="chips" id="lib-tags" role="group" aria-label="Tags"><span class="k">Tags</span>${tagChips}${tagList.length > TAGS_OPEN ? `<button type="button" class="fchip tmore" id="lib-tags-more" aria-expanded="false" hidden></button>` : ""}</div></div>\n` : "";
   const stateChips = DECISION_STATES.filter((s) => byState.has(s)).map((s) => chip("state", s, cap(s), byState.get(s) as number)).join("");
   // Cards are written newest change first: the order the page opens in, and the order it has with the script off.
   const first = entries.map((e, i) => ({ e, i })).sort((a, b) => ((a.e.updated ?? "") > (b.e.updated ?? "") ? -1 : (a.e.updated ?? "") < (b.e.updated ?? "") ? 1 : shownTitle(a.e.title).toLowerCase() < shownTitle(b.e.title).toLowerCase() ? -1 : shownTitle(a.e.title).toLowerCase() > shownTitle(b.e.title).toLowerCase() ? 1 : a.i - b.i));
@@ -443,10 +526,10 @@ ${notes}<div class="lib-find" role="search"><label class="vh" for="lib-q">Search
 <div class="lib-ctl" data-for="docs"><div class="chips" id="lib-status" role="group" aria-label="Status">${statusChips}</div>` +
     (attn ? `<button type="button" class="fchip fchip-attn" id="lib-attn" aria-pressed="false">Needs attention <span class="fn">${n(attn)}</span></button>` : "") +
     `<label class="lib-sort">Sort <select id="lib-sort"><option value="updated">Last changed</option><option value="title">Title</option><option value="status">Status</option></select></label></div>
-<div class="lib-ctl" data-for="decisions" hidden><div class="chips" id="lib-states" role="group" aria-label="Decision state">${stateChips}</div></div>
+${tagRow}<div class="lib-ctl" data-for="decisions" hidden><div class="chips" id="lib-states" role="group" aria-label="Decision state">${stateChips}</div></div>
 <p class="lib-live" id="lib-live" role="status" aria-live="polite">${plural(entries.length, "doc")}</p>
 <ol class="cards" id="lib-docs">
-${first.map((x) => cardHtml(x.e, x.i)).join("\n")}
+${first.map((x) => cardHtml(x.e, x.i, tagAt)).join("\n")}
 </ol>
 <h2 class="lib-ns" id="lib-decs-h">Decisions</h2>
 <ol class="decs" id="lib-decs">

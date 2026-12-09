@@ -34,6 +34,9 @@ import { DOC_TYPES, addNotes, handToClaude, isDocType, typeMenu, typedDoc, INTAK
 import { importFigure, lintFigures, lintOrphanAssets, loadFigure, loadFigures } from "./figure.js";
 import { isBuiltPage } from "./page-marker.js";
 import { LIBRARY_HELP, libraryCmd, shareCmd, skipLens } from "./library-cli.js";
+import { exportCmd } from "./export-md.js";
+import { docFromDoc, leftWords } from "./new-from.js";
+import { readRegular } from "./out-file.js";
 import { excerptLines, excerptsFor, takeRepos } from "./excerpt.js";
 import { mcpCmd } from "./mcp.js";
 import { readCapped } from "./read-capped.js";
@@ -48,6 +51,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} mock-tokens <repo-or-folder> [--out file.json]   Print the design tokens (CSS custom properties, a tailwind theme, JSON token files) found under a folder as JSON, each with its file, line and a ready citation. Read-only, local, runs nothing from the folder, never writes inside it
   ${CMD} graph <file.md> [--json]   Print how records relate, one edge per line (from --kind--> to) or as JSON {nodes, edges, edge_kinds}. Edge kinds: ref (body link to #id), evidence, link (flow or sequence node, option row), source (chart), cite (answer cites=), conflict (between=), supersedes. Each JSON node has id, type, title, section, audience, depth and status (approved, pending, draft); a summary its lens; a decision state (superseded only once an approved decision replaces it), date and decided_by; evidence src; a claim confidence {computed, author_set, approved_evidence, pending_evidence, sourced_evidence, open_conflicts, unsupported} (unsupported: author_set is above computed; check warns confidence-unsupported for the same claims). Read-only
   ${CMD} new <file.md> --title T [--section id:Title ...] [--dry-run]   Create a valid empty doc, stamped created: today (the decision trail counts "since this doc" from it). Refuses to overwrite an existing file. Fill it with add section and add claim ...
+  ${CMD} new <file.md> --title T --from <doc.md> [--dry-run]   A doc shaped like another: the same sections and, for each of its records, a placeholder of the same type (status=pending, template=1, like --template problem). Makes a team's best doc its template. Only its section titles and an options table's criteria come over: no record text, source, date, name, approval, stamp, comment or ref. Figures, mocks, answers and hidden records are left out and counted
   ${CMD} new <file.md> --title T --template problem [--dry-run]   A doc that starts from a customer problem: sections Problem, Impact, Options and Decide, with a placeholder problem, impact, options table, risk and proposed decision, all status=pending and marked template=1 until their content is first edited (a marked record does not count as a guided step done). Replace their text with set, edit, or Edit in author mode
   ${CMD} new <file.md> --title T --guided [--port N] [--dry-run]   Create the eight-section skeleton (Problem, Impact, Audit, Research, Options, Mock, Decide, Share) and serve it in author mode on the guided steps: the address it prints ends ?guide=1. Each step asks 3 to 5 questions and says what good looks like; an answer becomes a pending record under an id of its own, so coming back to a step edits that record. A step is previewed as one diff and applied in one write (a stale file is refused and what you typed stays in the tab). Pasted text is saved as the problem's excerpt or as evidence; a dropped file gives only its name, as a path next to the doc, and is never uploaded. The meter counts steps that have a pending or approved record, not how good they are. No AI: the page never calls a model
   ${CMD} import <file.md|folder> --out <doc.md> [--title T] [--force] [--dry-run]   Turn an existing document (a Markdown file, or a Notion, Confluence or Google Docs export folder with its images and csv files) into a new doc, with no network, no AI and no tokens: headings become sections, paragraphs and bullets claims, block quotes the customer's words, tables an options record when they fit (else a table inside a claim), csv files with a date or number column charts, images figures copied to assets/. Every record is pending. The original is never changed and its path is the doc's source. Prints what did not map. Refuses to overwrite without --force
@@ -605,6 +609,7 @@ function create(args: string[]): number | Promise<number> {
   let guided = false;
   let notesFrom: string | undefined;
   let pick = false;
+  let from: string | undefined;
   // --guided goes on to serve the new doc: these are handed to serve as given.
   const serveArgs: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -612,13 +617,14 @@ function create(args: string[]): number | Promise<number> {
     if (a === "--dry-run") dry = true;
     else if (a === "--guided") guided = true;
     else if (a === "--pick") pick = true;
-    else if (a === "--title" || a === "--section" || a === "--template" || a === "--type" || a === "--notes" || a === "--port") {
+    else if (a === "--title" || a === "--section" || a === "--template" || a === "--type" || a === "--notes" || a === "--port" || a === "--from") {
       const v = args[++i];
       if (v === undefined) {
         process.stderr.write(`${a} needs a value\n`);
         return 1;
       }
       if (a === "--title") title = v;
+      else if (a === "--from") from = v;
       else if (a === "--template" || a === "--type") template = v;
       else if (a === "--notes") notesFrom = v;
       else if (a === "--port") serveArgs.push(a, v);
@@ -633,8 +639,31 @@ function create(args: string[]): number | Promise<number> {
     }
   }
   if (!file || !title) {
-    process.stderr.write(`usage: ${CMD} new <file.md> --title T [--section id:Title ... | --template ${[...TEMPLATES, ...DOC_TYPES].join("|")} | --pick | --guided [--port N]] [--notes file|-] [--dry-run]\n`);
+    process.stderr.write(`usage: ${CMD} new <file.md> --title T [--section id:Title ... | --template ${[...TEMPLATES, ...DOC_TYPES].join("|")} | --pick | --guided [--port N]] [--notes file|-] [--dry-run]\n       ${CMD} new <file.md> --title T --from <doc.md> [--dry-run]\n`);
     return 1;
+  }
+  // --from: another doc's sections and record types, as placeholders (new-from.ts). Only section titles and options criteria come over.
+  if (from !== undefined) {
+    if (template !== undefined || guided || pick || sections.length || notesFrom !== undefined || serveArgs.length) {
+      process.stderr.write("--from brings its own sections and placeholders: do not combine it with --template, --guided, --pick, --section, --notes or --port\n");
+      return 1;
+    }
+    const clock = pinnedDate();
+    if ("error" in clock) { process.stderr.write(`${clock.error}\n`); return 1; }
+    const read = readRegular(from, LIMITS.docChars * 4);
+    if (!read.ok) { process.stderr.write(`Cannot read ${plainMsg(from)}: ${read.error}\n`); return 1; }
+    const res = docFromDoc(read.text, from, { title, ...clock });
+    if (!res.ok) { for (const e of res.errors) process.stderr.write(`${plainMsg(e)}\n`); return 1; }
+    if (dry) { process.stdout.write(`${res.source}dry run: ${file} not written\n`); return 0; }
+    try {
+      writeFileSync(file, res.source, { flag: "wx" });
+    } catch (e) {
+      process.stderr.write((e as NodeJS.ErrnoException).code === "EEXIST" ? `${file} already exists, not overwriting\n` : `Cannot write ${file}: ${(e as Error).message}\n`);
+      return 1;
+    }
+    const left = leftWords(res.left);
+    process.stdout.write(`Created ${file} with ${res.sections} section${res.sections === 1 ? "" : "s"} and ${res.records} placeholder record${res.records === 1 ? "" : "s"} shaped like ${plainMsg(from)}, all pending: replace their text (${CMD} set, ${CMD} edit, or Edit in ${CMD} serve --author). No text, source, approval, comment or ref was copied${left ? `. ${left[0]?.toUpperCase()}${left.slice(1)}` : ""}\n`);
+    return 0;
   }
   if (pick) {
     if (template !== undefined || guided || sections.length) {
@@ -1671,7 +1700,7 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
 const rest = process.argv.slice(3);
 const known = arg !== undefined && COMMANDS.some((c) => c.name === arg);
 // --help is help where a flag can stand. Straight after a flag that takes a value it is that value (--text "--help").
-const NO_VALUE = ["--clear", "--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--author", "--no-open", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--help"];
+const NO_VALUE = ["--clear", "--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--author", "--no-open", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--md", "--mark-pending", "--zip", "--help"];
 const takesValue = (a: string): boolean => /^-/.test(a) && !NO_VALUE.includes(a);
 const helpAt = rest.findIndex((a, i) => a === "--help" && !(i > 0 && takesValue(rest[i - 1] as string) && !(i > 1 && takesValue(rest[i - 2] as string))));
 const asksHelp = known && arg !== "help" && (helpAt >= 0 || rest[0] === "-h" || rest[1] === "-h");
@@ -1748,6 +1777,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = setupCmd(process.argv.slice(3));
 } else if (arg === "share") {
   process.exitCode = shareCmd(process.argv.slice(3));
+} else if (arg === "export") {
+  process.exitCode = exportCmd(process.argv.slice(3));
 } else if (arg === "listen") {
   process.exitCode = listenCmd(process.argv.slice(3));
 } else if (arg === "say") {

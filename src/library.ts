@@ -3,7 +3,9 @@
 // Nothing here talks to a network, and nothing is written outside the folder the caller names.
 import { NO_APPROVERS_NOTE, approversNote, hasApprovers, withoutApprovers } from "./approval.js";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { planOut, writeOut } from "./out-file.js";
+import { zipBytes, zipHasComment } from "./zip.js";
 import { execFileSync } from "node:child_process";
 import { basename, extname, join, posix, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -896,7 +898,7 @@ export const shareSummary = (c: ShareCounts): string => `${plural(c.comments, "c
  * author's machine are taken out of the copy (never out of the source) and each one is a warning. Nothing is written
  * unless the doc parses and the folder is free or ours.
  */
-export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no-approvers: leave the names on approval stamps out of the copy. */ noApprovers?: boolean; /** --excerpts: cited code goes into the copy (never from the doc's own front matter), --repos name=path as for build. */ excerpts?: { given?: Record<string, string> }; /** --changelog: the git change log goes into the copy. */ changelog?: boolean } = {}): ShareResult {
+export function shareDoc(file: string, out: string, opts: { now?: Date; /** --zip: `out` is one .zip file holding the same three files in a folder named after the doc, not a folder. */ zip?: boolean; /** --no-approvers: leave the names on approval stamps out of the copy. */ noApprovers?: boolean; /** --excerpts: cited code goes into the copy (never from the doc's own front matter), --repos name=path as for build. */ excerpts?: { given?: Record<string, string> }; /** --changelog: the git change log goes into the copy. */ changelog?: boolean } = {}): ShareResult {
   let source: string;
   try { source = readFileSync(file, "utf8"); } catch (e) { return { ok: false, error: `Cannot read ${file}: ${(e as Error).message}` }; }
   const scrubbed = scrubLocalPaths(source);
@@ -911,7 +913,7 @@ export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no
     pass = plain;
   }
   if (pass.errors.length > 0 || pass.html === null) return { ok: false, error: `${pass.errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("\n")}\n${plural(pass.errors.length, "error")}, nothing shared` };
-  const refused = shareRefusal(out);
+  const refused = opts.zip ? null : shareRefusal(out);
   if (refused) return { ok: false, error: refused };
   const warnings = scrubbed.lines.map((line, i) => `${file}:${line}: warning: local path replaced in the shared copy: ${pathSwap(scrubbed.found[i] as string, scrubbed.replaced[i] as string)}`);
   for (const w of pass.warnings) if (w.rule === "local-path-in-src") warnings.push(`${file}:${w.line}: warning: ${w.message}`);
@@ -925,13 +927,45 @@ export function shareDoc(file: string, out: string, opts: { now?: Date; /** --no
     "reviews-export.json": `${JSON.stringify({ format: EXPORT_FORMAT, version: 1, doc: docId, title: pass.doc.title, exported: now.toISOString(), shared: true, reviews }, null, 2)}\n`,
     "README.txt": readmeText(pass.doc.title, docId, summary, today(now), opts.noApprovers ? NO_APPROVERS_NOTE : hasApprovers(pass.doc) ? `${approversNote("the shared page")} Share again with --no-approvers to leave the names out.` : "", excerptRun?.report.embedded.length ? "This page contains source code from the author's repos (cited excerpts). Share it only with people who may read that code." : ""),
   };
+  const done = (written: string[]): ShareResult => ({ ok: true, written, warnings: [...new Set(warnings)], approvers: !opts.noApprovers && hasApprovers(pass.doc), title: pass.doc.title, reviews: reviews.length, counts: picked.counts, summary, ...(excerptRun ? { excerpts: excerptRun.report } : {}) });
+  if (opts.zip) {
+    // One file, written whole or not at all (out-file.ts): only a new name, or a zip this command wrote before.
+    const plan = planOut(out, { flag: "-o", ext: [".zip"], mkdir: true, own: ownShareZip, notOwn: `Not sharing: ${out} is not a zip ${CMD} share wrote, and it only replaces its own. Delete it first, or give -o another name` });
+    if (!plan.ok) return { ok: false, error: plan.error.startsWith("Not sharing") ? plan.error : `Not sharing: ${plan.error}` };
+    const top = shareZipFolder(file);
+    let bytes: Buffer;
+    try { bytes = zipBytes(SHARE_FILES.map((name) => ({ name: `${top}/${name}`, data: Buffer.from(files[name], "utf8") })), { now, comment: SHARE_ZIP_MARK }); } catch (e) { return { ok: false, error: `Not sharing: the zip could not be made (${(e as Error).message})` }; }
+    const why = writeOut(plan, bytes);
+    return why ? { ok: false, error: `Not sharing: ${out}: ${why}` } : done([out]);
+  }
   try { mkdirSync(out, { recursive: true }); } catch (e) { return { ok: false, error: writeProblem(out, e) }; }
   const written: string[] = [];
   for (const name of SHARE_FILES) {
     const target = join(out, name);
     try { writeFileSync(target, files[name]); written.push(target); } catch (e) { return { ok: false, error: writeProblem(target, e) }; }
   }
-  return { ok: true, written, warnings: [...new Set(warnings)], approvers: !opts.noApprovers && hasApprovers(pass.doc), title: pass.doc.title, reviews: reviews.length, counts: picked.counts, summary, ...(excerptRun ? { excerpts: excerptRun.report } : {}) };
+  return done(written);
+}
+
+/** The archive comment at the end of a zip `share --zip` wrote: how a later run knows the file is its own. */
+export const SHARE_ZIP_MARK = `Written by ${CMD} share.`;
+/** The folder inside the zip: the doc's file name without its ending, in characters every unzip takes. */
+export function shareZipFolder(file: string): string {
+  let out = "";
+  for (const ch of basename(file, extname(file))) out += /[A-Za-z0-9._-]/.test(ch) ? ch : "-";
+  out = out.slice(0, 80);
+  while (out.startsWith(".") || out.startsWith("-")) out = out.slice(1);
+  return out && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(out) ? out : "doc";
+}
+function ownShareZip(path: string, size: number): boolean {
+  const want = 22 + Buffer.byteLength(SHARE_ZIP_MARK);
+  if (size < want) return false;
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
+    const buf = Buffer.alloc(want);
+    return readSync(fd, buf, 0, want, size - want) === want && zipHasComment(buf, SHARE_ZIP_MARK);
+  } catch { return false; } finally { if (fd !== undefined) closeSync(fd); }
 }
 
 /** Does this path exist as a folder? */
