@@ -54,3 +54,31 @@ export function attrBraces(line: string): { open: number; close: number } | null
   }
   return null;
 }
+
+/**
+ * `text` (a doc, or a diff of one) with the named attributes taken off every record opening line: for display only, never written back.
+ * A diff line keeps its +, - or space prefix. Tokens are read with attrTokens, so a quoted value that holds "key=" is left alone.
+ */
+export function dropAttrs(text: string, keys: ReadonlySet<string>): string {
+  if (![...keys].some((k) => text.includes(k))) return text;
+  return text.split("\n").map((line) => {
+    if (![...keys].some((k) => line.includes(k))) return line;
+    const lead = /^[+\- ]/.test(line) && line.slice(1).trimStart().startsWith(":::") ? 1 : 0;
+    const body = line.slice(lead);
+    const span = attrBraces(body);
+    if (!span) return line;
+    const inner = body.slice(span.open + 1, span.close);
+    let out = "";
+    let at = 0;
+    for (const t of attrTokens(inner)) {
+      if (!keys.has(t.key)) continue;
+      out += inner.slice(at, t.start);
+      at = t.end;
+      while (at < inner.length && /\s/.test(inner[at] as string)) at++;
+    }
+    out += inner.slice(at);
+    let n = out.length;
+    while (n > 0 && (out[n - 1] === " " || out[n - 1] === "\t")) n--;
+    return `${line.slice(0, lead)}${body.slice(0, span.open + 1)}${out.slice(0, n)}${body.slice(span.close)}`;
+  }).join("\n");
+}

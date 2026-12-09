@@ -18,7 +18,7 @@ import { visibleSiblings, type Shown } from "./order.js";
 import { SRC_LONG, srcTooLong } from "./src-limit.js";
 import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
 import { approvalLeak, docRefs, says, verifiedLeak } from "./approval-leak.js";
-import { IMAGE_HASH, imageStamp } from "./figure.js";
+import { IMAGE_HASH, imageStamp, loadFigureSet, type FigureSet } from "./figure.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
 
@@ -1297,7 +1297,7 @@ export function currentValues(r: DocRecord): Record<string, string> {
 /** Set one attribute on a record's opening line, or one part of its body (BODY_KEYS). The parser validates the value. */
 /** Written by `new --template` on a placeholder record (template=1): it holds template text nobody has written yet. Not settable by hand; the first content edit takes it off. */
 export const TEMPLATE = "template";
-type SetArgs = { id: string; key: string; value: string; /** body keys only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean; /** With status=approved: who approves and on which day, written beside the status. */ approval?: Approval | undefined; /** With status=approved: approve template text nobody has written too. Only the CLI sets it, on a person's flag; no server tool or op does. */ includeTemplates?: boolean };
+type SetArgs = { id: string; key: string; value: string; /** body keys only: take the value as typed, \\n stays two characters. */ raw?: boolean; /** Internal: do not derive superseded states, and leave the approval alone. */ noSync?: boolean; /** --keep-status: an approved record stays approved though its content changed. */ keepStatus?: boolean; /** With status=approved: who approves and on which day, written beside the status. */ approval?: Approval | undefined; /** With status=approved: approve template text nobody has written too. Only the CLI sets it, on a person's flag; no server tool or op does. */ includeTemplates?: boolean; /** With status=approved on a figure: the loads the page (and its base) were made from, so the stamp is for those bytes. Read now when absent. */ figures?: FigureSet };
 
 /** Mark a record as template text (for the template writer only). */
 export function markTemplate(src: string, file: string, id: string): EditResult {
@@ -1395,7 +1395,9 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
       // One whose image is not on show is refused: nobody saw it, so there is nothing to approve.
       let image = "";
       if (stamp && rec.type === "figure") {
-        const st = rec.figure ? imageStamp(loaded.doc, file, rec.id) : { ok: false as const, error: `${o.id} names no image` };
+        const given = o.figures?.get(rec.id);
+        const set = given && given.src === rec.figure?.src ? (o.figures as FigureSet) : loadFigureSet(loaded.doc, file);
+        const st = rec.figure ? imageStamp(set, rec.id) : { ok: false as const, error: `${o.id} names no image` };
         if (!st.ok) return fail(`${o.id} cannot be approved: its image is not on the page (${st.error}). Fix the file, then look at it and approve it`);
         image = st.stamp;
       }
@@ -2138,7 +2140,7 @@ const flag = (v: string | undefined) => v !== undefined && !["false", "0", ""].i
 const isTextOp = (op: string): op is `add-${TextType}` => (TEXT_OPS as readonly string[]).includes(op);
 
 /** Run one edit by name. Args are plain strings (from JSON), checked here; booleans are "1". */
-export function runOp(src: string, file: string, op: string, args: unknown, ctx: { /** Review items anchored to a record, for delete. */ attached?: (id: string) => string[]; /** Who approves and when, for set status=approved: the server says, never the page. */ approval?: Approval; /** The author page (a person, loopback, token) approving template text on purpose. The MCP server never sets it. */ includeTemplates?: boolean } = {}): EditResult {
+export function runOp(src: string, file: string, op: string, args: unknown, ctx: { /** Review items anchored to a record, for delete. */ attached?: (id: string) => string[]; /** Who approves and when, for set status=approved: the server says, never the page. */ approval?: Approval; /** The author page (a person, loopback, token) approving template text on purpose. The MCP server never sets it. */ includeTemplates?: boolean; /** With approval: the figures the page was drawn from (setAttr figures). */ figures?: FigureSet } = {}): EditResult {
   // duplicate is the page's own (the record menu route): it is not in OPS, so an instruction never names it, and /author/batch refuses it.
   if (op === "duplicate") {
     const id = typeof args === "object" && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>).id : undefined;
@@ -2247,7 +2249,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     case "set-doc":
       return setDoc(src, file, { key: a.key as string, value: a.value ?? "" });
     case "set":
-      return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string, ...(flag(a.raw) ? { raw: true } : {}), ...(flag(a["keep-status"]) ? { keepStatus: true } : {}), ...(a.key === "status" && ctx.approval ? { approval: ctx.approval } : {}), ...(a.key === "status" && ctx.includeTemplates ? { includeTemplates: true } : {}) });
+      return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string, ...(flag(a.raw) ? { raw: true } : {}), ...(flag(a["keep-status"]) ? { keepStatus: true } : {}), ...(a.key === "status" && ctx.approval ? { approval: ctx.approval } : {}), ...(a.key === "status" && ctx.includeTemplates ? { includeTemplates: true } : {}), ...(a.key === "status" && ctx.approval && ctx.figures ? { figures: ctx.figures } : {}) });
     case "delete":
       return deleteRecord(src, file, { id: a.id as string, ...(ctx.attached ? { attached: ctx.attached(a.id as string) } : {}) });
   }

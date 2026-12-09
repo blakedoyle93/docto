@@ -20,17 +20,17 @@ import { recordHash } from "./render.js";
 import { SUGGEST_MAX, plainName, plainText } from "./server.js";
 import { applyUndo, planUndo } from "./undo.js";
 import { emptyDocNext } from "./setup.js";
-import { planApprove, planBase, type ApproveMany, type ApprovePlan } from "./approve-many.js";
+import { figuresOf, planApprove, planBase, type ApproveMany, type ApprovePlan } from "./approve-many.js";
 import { importDoc } from "./import-fs.js";
 import { LIVE_STAGES, SAY_ASK_MAX, SAY_TEXT_MAX, appendSay, makeSay } from "./live.js";
 import { DOC_TYPES, DOC_TYPE_INFO, addNotes, handToClaude, isDocType, newPathProblem, typedDoc } from "./doc-types.js";
-import { IMAGE_HASH, loadFigures } from "./figure.js";
+import { IMAGE_HASH, asReviewed, imageChangedIds, loadFigures } from "./figure.js";
 import { LIMITS } from "./limits.js";
 import { reviewItemsFor } from "./lint.js";
 import { walkMarkdown } from "./library.js";
 import { checkCites, repoResolver } from "./cite.js";
 import { DOC_HASH, DOC_ON, loadDocRefs } from "./cite-doc.js";
-import { attrBraces, attrTokens } from "./attr-tokens.js";
+import { dropAttrs } from "./attr-tokens.js";
 import { isBuiltPage } from "./page-marker.js";
 import { parseDoc } from "./parse.js";
 import { docPass } from "./pass.js";
@@ -61,31 +61,9 @@ type Out = { content: { type: "text"; text: string }[]; isError?: boolean };
 const data = (v: object): Out => ({ content: [{ type: "text", text: JSON.stringify({ notice: NOTICE, ...v }, null, 2) }] });
 const refuse = (...errors: string[]): Out => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ notice: NOTICE, ok: false, errors }, null, 2) }] });
 
-/** The check command's own bookkeeping (cite_hash, cite_on, cite_state on evidence; doc-hash, doc-on on a record that quotes another doc) is not for an agent: text shown to one has it taken out. Only display text: base hashes are of the real file. */
-const trimEnd = (t: string): string => { let n = t.length; while (n > 0 && (t[n - 1] === " " || t[n - 1] === "\t")) n--; return t.slice(0, n); };
-
-export function hideCite(text: string): string {
-  if (!text.includes("cite_") && !text.includes("doc-") && !text.includes(IMAGE_HASH)) return text;
-  return text.split("\n").map((line) => {
-    if (!line.includes("cite_hash") && !line.includes("cite_on") && !line.includes("cite_state") && !line.includes(DOC_HASH) && !line.includes(DOC_ON) && !line.includes(IMAGE_HASH)) return line;
-    // A diff line has a prefix (+, - or a space) before the record's opening line.
-    const lead = /^[+\- ]/.test(line) && line.slice(1).trimStart().startsWith(":::") ? 1 : 0;
-    const body = line.slice(lead);
-    const span = attrBraces(body);
-    if (!span) return line;
-    const inner = body.slice(span.open + 1, span.close);
-    let out = "";
-    let at = 0;
-    for (const t of attrTokens(inner)) {
-      if (t.key !== "cite_hash" && t.key !== "cite_on" && t.key !== "cite_state" && t.key !== DOC_HASH && t.key !== DOC_ON && t.key !== IMAGE_HASH) continue;
-      out += inner.slice(at, t.start);
-      at = t.end;
-      while (at < inner.length && /\s/.test(inner[at] as string)) at++;
-    }
-    out += inner.slice(at);
-    return `${line.slice(0, lead)}${body.slice(0, span.open + 1)}${trimEnd(out)}${body.slice(span.close)}`;
-  }).join("\n");
-}
+/** The check command's own bookkeeping (cite_hash, cite_on, cite_state on evidence; doc-hash, doc-on on a record that quotes another doc; a figure's image-hash) is not for an agent: text shown to one has it taken out. Only display text: base hashes are of the real file. */
+const HIDDEN = new Set(["cite_hash", "cite_on", "cite_state", DOC_HASH, DOC_ON, IMAGE_HASH]);
+export const hideCite = (text: string): string => dropAttrs(text, HIDDEN);
 
 export type Located = { ok: true; abs: string; rel: string; source: string; dev: number; ino: number } | { ok: false; error: string };
 
@@ -198,13 +176,17 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     let plan: Extract<ApprovePlan, { ok: true }> | undefined;
     let res: EditResult;
     let batchIds: string[] | undefined;
+    let pbOut = "";
     if (many) {
-      const p = planApprove(doc.source, doc.abs, { ...many, approval: { by: who(), on: day() } });
+      // The images are read once: plan_base and the stamps come from the same bytes.
+      const figures = figuresOf(doc.source, doc.abs);
+      const p = planApprove(doc.source, doc.abs, { ...many, approval: { by: who(), on: day() }, figures });
       if (!p.ok) return refuse(...p.errors);
       plan = p;
       // The preview hands back plan_base (the file and the records chosen); a confirm of all_pending must send it, and it must still match.
-      const pb = planBase(doc.source, p.approve.map((l) => l.id), who(), doc.abs);
+      const pb = planBase(doc.source, p.approve.map((l) => l.id), who(), doc.abs, figures);
       if (!dry && many.allPending && many.planBase === undefined) return refuse("approve_many with all_pending needs plan_base: preview first (confirm left out), check the list with the person, then send the plan_base the preview returned");
+      pbOut = pb;
       if (many.planBase !== undefined && many.planBase !== pb) return refuse("the records chosen (or the file) changed since the preview: preview again, then send the new plan_base");
       res = { ok: true, source: p.source, id: p.id, at: 0, notes: p.notes };
     } else if (batch) {
@@ -243,7 +225,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     }
     const diff = hideCite((o.op === "delete-section" || o.op === "rename-section" ? previewDiff : previewChange)(doc.source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : ""));
     const idsOut = batchIds ? { ids: batchIds } : {};
-    const manyOut = plan ? { would_approve: plan.approve.map((l) => l.id), already_approved: plan.already, skipped_templates: plan.templates, open_conflicts: plan.conflicts, plan_base: planBase(doc.source, plan.approve.map((l) => l.id), who(), doc.abs) } : {};
+    const manyOut = plan ? { would_approve: plan.approve.map((l) => l.id), already_approved: plan.already, skipped_templates: plan.templates, skipped_unshown_figures: plan.unshown, open_conflicts: plan.conflicts, plan_base: pbOut } : {};
     if (dry || (plan && plan.approve.length === 0)) return data({ ok: true, id: res.id, ...idsOut, diff, written: false, base: sha(doc.source), notes: res.notes ?? [], ...manyOut,...(plan && !dry ? { status: "nothing to approve: nothing written" } : {}) });
     let kept: boolean;
     try {
@@ -328,7 +310,10 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
   server.registerTool("outline", { title: "Outline a doc", annotations: { readOnlyHint: true }, description: "Sections and their records (id, type, status, depth, first words) without the bodies, plus the base hash. Read this before the whole doc.", inputSchema: { path } }, ({ path: p }) => {
     const d = locate(rootReal, p);
     if (!d.ok) return refuse(d.error);
-    const { doc, errors } = parseDoc(d.source, d.abs);
+    const parsed = parseDoc(d.source, d.abs);
+    const errors = parsed.errors;
+    // The status a reader is shown: an approved figure whose image changed since reads as pending (figure.ts).
+    const doc = errors.length ? parsed.doc : asReviewed(parsed.doc, imageChangedIds(parsed.doc, d.abs));
     const sections = doc.sections.map((s) => ({ id: s.id, title: s.title, records: doc.records.filter((r) => r.section === s.id).map((r) => ({ id: r.id, type: r.type, status: r.status, depth: r.depth, line: r.line, starts: r.body.replace(/\s+/g, " ").trim().slice(0, 80) })) }));
     return data({ path: d.rel, title: doc.title, base: sha(d.source), sections, errors: errors.map(formatError) });
   });

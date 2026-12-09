@@ -464,6 +464,12 @@ export function renderBody(doc: Doc, assets?: RenderAssets): string {
   return drawPage(doc, assets);
 }
 
+/** True for a figure record whose image the page does not draw (no load, or a refused one). */
+const notShown = (doc: Doc, figures: Map<string, FigureLoad> | undefined, id: string): boolean => {
+  const r = doc.records.find((x) => x.id === id);
+  return r?.type === "figure" && !figures?.get(id)?.ok;
+};
+
 /** An approved figure whose image is not the one a person approved (figure.ts IMAGE_HASH) is drawn as not reviewed: pending on the page, and in the doc's approval line. The file is not touched. */
 function imageChangedView(doc: Doc, figures: Map<string, FigureLoad> | undefined): Doc {
   return figures ? asReviewed(doc, new Set([...figures].filter(([, l]) => l.imageChanged !== undefined).map(([id]) => id))) : doc;
@@ -1295,7 +1301,8 @@ ${navNoteHtml()}
 ${menuHtml({
     share,
     author: !!author,
-    unsigned: author ? unsignedIds(doc) : [],
+    // A figure whose image is not on the page cannot be approved (edit.ts): the Menu does not offer it.
+    unsigned: author ? unsignedIds(doc).filter((id) => !notShown(doc, assets?.figures, id)) : [],
     signed: author ? signedCount(doc) : 0,
   })}
 ${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : rawJson(doc)}<script type="module">${script}</script>

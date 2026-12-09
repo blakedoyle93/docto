@@ -256,7 +256,7 @@ describe("fix 1: image-hash is part of the stamp to the saved versions too", () 
     writeFileSync(file, moved.source);
     const item = sinceApproved(file, moved.source).items.find((i) => i.id === "f1");
     expect(item).toBeDefined();
-    // The changed-attribute rows name only what a reader sees (alt), never the stamp. The raw line diff shows the opening line as written, stamps and all, as for approved_by.
+    // The changed-attribute rows name only what a reader sees (alt), never the stamp (round 2 takes it out of the line diff too).
     expect(JSON.stringify(item!.attrs ?? [])).not.toContain(h);
     expect((item!.attrs ?? []).map((a) => a.name)).toEqual(["Alt text"]);
     const plan = planRestoreApproved(file, moved.source, item!.ver, "f1", item!.ah, { by: "Dana", on: "2026-12-10" });
@@ -369,5 +369,135 @@ describe("fix 4: a changed figure is not reviewed anywhere it is counted", () =>
   it("check: a doc marked decided warns pending-in-finished-doc", () => {
     const src = changedDoc("status: decided\n");
     expect(docPass(src, file).warnings.map((w) => w.rule)).toContain("pending-in-finished-doc");
+  });
+});
+
+// Fix round 2 (critic round 2, 2026-12-10).
+import { figureReads, loadFigureSet } from "../src/figure.js";
+import { previewApprove } from "../src/approve-many.js";
+
+const claimRec = (id: string) => `:::claim{id=${id} section=a status=pending}\nClaim ${id}.\n:::\n`;
+const figRec = (id: string, src: string) => `:::figure{id=${id} section=a src="${src}" alt="Frame ${id}" status=pending}\n:::\n`;
+
+describe("round 2, 1: an unshown figure does not block a bulk approve", () => {
+  const src = () => `${FM}${claimRec("c1")}\n${figRec("f9", "assets/gone.png")}\n${figRec("f1", "assets/a.png")}`;
+  it("--all-pending skips it, lists it, and approves the rest", () => {
+    const p = planApprove(src(), file, { allPending: true, approval: APPROVAL });
+    expect(p.ok ? "" : p.errors.join(" ")).toBe("");
+    if (!p.ok) return;
+    expect(p.approve.map((l) => l.id)).toEqual(["c1", "f1"]);
+    expect(p.unshown).toEqual(["f9"]);
+    expect(rec(p.source, "f9").status).toBe("pending");
+    expect(previewApprove(p, { file: "doc.md", by: "Dana", on: "2026-12-10", again: "x" }).join("\n")).toMatch(/f9/);
+  });
+  it("named by id it is still refused", () => {
+    expect(planApprove(src(), file, { ids: ["f9"], approval: APPROVAL }).ok).toBe(false);
+    expect(planApprove(src(), file, { ids: ["c1", "f9"], approval: APPROVAL }).ok).toBe(false);
+  });
+  let server: Server | undefined;
+  afterEach(() => { server?.close(); server = undefined; });
+  it("the server's Sign off all list and the Menu leave it out; the rest signs off", async () => {
+    writeFileSync(file, src());
+    server = await startServer({ file, port: 0, author: true, log: () => {} });
+    const port = (server.address() as { port: number }).port;
+    const html = await getPage(port);
+    const au = { "x-docto-author": metaOf(html, "docto-author") };
+    const ids = /id="mi-signoff"[^>]*data-ids="([^"]*)"/.exec(html)![1]!.split(" ");
+    expect(ids).toEqual(["c1", "f1"]);
+    const dry = await post(port, "/author/signoff", { ids: ["c1", "f9", "f1"], dry: true }, au);
+    expect(dry.json.lines.map((l: { id: string }) => l.id)).toEqual(["c1", "f1"]);
+    const bad = await post(port, "/author/signoff", { ids: ["c1", "f9"], base: dry.json.base }, au);
+    expect(bad.status).toBe(409);
+    const ok = await post(port, "/author/signoff", { ids: ["c1", "f1"], base: dry.json.base }, au);
+    expect(ok.status).toBe(200);
+    const after = readFileSync(file, "utf8");
+    expect([rec(after, "c1").status, rec(after, "f1").status, rec(after, "f9").status]).toEqual(["approved", "approved", "pending"]);
+  });
+});
+
+describe("round 2, 2-3: images are read once per request and the stamp is the bytes the digest hashed", () => {
+  const many = (n: number) => {
+    const recs: string[] = [];
+    for (let i = 1; i <= n; i++) { writeFileSync(join(work, "assets", `m${i}.png`), png(10 + i)); recs.push(figRec(`m${i}`, `assets/m${i}.png`)); }
+    return `${FM}${recs.join("\n")}`;
+  };
+  it("--all-pending over 8 figures reads each image at most once", () => {
+    const src = many(8);
+    const before = figureReads();
+    const p = planApprove(src, file, { allPending: true, approval: APPROVAL });
+    expect(p.ok && p.approve.length).toBe(8);
+    expect(figureReads() - before).toBeLessThanOrEqual(8);
+  });
+  it("a figure past the 8 MB budget is not read", () => {
+    const big = (tail: number) => { const b = Buffer.alloc(1_900_000); png(tail).copy(b, 0); return b; };
+    const recs: string[] = [];
+    for (let i = 1; i <= 5; i++) { writeFileSync(join(work, "assets", `b${i}.png`), big(i)); recs.push(figRec(`g${i}`, `assets/b${i}.png`)); }
+    const before = figureReads();
+    loadFigureSet(parseDoc(`${FM}${recs.join("\n")}`, file).doc, file);
+    expect(figureReads() - before).toBe(4);
+  });
+  it("Sign off all over 8 figures reads each image at most once more than the page did", async () => {
+    writeFileSync(file, many(8));
+    const server = await startServer({ file, port: 0, author: true, log: () => {} });
+    try {
+      const port = (server.address() as { port: number }).port;
+      const au = { "x-docto-author": metaOf(await getPage(port), "docto-author") };
+      const ids = Array.from({ length: 8 }, (_, i) => `m${i + 1}`);
+      const dry = await post(port, "/author/signoff", { ids, dry: true }, au);
+      const before = figureReads();
+      const ok = await post(port, "/author/signoff", { ids, base: dry.json.base }, au);
+      expect(ok.status).toBe(200);
+      expect(figureReads() - before).toBeLessThanOrEqual(8);
+    } finally { server.close(); }
+  });
+  it("planApprove given the loads stamps those bytes, not what is on disk later", () => {
+    const src = figDoc("");
+    const set = loadFigureSet(parseDoc(src, file).doc, file);
+    writeFileSync(join(work, "assets", "a.png"), png(2));
+    const p = planApprove(src, file, { ids: ["f1"], approval: APPROVAL, figures: set });
+    expect(p.ok).toBe(true);
+    if (!p.ok) return;
+    const changed = () => lintFigures(parseDoc(p.source, file).doc, file).filter((w) => w.rule === "figure-image-changed");
+    expect(changed()).toHaveLength(1);
+    writeFileSync(join(work, "assets", "a.png"), png(1));
+    expect(changed()).toEqual([]);
+  });
+});
+
+describe("round 2, 6-7: the stamp never shows, and the outline reports what a reader sees", () => {
+  it("the line diff of a figure changed since approved hides image-hash", () => {
+    const src = approvedSrc();
+    const h = rec(src).extra[IMAGE_HASH] as string;
+    writeFileSync(file, src);
+    expect(takeVersion(file, src, "page").ok).toBe(true);
+    const moved = setAttr(src, file, { id: "f1", key: "alt", value: "Another frame" });
+    if (!moved.ok) throw new Error(moved.errors.join(" "));
+    writeFileSync(file, moved.source);
+    const item = sinceApproved(file, moved.source).items.find((i) => i.id === "f1");
+    expect(item?.diff).toBeDefined();
+    expect(item!.diff).not.toContain(h);
+    expect(item!.diff).not.toContain(IMAGE_HASH);
+  });
+  it("the author page's approve diff hides image-hash", async () => {
+    writeFileSync(file, figDoc(""));
+    const server = await startServer({ file, port: 0, author: true, log: () => {} });
+    try {
+      const port = (server.address() as { port: number }).port;
+      const html = await getPage(port);
+      const r = await post(port, "/author/edit", { op: "set", args: { id: "f1", key: "status", value: "approved" }, base: metaOf(html, "docto-base") }, { "x-docto-author": metaOf(html, "docto-author") });
+      expect(r.status).toBe(200);
+      expect(r.json.diff).not.toContain(IMAGE_HASH);
+    } finally { server.close(); }
+  });
+  it("MCP outline reports a changed figure as pending", async () => {
+    writeFileSync(file, approvedSrc());
+    writeFileSync(join(work, "assets", "a.png"), png(2));
+    const server = createMcpServer(work, { approvedBy: () => "Dana", now: () => "2026-12-10", allowApprove: true });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "test", version: "0" });
+    await Promise.all([server.connect(a), c.connect(b)]);
+    const r = (await c.callTool({ name: "outline", arguments: { path: "doc.md" } })) as { content: { text: string }[] };
+    const out = JSON.parse(r.content[0]!.text);
+    expect(out.sections[0].records[0].status).toBe("pending");
   });
 });

@@ -9,10 +9,13 @@ import { parseDoc } from "./parse.js";
 import { BODY_KEYS, TEXT_TYPES, previewChange, previewDiff, runOp, withoutRevivedApprovals } from "./edit.js";
 import { TABLE_LIMITS, lines as mdLines, splitRow } from "./md-table.js";
 import { approvalLeak } from "./approval-leak.js";
-import { planApprove, planBase, safe, shownFigures } from "./approve-many.js";
+import { figuresOf, planApprove, planBase, safe, shownFigures } from "./approve-many.js";
+import { dropAttrs } from "./attr-tokens.js";
+/** Bookkeeping the author page never shows in a diff: a figure's image-hash (figure.ts). */
+const NO_SHOW: ReadonlySet<string> = new Set([IMAGE_HASH]);
 import { MAX_BATCH, guideStep, guidedDoc, guidedRenameNote, runBatch, type BatchOp } from "./guide.js";
 import { AUDIENCES, isPlaceholder, recordTitle, type Audience, type FigureLoad } from "./records.js";
-import { figuresDigest, imageChangedIds, loadFigures, reviewStatus } from "./figure.js";
+import { IMAGE_HASH, figureLoads, figuresDigest, imageChangedIds, loadFigureSet, loadFigures, reviewStatus, unshownIds, type FigureSet } from "./figure.js";
 import { loadDocRefs } from "./cite-doc.js";
 import { IMAGE_MAX_BYTES, checkImage, storeImage } from "./author-image.js";
 import { reviewItemsFor } from "./lint.js";
@@ -463,8 +466,8 @@ export function createLdocServer(opts: ServeOptions): Server {
    * made on a page drawn with other bytes is refused before anything is stamped. `loads`: the figures the page was drawn with, when there is
    * one. A doc with no figure keeps the plain file hash (the watcher's).
    */
-  const sha = (source: string, loads?: ReadonlyMap<string, FigureLoad>): string => {
-    const figs = loads ? figuresDigest(loads) : shownFigures(source, cur.file);
+  const sha = (source: string, figures?: FigureSet): string => {
+    const figs = figures ? figuresDigest(figures) : shownFigures(source, cur.file);
     return figs ? hashText(`${source}\0${figs}`) : hashText(source);
   };
 
@@ -510,7 +513,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       const leak = approvalLeak(source, res.source, cur.file);
       if (leak) return { status: 422, body: { ok: false, errors: [leak], at: 0 } };
       const changed = res.source !== source;
-      const diff = changed ? previewChange(source, res.source) + (res.notes.length ? `\n${res.notes.join("\n")}` : "") : "";
+      const diff = changed ? dropAttrs(previewChange(source, res.source), NO_SHOW) + (res.notes.length ? `\n${res.notes.join("\n")}` : "") : "";
       if (body.dry === true) {
         let html: string | undefined;
         if (typeof body.preview === "string") {
@@ -580,9 +583,9 @@ export function createLdocServer(opts: ServeOptions): Server {
   }
 
   /** What the author's page is told: its token, the hash of the file it shows, and what the last change was if it can be undone. */
-  function authorPage(source: string, loads?: ReadonlyMap<string, FigureLoad>): { token: string; base: string; undo?: string } {
+  function authorPage(source: string, figures?: FigureSet): { token: string; base: string; undo?: string } {
     const plan = planUndo(cur.file, source);
-    return { token: authorToken as string, base: sha(source, loads), ...(plan.ok ? { undo: plan.what } : {}) };
+    return { token: authorToken as string, base: sha(source, figures), ...(plan.ok ? { undo: plan.what } : {}) };
   }
 
   /** Today for the page's stale cues: the DOCTO_NOW pin when it reads, else the clock. An unreadable pin calls nothing stale, it never guesses. */
@@ -596,8 +599,8 @@ export function createLdocServer(opts: ServeOptions): Server {
     const source = await readFile(cur.file, "utf8");
     const { doc, errors } = parseDoc(source, cur.file);
     if (errors.length) { log(`the doc has errors: ${errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("; ")}`); throw new HttpError(500, `the doc has errors and cannot be drawn: run ${CMD} check on it`); }
-    const figures = loadFigures(doc, cur.file);
-    return { html: renderDoc(doc, authorPage(source, figures), { figures, docRefs: loadDocRefs(doc, cur.file), docId: docName(), ...pageDay() }), base: sha(source, figures) };
+    const set = loadFigureSet(doc, cur.file);
+    return { html: renderDoc(doc, authorPage(source, set), { figures: figureLoads(set), docRefs: loadDocRefs(doc, cur.file), docId: docName(), ...pageDay() }), base: sha(source, set) };
   }
 
   async function authorEdit(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
@@ -612,7 +615,9 @@ export function createLdocServer(opts: ServeOptions): Server {
     const run = async () => {
       const stamp = stampDoc(cur.file) ?? undefined;
       const source = await readFile(cur.file, "utf8");
-      if (typeof body.base === "string" && body.base !== sha(source)) {
+      // The images are read once per request: the base checked here and an approve's stamp come from the same bytes.
+      const figures = figuresOf(source, cur.file);
+      if (typeof body.base === "string" && body.base !== sha(source, figures)) {
         return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
       }
       if (body.op === "undo" || body.op === "redo") {
@@ -624,7 +629,7 @@ export function createLdocServer(opts: ServeOptions): Server {
         const safe = withoutRevivedApprovals(source, plan.source, cur.file);
         if (!safe.ok) return { status: 422, body: { ok: false, errors: safe.errors } };
         plan.source = safe.source;
-        const diff = `${previewChange(source, plan.source)}\n${undoing ? "Undo" : "Redo"}: ${plan.what}${safe.notes.length ? `\n${safe.notes.join("\n")}` : ""}`;
+        const diff = `${dropAttrs(previewChange(source, plan.source), NO_SHOW)}\n${undoing ? "Undo" : "Redo"}: ${plan.what}${safe.notes.length ? `\n${safe.notes.join("\n")}` : ""}`;
         if (body.dry === true) return { status: 200, body: { ok: true, id: "", diff, what: plan.what, written: false, base: sha(source) } };
         if (undoing) applyUndo(cur.file, plan as Extract<typeof plan, { files: unknown }>, { redo: true, ...(stamp ? { expect: stamp } : {}) });
         else applyRedo(cur.file, source, plan as Extract<RedoPlan, { ok: true }>, stamp ? { expect: stamp } : {});
@@ -651,10 +656,9 @@ export function createLdocServer(opts: ServeOptions): Server {
       }
       // Who approves is the person running the server, and the day is the server's: the page cannot say either.
       const approval = body.op === "set" && a.key === "status" && a.value === "approved" ? { approval: { by: approver(undefined, process.env, () => gitUserName(dirname(cur.file))), on: today() }, ...(body.includeTemplates === true ? { includeTemplates: true } : {}) } : {};
-      const res = runOp(source, cur.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(cur.file, id), ...approval });
+      // An approve stamps a figure's bytes from the loads the base was just checked against: the image the page was drawn with.
+      const res = runOp(source, cur.file, body.op as string, body.args, { attached: (id) => reviewItemsFor(cur.file, id), ...approval, ...("approval" in approval ? { figures } : {}) });
       if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
-      // An approve stamps a figure's bytes as read just now (figure.ts): read them again, so the stamp is for the image the page was drawn with.
-      if ("approval" in approval && typeof body.base === "string" && body.base !== sha(source)) return { status: 409, body: { ok: false, errors: ["an image changed since you loaded the page, reload it"] } };
       // Whatever the op did, only the person's own set of the one record it names may approve, stamp or keep an approval.
       const leak = approvalLeak(source, res.source, cur.file, body.op === "set" && typeof a.id === "string" ? a.id : undefined);
       if (leak) return { status: 422, body: { ok: false, errors: [leak] } };
@@ -663,8 +667,9 @@ export function createLdocServer(opts: ServeOptions): Server {
         if (note) res.notes = [...(res.notes ?? []), note];
       }
       // What the edit did beyond what was asked (an approval taken back) is said under the diff, before anything is written.
-      const diff = (body.op === "rename-section" || body.op === "delete-section" ? previewDiff : previewChange)(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
-      if (body.dry === true) return { status: 200, body: { ok: true, id: res.id, diff, written: false, base: sha(source) } };
+      // A figure's image-hash is bookkeeping (figure.ts): the page never shows it.
+      const diff = dropAttrs((body.op === "rename-section" || body.op === "delete-section" ? previewDiff : previewChange)(source, res.source), NO_SHOW) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
+      if (body.dry === true) return { status: 200, body: { ok: true, id: res.id, diff, written: false, base: sha(source, figures) } };
       // The doc is written through its real path with its own permissions, then what it was is kept for undo.
       const kept = writeWithUndo(cur.file, source, res.source, `${(body.op as string).replace(/-visible$/, "").replace(/-/g, " ")} ${res.id} (in the browser)`, stamp ? { expect: stamp } : {});
       return { status: 200, body: { ok: true, id: res.id, diff, written: true, base: sha(res.source), undo: kept.ok } };
@@ -693,8 +698,10 @@ export function createLdocServer(opts: ServeOptions): Server {
     const run = async () => {
       const stamp = stampDoc(cur.file) ?? undefined;
       const source = await readFile(cur.file, "utf8");
+      // The images are read once per request: the page and plan bases checked here and the stamps written come from the same bytes.
+      const figures = figuresOf(source, cur.file);
       // page: the hash of the file the person was looking at. A file that moved since is refused, so nothing the page did not show is signed off.
-      if (typeof body.page === "string" && body.page !== sha(source)) return { status: 409, body: { ok: false, errors: ["the file changed since this page was drawn, check it again"] } };
+      if (typeof body.page === "string" && body.page !== sha(source, figures)) return { status: 409, body: { ok: false, errors: ["the file changed since this page was drawn, check it again"] } };
       // Who approves is the person running the server, and the day is the server's: the page cannot say either.
       const by = approver(undefined, process.env, () => gitUserName(dirname(cur.file)));
       const approval = { by, on: today() };
@@ -702,25 +709,26 @@ export function createLdocServer(opts: ServeOptions): Server {
       const { doc, errors } = parseDoc(source, cur.file);
       if (errors.length) return { status: 422, body: { ok: false, errors: ["the doc has errors: run check on it"] } };
       // An approved figure whose image changed since (figure.ts) is waiting again: the page lists it, so the sign-off takes it.
-      const changed = imageChangedIds(doc, cur.file);
-      const open = new Set(doc.records.filter((r) => r.visibility !== "hidden" && reviewStatus(r, changed) === "pending" && !isPlaceholder(r)).map((r) => r.id));
+      // A figure whose image is not on the page cannot be approved (edit.ts): it is not in the list, so it holds up nothing else.
+      const changed = imageChangedIds(doc, cur.file, figures);
+      const off = unshownIds(doc, figures);
+      const open = new Set(doc.records.filter((r) => r.visibility !== "hidden" && reviewStatus(r, changed) === "pending" && !isPlaceholder(r) && !off.has(r.id)).map((r) => r.id));
       if (dry) {
         const ids = asked.filter((id) => open.has(id));
-        if (!ids.length) return { status: 200, body: { ok: true, lines: [], base: planBase(source, [], by, cur.file) } };
+        if (!ids.length) return { status: 200, body: { ok: true, lines: [], base: planBase(source, [], by, cur.file, figures) } };
         // The list only: the full plan (one setAttr per record) runs on apply. Running it here took ~7s for 92 records.
         const byId = new Map(doc.records.map((r) => [r.id, r]));
         const lines = ids.map((id) => { const r = byId.get(id)!; return { id, type: r.type, title: safe(recordTitle(r)) }; });
-        return { status: 200, body: { ok: true, lines, base: planBase(source, ids, by, cur.file) } };
+        return { status: 200, body: { ok: true, lines, base: planBase(source, ids, by, cur.file, figures) } };
       }
       if (!asked.length) return { status: 422, body: { ok: false, errors: ["nothing to sign off"] } };
       // planBase is plain sha1, so a token holder could compute one for any id: the open set is checked again here, not trusted from the dry run.
       if (!asked.every((id) => open.has(id))) return { status: 409, body: { ok: false, errors: ["the list is not what is waiting any more, open it again"] } };
-      if (body.base !== planBase(source, asked, by, cur.file)) return { status: 409, body: { ok: false, errors: ["the file changed since this list was shown, open it again"] } };
-      const plan = planApprove(source, cur.file, { ids: asked, approval });
+      if (body.base !== planBase(source, asked, by, cur.file, figures)) return { status: 409, body: { ok: false, errors: ["the file changed since this list was shown, open it again"] } };
+      // The stamps are for the bytes the plan base above hashed: the images the list was shown with.
+      const plan = planApprove(source, cur.file, { ids: asked, approval, figures });
       if (!plan.ok) return { status: 422, body: { ok: false, errors: plan.errors.slice(0, 5) } };
       if (plan.approve.length !== asked.length || plan.already.length) return { status: 409, body: { ok: false, errors: ["the list is not what is waiting any more, open it again"] } };
-      // The stamps were read from the disk just now: an image overwritten while the plan ran is refused too, so each stamp is for the bytes the list was shown with.
-      if (body.base !== planBase(source, asked, by, cur.file)) return { status: 409, body: { ok: false, errors: ["an image changed since this list was shown, open it again"] } };
       const leak = approvalLeak(source, plan.source, cur.file, asked);
       if (leak) return { status: 422, body: { ok: false, errors: [leak] } };
       const kept = writeWithUndo(cur.file, source, plan.source, `sign off ${asked.length} record${asked.length === 1 ? "" : "s"} (in the browser)`, stamp ? { expect: stamp } : {});
@@ -1045,7 +1053,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (res.source === source) return { status: 422, body: { ok: false, errors: ["nothing to apply: the text already reads that way"] } };
       const leak = approvalLeak(source, res.source, cur.file);
       if (leak) return { status: 422, body: { ok: false, errors: [leak] } };
-      const diff = previewChange(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
+      const diff = dropAttrs(previewChange(source, res.source), NO_SHOW) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
       // The version this review's Undo goes back to: the one held, else the doc as it reads before this write.
       const base = reviewBase ?? (checkpoints ? checkpointBase(cur.file, checkpoints) : null);
       const kept = writeWithUndo(cur.file, source, res.source, "accept suggestion (in the browser)", stamp ? { expect: stamp } : {});
@@ -1132,8 +1140,9 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       const doc = await loadDoc();
       const changes = gitChanges(cur.file);
-      const assets = { figures: loadFigures(doc, cur.file), docRefs: loadDocRefs(doc, cur.file), docId: docName(), ...(changes ? { changes } : {}), ...pageDay() };
-      const html = authorToken ? renderDoc(doc, authorPage(await readFile(cur.file, "utf8"), assets.figures), assets) : renderDoc(doc, undefined, { ...assets, simple: true });
+      const set = loadFigureSet(doc, cur.file);
+      const assets = { figures: figureLoads(set), docRefs: loadDocRefs(doc, cur.file), docId: docName(), ...(changes ? { changes } : {}), ...pageDay() };
+      const html = authorToken ? renderDoc(doc, authorPage(await readFile(cur.file, "utf8"), set), assets) : renderDoc(doc, undefined, { ...assets, simple: true });
       send(res, 200, html, "text/html; charset=utf-8");
       return;
     }
