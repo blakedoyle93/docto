@@ -25,7 +25,7 @@ import { blockHashes, changedIds, checkpointBase, listVersions, loadReview, plan
 import { liveWatchDir, makeSay, newestSay, presenceAgeMs, readSays, realFolder, watchTicks, type SayLine } from "./live.js";
 import { loadKey, signNote, signReply } from "./listen-key.js";
 import { startRunner, type Runner } from "./runner.js";
-import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, readReplies, sweepOldMedia } from "./walkthrough.js";
+import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, readFrame, readReplies, readSpan, sweepOldMedia } from "./walkthrough.js";
 import { loadDocConfig } from "./doc-config.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
@@ -1237,6 +1237,37 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (method !== "POST") throw new HttpError(405, "method not allowed");
       const out = await authorImage(req);
       send(res, out.status, out.body);
+      return;
+    }
+
+    // Pick 5: what was said and seen at a moment of a finished recording, for a reply line that starts with m:ss. Read only, author only.
+    // The page names the recording and whole seconds; it never names a file. span: JSON (cue text, the nearest frame's second). frame: that JPEG.
+    const look = /^\/author\/walkthrough\/([^/]+)\/(span|frame)$/.exec(path);
+    if (look) {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "GET") throw new HttpError(405, "method not allowed");
+      checkAuthorToken(req);
+      checkDoc(req);
+      const id = look[1] as string;
+      if (!WT_ID.test(id)) throw new HttpError(400, "invalid walkthrough id");
+      const q = new URL(req.url ?? "/", "http://local").searchParams;
+      const sec = (k: string): number => (/^\d{1,6}$/.test(q.get(k) ?? "") ? Number(q.get(k)) : -1);
+      let root: string;
+      try { root = loadDocConfig(dirname(cur.file)).root; } catch { throw new HttpError(404, "no such recording is saved"); }
+      if (look[2] === "span") {
+        const from = sec("from"), to = sec("to");
+        if (from < 0 || to < 0) throw new HttpError(400, "from and to must be whole seconds");
+        const span = readSpan(root, id, docName(), from, to);
+        if (!span) throw new HttpError(404, "no such recording is saved");
+        send(res, 200, { ok: true, ...span });
+        return;
+      }
+      const at = sec("at");
+      if (at < 0) throw new HttpError(400, "at must be whole seconds");
+      const frame = readFrame(root, id, docName(), at);
+      if (!frame) throw new HttpError(404, "no frame is saved near that time");
+      res.writeHead(200, { "content-type": "image/jpeg", "content-length": String(frame.bytes.length), "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "same-origin" });
+      res.end(frame.bytes);
       return;
     }
 

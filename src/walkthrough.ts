@@ -2,13 +2,14 @@
 // log. Everything lands in walkthroughs/<id>/ next to the doc: media.<ext>, events.jsonl and a manifest.json signed with
 // the local listen key, which is what `docto listen` reports. This store only writes bytes: it runs no model. With the runner on
 // (`docto start`), runner.ts transcribes the recording itself (transcribe.ts); otherwise the agent does it from the files (see the docto skill).
-import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { loadDocConfig } from "./doc-config.js";
 import { readRegular } from "./watch.js";
 import { plainMsg } from "./records.js";
 import { signWalkthrough } from "./listen-key.js";
+import { parseVtt } from "./transcribe.js";
 
 /** An id the page makes up: wt-<day>T<time>-<6 hex>. Anything else is refused before a path is built from it. */
 export const WT_ID = /^wt-\d{8}T\d{6}-[0-9a-f]{6}$/;
@@ -322,4 +323,135 @@ export class WalkthroughStore {
     renameSync(tmp, join(s.dir, "manifest.json"));
     return { dir: s.dir, media, signed: !!key, manifest };
   }
+}
+
+// ---- Pick 5: what was said and seen at a moment of a finished recording, for the author's page (a reply line that starts with m:ss folds it out).
+// Read only. The page names a recording id and whole seconds, never a file: every name below is made here.
+
+/** The longest span one fold covers, in seconds. */
+export const SPAN_MAX_S = 30;
+/** At most this many cues come back for one span, each cut to SPAN_TEXT_MAX characters. */
+export const SPAN_CUES_MAX = 40;
+export const SPAN_TEXT_MAX = 600;
+/** A frame further than this from the moment asked for is not "the frame at that time". */
+export const FRAME_NEAR_S = 30;
+export const FRAME_MAX_BYTES = 4 * 1024 * 1024;
+const SPAN_VTT_MAX = 2 * 1024 * 1024;
+const FRAME_FILE = /^f-(\d{1,6})\.jpg$/;
+const FRAMES_LIST_MAX = 500;
+
+/** Same folder as when it was first looked at: a real folder with that inode, not a link swapped in since. */
+const sameDir = (p: string, st: { ino: number; dev: number }): boolean => { try { const a = lstatSync(p); return a.isDirectory() && a.ino === st.ino && a.dev === st.dev; } catch { return false; } };
+
+interface WtFound { dir: string; frames: string | null; durationMs: number | null; hasVideo: boolean }
+
+/**
+ * Finished recording `id` of doc `doc` under `root`: root, the recording and its frames folder are real folders (never links, checked again by inode
+ * after resolving), and its manifest names this doc. Null otherwise: a page never reads another doc's recording, nor one with no manifest.
+ */
+function wtFolder(root: string, id: string, doc: string): WtFound | null {
+  if (!WT_ID.test(id)) return null;
+  try {
+    const rst = lstatSync(root);
+    if (!rst.isDirectory()) return null;
+    const dir = join(root, id);
+    const dst = lstatSync(dir);
+    if (!dst.isDirectory()) return null;
+    const rootReal = realpathSync.native(root), dirReal = realpathSync.native(dir);
+    if (dirReal !== join(rootReal, id) || !sameDir(rootReal, rst) || !sameDir(dirReal, dst)) return null;
+    const mb = readRegular(join(dirReal, "manifest.json"), 16 * 1024);
+    if (!mb) return null;
+    const m: unknown = JSON.parse(mb.toString("utf8"));
+    if (typeof m !== "object" || m === null) return null;
+    const o = m as Record<string, unknown>;
+    if (o.doc !== doc) return null;
+    const d = o.durationMs;
+    const durationMs = typeof d === "number" && Number.isFinite(d) && d >= 0 ? Math.round(d) : null;
+    let frames: string | null = null;
+    try {
+      const f = join(dirReal, "frames");
+      const fst = lstatSync(f);
+      // A link at frames/, or one that resolves outside the recording, is not ours to read.
+      if (fst.isDirectory() && realpathSync.native(f) === f && sameDir(f, fst)) frames = f;
+    } catch { /* no frames */ }
+    return { dir: dirReal, frames, durationMs, hasVideo: o.hasVideo !== false };
+  } catch { return null; }
+}
+
+/** The seconds of the frames saved in a frames folder (f-<sec>.jpg, as the runner names them), ascending. A folder of more than FRAMES_LIST_MAX names has no frames. */
+function frameSecs(frames: string | null): number[] {
+  if (!frames) return [];
+  let names: string[];
+  try { names = readdirSync(frames); } catch { return []; }
+  // The runner writes at most a few dozen: a crowded folder is not one it wrote, and a subset of it could skip the nearest frame.
+  if (names.length > FRAMES_LIST_MAX) return [];
+  const out: number[] = [];
+  for (const n of names) {
+    const m = FRAME_FILE.exec(n);
+    // Only the name the runner writes: f-7.jpg, never f-007.jpg.
+    if (!m || String(Number(m[1])) !== m[1]) continue;
+    try { const st = lstatSync(join(frames, n)); if (st.isFile() && st.size > 0 && st.size <= FRAME_MAX_BYTES) out.push(Number(m[1])); } catch { /* gone */ }
+  }
+  return out.sort((a, b) => a - b);
+}
+
+const nearest = (secs: number[], at: number): number | null => {
+  let best: number | null = null;
+  for (const s of secs) if (Math.abs(s - at) <= FRAME_NEAR_S && (best === null || Math.abs(s - at) < Math.abs(best - at))) best = s;
+  return best;
+};
+
+export interface WtSpan {
+  from: number; to: number;
+  /** The recording's length, when its manifest says. */
+  durationMs: number | null;
+  /** False for a voice-only recording: it has no frames to show. */
+  hasVideo: boolean;
+  /** `from` is after the end of the recording: no words, no frame. */
+  past: boolean;
+  /** Whether a transcript is saved at all (it is removed with old media). */
+  transcript: boolean;
+  /** The cues that start in [from, to), or the one being said at `from` when none starts there. at: whole seconds. */
+  words: { at: number; text: string }[];
+  /** The second of the saved frame nearest `from` (within FRAME_NEAR_S), or null. */
+  frame: number | null;
+}
+
+/**
+ * What was said from `from` to `to` (whole seconds; at most SPAN_MAX_S, `to` is pulled in) in finished recording `id`, and which saved frame is
+ * nearest `from`. Null when there is no such finished recording. Text is plain (hidden characters replaced) and capped.
+ */
+export function readSpan(root: string, id: string, doc: string, from: number, to: number): WtSpan | null {
+  const f = wtFolder(root, id, doc);
+  if (!f || !Number.isInteger(from) || !Number.isInteger(to) || from < 0) return null;
+  const durationMs = f.durationMs;
+  const end = Math.min(Math.max(to, from + 1), from + SPAN_MAX_S);
+  const base = { from, to: end, durationMs, hasVideo: f.hasVideo };
+  if (durationMs !== null && from * 1000 > durationMs) return { ...base, past: true, transcript: false, words: [], frame: null };
+  const vb = readRegular(join(f.dir, "transcript.vtt"), SPAN_VTT_MAX);
+  const words: { at: number; text: string }[] = [];
+  if (vb) {
+    const segs = parseVtt(vb.toString("utf8"));
+    const a = from * 1000, b = end * 1000;
+    let picked = segs.filter((s) => s.startMs >= a && s.startMs < b);
+    // A stamp inside one long cue: that cue is what was being said.
+    if (picked.length === 0) picked = segs.filter((s) => s.startMs < a && s.endMs > a).slice(-1);
+    for (const s of picked.slice(0, SPAN_CUES_MAX)) {
+      const text = Array.from(plainMsg(s.text)).slice(0, SPAN_TEXT_MAX).join("").trim();
+      if (text) words.push({ at: Math.floor(s.startMs / 1000), text });
+    }
+  }
+  return { ...base, past: false, transcript: vb !== null, words, frame: nearest(frameSecs(f.frames), from) };
+}
+
+/** The saved frame nearest second `at` of recording `id` (within FRAME_NEAR_S): its second and its bytes, a JPEG. Null when there is none. */
+export function readFrame(root: string, id: string, doc: string, at: number): { sec: number; bytes: Buffer } | null {
+  const f = wtFolder(root, id, doc);
+  if (!f || !f.frames || !Number.isInteger(at) || at < 0) return null;
+  const sec = nearest(frameSecs(f.frames), at);
+  if (sec === null) return null;
+  // readRegular: O_NOFOLLOW, a regular file with one name, under the cap.
+  const bytes = readRegular(join(f.frames, `f-${sec}.jpg`), FRAME_MAX_BYTES);
+  if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return null;
+  return { sec, bytes };
 }
