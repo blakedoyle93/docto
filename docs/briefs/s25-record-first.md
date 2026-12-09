@@ -189,6 +189,8 @@ Hard paths: double click on Record starts one recording (`code` :133). Reload mi
 - `src/agent-client.ts`: `agWire` no longer hijacks the octopus (:363-385); `agPill` becomes the progress line with the stage table and steps (:64, :109-122); `agOpen`'s sheet is not reachable; `agForm`/`agSend` feed Write a note; `agList` feeds History; drop the name field.
 - Failure rows that need no server change: no mic, cannot record, save failed, agent would not start, stopped.
 
+Found in the S25a live run (2026-12-09), fix in S25b: with another recording queued ahead, the pill follows that item's stages under this recording's clock; it should say "Saved. Waiting for Doctopus" until a line names this recording's id. A cached transcript writes no frames lines, so steps can read oddly.
+
 **S25b Review in place** (viewer plus small server and runner changes). Size M, critic yes: it writes approvals and reverts.
 - `src/author-client.ts:360-469` (`auVer*`): the marks, fold and Keep/Undo are drawn from the same `/author/versions` items; Undo reuses the row's revert, Keep reuses sign-off (`so-all` path, `src/approve-many.ts`).
 - Result card, Keep all, Next change, Record more, partial and zero states.
