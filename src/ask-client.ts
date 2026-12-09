@@ -1,7 +1,8 @@
 import { ASK_KINDS, coreSource } from "./ask-core.js";
 import { escapeHtml } from "./render.js";
 import { ELEMENTS_SCRIPT } from "./elements.js";
-import { CMD, DOC_HEADER, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID } from "./brand.js";
+import { TEXT_TYPES } from "./edit.js";
+import { CMD, DOC_HEADER, RAW_ID, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID } from "./brand.js";
 
 /** Markup for the popup and live region, built from the ask kind registry. The comments count is added in the bar. */
 export function askHtml(author = false): string {
@@ -29,6 +30,11 @@ ${pill}
 <p class="ask-as" id="ask-as" hidden></p>
 <label for="ask-text" id="ask-label">Your comment</label>
 <textarea id="ask-text" rows="3" maxlength="2000"></textarea>
+<button type="button" class="sg-link" id="ask-sg-link" aria-expanded="false" aria-controls="ask-sg" hidden>Suggest a change</button>
+<div class="sg-ed" id="ask-sg" hidden>
+<div id="sg-text-w"><label for="sg-text">Suggested text</label><textarea id="sg-text" rows="6" maxlength="8000"></textarea></div>
+<div id="sg-grid-w" role="group" aria-labelledby="sg-grid-l" hidden><p class="sg-lab" id="sg-grid-l">Suggested table</p><div class="sg-scroll"><table class="sg-grid" id="sg-grid"></table></div></div>
+</div>
 <label class="ask-needs" id="ask-needs-l" hidden><input type="checkbox" id="ask-needs"><span>Needs a reply or action</span></label>
 <button class="go" type="submit" disabled>Comment</button>
 </form>
@@ -95,6 +101,19 @@ export const ASK_CSS = `
 .more textarea{width:100%;resize:vertical;font:500 var(--t2)/1.4 var(--sans);padding:8px;background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:var(--r)}
 .more .go{display:block;margin:8px 0 0;background:var(--ink);color:var(--paper);border-radius:var(--r)}
 .more .go:disabled{opacity:.55}
+/* Suggest a change: a quiet text link under the comment box; it opens the record's own words (or its first table) to edit. */
+.pop .sg-link{display:block;min-height:44px;padding:0;color:var(--graphite);font:600 var(--t2)/1.3 var(--sans);letter-spacing:.02em;text-decoration:underline;text-underline-offset:.22em}
+.pop .sg-link[hidden],.sg-ed[hidden],#sg-text-w[hidden],#sg-grid-w[hidden]{display:none}
+.sg-ed{margin:0 0 4px}
+.more .sg-lab{margin:0 0 6px;font-weight:700}
+.more #sg-text{font:400 var(--t1)/1.5 ui-monospace,Menlo,monospace;min-height:7.5em}
+.sg-scroll{max-width:100%;overflow:auto;max-height:min(40vh,320px)}
+.sg-grid{border-collapse:collapse;width:max-content;min-width:100%}
+.sg-grid td{padding:0;border:1px solid var(--hair)}
+/* .more input[type=text] is more specific than .sg-cell, so the grid's cells are set on .pop .more. */
+.pop .more .sg-cell{display:block;box-sizing:border-box;width:100%;min-width:96px;min-height:44px;margin:0;padding:6px 8px;font:500 var(--t2)/1.3 var(--sans);letter-spacing:0;background:var(--paper);color:var(--ink);border:0;border-radius:0}
+.pop .more .sg-grid tr:first-child .sg-cell{font-weight:700}
+.pop .more .sg-cell:focus-visible{outline-offset:-3px}
 .msg{padding:10px 14px 4px}
 .msg p{margin:0 0 4px;font-weight:500}
 .msg button{padding:0;min-width:0;text-decoration:underline;text-underline-offset:.2em}
@@ -131,6 +150,23 @@ mark[data-ask]{cursor:pointer}
 .query p{margin:4px 0 0}
 .query .qnote{color:var(--graphite)}
 .query .qerr{color:var(--red)}
+/* A suggested change on a card: words in the page's diff colours, plus underline and strike so colour is never the only cue. */
+.query .sg-cap{font:700 var(--t1)/1.4 var(--sans);letter-spacing:.04em;text-transform:uppercase;color:var(--graphite)}
+.sg-diff{margin:4px 0 0;font:400 var(--t2)/1.55 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere}
+.sg-diff ins,.sg-rows .sg-add td{color:var(--k-evidence);text-decoration:underline;text-underline-offset:.2em}
+.sg-diff del,.sg-rows .sg-del td{color:var(--red);text-decoration:line-through}
+.sg[data-long="1"]:not([data-open="1"]) .sg-diff{max-height:9em;overflow:hidden}
+.sg:not([data-open="1"]) .sg-hid,.sg[data-open="1"] .sg-gap{display:none}
+.sg-gap{color:var(--graphite)}
+.sg-diff del+ins{margin-inline-start:.3em}
+.sg-scroll-r{max-width:100%;overflow-x:auto;margin:4px 0 0}
+.sg-scroll-r:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.sg-rows{border-collapse:collapse;width:100%;font:400 var(--t1)/1.4 ui-monospace,Menlo,monospace}
+.sg-rows td{padding:3px 6px;border:1px solid var(--hair);vertical-align:top;overflow-wrap:anywhere}
+.sg-rows td.sg-mk{width:1.6em;padding:3px 0;text-align:center;font-weight:700;text-decoration:none}
+.sg-rows .sg-note td{color:var(--graphite);text-decoration:none;border-style:dashed}
+.sg[data-fold="1"]:not([data-open="1"]) .sg-rows tr[data-x]{display:none}
+.query .sg-more{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .query .cite{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--blue);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .query[data-state="approved"] .cite{color:var(--ink)}
 .query .cite:disabled{color:var(--graphite);cursor:default}
@@ -357,6 +393,7 @@ function exportText(){
     if(a.anchor.element)an.element=a.anchor.element;
     const o={kind:a.kind,reader:a.reader,created:a.created,text:a.text,anchor:an,clientId:a.id};
     if(a.fyi===true)o.fyi=true;
+    if(a.suggestion)o.suggestion=a.suggestion;
     return o;
   })},null,2);
 }
@@ -369,6 +406,7 @@ function stashDraft(extra){
   const d=Object.assign({},extra||{});
   if(cur&&(popState==="more"||popState==="who")&&moreText.value.trim()){
     d.composer={text:moreText.value,mode:moreMode,needs:needsBox.checked,recordId:cur.recordId,recordHash:cur.recordHash,quote:cur.quote,prefix:cur.prefix,suffix:cur.suffix,element:cur.element||"",recordLabel:cur.recordLabel||""};
+    if(sg)d.composer.sg=sgState();
   }
   const replies=[];
   main.querySelectorAll(".reply-form").forEach(f=>{
@@ -398,6 +436,8 @@ function restoreDraft(){
       popState="more";pop.hidden=false;
       showMore("comment");
       moreText.value=c.text;moreForm.querySelector(".go").disabled=!c.text.trim();needsBox.checked=c.needs===true;
+      // A suggestion comes back only against the same text it was written on.
+      if(c.sg&&s(c.recordHash)&&rec.dataset.hash===s(c.recordHash))sgRestore(c.sg);
       back++;
     }
   }
@@ -419,6 +459,11 @@ function restoreDraft(){
 // What the folder holds that is not shown: files that could not be read, reviews with no doc. Said to the author only.
 let revNotes={unreadable:0,unassigned:0};
 const isAuthor=()=>document.documentElement.hasAttribute("data-author");
+// A suggested change as the page draws it, or null (only words are kept, never markup).
+function cleanSug(g){
+  if(!g||typeof g!=="object"||g.v!==1||(g.kind!=="text"&&g.kind!=="table")||typeof g.base!=="string"||typeof g.before!=="string"||typeof g.after!=="string")return null;
+  return {v:1,kind:g.kind,base:g.base,before:g.before,after:g.after};
+}
 // A review the page can draw, or null. One bad entry must never take the others with it.
 function cleanAsk(a){
   if(!a||typeof a!=="object"||typeof a.id!=="string"||typeof a.kind!=="string")return null;
@@ -429,6 +474,8 @@ function cleanAsk(a){
     anchor:Object.assign({},an,{quote:s(an.quote),prefix:s(an.prefix),suffix:s(an.suffix),recordHash:s(an.recordHash)})});
   if(typeof an.element!=="string")delete out.anchor.element;
   if(a.fyi===true&&a.kind==="comment")out.fyi=true;else delete out.fyi;
+  const sgc=a.kind==="comment"?cleanSug(a.suggestion):null;
+  if(sgc)out.suggestion=sgc;else delete out.suggestion;
   out.replies=Array.isArray(a.replies)?a.replies.filter(r=>r&&typeof r==="object"&&typeof r.text==="string").map(r=>({ts:s(r.ts),by:s(r.by)||"author",text:r.text})):[];
   // An answer an older version of the page saved is not drawn: the page makes no AI calls now.
   delete out.reply;
@@ -590,8 +637,8 @@ function renderSlots(){
     b.disabled=false;b.textContent=slotLabel(b.dataset.slot);b.setAttribute("aria-label",slotName(b.dataset.slot));
   });
   slotStop(slotButtons()[0]||null);
-  pop.querySelectorAll(".go,textarea,.ask-as button,#ask-retry").forEach(b=>{b.disabled=false;});
-  moreForm.querySelector(".go").disabled=!moreText.value.trim();
+  pop.querySelectorAll(".go,textarea,.ask-as button,#ask-retry,.sg-link,input.sg-cell").forEach(b=>{b.disabled=false;});
+  moreReady();
 }
 function showMsg(text,retry){
   msgEl.hidden=!text;
@@ -602,7 +649,7 @@ function hide(){
   clearTimeout(selTimer);
   pop.hidden=true;popState="hidden";cur=null;
   moreForm.hidden=true;whoForm.hidden=true;whoThen=null;slotsEl.hidden=false;showMsg("");
-  moreText.value="";moreMode="comment";
+  moreText.value="";moreMode="comment";sgReset();
   askChip.hidden=true;askChip.textContent="";
 }
 // Closed from the keyboard or by sending: focus goes back to the part of the drawing the composer was opened on.
@@ -642,9 +689,224 @@ let moreMode="comment";
 const needsBox=document.getElementById("ask-needs"),needsLab=document.getElementById("ask-needs-l");
 let needsTouched=false;
 needsBox.addEventListener("change",()=>{needsTouched=true;});
+/* Suggest a change: the record's own words (or its first pipe table) edited in the composer, sent with the comment as its reason. */
+const SG_TYPES=${JSON.stringify(TEXT_TYPES)};
+const SG_MAX=8000,SG_FENCE=String.fromCharCode(96,96,96),SG_TILDE="~~~";
+const sgLink=document.getElementById("ask-sg-link"),sgBox=document.getElementById("ask-sg"),sgText=document.getElementById("sg-text");
+const sgTextW=document.getElementById("sg-text-w"),sgGridW=document.getElementById("sg-grid-w"),sgGrid=document.getElementById("sg-grid");
+let sg=null,sgIsland=null,sgBusy=false;
+// The record's body as written: the author page's own bodies block, else the one every page carries.
+function sgRaw(id){
+  let v;
+  if(typeof AU_BODIES==="object"&&AU_BODIES&&typeof AU_BODIES[id]==="string")v=AU_BODIES[id];
+  else{
+    if(sgIsland===null){sgIsland={};try{sgIsland=JSON.parse(document.getElementById("${RAW_ID}")?.textContent||"{}")||{};}catch(e){}}
+    v=sgIsland[id];
+  }
+  return typeof v==="string"?v.replace(/\r\n?/g,"\n").trim():"";
+}
+// What the server refuses in a suggestion's new text (code fences, a :: line, markup): such a record is not offered.
+function sgBad(s){
+  if(s.includes(SG_FENCE)||s.includes(SG_TILDE))return true;
+  for(const l of s.split("\n"))if(l.trimStart().startsWith("::"))return true;
+  for(let i=s.indexOf("<");i>=0;i=s.indexOf("<",i+1)){const n=s[i+1];if(n!==undefined&&/[A-Za-z/!?]/.test(n))return true;}
+  return false;
+}
+// The cells of one pipe line: split at | except \|, outer pipes dropped, each cell as written (trimmed).
+function sgSplit(line){
+  const s=line.trim(),out=[];
+  let cur0="";
+  for(let i=0;i<s.length;i++){
+    const c=s[i];
+    if(c==="\\"&&i+1<s.length){cur0+=c+s[i+1];i++;continue;}
+    if(c==="|"){out.push(cur0);cur0="";continue;}
+    cur0+=c;
+  }
+  out.push(cur0);
+  const t=out.map(x=>x.trim());
+  if(s[0]==="|")t.shift();
+  if(t.length&&t[t.length-1]===""&&s.endsWith("|")&&!s.endsWith("\\|"))t.pop();
+  return t;
+}
+function sgDelim(c){
+  let a=0,b=c.length;
+  if(c[a]===":")a++;
+  if(b>a&&c[b-1]===":")b--;
+  if(b<=a)return false;
+  for(let i=a;i<b;i++)if(c[i]!=="-")return false;
+  return true;
+}
+// The first pipe table in a body (lines, not inside a code block), or null when there is none or this page cannot edit it as a grid.
+function sgTable(body,which){
+  const ls=body.split("\n");
+  let fence=false,seen=0;
+  for(let i=0;i<ls.length;i++){
+    const t=ls[i].trimStart();
+    if(t.startsWith(SG_FENCE)||t.startsWith(SG_TILDE)){fence=!fence;continue;}
+    if(fence||i+1>=ls.length||!ls[i].includes("|")||!ls[i+1].includes("|")||!ls[i+1].includes("-"))continue;
+    const al=sgSplit(ls[i+1]);
+    if(!al.length||!al.every(sgDelim))continue;
+    const head=sgSplit(ls[i]);
+    if(head.length!==al.length)continue;
+    let j=i+2;
+    while(j<ls.length&&ls[j].includes("|")&&ls[j].trim()!=="")j++;
+    const run=ls.slice(i,j);
+    // Tables before the wanted one are counted and skipped.
+    if(seen++<(which||0)){i=j-1;continue;}
+    // Indented lines, more cells than the header, or a table over the limits: edited as text instead.
+    if(run.some(l=>l[0]===" "||l[0]==="\t"))return null;
+    const rows=run.slice(2).map(sgSplit);
+    if(head.length>12||rows.length>50||rows.some(r=>r.length>head.length)||head.concat(...rows).some(c=>c.length>500))return null;
+    rows.forEach(r=>{while(r.length<head.length)r.push("");});
+    const before=run.join("\n");
+    if(sgBad(before))return null;
+    return {before:before,head:head,align:al,rows:rows};
+  }
+  return null;
+}
+// What the composer offers for the selection: a table grid when the words are in the record's table, else the whole text. null: nothing to offer.
+// The rendered table the comment is on: a cell or row comment, the "Whole table" click, or a selection that starts in one. Read from the page, not from the words.
+function sgTableEl(c){
+  const n=c.element?c.back:c.tbl||(c.recordLabel==="Whole table"?c.back:null);
+  const e=n&&n.nodeType===1&&n.closest?n:null;
+  return e?e.closest(".md-table"):null;
+}
+function sgPlan(c){
+  if(!c||!c.recordHash)return null;
+  const rec=findRec(c.recordId);
+  if(!rec||SG_TYPES.indexOf(rec.dataset.type)<0)return null;
+  const raw=sgRaw(c.recordId);
+  if(!raw||raw.length>SG_MAX)return null;
+  const te=sgTableEl(c);
+  // The record's n-th rendered table is the n-th pipe table in its body; the header must agree or the grid is not offered.
+  if(te){
+    const idx=[...rec.querySelectorAll(".md-table")].filter(x=>recOf(x)===rec).indexOf(te);
+    const tb=idx<0?null:sgTable(raw,idx);
+    const th=te.querySelectorAll("thead th").length;
+    if(tb&&(!th||th===tb.head.length))return {kind:"table",raw:raw,tb:tb};
+  }
+  // Any other part of a drawing has no suggestion.
+  if(c.element)return null;
+  if(sgBad(raw))return null;
+  return {kind:"text",raw:raw};
+}
+function sgEsc(c){
+  let o="";
+  for(let i=0;i<c.length;i++){
+    const ch=c[i];
+    if(ch==="\\"&&i+1<c.length){o+=ch+c[i+1];i++;continue;}
+    o+=ch==="|"?"\\|":ch;
+  }
+  return o;
+}
+// The table's lines from a grid (header first). Rows with every cell empty are left out: that is how a row is removed.
+function sgLines(grid,align){
+  const row=(cells)=>"| "+cells.map(sgEsc).join(" | ")+" |";
+  const out=[row(grid[0].map(x=>x.trim())),"| "+align.join(" | ")+" |"];
+  for(let i=1;i<grid.length;i++){const r=grid[i].map(x=>x.trim());if(!r.every(x=>x===""))out.push(row(r));}
+  return out;
+}
+function sgCells(){return [...sgGrid.rows].map(tr=>[...tr.querySelectorAll("input")].map(i=>i.value));}
+function sgLabel(){
+  [...sgGrid.rows].forEach((tr,ri)=>[...tr.querySelectorAll("input")].forEach((inp,c)=>{inp.setAttribute("aria-label",(ri?"Row "+ri:"Header")+", column "+(c+1));}));
+}
+function sgRowAdd(cells,at){
+  const tr=sgGrid.insertRow(at);
+  for(let c=0;c<sg.tb.head.length;c++){
+    const inp=document.createElement("input");
+    inp.type="text";inp.className="sg-cell";inp.maxLength=500;inp.value=cells[c]||"";inp.dataset.c=String(c);
+    tr.insertCell(-1).append(inp);
+  }
+  sgLabel();
+  return tr;
+}
+// The suggestion to send, or null: nothing offered, or nothing changed.
+function sgBuild(){
+  if(!sg||!cur)return null;
+  if(sg.kind==="text"){
+    const after=sgText.value.replace(/\r\n?/g,"\n").trim();
+    if(!after||after===sg.raw)return null;
+    return {v:1,kind:"text",base:cur.recordHash,before:sg.raw,after:after};
+  }
+  const after=sgLines(sgCells(),sg.tb.align).join("\n");
+  if(after===sgLines([sg.tb.head].concat(sg.tb.rows),sg.tb.align).join("\n"))return null;
+  return {v:1,kind:"table",base:cur.recordHash,before:sg.tb.before,after:after};
+}
+// What the server refuses in the new text (server.ts validateSuggestion), said before Send so one bad suggestion never blocks an import.
+const SG_UNSEEN=/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/u;
+function sgNewBad(t){
+  if(t.includes(SG_FENCE)||t.includes(SG_TILDE))return "The suggestion cannot hold a code fence.";
+  for(const l of t.split("\n")){let i=0;while(i<l.length&&/[\s>*+.)0-9-]/.test(l[i]))i++;if(l.startsWith("::",i))return "A line in the suggestion cannot start with ::.";}
+  for(let i=t.indexOf("<");i>=0;i=t.indexOf("<",i+1)){const n=t[i+1];if(n!==undefined&&/[A-Za-z/!?]/.test(n))return "The suggestion cannot hold HTML: write < with a space after it.";}
+  if(SG_UNSEEN.test(t))return "The suggestion holds a hidden character (pasted, likely). Retype that part.";
+  return "";
+}
+let sgMsg=false;
+// Send is on when there is a reason and, with a suggestion open, when it changes something the server will take.
+function moreReady(){
+  const q=sg?sgBuild():null,bad=q?sgNewBad(q.after):"";
+  if(bad){showMsg(bad,false);sgMsg=true;}else if(sgMsg){showMsg("",false);sgMsg=false;}
+  moreForm.querySelector(".go").disabled=!(moreText.value.trim()&&(!sg||(q!==null&&!bad)));
+}
+function sgReset(){
+  sg=null;sgBox.hidden=true;sgText.value="";sgGrid.replaceChildren();sgTextW.hidden=false;sgGridW.hidden=true;
+  sgLink.setAttribute("aria-expanded","false");sgLink.textContent="Suggest a change";
+  document.getElementById("ask-label").textContent="Your comment";
+}
+function sgSync(){sgLink.hidden=!sg&&!sgPlan(cur);}
+function sgOpen(plan,seed){
+  sg=plan;sgBox.hidden=false;
+  if(plan.kind==="text"){
+    sgTextW.hidden=false;sgGridW.hidden=true;
+    sgText.value=seed&&typeof seed.text==="string"&&seed.text.length<=SG_MAX?seed.text:plan.raw;
+  }else{
+    sgTextW.hidden=true;sgGridW.hidden=false;sgGrid.replaceChildren();
+    const n=plan.tb.head.length,g=seed&&Array.isArray(seed.grid)&&seed.grid.length>0&&seed.grid.length<=51&&seed.grid.every(r=>Array.isArray(r)&&r.length===n&&r.every(x=>typeof x==="string"&&x.length<=500))?seed.grid:[plan.tb.head].concat(plan.tb.rows);
+    g.forEach(r=>sgRowAdd(r,-1));
+  }
+  sgLink.setAttribute("aria-expanded","true");sgLink.textContent="Remove the suggestion";
+  document.getElementById("ask-label").textContent="Why you suggest it";
+  // A suggestion waits on the author: it starts as needing action, until the writer chooses otherwise.
+  if(!needsTouched)needsBox.checked=true;
+  moreReady();position();
+}
+// A draft kept across a reload: only when it is the same kind of suggestion the page would offer now.
+function sgRestore(d){
+  const p=sgPlan(cur);
+  if(!p||!d||typeof d!=="object"||p.kind!==d.kind)return;
+  sgOpen(p,d);
+}
+sgLink.addEventListener("click",()=>{
+  if(sg){sgReset();if(!needsTouched)needsBox.checked=moreText.value.includes("?");moreReady();position();return;}
+  const p=sgPlan(cur);if(!p)return;
+  sgOpen(p,null);
+  (p.kind==="text"?sgText:sgGrid.querySelector("input")).focus();
+});
+sgText.addEventListener("input",moreReady);
+sgGrid.addEventListener("input",moreReady);
+// A cell grid: Enter adds a row below, Backspace in a row with nothing in it takes the row out, the arrows move between rows.
+sgGrid.addEventListener("keydown",(e)=>{
+  const inp=e.target.closest&&e.target.closest("input.sg-cell");
+  if(!inp||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
+  const tr=inp.closest("tr"),ri=tr.rowIndex,c=Number(inp.dataset.c)||0,rows=sgGrid.rows;
+  const go=(r)=>{const row=rows[r];if(!row)return;const t=row.querySelectorAll("input")[c];if(t)t.focus();};
+  if(e.key==="Enter"){
+    e.preventDefault();
+    if(rows.length>50)return;
+    sgRowAdd([],ri+1);go(ri+1);moreReady();position();
+  }else if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+    e.preventDefault();go(ri+(e.key==="ArrowDown"?1:-1));
+  }else if(e.key==="Backspace"&&ri>0&&inp.value===""&&[...tr.querySelectorAll("input")].every(i=>i.value==="")){
+    e.preventDefault();
+    tr.remove();sgLabel();go(ri-1);moreReady();position();
+  }
+});
+function sgState(){return sg?{kind:sg.kind,text:sgText.value,grid:sg.kind==="table"?sgCells():null}:null;}
 function showMore(mode,keep){
   moreMode="comment";
   popState="more";
+  if(!keep)sgReset();
+  sgSync();
   // An element comment says what it is about: the chip is the anchor.
   // A whole-record comment on a drawing or image names it the same way ("Whole flow").
   askChip.hidden=!(cur&&(cur.element||cur.recordLabel));askChip.textContent=cur&&cur.element?cur.elementLabel||cur.element:cur&&cur.recordLabel?cur.recordLabel:"";
@@ -700,6 +962,9 @@ function evaluate(){
   if(!a.quote){hide();return;}
   const keep=range.cloneRange();
   cur={recordId:rec.dataset.recordId,recordHash:rec.dataset.hash||"",quote:a.quote,prefix:a.prefix,suffix:a.suffix,scope:scopeOf(a.quote),rect:()=>keep.getBoundingClientRect()};
+  // A selection that starts inside a rendered table: the suggestion is that table's grid.
+  const st=range.startContainer,se=st.nodeType===1?st:st.parentElement,tbl=se&&se.closest?se.closest(".md-table"):null;
+  if(tbl)cur.tbl=tbl;
   showPop();
 }
 function openRecordAsk(rec,anchorEl){
@@ -716,9 +981,11 @@ async function save(slot,text){
   busy=true;
   const c=cur,before=popState;
   popState="saving";
-  pop.querySelectorAll("button,textarea").forEach(b=>{b.disabled=true;});
+  pop.querySelectorAll("button,textarea,input.sg-cell").forEach(b=>{b.disabled=true;});
   const picked=slotsEl.querySelector('[data-slot="'+CSS.escape(String(slot))+'"]');
   const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,reader:me(),element:c.element||"",fyi:slot==="comment"&&!needsBox.checked});
+  const sgq=slot==="comment"?sgBuild():null;
+  if(sgq)req.suggestion=sgq;
   if(picked)picked.textContent="Saving";
   try{
     const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify(req)});
@@ -754,6 +1021,8 @@ function saveLocal(slot,text){
   const c=cur;if(!c)return;
   const req=buildRequest({slot:slot,recordId:c.recordId,recordHash:c.recordHash,quote:c.quote,prefix:c.prefix,suffix:c.suffix,text:text,reader:me(),element:c.element||"",fyi:slot==="comment"&&!needsBox.checked});
   if(req.kind!=="comment"){showPop();return;}
+  const sgq=slot==="comment"?sgBuild():null;
+  if(sgq)req.suggestion=sgq;
   const a=cleanAsk(Object.assign({id:"local-"+Date.now().toString(36)+"-"+(localSeq++)+"-"+Math.random().toString(36).slice(2,8),local:true,doc:DOC_ID,created:new Date().toISOString(),status:"pending"},req));
   asks.push(a);localSave();
   hideBack();
@@ -806,7 +1075,7 @@ async function syncLocal(){
   try{
     for(const a of mine){
       const an=Object.assign({},a.anchor);
-      const r=await fetch("/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify({kind:a.kind,reader:a.reader,text:a.text,anchor:an,clientId:a.id})});
+      const r=await fetch("/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify(Object.assign({kind:a.kind,reader:a.reader,text:a.text,anchor:an,clientId:a.id},a.fyi===true?{fyi:true}:{},a.suggestion?{suggestion:a.suggestion}:{}))});
       // Refused (the record is gone, say): it stays on the page, still exportable. Others are still tried.
       if(!r.ok)continue;
       const data=cleanAsk(await r.json().catch(()=>null));
@@ -920,7 +1189,141 @@ function flipBtns(act,a,done,rc,fc){
   if(done||a.fyi!==true)mk(rc,done?"Reopen":"Resolve");
   if(canFlip(a))mk(fc,a.fyi===true?"Needs action":"Mark FYI").dataset.fyi=a.fyi===true?"0":"1";
 }
+/* A suggested change on a card: a word diff for text, a row diff for a table. Built with text nodes only. */
+function sgToks(s){
+  const out=[];
+  let i=0;
+  while(i<s.length){
+    const w=/\s/.test(s[i]);
+    let j=i+1;
+    while(j<s.length&&/\s/.test(s[j])===w)j++;
+    out.push(s.slice(i,j));i=j;
+  }
+  return out;
+}
+// What stays, goes and comes in between two lists: runs of {t:"=" | "-" | "+", v:[items]}. Past a size, all of one then all of the other.
+function sgOps(a,b){
+  let p=0;
+  while(p<a.length&&p<b.length&&a[p]===b[p])p++;
+  let e=0;
+  while(e<a.length-p&&e<b.length-p&&a[a.length-1-e]===b[b.length-1-e])e++;
+  const A=a.slice(p,a.length-e),B=b.slice(p,b.length-e),m=A.length,n=B.length,ops=[];
+  const add=(t,vs)=>{if(!vs.length)return;const l=ops[ops.length-1];if(l&&l.t===t)l.v.push(...vs);else ops.push({t:t,v:vs.slice()});};
+  add("=",a.slice(0,p));
+  if(!m||!n||m*n>2500000){add("-",A);add("+",B);}
+  else{
+    const w=n+1,L=new Uint16Array((m+1)*w);
+    for(let i=m-1;i>=0;i--)for(let j=n-1;j>=0;j--)L[i*w+j]=A[i]===B[j]?L[(i+1)*w+j+1]+1:Math.max(L[(i+1)*w+j],L[i*w+j+1]);
+    let i=0,j=0;
+    while(i<m&&j<n){
+      if(A[i]===B[j]){add("=",[A[i]]);i++;j++;}
+      else if(L[(i+1)*w+j]>=L[i*w+j+1]){add("-",[A[i]]);i++;}
+      else{add("+",[B[j]]);j++;}
+    }
+    add("-",A.slice(i));add("+",B.slice(j));
+  }
+  add("=",a.slice(a.length-e));
+  return ops;
+}
+// Changes split only by spaces read as one: "Hand edit." out, "One line per component." in, not word by word interleaved.
+function sgJoin(ops){
+  const out=[];
+  for(let k=0;k<ops.length;k++){
+    const o=ops[k];
+    if(o.t==="="&&!(k>0&&k<ops.length-1&&o.v.every(t=>!t.trim()))){out.push(o);continue;}
+    const l=out[out.length-1];
+    let g=l&&l.t!=="="?l:null;
+    if(!g){g={t:"c",d:[],i:[]};out.push(g);}
+    if(o.t!=="+")g.d.push(...o.v);
+    if(o.t!=="-")g.i.push(...o.v);
+  }
+  const res=[];
+  out.forEach(o=>{if(o.t==="="){res.push(o);return;}if(o.d.length)res.push({t:"-",v:o.d});if(o.i.length)res.push({t:"+",v:o.i});});
+  return res;
+}
+function sgProse(before,after){
+  const ops=sgJoin(sgOps(sgToks(before),sgToks(after))),box=el("div","sg-diff");
+  // A long unchanged run shows only the words next to a change; the rest folds to an ellipsis that Show all opens.
+  const CTX=16;
+  let len=0,nl=0,cut=false;
+  const shown=(t)=>{len+=t.length;nl+=t.split("\n").length-1;};
+  ops.forEach((o,k)=>{
+    if(o.t!=="="){const t=o.v.join("");shown(t);box.append(el(o.t==="-"?"del":"ins","",t));return;}
+    const first=k===0,last=k===ops.length-1,keepA=first?0:CTX,keepB=last?0:CTX;
+    if(o.v.length<=keepA+keepB+CTX){const t=o.v.join("");shown(t);box.append(document.createTextNode(t));return;}
+    cut=true;
+    const a=o.v.slice(0,keepA).join(""),mid=o.v.slice(keepA,o.v.length-keepB).join(""),b=o.v.slice(o.v.length-keepB).join("");
+    shown(a+b);
+    if(a)box.append(document.createTextNode(a));
+    box.append(el("span","sg-gap",first?"\u2026 ":last?" \u2026":" \u2026 "),el("span","sg-hid",mid));
+    if(b)box.append(document.createTextNode(b));
+  });
+  return {node:box,more:cut||nl+Math.ceil(len/40)>6,long:nl+Math.ceil(len/40)>6};
+}
+function sgRowDiff(before,after){
+  const rowsOf=(s)=>s.split("\n").filter((l,i)=>i!==1&&l.trim()!=="").map(sgSplit);
+  const key=(r)=>r.join("\u0001"),by=new Map();
+  const ka=rowsOf(before).map(r=>{by.set(key(r),r);return key(r);}),kb=rowsOf(after).map(r=>{by.set(key(r),r);return key(r);});
+  const ops=sgOps(ka,kb);
+  const shown=[];
+  let same=0;
+  for(let i=0;i<ops.length;i++){
+    const o=ops[i];
+    if(o.t==="="){same+=o.v.length;continue;}
+    if(o.t==="-"&&ops[i+1]&&ops[i+1].t==="+"){
+      const nx=ops[i+1],k=Math.min(o.v.length,nx.v.length);
+      for(let x=0;x<k;x++)shown.push({k:"changed",was:by.get(o.v[x]),now:by.get(nx.v[x])});
+      o.v.slice(k).forEach(v=>shown.push({k:"removed",was:by.get(v)}));
+      nx.v.slice(k).forEach(v=>shown.push({k:"added",now:by.get(v)}));
+      i++;continue;
+    }
+    o.v.forEach(v=>shown.push(o.t==="-"?{k:"removed",was:by.get(v)}:{k:"added",now:by.get(v)}));
+  }
+  const tb=document.createElement("table");tb.className="sg-rows";
+  let cols=1,count=0;
+  const line=(cls,mark,say,cells)=>{
+    const tr=tb.insertRow(-1);tr.className=cls;
+    if(count>=6)tr.setAttribute("data-x","1");
+    count++;
+    const mk=tr.insertCell(-1);mk.className="sg-mk";mk.append(el("span","vh",say),document.createTextNode(mark));
+    cells.forEach(c=>{tr.insertCell(-1).textContent=c;});
+    cols=Math.max(cols,cells.length+1);
+  };
+  shown.forEach(s=>{
+    if(s.k==="changed"){line("sg-del","\u2212","Changed row, was: ",s.was);line("sg-add","+","Changed row, now: ",s.now);}
+    else if(s.k==="removed")line("sg-del","\u2212","Removed row: ",s.was);
+    else line("sg-add","+","Added row: ",s.now);
+  });
+  if(same){const tr=tb.insertRow(-1);tr.className="sg-note";const td=tr.insertCell(-1);td.colSpan=cols;td.textContent=same+(same===1?" row unchanged":" rows unchanged");}
+  const w=el("div","sg-scroll-r");w.tabIndex=0;w.setAttribute("role","region");w.setAttribute("aria-label","Suggested table change");w.append(tb);
+  return {node:w,more:count>6,rows:count};
+}
+function sgCard(a){
+  const g=a.suggestion,w=el("div","sg");
+  w.dataset.kind=g.kind;
+  w.append(el("p","sg-cap",g.kind==="table"?"Suggested table change":"Suggested change"));
+  const r=g.kind==="table"?sgRowDiff(g.before,g.after):sgProse(g.before,g.after);
+  w.append(r.node);
+  if(r.more){
+    w.dataset.fold="1";if(r.long)w.dataset.long="1";
+    const all=g.kind==="table"?"Show all "+r.rows+" rows":"Show all";
+    const b=el("button","sg-more",all);b.type="button";b.dataset.all=all;b.setAttribute("aria-expanded","false");
+    w.append(b);
+  }
+  return w;
+}
+// Can this reader act on the suggestion here: the author, with the server up, on a comment still waiting.
+function sgActionable(a){return isAuthor()&&serverUp===true&&!a.local&&!a.saved&&!!a.suggestion&&a.status==="pending"&&typeof AU_TOKEN==="string"&&!!AU_TOKEN;}
+// The page no longer holds the text the suggestion was written on (or the server said so).
+function sgStale(a){
+  if(a.sgStale===true)return true;
+  const rec=findRec(a.anchor.recordId);
+  return !rec||(rec.dataset.hash||"")!==a.suggestion.base;
+}
 function buildCard(a,n,outdated){
+  // An applied suggestion changed the text on purpose: its card is done, not out of date.
+  if(a.suggestion&&a.status==="resolved")outdated=false;
+  const sgNow=sgActionable(a),sgOld=sgNow&&sgStale(a);
   const label=KIND_LABEL[a.kind]||a.kind;
   const isComment=a.kind==="comment";
   // Simpler and More detail are the author's own asks to the agent: they take a reply and Resolve like a comment.
@@ -949,6 +1352,8 @@ function buildCard(a,n,outdated){
     q.append(quote);
   }
   if(a.text)q.append(el("p","qtext",a.text));
+  if(a.suggestion)q.append(sgCard(a));
+  if(sgOld)q.append(el("p","qnote sg-stale","The text changed since this was suggested."));
   if(a.replies&&a.replies.length){
     const th=el("div","thread");
     a.replies.forEach(r=>{const p=el("p","qreply");p.append(metaLine(r.by,r.ts),el("span","qreply-t",r.text));th.append(p);});
@@ -956,15 +1361,21 @@ function buildCard(a,n,outdated){
   }
   if(a.saved)q.append(el("p","qnote","Saved with this page. To reply or resolve, open the doc with ${CMD} serve."));
   else if(a.local)q.append(el("p","qnote","Only on this page so far. Send it to the author from the list."));
-  else if(!threaded||outdated)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):"Saved. The author will see it"));
+  else if((!threaded||outdated)&&!sgOld)q.append(el("p","qnote",outdated?(a.anchor.element?"Saved against a position in the drawing, and the drawing has changed since: it is no longer shown on a part.":"Text changed since this ask."):"Saved. The author will see it"));
   const act=el("div","q-act");
   if(a.saved)return q;
+  if(sgNow){
+    // Stale: the text moved on, so only Decline is left.
+    if(!sgOld){const ac=el("button","q-accept","Accept");ac.type="button";ac.dataset.askId=a.id;ac.setAttribute("aria-label","Accept this suggested change");act.append(ac);}
+    const dc=el("button","q-decline","Decline");dc.type="button";dc.dataset.askId=a.id;dc.setAttribute("aria-label","Decline this suggested change");act.append(dc);
+  }
   if(threaded&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
-    flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi");
+    // A pending suggestion is decided by Accept or Decline: Resolve, Mark FYI and Discard stay off until then.
+    if(!sgNow)flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi");
   }
-  const dis=el("button","q-discard","Discard");dis.type="button";dis.dataset.askId=a.id;
-  act.append(dis);q.append(act);
+  if(!sgNow){const dis=el("button","q-discard","Discard");dis.type="button";dis.dataset.askId=a.id;act.append(dis);}
+  q.append(act);
   return q;
 }
 // A thread's title and section, as the page shows them.
@@ -1015,6 +1426,7 @@ function asksRow(it,recIdx){
   top.append(el("span","status status-"+state,STATE_LABEL[state]));
   const what=el("span","ai-what",(KIND_LABEL[a.kind]||a.kind)+": ");
   what.append(el("span",a.anchor.element?"ai-chip":a.anchor.quote?"ai-quote":"ai-whole",snip.length>280?snip.slice(0,277)+"...":snip));
+  if(a.suggestion)what.append(" (suggests a change)");
   if(it.outdated)what.append(" (outdated)");
   if(!it.inLens)what.append(" (That record is not in this doc)");
   row.append(top,el("span","ai-where",whereOf(rec)),what);
@@ -1283,11 +1695,49 @@ async function undo(id,btn){
   }catch(err){btn.disabled=false;btn.after(" Not restored: "+err.message);}
 }
 
+// Accept / Decline a suggested change (the author's own click). One at a time: the flag is set before the first await.
+async function sgSettle(action,id,btn){
+  if(sgBusy)return;
+  sgBusy=true;
+  const q=btn.closest(".query"),act=btn.parentElement,btns=[...act.querySelectorAll("button")];
+  btns.forEach(b=>{b.disabled=true;});
+  q.querySelectorAll(".qerr").forEach(x=>x.remove());
+  const fail=(msg)=>{btns.forEach(b=>{b.disabled=false;});q.insertBefore(el("p","qerr",msg),act);};
+  const back=()=>{const c=document.getElementById("q-"+id);if(c)c.focus({preventScroll:true});};
+  try{
+    const body=action==="accept"?{id:id,base:typeof AU_BASE==="string"?AU_BASE:""}:{id:id};
+    const r=await fetch("/author/suggest/"+action,{method:"POST",headers:postHdr(),body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>({}));
+    if(action==="accept"&&r.status===409&&j&&j.stale===true){
+      const a=asks.find(x=>x.id===id);if(a)a.sgStale=true;
+      applyAsks();back();say("The text changed since this was suggested. Only Decline is left.");
+      return;
+    }
+    if(!r.ok||!j||j.ok!==true){
+      const why=j&&Array.isArray(j.errors)&&j.errors[0]?String(j.errors[0]):(j&&j.error)||("Server said "+r.status);
+      fail((action==="accept"?"Not applied: ":"Not declined: ")+why);
+      return;
+    }
+    const i=asks.findIndex(x=>x.id===id),rv=j.review?cleanAsk(j.review):null;
+    if(i>=0&&rv)asks[i]=rv;
+    if(action==="decline"){applyAsks();back();say("Declined");return;}
+    // The text is written. Move the page's hash on, redraw the changed record in place, and look for its new mark.
+    if(typeof auSetBase==="function"&&typeof j.base==="string")auSetBase(j.base);
+    applyAsks();
+    say(j.resolved===false?"Applied, but the comment could not be marked done. Keep or Undo it in the page.":"Applied. Keep or Undo it in the page.");
+    if(typeof auDone==="function")await auDone(j,{});else{location.reload();return;}
+    applyAsks();
+    if(typeof auVerLoad==="function")auVerLoad();
+    back();
+  }catch(err){fail("Not "+(action==="accept"?"applied":"declined")+": the server is not answering.");}
+  finally{sgBusy=false;}
+}
+
 /* Wiring */
 document.addEventListener("selectionchange",()=>{clearTimeout(selTimer);selTimer=setTimeout(evaluate,coarse.matches?300:120);});
 addEventListener("scroll",position,{passive:true});
 addEventListener("resize",position);
-const keepSelection=(e)=>{if(!e.target.closest("textarea"))e.preventDefault();};
+const keepSelection=(e)=>{if(!e.target.closest("textarea,input.sg-cell"))e.preventDefault();};
 pop.addEventListener("mousedown",keepSelection);
 pop.addEventListener("pointerdown",keepSelection);
 pop.addEventListener("click",(e)=>{
@@ -1295,9 +1745,9 @@ pop.addEventListener("click",(e)=>{
   if(!b||b.disabled)return;
   pickSlot(b.dataset.slot);
 });
-moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.value.trim();if(t)save("comment",t);});
+moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.value.trim();const q=sg?sgBuild():null;if(t&&(!sg||(q!==null&&!sgNewBad(q.after))))save("comment",t);});
 moreText.addEventListener("input",()=>{
-  moreForm.querySelector(".go").disabled=!moreText.value.trim();
+  moreReady();
   // A question is something to answer: ticked once, until the writer chooses.
   if(moreMode==="comment"&&!needsTouched&&!needsBox.checked&&moreText.value.includes("?")){needsBox.checked=true;}
 });
@@ -1383,6 +1833,15 @@ main.addEventListener("click",(e)=>{
   if(ck){e.preventDefault();focusMark(ck.dataset.cardKey);return;}
   const ct=t.closest("button[data-cite]");
   if(ct){flashRecord(ct.dataset.cite,ct);return;}
+  const sa=t.closest(".q-accept");
+  if(sa){sgSettle("accept",sa.dataset.askId,sa);return;}
+  const sd=t.closest(".q-decline");
+  if(sd){sgSettle("decline",sd.dataset.askId,sd);return;}
+  const sm=t.closest(".sg-more");
+  if(sm){
+    const w=sm.closest(".sg"),open=w.dataset.open!=="1";
+    w.dataset.open=open?"1":"0";sm.setAttribute("aria-expanded",String(open));sm.textContent=open?"Show less":sm.dataset.all;return;
+  }
   const rp=t.closest(".q-reply");
   if(rp){openReply(rp.dataset.askId,rp);return;}
   const fy=t.closest(".q-fyi");

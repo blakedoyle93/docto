@@ -5,6 +5,15 @@ import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { restatus, type Reply } from "./answer.js";
 
+/** A proposed edit carried by a comment: `base` is the record hash it was written against, `before` and `after` plain markdown bodies (a table: the whole pipe table). Only on kind comment. */
+export interface Suggestion {
+  v: 1;
+  kind: "text" | "table";
+  base: string;
+  before: string;
+  after: string;
+}
+
 export interface Review {
   id: string;
   /** The doc this review belongs to: see docIdOf. Absent on files written before reviews were scoped. */
@@ -18,6 +27,8 @@ export interface Review {
   status: string;
   /** A comment that is a remark, not a request: it never counts as open. Absent (the default, and every older file) means it needs action. Only on kind comment. */
   fyi?: boolean;
+  /** A proposed change to the record's text (see Suggestion). Accepting it is the author's own action, never an approval. */
+  suggestion?: Suggestion;
   outdated?: boolean;
   /** Thread replies from the doc author (or anyone), oldest first. */
   replies?: { ts: string; by: string; text: string; /** HMAC under the listen key, only on a reply the author filed from their own page. */ sig?: string }[];
@@ -138,6 +149,10 @@ export function readReview(raw: unknown, id: string): Review | string {
   for (const k of ["quote", "prefix", "suffix", "scope", "recordHash", "element"]) {
     const bad = text(raw.anchor, k, "anchor.");
     if (bad) return bad;
+  }
+  if (raw.suggestion !== undefined) {
+    const g = raw.suggestion;
+    if (raw.kind !== "comment" || !isObj(g) || g.v !== 1 || (g.kind !== "text" && g.kind !== "table") || typeof g.base !== "string" || typeof g.before !== "string" || typeof g.after !== "string") return "suggestion has the wrong shape";
   }
   if (raw.replies !== undefined && !(Array.isArray(raw.replies) && raw.replies.every((r) => isObj(r) && typeof r.text === "string" && (r.by === undefined || typeof r.by === "string") && (r.ts === undefined || typeof r.ts === "string") && (r.sig === undefined || typeof r.sig === "string")))) {
     return "replies is not a list of replies";
@@ -422,6 +437,8 @@ export interface ReviewPatch {
 
 /** The one place a review changes after it is made: status, the outdated mark, a reply on the thread. Returns the new review, or why not. */
 export function patchReview(current: Review, patch: ReviewPatch, now = new Date()): { ok: true; review: Review } | { ok: false; error: string } {
+  // A suggestion is applied or declined by the author, never approved.
+  if (patch.status === "approved" && current.suggestion) return { ok: false, error: "a suggestion cannot be approved: accept or decline it" };
   if (patch.status === "approved" && !current.reply?.records.some((r) => r.status !== "error")) return { ok: false, error: "nothing to approve" };
   if (patch.reply && (current.replies?.length ?? 0) >= MAX_REPLIES) return { ok: false, error: "too many replies" };
   if (patch.fyi !== undefined && current.kind !== "comment") return { ok: false, error: "fyi is only for comments" };
@@ -449,6 +466,8 @@ export function savedForBuild(file: string, doc: { records: { id: string; visibi
     const r = replies ? { ...r0, replies: replies.map(({ ts, by, text }) => ({ ts, by, text })) } : r0;
     if (shown.has(r.anchor.recordId)) return r as Review;
     const { element: _e, ...anchor } = r.anchor;
-    return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } } as Review;
+    // A hidden record's words are not shown: its suggestion carries them.
+    const { suggestion: _g, ...bare } = r;
+    return { ...bare, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } } as Review;
   });
 }

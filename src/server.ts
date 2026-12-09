@@ -6,7 +6,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { parseDoc } from "./parse.js";
-import { BODY_KEYS, previewChange, previewDiff, runOp, withoutRevivedApprovals } from "./edit.js";
+import { BODY_KEYS, TEXT_TYPES, previewChange, previewDiff, runOp, withoutRevivedApprovals } from "./edit.js";
+import { TABLE_LIMITS, lines as mdLines, splitRow } from "./md-table.js";
 import { approvalLeak } from "./approval-leak.js";
 import { planApprove, planBase, safe } from "./approve-many.js";
 import { MAX_BATCH, guideStep, guidedDoc, guidedRenameNote, runBatch, type BatchOp } from "./guide.js";
@@ -14,7 +15,7 @@ import { AUDIENCES, isPlaceholder, recordTitle, type Audience } from "./records.
 import { loadFigures } from "./figure.js";
 import { IMAGE_MAX_BYTES, checkImage, storeImage } from "./author-image.js";
 import { reviewItemsFor } from "./lint.js";
-import { renderDoc, renderSection } from "./render.js";
+import { recordHash, renderDoc, renderSection } from "./render.js";
 import { MAX_IMPORT_BYTES, applyImport, planImport } from "./reviews-import.js";
 import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { changelogCache } from "./changelog.js";
@@ -28,12 +29,14 @@ import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, readRepl
 import { loadDocConfig } from "./doc-config.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
-import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review } from "./reviews.js";
+import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review, type Suggestion } from "./reviews.js";
 
 export { MAX_REPLIES, REVIEW_STATUSES, type Review };
 
 export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
+/** POST /reviews: a comment with a suggestion carries the record's body twice (before and after, 8,000 chars each). */
+const MAX_REVIEW_BODY_BYTES = 64 * 1024;
 const ID_SHAPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 export const SCOPES = ["term", "passage", "record"] as const;
@@ -94,13 +97,105 @@ function str(o: Record<string, unknown>, key: string, max: number, required: boo
   return { ok: true, value: v };
 }
 
+export const SUGGEST_MAX = 8000;
+const SUGGEST_KEYS = ["v", "kind", "base", "before", "after"];
+const DELIM_CELL = /^:?-+:?$/;
+
+/** Control, hidden and direction characters, unpaired surrogates: refused (never cleaned), so what is stored is what is applied. A line break is \n only. */
+function hiddenIn(s: string): boolean {
+  return UNSEEN.test(s) || s.replace(LONE, "") !== s;
+}
+
+/** A line that starts with :: once indents, quote marks, list markers and numbers are skipped (it could close or open a record block). Per line, no pattern over the text. */
+function colonLineIn(s: string): boolean {
+  for (const line of s.split("\n")) {
+    let i = 0;
+    while (i < line.length) {
+      const c = line[i] as string;
+      if (/\s/.test(c) || c === ">" || c === "-" || c === "*" || c === "+" || c === "." || c === ")" || (c >= "0" && c <= "9")) i++;
+      else break;
+    }
+    if (line.startsWith("::", i)) return true;
+  }
+  return false;
+}
+
+/** A "<" that opens a tag, a closing tag, a comment or an instruction. */
+function htmlIn(s: string): boolean {
+  for (let i = s.indexOf("<"); i >= 0; i = s.indexOf("<", i + 1)) {
+    const n = s[i + 1];
+    if (n !== undefined && /[A-Za-z/!?]/.test(n)) return true;
+  }
+  return false;
+}
+
+/** Why `s` is not one pipe table (a header row, an alignment row, then rows; nothing else, no blank line, inside TABLE_LIMITS), or null. */
+function tableProblem(s: string): string | null {
+  const ls = mdLines(s.trim());
+  if (ls.length < 2) return "a table needs a header row and an alignment row";
+  if (ls.length - 2 > TABLE_LIMITS.rows) return `a table holds at most ${TABLE_LIMITS.rows} rows`;
+  const head = splitRow(ls[0] as string);
+  if (!(ls[0] as string).includes("|") || head.length < 1) return "the first line is not a table header row";
+  if (head.length > TABLE_LIMITS.cols) return `a table holds at most ${TABLE_LIMITS.cols} columns`;
+  const align = splitRow(ls[1] as string);
+  if (!(ls[1] as string).includes("|") || align.length !== head.length || !align.every((c) => DELIM_CELL.test(c))) return "the second line is not the table's alignment row";
+  for (const [i, l] of ls.entries()) {
+    if (i < 2 && i !== 0) continue;
+    const cells = i === 0 ? head : splitRow(l);
+    if (i > 1 && (!l.includes("|") || l.trim() === "")) return "a table row is empty or has no |";
+    if (cells.length > head.length) return "a table row has more cells than the header";
+    if (cells.some((c) => c.length > TABLE_LIMITS.cell)) return `a table cell is over ${TABLE_LIMITS.cell} characters`;
+  }
+  return null;
+}
+
+/** Why a record cannot take a suggestion (only the text types can), or null. */
+export function suggestionTypeProblem(rec: { type: string } | undefined): string | null {
+  if (!rec) return "that record is not in this doc";
+  return (TEXT_TYPES as readonly string[]).includes(rec.type) ? null : "a suggestion can only change a text record (note, claim, evidence, decision, risk, term, goal, action, assumption, requirement, answer)";
+}
+
+/** The optional suggestion on a comment, checked on the parsed value. Line breaks are \n in what is kept. */
+function checkSuggestion(v: unknown, kind: string, anchorHash: string): Checked<Suggestion> {
+  if (kind !== "comment") return { ok: false, error: "suggestion is only for comments" };
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return { ok: false, error: "suggestion must be an object" };
+  const o = v as Record<string, unknown>;
+  const extra = Object.keys(o).find((k) => !SUGGEST_KEYS.includes(k));
+  if (extra !== undefined) return { ok: false, error: "suggestion has a field this version does not know" };
+  if (o.v !== 1) return { ok: false, error: "suggestion.v must be 1" };
+  if (o.kind !== "text" && o.kind !== "table") return { ok: false, error: "suggestion.kind must be text or table" };
+  if (typeof o.base !== "string" || o.base === "" || o.base !== anchorHash) return { ok: false, error: "suggestion.base must be the anchor's recordHash" };
+  const part = (k: "before" | "after"): Checked<string> => {
+    const raw = o[k];
+    if (typeof raw !== "string") return { ok: false, error: `suggestion.${k} must be a string` };
+    if (raw.length > SUGGEST_MAX) return { ok: false, error: `suggestion.${k} is longer than ${SUGGEST_MAX} characters` };
+    const t = raw.replace(/\r\n/g, "\n");
+    if (hiddenIn(t)) return { ok: false, error: `suggestion.${k} must not hold control, hidden or direction characters` };
+    return { ok: true, value: t };
+  };
+  const before = part("before");
+  if (!before.ok) return before;
+  const after = part("after");
+  if (!after.ok) return after;
+  if (after.value.trim() === "") return { ok: false, error: "suggestion.after is empty" };
+  if (after.value.trim() === before.value.trim()) return { ok: false, error: "suggestion changes nothing" };
+  if (after.value.includes("```") || after.value.includes("~~~")) return { ok: false, error: "suggestion.after must not contain code fences" };
+  if (colonLineIn(after.value)) return { ok: false, error: "suggestion.after must not have a line starting with ::" };
+  if (htmlIn(after.value)) return { ok: false, error: "suggestion.after must not contain HTML" };
+  if (o.kind === "table") {
+    const bad = tableProblem(before.value) ?? tableProblem(after.value);
+    if (bad) return { ok: false, error: `suggestion: ${bad}` };
+  }
+  return { ok: true, value: { v: 1, kind: o.kind, base: o.base, before: before.value, after: after.value } };
+}
+
 /** Validates a request body and returns only the known fields. */
 export function validateRequest(
   body: unknown,
   knownRecordIds?: ReadonlySet<string>,
   /** record id -> the element keys that record really has. With it, an anchor.element that names no element is refused. */
   knownElements?: ReadonlyMap<string, ReadonlySet<string>>,
-): Checked<Pick<Review, "kind" | "anchor" | "text" | "lens" | "reader" | "fyi" | "to">> {
+): Checked<Pick<Review, "kind" | "anchor" | "text" | "lens" | "reader" | "fyi" | "to" | "suggestion">> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, error: "body must be a JSON object" };
   }
@@ -153,10 +248,17 @@ export function validateRequest(
     if (knownElements && !knownElements.get(ao.recordId)?.has(ao.element)) return { ok: false, error: "anchor.element is not an element of that record" };
     element = ao.element;
   }
+  let suggestion: Suggestion | undefined;
+  if (o.suggestion !== undefined) {
+    const g = checkSuggestion(o.suggestion, o.kind, recordHash.value);
+    if (!g.ok) return g;
+    suggestion = g.value;
+  }
   return {
     ok: true,
     value: {
       kind: o.kind,
+      ...(suggestion ? { suggestion } : {}),
       ...(typeof o.lens === "string" ? { lens: o.lens } : {}),
       reader: plainName(reader.value),
       text: text.value,
@@ -733,7 +835,9 @@ export function createLdocServer(opts: ServeOptions): Server {
       const r: Review = authorToken ? one : { ...rest, ...(rest.replies ? { replies: rest.replies.map(({ ts, by, text }) => ({ ts, by, text })) } : {}) };
       if (shown?.has(r.anchor.recordId)) return r;
       const { element: _element, ...anchor } = r.anchor;
-      return { ...r, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } };
+      // A hidden record's words are not shown: its suggestion carries them.
+      const { suggestion: _suggestion, ...bare } = r;
+      return { ...bare, anchor: { ...anchor, quote: "", prefix: "", suffix: "" } };
     });
     return { reviews, others: [...set.others.values()].reduce((a, b) => a + b, 0), unassigned: set.unassigned.length, unreadable: set.unreadable.length };
   }
@@ -825,6 +929,95 @@ export function createLdocServer(opts: ServeOptions): Server {
     runner = started.runner;
     return { ok: true };
   };
+  /**
+   * Accept or decline a comment's suggested change (author only). Accept lands the text as a pending change in place and
+   * joins the review (marks, Keep, Undo); it never approves and never keeps an approval. Decline settles the comment and
+   * writes no file. Both run in the edit chain, so a second click sees what the first did.
+   */
+  async function authorSuggest(req: IncomingMessage, action: "accept" | "decline"): Promise<{ status: number; body: unknown }> {
+    const body = (await readBody(req)) as { id?: unknown; base?: unknown };
+    if (typeof body !== "object" || body === null || Array.isArray(body) || typeof body.id !== "string" || !isReviewFileId(body.id)) throw new HttpError(400, "body needs id (a review id)");
+    if (action === "accept" && typeof body.base !== "string") throw new HttpError(400, "accept needs base (the hash of the file the page shows)");
+    const rid = body.id;
+    const pageBase = body.base;
+    const run = async (): Promise<{ status: number; body: unknown }> => {
+      const found = loadReviews(cur.file).mine.find((r) => r.id === rid);
+      if (!found) return { status: 404, body: { ok: false, errors: ["no such comment"] } };
+      const sg = found.suggestion;
+      if (found.kind !== "comment" || !sg) return { status: 422, body: { ok: false, errors: ["that comment carries no suggestion"] } };
+      if (found.status !== "pending") return { status: 409, body: { ok: false, errors: ["that suggestion is already settled"] } };
+      const settle = (patch: Parameters<typeof patchReview>[1]): Review | null => {
+        try {
+          const u = updateReview(cur.file, rid, (c) => patchReview(c, patch), "author");
+          return u.ok ? u.review : null;
+        } catch {
+          return null;
+        }
+      };
+      if (action === "decline") {
+        const review = settle({ status: "resolved" });
+        return review ? { status: 200, body: { ok: true, review } } : { status: 503, body: { ok: false, errors: ["the comment could not be updated, try again"] } };
+      }
+      const stamp = stampDoc(cur.file) ?? undefined;
+      const source = await readFile(cur.file, "utf8");
+      const parsed = parseDoc(source, cur.file);
+      if (parsed.errors.length) return { status: 422, body: { ok: false, errors: [`the doc has errors and cannot be changed: run ${CMD} check on it`] } };
+      const rec = parsed.doc.records.find((r) => r.id === found.anchor.recordId);
+      // The record is not what the suggestion was written against: nothing is written. Decline is all that is left.
+      const stale = { status: 409, body: { ok: false, stale: true, errors: ["The text changed since this was suggested."] } };
+      if (!rec || recordHash(rec) !== sg.base) return stale;
+      if (pageBase !== sha(source)) return { status: 409, body: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
+      const typeBad = suggestionTypeProblem(rec);
+      if (typeBad) return { status: 422, body: { ok: false, errors: [typeBad] } };
+      const nl = (s: string) => s.replace(/\r\n/g, "\n");
+      const bodyText = nl(rec.body);
+      let value: string;
+      if (sg.kind === "text") {
+        if (bodyText.trim() !== sg.before.trim()) return stale;
+        value = sg.after;
+      } else {
+        // The table's own lines, found in the body as the suggestion saw them; the rest of the body stays as it is.
+        const bl = bodyText.split("\n");
+        const was = mdLines(sg.before.trim()).map((l) => l.trimEnd());
+        const hits: number[] = [];
+        for (let i = 0; i + was.length <= bl.length; i++) {
+          let same = true;
+          for (let k = 0; k < was.length && same; k++) same = (bl[i + k] as string).trimEnd() === was[k];
+          if (same) hits.push(i);
+        }
+        if (hits.length === 0) return stale;
+        if (hits.length > 1) return { status: 422, body: { ok: false, errors: ["that table appears more than once in this record: edit it by hand"] } };
+        const at = hits[0] as number;
+        value = [...bl.slice(0, at), ...mdLines(sg.after.trim()), ...bl.slice(at + was.length)].join("\n");
+      }
+      // The same op a person's own text edit runs (raw: the text is taken as written). No keep-status and no approval: an approved record goes back to pending.
+      const res = runOp(source, cur.file, "set", { id: rec.id, key: "text", value, raw: "1" }, { attached: (id) => reviewItemsFor(cur.file, id) });
+      if (!res.ok) return { status: 422, body: { ok: false, errors: res.errors } };
+      if (res.source === source) return { status: 422, body: { ok: false, errors: ["nothing to apply: the text already reads that way"] } };
+      const leak = approvalLeak(source, res.source, cur.file);
+      if (leak) return { status: 422, body: { ok: false, errors: [leak] } };
+      const diff = previewChange(source, res.source) + (res.notes?.length ? `\n${res.notes.join("\n")}` : "");
+      // The version this review's Undo goes back to: the one held, else the doc as it reads before this write.
+      const base = reviewBase ?? (checkpoints ? checkpointBase(cur.file, checkpoints) : null);
+      const kept = writeWithUndo(cur.file, source, res.source, "accept suggestion (in the browser)", stamp ? { expect: stamp } : {});
+      // Joins the review as an agent turn does; the hash is the block as written, so it is not read as hand-edited.
+      let marked = false;
+      if (base) {
+        if (!reviewBase) resetReview(base);
+        reviewIds.add(rec.id);
+        const h = blockHashes(cur.file, res.source)?.get(rec.id);
+        if (h) reviewHash.set(rec.id, h); else reviewHash.delete(rec.id);
+        keepReview();
+        marked = true;
+      }
+      // Only now that the text is written: the comment is settled.
+      const review = settle({ status: "resolved", reply: { by: "author", text: "Applied" } });
+      return { status: 200, body: { ok: true, id: rec.id, diff, written: true, base: sha(res.source), undo: kept.ok, marked, resolved: review !== null, ...(review ? { review } : {}) } };
+    };
+    const next = editChain.then(run, run);
+    editChain = next.catch(() => undefined);
+    return next;
+  }
   const stopWatch = () => { watched?.w.close(); for (const l of watched?.live ?? []) l.close(); watched = null; };
   const sendAll = (event: string, data: string) => { for (const r of streams) r.write(`event: ${event}\ndata: ${data}\n\n`); };
   /** Agent status (`.docto/live/<doc>.jsonl`) and the reviews folder, watched while a page listens. A new newest line is pushed as `agent`; any change to a review file as a bare `reviews` tick. */
@@ -1027,6 +1220,17 @@ export function createLdocServer(opts: ServeOptions): Server {
       return;
     }
 
+    const suggest = /^\/author\/suggest\/(accept|decline)$/.exec(path);
+    if (suggest) {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      checkAuthorToken(req);
+      checkDoc(req);
+      const out = await authorSuggest(req, suggest[1] as "accept" | "decline");
+      send(res, out.status, out.body);
+      return;
+    }
+
     if (path === "/author/import") {
       if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
       if (method !== "POST") throw new HttpError(405, "method not allowed");
@@ -1043,9 +1247,13 @@ export function createLdocServer(opts: ServeOptions): Server {
       }
       if (method === "POST") {
         const doc = await loadDoc();
-        const body = await readBody(req);
+        const body = await readBody(req, MAX_REVIEW_BODY_BYTES);
         const checked = validateRequest(body, new Set(doc.records.map((r) => r.id)), elementKeys(doc));
         if (!checked.ok) throw new HttpError(400, checked.error);
+        if (checked.value.suggestion) {
+          const typeBad = suggestionTypeProblem(doc.records.find((r) => r.id === checked.value.anchor.recordId));
+          if (typeBad) throw new HttpError(400, typeBad);
+        }
         // A comment the page kept while the server was away comes with the id it had there. If that one is already
         // saved (it arrived, the answer was lost), it is returned as it is and nothing is written.
         const given = (body as { clientId?: unknown } | null)?.clientId;

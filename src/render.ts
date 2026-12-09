@@ -9,7 +9,7 @@ import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
 import { AUTHOR_CSS, authorScript } from "./author-client.js";
-import { currentValues } from "./edit.js";
+import { currentValues, TEXT_TYPES } from "./edit.js";
 import { VISUAL_TYPES, foldPlan, viewTop, type PlanItem } from "./order.js";
 export { VISUAL_TYPES };
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
@@ -41,7 +41,7 @@ import { KIT_CSS, kitMetaHtml, needsAttention, statusLineHtml } from "./po-kit-v
 import { A11Y_CSS, A11Y_SCRIPT, SKIP_HTML } from "./a11y.js";
 import { guideData } from "./guide.js";
 import { ROBOTS_META, descriptionMeta } from "./seo-meta.js";
-import { GUIDE_ID, BODIES_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID, TITLE_SUFFIX, WORDMARK, MARK_ID } from "./brand.js";
+import { GUIDE_ID, BODIES_ID, RAW_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID, TITLE_SUFFIX, WORDMARK, MARK_ID } from "./brand.js";
 
 export { markdownToHtml };
 
@@ -1013,6 +1013,20 @@ probe();
 
 const TEXT_FREE: readonly RecordType[] = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock"];
 
+/**
+ * Every page but the author's (which has its own bodies block): recordId to the body as written, for each visible text record
+ * a reader can suggest a change to. `<` is written as \u003c, so no body can close the script tag. Bodies over the suggestion limit are left out.
+ */
+function rawJson(doc: Doc): string {
+  const out: Record<string, string> = {};
+  for (const r of doc.records) {
+    if (r.visibility === "hidden" || !(TEXT_TYPES as readonly string[]).includes(r.type)) continue;
+    const b = r.body.replace(/\r\n?/g, "\n").trim();
+    if (b && b.length <= 8000) out[r.id] = b;
+  }
+  return `<script type="application/json" id="${RAW_ID}">${JSON.stringify(out).replace(/</g, "\\u003c")}</script>\n`;
+}
+
 /** Author mode only: each editable record's body as written, for the toolbar's text editor. Hidden records stay out of the page. */
 function bodiesJson(doc: Doc): string {
   const out: Record<string, string> = {};
@@ -1121,7 +1135,7 @@ ${menuHtml({
     author: !!author,
     unsigned: author ? unsignedIds(doc) : [],
   })}
-${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : ""}<script type="module">${script}</script>
+${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : rawJson(doc)}<script type="module">${script}</script>
 </body>
 </html>
 `;

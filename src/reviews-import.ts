@@ -7,7 +7,7 @@ import { elementKeys } from "./elements.js";
 import type { Doc } from "./records.js";
 import { recordHash } from "./render.js";
 import { docIdOf, loadReviews, writeReview, type Review } from "./reviews.js";
-import { newReviewId, plainText, validateRequest } from "./server.js";
+import { newReviewId, plainText, suggestionTypeProblem, validateRequest } from "./server.js";
 
 export const EXPORT_FORMAT = `${CMD}-reviews`;
 export const MAX_IMPORT = 500;
@@ -140,6 +140,13 @@ export function planImport(doc: Doc, file: string, data: unknown, opts: { force?
       errors.push(`review ${i + 1}: ${c.error}`);
       return;
     }
+    if (c.value.suggestion) {
+      const typeBad = suggestionTypeProblem(doc.records.find((r) => r.id === c.value.anchor.recordId));
+      if (typeBad) {
+        errors.push(`review ${i + 1}: ${typeBad}`);
+        return;
+      }
+    }
     const given = (raw as { created?: unknown }).created;
     const valid = typeof given === "string" && !Number.isNaN(Date.parse(given));
     // A date from the future (a wrong clock, or a made-up export) is brought back to now.
@@ -157,7 +164,8 @@ export function planImport(doc: Doc, file: string, data: unknown, opts: { force?
     // file said, with its place in the file for a missing date) is still checked so an earlier import is not repeated.
     const iso = valid ? new Date(given as string).toISOString() : "";
     const sha = (parts: unknown[]) => createHash("sha1").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
-    const imported = sha(["v2", me, value.reader, iso, value.kind, value.anchor, value.text]);
+    // A suggestion is part of what the comment is: two comments that differ only in it are not the same comment.
+    const imported = sha(["v2", me, value.reader, iso, value.kind, value.anchor, value.text, ...(value.suggestion ? [value.suggestion] : [])]);
     const legacy = sha([me, v.reader, typeof given === "string" ? given : `#${i}`, v.kind, v.anchor, v.text]);
     if (have.has(imported) || have.has(legacy)) {
       dup++;

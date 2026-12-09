@@ -32,6 +32,8 @@ export const DOC_HEADER = `x-${CMD}-doc`;
 /** Element ids for the data blocks a built page carries. */
 export const FIGS_ID = `${CMD}-figs`;
 export const BODIES_ID = `${CMD}-bodies`;
+/** Every page: the raw body of each text record, for a reader's "Suggest a change" to prefill from. */
+export const RAW_ID = `${CMD}-raw`;
 /** Author mode: each record's field values as `set` takes them, for the Set menu. */
 export const VALS_ID = `${CMD}-vals`;
 /** Author mode: what the guided steps need to know about the doc (its sections, which records there are). */
