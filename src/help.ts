@@ -402,10 +402,10 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "share", group: "Share", summary: "write one doc as a folder to hand over: the page, its comments export and a README",
-    usage: ["share <file.md> [-o <folder>] [--no-approvers] [--changelog]"],
-    flags: [["-o PATH", "Where to write the folder (default out/share/<name>/)"], ["--no-approvers", "Leave the names on approval stamps out of the copy (the day stays; the source doc is not changed). Without it the page shows who approved each record, and the command and README.txt say so"], ["--changelog", "Put the git change log in the page (as build --changelog): commit hashes, days and subjects, off unless given"]],
-    examples: ["share holds.md", "share holds.md -o ~/Desktop/holds"],
-    exit: ["0  the folder was written", "1  the doc has errors or the folder cannot be written"],
+    usage: ["share <file.md> [-o <folder>] [--no-approvers] [--changelog]", "share <file.md> --zip [-o <file.zip>] [--no-approvers] [--changelog]"],
+    flags: [["-o PATH", "Where to write the folder (default out/share/<name>/), or with --zip the file (default out/share/<name>.zip)"], ["--zip", "Write one .zip holding the same three files in a folder named after the doc. Only a new name, or a zip share wrote before, is written"], ["--no-approvers", "Leave the names on approval stamps out of the copy (the day stays; the source doc is not changed). Without it the page shows who approved each record, and the command and README.txt say so"], ["--changelog", "Put the git change log in the page (as build --changelog): commit hashes, days and subjects, off unless given"]],
+    examples: ["share holds.md", "share holds.md -o ~/Desktop/holds", "share holds.md --zip"],
+    exit: ["0  the folder or the zip was written", "1  the doc has errors or the folder or zip cannot be written"],
   },
   {
     name: "export", group: "Share", summary: "print one doc as plain Markdown to paste into Notion or Confluence",

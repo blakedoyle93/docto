@@ -17,6 +17,7 @@ export function skipLens(args: string[], i: number): number {
 export const LIBRARY_HELP = `  ${CMD} library <folder> [-o <out-folder>] [--stale-days N] [--strict] [--excerpts]   --excerpts puts the code evidence cites into each page (off by default; lists what went in, with a warning). Build every doc under the folder (markdown with ${CMD}'s frontmatter and ::: records; not node_modules, not folders or files starting with a dot, never through a link, never a file over the doc size limit, at most ${LIBRARY_MAX_DOCS.toLocaleString("en-US")} docs) to <out>/<name>.html, each with the same pass and deadline as build, and write <out>/index.html (default out/library/): one self-contained page of cards (title, status, dates, section, record and pending counts, latest decision, open conflicts, owner: and tags: from frontmatter) with search over titles, decisions and text (start of a word; title ranks over decision over claim over the rest), status chips, a Decisions view across all docs linking to each record (<name>.html#r=<id>), Needs attention (pending records in a decided, built or shipped doc; open conflicts; a researching or decided doc unchanged for N days, default ${STALE_DAYS}), and sort. Keys: / search, arrows through results, Enter opens. A doc that does not parse is listed with its error and the rest are built (exit 1); the whole build has a time budget as well, and docs it does not reach are listed the same way. Each built doc gets a small Library link. A page is named after its path alone, so its name does not change when other docs are added; a rebuild removes the pages of docs that are gone (only pages a library build wrote) and lists them. Only replaces pages it wrote
   ${CMD} library --serve <folder> [--port N]   The same library on 127.0.0.1 (a free port unless --port), read-only: GET only, no author mode, no comments or asks read or written. A doc is rebuilt when its file changes
   ${CMD} library --check <folder> [--strict]   Across docs: every doc that does not parse (with a plain line when a decision supersedes one in another doc), two docs with one file name or one title, and a link to another doc's record (plan.md#r=id) that is not there. Ends "Library: N docs, E with errors, W warnings". Exit 1 on errors, and with --strict on warnings and when the library is not whole (stopped at the doc cap, a folder more than 40 levels down, docs not built for lack of time: each printed as "Not the whole library: ..."). --strict on a plain build fails the same way when the library is not whole
+  ${CMD} share <file.md> --zip [-o <file.zip>]   The same three files as one .zip (default out/share/<name>.zip), in a folder named after the doc, for mail or chat. Written whole or not at all; only a new name, or a zip ${CMD} share wrote before, is ever written. Takes the same flags as share
   ${CMD} share <file.md> [-o <folder>] [--no-approvers] [--excerpts [--repos name=path ...]]   Cited code is NOT put in the copy unless you pass --excerpts (then the files that went in are listed with a warning: the page contains source code). Approval stamps (approved by NAME on DAY) are part of the page: the command says so, and --no-approvers leaves the names out of the copy (the day stays; the source is not changed). library takes --no-approvers too. Write a folder holding one doc for a static host or a shared drive (default out/share/<name>/): index.html (the built page), reviews-export.json and README.txt. The export holds only comments and asks on records that are in the page (never one on a hidden record), only the approved parts of an answer, names without email addresses, and nothing discarded; the last line says how many ("2 comments, 1 ask (answers approved only), 0 dropped"). Paths on your machine (/Users/..., /home/..., ~/..., $HOME/..., /Volumes/..., C:\\..., network shares; spaces included) are replaced in the copy, each with a warning naming its line and exactly what was replaced; the source is not changed. Only writes into a new or empty folder, or one it made. Nothing is uploaded: there is no sign-in and no hosting, you copy the folder where your team can read it
   ${CMD} export <file.md> --md [--out FILE.md] [--mark-pending] [--force]   The doc as plain Markdown with no ::: lines, to paste into Notion or Confluence: sections as ## headings, text records as paragraphs, evidence as a quote with its source, options as a table (chosen row marked), decisions with who and when, drawings as their list of steps. Printed, or written to --out (never over the doc; over another file only with --force). Pending records are included; --mark-pending says "(not reviewed)" on each. Hidden records, ids, approval stamps and comments are left out; paths on your machine are replaced with a warning
 `;
@@ -124,6 +125,7 @@ export function shareCmd(args: string[]): number {
   let noApprovers = false;
   let excerpts = false;
   let changelog = false;
+  let zip = false;
   const given: Record<string, string> = {};
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
@@ -134,6 +136,7 @@ export function shareCmd(args: string[]): number {
     } else if (a === "--no-approvers") noApprovers = true;
     else if (a === "--excerpts") excerpts = true;
     else if (a === "--changelog") changelog = true;
+    else if (a === "--zip") zip = true;
     else if (a === "--repos") {
       const took = takeRepos(args, i, given);
       if (typeof took === "string") return err(took), 1;
@@ -143,13 +146,15 @@ export function shareCmd(args: string[]): number {
     else return err(`${CMD} share needs exactly one file (got ${file} and ${a})`), 1;
   }
   if (!file) return err(`${CMD} share needs a file`), 1;
-  const target = out ?? join("out", "share", basename(file, extname(file)) || "doc");
-  const res = shareDoc(file, target, { ...(noApprovers ? { noApprovers } : {}), ...(excerpts ? { excerpts: { given } } : {}), ...(changelog ? { changelog: true } : {}) });
+  const stem = basename(file, extname(file)) || "doc";
+  const target = out ?? (zip ? join("out", "share", `${stem}.zip`) : join("out", "share", stem));
+  if (zip && !target.toLowerCase().endsWith(".zip")) return err("with --zip, -o names the file and must end in .zip"), 1;
+  const res = shareDoc(file, target, { ...(zip ? { zip: true } : {}), ...(noApprovers ? { noApprovers } : {}), ...(excerpts ? { excerpts: { given } } : {}), ...(changelog ? { changelog: true } : {}) });
   if (!res.ok) return err(res.error), 1;
   for (const w of res.warnings) err(w);
   for (const w of res.written) say(`Wrote ${w}`);
   if (res.approvers) say(`${approversNote("the shared page")} Leave the names out with --no-approvers`);
   if (res.excerpts) { const l = excerptLines(res.excerpts); for (const x of l.say) say(x); for (const x of l.warn) err(x); }
-  say(`Shared "${res.title.replace(/\s+/g, " ").slice(0, 80)}" into ${target}: ${res.summary}. Nothing was uploaded: copy the folder to where your team reads docs`);
+  say(`Shared "${res.title.replace(/\s+/g, " ").slice(0, 80)}" into ${target}: ${res.summary}. Nothing was uploaded: ${zip ? "send the zip, or unpack it" : "copy the folder to"} where your team reads docs`);
   return 0;
 }
