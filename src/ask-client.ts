@@ -551,7 +551,8 @@ const secOpen=new Map();
 const BUCKET_NAME={open:"Needs action",fyi:"FYI",resolved:"Resolved",all:"All"};
 const narrow=()=>matchMedia("(max-width: 699px)").matches;
 // A reader with ten comments or fewer gets a plain list and Next: no tabs, Mine, section, sort or key hint (they come past ten).
-function asksPlain(){return !isAuthor()&&asksList.children.length<=10;}
+// An author with nothing in the inbox gets the same: one line, no tabs, filters, key hint, Next or Import (the first comment brings them).
+function asksPlain(){return asksList.children.length===0||(!isAuthor()&&asksList.children.length<=10);}
 function asksPass(li){return asksPlain()||((!asksMine||li.dataset.mine==="1")&&(!asksSec||li.dataset.sec===asksSec));}
 function asksApplyFilter(){
   const n={open:0,fyi:0,resolved:0,discarded:0};
@@ -559,6 +560,7 @@ function asksApplyFilter(){
   const rows=[...asksList.children];
   const plain=asksPlain(),flt=plain?"all":asksFilter;
   ["asks-filter","asks-tools","asks-keys"].forEach(id=>{document.getElementById(id).hidden=plain;});
+  document.getElementById("asks-next").hidden=!rows.length;
   rows.forEach(li=>{
     const pass=asksPass(li),b=li.dataset.bucket;
     if(pass)n[b]++;
@@ -578,7 +580,7 @@ function asksApplyFilter(){
   let t="";
   if(!shown){
     if(serverUp===null&&!rows.length)t="Loading comments.";
-    else if(!rows.length)t=location.protocol==="http:"?"No comments yet. Select words in the page and choose Comment to start one.":"No comments on this copy yet. Select words in the page and choose Comment to write one.";
+    else if(!rows.length)t=location.protocol==="http:"?(isAuthor()?"No comments yet.":"No comments yet. Select words in the page and choose Comment to start one."):"No comments on this copy yet. Select words in the page and choose Comment to write one.";
     else if(asksMine&&!me())t="Mine needs your name. It is asked for the first time you write a comment or a reply.";
     else if(asksMine||asksSec)t="Nothing here for "+(asksMine?"you":"this section")+(asksMine&&asksSec?" in this section":"")+". Turn off Mine or pick All sections.";
     else if(asksFilter==="open")t="Nothing needs action."+(n.fyi?" "+n.fyi+" FYI.":"")+(n.resolved?" "+n.resolved+" resolved.":"");
@@ -1730,6 +1732,8 @@ function applyAsks(){
   cmChip.classList.toggle("cm-rd",!isAuthor());
   cmChip.replaceChildren(el("span","cm-n",String(open)),el("span","cm-w",isAuthor()?"open":open===1?"comment":"comments"));
   if(open)cmChip.removeAttribute("data-zero");else cmChip.setAttribute("data-zero","");
+  // The author's "N open" has nothing to say at 0: it hides (the Menu's Comments row still opens the list). A reader's count stays.
+  cmChip.hidden=isAuthor()&&!open;
   const cnt=(open?open+" need action":"Nothing needs action")+(fyi?", "+fyi+" FYI":"");
   cmChip.setAttribute("title",cnt);
   cmChip.setAttribute("aria-label",cnt+(items.length-open-fyi?", "+(items.length-open-fyi)+" more":"")+". Open the comments list");
@@ -1750,7 +1754,7 @@ function applyAsks(){
     const how=document.getElementById("asks-export-how");
     how.replaceChildren("The author takes "+(mine.length===1?"it":"them")+" in with ",el("code","","${CMD} reviews import "+shq(DOC_ID||"<doc.md>")+" <file>"));
   }
-  if(impBox)impBox.hidden=!impAuthorOn();
+  if(impBox)impBox.hidden=!impAuthorOn()||!items.length;
   asksBtn.hidden=!items.length&&!lines.length&&!impAuthorOn();
   // A page with no server (a built copy, or the server gone) says what it cannot do, and offers the export in its place.
   const ro=document.getElementById("asks-ro");
