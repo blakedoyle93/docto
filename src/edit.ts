@@ -2240,7 +2240,17 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
  * then the doc is read once and checked (same records, same statuses, and every value reads back as written). The one-at-a-time
  * path reads the whole doc twice per record, which is quadratic. Approval is untouched.
  */
+// (writeStamps below does the work for these and for the doc-ref stamps.)
 export function setCiteBaselines(src: string, file: string, edits: { id: string; hash?: string; on?: string; state?: "ok" | "drifted" }[]): EditResult {
+  return writeStamps(src, file, edits.map((e) => ({ id: e.id, pairs: [["cite_hash", e.hash], ["cite_on", e.on], ["cite_state", e.state]] })), (t) => t === "evidence" || t === "schema", "evidence or schema ");
+}
+
+/** The stamp of a doc ref (cite-doc.ts): doc-hash and doc-on on the record that holds the ref. Called only by `docto cite-check`, a person's command; `set`, the page and every MCP tool refuse both keys. Approval is untouched. */
+export function setDocStamps(src: string, file: string, edits: { id: string; hash: string; on: string }[]): EditResult {
+  return writeStamps(src, file, edits.map((e) => ({ id: e.id, pairs: [["doc-hash", e.hash], ["doc-on", e.on]] })), () => true, "");
+}
+
+function writeStamps(src: string, file: string, edits: { id: string; pairs: (readonly [string, string | undefined])[] }[], typeOk: (t: RecordType) => boolean, kind: string): EditResult {
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const byId = new Map(loaded.doc.records.map((r) => [r.id, r]));
@@ -2248,12 +2258,12 @@ export function setCiteBaselines(src: string, file: string, edits: { id: string;
   const parts = src.split(/(\r?\n)/);
   for (const e of edits) {
     const rec = byId.get(e.id);
-    if (!rec || (rec.type !== "evidence" && rec.type !== "schema")) return fail(`no evidence or schema record "${e.id}"`);
+    if (!rec || !typeOk(rec.type)) return fail(`no ${kind}record "${e.id}"`);
     const first = parts[(rec.line - 1) * 2] as string;
     const span = attrBraces(first);
     if (!span) return fail(`cannot find attributes on the opening line of ${e.id}`);
     let inner = first.slice(span.open + 1, span.close);
-    for (const [k, v] of [["cite_hash", e.hash], ["cite_on", e.on], ["cite_state", e.state]] as const) {
+    for (const [k, v] of e.pairs) {
       if (v === undefined) continue;
       const a2 = attr(k, v);
       if (a2 === null) return fail("quotes and newlines are not allowed in a value");
@@ -2270,7 +2280,7 @@ export function setCiteBaselines(src: string, file: string, edits: { id: string;
   const now = new Map(check.doc.records.map((r) => [r.id, r]));
   for (const e of edits) {
     const x = now.get(e.id);
-    if ((e.hash !== undefined && x?.extra?.cite_hash !== e.hash) || (e.on !== undefined && x?.extra?.cite_on !== e.on) || (e.state !== undefined && x?.extra?.cite_state !== e.state)) return fail(`${e.id}: the recorded value does not read back as written, nothing written`);
+    if (e.pairs.some(([k, v]) => v !== undefined && x?.extra?.[k] !== v)) return fail(`${e.id}: the recorded value does not read back as written, nothing written`);
   }
   return { ok: true, source: next, id: edits[0]?.id ?? "", at: byId.get(edits[0]?.id ?? "")?.line ?? 1 };
 }

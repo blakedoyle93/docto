@@ -194,7 +194,9 @@ export const VERIFY_KEYS = ["verified_by", "verified_on", "review_by"] as const;
 /** Days after which a refs-checked day is stale, when the doc sets no refs-stale-days. */
 export const REFS_STALE_DAYS = 14;
 
-export const REF_KINDS = ["github", "notion", "slack", "ticket"] as const;
+export const REF_KINDS = ["github", "notion", "slack", "ticket", "doc"] as const;
+/** Most `doc:` refs one record holds: each is drawn as a quoted block under it. */
+export const DOC_REFS_PER_RECORD = 4;
 export const TICKET_PROVIDERS = ["linear", "jira", "github-issue"] as const;
 export type TicketProvider = (typeof TICKET_PROVIDERS)[number];
 export type RefKind = (typeof REF_KINDS)[number];
@@ -203,11 +205,13 @@ export interface Ref {
   kind: RefKind;
   /** The token as written after "kind:". */
   target: string;
-  /** Resolved https link. */
+  /** Resolved https link. Empty for a doc ref: where its page is depends on the build (cite-doc.ts). */
   href: string;
+  /** Doc only: the other doc's path as written, relative to this doc (`doc:plans/holds.md#d-renew`). Its `id` is the record named there. */
+  path?: string;
   /** Ticket only: where the ticket lives. */
   provider?: TicketProvider;
-  /** Ticket only: the ticket's own id, as the author wrote it (ENG-412). */
+  /** Ticket: the ticket's own id, as the author wrote it (ENG-412). Doc: the id of the record in the other doc. */
   id?: string;
   /** Ticket only: status text the author set with ticket-status. Never fetched from the provider. */
   status?: string;

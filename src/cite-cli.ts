@@ -1,12 +1,14 @@
 // `docto cite-check <doc> [--repos name=path ...] [--strict] [--dry-run]`: check every code citation in a doc against
-// the code, record the excerpt hash of the ones not seen before, and report the ones that changed since.
+// the code, record the excerpt hash of the ones not seen before, and report the ones that changed since. The same run
+// checks every doc: ref (a record quoted from another doc, cite-doc.ts) and records its text's hash the same way.
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { CMD } from "./brand.js";
 import { HARD, SOFT, baselineValue, checkCites, repoResolver, type CiteResult } from "./cite.js";
 import type { Citation } from "./cite-shape.js";
 import { today } from "./decisions.js";
-import { setCiteBaselines } from "./edit.js";
+import { docStampEdits, loadDocRefs } from "./cite-doc.js";
+import { setCiteBaselines, setDocStamps } from "./edit.js";
 import { LIMITS } from "./limits.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
@@ -80,6 +82,15 @@ export function citeCheckCmd(args: string[], out: (s: string) => void = (s) => p
     if (res.ok) next = res.source;
     else failed = res.errors.join(" ");
   }
+  // The records other docs lend this one (doc: refs) are checked in the same run: a first check records what each says now (doc-hash, doc-on), a later one says which changed. Never replaced once recorded.
+  const loads = loadDocRefs(doc, file);
+  const stampEdits = docStampEdits(doc, loads);
+  let docFailed: string | null = null;
+  if (stampEdits.length && !dry && failed === null) {
+    const res = setDocStamps(next, file, stampEdits.map((e) => ({ id: e.id, hash: e.hash, on: day })));
+    if (res.ok) next = res.source;
+    else docFailed = res.errors.join(" ");
+  }
   const final: CiteResult[] = results.map((r) => {
     if (!todo.includes(r)) return r;
     if (dry) return { ...r, detail: "would record this excerpt (dry run: nothing written)" };
@@ -97,10 +108,20 @@ export function citeCheckCmd(args: string[], out: (s: string) => void = (s) => p
     } catch (e) { err(`could not write ${file}: ${(e as Error).message}\n`); return 1; }
   }
   for (const r of final) out(`${r.status.padEnd(12)} ${r.id}  ${clean(r.src)}${r.hash ? `  ${r.hash}` : ""}${r.status === "ok" || r.status === "recorded" ? "" : `\n             ${clean(r.detail)}`}\n`);
+  const docLines = doc.records.flatMap((r) => (loads.get(r.id) ?? []).map((l) => ({ id: r.id, l })));
+  const docWord = (s: string): string => (s !== "unstamped" ? s : dry || docFailed !== null || failed !== null ? "unrecorded" : "recorded");
+  for (const { id, l } of docLines) {
+    const w = docWord(l.status);
+    const detail = w === "missing" ? (l.why ?? "not found") : w === "drifted" ? `the record changed${l.on ? ` since ${l.on}` : ""}: read it again. To accept the new text, delete this record's doc-hash and doc-on and check again` : w === "unrecorded" ? (dry ? "would record this record's text (dry run: nothing written)" : `could not record: ${docFailed ?? failed}`) : "";
+    out(`${w.padEnd(12)} ${clean(id)}  doc:${clean(l.target)}${detail ? `\n             ${clean(detail)}` : ""}\n`);
+  }
+  if (docFailed !== null) err(`could not record the doc refs: ${docFailed}\n`);
   if (skipped) out(`${skipped} more citation${skipped === 1 ? "" : "s"} not checked (at most 500 a run)\n`);
   const count = (...s: string[]) => final.filter((r) => s.includes(r.status)).length;
   out(`${final.length} citation${final.length === 1 ? "" : "s"}: ${count("ok")} unchanged, ${count("recorded")} recorded, ${count("drifted")} drifted, ${count(...HARD)} broken, ${count("unmapped", "unresolved")} with no repo\n`);
-  const hard = failed !== null || final.some((r) => HARD.includes(r.status));
-  const soft = final.some((r) => SOFT.includes(r.status));
+  const docCount = (s: string) => docLines.filter((d) => docWord(d.l.status) === s).length;
+  if (docLines.length) out(`${docLines.length} doc ref${docLines.length === 1 ? "" : "s"}: ${docCount("ok")} unchanged, ${docCount("recorded")} recorded, ${docCount("drifted")} changed, ${docCount("missing")} missing\n`);
+  const hard = failed !== null || docFailed !== null || final.some((r) => HARD.includes(r.status)) || docCount("missing") > 0;
+  const soft = final.some((r) => SOFT.includes(r.status)) || docCount("drifted") > 0;
   return hard || (strict && (soft || skipped > 0)) ? 1 : 0;
 }

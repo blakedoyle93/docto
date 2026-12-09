@@ -316,7 +316,9 @@ function build(args: string[]): number {
     process.stderr.write(`${clock.error}\n`);
     return 1;
   }
-  const pass = docPass(source, file, { today: clock.day, assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(withChanges ? { changes: readChangelog(file) } : {}), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}) }) });
+  // A doc quoted from the same folder builds to a page beside this one (out/<name>.html): the quote's chip links it. A doc in another folder gets no link.
+  const siblingPage = (rel: string, id: string): string | undefined => (out === undefined && !rel.includes("/") ? `${encodeURIComponent(basename(rel, extname(rel)))}.html#r=${encodeURIComponent(id)}` : undefined);
+  const pass = docPass(source, file, { today: clock.day, docRefs: { href: siblingPage }, assets: (d) => ({ figures: (figures = loadFigures(d, file)), docId: docIdOf(file), saved: savedForBuild(file, d), ...(withChanges ? { changes: readChangelog(file) } : {}), ...(excerptsFlag ? { excerpts: (excerptRun = excerptsFor(d, file, given)).excerpts } : {}) }) });
   const { errors } = pass;
   if (errors.length > 0 || pass.html === null) {
     for (const e of errors) process.stderr.write(`${formatError(e)}\n`);
