@@ -43,7 +43,8 @@ export const NAV_CSS = `
 .nn-x{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--paper);border-radius:var(--r);background:transparent;color:var(--paper);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .doc-section>.sec-head>h2:focus{outline:none}
 .doc-section>.sec-head>h2:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-@supports selector(:has(a)){.rec>summary.jf:focus-visible{outline:none}.rec:has(>summary.jf:focus-visible){outline:2px solid var(--brand-pink);outline-offset:4px;border-radius:2px}}
+/* The #r= box hugs the record's text column (the measure), not the margin-note gutter beside it; drawn (wide) records are boxed across. */
+@supports selector(:has(a)){.rec>summary.jf:focus-visible{outline:none}.rec:has(>summary.jf:focus-visible)::before{content:"";position:absolute;top:-8px;bottom:-8px;left:-8px;width:calc(min(100%,var(--measure)) + 16px);border:2px solid var(--brand-pink);border-radius:4px;pointer-events:none}.rec:is([data-type="flow"],[data-type="sequence"],[data-type="timeline"],[data-type="mock"],[data-type="schema"],[data-type="chart"],[data-type="diagram"],[data-type="problem"],[data-type="options"],[data-type="figure"]):has(>summary.jf:focus-visible)::before{width:auto;right:-8px}}
 @media print{.nav-note{display:none!important}}
 `;
 
