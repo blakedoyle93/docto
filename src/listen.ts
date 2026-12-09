@@ -147,7 +147,8 @@ export function unanswered(folder: string, key: Buffer, now: number = Date.now()
   const out: Unanswered[] = [];
   const sigsOf = (r: Review): string[] => (r.replies ?? []).flatMap((x) => (typeof x.sig === "string" ? [x.sig] : []));
   for (const [id, r] of reviews) {
-    if (r.status !== "pending") continue;
+    // A suggested change waits for the author's Accept or Decline: no agent acts on it or its thread.
+    if (r.status !== "pending" || r.suggestion !== undefined) continue;
     const name = `${id}.json`;
     const author = isAuthorNote(r, key, docs);
     const created = when(r.created);
@@ -314,7 +315,7 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
       if (seen.has(n)) continue;
       const mt = mtimeOf(n);
       const r = parseReview(dir, n);
-      const v = r && r.status === "pending" && isAuthorNote(r, key, docs) ? noteLine(r) : null;
+      const v = r && r.status === "pending" && r.suggestion === undefined && isAuthorNote(r, key, docs) ? noteLine(r) : null;
       // A file still being written (not parsable yet) is looked at again next time; a finished one that is not a note is not.
       if (v === null && n.endsWith(".json") && isReviewFileId(n.slice(0, -5)) && !settled(dir, n)) continue;
       seen.add(n);
@@ -333,7 +334,7 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
       if (!st) { st = { mtime: 0, sigs: new Set() }; replyState.set(n, st); }
       st.mtime = mt;
       const r = parseReview(dir, n);
-      if (!r || !docs.has(r.doc)) continue;
+      if (!r || !docs.has(r.doc) || r.suggestion !== undefined) continue;
       for (const x of r.replies ?? []) {
         if (typeof x.sig !== "string" || st.sigs.has(x.sig)) continue;
         if (/\(agent\)\s*$/i.test(x.by) || !verifyReply(key, r.id, r.doc, x, x.sig)) continue;
