@@ -3,7 +3,7 @@
 import type { Flow } from "./flow.js";
 import { ICON_W, layoutFlow, type FlowLayout, type PlacedNode } from "./flow-layout.js";
 import type { FlowKind } from "./flow.js";
-import { flowPath, flowSteps, playbackHtml } from "./playback.js";
+import { flowPath, flowSteps } from "./playback.js";
 import { elAttrs, type ElementRef } from "./elements.js";
 import { FLOW_TOOLS } from "./flow-tools.js";
 
@@ -18,6 +18,8 @@ function shapeEl(n: PlacedNode): string {
 
 /** In a narrow frame (a phone) a flow is never drawn smaller than this: below it the smallest label (12.5px) is under 11px, so the reader moves the drawing instead. A wide frame still fits the whole drawing, down to 0.6. */
 export const FLOW_MIN_SCALE = 0.88;
+/** A flow record in a wide frame is never drawn smaller than this: its smallest label (12.5px) stays at 12px. A drawing too wide for the frame at this scale keeps it and the frame scrolls sideways. */
+export const FLOW_READ_SCALE = 0.96;
 /** The width a drawing has inside a record on a 390px phone. A flow record that cannot fit it at FLOW_MIN_SCALE also carries a top-to-bottom drawing for a phone. */
 export const FLOW_PHONE_W = 348;
 /** The phone drawing sets its labels larger, so it may be drawn smaller and stay at 11px: 13.75 x 0.8. */
@@ -157,8 +159,30 @@ export function startX(W: number, vw: number, x: number, fx: number, fw: number)
  * the drawing is laid out at that scale, wider than the frame, and the frame scrolls sideways. Returns the drawing's
  * width in px then, else 0 (it fits, or the frame is wide and the drawing is scaled to it). Inlined into the page script.
  */
-export function flowScrollW(W: number, cw: number, min: number): number {
-  return cw < 600 && W * min > cw + 1 ? Math.ceil(W * min) : 0;
+export function flowScrollW(W: number, cw: number, min: number, any = false): number {
+  return (any || cw < 600) && W * min > cw + 1 ? Math.ceil(W * min) : 0;
+}
+
+/**
+ * Where a flow record's scrolling frame opens. At the drawing's left edge when the first box (fx, fw in drawing units,
+ * at scale s) is whole in the frame from there. Else with the first box in the middle, moved back so the frame's left
+ * edge cuts no box (`boxes` are [left, right] in px), as long as the first box stays whole in the frame.
+ * Inlined into the page script.
+ */
+export function flowStripStart(sw: number, frame: number, fx: number, fw: number, s: number, boxes: number[][]): number {
+  const max = Math.max(0, sw - frame), a = fx * s, b = (fx + fw) * s;
+  if (!(fw > 0) || b + 8 <= frame) return 0;
+  const mid = Math.max(0, Math.min(max, (a + b) / 2 - frame / 2));
+  let x = mid;
+  for (let pass = 0; pass < boxes.length; pass++) {
+    let moved = false;
+    for (let i = 0; i < boxes.length; i++) {
+      const box = boxes[i] as number[];
+      if ((box[0] as number) < x && (box[1] as number) > x) { x = Math.max(0, (box[0] as number) - 8); moved = true; }
+    }
+    if (!moved) break;
+  }
+  return Math.round(b <= x + frame ? x : mid);
 }
 
 /** Where a scrolling frame opens: the first box (fx, fw in drawing units, at scale s) in the middle, as far as the ends allow. Inlined into the page script. */
@@ -203,7 +227,28 @@ export const FLOW_CSS = `
 .flowrec{margin:0;max-width:880px}
 .rec[data-type="flow"]>.rbody{max-width:none}
 .flowrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
+.flowrec .fl-group text{font-size:12.5px}
+/* A flow record's step list is its playback. Play is text on the list's first line; a row is a step, its number the button. The row being shown carries the 3px brand rule a mock's step list uses. */
+.flowrec>.pb-list{display:block;margin-top:var(--s2)}
+.rbody .pb-head,.pb-head{display:flex;align-items:center;min-height:44px;margin:0;padding:0 4px 0 12px}
+.pb-list .pb-play{min-height:44px;min-width:44px;padding:0;border:0;background:none;color:var(--blue);font:600 var(--t2)/1 var(--sans);text-align:left;cursor:pointer}
+.pb-list .pb-play::before{content:none}
+.pb-list .pb-play:hover{text-decoration:underline;text-underline-offset:3px}
+.flowrec .fl-steps{display:block;margin:0;padding:0;list-style:none}
+.flowrec .fl-steps>li{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;min-height:44px;padding:0 4px 0 12px;border-top:1px solid var(--hair);color:var(--ink);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;overflow-wrap:anywhere}
+.flowrec .fl-steps>li:hover{background:var(--brand-tint)}
+.flowrec .fl-steps>li.pb-now{font-weight:700;background:none;box-shadow:inset 3px 0 0 var(--brand)}
+.fl-step{flex:none;align-self:stretch;min-width:24px;min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);font-variant-numeric:lining-nums tabular-nums;text-align:left;cursor:pointer}
+.fl-step:focus-visible{outline-offset:-2px}
+.fl-step-t{flex:1 1 0;min-width:0;padding:8px 0}
+/* A linked box in a row reads as its bold name in the link colour: no box, and it sits in the line like a word, so a wrapped row keeps its line spacing. Its 44px press area is an unseen box over it. */
+.flowrec .fl-steps .hop-link{position:relative;display:inline;min-height:0;min-width:0;margin:0;padding:0;border:0;border-radius:0;background:none;color:var(--blue);font:inherit;font-weight:700;text-align:left;cursor:pointer}
+.flowrec .fl-steps .hop-link::after{content:"";position:absolute;left:50%;top:50%;width:100%;min-width:44px;height:44px;translate:-50% -50%}
+.flowrec .fl-steps .hop-link:hover,.flowrec .fl-steps .hop-link:focus-visible{text-decoration:underline;text-underline-offset:3px}
 @media print{
+.flowrec>.pb-list{display:block}.pb-head{display:none!important}
+.flowrec .fl-steps>li,.flowrec .fl-steps>li.pb-now{min-height:0;font-weight:500;box-shadow:none;background:none}
+.fl-step{min-height:0}
 .fl-tools,.fl-off-paper{display:none!important}
 .fl-paper{margin:0 auto}
 .fl,.fl.fl-scroll{overflow:visible;break-inside:avoid}
@@ -231,20 +276,59 @@ export function flowListHtml(f: Flow, elements?: Map<string, ElementRef>): strin
   return `<details class="hops-alt"><summary>List view</summary><ol class="hops">${hops}</ol></details>`;
 }
 
-/** A standalone flow record body: drawing, list view, caption. */
+/** A label on one line: its line breaks and the spaces around them become one space. No pattern is run over the text. */
+const oneLine = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean).join(" ");
+
+/**
+ * A flow record's step list, which is also its playback: one numbered row a step, in the order Play walks them
+ * (flowSteps), always shown under the drawing. A row's number is its button; the page script (wirePlayback) lights the
+ * hop a pressed row stands for and brings it into the frame. Play is a text control on the list's first line.
+ * A box that links to a record is a button in its row, and the first row of an arrow carries the arrow's comment part.
+ */
+export function flowStepsHtml(f: Flow, title: string, elements?: Map<string, ElementRef>): string {
+  const steps = flowSteps(f);
+  if (steps.length < 2) return "";
+  const name = (id: string) => {
+    const n = f.nodes.find((x) => x.id === id);
+    const rec = f.links[id];
+    const text = esc(oneLine(n?.label ?? id));
+    return rec ? `<button type="button" class="hop-link" data-jump="${esc(rec)}">${text}</button>` : `<b>${text}</b>`;
+  };
+  // Two arrows between the same boxes share a key: the first one written carries it, as in the drawing.
+  const carries = new Map<string, number>();
+  f.edges.forEach((e, i) => { const k = `${e.from}>${e.to}`; if (!carries.has(k)) carries.set(k, i); });
+  const rows = steps
+    .map((s, i) => {
+      const e = s.e === undefined ? undefined : f.edges[s.e];
+      const key = e ? `${e.from}>${e.to}` : "";
+      const ref = e && carries.get(key) === s.e ? elements?.get(key) : undefined;
+      const text = e
+        ? `${name(e.from)} <span class="hop-arrow" aria-hidden="true">${e.style === "dotted" ? "⇢" : "→"}</span> ${name(e.to)}${e.label ? ` <span class="hop-label">${esc(oneLine(e.label))}</span>` : ""}`
+        : `${i ? "Also starts at" : "Start at"} ${name(s.n ?? "")}`;
+      return `<li${elAttrs(ref, { cell: true })}><button type="button" class="fl-step" data-i="${i}" tabindex="${i ? -1 : 0}" aria-label="Step ${i + 1}: ${esc(s.c)}"${ref ? ' aria-keyshortcuts="c"' : ""}>${i + 1}</button><span class="fl-step-t">${text}</span></li>`;
+    })
+    .join("");
+  return (
+    `<div class="pb pb-list" data-pb="flow" role="group" aria-label="Step through: ${esc(title)}" data-steps="${esc(JSON.stringify(steps))}">` +
+    `<p class="pb-head"><button type="button" class="pb-play" aria-pressed="false">Play</button></p>` +
+    `<ol class="hops fl-steps">${rows}</ol><span class="pb-say" aria-live="polite"></span></div>`
+  );
+}
+
+/** A standalone flow record body: drawing, step list (the playback), caption. */
 export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: Map<string, ElementRef>): string {
-  // A left-to-right flow too wide for a phone at a readable size also carries a top-to-bottom drawing of itself: the
-  // page script puts that one in the frame on a narrow screen (wireFlows). Same boxes, arrows and keys.
+  // A left-to-right flow too wide for paper at a readable size also carries a top-to-bottom drawing of itself, which is
+  // the one printed (flowPrintOn). Same boxes, arrows and keys. On a screen the drawing as written is always the one shown.
   const decor: FlowDecor = elements ? { elements } : {};
-  const wide = layoutFlow(flow);
+  const wide = layoutFlow(flow, false, true);
   let alt = "";
   if (wide.width * FLOW_MIN_SCALE > FLOW_PHONE_W) {
     // A left-to-right flow goes top to bottom; one that already does is drawn again in the tight phone layout.
     const down = { ...flow, dir: flow.dir === "LR" || flow.dir === "RL" ? ("TD" as const) : flow.dir };
-    const L = layoutFlow(down, true);
+    const L = layoutFlow(down, true, true);
     if (L.width < wide.width) alt = `<template class="fl-alt">${flowSvg(down, caption, id, { ...decor, layout: L, phone: true })}</template>`;
   }
-  return `<figure class="flowrec">${flowSvg(flow, caption, id, { ...decor, layout: wide })}${alt}${playbackHtml(flowSteps(flow), "flow", caption)}${flowListHtml(flow, elements)}<figcaption>${esc(caption)}</figcaption></figure>`;
+  return `<figure class="flowrec">${flowSvg(flow, caption, id, { ...decor, layout: wide })}${alt}${flowStepsHtml(flow, caption, elements)}<figcaption>${esc(caption)}</figcaption></figure>`;
 }
 
 /** Parent-side wiring; call wireFlows(root) after content is placed. Uses flashRecord from the ask script. */
@@ -284,15 +368,11 @@ ${flowFloor.toString()}
 ${startX.toString()}
 ${flowScrollW.toString()}
 ${flowScrollStart.toString()}
+${flowStripStart.toString()}
 ${flowPath.toString()}
 function wireFlows(root){
-  // On a narrow screen a flow that carries a phone drawing shows that one. Done before anything is wired to the frame.
-  if(matchMedia("(max-width:599px)").matches)root.querySelectorAll("template.fl-alt").forEach(t=>{
-    const fig=t.parentElement;if(!fig||!fig.classList.contains("flowrec"))return;
-    const fl=[...fig.children].find(c=>c.classList.contains("fl")),alt=t.content?t.content.querySelector(".fl"):null;
-    if(!fl||!alt||fl.dataset.wired||fl.dataset.alt)return;
-    const c=alt.cloneNode(true);c.dataset.alt="1";fl.replaceWith(c);
-  });
+  // A flow record shows the drawing as it was written at every width: where it is wider than its frame at a readable
+  // size, the frame is a strip that scrolls sideways and the step list under it brings each hop into view.
   root.querySelectorAll(".fl:not([data-wired])").forEach(fl=>{
     fl.dataset.wired="1";
     const svg=fl.querySelector("svg"),W=+fl.dataset.w,H=+fl.dataset.h;
@@ -356,16 +436,21 @@ function wireFlows(root){
     // Pan and zoom need a measured width; a flow inside a closed record has none yet, so wait until it is shown.
     const init=()=>{
       // A narrow frame may be taller, so a top-to-bottom drawing shows whole and the page scrolls past it under a finger.
-      const frame=svg.getBoundingClientRect().width,narrow=frame<600,MAXH=Math.max(+fl.dataset.maxh||380,narrow?640:0);
-      const MIN=+fl.dataset.min||flowFloor(W,frame,narrow);
+      // A flow record's frame is as tall as its drawing at a readable size (to 720px, 640px in a narrow frame).
+      const frame=svg.getBoundingClientRect().width,narrow=frame<600,MAXH=trace?(narrow?640:720):Math.max(+fl.dataset.maxh||380,narrow?640:0);
+      // A flow record keeps its labels readable in a wide frame too (12px), and is never shrunk to fit.
+      const MIN=+fl.dataset.min||(trace?(narrow?${FLOW_MIN_SCALE}:${FLOW_READ_SCALE}):flowFloor(W,frame,narrow));
       // A flow record that cannot show its whole width at a readable size is not cropped: the drawing keeps that
-      // size, the frame scrolls sideways, and it opens on the first box.
-      // A mock's trace panel is held to its frame the same way.
-      const sw=(trace||!!fl.dataset.fill||!!fl.closest(".mock-trace-body"))?flowScrollW(W,frame,MIN):0,cw=sw||frame;
+      // size, the frame scrolls sideways, and it opens at its left edge (or on the first box, with no box cut on the left).
+      // A mock's trace panel is held to its frame the same way, in a narrow frame only.
+      const sw=trace?flowScrollW(W,frame,MIN,true):(!!fl.dataset.fill||!!fl.closest(".mock-trace-body"))?flowScrollW(W,frame,MIN):0,cw=sw||frame;
       if(sw){svg.style.width=sw+"px";fl.classList.add("fl-scroll");}
-      const g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw;
+      const g=fitBox(W,H,cw,MAXH,MIN),boxH=g.boxH,ar=boxH/cw,strip=!!sw&&trace;
       svg.style.height=boxH+"px";
-      if(sw)fl.scrollLeft=flowScrollStart(sw,frame,+fl.dataset.fx||0,+fl.dataset.fw||0,g.s);
+      if(strip){
+        const px=[];nodes.forEach(n=>{if(typeof n.getBBox!=="function")return;try{const b=n.getBBox();px.push([b.x*g.s,(b.x+b.width)*g.s]);}catch(_){}});
+        fl.scrollLeft=flowStripStart(sw,frame,+fl.dataset.fx||0,+fl.dataset.fw||0,g.s,px);
+      }else if(sw)fl.scrollLeft=flowScrollStart(sw,frame,+fl.dataset.fx||0,+fl.dataset.fw||0,g.s);
       // The start view is the fitted scale, or the legible floor with the reader panning. The scale button shows the view as a percent of it and puts it back.
       const start=()=>({x:startX(W,g.vw,g.x,+fl.dataset.fx,+fl.dataset.fw),y:0,w:g.vw,h:g.vh});
       let vb=start();
@@ -434,6 +519,8 @@ function wireFlows(root){
         stopTween();
         if(e.pointerType==="touch")fl.classList.add("touched");
         if(pts.size===2){pinch=span();mid=between();drag=null;svg.classList.remove("drag");return;}
+        // A finger on a flow record's strip scrolls it (and the page) the browser's own way: nothing is dragged by hand.
+        if(strip&&e.pointerType==="touch"&&!zoomed())return;
         if(e.target.closest(".fl-node,.fl-gtoggle,.sq-msg,.sq-link,.el-n"))return;drag={x:e.clientX,y:e.clientY};svg.classList.add("drag");try{svg.setPointerCapture(e.pointerId);}catch(_){}});
       svg.addEventListener("pointermove",e=>{
         if(pts.has(e.pointerId))pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -442,7 +529,10 @@ function wireFlows(root){
           if(d>0){zoom(pinch/d,mid.x,mid.y);pinch=d;}
           const k=vb.w/(svg.getBoundingClientRect().width||1);vb.x-=(m.x-mid.x)*k;vb.y-=(m.y-mid.y)*k;mid=m;apply();
           return;}
-        if(!drag)return;const k=vb.w/svg.getBoundingClientRect().width;vb.x-=(e.clientX-drag.x)*k;vb.y-=(e.clientY-drag.y)*k;drag={x:e.clientX,y:e.clientY};apply();});
+        if(!drag)return;const k=vb.w/svg.getBoundingClientRect().width;
+        // The mouse on a flow record's strip moves the strip in its frame (the drawing is whole in it, so nothing is dragged out of sight); up and down only where the drawing is taller than the frame.
+        if(strip&&!zoomed()){fl.scrollLeft-=e.clientX-drag.x;if(vb.h<H){vb.y=Math.max(0,Math.min(H-vb.h,vb.y-(e.clientY-drag.y)*k));apply();}drag={x:e.clientX,y:e.clientY};return;}
+        vb.x-=(e.clientX-drag.x)*k;vb.y-=(e.clientY-drag.y)*k;drag={x:e.clientX,y:e.clientY};apply();});
       const end=(e)=>{pts.delete(e.pointerId);pinch=0;mid=null;drag=null;svg.classList.remove("drag");};
       svg.addEventListener("pointerup",end);svg.addEventListener("pointercancel",end);
       // Print gets the whole drawing as a static SVG, whatever the pan and zoom state is.

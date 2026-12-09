@@ -34,8 +34,10 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 /**
  * `tight` is the phone drawing: arrow labels take no room between boxes (they sit on their arrows, over a halo, and are
  * kept inside the drawing's width), and ranks stand a little further apart to leave the labels a line each.
+ * `crop` cuts the drawing to its boxes, groups, arrows and labels plus the margin (a flow record asks for it, so its
+ * frame is as tall as the drawing and no taller); without it the size is the one dagre gives.
  */
-export function layoutFlow(flow: Flow, tight = false): FlowLayout {
+export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout {
   const g = new dagre.graphlib.Graph({ compound: true, multigraph: true });
   g.setGraph({ rankdir: RANKDIR[flow.dir], nodesep: tight ? 14 : 28, ...(tight ? { edgesep: 6 } : {}), ranksep: tight ? 60 : 48, marginx: MARGIN, marginy: MARGIN });
   g.setDefaultEdgeLabel(() => ({}));
@@ -142,6 +144,27 @@ export function layoutFlow(flow: Flow, tight = false): FlowLayout {
     }
     const best = pick ?? nodesOnly;
     if (best) { e.lx = r1(best.x); e.ly = r1(best.y); boxes.set(i, best.b); }
+  }
+  if (crop) {
+    // Dagre leaves room for the bends of the arrows it routed; the arrows drawn here run straight from box to box, so
+    // that room is an empty band under (or beside) the drawing. The drawing is cut to what is really in it.
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const take = (b: Box) => { x0 = Math.min(x0, b.l); y0 = Math.min(y0, b.t); x1 = Math.max(x1, b.r); y1 = Math.max(y1, b.b); };
+    nodeBoxes.forEach(take);
+    for (const gp of groups) take({ l: gp.x, r: gp.x + gp.w, t: gp.y, b: gp.y + gp.h });
+    for (const { p, q } of ends) take({ l: Math.min(p.x, q.x), r: Math.max(p.x, q.x), t: Math.min(p.y, q.y), b: Math.max(p.y, q.y) });
+    for (const b of boxes.values()) take(b);
+    if (Number.isFinite(x0) && Number.isFinite(y0)) {
+      const dx = MARGIN - x0, dy = MARGIN - y0;
+      for (const n of nodes) { n.x = r1(n.x + dx); n.y = r1(n.y + dy); }
+      for (const gp of groups) { gp.x = r1(gp.x + dx); gp.y = r1(gp.y + dy); }
+      edges.forEach((e, i) => {
+        const { p, q } = ends[i]!;
+        e.d = `M${r1(p.x + dx)} ${r1(p.y + dy)}L${r1(q.x + dx)} ${r1(q.y + dy)}`;
+        e.lx = r1(e.lx + dx); e.ly = r1(e.ly + dy);
+      });
+      return { width: Math.ceil(x1 - x0 + MARGIN * 2), height: Math.ceil(y1 - y0 + MARGIN * 2), nodes, edges, groups };
+    }
   }
   return { width, height: Math.ceil(gr.height ?? 0), nodes, edges, groups };
 }
