@@ -24,7 +24,7 @@ Tell your agent what you are working on. It interviews you, gathers the sources,
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
-    <img src="docs/readme/hero-light.png" width="720" alt="A Doctopus page: contents on the left, claims with folded sources in the middle, a reader's comment hanging level with the words it is about">
+    <img src="docs/readme/hero-light.png" width="720" alt="A Doctopus page: contents on the left, the title with Verified by Sam and a review date, claims with named source chips, a reader's comment hanging level with the words it is about">
   </picture>
 </p>
 
@@ -38,18 +38,22 @@ Why it exists, as a Doctopus doc: [examples/why-doctopus.md](examples/why-doctop
 
 ## See it
 
-**Highlight to comment.** A reader selects words, writes, and the comment hangs in the margin level with what it is about.
+**Highlight to comment or ask.** Select words and a small row opens in the margin, never over the text: Ask, Simpler, Comment. The comment then hangs level with what it is about.
 
-<p align="center"><img src="docs/readme/comment.gif" width="800" alt="Selecting 'a stale doc stops being trusted', typing a question, and the comment appearing in the margin beside the phrase"></p>
+<p align="center"><img src="docs/readme/comment.gif" width="800" alt="Selecting 'a stale doc stops being trusted', the Ask, Simpler and Comment row opening in the margin, typing a question, and the comment appearing beside the phrase"></p>
 
-**Sources fold out, drawings play.** Each claim's sources sit behind one quiet chip. A flow steps through itself with Play.
+**Sources fold out, drawings play.** Each claim's sources sit behind one chip named for where they come from ("Hacker News +1"), and the quote opens in place. A flow steps through itself with Play.
 
-<p align="center"><img src="docs/readme/sources.gif" width="800" alt="Opening '2 sources' under a claim, then pressing Play on a flow that lights each step in turn"></p>
+<p align="center"><img src="docs/readme/sources.gif" width="800" alt="Opening 'Hacker News +1' under a claim to show the quotes in place, then pressing Play on a flow that lights each step in turn"></p>
+
+**The agent suggests, you accept.** Ask for simpler wording and the agent answers on the same card: Replace "x" with "y". Accept writes it, the stepper shows the word diff, and Keep signs it off with your name.
+
+<p align="center"><img src="docs/readme/suggest.gif" width="800" alt="An ask card reading From the agent, Replace 'a stale doc stops being trusted' with 'people stop trusting them'; Accept, the changed words struck and underlined in the record, then Keep and 'Approved by Sam'"></p>
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>Record, get a plan back.</b> With <code>docto start</code> the agent answers in the page. Record a walkthrough (screen and voice) and it reads it, then shows what it noticed and what it would change. Nothing changes until you press Go ahead.<br><br><img src="docs/readme/plan-card.png" width="380" alt="Doctopus's reply to a recording: Mainly, What I noticed with timestamps, What I'd change, then Go ahead and Reply"></td>
-<td width="50%" valign="top"><b>Same page on a phone.</b> Mocks click, comments drop under their record, nothing scrolls sideways.<br><br><img src="docs/readme/phone-390.png" width="300" alt="The doc at 390px wide: a clickable phone mock with its step list"></td>
+<td width="50%" valign="top"><b>Record, get a plan back.</b> With <code>docto start</code> the agent answers in the page. Record a walkthrough (screen and voice) and it shows what it noticed and what it would change. Press a time and it folds out what you said then and the frame from that moment, so a misread shows at once. Nothing changes until you press Go ahead.<br><br><img src="docs/readme/plan-card.png" width="380" alt="Doctopus's reply to a recording: Mainly, What I noticed with times, one time open showing 'You said, 0:12 to 0:20', the words and the frame, then What I'd change and Go ahead"></td>
+<td width="50%" valign="top"><b>Same page on a phone.</b> Mocks click, comments drop under their record, and the crumb at the top opens the contents.<br><br><img src="docs/readme/phone-390.png" width="300" alt="The doc at 390px wide: the crumb reads What Doctopus adds above a clickable phone mock with its step list"></td>
 </tr>
 </table>
 
@@ -120,6 +124,8 @@ Every write goes through the same parser and guards, so a broken doc is never sa
 ## Team comments
 
 Teammates open the shared page, highlight words and comment, then paste the comment block into a PR or issue. Your agent pulls them in with `gh` and answers each one. Doctopus makes no network call. See [Comments through GitHub](docs/guide/github-comments.md).
+
+**Keeping it fresh.** `docto verify holds.md` stamps "Verified by you, review by" a date (90 days unless you say), and `check` and the library flag it once the date passes. The agent's tools cannot stamp it; you do. Ask your agent to "refresh the doc" and it re-reads the tickets, PRs and cited lines through its own tools, then dates each chip ("checked 8 Dec"), so an old check shows its age.
 
 <details>
 <summary><b>Without an agent: the CLI by hand</b></summary>

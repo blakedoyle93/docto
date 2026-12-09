@@ -433,9 +433,8 @@ export function readSpan(root: string, id: string, doc: string, from: number, to
   if (vb) {
     const segs = parseVtt(vb.toString("utf8"));
     const a = from * 1000, b = end * 1000;
-    let picked = segs.filter((s) => s.startMs >= a && s.startMs < b);
-    // A stamp inside one long cue: that cue is what was being said.
-    if (picked.length === 0) picked = segs.filter((s) => s.startMs < a && s.endMs > a).slice(-1);
+    // The cue being said at `from` comes first (stamps are rounded down, so it often starts a moment before), then every cue that starts in the span.
+    const picked = [...segs.filter((s) => s.startMs < a && s.endMs > a).slice(-1), ...segs.filter((s) => s.startMs >= a && s.startMs < b)];
     for (const s of picked.slice(0, SPAN_CUES_MAX)) {
       const text = Array.from(plainMsg(s.text)).slice(0, SPAN_TEXT_MAX).join("").trim();
       if (text) words.push({ at: Math.floor(s.startMs / 1000), text });
