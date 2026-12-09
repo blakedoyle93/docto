@@ -3,7 +3,8 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 vi.setConfig({ testTimeout: 20_000 });
 import { spawnSync } from "node:child_process";
 import { request, type Server } from "node:http";
-import { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { citeCheckCmd } from "../src/cite-cli.js";
 import { join, resolve } from "node:path";
 import { startLibraryServer } from "../src/library-server.js";
 import { scanHtml } from "./html-scan.js";
@@ -104,6 +105,54 @@ describe("library --serve", () => {
     const index = (await call("GET", "/")).body;
     expect(index).toContain("Alpha rewritten");
     expect(scanHtml(index).some((t) => t.tag === "a" && t.attrs.href === "a.html#r=d1")).toBe(true);
+  });
+
+  it("rebuilds a page that quotes another doc when only the quoted doc changes: new words and Changed in source, no restart", async () => {
+    // Its own server and folder, so the index the other tests read is untouched.
+    const qroot = realpathSync(tempDir("serve-quote"));
+    const src = put(qroot, "q/src.md", docSource({ title: "Source doc", body: decision("d-q", "Renew the hold once.") }), "2026-12-01");
+    const quoting = put(qroot, "q/quoting.md", docSource({ title: "Quoting doc", body: claim("c-q", "We follow the hold decision.", 'status=approved refs="doc:src.md#d-q"') }), "2026-12-01");
+    expect(citeCheckCmd([quoting], () => {}, () => {})).toBe(0);
+    const keepDay = new Date(2026, 11, 1, 12);
+    utimesSync(quoting, keepDay, keepDay);
+    const qserver = await startLibraryServer({ root: qroot, port: 0, now: () => NOW });
+    const qaddr = qserver.address();
+    const qport = typeof qaddr === "object" && qaddr ? qaddr.port : 0;
+    const get = (path: string) => new Promise<string>((done, reject) => {
+      const req = request({ host: "127.0.0.1", port: qport, method: "GET", path, headers: { host: `127.0.0.1:${qport}` } }, (res) => { const c: Buffer[] = []; res.on("data", (x) => c.push(x)); res.on("end", () => done(Buffer.concat(c).toString("utf8"))); });
+      req.on("error", reject);
+      req.end();
+    });
+    try {
+      const before = await get("/q-quoting.html");
+      expect(before).toContain("Renew the hold once.");
+      expect(before).not.toContain("Changed in source");
+      // Only the quoted doc changes: the quoting doc's own file keeps its time and size.
+      writeFileSync(src, docSource({ title: "Source doc", body: decision("d-q", "Renew the hold twice.") }));
+      const later = new Date(2026, 11, 6, 12);
+      utimesSync(src, later, later);
+      const after = await get("/q-quoting.html");
+      expect(after).toContain("Renew the hold twice.");
+      expect(after).toContain("Changed in source");
+      // Unchanged again: the kept page is served, still the new one.
+      expect(await get("/q-quoting.html")).toBe(after);
+      // The quoted doc goes away: the page says so instead of quoting the old words.
+      rmSync(src);
+      const gone = await get("/q-quoting.html");
+      expect(gone).not.toContain("Renew the hold twice.");
+      // Written just now: a write the build may have raced is never kept, even one that leaves the same time and size.
+      // A whole second, so the second write can be given exactly the same time back.
+      const justNow = Math.floor(Date.now() / 1000);
+      writeFileSync(src, docSource({ title: "Source doc", body: decision("d-q", "Renew the hold: AAAA.") }));
+      utimesSync(src, justNow, justNow);
+      expect(await get("/q-quoting.html")).toContain("AAAA");
+      writeFileSync(src, docSource({ title: "Source doc", body: decision("d-q", "Renew the hold: BBBB.") }));
+      utimesSync(src, justNow, justNow);
+      expect(statSync(src).mtimeMs).toBe(justNow * 1000);
+      expect(await get("/q-quoting.html")).toContain("BBBB");
+    } finally {
+      await new Promise<void>((r) => qserver.close(() => r()));
+    }
   });
 
   it("a doc that stops parsing is listed with its error and its page says why, while the rest are served", async () => {

@@ -2,11 +2,13 @@
 // each doc's page and nothing else: no author routes, no review or ask routes, and no file of the folder is handed out
 // as it is. Comments are left out here on purpose (the simpler safe option): a served page is the same standalone page
 // `library` writes, whose policy allows no connection, so there is no route for it to read or write a review through.
-// A doc is rebuilt when its file's modified time or size changes, checked on each request, with the same pass and the
-// same deadline a build gives it.
+// A doc is rebuilt when its file's modified time or size changes, or when a doc it quotes (doc: refs) changes, comes,
+// goes or gets a page, checked on each request, with the same pass and the same deadline a build gives it.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
+import { DOC_REF_FILES_MAX } from "./cite-doc.js";
+import type { Doc } from "./records.js";
 import { STALE_DAYS, collectLibrary, gitDays, libraryDocRefs, passFile, type GitDays, type LibCache, type Library } from "./library.js";
 import { renderLibrary } from "./library-view.js";
 import { today } from "./decisions.js";
@@ -40,11 +42,37 @@ function send(res: ServerResponse, status: number, body: string, type: string, h
   res.end(head ? undefined : body);
 }
 
+/** The other docs a page quotes (doc: refs), as files: the paths the pass reads, at most as many as it reads. */
+function quotedFiles(doc: Doc, abs: string): string[] {
+  const dir = dirname(abs);
+  const out = new Set<string>();
+  for (const r of doc.records) for (const f of r.refs ?? []) if (f.kind === "doc" && f.path !== undefined && out.size < DOC_REF_FILES_MAX) out.add(join(dir, ...f.path.split("/")));
+  return [...out];
+}
+
+/**
+ * What a page's quotes were built from: each quoted file's identity, time and size (or that it was not there) and the
+ * page the library gives it (its chip links there). Any change in this line means the page is built again.
+ */
+function quotedState(files: readonly string[], root: string, slugs: ReadonlyMap<string, string>): string {
+  return files.map((p) => {
+    let st: import("node:fs").Stats | undefined;
+    try { st = statSync(p, { throwIfNoEntry: false }); } catch { st = undefined; }
+    const at = st ? `${st.dev}:${st.ino}:${st.mtimeMs}:${st.size}` : "-";
+    return `${at}:${slugs.get(relative(root, p).split(sep).join("/")) ?? ""}`;
+  }).join("\n");
+}
+
+/** A quoted file changed this close to a build may have changed while it was read (disk time steps are up to 2 s). */
+const RECENT_MS = 2000;
+
+type KeptPage = { mtimeMs: number; size: number; html: string; day: string; quoted: string[]; quotedState: string };
+
 /** Builds the server without listening. */
 export function createLibraryServer(opts: LibraryServeOptions): Server {
   const cache: LibCache = new Map();
-  const pages = new Map<string, { mtimeMs: number; size: number; html: string; day: string }>();
-  const keep = (abs: string, page: { mtimeMs: number; size: number; html: string; day: string }) => {
+  const pages = new Map<string, KeptPage>();
+  const keep = (abs: string, page: KeptPage) => {
     pages.delete(abs);
     pages.set(abs, page);
     while (pages.size > PAGES_KEPT) pages.delete(pages.keys().next().value as string);
@@ -70,21 +98,30 @@ export function createLibraryServer(opts: LibraryServeOptions): Server {
     if (path === "/" || path === "/index.html") return send(res, 200, renderLibrary(library()), HTML, head);
     const m = SLUG_PATH.exec(path);
     if (!m) return send(res, 404, "not found\n", TEXT, head);
-    const entry = library().entries.find((e) => e.slug === m[1]);
+    const lib = library();
+    const entry = lib.entries.find((e) => e.slug === m[1]);
     if (!entry) return send(res, 404, "not found\n", TEXT, head);
     if (entry.error) return send(res, 404, failed(entry.rel, entry.errors), TEXT, head);
     // The file is the one the walk found for this page name: a request's own text is never turned into a file path.
-    const abs = join(realpathSync(opts.root), entry.rel);
+    const real = realpathSync(opts.root);
+    const abs = join(real, entry.rel);
     const st = statSync(abs);
     const kept = pages.get(abs);
     const day = today((opts.now ?? (() => new Date()))());
-    if (kept && kept.mtimeMs === st.mtimeMs && kept.size === st.size && kept.day === day) {
+    const slugs = new Map(lib.entries.map((e) => [e.rel, e.slug]));
+    if (kept && kept.mtimeMs === st.mtimeMs && kept.size === st.size && kept.day === day && quotedState(kept.quoted, real, slugs) === kept.quotedState) {
       keep(abs, kept);
       return send(res, 200, kept.html, HTML, head);
     }
-    const pass = passFile(abs, readFileSync(abs, "utf8"), { noApprovers: opts.noApprovers, today: day, docRefs: libraryDocRefs(opts.root, library().entries) });
+    const started = Date.now();
+    const pass = passFile(abs, readFileSync(abs, "utf8"), { noApprovers: opts.noApprovers, today: day, docRefs: libraryDocRefs(opts.root, lib.entries) });
     if (pass.html === null) return send(res, 404, failed(entry.rel, pass.errors), TEXT, head);
-    keep(abs, { mtimeMs: st.mtimeMs, size: st.size, html: pass.html, day });
+    const quoted = quotedFiles(pass.doc, abs);
+    // The quoted files are only known once the pass has read them, so they are looked at after. A file written while
+    // the pass ran (or just before, within the disk's time step) may be newer than what was read: such a page is not
+    // trusted, and the next request builds it again.
+    const fresh = quoted.every((p) => { try { return (statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? 0) < started - RECENT_MS; } catch { return true; } });
+    keep(abs, { mtimeMs: st.mtimeMs, size: st.size, html: pass.html, day, quoted, quotedState: fresh ? quotedState(quoted, real, slugs) : "" });
     return send(res, 200, pass.html, HTML, head);
   }
 

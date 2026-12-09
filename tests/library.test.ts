@@ -815,17 +815,17 @@ describe("library: a library that is not whole says so", () => {
 });
 
 describe("library: a card counts what a reader of the doc can see, in the doc's own words", () => {
-  it("a draft decision is marked Draft and a pending one Needs your review, as the doc's own trail marks them", () => {
+  it("a draft decision is marked Draft and a pending one Not reviewed yet, as the doc's own trail marks them", () => {
     const root = tempDir("draft");
     put(root, "a.md", docSource({ title: "A", body: CLAIM + decision("d1", "A draft call.", "status=draft state=proposed") + decision("d2", "A pending call.", "status=pending state=proposed") }));
     const { lib, pages } = collect(root);
     const page = parseHtml(/<body[^>]*>([\s\S]*)<\/body>/.exec(renderLibrary(lib))![1]!.replace(/<script[\s\S]*?<\/script>/g, ""));
     const marks = Object.fromEntries(page.querySelectorAll("#lib-decs .dec").map((li) => [li.querySelector(".dec-t")!.textContent, li.querySelector(".pend")!.textContent]));
-    expect(marks).toEqual({ "A draft call.": "Draft", "A pending call.": "Needs your review" });
-    // The calm reader page keeps the review mark on a record nobody has approved: a reader must be able to tell.
+    expect(marks).toEqual({ "A draft call.": "Draft", "A pending call.": "Not reviewed yet" });
+    // The reader page keeps Draft, but review state is the author's: no "Not reviewed yet" on a reader's page (U2b, render.ts).
     const doc = pages.get("a")!;
     expect(doc).toContain(">Draft<");
-    expect(doc).toContain(">Needs your review<");
+    expect(doc).not.toContain("Not reviewed yet");
   });
   it("a hidden record is not counted: not as a record, not as pending, not as a conflict, and it raises no flag", () => {
     const root = tempDir("hidden");

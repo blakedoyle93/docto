@@ -98,8 +98,10 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
   };
   o.before?.(env);
   const names = Object.keys(env);
-  const api = new Function(...names, `${script}\nreturn {levelOf,readNow,navParse,navBuild,applyDepth};`)(...names.map((k) => env[k])) as {
-    levelOf: (sec: El) => string; readNow: () => void; navParse: (h: string) => Record<string, unknown>; navBuild: (s: Record<string, unknown>) => string; applyDepth: (sec: El) => void;
+  // Only what the script still has: the depth helpers (levelOf, applyDepth) left with the one simple view (s3b).
+  const pick = ["readNow", "navParse", "navBuild"].map((k) => `${k}:typeof ${k}==="undefined"?undefined:${k}`).join(",");
+  const api = new Function(...names, `${script}\nreturn {${pick}};`)(...names.map((k) => env[k])) as {
+    readNow: () => void; navParse: (h: string) => Record<string, unknown>; navBuild: (s: Record<string, unknown>) => string;
   };
   const up = (e: El): boolean => (e === main ? true : e.hidden ? false : e.parent ? up(e.parent) : true);
   const rec = (id: string) => main.querySelectorAll("[data-record-id]").find((e) => e.getAttribute("data-record-id") === id) ?? null;
