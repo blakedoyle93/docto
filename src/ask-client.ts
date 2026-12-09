@@ -357,6 +357,7 @@ function exportText(){
     if(a.anchor.element)an.element=a.anchor.element;
     const o={kind:a.kind,reader:a.reader,created:a.created,text:a.text,anchor:an,clientId:a.id};
     if(a.fyi===true)o.fyi=true;
+    if(a.suggestion)o.suggestion=a.suggestion;
     return o;
   })},null,2);
 }
