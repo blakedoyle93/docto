@@ -566,7 +566,8 @@ main.addEventListener("keydown",(e)=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=e.target;
   // A mock's step button sits inside its screen part (an li that is not a tab stop): c on the button comments on the screen.
-  const part=t&&t.hasAttribute&&t.hasAttribute("data-el")?t:(t&&t.classList&&t.classList.contains("mock-step")?elOwn(t):null);
+  // A flow's step row is the same: c on its number comments on the arrow the row stands for.
+  const part=t&&t.hasAttribute&&t.hasAttribute("data-el")?t:(t&&t.classList&&(t.classList.contains("mock-step")||t.classList.contains("fl-step"))?elOwn(t):null);
   if(e.key==="c"&&part){e.preventDefault();e.stopPropagation();elHide();openElementComment(part);return;}
   if((e.key==="Enter"||e.key===" ")&&t&&t.classList&&t.classList.contains("el-n")&&t.tagName.toLowerCase()==="g"){e.preventDefault();elBadgeGo(t);}
 });

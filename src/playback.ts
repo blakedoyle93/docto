@@ -141,11 +141,16 @@ function wirePlayback(root){
     if(!fl||!Array.isArray(steps)||!steps.length)return;
     const isSeq=pb.getAttribute("data-pb")==="sequence";
     const nodes=[...fl.querySelectorAll(isSeq?".sq-part":".fl-node")],edges=[...fl.querySelectorAll(isSeq?".sq-msg":".fl-edge")];
-    const rows=[...fig.querySelectorAll(".hops li")].filter(li=>!li.classList.contains("hop-note"));
+    // A flow record's step list is the control itself (flowStepsHtml): a row a step, in the order of the walk, and
+    // no caption strip, arrows or dots. A sequence and a mock trace keep those, with their list beside them.
+    const list=pb.classList.contains("pb-list");
+    const rows=list?[...pb.querySelectorAll(".fl-steps>li")]:[...fig.querySelectorAll(".hops li")].filter(li=>!li.classList.contains("hop-note"));
+    const btns=list?rows.map(r=>r.querySelector(".fl-step")):[];
     const cap=pb.querySelector(".pb-t"),count=pb.querySelector(".pb-k"),play=pb.querySelector(".pb-play"),prev=pb.querySelector(".pb-prev"),next=pb.querySelector(".pb-next");
-    const dots=[...pb.querySelectorAll(".pb-dot")],idle=cap.textContent,idleCount=count.textContent;
+    if(!play||(!list&&(!cap||!count||!prev||!next)))return;
+    const dots=[...pb.querySelectorAll(".pb-dot")],idle=cap?cap.textContent:"",idleCount=count?count.textContent:"";
     // No motion asked for: nothing moves on its own, the reader steps.
-    if(reducedMotion())play.hidden=true;
+    if(reducedMotion()){play.hidden=true;if(list&&play.parentElement)play.parentElement.hidden=true;}
     let i=-1,timer=0;
     const mark=(el,now,seen)=>{if(!el)return;el.classList.toggle("pb-now",now);el.classList.toggle("pb-seen",seen);};
     const draw=()=>{
@@ -164,12 +169,22 @@ function wirePlayback(root){
         if(s&&s.e!==undefined&&edges[s.e])seenN[edges[s.e].getAttribute("data-from")]=1;
         nodes.forEach(n=>{const id=n.getAttribute("data-id");mark(n,!!s&&id===s.n,!!seenN[id]);});
         edges.forEach((e,k)=>mark(e,!!s&&k===s.e,!!seenE[k]));
-        rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.e));
+        if(list){
+          // One tab stop for the list: the row being shown, or the first when none is.
+          const stopAt=on?i:0;
+          rows.forEach((r,k)=>{
+            r.classList.toggle("pb-now",k===i);
+            const b=btns[k];if(!b)return;
+            if(k===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");
+            b.setAttribute("tabindex",k===stopAt?"0":"-1");
+          });
+        }else rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.e));
       }
-      count.textContent=on?"Step "+(i+1)+" of "+steps.length:idleCount;
-      cap.textContent=on?String(s.c):idle;
+      if(count)count.textContent=on?"Step "+(i+1)+" of "+steps.length:idleCount;
+      if(cap)cap.textContent=on?String(s.c):idle;
       dots.forEach((d,k)=>{d.classList.toggle("now",k===i);d.classList.toggle("seen",k<i);});
-      prev.disabled=!on;next.disabled=i>=steps.length-1;
+      if(prev)prev.disabled=!on;
+      if(next)next.disabled=i>=steps.length-1;
       // Inside the pan and zoom frame the step may be off to one side: bring it in.
       const at=on?(isSeq?edges[s.m]:nodes.find(n=>n.getAttribute("data-id")===s.n)):null;
       if(at&&typeof fl.__reveal==="function")fl.__reveal(at);
@@ -195,6 +210,38 @@ function wirePlayback(root){
       timer=setTimeout(tick,PB_MS);
     };
     draw();
+    if(list){
+      // A press anywhere on a row shows its hop; a press on the row being shown lets it go. A linked box and a
+      // comment mark in a row keep their own press, and so does text the reader has just selected.
+      pb.addEventListener("click",e=>{
+        const t=e.target;if(!t||!t.closest)return;
+        if(t.closest(".pb-play")){toggle();return;}
+        if(t.closest(".hop-link,.el-n,a"))return;
+        const li=t.closest(".fl-steps>li"),k=li?rows.indexOf(li):-1;if(k<0)return;
+        const onBtn=!!t.closest(".fl-step"),sel=typeof getSelection==="function"?getSelection():null;
+        if(!onBtn&&sel&&!sel.isCollapsed)return;
+        stop();
+        // Enter or Space on the number (a click with no pointer) always shows the row.
+        go(k===i&&e.detail>0?-1:k);
+        // A pointer press on the number moves focus to it, which reads the step out; any other press needs it said.
+        if(!onBtn||!e.detail)tell();
+      });
+      // Arrow keys on a row go to the next one and show it (the first press shows the row the reader is on).
+      pb.addEventListener("keydown",e=>{
+        if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+        const k=e.key,b=e.target&&e.target.closest?e.target.closest(".fl-step"):null;
+        if(k==="Escape"){if(i<0)return;e.preventDefault();stop();go(-1);tell();return;}
+        if(!b)return;
+        const d=k==="ArrowDown"||k==="ArrowRight"?1:k==="ArrowUp"||k==="ArrowLeft"?-1:0;
+        if(!d&&k!=="Home"&&k!=="End")return;
+        e.preventDefault();stop();
+        const at=btns.indexOf(b),last=steps.length-1;
+        const to=k==="Home"?0:k==="End"?last:Math.max(0,Math.min(last,i<0&&d>0?at:at+d));
+        go(to);
+        if(btns[to]&&btns[to]!==b)btns[to].focus();else tell();
+      });
+      return;
+    }
     pb.addEventListener("click",e=>{
       const t=e.target.closest("button");if(!t)return;
       if(t===play){toggle();return;}

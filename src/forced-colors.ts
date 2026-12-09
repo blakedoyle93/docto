@@ -28,6 +28,9 @@ export const FORCED_CSS = `
 .pb-dot::before{forced-color-adjust:none;background:Canvas;border:1px solid CanvasText;box-sizing:border-box}
 .pb-dot.seen::before{background:CanvasText}
 .pb-dot.now::before{background:Highlight;border-color:Highlight}
+.flowrec .fl-steps>li{border-top-color:CanvasText}
+.flowrec .fl-steps .hop-link{forced-color-adjust:none;background:Canvas;color:LinkText}
+.flowrec .fl-steps>li.pb-now{padding-left:9px;border-left:3px solid Highlight}
 .pb-play::before{forced-color-adjust:none;border-color:transparent;border-left-color:ButtonText}
 .pb-play[aria-pressed="true"]::before{border-left-color:ButtonText;border-right-color:ButtonText}
 .conf svg circle{stroke:GrayText}.conf svg .ring-v{stroke:Highlight}
