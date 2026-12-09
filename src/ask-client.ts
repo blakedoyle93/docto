@@ -216,11 +216,13 @@ mark[data-ask]{cursor:pointer}
 .q-tg .q-meta{flex:none;flex-wrap:nowrap;white-space:nowrap}
 .q-line{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 @media (pointer:coarse){.q-tg,.qcol>.q-count{min-height:44px}}
-a.qdot{display:inline-block;width:9px;height:9px;margin:0 2px 0 4px;border-radius:50%;background:var(--blue);position:relative;vertical-align:.1em;text-decoration:none}
-a.qdot::after{content:"";position:absolute;inset:-9px}
-a.qdot[data-done="1"]{background:var(--graphite)}
+/* The dot: an inline link whose word joiner (U+2060) ties it to the word before it, so it never wraps to a line of its own. The 9px dot is drawn by ::after inside a 27px transparent border, which is the tap area. */
+a.qdot{display:inline;position:relative;padding-right:13px;white-space:nowrap;text-decoration:none}
+a.qdot::before{content:"\\2060"}
+a.qdot::after{content:"";position:absolute;left:-5px;top:50%;box-sizing:content-box;width:9px;height:9px;margin-top:-12px;border:9px solid transparent;border-radius:50%;background:var(--blue);background-clip:padding-box}
+a.qdot[data-done="1"]::after{background-color:var(--graphite)}
 a.qdot:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
-@media (forced-colors:active){a.qdot{background:CanvasText;forced-color-adjust:none}}
+@media (forced-colors:active){a.qdot::after{background-color:CanvasText;forced-color-adjust:none}}
 mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px solid var(--blue);outline-offset:1px}
 .rec.q-rec-on{outline:2px solid var(--blue);outline-offset:3px}
 @media (min-width:1100px){
@@ -229,6 +231,12 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 .rec>.rbody>.qcol[data-abs="1"]{grid-column:3;grid-row:1}
 .qcol[data-abs="1"]>.query,.qcol[data-abs="1"]>.q-count{position:absolute;right:0;left:auto;margin:0;width:min(100%,var(--rail))}
 .qcol[data-abs="1"]>.query[data-open="1"]{z-index:3;background:var(--paper);box-shadow:0 0 0 6px var(--paper)}
+/* A drawn record with comments: the drawing keeps the left column and takes the page's spare right margin too; the cards use the right column beside it (a chart keeps its own caption column and the cards hang under it). */
+.rec[data-type]>.rbody[data-qside]{display:grid;grid-template-columns:minmax(0,1fr) var(--rail);column-gap:var(--gap);max-width:none;margin-right:calc(-1*max(0px,(100vw - var(--lead) - var(--comp))/2 - var(--pad) - 16px))}
+.rec>.rbody[data-qside]>*{grid-column:1;min-width:0}
+.rec>.rbody[data-qside]>.rail,.rec>.rbody[data-qside]>.qcol[data-abs="1"]{grid-column:2;grid-row:1;align-self:start}
+.rec[data-type="chart"]>.rbody[data-qside]{grid-template-columns:minmax(0,1fr);margin-right:0}
+.rec[data-type="chart"]>.rbody[data-qside]>.qcol[data-abs="1"]{grid-column:1;justify-self:end;width:var(--rail)}
 }
 @media print{.q-count{display:none!important}.qcol[data-abs="1"]{height:auto}.qcol>.query,.qcol>.q-count{position:static!important}.qcol[data-many="1"]>.query{display:block!important}.query[data-open="0"]>:not(header){display:block}.q-line{display:none}}
 .jump li{display:block}
@@ -1515,6 +1523,7 @@ function qFinish(){
   qLayout();qMarkSync();
 }
 // From 1100px a text record's cards hang in the margin, each level with what it is about; the column itself is 0 tall, so no record's row grows for them. Layout only: the cards' own tops.
+const Q_SIDE={flow:1,sequence:1,chart:1,options:1,diagram:1,timeline:1,schema:1,figure:1};
 function qLayout(){
   const wide=matchMedia("(min-width: 1100px)").matches;
   main.querySelectorAll(".qcol").forEach(col=>{
@@ -1522,6 +1531,11 @@ function qLayout(){
     const oc=qOpenId?document.getElementById("q-"+qOpenId):null;
     // Spread: the reader asked for the folded cards, or one of them is open.
     const spread=qSpread.has(col.dataset.rec)||!!(oc&&col.contains(oc));
+    // A drawn record keeps its cards beside the drawing (the right column, level with the part they are about) from 1100px; under that, or on a record with no cards, they follow the drawing as rows.
+    if(body&&body.classList.contains("rbody")){
+      const rt=body.parentElement?body.parentElement.getAttribute("data-type"):"";
+      if(wide&&Q_SIDE[rt]===1&&!col.classList.contains("tiles-rail")&&cards.length)body.dataset.qside="1";else delete body.dataset.qside;
+    }
     const grid=wide&&!col.classList.contains("tiles-rail")&&!!body&&body.classList.contains("rbody")&&getComputedStyle(body).display==="grid";
     // Every card shown first, so heights are real; then decide whether they fold into the count.
     delete col.dataset.many;
@@ -1543,7 +1557,9 @@ function qLayout(){
     fold(false);
     const base=col.getBoundingClientRect().top;
     const rail=body.querySelector(":scope > .rail"),rb=rail?rail.getBoundingClientRect():null;
-    const floor=rb&&rb.height>0?rb.bottom-base+6:0;
+    let floor=rb&&rb.height>0?rb.bottom-base+6:0;
+    // A chart's own right column (its caption and key) is above the cards.
+    if(body.dataset.qside==="1"&&body.parentElement.getAttribute("data-type")==="chart")body.querySelectorAll(":scope > .chart > figcaption, :scope > .chart > .ch-key").forEach(n=>{const r=n.getBoundingClientRect();if(r.height>0)floor=Math.max(floor,r.bottom-base+6);});
     const wants=cards.map(c=>({e:c,want:qTargetTop(c,base)}));
     const first=wants.length?Math.min(...wants.map(w=>w.want)):0;
     // Stack: each card at the height of its target, pushed down past the one above.
@@ -1624,7 +1640,9 @@ function buildCard(a,n,outdated){
   // Header: one line, a button that opens the card. Who, how long ago, a tick when done, then the first words. It says what the comment is about by name; the page itself marks the target (a highlight, a ring, the record's edge) while the card is hovered, focused or open.
   const q0=a.anchor.element?elFor(a).shown:null;
   const about=a.anchor.element?(q0?elLabel(q0):"a part of a drawing"):a.anchor.quote?"“"+(a.anchor.quote.length>40?a.anchor.quote.slice(0,37)+"...":a.anchor.quote)+"”":"the whole record";
-  const first=(a.text||(a.suggestion?"Suggested change":"")||a.anchor.quote||"Whole record").replace(/\s+/g," ").trim().slice(0,160);
+  // A card with no words of its own says what it asks: never a blank card or a lone highlight (a "simpler" or "more detail" ask).
+  const askSay=a.text?"":a.kind==="simpler"?"Asked for simpler wording":a.kind==="more-detail"?"Asked for more detail":"";
+  const first=(a.text||askSay||(a.suggestion?"Suggested change":"")||a.anchor.quote||"Whole record").replace(/\s+/g," ").trim().slice(0,160);
   q.dataset.open=qOpenId===a.id?"1":"0";
   const head=el("header");
   const tg=el("button","q-tg");tg.type="button";tg.setAttribute("aria-expanded",q.dataset.open==="1"?"true":"false");
@@ -1649,6 +1667,7 @@ function buildCard(a,n,outdated){
     q.append(el("p","qquote",a.anchor.quote));
   }
   if(a.text)q.append(el("p","qtext",a.text));
+  else if(askSay)q.append(el("p","qtext",askSay+(a.anchor.quote?" on these words.":".")));
   if(a.suggestion)q.append(sgCard(a));
   if(sgOld)q.append(el("p","qnote sg-stale","The text changed since this was suggested."));
   if(a.replies&&a.replies.length){
@@ -1843,6 +1862,17 @@ async function asksSend(f){
     asksRowErr(id,"Not sent: "+err.message);
   }
 }
+// How many characters at the start of s finish a word the text before it began: letters and digits, and an apostrophe between letters. 0 when s starts on a space or a mark.
+function wordTail(s){
+  const isW=(c)=>!!c&&(c.toLowerCase()!==c.toUpperCase()||(c>="0"&&c<="9"));
+  let i=0;
+  while(i<s.length){
+    const c=s.charAt(i);
+    if(isW(c)||c==="_"||((c==="'"||c==="’")&&i>0&&isW(s.charAt(i-1))&&isW(s.charAt(i+1))))i++;
+    else break;
+  }
+  return i;
+}
 function applyAsks(){
   main.querySelectorAll("a[data-ask-key],.qcol,.query,.query-note,.tiles-rail").forEach(x=>x.remove());
   qMarked.forEach(f=>f());qMarked=[];
@@ -1876,7 +1906,15 @@ function applyAsks(){
           // The words' dot: a click opens and marks the card.
           const k=el("a","qdot");k.href="#q-"+a.id;k.dataset.askKey=a.id;k.setAttribute("aria-label","Comment by "+(a.reader||"no name")+" on these words");
           if(a.status==="resolved")k.dataset.done="1";
-          marks[marks.length-1].after(k);
+          // After the whole word: a quote that stops inside one ("Notion h" of "head") leaves the dot at the word's end, not in its middle.
+          let at=marks[marks.length-1];
+          const nx=at.nextSibling;
+          if(nx&&nx.nodeType===3){
+            const w=wordTail(nx.data);
+            if(w>0&&w<nx.data.length)nx.splitText(w);
+            if(w>0)at=nx;
+          }
+          at.after(k);
         }
       }
       qColOf(rec).appendChild(buildCard(a,n,outdated));

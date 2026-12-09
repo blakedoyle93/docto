@@ -21,13 +21,6 @@ html[data-author] .rec.au-can:not(.au-editing)>.rbody>:is(.body,.pq):hover{curso
 .au-tick{position:fixed;z-index:12;margin:0;padding:2px 8px;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);background:var(--paper);pointer-events:none;opacity:1;transition:opacity .4s}
 .au-tick[data-out]{opacity:0}
 @media (prefers-reduced-motion:reduce){.au-tick{transition:none}}
-/* The rail's collapse is a small target that shows when the rail is hovered or focused (the page was too quiet to find it). */
-@media (min-width:1440px){
-html[data-author] .ol-tog{width:24px;height:24px;left:-222px;margin:0 0 20px -8px;opacity:0;transition:opacity .15s}
-html[data-author] .ol-tog[aria-expanded="false"]{opacity:.6}
-html[data-author] .outline:hover .ol-tog,html[data-author] .ol-tog:hover,html[data-author] .ol-tog:focus-visible{opacity:1}
-}
-@media (prefers-reduced-motion:reduce){html[data-author] .ol-tog{transition:none}}
 html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .rec-foot{flex-wrap:wrap;column-gap:8px}
 .au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
