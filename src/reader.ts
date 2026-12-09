@@ -130,6 +130,82 @@ export function evidenceSourceHtml(src: string, urls?: Record<string, string>): 
   return `<p class="ev-src">${key}<span class="ev-src-t">${esc(src)}</span></p>`;
 }
 
+/** Hosts a reader knows by name: the chip says "Slack", not "acme.slack.com". */
+const HOST_NAMES: [RegExp, string][] = [
+  [/(^|\.)slack\.com$/, "Slack"], [/(^|\.)notion\.(so|site|com)$/, "Notion"], [/(^|\.)github\.com$/, "GitHub"], [/(^|\.)linear\.app$/, "Linear"],
+  [/(^|\.)atlassian\.net$/, "Jira"], [/(^|\.)figma\.com$/, "Figma"], [/(^|\.)docs\.google\.com$/, "Google Docs"], [/(^|\.)loom\.com$/, "Loom"],
+  [/^news\.ycombinator\.com$/, "Hacker News"], [/(^|\.)mobbin\.com$/, "Mobbin"], [/(^|\.)youtube\.com$|^youtu\.be$/, "YouTube"],
+];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "3 Dec" from 2026-12-03; nothing for anything that is not a real day. */
+function shortDay(s: string | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s ?? "");
+  if (!m) return "";
+  const d = new Date(`${s}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s ? "" : `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}`;
+}
+/** The last segment of a path, by index scans (no regex on the author's text). */
+function baseName(p: string): string {
+  let end = p.length;
+  while (end > 0 && (p[end - 1] === "/" || p[end - 1] === "\\")) end--;
+  const at = Math.max(p.lastIndexOf("/", end - 1), p.lastIndexOf("\\", end - 1));
+  return p.slice(at + 1, end) || p;
+}
+/** "lock.ts:88-104" splits into the path and its lines; anything else is all path. */
+function pathLines(src: string): { path: string; a?: number; b?: number } {
+  const c = src.lastIndexOf(":");
+  if (c <= 0) return { path: src };
+  const tail = src.slice(c + 1), dash = tail.indexOf("-");
+  const a = dash < 0 ? tail : tail.slice(0, dash), b = dash < 0 ? a : tail.slice(dash + 1);
+  const num = (t: string) => t.length > 0 && t.length < 9 && [...t].every((ch) => ch >= "0" && ch <= "9");
+  return num(a) && num(b) ? { path: src.slice(0, c), a: Number(a), b: Number(b) } : { path: src };
+}
+/** A file name for a chip: as is when short, else without its extension, cut at a word. */
+function fileWords(name: string): string {
+  if ([...name].length <= 28) return name;
+  const dot = name.lastIndexOf(".");
+  return clipWords(dot > 0 ? name.slice(0, dot) : name, 28);
+}
+const lineWords = (a: number, b: number): string => (b > a ? `L${a} to ${b}` : `L${a}`);
+/** At most n characters, cut at a word where one is close, with an ellipsis. Counts characters, never half a surrogate pair. */
+function clipWords(s: string, n: number): string {
+  const t = s.replace(/\s+/g, " ").trim();
+  if ([...t].length <= n) return t;
+  const cut = clip(t, n - 1), sp = Math.max(cut.lastIndexOf(" "), cut.lastIndexOf("-"), cut.lastIndexOf("_"));
+  return `${sp > cut.length / 2 ? cut.slice(0, sp) : cut}\u2026`;
+}
+/** A record link's short name: the provider, and a ticket's own id. */
+export function refName(f: { kind: string; provider?: string; id?: string; target: string }): string {
+  if (f.kind === "ticket") return `${({ linear: "Linear", jira: "Jira", "github-issue": "GitHub" } as Record<string, string>)[f.provider ?? ""] ?? "Ticket"}${f.id ? ` ${clipWords(f.id, 16)}` : ""}`;
+  return ({ github: "GitHub", notion: "Notion", slack: "Slack" } as Record<string, string>)[f.kind] ?? "Link";
+}
+/**
+ * What a sources chip calls one source, in a few words: "ttl.ts L10 to 24", "Slack, 3 Dec", "Linear ENG-412", "Paywell SCA timing guide".
+ * Empty for evidence that names no source (the chip then counts instead). Plain text only: the caller escapes it.
+ */
+export function sourceName(r: DocRecord): string {
+  const src = evidenceSource(r).trim();
+  const day = shortDay(r.extra.date);
+  if (src) {
+    if (/^https:\/\//i.test(src)) {
+      let host = "";
+      try { host = new URL(src).hostname.replace(/^www\./, "").toLowerCase(); } catch { /* shown as text below */ }
+      if (host) {
+        const known = HOST_NAMES.find(([re]) => re.test(host))?.[1];
+        return `${known ?? clipWords(host, 28)}${day ? `, ${day}` : ""}`;
+      }
+    }
+    const cite = parseCitation(src);
+    if (cite.kind === "cite") return `${fileWords(baseName(cite.cite.path))} ${lineWords(cite.cite.start, cite.cite.end)}`;
+    if (REPO_PATH.test(src) || localPathSrc(src)) {
+      const pl = pathLines(src);
+      return `${fileWords(baseName(pl.path))}${pl.a !== undefined ? ` ${lineWords(pl.a, pl.b ?? pl.a)}` : ""}`;
+    }
+    return `${clipWords(src, 32)}${day ? `, ${day}` : ""}`;
+  }
+  return r.refs?.length ? refName(r.refs[0]!) : "";
+}
+
 /** The line for one evidence record: its source, or a plain statement that it gives none (refs count as a source and are drawn as links beside it). */
 export function evidenceSourceLine(r: DocRecord, urls?: Record<string, string>): string {
   const src = evidenceSource(r);
@@ -499,7 +575,8 @@ function evSync(el){
   const box=kid(chip.parentElement,"evidence");
   // The count is of what the chip opens: the settled evidence (with the approved-only filter on, the approved ones) and the record's own links.
   let n=0;
-  if(box){n=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).length+box.querySelectorAll(".refs .ref").length;setText(kid(chip,"ev-lbl")||chip,n+(n===1?" source":" sources")+(box.querySelector(".status-drift")?", code changed":""));}
+  // The label names the first source it opens and counts the rest ("ttl.ts L10 to 24 +2"); with nothing named it counts ("3 sources").
+  if(box){const items=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).concat([...box.querySelectorAll(".refs .ref")]);n=items.length;const first=(items.find(c=>c.getAttribute("data-sn"))||{getAttribute:()=>""}).getAttribute("data-sn");setText(kid(chip,"ev-lbl")||chip,(first?first+(n>1?" +"+(n-1):""):n+(n===1?" source":" sources"))+(box.querySelector(".status-drift")?", code changed":""));}
   setHid(chip,!box||n===0);setAttr(chip,"aria-expanded",String(open));
   if(box)setAttr(box,"data-chip",open?"0":"1");
 }
