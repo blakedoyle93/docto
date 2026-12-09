@@ -133,7 +133,7 @@ export function figureHtml(r: DocRecord, load: FigureLoad | undefined, refOnly =
   const href = f.url ? safeUrl(f.url) : null;
   const old = age?.stale ? " fig-old" : "";
   const still = !words ? "" : href && href.startsWith("https://") ? `<a class="fig-src${old}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(words)}</a>` : `<span class="fig-src${old}">${esc(words)}</span>`;
-  const cap = r.caption || still ? `<figcaption>${r.caption ? `<span class="fig-cap">${esc(r.caption)}</span>` : ""}${still}</figcaption>` : "";
+  const cap = still ? `<figcaption class="fig-dated">${r.caption ? `<span class="fig-cap">${esc(r.caption)}</span>` : ""}${still}</figcaption>` : r.caption ? `<figcaption>${esc(r.caption)}</figcaption>` : "";
   if (!load || !load.ok) {
     const why = load ? `<span class="fig-why">${esc(load.error)}</span>` : "";
     return `<figure class="fig"><div class="fig-missing" role="img" aria-label="${esc(f.alt ?? "Image")}"><b>Image not shown</b>${why}</div>${cap}</figure>`;
@@ -266,7 +266,7 @@ export const FIGURE_CSS = `
 .hs-list li::before{content:counter(hs);display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;border:1px solid var(--ink);font:700 12px/1 var(--sans);font-variant-numeric:lining-nums}
 .hs-list li.on{background:color-mix(in oklch,var(--ink) 26%,var(--paper))}
 .hs-list li.on::before{background:var(--ink);color:var(--paper)}
-.rbody .fig figcaption{display:flex;flex-wrap:wrap;gap:2px var(--s3);align-items:baseline}
+.rbody .fig figcaption.fig-dated{display:flex;flex-wrap:wrap;gap:2px var(--s3);align-items:baseline}
 .fig-src{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans);text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:3px}
 span.fig-src{text-decoration:none}
 a.fig-src:hover{color:var(--ink);text-decoration-color:currentColor}
