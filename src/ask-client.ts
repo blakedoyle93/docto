@@ -51,7 +51,6 @@ ${pill}
 <select id="asks-sec" aria-label="Section"><option value="">All sections</option></select>
 <select id="asks-sort" aria-label="Sort by"><option value="doc">Document order</option><option value="new">Newest first</option></select>
 </div>
-<p class="ap-keys" id="asks-keys">Keys: j next, k previous.</p>
 <p class="ap-ro" id="asks-ro" hidden></p>
 <p class="ap-note" id="asks-note" hidden></p>
 <section class="ap-import" id="asks-import" aria-labelledby="imp-h" hidden>
@@ -324,10 +323,8 @@ nav.outline .sec-n{margin-inline-start:var(--s2);align-self:center}
 .ap-tools select{flex:1 1 9em;min-width:0;font-weight:600}
 .ap-tools .ap-mine[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
 .ap-head .ap-next{margin-inline-start:auto;min-height:44px;padding:0 12px;border:1px solid var(--ink);border-radius:var(--r);background:var(--ink);color:var(--paper);font:700 var(--t1)/1.1 var(--sans);letter-spacing:.02em;cursor:pointer}
-.ap-keys{flex:none;margin:0;padding:4px 16px;border-bottom:1px solid var(--hair);font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
-@media (pointer:coarse),(max-width:699px){.ap-keys{display:none}}
 .ap-ro{flex:none;margin:0;padding:10px 16px;border-bottom:1px solid var(--hair);border-inline-start:3px solid var(--ink);background:var(--hair-soft)}
-.ap-ro[hidden],.ap-keys[hidden]{display:none}
+.ap-ro[hidden]{display:none}
 #asks-list li[data-cur]{box-shadow:inset 3px 0 0 var(--brand)}
 #asks-list .ai-where{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 #asks-list .ai-body{display:grid;gap:8px;padding:0 16px 12px}
@@ -342,8 +339,6 @@ nav.outline .sec-n{margin-inline-start:var(--s2);align-self:center}
 #asks-list .ai-form input[type=text]{width:100%;box-sizing:border-box;min-height:44px;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:inherit}
 #asks-list .ai-form label{font:700 var(--t1)/1.4 var(--sans);color:var(--graphite)}
 #asks-list .ai-send{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
-#asks-list .ai-hint{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
-@media (pointer:coarse){#asks-list .ai-hint{display:none}}
 #asks-list .ai-act{display:flex;flex-wrap:wrap;gap:4px 8px}
 #asks-list .ai-act button,#asks-list .ai-send button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 #asks-list .ai-send .go{background:var(--ink);color:var(--paper)}
@@ -601,7 +596,7 @@ function asksApplyFilter(){
   let shown=0;
   const rows=[...asksList.children];
   const plain=asksPlain(),flt=plain?"all":asksFilter;
-  ["asks-filter","asks-tools","asks-keys"].forEach(id=>{document.getElementById(id).hidden=plain;});
+  ["asks-filter","asks-tools"].forEach(id=>{document.getElementById(id).hidden=plain;});
   document.getElementById("asks-next").hidden=!rows.length;
   rows.forEach(li=>{
     const pass=asksPass(li),b=li.dataset.bucket;
@@ -1717,7 +1712,7 @@ function asksReplyForm(a){
   ta.addEventListener("input",()=>{if(ta.value)asksDraft.set(a.id,ta.value);else asksDraft.delete(a.id);ready();});
   if(nm)nm.addEventListener("input",ready);
   ready();
-  const row=el("div","ai-send");row.append(go,el("span","ai-hint","Ctrl or Cmd + Enter sends"));
+  const row=el("div","ai-send");row.append(go);
   f.append(lab,ta,row);
   return f;
 }

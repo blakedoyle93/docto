@@ -35,6 +35,8 @@ body:has(#rec-pill:not([hidden])) .ag-pill{display:none}
 .ag-cb:hover:not(:disabled){background:var(--ink);color:var(--paper)}
 .ag-cb.ag-go{background:var(--ink);color:var(--paper)}
 .ag-cb.ag-go:hover:not(:disabled){background:var(--brand);border-color:var(--brand)}
+.ag-cb.ag-quiet{border-color:transparent;text-decoration:underline;text-underline-offset:3px;font-weight:400}
+.ag-cb.ag-quiet:hover:not(:disabled){background:transparent;color:var(--ink);text-decoration-thickness:2px}
 .ag-cb:disabled{opacity:.4;cursor:default}
 .ag-cb:focus-visible,.ag-tool>summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .ag-tool>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;color:var(--graphite);font:600 var(--t1)/1.3 var(--sans)}
@@ -526,6 +528,7 @@ function agCardClose(back){
   if(!ag.cardOn)return;
   ag.cardOn=false;clearTimeout(ag.cardT);ag.cardMsg="";
   const c=document.getElementById("ag-card");if(c)c.remove();
+  if(typeof auToastBack==="function")auToastBack();
   if(back){const b=document.getElementById("more-btn");if(b)b.focus();}
 }
 function agCardOpen(id,auto){
@@ -538,13 +541,14 @@ function agCardOpen(id,auto){
   if(!ag.cardOn||ag.cardId!==id)ag.cardMore=false;
   ag.cardOn=true;ag.cardId=id||ag.cardId||"";ag.cardMsg="";
   agCardDraw();
+  if(typeof auToastYield==="function")auToastYield();
   // Focus moves into the card, except while the person is typing somewhere else.
   const a=document.activeElement,typing=!!a&&!!a.matches&&a.matches("input,textarea,select,[contenteditable]");
   const c=document.getElementById("ag-card");
   if(c&&!(auto&&typing)){
-    // A plan is read before it is answered: focus lands on the card, not on Go ahead (a stray Enter must not start the changes).
-    if(c.classList.contains("ag-plan")&&agWait(ag.cardId)){c.setAttribute("tabindex","-1");c.scrollTop=0;c.focus({preventScroll:true});}
-    else{const f=c.querySelector("button");if(f)f.focus({preventScroll:true});}
+    // Focus lands on the card, never on a button in it: a stray Enter must not start the changes (Go ahead) or a recording (Record more). A plan is read from its top.
+    if(c.classList.contains("ag-plan")&&agWait(ag.cardId))c.scrollTop=0;
+    c.setAttribute("tabindex","-1");c.focus({preventScroll:true});
   }
 }
 // A plan, drawn from its lines as text: the "Mainly:" line, then each heading with its list, then the question. Nothing here is a control.
@@ -698,10 +702,10 @@ function agCardDraw(){
   }
   if(ask)c.append(el("p","ag-ask","Doctopus asks: "+ask));
   if(wait){
-    // Go ahead is the one solid button, under the whole text. Reply opens the note field for anything else ("all but 2", "not 2, it was X").
+    // Go ahead is the one solid button, under the whole text. Reply is a quiet text link beside it (Blake, 2026-12-09); it opens the note field for anything else ("all but 2", "not 2, it was X").
     const row=el("div","ag-row");
     if(wait.kind==="plan"){const go=btn("Go ahead","go",agGoAhead,"ag-go");go.disabled=!!ag.busy;row.append(go);}
-    if(document.getElementById("ag-reply"))row.append(btn("Reply","reply",agReplyOpen));
+    if(document.getElementById("ag-reply"))row.append(btn("Reply","reply",agReplyOpen,"ag-quiet"));
     if(row.firstChild)c.append(row);
   }else if(n>0){
     c.append(el("p","ag-n",n+(n===1?" change":" changes")));
