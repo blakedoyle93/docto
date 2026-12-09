@@ -35,6 +35,8 @@ export { MAX_REPLIES, REVIEW_STATUSES, type Review };
 
 export const BIND_HOST = "127.0.0.1";
 export const MAX_BODY_BYTES = 16 * 1024;
+/** POST /reviews: a comment with a suggestion carries the record's body twice (before and after, 8,000 chars each). */
+const MAX_REVIEW_BODY_BYTES = 64 * 1024;
 const ID_SHAPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 export const SCOPES = ["term", "passage", "record"] as const;
@@ -1245,7 +1247,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       }
       if (method === "POST") {
         const doc = await loadDoc();
-        const body = await readBody(req);
+        const body = await readBody(req, MAX_REVIEW_BODY_BYTES);
         const checked = validateRequest(body, new Set(doc.records.map((r) => r.id)), elementKeys(doc));
         if (!checked.ok) throw new HttpError(400, checked.error);
         if (checked.value.suggestion) {
