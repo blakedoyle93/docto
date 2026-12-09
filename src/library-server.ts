@@ -7,7 +7,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { STALE_DAYS, collectLibrary, gitDays, passFile, type GitDays, type LibCache, type Library } from "./library.js";
+import { STALE_DAYS, collectLibrary, gitDays, libraryDocRefs, passFile, type GitDays, type LibCache, type Library } from "./library.js";
 import { renderLibrary } from "./library-view.js";
 import { today } from "./decisions.js";
 import { BIND_HOST, isLocalHost } from "./server.js";
@@ -82,7 +82,7 @@ export function createLibraryServer(opts: LibraryServeOptions): Server {
       keep(abs, kept);
       return send(res, 200, kept.html, HTML, head);
     }
-    const pass = passFile(abs, readFileSync(abs, "utf8"), { noApprovers: opts.noApprovers, today: day });
+    const pass = passFile(abs, readFileSync(abs, "utf8"), { noApprovers: opts.noApprovers, today: day, docRefs: libraryDocRefs(opts.root, library().entries) });
     if (pass.html === null) return send(res, 404, failed(entry.rel, pass.errors), TEXT, head);
     keep(abs, { mtimeMs: st.mtimeMs, size: st.size, html: pass.html, day });
     return send(res, 200, pass.html, HTML, head);
