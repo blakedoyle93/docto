@@ -327,13 +327,22 @@ export function exportCmd(args: string[], io: { out?: (s: string) => void; err?:
   if (!file) { err(`usage: ${CMD} export <doc.md> --md [--out FILE.md] [--mark-pending] [--force]\n`); return 1; }
   const read = readRegular(io.cwd && !file.startsWith("/") ? `${io.cwd}/${file}` : file, LIMITS.docChars * 4);
   if (!read.ok) { err(`Cannot read ${plainMsg(file)}: ${read.error}\n`); return 1; }
-  const { doc, errors } = parseDoc(read.text, file);
+  // Paths on the author's machine are taken out of the source before it is read, as share does: once a value is written
+  // as Markdown its backslashes are doubled, and a \\host\share path would no longer be recognised.
+  const pre = scrubLocalPaths(read.text);
+  let { doc, errors } = parseDoc(pre.text, file);
+  if (errors.length && pre.lines.length) {
+    const plain = parseDoc(read.text, file);
+    if (!plain.errors.length) { err(`Not exporting: ${plainMsg(file)} holds paths on this machine (line ${pre.lines.join(", ")}) that could not be taken out without breaking the doc. Replace them with a path inside the repo, a link, or words, then export again\n`); return 1; }
+    ({ doc, errors } = plain);
+  }
   if (errors.length) {
     for (const e of errors.slice(0, 20)) err(`${formatError(e)}\n`);
     err(`${plural(errors.length, "error")}, nothing exported\n`);
     return 1;
   }
-  // Paths on the author's machine are taken out of the copy, as share does, each with a warning.
+  pre.found.forEach((f, i) => err(`warning: local path replaced in the export (doc line ${pre.lines[i]}): ${plainMsg(f)} became ${plainMsg(pre.replaced[i] as string)}\n`));
+  // And once more on the Markdown, for anything the export itself put together.
   const scrub = scrubLocalPaths(exportMarkdown(doc, { markPending }));
   scrub.found.forEach((f, i) => err(`warning: local path replaced in the export (line ${scrub.lines[i]}): ${plainMsg(f)} became ${plainMsg(scrub.replaced[i] as string)}\n`));
   const c = exportCounts(doc);

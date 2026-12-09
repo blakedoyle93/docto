@@ -151,3 +151,15 @@ describe("export --md: --out", () => {
     expect(readdirSync(d)).not.toContain("o.md");
   });
 });
+
+describe("export --md: paths on this machine", () => {
+  it("takes a \\\\host\\share path out of a source and a body before backslashes are written as Markdown", () => {
+    const d = mkdtempSync(join(tmpdir(), "docto-exp-unc-"));
+    const src = `---\ntitle: Paths\nsections:\n  - id: a\n    title: A\n---\n\n:::claim{id=c1 section=a}\nSee \\\\corpserver\\share\\blake\\plan.docx for the plan.\n:::\n\n:::evidence{id=e1 section=a for=c1 src="\\\\corpserver\\share\\blake\\data.csv"}\nThe numbers.\n:::\n`;
+    writeFileSync(join(d, "p.md"), src);
+    const r = run(["p.md", "--md"], d);
+    expect(r.code).toBe(0);
+    expect(r.out).not.toMatch(/corpserver/);
+    expect(r.err).toMatch(/local path replaced/);
+  });
+});

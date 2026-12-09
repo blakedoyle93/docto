@@ -3,7 +3,7 @@
 // O_EXCL beside the target and are moved into place in one step, and a file that is replaced is rechecked first.
 // Used by `export --out` and `share --zip`.
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
 import { deniedSegment, inSystemSecrets } from "./cite-shape.js";
 
@@ -46,7 +46,15 @@ export function planOut(arg: string, o: { flag: string; ext: readonly string[]; 
   const name = basename(abs);
   if (!o.ext.some((x) => name.toLowerCase().endsWith(x)) || name.startsWith(".")) return no(`${o.flag} must be a file ending in ${o.ext.join(" or ")}`);
   if (abs.split(sep).some((s) => s !== "" && deniedSegment(s))) return no(`${o.flag} names a secret or credentials file or folder: not written`);
-  if (o.mkdir) { try { mkdirSync(dirname(abs), { recursive: true }); } catch { return no(`${o.flag}: the folder above it cannot be made`); } }
+  if (o.mkdir) {
+    // Check the deepest folder that is there before making anything under it: a link in the path may lead into secrets.
+    let have = dirname(abs);
+    while (!existsSync(have) && dirname(have) !== have) have = dirname(have);
+    let real: string;
+    try { real = realpathSync.native(have); } catch { return no(`${o.flag}: the folder above it cannot be made`); }
+    if (inSystemSecrets(real) || real.split(sep).some((s) => s !== "" && deniedSegment(s))) return no(`${o.flag} is in a folder that holds secrets or internals: not written`);
+    try { mkdirSync(dirname(abs), { recursive: true }); } catch { return no(`${o.flag}: the folder above it cannot be made`); }
+  }
   let parent: string;
   try { parent = realpathSync.native(dirname(abs)); } catch { return no(`${o.flag} is in a folder that does not exist`); }
   if (inSystemSecrets(parent) || parent.split(sep).some((s) => s !== "" && deniedSegment(s))) return no(`${o.flag} is in a folder that holds secrets or internals: not written`);
@@ -90,15 +98,25 @@ export function writeOut(plan: Extract<OutPlan, { ok: true }>, data: string | Ui
     }
     // A disk with no hard links: make the name itself, still only if nothing is there.
     let nfd: number | undefined;
+    let ours = false;
     try {
       nfd = openSync(plan.path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o644);
+      ours = true;
       let w = 0;
       while (w < bytes.length) w += writeSync(nfd, bytes, w, bytes.length - w);
+      fsyncSync(nfd);
+      closeSync(nfd);
+      nfd = undefined;
+      ours = false;
       return null;
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       return code === "EEXIST" ? "a file appeared there while the output was made: nothing was written" : `it could not be written (${code ?? "unknown error"})`;
-    } finally { if (nfd !== undefined) closeSync(nfd); }
+    } finally {
+      if (nfd !== undefined) closeSync(nfd);
+      // A file cut off halfway (a full disk) is taken away: the output is whole or absent.
+      if (ours) { try { unlinkSync(plan.path); } catch { /* nothing more can be done */ } }
+    }
   } catch (e) {
     return `it could not be written (${(e as NodeJS.ErrnoException).code ?? "unknown error"})`;
   } finally {
