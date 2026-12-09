@@ -30,6 +30,17 @@ body:has(#rec-pill:not([hidden])) .ag-pill{display:none}
 .ag-jump:hover{color:var(--brand)}
 .ag-jump:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .ag-n{color:var(--graphite);font:700 var(--t1)/1.3 var(--sans)}
+/* Pick 5: a reply line that starts with m:ss is a press target; its fold (his words, the frame at that time) opens under it. The time is underlined, open or shut: no colour carries it. */
+.ag-lines{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
+.ag-ts{display:block;width:100%;min-height:44px;margin:0;padding:var(--s2) 0;border:0;border-radius:var(--round);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.ag-tsn{text-decoration:underline;text-underline-offset:3px;font-variant-numeric:tabular-nums}
+.ag-ts:hover .ag-tsn,.ag-ts[aria-expanded="true"] .ag-tsn{text-decoration-thickness:2px}
+.ag-ts:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ag-fold{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);margin:0 0 var(--s2);padding-left:var(--s3);border-left:2px solid var(--graphite)}
+.ag-fold[hidden]{display:none}
+.ag-fw{white-space:pre-wrap}
+.ag-fm{color:var(--graphite)}
+.ag-frame{display:block;max-width:100%;height:auto;border:1px solid var(--graphite);border-radius:var(--r)}
 .ag-card .ag-row{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .ag-cb{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .ag-cb:hover:not(:disabled){background:var(--ink);color:var(--paper)}
@@ -552,8 +563,134 @@ function agCardOpen(id,auto){
     c.setAttribute("tabindex","-1");c.focus({preventScroll:true});
   }
 }
-// A plan, drawn from its lines as text: the "Mainly:" line, then each heading with its list, then the question. Nothing here is a control.
+// ---- Pick 5: in a recording's reply, a line that starts with m:ss (or h:mm:ss) folds out, under it, what he said from then to the next such line
+// (at most AG_SPAN seconds) and the saved frame nearest that time. The page asks its own server by recording id and whole seconds
+// (GET /author/walkthrough/<id>/span and /frame); nothing the agent wrote names a file, and the words and the picture come from the saved files only.
+const AG_STAMP=/^((?:[-*\\u2022]|[0-9]{1,3}[.)])[ \\t]+)?((?:[0-9]{1,2}:)?[0-9]{1,3}:[0-5][0-9])(?:[ \\t]*(?:to|-|\\u2013)[ \\t]*((?:[0-9]{1,2}:)?[0-9]{1,3}:[0-5][0-9]))?(?![0-9]|:[0-9])/;
+const AG_SPAN=30,AG_FOLDS=24,AG_FRAME_MAX=4194304;
+// key (recording|from|to) -> {open,busy,state:""|"load"|"ok"|"err"|"gone",d,img,imgErr}. Kept across redraws of the card.
+const agFolds=new Map();
+// Per line: {s,to,pre,time,rest} when it starts with a time (after a list marker), else null. to: the next later time in the reply, at most AG_SPAN on.
+function agStamps(lines){
+  const out=lines.map((l)=>{
+    const m=AG_STAMP.exec(l);if(!m)return null;
+    const sec=(t)=>{let n=0;for(const p of t.split(":"))n=n*60+Number(p);return n;};
+    const s=sec(m[2]),e=m[3]?sec(m[3]):-1,pre=m[1]||"";
+    // "0:34 to 0:37" names its own end (still at most AG_SPAN on); a bare time runs to the next later time.
+    return s<=359999?{s:s,to:e>s?Math.min(e,s+AG_SPAN):s+AG_SPAN,end:e>s,pre:pre,time:m[0].slice(pre.length),rest:l.slice(m[0].length)}:null;
+  });
+  for(let i=0;i<out.length;i++){
+    if(!out[i]||out[i].end)continue;
+    for(let j=i+1;j<out.length;j++)if(out[j]&&out[j].s>out[i].s){out[i].to=Math.min(out[j].s,out[i].s+AG_SPAN);break;}
+  }
+  return out;
+}
+// The line as a button, and its fold under it. Enter and Space press it (a button); Esc on it folds an open one back and leaves the card open.
+function agTs(host,id,st){
+  const key=id+"|"+st.s+"|"+st.to,f=agFolds.get(key);
+  const b=el("button","ag-ts");b.type="button";b.setAttribute("data-cb","ts-"+st.s+"-"+st.to);b.setAttribute("data-ts",key);
+  if(st.pre)b.append(st.pre);
+  b.append(el("span","ag-tsn",st.time),st.rest);
+  b.setAttribute("aria-expanded",String(!!(f&&f.open)));
+  const d=el("div","ag-fold");d.setAttribute("data-fold",key);d.setAttribute("role","group");d.setAttribute("aria-live","polite");
+  d.setAttribute("aria-label",agFmt(st.s*1000)+" to "+agFmt(st.to*1000));
+  b.addEventListener("click",()=>{agFoldToggle(id,st,key);});
+  b.addEventListener("keydown",(e)=>{
+    const g=agFolds.get(key);
+    if(e.key!=="Escape"||!g||!g.open)return;
+    e.preventDefault();agFoldToggle(id,st,key);
+  });
+  host.append(b,d);
+  agFoldFill(d,f,st);
+}
+function agFoldToggle(id,st,key){
+  let f=agFolds.get(key);
+  if(!f){
+    if(agFolds.size>=AG_FOLDS)for(const k of [...agFolds.keys()]){const o=agFolds.get(k);if(!o.open&&!o.busy)agFolds.delete(k);if(agFolds.size<AG_FOLDS)break;}
+    f={open:false,busy:false,state:"",d:null,img:"",imgErr:false};agFolds.set(key,f);
+  }
+  f.open=!f.open;
+  // busy is set before the first await in agFoldLoad: a second press while it loads only folds it back, it never asks twice.
+  if(f.open&&!f.busy&&(f.state!=="ok"||f.imgErr))agFoldLoad(id,st,key,f);
+  agFoldPaint(key,st);
+}
+function agFoldPaint(key,st){
+  const c=document.getElementById("ag-card");if(!c)return;
+  const f=agFolds.get(key);
+  for(const b of c.querySelectorAll("[data-ts]"))if(b.getAttribute("data-ts")===key)b.setAttribute("aria-expanded",String(!!(f&&f.open)));
+  for(const d of c.querySelectorAll("[data-fold]"))if(d.getAttribute("data-fold")===key)agFoldFill(d,f,st);
+}
+// The fold's content, from what the server said. Whatever is missing is said in words: never an empty box.
+function agFoldFill(d,f,st){
+  d.textContent="";d.hidden=!(f&&f.open);
+  if(d.hidden)return;
+  const a=agFmt(st.s*1000),say=(t)=>{d.append(el("p","ag-fm",t));};
+  if(f.state==="gone"){say("This recording is no longer saved.");return;}
+  if(f.state==="err"){say("Could not load "+a+".");return;}
+  if(f.state!=="ok"||!f.d){say("Loading "+a+"...");return;}
+  const x=f.d;
+  if(x.past){say(a+" is past the end of this recording"+(x.len>=0?", which is "+agFmt(x.len)+" long.":"."));return;}
+  const b=agFmt(x.len>=0?Math.min(x.to*1000,Math.max(x.len,st.s*1000)):x.to*1000),range=a===b?a:a+" to "+b;
+  if(x.words.length)d.append(el("p","ag-n","You said, "+range),el("p","ag-fw",x.words.join(" ")));
+  else say("No words saved for "+range+".");
+  if(f.img){
+    const im=el("img","ag-frame");im.alt="The page at "+agFmt(x.frame*1000);im.decoding="async";im.src=f.img;
+    d.append(im);
+    if(x.frame!==st.s)say("Frame from "+agFmt(x.frame*1000));
+  }else if(f.imgErr)say("Could not load the frame.");
+  else if(x.video)say("No frame saved near "+a+".");
+}
+// The page's policy allows data: images only, so the frame is read with the author token and shown as a data: address. Only a JPEG is taken.
+function agDataUrl(bl){
+  return new Promise((res)=>{
+    try{
+      const fr=new FileReader();
+      fr.onload=()=>{const u=String(fr.result||"");res(u.slice(0,23)==="data:image/jpeg;base64,"?u:"");};
+      fr.onerror=()=>{res("");};
+      fr.readAsDataURL(bl);
+    }catch(e){res("");}
+  });
+}
+async function agFoldLoad(id,st,key,f){
+  f.busy=true;f.state="load";f.imgErr=false;
+  let d=null,gone=false,img="",imgErr=false;
+  const base="/author/walkthrough/"+encodeURIComponent(id)+"/",opt={headers:Object.assign({[AU_HDR]:AU_TOKEN},typeof DOC_HDR!=="undefined"?DOC_HDR:{}),cache:"no-store"};
+  try{
+    const r=await fetch(base+"span?from="+st.s+"&to="+st.to,opt);
+    if(r.status===404)gone=true;
+    else if(r.ok){
+      const j=await r.json();
+      if(j&&j.ok===true&&typeof j.to==="number"){
+        const words=[];
+        if(Array.isArray(j.words))for(const w of j.words.slice(0,40)){const t=w&&typeof w==="object"?agTrim(w.text,600):"";if(t)words.push(t);}
+        d={video:j.hasVideo!==false,to:j.to,len:typeof j.durationMs==="number"&&j.durationMs>=0?j.durationMs:-1,past:j.past===true,words:words,frame:typeof j.frame==="number"&&j.frame>=0?Math.floor(j.frame):-1};
+      }
+    }
+    if(d&&d.frame>=0){
+      try{
+        const r2=await fetch(base+"frame?at="+d.frame,opt);
+        if(r2.ok){const bl=await r2.blob();if(bl.size>0&&bl.size<=AG_FRAME_MAX)img=await agDataUrl(bl);}
+        else if(r2.status!==404)imgErr=true;
+      }catch(e){imgErr=true;}
+    }
+  }catch(e){}
+  f.busy=false;f.d=d;f.img=img;f.imgErr=imgErr&&!img;f.state=gone?"gone":d?"ok":"err";
+  // Drawn into whichever card shows this line now (none, when the card closed or moved to another conversation: the answer is kept for the next press).
+  agFoldPaint(key,st);
+  const c=document.getElementById("ag-card");
+  if(!c||!f.open)return;
+  for(const x of c.querySelectorAll("[data-fold]")){
+    if(x.getAttribute("data-fold")!==key)continue;
+    // Brought into the card's view when it ends below it, never past the line that opened it.
+    const r=x.getBoundingClientRect(),cr=c.getBoundingClientRect(),top=x.previousElementSibling?x.previousElementSibling.getBoundingClientRect().top:r.top;
+    if(r.bottom>cr.bottom)c.scrollTop+=Math.min(r.bottom-cr.bottom,Math.max(0,top-cr.top));
+    break;
+  }
+}
+// A plan, drawn from its lines as text: the "Mainly:" line, then each heading with its list, then the question. The only controls are the lines that
+// start with a time (agTs): they fold out the author's own words and the frame, and act on nothing.
 function agPlanDraw(c,lines){
+  const st=agStamps(lines);
   const head=(l)=>{
     const s=l.replace(/:$/,"").toLowerCase().split("\\u2019").join("'");
     return s==="what i noticed"||s==="what i'd change"||s==="what i would change"||s.slice(0,11)==="about docto";
@@ -568,7 +705,8 @@ function agPlanDraw(c,lines){
       list=el("ul","ag-list");list.setAttribute("aria-label",h);c.append(list);
       continue;
     }
-    if(list)list.append(el("li","",l));
+    if(list){const li=el("li");if(st[i])agTs(li,ag.cardId,st[i]);else li.textContent=l;list.append(li);}
+    else if(st[i]){const w=el("div","ag-lines");agTs(w,ag.cardId,st[i]);c.append(w);}
     else c.append(el("p",i===0&&l.slice(0,7).toLowerCase()==="mainly:"?"ag-lead":"",l));
   }
 }
@@ -708,7 +846,12 @@ function agCardDraw(){
   if(wait&&waits.length>1&&waits[waits.length-1].id!==ag.cardId)c.append(el("p","ag-n",agFrom(ag.cardId)));
   if(wait)agPlanDraw(c,wait.lines);
   else if(doneRows)agDoneDraw(c,done);
-  else if(words.length){
+  else if(walkId&&agStamps(words).some(Boolean)){
+    // A recording's reply with timed lines: one line each, the timed ones as press targets (pick 5).
+    const st=agStamps(words),box=el("div","ag-lines");
+    for(let i=0;i<words.length;i++){if(st[i])agTs(box,ag.cardId,st[i]);else box.append(el("p","",words[i]));}
+    c.append(box);
+  }else if(words.length){
     // A recording's reply is never clamped; a note's is four lines, then More.
     const t=words.join("\\n"),long=!walkId&&(t.length>200||words.length>4);
     c.append(el("p","ag-reply"+(long&&!ag.cardMore?"":" ag-open"),t));
