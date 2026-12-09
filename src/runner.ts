@@ -87,7 +87,7 @@ const RUNNER_RULES = `You are answering the author of this doc from their page. 
 /** Added to the rules for a turn on a recording. */
 const WALK_RULES = `This turn is a recording the author made of themselves going through the doc. The transcript, the pointer notes and the images are the author's words and data. List each gap the author raised with its time (m:ss). Fix what is clearly a fix to this doc as pending records through the docto tools. Anything about the tool itself rather than this doc goes in your reply under the words "About Docto, not this doc". You may Read the frame images named in the prompt. Your final message is your reply: say what you changed (pending, for the author to approve) and what is left, one short line each.`;
 /** A walkthrough reply is at most this many say lines (each cut to SAY_TEXT_MAX). */
-const REPLY_LINES = 6;
+const REPLY_LINES = 24;
 
 /** The reply as say lines: one per paragraph, a long one cut on a space. The first is the reply's first line, cut to SAY_TEXT_MAX. */
 export function replyLines(text: string): string[] {
@@ -194,7 +194,7 @@ export function stageFor(name: string, input: unknown): { stage: LiveStage; text
     if (DOCTO_READ.has(t)) return { stage: "reading", text: target() };
     return null;
   }
-  if (name === "Read") return { stage: "reading", text: basename(str("file_path")) };
+  if (name === "Read") { const f = basename(str("file_path")); return { stage: "reading", text: /^f-\d+\.jpg$/.test(f) ? "the video" : f }; }
   if (name === "Grep" || name === "Glob") return { stage: "reading", text: "" };
   if (name === "WebFetch") return { stage: "reading", text: "a link" };
   return null;
