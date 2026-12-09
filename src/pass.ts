@@ -32,7 +32,7 @@ export function docPass(source: string, file: string, opts: { budgetMs?: number;
       if (errors.length > 0) return { doc, errors, warnings: [], html: null };
       // The records other docs lend this one (doc: refs) are read here, once, for the check and the page alike.
       const docRefs = loadDocRefs(doc, file, opts.docRefs);
-      const warnings = docRefs.size ? [...lintDoc(doc, opts.today), ...lintDocRefs(doc, docRefs)].sort((a, b) => a.line - b.line) : lintDoc(doc, opts.today);
+      const warnings = docRefs.size ? [...lintDoc(doc, opts.today, docRefs), ...lintDocRefs(doc, docRefs)].sort((a, b) => a.line - b.line) : lintDoc(doc, opts.today);
       const html = renderDoc(doc, undefined, { docRefs, ...(opts.assets?.(doc) ?? {}), ...(opts.today ? { today: opts.today } : {}), standalone: true, simple: true });
       return { doc, errors, warnings, html };
     }, ms);

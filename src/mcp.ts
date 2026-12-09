@@ -24,7 +24,7 @@ import { planApprove, planBase, type ApproveMany, type ApprovePlan } from "./app
 import { importDoc } from "./import-fs.js";
 import { LIVE_STAGES, SAY_ASK_MAX, SAY_TEXT_MAX, appendSay, makeSay } from "./live.js";
 import { DOC_TYPES, DOC_TYPE_INFO, addNotes, handToClaude, isDocType, newPathProblem, typedDoc } from "./doc-types.js";
-import { loadFigures } from "./figure.js";
+import { IMAGE_HASH, loadFigures } from "./figure.js";
 import { LIMITS } from "./limits.js";
 import { reviewItemsFor } from "./lint.js";
 import { walkMarkdown } from "./library.js";
@@ -65,9 +65,9 @@ const refuse = (...errors: string[]): Out => ({ isError: true, content: [{ type:
 const trimEnd = (t: string): string => { let n = t.length; while (n > 0 && (t[n - 1] === " " || t[n - 1] === "\t")) n--; return t.slice(0, n); };
 
 export function hideCite(text: string): string {
-  if (!text.includes("cite_") && !text.includes("doc-")) return text;
+  if (!text.includes("cite_") && !text.includes("doc-") && !text.includes(IMAGE_HASH)) return text;
   return text.split("\n").map((line) => {
-    if (!line.includes("cite_hash") && !line.includes("cite_on") && !line.includes("cite_state") && !line.includes(DOC_HASH) && !line.includes(DOC_ON)) return line;
+    if (!line.includes("cite_hash") && !line.includes("cite_on") && !line.includes("cite_state") && !line.includes(DOC_HASH) && !line.includes(DOC_ON) && !line.includes(IMAGE_HASH)) return line;
     // A diff line has a prefix (+, - or a space) before the record's opening line.
     const lead = /^[+\- ]/.test(line) && line.slice(1).trimStart().startsWith(":::") ? 1 : 0;
     const body = line.slice(lead);
@@ -77,7 +77,7 @@ export function hideCite(text: string): string {
     let out = "";
     let at = 0;
     for (const t of attrTokens(inner)) {
-      if (t.key !== "cite_hash" && t.key !== "cite_on" && t.key !== "cite_state" && t.key !== DOC_HASH && t.key !== DOC_ON) continue;
+      if (t.key !== "cite_hash" && t.key !== "cite_on" && t.key !== "cite_state" && t.key !== DOC_HASH && t.key !== DOC_ON && t.key !== IMAGE_HASH) continue;
       out += inner.slice(at, t.start);
       at = t.end;
       while (at < inner.length && /\s/.test(inner[at] as string)) at++;
@@ -233,6 +233,8 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     for (const r of after.doc.records) {
       const b = was.get(r.id);
       for (const k of [DOC_HASH, DOC_ON]) if (r.extra?.[k] !== undefined && r.extra[k] !== b?.extra?.[k]) return refuse(`the edit would add or change ${k} on ${plainMsg(r.id)}, which only a person's ${CMD} cite-check records: nothing written`);
+      // A figure's image-hash says which bytes a person approved (figure.ts): only the approve of that one record writes it. It goes only with the approval.
+      if (!targets.has(r.id) && r.extra?.[IMAGE_HASH] !== b?.extra?.[IMAGE_HASH] && (r.extra?.[IMAGE_HASH] !== undefined || r.status === "approved")) return refuse(`the edit would add, change or take off ${IMAGE_HASH} on ${plainMsg(r.id)}, which only a person's approve writes: nothing written`);
     }
     // And no approved record may keep its approval while what it says changed (the shared wall the author routes use).
     if (!approve) {

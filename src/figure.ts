@@ -1,7 +1,7 @@
 // Figure files: the only place a doc reaches the disk for an image. The path and the bytes are both untrusted.
 // A file is embedded only when it resolves inside the doc's directory, is a regular file of at most 2 MB, and its
 // first bytes say it is the raster type its name claims. SVG is never accepted (it can carry script).
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, readdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { figureSrcError } from "./intake.js";
@@ -101,6 +101,11 @@ function readBounded(path: string, name: string): { ok: true; data: Buffer } | {
 
 /** Load the image a figure names. `src` is relative to the doc's directory and may never leave it, by `..` or by symlink. */
 export function loadFigure(docFile: string, src: string): FigureLoad {
+  const l = loadFigureData(docFile, src);
+  return l.ok ? { ok: true, mime: l.mime, bytes: l.bytes, dataUri: l.dataUri } : l;
+}
+
+function loadFigureData(docFile: string, src: string): { ok: true; mime: string; bytes: number; dataUri: string; data: Buffer } | { ok: false; error: string } {
   const shape = figureSrcError(src);
   if (shape) return { ok: false, error: `src ${shape}` };
   let dir: string;
@@ -123,7 +128,52 @@ export function loadFigure(docFile: string, src: string): FigureLoad {
   if (EXT_KIND[extname(src).toLowerCase()] !== kind) return { ok: false, error: `${src} holds a ${NAME[kind]} image, rename it to match` };
   const large = tooLarge(read.data, kind, src);
   if (large) return { ok: false, error: large };
-  return { ok: true, mime: MIME[kind], bytes: read.data.length, dataUri: `data:${MIME[kind]};base64,${read.data.toString("base64")}` };
+  return { ok: true, mime: MIME[kind], bytes: read.data.length, dataUri: `data:${MIME[kind]};base64,${read.data.toString("base64")}`, data: read.data };
+}
+
+// An approved figure is approved for the image it showed. A person's approve writes a salted checksum of the file's
+// bytes beside the stamp (image-hash, salt-mac); a read that finds other bytes under the same name draws the figure as
+// not reviewed. Like doc-hash (cite-doc.ts): no tool an agent calls writes, changes or sees it. A figure approved before
+// this existed carries none and reads as before.
+export const IMAGE_HASH = "image-hash";
+const HEX = /^[0-9a-f]+$/;
+const imageMac = (salt: string, data: Buffer): string => createHmac("sha256", salt).update(data).digest("hex").slice(0, 16);
+
+/** The stamp for the image a figure names as it is on disk now, or undefined when it cannot be read (then no stamp is written). */
+export function imageStamp(docFile: string, src: string): string | undefined {
+  let l: ReturnType<typeof loadFigureData>;
+  try { l = loadFigureData(docFile, src); } catch { return undefined; }
+  if (!l.ok) return undefined;
+  const salt = randomBytes(4).toString("hex");
+  return `${salt}-${imageMac(salt, l.data)}`;
+}
+
+/** True when a stamp holds these bytes. A stamp that does not read as salt-mac holds nothing: it fails closed. */
+function stampHolds(stamp: string, data: Buffer): boolean {
+  if (stamp.length !== 25 || stamp[8] !== "-") return false;
+  const [salt, m] = [stamp.slice(0, 8), stamp.slice(9)];
+  return HEX.test(salt) && HEX.test(m) && imageMac(salt, data) === m;
+}
+
+/** An approved figure with a stamp whose image is not the one approved: the day it was approved, or "" when that is not known. */
+const changedSince = (r: Doc["records"][number], data: Buffer | undefined): string | undefined => {
+  const stamp = r.extra?.[IMAGE_HASH];
+  if (r.type !== "figure" || r.status !== "approved" || stamp === undefined) return undefined;
+  if (data && stampHolds(stamp, data)) return undefined;
+  const on = r.extra?.approved_on;
+  return typeof on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(on) ? on : "";
+};
+
+/** Ids of approved figures whose image changed since a person approved it: drawn and listed as waiting for review. */
+export function imageChangedIds(doc: Doc, docFile: string): Set<string> {
+  const out = new Set<string>();
+  for (const r of doc.records) {
+    if (r.type !== "figure" || !r.figure || r.status !== "approved" || r.extra?.[IMAGE_HASH] === undefined) continue;
+    let data: Buffer | undefined;
+    try { const l = loadFigureData(docFile, r.figure.src); data = l.ok ? l.data : undefined; } catch { data = undefined; }
+    if (changedSince(r, data) !== undefined) out.add(r.id);
+  }
+  return out;
 }
 
 /** Every figure in the doc, loaded once, by record id. */
@@ -133,13 +183,18 @@ export function loadFigures(doc: Doc, docFile: string): Map<string, FigureLoad> 
   for (const r of doc.records) {
     if (r.type !== "figure" || !r.figure) continue;
     let l: FigureLoad;
+    let data: Buffer | undefined;
     try {
-      l = loadFigure(docFile, r.figure.src);
+      const d = loadFigureData(docFile, r.figure.src);
+      if (d.ok) data = d.data;
+      l = d.ok ? { ok: true, mime: d.mime, bytes: d.bytes, dataUri: d.dataUri } : d;
     } catch {
       l = { ok: false, error: `${r.figure.src} could not be read` };
     }
     if (l.ok && total + l.bytes > FIGURES_TOTAL_BYTES) l = { ok: false, error: `${r.figure.src} would take this doc past 8 MB of embedded images` };
     if (l.ok) total += l.bytes;
+    const since = changedSince(r, data);
+    if (since !== undefined) l = { ...l, imageChanged: since };
     out.set(r.id, l);
   }
   return out;
@@ -152,6 +207,7 @@ export function lintFigures(doc: Doc, docFile: string): LintWarning[] {
   for (const r of doc.records) {
     const l = loaded.get(r.id);
     if (l && !l.ok) out.push({ line: r.line, rule: "figure-file", message: `${r.id}: ${l.error}` });
+    if (l?.imageChanged !== undefined) out.push({ line: r.line, rule: "figure-image-changed", message: `${r.id}: the image ${r.figure?.src ?? ""} changed since it was approved${l.imageChanged ? ` on ${l.imageChanged}` : ""}: the page shows it as not reviewed. Look at it again and approve it, or put the approved image back` });
   }
   return out;
 }

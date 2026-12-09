@@ -12,7 +12,7 @@ import { approvalLeak } from "./approval-leak.js";
 import { planApprove, planBase, safe } from "./approve-many.js";
 import { MAX_BATCH, guideStep, guidedDoc, guidedRenameNote, runBatch, type BatchOp } from "./guide.js";
 import { AUDIENCES, isPlaceholder, recordTitle, type Audience } from "./records.js";
-import { loadFigures } from "./figure.js";
+import { imageChangedIds, loadFigures } from "./figure.js";
 import { loadDocRefs } from "./cite-doc.js";
 import { IMAGE_MAX_BYTES, checkImage, storeImage } from "./author-image.js";
 import { reviewItemsFor } from "./lint.js";
@@ -690,7 +690,9 @@ export function createLdocServer(opts: ServeOptions): Server {
       // Only what is still waiting for a yes, is not hidden and is not template text: the list shows nothing else, and apply signs off nothing else.
       const { doc, errors } = parseDoc(source, cur.file);
       if (errors.length) return { status: 422, body: { ok: false, errors: ["the doc has errors: run check on it"] } };
-      const open = new Set(doc.records.filter((r) => r.visibility !== "hidden" && r.status === "pending" && !isPlaceholder(r)).map((r) => r.id));
+      // An approved figure whose image changed since (figure.ts) is waiting again: the page lists it, so the sign-off takes it.
+      const changed = imageChangedIds(doc, cur.file);
+      const open = new Set(doc.records.filter((r) => r.visibility !== "hidden" && (r.status === "pending" || changed.has(r.id)) && !isPlaceholder(r)).map((r) => r.id));
       if (dry) {
         const ids = asked.filter((id) => open.has(id));
         if (!ids.length) return { status: 200, body: { ok: true, lines: [], base: planBase(source, [], by) } };

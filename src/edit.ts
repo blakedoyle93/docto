@@ -18,6 +18,7 @@ import { visibleSiblings, type Shown } from "./order.js";
 import { SRC_LONG, srcTooLong } from "./src-limit.js";
 import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
 import { approvalLeak, docRefs, says, verifiedLeak } from "./approval-leak.js";
+import { IMAGE_HASH, imageStamp } from "./figure.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
 
@@ -1324,7 +1325,7 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   if (o.key === "status" && !(STATUSES as readonly string[]).includes(o.value)) return fail(`status must be exactly one of ${STATUSES.join(", ")}`);
   if ((o.key === APPROVED_BY || o.key === APPROVED_ON || o.key === TEMPLATE) && !o.noSync && /[&\\]/.test(o.value)) return fail(`${o.key} cannot hold & or a backslash`);
   if (o.key === "status" && o.value === "approved" && !o.noSync && isPlaceholder(rec) && !o.includeTemplates) return fail(`${o.id} is template text nobody has written yet: replace it first. A person can approve it anyway from the command line with --include-templates`);
-  const internal = (o.key === WAS || o.key === TEMPLATE || o.key === APPROVED_BY || o.key === APPROVED_ON || ((o.key === "cite_hash" || o.key === "cite_on") && (rec.type === "evidence" || rec.type === "schema"))) && o.noSync;
+  const internal = (o.key === WAS || o.key === TEMPLATE || o.key === APPROVED_BY || o.key === APPROVED_ON || o.key === IMAGE_HASH || ((o.key === "cite_hash" || o.key === "cite_on") && (rec.type === "evidence" || rec.type === "schema"))) && o.noSync;
   if (o.key === "status" && o.value === "approved" && o.approval && !isDate(o.approval.on)) return fail(`${APPROVED_ON} must be a day, YYYY-MM-DD`);
   if (!internal && !settableKeys(rec.type).includes(o.key)) {
     const owners = (Object.keys(TYPE_SET_KEYS) as RecordType[]).filter((t) => t !== "answer" && TYPE_SET_KEYS[t].includes(o.key));
@@ -1390,7 +1391,9 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   if (o.key === "status") {
     const stamp = o.value === "approved" ? o.approval : undefined;
     if (o.value !== "approved" || stamp) {
-      for (const [k, v] of [[APPROVED_BY, stamp?.by ?? ""], [APPROVED_ON, stamp?.on ?? ""]] as const) {
+      // A figure is approved for the image it shows now: a checksum of the file's bytes goes with the stamp (figure.ts), and off with it.
+      const image = stamp && rec.type === "figure" && rec.figure ? (imageStamp(file, rec.figure.src) ?? "") : "";
+      for (const [k, v] of [[APPROVED_BY, stamp?.by ?? ""], [APPROVED_ON, stamp?.on ?? ""], [IMAGE_HASH, image]] as const) {
         if (v === (rec.extra?.[k] ?? "")) continue;
         done = setAttrCore(done.source, file, { id: o.id, key: k, value: v, noSync: true });
         if (!done.ok) return done;
@@ -1924,7 +1927,7 @@ export function deleteRecord(src: string, file: string, o: { id: string; /** Rev
 }
 
 /** Attributes a copy does not carry: who approved and when, an open-conflict mark, and what a decision replaces. */
-const COPY_DROPS = [APPROVED_BY, APPROVED_ON, WAS, "supersedes"];
+const COPY_DROPS = [APPROVED_BY, APPROVED_ON, IMAGE_HASH, WAS, "supersedes"];
 
 /**
  * Copy a record: the same block with a fresh id and status=pending, put after it (and after the evidence written
@@ -1991,8 +1994,8 @@ export function withoutRevivedApprovals(current: string, restored: string, file:
   }
   for (const r of a.doc.records) {
     const o = was.get(r.id);
-    const stamp = r.extra?.[APPROVED_BY] !== o?.extra?.[APPROVED_BY] || r.extra?.[APPROVED_ON] !== o?.extra?.[APPROVED_ON];
-    const revived = (r.status === "approved" && (!o || o.status !== "approved" || stamp || says(r) !== says(o))) || ((r.extra?.[APPROVED_BY] !== undefined || r.extra?.[APPROVED_ON] !== undefined) && stamp);
+    const stamp = r.extra?.[APPROVED_BY] !== o?.extra?.[APPROVED_BY] || r.extra?.[APPROVED_ON] !== o?.extra?.[APPROVED_ON] || r.extra?.[IMAGE_HASH] !== o?.extra?.[IMAGE_HASH];
+    const revived = (r.status === "approved" && (!o || o.status !== "approved" || stamp || says(r) !== says(o))) || ((r.extra?.[APPROVED_BY] !== undefined || r.extra?.[APPROVED_ON] !== undefined || r.extra?.[IMAGE_HASH] !== undefined) && stamp);
     if (!revived) continue;
     const back = setAttr(source, file, { id: r.id, key: "status", value: "pending" });
     if (!back.ok) return { ok: false, errors: back.errors };

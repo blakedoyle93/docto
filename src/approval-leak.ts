@@ -2,6 +2,7 @@
 // or stay approved while what it says changed or its stamp was altered, unless it is the one record the person explicitly
 // approved. Whatever spelling of a value got past the key checks, this reads the parsed result. It fails closed: a doc that
 // does not parse is a leak, never a pass.
+import { IMAGE_HASH } from "./figure.js";
 import { parseDoc } from "./parse.js";
 import type { DocRecord, Verified } from "./records.js";
 
@@ -28,9 +29,10 @@ export function approvalLeak(before: string, after: string, file: string, target
   for (const r of a.doc.records) {
     if (named.has(r.id)) continue;
     const o = was.get(r.id);
-    const stampChanged = r.extra?.approved_by !== o?.extra?.approved_by || r.extra?.approved_on !== o?.extra?.approved_on;
+    // A figure's image-hash (figure.ts) is part of its stamp: which bytes were approved.
+    const stampChanged = r.extra?.approved_by !== o?.extra?.approved_by || r.extra?.approved_on !== o?.extra?.approved_on || r.extra?.[IMAGE_HASH] !== o?.extra?.[IMAGE_HASH];
     const newlyApproved = r.status === "approved" && (!o || o.status !== "approved");
-    const stampedNow = (r.extra?.approved_by !== undefined || r.extra?.approved_on !== undefined) && stampChanged;
+    const stampedNow = (r.extra?.approved_by !== undefined || r.extra?.approved_on !== undefined || r.extra?.[IMAGE_HASH] !== undefined) && stampChanged;
     const keptButChanged = r.status === "approved" && o?.status === "approved" && (stampChanged || says(r) !== says(o));
     if (newlyApproved || stampedNow || keptButChanged) return `the edit would leave ${r.id} approved, stamped or rewritten under an approval, which only an explicit Approve may do: nothing written`;
   }

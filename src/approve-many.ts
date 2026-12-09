@@ -8,6 +8,7 @@ import { formatError, isPlaceholder, recordTitle } from "./records.js";
 import { CMD } from "./brand.js";
 import { createHash } from "node:crypto";
 import type { Approval } from "./approval.js";
+import { imageChangedIds } from "./figure.js";
 
 export interface ApproveMany {
   /** The records named. Give these, or allPending. */
@@ -57,12 +58,15 @@ export function planApprove(src: string, file: string, o: ApproveMany): ApproveP
   const missing = [...(o.ids ?? []), ...(o.except ?? [])].filter((x) => !byId.has(x));
   if (missing.length) return fail(`no record ${[...new Set(missing)].slice(0, 10).map((x) => `"${safe(x)}"`).join(", ")} in ${file}: nothing approved`);
   const skip = new Set(o.except ?? []);
+  // An approved figure whose image changed since (figure.ts) is drawn as waiting for review: approving it again stamps the bytes it shows now.
+  const changed = imageChangedIds(doc, file);
+  const waiting = (r: { id: string; status: string }) => r.status === "pending" || changed.has(r.id);
   const approve: Line[] = [];
   const already: string[] = [];
   const templates: string[] = [];
   if (o.allPending) {
     for (const r of doc.records) {
-      if (r.status !== "pending" || skip.has(r.id)) continue;
+      if (!waiting(r) || skip.has(r.id)) continue;
       if (isPlaceholder(r) && !o.includeTemplates) { templates.push(r.id); continue; }
       approve.push(line(r, recordTitle(r)));
     }
@@ -70,7 +74,7 @@ export function planApprove(src: string, file: string, o: ApproveMany): ApproveP
     const held: string[] = [];
     for (const id of new Set(o.ids)) {
       const r = byId.get(id)!;
-      if (r.status === "approved") { already.push(id); continue; }
+      if (r.status === "approved" && !changed.has(id)) { already.push(id); continue; }
       if (isPlaceholder(r) && !o.includeTemplates) { held.push(id); continue; }
       approve.push(line(r, recordTitle(r)));
     }

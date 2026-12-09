@@ -1,6 +1,7 @@
 import { danglingRefs } from "./graph.js";
 import { capturedAge, refsAge, reviewDue, staleDaysOf } from "./refresh.js";
-import { isPlaceholder, type Doc } from "./records.js";
+import { isPlaceholder, type Doc, type DocRecord } from "./records.js";
+import type { DocRefLoad } from "./cite-doc.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
 import { CMD } from "./brand.js";
@@ -15,7 +16,7 @@ import { isAgentReply, loadJobs, loadReviews, type ReviewSet } from "./reviews.j
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "attribute-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos" | "action-no-owner" | "action-overdue" | "assumption-no-evidence" | "requirement-no-priority" | "refs-stale" | "review-overdue" | "figure-stale" | "doc-ref-drift" | "doc-ref-missing";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "attribute-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos" | "action-no-owner" | "action-overdue" | "assumption-no-evidence" | "requirement-no-priority" | "refs-stale" | "review-overdue" | "figure-stale" | "doc-ref-drift" | "doc-ref-missing" | "figure-image-changed";
   message: string;
 }
 
@@ -52,7 +53,9 @@ export const FLOW_SOFT_NODES = 12;
 /** Records whose body is a fenced source or a structured card, not markdown. */
 const FENCED: readonly string[] = ["chart", "diagram", "flow", "sequence", "timeline", "schema", "mock", "problem", "options", "figure"];
 
-export function lintDoc(doc: Doc, /** Today as YYYY-MM-DD. Passed in by the command, never read here: without it no action is called overdue. */ today?: string): LintWarning[] {
+export function lintDoc(doc: Doc, /** Today as YYYY-MM-DD. Passed in by the command, never read here: without it no action is called overdue. */ today?: string, /** The doc: refs as read (cite-doc.ts loadDocRefs). A ref that cannot be shown is not evidence. Without it every ref counts. */ docRefs?: Map<string, DocRefLoad[]>): LintWarning[] {
+  // What a record rests on: its refs, less any doc: ref that names nothing a reader can be shown.
+  const hasRefs = (r: DocRecord): boolean => (r.refs ?? []).some((f) => f.kind !== "doc" || !docRefs || !(docRefs.get(r.id) ?? []).some((l) => l.target === f.target && l.status === "missing"));
   const out: LintWarning[] = (doc.warnings ?? []).map((w) => ({ line: w.line, rule: w.rule ?? ("frontmatter-bad-value" as const), message: w.message }));
   const ci = confidenceIndex(doc);
   // What the shared scan (graph.targets) finds pointing at no record. The parser already refuses every kind but a
@@ -65,7 +68,7 @@ export function lintDoc(doc: Doc, /** Today as YYYY-MM-DD. Passed in by the comm
     if (localPathSrc(path)) out.push({ line: 1, rule: "local-path-in-repos", message: `repos: ${name} is a path on one machine (${path.length > 40 ? `${path.slice(0, 39)}\u2026` : path}): anyone else, and any agent server, cannot find it. Use a path relative to the doc (../${name}), and pass --repos ${name}=<path> where it differs` });
   }
   const supported = new Set(doc.records.filter((r) => r.type === "evidence" && r.for).map((r) => r.for));
-  const bare = doc.records.filter((r) => r.type === "claim" && r.extra?.notes !== undefined && !supported.has(r.id) && !r.refs?.length);
+  const bare = doc.records.filter((r) => r.type === "claim" && r.extra?.notes !== undefined && !supported.has(r.id) && !hasRefs(r));
   if (bare.length) out.push({ line: (bare[0] as { line: number }).line, rule: "notes-no-evidence", message: `${bare.length} claim${bare.length === 1 ? "" : "s"} came from pasted notes and ${bare.length === 1 ? "has" : "have"} no evidence yet (first: ${(bare[0] as { id: string }).id}): add evidence or a src to each before approving` });
   // An imported paragraph that became a note was a guess: it warns until a person has read and approved it.
   const guessed = doc.records.filter((r) => r.type === "note" && r.extra?.notes !== undefined && r.status !== "approved");
@@ -86,13 +89,13 @@ export function lintDoc(doc: Doc, /** Today as YYYY-MM-DD. Passed in by the comm
       if (d.kind === "source") out.push({ line: r.line, rule: "diagram-needs-mermaid", message: `${r.id}: this diagram needs Mermaid, which the page does not load, so readers see its source (${d.why}). Write it as a flowchart or a sequenceDiagram the page can draw, or as a flow or sequence record` });
     }
     if (isPlaceholder(r)) out.push({ line: r.line, rule: "template-placeholder", message: `${r.id}: template text, not yet written: replace it, or delete the record, before sharing` });
-    if (r.type === "claim" && !supported.has(r.id) && !r.refs?.length && r.extra?.notes === undefined) {
+    if (r.type === "claim" && !supported.has(r.id) && !hasRefs(r) && r.extra?.notes === undefined) {
       out.push({ line: r.line, rule: "claim-no-evidence", message: `${r.id}: claim has no evidence record and no refs` });
     }
     // The PO kit. A done action needs no owner; an overdue one is open, with a due day before today.
     if (r.action && r.action.state !== "done" && !r.action.owner) out.push({ line: r.line, rule: "action-no-owner", message: `${r.id}: action has no owner, add owner="Name" so someone is on the hook` });
     if (r.action?.state === "open" && r.action.due && today !== undefined && r.action.due < today) out.push({ line: r.line, rule: "action-overdue", message: `${r.id}: action was due ${r.action.due} and is still open: do it, move the due day, or set state=done` });
-    if (r.assumption?.state === "holds" && !supported.has(r.id) && !r.refs?.length) out.push({ line: r.line, rule: "assumption-no-evidence", message: `${r.id}: assumption says it holds but no evidence points at it: add evidence with for=${r.id}, or set state=unchecked` });
+    if (r.assumption?.state === "holds" && !supported.has(r.id) && !hasRefs(r)) out.push({ line: r.line, rule: "assumption-no-evidence", message: `${r.id}: assumption says it holds but no evidence points at it: add evidence with for=${r.id}, or set state=unchecked` });
     if (r.requirement && !r.requirement.priority) out.push({ line: r.line, rule: "requirement-no-priority", message: `${r.id}: requirement has no priority, add priority=must|should|could` });
     if (r.type === "decision" && r.decision?.state !== "proposed") {
       if (!r.decision?.date) out.push({ line: r.line, rule: "decision-no-date", message: `${r.id}: decision has no date, add date=YYYY-MM-DD so it lands on the trail` });

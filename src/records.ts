@@ -172,7 +172,8 @@ export interface FigureData {
 }
 
 /** What reading a figure's file gave: the image as a data URI, or why it is not shown. */
-export type FigureLoad = { ok: true; mime: string; bytes: number; dataUri: string } | { ok: false; error: string };
+/** `imageChanged`: an approved figure whose image is not the one a person approved (figure.ts IMAGE_HASH), with the day it was approved ("" when unknown). */
+export type FigureLoad = ({ ok: true; mime: string; bytes: number; dataUri: string } | { ok: false; error: string }) & { imageChanged?: string };
 
 /** The doc types `new --template` knows (doc-types.ts holds their skeletons). Listed here so the parser can read `type:` without importing the edit code. */
 export const DOC_TYPE_IDS = ["technical", "data-report", "research-brief", "product-brief"] as const;
