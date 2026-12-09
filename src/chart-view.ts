@@ -173,14 +173,16 @@ export function chartHtml(r: DocRecord, elAttr: (key: string) => string = () => 
     ? `<ol class="ch-notes">${[...noteOf].map(([label, a]) => `<li><b>${a.n}</b><span class="ch-note-x">${esc(label)}</span> ${esc(a.text)}</li>`).join("")}</ol>`
     : "";
   const unit = (u: string) => (u ? ` (${esc(u)})` : "");
+  // "days (days)": a column already named for its unit does not repeat it.
+  const yUnit = c.unit && c.y.trim().toLowerCase() === c.unit.trim().toLowerCase() ? "" : unit(c.unit);
   const table =
-    `<details class="ch-data"><summary>Data table</summary><div class="ch-data-wrap"><table><thead><tr><th scope="col">${esc(c.x)}</th><th scope="col">${esc(c.y)}${unit(c.unit)}</th>` +
+    `<details class="ch-data"><summary>Data table</summary><div class="ch-data-wrap"><table><thead><tr><th scope="col">${esc(c.x)}</th><th scope="col">${esc(c.y)}${yUnit}</th>` +
     sCols.map((s) => `<th scope="col">${esc(s.column)}${unit(c.unit)}</th>`).join("") +
     (stack ? `<th scope="col">Total${unit(c.unit)}</th>` : "") +
     (c.compare ? `<th scope="col">${esc(c.compare.label)}${unit(c.unit)}</th>` : "") +
     (c.overlay ? `<th scope="col">${esc(c.overlay.label)}${unit(c.overlay.unit)}</th>` : "") +
     (c.n ? `<th scope="col">n</th>` : "") +
-    (noteOf.size ? `<th scope="col">Note</th>` : "") +
+    (noteOf.size ? `<th scope="col" class="ch-data-note">Note</th>` : "") +
     `</tr></thead><tbody>` +
     rows
       .map(
@@ -433,9 +435,11 @@ export const CHART_CSS = `
 /* The padding is room for the element-jump flash on a row (its outline sits 3px outside); the negative margin keeps the table where it was. */
 .ch-data-wrap{overflow-x:auto;margin:6px -8px 0;padding:8px}
 .ch-data table{border-collapse:collapse;font-variant-numeric:tabular-nums}
-.ch-data th,.ch-data td{padding:5px 14px 5px 0;border-bottom:1px solid var(--hair);text-align:right;vertical-align:top}
+.ch-data th,.ch-data td{padding:5px 14px 5px 0;border:0;border-bottom:1px solid var(--hair);text-align:right;vertical-align:top}
 .ch-data th:first-child,.ch-data .ch-data-note{text-align:left}
 .ch-data thead th{font:700 var(--t1)/1.3 var(--sans);color:var(--graphite)}
+/* A row's name and the numbers never break mid-word; a long note takes the squeeze. */
+.ch-data th:not(.ch-data-note),.ch-data td:not(.ch-data-note){white-space:nowrap}
 .ch-data tbody th{font-weight:600}
 @media (max-width:699px){.chp-plot{height:200px}.chp{column-gap:6px}}
 /* From 1100px a chart uses the rail: the plot on the text column, and in the rail one caption (the title is not drawn again in the record's title row), the legend and the source. Under 1100px the title row is the caption and the legend sits above the plot. */

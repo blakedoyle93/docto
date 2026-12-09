@@ -83,7 +83,8 @@ const replacesLine = (t: TrailItem, prefix: "trail" | "why") =>
   t.replaces ? `<p class="tr-was${t.replacing ? "" : " tr-would"}">${t.replacing ? "Replaces" : t.r.status !== "approved" && t.state !== "proposed" && t.state !== "rejected" ? "Would replace, once approved:" : "Would replace"} ${decLink(t.replaces, esc(decisionTitle(t.replaces)), prefix)}</p>` : "";
 
 /** A decision nobody has approved says so wherever it is listed. */
-const pendingChip = (t: TrailItem) => (t.r.status === "approved" ? "" : `<span class="dstate dstate-pending">${REVIEW_LABELS[t.r.status]}</span>`);
+// Review state is the author's: a reader sees no "Not reviewed yet" chip (U2b).
+const pendingChip = (t: TrailItem, author: boolean) => (!author || t.r.status === "approved" ? "" : `<span class="dstate dstate-pending">${REVIEW_LABELS[t.r.status]}</span>`);
 
 const dateCell = (iso: string) => `<time datetime="${esc(iso)}"><span class="tr-d">${shortDate(iso)}</span><span class="tr-y">${iso.slice(0, 4)}</span></time>`;
 
@@ -111,7 +112,7 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
     rows.push(
       `<li class="tr${m.baseline && !m.after(date) ? " tr-before" : " tr-since"}" id="trail:${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}>` +
         `${dateCell(date)}<div class="tr-b">${kindChip(t.state)}${replacesLine(t, "trail")}${titleLine(t, "trail")}` +
-        `<p class="tr-meta">${who(t)}${sourceChip(t.r)}${stateChip(t.state)}${pendingChip(t)}${ev ? `<span class="tr-ev">${ev} evidence</span>` : ""}` +
+        `<p class="tr-meta">${who(t)}${sourceChip(t.r)}${stateChip(t.state)}${pendingChip(t, author)}${ev ? `<span class="tr-ev">${ev} evidence</span>` : ""}` +
         `<a class="tr-open" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">Open record</a></p></div></li>`,
     );
   }
@@ -150,7 +151,7 @@ export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string
       : "";
     return (
       `<li class="why-i" id="why:${esc(t.r.id)}" data-state="${t.state}">` +
-      `<p class="why-top">${d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : `<span>No date</span>`}${kindChip(t.state)}${stateChip(t.state)}${pendingChip(t)}` +
+      `<p class="why-top">${d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : `<span>No date</span>`}${kindChip(t.state)}${stateChip(t.state)}${pendingChip(t, back)}` +
       `<span class="why-in">${esc(secTitle.get(t.r.section) ?? t.r.section)}</span></p>` +
       `${replacesLine(t, "why")}${t.replacedBy ? `<p class="tr-was">Replaced by ${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "why")}</p>` : ""}` +
       `${t.r.label ? `<h3 class="tr-t">${esc(t.r.label)}</h3>` : ""}` +
