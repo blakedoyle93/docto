@@ -580,7 +580,7 @@ function evSync(el){
   // The count is of what the chip opens: the settled evidence (with the approved-only filter on, the approved ones) and the record's own links.
   let n=0;
   // The label names the first source it opens and counts the rest ("ttl.ts L10 to 24 +2"); with nothing named it counts ("3 sources").
-  if(box){const items=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).concat([...box.querySelectorAll(".refs .ref")]);n=items.length;const first=(items.find(c=>c.getAttribute("data-sn"))||{getAttribute:()=>""}).getAttribute("data-sn");setText(kid(chip,"ev-lbl")||chip,(first?first+(n>1?" +"+(n-1):""):n+(n===1?" source":" sources"))+(box.querySelector(".status-drift")?", code changed":""));}
+  if(box){const items=[...box.children].filter(c=>c.classList.contains("rec")&&!(only&&c.getAttribute("data-status")!=="approved")).concat([...box.querySelectorAll(".refs .ref")]);n=items.length;const first=(items.find(c=>c.getAttribute("data-sn"))||{getAttribute:()=>""}).getAttribute("data-sn");setText(kid(chip,"ev-lbl")||chip,(first?first+(n>1?" +"+(n-1):""):n+(n===1?" source":" sources"))+(box.querySelector(".status-drift")?", code changed":"")+(chip.getAttribute("data-stale")||""));}
   setHid(chip,!box||n===0);setAttr(chip,"aria-expanded",String(open));
   if(box)setAttr(box,"data-chip",open?"0":"1");
 }

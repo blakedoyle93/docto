@@ -298,6 +298,13 @@ export const COMMANDS: CommandDoc[] = [
     examples: ["set-doc holds.md status=decided shared=2026-12-07"],
   },
   {
+    name: "verify", group: "Write", summary: "stamp the doc verified by you until a review day",
+    usage: ["verify <file.md> [--days N | --until YYYY-MM-DD] [--by NAME] [--dry-run]", "verify <file.md> --clear [--dry-run]"],
+    flags: [["--days N", "Review it again in N days (default 90)"], ["--until YYYY-MM-DD", "Review it again on that day"], ["--by NAME", "Who verifies (default: git's user.name, else $USER)"], ["--clear", "Take the stamp off"], DRY],
+    examples: ["verify holds.md", "verify holds.md --until 2027-03-01"],
+    notes: () => ["You read the whole doc and stand by it until the review day. Writes verified_by, verified_on and review_by to the frontmatter. The page shows one quiet line under the title; past the review day it says the review was due, check warns review-overdue and the library lists the doc under Needs attention.", "Only a person verifies: no MCP tool, set-doc key or page route writes the stamp, and any other write that would add or change it is refused. An undo from an agent or the page leaves an old stamp off; your own docto undo puts the file back as it was."],
+  },
+  {
     name: "log-changes", group: "Check and read", summary: "which records changed in which commit, read from git",
     usage: ["log-changes <file.md> [--last N] [--since SHA]"],
     flags: [["--last N", "Only the newest N commits that touched the doc"], ["--since SHA", "Only commits newer than this one (the start of its sha, 4 characters or more)"]],

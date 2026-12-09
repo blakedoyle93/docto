@@ -62,6 +62,7 @@ function cardHtml(e: LibEntry, i: number): string {
   if (e.updated) meta.push(`<span class="card-up" title="${esc(updatedFromText(e))}">Updated ${esc(day(e.updated))}</span>`);
   if (e.created) meta.push(esc(`Created ${day(e.created)}`));
   if (e.shared) meta.push(esc(`Shared ${day(e.shared)}`));
+  if (e.verified) meta.push(esc(`Verified until ${day(e.verified.until)}`));
   const counts = [plural(e.sections, "section"), plural(e.records, "record")];
   const flags = `${e.pending ? `<span class="pend">${n(e.pending)} ${e.pending === 1 ? "needs" : "need"} your review</span>` : ""}${e.conflicts ? `<span class="conf">${plural(e.conflicts, "open conflict")}</span>` : ""}`;
   const l = e.latest;
@@ -404,7 +405,7 @@ ${LIBRARY_CSS}${LOGO_DARK_CSS}</style>
   const skipped = lib.skipped.length
     ? `<details class="lib-skip"><summary>${plural(lib.skipped.length, "file")} or ${lib.skipped.length === 1 ? "folder was" : "folders were"} skipped</summary><ul>${lib.skipped.slice(0, 200).map((s) => `<li><bdi>${esc(s.rel)}</bdi>: ${esc(s.reason)}</li>`).join("")}</ul></details>`
     : "";
-  const foot = `<p class="lib-foot">Built ${esc(day(lib.built))} by ${NAME} from files on one machine. Nothing on this page is fetched or sent anywhere. Needs attention is counted as of that day: a doc still researching or decided with no change for ${n(lib.staleDays)} days, pending records in a doc marked decided, built or shipped, or an open conflict.</p>`;
+  const foot = `<p class="lib-foot">Built ${esc(day(lib.built))} by ${NAME} from files on one machine. Nothing on this page is fetched or sent anywhere. Needs attention is counted as of that day: a doc still researching or decided with no change for ${n(lib.staleDays)} days, pending records in a doc marked decided, built or shipped, an open conflict, or a doc verified until a day that has passed.</p>`;
   const tail = `${skipped}\n${foot}\n</main>\n`;
   if (entries.length === 0) {
     return `${head}<div class="lib-empty" id="lib-empty"><h2>No docs here yet</h2><p>This folder holds no ${NAME} doc: a markdown file with the frontmatter and <code>:::</code> records ${CMD} writes.</p><p>Make the first one: <code>${CMD} new plan.md --title "Your feature"</code>, then build the library again.</p></div>

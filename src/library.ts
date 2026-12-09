@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { basename, extname, join, posix, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { CMD, ENV_PREFIX, NAME } from "./brand.js";
-import { decisionModel, decisionTitle, today } from "./decisions.js";
+import { decisionModel, decisionTitle, shortDate, today } from "./decisions.js";
 import { loadFigures } from "./figure.js";
 import { excerptsFor, scrubExcerpts, type ExcerptReport } from "./excerpt.js";
 import { LIMITS, commandBudget } from "./limits.js";
@@ -20,7 +20,7 @@ import { LIBRARY_LINK } from "./render.js";
 import { plainTableText } from "./md-table.js";
 import { readChangelog } from "./changelog.js";
 import { schemaText } from "./schema.js";
-import { isPlaceholder, plainInline, type DecisionState, type Doc, type DocRecord, type DocStatus } from "./records.js";
+import { isPlaceholder, plainInline, type DecisionState, type Doc, type DocRecord, type DocStatus, type Verified } from "./records.js";
 import { docIdOf, loadReviews, type Review } from "./reviews.js";
 import { EXPORT_FORMAT } from "./reviews-cli.js";
 
@@ -114,7 +114,7 @@ export interface LibDecision {
 }
 
 export type UpdatedFrom = "updated" | "shared" | "created" | "decision" | "git" | "file";
-export interface Attention { kind: "pending" | "conflicts" | "stale"; text: string }
+export interface Attention { kind: "pending" | "conflicts" | "stale" | "review"; text: string }
 
 /** What one file gave: everything but its place in the library (slug) and what depends on today's date. */
 export interface DocFacts {
@@ -144,6 +144,8 @@ export interface DocFacts {
   decisions: LibDecision[];
   latest?: LibDecision;
   owner?: string;
+  /** Frontmatter verified_by, verified_on, review_by (docto verify). */
+  verified?: Verified;
   tags: string[];
   /** The first error when the doc did not parse; then there is no page. */
   error?: { line: number; message: string; count: number };
@@ -346,6 +348,7 @@ export function factsOf(file: FoundFile, source: string, pass: DocPass): DocFact
     decisions,
     ...(decisions[0] ? { latest: decisions[0] } : {}),
     ...(extras.owner ? { owner: extras.owner } : {}),
+    ...(ok && doc.verified ? { verified: doc.verified } : {}),
     tags: extras.tags,
     ...(first ? { error: { line: first.line, message: first.message, count: errors.length } } : {}),
     passages: ok ? passagesOf(doc, extras) : [{ kind: 0, at: "", text: where }, { kind: 3, at: "", text: clip(oneLine(first?.message ?? ""), 400) }],
@@ -373,6 +376,8 @@ export function attentionOf(f: DocFacts, now: Date, staleDays: number): Attentio
     const days = Math.round((Date.parse(`${today(now)}T00:00:00Z`) - Date.parse(`${last}T00:00:00Z`)) / DAY);
     if (days >= staleDays) out.push({ kind: "stale", text: `No change for ${n(days)} days, still ${f.status}` });
   }
+  // Verified until a day that has passed: whatever its status, the person who stood by it said to read it again by then.
+  if (f.verified && f.verified.until < today(now)) out.push({ kind: "review", text: `Review was due ${shortDate(f.verified.until, true)}${f.verified.by ? `, verified by ${f.verified.by}` : ""}` });
   return out;
 }
 
@@ -524,8 +529,8 @@ function unreached(f: FoundFile, ms: number): DocFacts {
 }
 
 /** One doc through the one pass (parse, check, draw) under the command's deadline, as a library page. */
-export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined; /** --excerpts: cited code goes into the page; called with what went in. Only the library build sets it, never --serve. */ excerpts?: ((r: ExcerptReport) => void) | undefined } = {}): DocPass {
-  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => { const ex = o.excerpts ? excerptsFor(d, abs) : undefined; if (ex) { scrubExcerpts(ex, scrubLocalPaths); o.excerpts?.(ex.report); } return { figures: loadFigures(d, abs), docId: docIdOf(abs), library: true, ...(ex ? { excerpts: ex.excerpts } : {}) }; } });
+export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined; /** --excerpts: cited code goes into the page; called with what went in. Only the library build sets it, never --serve. */ excerpts?: ((r: ExcerptReport) => void) | undefined; /** The day the library is counted as of (its footer says so): the page's "Review was due" and stale refresh words agree with Needs attention. Render only, the lint is not run against it. */ today?: string } = {}): DocPass {
+  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => { const ex = o.excerpts ? excerptsFor(d, abs) : undefined; if (ex) { scrubExcerpts(ex, scrubLocalPaths); o.excerpts?.(ex.report); } return { figures: loadFigures(d, abs), docId: docIdOf(abs), library: true, ...(o.today ? { today: o.today } : {}), ...(ex ? { excerpts: ex.excerpts } : {}) }; } });
 }
 
 /**
@@ -551,7 +556,7 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
     else if (!facts) {
       let source: string;
       try { source = readFileSync(f.abs, "utf8"); } catch { skipped.push({ rel: f.rel, reason: "cannot be read" }); continue; }
-      const pass = passFile(f.abs, source, { noApprovers: opts.noApprovers, ...(opts.onExcerpts ? { excerpts: (r: ExcerptReport) => opts.onExcerpts?.(f.rel, r) } : {}) });
+      const pass = passFile(f.abs, source, { noApprovers: opts.noApprovers, today: today(opts.now), ...(opts.onExcerpts ? { excerpts: (r: ExcerptReport) => opts.onExcerpts?.(f.rel, r) } : {}) });
       if (!opts.noApprovers && pass.html !== null && hasApprovers(pass.doc)) named = true;
       facts = factsOf(f, source, pass);
       html = pass.html;

@@ -9,6 +9,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { STALE_DAYS, collectLibrary, gitDays, passFile, type GitDays, type LibCache, type Library } from "./library.js";
 import { renderLibrary } from "./library-view.js";
+import { today } from "./decisions.js";
 import { BIND_HOST, isLocalHost } from "./server.js";
 
 export interface LibraryServeOptions {
@@ -42,8 +43,8 @@ function send(res: ServerResponse, status: number, body: string, type: string, h
 /** Builds the server without listening. */
 export function createLibraryServer(opts: LibraryServeOptions): Server {
   const cache: LibCache = new Map();
-  const pages = new Map<string, { mtimeMs: number; size: number; html: string }>();
-  const keep = (abs: string, page: { mtimeMs: number; size: number; html: string }) => {
+  const pages = new Map<string, { mtimeMs: number; size: number; html: string; day: string }>();
+  const keep = (abs: string, page: { mtimeMs: number; size: number; html: string; day: string }) => {
     pages.delete(abs);
     pages.set(abs, page);
     while (pages.size > PAGES_KEPT) pages.delete(pages.keys().next().value as string);
@@ -76,13 +77,14 @@ export function createLibraryServer(opts: LibraryServeOptions): Server {
     const abs = join(realpathSync(opts.root), entry.rel);
     const st = statSync(abs);
     const kept = pages.get(abs);
-    if (kept && kept.mtimeMs === st.mtimeMs && kept.size === st.size) {
+    const day = today((opts.now ?? (() => new Date()))());
+    if (kept && kept.mtimeMs === st.mtimeMs && kept.size === st.size && kept.day === day) {
       keep(abs, kept);
       return send(res, 200, kept.html, HTML, head);
     }
-    const pass = passFile(abs, readFileSync(abs, "utf8"), { noApprovers: opts.noApprovers });
+    const pass = passFile(abs, readFileSync(abs, "utf8"), { noApprovers: opts.noApprovers, today: day });
     if (pass.html === null) return send(res, 404, failed(entry.rel, pass.errors), TEXT, head);
-    keep(abs, { mtimeMs: st.mtimeMs, size: st.size, html: pass.html });
+    keep(abs, { mtimeMs: st.mtimeMs, size: st.size, html: pass.html, day });
     return send(res, 200, pass.html, HTML, head);
   }
 

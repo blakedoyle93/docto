@@ -30,7 +30,7 @@ export function docPass(source: string, file: string, opts: { budgetMs?: number;
       const { doc, errors } = parseDoc(source, file);
       if (errors.length > 0) return { doc, errors, warnings: [], html: null };
       const warnings = lintDoc(doc, opts.today);
-      const html = renderDoc(doc, undefined, { ...(opts.assets?.(doc) ?? {}), standalone: true, simple: true });
+      const html = renderDoc(doc, undefined, { ...(opts.assets?.(doc) ?? {}), ...(opts.today ? { today: opts.today } : {}), standalone: true, simple: true });
       return { doc, errors, warnings, html };
     }, ms);
   } catch (e) {

@@ -4,7 +4,7 @@ import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
-import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSchema, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, CHART_KEYS, setChart, type EditResult } from "./edit.js";
+import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSchema, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, CHART_KEYS, setChart, verifyDoc, type EditResult } from "./edit.js";
 import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
 import { badName, decisionModel, pinnedDay, staleSuperseded, today } from "./decisions.js";
@@ -25,6 +25,7 @@ import { docPass } from "./pass.js";
 import { savedForBuild } from "./reviews.js";
 import { changeLines, readChangelog, type Changelog } from "./changelog.js";
 import { formatError, isPlaceholder, plainMsg, type Audience } from "./records.js";
+import { addDays } from "./refresh.js";
 import { deniedSegment } from "./cite-shape.js";
 import { BIND_HOST, startServer } from "./server.js";
 import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js";
@@ -98,7 +99,7 @@ const HELP = `Reference, every command and flag:
   ${CMD} set <file.md> --id a,b,c key=value ...   Same, ids by flag
   ${CMD} set <file.md> <id> source="..." | --source-file F   Replace the fenced source of a flow, sequence, timeline or diagram in place (fix a typo in a label). Same checks as the add command; links to record ids must still exist; the id, its comments and what links to it stay. A chart takes csv= (--csv-file) and annotations= ; a mock takes body= (--body-file) and start= ; an options table criteria= and rows= ("A | Title | v | v\\nB | ...") and chosen= ; a figure alt=, caption=, hotspots= ("x,y,label\\nx,y,label"). key= with no value takes an optional field off (of=, source=, alt=, chosen=)
   ${CMD} edit <file.md> <record-id> [--keep-status] [--dry-run]   Open that one record's body (its text, or its fenced source) in $EDITOR and write it back through the same checks as set. Refused when $EDITOR is not set. If the text does not pass, it is kept in a temporary file and the message names it
-  ${CMD} set <file.md> <id> text="New body" | --text-file F [--keep-status] [--dry-run]   An approval is of what the record said: changing an approved record's text, or what it states (confidence, between, a decision's state, decided_by, source, url, supersedes; an action's owner, due or state; an assumption's state; a requirement's priority or state), puts it back to status=pending in the same edit and says so (in the dry run too). Where it is placed (audience, depth, visibility, section, lens), what files it (date, refs, ticket-status, a caption on a claim or decision) and a conflict's resolved and note do not. An approved conflict that is reworded stays in the rings and the Contradictions list until approved again or resolved. --keep-status keeps the approval
+  ${CMD} set <file.md> <id> text="New body" | --text-file F [--keep-status] [--dry-run]   An approval is of what the record said: changing an approved record's text, or what it states (confidence, between, a decision's state, decided_by, source, url, supersedes; an action's owner, due or state; an assumption's state; a requirement's priority or state), puts it back to status=pending in the same edit and says so (in the dry run too). Where it is placed (audience, depth, visibility, section, lens), what files it (date, refs, ticket-status, refs-checked, a caption on a claim or decision) and a conflict's resolved and note do not. An approved conflict that is reworded stays in the rings and the Contradictions list until approved again or resolved. --keep-status keeps the approval
                            text= replaces the body of one record and nothing else (\\n is a newline; --text-file is taken as written). A chart, diagram, flow, sequence, timeline or mock takes source=, csv= or body= instead (above)
                            Keys set takes, by record type (a refusal prints the list for that record):
 ${settableHelp().map((l) => `                             ${l}`).join("\n")}
@@ -107,6 +108,7 @@ ${settableHelp().map((l) => `                             ${l}`).join("\n")}
   ${CMD} versions <file.md>   List the saved versions the author server keeps in .${CMD}/versions/<name>/ (read-only): when, who made the change (page or outside) and how many records it added, changed or removed. Putting one record back is done from the author page
   ${CMD} rename-id <file.md> <old-id> <new-id> [--line N] [--dry-run]   Give a record another id and repoint all that names it: evidence for=, supersedes=, between=, cites=, a chart's source=, link lines in flows and sequences, an option row's decision=, a mock's data-sends, [text](#id) links, and the reviews and research jobs anchored to it. All of it or nothing; refused if the new id is in use. --line N renames only the record that opens on line N (and evidence straight under it): the fix for an id used twice, which check prints ready to run.
   ${CMD} delete <file.md> <record-id> [--dry-run]   Remove one record. Refused while other records link to it (evidence, a conflict, a superseding decision, an option row, a flow node, a chart, a link in text): it lists them, delete or repoint those first. There is no force flag
+  ${CMD} verify <file.md> [--days N | --until YYYY-MM-DD] [--by NAME] [--clear] [--dry-run]   Stamp the doc verified: you read it and stand by it until the review day (default 90 days). Writes verified_by (git's user.name unless --by), verified_on and review_by to the frontmatter; the page shows "Verified by NAME, 9 Dec 2026. Review by 9 Mar 2027." under the title, and past that day "Review was due", check warns review-overdue and the library flags it. A person's command only: no MCP tool or other write may add or change the stamp. --clear takes it off
   ${CMD} set-doc <file.md> [title="New title"] [status=researching|decided|built|shipped|archived] [created=YYYY-MM-DD] [shared=YYYY-MM-DD] [--dry-run]
                            Doc lifecycle in frontmatter, shown as a chip at the top of the viewer. shared= is the date the doc went out: decisions dated after it count as "since this doc". key= with no value removes the key
   ${CMD} set <file.md> --all-pending key=value   Apply key=value to every record that is still status=pending (not status=approved: that is refused, use approve --all-pending, which previews first)
@@ -116,7 +118,7 @@ ${settableHelp().map((l) => `                             ${l}`).join("\n")}
                            Reader view: one view for everyone, the simplest and most visual version of each section; detail folds out in place next to what it explains. The line under the title says how many blocks are on screen and how long they take to read (200 words a minute, 15 seconds a drawing)
                            Address: the page keeps the thing last jumped to in its address (#r=<record id>; also s=<section>, t=<trail entry>, a=<comment>), every jump is a history entry, and a copied address opens the same view (a folded record it points at is opened; an id the doc does not have says so and nothing moves). #rec-<id> still works
                            Phone: a left-to-right flow too wide to read at 390px is drawn top to bottom there. Paper: print gives the light palette, no controls, every record on the page opened, link addresses written out and page numbers
-                           refs takes github:owner/repo#N, notion:URL, slack:URL and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets)
+                           refs takes github:owner/repo#N, notion:URL, slack:URL and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets). refs-checked=YYYY-MM-DD is the day the agent's refresh pass last re-read the record's tickets, PRs and cited lines (docto fetches nothing): the chip reads "In review, checked 9 Dec", and a day older than the doc's refs-stale-days (frontmatter, default 14) reads "checked 9 Nov, 25 days ago" and check warns refs-stale. Like ticket-status it files the record and never takes an approval back
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
 ${REVIEWS_HELP}${LIBRARY_HELP}  ${CMD} --help            Show this help
   ${CMD} --version         Show version
@@ -1406,6 +1408,31 @@ function setDocCmd(args: string[]): number {
   return finishEdit(file, original, res, p.dry, previewChange, `Updated ${file} (${keys.join(", ")})`);
 }
 
+function verifyCmd(args: string[]): number {
+  const p = flags(args, ["days", "until", "by"], ["clear"]);
+  if (typeof p === "string") { process.stderr.write(`${p}\n`); return 1; }
+  const [file, ...rest] = p.pos;
+  if (!file || rest.length) { process.stderr.write(`usage: ${CMD} verify <file.md> [--days N | --until YYYY-MM-DD] [--by NAME] [--clear] [--dry-run]\n`); return 1; }
+  const clear = p.f.clear === "1";
+  if (clear && (p.f.days !== undefined || p.f.until !== undefined || p.f.by !== undefined)) { process.stderr.write("--clear takes no other flag\n"); return 1; }
+  if (p.f.days !== undefined && p.f.until !== undefined) { process.stderr.write("give --days or --until, not both\n"); return 1; }
+  const clock = pinnedDate();
+  if ("error" in clock) { process.stderr.write(`${clock.error}\n`); return 1; }
+  const on = today(clock.now);
+  let until = p.f.until;
+  if (until === undefined) {
+    const raw = p.f.days ?? "90";
+    if (!/^[0-9]{1,4}$/.test(raw) || Number(raw) < 1 || Number(raw) > 3650) { process.stderr.write("--days is a whole number from 1 to 3650\n"); return 1; }
+    until = addDays(on, Number(raw));
+  }
+  const by = clear ? "" : approver(p.f.by);
+  if (!clear && !by) { process.stderr.write("no name to stamp: pass --by NAME, or set git's user.name\n"); return 1; }
+  const source = readSource(file);
+  if (source === null) return 1;
+  const res = verifyDoc(source, file, clear ? { clear: true } : { by, on, until });
+  return finishEdit(file, source, res, p.dry, previewChange, clear ? `Took the verification off ${file}` : `Verified ${file}: by ${plainMsg(by)} on ${on}, review by ${until}`);
+}
+
 function graph(args: string[]): number {
   const json = args.includes("--json");
   const file = args.find((a) => !a.startsWith("--"));
@@ -1642,7 +1669,7 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
 const rest = process.argv.slice(3);
 const known = arg !== undefined && COMMANDS.some((c) => c.name === arg);
 // --help is help where a flag can stand. Straight after a flag that takes a value it is that value (--text "--help").
-const NO_VALUE = ["--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--author", "--no-open", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--help"];
+const NO_VALUE = ["--clear", "--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--author", "--no-open", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--help"];
 const takesValue = (a: string): boolean => /^-/.test(a) && !NO_VALUE.includes(a);
 const helpAt = rest.findIndex((a, i) => a === "--help" && !(i > 0 && takesValue(rest[i - 1] as string) && !(i > 1 && takesValue(rest[i - 2] as string))));
 const asksHelp = known && arg !== "help" && (helpAt >= 0 || rest[0] === "-h" || rest[1] === "-h");
@@ -1681,6 +1708,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = move(process.argv.slice(3));
 } else if (arg === "log") {
   process.exitCode = log(process.argv.slice(3));
+} else if (arg === "verify") {
+  process.exitCode = verifyCmd(process.argv.slice(3));
 } else if (arg === "set-doc") {
   process.exitCode = setDocCmd(process.argv.slice(3));
 } else if (arg === "set") {

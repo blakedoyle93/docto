@@ -3,7 +3,10 @@
 // approved. Whatever spelling of a value got past the key checks, this reads the parsed result. It fails closed: a doc that
 // does not parse is a leak, never a pass.
 import { parseDoc } from "./parse.js";
-import type { DocRecord } from "./records.js";
+import type { DocRecord, Verified } from "./records.js";
+
+/** True when `after` holds a verification stamp `before` did not hold as is. Taking a stamp off is not a leak: like taking back an approval, anyone may. */
+export const verifiedLeak = (before: Verified | undefined, after: Verified | undefined): boolean => !!after && JSON.stringify(after) !== JSON.stringify(before);
 
 /** What a record says: the body and the fenced sources, and what its type states (a decision's state, who and when; an action's owner, due day and state; an assumption's state; a requirement's priority and state). Placement and filing attributes are not part of what was approved; a note's tone is, it changes how the note reads. */
 export const says = (r: DocRecord): string => JSON.stringify([r.body, r.mermaid, r.flowSource, r.chartSource, r.sequenceSource, r.timelineSource, r.tone, r.action, r.assumption, r.requirement, r.decision && { ...r.decision, state: derived(r.decision.state) }]);
@@ -16,6 +19,7 @@ export function approvalLeak(before: string, after: string, file: string, target
   const b = parseDoc(before, file);
   const a = parseDoc(after, file);
   if (b.errors.length || a.errors.length) return "the doc has parse errors, so the approvals in it cannot be checked: nothing written";
+  if (verifiedLeak(b.doc.verified, a.doc.verified)) return "the edit would add or change the doc's verification, which only a person's docto verify may do: nothing written";
   const was = new Map(b.doc.records.map((r) => [r.id, r]));
   const named = new Set(typeof target === "string" ? [target] : target ?? []);
   for (const r of a.doc.records) {

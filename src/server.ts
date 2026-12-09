@@ -28,7 +28,8 @@ import { startRunner, type Runner } from "./runner.js";
 import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, readReplies, sweepOldMedia } from "./walkthrough.js";
 import { loadDocConfig } from "./doc-config.js";
 import { approver, gitUserName } from "./approval.js";
-import { today } from "./decisions.js";
+import { pinnedDay, today } from "./decisions.js";
+import { envVar } from "./env.js";
 import { MAX_REPLIES, REVIEW_STATUSES, SUGGEST_KINDS, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review, type Suggestion } from "./reviews.js";
 
 export { MAX_REPLIES, REVIEW_STATUSES, type Review };
@@ -575,6 +576,9 @@ export function createLdocServer(opts: ServeOptions): Server {
     return { token: authorToken as string, base: sha(source), ...(plan.ok ? { undo: plan.what } : {}) };
   }
 
+  /** Today for the page's stale cues: the DOCTO_NOW pin when it reads, else the clock. An unreadable pin calls nothing stale, it never guesses. */
+  const pageDay = (): { today?: string } => { const d = pinnedDay(envVar("NOW")); return "day" in d ? { today: d.day } : {}; };
+
   /** The git change log of the served doc: git runs only when a new commit has touched the file (changelogCache), and a cut-off read is never kept. */
   const gitChanges = changelogCache();
 
@@ -583,7 +587,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     const source = await readFile(cur.file, "utf8");
     const { doc, errors } = parseDoc(source, cur.file);
     if (errors.length) { log(`the doc has errors: ${errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("; ")}`); throw new HttpError(500, `the doc has errors and cannot be drawn: run ${CMD} check on it`); }
-    return { html: renderDoc(doc, authorPage(source), { figures: loadFigures(doc, cur.file), docId: docName() }), base: sha(source) };
+    return { html: renderDoc(doc, authorPage(source), { figures: loadFigures(doc, cur.file), docId: docName(), ...pageDay() }), base: sha(source) };
   }
 
   async function authorEdit(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
@@ -1110,7 +1114,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       const doc = await loadDoc();
       const changes = gitChanges(cur.file);
-      const assets = { figures: loadFigures(doc, cur.file), docId: docName(), ...(changes ? { changes } : {}) };
+      const assets = { figures: loadFigures(doc, cur.file), docId: docName(), ...(changes ? { changes } : {}), ...pageDay() };
       const html = authorToken ? renderDoc(doc, authorPage(await readFile(cur.file, "utf8")), assets) : renderDoc(doc, undefined, { ...assets, simple: true });
       send(res, 200, html, "text/html; charset=utf-8");
       return;

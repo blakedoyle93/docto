@@ -65,16 +65,19 @@ export function docApprovalLine(doc: Pick<Doc, "records">, fmt: (iso: string) =>
 export const approversNote = (where: string): string => `Approval stamps (approved by NAME on DAY, the name taken from --by, git user.name or $USER) are included in ${where}.`;
 export const NO_APPROVERS_NOTE = "Approval stamps in the shared page give the day only: the names were left out (--no-approvers).";
 /** True when a doc's source has an approver's name on some record. */
-export const hasApprovers = (doc: Pick<Doc, "records">): boolean => doc.records.some((r) => r.status === "approved" && !!r.extra?.[APPROVED_BY]);
+export const hasApprovers = (doc: Pick<Doc, "records"> & Partial<Pick<Doc, "verified">>): boolean => !!doc.verified?.by || doc.records.some((r) => r.status === "approved" && !!r.extra?.[APPROVED_BY]);
 
 /**
  * The source with approved_by taken off every record's opening line (approved_on stays): what share and library
  * draw from under --no-approvers. Only the copy: the file is not written. A line inside a code fence is text and stays.
  */
 export function withoutApprovers(source: string): string {
-  if (!source.includes(`${APPROVED_BY}=`)) return source;
+  if (!source.includes(`${APPROVED_BY}=`) && !/^verified_by:/m.test(source)) return source;
   const nl = source.includes("\r\n") ? "\r\n" : "\n";
-  const lines = source.split(/\r?\n/);
+  let lines = source.split(/\r?\n/);
+  // The doc's verifier is a name too: its frontmatter line goes, the days stay ("Verified 9 Dec 2026. Review by ...").
+  const fmEnd = lines[0]?.trim() === "---" ? lines.indexOf("---", 1) : -1;
+  if (fmEnd > 0) lines = lines.filter((l, i) => !(i > 0 && i < fmEnd && /^verified_by:/.test(l)));
   const { inside } = fenceMap(lines);
   const re = new RegExp(`\\s${APPROVED_BY}=("[^"]*"|[^\\s}]+)`, "g");
   return lines.map((l, i) => (!inside[i] && /^\s*:{3,}[\w-]+\{.*\}\s*$/.test(l) ? l.replace(re, "") : l)).join(nl);
