@@ -33,7 +33,7 @@ import { excerptHtml, type Excerpt } from "./excerpt.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraPanelHtml, evidenceSourceLine, unsignedIds, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraPanelHtml, evidenceSourceLine, refName, sourceName, unsignedIds, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
@@ -108,7 +108,7 @@ const TICKET_LABELS: Record<string, string> = { linear: "Linear", jira: "Jira", 
 /** A ticket chip: provider, id, and the status the author set. A plain link; nothing is fetched. */
 function ticketHtml(f: Ref): string {
   return (
-    `<a class="ref ref-ticket" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
+    `<a class="ref ref-ticket" data-sn="${escapeHtml(refName(f))}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
     `<span class="ref-k">${TICKET_LABELS[f.provider ?? ""] ?? "Ticket"}</span><span class="tk-id">${escapeHtml(f.id ?? "")}</span>` +
     (f.status ? `<span class="tk-st">${escapeHtml(f.status)}</span>` : "") +
     `</a>`
@@ -123,7 +123,7 @@ function refsHtml(r: DocRecord): string {
       .map(
         (f) =>
           f.kind === "ticket" ? ticketHtml(f) :
-          `<a class="ref ref-${f.kind}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
+          `<a class="ref ref-${f.kind}" data-sn="${escapeHtml(refName(f))}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
           `<span class="ref-k">${REF_LABELS[f.kind]}</span> ${escapeHtml(f.target.replace(/^https:\/\/(www\.)?/, "").slice(0, 48))}</a>`,
       )
       .join("") +
@@ -311,17 +311,22 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // (it wears its own pending rule when opened); a reader's holds only the approved. Evidence an open conflict names is never tucked:
   // it is its own group, in amber, on the author's page.
   const inConflict = (id: string) => ctx.confidence.open.some((x) => x.between?.includes(id));
-  const settled = (c: DocRecord) => !inConflict(c.id) && (c.status === "approved" || ctx.author);
+  // Pick 4: the reader's chip holds the same sources as the author's. The reader, who most needs to check a claim, no longer sees less.
+  const settled = (c: DocRecord) => !inConflict(c.id);
   const okKids = kids.filter((_, i) => settled(children[i]!));
   const waitKids = kids.filter((_, i) => !settled(children[i]!));
   // A record's own links (ticket, GitHub, Slack) are sources too: they sit in the group, not in a rail beside the claim. Evidence nested under a claim keeps its links under its own text.
   const inline = !!par || r.type === "evidence";
   const nRefs = inline ? 0 : (r.refs?.length ?? 0);
   const nSrc = okKids.length + nRefs;
+  // The chip names its first source ("ttl.ts L10 to 24", "Slack, 3 Dec") and counts the rest ("+2"); with nothing named it counts.
+  const names = [...children.filter(settled).map(sourceName), ...(inline ? [] : (r.refs ?? []).map(refName))];
+  const first = names.find((n) => n) ?? "";
+  const chipText = first ? `${first}${nSrc > 1 ? ` +${nSrc - 1}` : ""}` : `${nSrc} ${nSrc === 1 ? "source" : "sources"}`;
   const evId = `ev-${escapeHtml(r.id)}`;
   const nested = () =>
     (nSrc
-      ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}" hidden><span class="ev-lbl">${nSrc} ${nSrc === 1 ? "source" : "sources"}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}</span></button>` +
+      ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}" hidden><span class="ev-lbl">${escapeHtml(chipText)}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}</span></button>` +
         `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r)}</div>`
       : "") +
     // What is left out of the chip: for the author only evidence a conflict names, drawn open. A reader sees neither it nor unapproved evidence, only the claim's own pending mark.
@@ -356,7 +361,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
   const quiet = !label && !marks0 && !conf && autoTitle;
   const head =
-    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "evidence" && sourceName(r) ? ` data-sn="${escapeHtml(sourceName(r))}"` : ""}${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}${r.status === "pending" && ctx.author ? ` title="${NOT_REVIEWED}"` : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
