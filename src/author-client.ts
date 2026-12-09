@@ -21,13 +21,6 @@ html[data-author] .rec.au-can:not(.au-editing)>.rbody>:is(.body,.pq):hover{curso
 .au-tick{position:fixed;z-index:12;margin:0;padding:2px 8px;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);background:var(--paper);pointer-events:none;opacity:1;transition:opacity .4s}
 .au-tick[data-out]{opacity:0}
 @media (prefers-reduced-motion:reduce){.au-tick{transition:none}}
-/* The rail's collapse is a small target that shows when the rail is hovered or focused (the page was too quiet to find it). */
-@media (min-width:1440px){
-html[data-author] .ol-tog{width:24px;height:24px;left:-222px;margin:0 0 20px -8px;opacity:0;transition:opacity .15s}
-html[data-author] .ol-tog[aria-expanded="false"]{opacity:.6}
-html[data-author] .outline:hover .ol-tog,html[data-author] .ol-tog:hover,html[data-author] .ol-tog:focus-visible{opacity:1}
-}
-@media (prefers-reduced-motion:reduce){html[data-author] .ol-tog{transition:none}}
 html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .rec-foot{flex-wrap:wrap;column-gap:8px}
 .au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
@@ -199,13 +192,15 @@ function auCollect(skip){
 }
 // note: said on the page that loads next (a page that swaps what changed falls back to this when it cannot).
 // A reload would end a recording in progress and lose it: it waits until the recording is saved (in-place swaps carry on).
-function auReload(note){
-  if(wkActive()){wkLater(()=>auReload(note));return;}
+// own: the reload follows a change this tab made, so the page that loads next shows the undo toast (no other load does).
+function auReload(note,own){
+  if(wkActive()){wkLater(()=>auReload(note,own));return;}
   if(note){try{sessionStorage.setItem(AU_NOTE_KEY,note);}catch(e){}}
+  if(own){try{sessionStorage.setItem(AU_OWN_KEY,"1");}catch(e){}}
   if(typeof stashDraft==="function")stashDraft({author:auCollect()});
   location.reload();
 }
-const AU_NOTE_KEY="${STORAGE_PREFIX}-au-note";
+const AU_NOTE_KEY="${STORAGE_PREFIX}-au-note",AU_OWN_KEY="${STORAGE_PREFIX}-au-own";
 // Puts back what auCollect took. Returns how many things came back.
 function auRestore(d,gone){
   let n=0;
@@ -387,6 +382,9 @@ function auToastShow(){
   // While review marks are on the page their Keep and Undo take the place of the toast (it would cover the result card); the Menu row still opens it.
   if(!auToastForce&&typeof auMarkItems==="function"&&auMarkItems().length>0)return;
   auToastOff=false;
+  // Asked for from the Menu while the Changes panel or the result card is open: they give the corner back.
+  if(auVerPanel)auVerClose(false);
+  if(typeof agCardClose==="function")agCardClose(false);
   const t=main.querySelector(".au-undo");if(!t)return;
   t.hidden=false;auToastSize();auToastArm(t,auQuick?12000:10000);
   const b=t.querySelector('[data-au="undo"]');if(b)b.focus();
@@ -447,13 +445,26 @@ function auVerSync(){
 function auVerClose(back){
   if(!auVerPanel)return;
   auVerPanel.remove();auVerPanel=null;auVerRows=new Map();
-  if(back){const b=document.getElementById("more-btn");if(b)b.focus();}
+  if(back){const b=document.getElementById("more-btn");if(b)b.focus({preventScroll:true});}
+  auToastBack();
+}
+// The Changes panel and the agent's result card share the toast's corner: the toast is hidden while either is open,
+// and comes back when the last one closes, unless it was dismissed or timed out before.
+function auToastYield(){
+  const t=main.querySelector(".au-undo");
+  if(t&&!t.hidden){clearTimeout(auToastTimer);t.hidden=true;auToastSize();}
+}
+function auToastBack(){
+  if(auVerPanel||document.getElementById("ag-card"))return;
+  const t=main.querySelector(".au-undo");
+  if(t&&t.hidden&&!auToastOff){t.hidden=false;auToastSize();auToastArm(t,auQuick?12000:10000);}
 }
 function auVerOpen(){
   if(auVerPanel){auVerPanel.focus();return;}
   if(!auVerItems().length)return;
   auVerPanel=auEl("div",{class:"au-panel au-changes",role:"dialog","aria-label":"Changes",tabindex:"-1"});
   auVerRows=new Map();
+  auToastYield();
   document.body.append(auVerPanel);
   auVerDraw();
   auVerPanel.focus();
@@ -556,14 +567,22 @@ function auVerRow(ref,it){
   });
   return li;
 }
-// Escape closes the panel only from inside it: an Escape meant for a popover elsewhere on the page leaves it alone.
+// Escape closes the panel from anywhere on the page, except from a field or from inside another dialog or menu (that Escape is theirs).
 document.addEventListener("keydown",(e)=>{
   if(e.key!=="Escape"||e.defaultPrevented||!auVerPanel)return;
   const el=e.target;
-  if(!(el instanceof Node)||!auVerPanel.contains(el))return;
-  if(el.matches&&el.matches("input,textarea,select,[contenteditable]"))return;
+  if(!(el instanceof Element))return;
+  if(el.matches("input,textarea,select,[contenteditable]"))return;
+  if(!auVerPanel.contains(el)&&el.closest('[role="dialog"],[role="menu"]'))return;
   e.preventDefault();auVerClose(true);
 });
+// A press outside the panel closes it too. Focus goes back to the Menu button; a control that was pressed then takes it as usual.
+document.addEventListener("pointerdown",(e)=>{
+  if(!auVerPanel)return;
+  const el=e.target;
+  if(el instanceof Node&&auVerPanel.contains(el))return;
+  auVerClose(true);
+},true);
 // ---- Review in place (S25b). The records the agent's last review changed carry a state word (a fold that shows what changed), Keep and Undo,
 // drawn from the same /author/versions items as the Changes panel (the server reports against the version taken when the review began).
 // Keep signs that one record off through the Menu's sign-off write (/author/signoff: dry run for the plan base, then the write bound to it), only
@@ -1033,7 +1052,7 @@ let auSeq=0;
 async function auDone(j,o){
   o=o||{};
   const n=++auSeq;
-  if(!auCanSwap()){auReload();return false;}
+  if(!auCanSwap()){auReload("",true);return false;}
   let how=false;
   try{how=await auRefresh(j,o,n);}catch(e){how=false;}
   if(how===true||how==="dropped"){
@@ -1043,7 +1062,7 @@ async function auDone(j,o){
     auVerLoad();
     return true;
   }
-  auReload(how==="conflict"?"The file also changed outside this page, so the page was loaded again to show it. What you typed is kept.":how==="shape"?"This change adds a part of the page that only a fresh load can draw, so the page was loaded again. Your change is saved.":"");
+  auReload(how==="conflict"?"The file also changed outside this page, so the page was loaded again to show it. What you typed is kept.":how==="shape"?"This change adds a part of the page that only a fresh load can draw, so the page was loaded again. Your change is saved.":"",true);
   return false;
 }
 // The parts of the page that carry their own wiring: swapped only when both pages have them.
@@ -1101,7 +1120,8 @@ async function auRefresh(j,o,n){
   GD=Object.assign({steps:[],sections:[],recs:[],meter:{done:0,total:0,steps:[]},hidden:[],ai:0},store("${GUIDE_ID}"));
   const um=nd.querySelector('meta[name="${META_UNDO}"]');
   auUndoText=um?(um.getAttribute("content")||"an edit"):null;
-  auToastOff=false;
+  // The toast comes up for this tab's own change only: a change from outside (live) leaves it as it was.
+  if(!o.live)auToastOff=false;
   // A delete or a sign off gives its toast a one-press Undo (and says what was done); every other write keeps the preview-first one.
   auQuick=typeof o.quick==="string"?o.quick:null;
   const added=[],gone=[],replaced=new Set();
@@ -1320,7 +1340,7 @@ function auMainExtras(){
   main.querySelectorAll(":scope > .au-undo").forEach(x=>x.remove());
   const nodes=[];
   let toast=null;
-  if(auUndoText!==null){toast=auUndoBox(auUndoText,auQuick);if(auToastOff)toast.hidden=true;nodes.push(toast);}
+  if(auUndoText!==null){toast=auUndoBox(auUndoText,auQuick);if(auToastOff||auVerPanel||document.getElementById("ag-card"))toast.hidden=true;nodes.push(toast);}
   const first=[...main.children].find(c=>!c.matches("#au-bar,.au-flash"));
   for(const n of nodes)main.insertBefore(n,first||null);
   auUndoSync();
@@ -1605,6 +1625,10 @@ function authorWire(){
   auVerLoad();
   soWire();
   if(auUndoText===null){const undone=document.querySelector('meta[name="${META_UNDO}"]');if(undone)auUndoText=undone.content||"an edit";}
+  // The undo toast starts hidden, except on the load that follows this tab's own change. The Menu's "Undo last change" brings it up.
+  let own=false;
+  try{own=sessionStorage.getItem(AU_OWN_KEY)==="1";if(own)sessionStorage.removeItem(AU_OWN_KEY);}catch(e){}
+  auToastOff=!own;
   auMainExtras();
   const trail=document.getElementById("trail");
   if(trail&&!trail.querySelector(".qlog")){const f=auQuickLog(trail);if(f)trail.append(f);}

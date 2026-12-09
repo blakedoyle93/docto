@@ -524,8 +524,13 @@ const CSS = `
 --serif:"Newsreader","Iowan Old Style",Georgia,serif;--sans:var(--serif);
 --r:4px;--round:999px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px;--measure:58ch;
 /* The page grid: text, a gap, a rail, centred as one block. Under 1100px it is the text alone. --edge is the margin either side of that block (never under --pad): the bar, title, meta line, sections and figures all start on it, so there is one left edge. */
---gap:40px;--rail:clamp(220px,22vw,280px);--wide:calc(var(--measure) + var(--gap) + var(--rail));--comp:var(--measure);--edge:max(var(--pad),calc((100% - var(--comp))/2))}
-@media (min-width:1100px){:root{--comp:var(--wide)}}
+--gap:40px;--lead:0px;--rail:clamp(220px,22vw,280px);--wide:calc(var(--measure) + var(--gap) + var(--rail));--comp:var(--measure);--edge:max(var(--pad),calc((100% - var(--comp))/2))}
+/* From 1100px the contents bar is the page's left column (--lead: folded 64px, none when the doc has one section; open 232px from 1280px, and under 1280px it opens over the page instead so the margin is never crushed). The body keeps that column as padding, so every % and --edge below is worked out on what is left. The text measure is fixed; the rail (comment column, and the drawings that take the spare margin) is sized on what is left, so folding the bar hands its width to them. */
+@media (min-width:1100px){:root{--comp:var(--wide);--rail:clamp(220px,calc((100vw - 64px)*.27),380px)}
+:root:has(nav.outline:not([hidden])){--lead:64px}
+body{padding-left:var(--lead)}}
+@media (min-width:1280px){:root:has(nav.outline:not([hidden]):not([data-off])){--lead:232px;--rail:clamp(220px,calc((100vw - 232px)*.27),380px)}}
+@media print{:root{--lead:0px!important}body{padding-left:0!important}}
 :root,[data-theme="light"]{${LIGHT_PALETTE}}
 [data-theme="dark"]{${DARK_PALETTE}}
 *,*::before,*::after{box-sizing:border-box}
@@ -545,6 +550,9 @@ button,input{font:inherit;color:inherit}
 .bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:0}
 .bar.stuck{box-shadow:0 1px 0 var(--hair)}
 .bar-in{height:56px;margin:0;padding:0 var(--edge);display:flex;align-items:center;gap:var(--s4)}
+/* From 1100px the logo sits on the page's left edge (the contents bar's inset), not on the text column; the bar reaches over the contents column. */
+@media (min-width:1100px){.bar{margin-left:calc(-1*var(--lead))}.bar-in{padding-left:var(--pad);padding-right:var(--pad)}}
+@media print{.bar{margin-left:0!important}}
 .brand{display:flex;align-items:center;gap:var(--s2);flex:none;margin-right:auto}
 /* The crumb: the title and the section being read, in the bar once the h1 has left the screen. A duplicate for the eye, so a screen reader does not hear it. */
 .crumb{display:none;flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--graphite);font:500 var(--t2)/1.2 var(--serif);opacity:0;visibility:hidden;transition:opacity 120ms var(--ease),visibility 0s linear 120ms}
@@ -786,18 +794,18 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .opts-wrap{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fr)),transparent);mask-image:linear-gradient(to right,#000 calc(100% - var(--fr)),transparent);animation:fade-r linear both;animation-timeline:scroll(self inline);animation-range:calc(100% - 36px) 100%}
 }
 @media print{.doc-section>.rec[data-type="mock"],.outline ol,.cb-scroll,.opts-wrap{-webkit-mask-image:none!important;mask-image:none!important;animation:none!important}}
-/* The outline: the sections, in the left margin from 1440px, the current one in ink with a rule. Under 1440px the crumb in the bar and the Menu's Jump to do the same job. In a short window the list (under its 44px toggle) fits under the bar and scrolls inside itself. */
+/* The outline: the sections, in the left column from 1100px, the current one in ink with a rule. Under 1100px the crumb in the bar and the Menu's Jump to do the same job. In a short window the list (under its 44px toggle) fits under the bar and scrolls inside itself. */
 .outline{display:none}
-@media (min-width:1440px){
-.outline:not([hidden]){display:block;position:sticky;top:calc(var(--bar-h,56px) + var(--s6));height:0;z-index:1;padding:0 0 0 var(--edge)}
-.outline ol{position:relative;left:-234px;box-sizing:border-box;width:194px;padding-left:2px;max-height:calc(100dvh - var(--bar-h,56px) - var(--s6) - 44px - var(--s4));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;counter-reset:ol;font:500 var(--t2)/1.35 var(--serif)}
+@media (min-width:1100px){
+/* The contents column: it starts right under the bar (the bar's own place in the flow, so no offset from the title) and stays while the page scrolls. The toggle is always drawn, in the same spot open or folded: a small panel mark, its left pane filled while the list is open. */
+.outline:not([hidden]){display:block;position:sticky;top:calc(var(--bar-h,56px) + var(--s1));height:0;z-index:1;box-sizing:border-box;width:var(--lead);margin-left:calc(-1*var(--lead));padding:0 0 0 var(--pad)}
+.outline ol{position:relative;box-sizing:border-box;width:calc(var(--lead) - var(--pad) - var(--s4));padding-left:2px;max-height:calc(100dvh - var(--bar-h,56px) - var(--s1) - 44px - var(--s4));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;counter-reset:ol;font:500 var(--t2)/1.35 var(--serif)}
 .outline[data-off] ol{display:none}
-.ol-tog{position:relative;left:-232px;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0 0 0 -8px;padding:0;border:0;border-radius:var(--r);background:none;color:var(--graphite);font:500 var(--t2)/1 var(--sans);cursor:pointer}
-.ol-tog::before{content:"\\2039"}
-.ol-tog[aria-expanded="false"]::before{content:"\\203A"}
-.ol-tog:hover{color:var(--ink);background:var(--brand-tint)}
-@media (hover:hover){html:not([data-author]) .ol-tog{opacity:0;transition:opacity .15s}html:not([data-author]) .ol-tog[aria-expanded="false"]{opacity:.6}html:not([data-author]) .outline:hover .ol-tog,html:not([data-author]) .ol-tog:hover,html:not([data-author]) .ol-tog:focus-visible{opacity:1}}
-@media (prefers-reduced-motion:reduce){html:not([data-author]) .ol-tog{transition:none}}
+@media (max-width:1279px){.outline ol{width:216px;margin-left:-8px;padding:var(--s2) var(--s2) var(--s2) var(--s2);background:var(--paper);box-shadow:var(--shadow);border-radius:var(--r)}}
+.ol-tog{position:relative;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0 0 0 -12px;padding:0;border:0;border-radius:var(--r);background:none;color:var(--ink);cursor:pointer}
+.ol-tog::before{content:"";width:20px;height:15px;box-sizing:border-box;border:1.5px solid currentColor;border-radius:3px;background:linear-gradient(90deg,currentColor 0 6px,transparent 6px)}
+.ol-tog[aria-expanded="false"]::before{background:linear-gradient(90deg,transparent 4px,currentColor 4px 5.5px,transparent 5.5px)}
+.ol-tog:hover{background:var(--brand-tint)}
 .outline a{display:grid;grid-template-columns:1.6em minmax(0,1fr);align-items:baseline;padding:var(--s2) 0 var(--s2) var(--s3);margin-left:-2px;border-left:2px solid transparent;color:var(--graphite);text-decoration:none}
 .outline a::before{counter-increment:ol;content:counter(ol);font-variant-numeric:lining-nums tabular-nums}
 .outline a:hover{color:var(--ink)}
@@ -923,6 +931,8 @@ if(outlineTog&&outline)outlineTog.addEventListener("click",()=>{
   outline.toggleAttribute("data-off",off);
   outlineTog.setAttribute("aria-expanded",off?"false":"true");
 });
+// Under 1280px there is no room for the column beside the text: it starts folded and opens over the page.
+if(outlineTog&&outline&&matchMedia("(max-width: 1279px)").matches){outline.setAttribute("data-off","");outlineTog.setAttribute("aria-expanded","false");}
 function spyRun(){
   spyQueued=false;
   const bar=parseFloat(getComputedStyle(root).getPropertyValue("--bar-h"))||56;
@@ -1126,9 +1136,9 @@ ${SKIP_HTML}
     `<span class="crumb" aria-hidden="true"></span>` +
     // The bar keeps the wordmark. The one Menu is the floating logo at the foot of the page (below).
     `<div class="tools"></div></div></header>
+<nav class="outline" aria-label="On this page" hidden><button type="button" class="ol-tog" id="outline-tog" aria-expanded="true" aria-controls="outline-list" aria-label="Section list"></button><ol id="outline-list"></ol></nav>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
 ${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)))}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
-<nav class="outline" aria-label="On this page" hidden><button type="button" class="ol-tog" id="outline-tog" aria-expanded="true" aria-controls="outline-list" aria-label="Section list"></button><ol id="outline-list"></ol></nav>
 <main id="doc"${trail ? ' class="has-trail"' : ""}>
 ${renderBody(doc, assets)}
 </main>

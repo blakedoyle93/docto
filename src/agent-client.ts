@@ -3,6 +3,7 @@
 // octopus opens the Menu (Record feedback, Write a note, N to review, History). Runs inside authorScript. Everything the agent sent is text:
 // textContent only, no links, no controls that act. A note is filed through the author POST /reviews (a note of kind "reply" with a signed
 // `to`, the thread id), so `docto listen` reports it with no new trust path.
+import { STORAGE_PREFIX } from "./brand.js";
 
 export const AGENT_CSS = `
 .ag-pill{z-index:6;white-space:normal}
@@ -17,19 +18,32 @@ body:has(#rec-pill:not([hidden])) .ag-pill{display:none}
 .ag-lead,.ag-ask{font-weight:700;overflow-wrap:anywhere}
 .ag-reply{white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .ag-reply.ag-open{display:block;overflow:visible}
+/* A recording's plan (U5): the whole text, never clamped, two headed lists, then the question and Go ahead under it. The card is taller for it. */
+.ag-card.ag-plan{max-height:min(80dvh,720px)}
+.ag-card.ag-plan:focus{outline:none}
+.ag-card.ag-plan:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ag-card p{overflow-wrap:anywhere}
+.ag-h{color:var(--graphite);font:700 var(--t1)/1.3 var(--sans)}
+.ag-list{margin:calc(-1*var(--s2)) 0 0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);overflow-wrap:anywhere}
+.ag-list:empty{display:none}
+.ag-jump{display:block;width:100%;min-height:44px;margin:0;padding:var(--s2) 0;border:0;border-radius:var(--round);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.ag-jump:hover{color:var(--brand)}
+.ag-jump:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .ag-n{color:var(--graphite);font:700 var(--t1)/1.3 var(--sans)}
 .ag-card .ag-row{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .ag-cb{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .ag-cb:hover:not(:disabled){background:var(--ink);color:var(--paper)}
 .ag-cb.ag-go{background:var(--ink);color:var(--paper)}
 .ag-cb.ag-go:hover:not(:disabled){background:var(--brand);border-color:var(--brand)}
+.ag-cb.ag-quiet{border-color:transparent;text-decoration:underline;text-underline-offset:3px;font-weight:400}
+.ag-cb.ag-quiet:hover:not(:disabled){background:transparent;color:var(--ink);text-decoration-thickness:2px}
 .ag-cb:disabled{opacity:.4;cursor:default}
 .ag-cb:focus-visible,.ag-tool>summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .ag-tool>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;color:var(--graphite);font:600 var(--t1)/1.3 var(--sans)}
 .ag-tool .ag-t{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 var(--s2)}
 .ag-say{font:700 var(--t1)/1.3 var(--sans)}
 .ag-say:empty{display:none}
-@media (max-width:599px){.ag-card{left:0;right:0;bottom:var(--toast-h,0px);width:auto;max-height:60dvh;border-width:1px 0 0;border-radius:var(--r) var(--r) 0 0;padding-bottom:calc(var(--s3) + env(safe-area-inset-bottom,0px))}}
+@media (max-width:599px){.ag-card.ag-plan{max-height:80dvh}.ag-card{left:0;right:0;bottom:var(--toast-h,0px);width:auto;max-height:60dvh;border-width:1px 0 0;border-radius:var(--r) var(--r) 0 0;padding-bottom:calc(var(--s3) + env(safe-area-inset-bottom,0px))}}
 @media (forced-colors:active){.ag-card{border-color:CanvasText}}
 @media print{.ag-pill,.ag-card{display:none!important}}
 `;
@@ -42,7 +56,26 @@ const AG_STAGES=["heard","transcribing","reading","editing","asking","done"];
 const AG_STOPPED="Stopped, picks up on next Start";
 const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=60,AG_LIVE=900000,AG_QUIET=60000,AG_SHOW=10000,AG_DONE=8000;
 // mine: {t,walk}: something this page filed (a recording, a note) that the agent has not finished. seen: when the newest line arrived here.
-const ag={lines:new Map(),to:"",stage:"",at:0,seen:0,timer:0,tick:0,poll:0,sel:false,told:false,pres:false,probing:false,again:false,busy:false,off:false,known:false,rt:{running:false,busy:null},act:false,alive:false,vseq:0,counts:new Map(),mine:null,startErr:"",lost:false,said:"",hist:"",histOpen:false,pick:null,doneAt:0,title:"",titleOn:false,cardOn:false,cardId:"",cardMore:false,opened:new Set(),plan:null,planSeq:0,rv:{thread:""},cardT:0,cardMsg:""};
+const ag={lines:new Map(),to:"",stage:"",at:0,seen:0,timer:0,tick:0,poll:0,sel:false,told:false,pres:false,probing:false,again:false,busy:false,off:false,known:false,rt:{running:false,busy:null},act:false,alive:false,vseq:0,counts:new Map(),mine:null,startErr:"",lost:false,said:"",hist:"",histOpen:false,pick:null,doneAt:0,title:"",titleOn:false,cardOn:false,cardId:"",cardMore:false,opened:new Set(),plan:null,planSeq:0,rv:{thread:""},cardT:0,cardMsg:"",replyTo:""};
+// The last line of a recording's plan (runner.ts GO_AHEAD), compared in lower case: a reply that ends with it is waiting for Go ahead.
+const AG_GO="go ahead with these?";
+const AG_LEN_KEY="${STORAGE_PREFIX}-ag-len";
+const agIsWalk=(id)=>/^wt-/.test(String(id||""));
+// How long each recording made in this browser was (id -> ms), so an older plan can be named by its recording. The newest 30.
+function agLens(){
+  try{const o=JSON.parse(lsGet(AG_LEN_KEY)||"{}");return o&&typeof o==="object"&&!Array.isArray(o)?o:{};}catch(e){return {};}
+}
+function agLenSet(id,ms){
+  if(!agIsWalk(id)||typeof ms!=="number"||!(ms>=0))return;
+  const o=agLens(),keys=Object.keys(o).filter((k)=>k!==id).sort().slice(-29),out={};
+  for(const k of keys)if(typeof o[k]==="number")out[k]=o[k];
+  out[id]=Math.round(ms);
+  try{localStorage.setItem(AG_LEN_KEY,JSON.stringify(out));}catch(e){}
+}
+function agFrom(id){
+  const ms=agLens()[id];
+  return typeof ms==="number"&&ms>=0?"From your "+agFmt(ms)+" recording":"From an earlier recording";
+}
 // A new conversation's id, the same shape the server makes (live.ts newThreadId): c-<YYYYMMDDHHmmss UTC>-<6 hex>.
 function agNewId(){
   const a=new Uint8Array(3);crypto.getRandomValues(a);
@@ -85,8 +118,9 @@ function agTake(d,quiet,seed){
 }
 // This page filed something for the agent (a saved recording, a note): the line says so until the agent's own lines take over.
 // id: the conversation the agent's lines will name (the recording's id; a note's thread). thread: the conversation a recording continues (Record more).
-function agMine(walk,id,thread){
+function agMine(walk,id,thread,ms){
   ag.mine={t:Date.now(),walk:!!walk,id:typeof id==="string"?id:""};ag.lost=false;ag.said="";
+  if(walk)agLenSet(id,ms);
   // The thread a review is asked in: the first recording's, which later ones name so the agent keeps what it did.
   ag.rv={thread:thread||id||""};
   agPill();
@@ -119,39 +153,46 @@ function agView(){
   const own=!!cur&&curAt>=(m?m.t-2000:0)&&now-curSeen<AG_LIVE;
   const stage=own?cur:"";
   const last=list.length?list[list.length-1]:{at:"",text:""};
-  const walk=list.some((x)=>x.stage==="transcribing");
+  // The run on now, not the whole conversation: the turn after Go ahead is in the recording's conversation and is not a recording.
+  const walk=agRun(to).some((x)=>x.stage==="transcribing");
   const step=(n)=>walk?" \\u00b7 "+n+" of 3":"";
   let text="",work=true,fade=0,click=null,kind="work";
   if(ag.lost&&(m||(stage&&stage!=="done"&&stage!=="asking"))){
     return {kind:"fail",text:"Lost Doctopus. "+(m&&!m.walk?"Your note is saved.":"Your recording is saved."),base:"Lost Doctopus",work:false};
   }
   if(!stage){
-    if(!m)return agReviewView();
+    // Nothing on its way: a plan (or a question) still waiting for the author keeps the pill, after a reload too.
+    if(!m)return agWaitView(agWaitNewest())||agReviewView();
     text=m.walk?"Saved. Waiting for Doctopus":"Note sent. Waiting for Doctopus";
   }else if(stage==="heard"){
     if(last.text===AG_STOPPED){kind="stopped";work=false;text=AG_STOPPED;}
     else text=walk||(m&&m.walk)?"Saved. Waiting for Doctopus":"Doctopus heard you";
   }else if(stage==="transcribing"){
-    const d=last.text==="audio"?"getting the audio ready":last.text==="words"?"writing out the words":/^frames \\d+\\/\\d+$/.test(last.text)?"frames "+last.text.slice(7).replace("/"," of "):"";
-    text="Listening to what you said"+(d?" ("+d+")":"")+step(1);
-  }else if(stage==="reading"){
-    text=walk?"Looking at what you pointed at"+step(2):"Reading"+(last.text?" "+last.text:"");
+    // Step 1 is the voice, step 2 the frames (the runner reports "frames 4/12" as it takes them).
+    const fr=/^frames \\d+\\/\\d+$/.test(last.text)?" (frames "+last.text.slice(7).replace("/"," of ")+")":"";
+    text=fr?"Looking at what you pointed at"+fr+step(2):"Listening to what you said"+step(1);
+  }else if(stage==="reading"||(stage==="editing"&&walk)){
+    // A recording's own turn reads and writes back: it changes nothing, so nothing here says it is changing the doc.
+    text=walk?"Writing up what I noticed"+step(3):"Reading"+(last.text?" "+last.text:"");
   }else if(stage==="editing"){
-    // The distinct things named since this run began: "N so far".
+    // Only after Go ahead (or on a plain note). The distinct things named since this run began: "N so far".
     let from=0;
     for(let i=list.length-1;i>=0;i--)if(list[i].stage==="done"){from=i+1;break;}
     const seen=new Set();
     for(let i=from;i<list.length;i++)if(list[i].stage==="editing"&&list[i].text)seen.add(list[i].text);
-    text="Changing the doc"+(seen.size?", "+seen.size+" so far":"")+step(3);
+    text="Changing the doc"+(seen.size?", "+seen.size+" so far":"");
   }else if(stage==="asking"){
     kind="ask";work=false;text="Doctopus has a question: "+agTrim(last.text,160);click=agPillOpen;
   }else{
+    // A recording's reply that is waiting for the author is not "Done": it asks to go ahead.
+    const wv=agWaitView(agWait(to)?to:"");
+    if(wv)return wv;
     const n=agReviewN();
     work=false;kind="done";
     if(n>0){text="Done. "+n+" to review";click=agPillOpen;}
     else{
       const left=AG_DONE-(now-ag.doneAt);
-      if(left<=0)return null;
+      if(left<=0)return agWaitView(agWaitNewest());
       text="Done";fade=left;
     }
     return {kind:kind,text:text,base:text,work:false,click:click,fade:fade};
@@ -169,6 +210,44 @@ function agView(){
   // Stop (the runner's existing stop) at the end of the line while it works.
   if(work&&ag.rt.running)v.stop=true;
   return v;
+}
+// The agent's own words since its latest run on a conversation began: a recording's reply is its closing done lines, a note's is a reply on the note.
+function agSaid(id){
+  const run=agRun(id);
+  const t0=run.length&&run[0].stage==="heard"?Date.parse(run[0].at)||0:0;
+  return agItems(id).filter((it)=>!it.me&&!it.say&&!it.ask&&it.text&&it.t>=t0-2000);
+}
+// What a recording's conversation is waiting on from the author: {kind:"plan"|"ask",lines,t}, or null. A plan ends with the runner's own question
+// (AG_GO); a question in place of a plan ends with a question mark. Answered once the author has sent a note there since. Read from text the page
+// already shows: it decides only which buttons the card draws, and Go ahead files an ordinary note.
+function agWait(id){
+  if(!agIsWalk(id))return null;
+  const said=agSaid(id);
+  if(!said.length||said.some((it)=>it.failed===true))return null;
+  const lines=[];
+  for(const it of said)for(const l of String(it.text).split("\\n")){const s=l.trim();if(s)lines.push(s);}
+  if(!lines.length)return null;
+  const t=said[said.length-1].t;
+  if(agReplies.some((r)=>r.to===id&&(Date.parse(r.created)||0)>=t))return null;
+  const end=lines[lines.length-1];
+  if(end.toLowerCase()===AG_GO)return {kind:"plan",lines:lines,t:t};
+  if(end.slice(-1)==="?")return {kind:"ask",lines:lines,t:t};
+  return null;
+}
+// Every conversation waiting on the author, oldest first: [{id,w}].
+function agWaits(){
+  const ids=new Set(ag.lines.keys()),out=[];
+  for(const r of agReplies)if(typeof r.to==="string"&&r.to)ids.add(r.to);
+  for(const id of ids){const w=agWait(id);if(w)out.push({id:id,w:w});}
+  return out.sort((a,b)=>a.w.t-b.w.t);
+}
+function agWaitNewest(){const ws=agWaits();return ws.length?ws[ws.length-1].id:"";}
+function agWaitOpen(){agCardOpen(agWaitNewest()||ag.cardId||ag.to||"",false);}
+function agWaitView(id){
+  const w=id?agWait(id):null;
+  if(!w)return null;
+  const text=w.kind==="plan"?"Doctopus wrote back. Go ahead?":"Doctopus has a question";
+  return {kind:"wait",text:text,base:text,work:false,click:agWaitOpen};
 }
 // Undecided changes, once the agent has done something on this page.
 function agReviewView(){
@@ -282,6 +361,9 @@ function agMenuSync(){
   if(rv){rv.hidden=n===0;rv.textContent=n+" to review";}
   const hw=document.getElementById("mi-hist-w");
   if(hw)hw.hidden=agThreads().length===0;
+  // While a plan or a question waits, a note with nothing selected is the answer to it (agAskTo): the field says so.
+  const ta=document.getElementById("ag-reply");
+  if(ta){const ph=agWaitNewest()?"Reply to Doctopus":"Write a note";if(ta.placeholder!==ph)ta.placeholder=ph;}
 }
 // Called when the changes since the last saved version are reported again (author-client.ts auVerSync).
 function agReviewSync(){
@@ -291,6 +373,8 @@ function agReviewSync(){
 }
 function agRedraw(){
   agMenuSync();
+  // The notes and the history arrive after the page: a plan still waiting for Go ahead gets its pill back (a reload restores it).
+  if(!agWorking())agPill();
   if(ag.histOpen)agHist();
   if(ag.cardOn)agCardLater();
 }
@@ -433,7 +517,9 @@ function agJump(){
   if(typeof auVerOpen==="function")auVerOpen();
 }
 // ---- The result card (S25b): where a review ends. It opens once when the agent's reply or question arrives and again from the pill. It is not a chat:
-// no field, no names. Doctopus's words are text only. Next change walks the undecided changes in page order; Keep all signs off exactly the records it lists
+// no field, no names. Doctopus's words are text only. A recording's reply is a plan first (U5): the whole text, then Go ahead (an ordinary note in that
+// conversation, from the person's own click) or Reply (the Menu's note field); the changes come only after that, as a "Done." reply whose rows go to
+// their records, with Keep all on that same card. Next change walks the undecided changes in page order; Keep all signs off exactly the records it lists
 // (bound to a plan base from the server, from a person's own click); Record more continues this conversation; Try again asks for the same recording again.
 const AG_THREAD=/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 function agPillOpen(){agCardOpen(ag.cardId||ag.to||"",false);}
@@ -442,6 +528,7 @@ function agCardClose(back){
   if(!ag.cardOn)return;
   ag.cardOn=false;clearTimeout(ag.cardT);ag.cardMsg="";
   const c=document.getElementById("ag-card");if(c)c.remove();
+  if(typeof auToastBack==="function")auToastBack();
   if(back){const b=document.getElementById("more-btn");if(b)b.focus();}
 }
 function agCardOpen(id,auto){
@@ -454,10 +541,106 @@ function agCardOpen(id,auto){
   if(!ag.cardOn||ag.cardId!==id)ag.cardMore=false;
   ag.cardOn=true;ag.cardId=id||ag.cardId||"";ag.cardMsg="";
   agCardDraw();
+  if(typeof auToastYield==="function")auToastYield();
   // Focus moves into the card, except while the person is typing somewhere else.
   const a=document.activeElement,typing=!!a&&!!a.matches&&a.matches("input,textarea,select,[contenteditable]");
   const c=document.getElementById("ag-card");
-  if(c&&!(auto&&typing)){const f=c.querySelector("button");if(f)f.focus({preventScroll:true});}
+  if(c&&!(auto&&typing)){
+    // Focus lands on the card, never on a button in it: a stray Enter must not start the changes (Go ahead) or a recording (Record more). A plan is read from its top.
+    if(c.classList.contains("ag-plan")&&agWait(ag.cardId))c.scrollTop=0;
+    c.setAttribute("tabindex","-1");c.focus({preventScroll:true});
+  }
+}
+// A plan, drawn from its lines as text: the "Mainly:" line, then each heading with its list, then the question. Nothing here is a control.
+function agPlanDraw(c,lines){
+  const head=(l)=>{
+    const s=l.replace(/:$/,"").toLowerCase().split("\\u2019").join("'");
+    return s==="what i noticed"||s==="what i'd change"||s==="what i would change"||s.slice(0,11)==="about docto";
+  };
+  let list=null;
+  for(let i=0;i<lines.length;i++){
+    const l=lines[i];
+    if(i===lines.length-1&&(l.toLowerCase()===AG_GO||l.slice(-1)==="?")){c.append(el("p","ag-ask",l));break;}
+    if(head(l)){
+      const h=l.replace(/:$/,"");
+      c.append(el("p","ag-h",h));
+      list=el("ul","ag-list");list.setAttribute("aria-label",h);c.append(list);
+      continue;
+    }
+    if(list)list.append(el("li","",l));
+    else c.append(el("p",i===0&&l.slice(0,7).toLowerCase()==="mainly:"?"ag-lead":"",l));
+  }
+}
+// The reply after Go ahead: "Done." then one row per number of the plan. A row that ends with a record's id in square brackets, when that record is on
+// the page, is a button that goes to it (the id is looked up, never used as markup); any other row ("Could not: reason") is text.
+function agDoneDraw(c,lines){
+  c.append(el("p","ag-lead",lines[0]));
+  const ul=el("ul","ag-list");ul.setAttribute("aria-label","What changed");
+  for(let i=1;i<lines.length;i++){
+    const l=lines[i],a=l.lastIndexOf("["),b=l.lastIndexOf("]");
+    let id="",text=l;
+    if(a>0&&b===l.length-1&&b>a+1){
+      const cand=l.slice(a+1,b).trim();
+      if(cand.length<=200&&typeof findRec==="function"&&findRec(cand)){id=cand;text=l.slice(0,a).trim()||cand;}
+    }
+    const li=el("li");
+    if(id){
+      const jb=el("button","ag-jump",text);jb.type="button";jb.setAttribute("data-cb","row-"+i);
+      jb.addEventListener("click",()=>{agGo(id);});
+      li.append(jb);
+    }else li.textContent=text;
+    ul.append(li);
+  }
+  c.append(ul);
+}
+// To one record, by a row of the Done reply. Under a bottom sheet the middle of the screen is covered: bring it into the part that shows.
+function agGo(id){
+  const rec=typeof findRec==="function"?findRec(id):null;
+  if(!rec)return;
+  if(typeof soGo==="function")soGo(id);else rec.scrollIntoView({block:"center"});
+  if(innerWidth<600){const r=rec.getBoundingClientRect();scrollBy(0,Math.round(r.top-innerHeight*0.15));}
+}
+// Go ahead: an ordinary note ("Go ahead") filed by the author's own click into this recording's conversation. The runner reads it against that plan
+// and only then changes the doc (pending records). Nothing is approved here.
+async function agGoAhead(e){
+  const id=ag.cardId,w=agWait(id);
+  // ag.busy is set before any await: a second press (double click, held key) finds it and files nothing.
+  if(ag.busy||!(e&&e.isTrusted)||!w||w.kind!=="plan")return;
+  ag.busy=true;
+  const go=document.querySelector('#ag-card [data-cb="go"]'),say=document.getElementById("ag-card-say");
+  if(go)go.disabled=true;
+  ag.cardMsg="";if(say)say.textContent="Sending...";
+  let err="";
+  try{await agPost(id,"Go ahead",null);}
+  catch(x){err=x&&x.message?agTrim(x.message,160):"it did not answer";}
+  ag.busy=false;
+  if(err){
+    // Nothing was sent: the plan and Go ahead stay as they were.
+    ag.cardMsg="Not sent: "+err+". Try Go ahead again.";auSay("Not sent");
+    if(ag.cardOn)agCardDraw();
+    return;
+  }
+  auSay("Sent. Doctopus will change the doc now.");
+  // Its Done reply opens the card again when it arrives.
+  ag.opened.delete(id);
+  agCardClose(true);
+  agMine(false,id);
+  agEnsure();
+  agRedraw();
+}
+// Anything but a plain yes: the Menu's note field, addressed to this plan (typed or dictated there).
+function agReplyOpen(){
+  const id=ag.cardId;
+  if(typeof chMore==="undefined"||!chMore)return;
+  // After this click has finished: a press outside the Menu closes it.
+  setTimeout(()=>{
+    chMore.show(false);
+    ag.replyTo=id;
+    const nb=document.getElementById("mi-note"),np=document.getElementById("note-pop"),ta=document.getElementById("ag-reply");
+    if(np){np.hidden=false;if(nb)nb.setAttribute("aria-expanded","true");}
+    chMore.place();
+    if(ta)ta.focus({preventScroll:true});
+  },0);
 }
 // This conversation's lines since the agent's latest run on it began (a run starts with a heard line).
 function agRun(id){
@@ -482,11 +665,15 @@ function agCardDraw(){
   const run=agRun(ag.cardId);
   const last=run.length?run[run.length-1]:null;
   // The agent's words since its latest run began: a recording's reply is its closing done lines; a note's is a reply on the note.
-  const t0=run.length&&run[0].stage==="heard"?Date.parse(run[0].at)||0:0;
-  const said=agItems(ag.cardId).filter((it)=>!it.me&&!it.say&&!it.ask&&it.text&&it.t>=t0-2000);
-  const done=said.map((it)=>it.text);
-  // The tool's part of a recording's reply ("About Docto, not this doc") is its own fold; the rest is the reply.
-  const at=done.findIndex((t)=>t.slice(0,11).toLowerCase()==="about docto");
+  const said=agSaid(ag.cardId);
+  // A recording's reply that waits for the author (a plan, or one question): drawn whole, with Go ahead under it, and no review marks or Keep.
+  const wait=agWait(ag.cardId),walkId=agIsWalk(ag.cardId);
+  const done=[];
+  for(const it of said)for(const l of String(it.text).split("\\n")){const s=l.trim();if(s)done.push(s);}
+  // After Go ahead the reply is "Done." and one line per number of the plan: rows, each jumping to its record.
+  const doneRows=!wait&&walkId&&done.length>0&&/^done\\.?$/i.test(done[0]);
+  // The tool's part of any other reply ("About Docto, not this doc") is its own fold; the rest is the reply. A plan keeps it in place, under its heading.
+  const at=wait||doneRows?-1:done.findIndex((t)=>t.slice(0,11).toLowerCase()==="about docto");
   const words=at<0?done:done.slice(0,at);
   let tool=at<0?[]:done.slice(at);
   if(tool.length){const k=tool[0].indexOf(":"),rest=k>=0&&k<60?tool[0].slice(k+1).trim():"";tool=(rest?[rest]:[]).concat(tool.slice(1));}
@@ -497,16 +684,30 @@ function agCardDraw(){
   const had=c&&document.activeElement&&c.contains(document.activeElement)?document.activeElement.getAttribute("data-cb")||"":"";
   if(!c){c=el("div","ag-card");c.id="ag-card";c.setAttribute("role","region");c.setAttribute("aria-label","Doctopus");document.body.append(c);}
   c.textContent="";
+  c.classList.toggle("ag-plan",!!wait||doneRows);
   const btn=(label,cb,fn,cls)=>{const b=el("button","ag-cb"+(cls?" "+cls:""),label);b.type="button";b.setAttribute("data-cb",cb);b.addEventListener("click",fn);return b;};
-  if(failed)c.append(el("p","ag-lead",n>0?"Stopped before it finished. "+n+(n===1?" change was":" changes were")+" made.":"It did not finish. Nothing was changed."));
-  if(words.length){
-    const t=words.join("\\n"),long=t.length>200||words.length>3;
+  // A recording that could not be read changed nothing (its turn reads only): the recording itself is safe, and Try again is below.
+  if(failed)c.append(el("p","ag-lead",walkId?"Could not read your recording. It is saved.":n>0?"Stopped before it finished. "+n+(n===1?" change was":" changes were")+" made.":"It did not finish. Nothing was changed."));
+  const waits=wait?agWaits():[];
+  // Not the newest plan waiting: named by its recording, so two plans are never taken for one.
+  if(wait&&waits.length>1&&waits[waits.length-1].id!==ag.cardId)c.append(el("p","ag-n",agFrom(ag.cardId)));
+  if(wait)agPlanDraw(c,wait.lines);
+  else if(doneRows)agDoneDraw(c,done);
+  else if(words.length){
+    // A recording's reply is never clamped; a note's is four lines, then More.
+    const t=words.join("\\n"),long=!walkId&&(t.length>200||words.length>4);
     c.append(el("p","ag-reply"+(long&&!ag.cardMore?"":" ag-open"),t));
-    // Four lines, then More; what was in focus is gone once it is open, so focus goes to the card's first button.
+    // What was in focus is gone once it is open, so focus goes to the card's first button.
     if(long&&!ag.cardMore)c.append(btn("More","more",()=>{ag.cardMore=true;agCardDraw();const f=document.querySelector("#ag-card button");if(f)f.focus({preventScroll:true});}));
   }
   if(ask)c.append(el("p","ag-ask","Doctopus asks: "+ask));
-  if(n>0){
+  if(wait){
+    // Go ahead is the one solid button, under the whole text. Reply is a quiet text link beside it (Blake, 2026-12-09); it opens the note field for anything else ("all but 2", "not 2, it was X").
+    const row=el("div","ag-row");
+    if(wait.kind==="plan"){const go=btn("Go ahead","go",agGoAhead,"ag-go");go.disabled=!!ag.busy;row.append(go);}
+    if(document.getElementById("ag-reply"))row.append(btn("Reply","reply",agReplyOpen,"ag-quiet"));
+    if(row.firstChild)c.append(row);
+  }else if(n>0){
     c.append(el("p","ag-n",n+(n===1?" change":" changes")));
     // Keep all is bound to the list the server gave a plan base for; it waits for that list to be current.
     // The plan is for these records in the file as the page has it now: it is made again when either changes.
@@ -527,6 +728,11 @@ function agCardDraw(){
   const more=el("div","ag-row");
   if(document.getElementById("mi-record")&&!document.getElementById("mi-record").hidden&&typeof wkStart==="function")more.append(btn("Record more","more-rec",agRecordMore));
   if(failed&&/^wt-/.test(ag.cardId))more.append(btn("Try again","retry",agTryAgain));
+  // Another recording's plan is waiting too: each keeps its own Go ahead, reached from here.
+  for(const o of (wait?waits:agWaits()).filter((x)=>x.id!==ag.cardId&&x.w.kind==="plan").slice(-2)){
+    const oid=o.id,ob=btn("Plan f"+agFrom(oid).slice(1),"plan-"+oid,()=>{agCardOpen(oid,false);});
+    more.append(ob);
+  }
   if(more.firstChild)c.append(more);
   if(tool.length){
     const d=el("details","ag-tool");
@@ -615,6 +821,9 @@ function agPickSnap(){
 }
 // The note goes to the thread the agent last asked in, else to a new one.
 function agAskTo(){
+  // Reply on a plan's card: that plan. Else, with nothing selected on the page, the newest plan or question still waiting: the note is its answer.
+  if(ag.replyTo&&agWait(ag.replyTo))return ag.replyTo;
+  if(!ag.pick){const w=agWaitNewest();if(w)return w;}
   const list=ag.to?ag.lines.get(ag.to):null;
   if(list&&list.length&&list[list.length-1].stage==="asking")return ag.to;
   return agNewId();
@@ -664,7 +873,7 @@ function agWire(){
     if(oc)oc();
     if(np){np.hidden=true;if(nb)nb.setAttribute("aria-expanded","false");}
     if(hp){hp.hidden=true;if(hb)hb.setAttribute("aria-expanded","false");ag.histOpen=false;ag.hist="";}
-    ag.pick=null;
+    ag.pick=null;ag.replyTo="";
   };
   document.addEventListener("visibilitychange",()=>{
     if(!document.hidden&&ag.titleOn){document.title=ag.title;ag.titleOn=false;}
@@ -695,6 +904,19 @@ function agForm(){
   f.append(ta,go,say);
   return f;
 }
+// One note of kind "reply" into a conversation, through the same POST /reviews the author's notes use. Throws with the reason when it was not filed.
+async function agPost(to,text,pick){
+  const an=agAnchor(pick);
+  if(!an)throw new Error("there is nothing on the page to attach it to");
+  const req=buildRequest({slot:"reply",recordId:an.recordId,recordHash:an.recordHash,quote:an.quote,prefix:an.prefix,suffix:an.suffix,text:text,reader:me()||"Author"});
+  // The thread id rides on the note and is signed, so the agent knows which thread this answers.
+  if(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(to))req.to=to;
+  const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify(req)});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(data.error||("Server said "+r.status));
+  const a=cleanAsk(data);
+  if(a&&!agReplies.some((x)=>x.id===a.id))agReplies.push(a);
+}
 // Files one note: a reply to a note goes on the note; any other thread id is a note of kind "reply" with a signed "to", through the same POST /reviews.
 // A failure keeps the text in the field (Not sent, Retry).
 async function agSend(l,ta,go,say,ready,grow){
@@ -710,18 +932,7 @@ async function agSend(l,ta,go,say,ready,grow){
       const data=await patch(to,{reply:l.text,by:who});
       const i=asks.findIndex((x)=>x.id===to);if(i>=0)asks[i]=data;
       if(typeof applyAsks==="function")applyAsks();
-    }else{
-      const an=agAnchor(l.pick);
-      if(!an)throw new Error("there is nothing on the page to attach it to");
-      const req=buildRequest({slot:"reply",recordId:an.recordId,recordHash:an.recordHash,quote:an.quote,prefix:an.prefix,suffix:an.suffix,text:l.text,reader:who});
-      // The thread id rides on the note and is signed, so the agent knows which thread this answers.
-      if(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(to))req.to=to;
-      const r=await fetch("/reviews",{method:"POST",headers:postHdr(),body:JSON.stringify(req)});
-      const data=await r.json().catch(()=>({}));
-      if(!r.ok)throw new Error(data.error||("Server said "+r.status));
-      const a=cleanAsk(data);
-      if(a&&!agReplies.some((x)=>x.id===a.id))agReplies.push(a);
-    }
+    }else await agPost(to,l.text,l.pick);
     ok=true;
   }catch(err){
     const why=err&&err.message?agTrim(err.message,160):"";
@@ -732,6 +943,8 @@ async function agSend(l,ta,go,say,ready,grow){
   if(ok){
     ta.value="";go.textContent="Send";grow();ag.pick=null;
     auSay("Note sent");
+    // The answer to it opens the card again when it arrives.
+    ag.opened.delete(to);
     // The progress line takes over (it follows the lines naming this thread); the agent is started when it is off.
     agMine(false,to);
     agEnsure();

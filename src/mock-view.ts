@@ -195,7 +195,7 @@ export const MOCK_CSS = FLOW_CSS + `
 /* Beside the text: a section with a live mock is two columns, the prose on the measure and one left edge, the mock a sticky panel
    (fixed height, so opening a trace scrolls inside it and never makes the page taller). From 1200px: the prose keeps the measure and the one left edge, the panel starts after the gap and runs on past the rail to the page padding. Under 1200px everything stacks. */
 @media (min-width:1200px){
-${SIDE}{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(360px,1fr);column-gap:0;align-items:start;margin-right:calc(-1 * max(0px, (100vw - var(--comp)) / 2 - var(--pad)))}
+${SIDE}{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(360px,1fr);column-gap:0;align-items:start;margin-right:calc(-1 * max(0px, (100vw - var(--lead) - var(--comp)) / 2 - var(--pad)))}
 ${SIDE}>*{grid-column:1}
 ${SIDE}>:is(.sec-head,.sec-empty,.sec-more,.dec-stub){grid-column:1/-1}
 ${SIDE}>.rec[data-type="mock"]{grid-column:3;grid-row:2/span 80;position:sticky;top:calc(var(--bar-h,64px) + var(--s4));max-height:calc(100dvh - var(--bar-h,64px) - 2 * var(--s4));overflow-y:auto;margin-bottom:0}
