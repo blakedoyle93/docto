@@ -1,5 +1,5 @@
 import { danglingRefs } from "./graph.js";
-import { refsAge, reviewDue, staleDaysOf } from "./refresh.js";
+import { capturedAge, refsAge, reviewDue, staleDaysOf } from "./refresh.js";
 import { isPlaceholder, type Doc } from "./records.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
@@ -15,7 +15,7 @@ import { isAgentReply, loadJobs, loadReviews, type ReviewSet } from "./reviews.j
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "attribute-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos" | "action-no-owner" | "action-overdue" | "assumption-no-evidence" | "requirement-no-priority" | "refs-stale" | "review-overdue";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "attribute-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos" | "action-no-owner" | "action-overdue" | "assumption-no-evidence" | "requirement-no-priority" | "refs-stale" | "review-overdue" | "figure-stale";
   message: string;
 }
 
@@ -110,6 +110,8 @@ export function lintDoc(doc: Doc, /** Today as YYYY-MM-DD. Passed in by the comm
     }
     const age = refsAge(r, doc, today);
     if (age?.stale) out.push({ line: r.line, rule: "refs-stale", message: `${r.id}: its links were last checked ${age.day}, ${age.days} days ago (the doc calls a check stale after ${staleDaysOf(doc)}): ask the agent for a refresh pass, it re-reads each ticket, PR and cited line and sets refs-checked` });
+    const still = capturedAge(r.figure, doc, today);
+    if (still?.stale) out.push({ line: r.line, rule: "figure-stale", message: `${r.id}: the still was captured ${still.day}, ${still.days} days ago (the doc calls a check stale after ${staleDaysOf(doc)}): ask the agent for a refresh pass, it captures the frame again through its own connector and sets captured` });
     if (citeDrift(r)) out.push({ line: r.line, rule: "cite-drifted", message: `${r.id}: the code it cites changed since the last ${CMD} cite-check; read the code again and re-check what this evidence says` });
     if (r.type === "claim" && r.confidence !== undefined) {
       // One view: the ring counts the doc's approved evidence, so an override above it is unsupported.

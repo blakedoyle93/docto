@@ -3,7 +3,7 @@ import { safeUrl } from "./url-policy.js";
 import { citeDrift } from "./cite-shape.js";
 import { REVIEW_LABELS, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
-import { checkedWords, refsAge, reviewDue, verifiedLine } from "./refresh.js";
+import { capturedAge, checkedWords, refsAge, reviewDue, verifiedLine } from "./refresh.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
 import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
@@ -285,7 +285,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   } else if (r.type === "mock" && r.mock) {
     body = mockHtml(r, els);
   } else if (r.type === "figure" && r.figure) {
-    body = figureHtml(r, ctx.figures?.get(r.id), !!ctx.figureRefs, (key) => elAttrs(els.get(key), { tab: false }));
+    body = figureHtml(r, ctx.figures?.get(r.id), !!ctx.figureRefs, (key) => elAttrs(els.get(key), { tab: false }), capturedAge(r.figure, ctx.doc, ctx.today));
   } else if (r.type === "options" && r.options) {
     body = optionsHtml(r, (id) => {
       const t = ctx.decisions.items.find((x) => x.r.id === id);

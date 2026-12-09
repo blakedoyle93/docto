@@ -80,7 +80,7 @@ const HELP = `Reference, every command and flag:
                            Who is affected and how many, shown as a stat tile (big number, "of N", unit, source, confidence ring). Impacts next to each other share one row. count above of is an error. check warns on an impact with no source
   ${CMD} add options <file.md> --section S --criteria "effort | risk | undo" --option "A | Title | value | value | value" --option "B | ..." [--chosen KEY] [--caption C] [--after ID | --first] [--id ID] [--dry-run]
                            2 to 4 options compared on the same criteria, shown as a table. Each --option is one row: key, title, then one value per criterion; end a row with "| decision=ID" to open that decision from it. --chosen highlights the winning row (Proposed until its decision is made, then Chosen). Needs no date and no source
-  ${CMD} add figure <file.md> --section S (--file IMAGE | --src assets/name.png) --alt TEXT [--caption C] [--hotspot "x,y,label" ...] [--after ID | --first] [--id ID] [--dry-run]
+  ${CMD} add figure <file.md> --section S (--file IMAGE | --src assets/name.png) --alt TEXT [--caption C] [--captured YYYY-MM-DD] [--url https://...] [--hotspot "x,y,label" ...] [--after ID | --first] [--id ID] [--dry-run]
                            A screenshot or photo: png, jpg, webp or gif, at most 2 MB, never svg. --file copies the image to assets/<content hash>.<ext> next to the doc; --src names one already there. build embeds it in the page. Hotspots are numbered dots, x and y in percent of the image, at most 12. The path may not leave the doc's directory. check warns on missing alt text or a file that is missing, too big or not an image
   ${CMD} add diagram <file.md> --section S --caption C (--source "flowchart LR\\nA-->B" | --source-file F) [--after ID] [--id ID] [--dry-run]
   ${CMD} add flow <file.md> --section S --caption C (--source "flowchart LR\\nA-->B\\nlink B record-id" | --source-file F) [--after ID] [--id ID] [--depth D] [--dry-run]
@@ -553,7 +553,7 @@ function add(args: string[]): number {
         return 1;
       }
     }
-    res = addFigure(source, file, opt({ section: f.section as string, src, alt: f.alt as string, caption: f.caption, hotspots: f.hotspot, after: f.after, id: f.id, depth: f.depth, audience: f.audience, raw: true }));
+    res = addFigure(source, file, opt({ section: f.section as string, src, alt: f.alt as string, caption: f.caption, captured: f.captured, url: f.url, hotspots: f.hotspot, after: f.after, id: f.id, depth: f.depth, audience: f.audience, raw: true }));
   } else if (kind === "conflict") {
     res = addConflict(source, file, opt({ between: f.between as string, text: text as string, section: f.section, after: f.after, id: f.id, depth: f.depth, audience: f.audience, ...(rawText ? { raw: true } : {}) }));
   } else if (isText) {

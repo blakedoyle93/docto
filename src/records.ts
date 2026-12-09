@@ -165,6 +165,10 @@ export interface FigureData {
   alt?: string;
   /** Numbered points on the image, x and y in percent of its width and height. */
   hotspots: { x: number; y: number; label: string }[];
+  /** `captured=YYYY-MM-DD`: the day the still was taken (a Figma frame, a Loom frame, a dashboard). Filing: a new day never voids an approval, a new image (src) does. Docto fetches nothing. */
+  captured?: string;
+  /** `url=`: an https link to the design the still was taken from. */
+  url?: string;
 }
 
 /** What reading a figure's file gave: the image as a data URI, or why it is not shown. */

@@ -758,7 +758,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       figureCount++;
       if (figureCount > FIGURES_MAX) err(line, `${id}: a doc holds at most ${FIGURES_MAX} figures, this is number ${figureCount}`);
       if (attrs.caption) record.caption = attrs.caption;
-      for (const k of ["src", "alt"]) delete record.extra[k];
+      for (const k of ["src", "alt", "captured", "url"]) delete record.extra[k];
     }
     if (type !== "note" && attrs.tone !== undefined) err(line, `${id}: tone= belongs to a note (a callout), not a ${type}`);
     if (type === "note" && attrs.tone !== undefined) {
