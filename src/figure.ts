@@ -6,7 +6,7 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, read
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { figureSrcError } from "./intake.js";
 import type { LintWarning } from "./lint.js";
-import type { Doc, FigureLoad } from "./records.js";
+import type { Doc, FigureLoad, Status } from "./records.js";
 
 export const FIGURE_MAX_BYTES = 2 * 1024 * 1024;
 /** All figures of one doc together. The page is one file; this keeps it openable. */
@@ -139,13 +139,36 @@ export const IMAGE_HASH = "image-hash";
 const HEX = /^[0-9a-f]+$/;
 const imageMac = (salt: string, data: Buffer): string => createHmac("sha256", salt).update(data).digest("hex").slice(0, 16);
 
-/** The stamp for the image a figure names as it is on disk now, or undefined when it cannot be read (then no stamp is written). */
-export function imageStamp(docFile: string, src: string): string | undefined {
-  let l: ReturnType<typeof loadFigureData>;
-  try { l = loadFigureData(docFile, src); } catch { return undefined; }
-  if (!l.ok) return undefined;
+/**
+ * The stamp for figure `id` as the page draws it now. A figure whose image is not on show (missing, unreadable, refused, or left off by the
+ * 8 MB budget) cannot be approved: nobody saw it, so there is nothing to bind the approval to.
+ */
+export function imageStamp(doc: Doc, docFile: string, id: string): { ok: true; stamp: string } | { ok: false; error: string } {
+  const l = loadAll(doc, docFile).get(id);
+  if (!l) return { ok: false, error: `${id} is not a figure with an image` };
+  if (!l.load.ok || !l.data) return { ok: false, error: l.load.ok ? `${id}: its image could not be read` : l.load.error };
   const salt = randomBytes(4).toString("hex");
-  return `${salt}-${imageMac(salt, l.data)}`;
+  return { ok: true, stamp: `${salt}-${imageMac(salt, l.data)}` };
+}
+
+/**
+ * A plain digest of the images a page shows, figure by figure ("" for a doc with no figure). The author page's base and Sign off all's plan
+ * base carry it, so an Approve made on a page drawn with other bytes is refused before anything is stamped.
+ */
+export function figuresDigest(loads: ReadonlyMap<string, FigureLoad>): string {
+  if (!loads.size) return "";
+  const h = createHash("sha1");
+  for (const [id, l] of loads) h.update(id).update("\0").update(l.ok ? createHash("sha1").update(l.dataUri).digest("hex") : "-").update("\0");
+  return h.digest("hex");
+}
+
+/** A record's review state as a reader is shown it: an approved figure whose image changed since (imageChangedIds) is not reviewed. */
+export const reviewStatus = (r: { id: string; status: Status }, changed: ReadonlySet<string>): Status => (changed.has(r.id) ? "pending" : r.status);
+
+/** The doc with every record read through reviewStatus, for the counts and marks a reader is given. The file is not touched. */
+export function asReviewed(doc: Doc, changed: ReadonlySet<string>): Doc {
+  if (!changed.size) return doc;
+  return { ...doc, records: doc.records.map((r) => (changed.has(r.id) ? { ...r, status: "pending" as const } : r)) };
 }
 
 /** True when a stamp holds these bytes. A stamp that does not read as salt-mac holds nothing: it fails closed. */
@@ -178,7 +201,12 @@ export function imageChangedIds(doc: Doc, docFile: string): Set<string> {
 
 /** Every figure in the doc, loaded once, by record id. */
 export function loadFigures(doc: Doc, docFile: string): Map<string, FigureLoad> {
-  const out = new Map<string, FigureLoad>();
+  return new Map([...loadAll(doc, docFile)].map(([id, l]) => [id, l.load]));
+}
+
+/** loadFigures, with the bytes of each figure on show. */
+function loadAll(doc: Doc, docFile: string): Map<string, { load: FigureLoad; data?: Buffer }> {
+  const out = new Map<string, { load: FigureLoad; data?: Buffer }>();
   let total = 0;
   for (const r of doc.records) {
     if (r.type !== "figure" || !r.figure) continue;
@@ -195,7 +223,7 @@ export function loadFigures(doc: Doc, docFile: string): Map<string, FigureLoad> 
     if (l.ok) total += l.bytes;
     const since = changedSince(r, data);
     if (since !== undefined) l = { ...l, imageChanged: since };
-    out.set(r.id, l);
+    out.set(r.id, l.ok && data ? { load: l, data } : { load: l });
   }
   return out;
 }

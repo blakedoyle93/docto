@@ -1391,8 +1391,14 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   if (o.key === "status") {
     const stamp = o.value === "approved" ? o.approval : undefined;
     if (o.value !== "approved" || stamp) {
-      // A figure is approved for the image it shows now: a checksum of the file's bytes goes with the stamp (figure.ts), and off with it.
-      const image = stamp && rec.type === "figure" && rec.figure ? (imageStamp(file, rec.figure.src) ?? "") : "";
+      // A figure is approved for the image the page shows now: a checksum of those bytes goes with the stamp (figure.ts), and off with it.
+      // One whose image is not on show is refused: nobody saw it, so there is nothing to approve.
+      let image = "";
+      if (stamp && rec.type === "figure") {
+        const st = rec.figure ? imageStamp(loaded.doc, file, rec.id) : { ok: false as const, error: `${o.id} names no image` };
+        if (!st.ok) return fail(`${o.id} cannot be approved: its image is not on the page (${st.error}). Fix the file, then look at it and approve it`);
+        image = st.stamp;
+      }
       for (const [k, v] of [[APPROVED_BY, stamp?.by ?? ""], [APPROVED_ON, stamp?.on ?? ""], [IMAGE_HASH, image]] as const) {
         if (v === (rec.extra?.[k] ?? "")) continue;
         done = setAttrCore(done.source, file, { id: o.id, key: k, value: v, noSync: true });

@@ -31,7 +31,7 @@ import { BIND_HOST, startServer } from "./server.js";
 import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js";
 import { DOC_TYPES, addNotes, handToClaude, isDocType, typeMenu, typedDoc, INTAKE_LIMITS } from "./doc-types.js";
 
-import { importFigure, lintFigures, lintOrphanAssets, loadFigure, loadFigures } from "./figure.js";
+import { asReviewed, imageChangedIds, importFigure, lintFigures, lintOrphanAssets, loadFigure, loadFigures } from "./figure.js";
 import { isBuiltPage } from "./page-marker.js";
 import { LIBRARY_HELP, libraryCmd, shareCmd, skipLens } from "./library-cli.js";
 import { exportCmd } from "./export-md.js";
@@ -171,7 +171,7 @@ function check(args: string[]): number {
   process.stdout.write(`OK: ${doc.records.length} records in ${doc.sections.length} sections\n`);
   const next = emptyDocNext(doc, "person", file);
   if (next) process.stdout.write(`${next}\n`);
-  const rv = reviewTally(doc);
+  const rv = reviewTally(asReviewed(doc, imageChangedIds(doc, file)));
   if (rv.total) process.stdout.write(`Review: ${rv.pending} pending${rv.draft || rv.hidden ? ` (${[...(rv.draft ? [`${rv.draft} draft`] : []), ...(rv.hidden ? [`${rv.hidden} hidden, so the viewer's header counts ${rv.pending - rv.hidden}`] : [])].join(", ")})` : ""}, ${rv.approved} approved${rv.pending ? ` (a pending record is shown to readers as "Pending review" and counts for nothing in a confidence ring)` : ""}\n`);
   const stale = staleSuperseded(decisionModel(doc));
   if (stale.length) process.stdout.write(`Note: ${stale.map((r) => r.id).join(", ")} ${stale.length === 1 ? "is" : "are"} written state=superseded but nothing approved supersedes ${stale.length === 1 ? "it" : "them"}, so ${stale.length === 1 ? "it is" : "they are"} shown as made. To make the file agree: ${CMD} set ${file} ${stale.map((r) => r.id).join(",")} state=made --keep-status\n`);
@@ -1248,7 +1248,7 @@ function approveCmd(args: string[]): number {
     return 1;
   }
   // The hash binds the file as read and the records chosen (so --except and --include-templates are in it): a base from another selection does not match.
-  const base = planBase(source, plan.approve.map((l) => l.id), by);
+  const base = planBase(source, plan.approve.map((l) => l.id), by, file);
   if (apply && p.f.base !== undefined && p.f.base !== base) {
     process.stderr.write(`${file} or the records chosen changed since the preview (or --base is not the one it printed): nothing approved. Run the preview again\n`);
     return 1;

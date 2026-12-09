@@ -7,6 +7,7 @@ import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs
 import { basename, join } from "node:path";
 import { approvalLeak, says } from "./approval-leak.js";
 import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
+import { IMAGE_HASH } from "./figure.js";
 import { keepsApproval, previewChange, runOp, withoutRevivedApprovals } from "./edit.js";
 import { attrBraces, attrTokens } from "./attr-tokens.js";
 import { parseDoc } from "./parse.js";
@@ -205,6 +206,7 @@ function outsideBody(r: DocRecord): string {
   delete o.body; delete o.status; delete o.line; delete o.endLine;
   delete (o.extra as Record<string, string>)[APPROVED_BY];
   delete (o.extra as Record<string, string>)[APPROVED_ON];
+  delete (o.extra as Record<string, string>)[IMAGE_HASH];
   return JSON.stringify(o);
 }
 /**
@@ -698,7 +700,7 @@ function approvedCopyAt(maps: readonly (VersionRecs | null)[], id: string): numb
  * The attributes on a record's opening line that an approval covers, by the rule `docto set` voids one with (edit.ts keepsApproval): every
  * one that carries content (an evidence's src, a figure's alt...), not status, its stamp, placement or filing. As written, quotes taken off.
  */
-const STAMP_KEYS = new Set(["id", "status", APPROVED_BY, APPROVED_ON, "was"]);
+const STAMP_KEYS = new Set(["id", "status", APPROVED_BY, APPROVED_ON, IMAGE_HASH, "was"]);
 function contentAttrs(r: DocRecord, block: string): [string, string][] {
   const first = block.split("\n", 1)[0] as string;
   const br = attrBraces(first);

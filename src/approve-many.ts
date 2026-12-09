@@ -8,7 +8,7 @@ import { formatError, isPlaceholder, recordTitle } from "./records.js";
 import { CMD } from "./brand.js";
 import { createHash } from "node:crypto";
 import type { Approval } from "./approval.js";
-import { imageChangedIds } from "./figure.js";
+import { figuresDigest, imageChangedIds, loadFigures, reviewStatus } from "./figure.js";
 
 export interface ApproveMany {
   /** The records named. Give these, or allPending. */
@@ -34,9 +34,23 @@ export type ApprovePlan =
 const line = (r: { id: string; type: string }, title: string): Line => ({ id: r.id, type: r.type, title: safe(title) });
 const fail = (...errors: string[]): ApprovePlan => ({ ok: false, errors });
 
-/** What a preview binds the apply to: the file as read, the records it chose (so --except and --include-templates are in it) and who approves (so a preview "by X" cannot be applied as Y). */
-export function planBase(src: string, ids: readonly string[], by: string): string {
-  return createHash("sha1").update(src).update("\0").update([...ids].sort().join("\n")).update("\0").update(by).digest("hex");
+/**
+ * What a preview binds the apply to: the file as read, the records it chose (so --except and --include-templates are in it), who approves (so a
+ * preview "by X" cannot be applied as Y), and the images its figures show (figure.ts figuresDigest: an image overwritten after the list was
+ * shown is not approved unseen). A doc with no figure hashes as before.
+ */
+export function planBase(src: string, ids: readonly string[], by: string, file: string): string {
+  const h = createHash("sha1").update(src).update("\0").update([...ids].sort().join("\n")).update("\0").update(by);
+  const figs = shownFigures(src, file);
+  if (figs) h.update("\0").update(figs);
+  return h.digest("hex");
+}
+
+/** figuresDigest of the doc as `src` reads, "" when it has no figure or does not parse. */
+export function shownFigures(src: string, file: string): string {
+  if (!src.includes("figure")) return "";
+  const p = parseDoc(src, file);
+  return p.errors.length ? "" : figuresDigest(loadFigures(p.doc, file));
 }
 
 /** The one line for a run that has nothing to approve. */
@@ -60,7 +74,7 @@ export function planApprove(src: string, file: string, o: ApproveMany): ApproveP
   const skip = new Set(o.except ?? []);
   // An approved figure whose image changed since (figure.ts) is drawn as waiting for review: approving it again stamps the bytes it shows now.
   const changed = imageChangedIds(doc, file);
-  const waiting = (r: { id: string; status: string }) => r.status === "pending" || changed.has(r.id);
+  const waiting = (r: (typeof doc.records)[number]) => reviewStatus(r, changed) === "pending";
   const approve: Line[] = [];
   const already: string[] = [];
   const templates: string[] = [];
@@ -74,7 +88,7 @@ export function planApprove(src: string, file: string, o: ApproveMany): ApproveP
     const held: string[] = [];
     for (const id of new Set(o.ids)) {
       const r = byId.get(id)!;
-      if (r.status === "approved" && !changed.has(id)) { already.push(id); continue; }
+      if (reviewStatus(r, changed) === "approved") { already.push(id); continue; }
       if (isPlaceholder(r) && !o.includeTemplates) { held.push(id); continue; }
       approve.push(line(r, recordTitle(r)));
     }

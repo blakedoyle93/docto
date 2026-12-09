@@ -32,6 +32,7 @@ import { GRAPH_CSS, GRAPH_SCRIPT, relationsHtml, graphPanelHtml } from "./graph-
 import { MD_TABLE_CSS, TABLE_JS } from "./md-table.js";
 import { CODE_CSS, CODE_JS } from "./code-block.js";
 import { excerptHtml, type Excerpt } from "./excerpt.js";
+import { asReviewed } from "./figure.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
@@ -465,8 +466,7 @@ export function renderBody(doc: Doc, assets?: RenderAssets): string {
 
 /** An approved figure whose image is not the one a person approved (figure.ts IMAGE_HASH) is drawn as not reviewed: pending on the page, and in the doc's approval line. The file is not touched. */
 function imageChangedView(doc: Doc, figures: Map<string, FigureLoad> | undefined): Doc {
-  if (!figures || ![...figures.values()].some((l) => l.imageChanged !== undefined)) return doc;
-  return { ...doc, records: doc.records.map((r) => (r.type === "figure" && figures.get(r.id)?.imageChanged !== undefined ? { ...r, status: "pending" as const } : r)) };
+  return figures ? asReviewed(doc, new Set([...figures].filter(([, l]) => l.imageChanged !== undefined).map(([id]) => id))) : doc;
 }
 
 /** "Image changed since approved 9 Dec" on such a figure, for every reader: the bytes under its name are not the ones approved. */

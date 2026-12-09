@@ -11,7 +11,7 @@ import { basename, extname, join, posix, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { CMD, ENV_PREFIX, NAME } from "./brand.js";
 import { decisionModel, decisionTitle, shortDate, today } from "./decisions.js";
-import { loadFigures } from "./figure.js";
+import { asReviewed, imageChangedIds, loadFigures } from "./figure.js";
 import { excerptsFor, scrubExcerpts, type ExcerptReport } from "./excerpt.js";
 import { LIMITS, commandBudget } from "./limits.js";
 import type { Passage } from "./library-search.js";
@@ -322,7 +322,9 @@ function sourceFacts(source: string): Pick<DocFacts, "supersedes" | "links"> {
 
 /** The facts of one file from its pass. */
 export function factsOf(file: FoundFile, source: string, pass: DocPass): DocFacts {
-  const { doc, errors } = pass;
+  const { errors } = pass;
+  // A figure whose image changed since it was approved counts as not reviewed, as on its page (figure.ts).
+  const doc = asReviewed(pass.doc, imageChangedIds(pass.doc, file.abs));
   const ok = errors.length === 0;
   const extras = ok ? frontExtras(source) : { tags: [] };
   const model = decisionModel(doc);

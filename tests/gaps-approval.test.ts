@@ -226,3 +226,148 @@ describe("a doc: ref that cannot be shown is not evidence", () => {
     expect(warn(`:::assumption{id=a1 section=a state=holds refs="doc:other.md#d1"}\nIt holds.\n:::\n`)).not.toContain("assumption-no-evidence");
   });
 });
+
+// Fix round 1 (critic, 2026-12-10).
+import { request as httpRequest, type Server } from "node:http";
+import { unlinkSync } from "node:fs";
+import { planRestoreApproved, sinceApproved, takeVersion } from "../src/versions.js";
+import { startServer } from "../src/server.js";
+import { exportCmd } from "../src/export-md.js";
+import { factsOf } from "../src/library.js";
+
+describe("fix 1: image-hash is part of the stamp to the saved versions too", () => {
+  it("a stamped figure set back to pending is not 'changed since approved'", () => {
+    const src = approvedSrc();
+    writeFileSync(file, src);
+    expect(takeVersion(file, src, "page").ok).toBe(true);
+    const back = setAttr(src, file, { id: "f1", key: "status", value: "pending" });
+    if (!back.ok) throw new Error(back.errors.join(" "));
+    writeFileSync(file, back.source);
+    expect(sinceApproved(file, back.source).items).toEqual([]);
+  });
+  it("Undo on a stamped figure changed since approved puts it back approved, and the page never shows the stamp", () => {
+    const src = approvedSrc();
+    const h = rec(src).extra[IMAGE_HASH] as string;
+    writeFileSync(file, src);
+    expect(takeVersion(file, src, "page").ok).toBe(true);
+    const moved = setAttr(src, file, { id: "f1", key: "alt", value: "Another frame" });
+    if (!moved.ok) throw new Error(moved.errors.join(" "));
+    expect(rec(moved.source).status).toBe("pending");
+    writeFileSync(file, moved.source);
+    const item = sinceApproved(file, moved.source).items.find((i) => i.id === "f1");
+    expect(item).toBeDefined();
+    // The changed-attribute rows name only what a reader sees (alt), never the stamp. The raw line diff shows the opening line as written, stamps and all, as for approved_by.
+    expect(JSON.stringify(item!.attrs ?? [])).not.toContain(h);
+    expect((item!.attrs ?? []).map((a) => a.name)).toEqual(["Alt text"]);
+    const plan = planRestoreApproved(file, moved.source, item!.ver, "f1", item!.ah, { by: "Dana", on: "2026-12-10" });
+    expect(plan.ok ? "" : plan.errors.join(" ")).toBe("");
+    if (plan.ok) {
+      expect(rec(plan.source).status).toBe("approved");
+      expect(rec(plan.source).extra[IMAGE_HASH]).toMatch(STAMP);
+    }
+  });
+});
+
+function post(port: number, path: string, body: unknown, headers: Record<string, string>): Promise<{ status: number; json: any }> {
+  return new Promise((res, rej) => {
+    const payload = JSON.stringify(body);
+    const req = httpRequest({ host: "127.0.0.1", port, method: "POST", path, headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)), ...headers } }, (r) => {
+      const chunks: Buffer[] = [];
+      r.on("data", (c) => chunks.push(c));
+      r.on("end", () => res({ status: r.statusCode ?? 0, json: JSON.parse(Buffer.concat(chunks).toString("utf8")) }));
+    });
+    req.on("error", rej); req.write(payload); req.end();
+  });
+}
+const getPage = (port: number) => new Promise<string>((res, rej) => { httpRequest({ host: "127.0.0.1", port, path: "/", headers: { host: `127.0.0.1:${port}` } }, (r) => { const c: Buffer[] = []; r.on("data", (x) => c.push(x)); r.on("end", () => res(Buffer.concat(c).toString("utf8"))); }).on("error", rej).end(); });
+const metaOf = (html: string, name: string) => new RegExp(`<meta name="${name}" content="([^"]+)">`).exec(html)![1]!;
+
+describe("fix 2: Approve stamps the bytes the page showed", () => {
+  let server: Server | undefined;
+  afterEach(() => { server?.close(); server = undefined; });
+  const open = async () => {
+    server = await startServer({ file, port: 0, author: true, log: () => {} });
+    const port = (server.address() as { port: number }).port;
+    const html = await getPage(port);
+    return { port, base: metaOf(html, "docto-base"), au: { "x-docto-author": metaOf(html, "docto-author") } };
+  };
+  it("Approve is refused when the image changed after the page was drawn; a fresh page approves the new bytes", async () => {
+    writeFileSync(file, figDoc(""));
+    const p = await open();
+    writeFileSync(join(work, "assets", "a.png"), png(2));
+    const r = await post(p.port, "/author/edit", { op: "set", args: { id: "f1", key: "status", value: "approved" }, base: p.base }, p.au);
+    expect(r.status).toBe(409);
+    expect(readFileSync(file, "utf8")).toBe(figDoc(""));
+    const base2 = metaOf(await getPage(p.port), "docto-base");
+    expect(base2).not.toBe(p.base);
+    const ok = await post(p.port, "/author/edit", { op: "set", args: { id: "f1", key: "status", value: "approved" }, base: base2 }, p.au);
+    expect(ok.status).toBe(200);
+    const { doc } = parseDoc(readFileSync(file, "utf8"), file);
+    expect(doc.records[0]?.status).toBe("approved");
+    expect(lintFigures(doc, file).filter((w) => w.rule === "figure-image-changed")).toEqual([]);
+  });
+  it("Sign off all is refused when the image changed after the list was shown", async () => {
+    writeFileSync(file, figDoc(""));
+    const p = await open();
+    const dry = await post(p.port, "/author/signoff", { ids: ["f1"], dry: true }, p.au);
+    expect(dry.json.lines?.map((l: { id: string }) => l.id)).toEqual(["f1"]);
+    writeFileSync(join(work, "assets", "a.png"), png(2));
+    const r = await post(p.port, "/author/signoff", { ids: ["f1"], base: dry.json.base }, p.au);
+    expect(r.status).toBe(409);
+    expect(readFileSync(file, "utf8")).toBe(figDoc(""));
+  });
+  it("a doc with no figure keeps the plain file hash as its base", async () => {
+    const src = `${FM}:::claim{id=c1 section=a status=pending}\nA claim.\n:::\n`;
+    writeFileSync(file, src);
+    const p = await open();
+    const { hashText } = await import("../src/watch.js");
+    expect(p.base).toBe(hashText(src));
+  });
+});
+
+describe("fix 3: a figure whose image is not on show cannot be approved", () => {
+  it("a missing file: set, approve-many and runOp refuse, saying why", () => {
+    unlinkSync(join(work, "assets", "a.png"));
+    const a = setAttr(figDoc(""), file, { id: "f1", key: "status", value: "approved", approval: APPROVAL });
+    expect(a.ok).toBe(false);
+    expect(a.ok ? "" : a.errors.join(" ")).toMatch(/f1.*image/);
+    expect(planApprove(figDoc(""), file, { ids: ["f1"], approval: APPROVAL }).ok).toBe(false);
+    expect(runOp(figDoc(""), file, "set", { id: "f1", key: "status", value: "approved" }, { approval: APPROVAL }).ok).toBe(false);
+  });
+  it("a figure the 8 MB budget leaves off the page is refused; one on show is not", () => {
+    const big = (tail: number) => { const b = Buffer.alloc(1_900_000); png(tail).copy(b, 0); return b; };
+    const recs: string[] = [];
+    for (let i = 1; i <= 5; i++) { writeFileSync(join(work, "assets", `b${i}.png`), big(i)); recs.push(`:::figure{id=g${i} section=a src="assets/b${i}.png" alt="Frame ${i}" status=pending}\n:::\n`); }
+    const src = `${FM}${recs.join("\n")}`;
+    expect([...loadFigures(parseDoc(src, file).doc, file).values()].map((l) => l.ok)).toEqual([true, true, true, true, false]);
+    const cut = setAttr(src, file, { id: "g5", key: "status", value: "approved", approval: APPROVAL });
+    expect(cut.ok).toBe(false);
+    const shown = setAttr(src, file, { id: "g1", key: "status", value: "approved", approval: APPROVAL });
+    expect(shown.ok && rec(shown.source, "g1").extra[IMAGE_HASH]).toMatch(STAMP);
+  });
+});
+
+describe("fix 4: a changed figure is not reviewed anywhere it is counted", () => {
+  const changedDoc = (front = "") => {
+    const src = approvedSrc().replace("title: T\n", `title: T\n${front}`);
+    writeFileSync(file, src);
+    writeFileSync(join(work, "assets", "a.png"), png(2));
+    return src;
+  };
+  it("export --md --mark-pending marks it and counts it", () => {
+    changedDoc();
+    let out = "", err = "";
+    expect(exportCmd([file, "--md", "--mark-pending"], { out: (s) => { out += s; }, err: (s) => { err += s; } })).toBe(0);
+    expect(out).toContain("(not reviewed)");
+    expect(err).toContain("1 not reviewed");
+  });
+  it("the library counts it pending", () => {
+    const src = changedDoc();
+    const facts = factsOf({ abs: file, rel: "doc.md", size: src.length, mtimeMs: Date.now() }, src, docPass(src, file));
+    expect(facts.pending).toBe(1);
+  });
+  it("check: a doc marked decided warns pending-in-finished-doc", () => {
+    const src = changedDoc("status: decided\n");
+    expect(docPass(src, file).warnings.map((w) => w.rule)).toContain("pending-in-finished-doc");
+  });
+});
