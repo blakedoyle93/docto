@@ -884,7 +884,8 @@ export function createLdocServer(opts: ServeOptions): Server {
   const reviewWaits = (src: string): boolean => {
     if (!reviewBase) return false;
     try {
-      const r = versionsReport(cur.file, src, null, reviewBase, reviewIds);
+      // Only whether anything waits is asked: the reader text of each record is not built.
+      const r = versionsReport(cur.file, src, null, reviewBase, reviewIds, null, { text: false });
       return r.review === true && r.items.length > 0;
     } catch { return true; }
   };
