@@ -152,7 +152,7 @@ mark[data-ask]{cursor:pointer}
 .query .qerr{color:var(--red)}
 /* A suggested change on a card: words in the page's diff colours, plus underline and strike so colour is never the only cue. */
 .query .sg-cap{font:700 var(--t1)/1.4 var(--sans);letter-spacing:.04em;text-transform:uppercase;color:var(--graphite)}
-.sg-diff{margin:4px 0 0;padding:8px;border-inline-start:2px solid var(--ink);background:var(--hair-soft);font:400 var(--t1)/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.sg-diff{margin:4px 0 0;font:400 var(--t2)/1.55 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere}
 .sg-diff ins,.sg-rows .sg-add td{color:var(--k-evidence);text-decoration:underline;text-underline-offset:.2em}
 .sg-diff del,.sg-rows .sg-del td{color:var(--red);text-decoration:line-through}
 .sg[data-fold="1"]:not([data-open="1"]) .sg-diff{max-height:9em;overflow:hidden}
@@ -700,29 +700,29 @@ function sgRaw(id){
     if(sgIsland===null){sgIsland={};try{sgIsland=JSON.parse(document.getElementById("${RAW_ID}")?.textContent||"{}")||{};}catch(e){}}
     v=sgIsland[id];
   }
-  return typeof v==="string"?v.replace(/\\r\\n?/g,"\\n").trim():"";
+  return typeof v==="string"?v.replace(/\r\n?/g,"\n").trim():"";
 }
 // What the server refuses in a suggestion's new text (code fences, a :: line, markup): such a record is not offered.
 function sgBad(s){
   if(s.includes(SG_FENCE)||s.includes(SG_TILDE))return true;
-  for(const l of s.split("\\n"))if(l.trimStart().startsWith("::"))return true;
+  for(const l of s.split("\n"))if(l.trimStart().startsWith("::"))return true;
   for(let i=s.indexOf("<");i>=0;i=s.indexOf("<",i+1)){const n=s[i+1];if(n!==undefined&&/[A-Za-z/!?]/.test(n))return true;}
   return false;
 }
-// The cells of one pipe line: split at | except \\|, outer pipes dropped, each cell as written (trimmed).
+// The cells of one pipe line: split at | except \|, outer pipes dropped, each cell as written (trimmed).
 function sgSplit(line){
   const s=line.trim(),out=[];
   let cur0="";
   for(let i=0;i<s.length;i++){
     const c=s[i];
-    if(c==="\\\\"&&i+1<s.length){cur0+=c+s[i+1];i++;continue;}
+    if(c==="\\"&&i+1<s.length){cur0+=c+s[i+1];i++;continue;}
     if(c==="|"){out.push(cur0);cur0="";continue;}
     cur0+=c;
   }
   out.push(cur0);
   const t=out.map(x=>x.trim());
   if(s[0]==="|")t.shift();
-  if(t.length&&t[t.length-1]===""&&s.endsWith("|")&&!s.endsWith("\\\\|"))t.pop();
+  if(t.length&&t[t.length-1]===""&&s.endsWith("|")&&!s.endsWith("\\|"))t.pop();
   return t;
 }
 function sgDelim(c){
@@ -735,7 +735,7 @@ function sgDelim(c){
 }
 // The first pipe table in a body (lines, not inside a code block), or null when there is none or this page cannot edit it as a grid.
 function sgTable(body,which){
-  const ls=body.split("\\n");
+  const ls=body.split("\n");
   let fence=false,seen=0;
   for(let i=0;i<ls.length;i++){
     const t=ls[i].trimStart();
@@ -751,11 +751,11 @@ function sgTable(body,which){
     // Tables before the wanted one are counted and skipped.
     if(seen++<(which||0)){i=j-1;continue;}
     // Indented lines, more cells than the header, or a table over the limits: edited as text instead.
-    if(run.some(l=>l[0]===" "||l[0]==="\\t"))return null;
+    if(run.some(l=>l[0]===" "||l[0]==="\t"))return null;
     const rows=run.slice(2).map(sgSplit);
     if(head.length>12||rows.length>50||rows.some(r=>r.length>head.length)||head.concat(...rows).some(c=>c.length>500))return null;
     rows.forEach(r=>{while(r.length<head.length)r.push("");});
-    const before=run.join("\\n");
+    const before=run.join("\n");
     if(sgBad(before))return null;
     return {before:before,head:head,align:al,rows:rows};
   }
@@ -791,8 +791,8 @@ function sgEsc(c){
   let o="";
   for(let i=0;i<c.length;i++){
     const ch=c[i];
-    if(ch==="\\\\"&&i+1<c.length){o+=ch+c[i+1];i++;continue;}
-    o+=ch==="|"?"\\\\|":ch;
+    if(ch==="\\"&&i+1<c.length){o+=ch+c[i+1];i++;continue;}
+    o+=ch==="|"?"\\|":ch;
   }
   return o;
 }
@@ -821,12 +821,12 @@ function sgRowAdd(cells,at){
 function sgBuild(){
   if(!sg||!cur)return null;
   if(sg.kind==="text"){
-    const after=sgText.value.replace(/\\r\\n?/g,"\\n").trim();
+    const after=sgText.value.replace(/\r\n?/g,"\n").trim();
     if(!after||after===sg.raw)return null;
     return {v:1,kind:"text",base:cur.recordHash,before:sg.raw,after:after};
   }
-  const after=sgLines(sgCells(),sg.tb.align).join("\\n");
-  if(after===sgLines([sg.tb.head].concat(sg.tb.rows),sg.tb.align).join("\\n"))return null;
+  const after=sgLines(sgCells(),sg.tb.align).join("\n");
+  if(after===sgLines([sg.tb.head].concat(sg.tb.rows),sg.tb.align).join("\n"))return null;
   return {v:1,kind:"table",base:cur.recordHash,before:sg.tb.before,after:after};
 }
 // Send is on when there is a reason and, with a suggestion open, when it changes something.
@@ -1177,9 +1177,9 @@ function sgToks(s){
   const out=[];
   let i=0;
   while(i<s.length){
-    const w=/\\s/.test(s[i]);
+    const w=/\s/.test(s[i]);
     let j=i+1;
-    while(j<s.length&&/\\s/.test(s[j])===w)j++;
+    while(j<s.length&&/\s/.test(s[j])===w)j++;
     out.push(s.slice(i,j));i=j;
   }
   return out;
@@ -1213,14 +1213,14 @@ function sgProse(before,after){
   let len=0,nl=0;
   ops.forEach(o=>{
     const t=o.v.join("");
-    len+=t.length;nl+=t.split("\\n").length-1;
+    len+=t.length;nl+=t.split("\n").length-1;
     box.append(o.t==="="?document.createTextNode(t):el(o.t==="-"?"del":"ins","",t));
   });
   return {node:box,more:nl+Math.ceil(len/40)>6};
 }
 function sgRowDiff(before,after){
-  const rowsOf=(s)=>s.split("\\n").filter((l,i)=>i!==1&&l.trim()!=="").map(sgSplit);
-  const key=(r)=>r.join("\\u0001"),by=new Map();
+  const rowsOf=(s)=>s.split("\n").filter((l,i)=>i!==1&&l.trim()!=="").map(sgSplit);
+  const key=(r)=>r.join("\u0001"),by=new Map();
   const ka=rowsOf(before).map(r=>{by.set(key(r),r);return key(r);}),kb=rowsOf(after).map(r=>{by.set(key(r),r);return key(r);});
   const ops=sgOps(ka,kb);
   const shown=[];
@@ -1248,8 +1248,8 @@ function sgRowDiff(before,after){
     cols=Math.max(cols,cells.length+1);
   };
   shown.forEach(s=>{
-    if(s.k==="changed"){line("sg-del","\\u2212","Changed row, was: ",s.was);line("sg-add","+","Changed row, now: ",s.now);}
-    else if(s.k==="removed")line("sg-del","\\u2212","Removed row: ",s.was);
+    if(s.k==="changed"){line("sg-del","\u2212","Changed row, was: ",s.was);line("sg-add","+","Changed row, now: ",s.now);}
+    else if(s.k==="removed")line("sg-del","\u2212","Removed row: ",s.was);
     else line("sg-add","+","Added row: ",s.now);
   });
   if(same){const tr=tb.insertRow(-1);tr.className="sg-note";const td=tr.insertCell(-1);td.colSpan=cols;td.textContent=same+(same===1?" row unchanged":" rows unchanged");}
@@ -1329,10 +1329,11 @@ function buildCard(a,n,outdated){
   }
   if(threaded&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
-    flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi");
+    // A pending suggestion is decided by Accept or Decline: Resolve, Mark FYI and Discard stay off until then.
+    if(!sgNow)flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi");
   }
-  const dis=el("button","q-discard","Discard");dis.type="button";dis.dataset.askId=a.id;
-  act.append(dis);q.append(act);
+  if(!sgNow){const dis=el("button","q-discard","Discard");dis.type="button";dis.dataset.askId=a.id;act.append(dis);}
+  q.append(act);
   return q;
 }
 // A thread's title and section, as the page shows them.
