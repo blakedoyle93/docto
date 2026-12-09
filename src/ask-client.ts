@@ -734,9 +734,9 @@ function sgDelim(c){
   return true;
 }
 // The first pipe table in a body (lines, not inside a code block), or null when there is none or this page cannot edit it as a grid.
-function sgTable(body){
+function sgTable(body,which){
   const ls=body.split("\\n");
-  let fence=false;
+  let fence=false,seen=0;
   for(let i=0;i<ls.length;i++){
     const t=ls[i].trimStart();
     if(t.startsWith(SG_FENCE)||t.startsWith(SG_TILDE)){fence=!fence;continue;}
@@ -748,6 +748,8 @@ function sgTable(body){
     let j=i+2;
     while(j<ls.length&&ls[j].includes("|")&&ls[j].trim()!=="")j++;
     const run=ls.slice(i,j);
+    // Tables before the wanted one are counted and skipped.
+    if(seen++<(which||0)){i=j-1;continue;}
     // Indented lines, more cells than the header, or a table over the limits: edited as text instead.
     if(run.some(l=>l[0]===" "||l[0]==="\\t"))return null;
     const rows=run.slice(2).map(sgSplit);
@@ -760,17 +762,28 @@ function sgTable(body){
   return null;
 }
 // What the composer offers for the selection: a table grid when the words are in the record's table, else the whole text. null: nothing to offer.
+// The rendered table the comment is on: a cell or row comment, the "Whole table" click, or a selection that starts in one. Read from the page, not from the words.
+function sgTableEl(c){
+  const n=c.element?c.back:c.tbl||(c.recordLabel==="Whole table"?c.back:null);
+  const e=n&&n.nodeType===1&&n.closest?n:null;
+  return e?e.closest(".md-table"):null;
+}
 function sgPlan(c){
-  if(!c||c.element||!c.recordHash)return null;
+  if(!c||!c.recordHash)return null;
   const rec=findRec(c.recordId);
   if(!rec||SG_TYPES.indexOf(rec.dataset.type)<0)return null;
   const raw=sgRaw(c.recordId);
   if(!raw||raw.length>SG_MAX)return null;
-  const tb=sgTable(raw);
-  if(tb&&c.quote){
-    const q=collapseWs(c.quote),inT=collapseWs(tb.head.concat(...tb.rows).join(" ")),rest=collapseWs(raw.replace(tb.before,""));
-    if(q&&inT.includes(q)&&!rest.includes(q))return {kind:"table",raw:raw,tb:tb};
+  const te=sgTableEl(c);
+  // The record's n-th rendered table is the n-th pipe table in its body; the header must agree or the grid is not offered.
+  if(te){
+    const idx=[...rec.querySelectorAll(".md-table")].filter(x=>recOf(x)===rec).indexOf(te);
+    const tb=idx<0?null:sgTable(raw,idx);
+    const th=te.querySelectorAll("thead th").length;
+    if(tb&&(!th||th===tb.head.length))return {kind:"table",raw:raw,tb:tb};
   }
+  // Any other part of a drawing has no suggestion.
+  if(c.element)return null;
   if(sgBad(raw))return null;
   return {kind:"text",raw:raw};
 }
@@ -932,6 +945,9 @@ function evaluate(){
   if(!a.quote){hide();return;}
   const keep=range.cloneRange();
   cur={recordId:rec.dataset.recordId,recordHash:rec.dataset.hash||"",quote:a.quote,prefix:a.prefix,suffix:a.suffix,scope:scopeOf(a.quote),rect:()=>keep.getBoundingClientRect()};
+  // A selection that starts inside a rendered table: the suggestion is that table's grid.
+  const st=range.startContainer,se=st.nodeType===1?st:st.parentElement,tbl=se&&se.closest?se.closest(".md-table"):null;
+  if(tbl)cur.tbl=tbl;
   showPop();
 }
 function openRecordAsk(rec,anchorEl){
