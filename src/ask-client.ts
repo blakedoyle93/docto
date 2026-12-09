@@ -1635,7 +1635,17 @@ function qFoldOf(rec){
   return out;
 }
 // Where the cards of a record are drawn now: its own column, or the column of the chip owner while it is tucked away.
-function qHomeCol(rec){const f=qFoldOf(rec);return qColOf(f?f.owner:rec);}
+// From 1100px a record drawn inside another (evidence under its claim) has no margin of its own. Its cards sit in the margin of the outermost record that has one,
+// level with it, whether its sources group is open or not. null under 1100px, or for a record with nothing around it.
+// Paper has no margin column: printing puts every card back under its own record.
+let qPrinting=false;
+function qHostOf(rec){
+  if(qPrinting||!matchMedia("(min-width: 1100px)").matches)return null;
+  let host=null,r=rec.parentElement?rec.parentElement.closest(".rec"):null;
+  while(r){const b=r.querySelector(":scope > .rbody");if(b&&getComputedStyle(b).display==="grid")host=r;r=r.parentElement?r.parentElement.closest(".rec"):null;}
+  return host;
+}
+function qHomeCol(rec){const h=qHostOf(rec);if(h)return qColOf(h);const f=qFoldOf(rec);return qColOf(f?f.owner:rec);}
 function qCountSync(col){
   if(qCards(col).length>1&&!col.querySelector(":scope > .q-count")){const b=el("button","q-count");b.type="button";b.hidden=true;col.insertBefore(b,col.firstChild);}
 }
@@ -1645,9 +1655,12 @@ function qRehome(){
   main.querySelectorAll(".qcol > .query").forEach(c=>{
     const at=asks.findIndex(x=>x.id===c.id.slice(2)),a=at<0?null:asks[at],rec=a?findRec(a.anchor.recordId):null;
     if(!rec)return;
-    const from=c.parentElement,to=qHomeCol(rec);
-    if(to===from)return;
-    const keep=!!ae&&c.contains(ae);
+    const from=c.parentElement,to=qHomeCol(rec),keep=!!ae&&c.contains(ae);
+    if(to===from){
+      // Same column (the outer margin from 1100px): a card left open still goes back to one line when its record is tucked away.
+      if(qFoldOf(rec)&&c.dataset.open==="1"){c.dataset.open="0";if(qOpenId===a.id)qOpenId=null;const b=c.querySelector(".q-tg");if(b){b.setAttribute("aria-expanded","false");if(keep)b.focus({preventScroll:true});}moved=true;}
+      return;
+    }
     const next=[...to.children].find(o=>o.classList.contains("query")&&asks.findIndex(x=>x.id===o.id.slice(2))>at)||null;
     to.insertBefore(c,next);
     let foc=keep?ae:null;
@@ -1676,7 +1689,9 @@ function qTarget(a){
 }
 function qTargetTop(card,base){
   const a=asks.find(x=>x.id===card.id.slice(2)),t=qTarget(a);
-  if(!t||t.rec)return 0;
+  if(!t)return 0;
+  // A card on its own column's record sits at the top; one on a record inside it (evidence in its claim's margin) sits level with that record.
+  if(t.rec&&t.els[0].getAttribute("data-record-id")===card.parentElement.dataset.rec)return 0;
   const n=t.els.find(x=>x.getClientRects().length);
   if(!n)return 0;
   const r=n.getBoundingClientRect();
@@ -1801,7 +1816,11 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(qSchedule);
 const qRO=typeof ResizeObserver==="function"?new ResizeObserver(qSchedule):null;
 if(qRO)qRO.observe(main);
 // A sources chip pressed, a jump that opened one, print, the approved-only filter: whatever tucks a record away or brings it back, its cards follow.
-if(typeof MutationObserver==="function")new MutationObserver((ms)=>{if(ms.some(m=>m.attributeName==="data-chip"||m.target.classList.contains("ev-chip")))qRehome();}).observe(main,{attributes:true,subtree:true,attributeFilter:["data-chip","hidden"]});
+// Crossing 1100px moves cards on records inside others between their own column and the outer margin.
+matchMedia("(min-width: 1100px)").addEventListener("change",qRehome);
+addEventListener("beforeprint",()=>{qPrinting=true;qRehome();});
+addEventListener("afterprint",()=>{qPrinting=false;qRehome();});
+if(typeof MutationObserver==="function")new MutationObserver((ms)=>{if(ms.some(m=>m.attributeName==="data-chip"||m.target.classList.contains("ev-chip"))){qRehome();qSchedule();}}).observe(main,{attributes:true,subtree:true,attributeFilter:["data-chip","hidden"]});
 const qIdOf=(t)=>{const c=t&&t.closest?t.closest(".query"):null;return c&&!c.hidden&&c.dataset.open!==undefined?c.id.slice(2):null;};
 main.addEventListener("mouseover",(e)=>{
   if(matchMedia("(hover: none)").matches)return;
