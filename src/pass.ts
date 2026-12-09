@@ -7,6 +7,7 @@ import { lintDoc, type LintWarning } from "./lint.js";
 import { parseDoc } from "./parse.js";
 import type { Doc, ParseError } from "./records.js";
 import { renderDoc, type RenderAssets } from "./render.js";
+import { lintDocRefs, loadDocRefs, type DocRefOptions } from "./cite-doc.js";
 
 export interface DocPass {
   doc: Doc;
@@ -22,15 +23,17 @@ const EMPTY: Doc = { title: "Untitled", sections: [], records: [] };
  * `assets` loads what the page embeds (figure files) once the doc is parsed; it runs inside the deadline too.
  * Never throws on any text: over the deadline, or out of stack, is one error.
  */
-export function docPass(source: string, file: string, opts: { budgetMs?: number; assets?: (doc: Doc) => RenderAssets; /** Today as YYYY-MM-DD, for the overdue lint. The caller reads the clock: a pass never does. */ today?: string } = {}): DocPass {
+export function docPass(source: string, file: string, opts: { budgetMs?: number; assets?: (doc: Doc) => RenderAssets; /** Today as YYYY-MM-DD, for the overdue lint. The caller reads the clock: a pass never does. */ today?: string; /** Where doc: refs may reach and how their pages are linked (cite-doc.ts). Default: the doc's own folder, no link. */ docRefs?: DocRefOptions } = {}): DocPass {
   const ms = opts.budgetMs ?? commandBudget();
   const stopped = (message: string): DocPass => ({ doc: EMPTY, errors: [{ file, line: 1, message }], warnings: [], html: null });
   try {
     return withBudget(() => {
       const { doc, errors } = parseDoc(source, file);
       if (errors.length > 0) return { doc, errors, warnings: [], html: null };
-      const warnings = lintDoc(doc, opts.today);
-      const html = renderDoc(doc, undefined, { ...(opts.assets?.(doc) ?? {}), ...(opts.today ? { today: opts.today } : {}), standalone: true, simple: true });
+      // The records other docs lend this one (doc: refs) are read here, once, for the check and the page alike.
+      const docRefs = loadDocRefs(doc, file, opts.docRefs);
+      const warnings = docRefs.size ? [...lintDoc(doc, opts.today), ...lintDocRefs(doc, docRefs)].sort((a, b) => a.line - b.line) : lintDoc(doc, opts.today);
+      const html = renderDoc(doc, undefined, { docRefs, ...(opts.assets?.(doc) ?? {}), ...(opts.today ? { today: opts.today } : {}), standalone: true, simple: true });
       return { doc, errors, warnings, html };
     }, ms);
   } catch (e) {

@@ -29,6 +29,7 @@ import { LIMITS } from "./limits.js";
 import { reviewItemsFor } from "./lint.js";
 import { walkMarkdown } from "./library.js";
 import { checkCites, repoResolver } from "./cite.js";
+import { DOC_HASH, DOC_ON, loadDocRefs } from "./cite-doc.js";
 import { attrBraces, attrTokens } from "./attr-tokens.js";
 import { isBuiltPage } from "./page-marker.js";
 import { parseDoc } from "./parse.js";
@@ -60,13 +61,13 @@ type Out = { content: { type: "text"; text: string }[]; isError?: boolean };
 const data = (v: object): Out => ({ content: [{ type: "text", text: JSON.stringify({ notice: NOTICE, ...v }, null, 2) }] });
 const refuse = (...errors: string[]): Out => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ notice: NOTICE, ok: false, errors }, null, 2) }] });
 
-/** The check command's own bookkeeping on evidence records (cite_hash, cite_on, cite_state) is not for an agent: text shown to one has it taken out. Only display text: base hashes are of the real file. */
+/** The check command's own bookkeeping (cite_hash, cite_on, cite_state on evidence; doc-hash, doc-on on a record that quotes another doc) is not for an agent: text shown to one has it taken out. Only display text: base hashes are of the real file. */
 const trimEnd = (t: string): string => { let n = t.length; while (n > 0 && (t[n - 1] === " " || t[n - 1] === "\t")) n--; return t.slice(0, n); };
 
 export function hideCite(text: string): string {
-  if (!text.includes("cite_")) return text;
+  if (!text.includes("cite_") && !text.includes("doc-")) return text;
   return text.split("\n").map((line) => {
-    if (!line.includes("cite_hash") && !line.includes("cite_on") && !line.includes("cite_state")) return line;
+    if (!line.includes("cite_hash") && !line.includes("cite_on") && !line.includes("cite_state") && !line.includes(DOC_HASH) && !line.includes(DOC_ON)) return line;
     // A diff line has a prefix (+, - or a space) before the record's opening line.
     const lead = /^[+\- ]/.test(line) && line.slice(1).trimStart().startsWith(":::") ? 1 : 0;
     const body = line.slice(lead);
@@ -76,7 +77,7 @@ export function hideCite(text: string): string {
     let out = "";
     let at = 0;
     for (const t of attrTokens(inner)) {
-      if (t.key !== "cite_hash" && t.key !== "cite_on" && t.key !== "cite_state") continue;
+      if (t.key !== "cite_hash" && t.key !== "cite_on" && t.key !== "cite_state" && t.key !== DOC_HASH && t.key !== DOC_ON) continue;
       out += inner.slice(at, t.start);
       at = t.end;
       while (at < inner.length && /\s/.test(inner[at] as string)) at++;
@@ -227,6 +228,11 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       if (r.status !== "approved" || targets.has(r.id)) continue;
       const b = was.get(r.id);
       if (!b || b.status !== "approved" || b.extra?.approved_by !== r.extra?.approved_by || b.extra?.approved_on !== r.extra?.approved_on) return refuse(`the edit would leave ${r.id} approved, which only the approve tool may do: nothing written`);
+    }
+    // The stamp of a doc ref (doc-hash, doc-on) is a person's: docto cite-check writes it. No edit made here may add or change one, on any record, by any route. Taking one off is allowed: that only asks for a new check.
+    for (const r of after.doc.records) {
+      const b = was.get(r.id);
+      for (const k of [DOC_HASH, DOC_ON]) if (r.extra?.[k] !== undefined && r.extra[k] !== b?.extra?.[k]) return refuse(`the edit would add or change ${k} on ${plainMsg(r.id)}, which only a person's ${CMD} cite-check records: nothing written`);
     }
     // And no approved record may keep its approval while what it says changed (the shared wall the author routes use).
     if (!approve) {
@@ -535,7 +541,7 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
   const allowedRepoRoots = [rootReal, ...(opts.repoRoots ?? []).flatMap((r) => { try { return [realpathSync(r)]; } catch { return []; } })];
   server.registerTool("cite_check", {
     title: "Check code citations", annotations: { readOnlyHint: true },
-    description: `Check each code citation in a doc's evidence (src written repo:path#L10-L24) against the code: the file is there, the lines exist, and the hash of the cited lines against the one recorded by an earlier ${CMD} cite-check (drifted means the code changed). Repos come only from the doc's frontmatter repos map, inside the folder or the allowed repo roots. Reads files, writes nothing, records nothing.`,
+    description: `Check each code citation in a doc's evidence (src written repo:path#L10-L24) against the code: the file is there, the lines exist, and the hash of the cited lines against the one recorded by an earlier ${CMD} cite-check (drifted means the code changed). Repos come only from the doc's frontmatter repos map, inside the folder or the allowed repo roots. Also checks each doc ref (refs="doc:other.md#record-id", a record quoted from another doc in the folder), in doc_refs: unstamped (never checked by a person), ok, drifted (the quoted record changed) or missing. Reads files, writes nothing, records nothing: the stamps (doc-hash, doc-on) are a person's.`,
     inputSchema: { path },
   }, ({ path: p }) => {
     const d = locate(rootReal, p);
@@ -544,7 +550,10 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     if (errors.length) return refuse("the doc has errors, fix them first:", ...errors.map(formatError));
     const { results, skipped } = checkCites(doc, repoResolver({ map: doc.repos, baseDir: dirname(d.abs), confine: allowedRepoRoots }), { quiet: true });
     const by = (...s: string[]) => results.filter((r) => s.includes(r.status)).length;
-    return data({ path: d.rel, base: sha(d.source), citations: results.map(({ cite: _c, salt: _s, hash: _h, was: _w, ...r }) => r), skipped, summary: { ok: by("ok"), unrecorded: by("unrecorded"), drifted: by("drifted"), broken: by("missing", "out-of-range", "refused", "bad"), noRepo: by("unmapped", "unresolved") } });
+    // Doc refs are read from the doc's own folder, as check and build read them. Only the status and a short reason go back: no text, no checksum, no path on this machine.
+    const docLoads = loadDocRefs(doc, d.abs);
+    const docRefs = doc.records.flatMap((r) => (docLoads.get(r.id) ?? []).map((l) => ({ id: r.id, line: r.line, ref: `doc:${l.target}`, status: l.status, detail: l.status === "missing" ? plainMsg(l.why ?? "not found") : l.status === "drifted" ? "the quoted record changed since a person last checked: read it again and re-check what this record says" : l.status === "unstamped" ? `no person has checked this ref yet: ${CMD} cite-check records it` : "unchanged since the last check" })));
+    return data({ path: d.rel, base: sha(d.source), citations: results.map(({ cite: _c, salt: _s, hash: _h, was: _w, ...r }) => r), doc_refs: docRefs, skipped, summary: { ok: by("ok"), unrecorded: by("unrecorded"), drifted: by("drifted"), broken: by("missing", "out-of-range", "refused", "bad"), noRepo: by("unmapped", "unresolved"), docRefsDrifted: docRefs.filter((x) => x.status === "drifted").length, docRefsMissing: docRefs.filter((x) => x.status === "missing").length } });
   });
 
   server.registerTool("build", { title: "Build a doc", annotations: { readOnlyHint: false, destructiveHint: true }, description: `Write the doc as one HTML file under <folder>/out/. Only replaces a page ${CMD} wrote before.`, inputSchema: { path } }, ({ path: p }) => {

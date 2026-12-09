@@ -155,3 +155,42 @@ export function repoUrlTemplate(raw: unknown): string | null {
 export function fillUrl(template: string, c: { path: string; start: number; end: number }): string {
   return template.split("{path}").join(c.path.split("/").map(encodeURIComponent).join("/")).split("{start}").join(String(c.start)).split("{end}").join(String(c.end));
 }
+
+/** Longest `path#id` read as a doc ref, how far up it may start (`../`), and the longest record id. */
+export const DOC_REF_MAX_CHARS = 300;
+export const DOC_REF_UP_MAX = 4;
+const DOC_ID_MAX = 120;
+const docSegChar = (c: string): boolean => nameChar(c) || c === ".";
+
+/**
+ * The target of a `doc:` ref: `path.md#record-id`. The path is relative to the doc that holds the ref, forward slashes,
+ * plain names (letters, digits, dot, dash, underscore). It may start with up to four `../` and holds none after that;
+ * no dot file or folder, nothing on the deny list. Says nothing about the disk: cite-doc.ts decides what is read.
+ */
+export function parseDocRef(target: string): { ok: true; path: string; id: string } | { ok: false; why: string } {
+  const no = (why: string): { ok: false; why: string } => ({ ok: false, why });
+  if (target.length === 0 || target.length > DOC_REF_MAX_CHARS) return no(`a doc ref is path.md#record-id, at most ${DOC_REF_MAX_CHARS} characters`);
+  const hash = target.indexOf("#");
+  if (hash <= 0 || hash === target.length - 1) return no("a doc ref is written doc:path.md#record-id");
+  const path = target.slice(0, hash);
+  const id = target.slice(hash + 1);
+  const first = id[0] as string;
+  const letter = (first >= "a" && first <= "z") || (first >= "A" && first <= "Z");
+  if (!letter || id.length > DOC_ID_MAX || ![...id].every(nameChar)) return no("the part after # must be a record id (letters, digits, _ and -, starting with a letter)");
+  const segs = path.split("/");
+  let up = 0;
+  while (up < segs.length && segs[up] === "..") up++;
+  if (up > DOC_REF_UP_MAX) return no(`the path may start with at most ${DOC_REF_UP_MAX} ../`);
+  const rest = segs.slice(up);
+  if (rest.length === 0) return no("the path names no file");
+  for (const seg of rest) {
+    if (seg === "") return no("the path must be relative, with no empty part (no leading /, no //)");
+    if (seg === "." || seg === "..") return no("the path may hold ../ only at its start, and no ./");
+    if (![...seg].every(docSegChar)) return no("the path may hold letters, digits, dot, dash and underscore in each part (no spaces, colons, backslashes or %)");
+    if (seg.startsWith(".")) return no("the path must not name a dot file or dot folder");
+    if (deniedSegment(seg)) return no("the path names a secret, key or credentials file: not read");
+  }
+  const file = (rest[rest.length - 1] as string).toLowerCase();
+  if (!(file.endsWith(".md") && file.length > 3) && !(file.endsWith(".markdown") && file.length > 9)) return no("the path must name a markdown doc (.md)");
+  return { ok: true, path, id };
+}

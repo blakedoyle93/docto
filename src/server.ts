@@ -13,6 +13,7 @@ import { planApprove, planBase, safe } from "./approve-many.js";
 import { MAX_BATCH, guideStep, guidedDoc, guidedRenameNote, runBatch, type BatchOp } from "./guide.js";
 import { AUDIENCES, isPlaceholder, recordTitle, type Audience } from "./records.js";
 import { loadFigures } from "./figure.js";
+import { loadDocRefs } from "./cite-doc.js";
 import { IMAGE_MAX_BYTES, checkImage, storeImage } from "./author-image.js";
 import { reviewItemsFor } from "./lint.js";
 import { recordHash, renderDoc, renderSection } from "./render.js";
@@ -506,7 +507,7 @@ export function createLdocServer(opts: ServeOptions): Server {
         let html: string | undefined;
         if (typeof body.preview === "string") {
           const { doc, errors } = parseDoc(res.source, cur.file);
-          html = errors.length ? "" : renderSection(doc, body.preview, { figures: loadFigures(doc, cur.file), docId: docName() });
+          html = errors.length ? "" : renderSection(doc, body.preview, { figures: loadFigures(doc, cur.file), docRefs: loadDocRefs(doc, cur.file), docId: docName() });
         }
         return { status: 200, body: { ok: true, ids: res.ids, diff, written: false, base: sha(source), ...(html !== undefined ? { html } : {}) } };
       }
@@ -587,7 +588,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     const source = await readFile(cur.file, "utf8");
     const { doc, errors } = parseDoc(source, cur.file);
     if (errors.length) { log(`the doc has errors: ${errors.map((e) => `${e.file}:${e.line}: ${e.message}`).join("; ")}`); throw new HttpError(500, `the doc has errors and cannot be drawn: run ${CMD} check on it`); }
-    return { html: renderDoc(doc, authorPage(source), { figures: loadFigures(doc, cur.file), docId: docName(), ...pageDay() }), base: sha(source) };
+    return { html: renderDoc(doc, authorPage(source), { figures: loadFigures(doc, cur.file), docRefs: loadDocRefs(doc, cur.file), docId: docName(), ...pageDay() }), base: sha(source) };
   }
 
   async function authorEdit(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
@@ -1114,7 +1115,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       const doc = await loadDoc();
       const changes = gitChanges(cur.file);
-      const assets = { figures: loadFigures(doc, cur.file), docId: docName(), ...(changes ? { changes } : {}), ...pageDay() };
+      const assets = { figures: loadFigures(doc, cur.file), docRefs: loadDocRefs(doc, cur.file), docId: docName(), ...(changes ? { changes } : {}), ...pageDay() };
       const html = authorToken ? renderDoc(doc, authorPage(await readFile(cur.file, "utf8")), assets) : renderDoc(doc, undefined, { ...assets, simple: true });
       send(res, 200, html, "text/html; charset=utf-8");
       return;

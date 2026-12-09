@@ -1,6 +1,7 @@
 // Records a customer-problem doc starts from: problem, impact, options, figure. Pure validators, no DOM, no file access.
 import { PROBLEM_SOURCES, type FigureData, type ImpactData, type OptionsData, type ProblemData } from "./records.js";
 import { badName, isDate, sourceUrl } from "./decisions.js";
+import { safeUrl } from "./url-policy.js";
 
 /** An error in a record. `at` is the 0-based line inside the body, or null for the opening line (attributes). */
 export interface IntakeError { at: number | null; message: string }
@@ -218,6 +219,19 @@ export function parseFigure(attrs: Record<string, string>, body: string): { data
     const b = badText(attrs.caption, 200);
     if (b) bad(`caption ${b}`);
   }
+  // A dated still: the day it was captured and where the design lives. Both optional; an empty value takes it off.
+  let captured: string | undefined;
+  if (attrs.captured !== undefined && attrs.captured !== "") {
+    if (!isDate(attrs.captured)) bad(`captured "${attrs.captured.slice(0, 20)}" is not a real date written YYYY-MM-DD`);
+    else captured = attrs.captured;
+  }
+  let url: string | undefined;
+  if (attrs.url !== undefined && attrs.url !== "") {
+    const u = sourceUrl(attrs.url);
+    if ("error" in u) bad(`url ${u.error}`);
+    else if (safeUrl(u.href) === null) bad("url is not a link the page may write");
+    else url = u.href;
+  }
   const hotspots: FigureData["hotspots"] = [];
   const rows = body.replace(/\r\n/g, "\n").split("\n").map((text, at) => ({ text: text.trim(), at })).filter((l) => l.text);
   if (rows.length > HOTSPOTS_MAX) bad(`${rows.length} hotspots, the limit is ${HOTSPOTS_MAX}`);
@@ -234,5 +248,5 @@ export function parseFigure(attrs: Record<string, string>, body: string): { data
     }
   }
   if (errors.length || attrs.src === undefined) return { errors };
-  return { data: { src: attrs.src, ...(attrs.alt !== undefined ? { alt: attrs.alt } : {}), hotspots }, errors };
+  return { data: { src: attrs.src, ...(attrs.alt !== undefined ? { alt: attrs.alt } : {}), hotspots, ...(captured !== undefined ? { captured } : {}), ...(url !== undefined ? { url } : {}) }, errors };
 }

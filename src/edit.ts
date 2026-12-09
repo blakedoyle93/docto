@@ -17,7 +17,7 @@ import { refusedScheme } from "./url-policy.js";
 import { visibleSiblings, type Shown } from "./order.js";
 import { SRC_LONG, srcTooLong } from "./src-limit.js";
 import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
-import { approvalLeak, says, verifiedLeak } from "./approval-leak.js";
+import { approvalLeak, docRefs, says, verifiedLeak } from "./approval-leak.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
 
@@ -359,6 +359,8 @@ const METADATA_KEYS = ["date", "ticket-status", "refs", "refs-checked"];
 /** True when setting `key` on a record of this type leaves its approval alone. */
 export function keepsApproval(type: RecordType, key: string): boolean {
   if (key === "status" || PLACEMENT_KEYS.includes(key) || METADATA_KEYS.includes(key)) return true;
+  // A still's day files the figure; the image (src) and the design link readers are sent to (url) are what was approved.
+  if (type === "figure" && key === "captured") return true;
   // A caption on a decision or a claim is a label beside the statement, not the statement.
   if (key === "caption" && (type === "decision" || type === "claim")) return true;
   // resolved and note are the conflict's own status: closing a dispute is not rewriting it.
@@ -749,6 +751,9 @@ export interface AddFigure {
   caption?: string;
   /** One hotspot per line: `x,y,label`, x and y in percent. */
   hotspots?: string;
+  /** A dated still: the day it was captured (YYYY-MM-DD) and an https link to the design. */
+  captured?: string;
+  url?: string;
   after?: string; id?: string; depth?: string; audience?: string; raw?: boolean;
 }
 
@@ -758,7 +763,7 @@ export function addFigure(src: string, file: string, o: AddFigure): EditResult {
   if (cb) return fail(cb);
   if (!o.alt.trim()) return fail("--alt is empty: say what the image shows");
   const body = (o.hotspots === undefined ? [] : typed(o.hotspots, o.raw).split("\n")).map((l) => l.trim()).filter(Boolean).join("\n");
-  const pre = parseFigure(defined({ src: o.src, alt: o.alt, caption: o.caption }), body);
+  const pre = parseFigure(defined({ src: o.src, alt: o.alt, caption: o.caption, captured: o.captured, url: o.url }), body);
   if (pre.errors.length || !pre.data) return fail(...pre.errors.map((e) => e.message));
   const bad = unsafeText(body);
   if (bad) return fail(bad);
@@ -769,7 +774,7 @@ export function addFigure(src: string, file: string, o: AddFigure): EditResult {
   const id = o.id ?? freeId("figure", o.section, taken);
   if (!ID.test(id)) return fail(`bad id "${id}"`);
   if (taken.has(id)) return fail(`id "${id}" is already used`);
-  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience], ["depth", o.depth ?? "detail"], ["src", o.src], ["alt", o.alt], ["caption", o.caption], ["status", "pending"]]);
+  const a = attrs([["id", id], ["section", o.section], ["audience", o.audience], ["depth", o.depth ?? "detail"], ["src", o.src], ["alt", o.alt], ["caption", o.caption], ["captured", o.captured], ["url", o.url], ["status", "pending"]]);
   if ("error" in a) return fail(a.error);
   const res = insertBlock(src, file, o.section, o.after, [`:::figure{${a.text}}`, ...(body ? body.split("\n") : []), ":::"], id);
   if (!res.ok) return res;
@@ -1232,7 +1237,7 @@ const TYPE_SET_KEYS: Record<RecordType, readonly string[]> = {
   evidence: ["for", "src", "caption", "text"],
   decision: ["caption", ...DECISION_KEYS, "text"],
   options: ["caption", "chosen", "criteria", "rows", "text"],
-  figure: ["src", "alt", "caption", "hotspots", "text"],
+  figure: ["src", "alt", "caption", "captured", "url", "hotspots", "text"],
   conflict: ["between", "resolved", "note", "caption", "text"],
   note: ["tone", "text"],
   risk: ["caption", "text"],
@@ -1272,7 +1277,7 @@ export function currentValues(r: DocRecord): Record<string, string> {
   if (r.decision) Object.assign(o, { date: r.decision.date, decided_by: r.decision.by, state: r.decision.state, source: r.decision.source, url: r.decision.url, supersedes: r.decision.supersedes });
   if (r.problem) Object.assign(o, { source: r.problem.source, url: r.problem.url, from: r.problem.from, date: r.problem.date });
   if (r.impact) Object.assign(o, { who: r.impact.who, count: String(r.impact.count), of: r.impact.of === undefined ? undefined : String(r.impact.of), unit: r.impact.unit, source: r.impact.source });
-  if (r.figure) Object.assign(o, { src: r.figure.src, alt: r.figure.alt, hotspots: r.figure.hotspots.map((h) => `${h.x},${h.y},${h.label}`).join("\n") });
+  if (r.figure) Object.assign(o, { src: r.figure.src, alt: r.figure.alt, captured: r.figure.captured, url: r.figure.url, hotspots: r.figure.hotspots.map((h) => `${h.x},${h.y},${h.label}`).join("\n") });
   if (r.options) Object.assign(o, { chosen: r.options.chosen, criteria: r.options.criteria.join(" | "), rows: r.options.rows.map((x) => [x.key, x.title, ...x.values, ...(x.decision ? [`decision=${x.decision}`] : [])].join(" | ")).join("\n") });
   if (r.conflict) Object.assign(o, { between: r.between?.join(","), resolved: r.conflict.state, note: r.conflict.note });
   if (r.action) Object.assign(o, { owner: r.action.owner, due: r.action.due, state: r.action.state });
@@ -1394,7 +1399,16 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   }
   // A decision's approval decides whether it strikes the one it supersedes, so status is synced like state.
   const synced = rec.type === "decision" && (o.key === "supersedes" || o.key === "state" || o.key === "status") ? syncSuperseded(src, done, file) : done;
-  return keepsApproval(rec.type, o.key) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
+  // refs files a record, except a `doc:` ref: it draws another doc's words inside this one, so adding or changing one voids the approval.
+  return keepsApproval(rec.type, o.key) && !(o.key === "refs" && quotesChanged(src, synced, file, o.id)) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
+}
+
+/** True when the record's `doc:` refs differ between `before` and the edit's result. */
+function quotesChanged(before: string, res: EditResult, file: string, id: string): boolean {
+  if (!res.ok) return false;
+  const a = load(before, file).doc.records.find((r) => r.id === id);
+  const b = load(res.source, file).doc.records.find((r) => r.id === id);
+  return JSON.stringify(a ? docRefs(a) : []) !== JSON.stringify(b ? docRefs(b) : []);
 }
 
 /** The keys `set` writes to a chart: what setChart takes together. `note` is the chart's annotations. */
@@ -2204,7 +2218,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     case "add-options":
       return addOptions(src, file, opt({ section: a.section as string, criteria: a.criteria as string, rows: a.rows as string, chosen: a.chosen, caption: a.caption, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "add-figure":
-      return addFigure(src, file, opt({ section: a.section as string, src: a.src as string, alt: a.alt as string, caption: a.caption, hotspots: a.hotspots, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
+      return addFigure(src, file, opt({ section: a.section as string, src: a.src as string, alt: a.alt as string, caption: a.caption, captured: a.captured, url: a.url, hotspots: a.hotspots, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "add-conflict":
       return addConflict(src, file, opt({ between: a.between as string, text: a.text as string, section: a.section, after: a.after, id: a.id, depth: a.depth, audience: a.audience, raw: flag(a.raw) ? true : undefined }));
     case "log-decision":
@@ -2235,7 +2249,17 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
  * then the doc is read once and checked (same records, same statuses, and every value reads back as written). The one-at-a-time
  * path reads the whole doc twice per record, which is quadratic. Approval is untouched.
  */
+// (writeStamps below does the work for these and for the doc-ref stamps.)
 export function setCiteBaselines(src: string, file: string, edits: { id: string; hash?: string; on?: string; state?: "ok" | "drifted" }[]): EditResult {
+  return writeStamps(src, file, edits.map((e) => ({ id: e.id, pairs: [["cite_hash", e.hash], ["cite_on", e.on], ["cite_state", e.state]] })), (t) => t === "evidence" || t === "schema", "evidence or schema ");
+}
+
+/** The stamp of a doc ref (cite-doc.ts): doc-hash and doc-on on the record that holds the ref. Called only by `docto cite-check`, a person's command; `set`, the page and every MCP tool refuse both keys. Approval is untouched. */
+export function setDocStamps(src: string, file: string, edits: { id: string; hash: string; on: string }[]): EditResult {
+  return writeStamps(src, file, edits.map((e) => ({ id: e.id, pairs: [["doc-hash", e.hash], ["doc-on", e.on]] })), () => true, "");
+}
+
+function writeStamps(src: string, file: string, edits: { id: string; pairs: (readonly [string, string | undefined])[] }[], typeOk: (t: RecordType) => boolean, kind: string): EditResult {
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const byId = new Map(loaded.doc.records.map((r) => [r.id, r]));
@@ -2243,12 +2267,12 @@ export function setCiteBaselines(src: string, file: string, edits: { id: string;
   const parts = src.split(/(\r?\n)/);
   for (const e of edits) {
     const rec = byId.get(e.id);
-    if (!rec || (rec.type !== "evidence" && rec.type !== "schema")) return fail(`no evidence or schema record "${e.id}"`);
+    if (!rec || !typeOk(rec.type)) return fail(`no ${kind}record "${e.id}"`);
     const first = parts[(rec.line - 1) * 2] as string;
     const span = attrBraces(first);
     if (!span) return fail(`cannot find attributes on the opening line of ${e.id}`);
     let inner = first.slice(span.open + 1, span.close);
-    for (const [k, v] of [["cite_hash", e.hash], ["cite_on", e.on], ["cite_state", e.state]] as const) {
+    for (const [k, v] of e.pairs) {
       if (v === undefined) continue;
       const a2 = attr(k, v);
       if (a2 === null) return fail("quotes and newlines are not allowed in a value");
@@ -2265,7 +2289,7 @@ export function setCiteBaselines(src: string, file: string, edits: { id: string;
   const now = new Map(check.doc.records.map((r) => [r.id, r]));
   for (const e of edits) {
     const x = now.get(e.id);
-    if ((e.hash !== undefined && x?.extra?.cite_hash !== e.hash) || (e.on !== undefined && x?.extra?.cite_on !== e.on) || (e.state !== undefined && x?.extra?.cite_state !== e.state)) return fail(`${e.id}: the recorded value does not read back as written, nothing written`);
+    if (e.pairs.some(([k, v]) => v !== undefined && x?.extra?.[k] !== v)) return fail(`${e.id}: the recorded value does not read back as written, nothing written`);
   }
   return { ok: true, source: next, id: edits[0]?.id ?? "", at: byId.get(edits[0]?.id ?? "")?.line ?? 1 };
 }

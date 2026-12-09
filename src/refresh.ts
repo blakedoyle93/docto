@@ -2,7 +2,7 @@
 // connectors and writes what it found with a refs-checked day; a person stamps the doc verified until a review day.
 // Docto fetches nothing and reads no clock here: every function takes today from its caller. Pure, no DOM.
 import { isDate, shortDate } from "./decisions.js";
-import { REFS_STALE_DAYS, type Doc, type DocRecord, type Verified } from "./records.js";
+import { REFS_STALE_DAYS, type Doc, type DocRecord, type FigureData, type Verified } from "./records.js";
 
 /** Whole days from `from` to `to`, both YYYY-MM-DD (UTC, so no time zone or summer time moves a day). */
 export function daysBetween(from: string, to: string): number {
@@ -29,6 +29,28 @@ export function refsAge(r: Pick<DocRecord, "refsChecked">, doc: Pick<Doc, "refsS
 /** What the chip says after the status: "checked 9 Dec", or once stale "checked 9 Nov, 25 days ago" (the words carry the cue, not a colour). */
 export function checkedWords(age: { day: string; days: number; stale: boolean }): string {
   return `checked ${shortDate(age.day)}${age.stale ? `, ${age.days} days ago` : ""}`;
+}
+
+/** How old a figure's captured day is on `today`: the same rule as a refs-checked day. Undefined without one. */
+export function capturedAge(f: Pick<FigureData, "captured"> | undefined, doc: Pick<Doc, "refsStaleDays">, today?: string): { day: string; days: number; stale: boolean } | undefined {
+  return f?.captured ? refsAge({ refsChecked: f.captured }, doc, today) : undefined;
+}
+
+/** What a still is called, from its link's host. Only the names of tools the skill captures from; anything else is a source. */
+function stillName(url: string | undefined): string {
+  if (!url) return "";
+  let h = "";
+  try { h = new URL(url).hostname.toLowerCase(); } catch { return "Source"; }
+  const is = (d: string) => h === d || h.endsWith(`.${d}`);
+  return is("figma.com") ? "Figma frame" : is("loom.com") ? "Loom video" : "Source";
+}
+
+/** The line under a dated still: "Figma frame, captured 9 Dec", and once stale ", 25 days ago" (the words carry the cue). Empty when the figure has neither a day nor a link. */
+export function stillWords(f: Pick<FigureData, "captured" | "url">, age?: { days: number; stale: boolean }): string {
+  const name = stillName(f.url);
+  const day = f.captured ? `captured ${shortDate(f.captured)}${age?.stale ? `, ${age.days} days ago` : ""}` : "";
+  const words = [name, day].filter(Boolean).join(", ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** True when the review day has passed on `today`. */

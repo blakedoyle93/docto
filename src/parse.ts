@@ -9,6 +9,7 @@ import {
   DEPTHS,
   RECORD_TYPES,
   REF_KINDS,
+  DOC_REFS_PER_RECORD,
   TICKET_PROVIDERS,
   STATUSES,
   VISIBILITIES,
@@ -36,7 +37,7 @@ import { parseSequence } from "./sequence.js";
 import { parseTimeline } from "./timeline.js";
 import { parseSchema } from "./schema.js";
 import { fenceMap } from "./fences.js";
-import { REPO_NAME_MAX, URL_TEMPLATE_MAX, isRepoName, repoUrlTemplate } from "./cite-shape.js";
+import { REPO_NAME_MAX, URL_TEMPLATE_MAX, isRepoName, parseDocRef, repoUrlTemplate } from "./cite-shape.js";
 import { plainMsg } from "./records.js";
 import { attrBraces, attrTokens } from "./attr-tokens.js";
 import { BudgetError, LIMITS, markdownProblem, treeProblem, withBudget, type TreeNode } from "./limits.js";
@@ -244,7 +245,13 @@ export function parseRef(tok: string): Ref | string {
   const i = tok.indexOf(":");
   const kind = i > 0 ? tok.slice(0, i) : "";
   const target = i > 0 ? tok.slice(i + 1) : "";
-  if (!oneOf(REF_KINDS, kind)) return `ref "${tok}": unknown kind (use ${REF_KINDS.join(", ")} as kind:target)`;
+  if (!oneOf(REF_KINDS, kind)) return `ref "${tok.slice(0, 80)}": unknown kind (use ${REF_KINDS.join(", ")} as kind:target)`;
+  if (kind === "doc") {
+    // A record in another doc: doc:path.md#record-id. Only the shape is read here; the file is read where the page is built.
+    const d = parseDocRef(target);
+    if (!d.ok) return `ref "${tok.slice(0, 80)}": ${d.why}`;
+    return { kind, target, href: "", path: d.path, id: d.id };
+  }
   const host = (u: URL) => u.hostname.toLowerCase();
   const asUrl = (t: string): URL | undefined => {
     try {
@@ -653,6 +660,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
         if (typeof res === "string") err(line, `${id}: ${res}`);
         else refs.push(res);
       }
+      if (refs.filter((f) => f.kind === "doc").length > DOC_REFS_PER_RECORD) err(line, `${id}: a record holds at most ${DOC_REFS_PER_RECORD} doc refs`);
       if (refs.length > 0) record.refs = refs;
     }
 
@@ -758,7 +766,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
       figureCount++;
       if (figureCount > FIGURES_MAX) err(line, `${id}: a doc holds at most ${FIGURES_MAX} figures, this is number ${figureCount}`);
       if (attrs.caption) record.caption = attrs.caption;
-      for (const k of ["src", "alt"]) delete record.extra[k];
+      for (const k of ["src", "alt", "captured", "url"]) delete record.extra[k];
     }
     if (type !== "note" && attrs.tone !== undefined) err(line, `${id}: tone= belongs to a note (a callout), not a ${type}`);
     if (type === "note" && attrs.tone !== undefined) {

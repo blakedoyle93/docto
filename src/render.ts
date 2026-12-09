@@ -1,9 +1,10 @@
 import { markdownToHtml, markdownToHtmlParts } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
 import { citeDrift } from "./cite-shape.js";
-import { REVIEW_LABELS, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { REVIEW_LABELS, plainInline, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
+import type { DocRefLoad } from "./cite-doc.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
-import { checkedWords, refsAge, reviewDue, verifiedLine } from "./refresh.js";
+import { capturedAge, checkedWords, refsAge, reviewDue, verifiedLine } from "./refresh.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
 import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
@@ -120,14 +121,51 @@ function ticketHtml(f: Ref, age?: RefsAge): string {
 type RefsAge = NonNullable<ReturnType<typeof refsAge>>;
 
 /** A record's links. The refresh pass's day rides on each ticket chip; with no ticket it closes the row as one quiet "Checked 9 Dec". */
+/** A record's links out. A doc ref is not one of them: it is drawn as a quoted block under the text (docRefsHtml). */
+const linkRefs = (r: DocRecord): Ref[] => (r.refs ?? []).filter((f) => f.kind !== "doc");
+
+/** One paragraph of quoted words per blank-line block, as plain text: marks dropped, nothing from the other doc is a link or markup here. */
+function quoteHtml(text: string): string {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split(/\n[ \t]*\n/)
+    .map((p) => p.split("\n").map((l) => escapeHtml(plainInline(l.replace(/^[ \t]{0,3}#{1,6}[ \t]+/, "")).trimEnd())).filter((l) => l.trim() !== "").join("<br>"))
+    .filter(Boolean)
+    .map((p) => `<p>${p}</p>`)
+    .join("");
+}
+
+/**
+ * The records other docs lend this one (refs="doc:other.md#id"): each as a quoted block with a chip naming the doc it
+ * is from. Read at build (cite-doc.ts); a source that changed since a person's cite-check says "Changed in source",
+ * and a ref that names nothing readable is one quiet warning line.
+ */
+function docRefsHtml(r: DocRecord, ctx: Pick<DrawCtx, "docRefs">): string {
+  const list = ctx.docRefs?.get(r.id);
+  if (!list?.length) return "";
+  return list
+    .map((l) => {
+      const ref = escapeHtml(l.target);
+      if (l.status === "missing") return `<p class="xq xq-missing" data-xq="${ref}"><b>Linked record not shown</b> <span class="xq-why">${escapeHtml(l.target)}</span></p>`;
+      const name = escapeHtml(l.docTitle || l.path);
+      const doc = l.href ? `<a class="xq-doc" href="${escapeHtml(l.href)}">${name}</a>` : `<span class="xq-doc">${name}</span>`;
+      const drift = l.status === "drifted" ? `<span class="xq-flag">Changed in source${l.on ? ` since ${escapeHtml(shortDate(l.on))}` : ""}</span>` : "";
+      const review = l.review && l.review !== "approved" ? `<span class="xq-rev">${REVIEW_LABELS[l.review]}</span>` : "";
+      const kind = `<span class="xq-kind">${l.type ? TYPE_LABELS[l.type] : "Record"}${l.shown ? "" : `: ${escapeHtml(l.title ?? l.id)}`}</span>`;
+      return `<figure class="xq${l.status === "drifted" ? " xq-drift" : ""}" data-xq="${ref}">${l.shown ? `<blockquote class="xq-text">${quoteHtml(l.shown)}</blockquote>` : ""}<figcaption class="xq-head"><span class="xq-from">From</span> ${doc}${kind}${review}${drift}</figcaption></figure>`;
+    })
+    .join("");
+}
+
 function refsHtml(r: DocRecord, ctx: Pick<DrawCtx, "doc" | "today">): string {
   const age = refsAge(r, ctx.doc, ctx.today);
-  if (!r.refs?.length && !age) return "";
-  const tickets = (r.refs ?? []).some((f) => f.kind === "ticket");
+  const refs = linkRefs(r);
+  if (!refs.length && !age) return "";
+  const tickets = refs.some((f) => f.kind === "ticket");
   const words = age ? checkedWords(age) : "";
   return (
     `<span class="refs">` +
-    (r.refs ?? [])
+    refs
       .map(
         (f) =>
           f.kind === "ticket" ? ticketHtml(f, age) :
@@ -145,7 +183,7 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the page. */
-interface DrawCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; /** Ids of records drawn nested inside another. */ childIds: Set<string>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined; /** Today as YYYY-MM-DD, from the caller's clock: without it nothing is called stale. */ today?: string | undefined }
+interface DrawCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; /** Ids of records drawn nested inside another. */ childIds: Set<string>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; /** The records other docs lend this one, by holding record id (cite-doc.ts). */ docRefs?: Map<string, DocRefLoad[]> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined; /** Today as YYYY-MM-DD, from the caller's clock: without it nothing is called stale. */ today?: string | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
 /** What a record's content hashes to: written on the page as data-hash and kept in a comment's anchor, so a comment can be told from one written on an earlier version of the record. */
@@ -164,6 +202,8 @@ export function docKeyOf(docId: string, title: string): string {
 
 export interface RenderAssets {
   figures?: Map<string, FigureLoad>;
+  /** The records other docs lend this one (refs="doc:other.md#id"), read by the caller (cite-doc.ts loadDocRefs), by the id of the record that holds the ref. Without it a doc ref draws nothing. */
+  docRefs?: Map<string, DocRefLoad[]>;
   /** Cited code to show under evidence records, by record id (excerpt.ts). Set only by a build the person opted in; no served page and no MCP tool sets it. */
   excerpts?: Map<string, Excerpt>;
   /** Name each image but leave its bytes out: the page holds them once, elsewhere. */
@@ -285,7 +325,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   } else if (r.type === "mock" && r.mock) {
     body = mockHtml(r, els);
   } else if (r.type === "figure" && r.figure) {
-    body = figureHtml(r, ctx.figures?.get(r.id), !!ctx.figureRefs, (key) => elAttrs(els.get(key), { tab: false }));
+    body = figureHtml(r, ctx.figures?.get(r.id), !!ctx.figureRefs, (key) => elAttrs(els.get(key), { tab: false }), capturedAge(r.figure, ctx.doc, ctx.today));
   } else if (r.type === "options" && r.options) {
     body = optionsHtml(r, (id) => {
       const t = ctx.decisions.items.find((x) => x.r.id === id);
@@ -328,10 +368,10 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const waitKids = kids.filter((_, i) => !settled(children[i]!));
   // A record's own links (ticket, GitHub, Slack) are sources too: they sit in the group, not in a rail beside the claim. Evidence nested under a claim keeps its links under its own text.
   const inline = !!par || r.type === "evidence";
-  const nRefs = inline ? 0 : (r.refs?.length ?? 0);
+  const nRefs = inline ? 0 : linkRefs(r).length;
   const nSrc = okKids.length + nRefs;
   // The chip names its first source ("ttl.ts L10 to 24", "Slack, 3 Dec") and counts the rest ("+2"); with nothing named it counts.
-  const names = [...children.filter(settled).map(sourceName), ...(inline ? [] : (r.refs ?? []).map(refName))];
+  const names = [...children.filter(settled).map(sourceName), ...(inline ? [] : linkRefs(r).map(refName))];
   const first = names.find((n) => n) ?? "";
   const chipText = first ? `${first}${nSrc > 1 ? ` +${nSrc - 1}` : ""}` : `${nSrc} ${nSrc === 1 ? "source" : "sources"}`;
   const evId = `ev-${escapeHtml(r.id)}`;
@@ -379,7 +419,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}${r.status === "pending" && ctx.author ? ` title="${NOT_REVIEWED}"` : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
-    `<div class="rbody">${body}${inline ? refsHtml(r, ctx) : ""}`;
+    `<div class="rbody">${body}${docRefsHtml(r, ctx)}${inline ? refsHtml(r, ctx) : ""}`;
   // The footer: Ask (not in the calm view), and who approved it. The author page keeps the stamp's node, hidden: the author's menu reads it. A reader finds the approval on the id's hover title.
   const foot =
     `<div class="rec-foot">${appr && ctx.author ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}` +
@@ -458,7 +498,7 @@ function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
   // Where the page pins a record or groups it, for the author's Move buttons (order.ts).
   const groups = new Map<string, number>();
   for (const id of lede) groups.set(id, 0);
-  const ctx: DrawCtx = { doc, graph, confidence: confidenceIndex(doc), byParent, childIds: new Set([...byParent.values()].flat().map((x) => x.id)), ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, excerpts: assets?.excerpts, changes: assets?.changes, figureRefs: assets?.figureRefs, simple: assets?.simple, author: assets?.author, today: assets?.today };
+  const ctx: DrawCtx = { doc, graph, confidence: confidenceIndex(doc), byParent, childIds: new Set([...byParent.values()].flat().map((x) => x.id)), ids, decisions: decisionModel(doc), visSecs, lede, groups, figures: assets?.figures, docRefs: assets?.docRefs, excerpts: assets?.excerpts, changes: assets?.changes, figureRefs: assets?.figureRefs, simple: assets?.simple, author: assets?.author, today: assets?.today };
   const render = (r: DocRecord) => renderRecord(r, byParent.get(r.id) ?? [], ctx);
 
   const summaries = top.filter((r) => lede.has(r.id));
@@ -709,6 +749,19 @@ body{counter-reset:sec}
 .rec[data-type="note"][data-tone]>.rbody>.body>:last-child{margin-bottom:0}
 .rec[open]>summary .rtitle.auto{display:none}
 .rbody>.rec-foot{margin-top:0}
+/* A record quoted from another doc: the words first, in the page's own text face behind one hairline, then one quiet line saying where they are from. */
+.xq{margin:var(--s3) 0 0;padding:0 0 0 14px;border-left:2px solid var(--hair);display:flex;flex-direction:column;gap:6px;min-width:0}
+.xq-text{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.xq-text p{margin:0}.xq-text p+p{margin-top:var(--s2)}
+.xq-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--s2);color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
+.xq-doc{color:var(--ink);font-weight:600}
+a.xq-doc{text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:3px}
+a.xq-doc:hover{text-decoration-color:currentColor}
+.xq-flag,.xq-rev{color:var(--warn)}
+.xq-drift{border-left-color:var(--warn)}
+p.xq-missing{display:block;border-left-style:dashed;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
+p.xq-missing b{color:var(--ink);font-weight:600}
+.xq-why{overflow-wrap:anywhere}
 .refs{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);margin-top:var(--s2)}
 .ref{font:500 var(--t2)/1.55 var(--sans);color:var(--blue);text-decoration:underline;text-underline-offset:.2em}
 .ref-k{color:var(--graphite);text-transform:uppercase;letter-spacing:.06em;font-size:.85em}

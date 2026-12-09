@@ -177,6 +177,8 @@ function clipWords(s: string, n: number): string {
 /** A record link's short name: the provider, and a ticket's own id. */
 export function refName(f: { kind: string; provider?: string; id?: string; target: string }): string {
   if (f.kind === "ticket") return `${({ linear: "Linear", jira: "Jira", "github-issue": "GitHub" } as Record<string, string>)[f.provider ?? ""] ?? "Ticket"}${f.id ? ` ${clipWords(f.id, 16)}` : ""}`;
+  // A record in another doc is named by that doc's file, without the folder or the .md.
+  if (f.kind === "doc") return clipWords((f.target.slice(0, Math.max(f.target.indexOf("#"), 0)).split("/").pop() ?? "").replace(/\.(md|markdown)$/i, "") || "Doc", 24);
   return ({ github: "GitHub", notion: "Notion", slack: "Slack" } as Record<string, string>)[f.kind] ?? "Link";
 }
 /**
