@@ -691,7 +691,7 @@ function showMsg(text,retry){
 function hide(){
   clearTimeout(selTimer);
   pop.hidden=true;popState="hidden";cur=null;
-  if(sheetH){sheetH=0;document.body.style.paddingBottom="";}
+  popH=0;if(sheetH){sheetH=0;document.body.style.paddingBottom="";}
   moreForm.hidden=true;whoForm.hidden=true;whoThen=null;slotsEl.hidden=false;showMsg("");
   moreText.value="";moreMode="comment";sgReset();
   askChip.hidden=true;askChip.textContent="";
@@ -707,7 +707,7 @@ function hideBack(){
 // The phone sheet is pinned to the foot of the window: when it opens or grows, the page scrolls so what it is about sits
 // just above it (never under the bar). Only on a change of the sheet's height, so a reader's own scrolling is left alone.
 // At the end of the page there is nothing to scroll into, so the page gets room at its foot while the sheet is open.
-let sheetH=0;
+let sheetH=0,popH=0;
 function sheetClear(r,minTop){
   const h=pop.getBoundingClientRect().height;
   if(!h||h===sheetH)return;
@@ -727,6 +727,11 @@ function position(){
   // A click on a drawing's background: the popover's left edge sits just right of the pointer (placePop centres on the anchor, so the anchor is as wide as the popover), and it opens below, flipping above at the foot of the window.
   const a=cur.point?{left:r.left+6,right:r.left+6+box.width,top:r.top,bottom:r.bottom}:r;
   const at=placePop(a,box.width,box.height,innerWidth,innerHeight,bar+m,cur.scope==="record"&&!cur.element?"below":"above");
+  // Too tall for either side (a suggestion grows it): the page scrolls what it is about up under the bar and the popover
+  // opens below it. Only when its height changes, so a reader's own scrolling is left alone; the scroll calls back here.
+  const covers=at.top<a.bottom&&at.top+box.height>a.top;
+  if(covers&&box.height!==popH){popH=box.height;const dy=a.top-(bar+m);if(dy>0){scrollBy({top:dy,behavior:"instant"});return;}}
+  popH=box.height;
   pop.dataset.side=at.side;
   pop.style.setProperty("--px",at.left+"px");pop.style.setProperty("--py",at.top+"px");
 }
