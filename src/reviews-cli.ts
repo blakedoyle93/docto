@@ -22,7 +22,7 @@ export const REVIEWS_HELP = `  ${CMD} reviews list <file.md> [--all]   This doc'
   ${CMD} reviews import <file.md> (<export.json> | --stdin) [--dry-run] [--force]   Take in comments a reader wrote in the built HTML file (its asks list offers them as a block to copy or a JSON file). The export names its doc and must match this one; every comment is checked against the doc's records first, and none is written if one fails. Refused when no comment matches the doc as it is now (the records changed, or it is another doc of the same name); --force imports anyway, into this doc. Importing the same export twice adds nothing. --stdin reads pasted text instead (a PR or issue comment body, several from gh) and takes every export block out of it, bare or in a fence. Blocks written on another doc are always left out, with --force too (with --stdin, --force only lets in comments on records that changed since): gh pr view 12 --json comments --jq '.comments[].body' | ${CMD} reviews import doc.md --stdin. ${CMD} stores no token: gh does the fetching
   ${CMD} reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]   Re-attach reviews to this doc after it was renamed: --from names the old file name they are filed under (check prints it). With no --from, takes the reviews that have no doc field. Refuses a doc id whose file is still in the folder. Lists every review it moves; --dry-run writes nothing
   ${CMD} reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]   Add a reply to the thread; the reader sees it in the viewer. Replying takes it off the check inbox, resolving closes it
-  ${CMD} reviews suggest <file.md> <review-id> --text-file F|- [--dry-run]   An agent's answer to an ask: put the record's whole new text on that comment or ask (Simpler, More detail) as one suggestion, written against the record as it reads now. The doc is not changed and nothing is approved: the author accepts or declines it on the card. Refused on a settled one, on one that already carries a suggestion, and for text the doc would not take (a code fence, a line starting ::, HTML, over 8000 characters)
+  ${CMD} reviews suggest <file.md> <review-id> --text-file F|- [--dry-run]   An agent's answer to an ask: put the record's whole new text on that comment or ask (Simpler, More detail) as one suggestion, written against the record as it reads now; a second call replaces the agent's own waiting one. The doc is not changed and nothing is approved: the author accepts or declines it on the card. Refused on a settled one, an FYI remark, one carrying a reader's suggestion, and for text the doc would not take (a code fence, a line starting ::, HTML, over 8000 characters)
 `;
 
 const out = (s: string) => process.stdout.write(`${s}\n`);
@@ -167,7 +167,7 @@ export function actOnReview(file: string, verb: "resolve" | "reply", id: string,
   const by = plainName(o.by).slice(0, 64) || "author";
   const found = findReview(file, id);
   if (!found.ok) return found;
-  const describe = (r: Review) => `${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}: ${clean(r.text || r.anchor.quote || "", 80)}`;
+  const describe = (r: Review) => { const said = clean(r.text || r.anchor.quote || "", 80); return `${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}${said ? `: ${said}` : ""}`; };
   if (verb === "resolve" && found.review.status === "resolved" && !said) return { ok: true, review: found.review, what: describe(found.review), did: "nothing", written: false, unchanged: true };
   // The change, applied to whatever copy of the review it is given: the one just found for a dry run, the one on disk
   // under the lock for the real thing.
@@ -206,15 +206,19 @@ export type SuggestAction = { ok: true; review: Review; what: string; record: st
 export function suggestOnReview(file: string, id: string, text: string, o: { dry?: boolean } = {}): SuggestAction {
   const found = findReview(file, id);
   if (!found.ok) return found;
-  const describe = (r: Review) => `${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}: ${clean(r.text || r.anchor.quote || "", 80)}`;
+  const describe = (r: Review) => { const said = clean(r.text || r.anchor.quote || "", 80); return `${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}${said ? `: ${said}` : ""}`; };
   // Whether this review can take a suggestion, asked of the copy found now and again of the one on disk under the lock.
   const open = (r: Review): string | null => {
     if (!SUGGEST_KINDS.includes(r.kind)) return "a suggestion goes on a comment or a Simpler or More detail ask";
     if (r.status !== "pending") return `${r.id} is ${r.status}: a suggestion goes on an open comment or ask`;
-    if (r.suggestion) return `${r.id} already carries a suggestion: the author accepts or declines it on the page`;
+    // The agent may put a new text in place of its own waiting one (the author replied asking for another); never over a reader's.
+    if (r.suggestion && r.suggestion.by !== "agent") return `${r.id} already carries a reader's suggestion: the author accepts or declines it on the page`;
+    if (r.fyi) return "that comment is a remark (FYI): a suggestion goes on one that asks for action";
     if (r.anchor.element) return "that comment is on a part of a drawing: a suggestion can only change a text record";
     return null;
   };
+  // Only a review of this doc: one with no doc field can never be accepted from this doc's page.
+  if (found.review.doc !== docIdOf(file)) return { ok: false, error: `${found.review.id} is not a review of this doc` };
   const shut = open(found.review);
   if (shut) return { ok: false, error: shut };
   let source: string;
@@ -247,7 +251,7 @@ export function suggestOnReview(file: string, id: string, text: string, o: { dry
   const done = updateReview(file, found.review.id, (cur) => {
     const no = open(cur);
     return no ? { ok: false, error: no } : { ok: true, review: { ...cur, suggestion } };
-  });
+  }, "reader");
   if (!done.ok) return done;
   return { ok: true, review: done.review, what: describe(done.review), record, words, written: true };
 }

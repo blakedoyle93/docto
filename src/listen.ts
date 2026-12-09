@@ -147,14 +147,15 @@ export function unanswered(folder: string, key: Buffer, now: number = Date.now()
   const out: Unanswered[] = [];
   const sigsOf = (r: Review): string[] => (r.replies ?? []).flatMap((x) => (typeof x.sig === "string" ? [x.sig] : []));
   for (const [id, r] of reviews) {
-    // A suggested change waits for the author's Accept or Decline: no agent acts on it or its thread.
-    if (r.status !== "pending" || r.suggestion !== undefined) continue;
+    // A reader's suggested change waits for the author's Accept or Decline: no agent acts on it. The agent's own answer does not
+    // shut its thread: the author may reply asking for another text, and the agent may replace its suggestion.
+    if (r.status !== "pending" || (r.suggestion !== undefined && r.suggestion.by !== "agent")) continue;
     const name = `${id}.json`;
     const author = isAuthorNote(r, key, docs);
     const created = when(r.created);
     if (author && Number.isFinite(created) && created >= floor) {
       const thread = r.to !== undefined ? reviews.get(r.to) : undefined;
-      const answered = agentReplied(r, -Infinity) || settledBySay(r.doc, r.id, created)
+      const answered = agentReplied(r, -Infinity) || r.suggestion?.by === "agent" || settledBySay(r.doc, r.id, created)
         || (r.to !== undefined && ((thread !== undefined && agentReplied(thread, created)) || settledBySay(r.doc, r.to, created)));
       if (!answered) out.push({ at: created, kind: "review", name, sigs: sigsOf(r), line: { ...noteLine(r), backlog: true }, review: r, authorNote: true });
     }

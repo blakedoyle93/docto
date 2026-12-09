@@ -475,14 +475,14 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
   });
   server.registerTool("suggest_comment", {
     title: "Answer an ask with a suggestion", annotations: { readOnlyHint: false, destructiveHint: false },
-    description: `Answer an ask about a text record's wording (a Simpler or More detail ask, or a comment asking for a rewrite) by putting the record's whole new text on that same comment as one suggestion. This is how you answer such an ask: do not edit the record with set_record. The doc is not changed and nothing is approved: the author sees the old words against the new on the card and accepts or declines it there. text is the record's full new body (plain markdown, at most ${SUGGEST_MAX} characters, no code fence, no line starting ::, no HTML), written against the record as it reads now, so read the doc first. Refused on a comment that is settled, already carries a suggestion, or is on a part of a drawing. dry_run checks it and writes nothing.`,
+    description: `Answer an ask about a text record's wording (a Simpler or More detail ask, or a comment asking for a rewrite) by putting the record's whole new text on that same comment as one suggestion. This is how you answer such an ask: do not edit the record with set_record. The doc is not changed and nothing is approved: the author sees the old words against the new on the card and accepts or declines it there. text is the record's full new body (plain markdown, at most ${SUGGEST_MAX} characters, no code fence, no line starting ::, no HTML), written against the record as it reads now, so read the doc first. Refused on a comment that is settled, is a remark (FYI), carries a reader's suggestion, or is on a part of a drawing. If the author replies asking for another text, call it again: your new text replaces your own waiting one. dry_run checks it and writes nothing.`,
     inputSchema: { path, id: short.describe("the comment or ask id (a note id from listen, or from list_comments; its unique ending will do)"), text: z.string().max(SUGGEST_MAX).describe("the record's whole new text"), dry_run: z.boolean().optional() },
   }, ({ path: p, id, text: t, dry_run }) => {
     const d = reviewDoc(p);
     if (!d.ok) return d.out;
     let res;
     try {
-      res = suggestOnReview(d.abs, id, t, { dry: dry_run === true });
+      res = suggestOnReview(d.abs, id, t.replace(/^\uFEFF/, ""), { dry: dry_run === true });
     } catch (e) {
       return refuse(scrub(plainMsg((e as Error).message)));
     }

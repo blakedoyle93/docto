@@ -952,9 +952,9 @@ export function createLdocServer(opts: ServeOptions): Server {
    * writes no file. Both run in the edit chain, so a second click sees what the first did.
    */
   async function authorSuggest(req: IncomingMessage, action: "accept" | "decline"): Promise<{ status: number; body: unknown }> {
-    const body = (await readBody(req)) as { id?: unknown; base?: unknown };
+    const body = (await readBody(req)) as { id?: unknown; base?: unknown; after?: unknown };
     if (typeof body !== "object" || body === null || Array.isArray(body) || typeof body.id !== "string" || !isReviewFileId(body.id)) throw new HttpError(400, "body needs id (a review id)");
-    if (action === "accept" && typeof body.base !== "string") throw new HttpError(400, "accept needs base (the hash of the file the page shows)");
+    if (action === "accept" && (typeof body.base !== "string" || typeof body.after !== "string")) throw new HttpError(400, "accept needs base (the hash of the file the page shows) and after (the suggested text the card shows)");
     const rid = body.id;
     const pageBase = body.base;
     const run = async (): Promise<{ status: number; body: unknown }> => {
@@ -963,6 +963,8 @@ export function createLdocServer(opts: ServeOptions): Server {
       const sg = found.suggestion;
       if (!SUGGEST_KINDS.includes(found.kind) || !sg) return { status: 422, body: { ok: false, errors: ["that comment carries no suggestion"] } };
       if (found.status !== "pending") return { status: 409, body: { ok: false, errors: ["that suggestion is already settled"] } };
+      // The agent may have replaced its suggestion since the page drew it: only the text the author saw is accepted.
+      if (action === "accept" && body.after !== sg.after) return { status: 409, body: { ok: false, errors: ["The suggestion changed since the page showed it. Read it again."] } };
       const settle = (patch: Parameters<typeof patchReview>[1]): Review | null => {
         try {
           const u = updateReview(cur.file, rid, (c) => patchReview(c, patch), "author");

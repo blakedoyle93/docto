@@ -131,6 +131,9 @@ const RUNNER_RULES = `You are answering the author of this doc from their page. 
 
 ${SUGGEST_RULES}`;
 
+/** Denied in a turn on a Simpler or More detail ask: the record is changed by the author's Accept on a suggestion, never by the agent. */
+const WORD_ASK_DENIED = ["set_record", "batch_edit"].map((t) => `mcp__${SERVER}__${t}`);
+
 /** A Simpler or More detail ask is one click with no words: what the turn is told the author asked, and the line the prompt names it by. */
 const ASK_WORDS: Record<string, { said: string; line: string }> = {
   simpler: { said: "Make this simpler.", line: "Ask: simpler wording" },
@@ -294,6 +297,8 @@ export function stageFor(name: string, input: unknown): { stage: LiveStage; text
   if (name.startsWith(`mcp__${SERVER}__`)) {
     const t = name.slice(`mcp__${SERVER}__`.length);
     if (DOCTO_WRITE.has(t)) return { stage: "editing", text: target() };
+    // The one write a wording ask makes: a suggestion on the note, not the doc.
+    if (t === "suggest_comment") return { stage: "editing", text: target() };
     if (DOCTO_READ.has(t)) return { stage: "reading", text: target() };
     return null;
   }
@@ -532,6 +537,8 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
   /** One `claude` process for this item. `st.heard` keeps a retry from saying "heard" twice. */
   const runAttempt = (it: Item, resumed: string | undefined, st: { heard: boolean }): Promise<Outcome> => new Promise((resolve) => {
     const ro = readOnly(it);
+    // A Simpler or More detail ask (or a reply on one) is answered with suggest_comment: the edit tools are not in that turn.
+    const wordAsk = it.review !== undefined && it.review !== null && ASK_WORDS[it.review.kind] !== undefined;
     const extra = it.walk ? WALK_RULES : it.last ? (it.last.plan ? GO_RULES : ANSWER_RULES) : "";
     // Order: our flags, then the variadic lists last. --strict-mcp-config: only our docto server. --setting-sources user: the doc folder's own settings never widen anything.
     const args = [
@@ -539,7 +546,7 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
       "--mcp-config", mcpFile, "--strict-mcp-config", "--setting-sources", "user",
       "--append-system-prompt", extra ? `${system}\n\n${extra}` : system, "--permission-mode", "dontAsk",
       ...(resumed ? ["--resume", resumed] : []),
-      "--disallowedTools", ...(ro ? READ_ONLY_DENIED : DENIED), ...keyDenied(), "--allowedTools", ...(it.allow ?? (ro ? readOnlyAllowed(readRules) : allowed)),
+      "--disallowedTools", ...(ro ? READ_ONLY_DENIED : DENIED), ...(!ro && wordAsk ? WORD_ASK_DENIED : []), ...keyDenied(), "--allowedTools", ...(it.allow ?? (ro ? readOnlyAllowed(readRules) : allowed)),
     ];
     let c: ChildProcess;
     try {

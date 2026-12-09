@@ -1483,6 +1483,25 @@ function sgJoin(ops){
 // The change in words, for the card's headline: one short span reads Replace "x" with "y" (or Add / Remove when one side is
 // empty); anything more reads as a count. A span is a run of struck and added words with no unchanged word between them.
 const SG_HEAD_MAX=60;
+// A span's two sides lose what they share at either end, punctuation and whole words, so a headline names only the words
+// that changed: Replace "on steroids" with "with more power", not the quote mark and colon after both.
+function sgTrim(d,i){
+  const word=/[\p{L}\p{N}]/u;
+  const punct=()=>{
+    let k=0;while(k<d.length&&k<i.length&&d[d.length-1-k]===i[i.length-1-k]&&!word.test(d[d.length-1-k]))k++;
+    if(k){d=d.slice(0,d.length-k).trimEnd();i=i.slice(0,i.length-k).trimEnd();}
+    k=0;while(k<d.length&&k<i.length&&d[k]===i[k]&&!word.test(d[k]))k++;
+    if(k){d=d.slice(k).trimStart();i=i.slice(k).trimStart();}
+  };
+  const words=()=>{
+    const a=d?d.split(" "):[],b=i?i.split(" "):[];
+    while(a.length&&b.length&&a[0]===b[0]){a.shift();b.shift();}
+    while(a.length&&b.length&&a[a.length-1]===b[b.length-1]){a.pop();b.pop();}
+    d=a.join(" ");i=b.join(" ");
+  };
+  punct();words();punct();
+  return [d,i];
+}
 function sgHead(ops){
   const spans=[];
   let s=null;
@@ -1494,8 +1513,8 @@ function sgHead(ops){
   const flat=(t)=>t.replace(/\s+/g," ").trim();
   const wc=(t)=>{const f=flat(t);return f?f.split(" ").length:0;};
   if(spans.length===1){
-    const d=flat(spans[0].d),i=flat(spans[0].i);
-    if(d.length<=SG_HEAD_MAX&&i.length<=SG_HEAD_MAX){
+    const [d,i]=sgTrim(flat(spans[0].d),flat(spans[0].i));
+    if((d||i)&&d.length<=SG_HEAD_MAX&&i.length<=SG_HEAD_MAX){
       if(d&&i)return 'Replace "'+d+'" with "'+i+'"';
       if(i)return 'Add "'+i+'"';
       if(d)return 'Remove "'+d+'"';
@@ -2269,7 +2288,9 @@ async function sgSettle(action,id,btn){
   const fail=(msg)=>{btns.forEach(b=>{b.disabled=false;});q.insertBefore(el("p","qerr",msg),act);};
   const back=()=>{const c=document.getElementById("q-"+id);if(c)c.focus({preventScroll:true});};
   try{
-    const body=action==="accept"?{id:id,base:typeof AU_BASE==="string"?AU_BASE:""}:{id:id};
+    // Accept names the text the card showed: an agent may have put a new one in its place since, and that is never accepted unseen.
+    const shown=asks.find(x=>x.id===id),after=shown&&shown.suggestion?shown.suggestion.after:"";
+    const body=action==="accept"?{id:id,base:typeof AU_BASE==="string"?AU_BASE:"",after:after}:{id:id};
     const r=await fetch("/author/suggest/"+action,{method:"POST",headers:postHdr(),body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));
     if(action==="accept"&&r.status===409&&j&&j.stale===true){
