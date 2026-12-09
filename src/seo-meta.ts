@@ -48,3 +48,11 @@ export function descriptionMeta(doc: Doc): string {
   const t = descriptionText(doc);
   return t ? `<meta name="description" content="${esc(t)}">` : "";
 }
+
+/** Open Graph lines for a link preview (Slack, Teams, iMessage) on a host the crawler can reach: title, description, type. A page behind sign-in is never crawled, so the agent's announce post is the real preview. */
+export function ogMeta(doc: Doc): string {
+  const title = clip(plainMsg(doc.title).replace(/\s+/g, " ").trim(), 120);
+  if (!title) return "";
+  const d = descriptionText(doc);
+  return `<meta property="og:type" content="article">\n<meta property="og:title" content="${esc(title)}">` + (d && d !== title ? `\n<meta property="og:description" content="${esc(d)}">` : "");
+}
