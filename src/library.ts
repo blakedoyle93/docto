@@ -25,6 +25,7 @@ import { schemaText } from "./schema.js";
 import { isPlaceholder, plainInline, type DecisionState, type Doc, type DocRecord, type DocStatus, type Verified } from "./records.js";
 import { docIdOf, loadReviews, type Review } from "./reviews.js";
 import { EXPORT_FORMAT } from "./reviews-cli.js";
+import type { DocRefOptions } from "./cite-doc.js";
 
 export const LIBRARY_MAX_DOCS = 2000;
 /** Days without a change after which a doc still being researched or decided is listed under Needs attention. */
@@ -518,6 +519,14 @@ function updatedOf(f: DocFacts, gitDay: string | undefined, dirty: boolean): { u
   return { ...(f.fileDay ? { updated: f.fileDay, updatedFrom: "file" as const } : {}) };
 }
 
+/** doc: refs on a library page: they may reach any doc under the library root, and a doc the library holds is linked by its page. */
+export function libraryDocRefs(root: string, docs: readonly { rel: string; slug: string }[]): DocRefOptions {
+  const pages = new Map(docs.map((d) => [d.rel, d.slug]));
+  let real = root;
+  try { real = realpathSync.native(root); } catch { /* the doc's own folder stays the reach */ }
+  return { root: real, href: (rel, id) => { const slug = pages.get(rel); return slug ? `${encodeURIComponent(slug)}.html#r=${encodeURIComponent(id)}` : undefined; } };
+}
+
 /** The time one library build may take in all: each doc also has its own deadline, and a folder of slow docs must still end. */
 export const libraryBudget = (docs: number): number => commandBudget() * 30 + docs * 500;
 
@@ -531,8 +540,8 @@ function unreached(f: FoundFile, ms: number): DocFacts {
 }
 
 /** One doc through the one pass (parse, check, draw) under the command's deadline, as a library page. */
-export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined; /** --excerpts: cited code goes into the page; called with what went in. Only the library build sets it, never --serve. */ excerpts?: ((r: ExcerptReport) => void) | undefined; /** The day the library is counted as of (its footer says so): the page's "Review was due" and stale refresh words agree with Needs attention. Render only, the lint is not run against it. */ today?: string } = {}): DocPass {
-  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { assets: (d) => { const ex = o.excerpts ? excerptsFor(d, abs) : undefined; if (ex) { scrubExcerpts(ex, scrubLocalPaths); o.excerpts?.(ex.report); } return { figures: loadFigures(d, abs), docId: docIdOf(abs), library: true, ...(o.today ? { today: o.today } : {}), ...(ex ? { excerpts: ex.excerpts } : {}) }; } });
+export function passFile(abs: string, source: string, o: { noApprovers?: boolean | undefined; /** --excerpts: cited code goes into the page; called with what went in. Only the library build sets it, never --serve. */ excerpts?: ((r: ExcerptReport) => void) | undefined; /** The day the library is counted as of (its footer says so): the page's "Review was due" and stale refresh words agree with Needs attention. Render only, the lint is not run against it. */ today?: string; /** doc: refs may reach any doc under the library root, and their chips link to its page there (cite-doc.ts). */ docRefs?: DocRefOptions | undefined } = {}): DocPass {
+  return docPass(o.noApprovers ? withoutApprovers(source) : source, abs, { ...(o.docRefs ? { docRefs: o.docRefs } : {}), assets: (d) => { const ex = o.excerpts ? excerptsFor(d, abs) : undefined; if (ex) { scrubExcerpts(ex, scrubLocalPaths); o.excerpts?.(ex.report); } return { figures: loadFigures(d, abs), docId: docIdOf(abs), library: true, ...(o.today ? { today: o.today } : {}), ...(ex ? { excerpts: ex.excerpts } : {}) }; } });
 }
 
 /**
@@ -558,7 +567,7 @@ export function collectLibrary(root: string, opts: CollectOpts): Library {
     else if (!facts) {
       let source: string;
       try { source = readFileSync(f.abs, "utf8"); } catch { skipped.push({ rel: f.rel, reason: "cannot be read" }); continue; }
-      const pass = passFile(f.abs, source, { noApprovers: opts.noApprovers, today: today(opts.now), ...(opts.onExcerpts ? { excerpts: (r: ExcerptReport) => opts.onExcerpts?.(f.rel, r) } : {}) });
+      const pass = passFile(f.abs, source, { noApprovers: opts.noApprovers, today: today(opts.now), docRefs: libraryDocRefs(root, found.docs), ...(opts.onExcerpts ? { excerpts: (r: ExcerptReport) => opts.onExcerpts?.(f.rel, r) } : {}) });
       if (!opts.noApprovers && pass.html !== null && hasApprovers(pass.doc)) named = true;
       facts = factsOf(f, source, pass);
       html = pass.html;
