@@ -38,11 +38,27 @@ function signoffHtml(ids: readonly string[]): string {
   );
 }
 
+/**
+ * The author page's first rows (S25a): Record feedback (the one solid, two line button), Write a note (one field, inline), "N to review"
+ * and History (both hidden until they have something). The page scripts (agent-client.ts, walkthrough-client.ts) wire them.
+ */
+function recordFirstHtml(): string {
+  return (
+    `<button type="button" class="hm-i hm-rec" id="mi-record"><span class="hm-rec-t">Record feedback</span><span class="hm-rec-s">Talk through what to change. ${NAME} edits the doc.</span></button>` +
+    `<div class="mi-note" id="mi-note-w"><button type="button" class="hm-i keep hm-share-btn" id="mi-note" aria-expanded="false" aria-controls="note-pop">Write a note</button>` +
+    `<div class="hm-share-pop" id="note-pop" role="group" aria-label="Write a note" hidden></div></div>` +
+    `<button type="button" class="hm-i" id="mi-review" hidden></button>` +
+    `<div class="mi-hist" id="mi-hist-w" hidden><button type="button" class="hm-i keep hm-share-btn" id="mi-hist" aria-expanded="false" aria-controls="hist-pop">History</button>` +
+    `<div class="hm-share-pop" id="hist-pop" role="group" aria-label="History" hidden></div></div>`
+  );
+}
+
 /** The one Menu. Every page has it; what is in it depends on the page. Items keep the ids they had before they moved in here. */
 export function menuHtml(p: MenuParts): string {
   return (
     `<div class="hm-host hm-more launcher" id="more" data-up><button type="button" class="hm-btn hm-more-btn launcher-btn" id="more-btn" aria-label="${NAME} menu" aria-expanded="false" aria-controls="more-pop"><span class="mark lc-i" aria-hidden="true">${logoUse(MARK_ID, 40)}</span></button>` +
     `<div class="hm-pop hm-more-pop" id="more-pop" role="group" aria-label="Menu" hidden>` +
+    (p.author ? recordFirstHtml() : "") +
     p.share +
     `<div class="jump" id="jump"><button type="button" class="hm-i keep jump-b" id="jump-b" aria-expanded="false" aria-controls="jump-pop">Jump to</button>` +
     `<div class="jump-pop" id="jump-pop" role="navigation" aria-label="Sections" hidden><ol id="jump-list"></ol></div></div>` +
@@ -51,7 +67,6 @@ export function menuHtml(p: MenuParts): string {
         `<button type="button" class="hm-i" id="mi-versions" hidden>Changes</button>` +
         `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
         `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
-        `<button type="button" class="hm-i" id="mi-record">Record</button>` +
         signoffHtml(p.unsigned ?? [])
       : "") +
     `<button type="button" class="hm-i theme-btn" id="theme">Dark</button>` +
@@ -115,6 +130,31 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.so-b):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn)::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
 .jump-b::after,.hm-share-btn::after,.so-b::after{content:"+";margin-left:auto;color:var(--graphite)}
 .jump-b[aria-expanded="true"]::after,.hm-share-btn[aria-expanded="true"]::after,.so-b[aria-expanded="true"]::after{content:"\\2212"}
+/* Record feedback: the one solid row, two lines. Menu rows are 44px; this one is as tall as its words. */
+.hm-more-pop .hm-solid{width:calc(100% - 16px);margin:2px 8px 6px;border-radius:var(--r);background:var(--ink);color:var(--paper);font-weight:700}
+.hm-more-pop .hm-solid:hover,.hm-more-pop .hm-solid:focus-visible{background:var(--brand);color:var(--paper)}
+.hm-more-pop .hm-solid::after,.hm-more-pop .hm-solid[aria-expanded="true"]::after{color:var(--paper)}
+.hm-more-pop .hm-rec{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;width:calc(100% - 16px);min-height:56px;margin:2px 8px 6px;padding:8px 12px;border-radius:var(--r);background:var(--ink);color:var(--paper)}
+.hm-more-pop .hm-rec:hover,.hm-more-pop .hm-rec:focus-visible{background:var(--brand);color:var(--paper)}
+.hm-more-pop .hm-rec:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
+.hm-rec-t{font:700 var(--t2)/1.3 var(--sans)}
+.hm-rec-s{font:500 var(--t1)/1.3 var(--sans);opacity:.9}
+.hm-more-pop .hm-rec[hidden],.hm-more-pop .mi-hist[hidden],#mi-review[hidden]{display:none}
+#mi-review{font-weight:700}
+.mi-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:2px 14px 6px 0;margin:0}
+.mi-form textarea{flex:1 1 100%;box-sizing:border-box;min-height:44px;max-height:140px;margin:0;padding:10px 8px;resize:none;font:400 var(--t2)/1.3 var(--sans);color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:var(--r)}
+.mi-form textarea:focus-visible,.mi-form .go:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
+.mi-form .go{flex:none;min-height:44px;padding:0 14px;font:700 var(--t2)/1 var(--sans);background:var(--ink);color:var(--paper);border:0;border-radius:var(--r);cursor:pointer}
+.hm-more-pop .mi-form .go:hover{background:var(--brand);color:var(--paper)}
+.mi-form .go:disabled{opacity:.55;cursor:default}
+.mi-bad{color:var(--ink);font-weight:700}
+.hm-more-pop .ag-row{display:block;width:100%;box-sizing:border-box;min-height:44px;margin:0;padding:6px 8px 6px 0;border:0;border-bottom:1px solid var(--hair);background:none;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.hm-more-pop .ag-rt{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 var(--t2)/1.3 var(--sans)}
+.hm-more-pop .ag-rm{display:block;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
+.hm-more-pop .ag-back{display:block;width:100%;min-height:44px;margin:0;padding:6px 8px 6px 0;border:0;background:none;color:var(--ink);text-align:left;cursor:pointer;font:700 var(--t2)/1.3 var(--sans)}
+.ag-hist{max-height:min(46vh,360px);overflow-y:auto;overscroll-behavior:contain}
+.hm-more-pop .ag-m{margin:0;padding:6px 8px 6px 0;white-space:pre-wrap;overflow-wrap:anywhere;font:400 var(--t2)/1.45 var(--sans)}
+.hm-more-pop .ag-me{color:var(--graphite)}
 .so-b{color:var(--graphite)}
 .so-b[hidden]{display:none}
 .hm-more-pop .so-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:2px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
@@ -204,7 +244,7 @@ function chPop(host){
     if(!api.open)return;
     if(e.key==="Tab"){api.close(true);return;}
     // A text field in the popover keeps its own arrow, Home and End keys.
-    if(e.target&&e.target.tagName==="INPUT")return;
+    if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;
     const its=chItems(pop);if(!its.length)return;
     const i=its.indexOf(document.activeElement);let to=-1;
     if(e.key==="ArrowDown")to=(i+1)%its.length;
@@ -305,7 +345,8 @@ if(chMore){
     const back=()=>{clearTimeout(tt);chMore.host.removeAttribute("data-tuck");};
     addEventListener("scroll",()=>{
       const y=scrollY,d=y-ly;ly=y;
-      if(innerWidth>=700||chMore.open){back();return;}
+      // Not while a recording, a save or the agent's work is on (the pill beside it must stay beside it): the page scripts set data-pill.
+      if(innerWidth>=700||chMore.open||chMore.host.hasAttribute("data-pill")){back();return;}
       if(d>0&&y>0){chMore.host.setAttribute("data-tuck","");clearTimeout(tt);tt=setTimeout(back,400);}
       else if(d<0)back();
     },{passive:true});

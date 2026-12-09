@@ -14,7 +14,12 @@ button.rec-pill{min-height:44px;cursor:pointer;font-family:var(--sans)}
 button.rec-pill:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .rec-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--brand-pink)}
 button.rec-pill:hover .rec-dot,button.rec-pill:focus-visible .rec-dot{border-radius:1px}
-.rec-t{font-variant-numeric:tabular-nums}
+.rec-t{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.rec-stop{font-weight:700;text-decoration:underline;text-underline-offset:2px}
+.rec-act{flex:none;min-height:44px;min-width:44px;margin:0 -6px 0 0;padding:0 10px;border:0;background:transparent;color:var(--ink);font:700 var(--t1)/1 var(--sans);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.rec-act:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+p.rec-pill:has(.rec-act),div.rec-pill:has(.rec-act),div.rec-pill:has(.rec-main){min-height:44px}
+@media (max-width:699px){.rec-pill{white-space:normal}}
 @media (forced-colors:active){.rec-pill{border-color:CanvasText}.rec-dot{background:CanvasText}}
 @media print{.rec-pill{display:none!important}}
 `;
@@ -42,8 +47,9 @@ function wkMime(video){
   return "";
 }
 function wkFmt(ms){const s=Math.floor(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");}
-// One quiet line beside the Menu button. While recording it is a button that stops the recording and shows the time; otherwise it says one thing and goes.
-function wkPill(text,rec,ms){
+// One quiet line beside the Menu button. While recording it is a button that stops the recording: dot, time, the word Stop. Otherwise it says one thing
+// (with buttons for what to do next, when there are any) and goes.
+function wkPill(text,rec,ms,acts){
   let p=document.getElementById("rec-pill");
   if(p&&(p.tagName==="BUTTON")!==!!rec){
     // The Stop button goes away when the recording ends: keyboard focus moves to the Menu button, not to the page.
@@ -58,14 +64,36 @@ function wkPill(text,rec,ms){
   p.textContent="";
   if(rec)p.append(auEl("span",{class:"rec-dot","aria-hidden":"true"}));
   p.append(auEl("span",{class:"rec-t",text:text}));
+  if(rec)p.append(auEl("span",{class:"rec-stop","aria-hidden":"true",text:"Stop"}));
+  for(const a of acts||[]){
+    const b=auEl("button",{class:"rec-act",type:"button",text:a.label});
+    b.addEventListener("click",()=>{wkPillOff();a.fn();});
+    p.append(b);
+  }
   p.hidden=false;
   clearTimeout(wk.note);
-  if(ms)wk.note=setTimeout(()=>{if(!wk.on)p.hidden=true;},ms);
+  if(ms)wk.note=setTimeout(()=>{if(!wk.on){p.hidden=true;wkBusy();}},ms);
+  wkBusy();
 }
-// While a recording is on, the Menu item says Stop.
+function wkPillOff(){
+  const p=document.getElementById("rec-pill");
+  clearTimeout(wk.note);
+  if(p&&p.tagName!=="BUTTON")p.hidden=true;
+  wkBusy();
+}
+// The Menu button stays put (no phone tuck) while a recording, a save or the agent's work is on, and the octopus is the Stop button while recording.
+function wkBusy(){
+  const h=document.getElementById("more"),p=document.getElementById("rec-pill");
+  const on=wk.on||wk.busy||!!(p&&!p.hidden)||(typeof agWorking==="function"&&agWorking());
+  if(h){if(on){h.setAttribute("data-pill","");h.removeAttribute("data-tuck");}else h.removeAttribute("data-pill");}
+}
 function wkLabel(){
-  const r=document.getElementById("mi-record");
-  if(r)r.textContent=wk.on?"Stop recording":"Record";
+  const b=document.getElementById("more-btn");
+  if(b){
+    if(wk.on){if(!b.hasAttribute("data-label"))b.setAttribute("data-label",b.getAttribute("aria-label")||"");b.setAttribute("aria-label","Stop recording");}
+    else if(b.hasAttribute("data-label")){b.setAttribute("aria-label",b.getAttribute("data-label"));b.removeAttribute("data-label");}
+  }
+  wkBusy();
 }
 // A page reload would end the recording and lose it. Anything that would reload waits here until it is saved.
 function wkActive(){return wk.on||wk.busy;}
@@ -79,7 +107,11 @@ function wkLater(fn){
     for(const f of l){try{f();}catch(e){}}
   },300);
 }
-function wkSay(t,ms){wkPill(t,false,ms||6000);auSay(t);}
+function wkSay(t,ms,acts){wkPill(t,false,ms||6000,acts);auSay(t);}
+// The microphone is required (a recording with no voice has nothing to transcribe): refused or missing, nothing records.
+function wkNoMic(){
+  wkSay("Doctopus could not hear you. Allow the microphone for this page in the address bar.",20000,[{label:"Record again",fn:()=>{wkStart();}}]);
+}
 function wkSend(blob){
   const seq=wk.seq++,id=wk.id;
   wk.q=wk.q.then(()=>wkPostChunk(id,seq,blob));
@@ -134,6 +166,7 @@ async function wkStart(){
   wk.busy=true;
   const md=navigator.mediaDevices;
   if(!md||typeof MediaRecorder==="undefined"||typeof md.getUserMedia!=="function"){wk.busy=false;wkSay("This browser cannot record.");return;}
+  wkPill("Starting",false,0);
   // The screen first: the picker needs the click that opened it. Chrome offers this tab first; Safari and Firefox offer windows and screens.
   let disp=null;
   if(typeof md.getDisplayMedia==="function"){
@@ -144,7 +177,8 @@ async function wkStart(){
   }
   let mic=null;
   try{mic=await md.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}catch(e){}
-  if(!mic&&!disp){wk.busy=false;wkSay("Recording needs a microphone or a screen.");return;}
+  // No microphone (refused, or none): nothing records, and a screen already shared is let go.
+  if(!mic){if(disp)disp.getTracks().forEach((x)=>x.stop());wk.busy=false;wkNoMic();return;}
   const video=!!disp;
   const stream=new MediaStream([...(disp?disp.getVideoTracks():[]),...(mic?mic.getAudioTracks():[])]);
   const stopAll=()=>{for(const s of [disp,mic])if(s)s.getTracks().forEach((x)=>x.stop());};
@@ -176,10 +210,14 @@ async function wkStart(){
   wk.mime=rec.mimeType||mime||(video?"video/webm":"audio/webm");
   wk.on=true;wk.busy=false;
   wkLabel();
-  // One quiet line beside the Menu: the time, and (only when the screen was not shared) that it is the voice and the log that are recorded.
-  const what=!disp?"Recording voice only":!mic?"Recording screen only, no microphone":"Recording";
-  wkPill(what+" 0:00",true,0);
-  auSay(what+".");
+  // One quiet line beside the Menu: the dot, the time (with "Voice only" before it when the screen was not shared) and the word Stop.
+  const what=!disp?"Voice only ":"";
+  wkPill(what+"0:00",true,0);
+  auSay((!disp?"Recording, voice only.":"Recording.")+" Press the Doctopus button to stop.");
+  // Focus goes to the page, not to a Stop control: Space and the arrow keys scroll instead of stopping.
+  {const a=document.activeElement;if(a&&a!==document.body&&typeof a.blur==="function")a.blur();}
+  // Agent off: start it now, while the recording runs.
+  if(typeof agEnsure==="function")agEnsure();
   // Closing the tab mid-recording would lose it: the browser asks first.
   wk.guard=(e)=>{e.preventDefault();e.returnValue="";};
   addEventListener("beforeunload",wk.guard);
@@ -187,7 +225,7 @@ async function wkStart(){
   clearTimeout(wk.cap);
   wk.cap=setTimeout(()=>{if(wk.on){wk.capped=true;wkStop();}},WK_MAX_MS);
   clearInterval(wk.tick);
-  wk.tick=setInterval(()=>{const t=document.querySelector("#rec-pill .rec-t");if(t&&wk.on)t.textContent=what+" "+wkFmt(performance.now()-wk.t1);},1000);
+  wk.tick=setInterval(()=>{const t=document.querySelector("#rec-pill .rec-t");if(t&&wk.on)t.textContent=what+wkFmt(performance.now()-wk.t1);},1000);
 }
 function wkStop(){
   if(!wk.on||wk.stopping)return;
@@ -202,7 +240,7 @@ async function wkFinish(){
   clearInterval(wk.tick);clearTimeout(wk.cap);
   for(const s of [wk.disp,wk.mic])if(s)s.getTracks().forEach((x)=>x.stop());
   wk.log.push({t:ms,kind:"stop"});
-  wkPill("Saving the recording",false,0);
+  wkPill("Saving your recording",false,0);
   await wk.q;
   let ok=false,signed=true;
   // Sent after a failure too: it frees the server's place (and keeps what was written up to the failure).
@@ -219,20 +257,37 @@ async function wkFinish(){
   const capped=wk.capped,failed=wk.fail,why=wk.failWhy,lab="walkthrough";
   wk.on=false;wk.stopping=false;wk.busy=false;wk.rec=null;wk.disp=null;wk.mic=null;wk.log=[];
   wkLabel();
-  const unsigned=signed?"":" Your agent will not hear about it: there is no listen key.";
   const Lab=lab.charAt(0).toUpperCase()+lab.slice(1);
-  if(ok&&!failed)wkSay((capped?Lab+" saved. It stopped at the 60 minute limit.":Lab+" saved.")+unsigned,capped||!signed?9000:0);
-  else if(ok)wkSay(Lab+" saved, but it stopped early"+(why?": "+why:".")+unsigned,9000);
-  else wkSay("The "+lab+" could not be saved"+(why?": "+why:"."),9000);
-  // Saved and signed, so an agent is meant to hear it: if nobody is listening, say so once.
-  if(ok&&signed&&typeof agPresence==="function")agPresence().then((t)=>{if(t)agTell(Lab+" saved. Nobody is listening.");});
+  if(!ok){wkSay("The "+lab+" could not be saved"+(why?": "+why:"."),12000,[{label:"Record again",fn:()=>{wkStart();}}]);return;}
+  // Saved: the progress line (agent-client.ts) takes the pill slot. A word first when something was cut short.
+  const cut=failed?Lab+" saved, but it stopped early"+(why?": "+why:"."):capped?Lab+" saved. It stopped at the 60 minute limit.":"";
+  const unsigned=signed?"":"Saved, but Doctopus cannot be told about it on this computer.";
+  if(signed&&typeof agMine==="function")agMine(true);
+  if(cut||unsigned)wkSay((cut&&unsigned?cut+" ":cut)+unsigned,9000);
+  else wkPillOff();
 }
 function walkWire(){
   const b=document.getElementById("mi-record");
   if(!b)return;
-  // No recorder in this browser: no button that does nothing.
-  if(!navigator.mediaDevices||typeof MediaRecorder==="undefined"){b.hidden=true;return;}
-  b.addEventListener("click",()=>{if(wk.on)wkStop();else wkStart();});
+  // No recorder in this browser: no Record row, and Write a note is the solid one.
+  if(!navigator.mediaDevices||typeof MediaRecorder==="undefined"||typeof navigator.mediaDevices.getUserMedia!=="function"){
+    b.hidden=true;
+    const n=document.getElementById("mi-note");if(n)n.classList.add("hm-solid");
+    return;
+  }
+  b.addEventListener("click",()=>{if(!wk.on)wkStart();});
+  // The octopus that started the recording stops it: no menu during a recording, a save or while the share and microphone prompts are open.
+  const host=document.getElementById("more"),btn=document.getElementById("more-btn");
+  if(host&&btn){
+    host.addEventListener("click",(e)=>{
+      if(!btn.contains(e.target)||!(wk.on||wk.busy))return;
+      e.stopPropagation();e.preventDefault();
+      if(wk.on)wkStop();
+    },true);
+    host.addEventListener("keydown",(e)=>{
+      if(e.target===btn&&(wk.on||wk.busy)&&e.key==="ArrowDown"){e.preventDefault();e.stopPropagation();}
+    },true);
+  }
 }
 `;
 }
