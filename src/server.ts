@@ -979,8 +979,18 @@ export function createLdocServer(opts: ServeOptions): Server {
         // The table's own lines, found in the body as the suggestion saw them; the rest of the body stays as it is.
         const bl = bodyText.split("\n");
         const was = mdLines(sg.before.trim()).map((l) => l.trimEnd());
+        // Lines inside a code fence are code, not the table: a match that touches one does not count.
+        const fenced: boolean[] = [];
+        let open = false;
+        for (const l of bl) {
+          const t = l.trimStart();
+          const edge = t.startsWith("```") || t.startsWith("~~~");
+          fenced.push(open || edge);
+          if (edge) open = !open;
+        }
         const hits: number[] = [];
         for (let i = 0; i + was.length <= bl.length; i++) {
+          if (fenced.slice(i, i + was.length).some(Boolean)) continue;
           let same = true;
           for (let k = 0; k < was.length && same; k++) same = (bl[i + k] as string).trimEnd() === was[k];
           if (same) hits.push(i);
