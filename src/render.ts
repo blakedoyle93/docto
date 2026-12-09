@@ -559,11 +559,15 @@ button,input{font:inherit;color:inherit}
 @media (min-width:1100px){.bar{margin-left:calc(-1*var(--lead))}.bar-in{padding-left:var(--pad);padding-right:var(--pad)}}
 @media print{.bar{margin-left:0!important}}
 .brand{display:flex;align-items:center;gap:var(--s2);flex:none;margin-right:auto}
-/* The crumb: the title and the section being read, in the bar once the h1 has left the screen. A duplicate for the eye, so a screen reader does not hear it. */
-.crumb{display:none;flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--graphite);font:500 var(--t2)/1.2 var(--serif);opacity:0;visibility:hidden;transition:opacity 120ms var(--ease),visibility 0s linear 120ms}
+/* The crumb: the title and the section being read, in the bar once the h1 has left the screen. It is also the contents control (pick 10): a press opens the
+   numbered section list, as a sheet under the bar on a phone, a popover under the crumb on a laptop, and the column's own list from 1100. Under 700 it names the section only. */
+.crumb{display:block;flex:1 1 0;min-width:0;min-height:44px;margin:0;padding:0;border:0;border-radius:0;background:none;text-align:left;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--graphite);font:500 var(--t2)/44px var(--serif);opacity:0;visibility:hidden;transition:opacity 120ms var(--ease),visibility 0s linear 120ms}
+/* The bar is stuck at the top, inside the page's scroll-padding: without this, focusing anything in it (the crumb, the comments count) scrolls the page up by the bar's height. */
+.bar,.bar *{scroll-margin-top:calc(-1 * (var(--bar-h,72px) + 8px))}
 .crumb[data-on]{opacity:1;visibility:visible;transition:opacity 120ms var(--ease)}
 .crumb b{color:var(--ink);font-weight:600}
-@media (min-width:700px){.crumb{display:block}}
+.crumb:hover,.crumb[aria-expanded="true"]{color:var(--ink)}
+@media (max-width:699px){.crumb .cr-t{display:none}.crumb{color:var(--ink)}}
 .mark{display:block;width:24px;height:24px;flex:none}.mark svg{display:block;width:100%;height:100%}
 .wm{font-family:"Darumadrop One",var(--serif);font-size:26px;font-weight:400;line-height:1;letter-spacing:0;color:var(--brand)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
@@ -799,8 +803,22 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .opts-wrap{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fr)),transparent);mask-image:linear-gradient(to right,#000 calc(100% - var(--fr)),transparent);animation:fade-r linear both;animation-timeline:scroll(self inline);animation-range:calc(100% - 36px) 100%}
 }
 @media print{.doc-section>.rec[data-type="mock"],.outline ol,.cb-scroll,.opts-wrap{-webkit-mask-image:none!important;mask-image:none!important;animation:none!important}}
-/* The outline: the sections, in the left column from 1100px, the current one in ink with a rule. Under 1100px the crumb in the bar and the Menu's Jump to do the same job. In a short window the list (under its 44px toggle) fits under the bar and scrolls inside itself. */
+/* The outline: the sections, in the left column from 1100px, the current one in ink with a rule. Under 1100px the crumb in the bar opens the same list (data-pop), and the Menu's Jump to stays. In a short window the list (under its 44px toggle) fits under the bar and scrolls inside itself. */
 .outline{display:none}
+.outline a{display:grid;grid-template-columns:1.6em minmax(0,1fr);align-items:baseline;padding:var(--s2) 0 var(--s2) var(--s3);margin-left:-2px;border-left:2px solid transparent;color:var(--graphite);text-decoration:none}
+.outline a::before{counter-increment:ol;content:counter(ol);font-variant-numeric:lining-nums tabular-nums}
+.outline a:hover{color:var(--ink)}
+.outline a[aria-current]{border-left-color:var(--ink);color:var(--ink);font-weight:600}
+@media (max-width:1099px){
+.outline[data-pop]:not([hidden]){display:block;position:fixed;z-index:6;top:var(--bar-h,56px);left:0;right:0}
+.outline[data-pop] .ol-tog{display:none}
+.outline[data-pop] ol{box-sizing:border-box;margin:0;padding:var(--s2) var(--edge) var(--s3);list-style:none;max-height:min(70dvh,calc(100dvh - var(--bar-h,56px) - 24px));overflow-y:auto;overscroll-behavior:contain;counter-reset:ol;background:var(--paper);box-shadow:var(--shadow);font:500 var(--t2)/1.35 var(--serif)}
+.outline[data-pop] a{min-height:44px;box-sizing:border-box;align-content:center}
+}
+@media (min-width:700px) and (max-width:1099px){
+.outline[data-pop]:not([hidden]){left:var(--pop-x,var(--edge));right:auto;top:calc(var(--bar-h,56px) - 4px)}
+.outline[data-pop] ol{width:288px;padding:var(--s2);border-radius:var(--r)}
+}
 @media (min-width:1100px){
 /* The contents column: it starts right under the bar (the bar's own place in the flow, so no offset from the title) and stays while the page scrolls. The toggle is always drawn, in the same spot open or folded: a small panel mark, its left pane filled while the list is open. */
 .outline:not([hidden]){display:block;position:sticky;top:calc(var(--bar-h,56px) + var(--s1));height:0;z-index:1;box-sizing:border-box;width:var(--lead);margin-left:calc(-1*var(--lead));padding:0 0 0 var(--pad)}
@@ -811,10 +829,6 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .ol-tog::before{content:"";width:20px;height:15px;box-sizing:border-box;border:1.5px solid currentColor;border-radius:3px;background:linear-gradient(90deg,currentColor 0 6px,transparent 6px)}
 .ol-tog[aria-expanded="false"]::before{background:linear-gradient(90deg,transparent 4px,currentColor 4px 5.5px,transparent 5.5px)}
 .ol-tog:hover{background:var(--brand-tint)}
-.outline a{display:grid;grid-template-columns:1.6em minmax(0,1fr);align-items:baseline;padding:var(--s2) 0 var(--s2) var(--s3);margin-left:-2px;border-left:2px solid transparent;color:var(--graphite);text-decoration:none}
-.outline a::before{counter-increment:ol;content:counter(ol);font-variant-numeric:lining-nums tabular-nums}
-.outline a:hover{color:var(--ink)}
-.outline a[aria-current]{border-left-color:var(--ink);color:var(--ink);font-weight:600}
 .doc-section[data-cur]>.sec-head>h2::before,.trail-sec[data-cur]>.sec-head>h2::before{color:var(--ink)}
 }
 @media (prefers-reduced-motion:reduce){
@@ -917,11 +931,14 @@ function outlineBuild(){
   outlineList.replaceChildren();
   jumpList.querySelectorAll("a").forEach(a=>{const li=document.createElement("li"),b=document.createElement("a");b.href=a.getAttribute("href");b.textContent=a.textContent;li.appendChild(b);outlineList.appendChild(li);});
   outline.hidden=!outlineList.children.length;
+  if(typeof crumbSync==="function")crumbSync();
   spyCur=null;spyRun();
 }
 if(outlineList)outlineList.addEventListener("click",(e)=>{
   const a=e.target.closest("a");if(!a)return;
   e.preventDefault();
+  // A choice from the sheet closes it; the jump then moves focus to the heading.
+  if(popOn())setPop(false);
   if(typeof setWhy==="function"&&whyOn())setWhy(false);
   const el=document.getElementById(a.getAttribute("href").slice(1));
   if(!el)return;
@@ -935,9 +952,46 @@ if(outlineTog&&outline)outlineTog.addEventListener("click",()=>{
   const off=!outline.hasAttribute("data-off");
   outline.toggleAttribute("data-off",off);
   outlineTog.setAttribute("aria-expanded",off?"false":"true");
+  crumbSync();
 });
+// The crumb is the contents control. From 1100 it opens the column's list (folded under 1280); below, the same list as a sheet or popover (data-pop).
+function wideOutline(){return matchMedia("(min-width: 1100px)").matches;}
+function popOn(){return !!outline&&outline.hasAttribute("data-pop");}
+function crumbSync(){if(crumb)crumb.setAttribute("aria-expanded",String(wideOutline()?!!outline&&!outline.hidden&&!outline.hasAttribute("data-off"):popOn()));}
+function outlineFocusCur(){
+  if(!outlineList)return;
+  const a=outlineList.querySelector("a[aria-current]")||outlineList.querySelector("a");
+  if(!a)return;
+  a.focus({preventScroll:true});
+  // Bring the row into the list's own view only: scrollIntoView would move the page too, and the spy with it.
+  const box=outlineList,top=a.offsetTop-box.offsetTop;
+  if(top<box.scrollTop||top+a.offsetHeight>box.scrollTop+box.clientHeight)box.scrollTop=Math.max(0,top-box.clientHeight/2);
+}
+function setPop(on,refocus){
+  if(!outline||!crumb)return;
+  outline.toggleAttribute("data-pop",on);
+  if(on){outline.style.setProperty("--pop-x",Math.max(8,crumb.getBoundingClientRect().left-12)+"px");outlineFocusCur();}
+  else if(refocus)crumb.focus();
+  crumbSync();
+}
+if(crumb&&outline)crumb.addEventListener("click",()=>{
+  if(outline.hidden)return;
+  if(wideOutline()){if(outline.hasAttribute("data-off")&&outlineTog)outlineTog.click();outlineFocusCur();return;}
+  setPop(!popOn());
+});
+if(outline)outline.addEventListener("keydown",(e)=>{
+  if(!popOn())return;
+  if(e.key==="Escape"){e.preventDefault();setPop(false,true);return;}
+  if(e.key!=="ArrowDown"&&e.key!=="ArrowUp")return;
+  const as=[...outlineList.querySelectorAll("a")],i=as.indexOf(document.activeElement);
+  const n=as[Math.max(0,Math.min(as.length-1,i+(e.key==="ArrowDown"?1:-1)))];
+  if(n){e.preventDefault();n.focus();}
+});
+document.addEventListener("pointerdown",(e)=>{if(popOn()&&!outline.contains(e.target)&&!crumb.contains(e.target))setPop(false);});
+addEventListener("resize",()=>{if(popOn()&&wideOutline())setPop(false);crumbSync();});
 // Under 1280px there is no room for the column beside the text: it starts folded and opens over the page.
 if(outlineTog&&outline&&matchMedia("(max-width: 1279px)").matches){outline.setAttribute("data-off","");outlineTog.setAttribute("aria-expanded","false");}
+crumbSync();
 function spyRun(){
   spyQueued=false;
   const bar=parseFloat(getComputedStyle(root).getPropertyValue("--bar-h"))||56;
@@ -963,10 +1017,13 @@ function spyRun(){
     if(crumb.getAttribute("data-k")!==key){
       crumb.setAttribute("data-k",key);
       const b=document.createElement("b");b.textContent=title;
-      crumb.replaceChildren(b);
-      if(name)crumb.append(" \\u00b7 "+name);
+      // Under 700 only the section shows: the title and its dot sit in .cr-t.
+      if(name){const t=document.createElement("span");t.className="cr-t";t.append(b," \\u00b7 ");crumb.replaceChildren(t,name);}
+      else crumb.replaceChildren(b);
     }
     if(gone!==crumb.hasAttribute("data-on")){if(gone)crumb.setAttribute("data-on","");else crumb.removeAttribute("data-on");}
+    // Back at the title the crumb goes, and the list it opened goes with it.
+    if(!gone&&popOn())setPop(false);
   }
 }
 function spyQueue(){if(spyQueued)return;spyQueued=true;requestAnimationFrame(spyRun);}
@@ -1139,7 +1196,7 @@ ${tidyCss(`${CSS}${KIT_CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}$
 <body${simple ? " data-simple" : ""}>
 ${SKIP_HTML}
 <header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg(undefined, MARK_ID)}</span><span class="wm">${WORDMARK}</span>${assets?.library ? LIBRARY_LINK : ""}</span>` +
-    `<span class="crumb" aria-hidden="true"></span>` +
+    `<button type="button" class="crumb" aria-expanded="false" aria-controls="outline-list"></button>` +
     // The bar keeps the wordmark. The one Menu is the floating logo at the foot of the page (below).
     `<div class="tools"></div></div></header>
 <nav class="outline" aria-label="On this page" hidden><button type="button" class="ol-tog" id="outline-tog" aria-expanded="true" aria-controls="outline-list" aria-label="Section list"></button><ol id="outline-list"></ol></nav>
