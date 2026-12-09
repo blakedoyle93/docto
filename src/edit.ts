@@ -357,7 +357,7 @@ const PLACEMENT_KEYS = ["audience", "depth", "visibility", "section", "lens"];
 /** Keys that file a record without changing what it states: a date, a ticket's state, the links beside it. */
 const METADATA_KEYS = ["date", "ticket-status", "refs"];
 /** True when setting `key` on a record of this type leaves its approval alone. */
-function keepsApproval(type: RecordType, key: string): boolean {
+export function keepsApproval(type: RecordType, key: string): boolean {
   if (key === "status" || PLACEMENT_KEYS.includes(key) || METADATA_KEYS.includes(key)) return true;
   // A caption on a decision or a claim is a label beside the statement, not the statement.
   if (key === "caption" && (type === "decision" || type === "claim")) return true;

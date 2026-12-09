@@ -33,7 +33,7 @@ import { excerptHtml, type Excerpt } from "./excerpt.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraPanelHtml, evidenceSourceLine, unsignedIds, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraPanelHtml, evidenceSourceLine, signedCount, unsignedIds, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
@@ -1150,6 +1150,7 @@ ${menuHtml({
     share,
     author: !!author,
     unsigned: author ? unsignedIds(doc) : [],
+    signed: author ? signedCount(doc) : 0,
   })}
 ${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : rawJson(doc)}<script type="module">${script}</script>
 </body>

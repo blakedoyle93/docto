@@ -133,7 +133,8 @@ function agWorking(){
 // Changes waiting for a decision: the ones with a place on the page when the report is against a review's base, else every change since the last saved version.
 function agReviewN(){
   if(typeof auVerItems!=="function")return 0;
-  return typeof auVer!=="undefined"&&auVer&&auVer.review?auMarkItems().length:auVerItems().length;
+  // The queue also holds the records changed since they were approved (pick 2), with or without an agent's review.
+  return typeof auQueueOn==="function"&&auQueueOn()?auMarkItems().length:auVerItems().length;
 }
 // What the pill says now: {kind,text,base,work,stop,click,act,fade} or null. base is the text without the clock (said once to the live region).
 function agView(){
@@ -505,7 +506,7 @@ async function agStop(){
 }
 // First undecided change, scrolled to and focused; the Changes list when it has no place on the page (a removed record).
 function agJump(){
-  const its=typeof auVerItems==="function"?(typeof auVer!=="undefined"&&auVer&&auVer.review?auMarkItems().map((m)=>m.it):auVerItems()):[];
+  const its=typeof auVerItems==="function"?(typeof auQueueOn==="function"&&auQueueOn()?auMarkItems().map((m)=>m.it):auVerItems()):[];
   for(const it of its){
     const e=main.querySelector('[data-record-id="'+String(it.id).replace(/["\\\\]/g,"")+'"]');
     if(!e)continue;
