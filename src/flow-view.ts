@@ -434,7 +434,7 @@ function wireFlows(root){
         stopTween();
         if(e.pointerType==="touch")fl.classList.add("touched");
         if(pts.size===2){pinch=span();mid=between();drag=null;svg.classList.remove("drag");return;}
-        if(e.target.closest(".fl-node,.fl-gtoggle,.sq-msg,.sq-link"))return;drag={x:e.clientX,y:e.clientY};svg.classList.add("drag");try{svg.setPointerCapture(e.pointerId);}catch(_){}});
+        if(e.target.closest(".fl-node,.fl-gtoggle,.sq-msg,.sq-link,.el-n"))return;drag={x:e.clientX,y:e.clientY};svg.classList.add("drag");try{svg.setPointerCapture(e.pointerId);}catch(_){}});
       svg.addEventListener("pointermove",e=>{
         if(pts.has(e.pointerId))pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
         if(pts.size===2&&pinch){

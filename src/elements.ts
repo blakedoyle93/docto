@@ -259,6 +259,10 @@ g.el-n circle.el-hit,g.el-n.done circle.el-hit{fill:transparent;stroke:none;poin
 svg .el-flash{outline:none;animation:none}
 svg .el-flash>rect,svg .el-flash>polygon,svg .el-flash>path:not(.fl-ehit),svg .el-flash>line,svg .el-flash>circle{stroke:var(--ink)!important;stroke-width:4!important}
 @media (prefers-reduced-motion:reduce){.el-flash{outline:3px solid var(--ink);outline-offset:3px}}
+/* The part a hovered, focused or open comment card is about: the flash's ring, held for as long as the card is. */
+.el-on{outline:3px solid var(--ink);outline-offset:3px}
+svg .el-on{outline:none}
+svg .el-on>rect,svg .el-on>polygon,svg .el-on>path:not(.fl-ehit),svg .el-on>line,svg .el-on>circle{stroke:var(--ink)!important;stroke-width:4!important}
 .ask-chip,.q-el{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin:0 0 8px;padding:3px 10px;border:1px solid var(--ink);border-radius:var(--round);background:var(--hair-soft);color:var(--ink);font:600 var(--t1)/1.3 var(--sans);letter-spacing:.02em;text-align:left;text-transform:none}
 .pop .ask-chip{background:var(--paper)}
 .query .q-el{margin:6px 0 0;cursor:pointer}

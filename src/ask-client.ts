@@ -201,6 +201,36 @@ mark[data-ask]{cursor:pointer}
 .q-act button,.query-note button,.query .cite,.query>.q-undo{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .q-act button:disabled{opacity:.55;cursor:default}
 .query-note{margin:6px 0 0 24px;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
+/* Comment cards (U4). A card is one line (name, first words) until it is opened; one is open at a time. From 1100px, on a text record, the cards sit in the margin at the height of what they are about and take no room in the record's row: the column is 0 tall and the cards hang from it. Elsewhere (a phone, a drawn record) they follow the record as the same one-line rows. More than three, or more than the record is tall, fold into one count line. */
+.qcol{margin:var(--s2) 0 0;font:500 var(--t2)/1.5 var(--sans)}
+.qcol>.query{margin:0 0 4px 24px;max-width:none;z-index:1}
+.qcol>.q-count{display:block;width:calc(100% - 24px);margin:0 0 4px 24px;min-height:32px;padding:4px 0;background:none;border:0;border-top:1px dashed var(--graphite);color:var(--graphite);font:600 var(--t2)/1.4 var(--sans);text-align:left;cursor:pointer}
+.qcol>.q-count[hidden]{display:none}
+.qcol>.q-count:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.qcol[data-many="1"]:not([data-spread="1"])>.query{display:none}
+.query[data-open="0"]{padding-top:2px}
+.query[data-open="0"]>:not(header){display:none}
+.query[data-open="1"] .q-line{display:none}
+.q-tg{display:flex;align-items:baseline;gap:0 8px;width:100%;min-height:32px;padding:4px 0;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.q-tg:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.q-tg .q-meta{flex:none;flex-wrap:nowrap;white-space:nowrap}
+.q-line{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
+@media (pointer:coarse){.q-tg,.qcol>.q-count{min-height:44px}}
+a.qdot{display:inline-block;width:9px;height:9px;margin:0 2px 0 4px;border-radius:50%;background:var(--blue);position:relative;vertical-align:.1em;text-decoration:none}
+a.qdot::after{content:"";position:absolute;inset:-9px}
+a.qdot[data-done="1"]{background:var(--graphite)}
+a.qdot:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+@media (forced-colors:active){a.qdot{background:CanvasText;forced-color-adjust:none}}
+mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px solid var(--blue);outline-offset:1px}
+.rec.q-rec-on{outline:2px solid var(--blue);outline-offset:3px}
+@media (min-width:1100px){
+.qcol>.query,.qcol>.q-count{width:min(calc(100% - 24px),var(--rail));margin-left:auto}
+.qcol[data-abs="1"]{position:relative;height:0;margin:0;align-self:start}
+.rec>.rbody>.qcol[data-abs="1"]{grid-column:3;grid-row:1}
+.qcol[data-abs="1"]>.query,.qcol[data-abs="1"]>.q-count{position:absolute;right:0;left:auto;margin:0;width:min(100%,var(--rail))}
+.qcol[data-abs="1"]>.query[data-open="1"]{z-index:3;background:var(--paper);box-shadow:0 0 0 6px var(--paper)}
+}
+@media print{.q-count{display:none!important}.qcol[data-abs="1"]{height:auto}.qcol>.query,.qcol>.q-count{position:static!important}.qcol[data-many="1"]>.query{display:block!important}.query[data-open="0"]>:not(header){display:block}.q-line{display:none}}
 .jump li{display:block}
 /* The asks list: a panel of its own under the header, at the right; a sheet from the bottom on a phone. Never inside the header. */
 .asks-btn{white-space:nowrap}
@@ -548,6 +578,9 @@ let asksOpener=asksBtn;
 let asksFilter="open",asksMine=false,asksSec="",asksSort="doc",asksCurId="";
 // Reply text typed and not yet sent, by thread: it outlives closing the panel and every redraw of the list.
 const asksDraft=new Map();
+// Cards (U4): the one open card, what the pointer and focus are on, what the page has marked for them, and the records whose folded cards are spread out.
+let qOpenId=null,qHover=null,qFoc=null,qMarked=[],qRaf=0;
+const qSpread=new Set();
 const secOpen=new Map();
 const BUCKET_NAME={open:"Needs action",fyi:"FYI",resolved:"Resolved",all:"All"};
 const narrow=()=>matchMedia("(max-width: 699px)").matches;
@@ -1223,6 +1256,7 @@ async function setStatus(id,status,btn){
 }
 function openReply(id,btn,quiet){
   const q=btn.closest(".query");
+  if(qOpenId!==id&&q.dataset.open!==undefined)qSetOpen(id);
   if(q.querySelector(".reply-form")){if(!quiet)q.querySelector(".reply-form textarea").focus();return;}
   const f=el("form","reply-form");
   const lab=el("label","","Reply");const ta=el("textarea");ta.rows=3;ta.maxLength=2000;ta.id="rt-"+id;lab.htmlFor=ta.id;
@@ -1411,6 +1445,162 @@ function sgStale(a){
   const rec=findRec(a.anchor.recordId);
   return !rec||(rec.dataset.hash||"")!==a.suggestion.base;
 }
+// Cards point at what they are about (U4). A record's cards live in one .qcol: after its body, or after the row of stat tiles.
+function qColOf(rec){
+  const body=rec.querySelector(":scope > .rbody");
+  const row=rec.parentElement&&rec.parentElement.classList.contains("tiles")?rec.parentElement:null;
+  let col=row?(row.nextElementSibling&&row.nextElementSibling.classList.contains("qcol")?row.nextElementSibling:null):body.querySelector(":scope > .qcol");
+  if(!col){col=document.createElement("div");col.className=row?"qcol tiles-rail":"qcol";col.dataset.rec=rec.getAttribute("data-record-id")||"";if(row)row.after(col);else body.appendChild(col);}
+  return col;
+}
+function qCards(col){return [...col.children].filter(c=>c.classList.contains("query")&&!c.hidden);}
+// What a card is about, on the page now: the words it marks, the part of a drawing, or (no quote, no part) the record itself.
+function qTarget(a){
+  if(!a||a.status==="discarded")return null;
+  if(a.anchor.element){const t=elOnScreen(elFor(a).els);return t?{els:[t],cls:"el-on"}:null;}
+  if(a.anchor.quote){const ms=[...main.querySelectorAll('mark[data-ask="'+CSS.escape(String(a.id))+'"]')];return ms.length?{els:ms,cls:"q-on"}:null;}
+  const rec=findRec(a.anchor.recordId);
+  return rec?{els:[rec],cls:"q-rec-on",rec:true}:null;
+}
+function qTargetTop(card,base){
+  const a=asks.find(x=>x.id===card.id.slice(2)),t=qTarget(a);
+  if(!t||t.rec)return 0;
+  const n=t.els.find(x=>x.getClientRects().length);
+  return n?Math.max(0,n.getBoundingClientRect().top-base):0;
+}
+// Mark the target of the card the pointer or focus is on, else of the open card. Only the classes change: nothing moves.
+function qMarkSync(){
+  qMarked.forEach(f=>f());qMarked=[];
+  const id=qHover||qFoc||qOpenId;if(!id)return;
+  const card=document.getElementById("q-"+id),t=card&&!card.hidden?qTarget(asks.find(x=>x.id===id)):null;
+  if(!t)return;
+  t.els.forEach(x=>x.classList.add(t.cls));
+  qMarked.push(()=>t.els.forEach(x=>x.classList.remove(t.cls)));
+}
+// A target off screen comes into view. On screen: nothing moves.
+function qReveal(a,pan){
+  const t=qTarget(a);if(!t)return;
+  const n=t.els.find(x=>x.getClientRects().length);if(!n)return;
+  const bar=document.querySelector(".bar"),top=bar?bar.getBoundingClientRect().bottom:0,r=n.getBoundingClientRect();
+  if(r.bottom>=top&&r.top<=innerHeight)return;
+  if(pan&&t.cls==="el-on"){const fl=n.closest(".fl");if(fl&&typeof fl.__reveal==="function")fl.__reveal(n);}
+  n.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:t.rec?"nearest":"center"});
+}
+// One card open at a time. Opening one in a folded stack spreads the stack.
+function qSetOpen(id){
+  qOpenId=id||null;
+  main.querySelectorAll(".query[data-open]").forEach(c=>{
+    const on=!!id&&c.id==="q-"+id;
+    c.dataset.open=on?"1":"0";
+    const b=c.querySelector(".q-tg");if(b)b.setAttribute("aria-expanded",String(on));
+  });
+  qLayout();qMarkSync();
+}
+// The count line: spread the folded cards, or fold them again (which closes the open one if it is among them).
+function qSpreadFlip(col){
+  const k=col.dataset.rec,oc=qOpenId?document.getElementById("q-"+qOpenId):null;
+  if(qSpread.has(k)||(oc&&col.contains(oc))){
+    if(oc&&col.contains(oc))qSetOpen(null);
+    qSpread.delete(k);
+  }else qSpread.add(k);
+  qLayout();qMarkSync();
+}
+function qFinish(){
+  const oc=qOpenId?document.getElementById("q-"+qOpenId):null;
+  if(!oc||oc.dataset.open===undefined)qOpenId=null;
+  main.querySelectorAll(".qcol").forEach(col=>{
+    if(qCards(col).length>1){const b=el("button","q-count");b.type="button";b.hidden=true;col.insertBefore(b,col.firstChild);}
+    if(qRO)qCards(col).forEach(c=>qRO.observe(c));
+  });
+  qLayout();qMarkSync();
+}
+// From 1100px a text record's cards hang in the margin, each level with what it is about; the column itself is 0 tall, so no record's row grows for them. Layout only: the cards' own tops.
+function qLayout(){
+  const wide=matchMedia("(min-width: 1100px)").matches;
+  main.querySelectorAll(".qcol").forEach(col=>{
+    const cards=qCards(col),cnt=col.querySelector(":scope > .q-count"),body=col.parentElement;
+    const oc=qOpenId?document.getElementById("q-"+qOpenId):null;
+    // Spread: the reader asked for the folded cards, or one of them is open.
+    const spread=qSpread.has(col.dataset.rec)||!!(oc&&col.contains(oc));
+    const grid=wide&&!col.classList.contains("tiles-rail")&&!!body&&body.classList.contains("rbody")&&getComputedStyle(body).display==="grid";
+    // Every card shown first, so heights are real; then decide whether they fold into the count.
+    delete col.dataset.many;
+    if(spread)col.dataset.spread="1";else delete col.dataset.spread;
+    const fold=(m)=>{
+      if(m)col.dataset.many="1";else delete col.dataset.many;
+      if(!cnt)return;
+      cnt.hidden=!(cards.length>1&&m);
+      cnt.textContent=cards.length+" comments "+(spread?"▴":"▾");
+      cnt.setAttribute("aria-expanded",String(spread));
+    };
+    if(!grid){
+      delete col.dataset.abs;
+      [...col.children].forEach(c=>{c.style.top="";});
+      fold(cards.length>3);
+      return;
+    }
+    col.dataset.abs="1";
+    fold(false);
+    const base=col.getBoundingClientRect().top;
+    const rail=body.querySelector(":scope > .rail"),rb=rail?rail.getBoundingClientRect():null;
+    const floor=rb&&rb.height>0?rb.bottom-base+6:0;
+    const wants=cards.map(c=>({e:c,want:qTargetTop(c,base)}));
+    const first=wants.length?Math.min(...wants.map(w=>w.want)):0;
+    // Stack: each card at the height of its target, pushed down past the one above.
+    const place=(items)=>{
+      items.sort((x,y)=>x.want-y.want);
+      const hs=items.map(i=>i.e.offsetHeight);
+      let y=floor;
+      items.forEach((i,k)=>{y=Math.max(y,i.want);i.e.style.top=y+"px";y+=hs[k]+4;});
+      return y;
+    };
+    const end=place(wants.slice());
+    // More than three, or a stack taller than the record: one count line.
+    const m=cards.length>3||(cards.length>1&&end-4>body.getBoundingClientRect().height+24);
+    fold(m);
+    if(m){
+      const items=spread?wants.slice():[];
+      if(cnt)items.push({e:cnt,want:first-1});
+      place(items);
+    }
+  });
+}
+function qSchedule(){if(qRaf)return;qRaf=requestAnimationFrame(()=>{qRaf=0;qLayout();});}
+addEventListener("resize",qSchedule);
+document.addEventListener("toggle",qSchedule,true);
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(qSchedule);
+// A card growing (a reply box opening, a longer thread) moves the cards under it.
+const qRO=typeof ResizeObserver==="function"?new ResizeObserver(qSchedule):null;
+if(qRO)qRO.observe(main);
+const qIdOf=(t)=>{const c=t&&t.closest?t.closest(".query"):null;return c&&!c.hidden&&c.dataset.open!==undefined?c.id.slice(2):null;};
+main.addEventListener("mouseover",(e)=>{
+  if(matchMedia("(hover: none)").matches)return;
+  const id=qIdOf(e.target);if(id===qHover)return;
+  qHover=id;qMarkSync();
+  if(id)qReveal(asks.find(x=>x.id===id),false);
+});
+main.addEventListener("mouseout",(e)=>{
+  if(qHover===null)return;
+  if(qIdOf(e.relatedTarget)===qHover)return;
+  qHover=null;qMarkSync();
+});
+main.addEventListener("focusin",(e)=>{
+  const id=qIdOf(e.target);if(id===qFoc)return;
+  qFoc=id;qMarkSync();
+  if(id)qReveal(asks.find(x=>x.id===id),false);
+});
+main.addEventListener("focusout",(e)=>{
+  if(qFoc===null)return;
+  if(qIdOf(e.relatedTarget)===qFoc)return;
+  qFoc=null;qMarkSync();
+});
+main.addEventListener("keydown",(e)=>{
+  if(e.key!=="Escape"||!qOpenId||e.defaultPrevented)return;
+  const c=e.target.closest?e.target.closest(".query"):null;
+  if(!c||c.id!=="q-"+qOpenId||e.target.closest("textarea,input"))return;
+  qSetOpen(null);
+  const b=c.querySelector(".q-tg");if(b)b.focus({preventScroll:true});
+});
 function buildCard(a,n,outdated){
   // An applied suggestion changed the text on purpose: its card is done, not out of date.
   if(a.suggestion&&a.status==="resolved")outdated=false;
@@ -1431,29 +1621,32 @@ function buildCard(a,n,outdated){
     if(!a.saved){const u=el("button","q-undo","Undo");u.type="button";u.dataset.askId=a.id;q.append(u);}
     return q;
   }
-  // Header: who, and how long ago. A tick says it is done.
+  // Header: one line, a button that opens the card. Who, how long ago, a tick when done, then the first words. It says what the comment is about by name; the page itself marks the target (a highlight, a ring, the record's edge) while the card is hovered, focused or open.
+  const q0=a.anchor.element?elFor(a).shown:null;
+  const about=a.anchor.element?(q0?elLabel(q0):"a part of a drawing"):a.anchor.quote?"“"+(a.anchor.quote.length>40?a.anchor.quote.slice(0,37)+"...":a.anchor.quote)+"”":"the whole record";
+  const first=(a.text||(a.suggestion?"Suggested change":"")||a.anchor.quote||"Whole record").replace(/\s+/g," ").trim().slice(0,160);
+  q.dataset.open=qOpenId===a.id?"1":"0";
   const head=el("header");
+  const tg=el("button","q-tg");tg.type="button";tg.setAttribute("aria-expanded",q.dataset.open==="1"?"true":"false");
+  tg.setAttribute("aria-label",(a.reader||"No name")+", on "+about+": "+first+(state==="resolved"?", resolved":""));
   const meta=el("span","q-meta");
   meta.append(el("span","q-by",a.reader||"No name"));
   const when=fmtWhen(a.created||"",Date.now());
   if(when){const t=el("time","q-when","· "+when.rel);t.setAttribute("datetime",a.created);t.title=when.abs;meta.append(t);}
-  head.append(meta);
-  if(state==="resolved"){const tk=el("span","q-tick","✓");tk.setAttribute("role","img");tk.setAttribute("aria-label","Resolved");head.append(tk);}
-  if(a.fyi===true&&state!=="outdated")head.append(el("span","ai-fyi","FYI"));
+  tg.append(meta);
+  if(state==="resolved"){const tk=el("span","q-tick","✓");tk.setAttribute("aria-hidden","true");tg.append(tk);}
+  if(a.fyi===true&&state!=="outdated")tg.append(el("span","ai-fyi","FYI"));
+  tg.append(el("span","q-line",first));
+  head.append(tg);
   q.append(head);
   if(a.anchor.element){
-    // Anchored to a part of a drawing: the chip goes to it. Its words come from the page, never from the saved comment.
-    const at=elFor(a),t=at.shown;
-    if(t){
-      const chip=el("button","q-el",elLabel(t));chip.type="button";chip.title="Show this in the drawing";
-      chip.setAttribute("data-rec",a.anchor.recordId);chip.setAttribute("data-key",t.getAttribute("data-el"));q.append(chip);
-    }else{
+    // Anchored to a part of a drawing that is no longer there: say so (its words come from the page, never from the saved comment).
+    const at=elFor(a);
+    if(!at.shown){
       const gone=el("p","q-el q-el-gone");gone.append(el("span","q-el-k",a.anchor.element),at.stale?"The drawing changed since this comment":"Element no longer exists");q.append(gone);
     }
-  }else{
-    const quote=el("button","qquote",a.anchor.quote||"Whole record");
-    quote.type="button";quote.setAttribute("data-card-key",a.id);
-    q.append(quote);
+  }else if(a.anchor.quote&&state==="outdated"){
+    q.append(el("p","qquote",a.anchor.quote));
   }
   if(a.text)q.append(el("p","qtext",a.text));
   if(a.suggestion)q.append(sgCard(a));
@@ -1651,7 +1844,8 @@ async function asksSend(f){
   }
 }
 function applyAsks(){
-  main.querySelectorAll("a.key[data-ask-key],.query,.query-note,.tiles-rail").forEach(x=>x.remove());
+  main.querySelectorAll("a[data-ask-key],.qcol,.query,.query-note,.tiles-rail").forEach(x=>x.remove());
+  qMarked.forEach(f=>f());qMarked=[];
   main.querySelectorAll("mark[data-ask]").forEach(m=>m.replaceWith(...m.childNodes));
   main.normalize();
   const live_=asks.filter(a=>a.status!=="discarded");
@@ -1669,11 +1863,7 @@ function applyAsks(){
     let outdated=false;
     try{
     if(rec&&off){
-      const body=rec.querySelector(":scope > .rbody");
-      const row=rec.parentElement&&rec.parentElement.classList.contains("tiles")?rec.parentElement:null;
-      let rail=row?(row.nextElementSibling&&row.nextElementSibling.classList.contains("tiles-rail")?row.nextElementSibling:null):body.querySelector(":scope > .rail");
-      if(!rail){rail=document.createElement("div");rail.className=row?"rail tiles-rail":"rail";if(row)row.after(rail);else body.appendChild(rail);}
-      rail.insertBefore(buildCard(a,n,false),[...rail.children].find(c=>!c.classList.contains("query"))||null);
+      qColOf(rec).appendChild(buildCard(a,n,false));
     }else if(rec){
       const d=domainOf(rec);
       // A comment on an element stands while the element does: a new number in the chart does not make it stale.
@@ -1683,21 +1873,18 @@ function applyAsks(){
         const loc=locateQuote(d.text,a.anchor.quote,a.anchor.prefix,a.anchor.suffix);
         const marks=loc?wrapRange(d,loc.start,loc.end,a.id):[];
         if(marks.length){
-          const k=el("a","key","Q"+n);k.href="#q-"+a.id;k.dataset.askKey=a.id;k.setAttribute("aria-label","Query "+n);
+          // The words' dot: a click opens and marks the card.
+          const k=el("a","qdot");k.href="#q-"+a.id;k.dataset.askKey=a.id;k.setAttribute("aria-label","Comment by "+(a.reader||"no name")+" on these words");
+          if(a.status==="resolved")k.dataset.done="1";
           marks[marks.length-1].after(k);
         }
       }
-      const body=rec.querySelector(":scope > .rbody");
-      // A comment is a margin note: it goes in the record's rail (made here when the record has none), ahead of the other notes.
-      // A stat tile has no margin of its own (the row of tiles is as wide as the page): its comments go in one rail under the row, in the margin column.
-      const row=rec.parentElement&&rec.parentElement.classList.contains("tiles")?rec.parentElement:null;
-      let rail=row?(row.nextElementSibling&&row.nextElementSibling.classList.contains("tiles-rail")?row.nextElementSibling:null):body.querySelector(":scope > .rail");
-      if(!rail){rail=document.createElement("div");rail.className=row?"rail tiles-rail":"rail";if(row)row.after(rail);else body.appendChild(rail);}
-      rail.insertBefore(buildCard(a,n,outdated),[...rail.children].find(c=>!c.classList.contains("query"))||null);
+      qColOf(rec).appendChild(buildCard(a,n,outdated));
     }
     items.push({a:a,n:n,inLens:!!rec,outdated:outdated});
     }catch(e){undrawn++;}
   });
+  qFinish();
   const ae=document.activeElement,keepTa=ae&&ae.tagName==="TEXTAREA"&&asksList.contains(ae)?ae.id:"";
   asksList.replaceChildren();
   let open=0,fyi=0;
@@ -1775,6 +1962,8 @@ function focusAsk(id,quiet){
   if(!quiet&&typeof navTarget==="function")navTarget("a",id);
   let p=card.parentElement?card.parentElement.closest("details"):null;
   while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
+  // A dot, a badge or a list row opens the card and marks its target.
+  if(card.dataset.open!==undefined&&qOpenId!==id)qSetOpen(id);
   card.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
   card.focus({preventScroll:true});
 }
@@ -1941,10 +2130,18 @@ document.addEventListener("keydown",(e)=>{
 });
 main.addEventListener("click",(e)=>{
   const t=e.target;
-  const ak=t.closest("a.key[data-ask-key]");
+  const ak=t.closest("a[data-ask-key]");
   if(ak){e.preventDefault();focusAsk(ak.dataset.askKey);return;}
-  const ck=t.closest("[data-card-key]");
-  if(ck){e.preventDefault();focusMark(ck.dataset.cardKey);return;}
+  // The card's one line opens it (and marks what it is about); the same line closes it. The count line spreads a folded stack.
+  const tg=t.closest(".q-tg");
+  if(tg){
+    const c=tg.closest(".query"),id=c.id.slice(2),open=qOpenId!==id;
+    qSetOpen(open?id:null);
+    if(open){const a=asks.find(x=>x.id===id);if(a)qReveal(a,true);}
+    return;
+  }
+  const qc=t.closest(".q-count");
+  if(qc){qSpreadFlip(qc.parentElement);return;}
   const ct=t.closest("button[data-cite]");
   if(ct){flashRecord(ct.dataset.cite,ct);return;}
   const sa=t.closest(".q-accept");
