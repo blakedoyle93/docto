@@ -832,8 +832,22 @@ function sgBuild(){
   if(after===sgLines([sg.tb.head].concat(sg.tb.rows),sg.tb.align).join("\n"))return null;
   return {v:1,kind:"table",base:cur.recordHash,before:sg.tb.before,after:after};
 }
-// Send is on when there is a reason and, with a suggestion open, when it changes something.
-function moreReady(){moreForm.querySelector(".go").disabled=!(moreText.value.trim()&&(!sg||sgBuild()!==null));}
+// What the server refuses in the new text (server.ts validateSuggestion), said before Send so one bad suggestion never blocks an import.
+const SG_UNSEEN=/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/u;
+function sgNewBad(t){
+  if(t.includes(SG_FENCE)||t.includes(SG_TILDE))return "The suggestion cannot hold a code fence.";
+  for(const l of t.split("\n")){let i=0;while(i<l.length&&/[\s>*+.)0-9-]/.test(l[i]))i++;if(l.startsWith("::",i))return "A line in the suggestion cannot start with ::.";}
+  for(let i=t.indexOf("<");i>=0;i=t.indexOf("<",i+1)){const n=t[i+1];if(n!==undefined&&/[A-Za-z/!?]/.test(n))return "The suggestion cannot hold HTML: write < with a space after it.";}
+  if(SG_UNSEEN.test(t))return "The suggestion holds a hidden character (pasted, likely). Retype that part.";
+  return "";
+}
+let sgMsg=false;
+// Send is on when there is a reason and, with a suggestion open, when it changes something the server will take.
+function moreReady(){
+  const q=sg?sgBuild():null,bad=q?sgNewBad(q.after):"";
+  if(bad){showMsg(bad,false);sgMsg=true;}else if(sgMsg){showMsg("",false);sgMsg=false;}
+  moreForm.querySelector(".go").disabled=!(moreText.value.trim()&&(!sg||(q!==null&&!bad)));
+}
 function sgReset(){
   sg=null;sgBox.hidden=true;sgText.value="";sgGrid.replaceChildren();sgTextW.hidden=false;sgGridW.hidden=true;
   sgLink.setAttribute("aria-expanded","false");sgLink.textContent="Suggest a change";
@@ -1061,7 +1075,7 @@ async function syncLocal(){
   try{
     for(const a of mine){
       const an=Object.assign({},a.anchor);
-      const r=await fetch("/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify({kind:a.kind,reader:a.reader,text:a.text,anchor:an,clientId:a.id})});
+      const r=await fetch("/reviews",{method:"POST",headers:JSON_HDR,body:JSON.stringify(Object.assign({kind:a.kind,reader:a.reader,text:a.text,anchor:an,clientId:a.id},a.fyi===true?{fyi:true}:{},a.suggestion?{suggestion:a.suggestion}:{}))});
       // Refused (the record is gone, say): it stays on the page, still exportable. Others are still tried.
       if(!r.ok)continue;
       const data=cleanAsk(await r.json().catch(()=>null));
@@ -1731,7 +1745,7 @@ pop.addEventListener("click",(e)=>{
   if(!b||b.disabled)return;
   pickSlot(b.dataset.slot);
 });
-moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.value.trim();if(t&&(!sg||sgBuild()!==null))save("comment",t);});
+moreForm.addEventListener("submit",(e)=>{e.preventDefault();const t=moreText.value.trim();const q=sg?sgBuild():null;if(t&&(!sg||(q!==null&&!sgNewBad(q.after))))save("comment",t);});
 moreText.addEventListener("input",()=>{
   moreReady();
   // A question is something to answer: ticked once, until the writer chooses.
