@@ -174,7 +174,10 @@ describe("the commands", () => {
     expect(r.err).toMatch(/docs\/plan\.md:\d+: warning: .*local path/);
     expect(readFileSync(join(out, "index.html"), "utf8").includes("/Users/ada")).toBe(false);
     expect(run(["share"], work).code).toBe(1);
-    expect(run(["share", "docs/plan.md", "--zip"], work).code).toBe(1);
+    // --zip was "unknown flag" until lf-export built it: now it writes one file beside the folder.
+    expect(run(["share", "docs/plan.md", "--zip"], work).code).toBe(0);
+    expect(readdirSync(join(work, "out", "share")).sort()).toEqual(["plan", "plan.zip"]);
+    expect(run(["share", "docs/plan.md", "--zip", "-o", "out/plan.txt"], work).code).toBe(1);
   });
 });
 
