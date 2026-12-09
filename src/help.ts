@@ -408,6 +408,14 @@ export const COMMANDS: CommandDoc[] = [
     exit: ["0  the folder was written", "1  the doc has errors or the folder cannot be written"],
   },
   {
+    name: "export", group: "Share", summary: "print one doc as plain Markdown to paste into Notion or Confluence",
+    usage: ["export <file.md> --md [--out FILE.md] [--mark-pending] [--force]"],
+    flags: [["--md", "Plain Markdown (the only format, so it may be left out)"], ["--out FILE", "Write a file instead of printing (.md, .markdown or .txt). Never the doc itself; a file that is already there only with --force, and never a doc"], ["--mark-pending", "Say (not reviewed) on each pending record and (draft) on each draft. Without it the text reads as the page does for a reader, and the last line counts what is not reviewed"], ["--force", "With --out: replace a file that is already there"]],
+    examples: ["export holds.md --md | pbcopy", "export holds.md --md --out holds-notion.md --mark-pending"],
+    exit: ["0  the Markdown was printed or written", "1  the doc has errors or the file cannot be written. Nothing is written"],
+    notes: () => ["No ::: lines come out. A section is a ## heading, a text record a paragraph, evidence a quote with its source, an options record a table with the chosen row marked, a decision carries who and when, and a flow, sequence, timeline or mock is its list of steps. A chart is its table of numbers.", "Left out: hidden records, record ids, approval stamps and comments. Paths on your machine are replaced, each with a warning. The doc is not changed."],
+  },
+  {
     name: "help", group: "Help", summary: "show the help for one command",
     usage: ["help [<command> [<record type>]]"],
     examples: ["help set", "help add impact"],

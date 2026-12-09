@@ -34,6 +34,7 @@ import { DOC_TYPES, addNotes, handToClaude, isDocType, typeMenu, typedDoc, INTAK
 import { importFigure, lintFigures, lintOrphanAssets, loadFigure, loadFigures } from "./figure.js";
 import { isBuiltPage } from "./page-marker.js";
 import { LIBRARY_HELP, libraryCmd, shareCmd, skipLens } from "./library-cli.js";
+import { exportCmd } from "./export-md.js";
 import { excerptLines, excerptsFor, takeRepos } from "./excerpt.js";
 import { mcpCmd } from "./mcp.js";
 import { readCapped } from "./read-capped.js";
@@ -1669,7 +1670,7 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
 const rest = process.argv.slice(3);
 const known = arg !== undefined && COMMANDS.some((c) => c.name === arg);
 // --help is help where a flag can stand. Straight after a flag that takes a value it is that value (--text "--help").
-const NO_VALUE = ["--clear", "--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--author", "--no-open", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--help"];
+const NO_VALUE = ["--clear", "--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--author", "--no-open", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--md", "--mark-pending", "--zip", "--help"];
 const takesValue = (a: string): boolean => /^-/.test(a) && !NO_VALUE.includes(a);
 const helpAt = rest.findIndex((a, i) => a === "--help" && !(i > 0 && takesValue(rest[i - 1] as string) && !(i > 1 && takesValue(rest[i - 2] as string))));
 const asksHelp = known && arg !== "help" && (helpAt >= 0 || rest[0] === "-h" || rest[1] === "-h");
@@ -1746,6 +1747,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = setupCmd(process.argv.slice(3));
 } else if (arg === "share") {
   process.exitCode = shareCmd(process.argv.slice(3));
+} else if (arg === "export") {
+  process.exitCode = exportCmd(process.argv.slice(3));
 } else if (arg === "listen") {
   process.exitCode = listenCmd(process.argv.slice(3));
 } else if (arg === "say") {
