@@ -85,9 +85,9 @@ describe("figure: captured is filing, a new image is content", () => {
     expect(r?.figure?.captured).toBe("2026-12-10");
     expect(r?.extra.approved_by).toBe("Blake");
   });
-  it("setting url keeps the approval", () => {
+  it("setting url takes the approval back: it decides where readers are sent", () => {
     const res = setAttr(approved, FILE, { id: "f1", key: "url", value: "https://www.figma.com/design/abc" });
-    expect(res.ok && parseDoc(res.source, FILE).doc.records[0]?.status).toBe("approved");
+    expect(res.ok && parseDoc(res.source, FILE).doc.records[0]?.status).toBe("pending");
   });
   it("a new image takes the approval back", () => {
     const res = setAttr(approved, FILE, { id: "f1", key: "src", value: "assets/b.png" });

@@ -8,8 +8,11 @@ import type { DocRecord, Verified } from "./records.js";
 /** True when `after` holds a verification stamp `before` did not hold as is. Taking a stamp off is not a leak: like taking back an approval, anyone may. */
 export const verifiedLeak = (before: Verified | undefined, after: Verified | undefined): boolean => !!after && JSON.stringify(after) !== JSON.stringify(before);
 
-/** What a record says: the body and the fenced sources, and what its type states (a decision's state, who and when; an action's owner, due day and state; an assumption's state; a requirement's priority and state). Placement and filing attributes are not part of what was approved; a note's tone is, it changes how the note reads; so is a figure's image (src), while the day it was captured and its design link are filing. */
-export const says = (r: DocRecord): string => JSON.stringify([r.body, r.mermaid, r.flowSource, r.chartSource, r.sequenceSource, r.timelineSource, r.tone, r.figure?.src, r.action, r.assumption, r.requirement, r.decision && { ...r.decision, state: derived(r.decision.state) }]);
+/** What a record says: the body and the fenced sources, and what its type states (a decision's state, who and when; an action's owner, due day and state; an assumption's state; a requirement's priority and state). Placement and filing attributes are not part of what was approved; a note's tone is, it changes how the note reads; so is a figure's image (src) and the design link readers are sent to (url), while the day it was captured is filing. A `doc:` ref is drawn as a quote inside the record, so which records it quotes is part of what was approved; other refs are links beside it. */
+export const says = (r: DocRecord): string => JSON.stringify([r.body, r.mermaid, r.flowSource, r.chartSource, r.sequenceSource, r.timelineSource, r.tone, r.figure?.src, r.figure?.url, docRefs(r), r.action, r.assumption, r.requirement, r.decision && { ...r.decision, state: derived(r.decision.state) }]);
+
+/** The `doc:` refs a record quotes, as written, in order: changing one changes the words drawn under the record. */
+export const docRefs = (r: DocRecord): string[] => (r.refs ?? []).filter((x) => x.kind === "doc").map((x) => x.target).sort();
 
 /** made and superseded are one state here: an edit derives one from the other (a later decision's approval strikes an older one, taking it back restores it) and leaves the older decision's approval alone, as it should. Every other change of a decision's state is a change of what was approved. */
 const derived = (s: string): string => (s === "superseded" ? "made" : s);

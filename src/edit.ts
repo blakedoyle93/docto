@@ -17,7 +17,7 @@ import { refusedScheme } from "./url-policy.js";
 import { visibleSiblings, type Shown } from "./order.js";
 import { SRC_LONG, srcTooLong } from "./src-limit.js";
 import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
-import { approvalLeak, says, verifiedLeak } from "./approval-leak.js";
+import { approvalLeak, docRefs, says, verifiedLeak } from "./approval-leak.js";
 
 export type EditResult = { ok: true; source: string; id: string; at: number; /** Things the edit did that the author did not ask for by name (an approval taken back). Printed by the CLI, dry run or not. */ notes?: string[] } | { ok: false; errors: string[] };
 
@@ -359,8 +359,8 @@ const METADATA_KEYS = ["date", "ticket-status", "refs", "refs-checked"];
 /** True when setting `key` on a record of this type leaves its approval alone. */
 export function keepsApproval(type: RecordType, key: string): boolean {
   if (key === "status" || PLACEMENT_KEYS.includes(key) || METADATA_KEYS.includes(key)) return true;
-  // A still's day and its design link file the figure; the image (src) is what was approved.
-  if (type === "figure" && (key === "captured" || key === "url")) return true;
+  // A still's day files the figure; the image (src) and the design link readers are sent to (url) are what was approved.
+  if (type === "figure" && key === "captured") return true;
   // A caption on a decision or a claim is a label beside the statement, not the statement.
   if (key === "caption" && (type === "decision" || type === "claim")) return true;
   // resolved and note are the conflict's own status: closing a dispute is not rewriting it.
@@ -1399,7 +1399,16 @@ function setAttrCore(src: string, file: string, o: SetArgs): EditResult {
   }
   // A decision's approval decides whether it strikes the one it supersedes, so status is synced like state.
   const synced = rec.type === "decision" && (o.key === "supersedes" || o.key === "state" || o.key === "status") ? syncSuperseded(src, done, file) : done;
-  return keepsApproval(rec.type, o.key) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
+  // refs files a record, except a `doc:` ref: it draws another doc's words inside this one, so adding or changing one voids the approval.
+  return keepsApproval(rec.type, o.key) && !(o.key === "refs" && quotesChanged(src, synced, file, o.id)) ? synced : dropApproval(src, synced, file, { id: o.id, what: o.key, keep: o.keepStatus });
+}
+
+/** True when the record's `doc:` refs differ between `before` and the edit's result. */
+function quotesChanged(before: string, res: EditResult, file: string, id: string): boolean {
+  if (!res.ok) return false;
+  const a = load(before, file).doc.records.find((r) => r.id === id);
+  const b = load(res.source, file).doc.records.find((r) => r.id === id);
+  return JSON.stringify(a ? docRefs(a) : []) !== JSON.stringify(b ? docRefs(b) : []);
 }
 
 /** The keys `set` writes to a chart: what setChart takes together. `note` is the chart's annotations. */

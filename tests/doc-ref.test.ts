@@ -250,6 +250,19 @@ describe("doc ref: drift", () => {
   });
 });
 
+describe("doc refs and approval", () => {
+  const FILE = "/tmp/main.md";
+  it("adding or changing a doc: ref takes the approval back; a plain link ref does not", () => {
+    const src = main("ticket:linear:ENG-1@https://linear.app/x/issue/ENG-1");
+    const link = setAttr(src, FILE, { id: "c1", key: "refs", value: "ticket:linear:ENG-2@https://linear.app/x/issue/ENG-2" });
+    expect(link.ok && parseDoc(link.source, FILE).doc.records[0]?.status).toBe("approved");
+    const quote = setAttr(src, FILE, { id: "c1", key: "refs", value: "doc:other.md#d-renew" });
+    expect(quote.ok && parseDoc(quote.source, FILE).doc.records[0]?.status).toBe("pending");
+    const moved = setAttr(main("doc:other.md#d-renew"), FILE, { id: "c1", key: "refs", value: "doc:other.md#c-pending" });
+    expect(moved.ok && parseDoc(moved.source, FILE).doc.records[0]?.status).toBe("pending");
+  });
+});
+
 describe("doc ref: agents cannot stamp", () => {
   it("set refuses doc-hash and doc-on", () => {
     const src = main("doc:other.md#d-renew");
