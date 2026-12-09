@@ -155,7 +155,10 @@ mark[data-ask]{cursor:pointer}
 .sg-diff{margin:4px 0 0;font:400 var(--t2)/1.55 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere}
 .sg-diff ins,.sg-rows .sg-add td{color:var(--k-evidence);text-decoration:underline;text-underline-offset:.2em}
 .sg-diff del,.sg-rows .sg-del td{color:var(--red);text-decoration:line-through}
-.sg[data-fold="1"]:not([data-open="1"]) .sg-diff{max-height:9em;overflow:hidden}
+.sg[data-long="1"]:not([data-open="1"]) .sg-diff{max-height:9em;overflow:hidden}
+.sg:not([data-open="1"]) .sg-hid,.sg[data-open="1"] .sg-gap{display:none}
+.sg-gap{color:var(--graphite)}
+.sg-diff del+ins{margin-inline-start:.3em}
 .sg-scroll-r{max-width:100%;overflow-x:auto;margin:4px 0 0}
 .sg-scroll-r:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .sg-rows{border-collapse:collapse;width:100%;font:400 var(--t1)/1.4 ui-monospace,Menlo,monospace}
@@ -1208,15 +1211,40 @@ function sgOps(a,b){
   add("=",a.slice(a.length-e));
   return ops;
 }
+// Changes split only by spaces read as one: "Hand edit." out, "One line per component." in, not word by word interleaved.
+function sgJoin(ops){
+  const out=[];
+  for(let k=0;k<ops.length;k++){
+    const o=ops[k];
+    if(o.t==="="&&!(k>0&&k<ops.length-1&&o.v.every(t=>!t.trim()))){out.push(o);continue;}
+    const l=out[out.length-1];
+    let g=l&&l.t!=="="?l:null;
+    if(!g){g={t:"c",d:[],i:[]};out.push(g);}
+    if(o.t!=="+")g.d.push(...o.v);
+    if(o.t!=="-")g.i.push(...o.v);
+  }
+  const res=[];
+  out.forEach(o=>{if(o.t==="="){res.push(o);return;}if(o.d.length)res.push({t:"-",v:o.d});if(o.i.length)res.push({t:"+",v:o.i});});
+  return res;
+}
 function sgProse(before,after){
-  const ops=sgOps(sgToks(before),sgToks(after)),box=el("div","sg-diff");
-  let len=0,nl=0;
-  ops.forEach(o=>{
-    const t=o.v.join("");
-    len+=t.length;nl+=t.split("\n").length-1;
-    box.append(o.t==="="?document.createTextNode(t):el(o.t==="-"?"del":"ins","",t));
+  const ops=sgJoin(sgOps(sgToks(before),sgToks(after))),box=el("div","sg-diff");
+  // A long unchanged run shows only the words next to a change; the rest folds to an ellipsis that Show all opens.
+  const CTX=16;
+  let len=0,nl=0,cut=false;
+  const shown=(t)=>{len+=t.length;nl+=t.split("\n").length-1;};
+  ops.forEach((o,k)=>{
+    if(o.t!=="="){const t=o.v.join("");shown(t);box.append(el(o.t==="-"?"del":"ins","",t));return;}
+    const first=k===0,last=k===ops.length-1,keepA=first?0:CTX,keepB=last?0:CTX;
+    if(o.v.length<=keepA+keepB+CTX){const t=o.v.join("");shown(t);box.append(document.createTextNode(t));return;}
+    cut=true;
+    const a=o.v.slice(0,keepA).join(""),mid=o.v.slice(keepA,o.v.length-keepB).join(""),b=o.v.slice(o.v.length-keepB).join("");
+    shown(a+b);
+    if(a)box.append(document.createTextNode(a));
+    box.append(el("span","sg-gap",first?"\u2026 ":last?" \u2026":" \u2026 "),el("span","sg-hid",mid));
+    if(b)box.append(document.createTextNode(b));
   });
-  return {node:box,more:nl+Math.ceil(len/40)>6};
+  return {node:box,more:cut||nl+Math.ceil(len/40)>6,long:nl+Math.ceil(len/40)>6};
 }
 function sgRowDiff(before,after){
   const rowsOf=(s)=>s.split("\n").filter((l,i)=>i!==1&&l.trim()!=="").map(sgSplit);
@@ -1263,7 +1291,7 @@ function sgCard(a){
   const r=g.kind==="table"?sgRowDiff(g.before,g.after):sgProse(g.before,g.after);
   w.append(r.node);
   if(r.more){
-    w.dataset.fold="1";
+    w.dataset.fold="1";if(r.long)w.dataset.long="1";
     const all=g.kind==="table"?"Show all "+r.rows+" rows":"Show all";
     const b=el("button","sg-more",all);b.type="button";b.dataset.all=all;b.setAttribute("aria-expanded","false");
     w.append(b);
