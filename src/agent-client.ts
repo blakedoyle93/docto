@@ -903,7 +903,7 @@ function agCardDraw(){
 // (a dry run, nothing written) when either changes. The file is the one the changes were read from (auVerBase, the versions report's own base), and
 // while the page is drawn from another (auVerCurrent false) there is no plan: Keep all waits until the page and the report agree.
 function agPlanReady(){
-  const ids=auMarkItems().map((m)=>m.it.id);
+  const ids=auKeepAllItems().map((m)=>m.it.id);
   if(!ids.length||!auVerCurrent())return [];
   const page=auVerBase(),key=ids.join(" ")+"|"+page,p=ag.plan;
   if(!p||p.key!==key){ag.plan={key:key,page:page,ids:[],base:""};agPlanLoad(key,ids,page,0);}

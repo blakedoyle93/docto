@@ -686,6 +686,12 @@ function auMarkItems(){
   out.sort((a,b)=>a.rec===b.rec?0:(a.rec.compareDocumentPosition(b.rec)&Node.DOCUMENT_POSITION_FOLLOWING)?-1:1);
   return out;
 }
+// What Keep all may sign: the agent's changes only. A record changed since approved by anyone else is kept one at a time, with its diff open
+// (Blake, 2026-12-09); one the agent's review also lists is the agent's change and stays in.
+function auKeepAllItems(){
+  const mine=new Set(auVer&&auVer.review&&auVer.ref?auVerItems().map(it=>it.id):[]);
+  return auMarkItems().filter(m=>m.it.since!==true||mine.has(m.it.id));
+}
 function auMarkRemoved(){
   if(!auVer||!auVer.review)return 0;
   return auVerItems().filter(it=>it.state==="removed").length;
@@ -1060,6 +1066,8 @@ function auStepSync(){
   const label=plan?"Keep all "+plan.ids.length:"Keep all";
   if(all.textContent!==label)all.textContent=label;
   all.disabled=!plan||auMarkBusy;
+  // Nothing the agent changed is waiting (only records changed since approved): there is no Keep all, each is kept on its own.
+  all.hidden=!auKeepAllItems().length;
   // The open list names one plan. A new one (the file or the changes moved) is drawn in its place and said; with none ready the list closes, since nothing
   // can be signed from a list that is not current.
   if(auAllShown&&plan!==auAllShown){
