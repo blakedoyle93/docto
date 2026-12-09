@@ -7,8 +7,9 @@ import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs
 import { basename, join } from "node:path";
 import { approvalLeak, says } from "./approval-leak.js";
 import { APPROVED_BY, APPROVED_ON, type Approval } from "./approval.js";
+import { IMAGE_HASH } from "./figure.js";
 import { keepsApproval, previewChange, runOp, withoutRevivedApprovals } from "./edit.js";
-import { attrBraces, attrTokens } from "./attr-tokens.js";
+import { attrBraces, attrTokens, dropAttrs } from "./attr-tokens.js";
 import { parseDoc } from "./parse.js";
 import { DRAWN_TYPES, plainText } from "./reader.js";
 import { isPlaceholder, plainMsg, type DocRecord } from "./records.js";
@@ -153,7 +154,9 @@ function titleOf(r: DocRecord): string {
   const first = (r.label ?? r.body.split("\n").find((l) => l.trim() !== "") ?? r.id).trim();
   return plainMsg(first.length > 80 ? `${first.slice(0, 79)}…` : first) || r.id;
 }
-const cap = (s: string) => (s.length > DIFF_MAX ? `${s.slice(0, DIFF_MAX)}\n…` : s);
+/** A diff as the page shows it: a figure's image-hash is bookkeeping (figure.ts) and never shown, then cut to DIFF_MAX. */
+const NO_SHOW: ReadonlySet<string> = new Set([IMAGE_HASH]);
+const cap = (s: string) => { const t = dropAttrs(s, NO_SHOW); return t.length > DIFF_MAX ? `${t.slice(0, DIFF_MAX)}\n…` : t; };
 
 /** Records whose body is drawn or laid out, not read as prose: they keep the line diff. */
 const NOT_PROSE: readonly string[] = [...DRAWN_TYPES, "options", "impact"];
@@ -205,6 +208,7 @@ function outsideBody(r: DocRecord): string {
   delete o.body; delete o.status; delete o.line; delete o.endLine;
   delete (o.extra as Record<string, string>)[APPROVED_BY];
   delete (o.extra as Record<string, string>)[APPROVED_ON];
+  delete (o.extra as Record<string, string>)[IMAGE_HASH];
   return JSON.stringify(o);
 }
 /**
@@ -626,7 +630,7 @@ export function planRevert(file: string, current: string, versionId: unknown, re
   const leak = approvalLeak(current, safe.source, file);
   if (leak) return no(422, leak);
   const notes = [...safe.notes];
-  return { ok: true, source: safe.source, notes, what: `revert ${recordId}`, diff: `${previewChange(current, safe.source)}${notes.length ? `\n${notes.join("\n")}` : ""}` };
+  return { ok: true, source: safe.source, notes, what: `revert ${recordId}`, diff: `${dropAttrs(previewChange(current, safe.source), NO_SHOW)}${notes.length ? `\n${notes.join("\n")}` : ""}` };
 }
 
 // ---- changed since approved (pick 2): a record that was approved, says something else now, and is pending ----
@@ -698,7 +702,7 @@ function approvedCopyAt(maps: readonly (VersionRecs | null)[], id: string): numb
  * The attributes on a record's opening line that an approval covers, by the rule `docto set` voids one with (edit.ts keepsApproval): every
  * one that carries content (an evidence's src, a figure's alt...), not status, its stamp, placement or filing. As written, quotes taken off.
  */
-const STAMP_KEYS = new Set(["id", "status", APPROVED_BY, APPROVED_ON, "was"]);
+const STAMP_KEYS = new Set(["id", "status", APPROVED_BY, APPROVED_ON, IMAGE_HASH, "was"]);
 function contentAttrs(r: DocRecord, block: string): [string, string][] {
   const first = block.split("\n", 1)[0] as string;
   const br = attrBraces(first);
@@ -900,5 +904,5 @@ export function planRestoreApproved(file: string, current: string, versionId: un
   if (!now || !nowBlock || now.status !== "approved" || approvedSays(now, nowBlock.join("\n")) !== approvedSays(a.rec, a.block)) return no(422, "the record would not read as it was approved, nothing written");
   // The day on it is the one given now, not one that came back with the old text.
   if (now.extra?.[APPROVED_ON] !== approval.on) return no(422, "the record would not carry today's approval, nothing written");
-  return { ok: true, source: res.source, notes: res.notes ?? [], what: `put back ${recordId} as approved`, diff: `${previewChange(current, res.source)}${res.notes?.length ? `\n${res.notes.join("\n")}` : ""}` };
+  return { ok: true, source: res.source, notes: res.notes ?? [], what: `put back ${recordId} as approved`, diff: `${dropAttrs(previewChange(current, res.source), NO_SHOW)}${res.notes?.length ? `\n${res.notes.join("\n")}` : ""}` };
 }

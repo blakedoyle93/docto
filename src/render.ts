@@ -32,6 +32,7 @@ import { GRAPH_CSS, GRAPH_SCRIPT, relationsHtml, graphPanelHtml } from "./graph-
 import { MD_TABLE_CSS, TABLE_JS } from "./md-table.js";
 import { CODE_CSS, CODE_JS } from "./code-block.js";
 import { excerptHtml, type Excerpt } from "./excerpt.js";
+import { asReviewed } from "./figure.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
@@ -409,7 +410,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const noSource = r.type === "claim" && children.length === 0 && !r.refs?.length;
   // A top-level record's code-changed note is a margin note (in the rail); a nested one keeps its place in its own row.
   const drift = driftChip(r);
-  const marks0 = `${status}${par ? drift : ""}${changedChip(ctx.decisions, r.id)}${changeChip(ctx.changes, r.id)}`;
+  const marks0 = `${status}${r.type === "figure" ? imageChip(ctx.figures?.get(r.id)) : ""}${par ? drift : ""}${changedChip(ctx.decisions, r.id)}${changeChip(ctx.changes, r.id)}`;
   const marks = `${marks0}${noSource ? `<span class="nosrc">No source</span>` : ""}`;
   const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "schema" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
@@ -463,6 +464,24 @@ export function renderBody(doc: Doc, assets?: RenderAssets): string {
   return drawPage(doc, assets);
 }
 
+/** True for a figure record whose image the page does not draw (no load, or a refused one). */
+const notShown = (doc: Doc, figures: Map<string, FigureLoad> | undefined, id: string): boolean => {
+  const r = doc.records.find((x) => x.id === id);
+  return r?.type === "figure" && !figures?.get(id)?.ok;
+};
+
+/** An approved figure whose image is not the one a person approved (figure.ts IMAGE_HASH) is drawn as not reviewed: pending on the page, and in the doc's approval line. The file is not touched. */
+function imageChangedView(doc: Doc, figures: Map<string, FigureLoad> | undefined): Doc {
+  return figures ? asReviewed(doc, new Set([...figures].filter(([, l]) => l.imageChanged !== undefined).map(([id]) => id))) : doc;
+}
+
+/** "Image changed since approved 9 Dec" on such a figure, for every reader: the bytes under its name are not the ones approved. */
+function imageChip(load: FigureLoad | undefined): string {
+  const on = load?.imageChanged;
+  if (on === undefined) return "";
+  return `<span class="status status-drift"><span>Image changed since ${on ? `approved <span class="nb">${escapeHtml(shortDate(on))}</span>` : "it was approved"}</span></span>`;
+}
+
 /** @deprecated Pre-one-view name: the lens is ignored, the page is drawn once. Kept for the tests until S7 (they call `renderLens(doc, "po", assets)`). */
 export function renderLens(doc: Doc, _lens: string, assets?: RenderAssets): string {
   return drawPage(doc, assets);
@@ -491,6 +510,7 @@ function foldHtml(item: Extract<PlanItem, { kind: "fold" }>, render: (r: DocReco
  * With `only`, draw that one section and nothing around it (the guided preview).
  */
 function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
+  doc = imageChangedView(doc, assets?.figures);
   const { ids, byParent, top, lede, rest } = viewTop(doc);
   const all = buildGraph(doc);
   const graph: RecordGraph = { nodes: all.nodes.filter((n) => ids.has(n.id)), edges: all.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) };
@@ -1245,6 +1265,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; undo
   const share = shareHtml();
   if (assets && assets.simple && author) assets = { ...assets, simple: false };
   if (author) assets = { ...assets, author: true };
+  doc = imageChangedView(doc, assets?.figures);
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
   const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + SCHEMA_SCRIPT + TRAIL_SCRIPT + (assets?.changes?.commits.length ? CHANGELOG_SCRIPT : "") + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript() : "") + CHROME_SCRIPT)));
@@ -1280,7 +1301,8 @@ ${navNoteHtml()}
 ${menuHtml({
     share,
     author: !!author,
-    unsigned: author ? unsignedIds(doc) : [],
+    // A figure whose image is not on the page cannot be approved (edit.ts): the Menu does not offer it.
+    unsigned: author ? unsignedIds(doc).filter((id) => !notShown(doc, assets?.figures, id)) : [],
     signed: author ? signedCount(doc) : 0,
   })}
 ${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : rawJson(doc)}<script type="module">${script}</script>

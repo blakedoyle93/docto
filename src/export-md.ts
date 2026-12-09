@@ -8,6 +8,7 @@ import { citationWords, fillUrl, parseCitation } from "./cite-shape.js";
 import { decisionModel } from "./decisions.js";
 import { drawDiagram } from "./diagram.js";
 import type { Flow } from "./flow.js";
+import { asReviewed, imageChangedIds } from "./figure.js";
 import { looksLikeDoc, scrubLocalPaths } from "./library.js";
 import { LIMITS } from "./limits.js";
 import { screenLabel } from "./mock.js";
@@ -325,7 +326,8 @@ export function exportCmd(args: string[], io: { out?: (s: string) => void; err?:
     else { err(`${CMD} export needs exactly one file\n`); return 1; }
   }
   if (!file) { err(`usage: ${CMD} export <doc.md> --md [--out FILE.md] [--mark-pending] [--force]\n`); return 1; }
-  const read = readRegular(io.cwd && !file.startsWith("/") ? `${io.cwd}/${file}` : file, LIMITS.docChars * 4);
+  const path = io.cwd && !file.startsWith("/") ? `${io.cwd}/${file}` : file;
+  const read = readRegular(path, LIMITS.docChars * 4);
   if (!read.ok) { err(`Cannot read ${plainMsg(file)}: ${read.error}\n`); return 1; }
   // Paths on the author's machine are taken out of the source before it is read, as share does: once a value is written
   // as Markdown its backslashes are doubled, and a \\host\share path would no longer be recognised.
@@ -342,6 +344,8 @@ export function exportCmd(args: string[], io: { out?: (s: string) => void; err?:
     return 1;
   }
   pre.found.forEach((f, i) => err(`warning: local path replaced in the export (doc line ${pre.lines[i]}): ${plainMsg(f)} became ${plainMsg(pre.replaced[i] as string)}\n`));
+  // A figure whose image changed since it was approved is not reviewed, here as on the page (figure.ts).
+  doc = asReviewed(doc, imageChangedIds(doc, path));
   // And once more on the Markdown, for anything the export itself put together.
   const scrub = scrubLocalPaths(exportMarkdown(doc, { markPending }));
   scrub.found.forEach((f, i) => err(`warning: local path replaced in the export (line ${scrub.lines[i]}): ${plainMsg(f)} became ${plainMsg(scrub.replaced[i] as string)}\n`));

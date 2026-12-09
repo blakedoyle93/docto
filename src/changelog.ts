@@ -69,7 +69,7 @@ export function cleanSubject(s: string): string {
   return joined.length > SUBJECT_MAX ? `${[...joined].slice(0, SUBJECT_MAX - 1).join("")}…` : joined;
 }
 
-const STAMPS = new Set(["approved_by", "approved_on", "cite_hash", "cite_on", "cite_state", "doc-hash", "doc-on", "was"]);
+const STAMPS = new Set(["approved_by", "approved_on", "cite_hash", "cite_on", "cite_state", "doc-hash", "doc-on", "image-hash", "was"]);
 /** What a reader sees of a record: everything but its status, its approval and check stamps, and where it sits in the file. */
 export function changeHash(r: DocRecord): string {
   const { status: _status, extra, ...rest } = r;
