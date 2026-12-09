@@ -541,8 +541,6 @@ document.addEventListener("keydown",(e)=>{
 // Keep signs that one record off through the Menu's sign-off write (/author/signoff: dry run for the plan base, then the write bound to it), only
 // from a person's own click. Undo puts that one record back through the row's revert. Both go in line with every other write; both wait for the server.
 let auMarkBusy=false,auMarkWant=null,auToastForce=false;
-// The diff each mark showed while the agent was still writing (or when it first showed): a different diff later means the record was changed again by someone else.
-const auMarkSeen=new Map();
 // The undecided changes that have a place on the page, in page order: the record is there and still pending. A removed record has no place.
 function auMarkItems(){
   const out=[];
@@ -566,12 +564,7 @@ function auMarkLock(on){document.querySelectorAll(".au-mb,.ag-cb").forEach(b=>{b
 function auMarkSync(){
   if(typeof main==="undefined"||!main)return;
   const list=auMarkItems(),want=new Map();
-  const working=typeof agWorking==="function"&&agWorking();
-  for(const m of list){
-    want.set(m.it.id,m);
-    if(working||!auMarkSeen.has(m.it.id))auMarkSeen.set(m.it.id,m.it.diff);
-  }
-  for(const id of [...auMarkSeen.keys()])if(!want.has(id))auMarkSeen.delete(id);
+  for(const m of list)want.set(m.it.id,m);
   const had=new Map();
   main.querySelectorAll(".au-mark").forEach(x=>{
     const id=x.getAttribute("data-au-mark"),m=want.get(id);
@@ -690,8 +683,8 @@ async function auUndoOne(it,name,out,btn){
     // The dry run gives the base of the file it read: the write is refused (409) when the file moved since, so nothing the preview did not see is written.
     const d=await auPost("revert",{version:ref.id,id:it.id},true);
     if(!d.ok||typeof d.base!=="string"){out.textContent=auMarkMsg(d,"Could not put it back.");auVerLoad();return;}
-    // The record changed since the agent's review began other than by the agent (a hand edit): Undo would drop that too, so it previews first.
-    if(auMarkSeen.get(it.id)!==it.diff){preview=d;return;}
+    // The server says the record is not as the agent left it (a hand edit): Undo would drop that too, so it previews first.
+    if(it.handEdited){preview=d;return;}
     await auUndoWrite(it,ref,d.base,pref,out);
   }finally{auMarkBusy=false;auMarkLock(false);if(preview)auUndoPreview(it,ref,preview,out,btn,pref);else if(btn&&btn.isConnected&&!auMarkWant)btn.focus({preventScroll:true});}
 }

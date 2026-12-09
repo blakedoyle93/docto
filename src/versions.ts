@@ -93,6 +93,8 @@ export interface Change {
   why?: string;
   /** What the record was at the checkpoint against what it is now (previewChange). */
   diff: string;
+  /** Review reports only: the record is not as the agent left it (a hand edit), so Undo shows a preview first. */
+  handEdited?: true;
 }
 export type Compared = { ok: true; items: Change[]; blocks: { cur: Map<string, string>; old: Map<string, string> }; recs: { cur: Map<string, DocRecord>; old: Map<string, DocRecord> } } | { ok: false; error: string };
 
@@ -357,8 +359,28 @@ export function changedIds(file: string, baseId: string, current: string): strin
 }
 
 const reviewPath = (file: string) => join(place(file, SUB).dir, "review.json");
-/** The review in progress (its base version and the records the agent wrote), kept beside the versions so the marks survive a restart. Null clears it. Never throws. */
-export function saveReview(file: string, r: { base: string; ids: string[] } | null): void {
+/**
+ * The review in progress, kept beside the versions so the marks survive a restart. Shape of review.json:
+ * { base: versionId, ids: [recordId], hashes: { recordId: sha1 of the record's block as the agent's last turn left it }, hand: [recordId sticky hand-edited] }.
+ */
+export interface SavedReview { base: string; ids: string[]; hashes: Record<string, string>; hand: string[] }
+/** Each record's block text hashed, by id. Null when the doc does not read cleanly. */
+export function blockHashes(file: string, text: string): Map<string, string> | null {
+  try {
+    const p = parseDoc(text, file);
+    if (p.errors.length) return null;
+    const lines = text.split("\n");
+    const out = new Map<string, string>();
+    for (const r of p.doc.records) {
+      const b = blockOf(lines, r);
+      if (!b) return null;
+      out.set(r.id, hashText(b.join("\n")));
+    }
+    return out;
+  } catch { return null; }
+}
+/** Null clears it. Never throws. */
+export function saveReview(file: string, r: SavedReview | null): void {
   try {
     if (unsafe(file, SUB)) return;
     if (r === null) { rmSync(reviewPath(file), { force: true }); return; }
@@ -368,23 +390,32 @@ export function saveReview(file: string, r: { base: string; ids: string[] } | nu
     atomic(reviewPath(file), `${JSON.stringify(r)}\n`);
   } catch { /* the review stays in memory */ }
 }
-export function loadReview(file: string): { base: string; ids: string[] } | null {
+export function loadReview(file: string): SavedReview | null {
   try {
     if (unsafe(file, SUB)) return null;
     const text = readBook(reviewPath(file));
     if (text === null) return null;
-    const o = JSON.parse(text) as { base?: unknown; ids?: unknown };
+    const o = JSON.parse(text) as { base?: unknown; ids?: unknown; hashes?: unknown; hand?: unknown };
     if (!isVersionId(o.base) || !listVersions(file).some((v) => v.id === o.base)) return null;
-    return { base: o.base, ids: idList(o.ids) };
+    const hashes: Record<string, string> = {};
+    if (typeof o.hashes === "object" && o.hashes !== null && !Array.isArray(o.hashes)) {
+      for (const [k, v] of Object.entries(o.hashes as Record<string, unknown>).slice(0, ID_LIST_MAX)) {
+        if (k.length <= 80 && typeof v === "string" && /^[0-9a-f]{40}$/.test(v)) hashes[k] = v;
+      }
+    }
+    return { base: o.base, ids: idList(o.ids), hashes, hand: idList(o.hand) };
   } catch { return null; }
 }
+
+/** What versionsReport needs to tell a hand edit from the agent's own text: the stored block hashes, the sticky ids, and whether a turn is running. */
+export interface ReviewMarks { hashes: ReadonlyMap<string, string>; hand: ReadonlySet<string>; busy: boolean }
 
 /**
  * The newest checkpoint that is not the doc as it reads now, and what differs from it. Reads only.
  * baseId: a review's base (checkpointBase). Then the report is against exactly that version, and a record that is approved now is not listed
  * (a person decided it): what is left is what still waits for a Keep or an Undo. Falls back to the newest-checkpoint report when the base is gone.
  */
-export function versionsReport(file: string, current: string, pendingWho: Who | null = null, baseId: string | null = null, onlyIds: ReadonlySet<string> | null = null): VersionsReport {
+export function versionsReport(file: string, current: string, pendingWho: Who | null = null, baseId: string | null = null, onlyIds: ReadonlySet<string> | null = null, marks: ReviewMarks | null = null): VersionsReport {
   const cur = hashText(current);
   const list = listVersions(file);
   if (baseId !== null) {
@@ -395,7 +426,14 @@ export function versionsReport(file: string, current: string, pendingWho: Who | 
       const r = { id: base.id, at: base.at, who: "outside" as Who };
       if (!c.ok) return { ref: r, items: [], note: c.error, review: true };
       // onlyIds: the records the agent's turns wrote. Another pending record (changed by hand, the CLI, a pull) is not part of the review.
-      const items = c.items.filter((i) => (onlyIds === null || onlyIds.has(i.id)) && (i.state === "removed" || !isApprovedRec(c.recs.cur.get(i.id)))).slice(0, ITEMS_MAX);
+      const items = c.items.filter((i) => (onlyIds === null || onlyIds.has(i.id)) && (i.state === "removed" || !isApprovedRec(c.recs.cur.get(i.id)))).slice(0, ITEMS_MAX).map((i): Change => {
+        if (!marks || i.state === "removed") return i;
+        const now = c.blocks.cur.get(i.id);
+        const was = marks.hashes.get(i.id);
+        // A hand edit: sticky, or the text no longer is what the agent left; with no hash yet, a turn still running may be mid-write.
+        const hand = marks.hand.has(i.id) || (was !== undefined ? now === undefined || hashText(now) !== was : marks.busy);
+        return hand ? { ...i, handEdited: true } : i;
+      });
       return { ref: r, items, review: true };
     }
   }
