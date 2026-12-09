@@ -8,8 +8,9 @@ import { CMD } from "./brand.js";
 import { ASK_KINDS } from "./ask-core.js";
 import { parseDoc } from "./parse.js";
 import { formatError } from "./records.js";
-import { docIdOf, findReview, isDocId, isReviewFileId, loadJobs, loadReviews, patchReview, readReview, reviewsDirOf, updateReview, writeReview, type Review } from "./reviews.js";
-import { newReviewId, plainName, plainText, validateRequest } from "./server.js";
+import { SUGGEST_KINDS, docIdOf, findReview, isDocId, isReviewFileId, loadJobs, loadReviews, patchReview, readReview, reviewsDirOf, updateReview, writeReview, type Review, type Suggestion } from "./reviews.js";
+import { SUGGEST_MAX, checkSuggestion, newReviewId, plainName, plainText, suggestionTypeProblem, validateRequest } from "./server.js";
+import { runOp } from "./edit.js";
 import { elementKeys } from "./elements.js";
 import { recordHash } from "./render.js";
 import { EXPORT_FORMAT, MAX_PASTE_BYTES, applyImport, cleanLine, exportBlocks, planImport } from "./reviews-import.js";
@@ -21,6 +22,7 @@ export const REVIEWS_HELP = `  ${CMD} reviews list <file.md> [--all]   This doc'
   ${CMD} reviews import <file.md> (<export.json> | --stdin) [--dry-run] [--force]   Take in comments a reader wrote in the built HTML file (its asks list offers them as a block to copy or a JSON file). The export names its doc and must match this one; every comment is checked against the doc's records first, and none is written if one fails. Refused when no comment matches the doc as it is now (the records changed, or it is another doc of the same name); --force imports anyway, into this doc. Importing the same export twice adds nothing. --stdin reads pasted text instead (a PR or issue comment body, several from gh) and takes every export block out of it, bare or in a fence. Blocks written on another doc are always left out, with --force too (with --stdin, --force only lets in comments on records that changed since): gh pr view 12 --json comments --jq '.comments[].body' | ${CMD} reviews import doc.md --stdin. ${CMD} stores no token: gh does the fetching
   ${CMD} reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]   Re-attach reviews to this doc after it was renamed: --from names the old file name they are filed under (check prints it). With no --from, takes the reviews that have no doc field. Refuses a doc id whose file is still in the folder. Lists every review it moves; --dry-run writes nothing
   ${CMD} reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]   Add a reply to the thread; the reader sees it in the viewer. Replying takes it off the check inbox, resolving closes it
+  ${CMD} reviews suggest <file.md> <review-id> --text-file F|- [--dry-run]   An agent's answer to an ask: put the record's whole new text on that comment or ask (Simpler, More detail) as one suggestion, written against the record as it reads now. The doc is not changed and nothing is approved: the author accepts or declines it on the card. Refused on a settled one, on one that already carries a suggestion, and for text the doc would not take (a code fence, a line starting ::, HTML, over 8000 characters)
 `;
 
 const out = (s: string) => process.stdout.write(`${s}\n`);
@@ -129,7 +131,7 @@ function importCmd(args: string[]): number {
   return 0;
 }
 
-const line = (r: Review) => `${r.id}  ${(r.status === "pending" ? (r.fyi ? "fyi" : "open") : r.status).padEnd(9)}  ${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}${r.created ? ` (${r.created.slice(0, 10)})` : ""}: ${clean(r.text || r.anchor.quote || "", 80)}${r.replies?.length ? ` [${r.replies.length} repl${r.replies.length === 1 ? "y" : "ies"}]` : ""}`;
+const line = (r: Review) => `${r.id}  ${(r.status === "pending" ? (r.fyi ? "fyi" : "open") : r.status).padEnd(9)}  ${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}${r.created ? ` (${r.created.slice(0, 10)})` : ""}: ${clean(r.text || r.anchor.quote || "", 80)}${r.suggestion ? ` [suggestion${r.suggestion.by === "agent" ? " by agent" : ""}]` : ""}${r.replies?.length ? ` [${r.replies.length} repl${r.replies.length === 1 ? "y" : "ies"}]` : ""}`;
 
 function list(args: string[]): number {
   const p = parse(args, [], ["all"]);
@@ -190,6 +192,89 @@ export function actOnReview(file: string, verb: "resolve" | "reply", id: string,
   const done = updateReview(file, found.review.id, apply);
   if (!done.ok) return done;
   return { ok: true, review: done.review, what: describe(done.review), did, written: true };
+}
+
+export type SuggestAction = { ok: true; review: Review; what: string; record: string; words: { before: number; after: number }; written: boolean } | { ok: false; error: string };
+
+/**
+ * The agent's answer to an ask, as a suggestion on that same card: the one write path `reviews suggest` and the MCP
+ * suggest_comment tool share. `text` is the record's whole new body. It is checked like a reader's suggestion
+ * (checkSuggestion), against the record as it reads now (base = its hash now, before = its body now), and tried as the
+ * edit Accept would make, so a text the doc would refuse is refused here. It writes the review file and nothing else:
+ * never the doc, never a status. Accept or Decline is the author's own act on the page.
+ */
+export function suggestOnReview(file: string, id: string, text: string, o: { dry?: boolean } = {}): SuggestAction {
+  const found = findReview(file, id);
+  if (!found.ok) return found;
+  const describe = (r: Review) => `${label(r.kind)} on ${clean(r.anchor.recordId, 60)} by ${clean(r.reader, 40) || "no name"}: ${clean(r.text || r.anchor.quote || "", 80)}`;
+  // Whether this review can take a suggestion, asked of the copy found now and again of the one on disk under the lock.
+  const open = (r: Review): string | null => {
+    if (!SUGGEST_KINDS.includes(r.kind)) return "a suggestion goes on a comment or a Simpler or More detail ask";
+    if (r.status !== "pending") return `${r.id} is ${r.status}: a suggestion goes on an open comment or ask`;
+    if (r.suggestion) return `${r.id} already carries a suggestion: the author accepts or declines it on the page`;
+    if (r.anchor.element) return "that comment is on a part of a drawing: a suggestion can only change a text record";
+    return null;
+  };
+  const shut = open(found.review);
+  if (shut) return { ok: false, error: shut };
+  let source: string;
+  try {
+    source = readFileSync(file, "utf8");
+  } catch {
+    return { ok: false, error: "the doc could not be read" };
+  }
+  const { doc, errors } = parseDoc(source, file);
+  if (errors.length > 0) return { ok: false, error: `the doc has errors, fix them first: ${errors.map(formatError).join("; ")}` };
+  const rec = doc.records.find((r) => r.id === found.review.anchor.recordId);
+  const typeBad = suggestionTypeProblem(rec);
+  if (typeBad || !rec) return { ok: false, error: typeBad ?? "that record is not in this doc" };
+  // The page shows no suggestion on a hidden record (its words are the record's), so one could never be accepted.
+  if (rec.visibility === "hidden") return { ok: false, error: "that record is hidden: a suggestion on it would not be shown" };
+  const nl = (s: string) => s.replace(/\r\n/g, "\n");
+  const base = recordHash(rec);
+  const before = nl(rec.body).trim();
+  const checked = checkSuggestion({ v: 1, kind: "text", base, before, after: nl(text).trim() }, base);
+  if (!checked.ok) return { ok: false, error: checked.error.replace("suggestion.after", "the text").replace("suggestion.before", "the record's text") };
+  // The edit Accept would run, planned and thrown away: what the doc would refuse (a ::: line, a link the URL policy refuses) is refused now.
+  const tried = runOp(source, file, "set", { id: rec.id, key: "text", value: checked.value.after, raw: "1" }, {});
+  if (!tried.ok) return { ok: false, error: `the doc would not take that text: ${tried.errors.join("; ")}` };
+  if (tried.source === source) return { ok: false, error: "suggestion changes nothing" };
+  const suggestion: Suggestion = { ...checked.value, by: "agent" };
+  const count = (s: string) => s.split(/\s+/).filter(Boolean).length;
+  const words = { before: count(before), after: count(checked.value.after) };
+  const record = clean(rec.id, 60);
+  if (o.dry) return { ok: true, review: { ...found.review, suggestion }, what: describe(found.review), record, words, written: false };
+  const done = updateReview(file, found.review.id, (cur) => {
+    const no = open(cur);
+    return no ? { ok: false, error: no } : { ok: true, review: { ...cur, suggestion } };
+  });
+  if (!done.ok) return done;
+  return { ok: true, review: done.review, what: describe(done.review), record, words, written: true };
+}
+
+function suggest(args: string[]): number {
+  const p = parse(args, ["text-file"], ["dry-run"]);
+  if (typeof p === "string") return err(p), 1;
+  const [file, id] = p.pos;
+  const from = p.f["text-file"];
+  if (!file || !id || p.pos.length !== 2 || !from) return err(`usage: ${CMD} reviews suggest <file.md> <review-id> --text-file F|- [--dry-run]`), 1;
+  if (from === "-" && process.stdin.isTTY) return err(`--text-file - reads stdin, and stdin is a terminal here: pipe the text in (cat new.txt | ${CMD} reviews suggest ...) or give a file path`), 1;
+  // Read before the doc: four bytes a character at most, so anything longer is over the limit whatever it holds.
+  const r = readCapped(from, SUGGEST_MAX * 4 + 1);
+  if ("over" in r) return err(`the text is longer than ${SUGGEST_MAX} characters`), 1;
+  if ("error" in r) return err(`cannot read the text: ${clean(r.error, 200)}`), 1;
+  if (!docOk(file)) return 1;
+  let res: SuggestAction;
+  try {
+    res = suggestOnReview(file, id, r.text.replace(/^﻿/, ""), { dry: Boolean(p.f["dry-run"]) });
+  } catch (e) {
+    return err(clean((e as Error).message, 300)), 1;
+  }
+  if (!res.ok) return err(clean(res.error, 600)), 1;
+  const said = `a new text for ${res.record} (${res.words.before} word${res.words.before === 1 ? "" : "s"} now, ${res.words.after} suggested) on ${res.review.id} (${res.what})`;
+  if (!res.written) return out(`dry run: would suggest ${said}; nothing written`), 0;
+  out(`Suggested ${said}. The doc is not changed: the author accepts or declines it on the page`);
+  return 0;
 }
 
 function change(verb: "resolve" | "reply", args: string[]): number {
@@ -364,8 +449,9 @@ export function reviewsCmd(args: string[]): number {
   const sub = args[0];
   if (sub === "list") return list(args.slice(1));
   if (sub === "resolve" || sub === "reply") return change(sub, args.slice(1));
+  if (sub === "suggest") return suggest(args.slice(1));
   if (sub === "import") return importCmd(args.slice(1));
   if (sub === "adopt") return adopt(args.slice(1));
-  err(`${CMD} reviews needs one of: list, resolve, reply, import, adopt\n${REVIEWS_HELP}`);
+  err(`${CMD} reviews needs one of: list, resolve, reply, suggest, import, adopt\n${REVIEWS_HELP}`);
   return 1;
 }

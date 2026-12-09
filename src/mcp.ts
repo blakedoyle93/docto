@@ -14,10 +14,10 @@ import { today } from "./decisions.js";
 import { previewChange, previewDiff, runOp, withoutRevivedApprovals, type EditResult } from "./edit.js";
 import { approvalLeak } from "./approval-leak.js";
 import { MAX_BATCH, guidedRenameNote, runBatch } from "./guide.js";
-import { actOnReview, listedReviews } from "./reviews-cli.js";
+import { actOnReview, listedReviews, suggestOnReview } from "./reviews-cli.js";
 import { AGENT_SIGN, loadReviews } from "./reviews.js";
 import { recordHash } from "./render.js";
-import { plainName, plainText } from "./server.js";
+import { SUGGEST_MAX, plainName, plainText } from "./server.js";
 import { applyUndo, planUndo } from "./undo.js";
 import { emptyDocNext } from "./setup.js";
 import { planApprove, planBase, type ApproveMany, type ApprovePlan } from "./approve-many.js";
@@ -440,6 +440,8 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
       id: r.id, status: status(r.status, r.fyi), kind: plainName(r.kind), record: plainName(r.anchor.recordId), ...(r.anchor.element ? { element: plainName(r.anchor.element) } : {}),
       reader: plainName(r.reader), created: r.created, text: plainText(r.text), quote: plainText(r.anchor.quote),
       replies: (r.replies ?? []).map((x) => ({ by: plainName(x.by), ts: x.ts, text: plainText(x.text) })),
+      // Already carries a suggestion (the writer's own, or an agent's answer): it waits on the author, and takes no second one.
+      ...(r.suggestion ? { suggestion_by: r.suggestion.by ?? "writer" } : {}),
       ...(hashes.has(r.anchor.recordId) ? { stale: r.anchor.recordHash !== "" && hashes.get(r.anchor.recordId) !== r.anchor.recordHash } : { record_gone: true }),
     }));
     const open = set.mine.filter((r) => r.status === "pending" && !r.fyi && r.kind !== "reply").length;
@@ -465,11 +467,27 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
   };
   server.registerTool("reply_comment", {
     title: "Reply to a comment", annotations: { readOnlyHint: false, destructiveHint: false },
-    description: "Add a reply to a comment's thread, signed '<agent> (agent)'. The reader sees it in the viewer. It stays open: resolve_comment closes it. Answer what was asked; if a doc change is needed, make it first and say what you changed.",
+    description: "Add a reply to a comment's thread, signed '<agent> (agent)'. The reader sees it in the viewer. It stays open: resolve_comment closes it. Answer what was asked; if a doc change is needed, make it first and say what you changed. An ask to reword a text record (Simpler, More detail, a rewrite) is answered with suggest_comment, not by editing the record.",
     inputSchema: { path, id: short.describe("the comment id from list_comments (or its unique ending)"), agent: agentName, text: z.string().max(2000) },
   }, ({ path: p, id, agent, text }) => {
     if (!text.trim()) return refuse("a reply needs text");
     return reviewTool("reply", p, id, agent, text);
+  });
+  server.registerTool("suggest_comment", {
+    title: "Answer an ask with a suggestion", annotations: { readOnlyHint: false, destructiveHint: false },
+    description: `Answer an ask about a text record's wording (a Simpler or More detail ask, or a comment asking for a rewrite) by putting the record's whole new text on that same comment as one suggestion. This is how you answer such an ask: do not edit the record with set_record. The doc is not changed and nothing is approved: the author sees the old words against the new on the card and accepts or declines it there. text is the record's full new body (plain markdown, at most ${SUGGEST_MAX} characters, no code fence, no line starting ::, no HTML), written against the record as it reads now, so read the doc first. Refused on a comment that is settled, already carries a suggestion, or is on a part of a drawing. dry_run checks it and writes nothing.`,
+    inputSchema: { path, id: short.describe("the comment or ask id (a note id from listen, or from list_comments; its unique ending will do)"), text: z.string().max(SUGGEST_MAX).describe("the record's whole new text"), dry_run: z.boolean().optional() },
+  }, ({ path: p, id, text: t, dry_run }) => {
+    const d = reviewDoc(p);
+    if (!d.ok) return d.out;
+    let res;
+    try {
+      res = suggestOnReview(d.abs, id, t, { dry: dry_run === true });
+    } catch (e) {
+      return refuse(scrub(plainMsg((e as Error).message)));
+    }
+    if (!res.ok) return refuse(scrub(plainMsg(res.error)));
+    return data({ ok: true, id: res.review.id, record: res.record, written: res.written, words: res.words, status: res.written ? "suggested: the doc is not changed. The author accepts or declines it on the page; a suggestion never approves" : "dry run: nothing written" });
   });
   server.registerTool("resolve_comment", {
     title: "Resolve a comment", annotations: { readOnlyHint: false, destructiveHint: false },

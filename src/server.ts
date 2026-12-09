@@ -29,7 +29,7 @@ import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, readRepl
 import { loadDocConfig } from "./doc-config.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
-import { MAX_REPLIES, REVIEW_STATUSES, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review, type Suggestion } from "./reviews.js";
+import { MAX_REPLIES, REVIEW_STATUSES, SUGGEST_KINDS, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review, type Suggestion } from "./reviews.js";
 
 export { MAX_REPLIES, REVIEW_STATUSES, type Review };
 
@@ -155,9 +155,12 @@ export function suggestionTypeProblem(rec: { type: string } | undefined): string
   return (TEXT_TYPES as readonly string[]).includes(rec.type) ? null : "a suggestion can only change a text record (note, claim, evidence, decision, risk, term, goal, action, assumption, requirement, answer)";
 }
 
-/** The optional suggestion on a comment, checked on the parsed value. Line breaks are \n in what is kept. */
-function checkSuggestion(v: unknown, kind: string, anchorHash: string): Checked<Suggestion> {
-  if (kind !== "comment") return { ok: false, error: "suggestion is only for comments" };
+/**
+ * A suggestion, checked on the parsed value. Line breaks are \n in what is kept. The one check for both writers: a reader's
+ * comment (POST /reviews, an import) and the agent's answer (`reviews suggest`, the MCP suggest_comment tool). `anchorHash`
+ * is the record hash the suggestion must be written against. It takes no `by`: who wrote it is set by the caller, never read from the value.
+ */
+export function checkSuggestion(v: unknown, anchorHash: string): Checked<Suggestion> {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return { ok: false, error: "suggestion must be an object" };
   const o = v as Record<string, unknown>;
   const extra = Object.keys(o).find((k) => !SUGGEST_KEYS.includes(k));
@@ -250,7 +253,9 @@ export function validateRequest(
   }
   let suggestion: Suggestion | undefined;
   if (o.suggestion !== undefined) {
-    const g = checkSuggestion(o.suggestion, o.kind, recordHash.value);
+    // A reader writes a suggestion with a comment only: on an ask it is the agent's answer, added by `reviews suggest`.
+    if (o.kind !== "comment") return { ok: false, error: "suggestion is only for comments" };
+    const g = checkSuggestion(o.suggestion, recordHash.value);
     if (!g.ok) return g;
     suggestion = g.value;
   }
@@ -942,7 +947,7 @@ export function createLdocServer(opts: ServeOptions): Server {
     return { ok: true };
   };
   /**
-   * Accept or decline a comment's suggested change (author only). Accept lands the text as a pending change in place and
+   * Accept or decline a suggested change on a comment or an ask, a reader's or the agent's (author only). Accept lands the text as a pending change in place and
    * joins the review (marks, Keep, Undo); it never approves and never keeps an approval. Decline settles the comment and
    * writes no file. Both run in the edit chain, so a second click sees what the first did.
    */
@@ -956,7 +961,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       const found = loadReviews(cur.file).mine.find((r) => r.id === rid);
       if (!found) return { status: 404, body: { ok: false, errors: ["no such comment"] } };
       const sg = found.suggestion;
-      if (found.kind !== "comment" || !sg) return { status: 422, body: { ok: false, errors: ["that comment carries no suggestion"] } };
+      if (!SUGGEST_KINDS.includes(found.kind) || !sg) return { status: 422, body: { ok: false, errors: ["that comment carries no suggestion"] } };
       if (found.status !== "pending") return { status: 409, body: { ok: false, errors: ["that suggestion is already settled"] } };
       const settle = (patch: Parameters<typeof patchReview>[1]): Review | null => {
         try {

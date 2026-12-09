@@ -359,7 +359,7 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "reviews", group: "Comments", summary: "list, answer, resolve and import readers' comments",
-    usage: ["reviews list <file.md> [--all]", "reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]", "reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]", "reviews import <file.md> (<export.json> | --stdin) [--dry-run] [--force]", "reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]"],
+    usage: ["reviews list <file.md> [--all]", "reviews reply <file.md> <review-id> --text T [--by NAME] [--dry-run]", "reviews resolve <file.md> <review-id> [--note T] [--by NAME] [--dry-run]", "reviews suggest <file.md> <review-id> --text-file F|- [--dry-run]", "reviews import <file.md> (<export.json> | --stdin) [--dry-run] [--force]", "reviews adopt <file.md> [--from <old-doc-id>] [--dry-run]"],
     examples: ["reviews list holds.md", 'reviews reply holds.md a1b2c3 --text "Fixed in the impact section." --by Dana', "reviews import holds.md --stdin < pr-comment.txt"],
   },
   {
