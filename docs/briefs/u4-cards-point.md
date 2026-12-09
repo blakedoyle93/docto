@@ -10,9 +10,8 @@ Build (both pages):
 4. Below 1100px, inline cards show as the same one-line chip under the record, tap to expand. Others' cards never sit full size mid-paragraph.
 5. The target chip on the card goes (the highlight replaces it); keep an accessible name saying what it's about. The in-text key chip ("Q7") lost its partner when U2a dropped Qn from the card header: make it the target's dot.
 
-Acceptance: 4821 and 4820 at 390 and 1440: hover a card on a quote, on a flow box and on a whole record, each target marked; click the flow chip, card opens; a record with 5+ comments doesn't grow. Screenshots into docs/render-check/u4/.
+Acceptance: 4821 and 4820 at 390 and 1440: hover a card on a quote, on a flow box and on a whole record, each target marked; click the flow chip, card opens; a record with 5+ comments doesn't grow.
 
-Servers: `npm run build`; `pkill -f u1/showcase.md`; then
-`S=/private/tmp/claude-501/s/604133264578/scratchpad; nohup node dist/cli.js serve $S/u1/showcase.md --author --port 4820 >$S/u1/a.log 2>&1 & nohup node dist/cli.js serve $S/u1/showcase.md --port 4821 >$S/u1/r.log 2>&1 &`
+Live check: you can't run servers. Run `npm run build`; the coordinator walks 4820/4821 and takes the shots. List exactly what to look at.
 
 Report, first line: done / not done per item, files touched, anything cut.

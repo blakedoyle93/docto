@@ -11,9 +11,8 @@ Build (author page only; reader page unchanged):
 5. Sign-off all (R1 ruling stays): after it runs, an Undo toast that puts back exactly the records it signed off (person's click; no agent path may approve, see Approval wall in the checklist).
 6. Rail collapse target is 24px and shows on rail hover.
 
-Acceptance: walk 4820 at 390 and 1440: edit, click a second paragraph (first saves), Esc, Cmd+Enter, delete + Undo, sign-off all + Undo, empty inbox on a doc with no comments. Reader 4821 unchanged. Screenshots into docs/render-check/u3/.
+Acceptance: walk 4820 at 390 and 1440: edit, click a second paragraph (first saves), Esc, Cmd+Enter, delete + Undo, sign-off all + Undo, empty inbox on a doc with no comments. Reader 4821 unchanged.
 
-Servers: `npm run build`; `pkill -f u1/showcase.md`; then
-`S=/private/tmp/claude-501/s/604133264578/scratchpad; nohup node dist/cli.js serve $S/u1/showcase.md --author --port 4820 >$S/u1/a.log 2>&1 & nohup node dist/cli.js serve $S/u1/showcase.md --port 4821 >$S/u1/r.log 2>&1 &`
+Live check: you can't run servers. Run `npm run build`; the coordinator walks 4820/4821 and takes the shots. List exactly what to look at.
 
 Report, first line: done / not done per item, files touched, anything cut.
