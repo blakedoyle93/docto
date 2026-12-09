@@ -211,6 +211,10 @@ export const FLOW_CSS = `
 .fl-scroll>.fl-tools{justify-content:flex-end}
 @media (max-width:699px),(pointer:coarse){.fl-tools button{min-width:44px;min-height:44px}.fl-tools [data-z="reset"]{min-width:56px}}
 @media (prefers-reduced-motion:reduce){.fl-tools{transition:none}}
+/* The tools never cover a box. Where boxes sit under the top right corner they move to the bottom right; where both corners hold boxes the frame gets a band at the top as tall as the tools and the drawing starts under it. The script picks one at layout. */
+.fl.fl-tb>.fl-tools{top:var(--fl-tb)}
+.fl-scroll.fl-tb>.fl-tools{top:0;translate:0 var(--fl-tb)}
+.fl.fl-band>.fl-svg{margin-top:var(--fl-band)}
 .fl-node rect,.fl-node polygon{fill:color-mix(in oklch,var(--k-diagram) 7%,var(--paper));stroke:var(--k-diagram);stroke-width:1.5;stroke-linejoin:round}
 .fl-node text{fill:var(--ink);font:600 13px var(--sans);pointer-events:none}
 .fl-ico{fill:none;stroke:var(--k-diagram);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
@@ -254,7 +258,7 @@ export const FLOW_CSS = `
 .fl-tools,.fl-off-paper{display:none!important}
 .fl-paper{margin:0 auto}
 .fl,.fl.fl-scroll{overflow:visible;break-inside:avoid}
-.fl-svg{height:auto!important;width:100%!important;cursor:default}
+.fl-svg{height:auto!important;width:100%!important;margin-top:0!important;cursor:default}
 .fl.hl .fl-node:not(.on),.fl.hl .fl-edge:not(.on){opacity:1}
 }
 .fl-group text{fill:var(--graphite);font:600 11px var(--sans);letter-spacing:.04em;text-transform:uppercase}
@@ -500,7 +504,24 @@ function wireFlows(root){
         };
         raf(step);
       };
-      apply();
+      // The tools go where no box is: the top right corner, else the bottom right, else a band above the drawing. A
+      // strip that scrolls brings every box under its sticky tools in turn, so there only the height counts.
+      const tools=fl.querySelector(".fl-tools");
+      const place=()=>{
+        fl.classList.remove("fl-tb","fl-band");
+        if(!tools)return;
+        const boxes=[];nodes.forEach(n=>{const r=n.getBoundingClientRect();if(r.width&&r.height)boxes.push(r);});
+        const at=()=>{let l=1/0,t=1/0,r=-1/0,b=-1/0;tools.querySelectorAll("button").forEach(x=>{const q=x.getBoundingClientRect();l=Math.min(l,q.left);t=Math.min(t,q.top);r=Math.max(r,q.right);b=Math.max(b,q.bottom);});return {l,t,r,b};};
+        const covers=(q)=>boxes.some(x=>(sw||(x.left<q.r&&x.right>q.l))&&x.top<q.b&&x.bottom>q.t);
+        const q=at();if(!(q.b>q.t)||!covers(q))return;
+        const th=Math.ceil(q.b-q.t);
+        fl.style.setProperty("--fl-tb",Math.max(6,boxH-th-6)+"px");fl.classList.add("fl-tb");
+        if(!covers(at()))return;
+        fl.classList.remove("fl-tb");fl.style.setProperty("--fl-band",(th+6)+"px");fl.classList.add("fl-band");
+      };
+      apply();place();
+      // A web font that lands later can widen the scale button: place the tools again then.
+      if(document.fonts&&document.fonts.ready)document.fonts.ready.then(place);
       // Playback asks for the step it is on: if it is outside the view (a wide flow at 390 starts panned), centre it.
       fl.__reveal=(el)=>{
         if(typeof el.getBBox!=="function")return;
@@ -524,7 +545,7 @@ function wireFlows(root){
       fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
         // 1.5x a press, from where the last press is heading when it is still on its way.
         // The scale button of a fitted flow at its start scale switches between Fit and Actual size, at once.
-        if(z.dataset.z==="reset"&&FIT&&atStart()){stopTween();fit=!fit;layout();vb=start();apply();}
+        if(z.dataset.z==="reset"&&FIT&&atStart()){stopTween();fit=!fit;layout();vb=start();apply();place();}
         else if(z.dataset.z==="reset")ease(start());else ease(zoomTo(z.dataset.z==="in"?1/1.5:1.5,undefined,undefined,goal||vb));});
       // One finger or the mouse drags; two fingers pinch: the distance between them is the zoom, about the point
       // between them, and that point carries the drawing with it when the fingers travel.

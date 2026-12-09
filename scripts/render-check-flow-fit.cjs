@@ -39,7 +39,7 @@ const tag = process.argv[2] || "after";
       const flv = visible ? fl : rec.locator(".fl.fl-phone").first();
       const s0 = await state(flv);
       console.log("   ", id, JSON.stringify(s0));
-      await flv.hover();
+      await flv.hover({ position: { x: 4, y: 4 } });
       await rec.screenshot({ path: `${out}${tag}-${id}-${w}.png` });
       if (tag === "before") continue;
       if (w >= 600) {
@@ -56,7 +56,7 @@ const tag = process.argv[2] || "after";
         console.log("    actual", JSON.stringify(s1));
         check(`${id} Actual size is ${READ} and scrolls sideways (${s1.scale})`, Math.abs(s1.scale - READ) < 0.02 && s1.scroll);
         check(`${id} button now reads Fit`, s1.btn === "Fit");
-        await flv.hover();
+        await flv.hover({ position: { x: 4, y: 4 } });
         await rec.screenshot({ path: `${out}${tag}-${id}-${w}-actual.png` });
         // Zoom in from Actual size: percent shows, reset comes back to Actual size.
         await flv.locator('[data-z="in"]').click(); await page.waitForTimeout(250);
