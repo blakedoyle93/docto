@@ -31,7 +31,7 @@ const WK_UP="/author/walkthrough/";
 const WK_MAX=${WT_MAX_EVENTS};
 // A lower limit may be set by a test (window.__wkMaxMs); never a higher one.
 const WK_MAX_MS=(typeof window!=="undefined"&&typeof window.__wkMaxMs==="number"&&window.__wkMaxMs>0&&window.__wkMaxMs<${WT_MAX_MS})?window.__wkMaxMs:${WT_MAX_MS};
-const wk={later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null};
+const wk={later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null,thread:""};
 const wkHdr=(h)=>Object.assign({"${AUTHOR_HEADER}":AU_TOKEN},typeof DOC_HDR!=="undefined"?DOC_HDR:{},h);
 // What the server said when it refused: its words, plain.
 async function wkWhy(r){try{const j=await r.json();return String(j.error||(j.errors&&j.errors[0])||"").slice(0,200);}catch(e){return "";}}
@@ -241,12 +241,14 @@ async function wkFinish(){
   for(const s of [wk.disp,wk.mic])if(s)s.getTracks().forEach((x)=>x.stop());
   wk.log.push({t:ms,kind:"stop"});
   wkPill("Saving your recording",false,0);
+  // The recording and the conversation it continues (Record more), kept before anything awaited: a new recording may start while this one saves.
+  const rid=wk.id,thr=wk.thread;
   await wk.q;
   let ok=false,signed=true;
   // Sent after a failure too: it frees the server's place (and keeps what was written up to the failure).
   if(wk.seq>0){
     try{
-      const r=await fetch(WK_UP+wk.id+"/done",{method:"POST",headers:wkHdr({"content-type":"application/json"}),body:JSON.stringify({mime:wk.mime,surface:wk.surface,hasAudio:wk.audio,durationMs:ms,log:wk.log})});
+      const r=await fetch(WK_UP+rid+"/done",{method:"POST",headers:wkHdr({"content-type":"application/json"}),body:JSON.stringify(Object.assign({mime:wk.mime,surface:wk.surface,hasAudio:wk.audio,durationMs:ms,log:wk.log},thr?{thread:thr}:{}))});
       ok=r.ok;
       if(ok){try{signed=(await r.clone().json()).signed!==false;}catch(e){}}
       if(!ok&&!wk.failWhy)wk.failWhy=await wkWhy(r);
@@ -262,7 +264,7 @@ async function wkFinish(){
   // Saved: the progress line (agent-client.ts) takes the pill slot. A word first when something was cut short.
   const cut=failed?Lab+" saved, but it stopped early"+(why?": "+why:"."):capped?Lab+" saved. It stopped at the 60 minute limit.":"";
   const unsigned=signed?"":"Saved, but Doctopus cannot be told about it on this computer.";
-  if(signed&&typeof agMine==="function")agMine(true);
+  if(signed&&typeof agMine==="function")agMine(true,rid,thr);
   if(cut||unsigned)wkSay((cut&&unsigned?cut+" ":cut)+unsigned,9000);
   else wkPillOff();
 }
@@ -275,7 +277,8 @@ function walkWire(){
     const n=document.getElementById("mi-note");if(n)n.classList.add("hm-solid");
     return;
   }
-  b.addEventListener("click",()=>{if(!wk.on)wkStart();});
+  // A recording from the Menu starts a new conversation; Record more (the result card) names the one it continues.
+  b.addEventListener("click",()=>{if(!wk.on&&!wk.busy){wk.thread="";wkStart();}});
   // The octopus that started the recording stops it: no menu during a recording, a save or while the share and microphone prompts are open.
   const host=document.getElementById("more"),btn=document.getElementById("more-btn");
   if(host&&btn){

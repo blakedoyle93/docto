@@ -93,6 +93,8 @@ export interface Change {
   why?: string;
   /** What the record was at the checkpoint against what it is now (previewChange). */
   diff: string;
+  /** Review reports only: the record is not as the agent left it (a hand edit), so Undo shows a preview first. */
+  handEdited?: true;
 }
 export type Compared = { ok: true; items: Change[]; blocks: { cur: Map<string, string>; old: Map<string, string> }; recs: { cur: Map<string, DocRecord>; old: Map<string, DocRecord> } } | { ok: false; error: string };
 
@@ -104,6 +106,7 @@ function blockOf(lines: string[], r: DocRecord): string[] | null {
   return b;
 }
 const isApproved = (r: DocRecord) => r.status === "approved" || r.extra?.[APPROVED_BY] !== undefined || r.extra?.[APPROVED_ON] !== undefined;
+const isApprovedRec = (r: DocRecord | undefined): boolean => r !== undefined && isApproved(r);
 function titleOf(r: DocRecord): string {
   const first = (r.label ?? r.body.split("\n").find((l) => l.trim() !== "") ?? r.id).trim();
   return plainMsg(first.length > 80 ? `${first.slice(0, 79)}…` : first) || r.id;
@@ -327,12 +330,113 @@ export function startCheckpoints(file: string, o: CheckpointOpts = {}): Checkpoi
 
 // ---- what changed since, and reverting one record ----
 
-export interface VersionsReport { ref: { id: string; at: string; who: Who } | null; items: Change[]; note?: string }
+export interface VersionsReport { ref: { id: string; at: string; who: Who } | null; items: Change[]; note?: string; /** True when the report is against a named review base (see checkpointBase), not the newest differing checkpoint. */ review?: true }
 
-/** The newest checkpoint that is not the doc as it reads now, and what differs from it. Reads only. */
-export function versionsReport(file: string, current: string, pendingWho: Who | null = null): VersionsReport {
+/**
+ * Keep the doc as it reads now and name that version: the exact base a review's Undo puts records back to (taken at the start of an
+ * agent turn). The version already newest counts when the doc has not moved since. Null when no version could be named. Never throws.
+ */
+export function checkpointBase(file: string, cp: Checkpoints): string | null {
+  try {
+    const t = cp.checkpoint("outside");
+    if (t && t.ok) return t.entry.id;
+    const newest = listVersions(file)[0];
+    if (!newest) return null;
+    const b = readRegular(realpathSync.native(file), VERSION_MAX_BYTES);
+    return b && hashText(b.toString("utf8")) === newest.sha ? newest.id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The ids of the records that differ between version `baseId` and `current` (a renamed record gives both ids). Empty when the version cannot be read. */
+export function changedIds(file: string, baseId: string, current: string): string[] {
+  const text = readVersion(file, baseId);
+  if (text === null) return [];
+  const c = compareDocs(file, text, current);
+  if (!c.ok) return [];
+  return c.items.flatMap((i) => (i.from ? [i.id, i.from] : [i.id])).slice(0, ID_LIST_MAX * 2);
+}
+
+const reviewPath = (file: string) => join(place(file, SUB).dir, "review.json");
+/**
+ * The review in progress, kept beside the versions so the marks survive a restart. Shape of review.json:
+ * { base: versionId, ids: [recordId], hashes: { recordId: sha1 of the record's block as the agent's last turn left it }, hand: [recordId sticky hand-edited] }.
+ */
+export interface SavedReview { base: string; ids: string[]; hashes: Record<string, string>; hand: string[] }
+/** Each record's block text hashed, by id. Null when the doc does not read cleanly. */
+export function blockHashes(file: string, text: string): Map<string, string> | null {
+  try {
+    const p = parseDoc(text, file);
+    if (p.errors.length) return null;
+    const lines = text.split("\n");
+    const out = new Map<string, string>();
+    for (const r of p.doc.records) {
+      const b = blockOf(lines, r);
+      if (!b) return null;
+      out.set(r.id, hashText(b.join("\n")));
+    }
+    return out;
+  } catch { return null; }
+}
+/** Null clears it. Never throws. */
+export function saveReview(file: string, r: SavedReview | null): void {
+  try {
+    if (unsafe(file, SUB)) return;
+    if (r === null) { rmSync(reviewPath(file), { force: true }); return; }
+    const p = place(file, SUB);
+    mkdirSync(p.dir, { recursive: true });
+    ensureIgnore(p);
+    atomic(reviewPath(file), `${JSON.stringify(r)}\n`);
+  } catch { /* the review stays in memory */ }
+}
+export function loadReview(file: string): SavedReview | null {
+  try {
+    if (unsafe(file, SUB)) return null;
+    const text = readBook(reviewPath(file));
+    if (text === null) return null;
+    const o = JSON.parse(text) as { base?: unknown; ids?: unknown; hashes?: unknown; hand?: unknown };
+    if (!isVersionId(o.base) || !listVersions(file).some((v) => v.id === o.base)) return null;
+    const hashes: Record<string, string> = {};
+    if (typeof o.hashes === "object" && o.hashes !== null && !Array.isArray(o.hashes)) {
+      for (const [k, v] of Object.entries(o.hashes as Record<string, unknown>).slice(0, ID_LIST_MAX)) {
+        if (k.length <= 80 && typeof v === "string" && /^[0-9a-f]{40}$/.test(v)) hashes[k] = v;
+      }
+    }
+    return { base: o.base, ids: idList(o.ids), hashes, hand: idList(o.hand) };
+  } catch { return null; }
+}
+
+/** What versionsReport needs to tell a hand edit from the agent's own text: the stored block hashes, the sticky ids, and whether a turn is running. */
+export interface ReviewMarks { hashes: ReadonlyMap<string, string>; hand: ReadonlySet<string>; busy: boolean }
+
+/**
+ * The newest checkpoint that is not the doc as it reads now, and what differs from it. Reads only.
+ * baseId: a review's base (checkpointBase). Then the report is against exactly that version, and a record that is approved now is not listed
+ * (a person decided it): what is left is what still waits for a Keep or an Undo. Falls back to the newest-checkpoint report when the base is gone.
+ */
+export function versionsReport(file: string, current: string, pendingWho: Who | null = null, baseId: string | null = null, onlyIds: ReadonlySet<string> | null = null, marks: ReviewMarks | null = null): VersionsReport {
   const cur = hashText(current);
   const list = listVersions(file);
+  if (baseId !== null) {
+    const base = list.find((v) => v.id === baseId);
+    const text = base ? readVersion(file, base.id) : null;
+    if (base && text !== null) {
+      const c = compareDocs(file, text, current);
+      const r = { id: base.id, at: base.at, who: "outside" as Who };
+      if (!c.ok) return { ref: r, items: [], note: c.error, review: true };
+      // onlyIds: the records the agent's turns wrote. Another pending record (changed by hand, the CLI, a pull) is not part of the review.
+      const items = c.items.filter((i) => (onlyIds === null || onlyIds.has(i.id)) && (i.state === "removed" || !isApprovedRec(c.recs.cur.get(i.id)))).slice(0, ITEMS_MAX).map((i): Change => {
+        if (!marks || i.state === "removed") return i;
+        const now = c.blocks.cur.get(i.id);
+        const was = marks.hashes.get(i.id);
+        // A hand edit: sticky, or the text no longer is what the agent left; with no hash yet, a turn still running may be mid-write.
+        const hand = marks.hand.has(i.id) || (was !== undefined ? now === undefined || hashText(now) !== was : marks.busy);
+        return hand ? { ...i, handEdited: true } : i;
+      });
+      return { ref: r, items, review: true };
+    }
+  }
   // The newest differing checkpoint that reads back (one unreadable copy does not hide the rest).
   for (const [i, ref] of list.entries()) {
     if (ref.sha === cur) continue;

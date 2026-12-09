@@ -28,7 +28,8 @@ export const BEAT_MS = 5000;
 const LIVE_READ_MAX = 512 * 1024;
 const TO_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 
-export interface SayLine { at: string; to: string; stage: LiveStage; text: string }
+/** failed: set by the runner on its own error reply lines (a plain flag, so the page does not guess from the words). */
+export interface SayLine { at: string; to: string; stage: LiveStage; text: string; failed?: true }
 
 const isStage = (s: unknown): s is LiveStage => typeof s === "string" && (LIVE_STAGES as readonly string[]).includes(s);
 
@@ -46,13 +47,13 @@ export function cleanSay(s: string, max: number): string {
 }
 
 /** A line to store, or why not. Nothing about the caller's folder appears in the reason. */
-export function makeSay(input: { to: unknown; stage: unknown; text?: unknown }, now: Date = new Date()): { ok: true; line: SayLine } | { ok: false; error: string } {
+export function makeSay(input: { to: unknown; stage: unknown; text?: unknown; failed?: boolean }, now: Date = new Date()): { ok: true; line: SayLine } | { ok: false; error: string } {
   if (!isStage(input.stage)) return { ok: false, error: `stage must be one of ${LIVE_STAGES.join(", ")}` };
   if (typeof input.to !== "string" || !TO_SHAPE.test(input.to)) return { ok: false, error: `to must be a note or walkthrough id: letters, digits, . _ -, at most ${SAY_TO_MAX} characters` };
   if (input.text !== undefined && typeof input.text !== "string") return { ok: false, error: "text must be a string" };
   const text = cleanSay(input.text ?? "", sayMax(input.stage));
   if (input.stage === "asking" && text === "") return { ok: false, error: "asking needs text: the question" };
-  return { ok: true, line: { at: now.toISOString(), to: input.to, stage: input.stage, text } };
+  return { ok: true, line: { at: now.toISOString(), to: input.to, stage: input.stage, text, ...(input.failed === true ? { failed: true as const } : {}) } };
 }
 
 /** The live folder is a real folder in the doc's own folder, never a link. */
@@ -130,7 +131,7 @@ function checkedSay(l: string): SayLine | null {
   try {
     const o = JSON.parse(l) as Record<string, unknown>;
     if (typeof o !== "object" || o === null || !isStage(o.stage) || typeof o.to !== "string" || !TO_SHAPE.test(o.to) || typeof o.at !== "string") return null;
-    return { at: cleanSay(o.at, 40), to: o.to, stage: o.stage, text: cleanSay(typeof o.text === "string" ? o.text : "", sayMax(o.stage)) };
+    return { at: cleanSay(o.at, 40), to: o.to, stage: o.stage, text: cleanSay(typeof o.text === "string" ? o.text : "", sayMax(o.stage)), ...(o.failed === true ? { failed: true as const } : {}) };
   } catch { return null; }
 }
 

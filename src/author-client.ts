@@ -83,6 +83,27 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .qlog .au-go,.qlog button[type=submit]{background:var(--ink);color:var(--paper)}
 .qlog .au-do:disabled{opacity:.4;cursor:default}
 @media (max-width:699px){.qgrid{grid-template-columns:minmax(0,1fr)}}
+/* Review in place: a record the agent changed carries its state word, Keep and Undo. Beside the text in the margin from 1100px, under the record below that and under a drawn record at every width. The fold sits under the record. Existing tokens only; the visual designer settles colour and type. */
+.au-mark{display:contents}
+.au-mhead{display:flex;align-items:center;flex-wrap:wrap;gap:0 var(--s3);margin:var(--s3) 0 0;font:500 var(--t1)/1.3 var(--sans)}
+.au-mrow{display:flex;gap:var(--s2)}
+.au-ms{min-height:44px;padding:0;border:0;background:none;color:var(--ink);font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;text-decoration:underline dashed var(--warn) 2px;text-underline-offset:5px;cursor:pointer}
+.au-mb{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
+.au-mb:hover:not(:disabled){background:var(--ink);color:var(--paper)}
+.au-mb.au-mk{background:var(--ink);color:var(--paper)}
+.au-mb.au-mk:hover:not(:disabled){background:var(--brand);border-color:var(--brand)}
+.au-mb:disabled{opacity:.4;cursor:default}
+.au-ms:focus-visible,.au-mb:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.au-mfold{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);min-width:0;margin:var(--s2) 0 0}
+.au-mfold[hidden]{display:none}
+.au-mout{margin:var(--s1) 0 0;color:var(--ink);font:700 var(--t1)/1.3 var(--sans)}
+.au-mout:empty{display:none}
+@media (min-width:1100px){
+.rec>.rbody>.au-mark>.au-mhead{grid-column:3;grid-row:1;align-self:start}
+.rec>.rbody>.au-mark>.au-mfold,.rec>.rbody>.au-mark>.au-mout{grid-column:1}
+.rec>.rbody:has(>.au-mark)>.rail{margin-top:calc(var(--s2) + var(--s3) + 44px)}}
+@media (forced-colors:active){.au-ms{text-decoration-color:CanvasText}}
+@media print{.au-mark{display:none!important}}
 ${GUIDE_CSS}${IMAGE_CSS}${WALK_CSS}${AGENT_CSS}`;
 
 export function authorScript(): string {
@@ -335,6 +356,8 @@ function auToastArm(t,ms){
   },ms);
 }
 function auToastShow(){
+  // While review marks are on the page their Keep and Undo take the place of the toast (it would cover the result card); the Menu row still opens it.
+  if(!auToastForce&&typeof auMarkItems==="function"&&auMarkItems().length>0)return;
   auToastOff=false;
   const t=main.querySelector(".au-undo");if(!t)return;
   t.hidden=false;auToastSize();auToastArm(t,10000);
@@ -350,7 +373,7 @@ document.addEventListener("keydown",(e)=>{
 });
 function auUndoSync(){
   const mu=document.getElementById("mi-undo");
-  if(mu){mu.hidden=auUndoText===null;if(!mu.dataset.wired){mu.dataset.wired="1";mu.addEventListener("click",()=>auToastShow());}}
+  if(mu){mu.hidden=auUndoText===null;if(!mu.dataset.wired){mu.dataset.wired="1";mu.addEventListener("click",()=>{auToastForce=true;try{auToastShow();}finally{auToastForce=false;}});}}
 }
 // Changes: what differs from the newest saved version, one row per record. Shown only when there is something. Every row's text
 // goes in through textContent. Revert is a dry run first, then Apply, which carries the base that dry run read: if the file moved
@@ -374,7 +397,8 @@ async function auVerLoad(){
   }catch(e){return;}
   if(n!==auVerSeq)return;
   auVerDone.clear();
-  auVer={ref:j.ref&&typeof j.ref.id==="string"?j.ref:null,items:j.items.filter(it=>it&&typeof it.id==="string")};
+  // review: the report is against the version taken when the agent's first turn began (the server's review base), so marks and Keep / Undo are drawn from it.
+  auVer={ref:j.ref&&typeof j.ref.id==="string"?j.ref:null,items:j.items.filter(it=>it&&typeof it.id==="string"),review:j.review===true};
   auVerSync();
 }
 function auVerSync(){
@@ -388,7 +412,8 @@ function auVerSync(){
     if(n===0)auVerClose(auVerPanel.contains(document.activeElement));
     else auVerDraw();
   }
-  // The Menu's "N to review" row and the pill follow the same list.
+  // The marks on the page, then the Menu's "N to review" row, the pill and the card follow the same list.
+  auMarkSync();
   if(typeof agReviewSync==="function")agReviewSync();
 }
 function auVerClose(back){
@@ -511,6 +536,186 @@ document.addEventListener("keydown",(e)=>{
   if(el.matches&&el.matches("input,textarea,select,[contenteditable]"))return;
   e.preventDefault();auVerClose(true);
 });
+// ---- Review in place (S25b). The records the agent's last review changed carry a state word (a fold that shows what changed), Keep and Undo,
+// drawn from the same /author/versions items as the Changes panel (the server reports against the version taken when the review began).
+// Keep signs that one record off through the Menu's sign-off write (/author/signoff: dry run for the plan base, then the write bound to it), only
+// from a person's own click. Undo puts that one record back through the row's revert. Both go in line with every other write; both wait for the server.
+let auMarkBusy=false,auMarkWant=null,auToastForce=false;
+// The undecided changes that have a place on the page, in page order: the record is there and still pending. A removed record has no place.
+function auMarkItems(){
+  const out=[];
+  if(!auVer||!auVer.review||!auVer.ref)return out;
+  for(const it of auVerItems()){
+    if(it.state==="removed")continue;
+    const rec=findRec(it.id);
+    if(!rec||rec.getAttribute("data-status")!=="pending")continue;
+    out.push({it:it,rec:rec});
+  }
+  out.sort((a,b)=>a.rec===b.rec?0:(a.rec.compareDocumentPosition(b.rec)&Node.DOCUMENT_POSITION_FOLLOWING)?-1:1);
+  return out;
+}
+function auMarkRemoved(){
+  if(!auVer||!auVer.review)return 0;
+  return auVerItems().filter(it=>it.state==="removed").length;
+}
+const auMarkKey=(it)=>it.id+"\\n"+it.state+"\\n"+(typeof it.diff==="string"?it.diff:"");
+function auMarkLock(on){document.querySelectorAll(".au-mb,.ag-cb").forEach(b=>{b.disabled=on;});}
+// The marks follow the list: one for each undecided record, none for the rest. A mark that stays is kept (open fold, focus); one whose change moved is drawn again.
+function auMarkSync(){
+  if(typeof main==="undefined"||!main)return;
+  const list=auMarkItems(),want=new Map();
+  for(const m of list)want.set(m.it.id,m);
+  const had=new Map();
+  main.querySelectorAll(".au-mark").forEach(x=>{
+    const id=x.getAttribute("data-au-mark"),m=want.get(id);
+    const host=m?(m.rec.querySelector(":scope > .rbody")||m.rec):null;
+    if(m&&x.parentNode===host&&x.getAttribute("data-k")===auMarkKey(m.it))return;
+    const sw=x.querySelector(".au-ms"),a=document.activeElement;
+    had.set(id,{open:!!sw&&sw.getAttribute("aria-expanded")==="true",focus:a&&x.contains(a)?a.getAttribute("data-au")||"":""});
+    x.remove();
+  });
+  for(const m of list){
+    const host=m.rec.querySelector(":scope > .rbody")||m.rec;
+    if(host.querySelector(":scope > .au-mark"))continue;
+    const h=had.get(m.it.id),box=auMark(m.it,h&&h.open);
+    host.append(box);
+    if(h&&h.focus){const b=box.querySelector('[data-au="'+h.focus+'"]');if(b)b.focus({preventScroll:true});}
+  }
+  // A decision was made: focus goes to Keep on the next undecided change (the octopus after the last), and the live region says what is left.
+  const w=auMarkWant;
+  if(w&&!w.ids.some(id=>want.has(id))){
+    auMarkWant=null;
+    auSay(w.verb+"."+(list.length?" "+list.length+" left.":""));
+    const next=(w.pref||[]).find(id=>want.has(id));
+    const k=next?main.querySelector('.au-mark[data-au-mark="'+CSS.escape(next)+'"] [data-au="keep"]'):null;
+    if(k)k.focus();
+    else if(!list.length){const mb=document.getElementById("more-btn");if(mb)mb.focus();}
+  }
+}
+function auMark(it,open){
+  const name=typeof it.title==="string"&&it.title?it.title:it.id;
+  const word=it.state==="added"?"New":it.state==="renamed"?"Renamed":"Changed";
+  const box=auEl("div",{class:"au-mark",role:"group","aria-label":word+": "+name,"data-au-mark":it.id,"data-k":auMarkKey(it)});
+  // The state word is the fold's button: it says what happened and, when pressed, what changed.
+  const sw=auEl("button",{type:"button",class:"au-ms","aria-expanded":"false",text:word});
+  const fold=auEl("div",{class:"au-mfold",hidden:""});
+  fold.append(auDiffNode(typeof it.diff==="string"?it.diff:""));
+  if(!it.revertable&&typeof it.why==="string"&&it.why)fold.append(auEl("p",{class:"au-why",text:it.why}));
+  const out=auEl("div",{class:"au-mout",role:"status","aria-live":"polite"});
+  const keep=auEl("button",{type:"button",class:"au-mb au-mk","data-au":"keep",text:"Keep","aria-label":"Keep "+name});
+  const acts=auEl("div",{class:"au-mrow"},keep);
+  let undo=null;
+  if(it.revertable){undo=auEl("button",{type:"button",class:"au-mb","data-au":"undo",text:"Undo","aria-label":"Undo "+name});acts.append(undo);}
+  box.append(auEl("div",{class:"au-mhead"},sw,acts),fold,out);
+  const show=(o)=>{sw.setAttribute("aria-expanded",o?"true":"false");fold.hidden=!o;};
+  if(open)show(true);
+  sw.addEventListener("click",()=>show(sw.getAttribute("aria-expanded")!=="true"));
+  // Only a person's own click or key signs anything off: a script's dispatched event (isTrusted false) does nothing.
+  keep.addEventListener("click",(e)=>{if(!e.isTrusted)return;auKeepOne(it,name,out,keep);});
+  if(undo)undo.addEventListener("click",()=>auUndoOne(it,name,out,undo));
+  return box;
+}
+// Where focus goes after deciding this one: the changes after it in page order, then the ones before.
+function auMarkPref(id){
+  const order=auMarkItems().map(m=>m.it.id),i=order.indexOf(id);
+  return i<0?order:order.slice(i+1).concat(order.slice(0,i));
+}
+function auMarkMsg(j,what){
+  if(j.status===409)return "The doc changed. Check it again.";
+  if(j.status===0)return "The server is not answering.";
+  return j.errors&&j.errors[0]?String(j.errors[0]):what;
+}
+async function auSignoffPost(body){
+  const run=async()=>{
+    try{
+      const r=await fetch("/author/signoff",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify(body)});
+      let x;try{x=await r.json();}catch(e){x={ok:false,errors:["Unexpected reply ("+r.status+")"]};}
+      x.status=r.status;return x;
+    }catch(e){return {ok:false,status:0,errors:[]};}
+  };
+  if(body.dry===true)return run();
+  // In line with every other write, so it carries the hash the one before it left; auBusy keeps the live feed from drawing alongside it.
+  const p=auQ.then(run,run);auQ=p.catch(()=>{});
+  auBusy++;
+  try{return await p;}finally{auBusy--;}
+}
+// Sign off exactly these records. With a plan base (Keep all: the list the person was shown) it is written bound to that base; without one (Keep on one
+// record) the server's dry run gives the base for exactly that one record, and the write follows at once. The server signs off nothing it did not list.
+// page: the hash of the file the person was looking at (AU_BASE then): the server refuses (409) when the file moved since.
+async function auKeep(ids,base,page){
+  let b=base,pg=typeof page==="string"?page:AU_BASE;
+  if(typeof b!=="string"){
+    const d=await auSignoffPost({ids:ids,dry:true,page:pg});
+    if(!d.ok)return d;
+    const got=Array.isArray(d.lines)?d.lines.map(l=>l&&l.id):[];
+    if(typeof d.base!=="string"||got.length!==ids.length||ids.some(x=>got.indexOf(x)<0))return {ok:false,status:409,errors:[]};
+    b=d.base;
+  }
+  const j=await auSignoffPost({ids:ids,base:b,page:pg});
+  if(j.ok&&typeof j.base==="string")auSetBase(j.base);
+  return j;
+}
+async function auKeepOne(it,name,out,btn){
+  // Set before any await: a second press (double click, held key) finds it and does nothing.
+  if(auMarkBusy)return;
+  auMarkBusy=true;auMarkLock(true);out.textContent="";
+  try{
+    const pref=auMarkPref(it.id);
+    const j=await auKeep([it.id]);
+    if(j.ok){
+      auMarkWant={ids:[it.id],verb:"Kept",pref:pref};
+      await auDone(j,{});
+      return;
+    }
+    out.textContent=auMarkMsg(j,"Could not keep it.");
+    auMarkWant=null;
+    auVerLoad();
+  }finally{auMarkBusy=false;auMarkLock(false);if(btn&&btn.isConnected&&!auMarkWant)btn.focus({preventScroll:true});}
+}
+async function auUndoOne(it,name,out,btn){
+  if(auMarkBusy)return;
+  auMarkBusy=true;auMarkLock(true);out.textContent="";
+  const ref=auVer&&auVer.ref;
+  let preview=null,pref=[];
+  try{
+    if(!ref){out.textContent="The doc changed. Check it again.";return;}
+    pref=auMarkPref(it.id);
+    // The dry run gives the base of the file it read: the write is refused (409) when the file moved since, so nothing the preview did not see is written.
+    const d=await auPost("revert",{version:ref.id,id:it.id},true);
+    if(!d.ok||typeof d.base!=="string"){out.textContent=auMarkMsg(d,"Could not put it back.");auVerLoad();return;}
+    // The server says the record is not as the agent left it (a hand edit): Undo would drop that too, so it previews first.
+    if(it.handEdited){preview=d;return;}
+    await auUndoWrite(it,ref,d.base,pref,out);
+  }finally{auMarkBusy=false;auMarkLock(false);if(preview)auUndoPreview(it,ref,preview,out,btn,pref);else if(btn&&btn.isConnected&&!auMarkWant)btn.focus({preventScroll:true});}
+}
+async function auUndoWrite(it,ref,base,pref,out){
+  const w=await auPost("revert",{version:ref.id,id:it.id},false,{base:base});
+  if(w.ok){
+    auVerDone.add(auVerKey(ref,it));
+    // An older versions report still in flight must not bring it back.
+    auVerSeq++;
+    auMarkWant={ids:[it.id],verb:"Put back",pref:pref};
+    auVerSync();
+    await auDone(w,{});
+    return true;
+  }
+  out.textContent=auMarkMsg(w,"Could not put it back.");
+  auMarkWant=null;
+  auVerLoad();
+  return false;
+}
+// The existing preview (as the Changes row shows it): the diff of what Undo would write, then Apply or Cancel. Nothing is written before Apply.
+function auUndoPreview(it,ref,d,out,btn,pref){
+  const apply=auEl("button",{type:"button",class:"au-mb au-mk",text:"Apply"}),cancel=auEl("button",{type:"button",class:"au-mb",text:"Cancel"});
+  out.replaceChildren(auEl("span",{text:"This was also changed by hand. Preview only, nothing written yet."}),auDiffNode(typeof d.diff==="string"?d.diff:""),auEl("div",{class:"au-mrow"},apply,cancel));
+  apply.focus({preventScroll:true});
+  cancel.addEventListener("click",()=>{out.replaceChildren();if(btn&&btn.isConnected)btn.focus({preventScroll:true});});
+  apply.addEventListener("click",async()=>{
+    if(auMarkBusy)return;
+    auMarkBusy=true;auMarkLock(true);
+    try{await auUndoWrite(it,ref,d.base,pref,out);}finally{auMarkBusy=false;auMarkLock(false);}
+  });
+}
 // One change, checked then written: the dry run's diff (or the server's refusal), then Apply. Shared by the in-place
 // editor, Delete and the heading rename. write() skips the preview, for a change with nothing to warn about.
 function auProposer(o){
@@ -957,6 +1162,9 @@ function auPeri(nd){
   const imp=(n)=>document.importNode(n,true);
   // "N not signed off" in the Menu follows the file.
   soSync(nd);
+  // Records drawn again lose their mark: it is put back on the ones still waiting for a decision.
+  auMarkSync();
+  if(typeof agReviewSync==="function")agReviewSync();
   const wb=both("why-btn");
   if(wb){const a=wb[0].querySelector(".why-c"),b=wb[1].querySelector(".why-c");if(a&&b)a.textContent=b.textContent;}
   const cb=both("contra-btn");

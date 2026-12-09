@@ -18,7 +18,7 @@ import { loadDocConfig } from "./doc-config.js";
 import { MEDIA_FILE, findTools, prepare, resolveMedia, walkPrompt } from "./transcribe.js";
 import { WT_ID, writeReply } from "./walkthrough.js";
 import { loadKey } from "./listen-key.js";
-import { BEAT_FRESH_MS, SAY_TEXT_MAX, STOPPED_TEXT, appendSay, beatInfo, makeSay, realFolder, startBeat, watchTicks, type LiveStage } from "./live.js";
+import { BEAT_FRESH_MS, SAY_TEXT_MAX, STOPPED_TEXT, appendSay, beatInfo, makeSay, readSays, realFolder, startBeat, watchTicks, type LiveStage } from "./live.js";
 import { actOnReview } from "./reviews-cli.js";
 import { AGENT_SIGN, reviewsDirOf, type Review } from "./reviews.js";
 import { plainMsg } from "./records.js";
@@ -41,7 +41,12 @@ const MCP_FILE = "runner-mcp.json";
 /** The server name in the mcp config: tool names read mcp__docto__<tool>. */
 const SERVER = "docto";
 
-export interface Runner { stop(): void; state(): { busy: string | null } }
+export interface Runner {
+  stop(): void;
+  state(): { busy: string | null };
+  /** Queue a recording again, though it was tried already (it failed, or its reply was an error). False when it is not there to answer. */
+  retry(id: string): boolean;
+}
 export type RunnerStart = { ok: true; runner: Runner } | { ok: false; error: string };
 export interface RunnerOptions {
   /** Where `claude` is, for tests. Default: PATH, then ~/.local/bin/claude. */
@@ -49,6 +54,29 @@ export interface RunnerOptions {
   turnMs?: number;
   pollMs?: number;
   log?: (line: string) => void;
+  /** Called as an agent turn is about to start (just before the agent runs, after a recording is transcribed) and when it ends. The server takes the review's base checkpoint at "start". */
+  onTurn?: (e: { phase: "start" | "end"; id: string; walk: boolean }) => void;
+}
+
+const TOOL_NOTES_FILE = "tool-notes.md";
+const TOOL_NOTES_MAX = 256 * 1024;
+const TOOL_NOTES_ADD_MAX = 4000;
+
+/**
+ * The part of a recording's reply that is about the tool, not the doc: the words after the line that starts "About Docto", or null.
+ * A line scan with no pattern over the text.
+ */
+export function aboutDocto(text: string): string | null {
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const t = (lines[i] as string).trim();
+    if (t.length < 11 || t.slice(0, 11).toLowerCase() !== "about docto") continue;
+    const colon = t.indexOf(":");
+    const rest = [colon >= 0 && colon < 60 ? t.slice(colon + 1) : "", ...lines.slice(i + 1)].map((l) => plainMsg(l).trim()).filter((l) => l !== "");
+    const out = rest.join("\n").slice(0, TOOL_NOTES_ADD_MAX).trim();
+    return out === "" ? null : out;
+  }
+  return null;
 }
 
 /**
@@ -205,6 +233,8 @@ interface Walk { id: string; media: string; durationMs: number; hasVideo: boolea
 /** One thing to answer: an author's note or reply (review set), or a recording (walk set). thread: the conversation its say lines and reply go to. */
 interface Item {
   name: string; review: Review | null; walk: Walk | null; id: string; doc: string; thread: string; text: string; sigs: string[]; key: string;
+  /** The conversation whose saved agent session this turn resumes and leaves. Its own thread, except a recording that continues an earlier one (Record more). */
+  resume: string;
   /** For a recording, set once it is transcribed: the turn's prompt and the tools it may use. */
   prompt?: string;
   allow?: string[];
@@ -233,7 +263,7 @@ function itemOf(u: Unanswered): Item | null {
   const sig = u.sigs[0];
   const said = u.line.event === "reply" ? (sig === undefined ? undefined : review.replies?.find((x) => x.sig === sig)?.text) : review.text;
   if (!said) return null;
-  return { name: u.name, review, walk: null, id: review.id, doc: review.doc, thread: review.to ?? review.id, text: said, sigs: u.sigs, key: `${u.name}|${u.sigs.join(",")}` };
+  return { name: u.name, review, walk: null, id: review.id, doc: review.doc, thread: review.to ?? review.id, resume: review.to ?? review.id, text: said, sigs: u.sigs, key: `${u.name}|${u.sigs.join(",")}` };
 }
 
 /** The recording an unanswered entry stands for, or null. The entry was checked (signed manifest, doc here) by `unanswered`; the media name is checked again. */
@@ -247,7 +277,7 @@ function walkItemOf(u: Unanswered): Item | null {
   if (!MEDIA_FILE.test(media) || typeof l.durationMs !== "number" || typeof l.hasVideo !== "boolean" || typeof l.hasAudio !== "boolean") return null;
   return {
     name: u.name, review: null, walk: { id: l.id, media, durationMs: l.durationMs, hasVideo: l.hasVideo, hasAudio: l.hasAudio },
-    id: l.id, doc, thread: l.id, text: "", sigs: [], key: `walk|${u.name}`,
+    id: l.id, doc, thread: l.id, resume: u.walk.thread ?? l.id, text: "", sigs: [], key: `walk|${u.name}`,
   };
 }
 
@@ -303,22 +333,23 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
 
   const abort = new AbortController();
   const docFile = (it: Item): string => join(folder, it.doc);
-  const say = (it: Item, stage: LiveStage, text = ""): void => {
+  const say = (it: Item, stage: LiveStage, text = "", failed = false): void => {
     // After a stop, a recording's thread ends on the stop marker: a late progress line would read as "still working" and hold it back from the next Start.
     if (stopped && it.walk && text !== STOPPED_TEXT) return;
     try {
       // Lines go to the conversation (the sheet shows them by thread id); a note outside any thread gets its own id.
-      const m = makeSay({ to: it.thread, stage, text });
+      const m = makeSay({ to: it.thread, stage, text, failed });
       if (m.ok) appendSay(docFile(it), m.line);
     } catch (e) { log(`${CMD} runner: a say line was not written: ${plainMsg((e as Error).message)}`); }
   };
-  const reply = (it: Item, text: string): void => {
+  /** failed: the reply is the runner's own error text (it could not do the work), flagged on its lines so the page does not guess from the words. */
+  const reply = (it: Item, text: string, failed = false): void => {
     if (!it.review) {
       // A recording has no note to reply on: its reply is the closing `done` lines of its thread (the sheet shows a done with words as a message), which also settle it.
       // Kept in the recording's folder first, so the page still shows it once the say log's window has dropped these lines.
       const lines = replyLines(text);
       if (it.dir) { try { writeReply(it.dir, lines, new Date().toISOString()); } catch { log(`${CMD} runner: the reply was not kept with the recording`); } }
-      for (const l of lines) say(it, "done", l);
+      for (const l of lines) say(it, "done", l, failed);
       return;
     }
     try {
@@ -474,11 +505,11 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     say(it, "transcribing");
     const cfg = loadDocConfig(folder);
     const found = resolveMedia(cfg.root, w.id, w.media);
-    if (!found) { reply(it, "I could not open this recording's files safely, so I left it alone."); return false; }
+    if (!found) { reply(it, "I could not open this recording's files safely, so I left it alone.", true); return false; }
     it.dir = found.dir;
     const prep = await prepare({ dir: found.dir, media: found.media, durationMs: w.durationMs, hasAudio: w.hasAudio, hasVideo: w.hasVideo }, findTools(cfg.whisper), abort.signal, (t) => say(it, "transcribing", t));
     if (stopped) return false;
-    if (!prep.ok) { reply(it, prep.why); return false; }
+    if (!prep.ok) { reply(it, prep.why, true); return false; }
     let inside = false;
     try { inside = found.dir.startsWith(`${realpathSync(folder)}${sep}`); } catch { /* treated as outside */ }
     const extra = inside ? [] : readRulesFor(found.dir);
@@ -505,18 +536,20 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
           log(`${CMD} runner: preparing a recording failed: ${plainMsg(e instanceof Error ? e.message : "")}`);
           if (stopped) return;
           const code = (e as NodeJS.ErrnoException | undefined)?.code;
-          reply(it, `Could not finish: getting this recording ready failed${typeof code === "string" && /^[A-Z0-9_]{3,20}$/.test(code) ? ` (${code})` : ""}.`);
+          reply(it, `Could not finish: getting this recording ready failed${typeof code === "string" && /^[A-Z0-9_]{3,20}$/.test(code) ? ` (${code})` : ""}.`, true);
           return;
         }
         if (!ready) return;
       }
-      const resumed = THREAD_ID.test(thread) ? readSessions(home).get(thread) : undefined;
+      const resumed = THREAD_ID.test(it.resume) ? readSessions(home).get(it.resume) : undefined;
       const st = { heard: it.walk !== null };
+      // The review's base checkpoint (versions.ts): taken now, once the recording is ready, so Undo has an exact "before".
+      try { opts.onTurn?.({ phase: "start", id: it.id, walk: it.walk !== null }); } catch { /* the review has no exact base */ }
       let out = await runAttempt(it, resumed, st);
       if (resumed && !stopped && !succeeded(out) && !out.output && !out.timedOut && !out.startFailed) {
         // A session that is gone is let go; this message starts a fresh one.
         const s = readSessions(home);
-        s.delete(thread);
+        s.delete(it.resume);
         writeSessions(home, s);
         out = await runAttempt(it, undefined, st);
       }
@@ -526,20 +559,21 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
       collectFollowUps(it, thread, since);
       const res = out.result;
       if (out.timedOut) {
-        reply(it, `Stopped after ${spanText(turnMs)}.`);
+        reply(it, `Stopped after ${spanText(turnMs)}.`, true);
       } else if (succeeded(out) && res) {
         const sid = typeof res.session_id === "string" && SESSION_ID.test(res.session_id) ? res.session_id : out.session;
-        if (sid && THREAD_ID.test(thread)) {
+        if (sid && THREAD_ID.test(it.resume)) {
           const s = readSessions(home);
-          s.delete(thread);
-          s.set(thread, sid);
+          s.delete(it.resume);
+          s.set(it.resume, sid);
           writeSessions(home, s);
         }
         const text = typeof res.result === "string" ? res.result.trim() : "";
+        if (it.walk) keepToolNotes(it, text);
         reply(it, text ? clipReply(text, 2000) : "Done.");
       } else {
         // A resumed session that failed is let go: the next message in this conversation starts a fresh one.
-        if (resumed) { const s = readSessions(home); s.delete(thread); writeSessions(home, s); }
+        if (resumed) { const s = readSessions(home); s.delete(it.resume); writeSessions(home, s); }
         let why = "";
         if (out.startFailed) why = "the agent did not start";
         else if (res) {
@@ -550,13 +584,44 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
           const tail = cut(out.stderr, 200);
           if (tail) why += ` (${tail})`;
         }
-        reply(it, `Could not finish: ${cut(why, 300) || "no reason given"}`);
+        reply(it, `Could not finish: ${cut(why, 300) || "no reason given"}`, true);
       }
       // A recording's reply already ended in `done` lines.
       if (!it.walk) say(it, "done");
     } finally {
       active = null;
+      try { opts.onTurn?.({ phase: "end", id: it.id, walk: it.walk !== null }); } catch { /* the page asks again */ }
     }
+  };
+
+  /**
+   * What the agent said about the tool itself (the "About Docto" part of a recording's reply) goes on the end of .docto/tool-notes.md in the doc
+   * folder, so it is not lost with the voice. Temp file in the same folder, then rename. The words are plain text written to a file: they reach no shell.
+   */
+  const keepToolNotes = (it: Item, text: string): void => {
+    const notes = aboutDocto(text);
+    if (!notes) return;
+    try {
+      const file = join(home, TOOL_NOTES_FILE);
+      let had = false;
+      let st0: ReturnType<typeof lstatSync> | null = null;
+      try { st0 = lstatSync(file); had = st0.isFile(); } catch { /* none yet */ }
+      const old = had ? readRegular(file, TOOL_NOTES_MAX) : null;
+      // A file that is there but cannot be read back (a link, over the cap) is left alone.
+      if (had && old === null) { log(`${CMD} runner: ${TOOL_NOTES_FILE} was left as it is: it could not be read back safely`); return; }
+      const head = old === null ? "# Notes about Docto\n\n" : old.toString("utf8");
+      const day = new Date().toISOString().slice(0, 10);
+      const text = `${head}${head.endsWith("\n") ? "" : "\n"}## ${day} ${plainMsg(it.id)}\n\n${notes}\n\n`;
+      // Temp file in the same folder, then rename, once the file is still the one that was read (dev, ino, size, mtime): a note added meanwhile is never overwritten.
+      const tmp = `${file}.${randomBytes(4).toString("hex")}.tmp`;
+      try {
+        writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
+        let same: boolean;
+        try { const s1 = lstatSync(file); same = st0 !== null && s1.dev === st0.dev && s1.ino === st0.ino && s1.size === st0.size && s1.mtimeMs === st0.mtimeMs; } catch { same = st0 === null; }
+        if (!same) { rmSync(tmp, { force: true }); log(`${CMD} runner: ${TOOL_NOTES_FILE} changed while it was being written, so the notes were not added`); return; }
+        renameSync(tmp, file);
+      } catch (e) { rmSync(tmp, { force: true }); throw e; }
+    } catch (e) { log(`${CMD} runner: the notes about ${CMD} were not kept: ${plainMsg(e instanceof Error ? e.message : "")}`); }
   };
 
   let working = false;
@@ -582,6 +647,27 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     ok: true,
     runner: {
       state: () => ({ busy }),
+      retry(id: string): boolean {
+        if (stopped || !WT_ID.test(id)) return false;
+        const key = loadKey(false);
+        if (!key) return false;
+        let list: Unanswered[];
+        // Without the say log: a recording answered with an error is settled there, and is exactly what is asked for again.
+        try { list = unanswered(folder, key, Date.now(), { ignoreSay: true }); } catch { return false; }
+        const u = list.find((x) => x.kind === "walkthrough" && x.name === id);
+        const it = u ? walkItemOf(u) : null;
+        if (!it) return false;
+        // Only a recording with no reply yet, or whose last reply was the runner's own error, is answered again: a good reply is not asked for twice.
+        let lastDone: ReturnType<typeof readSays>[number] | undefined;
+        try { lastDone = readSays(docFile(it), 200).filter((s) => s.to === it.thread && s.stage === "done").pop(); } catch { /* none read: treated as no reply */ }
+        if (lastDone && lastDone.failed !== true) return false;
+        // Already being answered, or already queued: nothing more to do.
+        if ((active as Item | null)?.key === it.key || followUps.some((f) => f.key === it.key)) return true;
+        tried.delete(it.key);
+        followUps.push(it);
+        setImmediate(tick);
+        return true;
+      },
       stop(): void {
         if (stopped) return;
         stopped = true;
