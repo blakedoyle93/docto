@@ -374,6 +374,7 @@ export const COMMANDS: CommandDoc[] = [
     usage: ["library <folder> [-o <out-folder>] [--stale-days N] [--strict] [--no-approvers]", "library --serve <folder> [--port N] [--no-approvers]", "library --check <folder> [--strict]"],
     flags: [["-o PATH", "Where to write the library (default out/library/)"], ["--serve", "Serve it on 127.0.0.1, read-only, rebuilt as files change"], ["--port N", "With --serve: the port (default a free one)"], ["--check", "Report problems across docs and build nothing"], ["--stale-days N", "After how many days without a change a doc is listed as needing attention"], ["--strict", "With a build or --check: exit 1 on any problem"], ["--no-approvers", "Leave the names on approval stamps out of the pages (the day stays). Without it the pages show who approved each record, and the command says so"]],
     examples: ["library docs/", "library docs/ -o site/", "library --check docs/ --strict"],
+    notes: () => ["On the page: search, status chips, a tag filter (a doc must carry every tag picked) and sort. They are kept in the page address after #, so Back, Forward, a reload and a pasted link restore them: index.html#q=holds&status=decided&tag=payments"],
     exit: ["0  the library was built, or checked", "1  the folder cannot be read, the output cannot be written, or --strict found a problem"],
   },
   {
