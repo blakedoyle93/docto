@@ -407,6 +407,9 @@ function stashDraft(extra){
   if(cur&&(popState==="more"||popState==="who")&&moreText.value.trim()){
     d.composer={text:moreText.value,mode:moreMode,needs:needsBox.checked,recordId:cur.recordId,recordHash:cur.recordHash,quote:cur.quote,prefix:cur.prefix,suffix:cur.suffix,element:cur.element||"",recordLabel:cur.recordLabel||""};
     if(sg)d.composer.sg=sgState();
+    // Which of the record's tables the comment is on, so a table draft finds its grid again.
+    const te=sgTableEl(cur),rec=te?recOf(te):null;
+    if(te&&rec)d.composer.tblIdx=sgTblIdx(rec,te);
   }
   const replies=[];
   main.querySelectorAll(".reply-form").forEach(f=>{
@@ -437,6 +440,7 @@ function restoreDraft(){
       showMore("comment");
       moreText.value=c.text;moreForm.querySelector(".go").disabled=!c.text.trim();needsBox.checked=c.needs===true;
       // A suggestion comes back only against the same text it was written on.
+      if(!cur.element&&typeof c.tblIdx==="number"&&c.tblIdx>=0){const t=[...rec.querySelectorAll(".md-table")].filter(x=>recOf(x)===rec)[c.tblIdx];if(t)cur.tbl=t;}
       if(c.sg&&s(c.recordHash)&&rec.dataset.hash===s(c.recordHash))sgRestore(c.sg);
       back++;
     }
@@ -708,6 +712,8 @@ function sgRaw(id){
 // What the server refuses in a suggestion's new text (code fences, a :: line, markup): such a record is not offered.
 function sgBad(s){
   if(s.includes(SG_FENCE)||s.includes(SG_TILDE))return true;
+  // A hidden character already in the text: the server refuses the before side, so the link is not offered.
+  if(SG_UNSEEN.test(s))return true;
   for(const l of s.split("\n"))if(l.trimStart().startsWith("::"))return true;
   for(let i=s.indexOf("<");i>=0;i=s.indexOf("<",i+1)){const n=s[i+1];if(n!==undefined&&/[A-Za-z/!?]/.test(n))return true;}
   return false;
@@ -771,6 +777,17 @@ function sgTableEl(c){
   const e=n&&n.nodeType===1&&n.closest?n:null;
   return e?e.closest(".md-table"):null;
 }
+// Where a rendered table sits among its record's own tables (not a nested record's), or -1.
+function sgTblIdx(rec,te){return [...rec.querySelectorAll(".md-table")].filter(x=>recOf(x)===rec).indexOf(te);}
+// Letters and digits only, link targets dropped: the rendered header and the written one compare without the markdown.
+function sgWords(s){return s.replace(/\]\([^)]*\)/g,"").replace(/[^\p{L}\p{N}]/gu,"").toLowerCase();}
+// The rendered table is the written one: same header words, same number of body rows.
+function sgSame(te,tb){
+  const th=[...te.querySelectorAll("thead th")];
+  if(th.length!==tb.head.length)return false;
+  if(th.some((h,i)=>sgWords(h.textContent||"")!==sgWords(tb.head[i])))return false;
+  return te.querySelectorAll("tbody tr").length===tb.rows.length;
+}
 function sgPlan(c){
   if(!c||!c.recordHash)return null;
   const rec=findRec(c.recordId);
@@ -778,12 +795,11 @@ function sgPlan(c){
   const raw=sgRaw(c.recordId);
   if(!raw||raw.length>SG_MAX)return null;
   const te=sgTableEl(c);
-  // The record's n-th rendered table is the n-th pipe table in its body; the header must agree or the grid is not offered.
+  // The record's n-th rendered table is the n-th pipe table in its body; the header words and the row count must agree or the grid is not offered.
   if(te){
-    const idx=[...rec.querySelectorAll(".md-table")].filter(x=>recOf(x)===rec).indexOf(te);
+    const idx=sgTblIdx(rec,te);
     const tb=idx<0?null:sgTable(raw,idx);
-    const th=te.querySelectorAll("thead th").length;
-    if(tb&&(!th||th===tb.head.length))return {kind:"table",raw:raw,tb:tb};
+    if(tb&&sgSame(te,tb))return {kind:"table",raw:raw,tb:tb};
   }
   // Any other part of a drawing has no suggestion.
   if(c.element)return null;
