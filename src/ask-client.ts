@@ -197,6 +197,7 @@ mark[data-ask]{cursor:pointer}
 .query[data-state="resolved"] .qquote,.query[data-state="resolved"] .qtext{color:var(--graphite)}
 .rec.flash{background:var(--blue-tint);transition:background-color .6s}
 .query .q-act{margin-top:2px}
+.q-act .q-discard{color:var(--graphite);font-weight:600}
 .q-act button,.query-note button,.query .cite,.query>.q-undo{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .q-act button:disabled{opacity:.55;cursor:default}
 .query-note{margin:6px 0 0 24px;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
@@ -1188,7 +1189,7 @@ function wrapRange(d,start,end,id){
   });
   return marks;
 }
-const STATE_LABEL={local:"Not sent",open:"Open",fyi:"FYI",resolved:"Resolved",outdated:"Outdated",discarded:"Discarded"};
+const STATE_LABEL={local:"Not sent",open:"Open",fyi:"FYI",resolved:"Resolved",outdated:"Outdated",discarded:"Deleted"};
 function flashRecord(id,btn){
   // A record the depth or the lens hides is brought on screen first, so a hop link never does nothing.
   const rec=typeof revealRecord==="function"?revealRecord(id):findRec(id);
@@ -1266,16 +1267,18 @@ function isOpen(a){return a.status!=="resolved"&&a.status!=="approved"&&a.status
 // Which list a thread is in: done, a remark that needs no action, set aside, or still waiting on someone.
 function bucketOf(a){return a.status==="discarded"?"discarded":a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
 // Who may close a thread: the author, and the person who wrote the comment (not someone who only replied).
+// Only the person who wrote a comment can delete it; the author never deletes someone else's (Blake, 2026-12-09).
+function isWriter(a){const m=me().toLowerCase();return !!m&&String(a.reader||"").trim().toLowerCase()===m;}
 function canManage(a){const m=me().toLowerCase();return isAuthor()||(!!m&&String(a.reader||"").trim().toLowerCase()===m);}
 // The author can flip it either way; the writer can only take their own FYI back to needing action (the server holds the same line).
 function canFlip(a){return a.kind==="comment"&&!a.local&&!a.saved&&serverUp===true&&a.status!=="resolved"&&a.status!=="approved"&&(isAuthor()||(a.fyi===true&&!!me()&&String(a.reader||"").trim().toLowerCase()===me().toLowerCase()));}
 // Resolve (or Reopen) and the FYI flip, on a card and on a panel row. An FYI has nothing to resolve until it is done.
 // Only the author and the comment's writer see them. On a card the FYI flip goes in the more list (under a quiet More).
-function flipBtns(act,a,done,rc,fc,more){
+function flipBtns(act,a,done,rc,fc,more,noFlip){
   if(!canManage(a))return;
   const mk=(to,c,t)=>{const b=el("button",c,t);b.type="button";b.dataset.askId=a.id;to.append(b);return b;};
   if(done||a.fyi!==true)mk(act,rc,done?"Reopen":"Resolve");
-  if(canFlip(a))mk(more||act,fc,a.fyi===true?"Needs action":"Mark FYI").dataset.fyi=a.fyi===true?"0":"1";
+  if(canFlip(a)&&!noFlip)mk(more||act,fc,a.fyi===true?"Needs action":"Mark FYI").dataset.fyi=a.fyi===true?"0":"1";
 }
 /* A suggested change on a card: a word diff for text, a row diff for a table. Built with text nodes only. */
 function sgToks(s){
@@ -1420,11 +1423,12 @@ function buildCard(a,n,outdated){
   const q=el("aside","query");
   q.id="q-"+a.id;q.tabIndex=-1;q.dataset.state=state;
   q.setAttribute("aria-label","Query "+n+", "+label+", "+STATE_LABEL[state].toLowerCase()+", by "+(a.reader||"no name"));
-  // Set aside: the card stays, one struck-through line, and Restore for the author and the writer.
+  // Deleted by its writer: gone for everyone else; the writer keeps one struck-through line with Undo.
   if(state==="discarded"){
+    if(!isWriter(a)){q.hidden=true;return q;}
     const g=el("p","q-gone");g.append(el("span","q-by",a.reader||"No name"),el("span","","  "),el("s","",a.text||a.anchor.quote||"Whole record"));
     q.append(g);
-    if(canManage(a)&&!a.saved){const u=el("button","q-undo","Restore");u.type="button";u.dataset.askId=a.id;q.append(u);}
+    if(!a.saved){const u=el("button","q-undo","Undo");u.type="button";u.dataset.askId=a.id;q.append(u);}
     return q;
   }
   // Header: who, and how long ago. A tick says it is done.
@@ -1473,11 +1477,10 @@ function buildCard(a,n,outdated){
   if(threaded&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
     // A pending suggestion is decided by Accept or Decline: Resolve, Mark FYI and Discard stay off until then.
-    if(!sgNow)flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi",more);
+    if(!sgNow)flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi",more,true);
   }
-  // Discard (and Mark FYI) sit under a quiet More, for the author and the comment's writer only.
-  if(!sgNow&&canManage(a)){const dis=el("button","q-discard","Discard");dis.type="button";dis.dataset.askId=a.id;more.append(dis);}
-  if(more.children.length){const d=el("details","q-more");d.append(el("summary","","More"),more);act.append(d);}
+  // Delete: the writer's own comment only. No More menu: the FYI flip lives on the comments list row.
+  if(!sgNow&&isWriter(a)){const dis=el("button","q-discard","Delete");dis.type="button";dis.dataset.askId=a.id;dis.setAttribute("aria-label","Delete your comment");act.append(dis);}
   q.append(act);
   return q;
 }
@@ -1514,6 +1517,8 @@ function asksRow(it,recIdx){
   li.dataset.n=String(it.n);li.dataset.ts=String(Date.parse(a.created)||0);li.dataset.ord=String(rec&&recIdx.has(a.anchor.recordId)?recIdx.get(a.anchor.recordId):1e9);
   if(a.id===asksCurId)li.setAttribute("data-cur","");
   const gone=a.status==="discarded";
+  // A deleted comment is listed for its writer only (struck through, with Undo).
+  if(gone&&!isWriter(a))li.style.display="none";
   const at=a.anchor.element&&it.inLens&&!gone?elFor(a).shown:null;
   // Out of this lens the page cannot tell whether the element exists, so it says neither its key nor that it is gone.
   const snip=a.anchor.element?(at?elLabel(at):it.inLens&&!gone?a.anchor.element+(it.outdated?"":" (element no longer exists)"):"Part of a drawing"):a.anchor.quote||"Whole record";
@@ -1545,8 +1550,8 @@ function asksRow(it,recIdx){
     else body.append(th);
   }
   const canAct=a.kind==="comment"&&!a.local&&!a.saved&&serverUp===true;
-  if(canAct&&gone&&canManage(a)){
-    const act=el("div","ai-act"),u=el("button","ai-undo","Restore");u.type="button";u.dataset.askId=a.id;act.append(u);body.append(act);
+  if(canAct&&gone&&isWriter(a)){
+    const act=el("div","ai-act"),u=el("button","ai-undo","Undo");u.type="button";u.dataset.askId=a.id;act.append(u);body.append(act);
   }else if(canAct&&!gone){
     if(bucketOf(a)!=="resolved")body.append(asksReplyForm(a));
     const act=el("div","ai-act");
@@ -1785,7 +1790,7 @@ async function discard(id,btn){
   try{
     await patch(id,{status:"discarded"});
     const a=asks.find(x=>x.id===id);if(a)a.status="discarded";
-    applyAsks();say("Discarded");
+    applyAsks();say("Deleted");
     const c=document.getElementById("q-"+id),rb=c?c.querySelector(".q-undo"):null;(rb||c||asksPanel).focus({preventScroll:true});
   }catch(err){
     btn.disabled=false;
