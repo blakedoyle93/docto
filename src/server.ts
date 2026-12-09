@@ -20,7 +20,7 @@ import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
-import { listVersions, planRevert, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
+import { checkpointBase, listVersions, planRevert, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
 import { liveWatchDir, makeSay, newestSay, presenceAgeMs, readSays, realFolder, watchTicks, type SayLine } from "./live.js";
 import { loadKey, signNote, signReply } from "./listen-key.js";
 import { startRunner, type Runner } from "./runner.js";
@@ -743,10 +743,32 @@ export function createLdocServer(opts: ServeOptions): Server {
   let watched: { file: string; w: DocWatch; live: { close(): void }[] } | null = null;
   let checkpoints: Checkpoints | null = null;
   let runner: Runner | null = null;
+  /**
+   * The version the doc was at when the agent's first turn of the current review began (the checkpoint the runner asks for). While it is held,
+   * /author/versions reports against exactly it, so Undo on a record puts it back to before the review, whatever checkpoints came since.
+   * Held in memory: after a restart the report falls back to the newest differing checkpoint. Cleared once nothing waits for a decision.
+   */
+  let reviewBase: string | null = null;
+  /** Anything still waiting for a Keep or an Undo against the held base (a removed record has no place to decide it on the page: it does not hold the base). */
+  const reviewWaits = async (): Promise<boolean> => {
+    if (!reviewBase) return false;
+    try {
+      const r = versionsReport(cur.file, await readFile(cur.file, "utf8"), null, reviewBase);
+      return r.review === true && r.items.some((i) => i.state !== "removed");
+    } catch { return true; }
+  };
+  const onTurn = (e: { phase: "start" | "end" }): void => {
+    if (e.phase === "start") {
+      if (!reviewBase && checkpoints) reviewBase = checkpointBase(cur.file, checkpoints);
+      return;
+    }
+    // A turn that changed nothing leaves no review behind.
+    reviewWaits().then((w) => { if (!w && !runner?.state().busy) reviewBase = null; }, () => undefined);
+  };
   /** The one place the runner is started: POST /author/agent start and the `runner` option both come here. */
   const startAgent = (): { ok: true } | { ok: false; error: string } => {
     if (runner) return { ok: true };
-    const started = startRunner(dirname(cur.file), { log });
+    const started = startRunner(dirname(cur.file), { log, onTurn });
     if (!started.ok) return { ok: false, error: started.error };
     runner = started.runner;
     return { ok: true };
@@ -843,7 +865,19 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (method !== "POST") throw new HttpError(405, "method not allowed");
       checkAuthorToken(req);
       checkDoc(req);
-      const body = (await readBody(req)) as { action?: unknown };
+      const body = (await readBody(req)) as { action?: unknown; id?: unknown };
+      // Try a recording again (it failed, or the runner has already tried it): started first when the agent is off.
+      if (body.action === "retry") {
+        if (typeof body.id !== "string" || !WT_ID.test(body.id)) throw new HttpError(400, "retry needs a recording id");
+        if (!runner) {
+          const s = startAgent();
+          if (!s.ok) { send(res, 422, { ok: false, error: s.error }); return; }
+        }
+        const queued = (runner as Runner | null)?.retry(body.id) === true;
+        if (!queued) { send(res, 404, { ok: false, error: "That recording is not there to answer again." }); return; }
+        send(res, 200, { ok: true, runner: { running: true, busy: (runner as Runner | null)?.state().busy ?? null } });
+        return;
+      }
       if (body.action === "stop") {
         runner?.stop();
         runner = null;
@@ -889,7 +923,14 @@ export function createLdocServer(opts: ServeOptions): Server {
       const source = await readFile(cur.file, "utf8");
       // The checkpoint rows too (when and which records), so the conversation list can say what each talk changed.
       const versions = listVersions(cur.file).map(({ at, added, changed, removed }) => ({ at, added, changed, removed }));
-      send(res, 200, { ok: true, base: sha(source), ...versionsReport(cur.file, source, checkpoints?.pendingWho() ?? null), versions });
+      const who = checkpoints?.pendingWho() ?? null;
+      let report = versionsReport(cur.file, source, who, reviewBase);
+      // Nothing left to decide on the review's base (and no turn running): the base is let go, and the report is the usual one.
+      if (reviewBase && !runner?.state().busy && !(report.review === true && report.items.some((i) => i.state !== "removed"))) {
+        reviewBase = null;
+        report = versionsReport(cur.file, source, who, null);
+      }
+      send(res, 200, { ok: true, base: sha(source), ...report, versions });
       return;
     }
 

@@ -72,7 +72,11 @@ export function cleanEvent(raw: unknown): Record<string, unknown> | null {
   }
 }
 
-export interface WtDone { mime: string; ext: string; hasVideo: boolean; hasAudio: boolean; surface: string; durationMs: number; events: Record<string, unknown>[] }
+/** A conversation id: a recording's id or a note's thread id. */
+export const THREAD_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+
+/** thread: the conversation this recording continues (Record more), so the runner resumes it. Not signed: it only picks which saved session to resume. */
+export interface WtDone { mime: string; ext: string; hasVideo: boolean; hasAudio: boolean; surface: string; durationMs: number; events: Record<string, unknown>[]; thread?: string }
 
 /** The body of the finishing call, checked. Events that do not fit the shape are dropped, not an error. */
 export function cleanDone(body: unknown): { ok: true; value: WtDone } | { ok: false; error: string } {
@@ -93,7 +97,8 @@ export function cleanDone(body: unknown): { ok: true; value: WtDone } | { ok: fa
   }
   const surface = typeof o.surface === "string" && (SURFACES as readonly string[]).includes(o.surface) ? o.surface : "none";
   const kind = (m[1] as string).toLowerCase();
-  return { ok: true, value: { mime: `${kind}/${(m[2] as string).toLowerCase()}`, ext: (m[2] as string).toLowerCase(), hasVideo: kind === "video", hasAudio: o.hasAudio === true, surface, durationMs, events } };
+  const thread = typeof o.thread === "string" && THREAD_RE.test(o.thread) ? { thread: o.thread } : {};
+  return { ok: true, value: { mime: `${kind}/${(m[2] as string).toLowerCase()}`, ext: (m[2] as string).toLowerCase(), hasVideo: kind === "video", hasAudio: o.hasAudio === true, surface, durationMs, events, ...thread } };
 }
 
 const REPLY_FILE = "reply.json";
@@ -309,6 +314,8 @@ export class WalkthroughStore {
     writeFileSync(events, done.events.map((e) => JSON.stringify(e)).join("\n") + (done.events.length ? "\n" : ""), { flag: "wx", mode: 0o600 });
     const manifest: Record<string, unknown> = { id, doc: s.doc, created: new Date().toISOString(), durationMs: done.durationMs, mime: done.mime, media, bytes: s.bytes, hasVideo: done.hasVideo, hasAudio: done.hasAudio, surface: done.surface, events: "events.jsonl", eventCount: done.events.length };
     if (key) manifest.sig = signWalkthrough(key, manifest as never);
+    // After the signature, which does not cover it: the thread only names a saved session to resume, it widens nothing.
+    if (done.thread && done.thread !== id) manifest.thread = done.thread;
     const tmp = join(s.dir, `manifest.json.${process.pid}.tmp`);
     const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
     try { writeFileSync(fd, `${JSON.stringify(manifest, null, 2)}\n`); } finally { closeSync(fd); }

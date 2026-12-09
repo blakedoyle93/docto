@@ -11,7 +11,27 @@ body:has(#rec-pill:not([hidden])) .ag-pill{display:none}
 .ag-main{flex:1 1 auto;min-width:0;min-height:44px;margin:0 -12px;padding:0 12px;border:0;border-radius:var(--round);background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit;overflow-wrap:anywhere}
 .ag-main:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .ag-stop{margin-right:-8px}
-@media print{.ag-pill{display:none!important}}
+/* The result card: above the octopus where the Menu opens (about 360px), a bottom sheet under 600px. Existing tokens only; the visual designer settles the rest. */
+.ag-card{position:fixed;z-index:7;right:max(var(--s4),env(safe-area-inset-right,0px));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + var(--launch,56px) + var(--s3));width:min(360px,calc(100vw - 2*var(--s4)));max-height:min(60dvh,520px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;padding:var(--s3);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:400 var(--t2)/1.45 var(--sans)}
+.ag-card p{margin:0}
+.ag-lead,.ag-ask{font-weight:700;overflow-wrap:anywhere}
+.ag-reply{white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.ag-reply.ag-open{display:block;overflow:visible}
+.ag-n{color:var(--graphite);font:700 var(--t1)/1.3 var(--sans)}
+.ag-card .ag-row{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.ag-cb{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
+.ag-cb:hover:not(:disabled){background:var(--ink);color:var(--paper)}
+.ag-cb.ag-go{background:var(--ink);color:var(--paper)}
+.ag-cb.ag-go:hover:not(:disabled){background:var(--brand);border-color:var(--brand)}
+.ag-cb:disabled{opacity:.4;cursor:default}
+.ag-cb:focus-visible,.ag-tool>summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ag-tool>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;color:var(--graphite);font:600 var(--t1)/1.3 var(--sans)}
+.ag-tool .ag-t{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 var(--s2)}
+.ag-say{font:700 var(--t1)/1.3 var(--sans)}
+.ag-say:empty{display:none}
+@media (max-width:599px){.ag-card{left:0;right:0;bottom:0;width:auto;max-height:60dvh;border-width:1px 0 0;border-radius:var(--r) var(--r) 0 0;padding-bottom:calc(var(--s3) + env(safe-area-inset-bottom,0px))}}
+@media (forced-colors:active){.ag-card{border-color:CanvasText}}
+@media print{.ag-pill,.ag-card{display:none!important}}
 `;
 
 export function agentScript(): string {
@@ -22,7 +42,7 @@ const AG_STAGES=["heard","transcribing","reading","editing","asking","done"];
 const AG_STOPPED="Stopped, picks up on next Start";
 const AG_FADE=120000,AG_STALE=15000,AG_KEEP=40,AG_IDS=60,AG_LIVE=900000,AG_QUIET=60000,AG_SHOW=10000,AG_DONE=8000;
 // mine: {t,walk}: something this page filed (a recording, a note) that the agent has not finished. seen: when the newest line arrived here.
-const ag={lines:new Map(),to:"",stage:"",at:0,seen:0,timer:0,tick:0,poll:0,sel:false,told:false,pres:false,probing:false,again:false,busy:false,off:false,known:false,rt:{running:false,busy:null},act:false,alive:false,vseq:0,counts:new Map(),mine:null,startErr:"",lost:false,said:"",hist:"",histOpen:false,pick:null,doneAt:0,title:"",titleOn:false};
+const ag={lines:new Map(),to:"",stage:"",at:0,seen:0,timer:0,tick:0,poll:0,sel:false,told:false,pres:false,probing:false,again:false,busy:false,off:false,known:false,rt:{running:false,busy:null},act:false,alive:false,vseq:0,counts:new Map(),mine:null,startErr:"",lost:false,said:"",hist:"",histOpen:false,pick:null,doneAt:0,title:"",titleOn:false,cardOn:false,cardId:"",cardMore:false,opened:new Set(),plan:null,planSeq:0,rv:{thread:""},cardT:0,cardMsg:""};
 // A new conversation's id, the same shape the server makes (live.ts newThreadId): c-<YYYYMMDDHHmmss UTC>-<6 hex>.
 function agNewId(){
   const a=new Uint8Array(3);crypto.getRandomValues(a);
@@ -46,22 +66,29 @@ function agTake(d,quiet,seed){
     if(ag.lines.size>=AG_IDS)ag.lines.delete(ag.lines.keys().next().value);
     list=[];ag.lines.set(to,list);
   }
-  if(!list.some((x)=>x.at===at&&x.stage===stage&&x.text===text)){list.push({at:at,stage:stage,text:text});if(list.length>AG_KEEP)list.shift();}
+  // arr: when this page got the line (the quiet check and the clock use it).
+  if(!list.some((x)=>x.at===at&&x.stage===stage&&x.text===text)){list.push({at:at,stage:stage,text:text,arr:Date.now()});if(list.length>AG_KEEP)list.shift();}
   if(seed){agRedraw();return;}
   ag.to=to;ag.stage=stage;ag.seen=Date.now();ag.lost=false;
   ag.at=Number.isNaN(t)?Date.now():t;
   if(stage==="done"){
     ag.doneAt=Date.now();
-    // What this page filed is answered once the agent's done is newer than it.
-    if(ag.mine&&ag.at>=ag.mine.t-2000)ag.mine=null;
+    // What this page filed is answered once the agent's done for that conversation is newer than it (any done, when it has no conversation id).
+    if(ag.mine&&(ag.mine.id?ag.mine.id===to:ag.at>=ag.mine.t-2000))ag.mine=null;
   }
   agPill();
   agRedraw();
   if(stage==="done")agTitle();
+  // The result opens once, as the agent's reply or its question arrives (not for a line replayed on load). Later lines of the same reply redraw it.
+  if((stage==="done"||stage==="asking")&&!quiet)agCardOpen(to,true);
+  else if(ag.cardOn&&ag.cardId===to)agCardLater();
 }
 // This page filed something for the agent (a saved recording, a note): the line says so until the agent's own lines take over.
-function agMine(walk){
-  ag.mine={t:Date.now(),walk:!!walk};ag.lost=false;ag.said="";
+// id: the conversation the agent's lines will name (the recording's id; a note's thread). thread: the conversation a recording continues (Record more).
+function agMine(walk,id,thread){
+  ag.mine={t:Date.now(),walk:!!walk,id:typeof id==="string"?id:""};ag.lost=false;ag.said="";
+  // The thread a review is asked in: the first recording's, which later ones name so the agent keeps what it did.
+  ag.rv={thread:thread||id||""};
   agPill();
   agAlive();
 }
@@ -69,17 +96,28 @@ function agWorking(){
   const p=document.getElementById("agent-pill");
   return !!(p&&!p.hidden&&p.getAttribute("data-work")==="1");
 }
-function agReviewN(){return typeof auVerItems==="function"?auVerItems().length:0;}
+// Changes waiting for a decision: the ones with a place on the page when the report is against a review's base, else every change since the last saved version.
+function agReviewN(){
+  if(typeof auVerItems!=="function")return 0;
+  return typeof auVer!=="undefined"&&auVer&&auVer.review?auMarkItems().length:auVerItems().length;
+}
 // What the pill says now: {kind,text,base,work,stop,click,act,fade} or null. base is the text without the clock (said once to the live region).
 function agView(){
   const now=Date.now();
   if(ag.mine&&now-ag.mine.t>AG_LIVE)ag.mine=null;
   const m=ag.mine;
   if(m&&ag.startErr)return {kind:"fail",text:"Saved. Doctopus could not start: "+ag.startErr,base:"Saved. Doctopus could not start: "+ag.startErr,work:false,act:{label:"Try again",fn:agTryStart}};
-  const list=ag.lines.get(ag.to)||[];
+  // What this page filed speaks only through the lines that name its own id: another item ahead of it in the queue does not move its line.
+  let to=ag.to,cur=ag.stage,curAt=ag.at,curSeen=ag.seen;
+  if(m&&m.id){
+    to=m.id;
+    const l0=ag.lines.get(to)||[],x=l0.length?l0[l0.length-1]:null;
+    cur=x?x.stage:"";curAt=x?(Date.parse(x.at)||x.arr||now):0;curSeen=x?(x.arr||0):0;
+  }
+  const list=ag.lines.get(to)||[];
   // A line older than what this page just filed is about something else.
-  const own=!!ag.stage&&ag.at>=(m?m.t-2000:0)&&now-ag.seen<AG_LIVE;
-  const stage=own?ag.stage:"";
+  const own=!!cur&&curAt>=(m?m.t-2000:0)&&now-curSeen<AG_LIVE;
+  const stage=own?cur:"";
   const last=list.length?list[list.length-1]:{at:"",text:""};
   const walk=list.some((x)=>x.stage==="transcribing");
   const step=(n)=>walk?" \\u00b7 "+n+" of 3":"";
@@ -106,11 +144,11 @@ function agView(){
     for(let i=from;i<list.length;i++)if(list[i].stage==="editing"&&list[i].text)seen.add(list[i].text);
     text="Changing the doc"+(seen.size?", "+seen.size+" so far":"")+step(3);
   }else if(stage==="asking"){
-    kind="ask";work=false;text="Doctopus has a question: "+agTrim(last.text,160);
+    kind="ask";work=false;text="Doctopus has a question: "+agTrim(last.text,160);click=agPillOpen;
   }else{
     const n=agReviewN();
     work=false;kind="done";
-    if(n>0){text="Done. "+n+" to review";click=agJump;}
+    if(n>0){text="Done. "+n+" to review";click=agPillOpen;}
     else{
       const left=AG_DONE-(now-ag.doneAt);
       if(left<=0)return null;
@@ -125,9 +163,9 @@ function agView(){
     if(!t0){let from=0;for(let i=list.length-1;i>=0;i--)if(list[i].stage==="done"){from=i+1;break;}t0=Date.parse((list[from]||last).at)||ag.at||now;}
     const el=now-t0;
     if(el>=AG_SHOW)text+=" \\u00b7 "+agFmt(el);
-    if(now-ag.seen>=AG_QUIET)text+=" \\u00b7 still working";
+    if(now-(m&&m.id?(curSeen||m.t):ag.seen)>=AG_QUIET)text+=" \\u00b7 still working";
   }
-  const v={kind:kind,text:text,base:base,work:work,click:null};
+  const v={kind:kind,text:text,base:base,work:work,click:click};
   // Stop (the runner's existing stop) at the end of the line while it works.
   if(work&&ag.rt.running)v.stop=true;
   return v;
@@ -137,7 +175,7 @@ function agReviewView(){
   const n=agReviewN();
   if(!ag.doneAt||n===0)return null;
   const text=n+" to review";
-  return {kind:"review",text:text,base:text,work:false,click:agJump};
+  return {kind:"review",text:text,base:text,work:false,click:agPillOpen};
 }
 function agPill(){
   const v=agView();
@@ -249,10 +287,12 @@ function agMenuSync(){
 function agReviewSync(){
   agMenuSync();agPill();
   if(ag.stage==="done")agTitle();
+  if(ag.cardOn)agCardLater();
 }
 function agRedraw(){
   agMenuSync();
   if(ag.histOpen)agHist();
+  if(ag.cardOn)agCardLater();
 }
 // History: a plain list, newest first (day, "Recording" or the note's first words, "changed N records"). A row opens its words, read only, with Back.
 function agHist(){
@@ -381,7 +421,7 @@ async function agStop(){
 }
 // First undecided change, scrolled to and focused; the Changes list when it has no place on the page (a removed record).
 function agJump(){
-  const its=typeof auVerItems==="function"?auVerItems():[];
+  const its=typeof auVerItems==="function"?(typeof auVer!=="undefined"&&auVer&&auVer.review?auMarkItems().map((m)=>m.it):auVerItems()):[];
   for(const it of its){
     const e=main.querySelector('[data-record-id="'+String(it.id).replace(/["\\\\]/g,"")+'"]');
     if(!e)continue;
@@ -391,6 +431,173 @@ function agJump(){
     return;
   }
   if(typeof auVerOpen==="function")auVerOpen();
+}
+// ---- The result card (S25b): where a review ends. It opens once when the agent's reply or question arrives and again from the pill. It is not a chat:
+// no field, no names. Doctopus's words are text only. Next change walks the undecided changes in page order; Keep all signs off exactly the records it lists
+// (bound to a plan base from the server, from a person's own click); Record more continues this conversation; Try again asks for the same recording again.
+const AG_THREAD=/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+function agPillOpen(){agCardOpen(ag.cardId||ag.to||"",false);}
+function agCardLater(){clearTimeout(ag.cardT);ag.cardT=setTimeout(agCardDraw,120);}
+function agCardClose(back){
+  if(!ag.cardOn)return;
+  ag.cardOn=false;clearTimeout(ag.cardT);ag.cardMsg="";
+  const c=document.getElementById("ag-card");if(c)c.remove();
+  if(back){const b=document.getElementById("more-btn");if(b)b.focus();}
+}
+function agCardOpen(id,auto){
+  if(auto){
+    if(id&&ag.opened.has(id))return;
+    // A recording owns the pill slot and an open Menu owns the card's place: the pill says what is waiting and the card waits for a click.
+    if((typeof wk!=="undefined"&&(wk.on||wk.busy))||(typeof chMore!=="undefined"&&chMore&&chMore.open))return;
+    if(id)ag.opened.add(id);
+  }
+  if(!ag.cardOn||ag.cardId!==id)ag.cardMore=false;
+  ag.cardOn=true;ag.cardId=id||ag.cardId||"";ag.cardMsg="";
+  agCardDraw();
+  // Focus moves into the card, except while the person is typing somewhere else.
+  const a=document.activeElement,typing=!!a&&!!a.matches&&a.matches("input,textarea,select,[contenteditable]");
+  const c=document.getElementById("ag-card");
+  if(c&&!(auto&&typing)){const f=c.querySelector("button");if(f)f.focus({preventScroll:true});}
+}
+// This conversation's lines since the agent's latest run on it began (a run starts with a heard line).
+function agRun(id){
+  const ls=ag.lines.get(id)||[];
+  let from=0;
+  for(let i=ls.length-1;i>=0;i--)if(ls[i].stage==="heard"&&ls[i].text!==AG_STOPPED){from=i;break;}
+  return ls.slice(from);
+}
+async function agPlanLoad(key,ids){
+  const n=++ag.planSeq;
+  const d=await auSignoffPost({ids:ids,dry:true});
+  if(n!==ag.planSeq||!ag.plan||ag.plan.key!==key)return;
+  // What the server lists as waiting is exactly what Keep all will sign off.
+  if(d.ok&&typeof d.base==="string"&&Array.isArray(d.lines))ag.plan={key:key,ids:d.lines.map((l)=>l&&l.id).filter((x)=>typeof x==="string"),base:d.base};
+  else ag.plan={key:key,ids:[],base:""};
+  agCardLater();
+}
+function agCardDraw(){
+  clearTimeout(ag.cardT);
+  let c=document.getElementById("ag-card");
+  if(!ag.cardOn){if(c)c.remove();return;}
+  const run=agRun(ag.cardId);
+  const last=run.length?run[run.length-1]:null;
+  // The agent's words since its latest run began: a recording's reply is its closing done lines; a note's is a reply on the note.
+  const t0=run.length&&run[0].stage==="heard"?Date.parse(run[0].at)||0:0;
+  const done=agItems(ag.cardId).filter((it)=>!it.me&&!it.say&&!it.ask&&it.text&&it.t>=t0-2000).map((it)=>it.text);
+  // The tool's part of a recording's reply ("About Docto, not this doc") is its own fold; the rest is the reply.
+  const at=done.findIndex((t)=>t.slice(0,11).toLowerCase()==="about docto");
+  const words=at<0?done:done.slice(0,at);
+  let tool=at<0?[]:done.slice(at);
+  if(tool.length){const k=tool[0].indexOf(":"),rest=k>=0&&k<60?tool[0].slice(k+1).trim():"";tool=(rest?[rest]:[]).concat(tool.slice(1));}
+  const failed=done.length>0&&/^(Could not|Stopped|I could not)/.test(done[0]);
+  const ask=last&&last.stage==="asking"?last.text:"";
+  const n=typeof auMarkItems==="function"?auMarkItems().length:0,removed=typeof auMarkRemoved==="function"?auMarkRemoved():0;
+  const had=c&&document.activeElement&&c.contains(document.activeElement)?document.activeElement.getAttribute("data-cb")||"":"";
+  if(!c){c=el("div","ag-card");c.id="ag-card";c.setAttribute("role","region");c.setAttribute("aria-label","Doctopus");document.body.append(c);}
+  c.textContent="";
+  const btn=(label,cb,fn,cls)=>{const b=el("button","ag-cb"+(cls?" "+cls:""),label);b.type="button";b.setAttribute("data-cb",cb);b.addEventListener("click",fn);return b;};
+  if(failed)c.append(el("p","ag-lead",n>0?"Stopped before it finished. "+n+(n===1?" change was":" changes were")+" made.":"It did not finish. Nothing was changed."));
+  if(words.length){
+    const t=words.join("\\n"),long=t.length>200||words.length>3;
+    c.append(el("p","ag-reply"+(long&&!ag.cardMore?"":" ag-open"),t));
+    // Four lines, then More; what was in focus is gone once it is open, so focus goes to the card's first button.
+    if(long&&!ag.cardMore)c.append(btn("More","more",()=>{ag.cardMore=true;agCardDraw();const f=document.querySelector("#ag-card button");if(f)f.focus({preventScroll:true});}));
+  }
+  if(ask)c.append(el("p","ag-ask","Doctopus asks: "+ask));
+  if(n>0){
+    c.append(el("p","ag-n",n+(n===1?" change":" changes")));
+    // Keep all is bound to the list the server gave a plan base for; it waits for that list to be current.
+    const key=auMarkItems().map((m)=>m.it.id).join(" ");
+    if(!ag.plan||ag.plan.key!==key){ag.plan={key:key,ids:[],base:""};agPlanLoad(key,key.split(" "));}
+    const ready=ag.plan.key===key&&!!ag.plan.base&&ag.plan.ids.length>0&&!auMarkBusy;
+    const ka=btn(ready?"Keep all "+ag.plan.ids.length:"Keep all","all",(e)=>{if(e.isTrusted)agKeepAll();},"ag-go");
+    ka.disabled=!ready;
+    c.append(el("div","ag-row"));
+    c.lastChild.append(btn("Next change","next",agNext),ka);
+  }
+  if(removed>0)c.append(el("p","ag-n",removed+(removed===1?" record was removed. Undo last change in the Menu brings it back.":" records were removed. Undo last change in the Menu brings them back.")));
+  const more=el("div","ag-row");
+  if(document.getElementById("mi-record")&&!document.getElementById("mi-record").hidden&&typeof wkStart==="function")more.append(btn("Record more","more-rec",agRecordMore));
+  if(failed&&/^wt-/.test(ag.cardId))more.append(btn("Try again","retry",agTryAgain));
+  if(more.firstChild)c.append(more);
+  if(tool.length){
+    const d=el("details","ag-tool");
+    d.open=!!ag.cardTool;
+    d.addEventListener("toggle",()=>{ag.cardTool=d.open;});
+    d.append(el("summary","",tool.length+(tool.length===1?" note":" notes")+" about Doctopus itself"),el("p","ag-t",tool.join("\\n")));
+    const cp=btn("Copy","copy",()=>{
+      const say=document.getElementById("ag-card-say");
+      try{navigator.clipboard.writeText(tool.join("\\n")).then(()=>{if(say)say.textContent="Copied.";},()=>{if(say)say.textContent="Could not copy.";});}
+      catch(e){if(say)say.textContent="Could not copy.";}
+    });
+    d.append(cp);
+    c.append(d);
+  }
+  const say=el("p","ag-say",ag.cardMsg);say.id="ag-card-say";say.setAttribute("role","status");say.setAttribute("aria-live","polite");
+  c.append(say);
+  if(had){const w=c.querySelector('[data-cb="'+had+'"]');if(w&&!w.disabled)w.focus({preventScroll:true});}
+}
+// First undecided change after the one last visited, in page order; Keep is focused so it can be decided at once.
+function agNext(){
+  const list=auMarkItems();
+  if(!list.length)return;
+  const i=list.findIndex((m)=>m.it.id===ag.nextAt),m=list[(i+1)%list.length];
+  ag.nextAt=m.it.id;
+  if(typeof soGo==="function")soGo(m.it.id);
+  // Under a bottom sheet the middle of the screen is covered: bring the record into the part that shows.
+  if(innerWidth<600){const r=m.rec.getBoundingClientRect();scrollBy(0,Math.round(r.top-innerHeight*0.15));}
+  const k=main.querySelector('.au-mark[data-au-mark="'+CSS.escape(m.it.id)+'"] [data-au="keep"]');
+  if(k)k.focus({preventScroll:true});
+}
+async function agKeepAll(){
+  const plan=ag.plan;
+  // Set before any await: a second press (double click, held key) finds it and does nothing.
+  if(auMarkBusy||!plan||!plan.base||!plan.ids.length)return;
+  auMarkBusy=true;auMarkLock(true);
+  const say=document.getElementById("ag-card-say");
+  if(say)say.textContent="Keeping "+plan.ids.length+(plan.ids.length===1?" change...":" changes...");
+  try{
+    const j=await auKeep(plan.ids,plan.base);
+    if(j.ok){
+      ag.plan=null;ag.cardMsg="";
+      auMarkWant={ids:plan.ids,verb:"Kept",pref:[]};
+      await auDone(j,{});
+      return;
+    }
+    ag.cardMsg=auMarkMsg(j,"Could not keep them.");
+    ag.plan=null;
+    auVerLoad();
+  }finally{auMarkBusy=false;auMarkLock(false);agCardLater();}
+}
+function agRecordMore(){
+  const th=ag.rv.thread||ag.cardId||"";
+  agCardClose(false);
+  if(typeof wk==="undefined"||wk.on||wk.busy)return;
+  wk.thread=AG_THREAD.test(th)?th:"";
+  wkStart();
+}
+// The same recording again (it failed, or the runner had tried it): nothing is recorded again, and the transcript it got to is reused.
+async function agTryAgain(){
+  const id=ag.cardId;
+  if(ag.retrying||!/^wt-/.test(id))return;
+  // Set before any await.
+  ag.retrying=true;
+  let ok=false,err="";
+  try{
+    const r=await fetch("/author/agent",{method:"POST",headers:{"content-type":"application/json",[AU_HDR]:AU_TOKEN},body:JSON.stringify({action:"retry",id:id})});
+    let j=null;try{j=await r.json();}catch(e){}
+    ok=r.ok&&!!j&&j.ok===true;
+    if(!ok)err=j&&typeof j.error==="string"&&j.error?agTrim(j.error,200):"it did not answer.";
+  }catch(e){err="it did not answer.";}
+  ag.retrying=false;
+  if(ok){
+    ag.opened.delete(id);
+    agCardClose(false);
+    agMine(true,id,ag.rv.thread);
+    return;
+  }
+  ag.cardMsg="Could not try again: "+err;
+  agCardLater();
 }
 // What was selected in the doc when the Menu opened: it rides along on a note as the quote.
 function agPickSnap(){
@@ -425,8 +632,23 @@ function agWire(){
     });
   }
   btn.addEventListener("pointerdown",agPickSnap,true);
+  // "N to review" opens the result card (the Menu has closed by then: the card takes its place).
+  const rv=document.getElementById("mi-review");
+  if(rv)rv.addEventListener("click",()=>{setTimeout(()=>{if(agReviewN()>0||ag.cardId)agPillOpen();else agJump();},30);});
+  // Esc closes the card from inside it or from the page; a press outside closes it too (the pill that reopens it is outside, and is left alone).
+  document.addEventListener("keydown",(e)=>{
+    if(e.key!=="Escape"||e.defaultPrevented||!ag.cardOn)return;
+    const c=document.getElementById("ag-card"),t=e.target;
+    if(!c||!(c.contains(t)||t===document.body))return;
+    e.preventDefault();agCardClose(true);
+  });
+  document.addEventListener("pointerdown",(e)=>{
+    if(!ag.cardOn)return;
+    const c=document.getElementById("ag-card"),p=document.getElementById("agent-pill");
+    if(c&&!c.contains(e.target)&&!(p&&p.contains(e.target)))agCardClose(false);
+  });
   const oo=chMore.onOpen,oc=chMore.onClose;
-  chMore.onOpen=()=>{if(oo)oo();agPickSnap();agMenuSync();};
+  chMore.onOpen=()=>{if(oo)oo();agPickSnap();agMenuSync();agCardClose(false);};
   // A closed Menu is closed all the way: the note field keeps what was typed, the pieces fold.
   chMore.onClose=()=>{
     if(oc)oc();
@@ -500,8 +722,8 @@ async function agSend(l,ta,go,say,ready,grow){
   if(ok){
     ta.value="";go.textContent="Send";grow();ag.pick=null;
     auSay("Note sent");
-    // The progress line takes over; the agent is started when it is off.
-    agMine(false);
+    // The progress line takes over (it follows the lines naming this thread); the agent is started when it is off.
+    agMine(false,to);
     agEnsure();
     agRedraw();
     if(typeof chMore!=="undefined"&&chMore&&chMore.open)chMore.close(true);

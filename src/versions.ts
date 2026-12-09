@@ -104,6 +104,7 @@ function blockOf(lines: string[], r: DocRecord): string[] | null {
   return b;
 }
 const isApproved = (r: DocRecord) => r.status === "approved" || r.extra?.[APPROVED_BY] !== undefined || r.extra?.[APPROVED_ON] !== undefined;
+const isApprovedRec = (r: DocRecord | undefined): boolean => r !== undefined && isApproved(r);
 function titleOf(r: DocRecord): string {
   const first = (r.label ?? r.body.split("\n").find((l) => l.trim() !== "") ?? r.id).trim();
   return plainMsg(first.length > 80 ? `${first.slice(0, 79)}…` : first) || r.id;
@@ -327,12 +328,44 @@ export function startCheckpoints(file: string, o: CheckpointOpts = {}): Checkpoi
 
 // ---- what changed since, and reverting one record ----
 
-export interface VersionsReport { ref: { id: string; at: string; who: Who } | null; items: Change[]; note?: string }
+export interface VersionsReport { ref: { id: string; at: string; who: Who } | null; items: Change[]; note?: string; /** True when the report is against a named review base (see checkpointBase), not the newest differing checkpoint. */ review?: true }
 
-/** The newest checkpoint that is not the doc as it reads now, and what differs from it. Reads only. */
-export function versionsReport(file: string, current: string, pendingWho: Who | null = null): VersionsReport {
+/**
+ * Keep the doc as it reads now and name that version: the exact base a review's Undo puts records back to (taken at the start of an
+ * agent turn). The version already newest counts when the doc has not moved since. Null when no version could be named. Never throws.
+ */
+export function checkpointBase(file: string, cp: Checkpoints): string | null {
+  try {
+    const t = cp.checkpoint("outside");
+    if (t && t.ok) return t.entry.id;
+    const newest = listVersions(file)[0];
+    if (!newest) return null;
+    const b = readRegular(realpathSync.native(file), VERSION_MAX_BYTES);
+    return b && hashText(b.toString("utf8")) === newest.sha ? newest.id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The newest checkpoint that is not the doc as it reads now, and what differs from it. Reads only.
+ * baseId: a review's base (checkpointBase). Then the report is against exactly that version, and a record that is approved now is not listed
+ * (a person decided it): what is left is what still waits for a Keep or an Undo. Falls back to the newest-checkpoint report when the base is gone.
+ */
+export function versionsReport(file: string, current: string, pendingWho: Who | null = null, baseId: string | null = null): VersionsReport {
   const cur = hashText(current);
   const list = listVersions(file);
+  if (baseId !== null) {
+    const base = list.find((v) => v.id === baseId);
+    const text = base ? readVersion(file, base.id) : null;
+    if (base && text !== null) {
+      const c = compareDocs(file, text, current);
+      const r = { id: base.id, at: base.at, who: "outside" as Who };
+      if (!c.ok) return { ref: r, items: [], note: c.error, review: true };
+      const items = c.items.filter((i) => i.state === "removed" || !isApprovedRec(c.recs.cur.get(i.id))).slice(0, ITEMS_MAX);
+      return { ref: r, items, review: true };
+    }
+  }
   // The newest differing checkpoint that reads back (one unreadable copy does not hide the rest).
   for (const [i, ref] of list.entries()) {
     if (ref.sha === cur) continue;

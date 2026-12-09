@@ -9,7 +9,7 @@ import { plainMsg } from "./records.js";
 import { isReviewFileId, readReview, type Review } from "./reviews.js";
 import { KEY_ENV, keyDir, keyDirProblem, loadKey, verifyNote, verifyReply, verifyWalkthrough } from "./listen-key.js";
 import { loadDocConfig } from "./doc-config.js";
-import { WT_ID } from "./walkthrough.js";
+import { THREAD_RE, WT_ID } from "./walkthrough.js";
 import { readRegular, watchable } from "./watch.js";
 import { BEAT_FRESH_MS, beatInfo, sayHistory, startBeat, type SayHistory } from "./live.js";
 
@@ -95,7 +95,7 @@ export interface Unanswered {
   review?: Review;
   authorNote?: boolean;
   /** For a walkthrough: the manifest's own media file name and doc name, unclipped (the line holds them as clipped paths). */
-  walk?: { media: string; doc: string };
+  walk?: { media: string; doc: string; /** The conversation it continues (Record more), when the manifest names one. Not signed. */ thread?: string };
 }
 
 export interface UnansweredOptions {
@@ -177,7 +177,7 @@ export function unanswered(folder: string, key: Buffer, now: number = Date.now()
     const v = c.line;
     const t = when(String(v.created));
     if (!Number.isFinite(t) || t < floor || settledBySay(c.doc, n, t)) continue;
-    out.push({ at: t, kind: "walkthrough", name: n, sigs: [], line: { ...v, backlog: true }, walk: { media: c.media, doc: c.doc } });
+    out.push({ at: t, kind: "walkthrough", name: n, sigs: [], line: { ...v, backlog: true }, walk: { media: c.media, doc: c.doc, ...(c.thread ? { thread: c.thread } : {}) } });
   }
   out.sort((a, b) => a.at - b.at);
   return out;
@@ -192,7 +192,7 @@ function walkthrough(root: string, id: string, key: Buffer, docs: Set<string>): 
 }
 
 /** The same, with the manifest's own media file name and doc name (raw, as signed and checked): the line holds them clipped, as paths. */
-function walkthroughChecked(root: string, id: string, key: Buffer, docs: Set<string>): { line: Record<string, unknown>; media: string; doc: string } | null {
+function walkthroughChecked(root: string, id: string, key: Buffer, docs: Set<string>): { line: Record<string, unknown>; media: string; doc: string; thread?: string } | null {
   if (!WT_ID.test(id)) return null;
   const dir = join(root, id);
   try {
@@ -223,6 +223,7 @@ function walkthroughChecked(root: string, id: string, key: Buffer, docs: Set<str
   return {
     media,
     doc,
+    ...(typeof m.thread === "string" && THREAD_RE.test(m.thread) && m.thread !== id ? { thread: m.thread } : {}),
     line: {
       event: "walkthrough",
       id,
