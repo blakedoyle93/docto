@@ -650,7 +650,8 @@ function readNow(){
   const c=readCount(readItems());
   const span=(cls,short)=>{const s=document.createElement("span");s.className=cls;s.textContent=readLine(c,short);return s;};
   // Both lengths are in the page and the stylesheet picks one, so the line never wraps at 390.
-  readEl.replaceChildren(span("rl-long",false),span("rl-short",true));
+  // "Showing N of N blocks" is the author's: a reader gets the reading time in the meta line and nothing else.
+  if(document.documentElement.hasAttribute("data-author"))readEl.replaceChildren(span("rl-long",false),span("rl-short",true));
   // Reading time for what is open on the page, the last-but-one item of the meta line (it stays hidden without script).
   const minEl=document.getElementById("meta-min");
   if(minEl){const t=c.minutes+" min";if(minEl.textContent!==t)minEl.textContent=t;if(minEl.hidden)minEl.hidden=false;}

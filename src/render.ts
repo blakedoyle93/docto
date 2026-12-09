@@ -334,13 +334,14 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const isLede = ctx.lede.has(r.id);
   // Readers get that and nothing more: no count, no question. The author's page asks nothing either: "N not signed off" lives in the Menu (chrome-client.ts), and the word "Needs your review" is not shown there.
   const NOT_REVIEWED = "Not reviewed yet";
-  const pendMark = r.status === "pending" && (!isLede || ctx.author) ? `<span class="status status-pending vh">${NOT_REVIEWED}</span>` : "";
+  // Review state is the author's: a reader of the shared page sees no "Not reviewed yet" word, tooltip or rail (U2b).
+  const pendMark = r.status === "pending" && ctx.author ? `<span class="status status-pending vh">${NOT_REVIEWED}</span>` : "";
   const status =
-    (r.status === "approved" || par || (r.status === "pending" && (!isLede || ctx.author)) ? "" : `<span class="status status-${r.status}">${r.status === "pending" ? NOT_REVIEWED : STATUS_LABELS[r.status]}</span>`) +
+    (r.status === "approved" || par || r.status === "pending" ? "" : `<span class="status status-${r.status}">${STATUS_LABELS[r.status]}</span>`) +
     // Nested evidence a conflict names says so, once, on itself: the group under the claim has no heading to say it.
     (par && ctx.confidence.open.some((x) => x.between?.includes(r.id)) ? `<span class="status status-inconf">In conflict</span>` : "") +
     // An approved claim whose only support is not approved yet is not settled: it keeps a mark of its own.
-    (!par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence not reviewed yet</span>` : "");
+    (ctx.author && !par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence not reviewed yet</span>` : "");
   const hash = recordHash(r);
   // Who approved it and when, where the record says (written by set status=approved).
   const appr = approvalLine(r);
@@ -356,7 +357,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const quiet = !label && !marks0 && !conf && autoTitle;
   const head =
     `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
-    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}${r.status === "pending" ? ` title="${NOT_REVIEWED}"` : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
+    `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}${r.status === "pending" && ctx.author ? ` title="${NOT_REVIEWED}"` : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
     `<div class="rbody">${body}${inline ? refsHtml(r) : ""}`;
@@ -575,6 +576,8 @@ button,input{font:inherit;color:inherit}
 @media (max-width:699px){.doc-head{padding-top:var(--s5)}.doc-head h1{font-size:var(--t5);line-height:1.15}}
 
 main{margin:0;padding:0 var(--edge) 96px}
+/* A reader on a phone: the floating mark sits in the right gutter, so the text stops short of it (44px more on the right). The author's page is unchanged. */
+@media (max-width:699px){html:not([data-author]) main{padding-right:calc(var(--edge) + 44px)}}
 
 /* Sections: no rule and no decoration. A small ordinal in the left margin at 1440 and up (graphite, ink on the current one), nothing at narrower widths. Pink is for decided or proposed only. */
 body{counter-reset:sec}
@@ -770,7 +773,7 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .rel-more>summary{position:relative}
 }
 /* The approval wall: every pending record carries a dashed amber rule hanging in the gutter, in the calm view, print and with script off. The section counts them once ("N pending"); the record says it to a screen reader. */
-html:not([data-author]) .doc-section>.rec[data-status="pending"],html:not([data-author]) .view-lede>.rec[data-status="pending"],html:not([data-author]) .tiles>.rec[data-status="pending"]{margin-left:-14px;padding-left:12px;border-left:2px dashed var(--warn)}
+/* No dashed "not reviewed" rail on the shared page: review state is the author's (U2b). */
 .sec-pend{margin-right:auto;color:var(--warn);font:600 var(--t2)/1.4 var(--serif);font-variant-numeric:lining-nums;white-space:nowrap}
 .sec-pend::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:currentColor;vertical-align:.12em}
 /* Cut-off cue: a box that scrolls on its own fades out where more lies beyond its edge, and the fade is gone at the end. A CSS scroll-driven mask (Chromium 115+, Safari 26+): the fade length --fb / --fr runs to 0 over the last 36px of scrolling. Where unsupported (or not scrollable) there is no mask and nothing changes. Print is never masked. */

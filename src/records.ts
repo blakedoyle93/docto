@@ -311,6 +311,8 @@ export interface Doc {
   /** Frontmatter `created:` and `shared:`, YYYY-MM-DD. */
   created?: string;
   shared?: string;
+  /** Frontmatter `ask:`: one plain line (at most 200 characters) saying why the reader got the doc. Shown under the title. */
+  ask?: string;
   /** Frontmatter `repos:`, repo name to a local path (relative to the doc's folder, or absolute): where cite-check finds the code an evidence src cites. */
   repos?: Record<string, string>;
   /** Frontmatter `repos:` entries written `{ path, url }`: a validated https template for a link to the cited code (cite-shape.ts repoUrlTemplate). */

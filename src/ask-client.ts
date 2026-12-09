@@ -26,10 +26,11 @@ ${pill}
 <button class="go" type="submit" disabled>Continue</button>
 </form>
 <form class="more" id="ask-more" hidden>
+<p class="ask-quote" id="ask-quote" hidden></p>
 <p class="ask-chip" id="ask-chip" hidden></p>
 <p class="ask-as" id="ask-as" hidden></p>
-<label for="ask-text" id="ask-label">Your comment</label>
-<textarea id="ask-text" rows="3" maxlength="2000"></textarea>
+<div id="ask-why"><label for="ask-text" id="ask-label">Your comment</label>
+<textarea id="ask-text" rows="3" maxlength="2000"></textarea></div>
 <button type="button" class="sg-link" id="ask-sg-link" aria-expanded="false" aria-controls="ask-sg" hidden>Suggest a change</button>
 <div class="sg-ed" id="ask-sg" hidden>
 <div id="sg-text-w"><label for="sg-text">Suggested text</label><textarea id="sg-text" rows="6" maxlength="8000"></textarea></div>
@@ -95,6 +96,13 @@ export const ASK_CSS = `
 .more[hidden]{display:none}
 .more label{display:block;margin-bottom:6px}
 .more input[type=text]{width:100%;min-height:44px;font:500 var(--t2)/1.4 var(--sans);padding:8px;background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:var(--r)}
+/* The words being commented on, echoed at the top of the composer: short, muted, two lines at most. */
+.pop .ask-quote{margin:0 0 8px;padding-left:8px;border-left:2px solid var(--hair);font:500 var(--t1)/1.4 var(--sans);letter-spacing:0;color:var(--graphite);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pop .ask-quote[hidden]{display:none}
+/* The first-time cue: a faint wash that comes up and fades once. Nothing under reduced motion. */
+@keyframes cue-hl{0%,100%{background-color:transparent}30%{background-color:var(--blue-tint)}}
+.cue-hl{animation:cue-hl 1800ms ease-in-out 1 both}
+@media (prefers-reduced-motion:reduce){.cue-hl{animation:none}}
 .who-h,.ask-as{margin:6px 0 0;font-weight:500;color:var(--graphite)}
 .ask-as{margin:0 0 8px}
 .pop .ask-as button{min-height:24px;min-width:0;padding:0 2px;text-decoration:underline;text-underline-offset:.2em}
@@ -201,6 +209,7 @@ mark[data-ask]{cursor:pointer}
 .ap-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px;padding-inline-start:16px;border-bottom:1px solid var(--hair)}
 .ap-head h2{margin:0;min-width:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
 .ap-close{min-height:44px;min-width:44px;padding:0 10px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+.ap-filter[hidden],.ap-tools[hidden]{display:none}
 .ap-filter{flex:none;display:flex;gap:0;padding:8px 16px;border-bottom:1px solid var(--hair)}
 .ap-filter button{flex:1 1 0;min-width:0;min-height:44px;padding:4px 6px;background:transparent;color:var(--ink);border:1px solid var(--ink);font:700 var(--t1)/1.15 var(--sans);letter-spacing:.02em;cursor:pointer}
 .ap-filter button+button{border-inline-start:0}
@@ -311,7 +320,7 @@ nav.outline .sec-n{margin-inline-start:var(--s2);align-self:center}
 /* Under 360px there is no room for it beside the lens and the Menu: the Menu's asks button carries the count there. */
 @media (max-width:359px){.cm-chip{display:none}}
 @media (max-width:419px){
-.cm-w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.cm-chip:not(.cm-rd) .cm-w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .cm-chip{padding:0 8px}
 }
 @media (min-width:360px) and (max-width:419px){
@@ -495,6 +504,23 @@ function cleanAsk(a){
   delete out.reply;
   return out;
 }
+// First-time cue for a reader, no words: the first paragraph the pointer rests on gets a faint highlight, once per browser.
+// Only with a mouse (not touch) and never under reduced motion.
+(function(){
+  if(isAuthor()||!matchMedia("(hover:hover) and (pointer:fine)").matches||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  const K="${STORAGE_PREFIX}-cue";
+  try{if(localStorage.getItem(K))return;}catch(e){return;}
+  const m=document.querySelector("main");if(!m)return;
+  m.addEventListener("pointerover",function once(e){
+    if(e.pointerType&&e.pointerType!=="mouse")return;
+    const t=e.target&&e.target.closest?e.target.closest(".rbody .body p"):null;
+    if(!t||!m.contains(t))return;
+    m.removeEventListener("pointerover",once);
+    try{localStorage.setItem(K,"1");}catch(e2){}
+    t.classList.add("cue-hl");
+    t.addEventListener("animationend",()=>t.classList.remove("cue-hl"),{once:true});
+  });
+})();
 let agReplies=[];
 let asks=[],serverUp=location.protocol==="http:"?null:false,busy=false,cur=null,popState="hidden",selTimer=0;
 const pop=document.getElementById("ask-pop"),slotsEl=pop.querySelector(".slots"),moreForm=document.getElementById("ask-more");
@@ -524,15 +550,19 @@ const asksDraft=new Map();
 const secOpen=new Map();
 const BUCKET_NAME={open:"Needs action",fyi:"FYI",resolved:"Resolved",all:"All"};
 const narrow=()=>matchMedia("(max-width: 699px)").matches;
-function asksPass(li){return (!asksMine||li.dataset.mine==="1")&&(!asksSec||li.dataset.sec===asksSec);}
+// A reader with ten comments or fewer gets a plain list and Next: no tabs, Mine, section, sort or key hint (they come past ten).
+function asksPlain(){return !isAuthor()&&asksList.children.length<=10;}
+function asksPass(li){return asksPlain()||((!asksMine||li.dataset.mine==="1")&&(!asksSec||li.dataset.sec===asksSec));}
 function asksApplyFilter(){
   const n={open:0,fyi:0,resolved:0,discarded:0};
   let shown=0;
   const rows=[...asksList.children];
+  const plain=asksPlain(),flt=plain?"all":asksFilter;
+  ["asks-filter","asks-tools","asks-keys"].forEach(id=>{document.getElementById(id).hidden=plain;});
   rows.forEach(li=>{
     const pass=asksPass(li),b=li.dataset.bucket;
     if(pass)n[b]++;
-    li.hidden=!(pass&&(asksFilter==="all"||asksFilter===b));
+    li.hidden=!(pass&&(flt==="all"||flt===b));
     if(!li.hidden)shown++;
   });
   n.all=n.open+n.fyi+n.resolved+n.discarded;
@@ -890,6 +920,9 @@ function sgReset(){
   sg=null;sgBox.hidden=true;sgText.value="";sgGrid.replaceChildren();sgTextW.hidden=false;sgGridW.hidden=true;
   sgLink.setAttribute("aria-expanded","false");sgLink.textContent="Suggest a change";
   document.getElementById("ask-label").textContent="Your comment";
+  // Back to a plain comment: the reason box sits above the link again and the button says Comment.
+  sgLink.before(document.getElementById("ask-why"));
+  moreForm.querySelector(".go").textContent="Comment";
 }
 function sgSync(){sgLink.hidden=!sg&&!sgPlan(cur);}
 function sgOpen(plan,seed){
@@ -904,6 +937,9 @@ function sgOpen(plan,seed){
   }
   sgLink.setAttribute("aria-expanded","true");sgLink.textContent="Remove the suggestion";
   document.getElementById("ask-label").textContent="Why you suggest it";
+  // The edit comes first and the reason sits below it; the button says Suggest.
+  sgBox.after(document.getElementById("ask-why"));
+  moreForm.querySelector(".go").textContent="Suggest";
   // A suggestion waits on the author: it starts as needing action, until the writer chooses otherwise.
   if(!needsTouched)needsBox.checked=true;
   moreReady();position();
@@ -945,6 +981,9 @@ function showMore(mode,keep){
   popState="more";
   if(!keep)sgReset();
   sgSync();
+  // The selected words, echoed so the popover never leaves the reader wondering what the comment is on (text only, clamped to two lines by CSS).
+  const qEl=document.getElementById("ask-quote");
+  qEl.textContent=cur&&cur.quote?cur.quote.replace(/\s+/g," ").trim().slice(0,240):"";qEl.hidden=!qEl.textContent;
   // An element comment says what it is about: the chip is the anchor.
   // A whole-record comment on a drawing or image names it the same way ("Whole flow").
   askChip.hidden=!(cur&&(cur.element||cur.recordLabel));askChip.textContent=cur&&cur.element?cur.elementLabel||cur.element:cur&&cur.recordLabel?cur.recordLabel:"";
@@ -1682,7 +1721,9 @@ function applyAsks(){
   secDecorate();
   if(keepTa){const t=document.getElementById(keepTa);if(t)t.focus({preventScroll:true});}
   // The same count in the top bar and in the Menu.
-  cmChip.replaceChildren(el("span","cm-n",String(open)),el("span","cm-w","open"));
+  // A reader's count says what it counts, at every width ("6 comments"); the author's keeps the short "open" word, dropped on a phone.
+  cmChip.classList.toggle("cm-rd",!isAuthor());
+  cmChip.replaceChildren(el("span","cm-n",String(open)),el("span","cm-w",isAuthor()?"open":open===1?"comment":"comments"));
   if(open)cmChip.removeAttribute("data-zero");else cmChip.setAttribute("data-zero","");
   const cnt=(open?open+" need action":"Nothing needs action")+(fyi?", "+fyi+" FYI":"");
   cmChip.setAttribute("title",cnt);
