@@ -1576,8 +1576,8 @@ const qIdOf=(t)=>{const c=t&&t.closest?t.closest(".query"):null;return c&&!c.hid
 main.addEventListener("mouseover",(e)=>{
   if(matchMedia("(hover: none)").matches)return;
   const id=qIdOf(e.target);if(id===qHover)return;
+  // Hover only marks: it never scrolls. Scrolling with the pointer resting in the margin slides cards under it, and a reveal there pulled the page back.
   qHover=id;qMarkSync();
-  if(id)qReveal(asks.find(x=>x.id===id),false);
 });
 main.addEventListener("mouseout",(e)=>{
   if(qHover===null)return;
