@@ -41,7 +41,7 @@ import { FORCED_CSS } from "./forced-colors.js";
 import { KIT_CSS, kitMetaHtml, needsAttention, statusLineHtml } from "./po-kit-view.js";
 import { A11Y_CSS, A11Y_SCRIPT, SKIP_HTML } from "./a11y.js";
 import { guideData } from "./guide.js";
-import { ROBOTS_META, descriptionMeta } from "./seo-meta.js";
+import { ROBOTS_META, descriptionMeta, ogMeta } from "./seo-meta.js";
 import { GUIDE_ID, BODIES_ID, RAW_ID, VALS_ID, FIGS_ID, META_AUTHOR, META_BASE, META_UNDO, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAGE_PREFIX, SAVED_ID, TITLE_SUFFIX, WORDMARK, MARK_ID } from "./brand.js";
 
 export { markdownToHtml };
@@ -1204,7 +1204,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; undo
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${contentPolicy([script, ...frames], !!assets?.standalone)}">
 <title>${escapeHtml(doc.title)}${TITLE_SUFFIX}</title>
-${assets?.standalone ? ROBOTS_META + "\n" : ""}${descriptionMeta(doc) ? descriptionMeta(doc) + "\n" : ""}${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
+${assets?.standalone ? ROBOTS_META + "\n" : ""}${descriptionMeta(doc) ? descriptionMeta(doc) + "\n" : ""}${ogMeta(doc) ? ogMeta(doc) + "\n" : ""}${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>
 ${fontCss()}
 ${tidyCss(`${CSS}${KIT_CSS}${MD_TABLE_CSS}${CODE_CSS}${INTAKE_CSS}${IMPACT_CSS}${OPTIONS_CSS}${FIGURE_CSS}${LOGO_DARK_CSS}${READER_CSS}${ASK_CSS}${CHART_CSS}${ELEMENTS_CSS}${MOCK_CSS}${GRAPH_CSS}${SEQ_CSS}${PLAYBACK_CSS}${TIMELINE_CSS}${SCHEMA_CSS}${TRAIL_CSS}${assets?.changes?.commits.length ? CHANGELOG_CSS : ""}${NAV_CSS}${D6_CSS}${CHROME_CSS}${simple ? SIMPLE_CSS : ""}${author ? AUTHOR_CSS : ""}${assets?.library ? LIBRARY_LINK_CSS : ""}${A11Y_CSS}${FORCED_CSS}${printCss(LIGHT_PALETTE)}`)}</style>${author ? `\n<meta name="${META_AUTHOR}" content="${author.token}"><meta name="${META_BASE}" content="${author.base}">${author.undo !== undefined ? `<meta name="${META_UNDO}" content="${escapeHtml(author.undo)}">` : ""}` : ""}
