@@ -13,9 +13,21 @@ export const AUTHOR_CSS = `
 /* The author's own bar is only where a panel opens: its buttons are in the header's Menu (Guided steps, New doc). */
 .au-bar>b,.au-bar>.au-do{display:none}
 .au-bar:not(.au-open){display:none}
-/* Calm author record: the label row only. The one cue that a record can be edited is the text cursor and a faint wash under the words. */
+/* Calm author record: the label row only. The one cue that a record can be edited is the text cursor and, on a pointer device, a 1px rule at the left of the words on hover. Nothing at rest. */
 html[data-author] .rec .rid,html[data-author] .rec .pulls{display:none}
-html[data-author] .rec:not(.au-editing)>.rbody>:is(.body,.pq):hover{cursor:text;background:var(--hair-soft)}
+html[data-author] .rec.au-can:not(.au-editing)>.rbody>:is(.body,.pq):hover{cursor:text}
+@media (hover:hover){html[data-author] .rec.au-can:not(.au-editing)>.rbody>:is(.body,.pq):hover{box-shadow:inset 1px 0 0 var(--graphite)}}
+/* The margin tick after a save: a word, out of the flow, gone in about a second and a half. */
+.au-tick{position:fixed;z-index:12;margin:0;padding:2px 8px;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);background:var(--paper);pointer-events:none;opacity:1;transition:opacity .4s}
+.au-tick[data-out]{opacity:0}
+@media (prefers-reduced-motion:reduce){.au-tick{transition:none}}
+/* The rail's collapse is a small target that shows when the rail is hovered or focused (the page was too quiet to find it). */
+@media (min-width:1440px){
+html[data-author] .ol-tog{width:24px;height:24px;left:-222px;margin:0 0 20px -8px;opacity:0;transition:opacity .15s}
+html[data-author] .ol-tog[aria-expanded="false"]{opacity:.6}
+html[data-author] .outline:hover .ol-tog,html[data-author] .ol-tog:hover,html[data-author] .ol-tog:focus-visible{opacity:1}
+}
+@media (prefers-reduced-motion:reduce){html[data-author] .ol-tog{transition:none}}
 html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .rec-foot{flex-wrap:wrap;column-gap:8px}
 .au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
@@ -201,7 +213,7 @@ function auRestore(d,gone){
   (Array.isArray(d.inline)?d.inline:[]).forEach(one=>{
     const rec=one&&typeof one.id==="string"&&typeof one.text==="string"?[...main.querySelectorAll(".rec")].find(r=>r.dataset.recordId===one.id):null;
     if(!rec)return;
-    auEditRec(rec);
+    auEditRec(rec,true);
     const tx=rec.querySelector(":scope > .rbody > .au-inline textarea");
     if(tx){tx.value=one.text;n++;const bx=tx.closest(".au-inline");if(bx&&bx.auFit)bx.auFit();}
   });
@@ -292,9 +304,11 @@ function auQuickLog(trail){
 }
 // Undo: shown when the server kept a copy ahead of the last change and the file is still as that change left it.
 // Like every change here it is previewed first; Apply puts the kept version back.
-function auUndoBox(what){
+// quick: right after a delete or a sign off the toast says what was done and Undo is one press (it puts the file back as it was before
+// that one change; the server refuses if the file has moved since, and an approval is never brought back by it).
+function auUndoBox(what,quick){
   const box=auEl("div",{class:"au-panel au-undo",role:"status","aria-label":"Undo"});
-  const say=auEl("p",{class:"au-why",text:"Last change: "+what+"."});
+  const say=auEl("p",{class:"au-why",text:quick?quick:"Last change: "+what+"."});
   const go=auEl("button",{type:"button",class:"au-do","data-au":"undo",text:"Undo last change"});
   const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
   const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
@@ -307,7 +321,16 @@ function auUndoBox(what){
     if(j.status===409)auStale(err);
     actions.hidden=true;result.replaceChildren(err);
   };
-  go.addEventListener("click",async()=>{
+  if(quick){
+    go.textContent="Undo";go.setAttribute("aria-label","Undo: "+quick);
+    go.addEventListener("click",async()=>{
+      // Set before the await: a second press does nothing.
+      if(busy)return;busy=true;go.disabled=true;
+      const j=await auPost("undo",{},false);busy=false;
+      if(j.ok){auDone(j,{say:auHist("Undid",j)});return;}
+      go.disabled=false;fail(j);
+    });
+  }else go.addEventListener("click",async()=>{
     if(busy)return;busy=true;const j=await auPost("undo",{},true);busy=false;
     if(!j.ok){fail(j);return;}
     actions.hidden=false;apply.disabled=false;
@@ -325,7 +348,12 @@ function auUndoBox(what){
 }
 // The undo toast is out of the page's flow, so it must never cover what has focus, and it goes away by itself. Escape (or 10 seconds without
 // hover or focus) hides it and gives focus back to where it was; the undo itself stays in the Menu ("Undo last change") and brings it back.
-let auToastOff=false,auToastTimer=null,auToastPrev=null;
+let auToastOff=false,auToastTimer=null,auToastPrev=null,auToastPress=false;
+// True for a node inside the undo toast. A press that starts there (Safari gives a button no focus, so focusout has no relatedTarget) is remembered until its click is over.
+function auOnToast(n){return !!(n&&n.closest&&n.closest(".au-undo"));}
+document.addEventListener("pointerdown",(e)=>{auToastPress=auOnToast(e.target);},true);
+document.addEventListener("click",()=>{setTimeout(()=>{auToastPress=false;},0);},true);
+document.addEventListener("pointercancel",()=>{auToastPress=false;},true);
 document.addEventListener("focusin",(e)=>{
   const t=e.target;if(t&&t.closest&&!t.closest(".au-undo"))auToastPrev=t;
   // Focus never sits under the toast: if the page left it there, scroll it clear.
@@ -360,7 +388,7 @@ function auToastShow(){
   if(!auToastForce&&typeof auMarkItems==="function"&&auMarkItems().length>0)return;
   auToastOff=false;
   const t=main.querySelector(".au-undo");if(!t)return;
-  t.hidden=false;auToastSize();auToastArm(t,10000);
+  t.hidden=false;auToastSize();auToastArm(t,auQuick?12000:10000);
   const b=t.querySelector('[data-au="undo"]');if(b)b.focus();
 }
 document.addEventListener("keydown",(e)=>{
@@ -741,11 +769,18 @@ function auProposer(o){
     result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(j.diff));
     if(focusApply)apply.focus();
   }
-  async function write(op,args){
-    if(busy)return;busy=true;
+  // Resolves true when the change is written (and the page drawn again), false when it is not (the reason is shown in result).
+  async function write(op,args,extra){
+    if(busy)return false;busy=true;
     const j=await auPost(op,args,false);busy=false;
-    if(j.ok){auDone(j,Object.assign({say:auSaid(op,j.id)},o.done?o.done(j):{}));return;}
+    if(j.ok){
+      let ex=extra||{};
+      // The server kept no copy (j.undo is false): the toast must not offer an Undo that cannot work, and says so.
+      if(j.undo===false&&typeof ex.quick==="string"){ex=Object.assign({},ex);ex.say=ex.quick+" It cannot be undone.";delete ex.quick;}
+      await auDone(j,Object.assign({say:auSaid(op,j.id)},o.done?o.done(j):{},ex));return true;
+    }
     fail(j);
+    return false;
   }
   apply.addEventListener("click",()=>{if(!pending||busy)return;apply.disabled=true;const p=pending;return write(p.op,p.args);});
   cancel.addEventListener("click",clear);
@@ -753,65 +788,130 @@ function auProposer(o){
 }
 // What a click on a record's words edits: its text. A record with no text of its own (a drawing) is changed from the CLI or MCP.
 function auInlineKey(rec){return Object.prototype.hasOwnProperty.call(AU_BODIES,rec.dataset.recordId)?"text":null;}
-// Edit in place: the record's text in a box where the record stands. Save writes it (base-checked). A change with
-// something to warn about is shown as a diff first: an approved record (it goes back to pending), a record that has
-// evidence, a record whose body is structured. Delete is here too, and only here: it shows up while the record is open for editing.
+// Edit in place: the record's text in a box where the record stands, with no Save row. It saves on blur and on Cmd/Ctrl+Enter
+// (base-checked, one undo step, as before) and Esc cancels. Only one is open at a time: opening another saves this one first.
+// A change with something to warn about (an approved record that goes back to pending, a record that has evidence, a record whose
+// body is structured) is shown as a diff first and waits for Apply, so blur never writes it unseen. Delete is behind a small "..."
+// that exists only while the record is open; it writes at once and the Undo toast takes it back.
+function auFocusBody(rec){
+  const rb=rec&&rec.querySelector?rec.querySelector(":scope > .rbody"):null;
+  if(!rb||typeof rb.focus!=="function")return;
+  rb.setAttribute("tabindex","-1");rb.style.outline="none";
+  rb.focus({preventScroll:true});
+}
 function auInline(rec){
   const id=rec.dataset.recordId,start=AU_BODIES[id];
   const box=auEl("div",{class:"au-inline",role:"group","aria-label":"Edit "+id,"data-au-inline":id});
   const ta=auEl("textarea",{"data-au":"inline-text","aria-label":"Text of "+id,rows:String(Math.min(16,Math.max(3,start.split("\\n").length+1)))});
   ta.value=start;
-  const save=auEl("button",{type:"button",class:"au-q au-qs",text:"Save"}),cancel=auEl("button",{type:"button",class:"au-q",text:"Cancel"});
-  const del=auEl("button",{type:"button",class:"au-q au-del",text:"Delete","aria-label":"Delete "+id});
+  const more=auEl("button",{type:"button",class:"au-more","aria-label":"More for "+id,"aria-haspopup":"true","aria-expanded":"false",text:"\\u2026"});
+  const menu=auEl("div",{class:"au-menu"});menu.hidden=true;
+  const del=auEl("button",{type:"button",text:"Delete","aria-label":"Delete "+id});
+  menu.append(del);
   const keep=auEl("input",{type:"checkbox","data-au":"keep"});
-  // After a save the record is drawn again and focus lands on its row.
-  const px=auProposer({done:()=>({focus:id})});
+  const keepRow=auEl("label",{class:"au-keep"},keep,"Keep approved");keepRow.hidden=true;
+  // Focus goes back to the record's row only when the person asked for the save with the keyboard (or pressed Apply); a save caused by clicking elsewhere never takes focus from where they went.
+  let wantFocus=false,closed=false,saving=null;
+  const px=auProposer({done:()=>({tick:id,focus:wantFocus?id:undefined,focusBody:wantFocus})});
   const dx=auProposer();
+  px.apply.addEventListener("click",()=>{wantFocus=true;});
   const approved=rec.dataset.status==="approved",backed=(typeof GD==="object"?GD.recs:[]).some(r=>r.for===id);
   const risky=approved||backed||["problem","options","figure","impact"].includes(rec.dataset.type);
   const sum=rec.querySelector(":scope > summary");
-  // Closed without saving: focus goes back to the record's row.
-  const shut=()=>{box.remove();rec.classList.remove("au-editing");if(sum)sum.focus();};
-  // Changed text is never dropped on one key: Esc and Cancel ask here first. Esc on the question keeps editing.
-  const keepOn=auEl("button",{type:"button",class:"au-do au-go",text:"Keep editing"}),drop=auEl("button",{type:"button",class:"au-do",text:"Discard"});
-  const ask=auEl("div",{class:"au-discard",role:"alertdialog","aria-label":"Discard what you typed?"},auEl("p",{text:"Discard what you typed? It has not been saved."}),auEl("div",{class:"au-row"},keepOn,drop));
-  ask.hidden=true;
-  const back=()=>{ask.hidden=true;ta.focus();};
-  keepOn.addEventListener("click",back);
-  drop.addEventListener("click",shut);
-  ask.addEventListener("keydown",(e)=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();back();}});
-  const close=()=>{if(ta.value===start){shut();return;}ask.hidden=false;keepOn.focus();};
+  // Focus goes back to the record's body, not its summary row: focusing the summary draws the header row and moves the text under the pointer.
+  const shut=(back)=>{closed=true;document.removeEventListener("click",outside,true);box.remove();rec.classList.remove("au-editing");if(back)auFocusBody(rec);};
   const args=()=>{const a={id,key:"text",value:ta.value||" ",raw:"1"};if(keep.checked)a["keep-status"]="1";return a;};
-  save.addEventListener("click",()=>{
-    if(ta.value===start){px.note("Nothing changed.");return;}
-    return risky?px.propose("set",args()):px.write("set",args());
+  const propose=async(focusApply)=>{await px.propose("set",args(),!!focusApply);keepRow.hidden=!(approved&&px.ready());};
+  // Resolves true when this editor has nothing left to do (unchanged, or written and drawn), false when it stays open (a preview waits for Apply, or the write was refused).
+  function save(by){
+    if(closed)return Promise.resolve(true);
+    if(saving)return saving;
+    if(ta.value===start){shut(by==="key");return Promise.resolve(true);}
+    wantFocus=by==="key";
+    if(risky){
+      if(px.ready())return Promise.resolve(false);
+      return propose(by==="key").then(()=>false);
+    }
+    saving=px.write("set",args()).then((ok)=>{saving=null;if(ok&&box.isConnected)shut(false);return ok;});
+    return saving;
+  }
+  // A click anywhere outside the box ends the edit: saved if it changed, simply closed if not (closing waits for the click so the page does not move under the pointer between press and release).
+  function outside(e){
+    if(!box.isConnected){document.removeEventListener("click",outside,true);return;}
+    if(box.contains(e.target))return;
+    // A press on the toast's Undo undoes the change the toast is about; it must not start a save of this editor first.
+    if(auOnToast(e.target))return;
+    save("blur");
+  }
+  const menuShut=(back)=>{menu.hidden=true;more.setAttribute("aria-expanded","false");if(back)more.focus();};
+  more.addEventListener("click",()=>{
+    const on=menu.hidden;menu.hidden=!on;more.setAttribute("aria-expanded",String(on));
+    if(on)del.focus();
   });
-  cancel.addEventListener("click",close);
-  del.addEventListener("click",()=>dx.propose("delete",{id}));
+  del.addEventListener("click",async()=>{
+    menuShut(false);
+    del.disabled=true;
+    const ok=await dx.write("delete",{id},{quick:"Deleted "+id+"."});
+    if(!ok)del.disabled=false;
+  });
+  keep.addEventListener("change",()=>{propose(false);});
+  px.actions.addEventListener("click",()=>{keepRow.hidden=!(approved&&px.ready());});
   ta.addEventListener("keydown",(e)=>{
-    if(e.key==="Escape"){e.preventDefault();close();}
-    else if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();save.click();}
+    if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();save("key");}
   });
+  // Esc cancels: what was typed is dropped and the record is as the file has it. (Esc with the "..." open only shuts that.)
+  box.addEventListener("keydown",(e)=>{
+    if(e.key!=="Escape"||e.isComposing||e.keyCode===229)return;
+    e.preventDefault();e.stopPropagation();
+    if(!menu.hidden){menuShut(true);return;}
+    shut(true);
+  });
+  // Pressing a button in the box must not blur the text (Safari gives a button no focus), so a click on Apply or "..." never saves by accident.
+  box.addEventListener("mousedown",(e)=>{
+    const t=e.target;
+    if(t!==ta&&!(t.closest&&t.closest("input,textarea,select")))e.preventDefault();
+  });
+  // Leaving by keyboard or by a click that lands elsewhere saves what was typed (an unchanged box waits for the click, above).
+  box.addEventListener("focusout",(e)=>{
+    if(closed)return;
+    const to=e.relatedTarget;
+    if(to&&box.contains(to))return;
+    if(auOnToast(to)||auToastPress)return;
+    // Switching to another window or tab also blurs: that is not leaving the record.
+    if(typeof document.hasFocus==="function"&&!document.hasFocus())return;
+    if(ta.value===start)return;
+    save("blur");
+  });
+  document.addEventListener("click",outside,true);
   // A preview is of the text as it was then: typing on drops it, so Apply can only write what was shown.
   // The box grows with the words: no inner scroll. Fitted again when the page's width changes, and once it is in the page.
   const fit=()=>{if(!ta.style)return;ta.style.height="auto";if(ta.scrollHeight)ta.style.height=ta.scrollHeight+"px";};
-  ta.addEventListener("input",()=>{px.clear();fit();});
+  ta.addEventListener("input",()=>{px.clear();keepRow.hidden=true;fit();});
   if(typeof addEventListener==="function")addEventListener("resize",()=>{if(ta.isConnected)fit();});
-  box.auChanged=()=>px.clear();box.auFit=fit;
-  // No hint lines: the Save preview already says an approved record goes back to pending and shows the evidence's change.
-  const row=auEl("div",{class:"au-row au-qrow"},save,cancel);
-  if(approved)row.append(auEl("label",{class:"au-keep"},keep,"Keep approved"));
-  row.append(del);
-  box.append(ta,row,ask,px.result,px.actions,dx.result,dx.actions);
-  box.auClose=close;
+  box.auChanged=()=>px.clear();box.auFit=fit;box.auSave=save;
+  box.append(ta,more,menu,keepRow,px.result,px.actions,dx.result,dx.actions);
   return {box,ta,fit};
 }
 // Opens the record's text for editing where it stands, or puts the cursor back in the editor that is already open.
-function auEditRec(rec){
+// Another editor that is open is saved first (and this record opens once that is done); if it cannot be saved it stays and this one does not open.
+// force: draw it without that check (the page putting back what was typed before a reload).
+function auEditRec(rec,force){
   if(!auInlineKey(rec))return false;
   const rb=rec.querySelector(":scope > .rbody");if(!rb)return false;
   const have=rb.querySelector(":scope > .au-inline[data-au-inline]");
   if(have){const t=have.querySelector("textarea");if(t)t.focus();return true;}
+  if(!force){
+    const other=[...document.querySelectorAll(".au-inline[data-au-inline]")].find(b=>typeof b.auSave==="function");
+    if(other){
+      const id=rec.dataset.recordId;
+      other.auSave("open").then((done)=>{
+        if(!done){if(other.isConnected&&other.scrollIntoView)other.scrollIntoView({block:"nearest"});return;}
+        const r=rec.isConnected?rec:findRec(id);
+        if(r)auEditRec(r,true);
+      });
+      return true;
+    }
+  }
   if(!rec.hasAttribute("open"))rec.setAttribute("open","");
   const x=auInline(rec),foot=rb.querySelector(":scope > .rec-foot");
   rb.insertBefore(x.box,foot||null);rec.classList.add("au-editing");x.fit();x.ta.focus();
@@ -911,6 +1011,22 @@ function auSay(t){
   auLive.textContent="";
   setTimeout(()=>{auLive.textContent=t;},30);
 }
+// The word "Saved" in the margin beside a record that was just written, for about a second and a half. Out of the flow, not read aloud
+// (the live region already says it). Beside the record where the page has a margin there, else at the record's top right corner.
+let auTickTimer=0;
+function auTick(id){
+  const rec=findRec(id);if(!rec||!rec.getBoundingClientRect)return;
+  const r=rec.getBoundingClientRect();
+  if(r.bottom<0||r.top>innerHeight)return;
+  const old=document.querySelector(".au-tick");if(old)old.remove();
+  clearTimeout(auTickTimer);
+  const t=auEl("p",{class:"au-tick","aria-hidden":"true",text:"Saved"});
+  document.body.append(t);
+  const w=t.offsetWidth||56;
+  const left=r.right+10+w<=innerWidth-4?r.right+10:Math.max(4,r.right-w-4);
+  t.style.left=left+"px";t.style.top=Math.max(r.top,(document.querySelector(".bar")?document.querySelector(".bar").getBoundingClientRect().bottom:0)+4)+"px";
+  auTickTimer=setTimeout(()=>{t.setAttribute("data-out","");setTimeout(()=>t.remove(),450);},1300);
+}
 // A write worked. Draw again only what changed, on the page that is already open; if that cannot be done, reload (with a word about why).
 function auCanSwap(){return typeof DOMParser==="function"&&typeof fetch==="function";}
 let auSeq=0;
@@ -923,6 +1039,7 @@ async function auDone(j,o){
   if(how===true||how==="dropped"){
     if(o.close)o.close();
     if(o.say)auSay(typeof o.say==="function"?o.say():o.say);
+    if(o.tick)auTick(o.tick);
     auVerLoad();
     return true;
   }
@@ -931,7 +1048,7 @@ async function auDone(j,o){
 }
 // The parts of the page that carry their own wiring: swapped only when both pages have them.
 const AU_WIRED_PARTS=["why-btn","why","contra-btn","contra","dstrip","trail"];
-let auUndoText=null;
+let auUndoText=null,auQuick=null;
 // What the doc's children were as the server drew them (the figures store is not one): the "before" a swap compares the new page to. The live nodes are not that, they carry wiring.
 function auKids(box){return [...box.children].filter(n=>n.id!=="${FIGS_ID}");}
 // The live doc is not that at load: the table and code scripts have already changed it. So the first "before" is the served page itself, asked for once at load and kept only if the file has not moved since.
@@ -985,6 +1102,8 @@ async function auRefresh(j,o,n){
   const um=nd.querySelector('meta[name="${META_UNDO}"]');
   auUndoText=um?(um.getAttribute("content")||"an edit"):null;
   auToastOff=false;
+  // A delete or a sign off gives its toast a one-press Undo (and says what was done); every other write keeps the preview-first one.
+  auQuick=typeof o.quick==="string"?o.quick:null;
   const added=[],gone=[],replaced=new Set();
   auReconcile(main,oldKids,newKids,added,gone,replaced);
   // Only now is the "before" what is on the page: if the swap threw, the snapshot was not moved ahead of the DOM.
@@ -1030,7 +1149,10 @@ async function auRefresh(j,o,n){
       // A record inside a closed fold cannot take focus: open the folds around it first.
       for(let d=target.parentElement?target.parentElement.closest("details.fold,details.rec"):null;d;d=d.parentElement?d.parentElement.closest("details.fold,details.rec"):null)d.open=true;
       const sm=target.querySelector(":scope > summary");
-      if(sm){sm.focus({preventScroll:true});if(typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});}
+      // After an edit saved from the keyboard focus returns to the record's body: the summary would draw its header row and move the text.
+      if(o.focusBody)auFocusBody(target);
+      else if(sm)sm.focus({preventScroll:true});
+      if((o.focusBody||sm)&&typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});
     }else{
       if(target===main)main.setAttribute("tabindex","-1");
       target.focus({preventScroll:true});
@@ -1198,12 +1320,12 @@ function auMainExtras(){
   main.querySelectorAll(":scope > .au-undo").forEach(x=>x.remove());
   const nodes=[];
   let toast=null;
-  if(auUndoText!==null){toast=auUndoBox(auUndoText);if(auToastOff)toast.hidden=true;nodes.push(toast);}
+  if(auUndoText!==null){toast=auUndoBox(auUndoText,auQuick);if(auToastOff)toast.hidden=true;nodes.push(toast);}
   const first=[...main.children].find(c=>!c.matches("#au-bar,.au-flash"));
   for(const n of nodes)main.insertBefore(n,first||null);
   auUndoSync();
   auToastSize();
-  if(toast&&!toast.hidden)auToastArm(toast,10000);else clearTimeout(auToastTimer);
+  if(toast&&!toast.hidden)auToastArm(toast,auQuick?12000:10000);else clearTimeout(auToastTimer);
 }
 // What the doc was reloaded for, said once on the page that loads next.
 function auFlash(){
@@ -1261,6 +1383,8 @@ function auWireRec(rec){
   if(AU_WIRED.has(rec))return;
   const rb=rec.querySelector(":scope > .rbody");if(!rb)return;
   AU_WIRED.add(rec);
+  // Only a record whose words can be edited gets the hover rule.
+  if(auInlineKey(rec))rec.classList.add("au-can");
   rb.addEventListener("click",(e)=>{
     const t=e.target;
     if(!t||!t.closest||t.closest("a,button,input,textarea,select,summary,mark,.au-inline,.rec-foot"))return;
@@ -1369,7 +1493,9 @@ async function soAll(){
     if(j.ok){
       if(typeof j.base==="string")auSetBase(j.base);
       if(typeof chMore!=="undefined"&&chMore)chMore.close(true);
-      await auDone(j,{say:"Signed off "+j.count+(j.count===1?" record.":" records.")});
+      const said="Signed off "+j.count+(j.count===1?" record.":" records.");
+      // The toast's Undo puts back exactly what this press changed (one undo step: the file as it was before). It approves nothing.
+      await auDone(j,{say:said,quick:j.undo===false?undefined:said});
       return;
     }
     const msg=j.status===0?"The server is not answering.":j.status===409?"The file changed. The list is drawn again.":(j.errors&&j.errors[0]?String(j.errors[0]):"Could not sign off.");

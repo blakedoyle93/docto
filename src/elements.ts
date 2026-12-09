@@ -252,12 +252,17 @@ g.el-n{cursor:pointer}
 g.el-n circle{fill:var(--ink);stroke:var(--paper);stroke-width:2}
 g.el-n.done circle{fill:var(--graphite)}
 g.el-n text{fill:var(--paper);font:700 11px var(--sans);pointer-events:none}
-g.el-n:focus-visible{outline:none}g.el-n:focus-visible circle{stroke:var(--blue);stroke-width:3}
+g.el-n:focus-visible{outline:none}g.el-n:focus-visible circle:not(.el-hit){stroke:var(--blue);stroke-width:3}
+g.el-n circle.el-hit,g.el-n.done circle.el-hit{fill:transparent;stroke:none;pointer-events:all}
 .el-flash{animation:el-flash 1.6s var(--ease)}
 @keyframes el-flash{0%,60%{outline:3px solid var(--ink);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:3px}}
 svg .el-flash{outline:none;animation:none}
 svg .el-flash>rect,svg .el-flash>polygon,svg .el-flash>path:not(.fl-ehit),svg .el-flash>line,svg .el-flash>circle{stroke:var(--ink)!important;stroke-width:4!important}
 @media (prefers-reduced-motion:reduce){.el-flash{outline:3px solid var(--ink);outline-offset:3px}}
+/* The part a hovered, focused or open comment card is about: the flash's ring, held for as long as the card is. */
+.el-on{outline:3px solid var(--ink);outline-offset:3px}
+svg .el-on{outline:none}
+svg .el-on>rect,svg .el-on>polygon,svg .el-on>path:not(.fl-ehit),svg .el-on>line,svg .el-on>circle{stroke:var(--ink)!important;stroke-width:4!important}
 .ask-chip,.q-el{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin:0 0 8px;padding:3px 10px;border:1px solid var(--ink);border-radius:var(--round);background:var(--hair-soft);color:var(--ink);font:600 var(--t1)/1.3 var(--sans);letter-spacing:.02em;text-align:left;text-transform:none}
 .pop .ask-chip{background:var(--paper)}
 .query .q-el{margin:6px 0 0;cursor:pointer}
@@ -587,6 +592,8 @@ function flashElement(recId,key,btn){
   if(typeof navTarget==="function")navTarget("r",recId);
   return t;
 }
+// A drawing is often shown smaller than it is drawn: the clear tap circle grows to stay 44 across on screen (capped, so a far zoomed-out drawing is not one big target).
+function elHitR(t){const m=t.getScreenCTM&&t.getScreenCTM(),k=m?Math.hypot(m.a,m.b):1;return Math.round(Math.min(40,Math.max(22,22/(k||1))));}
 // A count badge on every element that has a thread. list: the asks on the page, discarded ones left out.
 function elBadges(list){
   elMenuClose(false);
@@ -603,13 +610,15 @@ function elBadges(list){
   groups.forEach((g,t)=>{
     const n=g.ids.length,name=n+(n===1?" comment on ":" comments on ")+elLabel(t);
     if(t.hasAttribute("data-bx")){
-      const b=document.createElementNS(SVGNS,"g"),c=document.createElementNS(SVGNS,"circle"),x=document.createElementNS(SVGNS,"text");
+      // The drawn badge is 20 wide; a ::before cannot widen an SVG target, so a clear circle behind it takes the tap (44 across on screen).
+      const b=document.createElementNS(SVGNS,"g"),h=document.createElementNS(SVGNS,"circle"),c=document.createElementNS(SVGNS,"circle"),x=document.createElementNS(SVGNS,"text");
       b.setAttribute("class","el-n"+(g.open?"":" done"));b.setAttribute("role","button");b.setAttribute("tabindex","0");
       b.setAttribute("aria-label",name);b.setAttribute("data-el-thread",g.ids[0]);b.setAttribute("data-el-threads",g.ids.join(" "));
       if(n>1)b.setAttribute("aria-haspopup","menu");
+      h.setAttribute("class","el-hit");h.setAttribute("cx",t.getAttribute("data-bx"));h.setAttribute("cy",t.getAttribute("data-by"));h.setAttribute("r",String(elHitR(t)));
       c.setAttribute("cx",t.getAttribute("data-bx"));c.setAttribute("cy",t.getAttribute("data-by"));c.setAttribute("r","10");
       x.setAttribute("x",t.getAttribute("data-bx"));x.setAttribute("y",String(Number(t.getAttribute("data-by"))+4));x.setAttribute("text-anchor","middle");
-      x.textContent=String(n);b.append(c,x);t.append(b);
+      x.textContent=String(n);b.append(h,c,x);t.append(b);
       return;
     }
     const b=el("button","el-n"+(g.open?"":" done"),String(n));b.type="button";

@@ -196,7 +196,9 @@ export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 
   else if (doc.created) row.push(`<span class="doc-date">Created ${shortDate(doc.created, true)}</span>`);
   if (approval) row.push(`<span class="doc-appr">${esc(approval)}</span>`);
   const n = m.since.length;
-  if (!row.length && !n) return "";
+  // `ask:` is one quiet line above the meta row, for every reader, hidden when the doc has none.
+  const ask = doc.ask ? `<p class="doc-ask">${esc(doc.ask)}</p>` : "";
+  if (!row.length && !n && !ask) return "";
   row.push(`<span class="meta-min" id="meta-min" hidden></span>`);
   if (n) {
     const latest = m.since[n - 1]?.r.decision?.date as string;
@@ -206,7 +208,7 @@ export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 
     const pr = props ? ` ${props} more ${props === 1 ? "is" : "are"} still proposed.` : "";
     row.push(`<a class="dstrip" id="dstrip" href="#trail" data-goto="trail" title="${n} decision${n === 1 ? "" : "s"} since this doc. Latest ${shortDate(latest)}.${ch}${pr} See the trail.">${`<span class="ds-t">${sinceText(n, m.changing)}</span>`}</a>`);
   }
-  return `<div class="doc-meta"><div class="meta">${row.join("")}</div></div>\n`;
+  return `<div class="doc-meta">${ask}<div class="meta">${row.join("")}</div></div>\n`;
 }
 
 /** Chip for a record that a later decision superseded or pointed at. */
@@ -233,6 +235,7 @@ export function decisionMetaHtml(m: DecisionModel, r: DocRecord): string {
 export const TRAIL_CSS = `
 /* The meta line: one flex row under the title, 14px graphite. Each item is on one line and carries its own separator dot, drawn in the gap before it, so a dot never ends a line; a dot that would start a line falls outside the clip and is not seen. */
 .doc-meta{margin:0;padding:var(--s4) calc(var(--edge) + var(--comp) - var(--measure)) var(--s5) var(--edge)}
+.doc-ask{margin:0 0 var(--s3);font:500 var(--t2)/1.55 var(--serif);color:var(--graphite);max-width:var(--measure);overflow-wrap:anywhere}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s4);margin:-12px -4px;padding:12px 4px;overflow:clip;font:500 var(--t2)/1.55 var(--serif);color:var(--graphite)}
 .meta>*{position:relative;white-space:nowrap}
 .meta>*+*::before{content:"\\00b7" / "";position:absolute;left:-10px;color:var(--graphite)}

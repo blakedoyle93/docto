@@ -26,16 +26,17 @@ ${pill}
 <button class="go" type="submit" disabled>Continue</button>
 </form>
 <form class="more" id="ask-more" hidden>
+<p class="ask-quote" id="ask-quote" hidden></p>
 <p class="ask-chip" id="ask-chip" hidden></p>
 <p class="ask-as" id="ask-as" hidden></p>
-<label for="ask-text" id="ask-label">Your comment</label>
-<textarea id="ask-text" rows="3" maxlength="2000"></textarea>
+<div id="ask-why"><label for="ask-text" id="ask-label">Your comment</label>
+<textarea id="ask-text" rows="3" maxlength="2000"></textarea></div>
 <button type="button" class="sg-link" id="ask-sg-link" aria-expanded="false" aria-controls="ask-sg" hidden>Suggest a change</button>
 <div class="sg-ed" id="ask-sg" hidden>
 <div id="sg-text-w"><label for="sg-text">Suggested text</label><textarea id="sg-text" rows="6" maxlength="8000"></textarea></div>
 <div id="sg-grid-w" role="group" aria-labelledby="sg-grid-l" hidden><p class="sg-lab" id="sg-grid-l">Suggested table</p><div class="sg-scroll"><table class="sg-grid" id="sg-grid"></table></div></div>
 </div>
-<label class="ask-needs" id="ask-needs-l" hidden><input type="checkbox" id="ask-needs"><span>Needs a reply or action</span></label>
+<label class="ask-needs" id="ask-needs-l" hidden><input type="checkbox" id="ask-needs"><span>I need an answer</span></label>
 <button class="go" type="submit" disabled>Comment</button>
 </form>
 <div class="msg" id="ask-msg" role="alert" hidden><p></p><button type="button" id="ask-retry">Check again</button></div>
@@ -95,6 +96,13 @@ export const ASK_CSS = `
 .more[hidden]{display:none}
 .more label{display:block;margin-bottom:6px}
 .more input[type=text]{width:100%;min-height:44px;font:500 var(--t2)/1.4 var(--sans);padding:8px;background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:var(--r)}
+/* The words being commented on, echoed at the top of the composer: short, muted, two lines at most. */
+.pop .ask-quote{margin:0 0 8px;padding-left:8px;border-left:2px solid var(--hair);font:500 var(--t1)/1.4 var(--sans);letter-spacing:0;color:var(--graphite);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pop .ask-quote[hidden]{display:none}
+/* The first-time cue: a faint wash that comes up and fades once. Nothing under reduced motion. */
+@keyframes cue-hl{0%,100%{background-color:transparent}30%{background-color:var(--blue-tint)}}
+.cue-hl{animation:cue-hl 1800ms ease-in-out 1 both}
+@media (prefers-reduced-motion:reduce){.cue-hl{animation:none}}
 .who-h,.ask-as{margin:6px 0 0;font-weight:500;color:var(--graphite)}
 .ask-as{margin:0 0 8px}
 .pop .ask-as button{min-height:24px;min-width:0;padding:0 2px;text-decoration:underline;text-underline-offset:.2em}
@@ -140,7 +148,17 @@ mark[data-ask]{cursor:pointer}
 .query .key{margin-left:0}
 .q-meta{display:inline-flex;flex-wrap:wrap;gap:0 8px;align-items:baseline;font:500 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0;color:var(--graphite)}
 .q-meta .q-by{font-weight:700;color:var(--ink)}
-.query header .q-meta{flex-basis:100%}
+.query header{text-transform:none;letter-spacing:0;font-weight:500}
+.query header .q-meta{flex-basis:auto}
+.q-tick{color:var(--ink);font-weight:700}
+.query[data-state="discarded"]{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;margin-top:4px;color:var(--graphite)}
+.query[data-state="discarded"] .q-gone{flex:1 1 160px;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:line-through}
+.query[data-state="discarded"] .q-by{font-weight:700}
+.q-more{display:inline-block;vertical-align:top}
+.q-more>summary{display:inline-flex;align-items:center;min-height:44px;min-width:44px;padding:0 4px;color:var(--graphite);font:600 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;list-style:none}
+.q-more>summary::-webkit-details-marker{display:none}
+.q-more>summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.q-more-in{display:flex;flex-wrap:wrap}
 .query .qreply .q-meta{display:flex}
 .query .reply-form input[type=text]{width:100%;box-sizing:border-box;min-height:44px;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);padding:8px}
 .query .reply-as{margin:0;color:var(--graphite)}
@@ -179,9 +197,40 @@ mark[data-ask]{cursor:pointer}
 .query[data-state="resolved"] .qquote,.query[data-state="resolved"] .qtext{color:var(--graphite)}
 .rec.flash{background:var(--blue-tint);transition:background-color .6s}
 .query .q-act{margin-top:2px}
-.q-act button,.query-note button,.query .cite{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+.q-act .q-discard{color:var(--graphite);font-weight:600}
+.q-act button,.query-note button,.query .cite,.query>.q-undo{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .q-act button:disabled{opacity:.55;cursor:default}
 .query-note{margin:6px 0 0 24px;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
+/* Comment cards (U4). A card is one line (name, first words) until it is opened; one is open at a time. From 1100px, on a text record, the cards sit in the margin at the height of what they are about and take no room in the record's row: the column is 0 tall and the cards hang from it. Elsewhere (a phone, a drawn record) they follow the record as the same one-line rows. More than three, or more than the record is tall, fold into one count line. */
+.qcol{margin:var(--s2) 0 0;font:500 var(--t2)/1.5 var(--sans)}
+.qcol>.query{margin:0 0 4px 24px;max-width:none;z-index:1}
+.qcol>.q-count{display:block;width:calc(100% - 24px);margin:0 0 4px 24px;min-height:32px;padding:4px 0;background:none;border:0;border-top:1px dashed var(--graphite);color:var(--graphite);font:600 var(--t2)/1.4 var(--sans);text-align:left;cursor:pointer}
+.qcol>.q-count[hidden]{display:none}
+.qcol>.q-count:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.qcol[data-many="1"]:not([data-spread="1"])>.query{display:none}
+.query[data-open="0"]{padding-top:2px}
+.query[data-open="0"]>:not(header){display:none}
+.query[data-open="1"] .q-line{display:none}
+.q-tg{display:flex;align-items:baseline;gap:0 8px;width:100%;min-height:32px;padding:4px 0;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.q-tg:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.q-tg .q-meta{flex:none;flex-wrap:nowrap;white-space:nowrap}
+.q-line{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
+@media (pointer:coarse){.q-tg,.qcol>.q-count{min-height:44px}}
+a.qdot{display:inline-block;width:9px;height:9px;margin:0 2px 0 4px;border-radius:50%;background:var(--blue);position:relative;vertical-align:.1em;text-decoration:none}
+a.qdot::after{content:"";position:absolute;inset:-9px}
+a.qdot[data-done="1"]{background:var(--graphite)}
+a.qdot:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+@media (forced-colors:active){a.qdot{background:CanvasText;forced-color-adjust:none}}
+mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px solid var(--blue);outline-offset:1px}
+.rec.q-rec-on{outline:2px solid var(--blue);outline-offset:3px}
+@media (min-width:1100px){
+.qcol>.query,.qcol>.q-count{width:min(calc(100% - 24px),var(--rail));margin-left:auto}
+.qcol[data-abs="1"]{position:relative;height:0;margin:0;align-self:start}
+.rec>.rbody>.qcol[data-abs="1"]{grid-column:3;grid-row:1}
+.qcol[data-abs="1"]>.query,.qcol[data-abs="1"]>.q-count{position:absolute;right:0;left:auto;margin:0;width:min(100%,var(--rail))}
+.qcol[data-abs="1"]>.query[data-open="1"]{z-index:3;background:var(--paper);box-shadow:0 0 0 6px var(--paper)}
+}
+@media print{.q-count{display:none!important}.qcol[data-abs="1"]{height:auto}.qcol>.query,.qcol>.q-count{position:static!important}.qcol[data-many="1"]>.query{display:block!important}.query[data-open="0"]>:not(header){display:block}.q-line{display:none}}
 .jump li{display:block}
 /* The asks list: a panel of its own under the header, at the right; a sheet from the bottom on a phone. Never inside the header. */
 .asks-btn{white-space:nowrap}
@@ -191,6 +240,7 @@ mark[data-ask]{cursor:pointer}
 .ap-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px;padding-inline-start:16px;border-bottom:1px solid var(--hair)}
 .ap-head h2{margin:0;min-width:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
 .ap-close{min-height:44px;min-width:44px;padding:0 10px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+.ap-filter[hidden],.ap-tools[hidden]{display:none}
 .ap-filter{flex:none;display:flex;gap:0;padding:8px 16px;border-bottom:1px solid var(--hair)}
 .ap-filter button{flex:1 1 0;min-width:0;min-height:44px;padding:4px 6px;background:transparent;color:var(--ink);border:1px solid var(--ink);font:700 var(--t1)/1.15 var(--sans);letter-spacing:.02em;cursor:pointer}
 .ap-filter button+button{border-inline-start:0}
@@ -301,7 +351,7 @@ nav.outline .sec-n{margin-inline-start:var(--s2);align-self:center}
 /* Under 360px there is no room for it beside the lens and the Menu: the Menu's asks button carries the count there. */
 @media (max-width:359px){.cm-chip{display:none}}
 @media (max-width:419px){
-.cm-w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.cm-chip:not(.cm-rd) .cm-w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .cm-chip{padding:0 8px}
 }
 @media (min-width:360px) and (max-width:419px){
@@ -447,7 +497,7 @@ function restoreDraft(){
   }
   (Array.isArray(d.replies)?d.replies:[]).forEach(r=>{
     // A draft belongs to a thread that is still open; a resolved or approved one has nothing waiting on a reply.
-    if(!r||typeof r.id!=="string"||!asks.some(x=>x.id===r.id&&x.kind==="comment"&&x.status!=="resolved"&&x.status!=="approved"))return;
+    if(!r||typeof r.id!=="string"||!asks.some(x=>x.id===r.id&&x.kind==="comment"&&x.status!=="resolved"&&x.status!=="approved"&&x.status!=="discarded"))return;
     const card=document.getElementById("q-"+r.id),btn=card?card.querySelector(".q-reply"):null;
     if(typeof r.text==="string"&&r.text.length<=2000)asksDraft.set(r.id,r.text);
     if(!btn||typeof r.text!=="string")return;
@@ -485,9 +535,25 @@ function cleanAsk(a){
   delete out.reply;
   return out;
 }
+// First-time cue for a reader, no words: the first paragraph the pointer rests on gets a faint highlight, once per browser.
+// Only with a mouse (not touch) and never under reduced motion.
+(function(){
+  if(isAuthor()||!matchMedia("(hover:hover) and (pointer:fine)").matches||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  const K="${STORAGE_PREFIX}-cue";
+  try{if(localStorage.getItem(K))return;}catch(e){return;}
+  const m=document.querySelector("main");if(!m)return;
+  m.addEventListener("pointerover",function once(e){
+    if(e.pointerType&&e.pointerType!=="mouse")return;
+    const t=e.target&&e.target.closest?e.target.closest(".rbody .body p"):null;
+    if(!t||!m.contains(t))return;
+    m.removeEventListener("pointerover",once);
+    try{localStorage.setItem(K,"1");}catch(e2){}
+    t.classList.add("cue-hl");
+    t.addEventListener("animationend",()=>t.classList.remove("cue-hl"),{once:true});
+  });
+})();
 let agReplies=[];
 let asks=[],serverUp=location.protocol==="http:"?null:false,busy=false,cur=null,popState="hidden",selTimer=0;
-const discardedNote=new Set();
 const pop=document.getElementById("ask-pop"),slotsEl=pop.querySelector(".slots"),moreForm=document.getElementById("ask-more");
 const askChip=document.getElementById("ask-chip"),askAs=document.getElementById("ask-as");
 const whoForm=document.getElementById("ask-who"),whoName=document.getElementById("ask-name");
@@ -512,21 +578,30 @@ let asksOpener=asksBtn;
 let asksFilter="open",asksMine=false,asksSec="",asksSort="doc",asksCurId="";
 // Reply text typed and not yet sent, by thread: it outlives closing the panel and every redraw of the list.
 const asksDraft=new Map();
+// Cards (U4): the one open card, what the pointer and focus are on, what the page has marked for them, and the records whose folded cards are spread out.
+let qOpenId=null,qHover=null,qFoc=null,qMarked=[],qRaf=0;
+const qSpread=new Set();
 const secOpen=new Map();
 const BUCKET_NAME={open:"Needs action",fyi:"FYI",resolved:"Resolved",all:"All"};
 const narrow=()=>matchMedia("(max-width: 699px)").matches;
-function asksPass(li){return (!asksMine||li.dataset.mine==="1")&&(!asksSec||li.dataset.sec===asksSec);}
+// A reader with ten comments or fewer gets a plain list and Next: no tabs, Mine, section, sort or key hint (they come past ten).
+// An author with nothing in the inbox gets the same: one line, no tabs, filters, key hint, Next or Import (the first comment brings them).
+function asksPlain(){return asksList.children.length===0||(!isAuthor()&&asksList.children.length<=10);}
+function asksPass(li){return asksPlain()||((!asksMine||li.dataset.mine==="1")&&(!asksSec||li.dataset.sec===asksSec));}
 function asksApplyFilter(){
-  const n={open:0,fyi:0,resolved:0};
+  const n={open:0,fyi:0,resolved:0,discarded:0};
   let shown=0;
   const rows=[...asksList.children];
+  const plain=asksPlain(),flt=plain?"all":asksFilter;
+  ["asks-filter","asks-tools","asks-keys"].forEach(id=>{document.getElementById(id).hidden=plain;});
+  document.getElementById("asks-next").hidden=!rows.length;
   rows.forEach(li=>{
     const pass=asksPass(li),b=li.dataset.bucket;
     if(pass)n[b]++;
-    li.hidden=!(pass&&(asksFilter==="all"||asksFilter===b));
+    li.hidden=!(pass&&(flt==="all"||flt===b));
     if(!li.hidden)shown++;
   });
-  n.all=n.open+n.fyi+n.resolved;
+  n.all=n.open+n.fyi+n.resolved+n.discarded;
   document.getElementById("asks-filter").querySelectorAll("button").forEach(b=>{
     const f=b.dataset.f;
     b.textContent=BUCKET_NAME[f]+" ("+n[f]+")";
@@ -539,7 +614,7 @@ function asksApplyFilter(){
   let t="";
   if(!shown){
     if(serverUp===null&&!rows.length)t="Loading comments.";
-    else if(!rows.length)t=location.protocol==="http:"?"No comments yet. Select words in the page and choose Comment to start one.":"No comments on this copy yet. Select words in the page and choose Comment to write one.";
+    else if(!rows.length)t=location.protocol==="http:"?(isAuthor()?"No comments yet.":"No comments yet. Select words in the page and choose Comment to start one."):"No comments on this copy yet. Select words in the page and choose Comment to write one.";
     else if(asksMine&&!me())t="Mine needs your name. It is asked for the first time you write a comment or a reply.";
     else if(asksMine||asksSec)t="Nothing here for "+(asksMine?"you":"this section")+(asksMine&&asksSec?" in this section":"")+". Turn off Mine or pick All sections.";
     else if(asksFilter==="open")t="Nothing needs action."+(n.fyi?" "+n.fyi+" FYI.":"")+(n.resolved?" "+n.resolved+" resolved.":"");
@@ -652,6 +727,7 @@ function showMsg(text,retry){
 function hide(){
   clearTimeout(selTimer);
   pop.hidden=true;popState="hidden";cur=null;
+  popH=0;if(sheetH){sheetH=0;document.body.style.paddingBottom="";}
   moreForm.hidden=true;whoForm.hidden=true;whoThen=null;slotsEl.hidden=false;showMsg("");
   moreText.value="";moreMode="comment";sgReset();
   askChip.hidden=true;askChip.textContent="";
@@ -664,17 +740,34 @@ function hideBack(){
   hide();
   if(back&&main.contains(back)&&typeof back.focus==="function")back.focus({preventScroll:true});
 }
+// The phone sheet is pinned to the foot of the window: when it opens or grows, the page scrolls so what it is about sits
+// just above it (never under the bar). Only on a change of the sheet's height, so a reader's own scrolling is left alone.
+// At the end of the page there is nothing to scroll into, so the page gets room at its foot while the sheet is open.
+let sheetH=0,popH=0;
+function sheetClear(r,minTop){
+  const h=pop.getBoundingClientRect().height;
+  if(!h||h===sheetH)return;
+  sheetH=h;
+  document.body.style.paddingBottom=h+"px";
+  const over=r.bottom-(innerHeight-h-8),room=r.top-minTop,dy=Math.min(over,room);
+  if(dy>0)scrollBy({top:dy,behavior:"instant"});
+}
 function position(){
   if(pop.hidden||!cur)return;
   const r=cur.rect(),m=8,bar=document.querySelector(".bar").getBoundingClientRect().bottom;
   if((r.bottom<bar||r.top>innerHeight)&&popState==="idle"){hide();return;}
-  if(coarse.matches)return;
+  if(coarse.matches){sheetClear(r,bar+m);return;}
   // Never on top of what it is about. From a record's Ask button it opens below the button, clear of the record;
   // on a selection or a part of a drawing it opens above, and either flips when there is no room.
   const box=pop.getBoundingClientRect();
   // A click on a drawing's background: the popover's left edge sits just right of the pointer (placePop centres on the anchor, so the anchor is as wide as the popover), and it opens below, flipping above at the foot of the window.
   const a=cur.point?{left:r.left+6,right:r.left+6+box.width,top:r.top,bottom:r.bottom}:r;
   const at=placePop(a,box.width,box.height,innerWidth,innerHeight,bar+m,cur.scope==="record"&&!cur.element?"below":"above");
+  // Too tall for either side (a suggestion grows it): the page scrolls what it is about up under the bar and the popover
+  // opens below it. Only when its height changes, so a reader's own scrolling is left alone; the scroll calls back here.
+  const covers=at.top<a.bottom&&at.top+box.height>a.top;
+  if(covers&&box.height!==popH){popH=box.height;const dy=a.top-(bar+m);if(dy>0){scrollBy({top:dy,behavior:"instant"});return;}}
+  popH=box.height;
   pop.dataset.side=at.side;
   pop.style.setProperty("--px",at.left+"px");pop.style.setProperty("--py",at.top+"px");
 }
@@ -868,6 +961,9 @@ function sgReset(){
   sg=null;sgBox.hidden=true;sgText.value="";sgGrid.replaceChildren();sgTextW.hidden=false;sgGridW.hidden=true;
   sgLink.setAttribute("aria-expanded","false");sgLink.textContent="Suggest a change";
   document.getElementById("ask-label").textContent="Your comment";
+  // Back to a plain comment: the reason box sits above the link again and the button says Comment.
+  sgLink.before(document.getElementById("ask-why"));
+  moreForm.querySelector(".go").textContent="Comment";
 }
 function sgSync(){sgLink.hidden=!sg&&!sgPlan(cur);}
 function sgOpen(plan,seed){
@@ -882,6 +978,9 @@ function sgOpen(plan,seed){
   }
   sgLink.setAttribute("aria-expanded","true");sgLink.textContent="Remove the suggestion";
   document.getElementById("ask-label").textContent="Why you suggest it";
+  // The edit comes first and the reason sits below it; the button says Suggest.
+  sgBox.after(document.getElementById("ask-why"));
+  moreForm.querySelector(".go").textContent="Suggest";
   // A suggestion waits on the author: it starts as needing action, until the writer chooses otherwise.
   if(!needsTouched)needsBox.checked=true;
   moreReady();position();
@@ -923,6 +1022,9 @@ function showMore(mode,keep){
   popState="more";
   if(!keep)sgReset();
   sgSync();
+  // The selected words, echoed so the popover never leaves the reader wondering what the comment is on (text only, clamped to two lines by CSS).
+  const qEl=document.getElementById("ask-quote");
+  qEl.textContent=cur&&cur.quote?cur.quote.replace(/\s+/g," ").trim().slice(0,240):"";qEl.hidden=!qEl.textContent;
   // An element comment says what it is about: the chip is the anchor.
   // A whole-record comment on a drawing or image names it the same way ("Whole flow").
   askChip.hidden=!(cur&&(cur.element||cur.recordLabel));askChip.textContent=cur&&cur.element?cur.elementLabel||cur.element:cur&&cur.recordLabel?cur.recordLabel:"";
@@ -1120,7 +1222,7 @@ function wrapRange(d,start,end,id){
   });
   return marks;
 }
-const STATE_LABEL={local:"Not sent",open:"Open",fyi:"FYI",resolved:"Resolved",outdated:"Outdated"};
+const STATE_LABEL={local:"Not sent",open:"Open",fyi:"FYI",resolved:"Resolved",outdated:"Outdated",discarded:"Deleted"};
 function flashRecord(id,btn){
   // A record the depth or the lens hides is brought on screen first, so a hop link never does nothing.
   const rec=typeof revealRecord==="function"?revealRecord(id):findRec(id);
@@ -1154,6 +1256,7 @@ async function setStatus(id,status,btn){
 }
 function openReply(id,btn,quiet){
   const q=btn.closest(".query");
+  if(qOpenId!==id&&q.dataset.open!==undefined)qSetOpen(id);
   if(q.querySelector(".reply-form")){if(!quiet)q.querySelector(".reply-form textarea").focus();return;}
   const f=el("form","reply-form");
   const lab=el("label","","Reply");const ta=el("textarea");ta.rows=3;ta.maxLength=2000;ta.id="rt-"+id;lab.htmlFor=ta.id;
@@ -1192,18 +1295,24 @@ function metaLine(by,iso){
   if(w){const t=el("time","q-when",w.abs+" · "+w.rel);t.setAttribute("datetime",iso);m.append(t);}
   return m;
 }
-function cardState(a,outdated){return a.local?"local":outdated?"outdated":a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
-// Still waiting on someone: not resolved, not approved into the doc.
-function isOpen(a){return a.status!=="resolved"&&a.status!=="approved"&&a.fyi!==true;}
-// Which list a thread is in: done, a remark that needs no action, or still waiting on someone.
-function bucketOf(a){return a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
+function cardState(a,outdated){return a.local?"local":a.status==="discarded"?"discarded":outdated?"outdated":a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
+// Still waiting on someone: not resolved, not approved into the doc, not discarded.
+function isOpen(a){return a.status!=="resolved"&&a.status!=="approved"&&a.status!=="discarded"&&a.fyi!==true;}
+// Which list a thread is in: done, a remark that needs no action, set aside, or still waiting on someone.
+function bucketOf(a){return a.status==="discarded"?"discarded":a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
+// Who may close a thread: the author, and the person who wrote the comment (not someone who only replied).
+// Only the person who wrote a comment can delete it; the author never deletes someone else's (Blake, 2026-12-09).
+function isWriter(a){const m=me().toLowerCase();return !!m&&String(a.reader||"").trim().toLowerCase()===m;}
+function canManage(a){const m=me().toLowerCase();return isAuthor()||(!!m&&String(a.reader||"").trim().toLowerCase()===m);}
 // The author can flip it either way; the writer can only take their own FYI back to needing action (the server holds the same line).
 function canFlip(a){return a.kind==="comment"&&!a.local&&!a.saved&&serverUp===true&&a.status!=="resolved"&&a.status!=="approved"&&(isAuthor()||(a.fyi===true&&!!me()&&String(a.reader||"").trim().toLowerCase()===me().toLowerCase()));}
 // Resolve (or Reopen) and the FYI flip, on a card and on a panel row. An FYI has nothing to resolve until it is done.
-function flipBtns(act,a,done,rc,fc){
-  const mk=(c,t)=>{const b=el("button",c,t);b.type="button";b.dataset.askId=a.id;act.append(b);return b;};
-  if(done||a.fyi!==true)mk(rc,done?"Reopen":"Resolve");
-  if(canFlip(a))mk(fc,a.fyi===true?"Needs action":"Mark FYI").dataset.fyi=a.fyi===true?"0":"1";
+// Only the author and the comment's writer see them. On a card the FYI flip goes in the more list (under a quiet More).
+function flipBtns(act,a,done,rc,fc,more,noFlip){
+  if(!canManage(a))return;
+  const mk=(to,c,t)=>{const b=el("button",c,t);b.type="button";b.dataset.askId=a.id;to.append(b);return b;};
+  if(done||a.fyi!==true)mk(act,rc,done?"Reopen":"Resolve");
+  if(canFlip(a)&&!noFlip)mk(more||act,fc,a.fyi===true?"Needs action":"Mark FYI").dataset.fyi=a.fyi===true?"0":"1";
 }
 /* A suggested change on a card: a word diff for text, a row diff for a table. Built with text nodes only. */
 function sgToks(s){
@@ -1336,6 +1445,162 @@ function sgStale(a){
   const rec=findRec(a.anchor.recordId);
   return !rec||(rec.dataset.hash||"")!==a.suggestion.base;
 }
+// Cards point at what they are about (U4). A record's cards live in one .qcol: after its body, or after the row of stat tiles.
+function qColOf(rec){
+  const body=rec.querySelector(":scope > .rbody");
+  const row=rec.parentElement&&rec.parentElement.classList.contains("tiles")?rec.parentElement:null;
+  let col=row?(row.nextElementSibling&&row.nextElementSibling.classList.contains("qcol")?row.nextElementSibling:null):body.querySelector(":scope > .qcol");
+  if(!col){col=document.createElement("div");col.className=row?"qcol tiles-rail":"qcol";col.dataset.rec=rec.getAttribute("data-record-id")||"";if(row)row.after(col);else body.appendChild(col);}
+  return col;
+}
+function qCards(col){return [...col.children].filter(c=>c.classList.contains("query")&&!c.hidden);}
+// What a card is about, on the page now: the words it marks, the part of a drawing, or (no quote, no part) the record itself.
+function qTarget(a){
+  if(!a||a.status==="discarded")return null;
+  if(a.anchor.element){const t=elOnScreen(elFor(a).els);return t?{els:[t],cls:"el-on"}:null;}
+  if(a.anchor.quote){const ms=[...main.querySelectorAll('mark[data-ask="'+CSS.escape(String(a.id))+'"]')];return ms.length?{els:ms,cls:"q-on"}:null;}
+  const rec=findRec(a.anchor.recordId);
+  return rec?{els:[rec],cls:"q-rec-on",rec:true}:null;
+}
+function qTargetTop(card,base){
+  const a=asks.find(x=>x.id===card.id.slice(2)),t=qTarget(a);
+  if(!t||t.rec)return 0;
+  const n=t.els.find(x=>x.getClientRects().length);
+  return n?Math.max(0,n.getBoundingClientRect().top-base):0;
+}
+// Mark the target of the card the pointer or focus is on, else of the open card. Only the classes change: nothing moves.
+function qMarkSync(){
+  qMarked.forEach(f=>f());qMarked=[];
+  const id=qHover||qFoc||qOpenId;if(!id)return;
+  const card=document.getElementById("q-"+id),t=card&&!card.hidden?qTarget(asks.find(x=>x.id===id)):null;
+  if(!t)return;
+  t.els.forEach(x=>x.classList.add(t.cls));
+  qMarked.push(()=>t.els.forEach(x=>x.classList.remove(t.cls)));
+}
+// A target off screen comes into view. On screen: nothing moves.
+function qReveal(a,pan){
+  const t=qTarget(a);if(!t)return;
+  const n=t.els.find(x=>x.getClientRects().length);if(!n)return;
+  const bar=document.querySelector(".bar"),top=bar?bar.getBoundingClientRect().bottom:0,r=n.getBoundingClientRect();
+  if(r.bottom>=top&&r.top<=innerHeight)return;
+  if(pan&&t.cls==="el-on"){const fl=n.closest(".fl");if(fl&&typeof fl.__reveal==="function")fl.__reveal(n);}
+  n.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:t.rec?"nearest":"center"});
+}
+// One card open at a time. Opening one in a folded stack spreads the stack.
+function qSetOpen(id){
+  qOpenId=id||null;
+  main.querySelectorAll(".query[data-open]").forEach(c=>{
+    const on=!!id&&c.id==="q-"+id;
+    c.dataset.open=on?"1":"0";
+    const b=c.querySelector(".q-tg");if(b)b.setAttribute("aria-expanded",String(on));
+  });
+  qLayout();qMarkSync();
+}
+// The count line: spread the folded cards, or fold them again (which closes the open one if it is among them).
+function qSpreadFlip(col){
+  const k=col.dataset.rec,oc=qOpenId?document.getElementById("q-"+qOpenId):null;
+  if(qSpread.has(k)||(oc&&col.contains(oc))){
+    if(oc&&col.contains(oc))qSetOpen(null);
+    qSpread.delete(k);
+  }else qSpread.add(k);
+  qLayout();qMarkSync();
+}
+function qFinish(){
+  const oc=qOpenId?document.getElementById("q-"+qOpenId):null;
+  if(!oc||oc.dataset.open===undefined)qOpenId=null;
+  main.querySelectorAll(".qcol").forEach(col=>{
+    if(qCards(col).length>1){const b=el("button","q-count");b.type="button";b.hidden=true;col.insertBefore(b,col.firstChild);}
+    if(qRO)qCards(col).forEach(c=>qRO.observe(c));
+  });
+  qLayout();qMarkSync();
+}
+// From 1100px a text record's cards hang in the margin, each level with what it is about; the column itself is 0 tall, so no record's row grows for them. Layout only: the cards' own tops.
+function qLayout(){
+  const wide=matchMedia("(min-width: 1100px)").matches;
+  main.querySelectorAll(".qcol").forEach(col=>{
+    const cards=qCards(col),cnt=col.querySelector(":scope > .q-count"),body=col.parentElement;
+    const oc=qOpenId?document.getElementById("q-"+qOpenId):null;
+    // Spread: the reader asked for the folded cards, or one of them is open.
+    const spread=qSpread.has(col.dataset.rec)||!!(oc&&col.contains(oc));
+    const grid=wide&&!col.classList.contains("tiles-rail")&&!!body&&body.classList.contains("rbody")&&getComputedStyle(body).display==="grid";
+    // Every card shown first, so heights are real; then decide whether they fold into the count.
+    delete col.dataset.many;
+    if(spread)col.dataset.spread="1";else delete col.dataset.spread;
+    const fold=(m)=>{
+      if(m)col.dataset.many="1";else delete col.dataset.many;
+      if(!cnt)return;
+      cnt.hidden=!(cards.length>1&&m);
+      cnt.textContent=cards.length+" comments "+(spread?"▴":"▾");
+      cnt.setAttribute("aria-expanded",String(spread));
+    };
+    if(!grid){
+      delete col.dataset.abs;
+      [...col.children].forEach(c=>{c.style.top="";});
+      fold(cards.length>3);
+      return;
+    }
+    col.dataset.abs="1";
+    fold(false);
+    const base=col.getBoundingClientRect().top;
+    const rail=body.querySelector(":scope > .rail"),rb=rail?rail.getBoundingClientRect():null;
+    const floor=rb&&rb.height>0?rb.bottom-base+6:0;
+    const wants=cards.map(c=>({e:c,want:qTargetTop(c,base)}));
+    const first=wants.length?Math.min(...wants.map(w=>w.want)):0;
+    // Stack: each card at the height of its target, pushed down past the one above.
+    const place=(items)=>{
+      items.sort((x,y)=>x.want-y.want);
+      const hs=items.map(i=>i.e.offsetHeight);
+      let y=floor;
+      items.forEach((i,k)=>{y=Math.max(y,i.want);i.e.style.top=y+"px";y+=hs[k]+4;});
+      return y;
+    };
+    const end=place(wants.slice());
+    // More than three, or a stack taller than the record: one count line.
+    const m=cards.length>3||(cards.length>1&&end-4>body.getBoundingClientRect().height+24);
+    fold(m);
+    if(m){
+      const items=spread?wants.slice():[];
+      if(cnt)items.push({e:cnt,want:first-1});
+      place(items);
+    }
+  });
+}
+function qSchedule(){if(qRaf)return;qRaf=requestAnimationFrame(()=>{qRaf=0;qLayout();});}
+addEventListener("resize",qSchedule);
+document.addEventListener("toggle",qSchedule,true);
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(qSchedule);
+// A card growing (a reply box opening, a longer thread) moves the cards under it.
+const qRO=typeof ResizeObserver==="function"?new ResizeObserver(qSchedule):null;
+if(qRO)qRO.observe(main);
+const qIdOf=(t)=>{const c=t&&t.closest?t.closest(".query"):null;return c&&!c.hidden&&c.dataset.open!==undefined?c.id.slice(2):null;};
+main.addEventListener("mouseover",(e)=>{
+  if(matchMedia("(hover: none)").matches)return;
+  const id=qIdOf(e.target);if(id===qHover)return;
+  qHover=id;qMarkSync();
+  if(id)qReveal(asks.find(x=>x.id===id),false);
+});
+main.addEventListener("mouseout",(e)=>{
+  if(qHover===null)return;
+  if(qIdOf(e.relatedTarget)===qHover)return;
+  qHover=null;qMarkSync();
+});
+main.addEventListener("focusin",(e)=>{
+  const id=qIdOf(e.target);if(id===qFoc)return;
+  qFoc=id;qMarkSync();
+  if(id)qReveal(asks.find(x=>x.id===id),false);
+});
+main.addEventListener("focusout",(e)=>{
+  if(qFoc===null)return;
+  if(qIdOf(e.relatedTarget)===qFoc)return;
+  qFoc=null;qMarkSync();
+});
+main.addEventListener("keydown",(e)=>{
+  if(e.key!=="Escape"||!qOpenId||e.defaultPrevented)return;
+  const c=e.target.closest?e.target.closest(".query"):null;
+  if(!c||c.id!=="q-"+qOpenId||e.target.closest("textarea,input"))return;
+  qSetOpen(null);
+  const b=c.querySelector(".q-tg");if(b)b.focus({preventScroll:true});
+});
 function buildCard(a,n,outdated){
   // An applied suggestion changed the text on purpose: its card is done, not out of date.
   if(a.suggestion&&a.status==="resolved")outdated=false;
@@ -1348,24 +1613,40 @@ function buildCard(a,n,outdated){
   const q=el("aside","query");
   q.id="q-"+a.id;q.tabIndex=-1;q.dataset.state=state;
   q.setAttribute("aria-label","Query "+n+", "+label+", "+STATE_LABEL[state].toLowerCase()+", by "+(a.reader||"no name"));
+  // Deleted by its writer: gone for everyone else; the writer keeps one struck-through line with Undo.
+  if(state==="discarded"){
+    if(!isWriter(a)){q.hidden=true;return q;}
+    const g=el("p","q-gone");g.append(el("span","q-by",a.reader||"No name"),el("span","","  "),el("s","",a.text||a.anchor.quote||"Whole record"));
+    q.append(g);
+    if(!a.saved){const u=el("button","q-undo","Undo");u.type="button";u.dataset.askId=a.id;q.append(u);}
+    return q;
+  }
+  // Header: one line, a button that opens the card. Who, how long ago, a tick when done, then the first words. It says what the comment is about by name; the page itself marks the target (a highlight, a ring, the record's edge) while the card is hovered, focused or open.
+  const q0=a.anchor.element?elFor(a).shown:null;
+  const about=a.anchor.element?(q0?elLabel(q0):"a part of a drawing"):a.anchor.quote?"“"+(a.anchor.quote.length>40?a.anchor.quote.slice(0,37)+"...":a.anchor.quote)+"”":"the whole record";
+  const first=(a.text||(a.suggestion?"Suggested change":"")||a.anchor.quote||"Whole record").replace(/\s+/g," ").trim().slice(0,160);
+  q.dataset.open=qOpenId===a.id?"1":"0";
   const head=el("header");
-  const key=el("a","key","Q"+n);key.href="#m-"+a.id;key.dataset.cardKey=a.id;
-  head.append(key,el("span","",label),el("span","status status-"+state,STATE_LABEL[state]),metaLine(a.reader,a.created));
-  if(a.fyi===true&&state!=="fyi"&&state!=="outdated")head.append(el("span","ai-fyi","FYI"));
+  const tg=el("button","q-tg");tg.type="button";tg.setAttribute("aria-expanded",q.dataset.open==="1"?"true":"false");
+  tg.setAttribute("aria-label",(a.reader||"No name")+", on "+about+": "+first+(state==="resolved"?", resolved":""));
+  const meta=el("span","q-meta");
+  meta.append(el("span","q-by",a.reader||"No name"));
+  const when=fmtWhen(a.created||"",Date.now());
+  if(when){const t=el("time","q-when","· "+when.rel);t.setAttribute("datetime",a.created);t.title=when.abs;meta.append(t);}
+  tg.append(meta);
+  if(state==="resolved"){const tk=el("span","q-tick","✓");tk.setAttribute("aria-hidden","true");tg.append(tk);}
+  if(a.fyi===true&&state!=="outdated")tg.append(el("span","ai-fyi","FYI"));
+  tg.append(el("span","q-line",first));
+  head.append(tg);
   q.append(head);
   if(a.anchor.element){
-    // Anchored to a part of a drawing: the chip goes to it. Its words come from the page, never from the saved comment.
-    const at=elFor(a),t=at.shown;
-    if(t){
-      const chip=el("button","q-el",elLabel(t));chip.type="button";chip.title="Show this in the drawing";
-      chip.setAttribute("data-rec",a.anchor.recordId);chip.setAttribute("data-key",t.getAttribute("data-el"));q.append(chip);
-    }else{
+    // Anchored to a part of a drawing that is no longer there: say so (its words come from the page, never from the saved comment).
+    const at=elFor(a);
+    if(!at.shown){
       const gone=el("p","q-el q-el-gone");gone.append(el("span","q-el-k",a.anchor.element),at.stale?"The drawing changed since this comment":"Element no longer exists");q.append(gone);
     }
-  }else{
-    const quote=el("button","qquote",a.anchor.quote||"Whole record");
-    quote.type="button";quote.setAttribute("data-card-key",a.id);
-    q.append(quote);
+  }else if(a.anchor.quote&&state==="outdated"){
+    q.append(el("p","qquote",a.anchor.quote));
   }
   if(a.text)q.append(el("p","qtext",a.text));
   if(a.suggestion)q.append(sgCard(a));
@@ -1385,12 +1666,14 @@ function buildCard(a,n,outdated){
     if(!sgOld){const ac=el("button","q-accept","Accept");ac.type="button";ac.dataset.askId=a.id;ac.setAttribute("aria-label","Accept this suggested change");act.append(ac);}
     const dc=el("button","q-decline","Decline");dc.type="button";dc.dataset.askId=a.id;dc.setAttribute("aria-label","Decline this suggested change");act.append(dc);
   }
+  const more=el("div","q-more-in");
   if(threaded&&!a.local){
     const rp=el("button","q-reply","Reply");rp.type="button";rp.dataset.askId=a.id;act.append(rp);
     // A pending suggestion is decided by Accept or Decline: Resolve, Mark FYI and Discard stay off until then.
-    if(!sgNow)flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi");
+    if(!sgNow)flipBtns(act,a,a.status==="resolved","q-resolve","q-fyi",more,true);
   }
-  if(!sgNow){const dis=el("button","q-discard","Discard");dis.type="button";dis.dataset.askId=a.id;act.append(dis);}
+  // Delete: the writer's own comment only. No More menu: the FYI flip lives on the comments list row.
+  if(!sgNow&&isWriter(a)){const dis=el("button","q-discard","Delete");dis.type="button";dis.dataset.askId=a.id;dis.setAttribute("aria-label","Delete your comment");act.append(dis);}
   q.append(act);
   return q;
 }
@@ -1426,9 +1709,12 @@ function asksRow(it,recIdx){
   li.dataset.mine=isMine(a)?"1":"0";li.dataset.sec=sec&&sec.id?sec.id:"";
   li.dataset.n=String(it.n);li.dataset.ts=String(Date.parse(a.created)||0);li.dataset.ord=String(rec&&recIdx.has(a.anchor.recordId)?recIdx.get(a.anchor.recordId):1e9);
   if(a.id===asksCurId)li.setAttribute("data-cur","");
-  const at=a.anchor.element&&it.inLens?elFor(a).shown:null;
+  const gone=a.status==="discarded";
+  // A deleted comment is listed for its writer only (struck through, with Undo).
+  if(gone&&!isWriter(a))li.style.display="none";
+  const at=a.anchor.element&&it.inLens&&!gone?elFor(a).shown:null;
   // Out of this lens the page cannot tell whether the element exists, so it says neither its key nor that it is gone.
-  const snip=a.anchor.element?(at?elLabel(at):it.inLens?a.anchor.element+(it.outdated?"":" (element no longer exists)"):"Part of a drawing"):a.anchor.quote||"Whole record";
+  const snip=a.anchor.element?(at?elLabel(at):it.inLens&&!gone?a.anchor.element+(it.outdated?"":" (element no longer exists)"):"Part of a drawing"):a.anchor.quote||"Whole record";
   const row=el(it.inLens?"a":"span","ai"+(it.inLens?"":" off"));
   if(it.inLens){row.href="#q-"+a.id;row.dataset.jumpAsk=a.id;if(a.id===asksCurId)row.setAttribute("aria-current","true");}
   const top=el("span","ai-top");
@@ -1457,8 +1743,10 @@ function asksRow(it,recIdx){
     else body.append(th);
   }
   const canAct=a.kind==="comment"&&!a.local&&!a.saved&&serverUp===true;
-  if(canAct&&bucketOf(a)!=="resolved")body.append(asksReplyForm(a));
-  if(canAct){
+  if(canAct&&gone&&isWriter(a)){
+    const act=el("div","ai-act"),u=el("button","ai-undo","Undo");u.type="button";u.dataset.askId=a.id;act.append(u);body.append(act);
+  }else if(canAct&&!gone){
+    if(bucketOf(a)!=="resolved")body.append(asksReplyForm(a));
     const act=el("div","ai-act");
     flipBtns(act,a,bucketOf(a)==="resolved","ai-resolve","ai-fyi-btn");
     if(act.children.length)body.append(act);
@@ -1556,22 +1844,27 @@ async function asksSend(f){
   }
 }
 function applyAsks(){
-  main.querySelectorAll("a.key[data-ask-key],.query,.query-note,.tiles-rail").forEach(x=>x.remove());
+  main.querySelectorAll("a[data-ask-key],.qcol,.query,.query-note,.tiles-rail").forEach(x=>x.remove());
+  qMarked.forEach(f=>f());qMarked=[];
   main.querySelectorAll("mark[data-ask]").forEach(m=>m.replaceWith(...m.childNodes));
   main.normalize();
   const live_=asks.filter(a=>a.status!=="discarded");
   // Everything read from the page about element comments is read here, before the first card is written.
   elPlan(live_);
   const numbers=new Map();
-  live_.forEach((a,i)=>numbers.set(a.id,i+1));
+  asks.forEach((a,i)=>numbers.set(a.id,i+1));
   const items=[];
   let undrawn=0;
-  live_.forEach(a=>{
+  // A discarded thread keeps its card (one struck-through line) and its row; it takes no highlight, badge or count.
+  asks.forEach(a=>{
     const rec=findRec(a.anchor.recordId);
     const n=numbers.get(a.id);
+    const off=a.status==="discarded";
     let outdated=false;
     try{
-    if(rec){
+    if(rec&&off){
+      qColOf(rec).appendChild(buildCard(a,n,false));
+    }else if(rec){
       const d=domainOf(rec);
       // A comment on an element stands while the element does: a new number in the chart does not make it stale.
       // One saved by position (before keys came from content) is outdated as soon as the record changes: see elFor.
@@ -1580,32 +1873,18 @@ function applyAsks(){
         const loc=locateQuote(d.text,a.anchor.quote,a.anchor.prefix,a.anchor.suffix);
         const marks=loc?wrapRange(d,loc.start,loc.end,a.id):[];
         if(marks.length){
-          const k=el("a","key","Q"+n);k.href="#q-"+a.id;k.dataset.askKey=a.id;k.setAttribute("aria-label","Query "+n);
+          // The words' dot: a click opens and marks the card.
+          const k=el("a","qdot");k.href="#q-"+a.id;k.dataset.askKey=a.id;k.setAttribute("aria-label","Comment by "+(a.reader||"no name")+" on these words");
+          if(a.status==="resolved")k.dataset.done="1";
           marks[marks.length-1].after(k);
         }
       }
-      const body=rec.querySelector(":scope > .rbody");
-      // A comment is a margin note: it goes in the record's rail (made here when the record has none), ahead of the other notes.
-      // A stat tile has no margin of its own (the row of tiles is as wide as the page): its comments go in one rail under the row, in the margin column.
-      const row=rec.parentElement&&rec.parentElement.classList.contains("tiles")?rec.parentElement:null;
-      let rail=row?(row.nextElementSibling&&row.nextElementSibling.classList.contains("tiles-rail")?row.nextElementSibling:null):body.querySelector(":scope > .rail");
-      if(!rail){rail=document.createElement("div");rail.className=row?"rail tiles-rail":"rail";if(row)row.after(rail);else body.appendChild(rail);}
-      rail.insertBefore(buildCard(a,n,outdated),[...rail.children].find(c=>!c.classList.contains("query"))||null);
+      qColOf(rec).appendChild(buildCard(a,n,outdated));
     }
     items.push({a:a,n:n,inLens:!!rec,outdated:outdated});
     }catch(e){undrawn++;}
   });
-  discardedNote.forEach(id=>{
-    const a=asks.find(x=>x.id===id);
-    const rec=a&&a.status==="discarded"?findRec(a.anchor.recordId):null;
-    if(!rec)return;
-    const p=el("p","query-note");p.dataset.askId=id;
-    p.append("Discarded. ");
-    const u=el("button","q-undo","Undo");u.type="button";u.dataset.askId=id;
-    p.append(u);
-    const body=rec.querySelector(":scope > .rbody");
-    body.insertBefore(p,body.querySelector(":scope > .rec-foot"));
-  });
+  qFinish();
   const ae=document.activeElement,keepTa=ae&&ae.tagName==="TEXTAREA"&&asksList.contains(ae)?ae.id:"";
   asksList.replaceChildren();
   let open=0,fyi=0;
@@ -1641,8 +1920,12 @@ function applyAsks(){
   secDecorate();
   if(keepTa){const t=document.getElementById(keepTa);if(t)t.focus({preventScroll:true});}
   // The same count in the top bar and in the Menu.
-  cmChip.replaceChildren(el("span","cm-n",String(open)),el("span","cm-w","open"));
+  // A reader's count says what it counts, at every width ("6 comments"); the author's keeps the short "open" word, dropped on a phone.
+  cmChip.classList.toggle("cm-rd",!isAuthor());
+  cmChip.replaceChildren(el("span","cm-n",String(open)),el("span","cm-w",isAuthor()?"open":open===1?"comment":"comments"));
   if(open)cmChip.removeAttribute("data-zero");else cmChip.setAttribute("data-zero","");
+  // The author's "N open" has nothing to say at 0: it hides (the Menu's Comments row still opens the list). A reader's count stays.
+  cmChip.hidden=isAuthor()&&!open;
   const cnt=(open?open+" need action":"Nothing needs action")+(fyi?", "+fyi+" FYI":"");
   cmChip.setAttribute("title",cnt);
   cmChip.setAttribute("aria-label",cnt+(items.length-open-fyi?", "+(items.length-open-fyi)+" more":"")+". Open the comments list");
@@ -1663,7 +1946,7 @@ function applyAsks(){
     const how=document.getElementById("asks-export-how");
     how.replaceChildren("The author takes "+(mine.length===1?"it":"them")+" in with ",el("code","","${CMD} reviews import "+shq(DOC_ID||"<doc.md>")+" <file>"));
   }
-  if(impBox)impBox.hidden=!impAuthorOn();
+  if(impBox)impBox.hidden=!impAuthorOn()||!items.length;
   asksBtn.hidden=!items.length&&!lines.length&&!impAuthorOn();
   // A page with no server (a built copy, or the server gone) says what it cannot do, and offers the export in its place.
   const ro=document.getElementById("asks-ro");
@@ -1679,6 +1962,8 @@ function focusAsk(id,quiet){
   if(!quiet&&typeof navTarget==="function")navTarget("a",id);
   let p=card.parentElement?card.parentElement.closest("details"):null;
   while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
+  // A dot, a badge or a list row opens the card and marks its target.
+  if(card.dataset.open!==undefined&&qOpenId!==id)qSetOpen(id);
   card.scrollIntoView({behavior:reducedMotion()?"auto":"smooth",block:"center"});
   card.focus({preventScroll:true});
 }
@@ -1694,7 +1979,8 @@ async function discard(id,btn){
   try{
     await patch(id,{status:"discarded"});
     const a=asks.find(x=>x.id===id);if(a)a.status="discarded";
-    discardedNote.add(id);applyAsks();say("Discarded");
+    applyAsks();say("Deleted");
+    const c=document.getElementById("q-"+id),rb=c?c.querySelector(".q-undo"):null;(rb||c||asksPanel).focus({preventScroll:true});
   }catch(err){
     btn.disabled=false;
     const q=btn.closest(".query");
@@ -1707,7 +1993,8 @@ async function undo(id,btn){
   try{
     await patch(id,{status:"pending"});
     const a=asks.find(x=>x.id===id);if(a)a.status="pending";
-    discardedNote.delete(id);applyAsks();say("Restored");
+    applyAsks();say("Restored");
+    const c=document.getElementById("q-"+id);if(c)c.focus({preventScroll:true});
   }catch(err){btn.disabled=false;btn.after(" Not restored: "+err.message);}
 }
 
@@ -1843,10 +2130,18 @@ document.addEventListener("keydown",(e)=>{
 });
 main.addEventListener("click",(e)=>{
   const t=e.target;
-  const ak=t.closest("a.key[data-ask-key]");
+  const ak=t.closest("a[data-ask-key]");
   if(ak){e.preventDefault();focusAsk(ak.dataset.askKey);return;}
-  const ck=t.closest("[data-card-key]");
-  if(ck){e.preventDefault();focusMark(ck.dataset.cardKey);return;}
+  // The card's one line opens it (and marks what it is about); the same line closes it. The count line spreads a folded stack.
+  const tg=t.closest(".q-tg");
+  if(tg){
+    const c=tg.closest(".query"),id=c.id.slice(2),open=qOpenId!==id;
+    qSetOpen(open?id:null);
+    if(open){const a=asks.find(x=>x.id===id);if(a)qReveal(a,true);}
+    return;
+  }
+  const qc=t.closest(".q-count");
+  if(qc){qSpreadFlip(qc.parentElement);return;}
   const ct=t.closest("button[data-cite]");
   if(ct){flashRecord(ct.dataset.cite,ct);return;}
   const sa=t.closest(".q-accept");
@@ -1888,6 +2183,8 @@ asksList.addEventListener("click",(e)=>{
   }
   const rs=t.closest(".ai-resolve");
   if(rs){asksStatus(rs.dataset.askId,rs.textContent==="Reopen"?"pending":"resolved",rs);return;}
+  const un=t.closest(".ai-undo");
+  if(un){undo(un.dataset.askId,un);return;}
   const fy=t.closest(".ai-fyi-btn");
   if(fy)asksFyi(fy.dataset.askId,fy.dataset.fyi==="1",fy);
 });

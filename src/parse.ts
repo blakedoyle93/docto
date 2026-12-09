@@ -410,6 +410,7 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
   let declaredSections: DocSection[] | null = null;
   let docStatus: DocStatus | undefined;
   let docType: DocTypeId | undefined;
+  let docAsk: string | undefined;
   let repos: Record<string, string> | undefined;
   let repoUrls: Record<string, string> | undefined;
   let excerpts: boolean | undefined;
@@ -437,6 +438,12 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
         if (obj.type !== undefined) {
           if (typeof obj.type === "string" && oneOf(DOC_TYPE_IDS, obj.type)) docType = obj.type;
           else docWarnings.push({ line: fmLine("type"), message: `frontmatter type "${shown(obj.type)}" ignored, use one of ${DOC_TYPE_IDS.join(", ")}` });
+        }
+        if (obj.ask !== undefined) {
+          // One quiet line under the title: plain text, one line, capped. Anything else is ignored with a warning.
+          const a = typeof obj.ask === "string" ? obj.ask.trim() : "";
+          if (a && a.length <= 200 && !HIDDEN.test(a)) docAsk = a;
+          else docWarnings.push({ line: fmLine("ask"), message: `frontmatter ask "${shown(obj.ask)}" ignored, write one line of plain text, at most 200 characters, with no control or direction characters` });
         }
         for (const k of ["created", "shared"] as const) {
           const v = obj[k];
@@ -1071,6 +1078,6 @@ function readDoc(source: string, file: string, opts: { budgetMs?: number }): Par
     err(d.line, `duplicate id "${d.id}": line ${d.first} and line ${d.line} both use it. Give the second its own id: ${CMD} rename-id ${file} ${d.id} ${free} --line ${d.line}`);
   }
   errors.sort((a, b) => a.line - b.line);
-  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...(docType ? { type: docType } : {}), ...docDates, ...(repos ? { repos } : {}), ...(repoUrls ? { repoUrls } : {}), ...(excerpts !== undefined ? { excerpts } : {}), ...(docWarnings.length ? { warnings: docWarnings } : {}) };
+  const doc: Doc = { title, sections, records, ...(docStatus ? { status: docStatus } : {}), ...(docType ? { type: docType } : {}), ...(docAsk ? { ask: docAsk } : {}), ...docDates, ...(repos ? { repos } : {}), ...(repoUrls ? { repoUrls } : {}), ...(excerpts !== undefined ? { excerpts } : {}), ...(docWarnings.length ? { warnings: docWarnings } : {}) };
   return { doc, errors };
 }
