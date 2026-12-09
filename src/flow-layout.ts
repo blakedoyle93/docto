@@ -66,6 +66,7 @@ export function layoutFlow(flow: Flow, tight = false): FlowLayout {
   const total = new Map<string, number>();
   for (const e of flow.edges) total.set(`${e.from}>${e.to}`, (total.get(`${e.from}>${e.to}`) ?? 0) + 1);
   const seen = new Map<string, number>();
+  const ends: { p: { x: number; y: number }; q: { x: number; y: number } }[] = [];
   const edges: PlacedEdge[] = flow.edges.map((e) => {
     const pk = `${e.from}>${e.to}`;
     const n = total.get(pk) ?? 1;
@@ -74,6 +75,7 @@ export function layoutFlow(flow: Flow, tight = false): FlowLayout {
     const a = byId.get(e.from)!, b = byId.get(e.to)!;
     const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 }, bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
     const p = border(a, bc), q = border(b, ac);
+    ends.push({ p, q });
     // A there-and-back pair would be one line with a head at each end and two labels on top of each other:
     // each arrow moves to its own left, so the two run side by side.
     let below = false;
@@ -97,6 +99,49 @@ export function layoutFlow(flow: Flow, tight = false): FlowLayout {
   const gr = g.graph();
   const width = Math.ceil(gr.width ?? 0);
   // A label wider than its arrow's place would run off the side: it slides along to stay inside.
-  if (tight) for (const e of edges) if (e.label) { const half = Math.min(width / 2, (e.label.length * 6.5) / 2 + 4); e.lx = r1(Math.max(half, Math.min(width - half, e.lx))); }
+  const clampX = (label: string, x: number) => { const half = Math.min(width / 2, (label.length * 6.5) / 2 + 4); return Math.max(half, Math.min(width - half, x)); };
+  // A label at its arrow's midpoint can land on a box the arrow passes (a rank-skipping arrow over a diamond, mostly on the
+  // phone, where labels get no room of their own). It slides along its own arrow to the nearest place clear of every box
+  // and every other label; failing that, clear of the boxes only; failing that, it stays at the midpoint.
+  const HALO = 3;
+  type Box = { l: number; r: number; t: number; b: number };
+  const labelBox = (label: string, x: number, y: number, under: boolean): Box => {
+    const half = (label.length * 6.5) / 2 + 4;
+    return { l: x - half - HALO, r: x + half + HALO, t: (under ? y + 3 : y - 18) - HALO, b: (under ? y + 18 : y - 3) + HALO };
+  };
+  const meets = (a: Box, b: Box) => a.r > b.l && a.l < b.r && a.b > b.t && a.t < b.b;
+  const nodeBoxes: Box[] = nodes.map((n) => ({ l: n.x, r: n.x + n.w, t: n.y, b: n.y + n.h }));
+  const onBox = (b: Box) => nodeBoxes.some((n) => meets(b, n));
+  const at = (i: number, t: number) => {
+    const { p, q } = ends[i]!, e = edges[i]!;
+    const x = p.x + (q.x - p.x) * t;
+    return { x: tight ? clampX(e.label!, x) : x, y: p.y + (q.y - p.y) * t };
+  };
+  const boxes = new Map<number, Box>();
+  const moving: number[] = [];
+  edges.forEach((e, i) => {
+    if (!e.label) return;
+    const c = at(i, 0.5);
+    e.lx = r1(c.x); e.ly = r1(c.y);
+    const b = labelBox(e.label, c.x, c.y, !!e.below);
+    boxes.set(i, b);
+    if (onBox(b)) moving.push(i);
+  });
+  for (const i of moving) {
+    const e = edges[i]!;
+    const others = [...boxes].filter(([j]) => j !== i).map(([, b]) => b);
+    let nodesOnly: { x: number; y: number; b: Box } | undefined;
+    let pick: { x: number; y: number; b: Box } | undefined;
+    for (let d = 0.05; d <= 0.451 && !pick; d += 0.05) {
+      for (const t of [0.5 - d, 0.5 + d]) {
+        const c = at(i, t), b = labelBox(e.label!, c.x, c.y, !!e.below);
+        if (onBox(b)) continue;
+        if (!others.some((o) => meets(b, o))) { pick = { ...c, b }; break; }
+        nodesOnly ??= { ...c, b };
+      }
+    }
+    const best = pick ?? nodesOnly;
+    if (best) { e.lx = r1(best.x); e.ly = r1(best.y); boxes.set(i, best.b); }
+  }
   return { width, height: Math.ceil(gr.height ?? 0), nodes, edges, groups };
 }

@@ -652,6 +652,7 @@ function showMsg(text,retry){
 function hide(){
   clearTimeout(selTimer);
   pop.hidden=true;popState="hidden";cur=null;
+  if(sheetH){sheetH=0;document.body.style.paddingBottom="";}
   moreForm.hidden=true;whoForm.hidden=true;whoThen=null;slotsEl.hidden=false;showMsg("");
   moreText.value="";moreMode="comment";sgReset();
   askChip.hidden=true;askChip.textContent="";
@@ -664,11 +665,23 @@ function hideBack(){
   hide();
   if(back&&main.contains(back)&&typeof back.focus==="function")back.focus({preventScroll:true});
 }
+// The phone sheet is pinned to the foot of the window: when it opens or grows, the page scrolls so what it is about sits
+// just above it (never under the bar). Only on a change of the sheet's height, so a reader's own scrolling is left alone.
+// At the end of the page there is nothing to scroll into, so the page gets room at its foot while the sheet is open.
+let sheetH=0;
+function sheetClear(r,minTop){
+  const h=pop.getBoundingClientRect().height;
+  if(!h||h===sheetH)return;
+  sheetH=h;
+  document.body.style.paddingBottom=h+"px";
+  const over=r.bottom-(innerHeight-h-8),room=r.top-minTop,dy=Math.min(over,room);
+  if(dy>0)scrollBy({top:dy,behavior:"instant"});
+}
 function position(){
   if(pop.hidden||!cur)return;
   const r=cur.rect(),m=8,bar=document.querySelector(".bar").getBoundingClientRect().bottom;
   if((r.bottom<bar||r.top>innerHeight)&&popState==="idle"){hide();return;}
-  if(coarse.matches)return;
+  if(coarse.matches){sheetClear(r,bar+m);return;}
   // Never on top of what it is about. From a record's Ask button it opens below the button, clear of the record;
   // on a selection or a part of a drawing it opens above, and either flips when there is no room.
   const box=pop.getBoundingClientRect();
