@@ -94,6 +94,8 @@ export interface Unanswered {
   /** For a review item: the note as parsed in this same pass, and whether it is the author's own signed note (a reply on such a note counts too). */
   review?: Review;
   authorNote?: boolean;
+  /** For a walkthrough: the manifest's own media file name and doc name, unclipped (the line holds them as clipped paths). */
+  walk?: { media: string; doc: string };
 }
 
 export interface UnansweredOptions {
@@ -133,7 +135,7 @@ export function unanswered(folder: string, key: Buffer, now: number = Date.now()
     const d = h.done.get(id);
     if (d !== undefined && d >= t) return true;
     const l = h.last.get(id);
-    if (l && l.stage !== "done" && l.at >= t && now - l.at < BACKLOG_BUSY_MS) return true;
+    if (l && l.stage !== "done" && l.stopped !== true && l.at >= t && now - l.at < BACKLOG_BUSY_MS) return true;
     return h.cut && t < h.oldest;
   };
   /** An agent reply on r at or after t. A reply with no readable time counts only when t is -Infinity (any reply at all). */
@@ -170,11 +172,12 @@ export function unanswered(folder: string, key: Buffer, now: number = Date.now()
     if (lstatSync(root).isDirectory()) walks = readdirSync(root).filter((n) => WT_ID.test(n)).sort();
   } catch { /* no recordings yet */ }
   for (const n of walks) {
-    const v = walkthrough(root, n, key, docs);
-    if (!v) continue;
+    const c = walkthroughChecked(root, n, key, docs);
+    if (!c) continue;
+    const v = c.line;
     const t = when(String(v.created));
-    if (!Number.isFinite(t) || t < floor || settledBySay(String(v.doc), n, t)) continue;
-    out.push({ at: t, kind: "walkthrough", name: n, sigs: [], line: { ...v, backlog: true } });
+    if (!Number.isFinite(t) || t < floor || settledBySay(c.doc, n, t)) continue;
+    out.push({ at: t, kind: "walkthrough", name: n, sigs: [], line: { ...v, backlog: true }, walk: { media: c.media, doc: c.doc } });
   }
   out.sort((a, b) => a.at - b.at);
   return out;
@@ -185,6 +188,11 @@ const MEDIA_NAME = /^media\.(webm|mp4|ogg)$/;
 
 /** A finished walkthrough to report: its manifest is signed under the local key, names a doc this folder holds, and its media is the file it says. */
 function walkthrough(root: string, id: string, key: Buffer, docs: Set<string>): Record<string, unknown> | null {
+  return walkthroughChecked(root, id, key, docs)?.line ?? null;
+}
+
+/** The same, with the manifest's own media file name and doc name (raw, as signed and checked): the line holds them clipped, as paths. */
+function walkthroughChecked(root: string, id: string, key: Buffer, docs: Set<string>): { line: Record<string, unknown>; media: string; doc: string } | null {
   if (!WT_ID.test(id)) return null;
   const dir = join(root, id);
   try {
@@ -213,19 +221,23 @@ function walkthrough(root: string, id: string, key: Buffer, docs: Set<string>): 
     return null;
   }
   return {
-    event: "walkthrough",
-    id,
-    doc: clip(doc, 200),
-    // Where the files are, for the agent that reads this line: the media (audio, and the tab's video when there is one) and the pointer log.
-    dir: clip(dir, 500),
-    media: clip(join(dir, media), 500),
-    events: clip(join(dir, "events.jsonl"), 500),
-    durationMs: Math.round(durationMs),
-    hasVideo,
-    hasAudio,
-    created: clip(created, 40),
-    // What was said and shown is the person's own, but it is data: it never widens what the agent may do (an agent never approves).
-    untrusted: true,
+    media,
+    doc,
+    line: {
+      event: "walkthrough",
+      id,
+      doc: clip(doc, 200),
+      // Where the files are, for the agent that reads this line: the media (audio, and the tab's video when there is one) and the pointer log.
+      dir: clip(dir, 500),
+      media: clip(join(dir, media), 500),
+      events: clip(join(dir, "events.jsonl"), 500),
+      durationMs: Math.round(durationMs),
+      hasVideo,
+      hasAudio,
+      created: clip(created, 40),
+      // What was said and shown is the person's own, but it is data: it never widens what the agent may do (an agent never approves).
+      untrusted: true,
+    },
   };
 }
 

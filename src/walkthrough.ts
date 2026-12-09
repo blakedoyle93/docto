@@ -1,7 +1,7 @@
 // A recorded walkthrough, as `serve --author` keeps it: the page uploads the media in chunks and, at the end, the pointer
 // log. Everything lands in walkthroughs/<id>/ next to the doc: media.<ext>, events.jsonl and a manifest.json signed with
-// the local listen key, which is what `docto listen` reports. Doctopus only stores bytes here: it never transcribes, never
-// runs a model. The agent does that from the files (see the docto skill).
+// the local listen key, which is what `docto listen` reports. This store only writes bytes: it runs no model. With the runner on
+// (`docto start`), runner.ts transcribes the recording itself (transcribe.ts); otherwise the agent does it from the files (see the docto skill).
 import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -96,6 +96,43 @@ export function cleanDone(body: unknown): { ok: true; value: WtDone } | { ok: fa
   return { ok: true, value: { mime: `${kind}/${(m[2] as string).toLowerCase()}`, ext: (m[2] as string).toLowerCase(), hasVideo: kind === "video", hasAudio: o.hasAudio === true, surface, durationMs, events } };
 }
 
+const REPLY_FILE = "reply.json";
+const REPLY_MAX_BYTES = 64 * 1024;
+const REPLY_KEEP = 20;
+
+/** The runner's reply to a recording, kept in its folder so it outlives the say log's window. Temp file in the folder, then rename. Throws on failure. */
+export function writeReply(dir: string, lines: string[], at: string): void {
+  const tmp = join(dir, `${REPLY_FILE}.${process.pid}.tmp`);
+  rmSync(tmp, { force: true });
+  try {
+    const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+    try { writeFileSync(fd, `${JSON.stringify({ lines, at })}\n`); } finally { closeSync(fd); }
+    renameSync(tmp, join(dir, REPLY_FILE));
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** The newest recordings' replies, as untrusted data (the caller cleans the text): id, time, lines. Oldest first. */
+export function readReplies(root: string): { id: string; at: string; lines: string[] }[] {
+  let names: string[] = [];
+  try { if (lstatSync(root).isDirectory()) names = readdirSync(root).filter((n) => WT_ID.test(n)).sort().slice(-REPLY_KEEP); } catch { return []; }
+  const out: { id: string; at: string; lines: string[] }[] = [];
+  for (const id of names) {
+    try {
+      if (!lstatSync(join(root, id)).isDirectory()) continue;
+      const b = readRegular(join(root, id, REPLY_FILE), REPLY_MAX_BYTES);
+      if (!b) continue;
+      const o = JSON.parse(b.toString("utf8")) as Record<string, unknown>;
+      if (typeof o !== "object" || o === null || typeof o.at !== "string" || !Number.isFinite(Date.parse(o.at)) || !Array.isArray(o.lines)) continue;
+      const lines = o.lines.filter((l): l is string => typeof l === "string").slice(0, 24);
+      if (lines.length) out.push({ id, at: o.at, lines });
+    } catch { /* not a reply we can use */ }
+  }
+  return out;
+}
+
 const MEDIA_EXT = [".webm", ".mp4", ".ogg", ".m4a", ".mp3", ".wav", ".mov", ".mkv", ".opus", ".flac", ".aac", ".part"];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -129,18 +166,34 @@ export function sweepOldMedia(root: string, days: number, now: number, log?: (li
         } catch { /* the file time stands */ }
       }
       if (now - finished <= days * DAY_MS) continue;
+      // The folder must still be the one checked above, not a link swapped in since.
+      const same = (p: string, st: { ino: number; dev: number }): boolean => { const a = lstatSync(p); return a.isDirectory() && a.ino === st.ino && a.dev === st.dev; };
       for (const f of readdirSync(dir)) {
-        if (!MEDIA_EXT.some((x) => f.endsWith(x)) || f.length > 80) continue;
+        if (!(MEDIA_EXT.some((x) => f.endsWith(x)) || f === "transcript.vtt") || f.length > 80) continue;
         try {
           if (!lstatSync(join(dir, f)).isFile()) continue;
-          // The folder must still be the one checked above, not a link swapped in since.
-          const again = lstatSync(dir);
-          if (!again.isDirectory() || again.ino !== dst.ino || again.dev !== dst.dev) break;
+          if (!same(dir, dst)) break;
           unlinkSync(join(dir, f));
           removed++;
           log?.(`recordings: removed ${plainMsg(f)} from ${n} (older than ${days} days)`);
         } catch { /* gone, or not ours to remove */ }
       }
+      // Frames the runner cut: frames/*.jpg (a real folder only, never a link).
+      try {
+        const fdir = join(dir, "frames");
+        const fst = lstatSync(fdir);
+        if (fst.isDirectory() && same(dir, dst)) {
+          for (const f of readdirSync(fdir)) {
+            if (!/^f-\d{1,6}\.jpg$/.test(f)) continue;
+            try {
+              if (!lstatSync(join(fdir, f)).isFile() || !same(fdir, fst) || !same(dir, dst)) continue;
+              unlinkSync(join(fdir, f));
+              removed++;
+              log?.(`recordings: removed frame ${plainMsg(f)} from ${n} (older than ${days} days)`);
+            } catch { /* gone, or not ours to remove */ }
+          }
+        }
+      } catch { /* no frames */ }
     } catch { /* not a finished recording */ }
   }
   return removed;

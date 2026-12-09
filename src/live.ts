@@ -14,6 +14,8 @@ export const LIVE_STAGES = ["heard", "transcribing", "reading", "editing", "aski
 export type LiveStage = (typeof LIVE_STAGES)[number];
 export const SAY_TO_MAX = 80;
 export const SAY_TEXT_MAX = 280;
+/** What the runner says to a recording it was stopped on. Not a `done`: the next Start picks the recording up again. */
+export const STOPPED_TEXT = "Stopped, picks up on next Start";
 /** An `asking` line carries a whole question, so it gets more room. */
 export const SAY_ASK_MAX = 600;
 const sayMax = (stage: LiveStage): number => (stage === "asking" ? SAY_ASK_MAX : SAY_TEXT_MAX);
@@ -175,7 +177,7 @@ export interface SayHistory {
   /** When the agent last said `done` to each id (ms). */
   done: Map<string, number>;
   /** The newest line for each id: when (ms) and which stage. */
-  last: Map<string, { at: number; stage: LiveStage }>;
+  last: Map<string, { at: number; stage: LiveStage; /** The runner's "Stopped" marker: the work is not being done now, so it is not "busy". */ stopped?: boolean }>;
   /** When the oldest kept line was said (ms), or +Infinity when there is none. */
   oldest: number;
   /** Whether older lines may have been cut (the file holds LIVE_KEEP or more): before `oldest` nothing is known. */
@@ -201,7 +203,7 @@ export function sayHistory(docFile: string): SayHistory {
       if (at < h.oldest) h.oldest = at;
       if (o.stage === "done" && at > (h.done.get(o.to) ?? -Infinity)) h.done.set(o.to, at);
       const prev = h.last.get(o.to);
-      if (!prev || at >= prev.at) h.last.set(o.to, { at, stage: o.stage });
+      if (!prev || at >= prev.at) h.last.set(o.to, { at, stage: o.stage, stopped: typeof o.text === "string" && cleanSay(o.text, SAY_TEXT_MAX) === STOPPED_TEXT });
     } catch { /* a half-written or foreign line */ }
   }
   return h;

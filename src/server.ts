@@ -21,10 +21,10 @@ import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
 import { listVersions, planRevert, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
-import { liveWatchDir, newestSay, presenceAgeMs, readSays, realFolder, watchTicks } from "./live.js";
+import { liveWatchDir, makeSay, newestSay, presenceAgeMs, readSays, realFolder, watchTicks, type SayLine } from "./live.js";
 import { loadKey, signNote, signReply } from "./listen-key.js";
 import { startRunner, type Runner } from "./runner.js";
-import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, sweepOldMedia } from "./walkthrough.js";
+import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, readReplies, sweepOldMedia } from "./walkthrough.js";
 import { loadDocConfig } from "./doc-config.js";
 import { approver, gitUserName } from "./approval.js";
 import { today } from "./decisions.js";
@@ -637,6 +637,22 @@ export function createLdocServer(opts: ServeOptions): Server {
    * with the pointer log when it stops. It writes only walkthroughs/<id>/ beside the doc and touches no record.
    */
   const walkthroughs = new WalkthroughStore({ log,...(opts.limits?.walkthroughChunk ? { maxChunk: opts.limits.walkthroughChunk } : {}), ...(opts.limits?.walkthroughBytes ? { maxTotal: opts.limits.walkthroughBytes } : {}) });
+  /** The say history, plus the kept reply of each recent walkthrough whose `done` lines the say log has dropped. */
+  function historyOf(docFile: string): SayLine[] {
+    const says = readSays(docFile, 100);
+    const have = new Set(says.filter((s) => s.stage === "done").map((s) => s.to));
+    const extra: SayLine[] = [];
+    try {
+      for (const r of readReplies(loadDocConfig(dirname(docFile)).root)) {
+        if (have.has(r.id)) continue;
+        for (const l of r.lines) {
+          const m = makeSay({ to: r.id, stage: "done", text: l }, new Date(r.at));
+          if (m.ok && m.line.text) extra.push(m.line);
+        }
+      }
+    } catch { /* the say log alone */ }
+    return extra.length ? [...extra, ...says].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)) : says;
+  }
   async function authorWalkthrough(req: IncomingMessage, id: string, what: "chunk" | "done"): Promise<{ status: number; body: unknown }> {
     checkAuthorToken(req);
     try {
@@ -817,7 +833,7 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       checkAuthorToken(req);
       const withHistory = new URL(req.url ?? "/", "http://local").searchParams.get("history") === "1";
-      send(res, 200, { ok: true, listenAgeMs: presenceAgeMs(dirname(cur.file)), agent: newestSay(cur.file), runner: { running: runner !== null, busy: runner?.state().busy ?? null }, ...(withHistory ? { history: readSays(cur.file, 100) } : {}) });
+      send(res, 200, { ok: true, listenAgeMs: presenceAgeMs(dirname(cur.file)), agent: newestSay(cur.file), runner: { running: runner !== null, busy: runner?.state().busy ?? null }, ...(withHistory ? { history: historyOf(cur.file) } : {}) });
       return;
     }
 

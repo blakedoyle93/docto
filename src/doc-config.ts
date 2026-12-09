@@ -4,6 +4,7 @@
 // before $HOME and `/`. It is opened like every untrusted file (no link followed, regular, one link, 16 KB) and read line
 // by line: no regex, so no backtracking. A bad value is one log line and the default, never an error.
 import { lstatSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { readRegular, watchable } from "./watch.js";
 
@@ -21,6 +22,8 @@ export interface DocConfig {
   root: string;
   /** Media older than this many days is deleted at serve start. 0 keeps it forever. */
   keepDays: number;
+  /** The whisper model file named by `whisper:` (an absolute path), or undefined: the runner then looks in ~/.cache/whisper-models/. */
+  whisper?: string;
   /** The config file that was read, or null. For tests; never printed. */
   from: string | null;
 }
@@ -35,8 +38,8 @@ function hasOddChar(s: string): boolean {
 }
 
 /** The two keys, from the text of a config file. A repeated key: the last line wins. Nothing else is looked at. */
-export function parseConfig(text: string): { recordings?: string; keepRecordingsDays?: string } {
-  const out: { recordings?: string; keepRecordingsDays?: string } = {};
+export function parseConfig(text: string): { recordings?: string; keepRecordingsDays?: string; whisper?: string } {
+  const out: { recordings?: string; keepRecordingsDays?: string; whisper?: string } = {};
   let from = 0;
   if (text.charCodeAt(0) === 0xfeff) from = 1;
   while (from <= text.length) {
@@ -50,6 +53,7 @@ export function parseConfig(text: string): { recordings?: string; keepRecordings
     const key = line.slice(0, colon).trim();
     if (key === "recordings") out.recordings = line.slice(colon + 1).trim();
     else if (key === "keepRecordingsDays") out.keepRecordingsDays = line.slice(colon + 1).trim();
+    else if (key === "whisper") out.whisper = line.slice(colon + 1).trim();
   }
   return out;
 }
@@ -117,6 +121,25 @@ function keepDaysOf(raw: string | undefined, log?: (line: string) => void): numb
   return n;
 }
 
+/** The whisper model path from `whisper:`: "~/" is the home folder, else an absolute path outside the config's folder tree. Only a plain .bin name; anything else is logged and ignored. */
+function whisperOf(raw: string | undefined, dir: string, log?: (line: string) => void): string | undefined {
+  if (raw === undefined) return undefined;
+  const bad = raw === "" || raw.length > MAX_VALUE || hasOddChar(raw) || /["'`]/.test(raw) || !raw.endsWith(".bin");
+  if (bad) {
+    log?.(`${CONFIG_NAME}: whisper must be the path of a ggml model file (ending .bin): looking in ~/.cache/whisper-models/ instead`);
+    return undefined;
+  }
+  // Only "~/" or an absolute path: a relative one would point into the doc tree, which a shared doc could fill with its own file.
+  const p = raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : isAbsolute(raw) ? resolve(raw) : null;
+  const real = p === null ? null : realish(p);
+  const root = realish(dir);
+  if (real === null || real === root || real.startsWith(`${root}${sep}`)) {
+    log?.(`${CONFIG_NAME}: whisper must start with ~/ or be an absolute path outside this project: looking in ~/.cache/whisper-models/ instead`);
+    return undefined;
+  }
+  return real;
+}
+
 /** Why a folder cannot hold recordings, or null. `docDir` is the folder of the doc: it may not sit inside the recordings folder (the `*` .gitignore would hide the whole project). */
 function folderProblem(root: string, docDir: string): string | null {
   const real = realish(root);
@@ -133,6 +156,8 @@ export function loadDocConfig(docDir: string, log?: (line: string) => void): Doc
   if (!found) return def;
   const keys = parseConfig(found.text);
   const cfg: DocConfig = { ...def, from: join(found.dir, CONFIG_NAME), keepDays: keepDaysOf(keys.keepRecordingsDays, log) };
+  const w = whisperOf(keys.whisper, found.dir, log);
+  if (w) cfg.whisper = w;
   const v = keys.recordings;
   if (v === undefined) return cfg;
   // "~/x" and "x" in quotes are taken literally by nothing else here: refuse them rather than make a folder named ~ or "x".
