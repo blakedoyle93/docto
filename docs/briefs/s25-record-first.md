@@ -203,6 +203,8 @@ Hard paths: double click on Record starts one recording (`code` :133). Reload mi
 
 ## Needs Blake
 
+**Ruled 2026-12-09 (Blake): all four picks taken.** Keep signs off; refused mic blocks; tool notes go to `.docto/tool-notes.md`; author page only. Also approved: PR-style suggested changes phase 1 (prose + tables) after S25.
+
 1. **Keep = sign off?** Pick: yes, one act. Alternative: Keep only clears the mark and sign-off stays a separate step. This decides what "Approved by" means after a review.
 2. **Mic refused blocks the recording** (today it records a silent screen). Pick: block.
 3. **Tool notes file** `.docto/tool-notes.md`. Pick: yes. Or reply only.
