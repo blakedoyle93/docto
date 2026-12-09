@@ -347,12 +347,44 @@ export function checkpointBase(file: string, cp: Checkpoints): string | null {
   }
 }
 
+/** The ids of the records that differ between version `baseId` and `current` (a renamed record gives both ids). Empty when the version cannot be read. */
+export function changedIds(file: string, baseId: string, current: string): string[] {
+  const text = readVersion(file, baseId);
+  if (text === null) return [];
+  const c = compareDocs(file, text, current);
+  if (!c.ok) return [];
+  return c.items.flatMap((i) => (i.from ? [i.id, i.from] : [i.id])).slice(0, ID_LIST_MAX * 2);
+}
+
+const reviewPath = (file: string) => join(place(file, SUB).dir, "review.json");
+/** The review in progress (its base version and the records the agent wrote), kept beside the versions so the marks survive a restart. Null clears it. Never throws. */
+export function saveReview(file: string, r: { base: string; ids: string[] } | null): void {
+  try {
+    if (unsafe(file, SUB)) return;
+    if (r === null) { rmSync(reviewPath(file), { force: true }); return; }
+    const p = place(file, SUB);
+    mkdirSync(p.dir, { recursive: true });
+    ensureIgnore(p);
+    atomic(reviewPath(file), `${JSON.stringify(r)}\n`);
+  } catch { /* the review stays in memory */ }
+}
+export function loadReview(file: string): { base: string; ids: string[] } | null {
+  try {
+    if (unsafe(file, SUB)) return null;
+    const text = readBook(reviewPath(file));
+    if (text === null) return null;
+    const o = JSON.parse(text) as { base?: unknown; ids?: unknown };
+    if (!isVersionId(o.base) || !listVersions(file).some((v) => v.id === o.base)) return null;
+    return { base: o.base, ids: idList(o.ids) };
+  } catch { return null; }
+}
+
 /**
  * The newest checkpoint that is not the doc as it reads now, and what differs from it. Reads only.
  * baseId: a review's base (checkpointBase). Then the report is against exactly that version, and a record that is approved now is not listed
  * (a person decided it): what is left is what still waits for a Keep or an Undo. Falls back to the newest-checkpoint report when the base is gone.
  */
-export function versionsReport(file: string, current: string, pendingWho: Who | null = null, baseId: string | null = null): VersionsReport {
+export function versionsReport(file: string, current: string, pendingWho: Who | null = null, baseId: string | null = null, onlyIds: ReadonlySet<string> | null = null): VersionsReport {
   const cur = hashText(current);
   const list = listVersions(file);
   if (baseId !== null) {
@@ -362,7 +394,8 @@ export function versionsReport(file: string, current: string, pendingWho: Who | 
       const c = compareDocs(file, text, current);
       const r = { id: base.id, at: base.at, who: "outside" as Who };
       if (!c.ok) return { ref: r, items: [], note: c.error, review: true };
-      const items = c.items.filter((i) => i.state === "removed" || !isApprovedRec(c.recs.cur.get(i.id))).slice(0, ITEMS_MAX);
+      // onlyIds: the records the agent's turns wrote. Another pending record (changed by hand, the CLI, a pull) is not part of the review.
+      const items = c.items.filter((i) => (onlyIds === null || onlyIds.has(i.id)) && (i.state === "removed" || !isApprovedRec(c.recs.cur.get(i.id)))).slice(0, ITEMS_MAX);
       return { ref: r, items, review: true };
     }
   }

@@ -20,7 +20,7 @@ import { MAX_ELEMENT_KEY, elementKeys, validElementKey } from "./elements.js";
 import { changelogCache } from "./changelog.js";
 import { AUTHOR_HEADER, CMD, DOC_HEADER, STORAGE_PREFIX } from "./brand.js";
 import { hashText, watchDoc, type DocWatch } from "./watch.js";
-import { checkpointBase, listVersions, planRevert, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
+import { changedIds, checkpointBase, listVersions, loadReview, planRevert, saveReview, startCheckpoints, versionsReport, type Checkpoints } from "./versions.js";
 import { liveWatchDir, makeSay, newestSay, presenceAgeMs, readSays, realFolder, watchTicks, type SayLine } from "./live.js";
 import { loadKey, signNote, signReply } from "./listen-key.js";
 import { startRunner, type Runner } from "./runner.js";
@@ -549,7 +549,7 @@ export function createLdocServer(opts: ServeOptions): Server {
   const SIGNOFF_MAX = 5000;
   async function authorSignoff(req: IncomingMessage): Promise<{ status: number; body: unknown }> {
     checkAuthorToken(req);
-    const body = (await readBody(req)) as { ids?: unknown; base?: unknown; dry?: unknown };
+    const body = (await readBody(req)) as { ids?: unknown; base?: unknown; dry?: unknown; page?: unknown };
     if (typeof body !== "object" || body === null || !Array.isArray(body.ids)) throw new HttpError(400, "body needs ids (a list)");
     if (body.ids.length > SIGNOFF_MAX) throw new HttpError(400, `at most ${SIGNOFF_MAX} records at once`);
     if (!body.ids.every((x) => typeof x === "string" && x.length > 0 && x.length <= 2000)) throw new HttpError(400, "ids must be record ids");
@@ -559,6 +559,8 @@ export function createLdocServer(opts: ServeOptions): Server {
     const run = async () => {
       const stamp = stampDoc(cur.file) ?? undefined;
       const source = await readFile(cur.file, "utf8");
+      // page: the hash of the file the person was looking at. A file that moved since is refused, so nothing the page did not show is signed off.
+      if (typeof body.page === "string" && body.page !== sha(source)) return { status: 409, body: { ok: false, errors: ["the file changed since this page was drawn, check it again"] } };
       // Who approves is the person running the server, and the day is the server's: the page cannot say either.
       const by = approver(undefined, process.env, () => gitUserName(dirname(cur.file)));
       const approval = { by, on: today() };
@@ -749,21 +751,40 @@ export function createLdocServer(opts: ServeOptions): Server {
    * Held in memory: after a restart the report falls back to the newest differing checkpoint. Cleared once nothing waits for a decision.
    */
   let reviewBase: string | null = null;
-  /** Anything still waiting for a Keep or an Undo against the held base (a removed record has no place to decide it on the page: it does not hold the base). */
-  const reviewWaits = async (): Promise<boolean> => {
+  /** The records the agent's turns wrote since the review began (the union of what each turn changed from its own start version). Only these are reviewed. */
+  const reviewIds = new Set<string>();
+  /** The version taken at the start of the latest turn. */
+  let turnBase: string | null = null;
+  const keepReview = (): void => saveReview(cur.file, reviewBase ? { base: reviewBase, ids: [...reviewIds].slice(0, 200) } : null);
+  const dropReview = (): void => { reviewBase = null; reviewIds.clear(); keepReview(); };
+  {
+    // A server started again picks up the review it had (the marks survive a restart).
+    const saved = loadReview(cur.file);
+    if (saved) { reviewBase = saved.base; for (const id of saved.ids) reviewIds.add(id); }
+  }
+  /** Anything still waiting for a Keep or an Undo against the held base, a removed record included. */
+  const reviewWaits = (src: string): boolean => {
     if (!reviewBase) return false;
     try {
-      const r = versionsReport(cur.file, await readFile(cur.file, "utf8"), null, reviewBase);
-      return r.review === true && r.items.some((i) => i.state !== "removed");
+      const r = versionsReport(cur.file, src, null, reviewBase, reviewIds);
+      return r.review === true && r.items.length > 0;
     } catch { return true; }
   };
   const onTurn = (e: { phase: "start" | "end" }): void => {
     if (e.phase === "start") {
-      if (!reviewBase && checkpoints) reviewBase = checkpointBase(cur.file, checkpoints);
+      // Every turn gets its own start version, so what it wrote can be told apart from what was changed by hand.
+      turnBase = checkpoints ? checkpointBase(cur.file, checkpoints) : null;
+      if (!reviewBase && turnBase) { reviewBase = turnBase; reviewIds.clear(); keepReview(); }
       return;
     }
-    // A turn that changed nothing leaves no review behind.
-    reviewWaits().then((w) => { if (!w && !runner?.state().busy) reviewBase = null; }, () => undefined);
+    const base = turnBase;
+    readFile(cur.file, "utf8").then((src) => {
+      if (reviewBase && base) for (const id of changedIds(cur.file, base, src)) reviewIds.add(id);
+      // A turn that changed nothing leaves no review behind; when another turn is already running, its start version is the base.
+      if (!reviewWaits(src)) {
+        if (runner?.state().busy && turnBase) { reviewBase = turnBase; reviewIds.clear(); keepReview(); } else dropReview();
+      } else keepReview();
+    }, () => undefined);
   };
   /** The one place the runner is started: POST /author/agent start and the `runner` option both come here. */
   const startAgent = (): { ok: true } | { ok: false; error: string } => {
@@ -924,10 +945,12 @@ export function createLdocServer(opts: ServeOptions): Server {
       // The checkpoint rows too (when and which records), so the conversation list can say what each talk changed.
       const versions = listVersions(cur.file).map(({ at, added, changed, removed }) => ({ at, added, changed, removed }));
       const who = checkpoints?.pendingWho() ?? null;
-      let report = versionsReport(cur.file, source, who, reviewBase);
+      // While a turn runs every change since the base shows (each lands in place as it is written); after it, only the records the agent wrote.
+      const busy = !!runner?.state().busy;
+      let report = versionsReport(cur.file, source, who, reviewBase, busy ? null : reviewIds);
       // Nothing left to decide on the review's base (and no turn running): the base is let go, and the report is the usual one.
-      if (reviewBase && !runner?.state().busy && !(report.review === true && report.items.some((i) => i.state !== "removed"))) {
-        reviewBase = null;
+      if (reviewBase && !busy && !(report.review === true && report.items.length > 0)) {
+        dropReview();
         report = versionsReport(cur.file, source, who, null);
       }
       send(res, 200, { ok: true, base: sha(source), ...report, versions });

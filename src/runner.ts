@@ -18,7 +18,7 @@ import { loadDocConfig } from "./doc-config.js";
 import { MEDIA_FILE, findTools, prepare, resolveMedia, walkPrompt } from "./transcribe.js";
 import { WT_ID, writeReply } from "./walkthrough.js";
 import { loadKey } from "./listen-key.js";
-import { BEAT_FRESH_MS, SAY_TEXT_MAX, STOPPED_TEXT, appendSay, beatInfo, makeSay, realFolder, startBeat, watchTicks, type LiveStage } from "./live.js";
+import { BEAT_FRESH_MS, SAY_TEXT_MAX, STOPPED_TEXT, appendSay, beatInfo, makeSay, readSays, realFolder, startBeat, watchTicks, type LiveStage } from "./live.js";
 import { actOnReview } from "./reviews-cli.js";
 import { AGENT_SIGN, reviewsDirOf, type Review } from "./reviews.js";
 import { plainMsg } from "./records.js";
@@ -333,22 +333,23 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
 
   const abort = new AbortController();
   const docFile = (it: Item): string => join(folder, it.doc);
-  const say = (it: Item, stage: LiveStage, text = ""): void => {
+  const say = (it: Item, stage: LiveStage, text = "", failed = false): void => {
     // After a stop, a recording's thread ends on the stop marker: a late progress line would read as "still working" and hold it back from the next Start.
     if (stopped && it.walk && text !== STOPPED_TEXT) return;
     try {
       // Lines go to the conversation (the sheet shows them by thread id); a note outside any thread gets its own id.
-      const m = makeSay({ to: it.thread, stage, text });
+      const m = makeSay({ to: it.thread, stage, text, failed });
       if (m.ok) appendSay(docFile(it), m.line);
     } catch (e) { log(`${CMD} runner: a say line was not written: ${plainMsg((e as Error).message)}`); }
   };
-  const reply = (it: Item, text: string): void => {
+  /** failed: the reply is the runner's own error text (it could not do the work), flagged on its lines so the page does not guess from the words. */
+  const reply = (it: Item, text: string, failed = false): void => {
     if (!it.review) {
       // A recording has no note to reply on: its reply is the closing `done` lines of its thread (the sheet shows a done with words as a message), which also settle it.
       // Kept in the recording's folder first, so the page still shows it once the say log's window has dropped these lines.
       const lines = replyLines(text);
       if (it.dir) { try { writeReply(it.dir, lines, new Date().toISOString()); } catch { log(`${CMD} runner: the reply was not kept with the recording`); } }
-      for (const l of lines) say(it, "done", l);
+      for (const l of lines) say(it, "done", l, failed);
       return;
     }
     try {
@@ -504,11 +505,11 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     say(it, "transcribing");
     const cfg = loadDocConfig(folder);
     const found = resolveMedia(cfg.root, w.id, w.media);
-    if (!found) { reply(it, "I could not open this recording's files safely, so I left it alone."); return false; }
+    if (!found) { reply(it, "I could not open this recording's files safely, so I left it alone.", true); return false; }
     it.dir = found.dir;
     const prep = await prepare({ dir: found.dir, media: found.media, durationMs: w.durationMs, hasAudio: w.hasAudio, hasVideo: w.hasVideo }, findTools(cfg.whisper), abort.signal, (t) => say(it, "transcribing", t));
     if (stopped) return false;
-    if (!prep.ok) { reply(it, prep.why); return false; }
+    if (!prep.ok) { reply(it, prep.why, true); return false; }
     let inside = false;
     try { inside = found.dir.startsWith(`${realpathSync(folder)}${sep}`); } catch { /* treated as outside */ }
     const extra = inside ? [] : readRulesFor(found.dir);
@@ -535,7 +536,7 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
           log(`${CMD} runner: preparing a recording failed: ${plainMsg(e instanceof Error ? e.message : "")}`);
           if (stopped) return;
           const code = (e as NodeJS.ErrnoException | undefined)?.code;
-          reply(it, `Could not finish: getting this recording ready failed${typeof code === "string" && /^[A-Z0-9_]{3,20}$/.test(code) ? ` (${code})` : ""}.`);
+          reply(it, `Could not finish: getting this recording ready failed${typeof code === "string" && /^[A-Z0-9_]{3,20}$/.test(code) ? ` (${code})` : ""}.`, true);
           return;
         }
         if (!ready) return;
@@ -558,7 +559,7 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
       collectFollowUps(it, thread, since);
       const res = out.result;
       if (out.timedOut) {
-        reply(it, `Stopped after ${spanText(turnMs)}.`);
+        reply(it, `Stopped after ${spanText(turnMs)}.`, true);
       } else if (succeeded(out) && res) {
         const sid = typeof res.session_id === "string" && SESSION_ID.test(res.session_id) ? res.session_id : out.session;
         if (sid && THREAD_ID.test(it.resume)) {
@@ -583,7 +584,7 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
           const tail = cut(out.stderr, 200);
           if (tail) why += ` (${tail})`;
         }
-        reply(it, `Could not finish: ${cut(why, 300) || "no reason given"}`);
+        reply(it, `Could not finish: ${cut(why, 300) || "no reason given"}`, true);
       }
       // A recording's reply already ended in `done` lines.
       if (!it.walk) say(it, "done");
@@ -603,13 +604,23 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     try {
       const file = join(home, TOOL_NOTES_FILE);
       let had = false;
-      try { had = lstatSync(file).isFile(); } catch { /* none yet */ }
+      let st0: ReturnType<typeof lstatSync> | null = null;
+      try { st0 = lstatSync(file); had = st0.isFile(); } catch { /* none yet */ }
       const old = had ? readRegular(file, TOOL_NOTES_MAX) : null;
       // A file that is there but cannot be read back (a link, over the cap) is left alone.
       if (had && old === null) { log(`${CMD} runner: ${TOOL_NOTES_FILE} was left as it is: it could not be read back safely`); return; }
       const head = old === null ? "# Notes about Docto\n\n" : old.toString("utf8");
       const day = new Date().toISOString().slice(0, 10);
-      atomicWrite(file, `${head}${head.endsWith("\n") ? "" : "\n"}## ${day} ${plainMsg(it.id)}\n\n${notes}\n\n`);
+      const text = `${head}${head.endsWith("\n") ? "" : "\n"}## ${day} ${plainMsg(it.id)}\n\n${notes}\n\n`;
+      // Temp file in the same folder, then rename, once the file is still the one that was read (dev, ino, size, mtime): a note added meanwhile is never overwritten.
+      const tmp = `${file}.${randomBytes(4).toString("hex")}.tmp`;
+      try {
+        writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
+        let same: boolean;
+        try { const s1 = lstatSync(file); same = st0 !== null && s1.dev === st0.dev && s1.ino === st0.ino && s1.size === st0.size && s1.mtimeMs === st0.mtimeMs; } catch { same = st0 === null; }
+        if (!same) { rmSync(tmp, { force: true }); log(`${CMD} runner: ${TOOL_NOTES_FILE} changed while it was being written, so the notes were not added`); return; }
+        renameSync(tmp, file);
+      } catch (e) { rmSync(tmp, { force: true }); throw e; }
     } catch (e) { log(`${CMD} runner: the notes about ${CMD} were not kept: ${plainMsg(e instanceof Error ? e.message : "")}`); }
   };
 
@@ -646,6 +657,10 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
         const u = list.find((x) => x.kind === "walkthrough" && x.name === id);
         const it = u ? walkItemOf(u) : null;
         if (!it) return false;
+        // Only a recording with no reply yet, or whose last reply was the runner's own error, is answered again: a good reply is not asked for twice.
+        let lastDone: ReturnType<typeof readSays>[number] | undefined;
+        try { lastDone = readSays(docFile(it), 200).filter((s) => s.to === it.thread && s.stage === "done").pop(); } catch { /* none read: treated as no reply */ }
+        if (lastDone && lastDone.failed !== true) return false;
         // Already being answered, or already queued: nothing more to do.
         if ((active as Item | null)?.key === it.key || followUps.some((f) => f.key === it.key)) return true;
         tried.delete(it.key);

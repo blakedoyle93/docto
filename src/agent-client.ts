@@ -12,7 +12,7 @@ body:has(#rec-pill:not([hidden])) .ag-pill{display:none}
 .ag-main:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .ag-stop{margin-right:-8px}
 /* The result card: above the octopus where the Menu opens (about 360px), a bottom sheet under 600px. Existing tokens only; the visual designer settles the rest. */
-.ag-card{position:fixed;z-index:7;right:max(var(--s4),env(safe-area-inset-right,0px));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + var(--launch,56px) + var(--s3));width:min(360px,calc(100vw - 2*var(--s4)));max-height:min(60dvh,520px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;padding:var(--s3);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:400 var(--t2)/1.45 var(--sans)}
+.ag-card{position:fixed;z-index:7;right:max(var(--s4),env(safe-area-inset-right,0px));bottom:calc(var(--toast-h,0px) + max(var(--s4),env(safe-area-inset-bottom,0px)) + var(--launch,56px) + var(--s3));width:min(360px,calc(100vw - 2*var(--s4)));max-height:min(60dvh,520px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;padding:var(--s3);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:400 var(--t2)/1.45 var(--sans)}
 .ag-card p{margin:0}
 .ag-lead,.ag-ask{font-weight:700;overflow-wrap:anywhere}
 .ag-reply{white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
@@ -29,7 +29,7 @@ body:has(#rec-pill:not([hidden])) .ag-pill{display:none}
 .ag-tool .ag-t{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 var(--s2)}
 .ag-say{font:700 var(--t1)/1.3 var(--sans)}
 .ag-say:empty{display:none}
-@media (max-width:599px){.ag-card{left:0;right:0;bottom:0;width:auto;max-height:60dvh;border-width:1px 0 0;border-radius:var(--r) var(--r) 0 0;padding-bottom:calc(var(--s3) + env(safe-area-inset-bottom,0px))}}
+@media (max-width:599px){.ag-card{left:0;right:0;bottom:var(--toast-h,0px);width:auto;max-height:60dvh;border-width:1px 0 0;border-radius:var(--r) var(--r) 0 0;padding-bottom:calc(var(--s3) + env(safe-area-inset-bottom,0px))}}
 @media (forced-colors:active){.ag-card{border-color:CanvasText}}
 @media print{.ag-pill,.ag-card{display:none!important}}
 `;
@@ -67,7 +67,7 @@ function agTake(d,quiet,seed){
     list=[];ag.lines.set(to,list);
   }
   // arr: when this page got the line (the quiet check and the clock use it).
-  if(!list.some((x)=>x.at===at&&x.stage===stage&&x.text===text)){list.push({at:at,stage:stage,text:text,arr:Date.now()});if(list.length>AG_KEEP)list.shift();}
+  if(!list.some((x)=>x.at===at&&x.stage===stage&&x.text===text)){list.push({at:at,stage:stage,text:text,arr:Date.now(),failed:d.failed===true});if(list.length>AG_KEEP)list.shift();}
   if(seed){agRedraw();return;}
   ag.to=to;ag.stage=stage;ag.seen=Date.now();ag.lost=false;
   ag.at=Number.isNaN(t)?Date.now():t;
@@ -243,7 +243,7 @@ function agItems(to){
     // A question is shown as the question, with no stage word before it.
     if(x.stage==="asking")out.push({t:t,by:"",iso:x.at,text:x.text,ask:true});
     // The agent's closing words are its summary: a plain message. A done with no words shows nothing.
-    else if(x.stage==="done"&&x.text)out.push({t:t,by:"",iso:x.at,text:x.text});
+    else if(x.stage==="done"&&x.text)out.push({t:t,by:"",iso:x.at,text:x.text,failed:x.failed===true});
     else out.push({t:t,by:"",iso:x.at,text:x.stage+(x.text?": "+x.text:""),say:true,stage:x.stage,raw:x.text});
   }
   const note=asks.find((a)=>a.id===to);
@@ -466,13 +466,13 @@ function agRun(id){
   for(let i=ls.length-1;i>=0;i--)if(ls[i].stage==="heard"&&ls[i].text!==AG_STOPPED){from=i;break;}
   return ls.slice(from);
 }
-async function agPlanLoad(key,ids){
+async function agPlanLoad(key,ids,page){
   const n=++ag.planSeq;
-  const d=await auSignoffPost({ids:ids,dry:true});
+  const d=await auSignoffPost({ids:ids,dry:true,page:page});
   if(n!==ag.planSeq||!ag.plan||ag.plan.key!==key)return;
-  // What the server lists as waiting is exactly what Keep all will sign off.
-  if(d.ok&&typeof d.base==="string"&&Array.isArray(d.lines))ag.plan={key:key,ids:d.lines.map((l)=>l&&l.id).filter((x)=>typeof x==="string"),base:d.base};
-  else ag.plan={key:key,ids:[],base:""};
+  // What the server lists as waiting is exactly what Keep all will sign off, for the file as the page showed it (page).
+  if(d.ok&&typeof d.base==="string"&&Array.isArray(d.lines))ag.plan={key:key,page:page,ids:d.lines.map((l)=>l&&l.id).filter((x)=>typeof x==="string"),base:d.base};
+  else ag.plan={key:key,page:page,ids:[],base:""};
   agCardLater();
 }
 function agCardDraw(){
@@ -483,13 +483,15 @@ function agCardDraw(){
   const last=run.length?run[run.length-1]:null;
   // The agent's words since its latest run began: a recording's reply is its closing done lines; a note's is a reply on the note.
   const t0=run.length&&run[0].stage==="heard"?Date.parse(run[0].at)||0:0;
-  const done=agItems(ag.cardId).filter((it)=>!it.me&&!it.say&&!it.ask&&it.text&&it.t>=t0-2000).map((it)=>it.text);
+  const said=agItems(ag.cardId).filter((it)=>!it.me&&!it.say&&!it.ask&&it.text&&it.t>=t0-2000);
+  const done=said.map((it)=>it.text);
   // The tool's part of a recording's reply ("About Docto, not this doc") is its own fold; the rest is the reply.
   const at=done.findIndex((t)=>t.slice(0,11).toLowerCase()==="about docto");
   const words=at<0?done:done.slice(0,at);
   let tool=at<0?[]:done.slice(at);
   if(tool.length){const k=tool[0].indexOf(":"),rest=k>=0&&k<60?tool[0].slice(k+1).trim():"";tool=(rest?[rest]:[]).concat(tool.slice(1));}
-  const failed=done.length>0&&/^(Could not|Stopped|I could not)/.test(done[0]);
+  // The runner flags its own error replies; the page does not guess from the words.
+  const failed=said.some((it)=>it.failed===true);
   const ask=last&&last.stage==="asking"?last.text:"";
   const n=typeof auMarkItems==="function"?auMarkItems().length:0,removed=typeof auMarkRemoved==="function"?auMarkRemoved():0;
   const had=c&&document.activeElement&&c.contains(document.activeElement)?document.activeElement.getAttribute("data-cb")||"":"";
@@ -507,15 +509,21 @@ function agCardDraw(){
   if(n>0){
     c.append(el("p","ag-n",n+(n===1?" change":" changes")));
     // Keep all is bound to the list the server gave a plan base for; it waits for that list to be current.
-    const key=auMarkItems().map((m)=>m.it.id).join(" ");
-    if(!ag.plan||ag.plan.key!==key){ag.plan={key:key,ids:[],base:""};agPlanLoad(key,key.split(" "));}
+    // The plan is for these records in the file as the page has it now: it is made again when either changes.
+    const marks=auMarkItems(),ids=marks.map((m)=>m.it.id),key=ids.join(" ")+"|"+AU_BASE;
+    if(!ag.plan||ag.plan.key!==key){ag.plan={key:key,page:AU_BASE,ids:[],base:""};agPlanLoad(key,ids,AU_BASE);}
     const ready=ag.plan.key===key&&!!ag.plan.base&&ag.plan.ids.length>0&&!auMarkBusy;
     const ka=btn(ready?"Keep all "+ag.plan.ids.length:"Keep all","all",(e)=>{if(e.isTrusted)agKeepAll();},"ag-go");
     ka.disabled=!ready;
     c.append(el("div","ag-row"));
     c.lastChild.append(btn("Next change","next",agNext),ka);
+    // The records Keep all will sign off, named (a short list).
+    if(ready){
+      const nm=ag.plan.ids.map((id)=>{const m=marks.find((x)=>x.it.id===id);return m&&m.it.title?String(m.it.title):id;});
+      c.append(el("p","ag-n","Keep all signs off: "+nm.slice(0,5).join(", ")+(nm.length>5?", and "+(nm.length-5)+" more":"")));
+    }
   }
-  if(removed>0)c.append(el("p","ag-n",removed+(removed===1?" record was removed. Undo last change in the Menu brings it back.":" records were removed. Undo last change in the Menu brings them back.")));
+  if(removed>0)c.append(el("p","ag-n",removed+(removed===1?" record was removed.":" records were removed.")));
   const more=el("div","ag-row");
   if(document.getElementById("mi-record")&&!document.getElementById("mi-record").hidden&&typeof wkStart==="function")more.append(btn("Record more","more-rec",agRecordMore));
   if(failed&&/^wt-/.test(ag.cardId))more.append(btn("Try again","retry",agTryAgain));
@@ -524,7 +532,9 @@ function agCardDraw(){
     const d=el("details","ag-tool");
     d.open=!!ag.cardTool;
     d.addEventListener("toggle",()=>{ag.cardTool=d.open;});
-    d.append(el("summary","",tool.length+(tool.length===1?" note":" notes")+" about Doctopus itself"),el("p","ag-t",tool.join("\\n")));
+    // Notes are the list items under the heading; text with no list is one note.
+    const nn=tool.filter((l)=>/^([-*\\u2022]|[0-9]{1,3}[.)])\\s/.test(l)).length||1;
+    d.append(el("summary","",nn+(nn===1?" note":" notes")+" about Doctopus itself"),el("p","ag-t",tool.join("\\n")));
     const cp=btn("Copy","copy",()=>{
       const say=document.getElementById("ag-card-say");
       try{navigator.clipboard.writeText(tool.join("\\n")).then(()=>{if(say)say.textContent="Copied.";},()=>{if(say)say.textContent="Could not copy.";});}
@@ -557,7 +567,7 @@ async function agKeepAll(){
   const say=document.getElementById("ag-card-say");
   if(say)say.textContent="Keeping "+plan.ids.length+(plan.ids.length===1?" change...":" changes...");
   try{
-    const j=await auKeep(plan.ids,plan.base);
+    const j=await auKeep(plan.ids,plan.base,plan.page);
     if(j.ok){
       ag.plan=null;ag.cardMsg="";
       auMarkWant={ids:plan.ids,verb:"Kept",pref:[]};

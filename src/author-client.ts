@@ -356,6 +356,8 @@ function auToastArm(t,ms){
   },ms);
 }
 function auToastShow(){
+  // While review marks are on the page their Keep and Undo take the place of the toast (it would cover the result card); the Menu row still opens it.
+  if(!auToastForce&&typeof auMarkItems==="function"&&auMarkItems().length>0)return;
   auToastOff=false;
   const t=main.querySelector(".au-undo");if(!t)return;
   t.hidden=false;auToastSize();auToastArm(t,10000);
@@ -371,7 +373,7 @@ document.addEventListener("keydown",(e)=>{
 });
 function auUndoSync(){
   const mu=document.getElementById("mi-undo");
-  if(mu){mu.hidden=auUndoText===null;if(!mu.dataset.wired){mu.dataset.wired="1";mu.addEventListener("click",()=>auToastShow());}}
+  if(mu){mu.hidden=auUndoText===null;if(!mu.dataset.wired){mu.dataset.wired="1";mu.addEventListener("click",()=>{auToastForce=true;try{auToastShow();}finally{auToastForce=false;}});}}
 }
 // Changes: what differs from the newest saved version, one row per record. Shown only when there is something. Every row's text
 // goes in through textContent. Revert is a dry run first, then Apply, which carries the base that dry run read: if the file moved
@@ -538,7 +540,9 @@ document.addEventListener("keydown",(e)=>{
 // drawn from the same /author/versions items as the Changes panel (the server reports against the version taken when the review began).
 // Keep signs that one record off through the Menu's sign-off write (/author/signoff: dry run for the plan base, then the write bound to it), only
 // from a person's own click. Undo puts that one record back through the row's revert. Both go in line with every other write; both wait for the server.
-let auMarkBusy=false,auMarkWant=null;
+let auMarkBusy=false,auMarkWant=null,auToastForce=false;
+// The diff each mark showed while the agent was still writing (or when it first showed): a different diff later means the record was changed again by someone else.
+const auMarkSeen=new Map();
 // The undecided changes that have a place on the page, in page order: the record is there and still pending. A removed record has no place.
 function auMarkItems(){
   const out=[];
@@ -562,7 +566,12 @@ function auMarkLock(on){document.querySelectorAll(".au-mb,.ag-cb").forEach(b=>{b
 function auMarkSync(){
   if(typeof main==="undefined"||!main)return;
   const list=auMarkItems(),want=new Map();
-  for(const m of list)want.set(m.it.id,m);
+  const working=typeof agWorking==="function"&&agWorking();
+  for(const m of list){
+    want.set(m.it.id,m);
+    if(working||!auMarkSeen.has(m.it.id))auMarkSeen.set(m.it.id,m.it.diff);
+  }
+  for(const id of [...auMarkSeen.keys()])if(!want.has(id))auMarkSeen.delete(id);
   const had=new Map();
   main.querySelectorAll(".au-mark").forEach(x=>{
     const id=x.getAttribute("data-au-mark"),m=want.get(id);
@@ -599,7 +608,7 @@ function auMark(it,open){
   const fold=auEl("div",{class:"au-mfold",hidden:""});
   fold.append(auDiffNode(typeof it.diff==="string"?it.diff:""));
   if(!it.revertable&&typeof it.why==="string"&&it.why)fold.append(auEl("p",{class:"au-why",text:it.why}));
-  const out=auEl("p",{class:"au-mout",role:"status","aria-live":"polite"});
+  const out=auEl("div",{class:"au-mout",role:"status","aria-live":"polite"});
   const keep=auEl("button",{type:"button",class:"au-mb au-mk","data-au":"keep",text:"Keep","aria-label":"Keep "+name});
   const acts=auEl("div",{class:"au-mrow"},keep);
   let undo=null;
@@ -639,16 +648,17 @@ async function auSignoffPost(body){
 }
 // Sign off exactly these records. With a plan base (Keep all: the list the person was shown) it is written bound to that base; without one (Keep on one
 // record) the server's dry run gives the base for exactly that one record, and the write follows at once. The server signs off nothing it did not list.
-async function auKeep(ids,base){
-  let b=base;
+// page: the hash of the file the person was looking at (AU_BASE then): the server refuses (409) when the file moved since.
+async function auKeep(ids,base,page){
+  let b=base,pg=typeof page==="string"?page:AU_BASE;
   if(typeof b!=="string"){
-    const d=await auSignoffPost({ids:ids,dry:true});
+    const d=await auSignoffPost({ids:ids,dry:true,page:pg});
     if(!d.ok)return d;
     const got=Array.isArray(d.lines)?d.lines.map(l=>l&&l.id):[];
     if(typeof d.base!=="string"||got.length!==ids.length||ids.some(x=>got.indexOf(x)<0))return {ok:false,status:409,errors:[]};
     b=d.base;
   }
-  const j=await auSignoffPost({ids:ids,base:b});
+  const j=await auSignoffPost({ids:ids,base:b,page:pg});
   if(j.ok&&typeof j.base==="string")auSetBase(j.base);
   return j;
 }
@@ -673,26 +683,45 @@ async function auUndoOne(it,name,out,btn){
   if(auMarkBusy)return;
   auMarkBusy=true;auMarkLock(true);out.textContent="";
   const ref=auVer&&auVer.ref;
+  let preview=null,pref=[];
   try{
     if(!ref){out.textContent="The doc changed. Check it again.";return;}
-    const pref=auMarkPref(it.id);
+    pref=auMarkPref(it.id);
     // The dry run gives the base of the file it read: the write is refused (409) when the file moved since, so nothing the preview did not see is written.
     const d=await auPost("revert",{version:ref.id,id:it.id},true);
     if(!d.ok||typeof d.base!=="string"){out.textContent=auMarkMsg(d,"Could not put it back.");auVerLoad();return;}
-    const w=await auPost("revert",{version:ref.id,id:it.id},false,{base:d.base});
-    if(w.ok){
-      auVerDone.add(auVerKey(ref,it));
-      // An older versions report still in flight must not bring it back.
-      auVerSeq++;
-      auMarkWant={ids:[it.id],verb:"Put back",pref:pref};
-      auVerSync();
-      await auDone(w,{});
-      return;
-    }
-    out.textContent=auMarkMsg(w,"Could not put it back.");
-    auMarkWant=null;
-    auVerLoad();
-  }finally{auMarkBusy=false;auMarkLock(false);if(btn&&btn.isConnected&&!auMarkWant)btn.focus({preventScroll:true});}
+    // The record changed since the agent's review began other than by the agent (a hand edit): Undo would drop that too, so it previews first.
+    if(auMarkSeen.get(it.id)!==it.diff){preview=d;return;}
+    await auUndoWrite(it,ref,d.base,pref,out);
+  }finally{auMarkBusy=false;auMarkLock(false);if(preview)auUndoPreview(it,ref,preview,out,btn,pref);else if(btn&&btn.isConnected&&!auMarkWant)btn.focus({preventScroll:true});}
+}
+async function auUndoWrite(it,ref,base,pref,out){
+  const w=await auPost("revert",{version:ref.id,id:it.id},false,{base:base});
+  if(w.ok){
+    auVerDone.add(auVerKey(ref,it));
+    // An older versions report still in flight must not bring it back.
+    auVerSeq++;
+    auMarkWant={ids:[it.id],verb:"Put back",pref:pref};
+    auVerSync();
+    await auDone(w,{});
+    return true;
+  }
+  out.textContent=auMarkMsg(w,"Could not put it back.");
+  auMarkWant=null;
+  auVerLoad();
+  return false;
+}
+// The existing preview (as the Changes row shows it): the diff of what Undo would write, then Apply or Cancel. Nothing is written before Apply.
+function auUndoPreview(it,ref,d,out,btn,pref){
+  const apply=auEl("button",{type:"button",class:"au-mb au-mk",text:"Apply"}),cancel=auEl("button",{type:"button",class:"au-mb",text:"Cancel"});
+  out.replaceChildren(auEl("span",{text:"This was also changed by hand. Preview only, nothing written yet."}),auDiffNode(typeof d.diff==="string"?d.diff:""),auEl("div",{class:"au-mrow"},apply,cancel));
+  apply.focus({preventScroll:true});
+  cancel.addEventListener("click",()=>{out.replaceChildren();if(btn&&btn.isConnected)btn.focus({preventScroll:true});});
+  apply.addEventListener("click",async()=>{
+    if(auMarkBusy)return;
+    auMarkBusy=true;auMarkLock(true);
+    try{await auUndoWrite(it,ref,d.base,pref,out);}finally{auMarkBusy=false;auMarkLock(false);}
+  });
 }
 // One change, checked then written: the dry run's diff (or the server's refusal), then Apply. Shared by the in-place
 // editor, Delete and the heading rename. write() skips the preview, for a change with nothing to warn about.
