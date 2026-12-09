@@ -47,7 +47,7 @@ html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .au-ren input[type=text]{flex:1 1 240px;min-width:0;font-size:var(--t3)}
 .au-ren button.au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 /* Undo is a toast: fixed at the foot of the screen, out of the page's flow, so nothing sits above the first line. Same box, same buttons, same preview and live region; it takes no focus when it appears. */
-html[data-author]{scroll-padding-bottom:var(--toast-h,0px)}
+html[data-author]{scroll-padding-bottom:calc(var(--toast-h,0px) + var(--lift,0px))}
 html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56px) + 2*var(--s4) + env(safe-area-inset-bottom,0px))}
 .au-undo{position:fixed;font-size:17px;left:var(--edge);bottom:calc(var(--s4) + var(--lift,0px));z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
 .au-undo .au-why{flex:1 1 auto;margin:0}
@@ -119,6 +119,8 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .au-sb:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .au-ssay{flex:1 1 100%;margin:0;font:700 var(--t1)/1.3 var(--sans)}
 .au-ssay:empty{display:none}
+/* A phone keeps the stepper to one row where it fits: two rows covered the reply card above it. */
+@media (max-width:599px){.au-step{gap:2px;padding:4px 4px 4px 10px}.au-sn{margin-right:4px}.au-sb{padding:0 8px}}
 /* Keep all opens the named list of what it would sign off, above the stepper's row (the Menu's sign-off rows: .so-sec, .so-row). The one solid button under it signs. */
 .au-step:has(.au-sall:not([hidden])){width:min(440px,calc(100vw - 2*var(--pad)))}
 .au-sall{flex:1 1 100%;min-width:0;margin:0 0 var(--s1);padding:var(--s1) 0;border-bottom:1px solid var(--hair)}
@@ -397,12 +399,15 @@ document.addEventListener("click",()=>{setTimeout(()=>{auToastPress=false;},0);}
 document.addEventListener("pointercancel",()=>{auToastPress=false;},true);
 document.addEventListener("focusin",(e)=>{
   const t=e.target;if(t&&t.closest&&!t.closest(".au-undo"))auToastPrev=t;
-  // Focus never sits under the toast: if the page left it there, scroll it clear.
+  auCornerClear(t);
+});
+// Focus never sits under the toast or the stepper: if the page left it there, scroll it clear.
+function auCornerClear(t){
   const toast=auCorner();
   if(!toast||!t||!t.getBoundingClientRect||toast.contains(t))return;
   const tb=toast.getBoundingClientRect(),ab=t.getBoundingClientRect();
   if(ab.width>0&&ab.bottom>tb.top&&ab.top<tb.bottom&&ab.right>tb.left&&ab.left<tb.right)scrollBy(0,ab.bottom-tb.top+16);
-});
+}
 function auToastSize(){
   const t=auCorner();
   const h=t?Math.ceil(t.getBoundingClientRect().height)+32:0;
@@ -1064,8 +1069,11 @@ function auStepSync(){
   }
   all.setAttribute("aria-expanded",auAllShown?"true":"false");
   const go=auStepEl.querySelector('[data-au="all-go"]');if(go)go.disabled=auMarkBusy;
+  const rose=auStepEl.hidden;
   auStepEl.hidden=false;
   auToastSize();
+  // The stepper comes up after a write (Accept on a reply card): what has focus, often that card, is scrolled clear of it.
+  if(rose)auCornerClear(document.activeElement);
   // Keep is locked after a write until the changes are read again from the new file; the focus it was owed lands then, unless the person moved on.
   if(auStepFocus&&!keep.disabled){const a=document.activeElement;if(!a||a===document.body||auStepEl.contains(a))auStepFocusDue();}
 }
