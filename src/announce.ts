@@ -17,12 +17,14 @@ export const ANNOUNCE_MAX_LINES = 6;
 const TITLE_MAX = 140;
 const LINE_MAX = 200;
 
-/** Words as one line of Slack text: nothing invisible, whitespace collapsed, cut at max, and `&`, `<`, `>` escaped (Slack's three control characters). */
+/** Words as one line of Slack text: nothing invisible, whitespace collapsed, cut at max, `&`, `<`, `>` escaped (Slack's three control characters), and no bare @here, @channel or @everyone. */
 export function slackText(s: string, max = LINE_MAX): string {
   let t = "";
   for (const ch of s) { const c = ch.codePointAt(0) as number; t += isHiddenChar(c) ? " " : ch; }
   t = t.split(/[ \t\r\n]+/).filter(Boolean).join(" ");
   if ([...t].length > max) t = `${[...t].slice(0, max - 1).join("").trimEnd()}…`;
+  // A bare @here, @channel or @everyone would ping the channel: a word joiner after the @ keeps the word and drops the ping.
+  t = t.replace(/@(?=(here|channel|everyone)\b)/gi, "@\u2060");
   return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 

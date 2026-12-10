@@ -295,6 +295,8 @@ export function parseRef(tok: string): Ref | string {
     const u = safeUrl(target) === null ? undefined : asUrl(target);
     if (!u) return `ref "${tok.slice(0, 80)}": link needs an https URL`;
     if (u.username || u.password) return `ref "${tok.slice(0, 80)}": the link must not carry a user name or password`;
+    // A host is a name: an IP address (127.0.0.1, [::1], or a form the URL parser turns into one) says nothing a reader can trust.
+    if (u.hostname.startsWith("[") || /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname)) return `ref "${tok.slice(0, 80)}": link needs a host name, not an IP address`;
     return { kind, target, href: u.href };
   }
   const u = asUrl(target);

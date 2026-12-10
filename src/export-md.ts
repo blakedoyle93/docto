@@ -25,7 +25,7 @@ export type Flavor = (typeof FLAVORS)[number];
 export interface ExportOpts {
   /** --mark-pending: say "(not reviewed)" on a pending record and "(draft)" on a draft. Off: the text reads as the page does for a reader. */
   markPending?: boolean;
-  /** --flavor notion: Notion-flavoured Markdown (v2): a risk or a note with a tone is a <callout>, a depth=detail record a <toggle>. Unset: plain Markdown, unchanged. */
+  /** --flavor notion: Notion-flavoured Markdown (v2): a risk or a note with a tone is a <callout>, a record the page folds (visibility=collapsed) a <toggle>. Unset: plain Markdown, unchanged. */
   flavor?: Flavor;
 }
 
@@ -37,53 +37,131 @@ const CALLOUT: Record<string, { icon: string; color: string }> = {
 /**
  * A record body as Notion-flavoured Markdown reads it: every `<` that could open a tag (a letter, `/`, `!` or `?` after it)
  * is escaped outside code, so a body can never open or close a <callout> or <toggle>, or make any other Notion block.
- * By scanning, no pattern on the author's text.
+ * Code is only what CommonMark itself reads as code, found exactly or not at all (by scanning, no pattern):
+ * - a fence counts only at column 0 (``` or ~~~, three or more, no backtick in a backtick fence's info string). A record
+ *   body sits at the top level of the wrapper, so such a fence is never inside a quote or a list item, and it ends only at
+ *   a closing fence (0 to 3 spaces, the same mark, at least as long, nothing after). A body that ends inside one gets
+ *   its closing fence here, so nothing after the body (the wrapper's closing tag) is swallowed.
+ * - a fence indented 1 to 3 spaces could belong to the top level or to a list item, which decides where it ends: it is
+ *   written as text (its first mark escaped), so no line after it depends on a guess. A fence in a quote, a list item or
+ *   indented 4+ spaces always ends at a column-0 line, so it is text here and its `<` escaped (safe, at worst a visible `\`).
+ * - an inline code span counts only when no line of the body leaves a backtick run unclosed (so no span runs across lines)
+ *   and its own line has no `[`, `]` or `|` (a link destination or a table cell is read before a span).
  */
 export function notionSafe(md: string): string {
-  const lines = md.replace(/\r\n?/g, "\n").split(LINE_END);
+  const lines = md.replace(/\r\n?/g, "\n").split("\n");
+  type Kind = { k: "text"; line: string } | { k: "code"; line: string };
+  const parts: Kind[] = [];
   let fence = "";
-  return lines.map((line) => {
-    const at = coreAt(line);
-    const rest = line.slice(at);
+  for (const raw of lines) {
     if (fence) {
-      if (rest.startsWith(fence) && rest.slice(fence.length).trim().split(fence[0] as string).join("") === "") fence = "";
-      return line;
+      parts.push({ k: "code", line: raw });
+      if (closesFence(raw, fence)) fence = "";
+      continue;
     }
-    if (rest.startsWith("```") || rest.startsWith("~~~")) {
-      let n = 3;
-      while (rest[n] === rest[0]) n++;
-      fence = rest.slice(0, n);
-      return line;
+    const open = fenceAt(raw);
+    if (open) {
+      fence = open;
+      parts.push({ k: "code", line: open + escapeTags(raw.slice(open.length)) });
+      continue;
     }
-    let out = "";
-    let tick = 0; // length of the open code span's backtick run, 0 outside one
-    for (let i = 0; i < line.length; ) {
-      const ch = line[i] as string;
-      if (ch === "`") {
-        let n = 0;
-        while (line[i + n] === "`") n++;
-        if (tick === 0) tick = n;
-        else if (n === tick) tick = 0;
-        out += line.slice(i, i + n);
-        i += n;
-        continue;
-      }
-      if (ch === "\\" && tick === 0) { out += line.slice(i, i + 2); i += 2; continue; }
-      if (ch === "<" && tick === 0 && /[A-Za-z/!?]/.test(line[i + 1] ?? "")) out += "\\<";
-      else out += ch;
-      i++;
-    }
-    return out;
-  }).join("\n");
+    let sp = 0;
+    while (raw[sp] === " " && sp < 4) sp++;
+    // An indented fence is written as text: a backslash before its first mark.
+    parts.push({ k: "text", line: sp >= 1 && sp <= 3 && fenceAt(raw.slice(sp)) ? `${raw.slice(0, sp)}\\${raw.slice(sp)}` : raw });
+  }
+  const spansOk = parts.every((p) => p.k === "code" || codeSpans(p.line).closed);
+  const out = parts.map((p) => {
+    if (p.k === "code") return p.line;
+    const spans = spansOk && !/[[\]|]/.test(p.line) ? codeSpans(p.line).spans : [];
+    return escapeTags(p.line, spans);
+  });
+  if (fence) out.push(fence);
+  return out.join("\n");
 }
 
-/** One record wrapped for Notion: a callout, a toggle around it, or both (the toggle outside). Title first, a blank line, then the content, not indented (v2). */
+/** A fence opening at column 0: its marks (``` or ~~~, 3 or more), else "". A backtick fence's info string has no backtick. */
+function fenceAt(line: string): string {
+  const c = line[0];
+  if (c !== "`" && c !== "~") return "";
+  let n = 0;
+  while (line[n] === c) n++;
+  if (n < 3 || (c === "`" && line.slice(n).includes("`"))) return "";
+  return line.slice(0, n);
+}
+/** The line closes `fence`: 0 to 3 spaces, at least as many of the same mark, then only spaces or tabs. */
+function closesFence(line: string, fence: string): boolean {
+  let i = 0;
+  while (line[i] === " ") i++;
+  if (i > 3) return false;
+  let n = 0;
+  while (line[i + n] === fence[0]) n++;
+  if (n < fence.length) return false;
+  for (const ch of line.slice(i + n)) if (ch !== " " && ch !== "\t") return false;
+  return true;
+}
+/** The code spans of one line as [start, end) ranges, and whether every backtick run on it found its closing run. */
+function codeSpans(line: string): { spans: [number, number][]; closed: boolean } {
+  const spans: [number, number][] = [];
+  let closed = true;
+  const runAt = (i: number) => { let n = 0; while (line[i + n] === "`") n++; return n; };
+  for (let i = 0; i < line.length; ) {
+    if (line[i] === "\\") { i += 2; continue; }
+    if (line[i] !== "`") { i++; continue; }
+    const n = runAt(i);
+    let j = i + n;
+    let end = -1;
+    while (j < line.length) {
+      if (line[j] !== "`") { j++; continue; }
+      const m = runAt(j);
+      if (m === n) { end = j + m; break; }
+      j += m;
+    }
+    if (end < 0) { closed = false; i += n; continue; }
+    spans.push([i, end]);
+    i = end;
+  }
+  return { spans, closed };
+}
+/** Every `<` that could open a tag gets a backslash, except inside `spans` and after a backslash. */
+function escapeTags(line: string, spans: [number, number][] = []): string {
+  let out = "";
+  let s = 0;
+  for (let i = 0; i < line.length; ) {
+    const sp = spans[s];
+    if (sp && i === sp[0]) { out += line.slice(sp[0], sp[1]); i = sp[1]; s++; continue; }
+    const ch = line[i] as string;
+    if (ch === "\\") { out += line.slice(i, i + 2); i += 2; continue; }
+    out += ch === "<" && /[A-Za-z/!?]/.test(line[i + 1] ?? "") ? "\\<" : ch;
+    i++;
+  }
+  return out;
+}
+
+/**
+ * One record wrapped for Notion (v2): a callout, a toggle around it, or both (the toggle outside). A tag's title is the
+ * text right after it, its children follow a blank line, not indented. A toggle is only a record the page folds
+ * (visibility=collapsed): the detail level no longer folds anything on the page, so it folds nothing here.
+ */
 function notionWrap(r: DocRecord, md: string, title: string): string {
   const look = r.type === "risk" ? CALLOUT.risk : r.type === "note" && r.tone ? CALLOUT[r.tone] : undefined;
   let out = md;
-  if (look) out = `<callout icon="${look.icon}" color="${look.color}">\n${out}\n</callout>`;
-  if (r.depth === "detail") out = `<toggle>\n${lit(title) || TYPE_WORD[r.type] || "Detail"}\n\n${out}\n</toggle>`;
+  if (look) out = `<callout icon="${look.icon}" color="${look.color}">\n${titled(out)}\n</callout>`;
+  if (r.visibility === "collapsed") {
+    const head = lit(title) || TYPE_WORD[r.type] || "Detail";
+    let rest = out;
+    // The toggle's title already says the record's first line: it is not said twice.
+    if (!look && (rest === head || rest.startsWith(`${head}\n`))) rest = rest.slice(head.length).replace(/^\n+/, "");
+    out = rest ? `<toggle>\n${head}\n\n${rest}\n</toggle>` : `<toggle>\n${head}\n</toggle>`;
+  }
   return out;
+}
+/** Content as a callout holds it: the first line its title, a blank line, the rest its children. A first line that opens a code fence is a child, under an empty title. */
+function titled(md: string): string {
+  if (md.startsWith("```") || md.startsWith("~~~")) return `<p />\n\n${md}`;
+  const nl = md.indexOf("\n");
+  if (nl < 0) return md;
+  return `${md.slice(0, nl)}\n\n${md.slice(nl + 1).replace(/^\n+/, "")}`;
 }
 
 /** Text as it may be written out: nothing invisible, no control or direction character. Newlines and tabs stay. */

@@ -16,7 +16,7 @@ import { capturedAge, refsAge, stillWords } from "./refresh.js";
 export interface RefRow {
   /** The record it is on. */
   record: string;
-  /** A ref kind (github, notion, slack, ticket, doc, link), or figure for a dated still, or cite for a code citation. */
+  /** A ref kind (github, notion, slack, ticket, doc, link), figure for a dated still, cite for a code citation, or record for refs-checked on a record that holds none of those. */
   kind: string;
   /** What a chip calls it: "Linear ENG-412", "Figma frame", "src/a.ts, lines 3 to 9". */
   name: string;
@@ -41,6 +41,7 @@ const PR_HINT = "a PR here has no status: write it as ticket:github-issue:#N@htt
 export function refRows(doc: Doc, today?: string): RefRow[] {
   const rows: RefRow[] = [];
   for (const r of doc.records) {
+    const before = rows.length;
     const age = refsAge(r, doc, today);
     const dated = age ? { checked: age.day, ...(today ? { days: age.days } : {}), stale: age.stale, ...(age.stale ? { rule: "refs-stale" as const } : {}) } : { stale: false };
     for (const f of r.refs ?? []) {
@@ -58,6 +59,8 @@ export function refRows(doc: Doc, today?: string): RefRow[] {
         ...(still ? { checked: still.day, ...(today ? { days: still.days } : {}), stale: still.stale, ...(still.stale ? { rule: "figure-stale" as const } : {}) } : { stale: false }),
       });
     }
+    // refs-checked on a record that holds no ref, citation or still: check still dates it, so the list shows it.
+    if (age && rows.length === before) rows.push({ record: r.id, kind: "record", name: "refs-checked", ...dated });
   }
   const order = new Map(rows.map((x, i) => [x, i]));
   return rows.sort((a, b) => {

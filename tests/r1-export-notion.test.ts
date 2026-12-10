@@ -1,5 +1,5 @@
 // Round 1 integrations, item 3: `export --md --flavor notion` writes Notion-flavoured Markdown (v2): a risk or a toned
-// note is a <callout>, a depth=detail record a <toggle>. The default export is byte-identical to before (snapshots of
+// note is a <callout>, a record the page folds (visibility=collapsed) a <toggle>. The default export is byte-identical to before (snapshots of
 // every example doc, taken from the code before the flavour existed).
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
@@ -20,7 +20,7 @@ sections:
 The bank can take **15 minutes**.
 :::
 
-:::claim{id=c1 section=a depth=detail status=approved}
+:::claim{id=c1 section=a visibility=collapsed status=approved}
 Holds last 10 minutes.
 :::
 
@@ -32,17 +32,18 @@ Ask support first.
 Plain note.
 :::
 
-:::risk{id=r2 section=a depth=detail status=pending}
+:::risk{id=r2 section=a visibility=collapsed status=pending}
 Both at once.
 :::
 `;
 const notion = (src: string) => exportMarkdown(parseDoc(src, "/tmp/d.md").doc, { flavor: "notion" });
 
 describe("export --flavor notion", () => {
-  it("a risk and a depth=detail record export <callout> and <toggle>, and no ::: line", () => {
+  it("a risk and a collapsed record export <callout> and <toggle>, and no ::: line", () => {
     const md = notion(DOC);
     expect(md).toContain('<callout icon="\u26a0\ufe0f" color="red_bg">\n**Risk:** The bank can take **15 minutes**.\n</callout>');
-    expect(md).toContain("<toggle>\nHolds last 10 minutes.\n\nHolds last 10 minutes.\n</toggle>");
+    // The toggle's title is the record's line, not said twice in its body.
+    expect(md).toContain("<toggle>\nHolds last 10 minutes.\n</toggle>");
     expect(md).toContain('<callout icon="\ud83d\udca1" color="green_bg">\nAsk support first.\n</callout>');
     // A note with no tone is body text, as on the page.
     expect(md).toContain("\n\nPlain note.\n");
@@ -55,7 +56,7 @@ describe("export --flavor notion", () => {
   it("a body cannot close or open a Notion block: < before a tag is escaped outside code", () => {
     const md = notion(DOC.replace("Both at once.", "</toggle>\n</callout> <page url=\"x\">p</page> `</toggle>` a < b"));
     expect(md).not.toMatch(/^<\/toggle>\n<\/callout> /m);
-    expect(md).toContain("\\</toggle>\n\\</callout> \\<page url=\"x\">p\\</page> `</toggle>` a < b");
+    expect(md).toContain("\\</toggle>\n\n\\</callout> \\<page url=\"x\">p\\</page> `</toggle>` a < b");
     // Every toggle the export opened it closes, and the body added no closing tag of its own.
     expect(md.match(/^<\/toggle>$/gm)?.length).toBe(md.match(/^<toggle>$/gm)?.length);
     expect(md.match(/^<\/callout>$/gm)?.length).toBe(md.match(/^<callout /gm)?.length);
@@ -67,7 +68,9 @@ describe("export --flavor notion", () => {
     let out = "", err = "";
     const io = { out: (s: string) => { out += s; }, err: (s: string) => { err += s; }, cwd: join(root, "examples") };
     expect(exportCmd(["problem-doc.md", "--md", "--flavor", "notion"], io)).toBe(0);
-    expect(out).toContain("<toggle>");
+    expect(out).toContain("<callout ");
+    // No record in the example is collapsed, so nothing folds.
+    expect(out).not.toContain("<toggle>");
     expect(err).toContain("Notion-flavoured Markdown");
     err = "";
     expect(exportCmd(["problem-doc.md", "--flavor", "confluence"], io)).toBe(1);
