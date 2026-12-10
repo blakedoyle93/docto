@@ -1,0 +1,67 @@
+// Round 1, batches A+B record fixes (docs/research/2026-12-11-iterative-review/review-AB-critic.md, items 1-6).
+import { describe, it, expect } from "vitest";
+import { parseDoc } from "../src/parse.js";
+import { formatError } from "../src/records.js";
+import { renderDoc } from "../src/render.js";
+import { parseHtml, type El } from "./fake-dom.js";
+
+const parse = (fm: string, body: string) => {
+  const p = parseDoc(`---\ntitle: T\n${fm}sections:\n  - id: s\n    title: Sec\n  - id: t\n    title: Other\n---\n${body}`, "a.md");
+  if (p.errors.length) throw new Error(p.errors.map(formatError).join("\n"));
+  return p.doc;
+};
+const reader = (fm: string, body: string) => parseHtml(renderDoc(parse(fm, body), undefined, { simple: true }));
+const author = (fm: string, body: string) => parseHtml(renderDoc(parse(fm, body), { token: "t", base: "b" }));
+const text = (e: El | null | undefined) => (e?.textContent ?? "").replace(/\s+/g, " ").trim();
+
+const TRAIL = [
+  `:::claim{id=c1 section=s status=approved}\nTen minutes is enough.\n:::`,
+  `:::decision{id=d-a section=s date=2026-12-03 decided_by="Mara Okafor" source=meeting status=approved}\nHold for ten minutes.\n:::`,
+  `:::decision{id=d-b section=s date=2026-12-05 decided_by="Priya Rao" source=slack url="https://acme.slack.com/archives/C1/p2" supersedes=d-a status=approved}\nHold for fifteen minutes, see [[c1]].\n:::`,
+  `:::decision{id=d-c section=t date=2026-12-06 source=verbal state=proposed}\nTry twenty minutes.\n:::`,
+  `:::decision{id=d-r section=t date=2026-12-07 decided_by="Sam" source=verbal state=rejected status=approved}\nNo hold at all.\n:::`,
+].join("\n\n");
+const SHARED = "shared: 2026-12-04\n";
+
+describe("item 1: the trail is an index", () => {
+  const root = reader(SHARED, TRAIL);
+  const row = (id: string) => root.querySelector(`#trail [data-decision="${id}"]`)!;
+  it("drops the Decision kicker, keeps Proposed", () => {
+    expect(root.querySelectorAll("#trail .tr-k").map(text)).toEqual(["Proposed"]);
+    expect(row("d-c").querySelector(".tr-k-proposed")).not.toBeNull();
+  });
+  it("says a state word only when Superseded or Rejected", () => {
+    expect(text(row("d-a").querySelector(".dstate"))).toBe("Superseded");
+    expect(text(row("d-r").querySelector(".dstate"))).toBe("Rejected");
+    expect(row("d-b").querySelector(".dstate")).toBeNull();
+    expect(row("d-c").querySelector(".dstate")).toBeNull();
+  });
+  it("the title is the jump link; no Open record, no N evidence, no 'decided'", () => {
+    const a = row("d-b").querySelector("a.tr-t-a")!;
+    expect(a.getAttribute("data-jump")).toBe("d-b");
+    expect(a.getAttribute("href")).toBe("#rec-d-b");
+    expect(root.querySelectorAll("#trail .tr-open")).toHaveLength(0);
+    expect(root.querySelectorAll("#trail .tr-ev")).toHaveLength(0);
+    expect(text(row("d-b"))).not.toMatch(/decided|evidence|Open record/);
+    expect(text(row("d-b").querySelector(".tr-who"))).toBe("Priya Rao");
+  });
+  it("marks the decision that changes this doc, in words and with a filled dot", () => {
+    expect(row("d-b").hasAttribute("data-changes")).toBe(true);
+    expect(text(row("d-b").querySelector(".tr-chg"))).toBe("Changes this doc");
+    expect(row("d-r").hasAttribute("data-changes")).toBe(false);
+  });
+  it("counts once, on the Doc shared row, with no intro paragraph", () => {
+    expect(root.querySelector("#trail .trail-lede")).toBeNull();
+    expect(root.querySelector("#trail .trail-n")).toBeNull();
+    expect(text(root.querySelector("#trail .tr-base .tr-meta"))).toBe("Everything below is dated after this: 2 decided, 1 still proposed.");
+  });
+  it("caps the list at the measure plus the date column", () => {
+    const html = renderDoc(parse(SHARED, TRAIL), undefined, { simple: true });
+    expect(html).toMatch(/\.trail\{[^}]*max-width:calc\(var\(--measure\) \+ 70px\)/);
+  });
+  it("keeps the author-only Not reviewed yet tag", () => {
+    const body = TRAIL.replace('id=d-b section=s date=2026-12-05 decided_by="Priya Rao" source=slack url="https://acme.slack.com/archives/C1/p2" supersedes=d-a status=approved', 'id=d-b section=s date=2026-12-05 decided_by="Priya Rao" source=slack status=pending');
+    expect(text(author(SHARED, body).querySelector('#trail [data-decision="d-b"] .dstate-pending'))).toBe("Not reviewed yet");
+    expect(reader(SHARED, body).querySelector('#trail [data-decision="d-b"] .dstate-pending')).toBeNull();
+  });
+});

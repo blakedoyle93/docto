@@ -118,18 +118,19 @@ describe("the dated trail", () => {
   it("shows date, who, source chip and state on each row", () => {
     const row = /<li class="tr tr-since" id="trail:d-b"[\s\S]*?<\/li>/.exec(trail)![0];
     expect(row).toContain('<time datetime="2026-12-05"><span class="tr-d">5 Dec</span>');
-    expect(row).toMatch(/<span class="tr-who">Priya Rao decided/);
+    expect(row).toMatch(/<span class="tr-who">Priya Rao<\/span>/);
     expect(row).toMatch(/<a class="src-chip src-slack" href="https:\/\/acme\.slack\.com\/archives\/C1\/p2\?x=1&amp;y=2" target="_blank" rel="noopener noreferrer"><svg[\s\S]*?<span class="src-k">Slack<\/span><span class="src-l">acme\.slack\.com\/archives\/C1\/p2<\/span><\/a>/);
-    expect(row).toContain('<span class="dstate dstate-made">Made</span>');
+    // r1 item 1: a state word only when Superseded or Rejected.
+    expect(row).not.toContain('dstate-made');
     expect(row).toMatch(/<p class="tr-was">Replaces <a href="#trail:d-a" data-goto="trail:d-a">/);
     expect(trail).toMatch(/<span class="src-chip src-meeting"><svg[\s\S]*?<span class="src-k">Meeting<\/span><\/span>/);
     expect(trail).toContain('<span class="dstate dstate-rejected">Rejected</span>');
-    expect(trail).toContain("1 evidence");
+    expect(trail).not.toContain("1 evidence");
   });
   it("strikes a superseded decision through with an arrow to its replacement", () => {
     const row = /<li class="tr tr-before" id="trail:d-a"[\s\S]*?<\/li>/.exec(trail)![0];
     expect(row).toContain('data-state="superseded"');
-    expect(row).toMatch(/<p class="tr-t"><s>Hold for ten minutes with the flag hold_renew_on\.<\/s><span class="tr-to"><span class="tr-arr" aria-hidden="true">→<\/span><span class="vh">replaced by<\/span><a href="#trail:d-b" data-goto="trail:d-b">/);
+    expect(row).toMatch(/<p class="tr-t"><a class="tr-t-a" href="#rec-d-a" data-jump="d-a"><s>Hold for ten minutes with the flag hold_renew_on\.<\/s><\/a><span class="tr-to"><span class="tr-arr" aria-hidden="true">→<\/span><span class="vh">replaced by<\/span><a href="#trail:d-b" data-goto="trail:d-b">/);
     expect(row).toContain('<span class="dstate dstate-superseded">Superseded</span>');
   });
   it("escapes text typed into a decision and lists undated ones apart", () => {

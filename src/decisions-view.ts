@@ -57,10 +57,11 @@ const undatedTitle = (r: DocRecord) => decisionTitle(r).replace(/^\d{4}-\d{2}-\d
 
 const stateChip = (s: DecisionState) => `<span class="dstate dstate-${s}">${STATE_LABELS[s]}</span>`;
 
-function who(t: TrailItem): string {
+/** Who decided. The Why view says the verb ("Priya Rao decided"); the trail and the record give the name alone, the state is said once elsewhere. */
+function who(t: TrailItem, verb = false): string {
   const by = t.r.decision?.by;
   if (!by) return "";
-  return `<span class="tr-who">${esc(by)} ${STATE_VERB[t.state]}</span>`;
+  return `<span class="tr-who">${esc(by)}${verb ? ` ${STATE_VERB[t.state]}` : ""}</span>`;
 }
 
 // Ids are "trail:<record id>" and "why:<record id>": the colon keeps them clear of the fixed ids (trail-h, why-btn).
@@ -71,14 +72,15 @@ function decLink(target: DocRecord, text: string, prefix: "trail" | "why"): stri
   return `<a href="#rec-${esc(target.id)}" data-jump="${esc(target.id)}">${text}</a>`;
 }
 
-/** Title line: a superseded decision is struck through with an arrow to its replacement. */
+/** Title line: a superseded decision is struck through with an arrow to its replacement. On the trail the title is the link to the record. */
 function titleLine(t: TrailItem, prefix: "trail" | "why", tag = "p"): string {
-  const title = esc(decisionTitle(t.r));
+  const words = t.state === "superseded" ? `<s>${esc(decisionTitle(t.r))}</s>` : esc(decisionTitle(t.r));
+  const title = prefix === "trail" ? `<a class="tr-t-a" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${words}</a>` : words;
   if (t.state !== "superseded") return `<${tag} class="tr-t">${title}</${tag}>`;
   const to = t.replacedBy
     ? `<span class="tr-to"><span class="tr-arr" aria-hidden="true">→</span><span class="vh">replaced by</span>${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), prefix)}</span>`
     : "";
-  return `<${tag} class="tr-t"><s>${title}</s>${to}</${tag}>`;
+  return `<${tag} class="tr-t">${title}${to}</${tag}>`;
 }
 
 /** "Replaces X" once the decision has taken effect; until then (a proposal, or one still pending review) it only would. */
@@ -105,25 +107,23 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   // Rows under the marker: every dated entry after the baseline. Proposals sit there too, and are not counted as decisions.
   const below = m.dated.filter((t) => m.after(t.r.decision?.date as string)).length;
   const proposedBelow = m.dated.filter((t) => m.after(t.r.decision?.date as string) && t.state === "proposed").length;
-  const how = m.baselineKind === "shared" ? "shared" : "created";
   const baseNote = !below ? "Nothing is dated after this yet." : proposedBelow ? `Everything below is dated after this: ${below - proposedBelow} decided, ${proposedBelow} still proposed.` : "Everything below was decided after this.";
+  // The decisions that change what the doc says: the `by` of each Changed chip. Their row says so in words, and its dot is filled.
+  const changes = new Set([...m.changed.values()].map((c) => c.by));
   const baseRow = () => `<li class="tr tr-base">${dateCell(m.baseline as string)}<div class="tr-b"><p class="tr-t">${base}</p><p class="tr-meta">${baseNote}</p></div></li>`;
   for (const t of m.dated) {
     const date = t.r.decision?.date as string;
     if (!baseDone && m.after(date)) { rows.push(baseRow()); baseDone = true; }
-    const ev = evidenceOf(doc, t.r.id).length;
+    // One line per row: the title (the link to the record), then who, where, and a state word only where it differs from decided.
+    const chg = changes.has(t.r.id);
+    const meta = `${who(t)}${sourceChip(t.r)}${t.state === "superseded" || t.state === "rejected" ? stateChip(t.state) : ""}${pendingChip(t, author)}${chg ? `<span class="tr-chg">Changes this doc</span>` : ""}`;
     rows.push(
-      `<li class="tr${m.baseline && !m.after(date) ? " tr-before" : " tr-since"}" id="trail:${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}>` +
-        `${dateCell(date)}<div class="tr-b">${kindChip(t.state)}${replacesLine(t, "trail")}${titleLine(t, "trail")}` +
-        `<p class="tr-meta">${who(t)}${sourceChip(t.r)}${stateChip(t.state)}${pendingChip(t, author)}${ev ? `<span class="tr-ev">${ev} evidence</span>` : ""}` +
-        `<a class="tr-open" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">Open record</a></p></div></li>`,
+      `<li class="tr${m.baseline && !m.after(date) ? " tr-before" : " tr-since"}" id="trail:${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}${chg ? " data-changes" : ""}>` +
+        `${dateCell(date)}<div class="tr-b">${t.state === "proposed" ? kindChip(t.state) : ""}${titleLine(t, "trail")}${replacesLine(t, "trail")}` +
+        `${meta ? `<p class="tr-meta">${meta}</p>` : ""}</div></li>`,
     );
   }
   if (!baseDone) rows.push(baseRow());
-  // One count, and it is of the rows the reader is about to see: "11 of 16 entries are after the doc was shared (5 decided, 6 proposed)".
-  const count = m.dated.length
-    ? `<span class="trail-n">${m.baseline ? `${below} of ${m.dated.length} ${m.dated.length === 1 ? "entry is" : "entries are"} after the doc was ${how}${proposedBelow ? ` (${below - proposedBelow} decided, ${proposedBelow} proposed)` : ""}` : `${m.dated.length} dated ${m.dated.length === 1 ? "entry" : "entries"}`}</span>`
-    : "";
   const nu = m.undated.length;
   const undated = nu
     ? `<div class="trail-undated"><p>${m.dated.length ? `${nu} more ${nu === 1 ? "decision has" : "decisions have"} no date, so ${nu === 1 ? "it is" : "they are"} not on the trail.` : `${nu === 1 ? "The one decision here has no date yet" : `None of the ${nu} decisions here has a date yet`}, so there is no trail to draw.`}` +
@@ -136,8 +136,8 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   const opts = JSON.stringify(m.items.map((t) => ({ id: t.r.id, title: decisionTitle(t.r).slice(0, 70), date: t.r.decision?.date ?? "" })));
   return (
     `<section class="trail-sec" id="trail" aria-labelledby="trail-h"${author ? ` data-decisions="${esc(opts)}"` : ""}>` +
-    `<div class="sec-head"><h2 id="trail-h">${n ? "Decisions since this doc" : "Decision trail"}</h2>${count}</div>` +
-    `<p class="trail-lede">A doc is one stop on the way. Slack threads, tickets, Notion pages and hallway calls keep deciding things after it. This is the dated record, oldest first.</p>` +
+    // The count is said once, on the Doc shared row; no intro paragraph (P24).
+    `<div class="sec-head"><h2 id="trail-h">${n ? "Decisions since this doc" : "Decision trail"}</h2></div>` +
     `${list}${undated}</section>`
   );
 }
@@ -159,7 +159,7 @@ export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string
       `${replacesLine(t, "why")}${t.replacedBy ? `<p class="tr-was">Replaced by ${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "why")}</p>` : ""}` +
       `${t.r.label ? `<h3 class="tr-t">${esc(t.r.label)}</h3>` : ""}` +
       `<div class="body">${md(t.r.body)}</div>` +
-      `<p class="tr-meta">${who(t)}${sourceChip(t.r)}<a class="tr-open" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">Open record</a></p>${evList}</li>`
+      `<p class="tr-meta">${who(t, true)}${sourceChip(t.r)}<a class="tr-open" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">Open record</a></p>${evList}</li>`
     );
   });
   return (
@@ -235,7 +235,7 @@ export function decisionMetaHtml(m: DecisionModel, r: DocRecord): string {
   const state = t.state === "proposed" ? "" : stateChip(t.state);
   if (!date && !d?.by && !d?.source && !state && !t.replaces && !moved) return "";
   if (!date && !d?.by && !d?.source && t.state === "made" && !t.replaces) return "";
-  return `<div class="dec-meta">${moved}${replacesLine(t, "trail")}<p class="tr-meta">${date}${who(t)}${sourceChip(r)}${state}</p></div>`;
+  return `<div class="dec-meta">${moved}${replacesLine(t, "trail")}<p class="tr-meta">${date}${who(t, true)}${sourceChip(r)}${state}</p></div>`;
 }
 
 export const TRAIL_CSS = `
@@ -265,7 +265,7 @@ main.has-trail{padding-bottom:40px}
 .trail-sec>.sec-head,.why-sec>.sec-head{justify-content:flex-start;align-items:baseline}
 .trail-n{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .trail-lede{max-width:84ch;margin-top:6px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
-.trail{margin:22px 0 0;max-width:860px}
+.trail{margin:22px 0 0;max-width:calc(var(--measure) + 70px)}
 .tr{display:grid;grid-template-columns:56px minmax(0,1fr);gap:14px;padding-bottom:24px;scroll-margin-top:60px}
 .tr>time{font:700 var(--t2)/1.3 var(--sans);font-variant-numeric:tabular-nums lining-nums;color:var(--graphite);text-align:right;padding-top:2px;white-space:nowrap}
 .tr-y{display:block;font-weight:500;font-size:var(--t1)}
@@ -279,14 +279,26 @@ main.has-trail{padding-bottom:40px}
 .tr[data-state="rejected"] .tr-b::before{border-color:var(--red)}
 .tr[data-state="proposed"] .tr-b::before{border-color:var(--graphite);border-width:1.5px}
 .tr-base .tr-b::before{border-radius:var(--r);border-color:var(--graphite);background:var(--graphite)}
-.tr-base .tr-t{font:700 var(--t1)/1.6 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
+.tr-base .tr-t{font:600 var(--t2)/1.5 var(--sans);color:var(--graphite)}
 .tr-base .tr-meta{margin-top:0}
 .tr-t{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;margin:0;font:600 var(--t3)/1.4 var(--serif)}
 .tr-t s{color:var(--graphite);font-weight:400;text-decoration-color:var(--red);text-decoration-thickness:1.5px}
 .tr-t a{color:var(--ink)}
+.tr-t-a{text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
+.tr-t-a:hover{text-decoration-color:var(--ink)}
+.tr-t-a s{text-decoration-color:var(--graphite)}
+.tr[data-changes] .tr-b::before{background:var(--ink)}
+.tr-chg{color:var(--ink);font-weight:600}
+/* A trail row's meta is one line of words: a dot between items, drawn before each, never at a line's end. */
+/* Same trick as the meta line under the title: each item draws its dot in the gap before it, and the row clips on its left, so a dot never starts or ends a line. */
+.tr-b>.tr-meta{gap:2px 18px;margin:-1px -4px -9px;padding:9px 4px;overflow:clip}
+.tr-b>.tr-meta>*{position:relative}
+.tr-base .tr-b>.tr-meta{margin-top:-9px}
+.tr-b>.tr-meta>*+*::before{content:"\\00b7" / "";position:absolute;left:-12px;color:var(--graphite)}
 .tr-to{display:inline-flex;align-items:baseline;gap:8px;min-width:0;font:500 var(--t2)/1.4 var(--sans)}
 .tr-arr{flex:none;color:var(--ink);font:700 var(--t3)/1 var(--sans)}
 .tr-was{margin:0 0 2px;color:var(--ink);font:700 var(--t1)/1.4 var(--sans);letter-spacing:.04em}
+.tr-b>.tr-was{margin:4px 0 0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);letter-spacing:0}
 .tr-was a{color:inherit;font-weight:500}
 .tr-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.3 var(--sans)}
 .tr-meta>time{font-weight:700;font-variant-numeric:lining-nums}
@@ -316,7 +328,8 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .tu-k,.tr-k{display:inline-block;margin-right:8px;color:var(--graphite);font:700 var(--t1)/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase}
 .tr-b>.tr-k{display:block;margin:2px 0 0}
 .tr-k-proposed,.tu-k{padding:0 6px;border:1px dashed var(--ink);border-radius:var(--r);color:var(--ink)}
-.tr-b>.tr-k-proposed{display:inline-block;margin-bottom:3px}
+/* On the trail Proposed is a plain word above the title: 14px sentence case, no box, no tracking (P2). */
+.tr-b>.tr-k-proposed{display:block;margin:0 0 2px;padding:0;border:0;color:var(--graphite);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
 .tr.flash .tr-b,.why-i.flash{background:var(--blue-tint);transition:background-color .6s}
 .chg{position:relative;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--ink);border-radius:var(--round);color:var(--ink);font:700 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
 .chg:hover{background:var(--hair-soft)}
