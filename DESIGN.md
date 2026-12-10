@@ -68,7 +68,7 @@ Light values are L .45, chroma .06 to .13.
 - **Buttons:** solid ink, hover blue; `line` and `text` variants. Min height 44px.
 
 ## Rules
-- Touch targets 44px minimum, including invisible hit areas (`.key::after`).
+- Touch targets 44px minimum, including invisible hit areas (`.key::after`). `.sec-more` keeps its 30px pill and gets the rest from `::after` (inset -7px 0: 44px, measured 42px, never under 24px); in print it is plain text, not a control. Since one view (bba5723) no script unhides it on screen.
 - Focus: 2px outline, 2px offset, everywhere: brand pink (4.0:1 on light paper, higher on dark). The header's Menu uses the same pink ring.
 - Focus inside the Ask popup (an ink fill) is a paper ring: inside a button, outside a control that has its own paper fill. Focused flow and sequence link nodes are brand pink, 3px. Both are measured at 3:1 or better in light and dark (tests/a11y-fixes.test.ts).
 - The sticky bar never covers focus: `html{scroll-padding-top}` is the measured bar height plus 8px (`--bar-h`); section scroll-margins only add air.
