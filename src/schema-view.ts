@@ -55,8 +55,10 @@ function changesTable(t: SchemaTable, withChange: boolean, ea: Ea): string {
   const cap = `<caption${ea(`table ${t.name}`)}><span class="sch-tn">${name}</span>${tm ? ` <span class="sch-tm ${CLS[tm]}">${mark(tm)}</span>` : ""}</caption>`;
   const rows = t.cols.map((c: SchemaCol) => {
     const cn = c.mark === "-" ? `<code class="sch-c"><s class="sch-gone">${esc(c.name)}</s></code>` : `<code class="sch-c">${esc(c.name)}</code>`;
+    // Under 700px the Change column folds into this cell: the symbol, the name, then ", changed" (CSS shows one or the other, never both).
+    const folded = withChange && c.mark ? `<span class="sch-mi" aria-hidden="true">${c.mark} </span>${cn}<span class="sch-mi">, ${WORD[c.mark]}</span>` : cn;
     const notes = [...noteWords(c).map(esc), ...(c.was && !sameWords(c, c.was) ? [wasHtml(c, c.was)] : [])].join(", ");
-    return `<tr${c.mark ? ` class="${CLS[c.mark]}"` : ""}${ea(`column ${t.name}.${c.name}`)}>${withChange ? `<td class="sch-m">${c.mark ? mark(c.mark) : ""}</td>` : ""}<td>${cn}</td><td>${code(c.type)}</td><td>${keysHtml(c, c.fk ? ea(relKey(t.name, c.name, c.fk), { tab: false }) : "")}</td><td>${notes}</td></tr>`;
+    return `<tr${c.mark ? ` class="${CLS[c.mark]}"` : ""}${ea(`column ${t.name}.${c.name}`)}>${withChange ? `<td class="sch-m">${c.mark ? mark(c.mark) : ""}</td>` : ""}<td${withChange ? ` class="sch-n"` : ""}>${folded}</td><td>${code(c.type)}</td><td>${keysHtml(c, c.fk ? ea(relKey(t.name, c.name, c.fk), { tab: false }) : "")}</td><td>${notes}</td></tr>`;
   });
   return `${regionOpen(t.name, "changes")}<table class="sch-t">${cap}${HEAD(withChange)}<tbody>${rows.join("")}</tbody></table></div>`;
 }
@@ -149,12 +151,16 @@ export interface SchemaViewOptions { id: string; caption: string; /** The migrat
 export function schemaRecordHtml(s: Schema, o: SchemaViewOptions): string {
   const ea: Ea = (key, opts) => elAttrs(o.elements?.get(key), opts);
   const states: Shown[] = s.changed ? ["changes", "before", "after"] : ["changes"];
-  const panel = (state: Shown, view: "tables" | "erd", inner: string, label: string): string =>
-    `<div class="sch-p" role="group" aria-label="${esc(label)}" data-state="${state}" data-view="${view}">${s.changed && (view === "tables" || state === "changes") ? `<p class="sch-ph">${esc(view === "erd" ? "ERD" : STATE_NAME[state])}</p>` : ""}${inner}</div>`;
+  const panel = (state: Shown, view: "tables" | "erd", inner: string, label: string, id = ""): string =>
+    `<div class="sch-p"${id ? ` id="${esc(id)}" tabindex="-1"` : ""} role="group" aria-label="${esc(label)}" data-state="${state}" data-view="${view}">${s.changed && (view === "tables" || state === "changes") ? `<p class="sch-ph">${esc(view === "erd" ? "ERD" : STATE_NAME[state])}</p>` : ""}${inner}</div>`;
   const panels: string[] = [];
   for (const st of states) {
-    const tables = st === "changes" ? s.tables.map((t) => changesTable(t, s.changed && t.mark !== "+" && t.mark !== "-", ea)).join("") : schemaView(s, st).map((t) => plainTable(t, STATE_NAME[st].toLowerCase(), ea)).join("");
-    panels.push(panel(st, "tables", tables, `${STATE_NAME[st]}, tables`));
+    // Changes lists what changed. A table with no change is one line naming it, a link to After where it is drawn (the ERD still draws it).
+    const shownT = st === "changes" && s.changed ? s.tables.filter((t) => tableMark(t)) : s.tables;
+    const same = st === "changes" && s.changed ? s.tables.filter((t) => !tableMark(t)) : [];
+    const sameLine = same.length ? `<p class="sch-same">${same.length} table${same.length === 1 ? "" : "s"} unchanged: ${same.map((t) => `<a class="sch-to" href="#${esc(safeId(`sch-${o.id}-after`))}" data-set="state:after">${esc(t.name)}</a>`).join(", ")}</p>` : "";
+    const tables = st === "changes" ? shownT.map((t) => changesTable(t, s.changed && t.mark !== "+" && t.mark !== "-", ea)).join("") + sameLine : schemaView(s, st).map((t) => plainTable(t, STATE_NAME[st].toLowerCase(), ea)).join("");
+    panels.push(panel(st, "tables", tables, `${STATE_NAME[st]}, tables`, st === "after" ? safeId(`sch-${o.id}-after`) : ""));
     const wrap = `<div class="md-table sch-erd" role="region" aria-label="${esc(`ERD, ${STATE_NAME[st].toLowerCase()}${o.caption ? `: ${o.caption.length > 40 ? `${o.caption.slice(0, 39)}\u2026` : o.caption}` : ""}`)}">${erd(s, st, o.id, ea)}</div>`;
     panels.push(panel(st, "erd", wrap, `${STATE_NAME[st]}, ERD`));
   }
@@ -196,6 +202,18 @@ html:not([data-sch]) .sch-p[data-view="erd"]:not([data-state="changes"]){display
 .sch-t td{white-space:nowrap}
 .sch-t td:last-child{white-space:normal;min-width:14ch}
 .sch-t .sch-m{min-width:11ch;font-weight:700;border-left:3px solid transparent;padding-left:var(--s2)}
+/* Under 700px the Change column folds into the first cell (DESIGN.md, Schema): the symbol before the name and ", changed" after it, the 3px rule on that cell. */
+.sch-mi{display:none;font-weight:700}
+@media (max-width:699px){
+.sch-t .sch-m,.sch-t:has(td.sch-m) thead th:first-child{display:none}
+.sch-t .sch-mi{display:inline}
+.sch-t .sch-n{border-left:3px solid transparent;padding-left:var(--s2)}
+.sch-t tr.sch-add>.sch-n{border-left-color:var(--brand)}
+.sch-t tr.sch-del>.sch-n{border-left-color:var(--red)}
+.sch-t tr.sch-chg>.sch-n{border-left-color:var(--ink)}
+}
+.sch-same{margin:var(--s4) 0 0;color:var(--graphite);font:400 var(--t2)/1.55 var(--sans)}
+.sch-same a{display:inline-flex;align-items:center;min-height:44px;color:var(--blue);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .sch-gone{text-decoration:line-through;text-decoration-thickness:2px;color:var(--graphite)}
 .sch-t tr.sch-add>td,.sch-tm.sch-add{background:color-mix(in srgb,var(--brand) 11%,transparent)}
 .sch-t tr.sch-add>.sch-m{border-left-color:var(--brand)}
@@ -225,7 +243,7 @@ html:not([data-sch]) .sch-p[data-view="erd"]:not([data-state="changes"]){display
 .sch-svg.hl .sch-edge:not(.on){opacity:.2}
 .sch-svg.hl .sch-box:not(.on) {opacity:.55}
 @media(max-width:699px){.sch-ctl{gap:var(--s2)}.sch-seg{max-width:100%}}
-@media(forced-colors:active){.sch-box rect{fill:Canvas;stroke:CanvasText}.sch-name,.sch-col{fill:CanvasText}.sch-edge,.sch-svg{color:CanvasText}.sch-box:focus-visible rect{stroke:Highlight}.sch-b[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}.sch-t tr.sch-add>.sch-m,.sch-t tr.sch-del>.sch-m,.sch-t tr.sch-chg>.sch-m{border-left-color:CanvasText!important}.sch-seg,.sch-erd{border-color:CanvasText}}
+@media(forced-colors:active){.sch-box rect{fill:Canvas;stroke:CanvasText}.sch-name,.sch-col{fill:CanvasText}.sch-edge,.sch-svg{color:CanvasText}.sch-box:focus-visible rect{stroke:Highlight}.sch-b[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}.sch-t tr.sch-add>.sch-m,.sch-t tr.sch-del>.sch-m,.sch-t tr.sch-chg>.sch-m,.sch-t tr.sch-add>.sch-n,.sch-t tr.sch-del>.sch-n,.sch-t tr.sch-chg>.sch-n{border-left-color:CanvasText!important}.sch-seg,.sch-erd{border-color:CanvasText}}
 @media print{
 .sch-ctl{display:none!important}
 .sch-ph{display:block!important}
@@ -242,6 +260,9 @@ html:not([data-sch]) .sch-p[data-view="erd"]:not([data-state="changes"]){display
 export const SCHEMA_SCRIPT = `
 document.documentElement.setAttribute("data-sch","1");
 main.addEventListener("click",(e)=>{
+  // "1 table unchanged: customers" goes to After: the same as pressing After, then the panel takes focus.
+  const to=e.target.closest&&e.target.closest(".sch-to");
+  if(to){const f=to.closest(".sch"),ab=f&&f.querySelector('.sch-b[data-set="state:after"]');if(!ab)return;e.preventDefault();ab.click();const p=f.querySelector('.sch-p[data-state="after"][data-view="'+(f.dataset.view||"tables")+'"]');if(p&&p.focus)p.focus({preventScroll:false});return;}
   const b=e.target.closest&&e.target.closest(".sch-b");if(!b)return;
   const f=b.closest(".sch"),kv=(b.dataset.set||"").split(":");if(!f||kv.length!==2)return;
   f.dataset[kv[0]]=kv[1];

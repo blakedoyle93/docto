@@ -225,3 +225,42 @@ describe.skipIf(!canRun)("5. say-once", () => {
     } finally { await a.ctx.close(); }
   });
 });
+
+describe.skipIf(!canRun)("6. schema-390", () => {
+  const P = '.sch >.sch-p[data-state="changes"][data-view="tables"]';
+  it("390: Changes folds the Change column into the first cell, one line names the unchanged table and links to After; the ERD keeps it", async () => {
+    const a = await open("schema-refunds.md", 390);
+    try {
+      const g = await a.page.evaluate((q: string) => {
+        const p = document.querySelector(q)!;
+        const vis = (e: Element | null) => !!e && getComputedStyle(e).display !== "none";
+        const total = [...p.querySelectorAll("tr")].find((tr) => tr.textContent!.includes("total"))!;
+        return {
+          head: [...p.querySelectorAll("th")].filter(vis).map((t) => t.textContent),
+          first: (total.querySelector("td.sch-n") as HTMLElement).innerText.replace(/\s+/g, " ").trim(),
+          rule: getComputedStyle(total.querySelector("td.sch-n")!).borderLeftWidth,
+          tables: [...p.querySelectorAll(".sch-t caption .sch-tn")].map((c) => c.textContent),
+          same: p.querySelector(".sch-same")?.textContent,
+          erd: [...document.querySelectorAll('.sch-p[data-state="changes"][data-view="erd"] .sch-box')].map((b) => (b as HTMLElement).dataset.t),
+        };
+      }, P);
+      expect(g.head).not.toContain("Change");
+      expect(g.first).toBe("~ total, changed");
+      expect(g.rule).toBe("3px");
+      expect(g.tables).not.toContain("customers");
+      expect(g.same).toBe("1 table unchanged: customers");
+      expect(g.erd).toContain("customers");
+      await a.page.locator(`${P} .sch-to`).click();
+      expect(await a.page.evaluate(() => [document.querySelector(".sch")!.getAttribute("data-state"), document.querySelector('.sch-b[data-set="state:after"]')!.getAttribute("aria-pressed")])).toEqual(["after", "true"]);
+    } finally { await a.ctx.close(); }
+  });
+
+  it("1440: the Change column stays a column", async () => {
+    const a = await open("schema-refunds.md", 1440);
+    try {
+      const head = await a.page.evaluate((q: string) => [...document.querySelector(q)!.querySelectorAll("th")].filter((t) => getComputedStyle(t).display !== "none").map((t) => t.textContent), P);
+      expect(head).toContain("Change");
+      expect(await a.page.evaluate((q: string) => [...document.querySelector(q)!.querySelectorAll(".sch-mi")].every((m) => getComputedStyle(m).display === "none"), P)).toBe(true);
+    } finally { await a.ctx.close(); }
+  });
+});
