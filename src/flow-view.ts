@@ -531,7 +531,8 @@ function wireFlows(root){
       const place=()=>{
         fl.classList.remove("fl-tb","fl-band");
         if(!tools)return;
-        const boxes=[];nodes.forEach(n=>{const r=n.getBoundingClientRect();if(r.width&&r.height)boxes.push(r);});
+        // A box is a flow's node or a sequence's lane head (a sequence has no .fl-node: its heads run along the top).
+        const boxes=[];fl.querySelectorAll(".fl-node,.sq-part").forEach(n=>{const r=n.getBoundingClientRect();if(r.width&&r.height)boxes.push(r);});
         const at=()=>{let l=1/0,t=1/0,r=-1/0,b=-1/0;tools.querySelectorAll("button").forEach(x=>{const q=x.getBoundingClientRect();l=Math.min(l,q.left);t=Math.min(t,q.top);r=Math.max(r,q.right);b=Math.max(b,q.bottom);});return {l,t,r,b};};
         const covers=(q)=>boxes.some(x=>(sw||(x.left<q.r&&x.right>q.l))&&x.top<q.b&&x.bottom>q.t);
         const q=at();if(!(q.b>q.t)||!covers(q))return;

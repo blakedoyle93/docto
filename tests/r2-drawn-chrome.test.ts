@@ -264,3 +264,21 @@ describe.skipIf(!canRun)("6. schema-390", () => {
     } finally { await a.ctx.close(); }
   });
 });
+
+describe.skipIf(!canRun)("7. sequence-zoom", () => {
+  it("1440: hovering the sequence shows its zoom tools over no lane head", async () => {
+    const a = await open("doctopus-research.md", 1440);
+    try {
+      const sel = '[data-record-id="s-ask"] .sq';
+      await a.page.locator(`${sel} svg`).hover();
+      await a.page.waitForTimeout(250);
+      const g = await a.page.evaluate((q: string) => {
+        const fl = document.querySelector(q)!;
+        const tools = [...fl.querySelectorAll(".fl-tools button")].map((b) => b.getBoundingClientRect());
+        const heads = [...fl.querySelectorAll(".sq-part")].map((p) => p.getBoundingClientRect());
+        return { shown: getComputedStyle(fl.querySelector(".fl-tools")!).opacity, heads: heads.length, hit: tools.some((t) => heads.some((h) => t.left < h.right && t.right > h.left && t.top < h.bottom && t.bottom > h.top)) };
+      }, sel);
+      expect(g).toEqual({ shown: "1", heads: 4, hit: false });
+    } finally { await a.ctx.close(); }
+  });
+});
