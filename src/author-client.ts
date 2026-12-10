@@ -27,7 +27,7 @@ html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
 .au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
 .au-panel label,.au-panel .au-lbl{display:grid;gap:4px;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
-.au-panel select,.au-panel input[type=text],.au-panel input[type=date],.au-panel textarea,.au-ren input[type=text]{min-height:44px;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans);text-transform:none;letter-spacing:0;max-width:100%}
+.au-panel select,.au-panel input[type=text],.au-panel input[type=date],.au-panel textarea{min-height:44px;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans);text-transform:none;letter-spacing:0;max-width:100%}
 .au-panel textarea{width:100%;min-height:88px;resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:var(--t1)}
 .au-panel .au-wide{flex:1 1 100%}
 .au-panel label.au-keep{display:inline-flex;flex-direction:row;align-items:center;gap:6px;min-height:44px;font:400 var(--t2)/1 var(--sans);text-transform:none;letter-spacing:0;color:var(--ink)}
@@ -47,10 +47,11 @@ html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .au-err ul{list-style:disc;padding-left:20px}
 .au-note{margin:0;color:var(--graphite);font-size:var(--t1)}
 .au-why{margin:0;flex:1 1 100%;color:var(--graphite);font:400 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0}
-.au-ren{display:grid;gap:8px;margin:0 0 var(--s4)}
-.au-ren .au-row{align-items:center}
-.au-ren input[type=text]{flex:1 1 240px;min-width:0;font-size:var(--t3)}
-.au-ren button.au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
+html[data-author] .doc-section>.sec-head>h2[contenteditable]{outline:none;caret-color:var(--ink)}
+html[data-author] .doc-section>.sec-head>h2[contenteditable]:focus-visible{outline:none}
+.au-ren{margin:var(--s1) 0 var(--s3)}
+.au-ren:has(>div:empty){display:none}
+.au-ren .au-note{margin:0;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 /* Undo is a toast: fixed at the foot of the screen, out of the page's flow, so nothing sits above the first line. Same box, same buttons, same preview and live region; it takes no focus when it appears. */
 html[data-author]{scroll-padding-bottom:calc(var(--toast-h,0px) + var(--lift,0px))}
 html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56px) + 2*var(--s4) + env(safe-area-inset-bottom,0px))}
@@ -1499,32 +1500,51 @@ function auEditRec(rec,force){
   return true;
 }
 // A section's heading, renamed where it stands: the title only (its id stays, so records keep their place).
+// Rename in place (P7): the heading itself becomes the field, at its own size and in its own spot. Enter saves (and so does
+// leaving it with a change), Esc puts the old title back. No box, no Save or Cancel. A refusal is said on one quiet line under it.
 function auRename(sec){
   const h2=sec.querySelector(":scope > .sec-head > h2"),head=sec.querySelector(":scope > .sec-head");
   if(!h2||!head)return;
-  const have=sec.querySelector(":scope > .au-ren");
-  if(have){const i=have.querySelector("input");if(i)i.focus();return;}
+  if(h2.getAttribute("contenteditable")){h2.focus();return;}
   const id=sec.dataset.section,title=h2.textContent;
-  const box=auEl("div",{class:"au-ren",role:"group","aria-label":"Rename section "+title});
-  const inp=auEl("input",{type:"text",maxlength:"140","aria-label":"Section title","data-au":"sec-title"});inp.value=title;
-  const save=auEl("button",{type:"button",class:"au-do au-go",text:"Save"}),cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
   const px=auProposer();
-  const shut=()=>{box.remove();h2.focus();};
-  const go=()=>{
-    const t=inp.value.trim();
-    if(!t){px.note("Give the section a title.");return;}
-    if(t===title){px.note("Nothing changed.");return;}
-    return px.write("rename-section",{id:id,to:id,title:t});
+  const say=auEl("div",{class:"au-ren"},px.result);
+  h2.setAttribute("contenteditable","plaintext-only");
+  h2.setAttribute("role","textbox");h2.setAttribute("aria-label","Section title");h2.setAttribute("data-au","sec-title");h2.setAttribute("spellcheck","false");
+  h2.dataset.auWas=title;
+  head.after(say);
+  let done=false,busy=false;
+  const off=()=>{
+    for(const a of ["contenteditable","role","aria-label","data-au","spellcheck","data-au-was"])h2.removeAttribute(a);
+    h2.removeEventListener("keydown",key);h2.removeEventListener("blur",blur);
+    say.remove();
   };
-  save.addEventListener("click",go);
-  cancel.addEventListener("click",shut);
-  inp.addEventListener("keydown",(e)=>{
+  const cancel=(back)=>{if(done)return;done=true;h2.textContent=title;off();if(back)h2.focus();};
+  const read=()=>{const w=[];for(const p of String(h2.textContent||"").split(" "))if(p.trim())w.push(p.trim());return w.join(" ");};
+  const go=async()=>{
+    if(done||busy)return;
+    const t=read();
+    if(!t){px.note("Give the section a title.");h2.focus();return;}
+    if(t===title){cancel(true);return;}
+    if(t.length>140){px.note("Keep the title under 140 characters.");h2.focus();return;}
+    busy=true;
+    const ok=await px.write("rename-section",{id:id,to:id,title:t},{focusSel:'.doc-section[data-section="'+CSS.escape(id)+'"] > .sec-head > h2'});
+    busy=false;
+    if(!ok){h2.focus();return;}
+    done=true;off();
+    // The heading may have been drawn again: focus goes back to the one on the page now, without moving it.
+    const now=document.querySelector('.doc-section[data-section="'+CSS.escape(id)+'"] > .sec-head > h2');
+    if(now&&document.activeElement!==now)now.focus({preventScroll:true});
+  };
+  const key=(e)=>{
     if(e.key==="Enter"){e.preventDefault();go();}
-    else if(e.key==="Escape"){e.preventDefault();shut();}
-  });
-  box.append(inp,auEl("div",{class:"au-row"},save,cancel),px.result,px.actions);
-  head.after(box);
-  inp.focus();if(inp.select)inp.select();
+    else if(e.key==="Escape"){e.preventDefault();if(e.stopPropagation)e.stopPropagation();cancel(true);}
+  };
+  // Leaving it saves a real change, like a record's text; leaving it empty or unchanged puts the title back.
+  const blur=()=>{setTimeout(()=>{if(done||busy||document.activeElement===h2)return;const t=read();if(t&&t!==title)go();else cancel(false);},0);};
+  h2.addEventListener("keydown",key);h2.addEventListener("blur",blur);
+  h2.focus();
+  try{const r=document.createRange(),sel=window.getSelection();r.selectNodeContents(h2);sel.removeAllRanges();sel.addRange(r);}catch(e){}
 }
 // The author's bar: where Guided steps and New doc open their panels (their buttons are in the header's Menu).
 function auBar(){
@@ -1722,6 +1742,11 @@ async function auRefresh(j,o,n){
     els.forEach(r=>{r.classList.remove("flash");void r.offsetWidth;r.classList.add("flash");setTimeout(()=>r.classList.remove("flash"),1800);});
     auSay(els.length?"The file changed. "+els.length+(els.length===1?" record was":" records were")+" updated.":"The file changed.");
   }
+  const stay=()=>{
+    const nr=anchor?recOf(anchor.id):null;
+    if(nr&&anchor){const d=nr.getBoundingClientRect().top-anchor.top;if(Math.abs(d)>1)scrollBy(0,d);}
+    else if(Math.abs(scrollY-y)>1)scrollTo(0,y);
+  };
   let target=null;
   if(o.focus){
     target=recOf(o.focus);
@@ -1744,12 +1769,10 @@ async function auRefresh(j,o,n){
     }else{
       if(target===main)main.setAttribute("tabindex","-1");
       target.focus({preventScroll:true});
+      // Focus on something that is not a record (a heading, the doc) does not move the page: the reader stays where they were.
+      stay();
     }
-  }else{
-    const nr=anchor?recOf(anchor.id):null;
-    if(nr&&anchor){const d=nr.getBoundingClientRect().top-anchor.top;if(Math.abs(d)>1)scrollBy(0,d);}
-    else if(Math.abs(scrollY-y)>1)scrollTo(0,y);
-  }
+  }else stay();
   return true;
 }
 // A node's place in its list: a record by its id, a section by its name, a row of tiles by its records, anything else by its tag and turn.
@@ -1846,6 +1869,8 @@ function auWireTree(node){
   const has=(x,c)=>x.classList&&x.classList.contains(c);
   [node,...node.querySelectorAll(".rec")].filter(x=>has(x,"rec")).forEach(auWireRec);
   [node,...node.querySelectorAll(".doc-section")].filter(x=>has(x,"doc-section")).forEach(auWireSection);
+  // A heading drawn again on its own (the section kept): wired through its section.
+  if(!has(node,"doc-section")&&node.closest){const s=node.closest(".doc-section");if(s)auWireSection(s);}
 }
 // Flows, sequences and walks wire only what they have not wired; the mock wiring starts over, so the frames it already
 // knew are put back after it.
@@ -1997,14 +2022,15 @@ function auWireRec(rec){
   }
 }
 // A section is renamed by clicking its heading (or Enter on it).
+// The wiring is on the heading itself: a swap that draws only the heading again (after a rename) gets it again.
 function auWireSection(sec){
-  if(AU_WIRED.has(sec))return;
-  AU_WIRED.add(sec);
   const h2=sec.querySelector(":scope > .sec-head > h2");
-  if(!h2)return;
+  if(!h2||AU_WIRED.has(h2))return;
+  AU_WIRED.add(h2);
   h2.setAttribute("tabindex","0");
-  h2.addEventListener("click",()=>{if(auSelected())return;auRename(sec);});
-  h2.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&e.target===h2){e.preventDefault();auRename(sec);}});
+  const at=()=>h2.closest(".doc-section");
+  h2.addEventListener("click",()=>{if(auSelected())return;const s=at();if(s)auRename(s);});
+  h2.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&e.target===h2&&!h2.getAttribute("contenteditable")){e.preventDefault();const s=at();if(s)auRename(s);}});
 }
 // Sign off: "12 of 102 signed off" is one quiet row in the Menu, a fraction and not a to-do (the server draws it: chrome-client.ts signoffHtml). It opens a list by
 // section; each row jumps to its record. One button signs off exactly the records the list showed: the page sends their ids and the
@@ -2157,7 +2183,7 @@ function auLiveGot(h){
 // Typed and not yet saved: an editor whose text differs from the file's, a rename, a half-filled guided panel.
 function auLiveDirty(){
   for(const b of document.querySelectorAll(".au-inline[data-au-inline]")){const tx=b.querySelector("textarea");if(tx&&tx.value!==AU_BODIES[b.getAttribute("data-au-inline")])return true;}
-  for(const i of document.querySelectorAll(".au-ren input")){const h=i.closest(".doc-section")?.querySelector(":scope > .sec-head > h2");if(!h||i.value!==h.textContent)return true;}
+  for(const h of document.querySelectorAll(".sec-head > h2[data-au-was]"))if(h.textContent!==h.getAttribute("data-au-was"))return true;
   for(const i of document.querySelectorAll('#au-bar input[type=text],#au-bar textarea,#guide input[type=text],#guide textarea'))if(i.value.trim())return true;
   return false;
 }

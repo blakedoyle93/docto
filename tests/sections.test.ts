@@ -191,39 +191,48 @@ describe("author mode", () => {
     expect(undo.status).toBe(200);
     expect(s.read()).toBe(DOC);
   });
-  it("the page: clicking a section's heading renames its title (the id stays), and writes with the base", async () => {
+  it("the page: clicking a section's heading makes the heading itself the field (no box, no Save); Enter writes the rename with the base (r2-editing 13, P7)", async () => {
     const s = await serveDoc(DOC);
     const p = await openPage(s, { guide: false });
     const sec = (id: string) => p.document.querySelectorAll(".doc-section").find((x) => x.getAttribute("data-section") === id) as El;
-    expect(sec("problem").querySelector(".au-ren")).toBeNull();
-    await sec("problem").querySelector("h2")!.fire("click");
-    const box = sec("problem").querySelector(".au-ren")!;
-    const input = box.querySelector("input")!;
-    expect(input.value).toBe("Problem");
-    expect(p.document.activeElement).toBe(input);
-    // Unchanged: says so, sends nothing.
-    await p.press(p.button("Save", box));
-    expect(box.textContent).toContain("Nothing changed.");
+    const h2 = sec("problem").querySelector("h2")!;
+    await h2.fire("click");
+    expect(h2.getAttribute("contenteditable")).toBe("plaintext-only");
+    expect(h2.getAttribute("aria-label")).toBe("Section title");
+    expect(p.document.activeElement).toBe(h2);
+    expect(sec("problem").querySelectorAll("input, button.au-do").length).toBe(0);
+    // Unchanged: Enter puts it back and sends nothing.
+    await p.press(h2, "keydown", { key: "Enter" });
+    expect(h2.getAttribute("contenteditable")).toBeNull();
     expect(p.posts("/author/edit")).toEqual([]);
-    input.value = "Why";
-    await p.press(p.button("Save", box));
+    await h2.fire("click");
+    h2.textContent = "Why";
+    await p.press(h2, "keydown", { key: "Enter" });
     expect(s.doc().sections[0]).toEqual({ id: "problem", title: "Why" });
     expect(s.doc().records.filter((r) => r.section === "problem").map((r) => r.id)).toEqual(["c1", "e1"]);
     const sent = p.posts("/author/edit").map((x) => x.body);
     expect(sent.every((x) => typeof x.base === "string" && x.base.length === 40)).toBe(true);
     expect(sent.map((x) => `${x.op}${x.dry ? " dry" : ""}`)).toEqual(["rename-section"]);
+    // The heading drawn again is wired again: it can be renamed a second time.
+    const again = sec("problem").querySelector("h2")!;
+    expect(again.textContent).toBe("Why");
+    await again.fire("click");
+    expect(again.getAttribute("contenteditable")).toBe("plaintext-only");
   });
-  it("a refused rename shows the server's reason and keeps what was typed; Escape closes the box", async () => {
+  it("an empty title is refused on one quiet line and keeps the field; Escape puts the old title back", async () => {
     const s = await serveDoc(DOC);
     const p = await openPage(s, { guide: false });
     const sec = p.document.querySelectorAll(".doc-section").find((x) => x.getAttribute("data-section") === "problem") as El;
-    await sec.querySelector("h2")!.fire("click");
-    const input = sec.querySelector(".au-ren input")!;
-    input.value = "   ";
-    await p.press(p.button("Save", sec.querySelector(".au-ren") as El));
-    expect(sec.querySelector(".au-ren")!.textContent).toContain("Give the section a title.");
-    await input.fire("keydown", { key: "Escape" });
+    const h2 = sec.querySelector("h2")!;
+    await h2.fire("click");
+    h2.textContent = "   ";
+    await p.press(h2, "keydown", { key: "Enter" });
+    expect(sec.querySelector(".au-ren")!.textContent).toBe("Give the section a title.");
+    expect(sec.querySelector(".au-ren .au-err")).toBeNull();
+    await p.press(h2, "keydown", { key: "Escape" });
     expect(sec.querySelector(".au-ren")).toBeNull();
+    expect(h2.textContent).toBe("Problem");
+    expect(h2.getAttribute("contenteditable")).toBeNull();
     expect(s.read()).toBe(DOC);
   });
 });

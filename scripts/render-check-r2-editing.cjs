@@ -325,6 +325,40 @@ ITEMS[12] = async ({ browser, w, h, scheme, A }) => {
   await ctx.close();
 };
 
+ITEMS[13] = async ({ browser, w, h, scheme, A, R }) => {
+  const tag = `13-${w}-${scheme}`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, A);
+  const sec = p.locator(".doc-section").first(), h2 = sec.locator(":scope > .sec-head > h2");
+  await h2.scrollIntoViewIfNeeded();
+  const geo = () => h2.evaluate((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return { x: Math.round(r.x), y: Math.round(r.y), fs: c.fontSize, ff: c.fontFamily, bw: c.borderTopWidth, bg: c.backgroundColor }; });
+  const before = await geo();
+  await h2.click(); await p.waitForTimeout(200);
+  const during = await geo();
+  check(`${tag} the heading is the field: same spot, size and face ${JSON.stringify([before, during])}`, before.x === during.x && Math.abs(before.y - during.y) <= 1 && before.fs === during.fs && before.ff === during.ff && during.bw === "0px");
+  check(`${tag} no box, input or Save/Cancel`, (await sec.locator("input, .au-ren button").count()) === 0 && (await h2.getAttribute("contenteditable")) === "plaintext-only");
+  check(`${tag} focus is in the heading`, await h2.evaluate((e) => document.activeElement === e));
+  await shot(p, `${tag}-author-rename-editing`);
+  await p.keyboard.type("The problem we solve");
+  await shot(p, `${tag}-author-rename-typed`);
+  const y0 = await p.evaluate(() => scrollY);
+  await p.keyboard.press("Enter"); await p.waitForTimeout(1200);
+  const y1 = await p.evaluate(() => scrollY);
+  check(`${tag} the page does not move on save (${y0} -> ${y1}) and focus is back on the heading`, Math.abs(y1 - y0) <= 2 && await p.evaluate(() => document.activeElement && document.activeElement.matches(".sec-head > h2")));
+  const h2b = p.locator(".doc-section").first().locator(":scope > .sec-head > h2");
+  check(`${tag} Enter saved the new title`, (await h2b.innerText()).trim() === "The problem we solve" && !(await h2b.getAttribute("contenteditable")));
+  await shot(p, `${tag}-author-rename-saved`);
+  await h2b.click(); await p.waitForTimeout(150);
+  check(`${tag} the renamed heading can be renamed again`, (await h2b.getAttribute("contenteditable")) === "plaintext-only");
+  await p.keyboard.type("Throwaway"); await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+  check(`${tag} Esc put the title back`, (await h2b.innerText()).trim() === "The problem we solve" && !(await h2b.getAttribute("contenteditable")));
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+  const r = await page(browser, w, h, scheme, R);
+  check(`${tag} reader: heading is not editable`, (await r.p.locator("[contenteditable]").count()) === 0);
+  await r.p.locator(".doc-section").first().scrollIntoViewIfNeeded(); await shot(r.p, `${tag}-reader-heading`);
+  await r.ctx.close();
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
