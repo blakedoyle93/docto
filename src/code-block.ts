@@ -143,11 +143,11 @@ export const CODE_CSS = `
 /* A block is the text column; from 1100px, in a record with no rail, one whose longest line does not fit takes the wide measure (up to it, then it scrolls). */
 .rbody .codeblock{width:max-content;min-width:100%}
 @media (min-width:1100px){.rec>.rbody:not(:has(>.rail)) .codeblock:not(.rail .codeblock){max-width:var(--wide)}}
-.cb-head{display:flex;align-items:center;gap:var(--s3);min-height:44px;padding-left:var(--s3);border-bottom:1px solid var(--hair);font:700 var(--t1)/1.3 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
+.cb-head{display:flex;align-items:center;gap:var(--s3);min-height:44px;padding-left:var(--s3);border-bottom:1px solid var(--hair);font:600 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .cb-lang{flex:none}
-.cb-note{flex:1;min-width:0;font-weight:500;letter-spacing:0;text-transform:none;font-size:var(--t2)}
+.cb-note{flex:1;min-width:0;font-weight:500}
 .cb-head .cb-copy{margin-left:auto}
-.cb-copy{flex:none;min-height:44px;min-width:44px;padding:0 var(--s4);border:0;border-left:1px solid var(--hair);background:transparent;color:var(--brand);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-transform:none;cursor:pointer}
+.cb-copy{flex:none;min-height:44px;min-width:44px;padding:0 var(--s4);border:0;border-left:1px solid var(--hair);background:transparent;color:var(--brand);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .cb-copy:hover{background:var(--brand-tint)}
 .cb-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .cb-scroll{overflow-x:auto;max-width:100%;overscroll-behavior-x:contain}

@@ -324,7 +324,7 @@ main.has-trail{padding-bottom:40px}
 .tr-b>.tr-meta>*+*::before{content:"\\00b7" / "";position:absolute;left:-12px;color:var(--graphite)}
 .tr-to{display:inline-flex;align-items:baseline;gap:8px;min-width:0;font:500 var(--t2)/1.4 var(--sans)}
 .tr-arr{flex:none;color:var(--ink);font:700 var(--t3)/1 var(--sans)}
-.tr-was{margin:0 0 2px;color:var(--ink);font:700 var(--t1)/1.4 var(--sans);letter-spacing:.04em}
+.tr-was{margin:0 0 2px;color:var(--ink);font:600 var(--t2)/1.4 var(--sans)}
 .tr-b>.tr-was{margin:4px 0 0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);letter-spacing:0}
 .tr-was a{color:inherit;font-weight:500}
 .tr-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.3 var(--sans)}
@@ -334,8 +334,8 @@ main.has-trail{padding-bottom:40px}
 a.src-chip:hover{border-color:var(--ink)}
 a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset:-9px 0}
 .src-chip svg{width:14px;height:14px;flex:none;color:var(--graphite)}
-.src-k{flex:none;color:var(--graphite);font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;overflow-wrap:normal}
-.dstate{white-space:nowrap;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.src-k{flex:none;color:var(--graphite);font:600 var(--t2)/1 var(--sans);white-space:nowrap;overflow-wrap:normal}
+.dstate{white-space:nowrap;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:600 var(--t2)/1.2 var(--sans)}
 .dstate-made{border-color:var(--k-evidence);color:var(--k-evidence)}
 .dstate-superseded{border-color:var(--ink);color:var(--ink)}
 .dstate-rejected{border-color:var(--red);color:var(--red)}
@@ -351,14 +351,14 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .tu ul{display:grid;gap:6px;margin:0 0 8px;padding-left:14px;border-left:1px solid var(--hair)}
 .tu li{color:var(--ink)}
 .tu a{color:var(--ink)}
-.tu-k,.tr-k{display:inline-block;margin-right:8px;color:var(--graphite);font:700 var(--t1)/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.tu-k,.tr-k{display:inline-block;margin-right:8px;color:var(--graphite);font:600 var(--t2)/1.4 var(--sans)}
 .tr-b>.tr-k{display:block;margin:2px 0 0}
 .tr-k-proposed,.tu-k{padding:0 6px;border:1px dashed var(--ink);border-radius:var(--r);color:var(--ink)}
 /* On the trail Proposed is a plain word above the title: 14px sentence case, no box, no tracking (P2). */
-.tr-b>.tr-k-proposed{display:block;margin:0 0 2px;padding:0;border:0;color:var(--graphite);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
+.tr-b>.tr-k-proposed{display:block;margin:0 0 2px;padding:0;border:0;color:var(--graphite);font:600 var(--t2)/1.4 var(--sans)}
 .tr.flash .tr-b,.why-i.flash{background:var(--blue-tint);transition:background-color .6s}
 /* "Changed 5 Dec": plain 14px graphite words, a link to the trail row, 44px tall to press (P2, P18). */
-.chg{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;border-radius:0;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);letter-spacing:0;text-transform:none;text-decoration:underline;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em;white-space:nowrap}
+.chg{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;border-radius:0;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);text-decoration:underline;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em;white-space:nowrap}
 .chg:hover{color:var(--ink);text-decoration-color:var(--ink)}
 /* In a record's label row the link keeps the row's height: its 44px target is drawn by ::after instead (P18). */
 .slug>.chg{min-height:0}
@@ -386,7 +386,7 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .why-i[data-state="superseded"] .body,.why-i[data-state="rejected"] .body{color:var(--graphite)}
 .why-i[data-state="superseded"] .body,.why-i[data-state="superseded"] h3{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px}
 .why-ev{display:grid;gap:4px;margin:10px 0 0;padding-left:12px;border-left:1px solid var(--ink);max-width:65ch;font:500 var(--t2)/1.45 var(--sans)}
-.why-ev-k,.why-ev-s{margin-right:8px;color:var(--graphite);font-size:var(--t1);letter-spacing:.06em;text-transform:uppercase}
+.why-ev-k,.why-ev-s{margin-right:8px;color:var(--graphite);font-size:var(--t2);font-weight:600}
 .why-ev-k{font-weight:700}
 body.view-why #doc,body.view-why #slugline,body.view-why #trail,body.view-why #dstrip{display:none}
 @media (max-width:699px){
@@ -397,13 +397,13 @@ body.view-why #doc,body.view-why #slugline,body.view-why #trail,body.view-why #d
 }
 @media print{.why-btn,.dstrip .go,.tr-open{display:none}.why-sec[hidden]{display:none!important}}
 /* A decision row says its state, who and where in plain words: no outlined pill, no avatar. A pink dot marks decided or proposed (its meaning); a pending decision keeps its dashed amber tag (the approval wall). */
-.tr-meta .dstate,.why-top .dstate{min-height:0;padding:0;border:0;border-radius:0;color:var(--graphite);font:500 var(--t2)/1.3 var(--serif);letter-spacing:0;text-transform:none}
+.tr-meta .dstate,.why-top .dstate{min-height:0;padding:0;border:0;border-radius:0;color:var(--graphite);font:500 var(--t2)/1.3 var(--serif)}
 .tr-meta .dstate-made::before,.tr-meta .dstate-proposed::before,.why-top .dstate-made::before,.why-top .dstate-proposed::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--accent);vertical-align:.05em}
 .tr-meta .dstate-proposed::before{background:transparent;border:1.5px solid var(--accent);width:6px;height:6px}
 .tr-meta .dstate-pending,.why-top .dstate-pending{padding:0 8px;border:1px dashed var(--warn);border-radius:var(--r);color:var(--warn);font-weight:600}
 .tr-meta .src-chip{min-height:0;padding:0;border:0;border-radius:0;color:var(--graphite);font:500 var(--t2)/1.3 var(--serif)}
 .tr-meta .src-chip svg{display:none}
-.tr-meta .src-k{color:inherit;font:inherit;letter-spacing:0;text-transform:none}
+.tr-meta .src-k{color:inherit;font:inherit}
 .tr-meta a.src-chip{text-decoration:underline;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
 .tr-meta a.src-chip:hover{color:var(--ink)}
 .tr-who{gap:0}

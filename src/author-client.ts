@@ -26,7 +26,7 @@ html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .rec-foot{flex-wrap:wrap;column-gap:8px}
 .au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
 .au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
-.au-panel label,.au-panel .au-lbl{display:grid;gap:4px;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
+.au-panel label,.au-panel .au-lbl{display:grid;gap:4px;font:600 var(--t2)/1.2 var(--sans);color:var(--graphite)}
 .au-panel select,.au-panel input[type=text],.au-panel input[type=date],.au-panel textarea{min-height:44px;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans);text-transform:none;letter-spacing:0;max-width:100%}
 .au-panel textarea{width:100%;min-height:88px;resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:var(--t1)}
 .au-panel .au-wide{flex:1 1 100%}
@@ -68,7 +68,7 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .au-changes li{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;padding-top:12px;border-top:1px solid var(--hair)}
 .au-changes li:first-child{padding-top:0;border-top:0}
 .au-changes .au-ct{font:700 var(--t2)/1.3 var(--sans);overflow-wrap:anywhere;color:var(--ink)}
-.au-changes .au-cs{color:var(--graphite);font:400 var(--t1)/1.3 var(--sans);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;flex:none}
+.au-changes .au-cs{color:var(--graphite);font:400 var(--t2)/1.3 var(--sans);white-space:nowrap;flex:none}
 .au-changes .au-chead .au-ct{min-width:0}
 .au-changes .au-row{align-items:center}
 .au-changes button.au-chead{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;margin:0;padding:6px 8px;border:0;border-radius:var(--r);background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:inherit}

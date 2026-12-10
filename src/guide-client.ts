@@ -8,7 +8,7 @@ import { AUTHOR_HEADER, CMD, GUIDE_ID, STORAGE_PREFIX } from "./brand.js";
 export const GUIDE_CSS = `
 html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.launcher){display:none!important}
 .au-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;padding:8px 12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);font:400 var(--t2)/1.4 var(--sans)}
-.au-bar>b{margin-right:auto;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
+.au-bar>b{margin-right:auto;font:600 var(--t2)/1 var(--sans);color:var(--graphite)}
 .au-bar .au-panel{flex:1 1 100%;margin:0}
 .au-bar button.au-do,.gd button.au-do,.au-inline button.au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .au-bar button.au-do:hover:not(:disabled),.gd button.au-do:hover:not(:disabled),.au-inline button.au-do:hover:not(:disabled){background:var(--ink);color:var(--paper)}
@@ -58,7 +58,7 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .au-inline label.au-keep input{width:20px;height:20px;margin:0}
 .rec.au-editing>.rbody>.body,.rec.au-editing>.rbody>.tz{display:none}
 .au-types{display:flex;flex-wrap:wrap;gap:6px}
-.au-panel .au-types button.au-do{padding:0 12px;text-transform:none;letter-spacing:0;font-weight:400}
+.au-panel .au-types button.au-do{padding:0 12px;letter-spacing:0;font-weight:400}
 .au-panel .au-types button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
 .gd{max-width:1400px;margin:0 auto;padding:16px var(--pad,16px) 48px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;font:400 var(--t2)/1.45 var(--sans);color:var(--ink)}
 .gd h2,.gd h3,.gd h4,.gd p,.gd ol,.gd ul{margin:0;padding:0}

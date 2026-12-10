@@ -41,6 +41,8 @@ export function statusCounts(doc: Doc): Record<StatusCount, number> & { records:
   };
 }
 
+const ALL_APPROVED = "All records approved";
+
 const PARTS: Record<StatusCount, (n: number) => string> = {
   pending: (n) => `${n} pending`,
   actions: (n) => `${n} open ${n === 1 ? "action" : "actions"}`,
@@ -57,7 +59,7 @@ function attention(doc: Doc): { blocked: number; broken: number } {
 /** True when something visible is blocked or broken: no all-clear and no "Approved by" line may sit beside it. */
 export const needsAttention = (doc: Doc): boolean => { const a = attention(doc); return a.blocked + a.broken > 0; };
 
-/** The parts of the line: blocked and broken first (every doc type), then the registry's counts in its order, a zero left out. "All records reviewed" only when nothing is pending, blocked or broken (and no counted open work is left); nothing when the doc has no record a reader can see. */
+/** The parts of the line: blocked and broken first (every doc type), then the registry's counts in its order, a zero left out. "All records approved" only when nothing is pending, blocked or broken (and no counted open work is left); nothing when the doc has no record a reader can see. */
 function statusParts(doc: Doc): string[] {
   const c = statusCounts(doc);
   if (!c.records) return [];
@@ -70,7 +72,7 @@ function statusParts(doc: Doc): string[] {
   const listed = statusCountsFor(doc.type);
   const keys = listed.includes("pending") || c.pending === 0 ? listed : (["pending", ...listed] as typeof listed);
   const parts = [...head, ...keys.filter((k) => c[k] > 0).map((k) => PARTS[k](c[k]))];
-  return parts.length ? parts : ["All records approved"];
+  return parts.length ? parts : [ALL_APPROVED];
 }
 
 /** The import's own hidden record (import.ts SOURCE_ID) carries the day and, for a Notion export, from=notion. */
@@ -89,9 +91,9 @@ export function importParts(doc: Doc): string[] {
 export const statusLineText = (doc: Doc): string => statusParts(doc).join(", ");
 
 /** The line under the title, the same in every lens (it sits outside the lens content). Each part holds together, so a wrap falls between parts, never inside "2 requirements open". The wrapper carries the padding and the text sits one element in: --edge is in ch, which a 14px line would resolve smaller than the title's. */
-export function statusLineHtml(doc: Doc, noPending = false): string {
+export function statusLineHtml(doc: Doc, noPending = false, /** The meta line already says "Approved by NAME, DAY": the all-clear is not said twice (P25). */ approvedSaid = false): string {
   // The page says pending once, in its review count beside the title; this line then leaves it out (and is left out when that was all it said).
-  const parts = statusParts(doc).filter((p) => !noPending || !/^\d+ pending$/.test(p));
+  const parts = statusParts(doc).filter((p) => (!noPending || !/^\d+ pending$/.test(p)) && !(approvedSaid && p === ALL_APPROVED));
   // An imported doc says once where it came from and how many statements still have no source (P25), ahead of the counts, parts set apart by a middle dot.
   const lead = importParts(doc);
   if (!parts.length && !lead.length) return "";

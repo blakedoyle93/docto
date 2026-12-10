@@ -211,6 +211,8 @@ html:not([data-sch]) .sch-p[data-view="erd"]:not([data-state="changes"]){display
 .sch-t tr.sch-add>.sch-n{border-left-color:var(--brand)}
 .sch-t tr.sch-del>.sch-n{border-left-color:var(--red)}
 .sch-t tr.sch-chg>.sch-n{border-left-color:var(--ink)}
+/* The row is tinted, so the name's chip fill is invisible and its padding read as a space: "total ,changed". */
+.sch-t .sch-n>.sch-c:has(+.sch-mi){padding:0;background:none}
 }
 .sch-same{margin:var(--s4) 0 0;color:var(--graphite);font:400 var(--t2)/1.55 var(--sans)}
 .sch-same a{display:inline-flex;align-items:center;min-height:44px;color:var(--blue);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
