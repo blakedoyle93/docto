@@ -39,6 +39,10 @@ export interface Review {
   /** A proposed change to the record's text (see Suggestion), on the kinds in SUGGEST_KINDS. Accepting it is the author's own action, never an approval. */
   suggestion?: Suggestion;
   outdated?: boolean;
+  /** When the thread was last resolved (ISO), stamped by patchReview; taken off when it is reopened. Older files have none. */
+  resolved_on?: string;
+  /** Who resolved it, when the caller knew (the CLI's and MCP's `by`). The page's PATCH carries no name, so a page resolve has none. */
+  resolved_by?: string;
   /** Thread replies from the doc author (or anyone), oldest first. */
   replies?: { ts: string; by: string; text: string; /** HMAC under the listen key, only on a reply the author filed from their own page. */ sig?: string }[];
   /** Proposed records from /ask. Absent on a plain saved ask. */
@@ -150,7 +154,7 @@ export function readReview(raw: unknown, id: string): Review | string {
   if (!isObj(raw.anchor)) return "no anchor";
   if (typeof raw.anchor.recordId !== "string" || !raw.anchor.recordId) return "the anchor names no record";
   const text = (o: Record<string, unknown>, k: string, where = ""): string | null => (o[k] === undefined || typeof o[k] === "string" ? null : `${where}${k} is not text`);
-  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported", "answerError", "clientId", "via", "via_sig", "to"]) {
+  for (const k of ["doc", "created", "reader", "lens", "text", "status", "imported", "answerError", "clientId", "via", "via_sig", "to", "resolved_on", "resolved_by"]) {
     const bad = text(raw, k);
     if (bad) return bad;
   }
@@ -442,6 +446,8 @@ export interface ReviewPatch {
   fyi?: boolean;
   outdated?: boolean;
   reply?: { by: string; text: string };
+  /** Who resolves, with status "resolved": kept as resolved_by. */
+  resolvedBy?: string;
 }
 
 /** The one place a review changes after it is made: status, the outdated mark, a reply on the thread. Returns the new review, or why not. */
@@ -451,9 +457,17 @@ export function patchReview(current: Review, patch: ReviewPatch, now = new Date(
   if (patch.status === "approved" && !current.reply?.records.some((r) => r.status !== "error")) return { ok: false, error: "nothing to approve" };
   if (patch.reply && (current.replies?.length ?? 0) >= MAX_REPLIES) return { ok: false, error: "too many replies" };
   if (patch.fyi !== undefined && current.kind !== "comment") return { ok: false, error: "fyi is only for comments" };
-  const { reply, fyi, ...fields } = patch;
+  const { reply, fyi, resolvedBy, ...fields } = patch;
   const { unassigned: _u, fyi: _f, ...kept } = current;
   const updated: Review = { ...kept, ...fields };
+  // A resolve says when (and who, when the caller knows), so a resolved thread folds to "Resolved by NAME, DAY". A reopen takes both off.
+  if (patch.status !== undefined && patch.status !== current.status) {
+    delete updated.resolved_on; delete updated.resolved_by;
+    if (patch.status === "resolved") {
+      updated.resolved_on = now.toISOString();
+      if (resolvedBy) updated.resolved_by = resolvedBy.slice(0, 64);
+    }
+  }
   // fyi is the one flag here that is not a status: it is set or removed, and nothing else is read from it.
   if (fyi === undefined ? current.fyi === true : fyi) updated.fyi = true;
   if (reply) updated.replies = [...(current.replies ?? []), { ts: now.toISOString(), ...reply }];

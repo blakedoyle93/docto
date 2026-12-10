@@ -220,6 +220,9 @@ mark[data-ask]{cursor:pointer}
 .query[data-open="0"]{padding-top:2px}
 .query[data-open="0"]>:not(header){display:none}
 .query[data-open="1"] .q-line{display:none}
+.q-res{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
+.query[data-state="resolved"][data-open="0"] .q-tg>:not(.q-tick,.q-res){display:none}
+.query[data-state="resolved"][data-open="1"] .q-res{display:none}
 .q-tg{display:flex;align-items:baseline;gap:0 8px;width:100%;min-height:32px;padding:4px 0;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .q-tg:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .q-tg .q-meta{flex:none;flex-wrap:nowrap;white-space:nowrap}
@@ -1441,6 +1444,15 @@ function metaLine(by,iso){
   if(w){const t=el("time","q-when",w.abs+" · "+w.rel);t.setAttribute("datetime",iso);m.append(t);}
   return m;
 }
+// "Resolved by Sam, 11 Dec" from the thread's stamp; "Resolved 11 Dec" when no name was kept; "Resolved" on an older file.
+function resolvedLine(a){
+  const who=String(a.resolved_by||"").trim();
+  const t=a.resolved_on?new Date(a.resolved_on):null;
+  let day="";
+  if(t&&!isNaN(t.getTime())){const o={day:"numeric",month:"short"};if(t.getFullYear()!==new Date().getFullYear())o.year="numeric";day=t.toLocaleDateString("en-GB",o);}
+  if(who)return "Resolved by "+who+(day?", "+day:"");
+  return "Resolved"+(day?" "+day:"");
+}
 function cardState(a,outdated){return a.local?"local":a.status==="discarded"?"discarded":outdated?"outdated":a.status==="resolved"||a.status==="approved"?"resolved":a.fyi===true?"fyi":"open";}
 // Still waiting on someone: not resolved, not approved into the doc, not discarded.
 function isOpen(a){return a.status!=="resolved"&&a.status!=="approved"&&a.status!=="discarded"&&a.fyi!==true;}
@@ -1923,13 +1935,15 @@ function buildCard(a,n,outdated){
   q.dataset.open=qOpenId===a.id?"1":"0";
   const head=el("header");
   const tg=el("button","q-tg");tg.type="button";tg.setAttribute("aria-expanded",q.dataset.open==="1"?"true":"false");
-  tg.setAttribute("aria-label",(a.reader||"No name")+", on "+about+": "+first+(state==="resolved"?", resolved":""));
+  // Resolved: the card folds to one line that says who and when ("Resolved by Sam, 11 Dec"); a click opens the thread as before.
+  const resSay=state==="resolved"?resolvedLine(a):"";
+  tg.setAttribute("aria-label",state==="resolved"?resSay+". "+(a.reader||"No name")+", on "+about+": "+first:(a.reader||"No name")+", on "+about+": "+first);
   const meta=el("span","q-meta");
   meta.append(el("span","q-by",a.reader||"No name"));
   const when=fmtWhen(a.created||"",Date.now());
   if(when){const t=el("time","q-when","· "+when.rel);t.setAttribute("datetime",a.created);t.title=when.abs;meta.append(t);}
   tg.append(meta);
-  if(state==="resolved"){const tk=el("span","q-tick","✓");tk.setAttribute("aria-hidden","true");tg.append(tk);}
+  if(state==="resolved"){const tk=el("span","q-tick","✓");tk.setAttribute("aria-hidden","true");tg.append(tk);tg.append(el("span","q-res",resSay));}
   if(a.fyi===true&&state!=="outdated")tg.append(el("span","ai-fyi","FYI"));
   // Said in words on the one line, so a card left behind by an edit is seen at rest and never by its colour alone.
   if(state==="outdated")tg.append(el("span","ai-fyi q-chg",STATE_LABEL.outdated));

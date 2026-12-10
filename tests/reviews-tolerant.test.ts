@@ -114,7 +114,7 @@ describe("the page itself never zeroes the list over one bad entry", () => {
     const reviews = [good(1), { id: "ask-20250101T000000-old001", doc: "one.md", text: "no anchor" }, null, "junk", good(2), raw(id(3), { anchor: { recordId: 7 } }), raw(id(4), { replies: "x" }), raw(id(5), { reply: { outcome: "answered" } }), good(6)];
     const p = await askPage({ src: DOC("one.md"), author: true, handler: () => ({ status: 200, json: { reviews } }) });
     expect(p.rec("c-window").querySelectorAll(".query").map((q) => q.id)).toEqual([id(1), id(2), id(4), id(5), id(6)].map((x) => `q-${x}`));
-    expect(p.$("asks-btn").textContent).toBe("5 comments");
+    expect(p.$("asks-btn").textContent).toBe("5 open comments");
     expect(p.$("asks-note").textContent).toContain("4 review files could not be read");
   });
   it("an answer that is not a list at all leaves the page working", async () => {

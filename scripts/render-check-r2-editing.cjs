@@ -359,6 +359,44 @@ ITEMS[13] = async ({ browser, w, h, scheme, A, R }) => {
   await r.ctx.close();
 };
 
+function seedResolved(file) {
+  const fs = require("fs"), path = require("path");
+  const dir = path.join(path.dirname(file), "reviews"); fs.mkdirSync(dir, { recursive: true });
+  const doc = path.basename(file), y = new Date().getFullYear();
+  const one = (id, rec, o) => fs.writeFileSync(path.join(dir, id + ".json"), JSON.stringify({ id, doc, created: `${y}-12-09T10:00:00.000Z`, kind: "comment", reader: "Mara", anchor: { recordId: rec, quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" }, ...o }));
+  one("ask-20261209T100000-aa0001", "c-scattered", { text: "Is Slack really where most decisions happen, or is that our team only?", status: "resolved", resolved_by: "Sam", resolved_on: `${y}-12-11T09:00:00.000Z`, replies: [{ ts: `${y}-12-10T09:00:00.000Z`, by: "Sam", text: "Three teams said the same in the interviews." }] });
+  one("ask-20261209T100000-aa0002", "n-artifact", { text: "Can we link the artifact examples here?", status: "pending" });
+}
+ITEMS[14] = async ({ browser, w, h, scheme, A, R, file, rfile }) => {
+  const tag = `14-${w}-${scheme}`;
+  seedResolved(file); seedResolved(rfile);
+  for (const [port, who] of [[A, "author"], [R, "reader"]]) {
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port);
+    await p.waitForTimeout(600);
+    const card = p.locator("#q-ask-20261209T100000-aa0001");
+    await card.scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+    const closed = (await card.locator(".q-tg").innerText()).replace(/\s+/g, " ").trim();
+    check(`${tag} ${who}: the resolved thread is one line ${JSON.stringify(closed)}`, closed === "✓ Resolved by Sam, 11 Dec" && !(await card.locator(".qtext").isVisible()));
+    await shot(p, `${tag}-${who}-resolved-folded`);
+    await card.locator(".q-tg").click(); await p.waitForTimeout(300);
+    check(`${tag} ${who}: a click opens the thread`, (await card.getAttribute("data-open")) === "1" && (await card.locator(".qtext").isVisible()) && (await card.locator(".qreply").isVisible()) && !(await card.locator(".q-res").isVisible()));
+    await shot(p, `${tag}-${who}-resolved-open`);
+    if (who === "author") {
+      const open = p.locator("#q-ask-20261209T100000-aa0002");
+      await open.scrollIntoViewIfNeeded();
+      if ((await open.getAttribute("data-open")) !== "1") { await open.locator(".q-tg").click(); await p.waitForTimeout(200); }
+      await open.locator(".q-resolve").click(); await p.waitForTimeout(1200);
+      const o2 = p.locator("#q-ask-20261209T100000-aa0002");
+      if ((await o2.getAttribute("data-open")) === "1") { await o2.locator(".q-tg").click(); await p.waitForTimeout(200); }
+      const t2 = (await o2.locator(".q-tg").innerText()).replace(/\s+/g, " ").trim();
+      check(`${tag} author: resolved from the page folds to ${JSON.stringify(t2)}`, /^✓ Resolved \d{1,2} [A-Z][a-z]{2}$/.test(t2));
+      await shot(p, `${tag}-author-resolved-from-page`);
+    }
+    check(`${tag} ${who} no page errors ${JSON.stringify(errs)}`, errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
@@ -371,7 +409,7 @@ ITEMS[13] = async ({ browser, w, h, scheme, A, R }) => {
       const a = await serve(startServer, fixtures[fx], 4890, true);
       const r = await serve(startServer, fixtures[fx], 4891, false);
       console.log("item", it, w, scheme);
-      try { await ITEMS[it]({ browser, w, h, scheme, A: 4890, R: 4891, file: a.file, startServer }); }
+      try { await ITEMS[it]({ browser, w, h, scheme, A: 4890, R: 4891, file: a.file, rfile: r.file, startServer }); }
       catch (e) { check(`item ${it} ${w} ${scheme} threw ${String(e).slice(0, 300)}`, false); }
       a.server.close(); r.server.close();
     }

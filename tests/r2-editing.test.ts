@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { authorScript } from "../src/author-client.js";
 import { announceSlack } from "../src/announce.js";
-import { askHtml } from "../src/ask-client.js";
+import { ASK_CSS, askHtml, askScript } from "../src/ask-client.js";
+import { patchReview, readReview, type Review } from "../src/reviews.js";
 import { agentScript } from "../src/agent-client.js";
 import { El } from "./fake-dom.js";
 import { closeAll, openPage, serveDoc, type GuidePage } from "./guide-page.js";
@@ -281,5 +282,32 @@ describe("12. 'N to review' leaves out the author's own approvals and edits", ()
   });
   it("the queue (an agent's review, records changed since approved) is counted as before", () => {
     expect(n({ ref: { who: "page" }, review: true }, 5, true, 2)).toBe(2);
+  });
+});
+
+describe("14. a resolved thread folds to one line: 'Resolved by NAME, DAY'", () => {
+  const base = { id: "r1", doc: "d", created: "2026-12-01T10:00:00Z", reader: "Mara", kind: "comment", text: "Why?", status: "pending", anchor: { recordId: "c1", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "" } } as unknown as Review;
+  it("a resolve stamps when (and who, when the caller knows); a reopen takes both off", () => {
+    const at = new Date("2026-12-11T09:00:00Z");
+    const done = patchReview(base, { status: "resolved", resolvedBy: "Sam" }, at);
+    expect(done.ok && [done.review.resolved_on, done.review.resolved_by]).toEqual(["2026-12-11T09:00:00.000Z", "Sam"]);
+    const page = patchReview(base, { status: "resolved" }, at);
+    expect(page.ok && [page.review.resolved_on, page.review.resolved_by]).toEqual(["2026-12-11T09:00:00.000Z", undefined]);
+    const back = patchReview((done as { review: Review }).review, { status: "pending" }, at);
+    expect(back.ok && [back.review.resolved_on, back.review.resolved_by]).toEqual([undefined, undefined]);
+    expect(readReview({ ...base, resolved_on: 5 }, "r1")).toBe("resolved_on is not text");
+  });
+  it("the card's one line says who and when; the thread opens on a click (CSS hides the rest only while closed)", () => {
+    const js = askScript();
+    const src = js.slice(js.indexOf("function resolvedLine"), js.indexOf("function cardState"));
+    const line = new Function(src + "; return resolvedLine;")() as (a: unknown) => string;
+    const y = new Date().getFullYear();
+    expect(line({ resolved_by: "Sam", resolved_on: `${y}-12-11T09:00:00Z` })).toBe("Resolved by Sam, 11 Dec");
+    expect(line({ resolved_on: `${y}-12-11T09:00:00Z` })).toBe("Resolved 11 Dec");
+    expect(line({ resolved_by: "Sam", resolved_on: "2025-03-02T09:00:00Z" })).toBe("Resolved by Sam, 2 Mar 2025");
+    expect(line({})).toBe("Resolved");
+    const css = ASK_CSS;
+    expect(css).toContain('.query[data-state="resolved"][data-open="0"] .q-tg>:not(.q-tick,.q-res){display:none}');
+    expect(css).toContain('.query[data-state="resolved"][data-open="1"] .q-res{display:none}');
   });
 });

@@ -179,7 +179,7 @@ export function actOnReview(file: string, verb: "resolve" | "reply", id: string,
       cur = next.review;
     }
     if (verb === "resolve") {
-      const next = patchReview(cur, { status: "resolved" });
+      const next = patchReview(cur, { status: "resolved", resolvedBy: by });
       if (!next.ok) return next;
       cur = next.review;
     }
