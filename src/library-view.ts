@@ -21,6 +21,9 @@ export const TAGS_MAX = 200;
 
 const esc = escapeHtml;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Which docs come first under "Needs attention first": the most pressing reason a doc has (an open conflict, a review day passed, records to review in a settled doc, no change for long); no reason last. */
+const ATTN_RANK: Record<string, number> = { conflicts: 1, review: 2, pending: 3, stale: 4 };
+export const attnRank = (e: { attention: readonly { kind: string }[] }): number => Math.min(9, ...e.attention.map((a) => ATTN_RANK[a.kind] ?? 9));
 const n = (x: number) => x.toLocaleString("en-US");
 const plural = (count: number, one: string, many = `${one}s`) => `${n(count)} ${count === 1 ? one : many}`;
 const day = (iso: string) => shortDate(iso, true);
@@ -55,7 +58,7 @@ function decisionChip(d: LibDecision): string {
 function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = new Map()): string {
   const sortTitle = esc(shownTitle(e.title).slice(0, 80).toLowerCase());
   if (e.error) {
-    return `<li class="card card-err" data-i="${i}" data-status="none" data-so="${DOC_STATUSES.length}" data-attn="0" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
+    return `<li class="card card-err" data-i="${i}" data-status="none" data-so="${DOC_STATUSES.length}" data-attn="0" data-ar="9" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
       `<span class="card-t">${esc(e.rel)}</span>` +
       `<p class="card-e"><span class="st st-err">Not built</span> ${esc(e.rel)}:${e.error.line}: ${esc(e.error.message.slice(0, 400))}${e.error.count > 1 ? ` (and ${n(e.error.count - 1)} more)` : ""}</p>` +
       `<p class="card-s" hidden></p></li>`;
@@ -67,15 +70,16 @@ function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = n
   if (e.shared) meta.push(esc(`Shared ${day(e.shared)}`));
   if (e.verified) meta.push(esc(`Verified until ${day(e.verified.until)}`));
   const counts = [plural(e.sections, "section"), plural(e.records, "record")];
-  const flags = `${e.pending ? `<span class="pend">${n(e.pending)} ${e.pending === 1 ? "needs" : "need"} your review</span>` : ""}${e.conflicts ? `<span class="conf">${plural(e.conflicts, "open conflict")}</span>` : ""}`;
+  // A count of records to review is neutral: amber is kept for what Needs attention counts (the reasons block above).
+  const flags = `${e.pending ? `<span class="trv">${n(e.pending)} to review</span>` : ""}${e.conflicts ? `<span class="conf">${plural(e.conflicts, "open conflict")}</span>` : ""}`;
   const l = e.latest;
-  return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-tg="${e.tags.map((t) => tagAt.get(t)).filter((x) => x !== undefined).join(" ")}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
+  return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-ar="${attnRank(e)}" data-tg="${e.tags.map((t) => tagAt.get(t)).filter((x) => x !== undefined).join(" ")}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
     `<a class="card-t" href="${e.slug}.html">${esc(shownTitle(e.title))}</a>` +
+    (e.attention.length ? `<ul class="card-a">${e.attention.map((a) => `<li>${esc(a.text)}</li>`).join("")}</ul>` : "") +
     `<p class="card-m"><span class="st st-${status}">${e.status ? cap(e.status) : "No status"}</span><span class="card-dt">${meta.join(" · ")}</span></p>` +
     `<p class="card-n"><span>${counts.join(" · ")}</span>${flags}</p>` +
     (l ? `<p class="card-d"><span class="k">Latest decision</span> ${decisionChip(l)} <span class="card-dd">${l.date ? `${esc(day(l.date))} · ` : ""}<bdi>${esc(l.title)}</bdi></span></p>` : "") +
     (e.owner || e.tags.length ? `<p class="card-o">${e.owner ? `<span class="own"><span class="k">Owner</span> <bdi>${esc(e.owner)}</bdi></span>` : ""}${e.tags.map((t) => (tagAt.has(t) ? `<button type="button" class="tag" data-tag="${tagAt.get(t)}" aria-pressed="false" title="Show docs tagged ${esc(t)}">${esc(t)}</button>` : `<span class="tag">${esc(t)}</span>`)).join("")}</p>` : "") +
-    (e.attention.length ? `<ul class="card-a">${e.attention.map((a) => `<li>${esc(a.text)}</li>`).join("")}</ul>` : "") +
     `<p class="card-s" hidden></p></li>`;
 }
 
@@ -163,7 +167,8 @@ a.card-t:hover{text-decoration:underline;text-decoration-thickness:1px}
 .ds-proposed{border-style:dashed}
 .ds-superseded{border-color:var(--graphite);color:var(--graphite);text-decoration:line-through}
 .ds-rejected{border-color:var(--red);color:var(--red)}
-.pend{display:inline-block;padding:3px 8px 2px;border:1.5px dashed var(--amber);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
+.trv{display:inline-block;padding:3px 8px 2px;border:1px solid var(--hair);border-radius:var(--round);font:500 var(--t1)/1.2 var(--sans);color:var(--graphite)}
+.pend{display:inline-block;padding:3px 8px 2px;border:1.5px dashed var(--graphite);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
 .conf{display:inline-block;padding:3px 8px 2px;border:1.5px solid var(--k-conflict);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
 .tag{display:inline-block;max-width:100%;padding:3px 10px;border:1px solid var(--hair);border-radius:var(--round);font:500 var(--t1)/1.4 var(--sans);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.tag{background:transparent;cursor:pointer;line-height:1.4}
@@ -174,7 +179,7 @@ button.tag[aria-pressed="true"]{background:var(--brand);border-color:var(--brand
 .tchip .tn{max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:isolate}
 .tmore{border-style:dashed}
 .own{display:inline-flex;align-items:baseline;margin-right:4px}
-.card-a{margin-top:auto;padding:8px 12px;border-left:3px solid var(--amber);background:var(--amber-soft);font:500 var(--t2)/1.4 var(--sans)}
+.card-a{padding:8px 12px;border-left:3px solid var(--amber);background:var(--amber-soft);font:500 var(--t2)/1.4 var(--sans)}
 .card-e{font:500 var(--t2)/1.5 var(--sans)}
 .card-err{border-style:dashed}
 .card-s{padding-top:8px;border-top:1px solid var(--hair);font:400 var(--t2)/1.5 var(--serif)}
@@ -255,7 +260,9 @@ const docsList=$("lib-docs"),decsList=$("lib-decs"),live=$("lib-live"),none=$("l
 const cards=[...docsList.querySelectorAll(".card")],decs=[...decsList.querySelectorAll(".dec")];
 const snips=cards.map(c=>c.querySelector(".card-s")),heads=cards.map(c=>c.querySelector(".card-t"));
 const KIND=["Title","Decision","Claim","Text"];
-const st={view:"docs",status:{},state:{},tags:{},attn:false,sort:sortSel.value||"updated",q:""};
+// The first sort offered is the one the page opens in: Needs attention first when a doc needs it, else Last changed.
+const SORT0=(sortSel.querySelector("option")||{value:"updated"}).value;
+const st={view:"docs",status:{},state:{},tags:{},attn:false,sort:sortSel.value||SORT0,q:""};
 // Tags by number: a chip and a card's tag carry the number, the name is the chip's own text.
 const tagChips=[...D.querySelectorAll("#lib-tags button[data-tag]")],tagMore=$("lib-tags-more");
 const TAGN=[];for(const b of tagChips){const n=b.querySelector(".tn");TAGN[+b.dataset.tag]=n?n.textContent:"";}
@@ -279,6 +286,7 @@ function order(list,items){
 const byTitle=(a,b)=>a.dataset.title<b.dataset.title?-1:a.dataset.title>b.dataset.title?1:(+a.dataset.i)-(+b.dataset.i);
 const SORTS={
   title:byTitle,
+  need:(a,b)=>(+a.dataset.ar)-(+b.dataset.ar)||SORTS.updated(a,b),
   updated:(a,b)=>a.dataset.updated>b.dataset.updated?-1:a.dataset.updated<b.dataset.updated?1:byTitle(a,b),
   status:(a,b)=>(+a.dataset.so)-(+b.dataset.so)||byTitle(a,b)
 };
@@ -305,7 +313,7 @@ function applyDocs(){
     }else if(!sn.hidden){sn.hidden=true;sn.replaceChildren();}
     if(ok)shown++;
   });
-  const cmp=rank?(a,b)=>{const x=rank.get(+a.dataset.i),y=rank.get(+b.dataset.i);return (x?x.at:1e9)-(y?y.at:1e9)||byTitle(a,b);}:(SORTS[st.sort]||SORTS.updated);
+  const cmp=rank?(a,b)=>{const x=rank.get(+a.dataset.i),y=rank.get(+b.dataset.i);return (x?x.at:1e9)-(y?y.at:1e9)||byTitle(a,b);}:(SORTS[st.sort]||SORTS[SORT0]);
   order(docsList,[...cards].sort(cmp));
   const filtered=sts.length||st.attn||tgs.length||rank;
   live.textContent=filtered?shown.toLocaleString("en-US")+" of "+plural(cards.length,"doc")+(rank?" for"+quoted():""):plural(cards.length,"doc");
@@ -347,7 +355,7 @@ function sync(){
 // The search and filters live in the page address (after #), so Back, Forward, a reload and a pasted link restore them.
 // Read as data only: a value is kept when it names a chip, a tag or a sort this page has, and is never written as HTML.
 const HIST=typeof history==="object"&&history&&typeof location==="object"&&location&&typeof URLSearchParams==="function"?history:null;
-const SORT_KEYS=["updated","title","status"];
+const SORT_KEYS=[...sortSel.querySelectorAll("option")].map(o=>o.value);
 const has=(sel,key)=>[...D.querySelectorAll(sel)].map(b=>b.dataset[key]);
 function addr(){
   const u=new URLSearchParams();
@@ -356,7 +364,7 @@ function addr(){
   if(on(st.status).length)u.set("status",on(st.status).join(","));
   for(const t of on(st.tags))if(TAGN[+t])u.append("tag",TAGN[+t]);
   if(st.attn)u.set("attn","1");
-  if(st.sort!=="updated")u.set("sort",st.sort);
+  if(st.sort!==SORT0)u.set("sort",st.sort);
   if(on(st.state).length)u.set("state",on(st.state).join(","));
   return u.toString();
 }
@@ -378,7 +386,7 @@ function fromAddr(){
   st.state=pick(u.get("state"),has("button[data-state]","state"));
   st.tags={};for(const t of u.getAll("tag").slice(0,40)){const i=t?TAGN.indexOf(t):-1;if(i>=0)st.tags[i]=true;}
   st.attn=u.get("attn")==="1"&&!!$("lib-attn");
-  st.sort=SORT_KEYS.includes(u.get("sort"))?u.get("sort"):"updated";
+  st.sort=SORT_KEYS.includes(u.get("sort"))?u.get("sort"):SORT0;
   if(tm)clearTimeout(tm);tm=0;
   return true;
 }
@@ -410,7 +418,7 @@ D.addEventListener("click",(e)=>{
     act();q.focus();
   }
 });
-sortSel.addEventListener("change",()=>{settle();st.sort=SORT_KEYS.includes(sortSel.value)?sortSel.value:"updated";act();});
+sortSel.addEventListener("change",()=>{settle();st.sort=SORT_KEYS.includes(sortSel.value)?sortSel.value:SORT0;act();});
 if(typeof addEventListener==="function"){
   const back=()=>{const h=(location.hash||"").replace(/^#/,"");if(h===addr())return;if(fromAddr())apply();};
   addEventListener("popstate",back);addEventListener("hashchange",back);
@@ -513,8 +521,9 @@ ${tail}<script type="module">${script}</script>
   const tagChips = tagList.map((t, i) => `<button type="button" class="fchip tchip" data-tag="${i}"${i >= TAGS_OPEN ? ' data-more="1"' : ""} aria-pressed="false"><span class="tn">${esc(t)}</span> <span class="fn">${n(tagCount.get(t) as number)}</span></button>`).join("");
   const tagRow = tagList.length ? `<div class="lib-ctl lib-tags" data-for="docs"><div class="chips" id="lib-tags" role="group" aria-label="Tags"><span class="k">Tags</span>${tagChips}${tagList.length > TAGS_OPEN ? `<button type="button" class="fchip tmore" id="lib-tags-more" aria-expanded="false" hidden></button>` : ""}</div></div>\n` : "";
   const stateChips = DECISION_STATES.filter((s) => byState.has(s)).map((s) => chip("state", s, cap(s), byState.get(s) as number)).join("");
-  // Cards are written newest change first: the order the page opens in, and the order it has with the script off.
-  const first = entries.map((e, i) => ({ e, i })).sort((a, b) => ((a.e.updated ?? "") > (b.e.updated ?? "") ? -1 : (a.e.updated ?? "") < (b.e.updated ?? "") ? 1 : shownTitle(a.e.title).toLowerCase() < shownTitle(b.e.title).toLowerCase() ? -1 : shownTitle(a.e.title).toLowerCase() > shownTitle(b.e.title).toLowerCase() ? 1 : a.i - b.i));
+  // Cards are written in the order the page opens in, and the order it has with the script off: docs that need attention
+  // first (the most pressing reason first), then newest change first.
+  const first = entries.map((e, i) => ({ e, i })).sort((a, b) => attnRank(a.e) - attnRank(b.e) || ((a.e.updated ?? "") > (b.e.updated ?? "") ? -1 : (a.e.updated ?? "") < (b.e.updated ?? "") ? 1 : shownTitle(a.e.title).toLowerCase() < shownTitle(b.e.title).toLowerCase() ? -1 : shownTitle(a.e.title).toLowerCase() > shownTitle(b.e.title).toLowerCase() ? 1 : a.i - b.i));
   const failed = entries.filter((e) => e.error).length;
   const notes =
     (lib.unreached ? `<p class="lib-cap lib-partial" role="note">Partial library: ${n(lib.unreached)} of ${plural(entries.length, "doc")} were not built because the build ran out of time. They are listed below as Not built. Build a subfolder, or allow longer with ${ENV_PREFIX}_BUDGET_MS.</p>\n` : "") +
@@ -525,7 +534,7 @@ ${tail}<script type="module">${script}</script>
 ${notes}<div class="lib-find" role="search"><label class="vh" for="lib-q">Search the library</label><input id="lib-q" type="search" placeholder="Search titles, decisions and text" autocomplete="off" spellcheck="false" aria-controls="lib-docs lib-decs"><kbd aria-hidden="true">/</kbd></div>
 <div class="lib-ctl" data-for="docs"><div class="chips" id="lib-status" role="group" aria-label="Status">${statusChips}</div>` +
     (attn ? `<button type="button" class="fchip fchip-attn" id="lib-attn" aria-pressed="false">Needs attention <span class="fn">${n(attn)}</span></button>` : "") +
-    `<label class="lib-sort">Sort <select id="lib-sort"><option value="updated">Last changed</option><option value="title">Title</option><option value="status">Status</option></select></label></div>
+    `<label class="lib-sort">Sort <select id="lib-sort">${attn ? `<option value="need">Needs attention first</option>` : ""}<option value="updated">Last changed</option><option value="title">Title</option><option value="status">Status</option></select></label></div>
 ${tagRow}<div class="lib-ctl" data-for="decisions" hidden><div class="chips" id="lib-states" role="group" aria-label="Decision state">${stateChips}</div></div>
 <p class="lib-live" id="lib-live" role="status" aria-live="polite">${plural(entries.length, "doc")}</p>
 <ol class="cards" id="lib-docs">

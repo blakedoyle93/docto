@@ -61,9 +61,9 @@ function library() {
 }
 
 describe("library page: search", () => {
-  it("opens with every doc, newest change first, and says how many", () => {
+  it("opens with every doc, the ones that need attention first, then newest change first, and says how many", () => {
     const p = openPage(renderLibrary(library()));
-    expect(p.titles()).toEqual(["Approval flow", "Refund policy", "Cache plan", "Seat holds", "Old research"]);
+    expect(p.titles()).toEqual(["Seat holds", "Old research", "Approval flow", "Refund policy", "Cache plan"]);
     expect(p.live()).toMatch(/5 docs/);
   });
 
@@ -94,7 +94,7 @@ describe("library page: search", () => {
     const p = openPage(renderLibrary(library()));
     await p.search("seat");
     await p.search("");
-    expect(p.titles()).toEqual(["Approval flow", "Refund policy", "Cache plan", "Seat holds", "Old research"]);
+    expect(p.titles()).toEqual(["Seat holds", "Old research", "Approval flow", "Refund policy", "Cache plan"]);
     expect(p.cards().every((c) => p.snippet(c).hidden)).toBe(true);
   });
 
@@ -145,9 +145,9 @@ describe("library page: filters, sort and views", () => {
     expect(p.document.querySelector(`#lib-status button[data-status="built"]`)).toBeNull();
     await p.click(`#lib-status button[data-status="researching"]`);
     expect(chip("researching").getAttribute("aria-pressed")).toBe("true");
-    expect(p.titles()).toEqual(["Refund policy", "Old research"]);
+    expect(p.titles()).toEqual(["Old research", "Refund policy"]);
     await p.click(`#lib-status button[data-status="shipped"]`);
-    expect(p.titles()).toEqual(["Refund policy", "Cache plan", "Old research"]);
+    expect(p.titles()).toEqual(["Old research", "Refund policy", "Cache plan"]);
     await p.search("seat");
     expect(p.titles()).toEqual(["Cache plan", "Refund policy"]);
     await p.search("");
