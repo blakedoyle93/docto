@@ -77,3 +77,20 @@ describe("4. a page resolve keeps the name (P15)", () => {
     expect(js).toMatch(/patch\(id,\{status:"resolved",by:me\(\)\}\)/);
   });
 });
+
+import { parseDoc } from "../src/parse.js";
+import { renderDoc } from "../src/render.js";
+describe("5. the header says approved once (P25, Claude pick)", () => {
+  const doc = (a: string, b: string) => `---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim{id=c1 section=s ${a}}\nOne.\n:::\n\n:::claim{id=c2 section=s ${b}}\nTwo.\n:::\n`;
+  const head = (src: string) => { const h = renderDoc(parseDoc(src, "d.md").doc, undefined, { standalone: true }); return h.slice(0, h.indexOf('class="doc-section"')); };
+  it("every record approved by one person: 'Approved by Sam, ...' and no 'All records approved'", () => {
+    const h = head(doc("status=approved approved_by=Sam approved_on=2026-12-09", "status=approved approved_by=Sam approved_on=2026-12-10"));
+    expect(h).toContain("Approved by Sam, 10 Dec 2026");
+    expect(h).not.toContain("All records approved");
+  });
+  it("approved by two people (no Approved by line): the status line still says 'All records approved'", () => {
+    const h = head(doc("status=approved approved_by=Sam approved_on=2026-12-09", "status=approved approved_by=Dana approved_on=2026-12-10"));
+    expect(h).not.toContain("Approved by");
+    expect(h).toContain("All records approved");
+  });
+});
