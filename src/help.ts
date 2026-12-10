@@ -419,6 +419,14 @@ export const COMMANDS: CommandDoc[] = [
     notes: () => ["No ::: lines come out. A section is a ## heading, a text record a paragraph, evidence a quote with its source, an options record a table with the chosen row marked, a decision carries who and when, and a flow, sequence, timeline or mock is its list of steps. A chart is its table of numbers.", "Left out: hidden records, record ids, approval stamps and comments. Paths on your machine are replaced, each with a warning. The doc is not changed."],
   },
   {
+    name: "announce", group: "Share", summary: "print the Slack message that shares one doc (you post it)",
+    usage: ["announce <file.md> --slack [--link URL]"],
+    flags: [["--slack", "Slack mrkdwn (the only format, so it may be left out)"], ["--link URL", "An https link to the doc (a hosted copy, a repo page), written as Slack link markup"]],
+    examples: ["announce holds.md --slack --link https://github.com/o/r/blob/main/docs/holds.md | pbcopy"],
+    exit: ["0  the message was printed", "1  the doc has errors or --link is not an https address"],
+    notes: () => [`At most six lines, from the doc only, the same every time: the title, its ask, the status with how many records are not reviewed yet, the latest decision (marked not reviewed yet when it is pending), the open questions (unticked problem questions and open conflicts), the link. & < and > are escaped. A pending record is never called approved.`, "Nothing is sent: post it with your own Slack tool after the person says send. The doc is not changed."],
+  },
+  {
     name: "help", group: "Help", summary: "show the help for one command",
     usage: ["help [<command> [<record type>]]"],
     examples: ["help set", "help add impact"],
