@@ -372,7 +372,7 @@ const SETTLED: (DocStatus | undefined)[] = ["decided", "built", "shipped"];
 export function attentionOf(f: DocFacts, now: Date, staleDays: number): Attention[] {
   if (f.error) return [];
   const out: Attention[] = [];
-  if (SETTLED.includes(f.status) && f.pending > 0) out.push({ kind: "pending", text: `${plural(f.pending, "pending record")} in a ${f.status} doc` });
+  if (SETTLED.includes(f.status) && f.pending > 0) out.push({ kind: "pending", text: `${plural(f.pending, "record")} to review in a ${f.status} doc` });
   if (f.conflicts > 0) out.push({ kind: "conflicts", text: plural(f.conflicts, "open conflict") });
   // Only a doc that says it is still being worked on can go stale: a shipped or archived doc is meant to sit still.
   const last = f.updated ?? f.shared ?? f.created;

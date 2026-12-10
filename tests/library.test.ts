@@ -815,13 +815,13 @@ describe("library: a library that is not whole says so", () => {
 });
 
 describe("library: a card counts what a reader of the doc can see, in the doc's own words", () => {
-  it("a draft decision is marked Draft and a pending one Not reviewed yet, as the doc's own trail marks them", () => {
+  it("a draft decision is marked Draft and a pending one To review (the library's one review word)", () => {
     const root = tempDir("draft");
     put(root, "a.md", docSource({ title: "A", body: CLAIM + decision("d1", "A draft call.", "status=draft state=proposed") + decision("d2", "A pending call.", "status=pending state=proposed") }));
     const { lib, pages } = collect(root);
     const page = parseHtml(/<body[^>]*>([\s\S]*)<\/body>/.exec(renderLibrary(lib))![1]!.replace(/<script[\s\S]*?<\/script>/g, ""));
     const marks = Object.fromEntries(page.querySelectorAll("#lib-decs .dec").map((li) => [li.querySelector(".dec-t")!.textContent, li.querySelector(".pend")!.textContent]));
-    expect(marks).toEqual({ "A draft call.": "Draft", "A pending call.": "Not reviewed yet" });
+    expect(marks).toEqual({ "A draft call.": "Draft", "A pending call.": "To review" });
     // The reader page keeps Draft, but review state is the author's: no "Not reviewed yet" on a reader's page (U2b, render.ts).
     const doc = pages.get("a")!;
     expect(doc).toContain(">Draft<");
@@ -836,7 +836,7 @@ describe("library: a card counts what a reader of the doc can see, in the doc's 
     const a = entry(lib, "a.md");
     expect([a.records, a.pending, a.attention]).toEqual([2, 0, []]);
     const b = entry(lib, "b.md");
-    expect([b.records, b.pending, b.attention.map((x) => x.text)]).toEqual([2, 1, ["1 pending record in a decided doc"]]);
+    expect([b.records, b.pending, b.attention.map((x) => x.text)]).toEqual([2, 1, ["1 record to review in a decided doc"]]);
   });
 });
 

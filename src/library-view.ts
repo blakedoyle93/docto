@@ -8,7 +8,7 @@ import { fontCss } from "./fonts.js";
 import type { LibDecision, LibEntry, Library, UpdatedFrom } from "./library.js";
 import { LIB_JS, buildSearchIndex } from "./library-search.js";
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
-import { DECISION_STATES, DOC_STATUSES, REVIEW_LABELS } from "./records.js";
+import { DECISION_STATES, DOC_STATUSES } from "./records.js";
 import { LIGHT_PALETTE, THEME_CSS, THEME_HEAD, THEME_HEAD_SCRIPT, THEME_JS, contentPolicy, escapeHtml, tidyScript } from "./render.js";
 import { ROBOTS_META } from "./seo-meta.js";
 
@@ -51,8 +51,11 @@ export const UPDATED_FROM: Record<UpdatedFrom, string> = {
 const UPDATED_FROM_DIRTY = "From the file's modified time (it has a change that is not committed)";
 export const updatedFromText = (e: { updatedFrom?: UpdatedFrom; dated?: unknown; dirty?: boolean }): string => (e.updatedFrom === "file" && e.dirty ? UPDATED_FROM_DIRTY : e.updatedFrom ? UPDATED_FROM[e.updatedFrom] : "");
 
+/** The library's one review vocabulary, the doc page's: "approved", and "to review" for what is not (a draft says so). */
+export const LIB_REVIEW = { pending: "To review", draft: "Draft" } as const;
+
 function decisionChip(d: LibDecision): string {
-  return `<span class="ds ds-${d.state}">${cap(d.state)}</span>${d.pending ? ` <span class="pend">${esc(REVIEW_LABELS[d.draft ? "draft" : "pending"])}</span>` : ""}`;
+  return `<span class="ds ds-${d.state}">${cap(d.state)}</span>${d.pending ? ` <span class="pend">${esc(LIB_REVIEW[d.draft ? "draft" : "pending"])}</span>` : ""}`;
 }
 
 function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = new Map()): string {
@@ -68,7 +71,7 @@ function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = n
   if (e.updated) meta.push(`<span class="card-up" title="${esc(updatedFromText(e))}">Updated ${esc(day(e.updated))}</span>`);
   if (e.created) meta.push(esc(`Created ${day(e.created)}`));
   if (e.shared) meta.push(esc(`Shared ${day(e.shared)}`));
-  if (e.verified) meta.push(esc(`Verified until ${day(e.verified.until)}`));
+  if (e.verified) meta.push(esc(`Review by ${day(e.verified.until)}`));
   const counts = [plural(e.sections, "section"), plural(e.records, "record")];
   // A count of records to review is neutral: amber is kept for what Needs attention counts (the reasons block above).
   const flags = `${e.pending ? `<span class="trv">${n(e.pending)} to review</span>` : ""}${e.conflicts ? `<span class="conf">${plural(e.conflicts, "open conflict")}</span>` : ""}`;
@@ -304,7 +307,7 @@ function applyDocs(){
     if(ok&&rank){
       const p=rank.get(i).p,href=heads[j].getAttribute("href");
       sn.replaceChildren();
-      const k=D.createElement("span");k.className="k";k.textContent=(KIND[IX.pk[p]]||"Text")+(IX.pn&&IX.pn[p]?" \u00b7 "+(IX.pn[p]===2?"draft":"pending"):"");
+      const k=D.createElement("span");k.className="k";k.textContent=(KIND[IX.pk[p]]||"Text")+(IX.pn&&IX.pn[p]?" \u00b7 "+(IX.pn[p]===2?"draft":"to review"):"");
       const body=href?D.createElement("a"):D.createElement("span");
       if(href)body.setAttribute("href",IX.pa[p]?href+"#"+IX.pa[p]:href);
       paint(body,libSnippet(IX.pt[p],st.q,180));
@@ -493,7 +496,7 @@ ${LIBRARY_CSS}${LOGO_DARK_CSS}</style>
   const skipped = lib.skipped.length
     ? `<details class="lib-skip"><summary>${plural(lib.skipped.length, "file")} or ${lib.skipped.length === 1 ? "folder was" : "folders were"} skipped</summary><ul>${lib.skipped.slice(0, 200).map((s) => `<li><bdi>${esc(s.rel)}</bdi>: ${esc(s.reason)}</li>`).join("")}</ul></details>`
     : "";
-  const foot = `<p class="lib-foot">Built ${esc(day(lib.built))} by ${NAME} from files on one machine. Nothing on this page is fetched or sent anywhere. Needs attention is counted as of that day: a doc still researching or decided with no change for ${n(lib.staleDays)} days, pending records in a doc marked decided, built or shipped, an open conflict, or a doc verified until a day that has passed.</p>`;
+  const foot = `<p class="lib-foot">Built ${esc(day(lib.built))} by ${NAME} from files on one machine. Nothing on this page is fetched or sent anywhere. Needs attention is counted as of that day: a doc still researching or decided with no change for ${n(lib.staleDays)} days, records to review in a doc marked decided, built or shipped, an open conflict, or a doc verified until a day that has passed.</p>`;
   const tail = `${skipped}\n${foot}\n</main>\n`;
   if (entries.length === 0) {
     return `${head}<div class="lib-empty" id="lib-empty"><h2>No docs here yet</h2><p>This folder holds no ${NAME} doc: a markdown file with the frontmatter and <code>:::</code> records ${CMD} writes.</p><p>Make the first one: <code>${CMD} new plan.md --title "Your feature"</code>, then build the library again.</p></div>

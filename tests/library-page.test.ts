@@ -161,7 +161,7 @@ describe("library page: filters, sort and views", () => {
     expect(p.$("lib-attn").textContent).toMatch(/Needs attention\s*2/);
     await p.click("#lib-attn");
     expect(p.titles()).toEqual(["Seat holds", "Old research"]);
-    expect(p.cards()[0]!.querySelector(".card-a")!.textContent).toMatch(/1 pending record in a decided doc/);
+    expect(p.cards()[0]!.querySelector(".card-a")!.textContent).toMatch(/1 record to review in a decided doc/);
     expect(p.cards()[1]!.querySelector(".card-a")!.textContent).toMatch(/No change for 340 days/);
   });
 
@@ -184,7 +184,7 @@ describe("library page: filters, sort and views", () => {
     const rows = p.decs();
     expect(rows.map((r) => r.querySelector("a")!.getAttribute("href"))).toEqual(["cache.html#r=d3", "holds.html#r=d1", "holds.html#r=d0", "refunds.html#r=d2"]);
     expect(rows.map((r) => r.dataset.state)).toEqual(["made", "made", "rejected", "proposed"]);
-    expect(rows[3]!.textContent).toMatch(/Not reviewed yet/);
+    expect(rows[3]!.textContent).toMatch(/To review/);
     expect(p.live()).toMatch(/4 decisions/);
   });
 
@@ -290,9 +290,9 @@ describe("library page: a snippet says when what it quotes is not approved", () 
     const p = openPage(renderLibrary(collectLibrary(root, { now: NOW })));
     const label = async (q: string) => { await p.search(q); return p.snippet(p.cards()[0]!).querySelector(".k")!.textContent; };
     expect(await label("walruses")).toBe("Claim");
-    expect(await label("zebras")).toBe("Claim · pending");
+    expect(await label("zebras")).toBe("Claim · to review");
     expect(await label("okapis")).toBe("Claim · draft");
-    expect(await label("quagga")).toBe("Decision · pending");
+    expect(await label("quagga")).toBe("Decision · to review");
   });
 });
 
