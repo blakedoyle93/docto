@@ -745,8 +745,7 @@ body{counter-reset:sec}
 .fold{margin:0 0 var(--s5)}
 .fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
 .fold>summary::-webkit-details-marker{display:none}
-.fold>summary::before{content:"";flex:none;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform 120ms var(--ease)}
-.fold[open]>summary::before{transform:rotate(45deg)}
+/* The chevron is the page's one disclosure glyph, drawn in reader.ts. */
 .fold>summary:hover{color:var(--ink)}
 .fold-body{padding-top:var(--s2)}
 .fold-body>.rec:last-child{margin-bottom:0}

@@ -151,3 +151,16 @@ describe("5. comment marks: outline glyph, count only past one, 'open' in name a
     expect(html).toContain('n.style.transform=sh?"translateY("');
   });
 });
+
+describe("6. one disclosure glyph; Show less only where text was cut", () => {
+  const html = renderDoc(parseDoc(DOC, "d.md").doc, {});
+  it("one chevron rule for source chips, folds and a chart's data table; no triangle character left", () => {
+    expect(html).toContain(":is(.ev-chip,.fold>summary,.rec .ch-data>summary)::before{");
+    expect(html).not.toContain('.ev-chip::before{content:"\\25B8"');
+    expect(html).not.toMatch(/\.fold>summary::before\{content/);
+  });
+  it("a jump uncaps a record only when its text is cut, and the button sits on the left edge at its own width", () => {
+    expect(html).toContain('if(bd&&(bd.scrollHeight||0)>(bd.clientHeight||0)+2){rec.setAttribute("data-uncap","1")');
+    expect(html).toMatch(/\.ev-more\{display:block;justify-self:start;width:fit-content;text-align:left/);
+  });
+});

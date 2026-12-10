@@ -177,6 +177,29 @@ ITEMS[5] = async ({ browser, w, h, scheme, A, R }) => {
 };
 ITEMS[5].fixture = "problem";
 
+ITEMS[6] = async ({ browser, w, h, scheme, A, R }) => {
+  const tag = `6-${w}-${scheme}`;
+  for (const [port, who] of [[A, "author"], [R, "reader"]]) {
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port);
+    const rec = p.locator('[data-record-id="ch-weeks"]');
+    await rec.locator(".ch-data").scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+    const g = await p.evaluate(() => [".ev-chip", ".fold>summary", ".rec .ch-data>summary"].map((sel) => { const e = document.querySelector(sel); if (!e) return null; const c = getComputedStyle(e, "::before"); return [sel, c.content, c.width, c.height, c.borderRightWidth, c.transform]; }).filter(Boolean));
+    const sig = new Set(g.map((x) => x.slice(1, 5).join("|")));
+    check(`${tag} ${who} one glyph for ${g.length} fold kinds ${JSON.stringify([...sig])}`, g.length >= 2 && sig.size === 1);
+    await shot(p, `${tag}-${who}-folds`);
+    check(`${tag} ${who} no page errors ` + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+  // A jump to a short record shows no Show less.
+  const { ctx, p } = await page(browser, w, h, scheme, A);
+  await p.goto(`http://127.0.0.1:${A}/#r=c-window`); await p.waitForTimeout(800);
+  const stray = await p.evaluate(() => [...document.querySelectorAll(".ev-more")].filter((b) => !b.hidden && b.getClientRects().length).map((b) => b.closest(".rec").dataset.recordId));
+  check(`${tag} no stray Show less after a jump ${JSON.stringify(stray)}`, stray.length === 0);
+  await shot(p, `${tag}-author-after-jump`);
+  await ctx.close();
+};
+ITEMS[6].fixture = "problem";
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
