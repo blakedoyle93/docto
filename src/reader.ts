@@ -1,7 +1,7 @@
 // Reader view (slice 3a): what makes a doc a five-minute read. Build-time HTML, a little page script, no model, no network.
 // Visual-first teaser: long text in a section that has a visual folds to one line behind it at Summary and Detail.
 import { withoutFences } from "./fences.js";
-import { isPlaceholder, plainInline, recordTitle, type Audience, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { isPlaceholder, linkName, plainInline, recordTitle, type Audience, type ConflictState, type Doc, type DocRecord, type RecordType } from "./records.js";
 import { URL_MAX, safeUrl } from "./url-policy.js";
 import { plainTableText } from "./md-table.js";
 import { citationWords, fillUrl, parseCitation } from "./cite-shape.js";
@@ -175,7 +175,8 @@ function clipWords(s: string, n: number): string {
   return `${sp > cut.length / 2 ? cut.slice(0, sp) : cut}\u2026`;
 }
 /** A record link's short name: the provider, and a ticket's own id. */
-export function refName(f: { kind: string; provider?: string; id?: string; target: string }): string {
+export function refName(f: { kind: string; provider?: string; id?: string; target: string; href?: string }): string {
+  if (f.kind === "link") return linkName(f.href ?? f.target);
   if (f.kind === "ticket") return `${({ linear: "Linear", jira: "Jira", "github-issue": "GitHub" } as Record<string, string>)[f.provider ?? ""] ?? "Ticket"}${f.id ? ` ${clipWords(f.id, 16)}` : ""}`;
   // A record in another doc is named by that doc's file, without the folder or the .md.
   if (f.kind === "doc") return clipWords((f.target.slice(0, Math.max(f.target.indexOf("#"), 0)).split("/").pop() ?? "").replace(/\.(md|markdown)$/i, "") || "Doc", 24);

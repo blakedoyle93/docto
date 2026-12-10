@@ -1,7 +1,7 @@
 import { markdownToHtml, markdownToHtmlParts } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
 import { citeDrift } from "./cite-shape.js";
-import { REVIEW_LABELS, plainInline, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { REVIEW_LABELS, linkName, plainInline, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
 import type { DocRefLoad } from "./cite-doc.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
 import { capturedAge, checkedWords, refsAge, reviewDue, verifiedLine } from "./refresh.js";
@@ -171,7 +171,7 @@ function refsHtml(r: DocRecord, ctx: Pick<DrawCtx, "doc" | "today">): string {
         (f) =>
           f.kind === "ticket" ? ticketHtml(f, age) :
           `<a class="ref ref-${f.kind}" data-sn="${escapeHtml(refName(f))}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
-          `<span class="ref-k">${REF_LABELS[f.kind]}</span> ${escapeHtml(f.target.replace(/^https:\/\/(www\.)?/, "").slice(0, 48))}</a>`,
+          `<span class="ref-k">${f.kind === "link" ? escapeHtml(linkName(f.href)) : REF_LABELS[f.kind]}</span> ${escapeHtml(f.target.replace(/^https:\/\/(www\.)?/, "").slice(0, 48))}</a>`,
       )
       .join("") +
     (age && !tickets ? `<span class="refs-ck${age.stale ? " tk-old" : ""}">${escapeHtml(words.charAt(0).toUpperCase() + words.slice(1))}</span>` : "") +
