@@ -26,3 +26,13 @@ describe("1. sentence case: no uppercase labels or chips (DESIGN.md, P2)", () =>
     });
   }
 });
+
+import { SCHEMA_CSS } from "../src/schema-view.js";
+describe("2. schema Changes row at 390 reads '~ total, changed' (LEDGER line 85)", () => {
+  it("under 700px a folded column name chip has no right padding before the comma", () => {
+    const narrow = SCHEMA_CSS.slice(SCHEMA_CSS.indexOf("@media (max-width:699px){"));
+    const rule = narrow.slice(0, narrow.indexOf("\n}\n")).split("\n").find((l) => l.includes(".sch-c:has(+.sch-mi)")) ?? "";
+    expect(rule).toMatch(/padding:0[;}]/);
+    expect(rule).toMatch(/background:none/);
+  });
+});
