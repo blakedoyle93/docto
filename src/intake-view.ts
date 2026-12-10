@@ -38,7 +38,7 @@ export function problemHtml(r: DocRecord): string {
   const when = p.date ? `<time datetime="${p.date}">${shortDate(p.date, true)}</time>` : "";
   const open = p.questions.filter((q) => !q.done).length;
   const ask = p.questions.length
-    ? `<div class="pq-ask"><p class="pq-ask-h">Follow-up questions <span class="pq-n">${open ? `${open} open` : "all answered"}</span></p><ul>` +
+    ? `<div class="pq-ask"><p class="pq-ask-h">Follow-up questions <span class="pq-n">· ${open ? `${open} open` : "all answered"}</span></p><ul>` +
       p.questions.map((q) => `<li class="pq-q${q.done ? " pq-done" : ""}"><span class="pq-box" aria-hidden="true"></span><span class="vh">${q.done ? "Answered" : "Open"}: </span>${esc(q.text)}</li>`).join("") +
       `</ul></div>`
     : "";
@@ -177,13 +177,14 @@ export const INTAKE_CSS = `
 .pq-foot b{color:var(--ink);font-weight:700}
 .pq-src{background:var(--paper)}
 .pq-ask{margin-top:var(--s4);padding-top:var(--s3);border-top:1px dashed var(--hair)}
-.rbody .pq-ask-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s3);margin:0 0 var(--s2);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
-.pq-n{color:var(--ink)}
+/* Labels are 14px, sentence case, no tracking (DESIGN.md line 9, P2). */
+.rbody .pq-ask-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) 6px;margin:0 0 var(--s2);font:600 var(--t2)/1.3 var(--sans);color:var(--graphite)}
+.pq-n{color:var(--graphite);font-weight:500}
 .pq-q{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;align-items:start;padding:5px 0;font:500 var(--t2)/1.4 var(--sans)}
-.pq-box{width:16px;height:16px;margin-top:2px;border:1.5px solid var(--ink);border-radius:var(--r);background:var(--paper)}
+/* An open question is a 10px ring, the PO kit's unchecked shape: a 16px rounded square read as a tick box nobody could tick (P7). Answered: the ring filled, the words struck. */
+.pq-box{width:10px;height:10px;margin:5px 0 0 3px;box-sizing:border-box;border:1.5px solid var(--ink);border-radius:50%;background:none}
 .pq-done{color:var(--graphite);text-decoration:line-through}
-.pq-done .pq-box{border-color:var(--graphite);background:var(--graphite) linear-gradient(135deg,transparent 0 100%);position:relative}
-.pq-done .pq-box::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid var(--paper);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.pq-done .pq-box{border-color:var(--graphite);background:var(--graphite)}
 `;
 
 export const IMPACT_CSS = `
@@ -225,7 +226,7 @@ export const OPTIONS_CSS = `
 .opts-wrap{border:1px solid var(--hair);border-radius:var(--r);overflow-x:auto}
 .rbody table.opts{display:table;width:100%;border-collapse:collapse;font:500 var(--t2)/1.4 var(--sans)}
 .opts th,.opts td{border:0;border-bottom:1px solid var(--hair);padding:12px 14px;text-align:left;vertical-align:top}
-.opts thead th{padding:9px 14px;background:color-mix(in oklch,var(--ink) 6%,var(--paper));color:var(--graphite);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.opts thead th{padding:9px 14px;background:color-mix(in oklch,var(--ink) 6%,var(--paper));color:var(--graphite);font:600 var(--t2)/1.2 var(--sans);white-space:nowrap}
 .opts tbody tr:last-child>*{border-bottom:0}
 .opts tbody th{font-weight:400}
 .opt-h{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start}
@@ -233,7 +234,7 @@ export const OPTIONS_CSS = `
 .opt-t{font:700 var(--t2)/1.4 var(--sans);color:var(--ink)}
 a.opt-t{text-decoration:underline;text-decoration-color:var(--graphite);text-underline-offset:.2em}
 a.opt-t:hover{text-decoration-color:var(--ink)}
-.opt-chip{display:inline-flex;align-items:center;min-height:22px;margin:8px 0 0 34px;padding:2px 9px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.opt-chip{display:inline-flex;align-items:center;min-height:22px;margin:8px 0 0 34px;padding:2px 9px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:600 var(--t1)/1.2 var(--sans);white-space:nowrap}
 .opt-chosen{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
 .opt-on>th{box-shadow:inset 4px 0 0 var(--k-evidence)}
 .opt-on .opt-k{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
@@ -246,7 +247,7 @@ a.opt-t:hover{text-decoration-color:var(--ink)}
 .opts tbody th,.opts td{border:0;padding:3px 12px;background:none}
 .opts tbody th{width:auto;padding-bottom:8px}
 .opts td[data-h]{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px}
-.opts td[data-h]::before{content:attr(data-h);padding-top:2px;color:var(--graphite);font:700 var(--t1)/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase;overflow-wrap:anywhere}
+.opts td[data-h]::before{content:attr(data-h);color:var(--graphite);font:600 var(--t2)/1.4 var(--sans);overflow-wrap:anywhere}
 .opt-on>*{background:none}.opt-on>th{box-shadow:none}
 .opts tr.opt-on{box-shadow:inset 4px 0 0 var(--k-evidence)}
 }

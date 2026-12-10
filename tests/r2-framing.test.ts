@@ -122,3 +122,15 @@ describe("item 6: figure in dark, pins on a phone, the year", () => {
     expect(html).toContain("Figma frame, captured 9 Dec 2026");
   });
 });
+
+import { INTAKE_CSS, OPTIONS_CSS } from "../src/intake-view.js";
+describe("item 7: labels in sentence case; open questions are a ring", () => {
+  it("no uppercase or tracking on the follow-up label, option heads, option chip, phone cell labels; a 10px ring, not a 16px box", () => {
+    const rules = [...INTAKE_CSS.split("\n"), ...OPTIONS_CSS.split("\n")].filter((l) => /pq-ask-h|\.opts thead th|\.opt-chip\{|td\[data-h\]::before/.test(l));
+    expect(rules).toHaveLength(4);
+    for (const l of rules) expect(l).not.toMatch(/uppercase|letter-spacing/);
+    expect(INTAKE_CSS).toContain(".pq-box{width:10px;height:10px;");
+    expect(INTAKE_CSS).toMatch(/\.pq-box\{[^}]*border-radius:50%/);
+    expect(renderDoc(fixture("r2-problem.md"))).toContain('Follow-up questions <span class="pq-n">· 3 open</span>');
+  });
+});
